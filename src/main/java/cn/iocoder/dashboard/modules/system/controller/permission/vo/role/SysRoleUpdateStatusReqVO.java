@@ -10,7 +10,7 @@ import javax.validation.constraints.NotNull;
 @Data
 public class SysRoleUpdateStatusReqVO {
 
-    @ApiModelProperty(value = "用户编号", required = true, example = "1024")
+    @ApiModelProperty(value = "角色编号", required = true, example = "1024")
     @NotNull(message = "角色编号不能为空")
     private Long id;
 
