@@ -19,6 +19,9 @@ public class SysDictTypeRespVO extends SysDictTypeBaseVO {
     @ApiModelProperty(value = "字典类型编号", required = true, example = "1024")
     private Integer id;
 
+    @ApiModelProperty(value = "字典类型", required = true, example = "sys_common_sex")
+    private String type;
+
     @ApiModelProperty(value = "创建时间", required = true, example = "时间戳格式")
     private Date createTime;
 
