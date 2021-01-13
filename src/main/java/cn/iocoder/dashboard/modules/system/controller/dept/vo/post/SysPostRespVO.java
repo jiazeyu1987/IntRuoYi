@@ -13,7 +13,7 @@ import java.util.Date;
 public class SysPostRespVO extends SysPostBaseVO {
 
     @ApiModelProperty(value = "岗位序号", required = true, example = "1024")
-    private Integer id;
+    private Long id;
 
     @ApiModelProperty(value = "创建时间", required = true, example = "时间戳格式")
     private Date createTime;
