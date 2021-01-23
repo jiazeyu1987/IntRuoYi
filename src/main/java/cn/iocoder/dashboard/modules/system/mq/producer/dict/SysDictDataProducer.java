@@ -19,7 +19,7 @@ public class SysDictDataProducer {
     /**
      * 发送 {@link SysDictDataRefreshMessage} 消息
      */
-    public void sendMenuRefreshMessage() {
+    public void sendDictDataRefreshMessage() {
         SysDictDataRefreshMessage message = new SysDictDataRefreshMessage();
         RedisMessageUtils.sendChannelMessage(stringRedisTemplate, message);
     }
