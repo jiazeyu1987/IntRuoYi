@@ -1,7 +1,7 @@
 package cn.iocoder.dashboard.modules.system.mq.producer.permission;
 
+import cn.iocoder.dashboard.framework.redis.core.util.RedisMessageUtils;
 import cn.iocoder.dashboard.modules.system.mq.message.permission.SysMenuRefreshMessage;
-import cn.iocoder.dashboard.util.json.JSONUtils;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
@@ -21,7 +21,7 @@ public class SysMenuProducer {
      */
     public void sendMenuRefreshMessage() {
         SysMenuRefreshMessage message = new SysMenuRefreshMessage();
-        stringRedisTemplate.convertAndSend(SysMenuRefreshMessage.TOPIC, JSONUtils.toJSONString(message));
+        RedisMessageUtils.sendChannelMessage(stringRedisTemplate, message);
     }
 
 }
