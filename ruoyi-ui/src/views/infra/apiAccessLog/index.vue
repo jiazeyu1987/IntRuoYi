@@ -81,14 +81,14 @@
     <pagination v-show="total > 0" :total="total" :page.sync="queryParams.pageNo" :limit.sync="queryParams.pageSize"
                 @pagination="getList"/>
 
-    <!-- 操作日志详细 -->
-    <el-dialog title="操作日志详细" :visible.sync="open" width="700px" append-to-body>
+    <!-- 查看明细 -->
+    <el-dialog title="API 访问日志详细" :visible.sync="open" width="700px" append-to-body>
       <el-form ref="form" :model="form" label-width="100px" size="mini">
         <el-row>
           <el-col :span="24">
             <el-form-item label="日志主键：">{{ form.id }}</el-form-item>
             <el-form-item label="链路追踪：">{{ form.traceId }}</el-form-item>
-            <el-form-item label="链路追踪：">{{ form.applicationName }}</el-form-item>
+            <el-form-item label="应用名：">{{ form.applicationName }}</el-form-item>
             <el-form-item label="用户信息：">
               {{ form.userId }} | {{ getDictDataLabel(DICT_TYPE.USER_TYPE, form.userType) }} | {{ form.userIp }} | {{ form.userAgent}}
             </el-form-item>
@@ -173,23 +173,7 @@ export default {
     },
     /** 表单重置 */
     reset() {
-      this.form = {
-        id: undefined,
-        traceId: undefined,
-        userId: undefined,
-        userType: undefined,
-        applicationName: undefined,
-        requestMethod: undefined,
-        requestUrl: undefined,
-        requestParams: undefined,
-        userIp: undefined,
-        userAgent: undefined,
-        beginTime: undefined,
-        endTime: undefined,
-        duration: undefined,
-        resultCode: undefined,
-        resultMsg: undefined,
-      };
+      this.form = {};
       this.resetForm("form");
     },
     /** 搜索按钮操作 */
