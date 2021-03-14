@@ -1,1 +1,1 @@
-<http://www.iocoder.cn/Spring-Boot/MapStruct/?dashboard>
+<http://www.iocoder.cn/Spring-Boot/MapStruct/?yudao>
