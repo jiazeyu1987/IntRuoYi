@@ -14,7 +14,7 @@ import lombok.ToString;
  *
  * 注意，包括登录和登出两种行为
  *
- * @author ruoyi
+ * @author 芋道源码
  */
 @TableName("sys_login_log")
 @Data
