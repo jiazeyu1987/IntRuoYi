@@ -19,30 +19,13 @@ import javax.validation.constraints.Pattern;
 @Builder
 public class MbrAuthResetPasswordReqVO {
 
-    /**
-     * 修改密码校验规则
-     */
-    public interface updatePasswordValidView {
-    }
-
-    /**
-     * 忘记密码校验规则
-     */
-    public interface resetPasswordValidView {
-    }
-
-    @ApiModelProperty(value = "用户旧密码", required = true, example = "123456")
-    @NotBlank(message = "旧密码不能为空",groups = updatePasswordValidView.class)
-    @Length(min = 4, max = 16, message = "密码长度为 4-16 位")
-    private String oldPassword;
-
     @ApiModelProperty(value = "新密码", required = true, example = "buzhidao")
-    @NotEmpty(message = "新密码不能为空",groups = {updatePasswordValidView.class,resetPasswordValidView.class})
+    @NotEmpty(message = "新密码不能为空")
     @Length(min = 4, max = 16, message = "密码长度为 4-16 位")
     private String password;
 
     @ApiModelProperty(value = "手机验证码", required = true, example = "1024")
-    @NotEmpty(message = "手机验证码不能为空",groups = resetPasswordValidView.class)
+    @NotEmpty(message = "手机验证码不能为空")
     @Length(min = 4, max = 6, message = "手机验证码长度为 4-6 位")
     @Pattern(regexp = "^[0-9]+$", message = "手机验证码必须都是数字")
     private String code;
