@@ -95,11 +95,28 @@
     <!-- 列表 -->
     <el-table v-loading="loading" :data="list">
       <el-table-column label="订单编号" align="center" prop="id" width="80"/>
-      <el-table-column label="商户名称" align="center" prop="merchantName" width="120"/>
-      <el-table-column label="应用名称" align="center" prop="appName" width="120"/>
-      <el-table-column label="渠道名称" align="center" prop="channelCodeName" width="130"/>
-      <el-table-column label="商户订单编号" align="center" prop="merchantOrderId" width="140"/>
-      <el-table-column label="渠道订单号" align="center" prop="channelOrderNo" width="140"/>
+<!--      <el-table-column label="商户名称" align="center" prop="merchantName" width="120"/>-->
+<!--      <el-table-column label="应用名称" align="center" prop="appName" width="120"/>-->
+      <el-table-column label="支付渠道" align="center" width="130">
+        <template v-slot="scope">
+          <el-popover trigger="hover" placement="top">
+            <p>商户名称: {{ scope.row.merchantName }}</p>
+            <p>应用名称: {{ scope.row.appName }}</p>
+            <p>渠道名称: {{ scope.row.channelCodeName }}</p>
+            <div slot="reference" class="name-wrapper">
+              {{ scope.row.channelCodeName }}
+            </div>
+          </el-popover>
+        </template>
+      </el-table-column>
+      <el-table-column label="支付订单" align="left" width="250">
+        <template v-slot="scope">
+          <p class="order-font"><el-tag size="mini">商户</el-tag> {{scope.row.merchantOrderId}}</p>
+          <p class="order-font"><el-tag size="mini" type="warning">支付</el-tag> {{scope.row.channelOrderNo}}</p>
+        </template>
+      </el-table-column>
+<!--      <el-table-column label="商户订单编号" align="center" prop="merchantOrderId" width="140"/>-->
+<!--      <el-table-column label="渠道订单号" align="center" prop="channelOrderNo" width="140"/>-->
       <el-table-column label="商品标题" align="center" prop="subject" width="180" :show-overflow-tooltip="true"/>
       <el-table-column label="支付金额" align="center" prop="amount" width="100">
         <template slot-scope="scope">
@@ -121,11 +138,11 @@
           <span>{{ getDictDataLabel(DICT_TYPE.PAY_ORDER_STATUS, scope.row.status) }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="退款状态" align="center" prop="refundStatus">
-        <template slot-scope="scope">
-          <span>{{ getDictDataLabel(DICT_TYPE.PAY_ORDER_REFUND_STATUS, scope.row.refundStatus) }}</span>
-        </template>
-      </el-table-column>
+<!--      <el-table-column label="退款状态" align="center" prop="refundStatus">-->
+<!--        <template slot-scope="scope">-->
+<!--          <span>{{ getDictDataLabel(DICT_TYPE.PAY_ORDER_REFUND_STATUS, scope.row.refundStatus) }}</span>-->
+<!--        </template>-->
+<!--      </el-table-column>-->
       <el-table-column label="回调状态" align="center" prop="notifyStatus" width="100">
         <template slot-scope="scope">
           <span>{{ getDictDataLabel(DICT_TYPE.PAY_ORDER_NOTIFY_STATUS, scope.row.notifyStatus) }}</span>
@@ -141,18 +158,11 @@
           <span>{{ parseTime(scope.row.successTime) }}</span>
         </template>
       </el-table-column>
-
-      <el-table-column label="操作" align="center" class-name="small-padding fixed-width">
+      <el-table-column label="操作" align="center" fixed="right" class-name="small-padding fixed-width">
         <template slot-scope="scope">
           <el-button size="mini" type="text" icon="el-icon-search" @click="handleQueryDetails(scope.row)"
                      v-hasPermi="['pay:order:query']">查看详情
           </el-button>
-          <!--          <el-button size="mini" type="text" icon="el-icon-edit" @click="handleUpdate(scope.row)"-->
-          <!--                     v-hasPermi="['pay:order:update']">修改-->
-          <!--          </el-button>-->
-          <!--          <el-button size="mini" type="text" icon="el-icon-delete" @click="handleDelete(scope.row)"-->
-          <!--                     v-hasPermi="['pay:order:delete']">删除-->
-          <!--          </el-button>-->
         </template>
       </el-table-column>
     </el-table>
@@ -385,7 +395,6 @@ export default {
     /** 取消按钮 */
     cancel() {
       this.open = false;
-      this.reset();
     },
     /** 搜索按钮操作 */
     handleQuery() {
@@ -458,7 +467,7 @@ export default {
       this.addBeginAndEndTime(params, this.dateRangeExpireTime, 'expireTime');
       this.addBeginAndEndTime(params, this.dateRangeSuccessTime, 'successTime');
       this.addBeginAndEndTime(params, this.dateRangeNotifyTime, 'notifyTime');
-      this.addBeginAndEndTime(params, this.dateRangeCreateTime, 'createTime');
+      this.addDateRange(params, this.dateRangeCreateTime, 'CreateTime');
       // 执行导出
       this.$confirm('是否确认导出所有支付订单数据项?', "警告", {
         confirmButtonText: "确定",
@@ -514,5 +523,10 @@ export default {
   color: #eb2f96;
   background: #fff0f6;
   border-color: #ffadd2;
+}
+
+.order-font{
+  font-size: 12px;
+  padding: 2px 0;
 }
 </style>
