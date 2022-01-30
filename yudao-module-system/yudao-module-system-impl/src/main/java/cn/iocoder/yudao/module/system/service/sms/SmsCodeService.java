@@ -1,8 +1,11 @@
 package cn.iocoder.yudao.module.system.service.sms;
 
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
-import cn.iocoder.yudao.framework.common.validation.Mobile;
-import cn.iocoder.yudao.module.system.enums.sms.SmsSceneEnum;
+import cn.iocoder.yudao.module.system.api.sms.dto.SmsCodeCheckReqDTO;
+import cn.iocoder.yudao.module.system.api.sms.dto.SmsCodeSendReqDTO;
+import cn.iocoder.yudao.module.system.api.sms.dto.SmsCodeUseReqDTO;
+
+import javax.validation.Valid;
 
 /**
  * 短信验证码 Service 接口
@@ -14,31 +17,24 @@ public interface SmsCodeService {
     /**
      * 创建短信验证码，并进行发送
      *
-     * @param mobile   手机号
-     * @param scene    发送场景 {@link SmsSceneEnum}
-     * @param createIp 发送 IP
+     * @param reqDTO 发送请求
      */
-    void sendSmsCode(@Mobile String mobile, Integer scene, String createIp);
+    void sendSmsCode(@Valid SmsCodeSendReqDTO reqDTO);
 
     /**
      * 验证短信验证码，并进行使用
      * 如果正确，则将验证码标记成已使用
      * 如果错误，则抛出 {@link ServiceException} 异常
      *
-     * @param mobile 手机号
-     * @param scene  发送场景 {@link SmsSceneEnum}
-     * @param code   验证码
-     * @param usedIp 使用 IP
+     * @param reqDTO 使用请求
      */
-    void useSmsCode(@Mobile String mobile, Integer scene, String code, String usedIp);
+    void useSmsCode(@Valid SmsCodeUseReqDTO reqDTO);
 
     /**
      * 检查验证码是否有效
      *
-     * @param mobile 手机
-     * @param code 验证码
-     * @param scene 使用场景
+     * @param reqDTO 校验请求
      */
-    void checkSmsCode(String mobile, String code, Integer scene);
+    void checkSmsCode(@Valid SmsCodeCheckReqDTO reqDTO);
 
 }
