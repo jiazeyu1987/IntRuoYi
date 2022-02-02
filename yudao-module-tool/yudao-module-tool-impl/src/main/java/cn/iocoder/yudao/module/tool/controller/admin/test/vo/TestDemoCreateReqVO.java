@@ -1,9 +1,9 @@
 package cn.iocoder.yudao.module.tool.controller.admin.test.vo;
 
-import io.swagger.annotations.ApiModel;
-import lombok.Data;
-import lombok.EqualsAndHashCode;
-import lombok.ToString;
+import lombok.*;
+import java.util.*;
+import io.swagger.annotations.*;
+import javax.validation.constraints.*;
 
 @ApiModel("管理后台 - 字典类型创建 Request VO")
 @Data
