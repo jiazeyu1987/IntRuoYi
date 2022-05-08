@@ -10,8 +10,9 @@ import lombok.experimental.Accessors;
 import java.util.Date;
 
 /**
- * OAuth2 访问令牌
+ * OAuth2 访问令牌 DO
  *
+ * @author 芋道源码
  */
 @TableName("system_oauth2_access_token")
 @Data
@@ -20,7 +21,7 @@ import java.util.Date;
 public class OAuth2AccessTokenDO extends BaseDO {
 
     /**
-     * 编号，数据库字典
+     * 编号，数据库递增
      */
     private Long id;
     /**
@@ -38,18 +39,14 @@ public class OAuth2AccessTokenDO extends BaseDO {
      */
     private Integer userType;
     /**
-     * 刷新令牌
+     * 应用编号
      *
-     * 关联 {@link OAuth2RefreshTokenDO#getRefreshToken()}
+     * 关联 {@link OAuth2ApplicationDO#getId()}
      */
-    private String refreshToken;
+    private Long applicationId;
     /**
      * 过期时间
      */
     private Date expiresTime;
-    /**
-     * 创建 IP
-     */
-    private String createIp;
 
 }
