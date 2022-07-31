@@ -1,7 +1,6 @@
 package cn.iocoder.yudao.module.product.dal.dataobject.group;
 
 import cn.iocoder.yudao.framework.mybatis.core.dataobject.BaseDO;
-import cn.iocoder.yudao.module.product.dal.dataobject.shop.ShopDO;
 import cn.iocoder.yudao.module.product.dal.dataobject.spu.ProductSpuDO;
 import com.baomidou.mybatisplus.annotation.KeySequence;
 import com.baomidou.mybatisplus.annotation.TableId;
@@ -28,12 +27,12 @@ public class ProductGroupBindDO extends BaseDO {
      */
     @TableId
     private Long id;
-    /**
-     * 店铺编号
-     *
-     * 关联 {@link ShopDO#getId()}
-     */
-    private Long shopId;
+//    /**
+//     * 店铺编号
+//     *
+//     * 关联 {@link ShopDO#getId()} TODO 芋艿：多店铺，暂不考虑
+//     */
+//    private Long shopId;
     /**
      * 商品分组编号
      *
