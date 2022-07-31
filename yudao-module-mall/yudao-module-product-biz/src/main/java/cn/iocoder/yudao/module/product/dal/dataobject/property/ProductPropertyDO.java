@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.product.dal.dataobject.property;
 
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.mybatis.core.dataobject.BaseDO;
+import cn.iocoder.yudao.module.product.dal.dataobject.shop.ShopDO;
 import com.baomidou.mybatisplus.annotation.KeySequence;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
@@ -28,14 +29,22 @@ public class ProductPropertyDO extends BaseDO {
     @TableId
     private Long id;
     /**
+     * 店铺编号
+     *
+     * 关联 {@link ShopDO#getId()}
+     */
+    private Long shopId;
+    /**
      * 规格名称
      */
     private String name;
     /**
-     * 状态： 0 开启 ，1 禁用
+     * 状态
      *
-     * {@link CommonStatusEnum}
+     * 枚举 {@link CommonStatusEnum}
      */
     private Integer status;
+
+    // TODO 芋艿：rule；规格属性 (发布商品时，和 SKU 关联)；规格参数(搜索商品时，与 Category 关联搜索)
 
 }
