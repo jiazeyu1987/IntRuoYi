@@ -12,12 +12,11 @@ import lombok.RequiredArgsConstructor;
 @Getter
 public enum TradeOrderStatusEnum {
 
-    WAITING_PAYMENT(10, "待付款"),
-    WAIT_SHIPMENT(20, "待发货"),
-    ALREADY_SHIPMENT(30, "待收货"),
-    WAITING_COMMENT(40, "待评价"),
-    COMPLETED(50, "成功"),
-    CLOSED(60, "失败");
+    WAITING_PAYMENT(0, "待付款"),
+    WAIT_SHIPMENT(1, "待发货"),
+    ALREADY_SHIPMENT(2, "待收货"),
+    COMPLETED(3, "成功"),
+    CLOSED(4, "失败");
 
     /**
      * 状态值
