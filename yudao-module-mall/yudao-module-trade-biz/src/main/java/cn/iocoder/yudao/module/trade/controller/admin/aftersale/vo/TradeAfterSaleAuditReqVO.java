@@ -17,7 +17,7 @@ public class TradeAfterSaleAuditReqVO {
     @ApiModelProperty(value = "审批结果", required = true, example = "true",
             notes = "true - 通过；false - 不通过")
     @NotNull(message = "审批结果不能为空")
-    private Boolean audit;
+    private Boolean pass;
 
     @ApiModelProperty(value = "审批备注", example = "你猜")
     private String auditReason;
