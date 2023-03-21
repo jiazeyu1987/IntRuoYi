@@ -1,7 +1,10 @@
 package cn.iocoder.yudao.module.product.controller.admin.comment.vo;
 
 import io.swagger.v3.oas.annotations.media.Schema;
-import lombok.*;
+import lombok.Data;
+import lombok.EqualsAndHashCode;
+import lombok.ToString;
+
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -23,7 +26,7 @@ public class ProductCommentRespVO extends ProductCommentBaseVO {
     @Schema(description = "交易订单项编号", required = true, example = "8233")
     private Long orderItemId;
 
-    @Schema(description = "是否可见：[1:显示 0:隐藏]", required = true)
+    @Schema(description = "是否可见：[true:显示 false:隐藏]", required = true)
     private Boolean visible;
 
     @Schema(description = "商家是否回复：[1:回复 0:未回复]", required = true)
@@ -45,7 +48,7 @@ public class ProductCommentRespVO extends ProductCommentBaseVO {
     private List<String> additionalPicUrls;
 
     @Schema(description = "追加评价时间")
-    private LocalDateTime additionalCreateTime;
+    private LocalDateTime additionalTime;
 
     @Schema(description = "创建时间", required = true)
     private LocalDateTime createTime;
