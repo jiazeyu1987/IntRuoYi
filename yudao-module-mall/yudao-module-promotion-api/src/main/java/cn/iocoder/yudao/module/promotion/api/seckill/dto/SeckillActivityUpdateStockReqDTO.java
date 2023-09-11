@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.promotion.api.seckill.dto;
 
 import lombok.Data;
 
+import javax.validation.Valid;
 import javax.validation.constraints.NotNull;
 
 /**
@@ -22,6 +23,7 @@ public class SeckillActivityUpdateStockReqDTO {
     private Item item;
 
     @Data
+    @Valid
     public static class Item {
 
         @NotNull(message = "SPU 编号不能为空")
