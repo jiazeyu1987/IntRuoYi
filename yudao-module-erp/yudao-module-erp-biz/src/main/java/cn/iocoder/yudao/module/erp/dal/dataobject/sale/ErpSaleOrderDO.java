@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.erp.dal.dataobject.sale;
 
 import cn.iocoder.yudao.framework.mybatis.core.dataobject.BaseDO;
+import cn.iocoder.yudao.module.erp.dal.dataobject.finance.ErpAccountDO;
 import com.baomidou.mybatisplus.annotation.KeySequence;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
@@ -30,7 +31,7 @@ public class ErpSaleOrderDO extends BaseDO {
     @TableId
     private Long id;
     /**
-     * 销售单编号
+     * 销售订单号
      */
     private String no;
     /**
@@ -48,7 +49,7 @@ public class ErpSaleOrderDO extends BaseDO {
     /**
      * 结算账户编号
      *
-     * TODO 芋艿：关联
+     * 关联 {@link ErpAccountDO#getId()}
      */
     private Long accountId;
     /**

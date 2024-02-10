@@ -10,7 +10,7 @@ import lombok.*;
 import java.math.BigDecimal;
 
 /**
- * ERP 销售订单明细 DO
+ * ERP 销售订单项 DO
  *
  * @author 芋道源码
  */
@@ -35,7 +35,6 @@ public class ErpSaleOrderItemDO extends BaseDO {
      * 关联 {@link ErpSaleOrderDO#getId()}
      */
     private Long orderId;
-
     /**
      * 产品编号
      *

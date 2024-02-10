@@ -64,7 +64,6 @@ public class ErpSaleOrderRespVO {
     private BigDecimal discountPrice;
 
     @Schema(description = "定金金额，单位：元", requiredMode = Schema.RequiredMode.REQUIRED, example = "7127")
-    @NotNull(message = "定金金额，单位：元不能为空")
     private BigDecimal depositPrice;
 
     @Schema(description = "附件地址", example = "https://www.iocoder.cn")
