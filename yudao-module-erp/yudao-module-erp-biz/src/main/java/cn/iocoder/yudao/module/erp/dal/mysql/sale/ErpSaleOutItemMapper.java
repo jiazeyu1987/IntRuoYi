@@ -22,16 +22,16 @@ import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.
 @Mapper
 public interface ErpSaleOutItemMapper extends BaseMapperX<ErpSaleOutItemDO> {
 
-    default List<ErpSaleOutItemDO> selectListByOutId(Long orderId) {
-        return selectList(ErpSaleOutItemDO::getOutId, orderId);
+    default List<ErpSaleOutItemDO> selectListByOutId(Long outId) {
+        return selectList(ErpSaleOutItemDO::getOutId, outId);
     }
 
-    default List<ErpSaleOutItemDO> selectListByOutIds(Collection<Long> orderIds) {
-        return selectList(ErpSaleOutItemDO::getOutId, orderIds);
+    default List<ErpSaleOutItemDO> selectListByOutIds(Collection<Long> outIds) {
+        return selectList(ErpSaleOutItemDO::getOutId, outIds);
     }
 
-    default int deleteByOutId(Long orderId) {
-        return delete(ErpSaleOutItemDO::getOutId, orderId);
+    default int deleteByOutId(Long outId) {
+        return delete(ErpSaleOutItemDO::getOutId, outId);
     }
 
     /**

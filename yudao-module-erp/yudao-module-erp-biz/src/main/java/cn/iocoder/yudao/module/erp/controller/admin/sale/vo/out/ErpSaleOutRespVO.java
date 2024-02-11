@@ -10,7 +10,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 
-@Schema(description = "管理后台 - ERP 出库出库 Response VO")
+@Schema(description = "管理后台 - ERP 销售出库 Response VO")
 @Data
 @ExcelIgnoreUnannotated
 public class ErpSaleOutRespVO {

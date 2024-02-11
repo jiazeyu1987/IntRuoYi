@@ -30,7 +30,7 @@ public class ErpSaleOutPageReqVO extends PageParam {
     @Schema(description = "备注", example = "你猜")
     private String remark;
 
-    @Schema(description = "销售状态", example = "2")
+    @Schema(description = "出库状态", example = "2")
     private Integer status;
 
     @Schema(description = "创建者")
