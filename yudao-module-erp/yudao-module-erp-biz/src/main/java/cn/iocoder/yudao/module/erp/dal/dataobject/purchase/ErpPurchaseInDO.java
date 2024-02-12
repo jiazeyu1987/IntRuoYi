@@ -31,7 +31,7 @@ public class ErpPurchaseInDO extends BaseDO {
     @TableId
     private Long id;
     /**
-     * 销售入库单号
+     * 采购入库单号
      */
     private String no;
     /**
@@ -105,7 +105,7 @@ public class ErpPurchaseInDO extends BaseDO {
     private BigDecimal otherPrice;
 
     /**
-     * 本次收款，单位：元
+     * 本次退款，单位：元
      *
      * refundPrice = totalPrice + otherPrice - debtPrice
      */
