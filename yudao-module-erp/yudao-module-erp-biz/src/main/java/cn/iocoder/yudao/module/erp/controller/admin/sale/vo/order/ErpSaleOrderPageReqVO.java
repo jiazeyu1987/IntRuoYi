@@ -18,17 +18,17 @@ import static cn.iocoder.yudao.framework.common.util.date.DateUtils.FORMAT_YEAR_
 public class ErpSaleOrderPageReqVO extends PageParam {
 
     /**
-     * 入库状态 - 无
+     * 出库状态 - 无
      */
-    public static final Integer IN_STATUS_NONE = 0;
+    public static final Integer OUT_STATUS_NONE = 0;
     /**
-     * 入库状态 - 部分
+     * 出库状态 - 部分
      */
-    public static final Integer IN_STATUS_PART = 1;
+    public static final Integer OUT_STATUS_PART = 1;
     /**
-     * 入库状态 - 全部
+     * 出库状态 - 全部
      */
-    public static final Integer IN_STATUS_ALL = 2;
+    public static final Integer OUT_STATUS_ALL = 2;
 
     /**
      * 退货状态 - 无
@@ -65,8 +65,8 @@ public class ErpSaleOrderPageReqVO extends PageParam {
     @Schema(description = "产品编号", example = "1")
     private Long productId;
 
-    @Schema(description = "入库状态", example = "2")
-    private Integer inStatus;
+    @Schema(description = "出库状态", example = "2")
+    private Integer outStatus;
 
     @Schema(description = "退货状态", example = "2")
     private Integer returnStatus;
