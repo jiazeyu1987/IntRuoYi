@@ -56,11 +56,11 @@ public class ErpFinancePaymentItemDO extends BaseDO {
     private String bizNo;
 
     /**
-     * 应付欠款，单位：分
+     * 应付金额，单位：分
      */
     private BigDecimal totalPrice;
     /**
-     * 已付欠款，单位：分
+     * 已付金额，单位：分
      */
     private BigDecimal paidPrice;
     /**
