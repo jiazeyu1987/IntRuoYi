@@ -17,7 +17,7 @@ import static cn.iocoder.yudao.framework.common.util.date.DateUtils.FORMAT_YEAR_
 @ToString(callSuper = true)
 public class ErpFinancePaymentPageReqVO extends PageParam {
 
-    @Schema(description = "采购单编号", example = "XS001")
+    @Schema(description = "付款单编号", example = "XS001")
     private String no;
 
     @Schema(description = "付款时间")
