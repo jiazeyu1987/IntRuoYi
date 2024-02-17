@@ -1,9 +1,7 @@
 package cn.iocoder.yudao.module.crm.dal.dataobject.business;
 
 import cn.iocoder.yudao.framework.mybatis.core.dataobject.BaseDO;
-import cn.iocoder.yudao.module.crm.dal.dataobject.contract.CrmContractDO;
 import cn.iocoder.yudao.module.crm.dal.dataobject.product.CrmProductDO;
-import cn.iocoder.yudao.module.crm.enums.DictTypeConstants;
 import com.baomidou.mybatisplus.annotation.KeySequence;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
@@ -41,19 +39,10 @@ public class CrmBusinessProductDO extends BaseDO {
      * 关联 {@link CrmProductDO#getId()}
      */
     private Long productId;
-    // TODO 芋艿：需要在看下 CRM
-    /**
-     * 合同编号
-     *
-     * 关联 {@link CrmContractDO#getId()}
-     */
-    private Long contractId;
-
     /**
      * 产品单价
      */
     private Integer price;
-
     /**
      * 销售价格, 单位：分
      */
@@ -70,12 +59,5 @@ public class CrmBusinessProductDO extends BaseDO {
      * 总计价格（折扣后价格）
      */
     private Integer totalPrice;
-
-    /**
-     * 单位
-     *
-     * 字典 {@link DictTypeConstants#CRM_PRODUCT_UNIT}
-     */
-    private Integer unit;
 
 }
