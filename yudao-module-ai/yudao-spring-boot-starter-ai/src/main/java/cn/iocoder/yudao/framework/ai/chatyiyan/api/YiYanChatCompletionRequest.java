@@ -37,14 +37,14 @@ public class YiYanChatCompletionRequest {
      * （2）默认0.8，范围 (0, 1.0]，不能为0
      * 必填：否
      */
-    private String temperature;
+    private Float temperature;
     /**
      * 说明：
      * （1）影响输出文本的多样性，取值越大，生成文本的多样性越强
      * （2）默认0.8，取值范围 [0, 1.0]
      * 必填：否
      */
-    private String top_p;
+    private Float top_p;
     /**
      * 通过对已生成的token增加惩罚，减少重复生成的现象。说明：
      * （1）值越大表示惩罚越大
@@ -52,7 +52,7 @@ public class YiYanChatCompletionRequest {
      *
      * 必填：否
      */
-    private String penalty_score;
+    private Float penalty_score;
     /**
      * 是否以流式接口的形式返回数据，默认false
      * 必填：否
@@ -71,7 +71,7 @@ public class YiYanChatCompletionRequest {
      * （2）最多4个元素
      * 必填：否
      */
-    private String stop;
+    private List<String> stop;
     /**
      * 是否强制关闭实时搜索功能，默认false，表示不关闭
      * 必填：否
@@ -106,6 +106,8 @@ public class YiYanChatCompletionRequest {
     /**
      * 在函数调用场景下，提示大模型选择指定的函数（非强制），说明：指定的函数名必须在functions中存在
      * 必填：否
+     *
+     * ERNIE-4.0-8K 模型没有这个字段
      */
     private String tool_choice;
 
