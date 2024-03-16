@@ -4,7 +4,7 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 
 /**
- * 流程实例的状态
+ * 流程实例 ProcessInstance 的状态
  *
  * @author 芋道源码
  */
@@ -13,7 +13,9 @@ import lombok.Getter;
 public enum BpmProcessInstanceStatusEnum {
 
     RUNNING(1, "进行中"),
-    FINISH(2, "已完成");
+    APPROVE(2, "通过"),
+    REJECT(3, "不通过"),
+    CANCEL(4, "已取消");
 
     /**
      * 状态
