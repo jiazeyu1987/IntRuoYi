@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.framework.ai.midjourney.demo;
 
 import cn.hutool.core.io.FileUtil;
+import cn.iocoder.yudao.framework.ai.midjourney.MidjourneyInteractionsEnum;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -13,7 +14,7 @@ public class MjHttpExecute implements MjExecute {
     private static final String URL = "https://discord.com/";
 
     @Override
-    public boolean execute(MjCommandEnum mjCommand, String prompt) {
+    public boolean execute(MidjourneyInteractionsEnum mjCommand, String prompt) {
         // 发送的 uri
         String uri = "api/v9/interactions";
         // restTemplate 发送post请求
@@ -44,9 +45,6 @@ public class MjHttpExecute implements MjExecute {
         String res = restTemplate.postForObject(URL + uri, requestEntity, String.class);
         System.err.println("11");
 
-        //
-//        MjHttpExecute mjHttpExecute = new MjHttpExecute();
-//        mjHttpExecute.execute(null, "童话世界应该是什么样？");
 
     }
 }
