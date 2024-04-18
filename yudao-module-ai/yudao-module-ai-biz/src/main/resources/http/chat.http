@@ -16,7 +16,7 @@ tenant-id: 1
 }
 
 ### chat call
-GET {{baseUrl}}/ai/chat?prompt=中国怎么样&modal=qianWen
+GET {{baseUrl}}/ai/chat?modal=qianWen&conversationId=111&prompt=中国好看吗？
 tenant-id: 1
 Authorization: {{token}}
 
