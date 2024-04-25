@@ -7,9 +7,6 @@ import lombok.Data;
 import lombok.experimental.Accessors;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
-import java.util.LinkedHashMap;
-import java.util.Map;
-
 /**
  * ai 自动配置
  *
@@ -18,16 +15,20 @@ import java.util.Map;
  * @since 1.0
  */
 @Data
+@Accessors(chain = true)
 @ConfigurationProperties(prefix = "yudao.ai")
-public class YudaoAiProperties extends LinkedHashMap<String, Map<String, Object>> {
+public class YudaoAiProperties {
 
-//    private QianWenProperties qianWen;
-//    private XingHuoProperties xingHuo;
-//    private YiYanProperties yiYan;
+    private String initSource;
+    private QianWenProperties qianwen;
+    private XingHuoProperties xinghuo;
+    private YiYanProperties yiyan;
 
     @Data
     @Accessors(chain = true)
     public static class ChatProperties {
+
+        private boolean enable = false;
 
         private AiPlatformEnum aiPlatform;
 
