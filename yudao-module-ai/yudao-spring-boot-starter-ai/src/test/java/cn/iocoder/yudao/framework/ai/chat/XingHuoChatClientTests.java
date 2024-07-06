@@ -19,7 +19,7 @@ import java.util.List;
  */
 public class XingHuoChatClientTests {
 
-    private final XingHuoChatClient client = new XingHuoChatClient(
+    private final XingHuoChatClient chatModel = new XingHuoChatClient(
             "cb6415c19d6162cda07b47316fcb0416",
             "Y2JiYTIxZjA3MDMxMjNjZjQzYzVmNzdh");
 
@@ -31,9 +31,9 @@ public class XingHuoChatClientTests {
         messages.add(new UserMessage("1 + 1 = ？"));
 
         // 调用
-        ChatResponse response = client.call(new Prompt(messages));
+        ChatResponse response = chatModel.call(new Prompt(messages));
         // 打印结果
-        System.err.println(response);
+        System.out.println(response);
     }
 
     @Test
@@ -44,11 +44,9 @@ public class XingHuoChatClientTests {
         messages.add(new UserMessage("1 + 1 = ？"));
 
         // 调用
-        Flux<ChatResponse> flux = client.stream(new Prompt(messages));
+        Flux<ChatResponse> flux = chatModel.stream(new Prompt(messages));
         // 打印结果
-        List<ChatResponse> responses = flux.collectList().block();
-        assert responses != null;
-        responses.forEach(System.err::println);
+        flux.doOnNext(System.out::println).then().block();
     }
 
 }
