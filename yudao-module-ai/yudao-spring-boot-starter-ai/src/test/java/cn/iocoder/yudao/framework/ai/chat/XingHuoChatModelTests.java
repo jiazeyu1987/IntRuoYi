@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.framework.ai.chat;
 
 import cn.iocoder.yudao.framework.ai.core.model.xinghuo.XingHuoChatModel;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.SystemMessage;
@@ -24,6 +25,7 @@ public class XingHuoChatModelTests {
             "Y2JiYTIxZjA3MDMxMjNjZjQzYzVmNzdh");
 
     @Test
+    @Disabled
     public void testCall() {
         // 准备参数
         List<Message> messages = new ArrayList<>();
@@ -37,6 +39,7 @@ public class XingHuoChatModelTests {
     }
 
     @Test
+    @Disabled
     public void testStream() {
         // 准备参数
         List<Message> messages = new ArrayList<>();
