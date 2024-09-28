@@ -63,9 +63,6 @@ public class PointActivityRespVO {
 
     //======================= 显示所需兑换积分最少的 sku 信息 =======================
 
-    @Schema(description = "可兑换数量", requiredMode = Schema.RequiredMode.REQUIRED, example = "3926")
-    private Integer maxCount;
-
     @Schema(description = "兑换积分", requiredMode = Schema.RequiredMode.REQUIRED)
     private Integer point;
 
