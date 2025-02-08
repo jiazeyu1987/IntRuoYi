@@ -13,6 +13,7 @@ import java.util.List;
 @Data
 public class IotDeviceRegisterSubReqDTO extends IotDeviceUpstreamAbstractReqDTO {
 
+    // TODO @芋艿：看看要不要优化命名
     /**
      * 子设备数组
      */
