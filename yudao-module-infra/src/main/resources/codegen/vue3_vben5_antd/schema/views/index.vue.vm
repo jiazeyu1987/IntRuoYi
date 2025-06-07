@@ -101,7 +101,6 @@ async function handleDeleteBatch() {
     key: 'action_key_msg',
   });
   try {
-    // TODO @puhui999: 移除所有模板中的 List
     await delete${simpleClassName}List(checkedIds.value);
     message.success({
       content: $t('ui.actionMessage.deleteSuccess'),
@@ -192,7 +191,7 @@ const [Grid, gridApi] = useVbenVxeGrid({
       select${simpleClassName}.value = row;
     },
     #end
-    #if($deleteBatchEnable)
+    #if(${table.templateType} != 2 && $deleteBatchEnable)
       checkboxAll: handleRowCheckboxChange,
       checkboxChange: handleRowCheckboxChange,
     #end
