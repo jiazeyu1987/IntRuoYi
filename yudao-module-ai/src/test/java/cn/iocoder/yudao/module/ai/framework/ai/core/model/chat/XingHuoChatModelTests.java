@@ -25,11 +25,13 @@ public class XingHuoChatModelTests {
 
     private final OpenAiChatModel openAiChatModel = OpenAiChatModel.builder()
         .openAiApi(OpenAiApi.builder()
-                .baseUrl(XingHuoChatModel.BASE_URL)
+                .baseUrl(XingHuoChatModel.BASE_URL_V2)
+                .completionsPath(XingHuoChatModel.BASE_COMPLETIONS_PATH_V2)
                 .apiKey("75b161ed2aef4719b275d6e7f2a4d4cd:YWYxYWI2MTA4ODI2NGZlYTQyNjAzZTcz") // appKey:secretKey
                 .build())
         .defaultOptions(OpenAiChatOptions.builder()
-                .model("generalv3.5") // 模型
+//                .model("generalv3.5") // 模型
+                .model("x1") // 模型
                 .temperature(0.7)
                 .build())
         .build();
