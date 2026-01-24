@@ -21,9 +21,14 @@ import org.junit.jupiter.api.Test;
  *
  * <p>使用步骤：
  * <ol>
- *     <li>启动 yudao-module-iot-gateway 服务（HTTP 端口 8082）</li>
- *     <li>运行 {@link #testAuth()} 获取 token，将返回的 token 粘贴到 {@link #TOKEN} 常量</li>
- *     <li>运行 {@link #testPropertyPost()} 测试属性上报，或运行 {@link #testEventPost()} 测试事件上报</li>
+ *     <li>启动 yudao-module-iot-gateway 服务（HTTP 端口 8092）</li>
+ *     <li>运行 {@link #testAuth()} 获取设备 token，将返回的 token 粘贴到 {@link #TOKEN} 常量</li>
+ *     <li>运行以下测试方法：
+ *         <ul>
+ *             <li>{@link #testPropertyPost()} - 设备属性上报</li>
+ *             <li>{@link #testEventPost()} - 设备事件上报</li>
+ *         </ul>
+ *     </li>
  * </ol>
  *
  * @author 芋道源码
@@ -35,15 +40,17 @@ public class IotDirectDeviceHttpProtocolIntegrationTest {
     private static final String SERVER_HOST = "127.0.0.1";
     private static final int SERVER_PORT = 8092;
 
-    // 设备信息（根据实际情况修改 PRODUCT_KEY、DEVICE_NAME、DEVICE_SECRET，从 iot_device 表查询）
+    // ===================== 直连设备信息（根据实际情况修改，从 iot_device 表查询子设备） =====================
     private static final String PRODUCT_KEY = "4aymZgOTOOCrDKRT";
     private static final String DEVICE_NAME = "small";
     private static final String DEVICE_SECRET = "0baa4c2ecc104ae1a26b4070c218bdf3";
 
     /**
-     * 设备 Token：从 {@link #testAuth()} 方法获取后，粘贴到这里
+     * 直连设备 Token：从 {@link #testAuth()} 方法获取后，粘贴到这里
      */
     private static final String TOKEN = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJwcm9kdWN0S2V5IjoiNGF5bVpnT1RPT0NyREtSVCIsImV4cCI6MTc2OTMwNTA1NSwiZGV2aWNlTmFtZSI6InNtYWxsIn0.mf3MEATCn5bp6cXgULunZjs8d00RGUxj96JEz0hMS7k";
+
+    // ===================== 认证测试 =====================
 
     /**
      * 认证测试：获取设备 Token
@@ -68,6 +75,8 @@ public class IotDirectDeviceHttpProtocolIntegrationTest {
         log.info("[testAuth][响应体: {}]", response);
         log.info("[testAuth][请将返回的 token 复制到 TOKEN 常量中]");
     }
+
+    // ===================== 直连设备属性上报测试 =====================
 
     /**
      * 属性上报测试
@@ -100,6 +109,8 @@ public class IotDirectDeviceHttpProtocolIntegrationTest {
             log.info("[testPropertyPost][响应体: {}]", httpResponse.body());
         }
     }
+
+    // ===================== 直连设备事件上报测试 =====================
 
     /**
      * 事件上报测试
