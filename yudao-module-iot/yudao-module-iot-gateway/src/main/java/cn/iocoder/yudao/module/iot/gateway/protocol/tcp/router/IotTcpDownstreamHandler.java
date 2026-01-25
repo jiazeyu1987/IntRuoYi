@@ -43,7 +43,7 @@ public class IotTcpDownstreamHandler {
                 return;
             }
 
-            // 2. 根据产品 Key 和设备名称编码消息并发送到设备
+            // 2. 根据产品 Key 和设备名称编码消息，并发送到设备
             byte[] bytes = deviceMessageService.encodeDeviceMessage(message, deviceInfo.getProductKey(),
                     deviceInfo.getDeviceName());
             boolean success = connectionManager.sendToDevice(message.getDeviceId(), bytes);
