@@ -109,7 +109,7 @@ public class IotDirectDeviceUdpProtocolIntegrationTest {
         // 1.2 输出请求
         log.info("[testPropertyPost][请求体: {}]", payload);
 
-        // 2.1 发送请求
+        // 2. 发送请求
         try (DatagramSocket socket = new DatagramSocket()) {
             socket.setSoTimeout(TIMEOUT_MS);
             String response = sendAndReceive(socket, payload);
@@ -185,29 +185,22 @@ public class IotDirectDeviceUdpProtocolIntegrationTest {
     // ===================== 辅助方法 =====================
 
     /**
-     * 将 token 添加到 params 中
+     * 构建带 token 的 params
      * <p>
-     * 支持 Map 或普通对象，通过 JSON 转换统一处理
+     * 返回格式：{token: "xxx", body: params}
+     * - token：JWT 令牌
+     * - body：实际请求内容（可以是 Map、List 或其他类型）
      *
-     * @param params 原始参数（Map 或对象）
-     * @return 添加了 token 的 Map
+     * @param params 原始参数（Map、List 或对象）
+     * @return 包含 token 和 body 的 Map
      */
-    @SuppressWarnings("unchecked")
     private Map<String, Object> withToken(Object params) {
-        // 1. 转成 Map
-        Map<String, Object> map;
-        if (params instanceof Map) {
-            map = new HashMap<>((Map<String, Object>) params);
-        } else {
-            // 对象转 Map（通过 JSON 序列化再反序列化）
-            map = JsonUtils.parseObject(JsonUtils.toJsonString(params), Map.class);
-        }
-        // 2. 添加 token
-        if (map != null) {
-            map.put("token", TOKEN);
-        }
-        return map;
+        Map<String, Object> result = new HashMap<>();
+        result.put("token", TOKEN);
+        result.put("body", params);
+        return result;
     }
+
 
     /**
      * 发送 UDP 请求并接收响应
@@ -216,7 +209,7 @@ public class IotDirectDeviceUdpProtocolIntegrationTest {
      * @param payload 请求体
      * @return 响应内容
      */
-    private String sendAndReceive(DatagramSocket socket, String payload) throws Exception {
+    public static String sendAndReceive(DatagramSocket socket, String payload) throws Exception {
         byte[] sendData = payload.getBytes(StandardCharsets.UTF_8);
         InetAddress address = InetAddress.getByName(SERVER_HOST);
 
