@@ -7,10 +7,10 @@ import lombok.NoArgsConstructor;
 /**
  * IoT 子设备动态注册 Response DTO
  * <p>
- * 用于 thing.sub.register 响应的设备信息
+ * 用于 thing.auth.register.sub 响应的设备信息
  *
  * @author 芋道源码
- * @see <a href="http://help.aliyun.com/zh/marketplace/dynamic-registration-of-sub-devices">阿里云 - 动态注册子设备</a>
+ * @see <a href="https://help.aliyun.com/zh/iot/user-guide/register-devices">阿里云 - 动态注册子设备</a>
  */
 @Data
 @NoArgsConstructor
