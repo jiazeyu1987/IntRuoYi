@@ -89,7 +89,7 @@ public class IotDirectDeviceMqttProtocolIntegrationTest {
 
         // 1. 构建认证信息
         IotDeviceAuthReqDTO authInfo = IotDeviceAuthUtils.getAuthInfo(PRODUCT_KEY, DEVICE_NAME, DEVICE_SECRET);
-        log.info("[testConnect][认证信息: clientId={}, username={}, password={}]",
+        log.info("[testAuth][认证信息: clientId={}, username={}, password={}]",
                 authInfo.getClientId(), authInfo.getUsername(), authInfo.getPassword());
 
         // 2. 创建客户端并连接
@@ -97,19 +97,19 @@ public class IotDirectDeviceMqttProtocolIntegrationTest {
         client.connect(SERVER_PORT, SERVER_HOST)
                 .onComplete(ar -> {
                     if (ar.succeeded()) {
-                        log.info("[testConnect][连接成功，客户端 ID: {}]", client.clientId());
+                        log.info("[testAuth][连接成功，客户端 ID: {}]", client.clientId());
                         // 断开连接
                         client.disconnect()
                                 .onComplete(disconnectAr -> {
                                     if (disconnectAr.succeeded()) {
-                                        log.info("[testConnect][断开连接成功]");
+                                        log.info("[testAuth][断开连接成功]");
                                     } else {
-                                        log.error("[testConnect][断开连接失败]", disconnectAr.cause());
+                                        log.error("[testAuth][断开连接失败]", disconnectAr.cause());
                                     }
                                     latch.countDown();
                                 });
                     } else {
-                        log.error("[testConnect][连接失败]", ar.cause());
+                        log.error("[testAuth][连接失败]", ar.cause());
                         latch.countDown();
                     }
                 });
@@ -117,7 +117,7 @@ public class IotDirectDeviceMqttProtocolIntegrationTest {
         // 3. 等待测试完成
         boolean completed = latch.await(TIMEOUT_SECONDS, TimeUnit.SECONDS);
         if (!completed) {
-            log.warn("[testConnect][测试超时]");
+            log.warn("[testAuth][测试超时]");
         }
     }
 
