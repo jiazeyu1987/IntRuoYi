@@ -1,19 +1,17 @@
 package cn.iocoder.yudao.module.iot.gateway.protocol.http.handler.upstream;
 
-import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.lang.Assert;
 import cn.hutool.extra.spring.SpringUtil;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.module.iot.core.biz.IotDeviceCommonApi;
 import cn.iocoder.yudao.module.iot.core.biz.dto.IotSubDeviceRegisterFullReqDTO;
 import cn.iocoder.yudao.module.iot.core.topic.auth.IotSubDeviceRegisterReqDTO;
 import cn.iocoder.yudao.module.iot.core.topic.auth.IotSubDeviceRegisterRespDTO;
-import cn.iocoder.yudao.module.iot.gateway.protocol.http.router.IotHttpAbstractHandler;
 import io.vertx.ext.web.RoutingContext;
 import lombok.Data;
 
 import java.util.List;
 
-import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException;
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 
 /**
@@ -46,9 +44,8 @@ public class IotHttpRegisterSubHandler extends IotHttpAbstractHandler {
         String deviceName = context.pathParam("deviceName");
         // 1.2 解析子设备列表
         SubDeviceRegisterRequest request = deserializeRequest(context, SubDeviceRegisterRequest.class);
-        if (CollUtil.isEmpty(request.getParams())) {
-            throw invalidParamException("params 不能为空");
-        }
+        Assert.notNull(request, "请求参数不能为空");
+        Assert.notEmpty(request.getParams(), "params 不能为空");
 
         // 2. 调用子设备动态注册
         IotSubDeviceRegisterFullReqDTO reqDTO = new IotSubDeviceRegisterFullReqDTO()

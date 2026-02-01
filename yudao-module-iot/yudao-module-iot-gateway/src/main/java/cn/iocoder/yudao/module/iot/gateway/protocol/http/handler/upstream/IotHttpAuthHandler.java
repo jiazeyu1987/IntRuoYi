@@ -3,7 +3,6 @@ package cn.iocoder.yudao.module.iot.gateway.protocol.http.handler.upstream;
 import cn.hutool.core.lang.Assert;
 import cn.hutool.core.map.MapUtil;
 import cn.hutool.core.util.BooleanUtil;
-import cn.hutool.core.util.StrUtil;
 import cn.hutool.extra.spring.SpringUtil;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.module.iot.core.biz.IotDeviceCommonApi;
@@ -11,13 +10,11 @@ import cn.iocoder.yudao.module.iot.core.biz.dto.IotDeviceAuthReqDTO;
 import cn.iocoder.yudao.module.iot.core.mq.message.IotDeviceMessage;
 import cn.iocoder.yudao.module.iot.core.topic.IotDeviceIdentity;
 import cn.iocoder.yudao.module.iot.gateway.protocol.http.IotHttpProtocol;
-import cn.iocoder.yudao.module.iot.gateway.protocol.http.router.IotHttpAbstractHandler;
 import cn.iocoder.yudao.module.iot.gateway.service.auth.IotDeviceTokenService;
 import cn.iocoder.yudao.module.iot.gateway.service.device.message.IotDeviceMessageService;
 import io.vertx.ext.web.RoutingContext;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
-import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException;
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 import static cn.iocoder.yudao.module.iot.gateway.enums.ErrorCodeConstants.DEVICE_AUTH_FAIL;
 
@@ -48,23 +45,19 @@ public class IotHttpAuthHandler extends IotHttpAbstractHandler {
     }
 
     @Override
+    @SuppressWarnings("DuplicatedCode")
     public CommonResult<Object> handle0(RoutingContext context) {
         // 1. 解析参数
         IotDeviceAuthReqDTO request = deserializeRequest(context, IotDeviceAuthReqDTO.class);
-        if (StrUtil.isEmpty(request.getClientId())) {
-            throw invalidParamException("clientId 不能为空");
-        }
-        if (StrUtil.isEmpty(request.getUsername())) {
-            throw invalidParamException("username 不能为空");
-        }
-        if (StrUtil.isEmpty(request.getPassword())) {
-            throw invalidParamException("password 不能为空");
-        }
+        Assert.notNull(request, "请求参数不能为空");
+        Assert.notBlank(request.getClientId(), "clientId 不能为空");
+        Assert.notBlank(request.getUsername(), "username 不能为空");
+        Assert.notBlank(request.getPassword(), "password 不能为空");
 
         // 2.1 执行认证
         CommonResult<Boolean> result = deviceApi.authDevice(request);
         result.checkError();
-        if (!BooleanUtil.isTrue(result.getData())) {
+        if (BooleanUtil.isFalse(result.getData())) {
             throw exception(DEVICE_AUTH_FAIL);
         }
         // 2.2 生成 Token

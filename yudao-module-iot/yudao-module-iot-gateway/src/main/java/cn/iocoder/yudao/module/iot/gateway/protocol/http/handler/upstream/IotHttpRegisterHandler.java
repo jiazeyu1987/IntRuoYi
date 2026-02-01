@@ -1,15 +1,13 @@
 package cn.iocoder.yudao.module.iot.gateway.protocol.http.handler.upstream;
 
-import cn.hutool.core.util.StrUtil;
+import cn.hutool.core.lang.Assert;
 import cn.hutool.extra.spring.SpringUtil;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.module.iot.core.biz.IotDeviceCommonApi;
 import cn.iocoder.yudao.module.iot.core.topic.auth.IotDeviceRegisterReqDTO;
 import cn.iocoder.yudao.module.iot.core.topic.auth.IotDeviceRegisterRespDTO;
-import cn.iocoder.yudao.module.iot.gateway.protocol.http.router.IotHttpAbstractHandler;
 import io.vertx.ext.web.RoutingContext;
 
-import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException;
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 
 /**
@@ -34,15 +32,10 @@ public class IotHttpRegisterHandler extends IotHttpAbstractHandler {
     public CommonResult<Object> handle0(RoutingContext context) {
         // 1. 解析参数
         IotDeviceRegisterReqDTO request = deserializeRequest(context, IotDeviceRegisterReqDTO.class);
-        if (StrUtil.isEmpty(request.getProductKey())) {
-            throw invalidParamException("productKey 不能为空");
-        }
-        if (StrUtil.isEmpty(request.getDeviceName())) {
-            throw invalidParamException("deviceName 不能为空");
-        }
-        if (StrUtil.isEmpty(request.getProductSecret())) {
-            throw invalidParamException("productSecret 不能为空");
-        }
+        Assert.notNull(request, "请求参数不能为空");
+        Assert.notBlank(request.getProductKey(), "productKey 不能为空");
+        Assert.notBlank(request.getDeviceName(), "deviceName 不能为空");
+        Assert.notBlank(request.getProductSecret(), "productSecret 不能为空");
 
         // 2. 调用动态注册
         CommonResult<IotDeviceRegisterRespDTO> result = deviceApi.registerDevice(request);
