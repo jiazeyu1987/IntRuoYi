@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.dal.dataobject.md.item;
 
 import cn.iocoder.yudao.framework.mybatis.core.dataobject.BaseDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.unitmeasure.MesMdUnitMeasureDO;
 import com.baomidou.mybatisplus.annotation.KeySequence;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
@@ -41,9 +42,11 @@ public class MesMdItemDO extends BaseDO {
      */
     private String specification;
     /**
-     * 单位编码
+     * 计量单位编号
+     *
+     * 关联 {@link MesMdUnitMeasureDO#getId()}
      */
-    private String unitOfMeasure;
+    private Long unitMeasureId;
     /**
      * 物料分类编号
      *
@@ -83,18 +86,18 @@ public class MesMdItemDO extends BaseDO {
     /**
      * 预留字段1
      */
-    private String attr1;
+    private String attribute1;
     /**
      * 预留字段2
      */
-    private String attr2;
+    private String attribute2;
     /**
      * 预留字段3
      */
-    private Integer attr3;
+    private Integer attribute3;
     /**
      * 预留字段4
      */
-    private Integer attr4;
+    private Integer attribute4;
 
 }
