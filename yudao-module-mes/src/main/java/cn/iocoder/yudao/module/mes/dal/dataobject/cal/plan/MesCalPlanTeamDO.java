@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.dal.dataobject.cal.plan;
 
 import cn.iocoder.yudao.framework.mybatis.core.dataobject.BaseDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.cal.team.MesCalTeamDO;
 import com.baomidou.mybatisplus.annotation.KeySequence;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
@@ -35,7 +36,7 @@ public class MesCalPlanTeamDO extends BaseDO {
     /**
      * 班组编号
      *
-     * TODO @AI：关联 cal_team 表，等 cal_team 迁移后补充
+     * 关联 {@link MesCalTeamDO#getId()}
      */
     private Long teamId;
     /**
