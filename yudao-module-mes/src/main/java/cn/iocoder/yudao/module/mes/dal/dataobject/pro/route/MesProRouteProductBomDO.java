@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.dal.dataobject.pro.route;
 
 import cn.iocoder.yudao.framework.mybatis.core.dataobject.BaseDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import com.baomidou.mybatisplus.annotation.KeySequence;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
@@ -37,7 +38,7 @@ public class MesProRouteProductBomDO extends BaseDO {
     /**
      * 工序编号
      *
-     * 关联 {@link cn.iocoder.yudao.module.mes.dal.dataobject.pro.MesProProcessDO#getId()}
+     * 关联 {@link MesProProcessDO#getId()}
      */
     private Long processId;
     /**
