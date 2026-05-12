@@ -26,9 +26,9 @@ Completed. Assessment only; no production code was changed.
 
 ## Final Verification
 
-- `python C:/Users/BJB110/.codex/skills/change-request-triage/scripts/validate_change_request.py --evidence paichan/20260512-intpp-auto-schedule-migration/change-request.md` -> PASS.
+- `python C:/Users/BJB110/.codex/skills/change-request-triage/scripts/validate_change_request.py --evidence docs/changes/20260512-intpp-auto-schedule-migration.md` -> PASS.
 - Branch landing target: `ruoyi-vue-pro` branch `docs/intpp-auto-schedule-migration`.
-- Storage path: `paichan/20260512-intpp-auto-schedule-migration/`.
+- Storage path restored to `doc/tasks/20260512-intpp-auto-schedule-migration-assessment/` and `docs/changes/20260512-intpp-auto-schedule-migration.md`.
 
 ## Assessment Summary
 
