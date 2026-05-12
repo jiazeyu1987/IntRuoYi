@@ -8,4 +8,4 @@ GREEN: plan draft written -> PASS
 
 GREEN: `git diff --check` on `ruoyi-vue-pro` -> PASS for the new task documents; unrelated branch work remains outside this task scope and was not staged.
 
-GREEN: backend plan relocation -> PASS, the canonical plan document now lives at `pichuli/mes-paperless-batch-processing/backend-development-plan.md` while task-policy evidence remains under `doc/tasks/20260512-mes-paperless-batch-processing-plan/`.
+GREEN: backend plan location restored -> PASS, the backend plan document now lives again at `doc/tasks/20260512-mes-paperless-batch-processing-plan/development-plan.md`.
