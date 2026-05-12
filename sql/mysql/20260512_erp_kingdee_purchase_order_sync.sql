@@ -1,4 +1,4 @@
-CREATE TABLE `erp_kingdee_purchase_order_sync_record` (
+CREATE TABLE IF NOT EXISTS `erp_kingdee_purchase_order_sync_record` (
     `id` bigint NOT NULL AUTO_INCREMENT COMMENT '编号',
     `source_form_id` varchar(64) NOT NULL COMMENT 'Kingdee FormId',
     `source_fid` varchar(64) NOT NULL COMMENT 'Kingdee FID',
@@ -18,4 +18,7 @@ CREATE TABLE `erp_kingdee_purchase_order_sync_record` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='ERP Kingdee K3Cloud 采购订单同步记录';
 
 INSERT INTO `system_menu` (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-VALUES (900001, '同步 Kingdee 采购订单', 'erp:purchase-order:sync-kingdee', 3, 7, 2666, '', '', '', NULL, 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0');
+SELECT 900001, '同步 Kingdee 采购订单', 'erp:purchase-order:sync-kingdee', 3, 7, 2666, '', '', '', NULL, 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
+WHERE NOT EXISTS (
+    SELECT 1 FROM `system_menu` WHERE `permission` = 'erp:purchase-order:sync-kingdee'
+);
