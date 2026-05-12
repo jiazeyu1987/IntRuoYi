@@ -26,8 +26,9 @@ Completed. Assessment only; no production code was changed.
 
 ## Final Verification
 
-- `python C:/Users/BJB110/.codex/skills/change-request-triage/scripts/validate_change_request.py --evidence docs/changes/20260512-intpp-auto-schedule-migration.md` -> PASS.
-- Branch landing target: `ruoyi-vue-pro` branch `docs/intpp-auto-schedule-migration`. The original root-level assessment documents remain outside a Git repository; this branch copy is the tracked documentation record.
+- `python C:/Users/BJB110/.codex/skills/change-request-triage/scripts/validate_change_request.py --evidence paichan/20260512-intpp-auto-schedule-migration/change-request.md` -> PASS.
+- Branch landing target: `ruoyi-vue-pro` branch `docs/intpp-auto-schedule-migration`.
+- Storage path: `paichan/20260512-intpp-auto-schedule-migration/`.
 
 ## Assessment Summary
 
@@ -95,7 +96,7 @@ When maximizing reuse of IntRuoyi, do not copy IntPP production-order, BOM, stoc
 - Conflict detection and validation for duplicate/overlapping capacity usage, missing route, missing capacity, missing BOM/material, invalid calendar, and quantity over-scheduling.
 - API layer for generate-and-apply current schedule, optional in-memory preview response, replan, and view shortages/conflicts. No persisted version-detail, publish/load version, or snapshot APIs.
 - Frontend integration on the current scheduling page for auto-generate/apply, capacity mode, optional non-persisted preview, replan, shortage/conflict display, and Gantt dependency links.
-- Backfill/update logic for work order `quantityScheduled` after publish, update, delete, and replan.
+- Backfill/update logic for work order `quantityScheduled` after generate/apply, update, delete, and replan.
 - Backend unit/API tests and frontend Playwright E2E tests using real data.
 
 ### Explicitly Out Of Scope Under Latest User Direction
