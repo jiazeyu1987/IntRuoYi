@@ -11,6 +11,9 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import org.springframework.stereotype.Component;
+
+@Component
 public class IntGyRouteMarkdownParser {
 
     private static final Pattern ROUTE_HEADING_PATTERN = Pattern.compile("^##\\s+\\d+\\.\\s+(.+?)\\s*$");
@@ -28,7 +31,14 @@ public class IntGyRouteMarkdownParser {
         }
     }
 
+    public ParseResult parse(String markdown) {
+        return parseMarkdown(markdown);
+    }
+
     private ParseResult parseMarkdown(String markdown) {
+        if (markdown == null) {
+            throw new IllegalArgumentException("Markdown content cannot be null");
+        }
         List<String> lines = markdown.lines().toList();
         List<Route> routes = new ArrayList<>();
         for (int index = 0; index < lines.size(); index++) {
@@ -107,11 +117,12 @@ public class IntGyRouteMarkdownParser {
                 if (rowCells.isEmpty() || isSeparatorRow(rowCells)) {
                     continue;
                 }
+                String finalProcessText = readRequiredCell(routeCode, "isFinalProcess", rowCells, headerIndex);
                 steps.add(new Step(
                         parseInteger(routeCode, "sequenceNo", rowCells, headerIndex),
                         readRequiredCell(routeCode, "processCode", rowCells, headerIndex),
                         readRequiredCell(routeCode, "processNameCn", rowCells, headerIndex),
-                        "1".equals(readRequiredCell(routeCode, "isFinalProcess", rowCells, headerIndex))));
+                        parseFinalProcess(routeCode, finalProcessText)));
             }
             if (steps.isEmpty()) {
                 throw new IllegalArgumentException("Missing steps rows for route " + routeCode);
@@ -136,6 +147,16 @@ public class IntGyRouteMarkdownParser {
         } catch (NumberFormatException ex) {
             throw new IllegalArgumentException("Invalid " + columnName + " for route " + routeCode + ": " + value, ex);
         }
+    }
+
+    private boolean parseFinalProcess(String routeCode, String value) {
+        if ("1".equals(value)) {
+            return true;
+        }
+        if ("0".equals(value)) {
+            return false;
+        }
+        throw new IllegalArgumentException("Invalid isFinalProcess for route " + routeCode + ": " + value);
     }
 
     private String readRequiredCell(String routeCode, String columnName, List<String> rowCells, Map<String, Integer> headerIndex) {

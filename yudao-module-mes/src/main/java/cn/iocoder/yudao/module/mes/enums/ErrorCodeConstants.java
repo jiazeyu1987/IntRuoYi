@@ -255,6 +255,18 @@ public interface ErrorCodeConstants {
     // ========== MES 生产管理-工艺路线产品BOM（1-040-501-300） ==========
     ErrorCode PRO_ROUTE_PRODUCT_BOM_NOT_EXISTS = new ErrorCode(1_040_501_300, "工艺路线产品 BOM 不存在");
     ErrorCode PRO_ROUTE_PRODUCT_BOM_DUPLICATE = new ErrorCode(1_040_501_301, "当前 BOM 物料在此工序已经配置过");
+    // ========== MES 生产管理-工艺路线导入（1-040-501-400） ==========
+    ErrorCode PRO_ROUTE_IMPORT_FILE_EMPTY = new ErrorCode(1_040_501_400, "工艺路线导入文件不能为空");
+    ErrorCode PRO_ROUTE_IMPORT_INVALID_MARKDOWN = new ErrorCode(1_040_501_401, "工艺路线导入文件格式不正确：{}");
+    ErrorCode PRO_ROUTE_IMPORT_ROUTE_DUPLICATE = new ErrorCode(1_040_501_402, "导入文件中工艺路线编码重复：{}");
+    ErrorCode PRO_ROUTE_IMPORT_ROUTE_EXISTS = new ErrorCode(1_040_501_403, "工艺路线编码已存在：{}");
+    ErrorCode PRO_ROUTE_IMPORT_ROUTE_NO_STEP = new ErrorCode(1_040_501_404, "导入路线没有工序：{}");
+    ErrorCode PRO_ROUTE_IMPORT_SEQUENCE_DUPLICATE = new ErrorCode(1_040_501_405, "导入路线 {} 的工序序号重复：{}");
+    ErrorCode PRO_ROUTE_IMPORT_FINAL_PROCESS_INVALID = new ErrorCode(1_040_501_406, "导入路线必须且只能有一个最终工序：{}");
+    ErrorCode PRO_ROUTE_IMPORT_PROCESS_CONFLICT = new ErrorCode(1_040_501_407, "工序编码 {} 的名称不一致，本地：{}，导入：{}");
+    ErrorCode PRO_ROUTE_IMPORT_PROCESS_NAME_EXISTS = new ErrorCode(1_040_501_408, "工序名称 {} 已存在但编码不一致");
+    ErrorCode PRO_ROUTE_IMPORT_CHECK_PROCESS_INVALID = new ErrorCode(1_040_501_409, "检验工序映射无效：{}");
+    ErrorCode PRO_ROUTE_IMPORT_PROCESS_STATUS_INVALID = new ErrorCode(1_040_501_410, "导入工序状态不正确：{}");
 
     // ========== MES 生产管理-生产工单（1-040-502-000） ==========
     ErrorCode PRO_WORK_ORDER_NOT_EXISTS = new ErrorCode(1_040_502_000, "生产工单不存在");
