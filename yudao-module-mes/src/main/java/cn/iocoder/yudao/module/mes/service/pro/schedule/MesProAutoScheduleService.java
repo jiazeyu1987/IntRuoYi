@@ -1,0 +1,19 @@
+package cn.iocoder.yudao.module.mes.service.pro.schedule;
+
+import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.*;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.task.vo.GanttLinkRespVO;
+import jakarta.validation.Valid;
+
+import java.util.List;
+
+public interface MesProAutoScheduleService {
+
+    MesProAutoSchedulePreviewRespVO preview(@Valid MesProAutoSchedulePreviewReqVO reqVO);
+
+    MesProAutoScheduleApplyRespVO apply(@Valid MesProAutoSchedulePreviewReqVO reqVO);
+
+    List<MesProAutoScheduleIssueRespVO> getIssues(MesProAutoScheduleIssueQueryReqVO reqVO);
+
+    List<GanttLinkRespVO> getDependencies(List<Long> workOrderIds, List<Long> taskIds);
+
+}

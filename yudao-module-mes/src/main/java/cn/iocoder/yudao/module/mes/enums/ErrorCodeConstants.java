@@ -90,6 +90,7 @@ public interface ErrorCodeConstants {
     ErrorCode MD_WORKSTATION_CODE_DUPLICATE = new ErrorCode(1_040_106_001, "工作站编码已存在");
     ErrorCode MD_WORKSTATION_NAME_DUPLICATE = new ErrorCode(1_040_106_002, "工作站名称已存在");
     ErrorCode MD_WORKSTATION_IS_DISABLE = new ErrorCode(1_040_106_003, "工作站已禁用");
+    ErrorCode MD_WORKSTATION_PRODUCTION_LINE_MISMATCH = new ErrorCode(1_040_106_004, "工作站所属车间与产线不一致");
     // ========== MES 基础数据-设备资源（1-040-106-100） ==========
     ErrorCode MD_WORKSTATION_MACHINE_NOT_EXISTS = new ErrorCode(1_040_106_100, "设备资源记录不存在");
     ErrorCode MD_WORKSTATION_MACHINE_EXISTS = new ErrorCode(1_040_106_101, "该设备已分配至工作站：{}");
@@ -122,6 +123,12 @@ public interface ErrorCodeConstants {
     ErrorCode AUTO_CODE_GENERATE_FAILED = new ErrorCode(1_040_110_004, "编码生成失败");
     ErrorCode AUTO_CODE_PART_SERIAL_NUMBER_DUPLICATE = new ErrorCode(1_040_110_005, "流水号分段只能存在一个");
 
+    // ========== MES 基础数据-产线（1-040-111-000） ==========
+    ErrorCode MD_PRODUCTION_LINE_NOT_EXISTS = new ErrorCode(1_040_111_000, "产线不存在");
+    ErrorCode MD_PRODUCTION_LINE_CODE_DUPLICATE = new ErrorCode(1_040_111_001, "产线编码已存在");
+    ErrorCode MD_PRODUCTION_LINE_NAME_DUPLICATE = new ErrorCode(1_040_111_002, "产线名称已存在");
+    ErrorCode MD_PRODUCTION_LINE_IS_DISABLE = new ErrorCode(1_040_111_003, "产线已禁用");
+
     // ========== MES 日历排班-计划班次（1-040-200-000） ==========
     ErrorCode CAL_PLAN_SHIFT_NOT_EXISTS = new ErrorCode(1_040_200_000, "计划班次不存在");
     ErrorCode CAL_PLAN_SHIFT_COUNT_EXCEED = new ErrorCode(1_040_200_001, "班次数量已达到轮班方式的上限");
@@ -149,6 +156,19 @@ public interface ErrorCodeConstants {
 
     // ========== MES 日历排班-假期设置（1-040-203-000） ==========
     ErrorCode CAL_HOLIDAY_NOT_EXISTS = new ErrorCode(1_040_203_000, "假期设置不存在");
+
+    // ========== MES 自动排产（1-040-250-000） ==========
+    ErrorCode PRO_AUTO_SCHEDULE_SCOPE_EMPTY = new ErrorCode(1_040_250_000, "排产范围不能为空");
+    ErrorCode PRO_AUTO_SCHEDULE_ROUTE_REQUIRED = new ErrorCode(1_040_250_001, "工单缺少工艺路线配置");
+    ErrorCode PRO_AUTO_SCHEDULE_ROUTE_PROCESS_REQUIRED = new ErrorCode(1_040_250_002, "工艺路线缺少工序配置");
+    ErrorCode PRO_AUTO_SCHEDULE_WORKSTATION_REQUIRED = new ErrorCode(1_040_250_003, "工序缺少可用工作站");
+    ErrorCode PRO_AUTO_SCHEDULE_PRODUCTION_LINE_REQUIRED = new ErrorCode(1_040_250_004, "工作站未绑定产线");
+    ErrorCode PRO_AUTO_SCHEDULE_CALENDAR_REQUIRED = new ErrorCode(1_040_250_005, "产线缺少排班计划");
+    ErrorCode PRO_AUTO_SCHEDULE_CAPACITY_REQUIRED = new ErrorCode(1_040_250_006, "产线班次产能缺失");
+    ErrorCode PRO_AUTO_SCHEDULE_ACTUAL_CAPACITY_REQUIRED = new ErrorCode(1_040_250_007, "产线实际产能缺失");
+    ErrorCode PRO_AUTO_SCHEDULE_BOM_REQUIRED = new ErrorCode(1_040_250_008, "工单缺少BOM配置");
+    ErrorCode PRO_AUTO_SCHEDULE_MATERIAL_SHORTAGE_BLOCKED = new ErrorCode(1_040_250_009, "物料缺料，无法执行自动排产");
+    ErrorCode PRO_AUTO_SCHEDULE_PROTECTED_TASK_CONFLICT = new ErrorCode(1_040_250_010, "受保护任务冲突，无法拼接现有工序链");
 
     // ========== MES 设备管理-设备类型（1-040-300-000） ==========
     ErrorCode DV_MACHINERY_TYPE_NOT_EXISTS = new ErrorCode(1_040_300_000, "设备类型不存在");

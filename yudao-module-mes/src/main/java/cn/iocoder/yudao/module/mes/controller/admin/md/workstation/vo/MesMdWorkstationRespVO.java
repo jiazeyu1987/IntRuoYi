@@ -43,6 +43,13 @@ public class MesMdWorkstationRespVO {
     @ExcelProperty("工序名称")
     private String processName;
 
+    @Schema(description = "产线编号", example = "1")
+    private Long productionLineId;
+
+    @Schema(description = "产线名称", example = "一号产线")
+    @ExcelProperty("产线名称")
+    private String productionLineName;
+
     @Schema(description = "线边库编号", example = "1")
     private Long warehouseId;
 

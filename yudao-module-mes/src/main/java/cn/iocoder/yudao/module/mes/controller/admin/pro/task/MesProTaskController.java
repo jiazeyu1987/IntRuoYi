@@ -16,15 +16,19 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.task.vo.MesProTaskSaveRe
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderPageReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.client.MesMdClientDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdProductionLineDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.unitmeasure.MesMdUnitMeasureDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProTaskScheduleExtDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProTaskScheduleExtMapper;
 import cn.iocoder.yudao.module.mes.enums.MesBizTypeConstants;
 import cn.iocoder.yudao.module.mes.service.md.client.MesMdClientService;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
 import cn.iocoder.yudao.module.mes.service.md.unitmeasure.MesMdUnitMeasureService;
+import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdProductionLineService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationService;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.task.MesProTaskService;
@@ -65,6 +69,8 @@ public class MesProTaskController {
     @Resource
     private MesMdWorkstationService workstationService;
     @Resource
+    private MesMdProductionLineService productionLineService;
+    @Resource
     private MesProProcessService processService;
     @Resource
     private MesMdItemService itemService;
@@ -74,6 +80,8 @@ public class MesProTaskController {
     private MesMdUnitMeasureService unitMeasureService;
     @Resource
     private MesProRouteProcessService routeProcessService;
+    @Resource
+    private MesProTaskScheduleExtMapper taskScheduleExtMapper;
 
     @PostMapping("/create")
     @Operation(summary = "创建生产任务")
@@ -143,8 +151,13 @@ public class MesProTaskController {
                 convertSet(itemMap.values(), MesMdItemDO::getUnitMeasureId));
         Map<Long, MesMdWorkstationDO> workstationMap = workstationService.getWorkstationMap(
                 convertSet(allTasks, MesProTaskDO::getWorkstationId));
+        Map<Long, MesMdProductionLineDO> lineMap = productionLineService.getProductionLineMap(
+                convertSet(workstationMap.values(), MesMdWorkstationDO::getProductionLineId));
         Map<Long, MesProProcessDO> processMap = processService.getProcessMap(
                 convertSet(allTasks, MesProTaskDO::getProcessId));
+        Map<Long, MesProTaskScheduleExtDO> taskExtMap = convertMap(
+                taskScheduleExtMapper.selectListByTaskIds(convertSet(allTasks, MesProTaskDO::getId)),
+                MesProTaskScheduleExtDO::getTaskId);
         // 2.2 组装甘特图数据
         List<GanttDataRespVO> ganttData = new java.util.ArrayList<>();
         for (MesProWorkOrderDO workOrder : workOrders) {
@@ -169,8 +182,10 @@ public class MesProTaskController {
             List<MesProTaskDO> woTasks = taskMap.getOrDefault(workOrder.getId(), Collections.emptyList());
             for (MesProTaskDO task : woTasks) {
                 MesMdWorkstationDO ws = workstationMap.get(task.getWorkstationId());
+                MesMdProductionLineDO line = ws != null ? lineMap.get(ws.getProductionLineId()) : null;
                 MesProProcessDO proc = processMap.get(task.getProcessId());
                 MesMdItemDO taskItem = itemMap.get(task.getItemId());
+                MesProTaskScheduleExtDO taskExt = taskExtMap.get(task.getId());
                 GanttDataRespVO tData = new GanttDataRespVO()
                         .setId(MesBizTypeConstants.PRO_TASK + "_" + task.getId())
                         .setOriginalId(task.getId())
@@ -178,9 +193,13 @@ public class MesProTaskController {
                         .setText(buildGanttText(taskItem, task.getQuantity(), unitMap))
                         .setParent(MesBizTypeConstants.PRO_WORKORDER + "_" + workOrder.getId())
                         .setWorkstation(ws != null ? ws.getName() : null)
+                        .setLine(line != null ? line.getName() : null)
                         .setProcess(proc != null ? proc.getName() : null)
                         .setColor(task.getColorCode())
                         .setQuantity(task.getQuantity())
+                        .setScheduleSource(taskExt != null ? taskExt.getScheduleSource() : "MANUAL")
+                        .setLocked(taskExt != null ? taskExt.getLocked() : Boolean.FALSE)
+                        .setRiskStatus(taskExt != null ? taskExt.getRiskStatus() : "NONE")
                         .setStartDate(task.getStartTime()).setEndDate(task.getEndTime())
                         .setDuration(task.getDuration() != null ? task.getDuration().longValue() : null)
                         .setProgress(calcProgress(task.getProducedQuantity(), task.getQuantity()));

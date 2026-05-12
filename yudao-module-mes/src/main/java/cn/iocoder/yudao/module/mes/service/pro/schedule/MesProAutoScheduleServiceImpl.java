@@ -1,0 +1,1236 @@
+package cn.iocoder.yudao.module.mes.service.pro.schedule;
+
+import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.util.ObjUtil;
+import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.*;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.task.vo.GanttDataRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.task.vo.GanttLinkRespVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.cal.holiday.MesCalHolidayDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.cal.plan.MesCalPlanDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.cal.plan.MesCalPlanShiftDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdProductionLineDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.*;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderBomDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.wm.materialstock.MesWmMaterialStockDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.*;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderBomMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.wm.materialstock.MesWmMaterialStockMapper;
+import cn.iocoder.yudao.module.mes.enums.MesBizTypeConstants;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProTaskStatusEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesTimeUnitTypeEnum;
+import cn.iocoder.yudao.module.mes.service.cal.holiday.MesCalHolidayService;
+import cn.iocoder.yudao.module.mes.service.cal.plan.MesCalPlanService;
+import cn.iocoder.yudao.module.mes.service.cal.plan.MesCalPlanShiftService;
+import cn.iocoder.yudao.module.mes.service.md.autocode.MesMdAutoCodeRecordService;
+import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
+import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdProductionLineService;
+import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProductService;
+import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
+import jakarta.annotation.Resource;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.validation.annotation.Validated;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.util.*;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.Collectors;
+
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.*;
+
+@Service
+@Validated
+public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService {
+
+    private static final String CAPACITY_MODE_PLANNED = "PLANNED";
+    private static final String CAPACITY_MODE_ACTUAL = "ACTUAL";
+    private static final String ISSUE_TYPE_ROUTE = "ROUTE";
+    private static final String ISSUE_TYPE_ROUTE_PROCESS = "ROUTE_PROCESS";
+    private static final String ISSUE_TYPE_BOM = "BOM";
+    private static final String ISSUE_TYPE_MATERIAL = "MATERIAL";
+    private static final String ISSUE_TYPE_WORKSTATION = "WORKSTATION";
+    private static final String ISSUE_TYPE_LINE = "LINE";
+    private static final String ISSUE_TYPE_CALENDAR = "CALENDAR";
+    private static final String ISSUE_TYPE_CAPACITY = "CAPACITY";
+    private static final String ISSUE_TYPE_PROTECTED = "PROTECTED_TASK";
+    private static final String ISSUE_SEVERITY_BLOCKING = "BLOCKING";
+    private static final String SCHEDULE_SOURCE_AUTO = "AUTO";
+    private static final String SCHEDULE_SOURCE_MANUAL = "MANUAL";
+    private static final String RISK_STATUS_NONE = "NONE";
+    private static final String RISK_STATUS_BLOCKED = "BLOCKED";
+    private static final String DEPENDENCY_TYPE_FS = "0";
+
+    @Resource
+    private MesProWorkOrderService workOrderService;
+    @Resource
+    private MesProWorkOrderMapper workOrderMapper;
+    @Resource
+    private MesProWorkOrderBomMapper workOrderBomMapper;
+    @Resource
+    private MesProTaskMapper taskMapper;
+    @Resource
+    private MesMdWorkstationMapper workstationMapper;
+    @Resource
+    private MesWmMaterialStockMapper materialStockMapper;
+    @Resource
+    private MesProRouteProductService routeProductService;
+    @Resource
+    private MesProRouteProcessService routeProcessService;
+    @Resource
+    private MesMdProductionLineService productionLineService;
+    @Resource
+    private MesCalPlanService planService;
+    @Resource
+    private MesCalPlanShiftService planShiftService;
+    @Resource
+    private MesCalHolidayService holidayService;
+    @Resource
+    private MesMdItemService itemService;
+    @Resource
+    private MesProProcessService processService;
+    @Resource
+    private MesMdAutoCodeRecordService autoCodeRecordService;
+    @Resource
+    private MesProCapacityPlanMapper capacityPlanMapper;
+    @Resource
+    private MesProCapacityActualMapper capacityActualMapper;
+    @Resource
+    private MesProTaskScheduleExtMapper taskScheduleExtMapper;
+    @Resource
+    private MesProTaskDependencyMapper taskDependencyMapper;
+    @Resource
+    private MesProScheduleIssueMapper scheduleIssueMapper;
+
+    @Override
+    public MesProAutoSchedulePreviewRespVO preview(MesProAutoSchedulePreviewReqVO reqVO) {
+        ScheduleComputation computation = computeSchedule(reqVO);
+        return buildPreviewResp(computation);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public MesProAutoScheduleApplyRespVO apply(MesProAutoSchedulePreviewReqVO reqVO) {
+        workOrderMapper.selectListByIdsForUpdate(reqVO.getWorkOrderIds());
+        ScheduleComputation computation = computeSchedule(reqVO);
+        if (hasBlockingIssues(computation.issues)) {
+            throwBlockingIssue(reqVO.getCapacityMode(), computation.issues);
+        }
+
+        List<Long> existingScopeTaskIds = computation.scopeTasks.stream().map(MesProTaskDO::getId).toList();
+        List<Long> deleteTaskIds = computation.replaceableScopeTasks.stream().map(MesProTaskDO::getId).toList();
+        if (CollUtil.isNotEmpty(deleteTaskIds)) {
+            taskDependencyMapper.deleteByTaskIds(existingScopeTaskIds);
+            scheduleIssueMapper.deleteByTaskIds(deleteTaskIds);
+            taskScheduleExtMapper.deleteByTaskIds(deleteTaskIds);
+            for (Long taskId : deleteTaskIds) {
+                taskMapper.deleteById(taskId);
+            }
+        } else {
+            taskDependencyMapper.deleteByTaskIds(existingScopeTaskIds);
+        }
+        scheduleIssueMapper.deleteByWorkOrderIds(reqVO.getWorkOrderIds());
+
+        String requestId = UUID.randomUUID().toString();
+        List<Long> createdTaskIds = new ArrayList<>();
+        Map<String, Long> finalTaskIdsByWorkOrderProcess = new HashMap<>();
+        for (MesProTaskDO preservedTask : computation.preservedTasks) {
+            finalTaskIdsByWorkOrderProcess.put(taskKey(preservedTask.getWorkOrderId(), preservedTask.getProcessId()), preservedTask.getId());
+        }
+
+        for (PlannedTask plan : computation.generatedTasks) {
+            MesProTaskDO task = MesProTaskDO.builder()
+                    .code(autoCodeRecordService.generateAutoCode("PRO_TASK_CODE"))
+                    .name(buildTaskName(computation.itemMap.get(plan.itemId), plan.quantity))
+                    .workOrderId(plan.workOrderId)
+                    .workstationId(plan.workstationId)
+                    .routeId(plan.routeId)
+                    .processId(plan.processId)
+                    .itemId(plan.itemId)
+                    .quantity(plan.quantity)
+                    .producedQuantity(BigDecimal.ZERO)
+                    .qualifyQuantity(BigDecimal.ZERO)
+                    .unqualifyQuantity(BigDecimal.ZERO)
+                    .changedQuantity(BigDecimal.ZERO)
+                    .clientId(plan.clientId)
+                    .startTime(plan.startTime)
+                    .duration(plan.durationBlocks)
+                    .endTime(plan.endTime)
+                    .colorCode(plan.colorCode)
+                    .status(MesProTaskStatusEnum.PREPARE.getStatus())
+                    .remark("AUTO")
+                    .build();
+            taskMapper.insert(task);
+            createdTaskIds.add(task.getId());
+            finalTaskIdsByWorkOrderProcess.put(taskKey(plan.workOrderId, plan.processId), task.getId());
+
+            MesProTaskScheduleExtDO ext = MesProTaskScheduleExtDO.builder()
+                    .taskId(task.getId())
+                    .scheduleSource(SCHEDULE_SOURCE_AUTO)
+                    .locked(Boolean.FALSE)
+                    .generatedRequestId(requestId)
+                    .riskStatus(RISK_STATUS_NONE)
+                    .remark("AUTO")
+                    .build();
+            taskScheduleExtMapper.insert(ext);
+        }
+
+        List<MesProTaskDependencyDO> dependencies = new ArrayList<>();
+        for (LinkPlan linkPlan : computation.linkPlans) {
+            Long sourceTaskId = finalTaskIdsByWorkOrderProcess.get(taskKey(linkPlan.workOrderId, linkPlan.sourceProcessId));
+            Long targetTaskId = finalTaskIdsByWorkOrderProcess.get(taskKey(linkPlan.workOrderId, linkPlan.targetProcessId));
+            if (sourceTaskId == null || targetTaskId == null) {
+                continue;
+            }
+            dependencies.add(MesProTaskDependencyDO.builder()
+                    .sourceTaskId(sourceTaskId)
+                    .targetTaskId(targetTaskId)
+                    .sourceProcessId(linkPlan.sourceProcessId)
+                    .targetProcessId(linkPlan.targetProcessId)
+                    .dependencyType(DEPENDENCY_TYPE_FS)
+                    .enabled(Boolean.TRUE)
+                    .build());
+        }
+        if (CollUtil.isNotEmpty(dependencies)) {
+            taskDependencyMapper.insertBatch(dependencies);
+        }
+
+        if (CollUtil.isNotEmpty(computation.issues)) {
+            scheduleIssueMapper.insertBatch(computation.issues.stream()
+                    .map(issue -> issue.toDO(null))
+                    .toList());
+        }
+
+        syncQuantityScheduled(reqVO.getWorkOrderIds());
+
+        MesProAutoScheduleApplyRespVO respVO = new MesProAutoScheduleApplyRespVO();
+        respVO.setApplied(Boolean.TRUE);
+        respVO.setSummary(buildSummary(computation));
+        respVO.setCreatedTaskIds(createdTaskIds);
+        respVO.setDeletedTaskIds(deleteTaskIds);
+        respVO.setPreservedTaskIds(computation.preservedTasks.stream().map(MesProTaskDO::getId).toList());
+        respVO.setIssues(Collections.emptyList());
+        return respVO;
+    }
+
+    @Override
+    public List<MesProAutoScheduleIssueRespVO> getIssues(MesProAutoScheduleIssueQueryReqVO reqVO) {
+        List<MesProScheduleIssueDO> issues = scheduleIssueMapper.selectList(
+                reqVO.getWorkOrderId(), reqVO.getTaskId(), reqVO.getIssueType(), reqVO.getSeverity());
+        return buildIssueRespList(issues);
+    }
+
+    @Override
+    public List<GanttLinkRespVO> getDependencies(List<Long> workOrderIds, List<Long> taskIds) {
+        Set<Long> resolvedTaskIds = new LinkedHashSet<>();
+        if (CollUtil.isNotEmpty(taskIds)) {
+            resolvedTaskIds.addAll(taskIds);
+        }
+        if (CollUtil.isNotEmpty(workOrderIds)) {
+            resolvedTaskIds.addAll(taskMapper.selectListByWorkOrderIds(workOrderIds).stream()
+                    .map(MesProTaskDO::getId)
+                    .toList());
+        }
+        if (resolvedTaskIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return taskDependencyMapper.selectListByTaskIds(resolvedTaskIds).stream()
+                .map(this::toGanttLink)
+                .toList();
+    }
+
+    private ScheduleComputation computeSchedule(MesProAutoSchedulePreviewReqVO reqVO) {
+        if (CollUtil.isEmpty(reqVO.getWorkOrderIds())) {
+            throw exception(PRO_AUTO_SCHEDULE_SCOPE_EMPTY);
+        }
+
+        ScheduleComputation computation = new ScheduleComputation();
+        computation.capacityMode = normalizeCapacityMode(reqVO.getCapacityMode());
+        computation.requestStartTime = reqVO.getStartTime();
+        computation.preserveManualLockedTasks = ObjUtil.defaultIfNull(reqVO.getPreserveManualLockedTasks(), Boolean.TRUE);
+
+        computation.workOrders = workOrderService.getWorkOrderList(reqVO.getWorkOrderIds());
+        if (CollUtil.isEmpty(computation.workOrders)) {
+            throw exception(PRO_AUTO_SCHEDULE_SCOPE_EMPTY);
+        }
+        computation.workOrderMap = computation.workOrders.stream()
+                .collect(Collectors.toMap(MesProWorkOrderDO::getId, workOrder -> workOrder));
+
+        collectRouteContexts(computation);
+        collectMasterData(computation);
+        collectExistingTasks(computation);
+        validateMaterialAvailability(computation);
+
+        if (!hasBlockingIssues(computation.issues)) {
+            scheduleTasks(computation);
+        }
+
+        computation.previewTasks = buildPreviewTasks(computation);
+        computation.previewLinks = buildPreviewLinks(computation);
+        return computation;
+    }
+
+    private void collectRouteContexts(ScheduleComputation computation) {
+        Set<Long> routeIds = new LinkedHashSet<>();
+        for (MesProWorkOrderDO workOrder : computation.workOrders) {
+            MesProRouteProductDO routeProduct = routeProductService.getRouteProductByItemId(workOrder.getProductId());
+            if (routeProduct == null) {
+                computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_ROUTE, workOrder.getId(), null, null, null,
+                        "工单未配置工艺路线"));
+                continue;
+            }
+            List<MesProRouteProcessDO> routeProcesses = routeProcessService.getRouteProcessListByRouteId(routeProduct.getRouteId())
+                    .stream()
+                    .sorted(Comparator.comparing(MesProRouteProcessDO::getSort))
+                    .toList();
+            if (CollUtil.isEmpty(routeProcesses)) {
+                computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_ROUTE_PROCESS, workOrder.getId(), null, null, null,
+                        "工艺路线未配置工序"));
+                continue;
+            }
+            computation.routeProductByWorkOrderId.put(workOrder.getId(), routeProduct);
+            computation.routeProcessesByWorkOrderId.put(workOrder.getId(), routeProcesses);
+            routeIds.add(routeProduct.getRouteId());
+        }
+    }
+
+    private void collectMasterData(ScheduleComputation computation) {
+        Set<Long> processIds = computation.routeProcessesByWorkOrderId.values().stream()
+                .flatMap(Collection::stream)
+                .map(MesProRouteProcessDO::getProcessId)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+
+        List<MesMdWorkstationDO> workstations = workstationMapper.selectListByProcessIds(
+                processIds, CommonStatusEnum.ENABLE.getStatus());
+        computation.workstationMap = workstations.stream()
+                .collect(Collectors.toMap(MesMdWorkstationDO::getId, workstation -> workstation));
+        computation.workstationsByProcessId = workstations.stream()
+                .collect(Collectors.groupingBy(MesMdWorkstationDO::getProcessId, LinkedHashMap::new, Collectors.toList()));
+
+        Set<Long> lineIds = workstations.stream()
+                .map(MesMdWorkstationDO::getProductionLineId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        computation.lineMap = productionLineService.getProductionLineMap(lineIds);
+        computation.itemMap = itemService.getItemMap(computation.workOrders.stream()
+                .map(MesProWorkOrderDO::getProductId)
+                .collect(Collectors.toCollection(LinkedHashSet::new)));
+
+        Set<Long> planIds = computation.lineMap.values().stream()
+                .map(MesMdProductionLineDO::getCalendarPlanId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        computation.planMap = planService.getPlanMap(planIds);
+        computation.shiftListByPlanId = new HashMap<>();
+        for (Long planId : planIds) {
+            computation.shiftListByPlanId.put(planId, planShiftService.getPlanShiftListByPlanId(planId));
+        }
+
+        Set<Long> itemIds = new LinkedHashSet<>();
+        List<MesProWorkOrderBomDO> bomList = workOrderBomMapper.selectListByWorkOrderIds(computation.workOrderMap.keySet());
+        computation.bomByWorkOrderId = bomList.stream()
+                .collect(Collectors.groupingBy(MesProWorkOrderBomDO::getWorkOrderId, LinkedHashMap::new, Collectors.toList()));
+        bomList.forEach(bom -> itemIds.add(bom.getItemId()));
+        if (!itemIds.isEmpty()) {
+            computation.itemMap.putAll(itemService.getItemMap(itemIds));
+        }
+        computation.processMap = processService.getProcessMap(processIds);
+
+        List<MesWmMaterialStockDO> stockList = materialStockMapper.selectListByItemIds(itemIds);
+        computation.availableStockByItemId = stockList.stream()
+                .collect(Collectors.groupingBy(MesWmMaterialStockDO::getItemId,
+                        LinkedHashMap::new,
+                        Collectors.reducing(BigDecimal.ZERO, MesWmMaterialStockDO::getQuantity, BigDecimal::add)));
+
+        List<MesProCapacityPlanDO> capacityPlanList = capacityPlanMapper.selectListByLineIdsAndDate(lineIds, reqDateStart(computation.requestStartTime));
+        List<MesProCapacityActualDO> capacityActualList = capacityActualMapper.selectListByLineIdsAndDate(lineIds, reqDateStart(computation.requestStartTime));
+        computation.shiftMap = new HashMap<>();
+        for (List<MesCalPlanShiftDO> shiftList : computation.shiftListByPlanId.values()) {
+            for (MesCalPlanShiftDO shift : shiftList) {
+                computation.shiftMap.put(shift.getId(), shift);
+            }
+        }
+        computation.shiftWindowsByLineId = buildShiftWindows(computation, capacityPlanList, capacityActualList);
+    }
+
+    private void collectExistingTasks(ScheduleComputation computation) {
+        computation.scopeTasks = taskMapper.selectListByWorkOrderIds(computation.workOrderMap.keySet());
+        Map<Long, MesProTaskScheduleExtDO> extMap = taskScheduleExtMapper.selectListByTaskIds(
+                computation.scopeTasks.stream().map(MesProTaskDO::getId).toList()).stream()
+                .collect(Collectors.toMap(MesProTaskScheduleExtDO::getTaskId, ext -> ext));
+        Map<String, List<MesProTaskDO>> tasksByWorkOrderProcess = computation.scopeTasks.stream()
+                .collect(Collectors.groupingBy(task -> taskKey(task.getWorkOrderId(), task.getProcessId()),
+                        LinkedHashMap::new, Collectors.toList()));
+
+        for (Map.Entry<String, List<MesProTaskDO>> entry : tasksByWorkOrderProcess.entrySet()) {
+            List<MesProTaskDO> tasks = entry.getValue().stream()
+                    .sorted(Comparator.comparing(MesProTaskDO::getUpdateTime, Comparator.nullsLast(LocalDateTime::compareTo))
+                            .thenComparing(MesProTaskDO::getId, Comparator.nullsLast(Long::compareTo))
+                            .reversed())
+                    .toList();
+            List<MesProTaskDO> protectedTasks = new ArrayList<>();
+            for (MesProTaskDO task : tasks) {
+                MesProTaskScheduleExtDO ext = extMap.get(task.getId());
+                boolean isProtected = MesProTaskStatusEnum.isEndStatus(task.getStatus())
+                        || (ext != null && Boolean.TRUE.equals(ext.getLocked()))
+                        || (computation.preserveManualLockedTasks
+                        && (ext == null || ObjUtil.notEqual(SCHEDULE_SOURCE_AUTO, ext.getScheduleSource())));
+                if (isProtected) {
+                    protectedTasks.add(task);
+                } else {
+                    computation.replaceableScopeTasks.add(task);
+                }
+            }
+
+            if (protectedTasks.size() <= 1) {
+                for (MesProTaskDO protectedTask : protectedTasks) {
+                    preserveTask(computation, entry.getKey(), protectedTask);
+                }
+                continue;
+            }
+
+            List<MesProTaskDO> stronglyProtectedTasks = protectedTasks.stream()
+                    .filter(task -> {
+                        MesProTaskScheduleExtDO ext = extMap.get(task.getId());
+                        return MesProTaskStatusEnum.isEndStatus(task.getStatus())
+                                || (ext != null && Boolean.TRUE.equals(ext.getLocked()));
+                    })
+                    .toList();
+            if (stronglyProtectedTasks.size() > 1) {
+                computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_PROTECTED,
+                        stronglyProtectedTasks.get(0).getWorkOrderId(),
+                        stronglyProtectedTasks.get(0).getProcessId(),
+                        null, null, "同一工单工序存在多个受保护任务"));
+                stronglyProtectedTasks.forEach(task -> preserveTask(computation, entry.getKey(), task));
+                continue;
+            }
+
+            MesProTaskDO winner = protectedTasks.get(0);
+            preserveTask(computation, entry.getKey(), winner);
+            protectedTasks.stream()
+                    .skip(1)
+                    .filter(task -> !MesProTaskStatusEnum.isEndStatus(task.getStatus()))
+                    .forEach(computation.replaceableScopeTasks::add);
+        }
+
+        Set<Long> processWorkstationIds = computation.workstationMap.keySet();
+        List<MesProTaskDO> candidateLineTasks = taskMapper.selectListByWorkstationIds(processWorkstationIds);
+        for (MesProTaskDO task : candidateLineTasks) {
+            if (task.getEndTime() == null || !task.getEndTime().isAfter(computation.requestStartTime)) {
+                continue;
+            }
+            if (computation.replaceableScopeTasks.stream().anyMatch(replaceable -> ObjUtil.equal(replaceable.getId(), task.getId()))) {
+                continue;
+            }
+            MesMdWorkstationDO workstation = computation.workstationMap.get(task.getWorkstationId());
+            if (workstation == null || workstation.getProductionLineId() == null) {
+                continue;
+            }
+            computation.lineAvailableFrom.merge(workstation.getProductionLineId(), task.getEndTime(),
+                    (oldVal, newVal) -> oldVal.isAfter(newVal) ? oldVal : newVal);
+        }
+    }
+
+    private void preserveTask(ScheduleComputation computation, String workOrderProcessKey, MesProTaskDO task) {
+        computation.preservedTasks.add(task);
+        computation.preservedTaskIds.add(task.getId());
+        computation.preservedTaskByWorkOrderProcess
+                .computeIfAbsent(workOrderProcessKey, key -> new ArrayList<>())
+                .add(task);
+    }
+
+    private void validateMaterialAvailability(ScheduleComputation computation) {
+        for (MesProWorkOrderDO workOrder : computation.workOrders) {
+            if (!computation.routeProcessesByWorkOrderId.containsKey(workOrder.getId())) {
+                continue;
+            }
+            List<MesProWorkOrderBomDO> bomList = computation.bomByWorkOrderId.get(workOrder.getId());
+            if (CollUtil.isEmpty(bomList)) {
+                computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_BOM, workOrder.getId(), null, null, null,
+                        "工单未生成BOM"));
+            }
+        }
+        if (hasBlockingIssues(computation.issues)) {
+            return;
+        }
+
+        Map<Long, BigDecimal> requiredByItem = new LinkedHashMap<>();
+        for (List<MesProWorkOrderBomDO> bomList : computation.bomByWorkOrderId.values()) {
+            for (MesProWorkOrderBomDO bom : bomList) {
+                requiredByItem.merge(bom.getItemId(), bom.getQuantity(), BigDecimal::add);
+            }
+        }
+        for (Map.Entry<Long, BigDecimal> entry : requiredByItem.entrySet()) {
+            BigDecimal available = computation.availableStockByItemId.getOrDefault(entry.getKey(), BigDecimal.ZERO);
+            if (available.compareTo(entry.getValue()) < 0) {
+                BigDecimal shortage = entry.getValue().subtract(available);
+                for (MesProWorkOrderDO workOrder : computation.workOrders) {
+                    if (!computation.bomByWorkOrderId.containsKey(workOrder.getId())) {
+                        continue;
+                    }
+                    boolean currentWorkOrderUsesItem = computation.bomByWorkOrderId.get(workOrder.getId()).stream()
+                            .anyMatch(bom -> ObjUtil.equal(bom.getItemId(), entry.getKey()));
+                    if (!currentWorkOrderUsesItem) {
+                        continue;
+                    }
+                    computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_MATERIAL, workOrder.getId(), null, null, entry.getKey(),
+                            "物料库存不足")
+                            .withQty(entry.getValue(), available, shortage));
+                }
+            }
+        }
+    }
+
+    private void scheduleTasks(ScheduleComputation computation) {
+        for (MesProWorkOrderDO workOrder : computation.workOrders) {
+            MesProRouteProductDO routeProduct = computation.routeProductByWorkOrderId.get(workOrder.getId());
+            List<MesProRouteProcessDO> routeProcesses = computation.routeProcessesByWorkOrderId.get(workOrder.getId());
+            if (routeProduct == null || CollUtil.isEmpty(routeProcesses)) {
+                continue;
+            }
+            LocalDateTime predecessorEnd = null;
+            for (MesProRouteProcessDO routeProcess : routeProcesses) {
+                String workOrderProcessKey = taskKey(workOrder.getId(), routeProcess.getProcessId());
+                List<MesProTaskDO> protectedTasks = computation.preservedTaskByWorkOrderProcess.getOrDefault(workOrderProcessKey, Collections.emptyList());
+                if (protectedTasks.size() > 1) {
+                    computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_PROTECTED, workOrder.getId(), routeProcess.getProcessId(), null, null,
+                            "同一工单工序存在多个受保护任务"));
+                    break;
+                }
+                if (protectedTasks.size() == 1) {
+                    MesProTaskDO protectedTask = protectedTasks.get(0);
+                    predecessorEnd = maxTime(predecessorEnd, protectedTask.getEndTime());
+                    computation.finalSteps.computeIfAbsent(workOrder.getId(), key -> new ArrayList<>())
+                            .add(PreviewStep.fromExisting(protectedTask));
+                    continue;
+                }
+
+                List<MesMdWorkstationDO> processStations = computation.workstationsByProcessId.getOrDefault(routeProcess.getProcessId(), Collections.emptyList())
+                        .stream()
+                        .filter(workstation -> workstation.getProductionLineId() != null)
+                        .filter(workstation -> {
+                            MesMdProductionLineDO line = computation.lineMap.get(workstation.getProductionLineId());
+                            return line != null && ObjUtil.equal(line.getStatus(), CommonStatusEnum.ENABLE.getStatus());
+                        })
+                        .toList();
+                if (CollUtil.isEmpty(processStations)) {
+                    computation.issues.add(ScheduleIssueDraft.blocking(
+                            hasAnyWorkstationWithoutLine(computation.workstationsByProcessId.get(routeProcess.getProcessId())) ? ISSUE_TYPE_LINE : ISSUE_TYPE_WORKSTATION,
+                            workOrder.getId(), routeProcess.getProcessId(), null, null, "工序缺少可用工作站或产线绑定"));
+                    break;
+                }
+
+                PlannedTask selectedPlan = selectBestPlan(computation, workOrder, routeProduct, routeProcesses.size(), routeProcess, processStations, predecessorEnd);
+                if (selectedPlan == null) {
+                    break;
+                }
+                predecessorEnd = selectedPlan.endTime;
+                computation.generatedTasks.add(selectedPlan);
+                computation.finalSteps.computeIfAbsent(workOrder.getId(), key -> new ArrayList<>())
+                        .add(PreviewStep.fromPlan(selectedPlan));
+            }
+        }
+
+        buildLinkPlans(computation);
+    }
+
+    private PlannedTask selectBestPlan(ScheduleComputation computation, MesProWorkOrderDO workOrder,
+                                       MesProRouteProductDO routeProduct, int routeProcessCount,
+                                       MesProRouteProcessDO routeProcess, List<MesMdWorkstationDO> processStations,
+                                       LocalDateTime predecessorEnd) {
+        Map<Long, List<MesMdWorkstationDO>> stationsByLine = processStations.stream()
+                .collect(Collectors.groupingBy(MesMdWorkstationDO::getProductionLineId, LinkedHashMap::new, Collectors.toList()));
+
+        PlannedTask selectedPlan = null;
+        for (Map.Entry<Long, List<MesMdWorkstationDO>> entry : stationsByLine.entrySet()) {
+            Long lineId = entry.getKey();
+            MesMdProductionLineDO line = computation.lineMap.get(lineId);
+            if (line == null) {
+                computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_LINE, workOrder.getId(), routeProcess.getProcessId(), null, null,
+                        "工作站绑定的产线不存在"));
+                continue;
+            }
+            if (line.getCalendarPlanId() == null || computation.planMap.get(line.getCalendarPlanId()) == null) {
+                computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_CALENDAR, workOrder.getId(), routeProcess.getProcessId(), null, null,
+                        "产线未配置排班计划"));
+                continue;
+            }
+            List<ShiftWindow> windows = computation.shiftWindowsByLineId.getOrDefault(lineId, Collections.emptyList());
+            if (windows.isEmpty()) {
+                computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_CAPACITY, workOrder.getId(), routeProcess.getProcessId(), null, null,
+                        CAPACITY_MODE_ACTUAL.equals(computation.capacityMode) ? "产线缺少实际产能" : "产线缺少计划产能"));
+                continue;
+            }
+            LocalDateTime availableFrom = maxTime(computation.requestStartTime, predecessorEnd);
+            availableFrom = maxTime(availableFrom, computation.lineAvailableFrom.get(lineId));
+            ScheduleWindowResult windowResult = allocateWindow(
+                    availableFrom,
+                    calculateDurationMinutes(routeProduct, workOrder.getQuantity(), routeProcessCount, routeProcess),
+                    windows);
+            if (windowResult == null) {
+                computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_CAPACITY, workOrder.getId(), routeProcess.getProcessId(), null, null,
+                        "产线可用班次产能不足"));
+                continue;
+            }
+            MesMdWorkstationDO workstation = entry.getValue().stream()
+                    .min(Comparator.comparing(MesMdWorkstationDO::getId))
+                    .orElse(null);
+            if (workstation == null) {
+                continue;
+            }
+            PlannedTask plan = new PlannedTask();
+            plan.workOrderId = workOrder.getId();
+            plan.routeId = routeProduct.getRouteId();
+            plan.processId = routeProcess.getProcessId();
+            plan.itemId = workOrder.getProductId();
+            plan.clientId = workOrder.getClientId();
+            plan.workstationId = workstation.getId();
+            plan.lineId = lineId;
+            plan.lineName = line.getName();
+            plan.quantity = workOrder.getQuantity();
+            plan.startTime = windowResult.startTime;
+            plan.endTime = windowResult.endTime;
+            plan.durationBlocks = Math.max(1, (int) Math.ceil(windowResult.minutes / 480D));
+            plan.colorCode = routeProcess.getColorCode();
+            if (selectedPlan == null || selectedPlan.endTime.isAfter(plan.endTime)) {
+                selectedPlan = plan;
+            }
+        }
+
+        if (selectedPlan != null) {
+            computation.lineAvailableFrom.put(selectedPlan.lineId, selectedPlan.endTime);
+        }
+        return selectedPlan;
+    }
+
+    private void buildLinkPlans(ScheduleComputation computation) {
+        for (Map.Entry<Long, List<PreviewStep>> entry : computation.finalSteps.entrySet()) {
+            List<PreviewStep> steps = entry.getValue();
+            for (int i = 1; i < steps.size(); i++) {
+                PreviewStep previous = steps.get(i - 1);
+                PreviewStep current = steps.get(i);
+                computation.linkPlans.add(new LinkPlan(entry.getKey(), previous.processId, current.processId));
+            }
+        }
+    }
+
+    private List<GanttDataRespVO> buildPreviewTasks(ScheduleComputation computation) {
+        List<GanttDataRespVO> ganttTasks = new ArrayList<>();
+        AtomicLong previewTaskId = new AtomicLong(-1L);
+        for (MesProWorkOrderDO workOrder : computation.workOrders) {
+            MesMdItemDO item = computation.itemMap.get(workOrder.getProductId());
+            ganttTasks.add(new GanttDataRespVO()
+                    .setId(MesBizTypeConstants.PRO_WORKORDER + "_" + workOrder.getId())
+                    .setOriginalId(workOrder.getId())
+                    .setType(MesBizTypeConstants.PRO_WORKORDER)
+                    .setText(buildGanttText(item, workOrder.getQuantity()))
+                    .setProduct(item != null ? item.getName() : null)
+                    .setQuantity(workOrder.getQuantity())
+                    .setProgress(BigDecimal.ZERO.floatValue()));
+
+            for (PreviewStep step : computation.finalSteps.getOrDefault(workOrder.getId(), Collections.emptyList())) {
+                ganttTasks.add(step.toGanttDataRespVO(
+                        previewTaskId.getAndDecrement(),
+                        computation.workstationMap.get(step.workstationId),
+                        computation.processMap.get(step.processId),
+                        computation.itemMap.get(step.itemId)));
+            }
+        }
+        return ganttTasks;
+    }
+
+    private List<GanttLinkRespVO> buildPreviewLinks(ScheduleComputation computation) {
+        AtomicLong linkId = new AtomicLong(1L);
+        return computation.linkPlans.stream()
+                .map(linkPlan -> {
+                    PreviewStep source = findStep(computation.finalSteps.get(linkPlan.workOrderId), linkPlan.sourceProcessId);
+                    PreviewStep target = findStep(computation.finalSteps.get(linkPlan.workOrderId), linkPlan.targetProcessId);
+                    if (source == null || target == null) {
+                        return null;
+                    }
+                    return new GanttLinkRespVO()
+                            .setId(String.valueOf(linkId.getAndIncrement()))
+                            .setSource(source.ganttNodeId())
+                            .setTarget(target.ganttNodeId())
+                            .setType(DEPENDENCY_TYPE_FS);
+                })
+                .filter(Objects::nonNull)
+                .toList();
+    }
+
+    private MesProAutoSchedulePreviewRespVO buildPreviewResp(ScheduleComputation computation) {
+        MesProAutoSchedulePreviewRespVO respVO = new MesProAutoSchedulePreviewRespVO();
+        respVO.setPreviewOnly(Boolean.TRUE);
+        respVO.setSummary(buildSummary(computation));
+        respVO.setTasks(computation.previewTasks);
+        respVO.setLinks(computation.previewLinks);
+        respVO.setIssues(buildIssueRespList(computation.issues.stream().map(issue -> issue.toDO(issue.id)).toList()));
+        return respVO;
+    }
+
+    private MesProAutoScheduleSummaryRespVO buildSummary(ScheduleComputation computation) {
+        MesProAutoScheduleSummaryRespVO summary = new MesProAutoScheduleSummaryRespVO();
+        summary.setWorkOrderCount(computation.workOrders.size());
+        summary.setGeneratedTaskCount(computation.generatedTasks.size());
+        summary.setPreservedTaskCount(computation.preservedTasks.size());
+        summary.setBlockingIssueCount((int) computation.issues.stream().filter(issue -> ISSUE_SEVERITY_BLOCKING.equals(issue.severity)).count());
+        summary.setShortageCount((int) computation.issues.stream().filter(issue -> ISSUE_TYPE_MATERIAL.equals(issue.issueType)).count());
+
+        List<LocalDateTime> startTimes = computation.finalSteps.values().stream()
+                .flatMap(Collection::stream)
+                .map(step -> step.startTime)
+                .filter(Objects::nonNull)
+                .toList();
+        List<LocalDateTime> endTimes = computation.finalSteps.values().stream()
+                .flatMap(Collection::stream)
+                .map(step -> step.endTime)
+                .filter(Objects::nonNull)
+                .toList();
+        summary.setStartTime(startTimes.stream().min(LocalDateTime::compareTo).orElse(null));
+        summary.setEndTime(endTimes.stream().max(LocalDateTime::compareTo).orElse(null));
+        return summary;
+    }
+
+    private List<MesProAutoScheduleIssueRespVO> buildIssueRespList(List<MesProScheduleIssueDO> issues) {
+        if (CollUtil.isEmpty(issues)) {
+            return Collections.emptyList();
+        }
+        Set<Long> workOrderIds = issues.stream().map(MesProScheduleIssueDO::getWorkOrderId).filter(Objects::nonNull).collect(Collectors.toSet());
+        Set<Long> processIds = issues.stream().map(MesProScheduleIssueDO::getProcessId).filter(Objects::nonNull).collect(Collectors.toSet());
+        Set<Long> workstationIds = issues.stream().map(MesProScheduleIssueDO::getWorkstationId).filter(Objects::nonNull).collect(Collectors.toSet());
+        Set<Long> itemIds = issues.stream().map(MesProScheduleIssueDO::getMaterialId).filter(Objects::nonNull).collect(Collectors.toSet());
+        Set<Long> shiftIds = issues.stream().map(MesProScheduleIssueDO::getShiftId).filter(Objects::nonNull).collect(Collectors.toSet());
+
+        Map<Long, MesProWorkOrderDO> workOrderMap = workOrderService.getWorkOrderMap(workOrderIds);
+        Map<Long, MesMdWorkstationDO> workstationMap = workstationIds.isEmpty()
+                ? Collections.emptyMap()
+                : workstationMapper.selectByIds(workstationIds).stream().collect(Collectors.toMap(MesMdWorkstationDO::getId, workstation -> workstation));
+        Map<Long, MesMdItemDO> itemMap = itemIds.isEmpty() ? Collections.emptyMap() : itemService.getItemMap(itemIds);
+        Map<Long, cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO> processMap = processIds.isEmpty()
+                ? Collections.emptyMap()
+                : processService.getProcessMap(processIds);
+
+        Map<Long, MesCalPlanShiftDO> shiftMap = new HashMap<>();
+        if (CollUtil.isNotEmpty(shiftIds)) {
+            for (Long shiftId : shiftIds) {
+                MesCalPlanShiftDO shift = this.shiftMapFromLoaded(shiftId);
+                if (shift != null) {
+                    shiftMap.put(shiftId, shift);
+                }
+            }
+        }
+
+        return issues.stream().map(issue -> {
+            MesProAutoScheduleIssueRespVO respVO = new MesProAutoScheduleIssueRespVO();
+            respVO.setId(issue.getId());
+            respVO.setIssueType(issue.getIssueType());
+            respVO.setSeverity(issue.getSeverity());
+            respVO.setWorkOrderId(issue.getWorkOrderId());
+            respVO.setTaskId(issue.getTaskId());
+            respVO.setProcessId(issue.getProcessId());
+            respVO.setWorkstationId(issue.getWorkstationId());
+            respVO.setMaterialId(issue.getMaterialId());
+            respVO.setCalendarDate(issue.getCalendarDate());
+            respVO.setShiftId(issue.getShiftId());
+            respVO.setRequiredQty(issue.getRequiredQty());
+            respVO.setAvailableQty(issue.getAvailableQty());
+            respVO.setShortageQty(issue.getShortageQty());
+            respVO.setMessage(issue.getMessage());
+
+            MesProWorkOrderDO workOrder = workOrderMap.get(issue.getWorkOrderId());
+            if (workOrder != null) {
+                respVO.setWorkOrderCode(workOrder.getCode());
+            }
+            MesMdWorkstationDO workstation = workstationMap.get(issue.getWorkstationId());
+            if (workstation != null) {
+                respVO.setWorkstationName(workstation.getName());
+            }
+            MesMdItemDO item = itemMap.get(issue.getMaterialId());
+            if (item != null) {
+                respVO.setMaterialCode(item.getCode());
+                respVO.setMaterialName(item.getName());
+            }
+            cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO process = processMap.get(issue.getProcessId());
+            if (process != null) {
+                respVO.setProcessName(process.getName());
+            }
+            MesCalPlanShiftDO shift = shiftMap.get(issue.getShiftId());
+            if (shift != null) {
+                respVO.setShiftName(shift.getName());
+            }
+            return respVO;
+        }).toList();
+    }
+
+    private Map<Long, List<ShiftWindow>> buildShiftWindows(ScheduleComputation computation,
+                                                           List<MesProCapacityPlanDO> capacityPlanList,
+                                                           List<MesProCapacityActualDO> capacityActualList) {
+        Map<Long, List<ShiftWindow>> windowsByLineId = new LinkedHashMap<>();
+        if (CAPACITY_MODE_ACTUAL.equals(computation.capacityMode)) {
+            for (MesProCapacityActualDO capacity : capacityActualList) {
+                addShiftWindow(computation, windowsByLineId, capacity.getLineId(), capacity.getCalendarDate(),
+                        capacity.getShiftId(), capacity.getCapacityMinutes());
+            }
+        } else {
+            for (MesProCapacityPlanDO capacity : capacityPlanList) {
+                addShiftWindow(computation, windowsByLineId, capacity.getLineId(), capacity.getCalendarDate(),
+                        capacity.getShiftId(), capacity.getCapacityMinutes());
+            }
+        }
+        windowsByLineId.values().forEach(list -> list.sort(Comparator.comparing(window -> window.startTime)));
+        return windowsByLineId;
+    }
+
+    private void addShiftWindow(ScheduleComputation computation, Map<Long, List<ShiftWindow>> windowsByLineId,
+                                Long lineId, LocalDateTime calendarDate, Long shiftId, Integer capacityMinutes) {
+        if (lineId == null || calendarDate == null || shiftId == null || capacityMinutes == null || capacityMinutes <= 0) {
+            return;
+        }
+        MesMdProductionLineDO line = computation.lineMap.get(lineId);
+        MesCalPlanShiftDO shift = computation.shiftMap.get(shiftId);
+        MesCalPlanDO plan = line == null ? null : computation.planMap.get(line.getCalendarPlanId());
+        if (line == null || shift == null || plan == null) {
+            return;
+        }
+        LocalDate date = calendarDate.toLocalDate();
+        if (plan.getStartDate() != null && date.isBefore(plan.getStartDate().toLocalDate())) {
+            return;
+        }
+        if (plan.getEndDate() != null && date.isAfter(plan.getEndDate().toLocalDate())) {
+            return;
+        }
+        MesCalHolidayDO holiday = holidayService.getHolidayByDay(date.atStartOfDay());
+        if (holiday != null) {
+            return;
+        }
+        LocalDateTime shiftStart = buildShiftDateTime(date, shift.getStartTime());
+        LocalDateTime shiftEnd = buildShiftDateTime(date, shift.getEndTime());
+        if (!shiftEnd.isAfter(shiftStart)) {
+            shiftEnd = shiftEnd.plusDays(1);
+        }
+        LocalDateTime usableEnd = shiftStart.plusMinutes(capacityMinutes);
+        if (usableEnd.isAfter(shiftEnd)) {
+            usableEnd = shiftEnd;
+        }
+        if (!usableEnd.isAfter(shiftStart)) {
+            return;
+        }
+        windowsByLineId.computeIfAbsent(lineId, key -> new ArrayList<>())
+                .add(new ShiftWindow(lineId, shiftId, shiftStart, usableEnd));
+    }
+
+    private ScheduleWindowResult allocateWindow(LocalDateTime availableFrom, int requiredMinutes, List<ShiftWindow> windows) {
+        LocalDateTime startTime = null;
+        int remainingMinutes = requiredMinutes;
+        for (ShiftWindow window : windows) {
+            if (!window.usableEnd.isAfter(availableFrom)) {
+                continue;
+            }
+            LocalDateTime segmentStart = window.startTime.isAfter(availableFrom) ? window.startTime : availableFrom;
+            if (!window.usableEnd.isAfter(segmentStart)) {
+                continue;
+            }
+            if (startTime == null) {
+                startTime = segmentStart;
+            }
+            long usableMinutes = Duration.between(segmentStart, window.usableEnd).toMinutes();
+            if (usableMinutes >= remainingMinutes) {
+                return new ScheduleWindowResult(startTime, segmentStart.plusMinutes(remainingMinutes), requiredMinutes);
+            }
+            remainingMinutes -= (int) usableMinutes;
+            availableFrom = window.usableEnd;
+        }
+        return null;
+    }
+
+    private void syncQuantityScheduled(Collection<Long> workOrderIds) {
+        List<MesProTaskDO> finalTasks = taskMapper.selectListByWorkOrderIds(workOrderIds);
+        Map<Long, BigDecimal> quantityScheduledByWorkOrder = new LinkedHashMap<>();
+        for (MesProTaskDO task : finalTasks) {
+            if (ObjUtil.equal(task.getStatus(), MesProTaskStatusEnum.CANCELED.getStatus())) {
+                continue;
+            }
+            quantityScheduledByWorkOrder.merge(task.getWorkOrderId(), task.getQuantity(),
+                    (oldValue, newValue) -> oldValue.compareTo(newValue) >= 0 ? oldValue : newValue);
+        }
+        for (Long workOrderId : workOrderIds) {
+            workOrderMapper.updateQuantityScheduled(workOrderId,
+                    quantityScheduledByWorkOrder.getOrDefault(workOrderId, BigDecimal.ZERO));
+        }
+    }
+
+    private boolean hasBlockingIssues(List<ScheduleIssueDraft> issues) {
+        return issues.stream().anyMatch(issue -> ISSUE_SEVERITY_BLOCKING.equals(issue.severity));
+    }
+
+    private void throwBlockingIssue(String capacityMode, List<ScheduleIssueDraft> issues) {
+        ScheduleIssueDraft first = issues.stream()
+                .filter(issue -> ISSUE_SEVERITY_BLOCKING.equals(issue.severity))
+                .findFirst()
+                .orElseThrow(() -> exception(PRO_AUTO_SCHEDULE_PROTECTED_TASK_CONFLICT));
+        throw switch (first.issueType) {
+            case ISSUE_TYPE_ROUTE -> exception(PRO_AUTO_SCHEDULE_ROUTE_REQUIRED);
+            case ISSUE_TYPE_ROUTE_PROCESS -> exception(PRO_AUTO_SCHEDULE_ROUTE_PROCESS_REQUIRED);
+            case ISSUE_TYPE_WORKSTATION -> exception(PRO_AUTO_SCHEDULE_WORKSTATION_REQUIRED);
+            case ISSUE_TYPE_LINE -> exception(PRO_AUTO_SCHEDULE_PRODUCTION_LINE_REQUIRED);
+            case ISSUE_TYPE_CALENDAR -> exception(PRO_AUTO_SCHEDULE_CALENDAR_REQUIRED);
+            case ISSUE_TYPE_BOM -> exception(PRO_AUTO_SCHEDULE_BOM_REQUIRED);
+            case ISSUE_TYPE_MATERIAL -> exception(PRO_AUTO_SCHEDULE_MATERIAL_SHORTAGE_BLOCKED);
+            case ISSUE_TYPE_CAPACITY -> CAPACITY_MODE_ACTUAL.equals(normalizeCapacityMode(capacityMode))
+                    ? exception(PRO_AUTO_SCHEDULE_ACTUAL_CAPACITY_REQUIRED)
+                    : exception(PRO_AUTO_SCHEDULE_CAPACITY_REQUIRED);
+            default -> exception(PRO_AUTO_SCHEDULE_PROTECTED_TASK_CONFLICT);
+        };
+    }
+
+    private String normalizeCapacityMode(String capacityMode) {
+        return CAPACITY_MODE_ACTUAL.equalsIgnoreCase(capacityMode) ? CAPACITY_MODE_ACTUAL : CAPACITY_MODE_PLANNED;
+    }
+
+    private boolean hasAnyWorkstationWithoutLine(List<MesMdWorkstationDO> workstations) {
+        return workstations != null && workstations.stream().anyMatch(item -> item.getProductionLineId() == null);
+    }
+
+    private int calculateDurationMinutes(MesProRouteProductDO routeProduct, BigDecimal workOrderQuantity,
+                                         int routeProcessCount, MesProRouteProcessDO routeProcess) {
+        BigDecimal baseMinutes = convertToMinutes(routeProduct.getProductionTime(), routeProduct.getTimeUnitType());
+        BigDecimal quantityFactor = BigDecimal.ONE;
+        if (routeProduct.getQuantity() != null && routeProduct.getQuantity() > 0 && workOrderQuantity != null) {
+            quantityFactor = workOrderQuantity.divide(new BigDecimal(routeProduct.getQuantity()), 4, RoundingMode.UP);
+        }
+        BigDecimal perProcessMinutes = baseMinutes.multiply(quantityFactor)
+                .divide(new BigDecimal(Math.max(routeProcessCount, 1)), 0, RoundingMode.UP);
+        int totalMinutes = perProcessMinutes.intValue();
+        totalMinutes += ObjUtil.defaultIfNull(routeProcess.getPrepareTime(), 0);
+        totalMinutes += ObjUtil.defaultIfNull(routeProcess.getWaitTime(), 0);
+        return Math.max(totalMinutes, 1);
+    }
+
+    private BigDecimal convertToMinutes(BigDecimal productionTime, String timeUnitType) {
+        if (productionTime == null) {
+            return BigDecimal.valueOf(480);
+        }
+        if (MesTimeUnitTypeEnum.HOUR.getType().equalsIgnoreCase(timeUnitType)) {
+            return productionTime.multiply(BigDecimal.valueOf(60));
+        }
+        if (MesTimeUnitTypeEnum.DAY.getType().equalsIgnoreCase(timeUnitType)) {
+            return productionTime.multiply(BigDecimal.valueOf(480));
+        }
+        return productionTime;
+    }
+
+    private LocalDateTime buildShiftDateTime(LocalDate date, String hhmm) {
+        LocalTime time = LocalTime.parse(hhmm != null && hhmm.length() == 5 ? hhmm : "00:00");
+        return LocalDateTime.of(date, time);
+    }
+
+    private LocalDateTime reqDateStart(LocalDateTime dateTime) {
+        return dateTime.toLocalDate().atStartOfDay();
+    }
+
+    private MesCalPlanShiftDO shiftMapFromLoaded(Long shiftId) {
+        return shiftId == null ? null : planShiftService.getPlanShift(shiftId);
+    }
+
+    private GanttLinkRespVO toGanttLink(MesProTaskDependencyDO dependency) {
+        return new GanttLinkRespVO()
+                .setId(String.valueOf(dependency.getId()))
+                .setSource(MesBizTypeConstants.PRO_TASK + "_" + dependency.getSourceTaskId())
+                .setTarget(MesBizTypeConstants.PRO_TASK + "_" + dependency.getTargetTaskId())
+                .setType(ObjUtil.defaultIfNull(dependency.getDependencyType(), DEPENDENCY_TYPE_FS));
+    }
+
+    private String buildGanttText(MesMdItemDO item, BigDecimal quantity) {
+        String itemName = item != null ? item.getName() : "";
+        String quantityStr = quantity != null ? quantity.stripTrailingZeros().toPlainString() : "";
+        return itemName + quantityStr;
+    }
+
+    private String buildTaskName(MesMdItemDO item, BigDecimal quantity) {
+        String itemName = item != null ? item.getName() : "AUTO";
+        return itemName + "【" + quantity.stripTrailingZeros().toPlainString() + "】";
+    }
+
+    private PreviewStep findStep(List<PreviewStep> steps, Long processId) {
+        if (CollUtil.isEmpty(steps)) {
+            return null;
+        }
+        return steps.stream().filter(step -> ObjUtil.equal(step.processId, processId)).findFirst().orElse(null);
+    }
+
+    private String taskKey(Long workOrderId, Long processId) {
+        return workOrderId + "_" + processId;
+    }
+
+    private LocalDateTime maxTime(LocalDateTime first, LocalDateTime second) {
+        if (first == null) {
+            return second;
+        }
+        if (second == null) {
+            return first;
+        }
+        return first.isAfter(second) ? first : second;
+    }
+
+    private static final class ScheduleComputation {
+        private String capacityMode;
+        private LocalDateTime requestStartTime;
+        private Boolean preserveManualLockedTasks;
+        private List<MesProWorkOrderDO> workOrders = new ArrayList<>();
+        private Map<Long, MesProWorkOrderDO> workOrderMap = new LinkedHashMap<>();
+        private Map<Long, MesProRouteProductDO> routeProductByWorkOrderId = new LinkedHashMap<>();
+        private Map<Long, List<MesProRouteProcessDO>> routeProcessesByWorkOrderId = new LinkedHashMap<>();
+        private Map<Long, List<MesProWorkOrderBomDO>> bomByWorkOrderId = new LinkedHashMap<>();
+        private Map<Long, MesMdItemDO> itemMap = new LinkedHashMap<>();
+        private Map<Long, cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO> processMap = new LinkedHashMap<>();
+        private Map<Long, List<MesMdWorkstationDO>> workstationsByProcessId = new LinkedHashMap<>();
+        private Map<Long, MesMdWorkstationDO> workstationMap = new LinkedHashMap<>();
+        private Map<Long, MesMdProductionLineDO> lineMap = new LinkedHashMap<>();
+        private Map<Long, MesCalPlanDO> planMap = new LinkedHashMap<>();
+        private Map<Long, List<MesCalPlanShiftDO>> shiftListByPlanId = new LinkedHashMap<>();
+        private Map<Long, MesCalPlanShiftDO> shiftMap = new LinkedHashMap<>();
+        private Map<Long, BigDecimal> availableStockByItemId = new LinkedHashMap<>();
+        private Map<Long, List<ShiftWindow>> shiftWindowsByLineId = new LinkedHashMap<>();
+        private List<MesProTaskDO> scopeTasks = new ArrayList<>();
+        private List<MesProTaskDO> preservedTasks = new ArrayList<>();
+        private List<MesProTaskDO> replaceableScopeTasks = new ArrayList<>();
+        private Set<Long> preservedTaskIds = new LinkedHashSet<>();
+        private Map<String, List<MesProTaskDO>> preservedTaskByWorkOrderProcess = new LinkedHashMap<>();
+        private Map<Long, LocalDateTime> lineAvailableFrom = new LinkedHashMap<>();
+        private List<PlannedTask> generatedTasks = new ArrayList<>();
+        private List<ScheduleIssueDraft> issues = new ArrayList<>();
+        private Map<Long, List<PreviewStep>> finalSteps = new LinkedHashMap<>();
+        private List<LinkPlan> linkPlans = new ArrayList<>();
+        private List<GanttDataRespVO> previewTasks = new ArrayList<>();
+        private List<GanttLinkRespVO> previewLinks = new ArrayList<>();
+    }
+
+    private static final class PlannedTask {
+        private Long workOrderId;
+        private Long routeId;
+        private Long processId;
+        private Long itemId;
+        private Long clientId;
+        private Long workstationId;
+        private Long lineId;
+        private String lineName;
+        private BigDecimal quantity;
+        private LocalDateTime startTime;
+        private LocalDateTime endTime;
+        private Integer durationBlocks;
+        private String colorCode;
+    }
+
+    private static final class LinkPlan {
+        private final Long workOrderId;
+        private final Long sourceProcessId;
+        private final Long targetProcessId;
+
+        private LinkPlan(Long workOrderId, Long sourceProcessId, Long targetProcessId) {
+            this.workOrderId = workOrderId;
+            this.sourceProcessId = sourceProcessId;
+            this.targetProcessId = targetProcessId;
+        }
+    }
+
+    private static final class ShiftWindow {
+        private final Long lineId;
+        private final Long shiftId;
+        private final LocalDateTime startTime;
+        private final LocalDateTime usableEnd;
+
+        private ShiftWindow(Long lineId, Long shiftId, LocalDateTime startTime, LocalDateTime usableEnd) {
+            this.lineId = lineId;
+            this.shiftId = shiftId;
+            this.startTime = startTime;
+            this.usableEnd = usableEnd;
+        }
+    }
+
+    private static final class ScheduleWindowResult {
+        private final LocalDateTime startTime;
+        private final LocalDateTime endTime;
+        private final int minutes;
+
+        private ScheduleWindowResult(LocalDateTime startTime, LocalDateTime endTime, int minutes) {
+            this.startTime = startTime;
+            this.endTime = endTime;
+            this.minutes = minutes;
+        }
+    }
+
+    private static final class ScheduleIssueDraft {
+        private static long sequence = -1L;
+
+        private Long id;
+        private String issueType;
+        private String severity;
+        private Long workOrderId;
+        private Long processId;
+        private Long workstationId;
+        private Long materialId;
+        private LocalDateTime calendarDate;
+        private Long shiftId;
+        private BigDecimal requiredQty;
+        private BigDecimal availableQty;
+        private BigDecimal shortageQty;
+        private String message;
+
+        private static ScheduleIssueDraft blocking(String issueType, Long workOrderId, Long processId,
+                                                   Long workstationId, Long materialId, String message) {
+            ScheduleIssueDraft draft = new ScheduleIssueDraft();
+            draft.id = sequence--;
+            draft.issueType = issueType;
+            draft.severity = ISSUE_SEVERITY_BLOCKING;
+            draft.workOrderId = workOrderId;
+            draft.processId = processId;
+            draft.workstationId = workstationId;
+            draft.materialId = materialId;
+            draft.message = message;
+            return draft;
+        }
+
+        private ScheduleIssueDraft withQty(BigDecimal requiredQty, BigDecimal availableQty, BigDecimal shortageQty) {
+            this.requiredQty = requiredQty;
+            this.availableQty = availableQty;
+            this.shortageQty = shortageQty;
+            return this;
+        }
+
+        private MesProScheduleIssueDO toDO(Long taskId) {
+            return MesProScheduleIssueDO.builder()
+                    .id(id != null && id > 0 ? id : null)
+                    .issueType(issueType)
+                    .severity(severity)
+                    .workOrderId(workOrderId)
+                    .taskId(taskId)
+                    .processId(processId)
+                    .workstationId(workstationId)
+                    .materialId(materialId)
+                    .calendarDate(calendarDate)
+                    .shiftId(shiftId)
+                    .requiredQty(requiredQty)
+                    .availableQty(availableQty)
+                    .shortageQty(shortageQty)
+                    .message(message)
+                    .resolved(Boolean.FALSE)
+                    .build();
+        }
+    }
+
+    private static final class PreviewStep {
+        private Long taskId;
+        private Long workOrderId;
+        private Long processId;
+        private Long workstationId;
+        private Long itemId;
+        private Long originalId;
+        private BigDecimal quantity;
+        private LocalDateTime startTime;
+        private LocalDateTime endTime;
+        private Long duration;
+        private String colorCode;
+        private String lineName;
+        private String scheduleSource;
+        private Boolean locked;
+        private String riskStatus;
+        private boolean generated;
+
+        private static PreviewStep fromExisting(MesProTaskDO task) {
+            PreviewStep step = new PreviewStep();
+            step.taskId = task.getId();
+            step.workOrderId = task.getWorkOrderId();
+            step.processId = task.getProcessId();
+            step.workstationId = task.getWorkstationId();
+            step.itemId = task.getItemId();
+            step.originalId = task.getId();
+            step.quantity = task.getQuantity();
+            step.startTime = task.getStartTime();
+            step.endTime = task.getEndTime();
+            step.duration = task.getDuration() == null ? null : task.getDuration().longValue();
+            step.colorCode = task.getColorCode();
+            step.scheduleSource = SCHEDULE_SOURCE_MANUAL;
+            step.locked = Boolean.TRUE;
+            step.riskStatus = RISK_STATUS_NONE;
+            step.generated = false;
+            return step;
+        }
+
+        private static PreviewStep fromPlan(PlannedTask plan) {
+            PreviewStep step = new PreviewStep();
+            step.taskId = null;
+            step.workOrderId = plan.workOrderId;
+            step.processId = plan.processId;
+            step.workstationId = plan.workstationId;
+            step.itemId = plan.itemId;
+            step.originalId = null;
+            step.quantity = plan.quantity;
+            step.startTime = plan.startTime;
+            step.endTime = plan.endTime;
+            step.duration = plan.durationBlocks.longValue();
+            step.colorCode = plan.colorCode;
+            step.lineName = plan.lineName;
+            step.scheduleSource = SCHEDULE_SOURCE_AUTO;
+            step.locked = Boolean.FALSE;
+            step.riskStatus = RISK_STATUS_NONE;
+            step.generated = true;
+            return step;
+        }
+
+        private String ganttNodeId() {
+            String prefix = String.valueOf(MesBizTypeConstants.PRO_TASK);
+            if (originalId != null) {
+                return prefix + "_" + originalId;
+            }
+            return prefix + "_preview_" + workOrderId + "_" + processId;
+        }
+
+        private GanttDataRespVO toGanttDataRespVO(Long previewOriginalId, MesMdWorkstationDO workstation,
+                                                  cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO process,
+                                                  MesMdItemDO item) {
+            Long resolvedOriginalId = originalId != null ? originalId : previewOriginalId;
+            String resolvedLineName = lineName;
+            if (resolvedLineName == null && workstation != null) {
+                resolvedLineName = null;
+            }
+            return new GanttDataRespVO()
+                    .setId(originalId != null
+                            ? MesBizTypeConstants.PRO_TASK + "_" + originalId
+                            : MesBizTypeConstants.PRO_TASK + "_preview_" + workOrderId + "_" + processId)
+                    .setOriginalId(resolvedOriginalId)
+                    .setType(MesBizTypeConstants.PRO_TASK)
+                    .setParent(MesBizTypeConstants.PRO_WORKORDER + "_" + workOrderId)
+                    .setText((item != null ? item.getName() : "") + (quantity != null ? quantity.stripTrailingZeros().toPlainString() : ""))
+                    .setWorkstation(workstation != null ? workstation.getName() : null)
+                    .setProcess(process != null ? process.getName() : null)
+                    .setLine(resolvedLineName)
+                    .setColor(colorCode)
+                    .setQuantity(quantity)
+                    .setScheduleSource(scheduleSource)
+                    .setLocked(locked)
+                    .setRiskStatus(riskStatus)
+                    .setStartDate(startTime)
+                    .setEndDate(endTime)
+                    .setDuration(duration)
+                    .setProgress(0F);
+        }
+    }
+
+}
