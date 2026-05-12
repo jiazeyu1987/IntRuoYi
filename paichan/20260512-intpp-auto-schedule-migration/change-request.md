@@ -38,7 +38,7 @@ High. IntRuoyi needs new backend APIs/services for generate-and-apply current sc
 
 ### Test Impact
 
-High. Required coverage includes backend unit tests for capacity/material/route constraints, API tests for schedule generation/versioning, and Playwright E2E tests with real data for the frontend scheduling workflow.
+High. Required coverage includes backend unit tests for capacity/material/route constraints, API tests for schedule generation/apply/replan, and Playwright E2E tests with real data for the frontend scheduling workflow.
 
 ### Release Impact
 
