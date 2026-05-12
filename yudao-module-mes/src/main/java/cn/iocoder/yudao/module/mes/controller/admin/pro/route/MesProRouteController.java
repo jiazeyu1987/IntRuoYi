@@ -12,6 +12,8 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRouteResp
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRouteSaveReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteService;
+import cn.iocoder.yudao.module.mes.service.pro.route.importer.IntGyRouteMarkdownImportResult;
+import cn.iocoder.yudao.module.mes.service.pro.route.importer.IntGyRouteMarkdownImportService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.Parameters;
@@ -22,8 +24,10 @@ import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import static cn.iocoder.yudao.framework.apilog.core.enums.OperateTypeEnum.EXPORT;
@@ -38,12 +42,32 @@ public class MesProRouteController {
 
     @Resource
     private MesProRouteService routeService;
+    @Resource
+    private IntGyRouteMarkdownImportService routeMarkdownImportService;
 
     @PostMapping("/create")
     @Operation(summary = "创建工艺路线")
     @PreAuthorize("@ss.hasPermission('mes:pro-route:create')")
     public CommonResult<Long> createRoute(@Valid @RequestBody MesProRouteSaveReqVO createReqVO) {
         return success(routeService.createRoute(createReqVO));
+    }
+
+    @PostMapping("/import-intgy-md")
+    @Operation(summary = "导入 IntGY Markdown 工艺路线")
+    @Parameters({
+            @Parameter(name = "file", description = "IntGY Markdown 文件", required = true),
+            @Parameter(name = "processStatus", description = "新建工序状态", required = true),
+            @Parameter(name = "checkProcessCodesByRouteCodeJson", description = "按路线编码配置质检工序 JSON")
+    })
+    @PreAuthorize("@ss.hasPermission('mes:pro-route:create')")
+    public CommonResult<IntGyRouteMarkdownImportResult> importIntGyMarkdown(
+            @RequestParam("file") MultipartFile file,
+            @RequestParam("processStatus") Integer processStatus,
+            @RequestParam(value = "checkProcessCodesByRouteCodeJson", required = false)
+                    String checkProcessCodesByRouteCodeJson) throws IOException {
+        String markdown = new String(file.getBytes(), StandardCharsets.UTF_8);
+        return success(routeMarkdownImportService.importMarkdown(markdown, processStatus,
+                checkProcessCodesByRouteCodeJson));
     }
 
     @PutMapping("/update")
