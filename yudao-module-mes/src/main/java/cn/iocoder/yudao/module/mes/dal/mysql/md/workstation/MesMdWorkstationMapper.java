@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstatio
 import org.apache.ibatis.annotations.Mapper;
 
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -38,6 +39,16 @@ public interface MesMdWorkstationMapper extends BaseMapperX<MesMdWorkstationDO> 
 
     default List<MesMdWorkstationDO> selectListByStatus(Integer status) {
         return selectList(MesMdWorkstationDO::getStatus, status);
+    }
+
+    default List<MesMdWorkstationDO> selectListByProcessIds(Collection<Long> processIds, Integer status) {
+        if (processIds == null || processIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return selectList(new LambdaQueryWrapperX<MesMdWorkstationDO>()
+                .in(MesMdWorkstationDO::getProcessId, processIds)
+                .eqIfPresent(MesMdWorkstationDO::getStatus, status)
+                .orderByAsc(MesMdWorkstationDO::getId));
     }
 
     default Long selectCountByWorkshopId(Long workshopId) {

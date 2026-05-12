@@ -57,6 +57,12 @@ public class MesMdWorkstationDO extends BaseDO {
      */
     private Long processId;
     /**
+     * 产线编号
+     *
+     * 关联 {@link MesMdProductionLineDO#getId()}
+     */
+    private Long productionLineId;
+    /**
      * 线边库编号
      *
      * 关联 {@link MesWmWarehouseDO#getId()}

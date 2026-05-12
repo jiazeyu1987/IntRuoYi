@@ -7,6 +7,7 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.md.workstation.vo.MesMdWorkstationPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.md.workstation.vo.MesMdWorkstationSaveReqVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdProductionLineDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkshopDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.wm.warehouse.MesWmWarehouseAreaDO;
@@ -35,6 +36,7 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.MD_WORKSTATIO
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.MD_WORKSTATION_IS_DISABLE;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.MD_WORKSTATION_NAME_DUPLICATE;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.MD_WORKSTATION_NOT_EXISTS;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.MD_WORKSTATION_PRODUCTION_LINE_MISMATCH;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.WM_WAREHOUSE_AREA_RELATION_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.WM_WAREHOUSE_LOCATION_RELATION_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.WM_WAREHOUSE_LOCATION_REQUIRED;
@@ -59,6 +61,8 @@ public class MesMdWorkstationServiceImpl implements MesMdWorkstationService {
     private MesMdWorkstationWorkerService workstationWorkerService;
     @Resource
     private MesMdWorkshopService workshopService;
+    @Resource
+    private MesMdProductionLineService productionLineService;
     @Resource
     private MesWmWarehouseService warehouseService;
     @Resource
@@ -95,6 +99,7 @@ public class MesMdWorkstationServiceImpl implements MesMdWorkstationService {
         validateWorkstationNameUnique(id, reqVO.getName());
         validateWorkshopExists(reqVO.getWorkshopId());
         processService.validateProcessExistsAndEnable(reqVO.getProcessId());
+        validateProductionLine(reqVO.getWorkshopId(), reqVO.getProductionLineId());
         handleWarehouseHierarchy(reqVO);
     }
 
@@ -131,6 +136,16 @@ public class MesMdWorkstationServiceImpl implements MesMdWorkstationService {
         MesMdWorkshopDO workshop = workshopService.getWorkshop(workshopId);
         if (workshop == null) {
             throw exception(MD_WORKSHOP_NOT_EXISTS);
+        }
+    }
+
+    private void validateProductionLine(Long workshopId, Long productionLineId) {
+        if (productionLineId == null) {
+            return;
+        }
+        MesMdProductionLineDO line = productionLineService.validateProductionLineExistsAndEnable(productionLineId);
+        if (ObjUtil.notEqual(line.getWorkshopId(), workshopId)) {
+            throw exception(MD_WORKSTATION_PRODUCTION_LINE_MISMATCH);
         }
     }
 

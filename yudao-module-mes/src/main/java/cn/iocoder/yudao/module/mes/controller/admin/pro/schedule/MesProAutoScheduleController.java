@@ -1,0 +1,61 @@
+package cn.iocoder.yudao.module.mes.controller.admin.pro.schedule;
+
+import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.*;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.task.vo.GanttLinkRespVO;
+import cn.iocoder.yudao.module.mes.service.pro.schedule.MesProAutoScheduleService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.annotation.Resource;
+import jakarta.validation.Valid;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+
+import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
+
+@Tag(name = "管理后台 - MES 自动排产")
+@RestController
+@RequestMapping("/mes/pro/auto-schedule")
+@Validated
+public class MesProAutoScheduleController {
+
+    @Resource
+    private MesProAutoScheduleService autoScheduleService;
+
+    @PostMapping("/preview")
+    @Operation(summary = "生成自动排产预览")
+    @PreAuthorize("@ss.hasPermission('mes:pro-auto-schedule:preview')")
+    public CommonResult<MesProAutoSchedulePreviewRespVO> preview(@Valid @RequestBody MesProAutoSchedulePreviewReqVO reqVO) {
+        return success(autoScheduleService.preview(reqVO));
+    }
+
+    @PostMapping("/apply")
+    @Operation(summary = "发布当前自动排产")
+    @PreAuthorize("@ss.hasPermission('mes:pro-auto-schedule:apply')")
+    public CommonResult<MesProAutoScheduleApplyRespVO> apply(@Valid @RequestBody MesProAutoSchedulePreviewReqVO reqVO) {
+        return success(autoScheduleService.apply(reqVO));
+    }
+
+    @GetMapping("/issues")
+    @Operation(summary = "查询当前排产问题")
+    @PreAuthorize("@ss.hasPermission('mes:pro-auto-schedule:query')")
+    public CommonResult<List<MesProAutoScheduleIssueRespVO>> getIssues(@Valid MesProAutoScheduleIssueQueryReqVO reqVO) {
+        return success(autoScheduleService.getIssues(reqVO));
+    }
+
+    @GetMapping("/dependencies")
+    @Operation(summary = "查询当前甘特图依赖线")
+    @PreAuthorize("@ss.hasPermission('mes:pro-task:query')")
+    public CommonResult<List<GanttLinkRespVO>> getDependencies(
+            @Parameter(name = "workOrderIds", description = "工单编号列表")
+            @RequestParam(value = "workOrderIds", required = false) List<Long> workOrderIds,
+            @Parameter(name = "taskIds", description = "任务编号列表")
+            @RequestParam(value = "taskIds", required = false) List<Long> taskIds) {
+        return success(autoScheduleService.getDependencies(workOrderIds, taskIds));
+    }
+
+}

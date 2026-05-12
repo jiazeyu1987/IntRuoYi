@@ -33,6 +33,9 @@ public class MesMdWorkstationSaveReqVO {
     @NotNull(message = "所属工序不能为空")
     private Long processId;
 
+    @Schema(description = "产线编号", example = "1")
+    private Long productionLineId;
+
     @Schema(description = "线边库编号", example = "1")
     private Long warehouseId;
 

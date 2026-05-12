@@ -12,11 +12,13 @@ import cn.iocoder.yudao.module.mes.controller.admin.md.workstation.vo.BalloonPro
 import cn.iocoder.yudao.module.mes.controller.admin.md.workstation.vo.MesMdWorkstationPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.md.workstation.vo.MesMdWorkstationRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.md.workstation.vo.MesMdWorkstationSaveReqVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdProductionLineDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkshopDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationCapacityMetrics;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationCapacityService;
+import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdProductionLineService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkshopService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.importer.BalloonProcessDeviceMappingImportService;
@@ -59,6 +61,8 @@ public class MesMdWorkstationController {
     private MesMdWorkstationService workstationService;
     @Resource
     private MesMdWorkshopService workshopService;
+    @Resource
+    private MesMdProductionLineService productionLineService;
     @Resource
     private MesProProcessService processService;
     @Resource
@@ -137,6 +141,8 @@ public class MesMdWorkstationController {
         }
         Map<Long, MesMdWorkshopDO> workshopMap = workshopService.getWorkshopMap(
                 convertSet(list, MesMdWorkstationDO::getWorkshopId));
+        Map<Long, MesMdProductionLineDO> productionLineMap = productionLineService.getProductionLineMap(
+                convertSet(list, MesMdWorkstationDO::getProductionLineId));
         Map<Long, MesProProcessDO> processMap = processService.getProcessMap(
                 convertSet(list, MesMdWorkstationDO::getProcessId));
         Map<Long, MesMdWorkstationCapacityMetrics> capacityMetricsMap =
@@ -144,6 +150,8 @@ public class MesMdWorkstationController {
         return BeanUtils.toBean(list, MesMdWorkstationRespVO.class, vo -> {
             MapUtils.findAndThen(workshopMap, vo.getWorkshopId(),
                     workshop -> vo.setWorkshopName(workshop.getName()));
+            MapUtils.findAndThen(productionLineMap, vo.getProductionLineId(),
+                    line -> vo.setProductionLineName(line.getName()));
             MapUtils.findAndThen(processMap, vo.getProcessId(),
                     process -> vo.setProcessName(process.getName()));
             MapUtils.findAndThen(capacityMetricsMap, vo.getId(), metrics -> vo

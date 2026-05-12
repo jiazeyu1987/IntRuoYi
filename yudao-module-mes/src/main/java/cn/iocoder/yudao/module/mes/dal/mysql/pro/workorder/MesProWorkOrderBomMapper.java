@@ -7,6 +7,8 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.bom.MesProW
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderBomDO;
 import org.apache.ibatis.annotations.Mapper;
 
+import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -25,6 +27,14 @@ public interface MesProWorkOrderBomMapper extends BaseMapperX<MesProWorkOrderBom
 
     default List<MesProWorkOrderBomDO> selectListByWorkOrderId(Long workOrderId) {
         return selectList(MesProWorkOrderBomDO::getWorkOrderId, workOrderId);
+    }
+
+    default List<MesProWorkOrderBomDO> selectListByWorkOrderIds(Collection<Long> workOrderIds) {
+        if (workOrderIds == null || workOrderIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return selectList(new LambdaQueryWrapperX<MesProWorkOrderBomDO>()
+                .in(MesProWorkOrderBomDO::getWorkOrderId, workOrderIds));
     }
 
     default void deleteByWorkOrderId(Long workOrderId) {

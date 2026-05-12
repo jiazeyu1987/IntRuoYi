@@ -36,6 +36,9 @@ public class GanttDataRespVO {
     @Schema(description = "工序名称")
     private String process;
 
+    @Schema(description = "产线名称")
+    private String line;
+
     @Schema(description = "产品名称")
     private String product;
 
@@ -47,6 +50,15 @@ public class GanttDataRespVO {
 
     @Schema(description = "甘特图颜色")
     private String color;
+
+    @Schema(description = "排产来源")
+    private String scheduleSource;
+
+    @Schema(description = "是否锁定")
+    private Boolean locked;
+
+    @Schema(description = "风险状态")
+    private String riskStatus;
 
     @Schema(description = "开始时间")
     private LocalDateTime startDate;
