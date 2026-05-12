@@ -28,4 +28,4 @@ Produce an implementation-ready development plan for migrating IntBatchRecord-st
 
 ## Current Status
 
-Completed. The development plan, task record, and execution evidence have been saved on the dedicated backend branch.
+Completed. The task record and execution evidence remain under `doc/tasks/20260512-mes-paperless-batch-processing-plan/`, and the canonical backend batch-processing plan is stored at `pichuli/mes-paperless-batch-processing/backend-development-plan.md` on the dedicated backend branch.
