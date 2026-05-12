@@ -22,7 +22,7 @@ GREEN: IntPP test evidence -> PASS, IntPP backend tests cover planned/actual/def
 
 GREEN: migration decision -> PASS, migration should be split before implementation because current IntRuoyi has manual scheduling plus master data, but lacks IntPP automatic scheduling persistence, capacity/material services, engine rules, frontend workflows, and tests.
 
-GREEN: change request validator -> PASS, `python C:/Users/BJB110/.codex/skills/change-request-triage/scripts/validate_change_request.py --evidence paichan/20260512-intpp-auto-schedule-migration/change-request.md` returned `Change request evidence is valid.`
+GREEN: change request validator -> PASS, `python C:/Users/BJB110/.codex/skills/change-request-triage/scripts/validate_change_request.py --evidence docs/changes/20260512-intpp-auto-schedule-migration.md` returned `Change request evidence is valid.`
 
 GREEN: branch landing target -> PASS, copied the assessment documents into `ruoyi-vue-pro` on branch `docs/intpp-auto-schedule-migration` because the original root-level documents are outside a Git repository.
 
@@ -30,4 +30,8 @@ BDD: Single-version current-system-first migration scope -> Given the user rejec
 
 GREEN: scope revision documented -> PASS, assessment now records single-version current schedule write strategy and explicitly excludes IntPP schedule versions, persisted drafts, snapshots, and version comparison.
 
-GREEN: paichan relocation -> PASS,排产相关文档已集中存储到 `paichan/20260512-intpp-auto-schedule-migration/`。
+GREEN: paichan relocation -> PASS, previous relocation stored scheduling documents under `paichan/20260512-intpp-auto-schedule-migration/`.
+
+BDD: Restore document location -> Given the user requested restoring document locations, When the files are moved back, Then the task document should live under `doc/tasks/20260512-intpp-auto-schedule-migration-assessment/` and the change request should live under `docs/changes/20260512-intpp-auto-schedule-migration.md`.
+
+GREEN: document location restored -> PASS, scheduling documents were moved back to the original task and change-request locations.
