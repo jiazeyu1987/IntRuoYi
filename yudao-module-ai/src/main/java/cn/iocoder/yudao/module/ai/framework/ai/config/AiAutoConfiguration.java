@@ -5,6 +5,7 @@ import cn.hutool.extra.spring.SpringUtil;
 import cn.iocoder.yudao.module.ai.framework.ai.core.model.AiModelFactory;
 import cn.iocoder.yudao.module.ai.framework.ai.core.model.AiModelFactoryImpl;
 import cn.iocoder.yudao.module.ai.framework.ai.core.model.baichuan.BaiChuanChatModel;
+import cn.iocoder.yudao.module.ai.framework.ai.core.model.codexcli.CodexCliChatModel;
 import cn.iocoder.yudao.module.ai.framework.ai.core.model.doubao.DouBaoChatModel;
 import cn.iocoder.yudao.module.ai.framework.ai.core.model.gemini.GeminiChatModel;
 import cn.iocoder.yudao.module.ai.framework.ai.core.model.grok.GrokChatModel;
@@ -63,6 +64,12 @@ public class AiAutoConfiguration {
     @Bean
     public AiModelFactory aiModelFactory() {
         return new AiModelFactoryImpl();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public CodexCliChatModel codexCliChatModel(YudaoAiProperties yudaoAiProperties) {
+        return new CodexCliChatModel(yudaoAiProperties.getCodexCli());
     }
 
     @Bean
