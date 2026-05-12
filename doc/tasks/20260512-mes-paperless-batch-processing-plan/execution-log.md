@@ -7,3 +7,5 @@ GREEN: static capability review and sample parsing summary -> PASS, the pressure
 GREEN: plan draft written -> PASS
 
 GREEN: `git diff --check` on `ruoyi-vue-pro` -> PASS for the new task documents; unrelated branch work remains outside this task scope and was not staged.
+
+GREEN: backend plan relocation -> PASS, the canonical plan document now lives at `pichuli/mes-paperless-batch-processing/backend-development-plan.md` while task-policy evidence remains under `doc/tasks/20260512-mes-paperless-batch-processing-plan/`.
