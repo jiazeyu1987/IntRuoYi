@@ -4,6 +4,7 @@ import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.collection.CollectionUtil;
 import cn.hutool.core.util.ObjUtil;
 import cn.hutool.core.util.StrUtil;
+import com.github.promeg.pinyinhelper.Pinyin;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.enums.UserTypeEnum;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
@@ -16,6 +17,8 @@ import cn.iocoder.yudao.module.infra.api.config.ConfigApi;
 import cn.iocoder.yudao.module.system.controller.admin.auth.vo.AuthRegisterReqVO;
 import cn.iocoder.yudao.module.system.controller.admin.user.vo.profile.UserProfileUpdatePasswordReqVO;
 import cn.iocoder.yudao.module.system.controller.admin.user.vo.profile.UserProfileUpdateReqVO;
+import cn.iocoder.yudao.module.system.controller.admin.user.vo.user.UserDingTalkImportExcelVO;
+import cn.iocoder.yudao.module.system.controller.admin.user.vo.user.UserDingTalkImportRespVO;
 import cn.iocoder.yudao.module.system.controller.admin.user.vo.user.UserImportExcelVO;
 import cn.iocoder.yudao.module.system.controller.admin.user.vo.user.UserImportRespVO;
 import cn.iocoder.yudao.module.system.controller.admin.user.vo.user.UserPageReqVO;
@@ -23,6 +26,7 @@ import cn.iocoder.yudao.module.system.controller.admin.user.vo.user.UserSaveReqV
 import cn.iocoder.yudao.module.system.dal.dataobject.dept.DeptDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.dept.UserPostDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO;
+import cn.iocoder.yudao.module.system.dal.mysql.dept.DeptMapper;
 import cn.iocoder.yudao.module.system.dal.mysql.dept.UserPostMapper;
 import cn.iocoder.yudao.module.system.dal.mysql.user.AdminUserMapper;
 import cn.iocoder.yudao.module.system.service.dept.DeptService;
@@ -87,6 +91,8 @@ public class AdminUserServiceImpl implements AdminUserService {
 
     @Resource
     private ConfigApi configApi;
+    @Resource
+    private DeptMapper deptMapper;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -262,6 +268,9 @@ public class AdminUserServiceImpl implements AdminUserService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void deleteUserList(List<Long> ids) {
+        if (CollUtil.isEmpty(ids)) {
+            throw exception(USER_DELETE_LIST_IS_EMPTY);
+        }
         // 1. 批量删除用户
         userMapper.deleteByIds(ids);
 
@@ -530,6 +539,134 @@ public class AdminUserServiceImpl implements AdminUserService {
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
+    public UserDingTalkImportRespVO importDingTalkUserList(List<UserDingTalkImportExcelVO> importUsers) {
+        if (CollUtil.isEmpty(importUsers)) {
+            throw exception(USER_DING_TALK_IMPORT_LIST_IS_EMPTY);
+        }
+        String initPassword = configApi.getConfigValueByKey(USER_INIT_PASSWORD_KEY);
+        if (StrUtil.isBlank(initPassword)) {
+            throw exception(USER_IMPORT_INIT_PASSWORD);
+        }
+
+        UserDingTalkImportRespVO respVO = UserDingTalkImportRespVO.builder()
+                .createUsernames(new ArrayList<>())
+                .failureUsernames(new LinkedHashMap<>())
+                .createdDeptPaths(new ArrayList<>())
+                .enabledDeptPaths(new ArrayList<>())
+                .leaderAssignedDeptPaths(new LinkedHashMap<>())
+                .leaderSkippedDeptPaths(new LinkedHashMap<>())
+                .build();
+        Map<String, DeptDO> deptPathMap = new LinkedHashMap<>();
+        Map<String, String> pathSourceDeptIdMap = new LinkedHashMap<>();
+        Map<String, String> sourceDeptIdPathMap = new LinkedHashMap<>();
+        Map<String, Set<String>> leaderNamesByDeptPath = new LinkedHashMap<>();
+        Map<String, List<AdminUserDO>> createdUsersByName = new LinkedHashMap<>();
+        Map<String, Integer> usernameCounters = new LinkedHashMap<>();
+        AtomicInteger rowIndex = new AtomicInteger(1);
+
+        for (UserDingTalkImportExcelVO importUser : importUsers) {
+            int currentRowIndex = rowIndex.getAndIncrement();
+            List<String> pathParts = new ArrayList<>();
+            pathParts.add(StrUtil.trim(importUser.getCompanyName()));
+            List<String> departments = Arrays.asList(importUser.getLevel2DepartmentName(), importUser.getLevel3DepartmentName(),
+                    importUser.getLevel4DepartmentName(), importUser.getLevel5DepartmentName(),
+                    importUser.getLevel6DepartmentName(), importUser.getLevel7DepartmentName());
+
+            Long parentId = DeptDO.PARENT_ID_ROOT;
+            DeptDO companyDept = getOrCreateDept(parentId, pathParts.get(0), String.join(" / ", pathParts), respVO);
+            deptPathMap.put(String.join(" / ", pathParts), companyDept);
+            parentId = companyDept.getId();
+            DeptDO targetDept = companyDept;
+
+            for (String departmentName : departments) {
+                if (StrUtil.isBlank(departmentName)) {
+                    break;
+                }
+                pathParts.add(StrUtil.trim(departmentName));
+                String path = String.join(" / ", pathParts);
+                targetDept = getOrCreateDept(parentId, StrUtil.trim(departmentName), path, respVO);
+                deptPathMap.put(path, targetDept);
+                parentId = targetDept.getId();
+            }
+            String targetDeptPath = String.join(" / ", pathParts);
+            if (pathParts.size() > 1) {
+                String sourceDepartmentId = StrUtil.trim(importUser.getSourceDepartmentId());
+                String existingSourceDeptId = pathSourceDeptIdMap.get(targetDeptPath);
+                if (existingSourceDeptId != null && !StrUtil.equals(existingSourceDeptId, sourceDepartmentId)) {
+                    throw exception(USER_DING_TALK_IMPORT_SOURCE_DEPT_ID_CONFLICT);
+                }
+                String existingDeptPath = sourceDeptIdPathMap.get(sourceDepartmentId);
+                if (existingDeptPath != null && !StrUtil.equals(existingDeptPath, targetDeptPath)) {
+                    throw exception(USER_DING_TALK_IMPORT_SOURCE_DEPT_ID_CONFLICT);
+                }
+                pathSourceDeptIdMap.put(targetDeptPath, sourceDepartmentId);
+                sourceDeptIdPathMap.put(sourceDepartmentId, targetDeptPath);
+            }
+
+            String leaderName = StrUtil.trim(importUser.getDepartmentManagerName());
+            if (StrUtil.isNotBlank(leaderName)) {
+                leaderNamesByDeptPath.computeIfAbsent(targetDeptPath, key -> new LinkedHashSet<>()).add(leaderName);
+            }
+
+            String username;
+            try {
+                username = generateImportUsername(importUser.getName(), usernameCounters);
+            } catch (ServiceException ex) {
+                respVO.getFailureUsernames().put(resolveFailureKey(null, importUser, currentRowIndex), ex.getMessage());
+                continue;
+            }
+            try {
+                validateUserForCreateOrUpdate(null, username, null, importUser.getEmail(), targetDept.getId(), null);
+            } catch (ServiceException ex) {
+                respVO.getFailureUsernames().put(username, ex.getMessage());
+                continue;
+            }
+
+            AdminUserDO user = AdminUserDO.builder()
+                    .username(username)
+                    .nickname(StrUtil.trim(importUser.getName()))
+                    .deptId(targetDept.getId())
+                    .postIds(new HashSet<>())
+                    .email(StrUtil.emptyToDefault(StrUtil.trim(importUser.getEmail()), ""))
+                    .mobile("")
+                    .status(CommonStatusEnum.ENABLE.getStatus())
+                    .password(encodePassword(initPassword))
+                    .build();
+            userMapper.insert(user);
+            respVO.getCreateUsernames().add(username);
+            createdUsersByName.computeIfAbsent(StrUtil.trim(importUser.getName()), key -> new ArrayList<>()).add(user);
+        }
+
+        for (Map.Entry<String, Set<String>> entry : leaderNamesByDeptPath.entrySet()) {
+            String deptPath = entry.getKey();
+            Set<String> leaderNames = entry.getValue();
+            if (leaderNames.size() > 1) {
+                respVO.getLeaderSkippedDeptPaths().put(deptPath, "部门主管姓名不一致");
+                continue;
+            }
+            String leaderName = leaderNames.iterator().next();
+            List<AdminUserDO> matchedUsers = createdUsersByName.getOrDefault(leaderName, Collections.emptyList());
+            if (matchedUsers.isEmpty()) {
+                respVO.getLeaderSkippedDeptPaths().put(deptPath, "部门主管未成功导入");
+                continue;
+            }
+            if (matchedUsers.size() > 1) {
+                respVO.getLeaderSkippedDeptPaths().put(deptPath, "部门主管匹配到多个导入用户");
+                continue;
+            }
+            AdminUserDO leaderUser = matchedUsers.get(0);
+            DeptDO dept = deptPathMap.get(deptPath);
+            DeptDO updateObj = new DeptDO();
+            updateObj.setId(dept.getId());
+            updateObj.setLeaderUserId(leaderUser.getId());
+            deptMapper.updateById(updateObj);
+            respVO.getLeaderAssignedDeptPaths().put(deptPath, leaderUser.getUsername());
+        }
+        return respVO;
+    }
+
+    @Override
     public List<AdminUserDO> getUserListByStatus(Integer status) {
         return userMapper.selectListByStatus(status);
     }
@@ -547,6 +684,67 @@ public class AdminUserServiceImpl implements AdminUserService {
      */
     private String encodePassword(String password) {
         return passwordEncoder.encode(password);
+    }
+
+    private DeptDO getOrCreateDept(Long parentId, String deptName, String pathName, UserDingTalkImportRespVO respVO) {
+        DeptDO existingDept = deptMapper.selectByParentIdAndName(parentId, deptName);
+        if (existingDept != null) {
+            if (!CommonStatusEnum.ENABLE.getStatus().equals(existingDept.getStatus())) {
+                DeptDO updateObj = new DeptDO();
+                updateObj.setId(existingDept.getId());
+                updateObj.setStatus(CommonStatusEnum.ENABLE.getStatus());
+                deptMapper.updateById(updateObj);
+                respVO.getEnabledDeptPaths().add(pathName);
+                existingDept.setStatus(CommonStatusEnum.ENABLE.getStatus());
+            }
+            return existingDept;
+        }
+        DeptDO dept = new DeptDO();
+        dept.setParentId(parentId);
+        dept.setName(deptName);
+        dept.setSort(Math.toIntExact(deptMapper.selectCountByParentId(parentId)));
+        dept.setStatus(CommonStatusEnum.ENABLE.getStatus());
+        deptMapper.insert(dept);
+        respVO.getCreatedDeptPaths().add(pathName);
+        return dept;
+    }
+
+    private String resolveFailureKey(String username, UserDingTalkImportExcelVO importUser, int rowIndex) {
+        if (StrUtil.isNotBlank(username)) {
+            return username;
+        }
+        if (StrUtil.isNotBlank(importUser.getEmployeeNo())) {
+            return importUser.getEmployeeNo();
+        }
+        return "第 " + rowIndex + " 行";
+    }
+
+    private String generateImportUsername(String rawName, Map<String, Integer> usernameCounters) {
+        String normalized = StrUtil.trim(rawName);
+        StringBuilder builder = new StringBuilder();
+        for (char ch : normalized.toCharArray()) {
+            if (Pinyin.isChinese(ch)) {
+                builder.append(Pinyin.toPinyin(ch).toLowerCase(Locale.ROOT));
+            } else if (Character.isLetterOrDigit(ch)) {
+                builder.append(Character.toLowerCase(ch));
+            }
+        }
+        String base = builder.toString();
+        if (StrUtil.isBlank(base)) {
+            throw exception(USER_DING_TALK_IMPORT_USERNAME_INVALID);
+        }
+        base = StrUtil.sub(base, 0, 30);
+        int index = usernameCounters.getOrDefault(base, 0) + 1;
+        usernameCounters.put(base, index);
+        if (index == 1) {
+            return base;
+        }
+        String suffix = String.valueOf(index);
+        int maxBaseLength = 30 - suffix.length();
+        if (maxBaseLength <= 0) {
+            throw exception(USER_DING_TALK_IMPORT_USERNAME_INVALID);
+        }
+        return StrUtil.sub(base, 0, maxBaseLength) + suffix;
     }
 
 }

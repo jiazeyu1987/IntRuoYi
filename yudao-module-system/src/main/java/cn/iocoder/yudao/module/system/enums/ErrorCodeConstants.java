@@ -46,6 +46,15 @@ public interface ErrorCodeConstants {
     ErrorCode USER_IMPORT_INIT_PASSWORD = new ErrorCode(1_002_003_009, "初始密码不能为空");
     ErrorCode USER_MOBILE_NOT_EXISTS = new ErrorCode(1_002_003_010, "该手机号尚未注册");
     ErrorCode USER_REGISTER_DISABLED = new ErrorCode(1_002_003_011, "注册功能已关闭");
+    ErrorCode USER_DING_TALK_IMPORT_LIST_IS_EMPTY = new ErrorCode(1_002_003_012, "钉钉导入用户数据不能为空！");
+    ErrorCode USER_DING_TALK_IMPORT_HEADERS_MISSING = new ErrorCode(1_002_003_013, "钉钉导入 Excel 缺少必填表头");
+    ErrorCode USER_DING_TALK_IMPORT_LEVEL_GAP = new ErrorCode(1_002_003_014, "钉钉导入 Excel 部门层级存在断层");
+    ErrorCode USER_DING_TALK_IMPORT_COMPANY_REQUIRED = new ErrorCode(1_002_003_015, "钉钉导入 Excel 公司不能为空");
+    ErrorCode USER_DING_TALK_IMPORT_NAME_REQUIRED = new ErrorCode(1_002_003_016, "钉钉导入 Excel 姓名不能为空");
+    ErrorCode USER_DING_TALK_IMPORT_SOURCE_DEPT_ID_REQUIRED = new ErrorCode(1_002_003_017, "钉钉导入 Excel 主部门ID不能为空");
+    ErrorCode USER_DING_TALK_IMPORT_SOURCE_DEPT_ID_CONFLICT = new ErrorCode(1_002_003_018, "钉钉导入 Excel 主部门ID与部门路径不一致");
+    ErrorCode USER_DING_TALK_IMPORT_USERNAME_INVALID = new ErrorCode(1_002_003_019, "钉钉导入生成的登录账号不合法");
+    ErrorCode USER_DELETE_LIST_IS_EMPTY = new ErrorCode(1_002_003_020, "请选择需要删除的用户");
 
     // ========== 部门模块 1-002-004-000 ==========
     ErrorCode DEPT_NAME_DUPLICATE = new ErrorCode(1_002_004_000, "已经存在该名字的部门");

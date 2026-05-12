@@ -53,4 +53,10 @@ public class ExcelUtils {
         }
     }
 
+    public static <T> List<T> read(InputStream inputStream, Class<T> head) {
+        return FastExcelFactory.read(inputStream, head, null)
+                .autoCloseStream(false)
+                .doReadAllSync();
+    }
+
 }

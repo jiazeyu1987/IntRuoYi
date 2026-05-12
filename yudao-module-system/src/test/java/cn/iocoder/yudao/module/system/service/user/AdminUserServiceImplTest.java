@@ -11,6 +11,8 @@ import cn.iocoder.yudao.module.infra.api.config.ConfigApi;
 import cn.iocoder.yudao.module.infra.api.file.FileApi;
 import cn.iocoder.yudao.module.system.controller.admin.user.vo.profile.UserProfileUpdatePasswordReqVO;
 import cn.iocoder.yudao.module.system.controller.admin.user.vo.profile.UserProfileUpdateReqVO;
+import cn.iocoder.yudao.module.system.controller.admin.user.vo.user.UserDingTalkImportExcelVO;
+import cn.iocoder.yudao.module.system.controller.admin.user.vo.user.UserDingTalkImportRespVO;
 import cn.iocoder.yudao.module.system.controller.admin.user.vo.user.UserImportExcelVO;
 import cn.iocoder.yudao.module.system.controller.admin.user.vo.user.UserImportRespVO;
 import cn.iocoder.yudao.module.system.controller.admin.user.vo.user.UserPageReqVO;
@@ -20,6 +22,7 @@ import cn.iocoder.yudao.module.system.dal.dataobject.dept.PostDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.dept.UserPostDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.tenant.TenantDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO;
+import cn.iocoder.yudao.module.system.dal.mysql.dept.DeptMapper;
 import cn.iocoder.yudao.module.system.dal.mysql.dept.UserPostMapper;
 import cn.iocoder.yudao.module.system.dal.mysql.user.AdminUserMapper;
 import cn.iocoder.yudao.module.system.enums.common.SexEnum;
@@ -28,6 +31,8 @@ import cn.iocoder.yudao.module.system.service.dept.PostService;
 import cn.iocoder.yudao.module.system.service.oauth2.OAuth2TokenService;
 import cn.iocoder.yudao.module.system.service.permission.PermissionService;
 import cn.iocoder.yudao.module.system.service.tenant.TenantService;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -36,7 +41,11 @@ import org.springframework.context.annotation.Import;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -66,6 +75,8 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
 
     @Resource
     private AdminUserMapper userMapper;
+    @Resource
+    private DeptMapper deptMapper;
     @Resource
     private UserPostMapper userPostMapper;
 
@@ -301,6 +312,12 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    public void testDeleteUserList_empty() {
+        assertServiceException(() -> userService.deleteUserList(Collections.emptyList()),
+                USER_DELETE_LIST_IS_EMPTY);
+    }
+
+    @Test
     public void testGetUserByUsername() {
         // mock 数据
         AdminUserDO dbUser = randomAdminUserDO();
@@ -525,6 +542,132 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
         AdminUserDO user = userMapper.selectByUsername(respVO.getUpdateUsernames().get(0));
         assertPojoEquals(importUser, user);
         assertEquals(0, respVO.getFailureUsernames().size());
+    }
+
+    @Test
+    public void testImportDingTalkUserList_success() {
+        when(passwordEncoder.encode(eq("yudaoyuanma"))).thenReturn("java");
+        List<UserDingTalkImportExcelVO> importUsers = List.of(
+                buildDingTalkUser("张三", "zhangsan@example.test", "E001", "张三",
+                        "上海瑛泰医疗器械股份有限公司", "dept-quality", "质量管理部", null, null, null, null, null),
+                buildDingTalkUser("李四", "lisi@example.test", "E002", "张三",
+                        "上海瑛泰医疗器械股份有限公司", "dept-doc-control", "质量管理部", "文控中心", null, null, null, null)
+        );
+
+        UserDingTalkImportRespVO respVO = userService.importDingTalkUserList(importUsers);
+
+        assertEquals(List.of("zhangsan", "lisi"), respVO.getCreateUsernames());
+        assertTrue(respVO.getFailureUsernames().isEmpty());
+        assertTrue(respVO.getCreatedDeptPaths().contains("上海瑛泰医疗器械股份有限公司"));
+        assertTrue(respVO.getCreatedDeptPaths().contains("上海瑛泰医疗器械股份有限公司 / 质量管理部"));
+        assertTrue(respVO.getCreatedDeptPaths().contains("上海瑛泰医疗器械股份有限公司 / 质量管理部 / 文控中心"));
+
+        AdminUserDO zhangsan = userMapper.selectByUsername("zhangsan");
+        AdminUserDO lisi = userMapper.selectByUsername("lisi");
+        assertNotNull(zhangsan);
+        assertNotNull(lisi);
+        assertEquals("java", zhangsan.getPassword());
+
+        DeptDO company = deptMapper.selectByParentIdAndName(DeptDO.PARENT_ID_ROOT, "上海瑛泰医疗器械股份有限公司");
+        assertNotNull(company);
+        DeptDO quality = deptMapper.selectByParentIdAndName(company.getId(), "质量管理部");
+        assertNotNull(quality);
+        DeptDO docCenter = deptMapper.selectByParentIdAndName(quality.getId(), "文控中心");
+        assertNotNull(docCenter);
+        assertEquals(quality.getId(), zhangsan.getDeptId());
+        assertEquals(docCenter.getId(), lisi.getDeptId());
+        assertEquals(zhangsan.getId(), quality.getLeaderUserId());
+        assertEquals(zhangsan.getId(), docCenter.getLeaderUserId());
+        assertEquals("zhangsan", respVO.getLeaderAssignedDeptPaths().get("上海瑛泰医疗器械股份有限公司 / 质量管理部"));
+        assertEquals("zhangsan", respVO.getLeaderAssignedDeptPaths().get("上海瑛泰医疗器械股份有限公司 / 质量管理部 / 文控中心"));
+    }
+
+    @Test
+    public void testImportDingTalkUserList_duplicatePinyinAndExistingUsername() {
+        when(passwordEncoder.encode(eq("yudaoyuanma"))).thenReturn("java");
+        userMapper.insert(randomAdminUserDO(o -> o.setUsername("liming")));
+
+        List<UserDingTalkImportExcelVO> importUsers = List.of(
+                buildDingTalkUser("李明", "liming1@example.test", "E001", "李明",
+                        "上海瑛泰医疗器械股份有限公司", "dept-quality", "质量管理部", null, null, null, null, null),
+                buildDingTalkUser("李明", "liming2@example.test", "E002", "李明",
+                        "上海瑛泰医疗器械股份有限公司", "dept-quality", "质量管理部", null, null, null, null, null),
+                buildDingTalkUser("李明", "liming3@example.test", "E003", "李明",
+                        "上海瑛泰医疗器械股份有限公司", "dept-quality", "质量管理部", null, null, null, null, null)
+        );
+
+        UserDingTalkImportRespVO respVO = userService.importDingTalkUserList(importUsers);
+
+        assertTrue(respVO.getCreateUsernames().contains("liming2"));
+        assertTrue(respVO.getCreateUsernames().contains("liming3"));
+        assertEquals(USER_USERNAME_EXISTS.getMsg(), respVO.getFailureUsernames().get("liming"));
+        assertNotNull(userMapper.selectByUsername("liming2"));
+        assertNotNull(userMapper.selectByUsername("liming3"));
+    }
+
+    @Test
+    public void testImportDingTalkUserList_enableDisabledDept() {
+        when(passwordEncoder.encode(eq("yudaoyuanma"))).thenReturn("java");
+        DeptDO company = randomPojo(DeptDO.class, o -> {
+            o.setParentId(DeptDO.PARENT_ID_ROOT);
+            o.setName("上海瑛泰医疗器械股份有限公司");
+            o.setStatus(CommonStatusEnum.ENABLE.getStatus());
+        });
+        deptMapper.insert(company);
+        DeptDO disabledDept = randomPojo(DeptDO.class, o -> {
+            o.setParentId(company.getId());
+            o.setName("质量管理部");
+            o.setStatus(CommonStatusEnum.DISABLE.getStatus());
+        });
+        deptMapper.insert(disabledDept);
+
+        UserDingTalkImportRespVO respVO = userService.importDingTalkUserList(List.of(
+                buildDingTalkUser("张三", "zhangsan@example.test", "E001", "张三",
+                        "上海瑛泰医疗器械股份有限公司", "dept-quality", "质量管理部", null, null, null, null, null)
+        ));
+
+        DeptDO actualDept = deptMapper.selectById(disabledDept.getId());
+        assertEquals(CommonStatusEnum.ENABLE.getStatus(), actualDept.getStatus());
+        assertTrue(respVO.getEnabledDeptPaths().contains("上海瑛泰医疗器械股份有限公司 / 质量管理部"));
+    }
+
+    @Test
+    public void testImportDingTalkUserList_skipLeaderWhenManagerConflicts() {
+        when(passwordEncoder.encode(eq("yudaoyuanma"))).thenReturn("java");
+        List<UserDingTalkImportExcelVO> importUsers = List.of(
+                buildDingTalkUser("张三", "zhangsan@example.test", "E001", "张三",
+                        "上海瑛泰医疗器械股份有限公司", "dept-quality", "质量管理部", null, null, null, null, null),
+                buildDingTalkUser("李四", "lisi@example.test", "E002", "李四",
+                        "上海瑛泰医疗器械股份有限公司", "dept-quality", "质量管理部", null, null, null, null, null)
+        );
+
+        UserDingTalkImportRespVO respVO = userService.importDingTalkUserList(importUsers);
+
+        DeptDO company = deptMapper.selectByParentIdAndName(DeptDO.PARENT_ID_ROOT, "上海瑛泰医疗器械股份有限公司");
+        DeptDO quality = deptMapper.selectByParentIdAndName(company.getId(), "质量管理部");
+        assertNull(quality.getLeaderUserId());
+        assertTrue(respVO.getLeaderSkippedDeptPaths().containsKey("上海瑛泰医疗器械股份有限公司 / 质量管理部"));
+    }
+
+    @Test
+    public void testDingTalkExcelParser_missingHeaders() {
+        UserDingTalkImportExcelParser parser = new UserDingTalkImportExcelParser();
+
+        assertServiceException(() -> parser.parse(new ByteArrayInputStream(createDingTalkWorkbookBytes(
+                List.of("姓名", "邮箱"),
+                List.of(List.of("张三", "zhangsan@example.test"))
+        ))), USER_DING_TALK_IMPORT_HEADERS_MISSING);
+    }
+
+    @Test
+    public void testDingTalkExcelParser_levelGap() {
+        UserDingTalkImportExcelParser parser = new UserDingTalkImportExcelParser();
+
+        assertServiceException(() -> parser.parse(new ByteArrayInputStream(createDingTalkWorkbookBytes(
+                buildStandardDingTalkHeaders(),
+                List.of(Arrays.asList("seed_emp_1", "张三", "zhangsan@example.test", "E001", "张三",
+                        "上海瑛泰医疗器械股份有限公司", "dept-quality", "质量管理部", null, "文控中心", null, null, null))
+        ))), USER_DING_TALK_IMPORT_LEVEL_GAP);
     }
 
     @Test
@@ -761,6 +904,57 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
             o.setSex(randomEle(SexEnum.values()).getSex()); // 保证 sex 的范围
         };
         return randomPojo(AdminUserDO.class, ArrayUtils.append(consumer, consumers));
+    }
+
+    private static UserDingTalkImportExcelVO buildDingTalkUser(String name, String email, String employeeNo,
+                                                               String departmentManagerName, String companyName,
+                                                               String sourceDepartmentId, String level2, String level3,
+                                                               String level4, String level5, String level6,
+                                                               String level7) {
+        return UserDingTalkImportExcelVO.builder()
+                .employeeUserId("seed_" + employeeNo)
+                .name(name)
+                .email(email)
+                .employeeNo(employeeNo)
+                .departmentManagerName(departmentManagerName)
+                .companyName(companyName)
+                .sourceDepartmentId(sourceDepartmentId)
+                .level2DepartmentName(level2)
+                .level3DepartmentName(level3)
+                .level4DepartmentName(level4)
+                .level5DepartmentName(level5)
+                .level6DepartmentName(level6)
+                .level7DepartmentName(level7)
+                .build();
+    }
+
+    private static List<String> buildStandardDingTalkHeaders() {
+        return List.of("员工UserID", "姓名", "邮箱", "工号", "部门主管", "1级部门", "主部门ID",
+                "2级部门", "3级部门", "4级部门", "5级部门", "6级部门", "7级部门");
+    }
+
+    private static byte[] createDingTalkWorkbookBytes(List<String> headers, List<List<Object>> rows) {
+        try (Workbook workbook = new XSSFWorkbook(); ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+            var sheet = workbook.createSheet("org_seed");
+            var headerRow = sheet.createRow(0);
+            for (int col = 0; col < headers.size(); col++) {
+                headerRow.createCell(col).setCellValue(headers.get(col));
+            }
+            for (int rowIndex = 0; rowIndex < rows.size(); rowIndex++) {
+                var row = sheet.createRow(rowIndex + 1);
+                List<Object> values = rows.get(rowIndex);
+                for (int col = 0; col < values.size(); col++) {
+                    Object value = values.get(col);
+                    if (value != null) {
+                        row.createCell(col).setCellValue(String.valueOf(value));
+                    }
+                }
+            }
+            workbook.write(outputStream);
+            return outputStream.toByteArray();
+        } catch (Exception ex) {
+            throw new AssertionError(ex);
+        }
     }
 
 }
