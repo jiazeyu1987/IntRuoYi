@@ -7,6 +7,8 @@ import cn.iocoder.yudao.module.system.controller.admin.auth.vo.AuthRegisterReqVO
 import cn.iocoder.yudao.module.system.controller.admin.user.vo.profile.UserProfileUpdatePasswordReqVO;
 import cn.iocoder.yudao.module.system.controller.admin.user.vo.profile.UserProfileUpdateReqVO;
 import cn.iocoder.yudao.module.system.controller.admin.user.vo.user.UserImportExcelVO;
+import cn.iocoder.yudao.module.system.controller.admin.user.vo.user.UserDingTalkImportExcelVO;
+import cn.iocoder.yudao.module.system.controller.admin.user.vo.user.UserDingTalkImportRespVO;
 import cn.iocoder.yudao.module.system.controller.admin.user.vo.user.UserImportRespVO;
 import cn.iocoder.yudao.module.system.controller.admin.user.vo.user.UserPageReqVO;
 import cn.iocoder.yudao.module.system.controller.admin.user.vo.user.UserSaveReqVO;
@@ -196,6 +198,14 @@ public interface AdminUserService {
      * @return 导入结果
      */
     UserImportRespVO importUserList(List<UserImportExcelVO> importUsers, boolean isUpdateSupport);
+
+    /**
+     * 钉钉组织导入用户
+     *
+     * @param importUsers 导入用户列表
+     * @return 导入结果
+     */
+    UserDingTalkImportRespVO importDingTalkUserList(List<UserDingTalkImportExcelVO> importUsers);
 
     /**
      * 获得指定状态的用户们
