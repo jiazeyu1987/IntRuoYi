@@ -25,6 +25,12 @@ public interface ErrorCodeConstants {
     ErrorCode PURCHASE_ORDER_PROCESS_FAIL_EXISTS_IN = new ErrorCode(1_030_101_008, "反审核失败，已存在对应的采购入库单");
 ErrorCode PURCHASE_ORDER_ITEM_RETURN_FAIL_IN_EXCEED = new ErrorCode(1_030_101_009, "采购订单项({})超过最大允许退货数量({})");
     ErrorCode PURCHASE_ORDER_PROCESS_FAIL_EXISTS_RETURN = new ErrorCode(1_030_101_010, "反审核失败，已存在对应的采购退货单");
+    ErrorCode KINGDEE_PURCHASE_ORDER_CONFIG_MISSING = new ErrorCode(1_030_101_011, "Kingdee K3Cloud采购订单同步配置缺失：{}");
+    ErrorCode KINGDEE_PURCHASE_ORDER_CONFIG_INVALID = new ErrorCode(1_030_101_012, "Kingdee K3Cloud采购订单同步配置无效：{}");
+    ErrorCode KINGDEE_PURCHASE_ORDER_REQUEST_FAIL = new ErrorCode(1_030_101_013, "Kingdee K3Cloud采购订单请求失败：{}");
+    ErrorCode KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID = new ErrorCode(1_030_101_014, "Kingdee K3Cloud采购订单响应无效：{}");
+    ErrorCode KINGDEE_PURCHASE_ORDER_SUPPLIER_MAPPING_MISSING = new ErrorCode(1_030_101_015, "Kingdee供应商({})未配置IntRuoyi供应商映射");
+    ErrorCode KINGDEE_PURCHASE_ORDER_PRODUCT_MAPPING_MISSING = new ErrorCode(1_030_101_016, "Kingdee物料({})未配置IntRuoyi产品映射");
 
     // ========== ERP 采购入库（1-030-102-000） ==========
     ErrorCode PURCHASE_IN_NOT_EXISTS = new ErrorCode(1_030_102_000, "采购入库单不存在");

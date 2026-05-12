@@ -9,6 +9,7 @@ import cn.iocoder.yudao.framework.common.util.collection.MapUtils;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.excel.core.util.ExcelUtils;
 import cn.iocoder.yudao.module.erp.controller.admin.product.vo.product.ErpProductRespVO;
+import cn.iocoder.yudao.module.erp.controller.admin.purchase.vo.order.ErpKingdeePurchaseOrderSyncRespVO;
 import cn.iocoder.yudao.module.erp.controller.admin.purchase.vo.order.ErpPurchaseOrderPageReqVO;
 import cn.iocoder.yudao.module.erp.controller.admin.purchase.vo.order.ErpPurchaseOrderRespVO;
 import cn.iocoder.yudao.module.erp.controller.admin.purchase.vo.order.ErpPurchaseOrderSaveReqVO;
@@ -16,6 +17,8 @@ import cn.iocoder.yudao.module.erp.dal.dataobject.purchase.ErpPurchaseOrderDO;
 import cn.iocoder.yudao.module.erp.dal.dataobject.purchase.ErpPurchaseOrderItemDO;
 import cn.iocoder.yudao.module.erp.dal.dataobject.purchase.ErpSupplierDO;
 import cn.iocoder.yudao.module.erp.service.product.ErpProductService;
+import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeePurchaseOrderSyncResult;
+import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeePurchaseOrderSyncService;
 import cn.iocoder.yudao.module.erp.service.purchase.ErpPurchaseOrderService;
 import cn.iocoder.yudao.module.erp.service.purchase.ErpSupplierService;
 import cn.iocoder.yudao.module.erp.service.stock.ErpStockService;
@@ -50,6 +53,8 @@ public class ErpPurchaseOrderController {
     @Resource
     private ErpPurchaseOrderService purchaseOrderService;
     @Resource
+    private ErpKingdeePurchaseOrderSyncService kingdeePurchaseOrderSyncService;
+    @Resource
     private ErpStockService stockService;
     @Resource
     private ErpProductService productService;
@@ -64,6 +69,14 @@ public class ErpPurchaseOrderController {
     @PreAuthorize("@ss.hasPermission('erp:purchase-order:create')")
     public CommonResult<Long> createPurchaseOrder(@Valid @RequestBody ErpPurchaseOrderSaveReqVO createReqVO) {
         return success(purchaseOrderService.createPurchaseOrder(createReqVO));
+    }
+
+    @PostMapping("/sync-kingdee")
+    @Operation(summary = "从 Kingdee K3Cloud 同步采购订单")
+    @PreAuthorize("@ss.hasPermission('erp:purchase-order:sync-kingdee')")
+    public CommonResult<ErpKingdeePurchaseOrderSyncRespVO> syncKingdeePurchaseOrders() {
+        ErpKingdeePurchaseOrderSyncResult result = kingdeePurchaseOrderSyncService.syncPurchaseOrders();
+        return success(BeanUtils.toBean(result, ErpKingdeePurchaseOrderSyncRespVO.class));
     }
 
     @PutMapping("/update")
