@@ -1,0 +1,12 @@
+DELETE FROM `dcc_controlled_file_access_log`;
+DELETE FROM `dcc_controlled_file_stamp`;
+DELETE FROM `dcc_controlled_file_route_snapshot`;
+DELETE FROM `dcc_controlled_file`;
+DELETE FROM `dcc_category_approval_route_node`;
+DELETE FROM `dcc_category_approval_route`;
+DELETE FROM `dcc_position_assignment`;
+DELETE FROM `dcc_approval_position`;
+DELETE FROM `dcc_category_directory_binding`;
+DELETE FROM `dcc_directory_access_rule`;
+DELETE FROM `dcc_file_category`;
+DELETE FROM `dcc_file_directory`;
