@@ -26,7 +26,7 @@ Repair the local Infrastructure monitoring entry points so `Java 监控` and `�
 - [x] M4: Minimal backend/config/runtime changes applied.
 - [x] M5: GREEN verification captured for fixed monitor routes.
 - [x] M6: Task evidence finalized.
-- [ ] M7: Task changes committed separately after verification passes.
+- [x] M7: Task changes committed separately after verification passes.
 
 ## Expected Verification
 
