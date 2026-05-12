@@ -12,7 +12,11 @@ import org.springaicommunity.moonshot.MoonshotChatOptions;
 import org.springaicommunity.qianfan.QianFanChatOptions;
 import org.springframework.ai.anthropic.AnthropicChatOptions;
 import org.springframework.ai.azure.openai.AzureOpenAiChatOptions;
-import org.springframework.ai.chat.messages.*;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.MessageType;
+import org.springframework.ai.chat.messages.SystemMessage;
+import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.deepseek.DeepSeekAssistantMessage;
@@ -23,36 +27,27 @@ import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.zhipuai.ZhiPuAiChatOptions;
 
-import java.util.*;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Set;
 
 /**
- * Spring AI 工具类
- *
- * @author 芋道源码
+ * Spring AI utility methods.
  */
 public class AiUtils {
 
     public static final String TOOL_CONTEXT_LOGIN_USER = "LOGIN_USER";
     public static final String TOOL_CONTEXT_TENANT_ID = "TENANT_ID";
 
-    /**
-     * 通义千问支持多模态的模型
-     *
-     * @see <a href="https://bailian.console.aliyun.com/cn-beijing/?tab=model#/model-market/all?providers=qwen&capabilities=VU">模型广场</a>
-     * @see <a href="https://help.aliyun.com/zh/model-studio/error-code#error-url">必须开启 withMultiModel 参数</a>
-     */
     public static final Set<String> TONG_YI_MULTI_MODELS = SetUtils.asSet(
-            // qwen3.5 / 3.6 系列（统一多模态主干）
             "qwen3.6-plus", "qwen3.6-flash",
             "qwen3.5-plus", "qwen3.5-flash",
-            // qwen-vl 视觉理解
             "qwen3-vl-plus", "qwen3-vl-flash",
             "qwen-vl-max", "qwen-vl-plus",
             "qwen2.5-vl-72b-instruct", "qwen2.5-vl-32b-instruct",
             "qwen2.5-vl-7b-instruct", "qwen2.5-vl-3b-instruct",
-            // qvq 视觉推理
             "qvq-max", "qvq-plus",
-            // qwen-omni 全模态
             "qwen3.5-omni-plus", "qwen3.5-omni-flash",
             "qwen3-omni-flash", "qwen-omni-turbo"
     );
@@ -62,23 +57,22 @@ public class AiUtils {
     }
 
     public static ChatOptions buildChatOptions(AiPlatformEnum platform, String model, Double temperature, Integer maxTokens,
-                                               List<ToolCallback> toolCallbacks, Map<String, Object> toolContext) {
+                                               java.util.List<ToolCallback> toolCallbacks, Map<String, Object> toolContext) {
         toolCallbacks = ObjUtil.defaultIfNull(toolCallbacks, Collections.emptyList());
         toolContext = ObjUtil.defaultIfNull(toolContext, Collections.emptyMap());
-        // noinspection EnhancedSwitchMigration
         switch (platform) {
             case TONG_YI:
                 return DashScopeChatOptions.builder().model(model).temperature(temperature).maxToken(maxTokens)
-                        .enableThinking(true) // TODO 芋艿：默认都开启 thinking 模式，后续可以让用户配置
-                        .multiModel(TONG_YI_MULTI_MODELS.contains(model)) // 是否多模态模型
+                        .enableThinking(true)
+                        .multiModel(TONG_YI_MULTI_MODELS.contains(model))
                         .toolCallbacks(toolCallbacks).toolContext(toolContext).build();
             case YI_YAN:
                 return QianFanChatOptions.builder().model(model).temperature(temperature).maxTokens(maxTokens).build();
             case DEEP_SEEK:
-            case DOU_BAO: // 复用 DeepSeek 客户端
-            case HUN_YUAN: // 复用 DeepSeek 客户端
-            case SILICON_FLOW: // 复用 DeepSeek 客户端
-            case XING_HUO: // 复用 DeepSeek 客户端
+            case DOU_BAO:
+            case HUN_YUAN:
+            case SILICON_FLOW:
+            case XING_HUO:
                 return DeepSeekChatOptions.builder().model(model).temperature(temperature).maxTokens(maxTokens)
                         .toolCallbacks(toolCallbacks).toolContext(toolContext).build();
             case ZHI_PU:
@@ -90,10 +84,11 @@ public class AiUtils {
             case MOONSHOT:
                 return MoonshotChatOptions.builder().model(model).temperature(temperature).maxTokens(maxTokens)
                         .toolCallbacks(toolCallbacks).toolContext(toolContext).build();
+            case CODEX_CLI:
             case OPENAI:
-            case GEMINI: // 复用 OpenAI 客户端
-            case BAI_CHUAN: // 复用 OpenAI 客户端
-            case GROK: // 复用 OpenAI 客户端
+            case GEMINI:
+            case BAI_CHUAN:
+            case GROK:
                 return OpenAiChatOptions.builder().model(model).temperature(temperature).maxTokens(maxTokens)
                         .toolCallbacks(toolCallbacks).toolContext(toolContext).build();
             case AZURE_OPENAI:
@@ -133,29 +128,21 @@ public class AiUtils {
         return context;
     }
 
-    @SuppressWarnings("ConstantValue")
     public static String getChatResponseContent(ChatResponse response) {
-        if (response == null
-                || response.getResult() == null
-                || response.getResult().getOutput() == null) {
+        if (response == null || response.getResult() == null || response.getResult().getOutput() == null) {
             return null;
         }
         return response.getResult().getOutput().getText();
     }
 
-    @SuppressWarnings("ConstantValue")
     public static String getChatResponseReasoningContent(ChatResponse response) {
-        if (response == null
-                || response.getResult() == null
-                || response.getResult().getOutput() == null) {
+        if (response == null || response.getResult() == null || response.getResult().getOutput() == null) {
             return null;
         }
         AssistantMessage output = response.getResult().getOutput();
-        // DeepSeek 通过专属 AssistantMessage 暴露 reasoningContent
         if (output instanceof DeepSeekAssistantMessage) {
             return ((DeepSeekAssistantMessage) output).getReasoningContent();
         }
-        // 通义千问等通过 metadata 透传 reasoningContent
         return MapUtil.getStr(output.getMetadata(), "reasoningContent");
     }
 

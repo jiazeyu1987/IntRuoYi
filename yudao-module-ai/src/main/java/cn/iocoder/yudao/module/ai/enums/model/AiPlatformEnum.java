@@ -7,53 +7,46 @@ import lombok.Getter;
 import java.util.Arrays;
 
 /**
- * AI 模型平台
- *
- * @author fansili
+ * AI model platform enum.
  */
 @Getter
 @AllArgsConstructor
 public enum AiPlatformEnum implements ArrayValuable<String> {
 
-    // ========== 国内平台 ==========
+    // ========== Domestic platforms ==========
 
-    TONG_YI("TongYi", "通义千问"), // 阿里
-    YI_YAN("YiYan", "文心一言"), // 百度
-    DEEP_SEEK("DeepSeek", "DeepSeek"), // DeepSeek
-    ZHI_PU("ZhiPu", "智谱"), // 智谱 AI
-    XING_HUO("XingHuo", "星火"), // 讯飞
-    DOU_BAO("DouBao", "豆包"), // 字节
-    HUN_YUAN("HunYuan", "混元"), // 腾讯
-    SILICON_FLOW("SiliconFlow", "硅基流动"), // 硅基流动
-    MINI_MAX("MiniMax", "MiniMax"), // 稀宇科技
-    MOONSHOT("Moonshot", "月之暗面"), // KIMI
-    BAI_CHUAN("BaiChuan", "百川智能"), // 百川智能
+    TONG_YI("TongYi", "通义千问"),
+    YI_YAN("YiYan", "文心一言"),
+    DEEP_SEEK("DeepSeek", "DeepSeek"),
+    ZHI_PU("ZhiPu", "智谱"),
+    XING_HUO("XingHuo", "星火"),
+    DOU_BAO("DouBao", "豆包"),
+    HUN_YUAN("HunYuan", "混元"),
+    SILICON_FLOW("SiliconFlow", "硅基流动"),
+    MINI_MAX("MiniMax", "MiniMax"),
+    MOONSHOT("Moonshot", "月之暗面"),
+    BAI_CHUAN("BaiChuan", "百川智能"),
 
-    // ========== 国外平台 ==========
+    // ========== External / local platforms ==========
 
-    OPENAI("OpenAI", "OpenAI"), // OpenAI 官方
-    AZURE_OPENAI("AzureOpenAI", "AzureOpenAI"), // OpenAI 微软
-    ANTHROPIC("Anthropic", "Anthropic"), // Anthropic Claude
-    GEMINI("Gemini", "Gemini"), // 谷歌 Gemini
+    CODEX_CLI("CodexCli", "Codex CLI"),
+    OPENAI("OpenAI", "OpenAI"),
+    AZURE_OPENAI("AzureOpenAI", "AzureOpenAI"),
+    ANTHROPIC("Anthropic", "Anthropic"),
+    GEMINI("Gemini", "Gemini"),
     OLLAMA("Ollama", "Ollama"),
 
-    STABLE_DIFFUSION("StableDiffusion", "StableDiffusion"), // Stability AI
-    MIDJOURNEY("Midjourney", "Midjourney"), // Midjourney
-    SUNO("Suno", "Suno"), // Suno AI
-    GROK("Grok","Grok"), // Grok
+    STABLE_DIFFUSION("StableDiffusion", "StableDiffusion"),
+    MIDJOURNEY("Midjourney", "Midjourney"),
+    SUNO("Suno", "Suno"),
+    GROK("Grok", "Grok");
 
-    ;
-
-    /**
-     * 平台
-     */
     private final String platform;
-    /**
-     * 平台名
-     */
     private final String name;
 
-    public static final String[] ARRAYS = Arrays.stream(values()).map(AiPlatformEnum::getPlatform).toArray(String[]::new);
+    public static final String[] ARRAYS = Arrays.stream(values())
+            .map(AiPlatformEnum::getPlatform)
+            .toArray(String[]::new);
 
     public static AiPlatformEnum validatePlatform(String platform) {
         for (AiPlatformEnum platformEnum : AiPlatformEnum.values()) {
@@ -61,7 +54,7 @@ public enum AiPlatformEnum implements ArrayValuable<String> {
                 return platformEnum;
             }
         }
-        throw new IllegalArgumentException("非法平台： " + platform);
+        throw new IllegalArgumentException("非法平台：" + platform);
     }
 
     @Override
