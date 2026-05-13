@@ -5,10 +5,13 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileSubmitReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileWithdrawReqVO;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileBinary;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileFinalizationService;
+import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileUploadService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileWorkflowService;
+import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileUploadReqVO;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
@@ -34,6 +37,15 @@ public class DccControlledFileController {
     private DccControlledFileWorkflowService workflowService;
     @Resource
     private DccControlledFileFinalizationService finalizationService;
+    @Resource
+    private DccControlledFileUploadService uploadService;
+
+    @PostMapping("/upload-original")
+    @Operation(summary = "上传 DCC 原始文件")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:submit')")
+    public CommonResult<DccControlledFileUploadRespVO> uploadOriginalFile(@Valid FileUploadReqVO reqVO) throws Exception {
+        return success(uploadService.uploadOriginalFile(reqVO));
+    }
 
     @PostMapping("/submit")
     @Operation(summary = "提交受控文件审批")
