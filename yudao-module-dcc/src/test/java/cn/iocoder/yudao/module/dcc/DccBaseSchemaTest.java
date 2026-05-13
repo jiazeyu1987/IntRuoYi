@@ -65,6 +65,22 @@ class DccBaseSchemaTest {
         assertTrue(coveredTables > 0, "DCC DO table scan must find tables");
     }
 
+    @Test
+    void mysqlSchemaShouldSeedMineAndApprovalTaskMenus() throws Exception {
+        Path projectDir = findProjectDir();
+        Path schemaFile = projectDir.resolve("sql/mysql/20260513_dcc_base_schema.sql");
+        String schema = Files.readString(schemaFile);
+
+        assertTrue(schema.contains("controlled-file/mine"),
+                "DCC schema must seed the my-file menu path");
+        assertTrue(schema.contains("dcc/controlled-file/mine/index"),
+                "DCC schema must seed the my-file menu component");
+        assertTrue(schema.contains("controlled-file/approval-tasks"),
+                "DCC schema must seed the approval-task menu path");
+        assertTrue(schema.contains("dcc/controlled-file/approval-tasks/index"),
+                "DCC schema must seed the approval-task menu component");
+    }
+
     private static String parseTableName(String source) {
         Matcher matcher = TABLE_NAME_PATTERN.matcher(source);
         return matcher.find() ? matcher.group(1) : null;

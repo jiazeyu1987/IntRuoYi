@@ -9,6 +9,7 @@ import lombok.EqualsAndHashCode;
 public class DccControlledFilePageReqVO extends PageParam {
 
     private Long categoryId;
+    private Long directoryId;
     private Long requesterId;
     private String status;
 }
