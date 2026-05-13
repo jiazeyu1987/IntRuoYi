@@ -46,3 +46,4 @@ Backend slice execution in `D:\wt\intsched-be` is complete:
 - Shared calendar-rule semantics now come from the extracted helper used by schedule-calendar and auto-schedule.
 - Targeted backend verification passed, including `MesProAutoScheduleServiceImplTest`, `MesProScheduleCalendarServiceImplTest`, and reactor compile through `yudao-server`.
 - Frontend slice is completed in `D:\ProjectPackage\Int\IntRuoyi-worktrees\auto-schedule-first-loop\yudao-ui-admin-vue3` and committed as `2280b6e1`.
+- The local replay script is updated for the new preview/apply token contract, but replaying it still depends on running the current backend branch on `http://127.0.0.1:48080/admin-api`.
