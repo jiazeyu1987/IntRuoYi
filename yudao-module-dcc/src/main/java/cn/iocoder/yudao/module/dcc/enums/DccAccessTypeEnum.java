@@ -10,6 +10,7 @@ import java.util.Arrays;
 @AllArgsConstructor
 public enum DccAccessTypeEnum implements ArrayValuable<Integer> {
 
+    QUERY(0, "查询"),
     PREVIEW(1, "预览"),
     DOWNLOAD(2, "下载");
 
@@ -22,5 +23,4 @@ public enum DccAccessTypeEnum implements ArrayValuable<Integer> {
     public Integer[] array() {
         return ARRAYS;
     }
-
 }

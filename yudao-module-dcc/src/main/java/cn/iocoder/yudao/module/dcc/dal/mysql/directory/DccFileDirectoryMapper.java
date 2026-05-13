@@ -12,6 +12,14 @@ import java.util.List;
 @Mapper
 public interface DccFileDirectoryMapper extends BaseMapperX<DccFileDirectoryDO> {
 
+    default List<DccFileDirectoryDO> selectEnabledList() {
+        LambdaQueryWrapperX<DccFileDirectoryDO> query = new LambdaQueryWrapperX<>();
+        query.eq(DccFileDirectoryDO::getActive, Boolean.TRUE);
+        query.orderByAsc(DccFileDirectoryDO::getSort);
+        query.orderByDesc(DccFileDirectoryDO::getId);
+        return selectList(query);
+    }
+
     default List<DccFileDirectoryDO> selectEnabledListByParentId(Long parentId) {
         LambdaQueryWrapperX<DccFileDirectoryDO> query = new LambdaQueryWrapperX<>();
         query.orderByAsc(DccFileDirectoryDO::getSort);

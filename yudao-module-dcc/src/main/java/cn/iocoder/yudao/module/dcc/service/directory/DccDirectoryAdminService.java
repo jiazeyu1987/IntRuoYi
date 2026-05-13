@@ -12,7 +12,7 @@ public interface DccDirectoryAdminService {
 
     void updateDirectory(cn.iocoder.yudao.module.dcc.controller.admin.directory.vo.DccDirectorySaveReqVO reqVO);
 
-    List<DccFileDirectoryDO> getDirectoryTree();
+    List<DccFileDirectoryDO> getDirectoryTree(Long userId);
 
     DccFileDirectoryDO getDirectory(Long id);
 

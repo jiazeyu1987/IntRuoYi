@@ -7,6 +7,8 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePag
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import org.apache.ibatis.annotations.Mapper;
 
+import java.util.Collection;
+
 /**
  * DCC controlled file mapper.
  */
@@ -17,6 +19,19 @@ public interface DccControlledFileMapper extends BaseMapperX<DccControlledFileDO
         LambdaQueryWrapperX<DccControlledFileDO> query = new LambdaQueryWrapperX<DccControlledFileDO>()
                 .eqIfPresent(DccControlledFileDO::getCategoryId, reqVO.getCategoryId())
                 .eqIfPresent(DccControlledFileDO::getDirectoryId, reqVO.getDirectoryId())
+                .eqIfPresent(DccControlledFileDO::getRequesterId, reqVO.getRequesterId())
+                .eqIfPresent(DccControlledFileDO::getStatus, reqVO.getStatus())
+                .orderByDesc(DccControlledFileDO::getCreateTime)
+                .orderByDesc(DccControlledFileDO::getId);
+        return selectPage(reqVO, query);
+    }
+
+    default PageResult<DccControlledFileDO> selectWorkflowPage(DccControlledFilePageReqVO reqVO,
+                                                               Collection<Long> visibleDirectoryIds) {
+        LambdaQueryWrapperX<DccControlledFileDO> query = new LambdaQueryWrapperX<DccControlledFileDO>()
+                .eqIfPresent(DccControlledFileDO::getCategoryId, reqVO.getCategoryId())
+                .eqIfPresent(DccControlledFileDO::getDirectoryId, reqVO.getDirectoryId())
+                .inIfPresent(DccControlledFileDO::getDirectoryId, visibleDirectoryIds)
                 .eqIfPresent(DccControlledFileDO::getRequesterId, reqVO.getRequesterId())
                 .eqIfPresent(DccControlledFileDO::getStatus, reqVO.getStatus())
                 .orderByDesc(DccControlledFileDO::getCreateTime)

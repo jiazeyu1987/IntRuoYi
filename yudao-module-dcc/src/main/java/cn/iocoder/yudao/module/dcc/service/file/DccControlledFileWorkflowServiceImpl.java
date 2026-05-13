@@ -25,7 +25,9 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRouteSnapshot
 import cn.iocoder.yudao.module.dcc.dal.mysql.position.DccPositionAssignmentMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteNodeMapper;
+import cn.iocoder.yudao.module.dcc.enums.DccAccessTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
+import cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryAccessPermissionService;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import jakarta.annotation.Resource;
@@ -77,6 +79,8 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     private BpmProcessInstanceService bpmProcessInstanceService;
     @Resource
     private AdminUserApi adminUserApi;
+    @Resource
+    private DccDirectoryAccessPermissionService directoryAccessPermissionService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -141,8 +145,19 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     }
 
     @Override
-    public PageResult<DccControlledFileRespVO> getControlledFilePage(DccControlledFilePageReqVO reqVO) {
-        PageResult<DccControlledFileDO> pageResult = controlledFileMapper.selectWorkflowPage(reqVO);
+    public PageResult<DccControlledFileRespVO> getControlledFilePage(Long userId, DccControlledFilePageReqVO reqVO) {
+        PageResult<DccControlledFileDO> pageResult;
+        if (directoryAccessPermissionService.hasDirectoryManagementPermission(userId)
+                || (reqVO.getRequesterId() != null && reqVO.getRequesterId().equals(userId))) {
+            pageResult = controlledFileMapper.selectWorkflowPage(reqVO);
+        } else {
+            java.util.Set<Long> visibleDirectoryIds = directoryAccessPermissionService.getAuthorizedDirectoryIds(userId, DccAccessTypeEnum.QUERY);
+            if (visibleDirectoryIds.isEmpty()
+                    || (reqVO.getDirectoryId() != null && !visibleDirectoryIds.contains(reqVO.getDirectoryId()))) {
+                return PageResult.empty(0L);
+            }
+            pageResult = controlledFileMapper.selectWorkflowPage(reqVO, visibleDirectoryIds);
+        }
         return new PageResult<>(convertList(pageResult.getList(), this::toRespVO), pageResult.getTotal());
     }
 
