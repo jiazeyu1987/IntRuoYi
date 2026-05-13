@@ -167,8 +167,20 @@ function Invoke-AutoScheduleApiFlow {
     if ($preview.data.summary.blockingIssueCount -ne 0) {
         throw "Preview returned blocking issues: $($preview.data.summary.blockingIssueCount)"
     }
+    $calendarContextToken = [string]$preview.data.calendarContextToken
+    if ([string]::IsNullOrWhiteSpace($calendarContextToken)) {
+        throw 'Preview response did not include calendarContextToken'
+    }
 
-    $apply = Invoke-ApiJson -Method 'Post' -Uri "$BaseUrl/mes/pro/auto-schedule/apply" -Headers $headers -Body $payload
+    $applyPayload = @{
+        workOrderIds = @(900080)
+        startTime = $PreviewStartTime
+        capacityMode = 'PLANNED'
+        preserveManualLockedTasks = $true
+        calendarContextToken = $calendarContextToken
+    }
+
+    $apply = Invoke-ApiJson -Method 'Post' -Uri "$BaseUrl/mes/pro/auto-schedule/apply" -Headers $headers -Body $applyPayload
     if ($apply.code -ne 0) {
         throw "Apply failed: $($apply | ConvertTo-Json -Depth 10 -Compress)"
     }
