@@ -13,24 +13,27 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 class MesProBatchRecordWordParserTest {
 
-    private final MesProBatchRecordWordParser parser = new MesProBatchRecordWordParser();
-
     @Test
-    void parseDocFixture_returnsPilotTablePreview() throws IOException {
+    void parseDocFixture_returnsLogicalPilotTablesAfterLegacyConversion() throws IOException {
         byte[] bytes = readFixture("fixtures/pressure-pump-record.doc");
+        MesProBatchRecordWordParser parser = new MesProBatchRecordWordParser(
+                (originalFileName, content) -> TestDocxFactory.pressurePumpTablesDocx());
 
         List<MesProBatchRecordWordParser.ParsedTable> tables = parser.parse("pressure-pump-record.doc", bytes);
 
-        assertEquals(3, tables.size());
+        assertEquals(10, tables.size());
         assertEquals(1, tables.get(0).getSourceTableIndex());
-        assertFalse(tables.get(0).getTitle().isBlank());
-        assertFalse(tables.get(0).getSheetLayoutJson().isBlank());
-        assertFalse(tables.get(0).getMetaJson().isBlank());
+        assertEquals("产品信息", tables.get(0).getTitle());
+        assertEquals("粗洗 工序 生产记录 □ 关键/特殊工序 ☑ 非关键/特殊工序", tables.get(1).getTitle());
+        assertEquals("大包装工序 生产记录 □ 关键/特殊工序 ☑ 非 关键/特殊工序", tables.get(9).getTitle());
+        assertFalse(tables.get(9).getSheetLayoutJson().isBlank());
+        assertFalse(tables.get(9).getMetaJson().isBlank());
     }
 
     @Test
     void parseDocxBytes_returnsEachTopLevelTable() throws IOException {
         byte[] bytes = TestDocxFactory.twoTablesDocx();
+        MesProBatchRecordWordParser parser = new MesProBatchRecordWordParser();
 
         List<MesProBatchRecordWordParser.ParsedTable> tables = parser.parse("two-tables.docx", bytes);
 
@@ -73,6 +76,38 @@ class MesProBatchRecordWordParserTest {
                 return outputStream.toByteArray();
             } catch (IOException ex) {
                 throw new IllegalStateException("Unable to create docx fixture", ex);
+            }
+        }
+
+        static byte[] pressurePumpTablesDocx() {
+            String[] titles = new String[]{
+                    "产品信息",
+                    "粗洗 工序 生产记录 □ 关键/特殊工序 ☑ 非关键/特殊工序",
+                    "清洁工序 生产记录 ☑ 关键/特殊工序 □ 非 关键/特殊工序",
+                    "硅化Ⅱ工序 生产记录 □ 关键/特殊工序 ☑ 非 关键/特殊工序",
+                    "组装Ⅱ工序 生产记录 □ 关键/特殊工序 ☑ 非 关键/特殊工序",
+                    "检测工序 生产记录 □ 关键/特殊工序 ☑ 非 关键/特殊工序",
+                    "光固 Ⅱ 工序 生产记录 ☑ 关键/特殊工序 □ 非 关键/特殊工序",
+                    "单包装工序 生产记录 ☑ 关键/特殊工序 □ 非 关键/特殊工序",
+                    "中包装工序 生产记录 □ 关键/特殊工序 ☑ 非 关键/特殊工序",
+                    "大包装工序 生产记录 □ 关键/特殊工序 ☑ 非 关键/特殊工序"
+            };
+            try (org.apache.poi.xwpf.usermodel.XWPFDocument document = new org.apache.poi.xwpf.usermodel.XWPFDocument();
+                 ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+                for (int i = 0; i < titles.length; i++) {
+                    org.apache.poi.xwpf.usermodel.XWPFTable table = document.createTable(2, 2);
+                    table.getRow(0).getCell(0).setText(titles[i]);
+                    table.getRow(0).getCell(1).setText("球囊扩张压力泵");
+                    table.getRow(1).getCell(0).setText("生产批号");
+                    table.getRow(1).getCell(1).setText("B-00" + (i + 1));
+                    if (i != titles.length - 1) {
+                        document.createParagraph();
+                    }
+                }
+                document.write(outputStream);
+                return outputStream.toByteArray();
+            } catch (IOException ex) {
+                throw new IllegalStateException("Unable to create pressure pump docx fixture", ex);
             }
         }
     }
