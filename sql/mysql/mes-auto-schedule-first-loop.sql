@@ -1,5 +1,19 @@
-ALTER TABLE `mes_md_workstation`
-    ADD COLUMN `production_line_id` bigint NULL COMMENT 'production line id' AFTER `process_id`;
+SET @production_line_column_sql = (
+    SELECT IF(
+        EXISTS (
+            SELECT 1
+            FROM information_schema.columns
+            WHERE table_schema = DATABASE()
+              AND table_name = 'mes_md_workstation'
+              AND column_name = 'production_line_id'
+        ),
+        'DO 0',
+        'ALTER TABLE `mes_md_workstation` ADD COLUMN `production_line_id` bigint NULL COMMENT ''production line id'' AFTER `process_id`'
+    )
+);
+PREPARE production_line_column_stmt FROM @production_line_column_sql;
+EXECUTE production_line_column_stmt;
+DEALLOCATE PREPARE production_line_column_stmt;
 
 CREATE TABLE IF NOT EXISTS `mes_md_production_line` (
     `id` bigint NOT NULL AUTO_INCREMENT COMMENT 'id',

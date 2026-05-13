@@ -21,6 +21,14 @@ The demo data uses the `900xxx` id range under tenant `1`.
 
 ## Database Setup
 
+Helper script:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File D:\wt\intsched-be\script\shell\mes-auto-schedule-first-loop-demo.ps1 -Action Replay
+```
+
+The helper supports `ApplySchema`, `Clean`, `Seed`, `Verify`, `Replay`, `ExerciseApiFlow`, and `ReplayAndExercise`.
+
 Apply schema patch:
 
 ```powershell
@@ -36,6 +44,12 @@ Get-Content D:\wt\intsched-be\sql\mysql\mes-auto-schedule-first-loop-demo-clean.
 
 Get-Content D:\wt\intsched-be\sql\mysql\mes-auto-schedule-first-loop-demo-data.sql -Raw |
   docker exec -i int-ruoyi-mysql mysql -uroot -p123456 ruoyi-vue-pro
+```
+
+One-command reset plus API success-path replay:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File D:\wt\intsched-be\script\shell\mes-auto-schedule-first-loop-demo.ps1 -Action ReplayAndExercise
 ```
 
 Expected seed:
