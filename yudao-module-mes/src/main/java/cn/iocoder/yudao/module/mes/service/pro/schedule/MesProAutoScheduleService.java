@@ -12,6 +12,10 @@ public interface MesProAutoScheduleService {
 
     MesProAutoScheduleApplyRespVO apply(@Valid MesProAutoSchedulePreviewReqVO reqVO);
 
+    MesProAutoScheduleReplanPreviewRespVO replanPreview(@Valid MesProAutoScheduleReplanReqVO reqVO);
+
+    MesProAutoScheduleApplyRespVO replanApply(@Valid MesProAutoScheduleReplanReqVO reqVO);
+
     List<MesProAutoScheduleIssueRespVO> getIssues(MesProAutoScheduleIssueQueryReqVO reqVO);
 
     List<GanttLinkRespVO> getDependencies(List<Long> workOrderIds, List<Long> taskIds);

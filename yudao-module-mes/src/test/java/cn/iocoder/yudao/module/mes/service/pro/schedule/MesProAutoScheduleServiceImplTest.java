@@ -2,6 +2,8 @@ package cn.iocoder.yudao.module.mes.service.pro.schedule;
 
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoSchedulePreviewReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoSchedulePreviewRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoScheduleReplanPreviewRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoScheduleReplanReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.calendar.MesProScheduleCalendarRulesRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.cal.plan.MesCalPlanDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.cal.plan.MesCalPlanShiftDO;
@@ -11,6 +13,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstatio
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProCapacityPlanDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProTaskScheduleExtDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProTaskScheduleExtDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderBomDO;
@@ -354,6 +357,93 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
+    void replanPreview_shouldExposeProtectedLockedTask() {
+        MesProTaskDO lockedTask = MesProTaskDO.builder()
+                .id(10L)
+                .code("PT-LOCK-001")
+                .workOrderId(1L)
+                .workstationId(30L)
+                .routeId(20L)
+                .processId(300L)
+                .itemId(100L)
+                .quantity(BigDecimal.ONE)
+                .startTime(LocalDateTime.of(2026, 5, 14, 8, 0))
+                .endTime(LocalDateTime.of(2026, 5, 14, 16, 0))
+                .status(0)
+                .build();
+        MesProTaskScheduleExtDO lockedExt = MesProTaskScheduleExtDO.builder()
+                .taskId(10L)
+                .scheduleSource("AUTO")
+                .locked(Boolean.TRUE)
+                .lockedReason("browser-lock")
+                .riskStatus("NONE")
+                .build();
+        when(workOrderBomMapper.selectListByWorkOrderIds(any())).thenReturn(List.of(workOrderBom));
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(List.of(lockedTask));
+        when(taskScheduleExtMapper.selectListByTaskIds(any())).thenReturn(List.of(lockedExt));
+
+        MesProAutoScheduleReplanPreviewRespVO preview = autoScheduleService.replanPreview(buildReplanReq());
+
+        assertEquals(1, preview.getProtectedTasks().size());
+        assertEquals(10L, preview.getProtectedTasks().get(0).getTaskId());
+        assertEquals("LOCKED", preview.getProtectedTasks().get(0).getProtectionReason());
+        assertEquals(1, preview.getSummary().getPreservedTaskCount());
+        assertEquals(0, preview.getSummary().getGeneratedTaskCount());
+    }
+
+    @Test
+    void replanApply_shouldReuseApplyPathAndPreserveLockedTask() {
+        List<MesProTaskDO> storedTasks = new ArrayList<>();
+        MesProTaskDO lockedTask = MesProTaskDO.builder()
+                .id(20L)
+                .code("PT-LOCK-002")
+                .workOrderId(1L)
+                .workstationId(30L)
+                .routeId(20L)
+                .processId(300L)
+                .itemId(100L)
+                .quantity(BigDecimal.ONE)
+                .startTime(LocalDateTime.of(2026, 5, 14, 8, 0))
+                .endTime(LocalDateTime.of(2026, 5, 14, 16, 0))
+                .status(0)
+                .build();
+        storedTasks.add(lockedTask);
+        MesProTaskScheduleExtDO lockedExt = MesProTaskScheduleExtDO.builder()
+                .taskId(20L)
+                .scheduleSource("AUTO")
+                .locked(Boolean.TRUE)
+                .lockedReason("browser-lock")
+                .riskStatus("NONE")
+                .build();
+        when(workOrderBomMapper.selectListByWorkOrderIds(any())).thenReturn(List.of(workOrderBom));
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenAnswer(invocation -> new ArrayList<>(storedTasks));
+        when(taskScheduleExtMapper.selectListByTaskIds(any())).thenReturn(List.of(lockedExt));
+        MesProAutoScheduleReplanReqVO reqVO = buildReplanReq();
+        MesProAutoScheduleReplanPreviewRespVO preview = autoScheduleService.replanPreview(reqVO);
+        reqVO.setCalendarContextToken(preview.getCalendarContextToken());
+
+        var response = autoScheduleService.replanApply(reqVO);
+
+        assertTrue(response.getApplied());
+        assertEquals(0, response.getDeletedTaskIds().size());
+        assertEquals(1, response.getPreservedTaskIds().size());
+        assertEquals(20L, response.getPreservedTaskIds().get(0));
+        verify(taskMapper, never()).deleteById(eq(20L));
+    }
+
+    @Test
     void apply_shouldRejectWhenCalendarContextChangesAfterPreview() {
         List<MesProTaskDO> storedTasks = new ArrayList<>();
         when(workOrderBomMapper.selectListByWorkOrderIds(any())).thenReturn(List.of(workOrderBom));
@@ -386,6 +476,16 @@ class MesProAutoScheduleServiceImplTest {
         reqVO.setStartTime(LocalDateTime.of(2026, 5, 14, 8, 0));
         reqVO.setCapacityMode("PLANNED");
         reqVO.setPreserveManualLockedTasks(true);
+        return reqVO;
+    }
+
+    private MesProAutoScheduleReplanReqVO buildReplanReq() {
+        MesProAutoScheduleReplanReqVO reqVO = new MesProAutoScheduleReplanReqVO();
+        reqVO.setWorkOrderIds(List.of(1L));
+        reqVO.setStartTime(LocalDateTime.of(2026, 5, 14, 8, 0));
+        reqVO.setCapacityMode("PLANNED");
+        reqVO.setPreserveManualLockedTasks(true);
+        reqVO.setCalendarContextToken("token-1");
         return reqVO;
     }
 

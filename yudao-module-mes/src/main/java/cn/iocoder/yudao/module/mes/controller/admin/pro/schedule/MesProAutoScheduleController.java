@@ -40,6 +40,22 @@ public class MesProAutoScheduleController {
         return success(autoScheduleService.apply(reqVO));
     }
 
+    @PostMapping("/replan/preview")
+    @Operation(summary = "生成当前范围重排预览")
+    @PreAuthorize("@ss.hasPermission('mes:pro-task:create')")
+    public CommonResult<MesProAutoScheduleReplanPreviewRespVO> replanPreview(
+            @Valid @RequestBody MesProAutoScheduleReplanReqVO reqVO) {
+        return success(autoScheduleService.replanPreview(reqVO));
+    }
+
+    @PostMapping("/replan/apply")
+    @Operation(summary = "执行当前范围重排")
+    @PreAuthorize("@ss.hasPermission('mes:pro-task:create')")
+    public CommonResult<MesProAutoScheduleApplyRespVO> replanApply(
+            @Valid @RequestBody MesProAutoScheduleReplanReqVO reqVO) {
+        return success(autoScheduleService.replanApply(reqVO));
+    }
+
     @GetMapping("/issues")
     @Operation(summary = "查询当前排产问题")
     @PreAuthorize("@ss.hasPermission('mes:pro-task:query')")

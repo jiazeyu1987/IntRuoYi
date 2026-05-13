@@ -22,8 +22,8 @@ Implement the next mandatory remaining-gap slice from the auto-schedule checklis
 
 - [x] M1: Previous task state checked and current slice boundary chosen from the reviewed checklist.
 - [x] M2: Task documents created before production code changes.
-- [x] M3: RED verification written for the lock/unlock half of the slice; replan RED remains pending.
-- [ ] M4: Backend replan and lock/unlock behavior implemented.
+- [x] M3: RED verification written for lock/unlock and backend replan behavior.
+- [x] M4: Backend replan and lock/unlock behavior implemented.
 - [ ] M5: Frontend replan and lock/unlock interaction implemented.
 - [ ] M6: Targeted verification passes and evidence updated.
 - [ ] M7: Slice changes committed separately in backend and frontend repos.
@@ -40,5 +40,6 @@ In progress on `feature/auto-schedule-first-loop`.
 Progress in this turn:
 
 - Backend explicit task lock/unlock API and service behavior are implemented and target-tested.
-- Frontend calendar day-detail lock/unlock interaction is implemented and under real-browser verification.
-- Bounded replan behavior is still pending in both backend and frontend.
+- Backend replan preview/apply API and protected-task preview behavior are implemented and target-tested.
+- Frontend calendar day-detail lock/unlock interaction is implemented and real-browser verified.
+- Frontend bounded replan interaction is still pending.
