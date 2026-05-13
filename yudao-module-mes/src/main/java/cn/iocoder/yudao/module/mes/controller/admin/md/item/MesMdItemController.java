@@ -10,6 +10,7 @@ import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.excel.core.util.ExcelUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.md.item.vo.MesMdItemImportExcelVO;
 import cn.iocoder.yudao.module.mes.controller.admin.md.item.vo.MesMdItemImportRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.md.item.vo.MesKingdeeItemSyncRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.md.item.vo.MesMdItemPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.md.item.vo.MesMdItemRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.md.item.vo.MesMdItemSaveReqVO;
@@ -18,6 +19,8 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemTypeDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.unitmeasure.MesMdUnitMeasureDO;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemTypeService;
+import cn.iocoder.yudao.module.mes.service.md.item.sync.MesKingdeeItemSyncResult;
+import cn.iocoder.yudao.module.mes.service.md.item.sync.MesKingdeeItemSyncService;
 import cn.iocoder.yudao.module.mes.service.md.unitmeasure.MesMdUnitMeasureService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -52,6 +55,8 @@ public class MesMdItemController {
     private MesMdItemTypeService itemTypeService;
     @Resource
     private MesMdUnitMeasureService unitMeasureService;
+    @Resource
+    private MesKingdeeItemSyncService kingdeeItemSyncService;
 
     @PostMapping("/create")
     @Operation(summary = "创建物料产品")
@@ -105,6 +110,19 @@ public class MesMdItemController {
     public CommonResult<PageResult<MesMdItemRespVO>> getItemPage(@Valid MesMdItemPageReqVO pageReqVO) {
         PageResult<MesMdItemDO> pageResult = itemService.getItemPage(pageReqVO);
         return success(new PageResult<>(buildItemVOList(pageResult.getList()), pageResult.getTotal()));
+    }
+
+    @PostMapping("/sync-kingdee")
+    @Operation(summary = "同步金蝶物料产品")
+    @PreAuthorize("@ss.hasPermission('mes:md-item:create')")
+    public CommonResult<MesKingdeeItemSyncRespVO> syncKingdeeItems() {
+        MesKingdeeItemSyncResult result = kingdeeItemSyncService.syncItems();
+        MesKingdeeItemSyncRespVO respVO = new MesKingdeeItemSyncRespVO();
+        respVO.setCreatedCount(result.getCreatedCount());
+        respVO.setUpdatedCount(result.getUpdatedCount());
+        respVO.setDisabledCount(result.getDisabledCount());
+        respVO.setSkippedCount(result.getSkippedCount());
+        return success(respVO);
     }
 
     @GetMapping("/export-excel")
