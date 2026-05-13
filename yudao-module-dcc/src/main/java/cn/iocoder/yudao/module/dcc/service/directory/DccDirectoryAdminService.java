@@ -1,0 +1,22 @@
+package cn.iocoder.yudao.module.dcc.service.directory;
+
+import cn.iocoder.yudao.module.dcc.controller.admin.directory.vo.DccDirectoryAccessRuleSaveReqVO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccDirectoryAccessRuleDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccFileDirectoryDO;
+
+import java.util.List;
+
+public interface DccDirectoryAdminService {
+
+    Long createDirectory(cn.iocoder.yudao.module.dcc.controller.admin.directory.vo.DccDirectorySaveReqVO reqVO);
+
+    void updateDirectory(cn.iocoder.yudao.module.dcc.controller.admin.directory.vo.DccDirectorySaveReqVO reqVO);
+
+    List<DccFileDirectoryDO> getDirectoryTree();
+
+    DccFileDirectoryDO getDirectory(Long id);
+
+    List<DccDirectoryAccessRuleDO> getAccessRules(Long directoryId);
+
+    void replaceAccessRules(Long directoryId, List<DccDirectoryAccessRuleSaveReqVO> rules);
+}
