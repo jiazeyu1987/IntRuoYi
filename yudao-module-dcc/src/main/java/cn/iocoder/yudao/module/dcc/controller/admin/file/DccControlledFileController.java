@@ -1,0 +1,59 @@
+package cn.iocoder.yudao.module.dcc.controller.admin.file;
+
+import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileSubmitReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileWithdrawReqVO;
+import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileWorkflowService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.annotation.Resource;
+import jakarta.validation.Valid;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.*;
+
+import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
+import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserId;
+
+@Tag(name = "管理后台 - DCC 受控文件工作流")
+@RestController
+@RequestMapping("/dcc/controlled-files")
+@Validated
+public class DccControlledFileController {
+
+    @Resource
+    private DccControlledFileWorkflowService workflowService;
+
+    @PostMapping("/submit")
+    @Operation(summary = "提交受控文件审批")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:submit')")
+    public CommonResult<Long> submitControlledFile(@Valid @RequestBody DccControlledFileSubmitReqVO reqVO) {
+        return success(workflowService.submitControlledFile(getLoginUserId(), reqVO));
+    }
+
+    @GetMapping("/page")
+    @Operation(summary = "获取受控文件分页")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
+    public CommonResult<PageResult<DccControlledFileRespVO>> getControlledFilePage(@Valid DccControlledFilePageReqVO reqVO) {
+        return success(workflowService.getControlledFilePage(reqVO));
+    }
+
+    @GetMapping("/{id}")
+    @Operation(summary = "获取受控文件详情")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
+    public CommonResult<DccControlledFileRespVO> getControlledFile(@PathVariable("id") Long id) {
+        return success(workflowService.getControlledFile(id));
+    }
+
+    @PostMapping("/{id}/withdraw")
+    @Operation(summary = "撤回受控文件审批")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:submit')")
+    public CommonResult<Boolean> withdrawControlledFile(@PathVariable("id") Long id,
+                                                        @Valid @RequestBody DccControlledFileWithdrawReqVO reqVO) {
+        workflowService.withdrawControlledFile(getLoginUserId(), id, reqVO);
+        return success(true);
+    }
+}

@@ -14,5 +14,10 @@ public interface ErrorCodeConstants {
     ErrorCode APPROVAL_ROUTE_NOT_EXISTS = new ErrorCode(1_080_000_004, "审批路线不存在");
     ErrorCode APPROVAL_ROUTE_NODE_EMPTY = new ErrorCode(1_080_000_005, "审批路线节点不能为空");
     ErrorCode ROUTE_PREVIEW_APPROVER_NOT_FOUND = new ErrorCode(1_080_000_006, "路线预览失败，存在未分配有效审批人的节点");
+    ErrorCode FILE_CATEGORY_DIRECTORY_BINDING_NOT_EXISTS = new ErrorCode(1_080_000_007, "文件类别未绑定目录");
+    ErrorCode CONTROLLED_FILE_ROUTE_NOT_CONFIGURED = new ErrorCode(1_080_000_008, "受控文件未配置激活审批路线");
+    ErrorCode CONTROLLED_FILE_NOT_EXISTS = new ErrorCode(1_080_000_009, "受控文件不存在");
+    ErrorCode CONTROLLED_FILE_WITHDRAW_NOT_ALLOWED = new ErrorCode(1_080_000_010, "当前受控文件不允许撤回");
+    ErrorCode CONTROLLED_FILE_CATEGORY_DISABLED = new ErrorCode(1_080_000_011, "受控文件类别已停用");
 
 }
