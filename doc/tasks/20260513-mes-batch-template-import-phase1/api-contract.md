@@ -39,7 +39,7 @@ Response body:
   "importNo": "BRI202605130001",
   "sourceFileName": "RE-PP-ID-01.doc",
   "sourceExtension": ".doc",
-  "tableCount": 10,
+  "tableCount": 3,
   "candidates": [
     {
       "id": null,
@@ -66,6 +66,7 @@ Rules:
 
 - parse preview does not create official template rows
 - parse must support the pilot `.doc` sample without manual pre-conversion
+- on the current verified pilot sample, the system returns `3` candidate templates
 
 ## Endpoint 2: Commit selected templates
 
@@ -165,4 +166,4 @@ Rule:
 
 - parser output structure is normalized by top-level table
 - `.doc` and `.docx` use the same preview response shape
-- frontend preview modal must consume `tables[]` exactly as returned by the parse endpoint
+- frontend preview modal must consume `candidates[]` exactly as returned by the parse endpoint
