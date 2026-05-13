@@ -77,6 +77,14 @@ public class DccControlledFileController {
         return success(true);
     }
 
+    @PostMapping("/{id}/stamp-retry")
+    @Operation(summary = "重试受控文件盖章")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:stamp:retry')")
+    public CommonResult<Boolean> retryControlledFileStamp(@PathVariable("id") Long id) {
+        finalizationService.retryStamp(id);
+        return success(true);
+    }
+
     @GetMapping("/{id}/preview")
     @Operation(summary = "预览受控文件")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:preview')")
