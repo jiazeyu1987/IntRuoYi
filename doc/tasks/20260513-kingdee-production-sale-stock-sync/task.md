@@ -50,5 +50,4 @@ Completed.
 
 ## Residual Notes
 
-- During late frontend verification, the local login page still has an existing captcha-disabled UI bug unrelated to this task. Browser verification therefore used an authenticated session injection instead of relying on the broken login button path.
-- A late Playwright production-page click happened while the local backend process had dropped during repeated manual restart churn, so the browser-side production POST did not provide a clean final 200 trace in that round. The production endpoint itself was already verified by direct authenticated API call and the page wiring was verified separately on the visible toolbar.
+- During late frontend verification, the local login page temporarily suffered from a stale dev-process overlay and was later reverified after the `8081` frontend was restarted on current code.

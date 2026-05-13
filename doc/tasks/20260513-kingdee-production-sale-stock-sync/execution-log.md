@@ -30,6 +30,8 @@ GREEN: local schema migration `sql/mysql/20260513_erp_product_standard_expand.sq
 
 GREEN: live `POST /admin-api/erp/stock/sync-kingdee` rerun with `tenant-id: 1` and local `admin/admin123` token -> PASS, `syncedCount=15953`, about `26.28s`
 
+GREEN: Playwright production work-order page verification -> PASS, browser request `POST /admin-api/mes/pro/work-order/sync-kingdee` returned `200` and response body reported `createdCount=0`, `skippedCount=1000`
+
 Evidence:
 
 - Real K3Cloud malformed production row existed for `PRD_MO` with `FID=266374`, blank `FBillNo`, `FDocumentStatus='Z'`, and null material number.
