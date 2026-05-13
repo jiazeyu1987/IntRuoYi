@@ -154,6 +154,8 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file` (
   `stamped_file_id` bigint DEFAULT NULL,
   `title` varchar(128) NOT NULL,
   `version_no` varchar(64) NOT NULL,
+  `effective_date` date DEFAULT NULL,
+  `remark` varchar(255) DEFAULT NULL,
   `status` varchar(32) NOT NULL,
   `requester_id` bigint NOT NULL,
   `process_instance_id` varchar(64) DEFAULT NULL,
@@ -289,3 +291,13 @@ INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
 SELECT 6812, '盖章重试', 'dcc:controlled-file:stamp:retry', 3, 3, 6807, '', '', '', '', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'dcc:controlled-file:stamp:retry');
+ 
+INSERT INTO `system_menu`
+(`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
+SELECT 6813, '鎴戠殑鏂囦欢', 'dcc:controlled-file:query', 2, 8, 6800, 'controlled-file/mine', 'ep:files', 'dcc/controlled-file/mine/index', 'DccControlledFileMine', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
+WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `path` = 'controlled-file/mine');
+
+INSERT INTO `system_menu`
+(`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
+SELECT 6814, '瀹℃壒浠诲姟', 'dcc:controlled-file:query', 2, 9, 6800, 'controlled-file/approval-tasks', 'ep:checked', 'dcc/controlled-file/approval-tasks/index', 'DccControlledFileApprovalTasks', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
+WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `path` = 'controlled-file/approval-tasks');

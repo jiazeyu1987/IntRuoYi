@@ -16,6 +16,7 @@ public interface DccControlledFileMapper extends BaseMapperX<DccControlledFileDO
     default PageResult<DccControlledFileDO> selectWorkflowPage(DccControlledFilePageReqVO reqVO) {
         LambdaQueryWrapperX<DccControlledFileDO> query = new LambdaQueryWrapperX<DccControlledFileDO>()
                 .eqIfPresent(DccControlledFileDO::getCategoryId, reqVO.getCategoryId())
+                .eqIfPresent(DccControlledFileDO::getDirectoryId, reqVO.getDirectoryId())
                 .eqIfPresent(DccControlledFileDO::getRequesterId, reqVO.getRequesterId())
                 .eqIfPresent(DccControlledFileDO::getStatus, reqVO.getStatus())
                 .orderByDesc(DccControlledFileDO::getCreateTime)

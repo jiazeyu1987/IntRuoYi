@@ -31,6 +31,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -83,6 +84,8 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setOriginalFileId(100L);
         reqVO.setTitle("SOP-001");
         reqVO.setVersionNo("V1.0");
+        reqVO.setEffectiveDate(LocalDate.of(2026, 5, 13));
+        reqVO.setRemark("首次受控发布");
 
         when(categoryMapper.selectById(10L)).thenReturn(DccFileCategoryDO.builder()
                 .id(10L).code("SOP").name("作业指导书").active(Boolean.TRUE).source("LOCAL").build());
@@ -113,6 +116,8 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         verify(controlledFileMapper).insert(fileCaptor.capture());
         assertEquals(20L, fileCaptor.getValue().getDirectoryId());
         assertEquals(DccControlledFileStatusEnum.APPROVING.getStatus(), fileCaptor.getValue().getStatus());
+        assertEquals(LocalDate.of(2026, 5, 13), fileCaptor.getValue().getEffectiveDate());
+        assertEquals("首次受控发布", fileCaptor.getValue().getRemark());
         verify(routeSnapshotMapper).insert(any(DccControlledFileRouteSnapshotDO.class));
         verify(bpmProcessInstanceApi).createProcessInstance(any(Long.class), any());
         verify(controlledFileMapper).updateById(any(DccControlledFileDO.class));
@@ -208,7 +213,13 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
 
     @Test
     void getControlledFile_success() {
-        DccControlledFileDO file = DccControlledFileDO.builder().id(900L).title("SOP-001").status(DccControlledFileStatusEnum.APPROVING.getStatus()).build();
+        DccControlledFileDO file = DccControlledFileDO.builder()
+                .id(900L)
+                .title("SOP-001")
+                .status(DccControlledFileStatusEnum.APPROVING.getStatus())
+                .effectiveDate(LocalDate.of(2026, 5, 30))
+                .remark("发布前审核")
+                .build();
         when(controlledFileMapper.selectById(900L)).thenReturn(file);
         when(routeSnapshotMapper.selectListByControlledFileId(900L)).thenReturn(List.of(
                 DccControlledFileRouteSnapshotDO.builder().id(1L).controlledFileId(900L).stageNo(1).resolvedUserIds("200").build()));
@@ -216,6 +227,8 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         DccControlledFileRespVO respVO = workflowService.getControlledFile(900L);
 
         assertEquals(900L, respVO.getId());
+        assertEquals(LocalDate.of(2026, 5, 30), respVO.getEffectiveDate());
+        assertEquals("发布前审核", respVO.getRemark());
         assertNotNull(respVO.getRouteSnapshots());
         assertEquals(1, respVO.getRouteSnapshots().size());
     }
@@ -223,8 +236,16 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void getControlledFilePage_success() {
         DccControlledFilePageReqVO reqVO = new DccControlledFilePageReqVO();
+        reqVO.setDirectoryId(20L);
         PageResult<DccControlledFileDO> pageResult = new PageResult<>(List.of(
-                DccControlledFileDO.builder().id(1L).title("A").status(DccControlledFileStatusEnum.APPROVING.getStatus()).build()), 1L);
+                DccControlledFileDO.builder()
+                        .id(1L)
+                        .directoryId(20L)
+                        .title("A")
+                        .status(DccControlledFileStatusEnum.APPROVING.getStatus())
+                        .effectiveDate(LocalDate.of(2026, 6, 1))
+                        .remark("目录过滤验证")
+                        .build()), 1L);
         when(controlledFileMapper.selectWorkflowPage(reqVO)).thenReturn(pageResult);
 
         PageResult<DccControlledFileRespVO> actual = workflowService.getControlledFilePage(reqVO);
@@ -232,6 +253,9 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(1L, actual.getTotal());
         assertEquals(1, actual.getList().size());
         assertEquals("A", actual.getList().get(0).getTitle());
+        assertEquals(20L, actual.getList().get(0).getDirectoryId());
+        assertEquals(LocalDate.of(2026, 6, 1), actual.getList().get(0).getEffectiveDate());
+        assertEquals("目录过滤验证", actual.getList().get(0).getRemark());
         verify(controlledFileMapper).selectWorkflowPage(reqVO);
     }
 

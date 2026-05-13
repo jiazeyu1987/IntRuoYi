@@ -4,6 +4,8 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 
+import java.time.LocalDate;
+
 @Data
 public class DccControlledFileSubmitReqVO {
 
@@ -18,4 +20,9 @@ public class DccControlledFileSubmitReqVO {
 
     @NotBlank(message = "版本号不能为空")
     private String versionNo;
+
+    @NotNull(message = "生效日期不能为空")
+    private LocalDate effectiveDate;
+
+    private String remark;
 }
