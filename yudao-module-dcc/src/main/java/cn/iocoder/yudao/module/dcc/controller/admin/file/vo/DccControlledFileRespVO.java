@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.dcc.controller.admin.file.vo;
 
 import lombok.Data;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -15,6 +16,8 @@ public class DccControlledFileRespVO {
     private Long stampedFileId;
     private String title;
     private String versionNo;
+    private LocalDate effectiveDate;
+    private String remark;
     private String status;
     private Long requesterId;
     private String processInstanceId;
