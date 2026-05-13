@@ -30,6 +30,11 @@ public interface MesProRouteMapper extends BaseMapperX<MesProRouteDO> {
         return selectOne(MesProRouteDO::getCode, code);
     }
 
+    default List<MesProRouteDO> selectListByCodePrefix(String codePrefix) {
+        return selectList(new LambdaQueryWrapperX<MesProRouteDO>()
+                .likeRight(MesProRouteDO::getCode, codePrefix));
+    }
+
     default List<MesProRouteDO> selectListByStatus(Integer status) {
         return selectList(MesProRouteDO::getStatus, status);
     }
