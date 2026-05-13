@@ -1,0 +1,180 @@
+package cn.iocoder.yudao.module.mes.service.dv.machinery;
+
+import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
+import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.module.mes.controller.admin.dv.machinery.vo.MesDvMachineryFinalSyncRespVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryTypeDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkshopDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryProcessMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryTypeMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkshopMapper;
+import cn.iocoder.yudao.module.mes.service.dv.checkplan.MesDvCheckPlanMachineryService;
+import cn.iocoder.yudao.module.mes.service.dv.checkrecord.MesDvCheckRecordService;
+import cn.iocoder.yudao.module.mes.service.dv.maintenrecord.MesDvMaintenRecordService;
+import cn.iocoder.yudao.module.mes.service.dv.repair.MesDvRepairService;
+import cn.iocoder.yudao.module.mes.service.wm.barcode.MesWmBarcodeService;
+import jakarta.annotation.Resource;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.Import;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+
+import java.io.ByteArrayOutputStream;
+import java.math.BigDecimal;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+@Import(MesDvMachineryFinalSheetSyncServiceImpl.class)
+class MesDvMachineryFinalSheetSyncServiceImplTest extends BaseDbUnitTest {
+
+    @Resource
+    private MesDvMachineryFinalSheetSyncServiceImpl syncService;
+    @Resource
+    private MesDvMachineryMapper machineryMapper;
+    @Resource
+    private MesDvMachineryProcessMapper machineryProcessMapper;
+    @Resource
+    private MesDvMachineryTypeMapper machineryTypeMapper;
+    @Resource
+    private MesMdWorkshopMapper workshopMapper;
+
+    @MockitoBean
+    private MesWmBarcodeService barcodeService;
+    @MockitoBean
+    private MesDvCheckPlanMachineryService checkPlanMachineryService;
+    @MockitoBean
+    private MesDvCheckRecordService checkRecordService;
+    @MockitoBean
+    private MesDvMaintenRecordService maintenRecordService;
+    @MockitoBean
+    private MesDvRepairService repairService;
+
+    @Test
+    void testSyncFinalSheet_exactlyReplaceMainTableAndRebuildProcessRows() throws Exception {
+        workshopMapper.insert(MesMdWorkshopDO.builder()
+                .id(900010L)
+                .code("AUTO-WSHOP")
+                .name("AutoScheduleWorkshop")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build());
+
+        machineryMapper.insert(MesDvMachineryDO.builder()
+                .code("A03190")
+                .name("old-name")
+                .machineryTypeId(999L)
+                .workshopId(999L)
+                .status(1)
+                .build());
+        machineryMapper.insert(MesDvMachineryDO.builder()
+                .code("OLD-001")
+                .name("to-delete")
+                .machineryTypeId(999L)
+                .workshopId(999L)
+                .status(1)
+                .build());
+
+        MockMultipartFile file = buildWorkbook();
+
+        MesDvMachineryFinalSyncRespVO respVO = syncService.syncFinalSheet(file);
+
+        assertEquals(3, respVO.getExcelEffectiveRowCount());
+        assertEquals(1, respVO.getIgnoredPlaceholderRowCount());
+        assertEquals(2, respVO.getMachineryCount());
+        assertEquals(3, respVO.getProcessDetailCount());
+        assertEquals(1, respVO.getCreatedCount());
+        assertEquals(1, respVO.getUpdatedCount());
+        assertEquals(1, respVO.getDeletedCount());
+        assertEquals("DEFAULT-MACHINERY-TYPE", respVO.getDefaultMachineryTypeCode());
+        assertEquals("AUTO-WSHOP", respVO.getDefaultWorkshopCode());
+
+        List<MesDvMachineryDO> machineries = machineryMapper.selectList();
+        assertEquals(2, machineries.size());
+        assertFalse(machineries.stream().anyMatch(item -> "OLD-001".equals(item.getCode())));
+
+        MesDvMachineryTypeDO defaultType = machineryTypeMapper.selectByCode("DEFAULT-MACHINERY-TYPE");
+        assertEquals("\u9ED8\u8BA4\u8BBE\u5907\u7C7B\u578B", defaultType.getName());
+
+        MesDvMachineryDO a03190 = machineryMapper.selectByCode("A03190");
+        assertEquals("\u7403\u56CA\u6210\u578B\u673A", a03190.getName());
+        assertEquals("\u5439\u7403\u56CA\u6210\u578B", a03190.getProcessName());
+        assertEquals(0, a03190.getStandardHourlyCapacity().compareTo(new BigDecimal("9.523810")));
+        assertEquals(defaultType.getId(), a03190.getMachineryTypeId());
+        assertEquals(900010L, a03190.getWorkshopId());
+
+        MesDvMachineryDO a03196 = machineryMapper.selectByCode("A03196");
+        assertEquals("\u6FC0\u5149\u710A\u63A5\u673A", a03196.getName());
+        assertNull(a03196.getProcessName());
+        assertNull(a03196.getStandardHourlyCapacity());
+        assertEquals(defaultType.getId(), a03196.getMachineryTypeId());
+        assertEquals(900010L, a03196.getWorkshopId());
+
+        List<MesDvMachineryProcessDO> processRows = machineryProcessMapper.selectList();
+        assertEquals(3, processRows.size());
+        assertTrue(processRows.stream().anyMatch(item ->
+                "A03196".equals(item.getMachineryCode())
+                        && "\u5916\u7BA1\u4E0E\u7403\u56CA\u710A\u63A5".equals(item.getProcessName())
+                        && item.getStandardHourlyCapacity().compareTo(new BigDecimal("55.714286")) == 0));
+        assertTrue(processRows.stream().anyMatch(item ->
+                "A03196".equals(item.getMachineryCode())
+                        && "\u710A\u63A5\u5706\u89D2".equals(item.getProcessName())
+                        && item.getStandardHourlyCapacity().compareTo(new BigDecimal("28.571429")) == 0));
+    }
+
+    private MockMultipartFile buildWorkbook() throws Exception {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+             ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+            var sheet = workbook.createSheet("Sheet1");
+            Row header = sheet.createRow(0);
+            header.createCell(0).setCellValue("\u4EA7\u54C1\u540D\u79F0");
+            header.createCell(1).setCellValue("\u7269\u6599\u7F16\u7801");
+            header.createCell(2).setCellValue("\u8BBE\u5907\u7F16\u7801");
+            header.createCell(3).setCellValue("\u5DE5\u5E8F\u540D\u79F0");
+            header.createCell(4).setCellValue("\u8BBE\u5907\u540D\u79F0");
+            header.createCell(5).setCellValue("\u8BBE\u5907\u6570\u91CF");
+            header.createCell(6).setCellValue("10.5\u5C0F\u65F6\u65E5\u4EA7\u80FD");
+            header.createCell(7).setCellValue("\u4EBA\u5DE5");
+
+            Row row1 = sheet.createRow(1);
+            row1.createCell(2).setCellValue("A03190");
+            row1.createCell(3).setCellValue("\u5439\u7403\u56CA\u6210\u578B");
+            row1.createCell(4).setCellValue("\u7403\u56CA\u6210\u578B\u673A");
+            row1.createCell(5).setCellValue(1);
+            row1.createCell(6).setCellValue(100);
+
+            Row row2 = sheet.createRow(2);
+            row2.createCell(2).setCellValue("A03196");
+            row2.createCell(3).setCellValue("\u5916\u7BA1\u4E0E\u7403\u56CA\u710A\u63A5");
+            row2.createCell(4).setCellValue("\u6FC0\u5149\u710A\u63A5\u673A");
+            row2.createCell(5).setCellValue(1);
+            row2.createCell(6).setCellValue(585);
+
+            Row row3 = sheet.createRow(3);
+            row3.createCell(2).setCellValue("A03196");
+            row3.createCell(3).setCellValue("\u710A\u63A5\u5706\u89D2");
+            row3.createCell(4).setCellValue("\u6FC0\u5149\u710A\u63A5\u673A");
+            row3.createCell(5).setCellValue(1);
+            row3.createCell(6).setCellValue(300);
+
+            Row row4 = sheet.createRow(4);
+            row4.createCell(2).setCellValue("/");
+            row4.createCell(3).setCellValue("\u5360\u4F4D");
+            row4.createCell(4).setCellValue("/");
+            row4.createCell(5).setCellValue("/");
+            row4.createCell(6).setCellValue("/");
+
+            workbook.write(outputStream);
+            return new MockMultipartFile("file", "final.xlsx",
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    outputStream.toByteArray());
+        }
+    }
+}

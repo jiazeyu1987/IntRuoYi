@@ -1,60 +1,55 @@
-# Task: 设备台账导入造影导管设备信息
+# Task: 对齐设备台账到球囊扩张导管工序最终版
 
 ## Goal
 
-将用户提供的 40 条造影导管设备信息导入到 MES 设备台账，并正式扩展设备台账以支持 `工序名称` 和 `设备标准小时产能`。
-
-## Scope
-
-- 扩展后端设备台账实体、请求/响应模型、Excel 导入模型。
-- 扩展 MySQL 基线脚本与本地库表结构。
-- 扩展设备台账前端列表、详情/编辑表单和 API 类型。
-- 使用统一默认主数据完成真实导入并验证结果。
+以 `D:\ocr2\resource\球囊扩张导管工序(1).xlsx` 的 `Sheet1` 为唯一事实来源，重建设备台账主表与设备-工序明细，确保设备主表与最终版唯一真实设备编码集合完全一致，不多不少。
 
 ## Milestones
 
-- [x] M1: 检查并记录当前任务文档。
-- [x] M2: 确认现有设备台账模型与导入能力缺口。
-- [x] M3: 按严格 TDD 添加并通过后端针对性测试。
-- [x] M4: 完成数据库结构扩展。
-- [x] M5: 完成前后端字段扩展。
-- [x] M6: 创建统一默认设备类型并执行真实导入。
-- [ ] M7: 按仓库整理并提交当前任务改动。
+- [x] M1: 确认最终版 Excel 结构与当前设备台账现状。
+- [x] M2: 锁定唯一设备、占位符 `/`、产能反算与主表回填规则。
+- [x] M3: 按严格 TDD 实现后端新明细表、同步逻辑与查询接口。
+- [x] M4: 扩展前端详情页工序明细展示。
+- [x] M5: 用最终版 Excel 执行真实同步并验证主表设备数等于 31、明细数等于 83。
+- [ ] M6: 整理并提交当前任务改动。
 
-## Default Values Used
+## Locked Decisions
 
-- 统一默认车间：`AUTO-WSHOP / AutoScheduleWorkshop`
-  来源：系统现有唯一车间主数据
-- 统一默认设备类型：`DEFAULT-MACHINERY-TYPE / 默认设备类型`
-  原因：系统中原本没有任何设备类型主数据，无法从现有数据直接选取
-- 统一默认设备状态：`2`
-  含义：生产中
+- 主表按唯一设备编码对齐。
+- `/` 为占位符，忽略，不入主表、不入明细表。
+- `10.5小时日产能` 按 `设备标准小时产能 = 10.5小时日产能 / 10.5 / 设备数量` 反算。
+- 同一设备若存在多个不同工序或多个不同小时产能，主表 `processName` / `standardHourlyCapacity` 置空，完整信息仅保留在明细表。
+- 默认车间固定为 `AUTO-WSHOP / AutoScheduleWorkshop`。
+- 默认设备类型固定为 `DEFAULT-MACHINERY-TYPE / 默认设备类型`，不存在则自动创建。
+- 默认设备状态固定为 `2`（生产中）。
 
 ## Current Status
 
-已完成实现与验证，待整理并提交当前任务改动。
+已完成实现与真实同步验证，待整理并提交当前任务改动。
 
 ## Final Verification
 
-- 后端单测通过：
-  `mvn -pl yudao-module-mes -am "-Dtest=MesDvMachineryServiceImplTest" "-Dsurefire.failIfNoSpecifiedTests=false" test`
-- 后端打包通过：
+- Excel `Sheet1` 共 87 行设备使用记录。
+- 去掉占位符 `/` 后，有效设备使用行数为 83。
+- 去掉占位符后，唯一真实设备编码数为 31。
+- 真实同步接口验证通过：
+  `POST /admin-api/mes/dv/machinery/sync-final-sheet`
+  返回：
+  `excelEffectiveRowCount=83`
+  `ignoredPlaceholderRowCount=4`
+  `machineryCount=31`
+  `processDetailCount=83`
+  `createdCount=31`
+  `updatedCount=0`
+  `deletedCount=40`
+- 主表分页接口验证通过：
+  `GET /admin-api/mes/dv/machinery/page?pageNo=1&pageSize=200`
+  返回 `total = 31`
+- 多工序设备接口抽样验证通过：
+  `A03196`
+  `name=激光焊接机`
+  `processName=null`
+  `standardHourlyCapacity=null`
+  `设备工序明细数=8`
+- 打包验证通过：
   `mvn -pl yudao-server -am "-Dmaven.test.skip=true" package`
-- 本地库结构已更新：
-  `mes_dv_machinery` 新增 `process_name`、`standard_hourly_capacity`
-- 模板表头修复通过：
-  下载模板首行已为
-  `设备编码 / 设备名称 / 品牌 / 规格型号 / 设备类型编码 / 所属车间编码 / 工序名称 / 设备标准小时产能 / 设备状态 / 备注`
-- 真实导入通过：
-  创建设备台账记录 40 条，分页接口返回 `total = 40`
-- 接口抽样验证通过：
-  `B09528` 返回
-  `name=自动上料磨削`
-  `machineryTypeName=默认设备类型`
-  `workshopName=AutoScheduleWorkshop`
-  `processName=造影导管磨削`
-  `standardHourlyCapacity=180.0`
-  `status=2`
-- Playwright 前端验证通过：
-  在 `http://localhost:8081/mes/dv/machinery` 搜索并打开 `B09528` 详情，表单输入值中可见
-  `B09528 / 自动上料磨削 / 造影导管磨削 / 180.00`
