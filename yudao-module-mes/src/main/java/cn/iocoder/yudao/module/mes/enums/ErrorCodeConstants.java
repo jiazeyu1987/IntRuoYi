@@ -170,6 +170,13 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_AUTO_SCHEDULE_MATERIAL_SHORTAGE_BLOCKED = new ErrorCode(1_040_250_009, "物料缺料，无法执行自动排产");
     ErrorCode PRO_AUTO_SCHEDULE_PROTECTED_TASK_CONFLICT = new ErrorCode(1_040_250_010, "受保护任务冲突，无法拼接现有工序链");
 
+    // ========== MES 排程日历（1-040-260-000） ==========
+    ErrorCode PRO_SCHEDULE_CALENDAR_INVALID_MONTH = new ErrorCode(1_040_260_000, "排程日历月份格式无效");
+    ErrorCode PRO_SCHEDULE_CALENDAR_INVALID_DATE = new ErrorCode(1_040_260_001, "排程日历日期格式无效");
+    ErrorCode PRO_SCHEDULE_CALENDAR_INVALID_WEEKEND_MODE = new ErrorCode(1_040_260_002, "排程日历周末模式无效");
+    ErrorCode PRO_SCHEDULE_CALENDAR_INVALID_DATE_SHIFT_MODE = new ErrorCode(1_040_260_003, "排程日历日期班次模式无效");
+    ErrorCode PRO_SCHEDULE_CALENDAR_CURRENT_SCHEDULE_REQUIRED = new ErrorCode(1_040_260_004, "当前正式排程为空，无法加载排程日历");
+
     // ========== MES 设备管理-设备类型（1-040-300-000） ==========
     ErrorCode DV_MACHINERY_TYPE_NOT_EXISTS = new ErrorCode(1_040_300_000, "设备类型不存在");
     ErrorCode DV_MACHINERY_TYPE_EXITS_CHILDREN = new ErrorCode(1_040_300_001, "存在子类型，无法删除");

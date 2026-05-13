@@ -14,6 +14,7 @@ import java.math.BigDecimal;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.time.LocalDateTime;
 
 /**
  * MES 生产任务 Mapper
@@ -66,6 +67,33 @@ public interface MesProTaskMapper extends BaseMapperX<MesProTaskDO> {
                 .in(MesProTaskDO::getWorkstationId, workstationIds)
                 .orderByAsc(MesProTaskDO::getStartTime)
                 .orderByAsc(MesProTaskDO::getId));
+    }
+
+    default List<MesProTaskDO> selectListByStartTimeRange(LocalDateTime startTime, LocalDateTime endTime) {
+        return selectList(new LambdaQueryWrapperX<MesProTaskDO>()
+                .geIfPresent(MesProTaskDO::getStartTime, startTime)
+                .ltIfPresent(MesProTaskDO::getStartTime, endTime)
+                .orderByAsc(MesProTaskDO::getStartTime)
+                .orderByAsc(MesProTaskDO::getId));
+    }
+
+    default List<MesProTaskDO> selectListByCalendarRange(LocalDateTime startTime, LocalDateTime endTime) {
+        return selectList(new LambdaQueryWrapperX<MesProTaskDO>()
+                .ltIfPresent(MesProTaskDO::getStartTime, endTime)
+                .gtIfPresent(MesProTaskDO::getEndTime, startTime)
+                .orderByAsc(MesProTaskDO::getStartTime)
+                .orderByAsc(MesProTaskDO::getId));
+    }
+
+    default Long selectCurrentScheduleCount() {
+        return selectCount(new LambdaQueryWrapperX<>());
+    }
+
+    default MesProTaskDO selectLatestUpdatedTask() {
+        return selectOne(new LambdaQueryWrapperX<MesProTaskDO>()
+                .orderByDesc(MesProTaskDO::getUpdateTime)
+                .orderByDesc(MesProTaskDO::getId)
+                .last("LIMIT 1"));
     }
 
     default void updateProducedQuantity(Long id,
