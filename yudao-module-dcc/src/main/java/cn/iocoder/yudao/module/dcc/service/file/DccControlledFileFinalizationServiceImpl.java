@@ -39,6 +39,7 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ACCESS_DENIED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_STAMP_GENERATION_FAILED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_STAMP_RETRY_NOT_ALLOWED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_STAMP_TYPE_UNSUPPORTED;
 
 @Service
@@ -105,6 +106,23 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void retryStamp(Long id) {
+        DccControlledFileDO file = controlledFileMapper.selectById(id);
+        if (file == null) {
+            throw exception(CONTROLLED_FILE_NOT_EXISTS);
+        }
+        if (!DccControlledFileStatusEnum.STAMP_FAILED.getStatus().equals(file.getStatus())) {
+            throw exception(CONTROLLED_FILE_STAMP_RETRY_NOT_ALLOWED);
+        }
+        controlledFileMapper.updateById(DccControlledFileDO.builder()
+                .id(file.getId())
+                .status(DccControlledFileStatusEnum.STAMPING.getStatus())
+                .build());
+        stampAndPublish(file);
+    }
+
+    @Override
     public DccControlledFileBinary readPreviewFile(Long userId, Long id) {
         return readBinary(userId, id, DccAccessTypeEnum.PREVIEW);
     }
@@ -120,7 +138,10 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
                 .status(DccControlledFileStatusEnum.STAMPING.getStatus())
                 .approvedTime(LocalDateTime.now())
                 .build());
+        stampAndPublish(file);
+    }
 
+    private void stampAndPublish(DccControlledFileDO file) {
         DccControlledFileStampDO stamp = DccControlledFileStampDO.builder()
                 .controlledFileId(file.getId())
                 .stampType("PDF")

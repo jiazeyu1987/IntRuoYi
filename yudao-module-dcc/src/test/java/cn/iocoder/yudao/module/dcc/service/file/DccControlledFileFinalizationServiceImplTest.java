@@ -31,6 +31,7 @@ import java.util.Set;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ACCESS_DENIED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_STAMP_RETRY_NOT_ALLOWED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -175,5 +176,47 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
         assertEquals("application/pdf", binary.contentType());
         assertEquals("pdf", new String(binary.bytes()));
         verify(accessLogMapper).insert(any(DccControlledFileAccessLogDO.class));
+    }
+
+    @Test
+    void retryStamp_success_restampsAndNotifies() throws Exception {
+        DccControlledFileDO file = DccControlledFileDO.builder()
+                .id(901L)
+                .directoryId(20L)
+                .originalFileId(101L)
+                .title("SOP-FAILED")
+                .versionNo("V1.1")
+                .requesterId(99L)
+                .status(DccControlledFileStatusEnum.STAMP_FAILED.getStatus())
+                .build();
+        when(controlledFileMapper.selectById(901L)).thenReturn(file);
+        when(fileMapper.selectById(101L)).thenReturn(FileDO.builder()
+                .id(101L).configId(1L).path("dcc/source-failed.pdf").name("source-failed.pdf").url("http://origin").type("application/pdf").size(100L).build());
+        when(fileService.getFileContent(1L, "dcc/source-failed.pdf")).thenReturn("pdf".getBytes());
+        when(pdfStampService.stamp(any(), eq("CONTROLLED COPY"))).thenReturn("stamped".getBytes());
+        when(fileService.createFile("stamped".getBytes(), "source-failed_controlled.pdf", "dcc/stamped", "application/pdf")).thenReturn("http://stamped-retry");
+        when(fileMapper.selectFirstOne(any(), eq("http://stamped-retry"))).thenReturn(FileDO.builder().id(201L).url("http://stamped-retry").build());
+        when(notifyMessageSendApi.sendSingleMessageToAdmin(any(NotifySendSingleToUserReqDTO.class))).thenReturn(1L);
+
+        finalizationService.retryStamp(901L);
+
+        ArgumentCaptor<DccControlledFileDO> updateCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
+        verify(controlledFileMapper, org.mockito.Mockito.atLeastOnce()).updateById(updateCaptor.capture());
+        assertTrue(updateCaptor.getAllValues().stream().anyMatch(item ->
+                DccControlledFileStatusEnum.STAMPING.getStatus().equals(item.getStatus())));
+        assertTrue(updateCaptor.getAllValues().stream().anyMatch(item ->
+                DccControlledFileStatusEnum.STAMPED.getStatus().equals(item.getStatus()) && Long.valueOf(201L).equals(item.getStampedFileId())));
+        verify(stampMapper, org.mockito.Mockito.atLeastOnce()).insert(any(DccControlledFileStampDO.class));
+        verify(notifyMessageSendApi).sendSingleMessageToAdmin(any(NotifySendSingleToUserReqDTO.class));
+    }
+
+    @Test
+    void retryStamp_invalidStatus_throws() {
+        when(controlledFileMapper.selectById(902L)).thenReturn(DccControlledFileDO.builder()
+                .id(902L)
+                .status(DccControlledFileStatusEnum.APPROVING.getStatus())
+                .build());
+
+        assertServiceException(() -> finalizationService.retryStamp(902L), CONTROLLED_FILE_STAMP_RETRY_NOT_ALLOWED);
     }
 }
