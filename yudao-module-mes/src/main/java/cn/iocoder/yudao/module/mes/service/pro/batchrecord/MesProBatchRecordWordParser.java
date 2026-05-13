@@ -4,11 +4,6 @@ import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import lombok.Data;
 import org.apache.poi.hwpf.HWPFDocument;
-import org.apache.poi.hwpf.usermodel.Range;
-import org.apache.poi.hwpf.usermodel.Table;
-import org.apache.poi.hwpf.usermodel.TableCell;
-import org.apache.poi.hwpf.usermodel.TableIterator;
-import org.apache.poi.hwpf.usermodel.TableRow;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.apache.poi.xwpf.usermodel.XWPFTable;
 import org.apache.poi.xwpf.usermodel.XWPFTableCell;
@@ -27,41 +22,24 @@ import java.util.Objects;
 @Component
 public class MesProBatchRecordWordParser {
 
+    private final MesProBatchRecordLegacyDocConverter legacyDocConverter;
+
+    public MesProBatchRecordWordParser() {
+        this(new MesProBatchRecordWordComLegacyDocConverter());
+    }
+
+    MesProBatchRecordWordParser(MesProBatchRecordLegacyDocConverter legacyDocConverter) {
+        this.legacyDocConverter = legacyDocConverter;
+    }
+
     public List<ParsedTable> parse(String originalFileName, byte[] content) throws IOException {
         String fileName = StrUtil.blankToDefault(originalFileName, "batch-record.doc");
         String lowerName = fileName.toLowerCase(Locale.ROOT);
         if (lowerName.endsWith(".docx")) {
             return parseDocx(content);
         }
-        return parseDoc(content);
-    }
-
-    private List<ParsedTable> parseDoc(byte[] content) throws IOException {
-        try (HWPFDocument document = new HWPFDocument(new ByteArrayInputStream(content))) {
-            Range range = document.getRange();
-            TableIterator iterator = new TableIterator(range);
-            List<ParsedTable> result = new ArrayList<>();
-            int index = 1;
-            String productName = null;
-            while (iterator.hasNext()) {
-                Table table = iterator.next();
-                ParsedTable parsed = new ParsedTable();
-                parsed.setSourceTableIndex(index++);
-                parsed.setRows(toDocRows(table));
-                parsed.setRowCount(parsed.getRows().size());
-                parsed.setColumnCount(determineColumnCount(parsed.getRows()));
-                parsed.setTitle(resolveTitle(parsed.getRows(), parsed.getSourceTableIndex()));
-                if (productName == null) {
-                    productName = extractProductName(parsed.getRows());
-                }
-                parsed.setProductName(productName);
-                parsed.setTemplateName(parsed.getTitle());
-                parsed.setSheetLayoutJson(buildSheetLayoutJson(parsed.getRows()));
-                parsed.setMetaJson(buildMetaJson(parsed));
-                result.add(parsed);
-            }
-            return result;
-        }
+        byte[] convertedDocx = legacyDocConverter.convertToDocx(fileName, content);
+        return parseDocx(convertedDocx);
     }
 
     private List<ParsedTable> parseDocx(byte[] content) throws IOException {
@@ -87,28 +65,6 @@ public class MesProBatchRecordWordParser {
             }
             return result;
         }
-    }
-
-    private List<MesProBatchRecordParseRow> toDocRows(Table table) {
-        List<MesProBatchRecordParseRow> rows = new ArrayList<>();
-        for (int rowIndex = 0; rowIndex < table.numRows(); rowIndex++) {
-            TableRow row = table.getRow(rowIndex);
-            MesProBatchRecordParseRow parsedRow = new MesProBatchRecordParseRow();
-            parsedRow.setRowIndex(rowIndex);
-            List<MesProBatchRecordParseCell> cells = new ArrayList<>();
-            for (int cellIndex = 0; cellIndex < row.numCells(); cellIndex++) {
-                TableCell cell = row.getCell(cellIndex);
-                MesProBatchRecordParseCell parsedCell = new MesProBatchRecordParseCell();
-                parsedCell.setColumnIndex(cellIndex);
-                parsedCell.setText(normalizeText(cell.text()));
-                parsedCell.setRowSpan(1);
-                parsedCell.setColSpan(1);
-                cells.add(parsedCell);
-            }
-            parsedRow.setCells(cells);
-            rows.add(parsedRow);
-        }
-        return rows;
     }
 
     private List<MesProBatchRecordParseRow> toDocxRows(XWPFTable table) {
