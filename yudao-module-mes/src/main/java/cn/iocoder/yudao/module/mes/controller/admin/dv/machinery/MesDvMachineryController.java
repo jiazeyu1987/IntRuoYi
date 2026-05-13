@@ -8,6 +8,7 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.collection.MapUtils;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.excel.core.util.ExcelUtils;
+import cn.iocoder.yudao.module.mes.controller.admin.dv.machinery.vo.MesDvMachineryFinalSyncRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.dv.machinery.vo.MesDvMachineryImportExcelVO;
 import cn.iocoder.yudao.module.mes.controller.admin.dv.machinery.vo.MesDvMachineryImportRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.dv.machinery.vo.MesDvMachineryPageReqVO;
@@ -16,6 +17,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.dv.machinery.vo.MesDvMachine
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryTypeDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkshopDO;
+import cn.iocoder.yudao.module.mes.service.dv.machinery.MesDvMachineryFinalSheetSyncService;
 import cn.iocoder.yudao.module.mes.service.dv.machinery.MesDvMachineryService;
 import cn.iocoder.yudao.module.mes.service.dv.machinery.MesDvMachineryTypeService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkshopService;
@@ -28,10 +30,18 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -40,7 +50,7 @@ import static cn.iocoder.yudao.framework.apilog.core.enums.OperateTypeEnum.EXPOR
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertSet;
 
-@Tag(name = "管理后台 - MES 设备台账")
+@Tag(name = "\u7BA1\u7406\u540E\u53F0 - MES \u8BBE\u5907\u53F0\u8D26")
 @RestController
 @RequestMapping("/mes/dv/machinery")
 @Validated
@@ -49,19 +59,21 @@ public class MesDvMachineryController {
     @Resource
     private MesDvMachineryService machineryService;
     @Resource
+    private MesDvMachineryFinalSheetSyncService machineryFinalSheetSyncService;
+    @Resource
     private MesDvMachineryTypeService machineryTypeService;
     @Resource
     private MesMdWorkshopService workshopService;
 
     @PostMapping("/create")
-    @Operation(summary = "创建设备")
+    @Operation(summary = "\u521B\u5EFA\u8BBE\u5907")
     @PreAuthorize("@ss.hasPermission('mes:dv-machinery:create')")
     public CommonResult<Long> createMachinery(@Valid @RequestBody MesDvMachinerySaveReqVO createReqVO) {
         return success(machineryService.createMachinery(createReqVO));
     }
 
     @PutMapping("/update")
-    @Operation(summary = "更新设备")
+    @Operation(summary = "\u66F4\u65B0\u8BBE\u5907")
     @PreAuthorize("@ss.hasPermission('mes:dv-machinery:update')")
     public CommonResult<Boolean> updateMachinery(@Valid @RequestBody MesDvMachinerySaveReqVO updateReqVO) {
         machineryService.updateMachinery(updateReqVO);
@@ -69,8 +81,8 @@ public class MesDvMachineryController {
     }
 
     @DeleteMapping("/delete")
-    @Operation(summary = "删除设备")
-    @Parameter(name = "id", description = "编号", required = true)
+    @Operation(summary = "\u5220\u9664\u8BBE\u5907")
+    @Parameter(name = "id", description = "\u7F16\u53F7", required = true)
     @PreAuthorize("@ss.hasPermission('mes:dv-machinery:delete')")
     public CommonResult<Boolean> deleteMachinery(@RequestParam("id") Long id) {
         machineryService.deleteMachinery(id);
@@ -78,8 +90,8 @@ public class MesDvMachineryController {
     }
 
     @GetMapping("/get")
-    @Operation(summary = "获得设备")
-    @Parameter(name = "id", description = "编号", required = true, example = "1024")
+    @Operation(summary = "\u83B7\u5F97\u8BBE\u5907")
+    @Parameter(name = "id", description = "\u7F16\u53F7", required = true, example = "1024")
     @PreAuthorize("@ss.hasPermission('mes:dv-machinery:query')")
     public CommonResult<MesDvMachineryRespVO> getMachinery(@RequestParam("id") Long id) {
         MesDvMachineryDO machinery = machineryService.getMachinery(id);
@@ -90,7 +102,7 @@ public class MesDvMachineryController {
     }
 
     @GetMapping("/page")
-    @Operation(summary = "获得设备分页")
+    @Operation(summary = "\u83B7\u5F97\u8BBE\u5907\u5206\u9875")
     @PreAuthorize("@ss.hasPermission('mes:dv-machinery:query')")
     public CommonResult<PageResult<MesDvMachineryRespVO>> getMachineryPage(@Valid MesDvMachineryPageReqVO pageReqVO) {
         PageResult<MesDvMachineryDO> pageResult = machineryService.getMachineryPage(pageReqVO);
@@ -98,20 +110,19 @@ public class MesDvMachineryController {
     }
 
     @GetMapping("/export-excel")
-    @Operation(summary = "导出设备 Excel")
+    @Operation(summary = "\u5BFC\u51FA\u8BBE\u5907 Excel")
     @PreAuthorize("@ss.hasPermission('mes:dv-machinery:export')")
     @ApiAccessLog(operateType = EXPORT)
     public void exportMachineryExcel(@Valid MesDvMachineryPageReqVO pageReqVO,
-                                      HttpServletResponse response) throws IOException {
+                                     HttpServletResponse response) throws IOException {
         pageReqVO.setPageSize(PageParam.PAGE_SIZE_NONE);
         List<MesDvMachineryDO> list = machineryService.getMachineryPage(pageReqVO).getList();
-        // 导出 Excel
-        ExcelUtils.write(response, "设备台账.xls", "数据", MesDvMachineryRespVO.class,
+        ExcelUtils.write(response, "\u8BBE\u5907\u53F0\u8D26.xls", "\u6570\u636E", MesDvMachineryRespVO.class,
                 buildMachineryRespVOList(list));
     }
 
     @GetMapping("/simple-list")
-    @Operation(summary = "获得设备精简列表", description = "主要用于前端的下拉选项")
+    @Operation(summary = "\u83B7\u5F97\u8BBE\u5907\u7CBE\u7B80\u5217\u8868", description = "\u4E3B\u8981\u7528\u4E8E\u524D\u7AEF\u4E0B\u62C9\u9009\u9879")
     @PreAuthorize("@ss.hasPermission('mes:dv-machinery:query')")
     public CommonResult<List<MesDvMachineryRespVO>> getMachinerySimpleList() {
         List<MesDvMachineryDO> list = machineryService.getMachineryList();
@@ -119,44 +130,55 @@ public class MesDvMachineryController {
     }
 
     @GetMapping("/get-import-template")
-    @Operation(summary = "获得设备导入模板")
+    @Operation(summary = "\u83B7\u5F97\u8BBE\u5907\u5BFC\u5165\u6A21\u677F")
     public void importTemplate(HttpServletResponse response) throws IOException {
-        // 手动创建导出 demo
         List<MesDvMachineryImportExcelVO> list = Collections.singletonList(
-                MesDvMachineryImportExcelVO.builder().code("EQ-001").name("示例设备")
-                        .brand("示例品牌").specification("型号A").machineryTypeCode("MT-001")
-                        .workshopCode("WS-001").status(0).build()
+                MesDvMachineryImportExcelVO.builder()
+                        .code("EQ-001")
+                        .name("\u793A\u4F8B\u8BBE\u5907")
+                        .brand("\u793A\u4F8B\u54C1\u724C")
+                        .specification("\u578B\u53F7A")
+                        .machineryTypeCode("MT-001")
+                        .workshopCode("WS-001")
+                        .processName("\u793A\u4F8B\u5DE5\u5E8F")
+                        .standardHourlyCapacity(new BigDecimal("180"))
+                        .status(0)
+                        .build()
         );
-        // 输出
-        ExcelUtils.write(response, "设备导入模板.xls", "设备列表", MesDvMachineryImportExcelVO.class, list);
+        ExcelUtils.write(response, "\u8BBE\u5907\u5BFC\u5165\u6A21\u677F.xls", "\u8BBE\u5907\u5217\u8868",
+                MesDvMachineryImportExcelVO.class, list);
     }
 
     @PostMapping("/import")
-    @Operation(summary = "导入设备")
+    @Operation(summary = "\u5BFC\u5165\u8BBE\u5907")
     @Parameters({
-            @Parameter(name = "file", description = "Excel 文件", required = true),
-            @Parameter(name = "updateSupport", description = "是否支持更新，默认为 false", example = "true")
+            @Parameter(name = "file", description = "Excel \u6587\u4EF6", required = true),
+            @Parameter(name = "updateSupport", description = "\u662F\u5426\u652F\u6301\u66F4\u65B0", example = "true")
     })
     @PreAuthorize("@ss.hasPermission('mes:dv-machinery:import')")
     public CommonResult<MesDvMachineryImportRespVO> importExcel(@RequestParam("file") MultipartFile file,
-                                                                 @RequestParam(value = "updateSupport", required = false,
-                                                                         defaultValue = "false") Boolean updateSupport) throws Exception {
+                                                                @RequestParam(value = "updateSupport", required = false,
+                                                                        defaultValue = "false") Boolean updateSupport) throws Exception {
         List<MesDvMachineryImportExcelVO> list = ExcelUtils.read(file, MesDvMachineryImportExcelVO.class);
         return success(machineryService.importMachineryList(list, updateSupport));
     }
 
-    // ==================== 拼接 VO ====================
+    @PostMapping("/sync-final-sheet")
+    @Operation(summary = "\u540C\u6B65\u6700\u7EC8\u7248\u8BBE\u5907 Excel")
+    @Parameter(name = "file", description = "\u6700\u7EC8\u7248 Excel \u6587\u4EF6", required = true)
+    @PreAuthorize("@ss.hasPermission('mes:dv-machinery:import')")
+    public CommonResult<MesDvMachineryFinalSyncRespVO> syncFinalSheet(@RequestParam("file") MultipartFile file) {
+        return success(machineryFinalSheetSyncService.syncFinalSheet(file));
+    }
 
     private List<MesDvMachineryRespVO> buildMachineryRespVOList(List<MesDvMachineryDO> list) {
         if (CollUtil.isEmpty(list)) {
             return Collections.emptyList();
         }
-        // 1. 批量获取设备类型和车间信息
         Map<Long, MesDvMachineryTypeDO> machineryTypeMap = machineryTypeService.getMachineryTypeMap(
                 convertSet(list, MesDvMachineryDO::getMachineryTypeId));
         Map<Long, MesMdWorkshopDO> workshopMap = workshopService.getWorkshopMap(
                 convertSet(list, MesDvMachineryDO::getWorkshopId));
-        // 2. 拼接 VO
         return BeanUtils.toBean(list, MesDvMachineryRespVO.class, vo -> {
             MapUtils.findAndThen(machineryTypeMap, vo.getMachineryTypeId(),
                     machineryType -> vo.setMachineryTypeName(machineryType.getName()));
@@ -164,5 +186,4 @@ public class MesDvMachineryController {
                     workshop -> vo.setWorkshopName(workshop.getName()));
         });
     }
-
 }

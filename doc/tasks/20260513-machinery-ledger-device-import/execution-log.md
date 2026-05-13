@@ -1,21 +1,15 @@
-BDD: 设备台账完整导入造影导管设备信息 -> Given 用户提供设备编码、车间现场设备名称、工序名称、设备标准小时产能 When 执行设备台账导入 Then 系统必须完整保存并在设备台账列表中可查询这些设备信息且不丢失任何业务字段
+BDD: 设备主表与最终版唯一设备集合精确对齐 -> Given 最终版 Excel Sheet1 中的真实设备编码集合 When 执行最终版同步 Then mes_dv_machinery 仅保留这些唯一设备编码且数量等于 31
 
-RED: mvn -pl yudao-module-mes -am "-Dtest=MesDvMachineryServiceImplTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> FAIL, 设备台账后端模型尚未支持 processName / standardHourlyCapacity
+BDD: 同一设备多工序通过明细表承载 -> Given 同一设备编码在 Excel 中对应多个工序或多个不同产能 When 执行最终版同步 Then 主表只保留唯一设备，完整工序与产能逐行保存到 mes_dv_machinery_process
 
-GREEN: mvn -pl yudao-module-mes -am "-Dtest=MesDvMachineryServiceImplTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS
+BDD: 占位符设备不入库 -> Given Excel 行中的设备编码为 `/` When 执行最终版同步 Then 该行不进入设备主表和明细表
 
-GREEN: 执行 sql/mysql/20260513_mes_dv_machinery_extend.sql -> PASS，mes_dv_machinery 新增 process_name / standard_hourly_capacity
+RED: mvn -pl yudao-module-mes -am "-Dtest=MesDvMachineryFinalSheetSyncServiceImplTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> FAIL，设备最终版同步服务、明细表与同步入口尚未实现
 
-GREEN: 统一默认车间确认 -> PASS，使用 AUTO-WSHOP / AutoScheduleWorkshop
+GREEN: mvn -pl yudao-module-mes -am "-Dtest=MesDvMachineryFinalSheetSyncServiceImplTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS
 
-GREEN: 默认设备类型补建 -> PASS，创建 DEFAULT-MACHINERY-TYPE / 默认设备类型
+GREEN: 本地 MySQL 结构调整 -> PASS，mes_dv_machinery_process 已创建，mes_dv_machinery.standard_hourly_capacity 已调整为 decimal(18,6)
 
-GREEN: POST /admin-api/mes/dv/machinery/import -> PASS，createCodes=40，failureCodes=0
+GREEN: POST /admin-api/mes/dv/machinery/sync-final-sheet -> PASS，返回主表 31 条、明细 83 条、忽略占位 4 条
 
-GREEN: GET /admin-api/mes/dv/machinery/page?code=B09528 -> PASS，返回 自动上料磨削 / 造影导管磨削 / 180.0
-
-GREEN: mvn -pl yudao-server -am "-Dmaven.test.skip=true" package -> PASS
-
-GREEN: 下载导入模板并检查首行表头 -> PASS，工序名称 / 设备标准小时产能 为正常中文
-
-GREEN: Playwright 打开设备台账并查看 B09528 详情 -> PASS，输入值包含 B09528 / 自动上料磨削 / 造影导管磨削 / 180.00
+GREEN: GET /admin-api/mes/dv/machinery/page?code=A03196 -> PASS，A03196 主表 processName / standardHourlyCapacity 为空
