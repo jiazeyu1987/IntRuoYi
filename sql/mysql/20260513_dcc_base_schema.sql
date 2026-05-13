@@ -2,7 +2,7 @@
 -- Safe to run repeatedly: creates missing tables only and inserts only missing menu permissions.
 
 CREATE TABLE IF NOT EXISTS `dcc_file_directory` (
-  `id` bigint NOT NULL,
+  `id` bigint NOT NULL AUTO_INCREMENT,
   `parent_id` bigint DEFAULT NULL,
   `code` varchar(64) NOT NULL,
   `name` varchar(128) NOT NULL,
@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS `dcc_file_directory` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC 鏂囦欢鐩綍';
 
 CREATE TABLE IF NOT EXISTS `dcc_directory_access_rule` (
-  `id` bigint NOT NULL,
+  `id` bigint NOT NULL AUTO_INCREMENT,
   `directory_id` bigint NOT NULL,
   `subject_type` varchar(32) NOT NULL,
   `subject_id` bigint NOT NULL,
@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS `dcc_directory_access_rule` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC 鐩綍璁块棶瑙勫垯';
 
 CREATE TABLE IF NOT EXISTS `dcc_file_category` (
-  `id` bigint NOT NULL,
+  `id` bigint NOT NULL AUTO_INCREMENT,
   `code` varchar(64) NOT NULL,
   `name` varchar(128) NOT NULL,
   `parent_id` bigint DEFAULT NULL,
@@ -59,7 +59,7 @@ CREATE TABLE IF NOT EXISTS `dcc_file_category` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC 鏂囦欢鍒嗙被';
 
 CREATE TABLE IF NOT EXISTS `dcc_category_directory_binding` (
-  `id` bigint NOT NULL,
+  `id` bigint NOT NULL AUTO_INCREMENT,
   `category_id` bigint NOT NULL,
   `directory_id` bigint NOT NULL,
   `active` tinyint NOT NULL DEFAULT 1,
@@ -74,7 +74,7 @@ CREATE TABLE IF NOT EXISTS `dcc_category_directory_binding` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC 鍒嗙被鐩綍缁戝畾';
 
 CREATE TABLE IF NOT EXISTS `dcc_approval_position` (
-  `id` bigint NOT NULL,
+  `id` bigint NOT NULL AUTO_INCREMENT,
   `code` varchar(64) NOT NULL,
   `name` varchar(128) NOT NULL,
   `active` tinyint NOT NULL DEFAULT 1,
@@ -91,7 +91,7 @@ CREATE TABLE IF NOT EXISTS `dcc_approval_position` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC 瀹℃壒宀椾綅';
 
 CREATE TABLE IF NOT EXISTS `dcc_position_assignment` (
-  `id` bigint NOT NULL,
+  `id` bigint NOT NULL AUTO_INCREMENT,
   `position_id` bigint NOT NULL,
   `assignment_type` varchar(32) NOT NULL,
   `system_post_id` bigint DEFAULT NULL,
@@ -109,7 +109,7 @@ CREATE TABLE IF NOT EXISTS `dcc_position_assignment` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC 宀椾綅鍒嗛厤';
 
 CREATE TABLE IF NOT EXISTS `dcc_category_approval_route` (
-  `id` bigint NOT NULL,
+  `id` bigint NOT NULL AUTO_INCREMENT,
   `category_id` bigint NOT NULL,
   `version_no` int NOT NULL,
   `active` tinyint NOT NULL DEFAULT 1,
@@ -126,7 +126,7 @@ CREATE TABLE IF NOT EXISTS `dcc_category_approval_route` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC 鍒嗙被瀹℃壒璺嚎';
 
 CREATE TABLE IF NOT EXISTS `dcc_category_approval_route_node` (
-  `id` bigint NOT NULL,
+  `id` bigint NOT NULL AUTO_INCREMENT,
   `route_id` bigint NOT NULL,
   `stage_no` int NOT NULL,
   `stage_name` varchar(128) NOT NULL,
@@ -147,7 +147,7 @@ CREATE TABLE IF NOT EXISTS `dcc_category_approval_route_node` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC 鍒嗙被瀹℃壒璺嚎鑺傜偣';
 
 CREATE TABLE IF NOT EXISTS `dcc_controlled_file` (
-  `id` bigint NOT NULL,
+  `id` bigint NOT NULL AUTO_INCREMENT,
   `category_id` bigint NOT NULL,
   `directory_id` bigint NOT NULL,
   `original_file_id` bigint NOT NULL,
@@ -177,7 +177,7 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC 鍙楁帶鏂囦欢';
 
 CREATE TABLE IF NOT EXISTS `dcc_controlled_file_route_snapshot` (
-  `id` bigint NOT NULL,
+  `id` bigint NOT NULL AUTO_INCREMENT,
   `controlled_file_id` bigint NOT NULL,
   `route_version_no` int NOT NULL,
   `stage_no` int NOT NULL,
@@ -197,7 +197,7 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_route_snapshot` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC 鍙楁帶鏂囦欢璺嚎蹇収';
 
 CREATE TABLE IF NOT EXISTS `dcc_controlled_file_stamp` (
-  `id` bigint NOT NULL,
+  `id` bigint NOT NULL AUTO_INCREMENT,
   `controlled_file_id` bigint NOT NULL,
   `stamp_type` varchar(32) NOT NULL,
   `template_id` varchar(64) NOT NULL,
@@ -220,7 +220,7 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_stamp` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC 鍙楁帶鏂囦欢鐩栫珷璁板綍';
 
 CREATE TABLE IF NOT EXISTS `dcc_controlled_file_access_log` (
-  `id` bigint NOT NULL,
+  `id` bigint NOT NULL AUTO_INCREMENT,
   `controlled_file_id` bigint NOT NULL,
   `user_id` bigint NOT NULL,
   `action_type` varchar(32) NOT NULL,
