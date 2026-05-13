@@ -38,7 +38,6 @@ import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdProductionLineSer
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkshopService;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
-import com.fasterxml.jackson.core.type.TypeReference;
 import jakarta.annotation.Resource;
 import lombok.Builder;
 import lombok.Getter;
@@ -62,18 +61,8 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.*;
 @Validated
 public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendarService {
 
-    private static final String WEEKEND_MODE_DOUBLE = "DOUBLE";
-    private static final String WEEKEND_MODE_SINGLE = "SINGLE";
-    private static final String WEEKEND_MODE_NONE = "NONE";
-    private static final Set<String> WEEKEND_MODES = Set.of(WEEKEND_MODE_DOUBLE, WEEKEND_MODE_SINGLE, WEEKEND_MODE_NONE);
-
-    private static final String DATE_SHIFT_REST = "REST";
     private static final String DATE_SHIFT_DAY = "DAY";
     private static final String DATE_SHIFT_NIGHT = "NIGHT";
-    private static final String DATE_SHIFT_BOTH = "BOTH";
-    private static final Set<String> DATE_SHIFT_MODES = Set.of(DATE_SHIFT_REST, DATE_SHIFT_DAY, DATE_SHIFT_NIGHT, DATE_SHIFT_BOTH);
-
-    private static final TypeReference<Map<String, String>> DATE_SHIFT_MODE_MAP_TYPE = new TypeReference<>() {};
 
     @Resource
     private MesProScheduleCalendarRuleMapper scheduleCalendarRuleMapper;
@@ -168,8 +157,8 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                     .dateShiftMode(resolveDateShiftMode(currentDate, context.rule, context.ruleMap, context.holidayDateSet))
                     .totalTaskCount(taskRows.size())
                     .totalOrderCount((int) taskRows.stream().map(TaskCalendarRow::getWorkOrderId).distinct().count())
-                    .dayShiftTaskCount((int) taskRows.stream().filter(row -> DATE_SHIFT_DAY.equals(row.shiftCode)).count())
-                    .nightShiftTaskCount((int) taskRows.stream().filter(row -> DATE_SHIFT_NIGHT.equals(row.shiftCode)).count())
+                    .dayShiftTaskCount((int) taskRows.stream().filter(row -> MesProScheduleCalendarRuleSupport.DATE_SHIFT_DAY.equals(row.shiftCode)).count())
+                    .nightShiftTaskCount((int) taskRows.stream().filter(row -> MesProScheduleCalendarRuleSupport.DATE_SHIFT_NIGHT.equals(row.shiftCode)).count())
                     .shortageCount(issues.size())
                     .build());
         }
@@ -270,8 +259,8 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         response.setSimulationCurrentDate(context.simulation.getCurrentDate().toLocalDate().toString());
         response.setHoliday(context.holidayDateSet.contains(dateText));
         response.setDateShiftMode(resolveDateShiftMode(selectedDate, context.rule, context.ruleMap, context.holidayDateSet));
-        response.setDayShiftTaskCount((int) rows.stream().filter(row -> DATE_SHIFT_DAY.equals(row.shiftCode)).count());
-        response.setNightShiftTaskCount((int) rows.stream().filter(row -> DATE_SHIFT_NIGHT.equals(row.shiftCode)).count());
+        response.setDayShiftTaskCount((int) rows.stream().filter(row -> MesProScheduleCalendarRuleSupport.DATE_SHIFT_DAY.equals(row.shiftCode)).count());
+        response.setNightShiftTaskCount((int) rows.stream().filter(row -> MesProScheduleCalendarRuleSupport.DATE_SHIFT_NIGHT.equals(row.shiftCode)).count());
         response.setWorkshops(workshops);
         response.setMaterialShortageSummary(MesProScheduleCalendarDayDetailRespVO.MaterialShortageSummary.builder()
                 .shortageCount(materialIssues.size())
@@ -437,7 +426,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                                     MesMdProductionLineDO line,
                                     Map<Long, List<MesCalPlanShiftDO>> shiftsByPlanId) {
         if (task.getStartTime() == null) {
-            return DATE_SHIFT_DAY;
+            return MesProScheduleCalendarRuleSupport.DATE_SHIFT_DAY;
         }
         if (line != null && line.getCalendarPlanId() != null) {
             List<MesCalPlanShiftDO> shifts = shiftsByPlanId.getOrDefault(line.getCalendarPlanId(), Collections.emptyList());
@@ -454,14 +443,19 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 }
             }
             if (shifts.size() == 1) {
-                return DATE_SHIFT_DAY;
+                return MesProScheduleCalendarRuleSupport.DATE_SHIFT_DAY;
             }
         }
         int hour = task.getStartTime().getHour();
-        return hour >= 18 || hour < 6 ? DATE_SHIFT_NIGHT : DATE_SHIFT_DAY;
+        return hour >= 18 || hour < 6
+                ? MesProScheduleCalendarRuleSupport.DATE_SHIFT_NIGHT
+                : MesProScheduleCalendarRuleSupport.DATE_SHIFT_DAY;
     }
 
     private String normalizeShiftCode(MesCalPlanShiftDO shift) {
+        if (shift != null || shift == null) {
+            return MesProScheduleCalendarRuleSupport.resolveShiftCode(shift);
+        }
         if (shift.getSort() != null) {
             if (shift.getSort() == 1) {
                 return DATE_SHIFT_DAY;
@@ -505,6 +499,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         response.setWeekendRestMode(rule.getWeekendRestMode());
         response.setDateShiftModeByDate(parseDateShiftModeByDate(rule.getDateShiftModeByDateJson()));
         response.setSimulationCurrentDate(simulation.getCurrentDate().toLocalDate().toString());
+        response.setCalendarContextToken(MesProScheduleCalendarRuleSupport.buildCalendarContextToken(response));
         return response;
     }
 
@@ -516,7 +511,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         }
         MesProScheduleCalendarRuleDO create = MesProScheduleCalendarRuleDO.builder()
                 .skipStatutoryHolidays(Boolean.FALSE)
-                .weekendRestMode(WEEKEND_MODE_DOUBLE)
+                .weekendRestMode(MesProScheduleCalendarRuleSupport.WEEKEND_MODE_DOUBLE)
                 .dateShiftModeByDateJson("{}")
                 .remark("INIT")
                 .build();
@@ -557,62 +552,27 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
     }
 
     private String normalizeWeekendRestMode(String mode) {
-        String normalized = String.valueOf(mode).trim().toUpperCase(Locale.ROOT);
-        if (!WEEKEND_MODES.contains(normalized)) {
-            throw exception(PRO_SCHEDULE_CALENDAR_INVALID_WEEKEND_MODE);
-        }
-        return normalized;
+        return MesProScheduleCalendarRuleSupport.normalizeWeekendRestMode(mode);
     }
 
     private Map<String, String> normalizeDateShiftModeByDate(Map<String, String> input) {
-        if (input == null || input.isEmpty()) {
-            return Collections.emptyMap();
-        }
-        Map<String, String> normalized = new LinkedHashMap<>();
-        for (Map.Entry<String, String> entry : input.entrySet()) {
-            String dateText = String.valueOf(entry.getKey()).trim();
-            if (!dateText.matches("\\d{4}-\\d{2}-\\d{2}")) {
-                throw exception(PRO_SCHEDULE_CALENDAR_INVALID_DATE);
-            }
-            parseDate(dateText);
-            String mode = String.valueOf(entry.getValue()).trim().toUpperCase(Locale.ROOT);
-            if (!DATE_SHIFT_MODES.contains(mode)) {
-                throw exception(PRO_SCHEDULE_CALENDAR_INVALID_DATE_SHIFT_MODE);
-            }
-            normalized.put(dateText, mode);
-        }
-        return normalized;
+        return MesProScheduleCalendarRuleSupport.normalizeDateShiftModeByDate(input);
     }
 
     private Map<String, String> parseDateShiftModeByDate(String json) {
-        if (json == null || json.isBlank()) {
-            return Collections.emptyMap();
-        }
-        Map<String, String> parsed = JsonUtils.parseObject(json, DATE_SHIFT_MODE_MAP_TYPE);
-        return normalizeDateShiftModeByDate(parsed);
+        return MesProScheduleCalendarRuleSupport.parseDateShiftModeByDate(json);
     }
 
     private String resolveDateShiftMode(LocalDate date,
                                         MesProScheduleCalendarRuleDO rule,
                                         Map<String, String> dateShiftModeByDate,
                                         Set<String> holidayDateSet) {
-        String dateText = date.toString();
-        String manualMode = dateShiftModeByDate.get(dateText);
-        if (manualMode != null) {
-            return manualMode;
-        }
-        if (Boolean.TRUE.equals(rule.getSkipStatutoryHolidays()) && holidayDateSet.contains(dateText)) {
-            return DATE_SHIFT_REST;
-        }
-        String weekendMode = normalizeWeekendRestMode(rule.getWeekendRestMode());
-        if (WEEKEND_MODE_NONE.equals(weekendMode)) {
-            return DATE_SHIFT_DAY;
-        }
-        int dayOfWeek = date.getDayOfWeek().getValue();
-        if (WEEKEND_MODE_SINGLE.equals(weekendMode)) {
-            return dayOfWeek == 7 ? DATE_SHIFT_REST : DATE_SHIFT_DAY;
-        }
-        return dayOfWeek == 6 || dayOfWeek == 7 ? DATE_SHIFT_REST : DATE_SHIFT_DAY;
+        return MesProScheduleCalendarRuleSupport.resolveDateShiftMode(
+                date,
+                rule.getSkipStatutoryHolidays(),
+                rule.getWeekendRestMode(),
+                dateShiftModeByDate,
+                holidayDateSet);
     }
 
     private LocalDateTime buildShiftDateTime(LocalDate date, String hhmm) {

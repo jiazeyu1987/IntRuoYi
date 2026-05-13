@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.mes.service.pro.schedule;
 
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoSchedulePreviewReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoSchedulePreviewRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.calendar.MesProScheduleCalendarRulesRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.cal.plan.MesCalPlanDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.cal.plan.MesCalPlanShiftDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
@@ -32,6 +33,7 @@ import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProductService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -44,6 +46,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.*;
 
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_AUTO_SCHEDULE_CALENDAR_CONTEXT_CHANGED;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -78,6 +81,8 @@ class MesProAutoScheduleServiceImplTest {
     private MesCalPlanShiftService planShiftService;
     @Mock
     private MesCalHolidayService holidayService;
+    @Mock
+    private MesProScheduleCalendarService scheduleCalendarService;
     @Mock
     private MesMdItemService itemService;
     @Mock
@@ -209,6 +214,8 @@ class MesProAutoScheduleServiceImplTest {
         lenient().when(taskMapper.selectListByWorkstationIds(any())).thenReturn(Collections.emptyList());
         lenient().when(capacityActualMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(Collections.emptyList());
         lenient().when(holidayService.getHolidayByDay(any())).thenReturn(null);
+        lenient().when(holidayService.getHolidayList(any(), any())).thenReturn(Collections.emptyList());
+        lenient().when(scheduleCalendarService.getRules()).thenReturn(buildCalendarRules("2026-05-14", Collections.emptyMap()));
     }
 
     @Test
@@ -240,6 +247,74 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
+    void preview_shouldChangeWhenCalendarRuleChanges() {
+        MesCalPlanShiftDO nightShift = MesCalPlanShiftDO.builder()
+                .id(12L)
+                .planId(50L)
+                .sort(2)
+                .name("NIGHT")
+                .startTime("20:00")
+                .endTime("08:00")
+                .build();
+        MesProCapacityPlanDO nightCapacityPlan = MesProCapacityPlanDO.builder()
+                .id(71L)
+                .lineId(40L)
+                .calendarDate(LocalDateTime.of(2026, 5, 14, 0, 0))
+                .shiftId(12L)
+                .capacityMinutes(480)
+                .enabled(Boolean.TRUE)
+                .build();
+        when(workOrderBomMapper.selectListByWorkOrderIds(any())).thenReturn(List.of(workOrderBom));
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift, nightShift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan, nightCapacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
+        when(scheduleCalendarService.getRules()).thenReturn(buildCalendarRules("2026-05-13", Map.of("2026-05-14", "DAY")));
+
+        MesProAutoSchedulePreviewRespVO dayPreview = autoScheduleService.preview(buildReq());
+
+        when(scheduleCalendarService.getRules()).thenReturn(buildCalendarRules("2026-05-13", Map.of("2026-05-14", "NIGHT")));
+
+        MesProAutoSchedulePreviewRespVO nightPreview = autoScheduleService.preview(buildReq());
+
+        assertEquals(LocalDateTime.of(2026, 5, 14, 8, 0), dayPreview.getSummary().getStartTime());
+        assertEquals(LocalDateTime.of(2026, 5, 14, 20, 0), nightPreview.getSummary().getStartTime());
+    }
+
+    @Test
+    void preview_shouldChangeWhenSimulationDateChanges() {
+        MesProCapacityPlanDO nextDayCapacityPlan = MesProCapacityPlanDO.builder()
+                .id(72L)
+                .lineId(40L)
+                .calendarDate(LocalDateTime.of(2026, 5, 15, 0, 0))
+                .shiftId(11L)
+                .capacityMinutes(480)
+                .enabled(Boolean.TRUE)
+                .build();
+        when(workOrderBomMapper.selectListByWorkOrderIds(any())).thenReturn(List.of(workOrderBom));
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan, nextDayCapacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
+        when(scheduleCalendarService.getRules()).thenReturn(buildCalendarRules("2026-05-14", Collections.emptyMap()));
+
+        MesProAutoSchedulePreviewRespVO todayPreview = autoScheduleService.preview(buildReq());
+
+        when(scheduleCalendarService.getRules()).thenReturn(buildCalendarRules("2026-05-15", Collections.emptyMap()));
+
+        MesProAutoSchedulePreviewRespVO simulatedTomorrowPreview = autoScheduleService.preview(buildReq());
+
+        assertEquals(LocalDateTime.of(2026, 5, 14, 8, 0), todayPreview.getSummary().getStartTime());
+        assertEquals(LocalDateTime.of(2026, 5, 15, 8, 0), simulatedTomorrowPreview.getSummary().getStartTime());
+    }
+
+    @Test
     void apply_shouldCreateTaskAndSyncQuantityScheduled() {
         List<MesProTaskDO> storedTasks = new ArrayList<>();
         when(workOrderBomMapper.selectListByWorkOrderIds(any())).thenReturn(List.of(workOrderBom));
@@ -258,7 +333,11 @@ class MesProAutoScheduleServiceImplTest {
             return 1;
         }).when(taskMapper).insert(any(MesProTaskDO.class));
 
-        var response = autoScheduleService.apply(buildReq());
+        MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(buildReq());
+        MesProAutoSchedulePreviewReqVO applyReq = buildReq();
+        writeRequiredStringField(applyReq, "calendarContextToken", readRequiredStringField(preview, "calendarContextToken"));
+
+        var response = autoScheduleService.apply(applyReq);
 
         assertTrue(response.getApplied());
         assertEquals(1, response.getCreatedTaskIds().size());
@@ -274,6 +353,33 @@ class MesProAutoScheduleServiceImplTest {
         verify(scheduleIssueMapper, never()).insertBatch(any());
     }
 
+    @Test
+    void apply_shouldRejectWhenCalendarContextChangesAfterPreview() {
+        List<MesProTaskDO> storedTasks = new ArrayList<>();
+        when(workOrderBomMapper.selectListByWorkOrderIds(any())).thenReturn(List.of(workOrderBom));
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenAnswer(invocation -> new ArrayList<>(storedTasks));
+        when(scheduleCalendarService.getRules()).thenReturn(buildCalendarRules("2026-05-14", Collections.emptyMap()));
+
+        MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(buildReq());
+        String calendarContextToken = readRequiredStringField(preview, "calendarContextToken");
+        MesProScheduleCalendarRulesRespVO calendarSummary = readRequiredField(preview, "calendarSummary", MesProScheduleCalendarRulesRespVO.class);
+        assertEquals("2026-05-14", calendarSummary.getSimulationCurrentDate());
+
+        MesProAutoSchedulePreviewReqVO applyReq = buildReq();
+        writeRequiredStringField(applyReq, "calendarContextToken", calendarContextToken);
+        when(scheduleCalendarService.getRules()).thenReturn(buildCalendarRules("2026-05-15", Collections.emptyMap()));
+
+        ServiceException ex = assertThrows(ServiceException.class, () -> autoScheduleService.apply(applyReq));
+        assertEquals(PRO_AUTO_SCHEDULE_CALENDAR_CONTEXT_CHANGED.getCode(), ex.getCode());
+        assertTrue(storedTasks.isEmpty());
+    }
+
     private MesProAutoSchedulePreviewReqVO buildReq() {
         MesProAutoSchedulePreviewReqVO reqVO = new MesProAutoSchedulePreviewReqVO();
         reqVO.setWorkOrderIds(List.of(1L));
@@ -281,6 +387,46 @@ class MesProAutoScheduleServiceImplTest {
         reqVO.setCapacityMode("PLANNED");
         reqVO.setPreserveManualLockedTasks(true);
         return reqVO;
+    }
+
+    private MesProScheduleCalendarRulesRespVO buildCalendarRules(String simulationCurrentDate, Map<String, String> dateShiftModeByDate) {
+        MesProScheduleCalendarRulesRespVO rulesRespVO = new MesProScheduleCalendarRulesRespVO();
+        rulesRespVO.setSkipStatutoryHolidays(false);
+        rulesRespVO.setWeekendRestMode("NONE");
+        rulesRespVO.setDateShiftModeByDate(new LinkedHashMap<>(dateShiftModeByDate));
+        rulesRespVO.setSimulationCurrentDate(simulationCurrentDate);
+        return rulesRespVO;
+    }
+
+    private String readRequiredStringField(Object target, String fieldName) {
+        return readRequiredField(target, fieldName, String.class);
+    }
+
+    private <T> T readRequiredField(Object target, String fieldName, Class<T> type) {
+        try {
+            var field = target.getClass().getDeclaredField(fieldName);
+            field.setAccessible(true);
+            Object value = field.get(target);
+            assertNotNull(value, "Expected field '" + fieldName + "' to be populated");
+            return type.cast(value);
+        } catch (NoSuchFieldException e) {
+            fail("Expected field '" + fieldName + "' on " + target.getClass().getSimpleName());
+            return null;
+        } catch (IllegalAccessException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    private void writeRequiredStringField(Object target, String fieldName, String value) {
+        try {
+            var field = target.getClass().getDeclaredField(fieldName);
+            field.setAccessible(true);
+            field.set(target, value);
+        } catch (NoSuchFieldException e) {
+            fail("Expected field '" + fieldName + "' on " + target.getClass().getSimpleName());
+        } catch (IllegalAccessException e) {
+            throw new AssertionError(e);
+        }
     }
 
 }
