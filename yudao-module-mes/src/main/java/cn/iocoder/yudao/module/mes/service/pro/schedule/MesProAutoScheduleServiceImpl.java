@@ -134,6 +134,12 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     }
 
     @Override
+    public MesProAutoScheduleReplanPreviewRespVO replanPreview(MesProAutoScheduleReplanReqVO reqVO) {
+        ScheduleComputation computation = computeSchedule(reqVO);
+        return buildReplanPreviewResp(computation);
+    }
+
+    @Override
     @Transactional(rollbackFor = Exception.class)
     public MesProAutoScheduleApplyRespVO apply(MesProAutoSchedulePreviewReqVO reqVO) {
         validateApplyCalendarContextTokenProvided(reqVO);
@@ -238,6 +244,12 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         respVO.setPreservedTaskIds(computation.preservedTasks.stream().map(MesProTaskDO::getId).toList());
         respVO.setIssues(Collections.emptyList());
         return respVO;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public MesProAutoScheduleApplyRespVO replanApply(MesProAutoScheduleReplanReqVO reqVO) {
+        return apply(reqVO);
     }
 
     @Override
@@ -391,6 +403,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         Map<Long, MesProTaskScheduleExtDO> extMap = taskScheduleExtMapper.selectListByTaskIds(
                 computation.scopeTasks.stream().map(MesProTaskDO::getId).toList()).stream()
                 .collect(Collectors.toMap(MesProTaskScheduleExtDO::getTaskId, ext -> ext));
+        computation.taskExtMap = extMap;
         Map<String, List<MesProTaskDO>> tasksByWorkOrderProcess = computation.scopeTasks.stream()
                 .collect(Collectors.groupingBy(task -> taskKey(task.getWorkOrderId(), task.getProcessId()),
                         LinkedHashMap::new, Collectors.toList()));
@@ -404,12 +417,10 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             List<MesProTaskDO> protectedTasks = new ArrayList<>();
             for (MesProTaskDO task : tasks) {
                 MesProTaskScheduleExtDO ext = extMap.get(task.getId());
-                boolean isProtected = MesProTaskStatusEnum.isEndStatus(task.getStatus())
-                        || (ext != null && Boolean.TRUE.equals(ext.getLocked()))
-                        || (computation.preserveManualLockedTasks
-                        && (ext == null || ObjUtil.notEqual(SCHEDULE_SOURCE_AUTO, ext.getScheduleSource())));
-                if (isProtected) {
+                String protectionReason = resolveProtectionReason(computation, task, ext);
+                if (protectionReason != null) {
                     protectedTasks.add(task);
+                    computation.protectionReasonByTaskId.put(task.getId(), protectionReason);
                 } else {
                     computation.replaceableScopeTasks.add(task);
                 }
@@ -470,6 +481,22 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         computation.preservedTaskByWorkOrderProcess
                 .computeIfAbsent(workOrderProcessKey, key -> new ArrayList<>())
                 .add(task);
+    }
+
+    private String resolveProtectionReason(ScheduleComputation computation,
+                                           MesProTaskDO task,
+                                           MesProTaskScheduleExtDO ext) {
+        if (MesProTaskStatusEnum.isEndStatus(task.getStatus())) {
+            return "FINISHED";
+        }
+        if (ext != null && Boolean.TRUE.equals(ext.getLocked())) {
+            return "LOCKED";
+        }
+        if (Boolean.TRUE.equals(computation.preserveManualLockedTasks)
+                && (ext == null || ObjUtil.notEqual(SCHEDULE_SOURCE_AUTO, ext.getScheduleSource()))) {
+            return "MANUAL";
+        }
+        return null;
     }
 
     private void validateMaterialAvailability(ScheduleComputation computation) {
@@ -701,6 +728,56 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         respVO.setLinks(computation.previewLinks);
         respVO.setIssues(buildIssueRespList(computation.issues.stream().map(issue -> issue.toDO(issue.id)).toList()));
         return respVO;
+    }
+
+    private MesProAutoScheduleReplanPreviewRespVO buildReplanPreviewResp(ScheduleComputation computation) {
+        MesProAutoScheduleReplanPreviewRespVO respVO = new MesProAutoScheduleReplanPreviewRespVO();
+        respVO.setPreviewOnly(Boolean.TRUE);
+        respVO.setCalendarContextToken(computation.calendarContext == null ? null : computation.calendarContext.token);
+        respVO.setCalendarSummary(computation.calendarSummary);
+        respVO.setSummary(buildSummary(computation));
+        respVO.setTasks(computation.previewTasks);
+        respVO.setLinks(computation.previewLinks);
+        respVO.setIssues(buildIssueRespList(computation.issues.stream().map(issue -> issue.toDO(issue.id)).toList()));
+        respVO.setProtectedTasks(buildProtectedTaskRespList(computation));
+        return respVO;
+    }
+
+    private List<MesProAutoScheduleProtectedTaskRespVO> buildProtectedTaskRespList(ScheduleComputation computation) {
+        if (CollUtil.isEmpty(computation.preservedTasks)) {
+            return Collections.emptyList();
+        }
+        return computation.preservedTasks.stream()
+                .map(task -> {
+                    MesProAutoScheduleProtectedTaskRespVO respVO = new MesProAutoScheduleProtectedTaskRespVO();
+                    respVO.setTaskId(task.getId());
+                    respVO.setTaskCode(task.getCode());
+                    respVO.setWorkOrderId(task.getWorkOrderId());
+                    respVO.setProcessId(task.getProcessId());
+                    respVO.setWorkstationId(task.getWorkstationId());
+                    respVO.setStatus(task.getStatus());
+                    respVO.setStartTime(task.getStartTime());
+                    respVO.setEndTime(task.getEndTime());
+                    respVO.setProtectionReason(computation.protectionReasonByTaskId.get(task.getId()));
+                    MesProWorkOrderDO workOrder = computation.workOrderMap.get(task.getWorkOrderId());
+                    if (workOrder != null) {
+                        respVO.setWorkOrderCode(workOrder.getCode());
+                    }
+                    cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO process =
+                            computation.processMap.get(task.getProcessId());
+                    if (process != null) {
+                        respVO.setProcessName(process.getName());
+                    }
+                    MesMdWorkstationDO workstation = computation.workstationMap.get(task.getWorkstationId());
+                    if (workstation != null) {
+                        respVO.setWorkstationName(workstation.getName());
+                    }
+                    MesProTaskScheduleExtDO ext = computation.taskExtMap.get(task.getId());
+                    respVO.setScheduleSource(ext != null ? ext.getScheduleSource() : SCHEDULE_SOURCE_MANUAL);
+                    respVO.setLocked(ext != null && Boolean.TRUE.equals(ext.getLocked()));
+                    return respVO;
+                })
+                .toList();
     }
 
     private MesProAutoScheduleSummaryRespVO buildSummary(ScheduleComputation computation) {
@@ -1172,10 +1249,12 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         private Map<Long, BigDecimal> availableStockByItemId = new LinkedHashMap<>();
         private Map<Long, List<ShiftWindow>> shiftWindowsByLineId = new LinkedHashMap<>();
         private List<MesProTaskDO> scopeTasks = new ArrayList<>();
+        private Map<Long, MesProTaskScheduleExtDO> taskExtMap = new LinkedHashMap<>();
         private List<MesProTaskDO> preservedTasks = new ArrayList<>();
         private List<MesProTaskDO> replaceableScopeTasks = new ArrayList<>();
         private Set<Long> preservedTaskIds = new LinkedHashSet<>();
         private Map<String, List<MesProTaskDO>> preservedTaskByWorkOrderProcess = new LinkedHashMap<>();
+        private Map<Long, String> protectionReasonByTaskId = new LinkedHashMap<>();
         private Map<Long, LocalDateTime> lineAvailableFrom = new LinkedHashMap<>();
         private List<PlannedTask> generatedTasks = new ArrayList<>();
         private List<ScheduleIssueDraft> issues = new ArrayList<>();
