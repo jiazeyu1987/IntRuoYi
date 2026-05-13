@@ -25,7 +25,7 @@ Implement the first mandatory remaining-gap slice from the auto-schedule checkli
 - [x] M2: Task documents created before production code changes.
 - [x] M3: RED backend verification written for calendar-driven preview/apply and stale-context rejection.
 - [x] M4: Backend calendar-context token and schedule-calendar-driven scheduling logic implemented.
-- [ ] M5: Frontend preview/apply token flow and simulated-calendar state cues implemented.
+- [x] M5: Frontend preview/apply token flow and simulated-calendar state cues implemented in the separate UI repository.
 - [x] M6: Targeted verification passes and evidence updated.
 - [x] M7: Backend slice changes committed in `D:\wt\intsched-be`; frontend follow-up remains in the separate UI repository.
 
@@ -45,4 +45,4 @@ Backend slice execution in `D:\wt\intsched-be` is complete:
 - Backend API contract changes for preview token echo and transactional apply validation.
 - Shared calendar-rule semantics now come from the extracted helper used by schedule-calendar and auto-schedule.
 - Targeted backend verification passed, including `MesProAutoScheduleServiceImplTest`, `MesProScheduleCalendarServiceImplTest`, and reactor compile through `yudao-server`.
-- Frontend follow-up remains outside this repository scope.
+- Frontend slice is completed in `D:\ProjectPackage\Int\IntRuoyi-worktrees\auto-schedule-first-loop\yudao-ui-admin-vue3` and committed as `2280b6e1`.
