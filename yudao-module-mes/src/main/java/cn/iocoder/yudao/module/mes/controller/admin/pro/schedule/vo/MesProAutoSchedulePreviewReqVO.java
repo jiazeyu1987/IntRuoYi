@@ -27,4 +27,6 @@ public class MesProAutoSchedulePreviewReqVO {
     @Schema(description = "是否默认保留手工/锁定任务", example = "true")
     private Boolean preserveManualLockedTasks;
 
+    private String calendarContextToken;
+
 }
