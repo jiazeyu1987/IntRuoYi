@@ -10,6 +10,7 @@ import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.validation.annotation.Validated;
 
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 
@@ -83,6 +84,14 @@ public class MesMdWorkstationWorkerServiceImpl implements MesMdWorkstationWorker
     @Override
     public List<MesMdWorkstationWorkerDO> getWorkstationWorkerListByWorkstationId(Long workstationId) {
         return workstationWorkerMapper.selectListByWorkstationId(workstationId);
+    }
+
+    @Override
+    public List<MesMdWorkstationWorkerDO> getWorkstationWorkerListByWorkstationIds(Collection<Long> workstationIds) {
+        if (workstationIds == null || workstationIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return workstationWorkerMapper.selectListByWorkstationIds(workstationIds);
     }
 
     @Override

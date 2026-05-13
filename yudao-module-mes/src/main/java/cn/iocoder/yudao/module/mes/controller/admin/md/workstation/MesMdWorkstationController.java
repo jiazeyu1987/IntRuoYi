@@ -14,6 +14,8 @@ import cn.iocoder.yudao.module.mes.controller.admin.md.workstation.vo.MesMdWorks
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkshopDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
+import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationCapacityMetrics;
+import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationCapacityService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkshopService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationService;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
@@ -49,6 +51,8 @@ public class MesMdWorkstationController {
     private MesMdWorkshopService workshopService;
     @Resource
     private MesProProcessService processService;
+    @Resource
+    private MesMdWorkstationCapacityService workstationCapacityService;
 
     @PostMapping("/create")
     @Operation(summary = "创建工作站")
@@ -88,7 +92,9 @@ public class MesMdWorkstationController {
     @PreAuthorize("@ss.hasPermission('mes:md-workstation:query')")
     public CommonResult<PageResult<MesMdWorkstationRespVO>> getWorkstationPage(@Valid MesMdWorkstationPageReqVO pageReqVO) {
         PageResult<MesMdWorkstationDO> pageResult = workstationService.getWorkstationPage(pageReqVO);
-        return success(new PageResult<>(buildWorkstationRespVOList(pageResult.getList()), pageResult.getTotal()));
+        return success(new PageResult<>(
+                buildWorkstationRespVOList(pageResult.getList(), pageReqVO.getEffectiveHours()),
+                pageResult.getTotal()));
     }
 
 
@@ -100,14 +106,15 @@ public class MesMdWorkstationController {
                                         HttpServletResponse response) throws IOException {
         pageReqVO.setPageSize(PageParam.PAGE_SIZE_NONE);
         List<MesMdWorkstationDO> list = workstationService.getWorkstationPage(pageReqVO).getList();
-        List<MesMdWorkstationRespVO> voList = buildWorkstationRespVOList(list);
+        List<MesMdWorkstationRespVO> voList = buildWorkstationRespVOList(list, pageReqVO.getEffectiveHours());
         ExcelUtils.write(response, "工作站.xls", "数据", MesMdWorkstationRespVO.class, voList);
     }
 
     // ==================== 拼接 VO ====================
 
     @SuppressWarnings("CodeBlock2Expr")
-    private List<MesMdWorkstationRespVO> buildWorkstationRespVOList(List<MesMdWorkstationDO> list) {
+    private List<MesMdWorkstationRespVO> buildWorkstationRespVOList(List<MesMdWorkstationDO> list,
+                                                                    java.math.BigDecimal effectiveHours) {
         if (CollUtil.isEmpty(list)) {
             return Collections.emptyList();
         }
@@ -116,12 +123,19 @@ public class MesMdWorkstationController {
                 convertSet(list, MesMdWorkstationDO::getWorkshopId));
         Map<Long, MesProProcessDO> processMap = processService.getProcessMap(
                 convertSet(list, MesMdWorkstationDO::getProcessId));
+        Map<Long, MesMdWorkstationCapacityMetrics> capacityMetricsMap =
+                workstationCapacityService.getCapacityMetrics(list, effectiveHours);
         // 2. 拼接 VO
         return BeanUtils.toBean(list, MesMdWorkstationRespVO.class, vo -> {
             MapUtils.findAndThen(workshopMap, vo.getWorkshopId(),
                     workshop -> vo.setWorkshopName(workshop.getName()));
             MapUtils.findAndThen(processMap, vo.getProcessId(),
                     process -> vo.setProcessName(process.getName()));
+            MapUtils.findAndThen(capacityMetricsMap, vo.getId(), metrics -> vo
+                    .setConfiguredWorkerCount(metrics.getConfiguredWorkerCount())
+                    .setCurrentWorkerCount(metrics.getCurrentWorkerCount())
+                    .setMachineryStandardHourlyCapacity(metrics.getMachineryStandardHourlyCapacity())
+                    .setTodayCapacity(metrics.getTodayCapacity()));
         });
     }
 

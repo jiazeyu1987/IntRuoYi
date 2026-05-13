@@ -10,6 +10,8 @@ import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.*;
 
+import java.math.BigDecimal;
+
 /**
  * MES 工作站 DO
  *
@@ -72,6 +74,10 @@ public class MesMdWorkstationDO extends BaseDO {
      * 关联 {@link MesWmWarehouseAreaDO#getId()}
      */
     private Long areaId;
+    /**
+     * 单人标准小时产能
+     */
+    private BigDecimal singleStandardHourlyCapacity;
     /**
      * 状态
      *

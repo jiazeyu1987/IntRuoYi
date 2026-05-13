@@ -22,4 +22,5 @@ DELETE FROM "mes_pro_task";
 DELETE FROM "mes_pro_route_process";
 DELETE FROM "mes_pro_route";
 DELETE FROM "mes_pro_process";
+DELETE FROM "mes_md_workstation";
 DELETE FROM "mes_qc_indicator_result";
