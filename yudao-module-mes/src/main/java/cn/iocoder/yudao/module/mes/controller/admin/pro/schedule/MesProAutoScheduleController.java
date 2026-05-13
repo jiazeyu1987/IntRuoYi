@@ -28,21 +28,21 @@ public class MesProAutoScheduleController {
 
     @PostMapping("/preview")
     @Operation(summary = "生成自动排产预览")
-    @PreAuthorize("@ss.hasPermission('mes:pro-auto-schedule:preview')")
+    @PreAuthorize("@ss.hasPermission('mes:pro-task:create')")
     public CommonResult<MesProAutoSchedulePreviewRespVO> preview(@Valid @RequestBody MesProAutoSchedulePreviewReqVO reqVO) {
         return success(autoScheduleService.preview(reqVO));
     }
 
     @PostMapping("/apply")
     @Operation(summary = "发布当前自动排产")
-    @PreAuthorize("@ss.hasPermission('mes:pro-auto-schedule:apply')")
+    @PreAuthorize("@ss.hasPermission('mes:pro-task:create')")
     public CommonResult<MesProAutoScheduleApplyRespVO> apply(@Valid @RequestBody MesProAutoSchedulePreviewReqVO reqVO) {
         return success(autoScheduleService.apply(reqVO));
     }
 
     @GetMapping("/issues")
     @Operation(summary = "查询当前排产问题")
-    @PreAuthorize("@ss.hasPermission('mes:pro-auto-schedule:query')")
+    @PreAuthorize("@ss.hasPermission('mes:pro-task:query')")
     public CommonResult<List<MesProAutoScheduleIssueRespVO>> getIssues(@Valid MesProAutoScheduleIssueQueryReqVO reqVO) {
         return success(autoScheduleService.getIssues(reqVO));
     }
