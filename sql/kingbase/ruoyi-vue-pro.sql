@@ -5944,3 +5944,114 @@ DROP SEQUENCE IF EXISTS yudao_demo03_student_seq;
 CREATE SEQUENCE yudao_demo03_student_seq
     START 10;
 
+-- ----------------------------
+-- Table structure for mes_pro_batch_record_import
+-- ----------------------------
+DROP TABLE IF EXISTS mes_pro_batch_record_import;
+CREATE TABLE mes_pro_batch_record_import (
+    id int8 NOT NULL,
+    import_no varchar(64) NOT NULL,
+    source_file_name varchar(255) NOT NULL,
+    source_extension varchar(16) NOT NULL,
+    source_file_id int8 NULL DEFAULT NULL,
+    parse_status int2 NOT NULL DEFAULT 0,
+    table_count int4 NOT NULL DEFAULT 0,
+    selected_count int4 NOT NULL DEFAULT 0,
+    committed int2 NOT NULL DEFAULT 0,
+    raw_parse_json text NULL,
+    error_message varchar(1000) NULL DEFAULT NULL,
+    remark varchar(500) NULL DEFAULT NULL,
+    creator varchar(64) NULL DEFAULT '',
+    create_time timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updater varchar(64) NULL DEFAULT '',
+    update_time timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted int2 NOT NULL DEFAULT 0,
+    tenant_id int8 NOT NULL DEFAULT 0
+);
+ALTER TABLE mes_pro_batch_record_import ADD CONSTRAINT pk_mes_pro_batch_record_import PRIMARY KEY (id);
+COMMENT ON COLUMN mes_pro_batch_record_import.id IS '主键';
+COMMENT ON COLUMN mes_pro_batch_record_import.import_no IS '导入批次号';
+COMMENT ON COLUMN mes_pro_batch_record_import.source_file_name IS '源文件名';
+COMMENT ON COLUMN mes_pro_batch_record_import.source_extension IS '源文件扩展名';
+COMMENT ON COLUMN mes_pro_batch_record_import.source_file_id IS '源文件ID';
+COMMENT ON COLUMN mes_pro_batch_record_import.parse_status IS '解析状态';
+COMMENT ON COLUMN mes_pro_batch_record_import.table_count IS '识别表数量';
+COMMENT ON COLUMN mes_pro_batch_record_import.selected_count IS '确认保存数量';
+COMMENT ON COLUMN mes_pro_batch_record_import.committed IS '是否已提交';
+COMMENT ON COLUMN mes_pro_batch_record_import.raw_parse_json IS '原始解析结果';
+COMMENT ON COLUMN mes_pro_batch_record_import.error_message IS '错误信息';
+COMMENT ON COLUMN mes_pro_batch_record_import.remark IS '备注';
+COMMENT ON COLUMN mes_pro_batch_record_import.creator IS '创建者';
+COMMENT ON COLUMN mes_pro_batch_record_import.create_time IS '创建时间';
+COMMENT ON COLUMN mes_pro_batch_record_import.updater IS '更新者';
+COMMENT ON COLUMN mes_pro_batch_record_import.update_time IS '更新时间';
+COMMENT ON COLUMN mes_pro_batch_record_import.deleted IS '是否删除';
+COMMENT ON COLUMN mes_pro_batch_record_import.tenant_id IS '租户编号';
+COMMENT ON TABLE mes_pro_batch_record_import IS 'MES 批记录模板导入记录';
+DROP SEQUENCE IF EXISTS mes_pro_batch_record_import_seq;
+CREATE SEQUENCE mes_pro_batch_record_import_seq START 1;
+
+-- ----------------------------
+-- Table structure for mes_pro_batch_record_template
+-- ----------------------------
+DROP TABLE IF EXISTS mes_pro_batch_record_template;
+CREATE TABLE mes_pro_batch_record_template (
+    id int8 NOT NULL,
+    template_code varchar(64) NOT NULL,
+    template_name varchar(255) NOT NULL,
+    import_id int8 NOT NULL,
+    sort int4 NOT NULL DEFAULT 0,
+    status int2 NOT NULL DEFAULT 0,
+    process_id int8 NULL DEFAULT NULL,
+    process_name varchar(255) NULL DEFAULT NULL,
+    product_name varchar(255) NULL DEFAULT NULL,
+    source_table_index int4 NOT NULL,
+    table_title varchar(255) NULL DEFAULT NULL,
+    sheet_layout_json text NOT NULL,
+    meta_json text NULL,
+    remark varchar(500) NULL DEFAULT NULL,
+    creator varchar(64) NULL DEFAULT '',
+    create_time timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updater varchar(64) NULL DEFAULT '',
+    update_time timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted int2 NOT NULL DEFAULT 0,
+    tenant_id int8 NOT NULL DEFAULT 0
+);
+ALTER TABLE mes_pro_batch_record_template ADD CONSTRAINT pk_mes_pro_batch_record_template PRIMARY KEY (id);
+CREATE UNIQUE INDEX uk_mes_pro_batch_record_template_code ON mes_pro_batch_record_template (template_code);
+COMMENT ON COLUMN mes_pro_batch_record_template.id IS '主键';
+COMMENT ON COLUMN mes_pro_batch_record_template.template_code IS '模板编码';
+COMMENT ON COLUMN mes_pro_batch_record_template.template_name IS '模板名称';
+COMMENT ON COLUMN mes_pro_batch_record_template.import_id IS '导入记录ID';
+COMMENT ON COLUMN mes_pro_batch_record_template.sort IS '排序';
+COMMENT ON COLUMN mes_pro_batch_record_template.status IS '状态';
+COMMENT ON COLUMN mes_pro_batch_record_template.process_id IS '工序ID';
+COMMENT ON COLUMN mes_pro_batch_record_template.process_name IS '工序名称';
+COMMENT ON COLUMN mes_pro_batch_record_template.product_name IS '产品名称';
+COMMENT ON COLUMN mes_pro_batch_record_template.source_table_index IS '来源表序号';
+COMMENT ON COLUMN mes_pro_batch_record_template.table_title IS '表标题';
+COMMENT ON COLUMN mes_pro_batch_record_template.sheet_layout_json IS '表格布局JSON';
+COMMENT ON COLUMN mes_pro_batch_record_template.meta_json IS '扩展元数据JSON';
+COMMENT ON COLUMN mes_pro_batch_record_template.remark IS '备注';
+COMMENT ON COLUMN mes_pro_batch_record_template.creator IS '创建者';
+COMMENT ON COLUMN mes_pro_batch_record_template.create_time IS '创建时间';
+COMMENT ON COLUMN mes_pro_batch_record_template.updater IS '更新者';
+COMMENT ON COLUMN mes_pro_batch_record_template.update_time IS '更新时间';
+COMMENT ON COLUMN mes_pro_batch_record_template.deleted IS '是否删除';
+COMMENT ON COLUMN mes_pro_batch_record_template.tenant_id IS '租户编号';
+COMMENT ON TABLE mes_pro_batch_record_template IS 'MES 批记录表单模板';
+DROP SEQUENCE IF EXISTS mes_pro_batch_record_template_seq;
+CREATE SEQUENCE mes_pro_batch_record_template_seq START 1;
+
+-- ----------------------------
+-- Records of system_menu
+-- ----------------------------
+-- @formatter:off
+BEGIN;
+INSERT INTO system_menu (id, name, permission, type, sort, parent_id, path, icon, component, component_name, status, visible, keep_alive, always_show, creator, create_time, updater, update_time, deleted) VALUES (900010, '电子批记录模板页', 'mes:pro-batch-record-template:query', 2, 990, 5700, 'batch-record-template', 'ep:document-copy', 'mes/pro/batchrecordtemplate/index', 'MesProBatchRecordTemplate', 0, '0', '1', '0', '1', '2026-05-13 00:00:00', '1', '2026-05-13 00:00:00', '0');
+INSERT INTO system_menu (id, name, permission, type, sort, parent_id, path, icon, component, component_name, status, visible, keep_alive, always_show, creator, create_time, updater, update_time, deleted) VALUES (900011, '电子批记录模板导入', 'mes:pro-batch-record-template:import', 3, 1, 900010, '', '', '', '', 0, '1', '1', '1', '1', '2026-05-13 00:00:00', '1', '2026-05-13 00:00:00', '0');
+INSERT INTO system_menu (id, name, permission, type, sort, parent_id, path, icon, component, component_name, status, visible, keep_alive, always_show, creator, create_time, updater, update_time, deleted) VALUES (900012, '电子批记录模板修改', 'mes:pro-batch-record-template:update', 3, 2, 900010, '', '', '', '', 0, '1', '1', '1', '1', '2026-05-13 00:00:00', '1', '2026-05-13 00:00:00', '0');
+INSERT INTO system_menu (id, name, permission, type, sort, parent_id, path, icon, component, component_name, status, visible, keep_alive, always_show, creator, create_time, updater, update_time, deleted) VALUES (900013, '电子批记录模板删除', 'mes:pro-batch-record-template:delete', 3, 3, 900010, '', '', '', '', 0, '1', '1', '1', '1', '2026-05-13 00:00:00', '1', '2026-05-13 00:00:00', '0');
+COMMIT;
+-- @formatter:on
+
