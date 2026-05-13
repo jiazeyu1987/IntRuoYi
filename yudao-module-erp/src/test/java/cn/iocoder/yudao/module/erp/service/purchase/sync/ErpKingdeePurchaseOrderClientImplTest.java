@@ -55,6 +55,29 @@ class ErpKingdeePurchaseOrderClientImplTest {
         server.verify();
     }
 
+    @Test
+    void fetchPurchaseOrders_acceptsHostStyleBaseUrlAndAppendsK3CloudPath() {
+        RestTemplate restTemplate = new RestTemplate();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
+        ErpKingdeePurchaseOrderClientImpl client = new ErpKingdeePurchaseOrderClientImpl(restTemplate);
+        ErpKingdeeProperties properties = buildConfiguredProperties();
+        properties.setBaseUrl("https://k3.example.com");
+
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.AuthService.ValidateUser.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andRespond(withSuccess("{\"LoginResultType\":1}", MediaType.APPLICATION_JSON)
+                        .header(HttpHeaders.SET_COOKIE, "kdservice-sessionid=abc; Path=/"));
+
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
+
+        List<ErpKingdeePurchaseOrder> orders = client.fetchPurchaseOrders(properties);
+
+        assertEquals(0, orders.size());
+        server.verify();
+    }
+
     private static ErpKingdeeProperties buildConfiguredProperties() {
         ErpKingdeeProperties properties = new ErpKingdeeProperties();
         properties.setBaseUrl("https://k3.example.com/K3Cloud");

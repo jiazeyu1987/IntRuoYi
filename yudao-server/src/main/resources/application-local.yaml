@@ -3,6 +3,8 @@ server:
 
 --- #################### 数据库相关配置 ####################
 spring:
+  config:
+    import: optional:file:D:/ProjectPackage/Int/IntPP/backend/.env[.properties]
   autoconfigure:
     # noinspection SpringBootApplicationYaml
     exclude:
@@ -233,6 +235,17 @@ yudao:
     enable: false # 本地环境，暂时关闭图片验证码，方便登录等接口的测试；
   security:
     mock-enable: true
+  erp:
+    kingdee:
+      base-url: ${PRODUCTION_PLAN_ERP_K3CLOUD_BASE_URL:}
+      acct-id: ${PRODUCTION_PLAN_ERP_K3CLOUD_ACCT_ID:}
+      username: ${PRODUCTION_PLAN_ERP_K3CLOUD_USERNAME:}
+      password: ${PRODUCTION_PLAN_ERP_K3CLOUD_PASSWORD:}
+      lcid: ${PRODUCTION_PLAN_ERP_K3CLOUD_LCID:2052}
+      purchase-order:
+        purchase-org-number: ${PRODUCTION_PLAN_ERP_K3CLOUD_PURCHASE_ORDERS_ORG_NO:}
+        query-days: ${PRODUCTION_PLAN_ERP_K3CLOUD_PURCHASE_ORDERS_DAYS:365}
+        query-limit: ${PRODUCTION_PLAN_ERP_K3CLOUD_PURCHASE_ORDERS_LIMIT:1000}
   pay:
     order-notify-url: https://yutou.mynatapp.cc/admin-api/pay/notify/order # 支付渠道的【支付】回调地址
     refund-notify-url: https://yutou.mynatapp.cc/admin-api/pay/notify/refund # 支付渠道的【退款】回调地址
