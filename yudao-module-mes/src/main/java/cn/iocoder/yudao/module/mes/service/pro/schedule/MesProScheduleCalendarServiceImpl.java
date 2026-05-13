@@ -453,22 +453,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
     }
 
     private String normalizeShiftCode(MesCalPlanShiftDO shift) {
-        if (shift != null || shift == null) {
-            return MesProScheduleCalendarRuleSupport.resolveShiftCode(shift);
-        }
-        if (shift.getSort() != null) {
-            if (shift.getSort() == 1) {
-                return DATE_SHIFT_DAY;
-            }
-            if (shift.getSort() == 2) {
-                return DATE_SHIFT_NIGHT;
-            }
-        }
-        String shiftName = String.valueOf(shift.getName()).trim().toUpperCase();
-        if (shiftName.contains("夜")) {
-            return DATE_SHIFT_NIGHT;
-        }
-        return DATE_SHIFT_DAY;
+        return MesProScheduleCalendarRuleSupport.resolveShiftCode(shift);
     }
 
     private String resolveIssueDate(MesProScheduleIssueDO issue,
@@ -720,3 +705,4 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
     }
 
 }
+
