@@ -36,6 +36,15 @@ public class MesProRouteProcessRespVO {
     @Schema(description = "与下一道工序关系", example = "0")
     private Integer linkType;
 
+    @Schema(description = "工作站编号", example = "1")
+    private Long workstationId;
+
+    @Schema(description = "工作站编码")
+    private String workstationCode;
+
+    @Schema(description = "工作站名称")
+    private String workstationName;
+
     @Schema(description = "准备时间（分钟）", example = "10")
     private Integer prepareTime;
 
@@ -56,5 +65,4 @@ public class MesProRouteProcessRespVO {
 
     @Schema(description = "创建时间")
     private LocalDateTime createTime;
-
 }
