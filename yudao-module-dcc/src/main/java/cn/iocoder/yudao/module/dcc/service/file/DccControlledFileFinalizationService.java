@@ -6,6 +6,8 @@ public interface DccControlledFileFinalizationService {
 
     void handleProcessInstanceStatusChanged(BpmProcessInstanceStatusEvent event);
 
+    void retryStamp(Long id);
+
     DccControlledFileBinary readPreviewFile(Long userId, Long id);
 
     DccControlledFileBinary readDownloadFile(Long userId, Long id);
