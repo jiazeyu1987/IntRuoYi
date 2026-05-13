@@ -5,6 +5,9 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.workrecord.vo.MesProWork
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workrecord.MesProWorkRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workrecord.MesProWorkRecordLogDO;
 
+import java.util.Collection;
+import java.util.List;
+
 /**
  * MES 工作记录 Service 接口
  *
@@ -52,5 +55,13 @@ public interface MesProWorkRecordService {
      * @return 绑定关系，如果未绑定则返回 null
      */
     MesProWorkRecordDO getWorkRecord(Long userId);
+
+    /**
+     * 获取指定工作站集合当前处于上工状态的快照列表
+     *
+     * @param workstationIds 工作站编号集合
+     * @return 上工快照列表
+     */
+    List<MesProWorkRecordDO> getClockInWorkRecordListByWorkstationIds(Collection<Long> workstationIds);
 
 }

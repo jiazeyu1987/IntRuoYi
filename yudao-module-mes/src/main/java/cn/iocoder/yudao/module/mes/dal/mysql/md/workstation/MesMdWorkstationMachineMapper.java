@@ -4,6 +4,7 @@ import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationMachineDO;
 import org.apache.ibatis.annotations.Mapper;
 
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -16,6 +17,10 @@ public interface MesMdWorkstationMachineMapper extends BaseMapperX<MesMdWorkstat
 
     default List<MesMdWorkstationMachineDO> selectListByWorkstationId(Long workstationId) {
         return selectList(MesMdWorkstationMachineDO::getWorkstationId, workstationId);
+    }
+
+    default List<MesMdWorkstationMachineDO> selectListByWorkstationIds(Collection<Long> workstationIds) {
+        return selectList(MesMdWorkstationMachineDO::getWorkstationId, workstationIds);
     }
 
     default MesMdWorkstationMachineDO selectByMachineryId(Long machineryId) {

@@ -4,6 +4,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.md.workstation.vo.worker.Mes
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationWorkerDO;
 import jakarta.validation.Valid;
 
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -42,6 +43,14 @@ public interface MesMdWorkstationWorkerService {
      * @return 人力资源列表
      */
     List<MesMdWorkstationWorkerDO> getWorkstationWorkerListByWorkstationId(Long workstationId);
+
+    /**
+     * 获得人力资源列表
+     *
+     * @param workstationIds 工作站编号集合
+     * @return 人力资源列表
+     */
+    List<MesMdWorkstationWorkerDO> getWorkstationWorkerListByWorkstationIds(Collection<Long> workstationIds);
 
     /**
      * 按工作站编号删除人力资源（级联删除）

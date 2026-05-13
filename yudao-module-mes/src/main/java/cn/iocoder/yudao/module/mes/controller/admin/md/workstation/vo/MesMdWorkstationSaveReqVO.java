@@ -5,6 +5,8 @@ import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 
+import java.math.BigDecimal;
+
 @Schema(description = "管理后台 - MES 工作站新增/修改 Request VO")
 @Data
 public class MesMdWorkstationSaveReqVO {
@@ -40,6 +42,9 @@ public class MesMdWorkstationSaveReqVO {
     @Schema(description = "库位编号", example = "1")
     private Long areaId;
 
+    @Schema(description = "单人标准小时产能", example = "12.5")
+    private BigDecimal singleStandardHourlyCapacity;
+
     @Schema(description = "状态", requiredMode = Schema.RequiredMode.REQUIRED, example = "0")
     @NotNull(message = "状态不能为空")
     private Integer status;
@@ -47,4 +52,4 @@ public class MesMdWorkstationSaveReqVO {
     @Schema(description = "备注", example = "备注")
     private String remark;
 
-    }
+}

@@ -5,6 +5,7 @@ import cn.idev.excel.annotation.ExcelProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Schema(description = "管理后台 - MES 工作站 Response VO")
@@ -50,6 +51,21 @@ public class MesMdWorkstationRespVO {
 
     @Schema(description = "库位编号", example = "1")
     private Long areaId;
+
+    @Schema(description = "单人标准小时产能", example = "12.5")
+    private BigDecimal singleStandardHourlyCapacity;
+
+    @Schema(description = "理论配置人数", example = "3")
+    private Integer configuredWorkerCount;
+
+    @Schema(description = "当前在岗人数", example = "2")
+    private Integer currentWorkerCount;
+
+    @Schema(description = "设备标准小时产能", example = "180")
+    private BigDecimal machineryStandardHourlyCapacity;
+
+    @Schema(description = "今日产能", example = "96")
+    private BigDecimal todayCapacity;
 
     @Schema(description = "状态", requiredMode = Schema.RequiredMode.REQUIRED, example = "0")
     @ExcelProperty("状态")

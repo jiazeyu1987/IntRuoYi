@@ -11,6 +11,8 @@ import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.validation.annotation.Validated;
 
+import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
@@ -68,6 +70,14 @@ public class MesMdWorkstationMachineServiceImpl implements MesMdWorkstationMachi
     @Override
     public List<MesMdWorkstationMachineDO> getWorkstationMachineListByWorkstationId(Long workstationId) {
         return workstationMachineMapper.selectListByWorkstationId(workstationId);
+    }
+
+    @Override
+    public List<MesMdWorkstationMachineDO> getWorkstationMachineListByWorkstationIds(Collection<Long> workstationIds) {
+        if (workstationIds == null || workstationIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return workstationMachineMapper.selectListByWorkstationIds(workstationIds);
     }
 
     @Override
