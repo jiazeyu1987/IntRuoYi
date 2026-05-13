@@ -9,19 +9,22 @@ import java.time.LocalDate;
 @Data
 public class DccControlledFileSubmitReqVO {
 
-    @NotNull(message = "文件类别不能为空")
+    @NotNull(message = "categoryId is required")
     private Long categoryId;
 
-    @NotNull(message = "原始文件不能为空")
+    @NotNull(message = "originalFileId is required")
     private Long originalFileId;
 
-    @NotBlank(message = "标题不能为空")
-    private String title;
+    @NotBlank(message = "fileName is required")
+    private String fileName;
 
-    @NotBlank(message = "版本号不能为空")
+    @NotBlank(message = "fileNumber is required")
+    private String fileNumber;
+
+    @NotBlank(message = "versionNo is required")
     private String versionNo;
 
-    @NotNull(message = "生效日期不能为空")
+    @NotNull(message = "effectiveDate is required")
     private LocalDate effectiveDate;
 
     private String remark;
