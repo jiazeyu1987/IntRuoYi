@@ -35,6 +35,8 @@ public class MesDvMachineryProcessDO extends BaseDO {
 
     private String machineryCode;
 
+    private String lineName;
+
     private String processName;
 
     private String deviceName;

@@ -19,12 +19,13 @@ public class MesDvMachineryProcessRespVO {
     @Schema(description = "\u8BBE\u5907\u7F16\u53F7", example = "1")
     private Long machineryId;
 
-    @Schema(description = "\u5DE5\u5E8F\u7F16\u53F7", example = "1")
-    private Long processId;
-
     @Schema(description = "\u8BBE\u5907\u7F16\u7801", example = "A03196")
     @ExcelProperty("\u8BBE\u5907\u7F16\u7801")
     private String machineryCode;
+
+    @Schema(description = "\u4EA7\u7EBF\u540D\u79F0", example = "\u7403\u56CA\u6269\u5F20\u5BFC\u7BA1")
+    @ExcelProperty("\u4EA7\u7EBF\u540D\u79F0")
+    private String lineName;
 
     @Schema(description = "\u5DE5\u5E8F\u540D\u79F0", example = "\u5916\u7BA1\u4E0E\u7403\u56CA\u710A\u63A5")
     @ExcelProperty("\u5DE5\u5E8F\u540D\u79F0")
