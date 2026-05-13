@@ -17,4 +17,4 @@ BDD: 提交人查看我的文件不受目录 query 限制误伤 -> Given 提交�
   - GREEN: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\.worktrees\dcc-v1-backend\pom.xml -pl yudao-module-dcc -Dtest=DccDirectoryAdminServiceImplTest,DccDirectoryAccessPermissionServiceTest,DccControlledFileWorkflowServiceImplTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS.
   - REGRESSION: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\.worktrees\dcc-v1-backend\pom.xml -pl yudao-module-dcc -am -Dmaven.test.skip=true package` -> PASS.
   - GREEN: `python C:\Users\BJB110\.codex\skills\backend-api-delivery\scripts\validate_backend_api.py --evidence doc/tasks/20260513-dcc-v1-backend-browser-permission-contract/backend-api-evidence.md` -> PASS.
-- M7: Completed. Task-specific backend browser-permission changes are ready to commit after the validated test and package runs.
+- M7: Completed. Task-specific backend browser-permission changes were committed as `51bbd80bce` with message `任务: 补齐DCC浏览权限后端契约`.
