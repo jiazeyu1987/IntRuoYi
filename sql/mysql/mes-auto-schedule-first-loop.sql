@@ -167,7 +167,7 @@ CREATE TABLE IF NOT EXISTS `mes_pro_schedule_calendar_rule` (
 
 CREATE TABLE IF NOT EXISTS `mes_pro_schedule_calendar_simulation` (
     `id` bigint NOT NULL AUTO_INCREMENT COMMENT 'id',
-    `current_date` datetime NOT NULL COMMENT 'simulation current date',
+    `simulation_date` datetime NOT NULL COMMENT 'simulation current date',
     `remark` varchar(500) DEFAULT NULL COMMENT 'remark',
     `creator` varchar(64) DEFAULT '' COMMENT 'creator',
     `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'create time',
@@ -178,3 +178,26 @@ CREATE TABLE IF NOT EXISTS `mes_pro_schedule_calendar_simulation` (
     PRIMARY KEY (`id`),
     UNIQUE KEY `uk_mes_pro_schedule_calendar_simulation_tenant_id` (`tenant_id`)
 ) COMMENT='MES schedule calendar simulation state';
+
+SET @schedule_calendar_simulation_date_sql = (
+    SELECT IF(
+        EXISTS (
+            SELECT 1
+            FROM information_schema.columns
+            WHERE table_schema = DATABASE()
+              AND table_name = 'mes_pro_schedule_calendar_simulation'
+              AND column_name = 'current_date'
+        ) AND NOT EXISTS (
+            SELECT 1
+            FROM information_schema.columns
+            WHERE table_schema = DATABASE()
+              AND table_name = 'mes_pro_schedule_calendar_simulation'
+              AND column_name = 'simulation_date'
+        ),
+        'ALTER TABLE `mes_pro_schedule_calendar_simulation` CHANGE COLUMN `current_date` `simulation_date` datetime NOT NULL COMMENT ''simulation current date''',
+        'DO 0'
+    )
+);
+PREPARE schedule_calendar_simulation_date_stmt FROM @schedule_calendar_simulation_date_sql;
+EXECUTE schedule_calendar_simulation_date_stmt;
+DEALLOCATE PREPARE schedule_calendar_simulation_date_stmt;
