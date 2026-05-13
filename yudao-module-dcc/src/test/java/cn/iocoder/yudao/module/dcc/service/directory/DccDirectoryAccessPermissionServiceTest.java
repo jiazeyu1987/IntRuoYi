@@ -1,0 +1,68 @@
+package cn.iocoder.yudao.module.dcc.service.directory;
+
+import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccDirectoryAccessRuleDO;
+import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccDirectoryAccessRuleMapper;
+import cn.iocoder.yudao.module.dcc.enums.DccAccessTypeEnum;
+import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
+import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
+import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
+import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
+import org.junit.jupiter.api.Test;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+
+import java.util.List;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.when;
+
+class DccDirectoryAccessPermissionServiceTest extends BaseMockitoUnitTest {
+
+    @Mock
+    private DccDirectoryAccessRuleMapper accessRuleMapper;
+    @Mock
+    private AdminUserApi adminUserApi;
+    @Mock
+    private PermissionApi permissionApi;
+
+    @InjectMocks
+    private DccDirectoryAccessPermissionServiceImpl permissionService;
+
+    @Test
+    void getAuthorizedDirectoryIds_queryMatchesUserDeptRoleAndPost() {
+        when(adminUserApi.getUser(99L)).thenReturn(new AdminUserRespDTO()
+                .setId(99L)
+                .setDeptId(10L)
+                .setPostIds(Set.of(20L)));
+        doReturn(List.of(
+                DccDirectoryAccessRuleDO.builder().directoryId(1L).subjectType("1").subjectId(99L).canQuery(true).active(true).build(),
+                DccDirectoryAccessRuleDO.builder().directoryId(2L).subjectType("DEPT").subjectId(10L).canQuery(true).active(true).build(),
+                DccDirectoryAccessRuleDO.builder().directoryId(3L).subjectType("POSITION").subjectId(20L).canQuery(true).active(true).build(),
+                DccDirectoryAccessRuleDO.builder().directoryId(4L).subjectType("ROLE").subjectId(30L).canQuery(true).active(true).build(),
+                DccDirectoryAccessRuleDO.builder().directoryId(5L).subjectType("ROLE").subjectId(40L).canQuery(false).active(true).build()
+        )).when(accessRuleMapper).selectList(org.mockito.ArgumentMatchers.<SFunction<DccDirectoryAccessRuleDO, ?>>any(), eq(Boolean.TRUE));
+        when(permissionApi.getUserRoleIdListByRoleIds(List.of(30L))).thenReturn(Set.of(99L));
+        when(permissionApi.getUserRoleIdListByRoleIds(List.of(40L))).thenReturn(Set.of(100L));
+
+        Set<Long> actual = permissionService.getAuthorizedDirectoryIds(99L, DccAccessTypeEnum.QUERY);
+
+        assertEquals(Set.of(1L, 2L, 3L, 4L), actual);
+    }
+
+    @Test
+    void hasDirectoryManagementPermission_usesPermissionApi() {
+        when(permissionApi.hasAnyPermissions(99L,
+                "dcc:controlled-file:directory:manage", "dcc:controlled-file:access-rule:manage"))
+                .thenReturn(true);
+
+        assertTrue(permissionService.hasDirectoryManagementPermission(99L));
+        assertFalse(permissionService.hasDirectoryManagementPermission(null));
+    }
+}

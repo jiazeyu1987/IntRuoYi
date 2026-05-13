@@ -7,12 +7,18 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccDirectoryAccessRu
 import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccFileDirectoryDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccDirectoryAccessRuleMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
+import cn.iocoder.yudao.module.dcc.enums.DccAccessTypeEnum;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertList;
@@ -27,6 +33,8 @@ public class DccDirectoryAdminServiceImpl implements DccDirectoryAdminService {
     private DccFileDirectoryMapper directoryMapper;
     @Resource
     private DccDirectoryAccessRuleMapper accessRuleMapper;
+    @Resource
+    private DccDirectoryAccessPermissionService accessPermissionService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -46,8 +54,17 @@ public class DccDirectoryAdminServiceImpl implements DccDirectoryAdminService {
     }
 
     @Override
-    public List<DccFileDirectoryDO> getDirectoryTree() {
-        return directoryMapper.selectEnabledListByParentId(null);
+    public List<DccFileDirectoryDO> getDirectoryTree(Long userId) {
+        List<DccFileDirectoryDO> directories = directoryMapper.selectEnabledList();
+        if (accessPermissionService.hasDirectoryManagementPermission(userId)) {
+            return directories;
+        }
+        Set<Long> visibleIds = accessPermissionService.getAuthorizedDirectoryIds(userId, DccAccessTypeEnum.QUERY);
+        if (visibleIds.isEmpty()) {
+            return List.of();
+        }
+        Set<Long> keepIds = collectVisibleAndAncestorIds(directories, visibleIds);
+        return directories.stream().filter(item -> keepIds.contains(item.getId())).toList();
     }
 
     @Override
@@ -86,5 +103,19 @@ public class DccDirectoryAdminServiceImpl implements DccDirectoryAdminService {
             throw exception(FILE_DIRECTORY_NOT_EXISTS);
         }
         return directory;
+    }
+
+    private Set<Long> collectVisibleAndAncestorIds(List<DccFileDirectoryDO> directories, Set<Long> visibleIds) {
+        Map<Long, DccFileDirectoryDO> directoryMap = directories.stream()
+                .collect(Collectors.toMap(DccFileDirectoryDO::getId, Function.identity()));
+        Set<Long> keepIds = new HashSet<>(visibleIds);
+        for (Long visibleId : visibleIds) {
+            DccFileDirectoryDO current = directoryMap.get(visibleId);
+            while (current != null && current.getParentId() != null) {
+                keepIds.add(current.getParentId());
+                current = directoryMap.get(current.getParentId());
+            }
+        }
+        return keepIds;
     }
 }
