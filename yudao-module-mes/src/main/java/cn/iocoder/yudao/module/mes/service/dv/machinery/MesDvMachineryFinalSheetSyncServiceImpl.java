@@ -162,7 +162,7 @@ public class MesDvMachineryFinalSheetSyncServiceImpl implements MesDvMachineryFi
     private ParsedSheet parseSheet(MultipartFile file) {
         Sheet1MachineryProcessExcelParser.ParsedSheet parsedSheet = parser.parse(file);
         List<FinalSheetRow> validRows = parsedSheet.deviceRows().stream()
-                .map(row -> new FinalSheetRow(row.sourceRowNo(), row.machineryCode(), row.processName(),
+                .map(row -> new FinalSheetRow(row.sourceRowNo(), row.lineName(), row.machineryCode(), row.processName(),
                         row.deviceName(), row.deviceQuantity(), row.tenHalfHourDailyCapacity(),
                         row.standardHourlyCapacity()))
                 .toList();
@@ -331,6 +331,7 @@ public class MesDvMachineryFinalSheetSyncServiceImpl implements MesDvMachineryFi
                     .machineryId(machineryIdByCode.get(row.machineryCode()))
                     .processId(processIdByName.get(row.processName()))
                     .machineryCode(row.machineryCode())
+                    .lineName(row.lineName())
                     .processName(row.processName())
                     .deviceName(row.deviceName())
                     .deviceQuantity(row.deviceQuantity())
@@ -367,7 +368,7 @@ public class MesDvMachineryFinalSheetSyncServiceImpl implements MesDvMachineryFi
     private record ParsedSheet(List<FinalSheetRow> validRows, Integer ignoredPlaceholderRowCount) {
     }
 
-    private record FinalSheetRow(Integer sourceRowNo, String machineryCode, String processName, String deviceName,
+    private record FinalSheetRow(Integer sourceRowNo, String lineName, String machineryCode, String processName, String deviceName,
                                  BigDecimal deviceQuantity, BigDecimal tenHalfHourDailyCapacity,
                                  BigDecimal standardHourlyCapacity) {
     }

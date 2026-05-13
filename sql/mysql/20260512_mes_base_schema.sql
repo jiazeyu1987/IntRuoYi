@@ -234,7 +234,9 @@ CREATE TABLE IF NOT EXISTS `mes_dv_machinery` (
 CREATE TABLE IF NOT EXISTS `mes_dv_machinery_process` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `machinery_id` bigint DEFAULT NULL,
+  `process_id` bigint DEFAULT NULL,
   `machinery_code` varchar(64) DEFAULT NULL,
+  `line_name` varchar(255) DEFAULT NULL,
   `process_name` varchar(255) DEFAULT NULL,
   `device_name` varchar(255) DEFAULT NULL,
   `device_quantity` decimal(18,6) DEFAULT NULL,
