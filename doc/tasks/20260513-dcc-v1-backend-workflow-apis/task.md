@@ -31,7 +31,7 @@ Implement the DCC backend workflow APIs in the backend worktree for controlled-f
 - [x] M5: Page and detail workflow queries implemented.
 - [x] M6: Withdraw workflow implemented with BPM process cancellation and local status update.
 - [x] M7: GREEN verification captured with targeted Maven tests.
-- [ ] M8: Task status finalized and task-only changes committed after verification passes.
+- [x] M8: Task status finalized and task-only changes committed after verification passes.
 
 ## Expected Verification
 
@@ -40,4 +40,4 @@ Implement the DCC backend workflow APIs in the backend worktree for controlled-f
 
 ## Current Status
 
-In progress. Workflow API code and verification are complete; task-specific verification report and commit remain pending.
+Completed. Backend workflow APIs are implemented, verified, and committed for the next finalization slice.
