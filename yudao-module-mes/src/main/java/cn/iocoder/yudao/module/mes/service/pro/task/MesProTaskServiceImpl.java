@@ -1,14 +1,17 @@
 package cn.iocoder.yudao.module.mes.service.pro.task;
 
 import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.task.vo.MesProTaskPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.task.vo.MesProTaskSaveReqVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProTaskScheduleExtDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.unitmeasure.MesMdUnitMeasureDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProTaskScheduleExtMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.enums.md.autocode.MesMdAutoCodeRuleCodeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProTaskStatusEnum;
@@ -46,6 +49,8 @@ public class MesProTaskServiceImpl implements MesProTaskService {
 
     @Resource
     private MesProTaskMapper taskMapper;
+    @Resource
+    private MesProTaskScheduleExtMapper taskScheduleExtMapper;
 
     @Resource
     @Lazy
@@ -222,6 +227,38 @@ public class MesProTaskServiceImpl implements MesProTaskService {
         validateTaskExists(id);
         // 更新数量
         taskMapper.updateProducedQuantity(id, incrProducedQuantity, incrQualifyQuantity, incrUnqualifyQuantity);
+    }
+
+    @Override
+    public void lockTask(Long id, String lockedReason) {
+        validateTaskNotFinished(id);
+        MesProTaskScheduleExtDO ext = taskScheduleExtMapper.selectByTaskId(id);
+        if (ext == null) {
+            taskScheduleExtMapper.insert(MesProTaskScheduleExtDO.builder()
+                    .taskId(id)
+                    .scheduleSource("MANUAL")
+                    .locked(Boolean.TRUE)
+                    .lockedReason(StrUtil.blankToDefault(lockedReason, "MANUAL_LOCK"))
+                    .riskStatus("NONE")
+                    .remark("LOCK")
+                    .build());
+            return;
+        }
+        ext.setLocked(Boolean.TRUE);
+        ext.setLockedReason(StrUtil.blankToDefault(lockedReason, "MANUAL_LOCK"));
+        taskScheduleExtMapper.updateById(ext);
+    }
+
+    @Override
+    public void unlockTask(Long id) {
+        validateTaskNotFinished(id);
+        MesProTaskScheduleExtDO ext = taskScheduleExtMapper.selectByTaskId(id);
+        if (ext == null) {
+            return;
+        }
+        ext.setLocked(Boolean.FALSE);
+        ext.setLockedReason(null);
+        taskScheduleExtMapper.updateById(ext);
     }
 
 }

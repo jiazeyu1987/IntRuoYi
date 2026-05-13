@@ -127,4 +127,19 @@ public interface MesProTaskService {
                                 BigDecimal incrQualifyQuantity,
                                 BigDecimal incrUnqualifyQuantity);
 
+    /**
+     * 锁定生产任务
+     *
+     * @param id           任务编号
+     * @param lockedReason 锁定原因
+     */
+    void lockTask(Long id, String lockedReason);
+
+    /**
+     * 解锁生产任务
+     *
+     * @param id 任务编号
+     */
+    void unlockTask(Long id);
+
 }
