@@ -43,6 +43,11 @@ public interface MesProProcessMapper extends BaseMapperX<MesProProcessDO> {
         return selectOne(MesProProcessDO::getName, name);
     }
 
+    default List<MesProProcessDO> selectListByCodePrefix(String codePrefix) {
+        return selectList(new LambdaQueryWrapperX<MesProProcessDO>()
+                .likeRight(MesProProcessDO::getCode, codePrefix));
+    }
+
     default List<MesProProcessDO> selectListByStatus(Integer status) {
         return selectList(MesProProcessDO::getStatus, status);
     }

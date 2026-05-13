@@ -267,6 +267,10 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_ROUTE_IMPORT_PROCESS_NAME_EXISTS = new ErrorCode(1_040_501_408, "工序名称 {} 已存在但编码不一致");
     ErrorCode PRO_ROUTE_IMPORT_CHECK_PROCESS_INVALID = new ErrorCode(1_040_501_409, "检验工序映射无效：{}");
     ErrorCode PRO_ROUTE_IMPORT_PROCESS_STATUS_INVALID = new ErrorCode(1_040_501_410, "导入工序状态不正确：{}");
+    ErrorCode PRO_ROUTE_IMPORT_INVALID_EXCEL = new ErrorCode(1_040_501_411, "工艺路线 Excel 文件无法解析");
+    ErrorCode PRO_ROUTE_IMPORT_SHEET1_MISSING = new ErrorCode(1_040_501_412, "工艺路线 Excel 缺少 Sheet1");
+    ErrorCode PRO_ROUTE_IMPORT_SHEET1_HEADERS_INVALID = new ErrorCode(1_040_501_413, "Sheet1 表头不符合导入要求");
+    ErrorCode PRO_ROUTE_IMPORT_SHEET1_PRODUCT_DUPLICATE = new ErrorCode(1_040_501_414, "Sheet1 产品块名称重复：{}");
 
     // ========== MES 生产管理-生产工单（1-040-502-000） ==========
     ErrorCode PRO_WORK_ORDER_NOT_EXISTS = new ErrorCode(1_040_502_000, "生产工单不存在");
@@ -720,4 +724,6 @@ public interface ErrorCodeConstants {
     ErrorCode WM_PACKAGE_HAS_CHILDREN = new ErrorCode(1_040_740_008, "存在子箱，不允许删除");
     ErrorCode WM_PACKAGE_LINE_NOT_EXISTS = new ErrorCode(1_040_740_100, "装箱明细不存在");
 
+    ErrorCode MD_WORKSHOP_CHARGE_POST_NOT_READY = new ErrorCode(1_040_105_004, "杞﹂棿璐熻矗浜哄矖浣?{} 涓嶅瓨鍦ㄦ垨鏈惎鐢紝璇峰厛鍒涘缓骞跺惎鐢ㄨ宀椾綅");
+    ErrorCode MD_WORKSHOP_CHARGE_USER_EMPTY = new ErrorCode(1_040_105_005, "杞﹂棿璐熻矗浜哄矖浣?{} 涓嬫病鏈夊惎鐢ㄧ敤鎴凤紝璇峰厛鍒嗛厤鍚敤鐢ㄦ埛");
 }

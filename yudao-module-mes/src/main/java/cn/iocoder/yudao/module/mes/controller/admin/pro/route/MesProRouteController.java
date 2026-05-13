@@ -14,6 +14,8 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteService;
 import cn.iocoder.yudao.module.mes.service.pro.route.importer.IntGyRouteMarkdownImportResult;
 import cn.iocoder.yudao.module.mes.service.pro.route.importer.IntGyRouteMarkdownImportService;
+import cn.iocoder.yudao.module.mes.service.pro.route.importer.Sheet1RouteExcelImportResult;
+import cn.iocoder.yudao.module.mes.service.pro.route.importer.Sheet1RouteExcelImportService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.Parameters;
@@ -44,6 +46,8 @@ public class MesProRouteController {
     private MesProRouteService routeService;
     @Resource
     private IntGyRouteMarkdownImportService routeMarkdownImportService;
+    @Resource
+    private Sheet1RouteExcelImportService sheet1RouteExcelImportService;
 
     @PostMapping("/create")
     @Operation(summary = "创建工艺路线")
@@ -68,6 +72,19 @@ public class MesProRouteController {
         String markdown = new String(file.getBytes(), StandardCharsets.UTF_8);
         return success(routeMarkdownImportService.importMarkdown(markdown, processStatus,
                 checkProcessCodesByRouteCodeJson));
+    }
+
+    @PostMapping("/import-sheet1-xlsx")
+    @Operation(summary = "导入 Sheet1 Excel 工艺路线")
+    @Parameters({
+            @Parameter(name = "file", description = "Sheet1 Excel 文件", required = true),
+            @Parameter(name = "processStatus", description = "新建工序状态", required = true)
+    })
+    @PreAuthorize("@ss.hasPermission('mes:pro-route:create')")
+    public CommonResult<Sheet1RouteExcelImportResult> importSheet1Xlsx(
+            @RequestParam("file") MultipartFile file,
+            @RequestParam("processStatus") Integer processStatus) {
+        return success(sheet1RouteExcelImportService.importExcel(file, processStatus));
     }
 
     @PutMapping("/update")
