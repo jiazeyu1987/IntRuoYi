@@ -242,6 +242,8 @@ yudao:
       username: ${PRODUCTION_PLAN_ERP_K3CLOUD_USERNAME:}
       password: ${PRODUCTION_PLAN_ERP_K3CLOUD_PASSWORD:}
       lcid: ${PRODUCTION_PLAN_ERP_K3CLOUD_LCID:2052}
+      product:
+        query-limit: ${PRODUCTION_PLAN_ERP_K3CLOUD_PRODUCT_LIMIT:5000}
       production-order:
         query-limit: ${PRODUCTION_PLAN_ERP_K3CLOUD_ORDERS_LIMIT:1000}
       purchase-order:

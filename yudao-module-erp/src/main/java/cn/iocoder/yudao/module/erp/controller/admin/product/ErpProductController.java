@@ -7,11 +7,14 @@ import cn.iocoder.yudao.framework.common.pojo.PageParam;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.excel.core.util.ExcelUtils;
+import cn.iocoder.yudao.module.erp.controller.admin.product.vo.product.ErpKingdeeProductSyncRespVO;
 import cn.iocoder.yudao.module.erp.controller.admin.product.vo.product.ErpProductPageReqVO;
 import cn.iocoder.yudao.module.erp.controller.admin.product.vo.product.ErpProductRespVO;
 import cn.iocoder.yudao.module.erp.controller.admin.product.vo.product.ProductSaveReqVO;
 import cn.iocoder.yudao.module.erp.dal.dataobject.product.ErpProductDO;
 import cn.iocoder.yudao.module.erp.service.product.ErpProductService;
+import cn.iocoder.yudao.module.erp.service.product.sync.ErpKingdeeProductSyncResult;
+import cn.iocoder.yudao.module.erp.service.product.sync.ErpKingdeeProductSyncService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -20,7 +23,14 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
 
 import java.io.IOException;
 import java.util.List;
@@ -37,6 +47,8 @@ public class ErpProductController {
 
     @Resource
     private ErpProductService productService;
+    @Resource
+    private ErpKingdeeProductSyncService kingdeeProductSyncService;
 
     @PostMapping("/create")
     @Operation(summary = "创建产品")
@@ -94,12 +106,25 @@ public class ErpProductController {
     @PreAuthorize("@ss.hasPermission('erp:product:export')")
     @ApiAccessLog(operateType = EXPORT)
     public void exportProductExcel(@Valid ErpProductPageReqVO pageReqVO,
-              HttpServletResponse response) throws IOException {
+                                   HttpServletResponse response) throws IOException {
         pageReqVO.setPageSize(PageParam.PAGE_SIZE_NONE);
         PageResult<ErpProductRespVO> pageResult = productService.getProductVOPage(pageReqVO);
-        // 导出 Excel
-        ExcelUtils.write(response, "产品.xls", "数据", ErpProductRespVO.class,
-                pageResult.getList());
+        ExcelUtils.write(response, "产品.xls", "数据", ErpProductRespVO.class, pageResult.getList());
+    }
+
+    @PostMapping("/sync-kingdee")
+    @Operation(summary = "同步金蝶产品")
+    @PreAuthorize("@ss.hasPermission('erp:product:create')")
+    public CommonResult<ErpKingdeeProductSyncRespVO> syncKingdeeProducts() {
+        ErpKingdeeProductSyncResult result = kingdeeProductSyncService.syncProducts();
+        ErpKingdeeProductSyncRespVO respVO = new ErpKingdeeProductSyncRespVO();
+        respVO.setCreatedCount(result.getCreatedCount());
+        respVO.setUpdatedCount(result.getUpdatedCount());
+        respVO.setSkippedCount(result.getSkippedCount());
+        respVO.setCreatedProductCodes(result.getCreatedProductCodes());
+        respVO.setUpdatedProductCodes(result.getUpdatedProductCodes());
+        respVO.setSkippedProductCodes(result.getSkippedProductCodes());
+        return success(respVO);
     }
 
 }
