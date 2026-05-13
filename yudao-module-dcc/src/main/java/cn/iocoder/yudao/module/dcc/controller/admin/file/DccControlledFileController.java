@@ -6,11 +6,17 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePag
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileSubmitReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileWithdrawReqVO;
+import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileBinary;
+import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileFinalizationService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileWorkflowService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
@@ -26,6 +32,8 @@ public class DccControlledFileController {
 
     @Resource
     private DccControlledFileWorkflowService workflowService;
+    @Resource
+    private DccControlledFileFinalizationService finalizationService;
 
     @PostMapping("/submit")
     @Operation(summary = "提交受控文件审批")
@@ -55,5 +63,29 @@ public class DccControlledFileController {
                                                         @Valid @RequestBody DccControlledFileWithdrawReqVO reqVO) {
         workflowService.withdrawControlledFile(getLoginUserId(), id, reqVO);
         return success(true);
+    }
+
+    @GetMapping("/{id}/preview")
+    @Operation(summary = "预览受控文件")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:preview')")
+    public ResponseEntity<byte[]> previewControlledFile(@PathVariable("id") Long id) {
+        DccControlledFileBinary binary = finalizationService.readPreviewFile(getLoginUserId(), id);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(binary.contentType()))
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.inline().filename(binary.fileName()).build().toString())
+                .body(binary.bytes());
+    }
+
+    @GetMapping("/{id}/download")
+    @Operation(summary = "下载受控文件")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:download')")
+    public ResponseEntity<byte[]> downloadControlledFile(@PathVariable("id") Long id) {
+        DccControlledFileBinary binary = finalizationService.readDownloadFile(getLoginUserId(), id);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(binary.contentType()))
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment().filename(binary.fileName()).build().toString())
+                .body(binary.bytes());
     }
 }

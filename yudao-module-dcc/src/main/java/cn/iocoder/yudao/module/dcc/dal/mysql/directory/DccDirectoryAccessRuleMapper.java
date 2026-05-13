@@ -9,4 +9,8 @@ import org.apache.ibatis.annotations.Mapper;
  */
 @Mapper
 public interface DccDirectoryAccessRuleMapper extends BaseMapperX<DccDirectoryAccessRuleDO> {
+
+    default java.util.List<DccDirectoryAccessRuleDO> selectListByDirectoryId(Long directoryId) {
+        return selectList(DccDirectoryAccessRuleDO::getDirectoryId, directoryId);
+    }
 }
