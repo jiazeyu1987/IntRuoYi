@@ -50,6 +50,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ACCESS_DENIED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_STAMP_GENERATION_FAILED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_STAMP_RETRY_NOT_ALLOWED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -223,6 +224,18 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
                 .build());
 
         assertServiceException(() -> finalizationService.retryStamp(903L), CONTROLLED_FILE_STAMP_RETRY_NOT_ALLOWED);
+    }
+
+    @Test
+    void readPreviewFile_activePublishedRevision_staysDeniedUntilReadSideTask() {
+        when(controlledFileMapper.selectById(904L)).thenReturn(DccControlledFileDO.builder()
+                .id(904L)
+                .directoryId(20L)
+                .publishedFileId(500L)
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .build());
+
+        assertServiceException(() -> finalizationService.readPreviewFile(99L, 904L), CONTROLLED_FILE_ACCESS_DENIED);
     }
 
     private static DccControlledFileDO buildFinalizingFile(Long id, Long masterId, Long categoryId, Long sourceFileId) {
