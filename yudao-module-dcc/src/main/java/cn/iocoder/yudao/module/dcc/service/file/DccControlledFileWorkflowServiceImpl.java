@@ -101,6 +101,8 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 .originalFileId(reqVO.getOriginalFileId())
                 .title(reqVO.getTitle())
                 .versionNo(reqVO.getVersionNo())
+                .effectiveDate(reqVO.getEffectiveDate())
+                .remark(reqVO.getRemark())
                 .status(DccControlledFileStatusEnum.APPROVING.getStatus())
                 .requesterId(userId)
                 .processDefinitionKey(BPM_PROCESS_DEFINITION_KEY)
@@ -226,6 +228,8 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         respVO.setStampedFileId(file.getStampedFileId());
         respVO.setTitle(file.getTitle());
         respVO.setVersionNo(file.getVersionNo());
+        respVO.setEffectiveDate(file.getEffectiveDate());
+        respVO.setRemark(file.getRemark());
         respVO.setStatus(file.getStatus());
         respVO.setRequesterId(file.getRequesterId());
         respVO.setProcessInstanceId(file.getProcessInstanceId());

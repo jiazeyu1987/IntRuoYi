@@ -10,6 +10,7 @@ import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 import lombok.ToString;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 /**
@@ -32,6 +33,8 @@ public class DccControlledFileDO extends BaseDO {
     private Long stampedFileId;
     private String title;
     private String versionNo;
+    private LocalDate effectiveDate;
+    private String remark;
     private String status;
     private Long requesterId;
     private String processInstanceId;
