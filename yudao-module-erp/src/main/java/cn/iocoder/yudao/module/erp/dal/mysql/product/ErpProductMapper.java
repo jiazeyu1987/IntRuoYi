@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.erp.controller.admin.product.vo.product.ErpProduc
 import cn.iocoder.yudao.module.erp.dal.dataobject.product.ErpProductDO;
 import org.apache.ibatis.annotations.Mapper;
 
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -39,6 +40,10 @@ public interface ErpProductMapper extends BaseMapperX<ErpProductDO> {
 
     default ErpProductDO selectByBarCode(String barCode) {
         return selectOne(ErpProductDO::getBarCode, barCode);
+    }
+
+    default List<ErpProductDO> selectListByBarCodes(Collection<String> barCodes) {
+        return selectList(ErpProductDO::getBarCode, barCodes);
     }
 
 }

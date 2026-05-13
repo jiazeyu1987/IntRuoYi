@@ -137,7 +137,7 @@ CREATE TABLE IF NOT EXISTS `erp_product` (
   `category_id` bigint DEFAULT NULL,
   `unit_id` bigint DEFAULT NULL,
   `status` int DEFAULT NULL,
-  `standard` varchar(255) DEFAULT NULL,
+  `standard` varchar(1024) DEFAULT NULL,
   `remark` varchar(512) DEFAULT NULL,
   `expiry_day` int DEFAULT NULL,
   `weight` decimal(24,6) DEFAULT NULL,

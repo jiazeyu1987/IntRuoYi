@@ -1,0 +1,234 @@
+package cn.iocoder.yudao.module.erp.service.purchase.sync;
+
+import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import com.fasterxml.jackson.databind.JsonNode;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.stereotype.Component;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestTemplate;
+
+import java.math.BigDecimal;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.erp.enums.ErrorCodeConstants.KINGDEE_PURCHASE_ORDER_REQUEST_FAIL;
+import static cn.iocoder.yudao.module.erp.enums.ErrorCodeConstants.KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID;
+
+@Component
+@RequiredArgsConstructor
+public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProductionOrderClient {
+
+    private static final String AUTH_SERVICE =
+            "Kingdee.BOS.WebApi.ServicesStub.AuthService.ValidateUser.common.kdsvc";
+    private static final String QUERY_SERVICE =
+            "Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc";
+    private static final String FIELD_KEYS = String.join(",",
+            "FID",
+            "FBillNo",
+            "FDocumentStatus",
+            "FMaterialId.FNumber",
+            "FMaterialId.FName",
+            "FMaterialId.FSpecification",
+            "FQty",
+            "FPlanStartDate",
+            "FPlanFinishDate",
+            "FSrcBillNo",
+            "FStatus",
+            "FUnitId.FNumber",
+            "FUnitId.FName");
+    private static final int PAGE_LIMIT = 1000;
+
+    private final RestTemplate restTemplate;
+
+    @Override
+    public List<ErpKingdeeProductionOrder> fetchProductionOrders(ErpKingdeeProperties properties) {
+        properties.validateProductionOrderSyncConfig();
+        String cookieHeader = login(properties);
+        int startRow = 0;
+        int remaining = properties.getProductionOrder().getQueryLimit();
+        List<ErpKingdeeProductionOrder> orders = new ArrayList<>();
+        while (remaining > 0) {
+            int pageLimit = Math.min(PAGE_LIMIT, remaining);
+            JsonNode rows = executeBillQuery(properties, cookieHeader, startRow, pageLimit);
+            if (!rows.isArray()) {
+                throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "PRD_MO response is not an array");
+            }
+            if (rows.isEmpty()) {
+                break;
+            }
+            for (JsonNode row : rows) {
+                orders.add(buildOrder(row));
+            }
+            if (rows.size() < PAGE_LIMIT) {
+                break;
+            }
+            startRow += PAGE_LIMIT;
+            remaining -= rows.size();
+        }
+        return orders;
+    }
+
+    private String login(ErpKingdeeProperties properties) {
+        Map<String, String> form = new LinkedHashMap<>();
+        form.put("acctID", properties.getAcctId());
+        form.put("username", properties.getUsername());
+        form.put("password", properties.getPassword());
+        form.put("lcid", String.valueOf(properties.getLcid()));
+        ResponseEntity<String> response = restTemplate.postForEntity(
+                buildServiceUrl(properties.getBaseUrl(), AUTH_SERVICE),
+                new HttpEntity<>(toFormUrlEncodedBody(form), buildFormHeaders(null)),
+                String.class);
+        JsonNode responseJson = parseJson(response.getBody(), "ValidateUser response");
+        if (!isLoginSuccess(responseJson)) {
+            throw exception(KINGDEE_PURCHASE_ORDER_REQUEST_FAIL, responseJson.toString());
+        }
+        List<String> cookies = response.getHeaders().get(HttpHeaders.SET_COOKIE);
+        if (cookies == null || cookies.isEmpty()) {
+            throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "ValidateUser response missing Set-Cookie");
+        }
+        return cookies.stream()
+                .map(cookie -> StrUtil.subBefore(cookie, ";", false))
+                .collect(Collectors.joining("; "));
+    }
+
+    private JsonNode executeBillQuery(ErpKingdeeProperties properties,
+                                      String cookieHeader,
+                                      int startRow,
+                                      int limit) {
+        String filterString = "(FBillNo <> '') and (FMaterialId.FNumber <> '') and (FDocumentStatus <> 'Z')";
+        Map<String, Object> query = new LinkedHashMap<>();
+        query.put("FormId", ErpKingdeeProductionOrder.FORM_ID);
+        query.put("FieldKeys", FIELD_KEYS);
+        query.put("FilterString", filterString);
+        query.put("OrderString", "FID DESC");
+        query.put("StartRow", startRow);
+        query.put("Limit", limit);
+
+        MultiValueMap<String, String> body = new LinkedMultiValueMap<>();
+        body.add("data", JsonUtils.toJsonString(query));
+        ResponseEntity<String> response = restTemplate.postForEntity(
+                buildServiceUrl(properties.getBaseUrl(), QUERY_SERVICE),
+                new HttpEntity<>(body, buildFormHeaders(cookieHeader)),
+                String.class);
+        JsonNode responseJson = parseJson(response.getBody(), "PRD_MO ExecuteBillQuery response");
+        if (responseJson.isObject()) {
+            throw exception(KINGDEE_PURCHASE_ORDER_REQUEST_FAIL, responseJson.toString());
+        }
+        return responseJson;
+    }
+
+    private ErpKingdeeProductionOrder buildOrder(JsonNode row) {
+        if (!row.isArray() || row.size() < 13) {
+            throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "PRD_MO row field count mismatch");
+        }
+        ErpKingdeeProductionOrder order = new ErpKingdeeProductionOrder();
+        order.setFid(requiredText(row, 0, "FID"));
+        order.setBillNo(requiredText(row, 1, "FBillNo"));
+        order.setDocumentStatus(requiredText(row, 2, "FDocumentStatus"));
+        order.setMaterialNumber(requiredText(row, 3, "FMaterialId.FNumber"));
+        order.setMaterialName(requiredText(row, 4, "FMaterialId.FName"));
+        order.setMaterialSpecification(optionalText(row, 5));
+        order.setQuantity(parseDecimal(requiredText(row, 6, "FQty"), "FQty"));
+        order.setPlannedStartDate(parseDateTime(optionalText(row, 7), "FPlanStartDate"));
+        order.setPlannedEndDate(parseDateTime(optionalText(row, 8), "FPlanFinishDate"));
+        order.setSourceBillNo(optionalText(row, 9));
+        order.setStatus(requiredText(row, 10, "FStatus"));
+        order.setUnitCode(optionalText(row, 11));
+        order.setUnitName(optionalText(row, 12));
+        return order;
+    }
+
+    private HttpHeaders buildFormHeaders(String cookieHeader) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.parseMediaType("application/x-www-form-urlencoded;charset=UTF-8"));
+        if (StrUtil.isNotBlank(cookieHeader)) {
+            headers.set(HttpHeaders.COOKIE, cookieHeader);
+        }
+        return headers;
+    }
+
+    private String buildServiceUrl(String baseUrl, String serviceName) {
+        String normalizedBaseUrl = StrUtil.removeSuffix(baseUrl.trim(), "/");
+        if (!StrUtil.endWithIgnoreCase(normalizedBaseUrl, "/K3Cloud")) {
+            normalizedBaseUrl += "/K3Cloud";
+        }
+        return normalizedBaseUrl + "/" + serviceName;
+    }
+
+    private JsonNode parseJson(String body, String label) {
+        try {
+            return JsonUtils.parseTree(body);
+        } catch (RuntimeException ex) {
+            throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, label + " is not valid JSON");
+        }
+    }
+
+    private boolean isLoginSuccess(JsonNode responseJson) {
+        return responseJson.path("LoginResultType").asInt() == 1
+                || responseJson.path("IsSuccessByAPI").asBoolean(false);
+    }
+
+    private String toFormUrlEncodedBody(Map<String, String> form) {
+        return form.entrySet().stream()
+                .map(entry -> encodeFormItem(entry.getKey()) + "=" + encodeFormItem(entry.getValue()))
+                .collect(Collectors.joining("&"));
+    }
+
+    private String encodeFormItem(String value) {
+        return URLEncoder.encode(StrUtil.nullToEmpty(value), StandardCharsets.UTF_8);
+    }
+
+    private String requiredText(JsonNode row, int index, String fieldName) {
+        String value = optionalText(row, index);
+        if (StrUtil.isBlank(value)) {
+            throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, fieldName + " is blank");
+        }
+        return value;
+    }
+
+    private String optionalText(JsonNode row, int index) {
+        JsonNode value = row.get(index);
+        return value == null || value.isNull() ? "" : value.asText();
+    }
+
+    private BigDecimal parseDecimal(String text, String fieldName) {
+        try {
+            return new BigDecimal(text);
+        } catch (NumberFormatException ex) {
+            throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, fieldName + " is not a decimal");
+        }
+    }
+
+    private LocalDateTime parseDateTime(String text, String fieldName) {
+        if (StrUtil.isBlank(text)) {
+            return null;
+        }
+        try {
+            if (text.length() == 10) {
+                return LocalDate.parse(text).atStartOfDay();
+            }
+            if (text.contains("T")) {
+                return LocalDateTime.parse(text);
+            }
+            return LocalDateTime.parse(text, DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+        } catch (RuntimeException ex) {
+            throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, fieldName + " is not a datetime");
+        }
+    }
+
+}

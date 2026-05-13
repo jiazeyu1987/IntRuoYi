@@ -9,6 +9,7 @@ import cn.iocoder.yudao.framework.common.util.collection.MapUtils;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.excel.core.util.ExcelUtils;
 import cn.iocoder.yudao.module.erp.controller.admin.product.vo.product.ErpProductRespVO;
+import cn.iocoder.yudao.module.erp.controller.admin.stock.vo.stock.ErpKingdeeStockSyncRespVO;
 import cn.iocoder.yudao.module.erp.controller.admin.stock.vo.stock.ErpStockPageReqVO;
 import cn.iocoder.yudao.module.erp.controller.admin.stock.vo.stock.ErpStockRespVO;
 import cn.iocoder.yudao.module.erp.dal.dataobject.stock.ErpStockDO;
@@ -16,6 +17,8 @@ import cn.iocoder.yudao.module.erp.dal.dataobject.stock.ErpWarehouseDO;
 import cn.iocoder.yudao.module.erp.service.product.ErpProductService;
 import cn.iocoder.yudao.module.erp.service.stock.ErpStockService;
 import cn.iocoder.yudao.module.erp.service.stock.ErpWarehouseService;
+import cn.iocoder.yudao.module.erp.service.stock.sync.ErpKingdeeStockSyncResult;
+import cn.iocoder.yudao.module.erp.service.stock.sync.ErpKingdeeStockSyncService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.Parameters;
@@ -26,6 +29,7 @@ import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -51,6 +55,8 @@ public class ErpStockController {
     private ErpProductService productService;
     @Resource
     private ErpWarehouseService warehouseService;
+    @Resource
+    private ErpKingdeeStockSyncService kingdeeStockSyncService;
 
     @GetMapping("/get")
     @Operation(summary = "获得产品库存")
@@ -80,6 +86,14 @@ public class ErpStockController {
     public CommonResult<PageResult<ErpStockRespVO>> getStockPage(@Valid ErpStockPageReqVO pageReqVO) {
         PageResult<ErpStockDO> pageResult = stockService.getStockPage(pageReqVO);
         return success(buildStockVOPageResult(pageResult));
+    }
+
+    @PostMapping("/sync-kingdee")
+    @Operation(summary = "从 Kingdee K3Cloud 同步即时库存")
+    @PreAuthorize("@ss.hasPermission('erp:stock:query')")
+    public CommonResult<ErpKingdeeStockSyncRespVO> syncKingdeeStocks() {
+        ErpKingdeeStockSyncResult result = kingdeeStockSyncService.syncStocks();
+        return success(BeanUtils.toBean(result, ErpKingdeeStockSyncRespVO.class));
     }
 
     @GetMapping("/export-excel")

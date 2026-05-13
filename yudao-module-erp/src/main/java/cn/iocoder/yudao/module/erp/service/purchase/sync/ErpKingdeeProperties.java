@@ -22,9 +22,11 @@ public class ErpKingdeeProperties {
     private String username;
     private String password;
     private Integer lcid;
+    private ProductionOrderProperties productionOrder = new ProductionOrderProperties();
     private PurchaseOrderProperties purchaseOrder = new PurchaseOrderProperties();
+    private SaleOrderProperties saleOrder = new SaleOrderProperties();
 
-    public void validatePurchaseOrderSyncConfig() {
+    public void validateBaseConfig() {
         requireNotBlank(baseUrl, "yudao.erp.kingdee.base-url");
         requireNotBlank(acctId, "yudao.erp.kingdee.acct-id");
         requireNotBlank(username, "yudao.erp.kingdee.username");
@@ -32,6 +34,10 @@ public class ErpKingdeeProperties {
         if (lcid == null) {
             throw exception(KINGDEE_PURCHASE_ORDER_CONFIG_MISSING, "yudao.erp.kingdee.lcid");
         }
+    }
+
+    public void validatePurchaseOrderSyncConfig() {
+        validateBaseConfig();
         if (purchaseOrder == null) {
             throw exception(KINGDEE_PURCHASE_ORDER_CONFIG_MISSING, "yudao.erp.kingdee.purchase-order");
         }
@@ -41,6 +47,23 @@ public class ErpKingdeeProperties {
                 "yudao.erp.kingdee.purchase-order.purchase-org-number");
         requirePositive(purchaseOrder.getQueryDays(), "yudao.erp.kingdee.purchase-order.query-days");
         requirePositive(purchaseOrder.getQueryLimit(), "yudao.erp.kingdee.purchase-order.query-limit");
+    }
+
+    public void validateProductionOrderSyncConfig() {
+        validateBaseConfig();
+        if (productionOrder == null) {
+            throw exception(KINGDEE_PURCHASE_ORDER_CONFIG_MISSING, "yudao.erp.kingdee.production-order");
+        }
+        requirePositive(productionOrder.getQueryLimit(), "yudao.erp.kingdee.production-order.query-limit");
+    }
+
+    public void validateSaleOrderSyncConfig() {
+        validateBaseConfig();
+        if (saleOrder == null) {
+            throw exception(KINGDEE_PURCHASE_ORDER_CONFIG_MISSING, "yudao.erp.kingdee.sale-order");
+        }
+        requirePositive(saleOrder.getQueryDays(), "yudao.erp.kingdee.sale-order.query-days");
+        requirePositive(saleOrder.getQueryLimit(), "yudao.erp.kingdee.sale-order.query-limit");
     }
 
     public Long getSupplierId(String supplierNumber) {
@@ -82,6 +105,21 @@ public class ErpKingdeeProperties {
         private Integer queryLimit;
         private Map<String, Long> supplierMappings = new HashMap<>();
         private Map<String, Long> materialMappings = new HashMap<>();
+
+    }
+
+    @Data
+    public static class ProductionOrderProperties {
+
+        private Integer queryLimit;
+
+    }
+
+    @Data
+    public static class SaleOrderProperties {
+
+        private Integer queryDays;
+        private Integer queryLimit;
 
     }
 
