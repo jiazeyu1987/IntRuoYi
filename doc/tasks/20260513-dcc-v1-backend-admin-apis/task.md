@@ -38,7 +38,7 @@ Implement the DCC backend admin APIs in the backend worktree for directories, ac
 - [x] M5: Category, position, and route admin APIs implemented.
 - [x] M6: Route preview implemented with fail-fast missing-approver validation.
 - [x] M7: GREEN verification captured with targeted Maven tests.
-- [ ] M8: Task status finalized and task-only changes committed after verification passes.
+- [x] M8: Task status finalized and task-only changes committed after verification passes.
 
 ## Expected Verification
 
@@ -47,4 +47,4 @@ Implement the DCC backend admin APIs in the backend worktree for directories, ac
 
 ## Current Status
 
-In progress. Admin API code and tests are complete; task-specific verification report and commit remain pending.
+Completed. Backend admin APIs are implemented, verified, and committed for the next workflow slice.
