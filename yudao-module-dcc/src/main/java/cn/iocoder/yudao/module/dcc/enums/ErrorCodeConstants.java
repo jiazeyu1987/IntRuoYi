@@ -22,5 +22,6 @@ public interface ErrorCodeConstants {
     ErrorCode CONTROLLED_FILE_ACCESS_DENIED = new ErrorCode(1_080_000_012, "当前用户无权访问该受控文件");
     ErrorCode CONTROLLED_FILE_STAMP_TYPE_UNSUPPORTED = new ErrorCode(1_080_000_013, "当前受控文件类型不支持盖章");
     ErrorCode CONTROLLED_FILE_STAMP_GENERATION_FAILED = new ErrorCode(1_080_000_014, "受控文件盖章失败");
+    ErrorCode CONTROLLED_FILE_STAMP_RETRY_NOT_ALLOWED = new ErrorCode(1_080_000_015, "当前受控文件不允许发起盖章重试");
 
 }
