@@ -6055,3 +6055,64 @@ INSERT INTO system_menu (id, name, permission, type, sort, parent_id, path, icon
 COMMIT;
 -- @formatter:on
 
+-- ----------------------------
+-- Table structure for mes_pro_batch_record_execution
+-- ----------------------------
+DROP TABLE IF EXISTS mes_pro_batch_record_execution;
+CREATE TABLE mes_pro_batch_record_execution (
+    id int8 NOT NULL,
+    execution_code varchar(64) NOT NULL,
+    template_id int8 NOT NULL,
+    template_code varchar(64) NOT NULL,
+    template_name varchar(255) NOT NULL,
+    work_order_id int8 NOT NULL,
+    work_order_code varchar(64) NOT NULL,
+    batch_code varchar(128) NOT NULL,
+    status int2 NOT NULL DEFAULT 0,
+    sheet_layout_json text NOT NULL,
+    meta_json text NULL,
+    cell_values_json text NULL,
+    remark varchar(500) NULL DEFAULT NULL,
+    creator varchar(64) NULL DEFAULT '',
+    create_time timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updater varchar(64) NULL DEFAULT '',
+    update_time timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted int2 NOT NULL DEFAULT 0,
+    tenant_id int8 NOT NULL DEFAULT 0
+);
+ALTER TABLE mes_pro_batch_record_execution ADD CONSTRAINT pk_mes_pro_batch_record_execution PRIMARY KEY (id);
+CREATE UNIQUE INDEX uk_mes_pro_batch_record_execution_code ON mes_pro_batch_record_execution (execution_code);
+COMMENT ON COLUMN mes_pro_batch_record_execution.id IS '主键';
+COMMENT ON COLUMN mes_pro_batch_record_execution.execution_code IS '执行编码';
+COMMENT ON COLUMN mes_pro_batch_record_execution.template_id IS '模板ID';
+COMMENT ON COLUMN mes_pro_batch_record_execution.template_code IS '模板编码快照';
+COMMENT ON COLUMN mes_pro_batch_record_execution.template_name IS '模板名称快照';
+COMMENT ON COLUMN mes_pro_batch_record_execution.work_order_id IS '工单ID';
+COMMENT ON COLUMN mes_pro_batch_record_execution.work_order_code IS '工单编码';
+COMMENT ON COLUMN mes_pro_batch_record_execution.batch_code IS '批次号';
+COMMENT ON COLUMN mes_pro_batch_record_execution.status IS '执行状态';
+COMMENT ON COLUMN mes_pro_batch_record_execution.sheet_layout_json IS '模板布局快照';
+COMMENT ON COLUMN mes_pro_batch_record_execution.meta_json IS '模板元数据快照';
+COMMENT ON COLUMN mes_pro_batch_record_execution.cell_values_json IS '执行单元格值JSON';
+COMMENT ON COLUMN mes_pro_batch_record_execution.remark IS '备注';
+COMMENT ON COLUMN mes_pro_batch_record_execution.creator IS '创建者';
+COMMENT ON COLUMN mes_pro_batch_record_execution.create_time IS '创建时间';
+COMMENT ON COLUMN mes_pro_batch_record_execution.updater IS '更新者';
+COMMENT ON COLUMN mes_pro_batch_record_execution.update_time IS '更新时间';
+COMMENT ON COLUMN mes_pro_batch_record_execution.deleted IS '是否删除';
+COMMENT ON COLUMN mes_pro_batch_record_execution.tenant_id IS '租户编号';
+COMMENT ON TABLE mes_pro_batch_record_execution IS 'MES 批记录执行实例';
+DROP SEQUENCE IF EXISTS mes_pro_batch_record_execution_seq;
+CREATE SEQUENCE mes_pro_batch_record_execution_seq START 1;
+
+-- ----------------------------
+-- Records of system_menu
+-- ----------------------------
+-- @formatter:off
+BEGIN;
+INSERT INTO system_menu (id, name, permission, type, sort, parent_id, path, icon, component, component_name, status, visible, keep_alive, always_show, creator, create_time, updater, update_time, deleted) VALUES (900014, '电子批记录执行查询', 'mes:pro-batch-record-execution:query', 3, 4, 900010, '', '', '', '', 0, '1', '1', '1', '1', '2026-05-13 00:00:00', '1', '2026-05-13 00:00:00', '0');
+INSERT INTO system_menu (id, name, permission, type, sort, parent_id, path, icon, component, component_name, status, visible, keep_alive, always_show, creator, create_time, updater, update_time, deleted) VALUES (900015, '电子批记录执行创建', 'mes:pro-batch-record-execution:create', 3, 5, 900010, '', '', '', '', 0, '1', '1', '1', '1', '2026-05-13 00:00:00', '1', '2026-05-13 00:00:00', '0');
+INSERT INTO system_menu (id, name, permission, type, sort, parent_id, path, icon, component, component_name, status, visible, keep_alive, always_show, creator, create_time, updater, update_time, deleted) VALUES (900016, '电子批记录执行更新', 'mes:pro-batch-record-execution:update', 3, 6, 900010, '', '', '', '', 0, '1', '1', '1', '1', '2026-05-13 00:00:00', '1', '2026-05-13 00:00:00', '0');
+COMMIT;
+-- @formatter:on
+

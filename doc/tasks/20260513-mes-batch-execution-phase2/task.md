@@ -17,7 +17,7 @@ Implement the backend Phase 2 slice after template import: create a single-templ
 - [x] M2: Create this Phase 2 task document, execution log, and API contract before production code changes.
 - [x] M3: Record BDD scenarios and RED evidence for execution create/save/submit behavior.
 - [x] M4: Implement execution persistence, APIs, and focused tests.
-- [x] M5: Verify focused backend tests and record the runtime follow-up explicitly.
+- [x] M5: Verify focused backend tests and runtime behavior against the clean backend.
 - [x] M6: Update final status and commit only current task changes.
 
 ## Expected Verification
@@ -30,8 +30,10 @@ Implement the backend Phase 2 slice after template import: create a single-templ
 
 ## Current Status
 
-Completed for the focused backend scope. Controller and service tests pass for the Phase 2 execution contract. Direct HTTP/runtime verification was not executed in this slice because the formal runtime schema baseline is outside the allowed write scope for this task.
+Completed. Controller and service tests pass for the Phase 2 execution contract, the clean runtime schema/permission baseline is aligned, and the backend supported the frontend real-user execution smoke on port `48083`.
 
 ## Verification Evidence
 
 - `mvn -f yudao-module-mes/pom.xml "-Dtest=MesProBatchRecordExecutionServiceImplTest,MesProBatchRecordExecutionControllerTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS
+- Direct HTTP verification of `/page`, `/create`, `/get`, `/save-draft`, and `/submit` on `http://127.0.0.1:48083/admin-api` -> PASS
+- Frontend Playwright smoke against the clean backend -> PASS
