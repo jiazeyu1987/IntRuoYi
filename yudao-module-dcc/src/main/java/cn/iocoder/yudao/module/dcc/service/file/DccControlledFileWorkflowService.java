@@ -10,7 +10,7 @@ public interface DccControlledFileWorkflowService {
 
     Long submitControlledFile(Long userId, DccControlledFileSubmitReqVO reqVO);
 
-    PageResult<DccControlledFileRespVO> getControlledFilePage(DccControlledFilePageReqVO reqVO);
+    PageResult<DccControlledFileRespVO> getControlledFilePage(Long userId, DccControlledFilePageReqVO reqVO);
 
     DccControlledFileRespVO getControlledFile(Long id);
 

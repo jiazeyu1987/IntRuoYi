@@ -46,7 +46,7 @@ public class DccControlledFileController {
     @Operation(summary = "获取受控文件分页")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
     public CommonResult<PageResult<DccControlledFileRespVO>> getControlledFilePage(@Valid DccControlledFilePageReqVO reqVO) {
-        return success(workflowService.getControlledFilePage(reqVO));
+        return success(workflowService.getControlledFilePage(getLoginUserId(), reqVO));
     }
 
     @GetMapping("/{id}")

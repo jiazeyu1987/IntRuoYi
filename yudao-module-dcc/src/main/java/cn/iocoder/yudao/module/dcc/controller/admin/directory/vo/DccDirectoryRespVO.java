@@ -4,6 +4,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Schema(description = "管理后台 - DCC 目录 Response VO")
 @Data
@@ -25,4 +26,6 @@ public class DccDirectoryRespVO {
     private String remark;
     @Schema(description = "创建时间")
     private LocalDateTime createTime;
+    @Schema(description = "子目录")
+    private List<DccDirectoryRespVO> children;
 }

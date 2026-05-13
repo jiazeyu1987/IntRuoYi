@@ -17,10 +17,14 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertList;
+import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserId;
 
 @Tag(name = "管理后台 - DCC 目录")
 @RestController
@@ -35,8 +39,10 @@ public class DccDirectoryController {
     @Operation(summary = "获取 DCC 目录树")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
     public CommonResult<List<DccDirectoryRespVO>> getDirectoryTree() {
-        List<DccFileDirectoryDO> directories = directoryAdminService.getDirectoryTree();
-        return success(convertList(directories, item -> BeanUtils.toBean(item, DccDirectoryRespVO.class)));
+        List<DccFileDirectoryDO> directories = directoryAdminService.getDirectoryTree(getLoginUserId());
+        List<DccDirectoryRespVO> directoryRespList = convertList(directories,
+                item -> BeanUtils.toBean(item, DccDirectoryRespVO.class));
+        return success(buildTree(directoryRespList));
     }
 
     @PostMapping
@@ -78,5 +84,27 @@ public class DccDirectoryController {
                                                     @Valid @RequestBody List<DccDirectoryAccessRuleSaveReqVO> reqVOList) {
         directoryAdminService.replaceAccessRules(id, reqVOList);
         return success(true);
+    }
+
+    private List<DccDirectoryRespVO> buildTree(List<DccDirectoryRespVO> directories) {
+        Map<Long, DccDirectoryRespVO> directoryMap = new LinkedHashMap<>();
+        directories.forEach(item -> directoryMap.put(item.getId(), item));
+        List<DccDirectoryRespVO> roots = new ArrayList<>();
+        for (DccDirectoryRespVO directory : directories) {
+            if (directory.getParentId() == null) {
+                roots.add(directory);
+                continue;
+            }
+            DccDirectoryRespVO parent = directoryMap.get(directory.getParentId());
+            if (parent == null) {
+                roots.add(directory);
+                continue;
+            }
+            if (parent.getChildren() == null) {
+                parent.setChildren(new ArrayList<>());
+            }
+            parent.getChildren().add(directory);
+        }
+        return roots;
     }
 }
