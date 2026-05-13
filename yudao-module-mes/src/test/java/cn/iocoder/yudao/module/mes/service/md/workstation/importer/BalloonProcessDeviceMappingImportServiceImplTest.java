@@ -4,24 +4,22 @@ import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.mes.controller.admin.md.workstation.vo.BalloonProcessDeviceMappingImportRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryTypeDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkshopDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.wm.warehouse.MesWmWarehouseAreaDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.wm.warehouse.MesWmWarehouseDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.wm.warehouse.MesWmWarehouseLocationDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryProcessMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryTypeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMachineMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkshopMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
-import cn.iocoder.yudao.module.mes.dal.dataobject.wm.warehouse.MesWmWarehouseAreaDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.wm.warehouse.MesWmWarehouseDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.wm.warehouse.MesWmWarehouseLocationDO;
 import cn.iocoder.yudao.module.mes.service.dv.machinery.Sheet1MachineryProcessExcelParser;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkshopService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationMachineService;
-import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationServiceImpl;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationToolService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationWorkerService;
@@ -40,9 +38,11 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.when;
 
@@ -63,8 +63,6 @@ class BalloonProcessDeviceMappingImportServiceImplTest extends BaseDbUnitTest {
     private MesMdWorkstationMapper workstationMapper;
     @Resource
     private MesDvMachineryMapper machineryMapper;
-    @Resource
-    private MesDvMachineryTypeMapper machineryTypeMapper;
     @Resource
     private MesDvMachineryProcessMapper machineryProcessMapper;
     @Resource
@@ -90,14 +88,8 @@ class BalloonProcessDeviceMappingImportServiceImplTest extends BaseDbUnitTest {
     private MesProProcessService processService;
 
     @Test
-    void importMapping_reusesExistingWorkstation_createsMissingWorkstation_andBuildsBindings() throws Exception {
-        workshopMapper.insert(MesMdWorkshopDO.builder()
-                .id(900010L).code("AUTO-WSHOP").name("AutoScheduleWorkshop").status(CommonStatusEnum.ENABLE.getStatus()).build());
-        workshopMapper.insert(MesMdWorkshopDO.builder()
-                .id(900011L).code("WS-20260513-01").name("车间1").status(CommonStatusEnum.ENABLE.getStatus()).build());
-        machineryTypeMapper.insert(MesDvMachineryTypeDO.builder()
-                .id(910001L).code("DEFAULT-MACHINERY-TYPE").name("默认设备类型")
-                .parentId(0L).status(CommonStatusEnum.ENABLE.getStatus()).sort(1).build());
+    void importMapping_reusesExistingWorkstation_createsMissingWorkstation_and_replacesBindingsOnly() throws Exception {
+        seedCommonReferenceData();
         processMapper.insert(MesProProcessDO.builder()
                 .id(800001L).code("P001").name("吹球囊成型").status(CommonStatusEnum.ENABLE.getStatus()).build());
         processMapper.insert(MesProProcessDO.builder()
@@ -106,17 +98,97 @@ class BalloonProcessDeviceMappingImportServiceImplTest extends BaseDbUnitTest {
                 .id(800003L).code("P003").name("穿显影环").status(CommonStatusEnum.ENABLE.getStatus()).build());
         workstationMapper.insert(MesMdWorkstationDO.builder()
                 .id(820001L).code("WS-P001").name("吹球囊成型-工位")
-                .workshopId(900011L).processId(800001L).status(CommonStatusEnum.ENABLE.getStatus()).build());
+                .workshopId(900011L).processId(800001L).status(CommonStatusEnum.ENABLE.getStatus())
+                .singleStandardHourlyCapacity(new BigDecimal("12.5")).build());
         machineryMapper.insert(MesDvMachineryDO.builder()
-                .id(830001L).code("A03190").name("旧球囊成型机")
-                .machineryTypeId(910001L).workshopId(900010L).status(2).build());
+                .id(830001L).code("A03190").name("球囊成型机")
+                .workshopId(900010L).status(2).standardHourlyCapacity(new BigDecimal("9.523810")).build());
         machineryMapper.insert(MesDvMachineryDO.builder()
                 .id(830002L).code("B09262").name("球囊切管工装")
-                .machineryTypeId(910001L).workshopId(900010L).status(2).build());
+                .workshopId(900010L).status(2).standardHourlyCapacity(new BigDecimal("147.619048")).build());
+        machineryProcessMapper.insert(MesDvMachineryProcessDO.builder()
+                .machineryId(830001L).processId(800001L).machineryCode("A03190")
+                .processName("吹球囊成型").deviceName("球囊成型机")
+                .deviceQuantity(new BigDecimal("1")).standardHourlyCapacity(new BigDecimal("9.523810")).build());
+        machineryProcessMapper.insert(MesDvMachineryProcessDO.builder()
+                .machineryId(830002L).processId(800002L).machineryCode("B09262")
+                .processName("球囊裁剪").deviceName("球囊切管工装")
+                .deviceQuantity(new BigDecimal("1")).standardHourlyCapacity(new BigDecimal("147.619048")).build());
+
+        BalloonProcessDeviceMappingImportRespVO respVO = importService.importMapping(buildWorkbook(false, false), 900011L);
+
+        assertEquals(3, respVO.getProcessCount());
+        assertEquals(2, respVO.getMachineryCount());
+        assertEquals(2, respVO.getMachineryProcessCount());
+        assertEquals(1, respVO.getReusedWorkstationCount());
+        assertEquals(2, respVO.getCreatedWorkstationCount());
+        assertEquals(2, respVO.getMachineryBindingCount());
+        assertEquals(1, respVO.getManualProcessCount());
+        assertEquals(0, respVO.getCreatedMachineryCount());
+        assertEquals(0, respVO.getUpdatedMachineryCount());
+        assertEquals(0, respVO.getIgnoredCapacityConflictPairCount());
+        assertEquals(3, workstationMapper.selectList().size());
+        assertEquals(2, workstationMachineMapper.selectList().size());
+        assertEquals(2, machineryMapper.selectList().size());
+        assertEquals(2, machineryProcessMapper.selectList().size());
+
+        MesMdWorkstationDO reused = workstationMapper.selectByCode("WS-P001");
+        assertEquals(0, reused.getSingleStandardHourlyCapacity().compareTo(new BigDecimal("12.5")));
+        MesMdWorkstationDO manual = workstationMapper.selectByCode("WS-P003");
+        assertEquals(null, manual.getSingleStandardHourlyCapacity());
+    }
+
+    @Test
+    void importMapping_capacityConflictOnly_returnsWarningAndStillBuildsOneBinding() throws Exception {
+        seedCommonReferenceData();
+        processMapper.insert(MesProProcessDO.builder()
+                .id(810001L).code("P101").name("外管拉伸2").status(CommonStatusEnum.ENABLE.getStatus()).build());
+        machineryMapper.insert(MesDvMachineryDO.builder()
+                .id(840001L).code("A03388").name("球囊导管拉伸机（三工位）")
+                .workshopId(900010L).status(2).standardHourlyCapacity(new BigDecimal("61.904762")).build());
+        machineryProcessMapper.insert(MesDvMachineryProcessDO.builder()
+                .machineryId(840001L).processId(810001L).machineryCode("A03388")
+                .processName("外管拉伸2").deviceName("球囊导管拉伸机（三工位）")
+                .deviceQuantity(new BigDecimal("1")).standardHourlyCapacity(new BigDecimal("61.904762")).build());
+
+        BalloonProcessDeviceMappingImportRespVO respVO = importService.importMapping(buildWorkbook(true, false), 900011L);
+
+        assertEquals(1, respVO.getProcessCount());
+        assertEquals(1, respVO.getMachineryBindingCount());
+        assertEquals(1, respVO.getIgnoredCapacityConflictPairCount());
+        assertEquals(1, respVO.getIgnoredCapacityConflictPairs().size());
+        assertEquals("外管拉伸2", respVO.getIgnoredCapacityConflictPairs().get(0).getProcessName());
+        assertEquals("A03388", respVO.getIgnoredCapacityConflictPairs().get(0).getMachineryCode());
+        assertEquals(List.of(2, 3), respVO.getIgnoredCapacityConflictPairs().get(0).getSourceRowNos());
+        assertEquals(List.of("650", "270"), respVO.getIgnoredCapacityConflictPairs().get(0).getDailyCapacities());
+        assertEquals(1, workstationMachineMapper.selectList().size());
+    }
+
+    @Test
+    void importMapping_quantityConflict_stillFailsFast() throws Exception {
+        seedCommonReferenceData();
+        processMapper.insert(MesProProcessDO.builder()
+                .id(820001L).code("P201").name("内管拉伸2").status(CommonStatusEnum.ENABLE.getStatus()).build());
+        machineryMapper.insert(MesDvMachineryDO.builder()
+                .id(850001L).code("A03388").name("球囊导管拉伸机（三工位）")
+                .workshopId(900010L).status(2).build());
+        machineryProcessMapper.insert(MesDvMachineryProcessDO.builder()
+                .machineryId(850001L).processId(820001L).machineryCode("A03388")
+                .processName("内管拉伸2").deviceName("球囊导管拉伸机（三工位）")
+                .deviceQuantity(new BigDecimal("1")).standardHourlyCapacity(new BigDecimal("80")).build());
+
+        assertThrows(RuntimeException.class, () -> importService.importMapping(buildWorkbook(false, true), 900011L));
+    }
+
+    private void seedCommonReferenceData() {
+        workshopMapper.insert(MesMdWorkshopDO.builder()
+                .id(900010L).code("AUTO-WSHOP").name("AutoScheduleWorkshop").status(CommonStatusEnum.ENABLE.getStatus()).build());
+        workshopMapper.insert(MesMdWorkshopDO.builder()
+                .id(900011L).code("WS-20260513-01").name("车间1").status(CommonStatusEnum.ENABLE.getStatus()).build());
 
         when(workshopService.getWorkshop(900011L))
                 .thenReturn(MesMdWorkshopDO.builder().id(900011L).name("车间1").build());
-        doNothing().when(processService).validateProcessExistsAndEnable(org.mockito.ArgumentMatchers.anyLong());
+        doNothing().when(processService).validateProcessExistsAndEnable(anyLong());
         when(warehouseService.getWarehouseByCode(MesWmWarehouseDO.WIP_VIRTUAL_WAREHOUSE))
                 .thenReturn(MesWmWarehouseDO.builder().id(840001L).code(MesWmWarehouseDO.WIP_VIRTUAL_WAREHOUSE).build());
         when(locationService.getWarehouseLocationByCode(MesWmWarehouseLocationDO.WIP_VIRTUAL_LOCATION))
@@ -125,26 +197,9 @@ class BalloonProcessDeviceMappingImportServiceImplTest extends BaseDbUnitTest {
         when(areaService.getWarehouseAreaByCode(MesWmWarehouseAreaDO.WIP_VIRTUAL_AREA))
                 .thenReturn(MesWmWarehouseAreaDO.builder().id(840003L).locationId(840002L)
                         .code(MesWmWarehouseAreaDO.WIP_VIRTUAL_AREA).build());
-
-        BalloonProcessDeviceMappingImportRespVO respVO = importService.importMapping(buildWorkbook(), 900011L);
-
-        assertEquals(3, respVO.getProcessCount());
-        assertEquals(1, respVO.getReusedWorkstationCount());
-        assertEquals(2, respVO.getCreatedWorkstationCount());
-        assertEquals(2, respVO.getMachineryBindingCount());
-        assertEquals(1, respVO.getManualProcessCount());
-        assertEquals(2, respVO.getMachineryProcessCount());
-        assertEquals(3, workstationMapper.selectList().size());
-        assertEquals(2, workstationMachineMapper.selectList().size());
-        assertEquals(2, machineryProcessMapper.selectList().size());
-
-        MesMdWorkstationDO manualWorkstation = workstationMapper.selectByCode("WS-P003");
-        assertEquals(0, manualWorkstation.getSingleStandardHourlyCapacity().compareTo(new BigDecimal("70.48")));
-        MesMdWorkstationDO deviceWorkstation = workstationMapper.selectByCode("WS-P002");
-        assertNull(deviceWorkstation.getSingleStandardHourlyCapacity());
     }
 
-    private MockMultipartFile buildWorkbook() throws Exception {
+    private MockMultipartFile buildWorkbook(boolean capacityConflictOnly, boolean quantityConflict) throws Exception {
         try (XSSFWorkbook workbook = new XSSFWorkbook();
              ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
             var sheet = workbook.createSheet("Sheet1");
@@ -158,27 +213,57 @@ class BalloonProcessDeviceMappingImportServiceImplTest extends BaseDbUnitTest {
             header.createCell(6).setCellValue("10.5小时日产能");
             header.createCell(7).setCellValue("人工");
 
-            Row row1 = sheet.createRow(1);
-            row1.createCell(2).setCellValue("A03190");
-            row1.createCell(3).setCellValue("吹球囊成型");
-            row1.createCell(4).setCellValue("球囊成型机");
-            row1.createCell(5).setCellValue(1);
-            row1.createCell(6).setCellValue(100);
+            if (capacityConflictOnly) {
+                Row row1 = sheet.createRow(1);
+                row1.createCell(2).setCellValue("A03388");
+                row1.createCell(3).setCellValue("外管拉伸2");
+                row1.createCell(4).setCellValue("球囊导管拉伸机（三工位）");
+                row1.createCell(5).setCellValue(1);
+                row1.createCell(6).setCellValue(650);
 
-            Row row2 = sheet.createRow(2);
-            row2.createCell(2).setCellValue("B09262");
-            row2.createCell(3).setCellValue("球囊裁剪");
-            row2.createCell(4).setCellValue("球囊切管工装");
-            row2.createCell(5).setCellValue(1);
-            row2.createCell(6).setCellValue(1550);
+                Row row2 = sheet.createRow(2);
+                row2.createCell(2).setCellValue("A03388");
+                row2.createCell(3).setCellValue("外管拉伸2");
+                row2.createCell(4).setCellValue("球囊导管拉伸机（三工位）");
+                row2.createCell(5).setCellValue(1);
+                row2.createCell(6).setCellValue(270);
+            } else if (quantityConflict) {
+                Row row1 = sheet.createRow(1);
+                row1.createCell(2).setCellValue("A03388");
+                row1.createCell(3).setCellValue("内管拉伸2");
+                row1.createCell(4).setCellValue("球囊导管拉伸机（三工位）");
+                row1.createCell(5).setCellValue(1);
+                row1.createCell(6).setCellValue(840);
 
-            Row row3 = sheet.createRow(3);
-            row3.createCell(2).setCellValue("/");
-            row3.createCell(3).setCellValue("穿显影环");
-            row3.createCell(4).setCellValue("/");
-            row3.createCell(5).setCellValue("/");
-            row3.createCell(6).setCellValue("/");
-            row3.createCell(7).setCellValue(740);
+                Row row2 = sheet.createRow(2);
+                row2.createCell(2).setCellValue("A03388");
+                row2.createCell(3).setCellValue("内管拉伸2");
+                row2.createCell(4).setCellValue("球囊导管拉伸机（三工位）");
+                row2.createCell(5).setCellValue(2);
+                row2.createCell(6).setCellValue(840);
+            } else {
+                Row row1 = sheet.createRow(1);
+                row1.createCell(2).setCellValue("A03190");
+                row1.createCell(3).setCellValue("吹球囊成型");
+                row1.createCell(4).setCellValue("球囊成型机");
+                row1.createCell(5).setCellValue(1);
+                row1.createCell(6).setCellValue(100);
+
+                Row row2 = sheet.createRow(2);
+                row2.createCell(2).setCellValue("B09262");
+                row2.createCell(3).setCellValue("球囊裁剪");
+                row2.createCell(4).setCellValue("球囊切管工装");
+                row2.createCell(5).setCellValue(1);
+                row2.createCell(6).setCellValue(1550);
+
+                Row row3 = sheet.createRow(3);
+                row3.createCell(2).setCellValue("/");
+                row3.createCell(3).setCellValue("穿显影环");
+                row3.createCell(4).setCellValue("/");
+                row3.createCell(5).setCellValue("/");
+                row3.createCell(6).setCellValue("/");
+                row3.createCell(7).setCellValue(740);
+            }
 
             workbook.write(outputStream);
             return new MockMultipartFile("file", "balloon.xlsx",
