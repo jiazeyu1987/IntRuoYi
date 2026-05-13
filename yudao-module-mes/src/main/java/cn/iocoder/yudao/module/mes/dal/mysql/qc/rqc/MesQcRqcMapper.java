@@ -10,7 +10,7 @@ import org.apache.ibatis.annotations.Mapper;
 /**
  * MES 退货检验单（RQC） Mapper
  *
- * @author 芋道源码
+ * @author 瑛泰源码
  */
 @Mapper
 public interface MesQcRqcMapper extends BaseMapperX<MesQcRqcDO> {

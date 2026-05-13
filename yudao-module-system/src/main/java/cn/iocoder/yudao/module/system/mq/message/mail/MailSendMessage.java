@@ -10,7 +10,7 @@ import java.util.Collection;
 /**
  * 邮箱发送消息
  *
- * @author 芋道源码
+ * @author 瑛泰源码
  */
 @Data
 public class MailSendMessage {

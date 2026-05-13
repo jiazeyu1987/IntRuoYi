@@ -13,7 +13,7 @@ import cn.iocoder.yudao.module.mes.enums.DictTypeConstants;
 /**
  * MES 销售退货单行 DO
  *
- * @author 芋道源码
+ * @author 瑛泰源码
  */
 @TableName("mes_wm_return_sales_line")
 @KeySequence("mes_wm_return_sales_line_seq")

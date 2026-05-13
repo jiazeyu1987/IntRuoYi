@@ -12,7 +12,7 @@ import java.util.List;
  * <p>
  * 额外包含了网关设备的标识信息
  *
- * @author 芋道源码
+ * @author 瑛泰源码
  */
 @Data
 public class IotSubDeviceRegisterFullReqDTO {

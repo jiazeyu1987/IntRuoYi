@@ -19,7 +19,7 @@ import java.util.Map;
  * 流程任务实例 Service 接口
  *
  * @author jason
- * @author 芋道源码
+ * @author 瑛泰源码
  */
 public interface BpmTaskService {
 

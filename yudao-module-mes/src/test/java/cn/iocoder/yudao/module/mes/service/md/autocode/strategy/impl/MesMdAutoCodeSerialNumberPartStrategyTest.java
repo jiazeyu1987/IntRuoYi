@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * {@link MesMdAutoCodeSerialNumberPartStrategy} 的单元测试
  *
- * @author 芋道源码
+ * @author 瑛泰源码
  */
 @Import({MesMdAutoCodeSerialNumberPartStrategy.class, MesMdAutoCodeRedisDAO.class})
 public class MesMdAutoCodeSerialNumberPartStrategyTest extends BaseRedisUnitTest {

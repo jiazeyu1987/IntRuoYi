@@ -14,7 +14,7 @@ import java.util.List;
 /**
  * IoT 告警记录 Mapper
  *
- * @author 芋道源码
+ * @author 瑛泰源码
  */
 @Mapper
 public interface IotAlertRecordMapper extends BaseMapperX<IotAlertRecordDO> {

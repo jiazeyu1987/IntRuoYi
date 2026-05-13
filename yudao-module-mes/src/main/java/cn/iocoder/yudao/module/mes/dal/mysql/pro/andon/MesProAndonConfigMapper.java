@@ -10,7 +10,7 @@ import org.apache.ibatis.annotations.Mapper;
 /**
  * MES 安灯呼叫配置 Mapper
  *
- * @author 芋道源码
+ * @author 瑛泰源码
  */
 @Mapper
 public interface MesProAndonConfigMapper extends BaseMapperX<MesProAndonConfigDO> {

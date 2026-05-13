@@ -21,7 +21,7 @@ import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.
  * 子类只需实现 {@link #pollPoint(Long, Long)} 定义具体的轮询动作。
  * <p>
  *
- * @author 芋道源码
+ * @author 瑛泰源码
  */
 @Slf4j
 public abstract class AbstractIotModbusPollScheduler {

@@ -10,7 +10,7 @@ import cn.iocoder.yudao.module.mes.enums.DictTypeConstants;
 /**
  * MES 条码配置 DO
  *
- * @author 芋道源码
+ * @author 瑛泰源码
  */
 @TableName("mes_wm_barcode_config")
 @KeySequence("mes_wm_barcode_config_seq")

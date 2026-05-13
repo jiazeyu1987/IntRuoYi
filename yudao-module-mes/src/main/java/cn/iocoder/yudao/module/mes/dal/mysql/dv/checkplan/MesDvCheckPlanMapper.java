@@ -10,7 +10,7 @@ import org.apache.ibatis.annotations.Mapper;
 /**
  * MES 点检保养方案 Mapper
  *
- * @author 芋道源码
+ * @author 瑛泰源码
  */
 @Mapper
 public interface MesDvCheckPlanMapper extends BaseMapperX<MesDvCheckPlanDO> {

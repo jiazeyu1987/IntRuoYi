@@ -9,7 +9,7 @@ import jakarta.validation.Valid;
 /**
  * MES 条码配置 Service 接口
  *
- * @author 芋道源码
+ * @author 瑛泰源码
  */
 public interface MesWmBarcodeConfigService {
 

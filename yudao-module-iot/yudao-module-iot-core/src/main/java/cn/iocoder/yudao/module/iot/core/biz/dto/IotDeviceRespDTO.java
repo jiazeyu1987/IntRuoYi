@@ -5,7 +5,7 @@ import lombok.Data;
 /**
  * IoT 设备信息 Response DTO
  *
- * @author 芋道源码
+ * @author 瑛泰源码
  */
 @Data
 public class IotDeviceRespDTO {

@@ -37,7 +37,7 @@ import static org.mockito.Mockito.*;
 /**
  * {@link MesQcIndicatorResultServiceImpl} 的单元测试
  *
- * @author 芋道源码
+ * @author 瑛泰源码
  */
 @Import(MesQcIndicatorResultServiceImpl.class)
 public class MesQcIndicatorResultServiceImplTest extends BaseDbUnitTest {

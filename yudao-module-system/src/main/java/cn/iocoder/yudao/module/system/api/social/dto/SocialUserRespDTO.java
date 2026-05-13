@@ -7,7 +7,7 @@ import lombok.NoArgsConstructor;
 /**
  * 社交用户 Response DTO
  *
- * @author 芋道源码
+ * @author 瑛泰源码
  */
 @Data
 @NoArgsConstructor

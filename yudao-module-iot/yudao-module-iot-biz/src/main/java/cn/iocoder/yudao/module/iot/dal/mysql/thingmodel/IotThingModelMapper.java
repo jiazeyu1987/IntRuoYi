@@ -14,7 +14,7 @@ import java.util.List;
 /**
  * IoT 产品物模型 Mapper
  *
- * @author 芋道源码
+ * @author 瑛泰源码
  */
 @Mapper
 public interface IotThingModelMapper extends BaseMapperX<IotThingModelDO> {
