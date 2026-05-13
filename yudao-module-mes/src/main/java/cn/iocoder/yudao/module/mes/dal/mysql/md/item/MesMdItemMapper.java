@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import org.apache.ibatis.annotations.Mapper;
 
 import java.util.Collection;
+import java.util.List;
 
 /**
  * MES 物料产品 Mapper
@@ -16,6 +17,11 @@ import java.util.Collection;
  */
 @Mapper
 public interface MesMdItemMapper extends BaseMapperX<MesMdItemDO> {
+
+    default List<MesMdItemDO> selectListAll() {
+        return selectList(new LambdaQueryWrapperX<MesMdItemDO>()
+                .orderByDesc(MesMdItemDO::getId));
+    }
 
     default PageResult<MesMdItemDO> selectPage(MesMdItemPageReqVO reqVO, Collection<Long> itemTypeIds) {
         return selectPage(reqVO, new LambdaQueryWrapperX<MesMdItemDO>()
