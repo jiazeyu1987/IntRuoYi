@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.mes.service.dv.machinery;
 
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.controller.admin.dv.machinery.vo.MesDvMachineryFinalSyncRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryProcessDO;
@@ -11,6 +12,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryTypeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkshopMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.service.dv.checkplan.MesDvCheckPlanMachineryService;
 import cn.iocoder.yudao.module.mes.service.dv.checkrecord.MesDvCheckRecordService;
 import cn.iocoder.yudao.module.mes.service.dv.maintenrecord.MesDvMaintenRecordService;
@@ -33,7 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-@Import(MesDvMachineryFinalSheetSyncServiceImpl.class)
+@Import({MesDvMachineryFinalSheetSyncServiceImpl.class, Sheet1MachineryProcessExcelParser.class})
 class MesDvMachineryFinalSheetSyncServiceImplTest extends BaseDbUnitTest {
 
     @Resource
@@ -46,6 +48,8 @@ class MesDvMachineryFinalSheetSyncServiceImplTest extends BaseDbUnitTest {
     private MesDvMachineryTypeMapper machineryTypeMapper;
     @Resource
     private MesMdWorkshopMapper workshopMapper;
+    @Resource
+    private MesProProcessMapper processMapper;
 
     @MockitoBean
     private MesWmBarcodeService barcodeService;
@@ -66,6 +70,12 @@ class MesDvMachineryFinalSheetSyncServiceImplTest extends BaseDbUnitTest {
                 .name("AutoScheduleWorkshop")
                 .status(CommonStatusEnum.ENABLE.getStatus())
                 .build());
+        processMapper.insert(MesProProcessDO.builder()
+                .id(800001L).code("PROC-001").name("吹球囊成型").status(CommonStatusEnum.ENABLE.getStatus()).build());
+        processMapper.insert(MesProProcessDO.builder()
+                .id(800002L).code("PROC-002").name("外管与球囊焊接").status(CommonStatusEnum.ENABLE.getStatus()).build());
+        processMapper.insert(MesProProcessDO.builder()
+                .id(800003L).code("PROC-003").name("焊接圆角").status(CommonStatusEnum.ENABLE.getStatus()).build());
 
         machineryMapper.insert(MesDvMachineryDO.builder()
                 .code("A03190")
@@ -121,10 +131,12 @@ class MesDvMachineryFinalSheetSyncServiceImplTest extends BaseDbUnitTest {
         assertEquals(3, processRows.size());
         assertTrue(processRows.stream().anyMatch(item ->
                 "A03196".equals(item.getMachineryCode())
+                        && item.getProcessId().equals(800002L)
                         && "\u5916\u7BA1\u4E0E\u7403\u56CA\u710A\u63A5".equals(item.getProcessName())
                         && item.getStandardHourlyCapacity().compareTo(new BigDecimal("55.714286")) == 0));
         assertTrue(processRows.stream().anyMatch(item ->
                 "A03196".equals(item.getMachineryCode())
+                        && item.getProcessId().equals(800003L)
                         && "\u710A\u63A5\u5706\u89D2".equals(item.getProcessName())
                         && item.getStandardHourlyCapacity().compareTo(new BigDecimal("28.571429")) == 0));
     }

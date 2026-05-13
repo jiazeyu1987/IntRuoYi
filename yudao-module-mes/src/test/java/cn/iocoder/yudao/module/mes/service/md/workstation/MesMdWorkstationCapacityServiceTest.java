@@ -1,10 +1,12 @@
 package cn.iocoder.yudao.module.mes.service.md.workstation;
 
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationMachineDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationWorkerDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workrecord.MesProWorkRecordDO;
+import cn.iocoder.yudao.module.mes.service.dv.machinery.MesDvMachineryProcessService;
 import cn.iocoder.yudao.module.mes.service.dv.machinery.MesDvMachineryService;
 import cn.iocoder.yudao.module.mes.service.pro.workrecord.MesProWorkRecordService;
 import org.junit.jupiter.api.Test;
@@ -29,6 +31,8 @@ class MesMdWorkstationCapacityServiceTest {
     @Mock
     private MesMdWorkstationMachineService workstationMachineService;
     @Mock
+    private MesDvMachineryProcessService machineryProcessService;
+    @Mock
     private MesDvMachineryService machineryService;
     @Mock
     private MesProWorkRecordService workRecordService;
@@ -38,7 +42,7 @@ class MesMdWorkstationCapacityServiceTest {
     @Test
     void getCapacityMetrics_withMachineryBindings_usesMachineryFormulaOnly() {
         MesMdWorkstationDO workstation = MesMdWorkstationDO.builder()
-                .id(1L).singleStandardHourlyCapacity(new BigDecimal("9.5")).build();
+                .id(1L).processId(101L).singleStandardHourlyCapacity(new BigDecimal("9.5")).build();
         when(workstationWorkerService.getWorkstationWorkerListByWorkstationIds(any()))
                 .thenReturn(List.of(MesMdWorkstationWorkerDO.builder().workstationId(1L).quantity(3).build()));
         when(workRecordService.getClockInWorkRecordListByWorkstationIds(any()))
@@ -47,9 +51,13 @@ class MesMdWorkstationCapacityServiceTest {
                         MesProWorkRecordDO.builder().workstationId(1L).build()));
         when(workstationMachineService.getWorkstationMachineListByWorkstationIds(any()))
                 .thenReturn(List.of(MesMdWorkstationMachineDO.builder().workstationId(1L).machineryId(11L).quantity(2).build()));
+        when(machineryProcessService.getMachineryProcessListByMachineryIds(any()))
+                .thenReturn(List.of(MesDvMachineryProcessDO.builder()
+                        .machineryId(11L).processId(101L)
+                        .standardHourlyCapacity(new BigDecimal("20")).build()));
         when(machineryService.getMachineryMap(any()))
                 .thenReturn(Map.of(11L, MesDvMachineryDO.builder().id(11L)
-                        .standardHourlyCapacity(new BigDecimal("20")).build()));
+                        .standardHourlyCapacity(new BigDecimal("99")).build()));
 
         MesMdWorkstationCapacityMetrics metrics = capacityService
                 .getCapacityMetrics(List.of(workstation), new BigDecimal("8")).get(1L);

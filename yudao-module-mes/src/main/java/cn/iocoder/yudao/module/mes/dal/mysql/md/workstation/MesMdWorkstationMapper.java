@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.md.workstation.vo.MesMdWorks
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import org.apache.ibatis.annotations.Mapper;
 
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -53,6 +54,12 @@ public interface MesMdWorkstationMapper extends BaseMapperX<MesMdWorkstationDO> 
 
     default Long selectCountByAreaId(Long areaId) {
         return selectCount(MesMdWorkstationDO::getAreaId, areaId);
+    }
+
+    default List<MesMdWorkstationDO> selectListByProcessIds(Collection<Long> processIds) {
+        return selectList(new LambdaQueryWrapperX<MesMdWorkstationDO>()
+                .in(MesMdWorkstationDO::getProcessId, processIds)
+                .orderByAsc(MesMdWorkstationDO::getId));
     }
 
 }

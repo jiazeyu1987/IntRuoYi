@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.dal.mysql.md.workstation;
 
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
+import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationMachineDO;
 import org.apache.ibatis.annotations.Mapper;
 
@@ -25,6 +26,12 @@ public interface MesMdWorkstationMachineMapper extends BaseMapperX<MesMdWorkstat
 
     default MesMdWorkstationMachineDO selectByMachineryId(Long machineryId) {
         return selectOne(MesMdWorkstationMachineDO::getMachineryId, machineryId);
+    }
+
+    default MesMdWorkstationMachineDO selectByWorkstationIdAndMachineryId(Long workstationId, Long machineryId) {
+        return selectOne(new LambdaQueryWrapperX<MesMdWorkstationMachineDO>()
+                .eq(MesMdWorkstationMachineDO::getWorkstationId, workstationId)
+                .eq(MesMdWorkstationMachineDO::getMachineryId, machineryId));
     }
 
     default void deleteByWorkstationId(Long workstationId) {

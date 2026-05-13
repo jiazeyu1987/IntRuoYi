@@ -8,6 +8,9 @@ import cn.iocoder.yudao.module.mes.controller.admin.dv.machinery.vo.MesDvMachine
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
 import org.apache.ibatis.annotations.Mapper;
 
+import java.util.Collection;
+import java.util.List;
+
 /**
  * MES 设备台账 Mapper
  *
@@ -30,6 +33,10 @@ public interface MesDvMachineryMapper extends BaseMapperX<MesDvMachineryDO> {
 
     default MesDvMachineryDO selectByCode(String code) {
         return selectOne(MesDvMachineryDO::getCode, code);
+    }
+
+    default List<MesDvMachineryDO> selectListByCodes(Collection<String> codes) {
+        return selectList(MesDvMachineryDO::getCode, codes);
     }
 
     default Long selectCountByMachineryTypeId(Long machineryTypeId) {

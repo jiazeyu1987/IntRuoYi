@@ -12,11 +12,13 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryTypeDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkshopDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.wm.barcode.MesWmBarcodeDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryTypeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkshopMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.enums.dv.MesDvMachineryStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.wm.BarcodeBizTypeEnum;
 import cn.iocoder.yudao.module.mes.service.dv.checkplan.MesDvCheckPlanMachineryService;
@@ -78,6 +80,10 @@ public class MesDvMachineryFinalSheetSyncServiceImpl implements MesDvMachineryFi
     private MesDvMachineryTypeMapper machineryTypeMapper;
     @Resource
     private MesMdWorkshopMapper workshopMapper;
+    @Resource
+    private MesProProcessMapper processMapper;
+    @Resource
+    private Sheet1MachineryProcessExcelParser parser;
     @Resource
     private MesWmBarcodeService barcodeService;
     @Resource
@@ -154,54 +160,13 @@ public class MesDvMachineryFinalSheetSyncServiceImpl implements MesDvMachineryFi
     }
 
     private ParsedSheet parseSheet(MultipartFile file) {
-        DataFormatter formatter = new DataFormatter();
-        List<FinalSheetRow> validRows = new ArrayList<>();
-        int ignoredPlaceholderRowCount = 0;
-        try (InputStream inputStream = file.getInputStream();
-             Workbook workbook = WorkbookFactory.create(inputStream)) {
-            Sheet sheet = workbook.getSheet(SHEET_NAME);
-            if (sheet == null) {
-                throw ServiceExceptionUtil.invalidParamException("Excel \u7F3A\u5C11 {} \u5DE5\u4F5C\u8868", SHEET_NAME);
-            }
-            validateHeader(sheet.getRow(0), formatter);
-            for (int rowIndex = 1; rowIndex <= sheet.getLastRowNum(); rowIndex++) {
-                Row row = sheet.getRow(rowIndex);
-                if (row == null || isEmptyRow(row, formatter)) {
-                    continue;
-                }
-                int sourceRowNo = rowIndex + 1;
-                String machineryCode = readString(row.getCell(2), formatter);
-                if (StrUtil.isBlank(machineryCode)) {
-                    throw ServiceExceptionUtil.invalidParamException("Excel \u7B2C {} \u884C\u8BBE\u5907\u7F16\u7801\u4E0D\u80FD\u4E3A\u7A7A", sourceRowNo);
-                }
-                if (PLACEHOLDER_CODE.equals(machineryCode)) {
-                    ignoredPlaceholderRowCount++;
-                    continue;
-                }
-                String processName = readString(row.getCell(3), formatter);
-                String deviceName = readString(row.getCell(4), formatter);
-                if (StrUtil.isBlank(processName)) {
-                    throw ServiceExceptionUtil.invalidParamException("Excel \u7B2C {} \u884C\u5DE5\u5E8F\u540D\u79F0\u4E0D\u80FD\u4E3A\u7A7A", sourceRowNo);
-                }
-                if (StrUtil.isBlank(deviceName)) {
-                    throw ServiceExceptionUtil.invalidParamException("Excel \u7B2C {} \u884C\u8BBE\u5907\u540D\u79F0\u4E0D\u80FD\u4E3A\u7A7A", sourceRowNo);
-                }
-                BigDecimal deviceQuantity = readPositiveDecimal(row.getCell(5), formatter,
-                        "\u8BBE\u5907\u6570\u91CF", sourceRowNo);
-                BigDecimal tenHalfHourDailyCapacity = readPositiveDecimal(row.getCell(6), formatter,
-                        "10.5\u5C0F\u65F6\u65E5\u4EA7\u80FD", sourceRowNo);
-                BigDecimal standardHourlyCapacity = tenHalfHourDailyCapacity
-                        .divide(DAY_HOURS, 6, RoundingMode.HALF_UP)
-                        .divide(deviceQuantity, 6, RoundingMode.HALF_UP);
-                validRows.add(new FinalSheetRow(sourceRowNo, machineryCode, processName, deviceName,
-                        deviceQuantity, tenHalfHourDailyCapacity, standardHourlyCapacity));
-            }
-        } catch (ServiceException exception) {
-            throw exception;
-        } catch (Exception exception) {
-            throw ServiceExceptionUtil.invalidParamException("\u89E3\u6790\u6700\u7EC8\u7248 Excel \u5931\u8D25: {}", exception.getMessage());
-        }
-        return new ParsedSheet(validRows, ignoredPlaceholderRowCount);
+        Sheet1MachineryProcessExcelParser.ParsedSheet parsedSheet = parser.parse(file);
+        List<FinalSheetRow> validRows = parsedSheet.deviceRows().stream()
+                .map(row -> new FinalSheetRow(row.sourceRowNo(), row.machineryCode(), row.processName(),
+                        row.deviceName(), row.deviceQuantity(), row.tenHalfHourDailyCapacity(),
+                        row.standardHourlyCapacity()))
+                .toList();
+        return new ParsedSheet(validRows, parsedSheet.ignoredPlaceholderRowCount());
     }
 
     private void validateHeader(Row headerRow, DataFormatter formatter) {
@@ -359,10 +324,12 @@ public class MesDvMachineryFinalSheetSyncServiceImpl implements MesDvMachineryFi
 
     private List<MesDvMachineryProcessDO> buildProcessRows(List<FinalSheetRow> rows,
                                                            Map<String, Long> machineryIdByCode) {
+        Map<String, Long> processIdByName = resolveEnabledProcessIdMap(rows);
         List<MesDvMachineryProcessDO> detailRows = new ArrayList<>();
         for (FinalSheetRow row : rows) {
             detailRows.add(MesDvMachineryProcessDO.builder()
                     .machineryId(machineryIdByCode.get(row.machineryCode()))
+                    .processId(processIdByName.get(row.processName()))
                     .machineryCode(row.machineryCode())
                     .processName(row.processName())
                     .deviceName(row.deviceName())
@@ -374,6 +341,27 @@ public class MesDvMachineryFinalSheetSyncServiceImpl implements MesDvMachineryFi
                     .build());
         }
         return detailRows;
+    }
+
+    private Map<String, Long> resolveEnabledProcessIdMap(List<FinalSheetRow> rows) {
+        Set<String> processNames = rows.stream().map(FinalSheetRow::processName).collect(Collectors.toCollection(LinkedHashSet::new));
+        List<MesProProcessDO> enabledProcesses = processMapper.selectListByStatus(CommonStatusEnum.ENABLE.getStatus());
+        Map<String, Long> processIdByName = new LinkedHashMap<>();
+        for (MesProProcessDO process : enabledProcesses) {
+            if (!processNames.contains(process.getName())) {
+                continue;
+            }
+            Long existing = processIdByName.putIfAbsent(process.getName(), process.getId());
+            if (existing != null) {
+                throw ServiceExceptionUtil.invalidParamException("启用工序中存在重名记录: {}", process.getName());
+            }
+        }
+        if (processIdByName.size() != processNames.size()) {
+            Set<String> missing = new LinkedHashSet<>(processNames);
+            missing.removeAll(processIdByName.keySet());
+            throw ServiceExceptionUtil.invalidParamException("以下工序不存在或未启用: {}", String.join(", ", missing));
+        }
+        return processIdByName;
     }
 
     private record ParsedSheet(List<FinalSheetRow> validRows, Integer ignoredPlaceholderRowCount) {
