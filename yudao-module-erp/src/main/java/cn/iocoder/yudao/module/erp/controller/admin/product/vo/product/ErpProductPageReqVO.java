@@ -17,6 +17,9 @@ public class ErpProductPageReqVO extends PageParam {
     @Schema(description = "产品名称", example = "李四")
     private String name;
 
+    @Schema(description = "产品编码/条码", example = "YXN.037.011.1004")
+    private String barCode;
+
     @Schema(description = "产品分类编号", example = "11161")
     private Long categoryId;
 
