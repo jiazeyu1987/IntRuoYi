@@ -7,4 +7,6 @@ public class DccControlledFileUploadRespVO {
 
     private Long fileId;
     private String fileName;
+    private String contentType;
+    private Long fileSize;
 }
