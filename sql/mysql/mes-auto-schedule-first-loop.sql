@@ -148,3 +148,33 @@ CREATE TABLE IF NOT EXISTS `mes_pro_schedule_issue` (
     KEY `idx_mes_pro_schedule_issue_task_id` (`task_id`),
     KEY `idx_mes_pro_schedule_issue_severity` (`severity`)
 ) COMMENT='MES current schedule issue';
+
+CREATE TABLE IF NOT EXISTS `mes_pro_schedule_calendar_rule` (
+    `id` bigint NOT NULL AUTO_INCREMENT COMMENT 'id',
+    `skip_statutory_holidays` bit(1) NOT NULL DEFAULT b'0' COMMENT 'skip statutory holidays',
+    `weekend_rest_mode` varchar(16) NOT NULL COMMENT 'DOUBLE/SINGLE/NONE',
+    `date_shift_mode_by_date_json` text NULL COMMENT 'per-date shift mode json',
+    `remark` varchar(500) DEFAULT NULL COMMENT 'remark',
+    `creator` varchar(64) DEFAULT '' COMMENT 'creator',
+    `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'create time',
+    `updater` varchar(64) DEFAULT '' COMMENT 'updater',
+    `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT 'update time',
+    `deleted` bit(1) NOT NULL DEFAULT b'0' COMMENT 'deleted',
+    `tenant_id` bigint NOT NULL DEFAULT 0 COMMENT 'tenant id',
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_mes_pro_schedule_calendar_rule_tenant_id` (`tenant_id`)
+) COMMENT='MES schedule calendar rule';
+
+CREATE TABLE IF NOT EXISTS `mes_pro_schedule_calendar_simulation` (
+    `id` bigint NOT NULL AUTO_INCREMENT COMMENT 'id',
+    `current_date` datetime NOT NULL COMMENT 'simulation current date',
+    `remark` varchar(500) DEFAULT NULL COMMENT 'remark',
+    `creator` varchar(64) DEFAULT '' COMMENT 'creator',
+    `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'create time',
+    `updater` varchar(64) DEFAULT '' COMMENT 'updater',
+    `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT 'update time',
+    `deleted` bit(1) NOT NULL DEFAULT b'0' COMMENT 'deleted',
+    `tenant_id` bigint NOT NULL DEFAULT 0 COMMENT 'tenant id',
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_mes_pro_schedule_calendar_simulation_tenant_id` (`tenant_id`)
+) COMMENT='MES schedule calendar simulation state';

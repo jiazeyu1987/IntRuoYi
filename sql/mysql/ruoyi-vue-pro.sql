@@ -5059,4 +5059,42 @@ INSERT INTO `yudao_demo03_student` (`id`, `name`, `sex`, `birthday`, `descriptio
 INSERT INTO `yudao_demo03_student` (`id`, `name`, `sex`, `birthday`, `description`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`) VALUES (9, '小花', 1, '2023-11-07 00:00:00', '<p>哈哈哈</p>', '1', '2023-11-17 00:04:47', '1', '2025-04-19 10:49:04', b'0', 1);
 COMMIT;
 
+-- ----------------------------
+-- Table structure for mes_pro_schedule_calendar_rule
+-- ----------------------------
+DROP TABLE IF EXISTS `mes_pro_schedule_calendar_rule`;
+CREATE TABLE `mes_pro_schedule_calendar_rule`  (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT 'id',
+  `skip_statutory_holidays` bit(1) NOT NULL DEFAULT b'0' COMMENT 'skip statutory holidays',
+  `weekend_rest_mode` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT 'DOUBLE/SINGLE/NONE',
+  `date_shift_mode_by_date_json` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL COMMENT 'per-date shift mode json',
+  `remark` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT 'remark',
+  `creator` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '' COMMENT 'creator',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'create time',
+  `updater` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '' COMMENT 'updater',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT 'update time',
+  `deleted` bit(1) NOT NULL DEFAULT b'0' COMMENT 'deleted',
+  `tenant_id` bigint NOT NULL DEFAULT 0 COMMENT 'tenant id',
+  PRIMARY KEY (`id`) USING BTREE,
+  UNIQUE INDEX `uk_mes_pro_schedule_calendar_rule_tenant_id`(`tenant_id` ASC) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = 'MES schedule calendar rule';
+
+-- ----------------------------
+-- Table structure for mes_pro_schedule_calendar_simulation
+-- ----------------------------
+DROP TABLE IF EXISTS `mes_pro_schedule_calendar_simulation`;
+CREATE TABLE `mes_pro_schedule_calendar_simulation`  (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT 'id',
+  `current_date` datetime NOT NULL COMMENT 'simulation current date',
+  `remark` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT 'remark',
+  `creator` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '' COMMENT 'creator',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'create time',
+  `updater` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '' COMMENT 'updater',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT 'update time',
+  `deleted` bit(1) NOT NULL DEFAULT b'0' COMMENT 'deleted',
+  `tenant_id` bigint NOT NULL DEFAULT 0 COMMENT 'tenant id',
+  PRIMARY KEY (`id`) USING BTREE,
+  UNIQUE INDEX `uk_mes_pro_schedule_calendar_simulation_tenant_id`(`tenant_id` ASC) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = 'MES schedule calendar simulation state';
+
 SET FOREIGN_KEY_CHECKS = 1;

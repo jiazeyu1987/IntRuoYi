@@ -5,6 +5,7 @@ import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleIssueDO;
 import org.apache.ibatis.annotations.Mapper;
 
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
@@ -35,6 +36,24 @@ public interface MesProScheduleIssueMapper extends BaseMapperX<MesProScheduleIss
         }
         delete(new LambdaQueryWrapperX<MesProScheduleIssueDO>()
                 .in(MesProScheduleIssueDO::getTaskId, taskIds));
+    }
+
+    default List<MesProScheduleIssueDO> selectListByCalendarDateRange(LocalDateTime startTime, LocalDateTime endTime) {
+        return selectList(new LambdaQueryWrapperX<MesProScheduleIssueDO>()
+                .geIfPresent(MesProScheduleIssueDO::getCalendarDate, startTime)
+                .ltIfPresent(MesProScheduleIssueDO::getCalendarDate, endTime)
+                .orderByAsc(MesProScheduleIssueDO::getCalendarDate)
+                .orderByAsc(MesProScheduleIssueDO::getId));
+    }
+
+    default List<MesProScheduleIssueDO> selectListByWorkOrderIds(Collection<Long> workOrderIds) {
+        if (workOrderIds == null || workOrderIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return selectList(new LambdaQueryWrapperX<MesProScheduleIssueDO>()
+                .in(MesProScheduleIssueDO::getWorkOrderId, workOrderIds)
+                .orderByAsc(MesProScheduleIssueDO::getCalendarDate)
+                .orderByAsc(MesProScheduleIssueDO::getId));
     }
 
 }
