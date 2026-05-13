@@ -1,0 +1,19 @@
+package cn.iocoder.yudao.module.dcc.controller.admin.category.vo;
+
+import lombok.Data;
+
+import java.time.LocalDateTime;
+
+@Data
+public class DccFileCategoryRespVO {
+    private Long id;
+    private Long parentId;
+    private String code;
+    private String name;
+    private Long directoryId;
+    private Boolean active;
+    private Integer sort;
+    private String source;
+    private String remark;
+    private LocalDateTime createTime;
+}
