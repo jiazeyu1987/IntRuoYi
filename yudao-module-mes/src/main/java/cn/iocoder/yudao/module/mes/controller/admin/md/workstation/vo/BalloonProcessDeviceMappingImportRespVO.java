@@ -6,6 +6,8 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.util.List;
+
 @Schema(description = "管理后台 - 球囊工序工作站设备关系同步 Response VO")
 @Data
 @Builder
@@ -40,6 +42,32 @@ public class BalloonProcessDeviceMappingImportRespVO {
     @Schema(description = "新建设备数量", example = "0")
     private Integer createdMachineryCount;
 
-    @Schema(description = "更新设备数量", example = "31")
+    @Schema(description = "更新设备数量", example = "0")
     private Integer updatedMachineryCount;
+
+    @Schema(description = "被忽略的产能冲突对数量", example = "2")
+    private Integer ignoredCapacityConflictPairCount;
+
+    @Schema(description = "被忽略的产能冲突详情")
+    private List<IgnoredCapacityConflictPair> ignoredCapacityConflictPairs;
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Schema(description = "被忽略的产能冲突详情")
+    public static class IgnoredCapacityConflictPair {
+
+        @Schema(description = "工序名称", example = "外管拉伸2")
+        private String processName;
+
+        @Schema(description = "设备编码", example = "A03388")
+        private String machineryCode;
+
+        @Schema(description = "冲突来源行号")
+        private List<Integer> sourceRowNos;
+
+        @Schema(description = "冲突的10.5小时日产能原始值")
+        private List<String> dailyCapacities;
+    }
 }

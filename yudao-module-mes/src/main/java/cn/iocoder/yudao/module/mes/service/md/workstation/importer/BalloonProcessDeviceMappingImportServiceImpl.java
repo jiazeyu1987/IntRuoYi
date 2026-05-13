@@ -7,33 +7,27 @@ import cn.iocoder.yudao.module.mes.controller.admin.md.workstation.vo.BalloonPro
 import cn.iocoder.yudao.module.mes.controller.admin.md.workstation.vo.MesMdWorkstationSaveReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryProcessDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryTypeDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkshopDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationMachineDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryProcessMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryTypeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkshopMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMachineMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
-import cn.iocoder.yudao.module.mes.enums.dv.MesDvMachineryStatusEnum;
-import cn.iocoder.yudao.module.mes.enums.wm.BarcodeBizTypeEnum;
 import cn.iocoder.yudao.module.mes.service.dv.machinery.Sheet1MachineryProcessExcelParser;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationService;
-import cn.iocoder.yudao.module.mes.service.wm.barcode.MesWmBarcodeService;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -45,9 +39,6 @@ import java.util.Set;
 @Validated
 public class BalloonProcessDeviceMappingImportServiceImpl implements BalloonProcessDeviceMappingImportService {
 
-    private static final String DEFAULT_WORKSHOP_CODE = "AUTO-WSHOP";
-    private static final String DEFAULT_TYPE_CODE = "DEFAULT-MACHINERY-TYPE";
-    private static final String DEFAULT_TYPE_NAME = "默认设备类型";
     private static final String WORKSTATION_REMARK = "球囊扩张导管工序设备关系同步";
     private static final String MACHINE_BINDING_REMARK = "球囊扩张导管工序设备关系同步";
 
@@ -66,11 +57,7 @@ public class BalloonProcessDeviceMappingImportServiceImpl implements BalloonProc
     @Resource
     private MesDvMachineryProcessMapper machineryProcessMapper;
     @Resource
-    private MesDvMachineryTypeMapper machineryTypeMapper;
-    @Resource
     private MesMdWorkstationService workstationService;
-    @Resource
-    private MesWmBarcodeService barcodeService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -81,60 +68,70 @@ public class BalloonProcessDeviceMappingImportServiceImpl implements BalloonProc
         }
 
         NormalizedSheet normalizedSheet = normalize(parser.parse(file));
-        Map<String, MesProProcessDO> processMap = resolveProcessMap(normalizedSheet.processNames());
-        MachineryUpsertResult machineryUpsertResult = upsertTargetMachineries(normalizedSheet.deviceRows());
-        syncMachineryProcessRows(normalizedSheet.deviceRows(), processMap, machineryUpsertResult.machineryByCode());
+        Map<String, MesProProcessDO> processMap = resolveEnabledProcessMap(normalizedSheet.processNames());
+        Map<String, MesDvMachineryDO> machineryByCode = resolveExistingMachineryMap(normalizedSheet.deviceRows());
+        validateExistingMachineryProcessPairs(normalizedSheet.deviceRows(), processMap, machineryByCode);
         WorkstationSyncResult workstationSyncResult = syncWorkstations(normalizedSheet, processMap, targetWorkshop);
-        int machineryBindingCount = rebuildWorkstationMachineBindings(
-                normalizedSheet.deviceRows(), processMap, machineryUpsertResult.machineryByCode(),
-                workstationSyncResult.workstationIdByProcessId());
+        int machineryBindingCount = replaceWorkstationMachineBindings(
+                normalizedSheet.deviceRows(), processMap, machineryByCode, workstationSyncResult.workstationIdByProcessId());
 
         return BalloonProcessDeviceMappingImportRespVO.builder()
                 .processCount(normalizedSheet.processNames().size())
-                .machineryCount(machineryUpsertResult.machineryByCode().size())
+                .machineryCount(machineryByCode.size())
                 .machineryProcessCount(normalizedSheet.deviceRows().size())
                 .reusedWorkstationCount(workstationSyncResult.reusedCount())
                 .createdWorkstationCount(workstationSyncResult.createdCount())
                 .machineryBindingCount(machineryBindingCount)
                 .manualProcessCount(normalizedSheet.manualRows().size())
                 .ignoredPlaceholderRowCount(normalizedSheet.ignoredPlaceholderRowCount())
-                .createdMachineryCount(machineryUpsertResult.createdCount())
-                .updatedMachineryCount(machineryUpsertResult.updatedCount())
+                .createdMachineryCount(0)
+                .updatedMachineryCount(0)
+                .ignoredCapacityConflictPairCount(normalizedSheet.ignoredCapacityConflictPairs().size())
+                .ignoredCapacityConflictPairs(normalizedSheet.ignoredCapacityConflictPairs())
                 .build();
     }
 
     private NormalizedSheet normalize(Sheet1MachineryProcessExcelParser.ParsedSheet parsedSheet) {
         Map<String, NormalizedDeviceRow> deviceRowMap = new LinkedHashMap<>();
+        Map<String, CapacityConflictAccumulator> capacityConflictMap = new LinkedHashMap<>();
         for (Sheet1MachineryProcessExcelParser.DeviceRow deviceRow : parsedSheet.deviceRows()) {
             Integer quantity = toPositiveInt(deviceRow.deviceQuantity(), "设备数量", deviceRow.sourceRowNo());
             String key = buildProcessDeviceKey(deviceRow.processName(), deviceRow.machineryCode());
+            NormalizedDeviceRow normalized = new NormalizedDeviceRow(
+                    deviceRow.sourceRowNo(),
+                    deviceRow.machineryCode(),
+                    deviceRow.processName(),
+                    deviceRow.deviceName(),
+                    quantity);
             NormalizedDeviceRow existing = deviceRowMap.get(key);
-            NormalizedDeviceRow normalized = new NormalizedDeviceRow(deviceRow.sourceRowNo(), deviceRow.machineryCode(),
-                    deviceRow.processName(), deviceRow.deviceName(), quantity,
-                    deviceRow.tenHalfHourDailyCapacity(), deviceRow.standardHourlyCapacity());
             if (existing == null) {
                 deviceRowMap.put(key, normalized);
+                capacityConflictMap.put(key, new CapacityConflictAccumulator(deviceRow.processName(), deviceRow.machineryCode())
+                        .add(deviceRow.sourceRowNo(), deviceRow.tenHalfHourDailyCapacity().stripTrailingZeros().toPlainString()));
                 continue;
             }
             if (!Objects.equals(existing.deviceName(), normalized.deviceName())
-                    || !Objects.equals(existing.deviceQuantity(), normalized.deviceQuantity())
-                    || existing.tenHalfHourDailyCapacity().compareTo(normalized.tenHalfHourDailyCapacity()) != 0) {
+                    || !Objects.equals(existing.deviceQuantity(), normalized.deviceQuantity())) {
                 throw ServiceExceptionUtil.invalidParamException(
                         "Excel 第 {} 行与第 {} 行的工序设备配置冲突: 工序 [{}], 设备编码 [{}]",
                         existing.sourceRowNo(), normalized.sourceRowNo(), normalized.processName(), normalized.machineryCode());
             }
+            capacityConflictMap.get(key)
+                    .add(deviceRow.sourceRowNo(), deviceRow.tenHalfHourDailyCapacity().stripTrailingZeros().toPlainString());
         }
 
         Map<String, NormalizedManualRow> manualRowMap = new LinkedHashMap<>();
         for (Sheet1MachineryProcessExcelParser.ManualRow manualRow : parsedSheet.manualRows()) {
-            NormalizedManualRow existing = manualRowMap.get(manualRow.processName());
-            NormalizedManualRow normalized = new NormalizedManualRow(manualRow.sourceRowNo(), manualRow.processName(),
-                    manualRow.manualDailyCapacity(), manualRow.singleStandardHourlyCapacity());
+            NormalizedManualRow normalized = new NormalizedManualRow(
+                    manualRow.sourceRowNo(),
+                    manualRow.processName(),
+                    manualRow.manualDailyCapacity().stripTrailingZeros().toPlainString());
+            NormalizedManualRow existing = manualRowMap.get(normalized.processName());
             if (existing == null) {
                 manualRowMap.put(normalized.processName(), normalized);
                 continue;
             }
-            if (existing.manualDailyCapacity().compareTo(normalized.manualDailyCapacity()) != 0) {
+            if (!Objects.equals(existing.manualDailyCapacity(), normalized.manualDailyCapacity())) {
                 throw ServiceExceptionUtil.invalidParamException(
                         "Excel 第 {} 行与第 {} 行的人工产能冲突: 工序 [{}]",
                         existing.sourceRowNo(), normalized.sourceRowNo(), normalized.processName());
@@ -142,18 +139,29 @@ public class BalloonProcessDeviceMappingImportServiceImpl implements BalloonProc
         }
 
         Set<String> processNames = new LinkedHashSet<>();
-        deviceRowMap.values().forEach(item -> processNames.add(item.processName()));
-        manualRowMap.values().forEach(item -> processNames.add(item.processName()));
+        deviceRowMap.values().forEach(row -> processNames.add(row.processName()));
+        manualRowMap.values().forEach(row -> processNames.add(row.processName()));
         for (String processName : manualRowMap.keySet()) {
-            if (deviceRowMap.values().stream().anyMatch(item -> processName.equals(item.processName()))) {
-                throw ServiceExceptionUtil.invalidParamException("工序 [{}] 同时存在设备产能和人工产能，无法同步", processName);
+            if (deviceRowMap.values().stream().anyMatch(row -> processName.equals(row.processName()))) {
+                throw ServiceExceptionUtil.invalidParamException("工序 [{}] 同时存在设备映射和纯人工行，无法同步", processName);
             }
         }
-        return new NormalizedSheet(new ArrayList<>(deviceRowMap.values()),
-                new LinkedHashMap<>(manualRowMap), processNames, parsedSheet.ignoredPlaceholderRowCount());
+
+        List<BalloonProcessDeviceMappingImportRespVO.IgnoredCapacityConflictPair> warnings = capacityConflictMap.values()
+                .stream()
+                .filter(CapacityConflictAccumulator::hasConflict)
+                .map(CapacityConflictAccumulator::toWarning)
+                .toList();
+
+        return new NormalizedSheet(
+                new ArrayList<>(deviceRowMap.values()),
+                manualRowMap,
+                processNames,
+                parsedSheet.ignoredPlaceholderRowCount(),
+                warnings);
     }
 
-    private Map<String, MesProProcessDO> resolveProcessMap(Collection<String> processNames) {
+    private Map<String, MesProProcessDO> resolveEnabledProcessMap(Collection<String> processNames) {
         List<MesProProcessDO> enabledProcesses = processMapper.selectListByStatus(CommonStatusEnum.ENABLE.getStatus());
         Map<String, MesProProcessDO> processMap = new LinkedHashMap<>();
         for (MesProProcessDO process : enabledProcesses) {
@@ -173,72 +181,48 @@ public class BalloonProcessDeviceMappingImportServiceImpl implements BalloonProc
         return processMap;
     }
 
-    private MachineryUpsertResult upsertTargetMachineries(List<NormalizedDeviceRow> deviceRows) {
-        Map<String, MachineryAggregate> aggregateMap = aggregateByMachineryCode(deviceRows);
-        Map<String, MesDvMachineryDO> existingMap = new LinkedHashMap<>();
-        for (MesDvMachineryDO machinery : machineryMapper.selectListByCodes(aggregateMap.keySet())) {
-            existingMap.put(machinery.getCode(), machinery);
+    private Map<String, MesDvMachineryDO> resolveExistingMachineryMap(List<NormalizedDeviceRow> deviceRows) {
+        Set<String> machineryCodes = deviceRows.stream()
+                .map(NormalizedDeviceRow::machineryCode)
+                .collect(LinkedHashSet::new, Set::add, Set::addAll);
+        Map<String, MesDvMachineryDO> machineryByCode = new LinkedHashMap<>();
+        for (MesDvMachineryDO machinery : machineryMapper.selectListByCodes(machineryCodes)) {
+            machineryByCode.put(machinery.getCode(), machinery);
         }
-
-        Long defaultTypeId = null;
-        Long defaultWorkshopId = null;
-        int createdCount = 0;
-        int updatedCount = 0;
-        Map<String, MesDvMachineryDO> result = new LinkedHashMap<>();
-        for (MachineryAggregate aggregate : aggregateMap.values()) {
-            MesDvMachineryDO existing = existingMap.get(aggregate.code());
-            if (existing == null) {
-                if (defaultTypeId == null) {
-                    defaultTypeId = resolveOrCreateDefaultType().getId();
-                }
-                if (defaultWorkshopId == null) {
-                    MesMdWorkshopDO defaultWorkshop = workshopMapper.selectByCode(DEFAULT_WORKSHOP_CODE);
-                    if (defaultWorkshop == null) {
-                        throw ServiceExceptionUtil.invalidParamException("默认设备车间 {} 不存在", DEFAULT_WORKSHOP_CODE);
-                    }
-                    defaultWorkshopId = defaultWorkshop.getId();
-                }
-            }
-            MesDvMachineryDO target = buildMachineryTarget(existing, aggregate, defaultTypeId, defaultWorkshopId);
-            if (existing == null) {
-                machineryMapper.insert(target);
-                barcodeService.autoGenerateBarcode(BarcodeBizTypeEnum.MACHINERY.getValue(),
-                        target.getId(), target.getCode(), target.getName());
-                createdCount++;
-            } else {
-                machineryMapper.updateById(target);
-                updatedCount++;
-            }
-            result.put(aggregate.code(), target);
+        if (machineryByCode.size() != machineryCodes.size()) {
+            Set<String> missing = new LinkedHashSet<>(machineryCodes);
+            missing.removeAll(machineryByCode.keySet());
+            throw ServiceExceptionUtil.invalidParamException("以下设备编码不存在: {}", String.join(", ", missing));
         }
-        return new MachineryUpsertResult(result, createdCount, updatedCount);
+        return machineryByCode;
     }
 
-    private void syncMachineryProcessRows(List<NormalizedDeviceRow> deviceRows,
-                                          Map<String, MesProProcessDO> processMap,
-                                          Map<String, MesDvMachineryDO> machineryByCode) {
-        List<Long> machineryIds = machineryByCode.values().stream().map(MesDvMachineryDO::getId).toList();
-        machineryProcessMapper.deleteByMachineryIds(machineryIds);
-
-        List<MesDvMachineryProcessDO> processRows = new ArrayList<>();
-        for (NormalizedDeviceRow deviceRow : deviceRows) {
-            MesDvMachineryDO machinery = machineryByCode.get(deviceRow.machineryCode());
-            MesProProcessDO process = processMap.get(deviceRow.processName());
-            processRows.add(MesDvMachineryProcessDO.builder()
-                    .machineryId(machinery.getId())
-                    .processId(process.getId())
-                    .machineryCode(deviceRow.machineryCode())
-                    .processName(deviceRow.processName())
-                    .deviceName(deviceRow.deviceName())
-                    .deviceQuantity(BigDecimal.valueOf(deviceRow.deviceQuantity()))
-                    .tenHalfHourDailyCapacity(deviceRow.tenHalfHourDailyCapacity())
-                    .standardHourlyCapacity(deviceRow.standardHourlyCapacity())
-                    .sourceRowNo(deviceRow.sourceRowNo())
-                    .remark(null)
-                    .build());
+    private void validateExistingMachineryProcessPairs(List<NormalizedDeviceRow> deviceRows,
+                                                       Map<String, MesProProcessDO> processMap,
+                                                       Map<String, MesDvMachineryDO> machineryByCode) {
+        Set<Long> machineryIds = machineryByCode.values().stream()
+                .map(MesDvMachineryDO::getId)
+                .collect(LinkedHashSet::new, Set::add, Set::addAll);
+        Set<String> existingPairKeys = new LinkedHashSet<>();
+        for (MesDvMachineryProcessDO row : machineryProcessMapper.selectListByMachineryIds(machineryIds)) {
+            if (row.getProcessId() == null || row.getMachineryId() == null) {
+                continue;
+            }
+            existingPairKeys.add(buildMachineryProcessKey(row.getProcessId(), row.getMachineryId()));
         }
-        if (CollUtil.isNotEmpty(processRows)) {
-            machineryProcessMapper.insertBatch(processRows);
+
+        List<String> missingPairs = new ArrayList<>();
+        for (NormalizedDeviceRow row : deviceRows) {
+            Long processId = processMap.get(row.processName()).getId();
+            Long machineryId = machineryByCode.get(row.machineryCode()).getId();
+            String key = buildMachineryProcessKey(processId, machineryId);
+            if (!existingPairKeys.contains(key)) {
+                missingPairs.add(row.processName() + " + " + row.machineryCode());
+            }
+        }
+        if (!missingPairs.isEmpty()) {
+            throw ServiceExceptionUtil.invalidParamException(
+                    "以下工序设备对在设备工序明细中不存在: {}", String.join(", ", missingPairs));
         }
     }
 
@@ -261,25 +245,24 @@ public class BalloonProcessDeviceMappingImportServiceImpl implements BalloonProc
             if (candidates.size() > 1) {
                 throw ServiceExceptionUtil.invalidParamException("工序 [{}] 存在多个有效工作站，无法自动同步", processName);
             }
-            MesMdWorkstationSaveReqVO reqVO = buildWorkstationSaveReq(process, targetWorkshop,
-                    normalizedSheet.manualRows().get(processName));
             if (candidates.isEmpty()) {
-                createdCount++;
-                Long workstationId = workstationService.createWorkstation(reqVO);
+                MesMdWorkstationSaveReqVO createReqVO = buildCreateWorkstationReq(process, targetWorkshop);
+                Long workstationId = workstationService.createWorkstation(createReqVO);
                 workstationIdByProcessId.put(process.getId(), workstationId);
-            } else {
-                reusedCount++;
-                reqVO.setId(candidates.get(0).getId());
-                workstationService.updateWorkstation(reqVO);
-                workstationIdByProcessId.put(process.getId(), candidates.get(0).getId());
+                createdCount++;
+                continue;
             }
+
+            MesMdWorkstationDO existing = candidates.get(0);
+            MesMdWorkstationSaveReqVO updateReqVO = buildUpdateWorkstationReq(existing, process, targetWorkshop);
+            workstationService.updateWorkstation(updateReqVO);
+            workstationIdByProcessId.put(process.getId(), existing.getId());
+            reusedCount++;
         }
         return new WorkstationSyncResult(workstationIdByProcessId, reusedCount, createdCount);
     }
 
-    private MesMdWorkstationSaveReqVO buildWorkstationSaveReq(MesProProcessDO process,
-                                                              MesMdWorkshopDO targetWorkshop,
-                                                              NormalizedManualRow manualRow) {
+    private MesMdWorkstationSaveReqVO buildCreateWorkstationReq(MesProProcessDO process, MesMdWorkshopDO targetWorkshop) {
         MesMdWorkstationSaveReqVO reqVO = new MesMdWorkstationSaveReqVO();
         reqVO.setCode("WS-" + process.getCode());
         reqVO.setName(process.getName() + "-工位");
@@ -288,16 +271,30 @@ public class BalloonProcessDeviceMappingImportServiceImpl implements BalloonProc
         reqVO.setProcessId(process.getId());
         reqVO.setStatus(CommonStatusEnum.ENABLE.getStatus());
         reqVO.setRemark(WORKSTATION_REMARK);
-        if (manualRow != null) {
-            reqVO.setSingleStandardHourlyCapacity(
-                    manualRow.singleStandardHourlyCapacity().setScale(2, RoundingMode.HALF_UP));
-        } else {
-            reqVO.setSingleStandardHourlyCapacity(null);
-        }
+        reqVO.setSingleStandardHourlyCapacity(null);
         return reqVO;
     }
 
-    private int rebuildWorkstationMachineBindings(List<NormalizedDeviceRow> deviceRows,
+    private MesMdWorkstationSaveReqVO buildUpdateWorkstationReq(MesMdWorkstationDO existing,
+                                                                MesProProcessDO process,
+                                                                MesMdWorkshopDO targetWorkshop) {
+        MesMdWorkstationSaveReqVO reqVO = new MesMdWorkstationSaveReqVO();
+        reqVO.setId(existing.getId());
+        reqVO.setCode("WS-" + process.getCode());
+        reqVO.setName(process.getName() + "-工位");
+        reqVO.setAddress(targetWorkshop.getName());
+        reqVO.setWorkshopId(targetWorkshop.getId());
+        reqVO.setProcessId(process.getId());
+        reqVO.setWarehouseId(existing.getWarehouseId());
+        reqVO.setLocationId(existing.getLocationId());
+        reqVO.setAreaId(existing.getAreaId());
+        reqVO.setSingleStandardHourlyCapacity(existing.getSingleStandardHourlyCapacity());
+        reqVO.setStatus(CommonStatusEnum.ENABLE.getStatus());
+        reqVO.setRemark(existing.getRemark() != null ? existing.getRemark() : WORKSTATION_REMARK);
+        return reqVO;
+    }
+
+    private int replaceWorkstationMachineBindings(List<NormalizedDeviceRow> deviceRows,
                                                   Map<String, MesProProcessDO> processMap,
                                                   Map<String, MesDvMachineryDO> machineryByCode,
                                                   Map<Long, Long> workstationIdByProcessId) {
@@ -305,13 +302,13 @@ public class BalloonProcessDeviceMappingImportServiceImpl implements BalloonProc
             workstationMachineMapper.deleteByWorkstationId(workstationId);
         }
         int count = 0;
-        for (NormalizedDeviceRow deviceRow : deviceRows) {
-            MesProProcessDO process = processMap.get(deviceRow.processName());
-            MesDvMachineryDO machinery = machineryByCode.get(deviceRow.machineryCode());
+        for (NormalizedDeviceRow row : deviceRows) {
+            MesProProcessDO process = processMap.get(row.processName());
+            MesDvMachineryDO machinery = machineryByCode.get(row.machineryCode());
             workstationMachineMapper.insert(MesMdWorkstationMachineDO.builder()
                     .workstationId(workstationIdByProcessId.get(process.getId()))
                     .machineryId(machinery.getId())
-                    .quantity(deviceRow.deviceQuantity())
+                    .quantity(row.deviceQuantity())
                     .remark(MACHINE_BINDING_REMARK)
                     .build());
             count++;
@@ -319,56 +316,7 @@ public class BalloonProcessDeviceMappingImportServiceImpl implements BalloonProc
         return count;
     }
 
-    private Map<String, MachineryAggregate> aggregateByMachineryCode(List<NormalizedDeviceRow> deviceRows) {
-        Map<String, MachineryAggregate> aggregateMap = new LinkedHashMap<>();
-        for (NormalizedDeviceRow row : deviceRows) {
-            aggregateMap.computeIfAbsent(row.machineryCode(), MachineryAggregate::new).add(row);
-        }
-        return aggregateMap;
-    }
-
-    private MesDvMachineryDO buildMachineryTarget(MesDvMachineryDO existing,
-                                                  MachineryAggregate aggregate,
-                                                  Long defaultTypeId,
-                                                  Long defaultWorkshopId) {
-        return MesDvMachineryDO.builder()
-                .id(existing != null ? existing.getId() : null)
-                .code(aggregate.code())
-                .name(aggregate.deviceName())
-                .brand(existing != null ? existing.getBrand() : null)
-                .specification(existing != null ? existing.getSpecification() : null)
-                .machineryTypeId(existing != null && existing.getMachineryTypeId() != null
-                        ? existing.getMachineryTypeId() : defaultTypeId)
-                .workshopId(existing != null && existing.getWorkshopId() != null
-                        ? existing.getWorkshopId() : defaultWorkshopId)
-                .processName(aggregate.singleProcessName())
-                .standardHourlyCapacity(aggregate.singleStandardHourlyCapacity())
-                .status(existing != null && existing.getStatus() != null
-                        ? existing.getStatus() : MesDvMachineryStatusEnum.PRODUCING.getStatus())
-                .lastMaintenTime(existing != null ? existing.getLastMaintenTime() : null)
-                .lastCheckTime(existing != null ? existing.getLastCheckTime() : null)
-                .remark(existing != null ? existing.getRemark() : null)
-                .build();
-    }
-
-    private MesDvMachineryTypeDO resolveOrCreateDefaultType() {
-        MesDvMachineryTypeDO type = machineryTypeMapper.selectByCode(DEFAULT_TYPE_CODE);
-        if (type != null) {
-            return type;
-        }
-        MesDvMachineryTypeDO create = MesDvMachineryTypeDO.builder()
-                .code(DEFAULT_TYPE_CODE)
-                .name(DEFAULT_TYPE_NAME)
-                .parentId(MesDvMachineryTypeDO.PARENT_ID_ROOT)
-                .status(CommonStatusEnum.ENABLE.getStatus())
-                .sort(1)
-                .remark("Balloon process device mapping default machinery type")
-                .build();
-        machineryTypeMapper.insert(create);
-        return create;
-    }
-
-    private Integer toPositiveInt(BigDecimal value, String fieldName, Integer sourceRowNo) {
+    private Integer toPositiveInt(java.math.BigDecimal value, String fieldName, Integer sourceRowNo) {
         if (value == null) {
             throw ServiceExceptionUtil.invalidParamException("Excel 第 {} 行{} 不能为空", sourceRowNo, fieldName);
         }
@@ -387,30 +335,27 @@ public class BalloonProcessDeviceMappingImportServiceImpl implements BalloonProc
         return processName + "::" + machineryCode;
     }
 
+    private String buildMachineryProcessKey(Long processId, Long machineryId) {
+        return processId + "::" + machineryId;
+    }
+
     private record NormalizedSheet(List<NormalizedDeviceRow> deviceRows,
                                    Map<String, NormalizedManualRow> manualRows,
                                    Set<String> processNames,
-                                   Integer ignoredPlaceholderRowCount) {
+                                   Integer ignoredPlaceholderRowCount,
+                                   List<BalloonProcessDeviceMappingImportRespVO.IgnoredCapacityConflictPair> ignoredCapacityConflictPairs) {
     }
 
     private record NormalizedDeviceRow(Integer sourceRowNo,
                                        String machineryCode,
                                        String processName,
                                        String deviceName,
-                                       Integer deviceQuantity,
-                                       BigDecimal tenHalfHourDailyCapacity,
-                                       BigDecimal standardHourlyCapacity) {
+                                       Integer deviceQuantity) {
     }
 
     private record NormalizedManualRow(Integer sourceRowNo,
                                        String processName,
-                                       BigDecimal manualDailyCapacity,
-                                       BigDecimal singleStandardHourlyCapacity) {
-    }
-
-    private record MachineryUpsertResult(Map<String, MesDvMachineryDO> machineryByCode,
-                                         Integer createdCount,
-                                         Integer updatedCount) {
+                                       String manualDailyCapacity) {
     }
 
     private record WorkstationSyncResult(Map<Long, Long> workstationIdByProcessId,
@@ -418,42 +363,34 @@ public class BalloonProcessDeviceMappingImportServiceImpl implements BalloonProc
                                          Integer createdCount) {
     }
 
-    private static final class MachineryAggregate {
-        private final String code;
-        private final Set<String> deviceNames = new LinkedHashSet<>();
-        private final Set<String> processNames = new LinkedHashSet<>();
-        private final Set<BigDecimal> standardHourlyCapacities = new LinkedHashSet<>();
+    private static final class CapacityConflictAccumulator {
+        private final String processName;
+        private final String machineryCode;
+        private final List<Integer> sourceRowNos = new ArrayList<>();
+        private final Set<String> dailyCapacities = new LinkedHashSet<>();
 
-        private MachineryAggregate(String code) {
-            this.code = code;
+        private CapacityConflictAccumulator(String processName, String machineryCode) {
+            this.processName = processName;
+            this.machineryCode = machineryCode;
         }
 
-        private void add(NormalizedDeviceRow row) {
-            deviceNames.add(row.deviceName());
-            processNames.add(row.processName());
-            standardHourlyCapacities.add(row.standardHourlyCapacity());
-            if (deviceNames.size() > 1) {
-                throw ServiceExceptionUtil.invalidParamException(
-                        "设备编码 {} 对应了多个设备名称: {}", code, String.join(", ", deviceNames));
-            }
+        private CapacityConflictAccumulator add(Integer sourceRowNo, String dailyCapacity) {
+            sourceRowNos.add(sourceRowNo);
+            dailyCapacities.add(dailyCapacity);
+            return this;
         }
 
-        private String code() {
-            return code;
+        private boolean hasConflict() {
+            return dailyCapacities.size() > 1;
         }
 
-        private String deviceName() {
-            return deviceNames.iterator().next();
-        }
-
-        private String singleProcessName() {
-            return processNames.size() == 1 && standardHourlyCapacities.size() == 1
-                    ? processNames.iterator().next() : null;
-        }
-
-        private BigDecimal singleStandardHourlyCapacity() {
-            return processNames.size() == 1 && standardHourlyCapacities.size() == 1
-                    ? standardHourlyCapacities.iterator().next() : null;
+        private BalloonProcessDeviceMappingImportRespVO.IgnoredCapacityConflictPair toWarning() {
+            return BalloonProcessDeviceMappingImportRespVO.IgnoredCapacityConflictPair.builder()
+                    .processName(processName)
+                    .machineryCode(machineryCode)
+                    .sourceRowNos(sourceRowNos)
+                    .dailyCapacities(new ArrayList<>(dailyCapacities))
+                    .build();
         }
     }
 }
