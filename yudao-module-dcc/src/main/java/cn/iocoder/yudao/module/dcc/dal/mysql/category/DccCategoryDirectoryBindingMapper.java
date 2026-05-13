@@ -9,4 +9,9 @@ import org.apache.ibatis.annotations.Mapper;
  */
 @Mapper
 public interface DccCategoryDirectoryBindingMapper extends BaseMapperX<DccCategoryDirectoryBindingDO> {
+
+    default DccCategoryDirectoryBindingDO selectActiveByCategoryId(Long categoryId) {
+        return selectFirstOne(DccCategoryDirectoryBindingDO::getCategoryId, categoryId,
+                DccCategoryDirectoryBindingDO::getActive, Boolean.TRUE);
+    }
 }

@@ -1,0 +1,14 @@
+package cn.iocoder.yudao.module.dcc.controller.admin.file.vo;
+
+import cn.iocoder.yudao.framework.common.pojo.PageParam;
+import lombok.Data;
+import lombok.EqualsAndHashCode;
+
+@Data
+@EqualsAndHashCode(callSuper = true)
+public class DccControlledFilePageReqVO extends PageParam {
+
+    private Long categoryId;
+    private Long requesterId;
+    private String status;
+}
