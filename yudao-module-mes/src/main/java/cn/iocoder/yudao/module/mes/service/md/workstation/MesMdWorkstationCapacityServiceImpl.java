@@ -2,16 +2,17 @@ package cn.iocoder.yudao.module.mes.service.md.workstation;
 
 import cn.hutool.core.collection.CollUtil;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationMachineDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationWorkerDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workrecord.MesProWorkRecordDO;
-import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkRecordTypeEnum;
+import cn.iocoder.yudao.module.mes.service.dv.machinery.MesDvMachineryProcessService;
 import cn.iocoder.yudao.module.mes.service.dv.machinery.MesDvMachineryService;
 import cn.iocoder.yudao.module.mes.service.pro.workrecord.MesProWorkRecordService;
+import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 
-import jakarta.annotation.Resource;
 import java.math.BigDecimal;
 import java.util.Collection;
 import java.util.Collections;
@@ -30,6 +31,8 @@ public class MesMdWorkstationCapacityServiceImpl implements MesMdWorkstationCapa
     private MesMdWorkstationWorkerService workstationWorkerService;
     @Resource
     private MesMdWorkstationMachineService workstationMachineService;
+    @Resource
+    private MesDvMachineryProcessService machineryProcessService;
     @Resource
     private MesDvMachineryService machineryService;
     @Resource
@@ -61,6 +64,12 @@ public class MesMdWorkstationCapacityServiceImpl implements MesMdWorkstationCapa
                 .map(MesMdWorkstationMachineDO::getMachineryId)
                 .distinct()
                 .toList();
+        Map<String, MesDvMachineryProcessDO> machineryProcessMap = new java.util.LinkedHashMap<>();
+        for (MesDvMachineryProcessDO machineryProcess
+                : machineryProcessService.getMachineryProcessListByMachineryIds(machineryIds)) {
+            String key = buildMachineryProcessKey(machineryProcess.getMachineryId(), machineryProcess.getProcessId());
+            machineryProcessMap.merge(key, machineryProcess, this::pickProcessCapacityRow);
+        }
         Map<Long, MesDvMachineryDO> machineryMap = machineryService.getMachineryMap(machineryIds);
 
         return convertMap(workstations, MesMdWorkstationDO::getId, workstation -> {
@@ -72,7 +81,7 @@ public class MesMdWorkstationCapacityServiceImpl implements MesMdWorkstationCapa
 
             List<MesMdWorkstationMachineDO> machines = machineMap.getOrDefault(workstation.getId(), Collections.emptyList());
             BigDecimal machineryStandardHourlyCapacity = machines.stream()
-                    .map(machine -> calculateMachineryCapacity(machine, machineryMap))
+                    .map(machine -> calculateMachineryCapacity(workstation, machine, machineryMap, machineryProcessMap))
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
 
             BigDecimal todayCapacity;
@@ -95,12 +104,45 @@ public class MesMdWorkstationCapacityServiceImpl implements MesMdWorkstationCapa
         });
     }
 
-    private BigDecimal calculateMachineryCapacity(MesMdWorkstationMachineDO machineBinding,
-                                                  Map<Long, MesDvMachineryDO> machineryMap) {
+    private BigDecimal calculateMachineryCapacity(MesMdWorkstationDO workstation,
+                                                  MesMdWorkstationMachineDO machineBinding,
+                                                  Map<Long, MesDvMachineryDO> machineryMap,
+                                                  Map<String, MesDvMachineryProcessDO> machineryProcessMap) {
+        if (machineBinding.getQuantity() == null) {
+            return BigDecimal.ZERO;
+        }
+        MesDvMachineryProcessDO machineryProcess = machineryProcessMap.get(
+                buildMachineryProcessKey(machineBinding.getMachineryId(), workstation.getProcessId()));
+        if (machineryProcess != null && machineryProcess.getStandardHourlyCapacity() != null) {
+            return machineryProcess.getStandardHourlyCapacity()
+                    .multiply(BigDecimal.valueOf(machineBinding.getQuantity()));
+        }
         MesDvMachineryDO machinery = machineryMap.get(machineBinding.getMachineryId());
-        if (machinery == null || machinery.getStandardHourlyCapacity() == null || machineBinding.getQuantity() == null) {
+        if (machinery == null || machinery.getStandardHourlyCapacity() == null) {
             return BigDecimal.ZERO;
         }
         return machinery.getStandardHourlyCapacity().multiply(BigDecimal.valueOf(machineBinding.getQuantity()));
+    }
+
+    private MesDvMachineryProcessDO pickProcessCapacityRow(MesDvMachineryProcessDO existing,
+                                                           MesDvMachineryProcessDO current) {
+        if (existing == null) {
+            return current;
+        }
+        if (existing.getStandardHourlyCapacity() == null) {
+            return current;
+        }
+        if (current.getStandardHourlyCapacity() == null) {
+            return existing;
+        }
+        if (existing.getStandardHourlyCapacity().compareTo(current.getStandardHourlyCapacity()) == 0) {
+            return existing;
+        }
+        throw new IllegalStateException(String.format("设备工序产能存在冲突: machineryId=%s, processId=%s",
+                current.getMachineryId(), current.getProcessId()));
+    }
+
+    private String buildMachineryProcessKey(Long machineryId, Long processId) {
+        return machineryId + ":" + processId;
     }
 }

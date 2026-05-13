@@ -2,7 +2,6 @@ package cn.iocoder.yudao.module.mes.service.md.workstation;
 
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.md.workstation.vo.machine.MesMdWorkstationMachineSaveReqVO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationMachineDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMachineMapper;
 import cn.iocoder.yudao.module.mes.service.dv.machinery.MesDvMachineryService;
@@ -16,12 +15,11 @@ import java.util.Collections;
 import java.util.List;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.*;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.MD_WORKSTATION_MACHINE_EXISTS;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.MD_WORKSTATION_MACHINE_NOT_EXISTS;
 
 /**
  * MES 设备资源 Service 实现类
- *
- * @author 瑛泰源码
  */
 @Service
 @Validated
@@ -38,24 +36,20 @@ public class MesMdWorkstationMachineServiceImpl implements MesMdWorkstationMachi
 
     @Override
     public Long createWorkstationMachine(MesMdWorkstationMachineSaveReqVO createReqVO) {
-        // 校验数据
         validateWorkstationMachineSaveData(createReqVO);
 
-        // 插入
         MesMdWorkstationMachineDO machine = BeanUtils.toBean(createReqVO, MesMdWorkstationMachineDO.class);
         workstationMachineMapper.insert(machine);
         return machine.getId();
     }
 
     private void validateWorkstationMachineSaveData(MesMdWorkstationMachineSaveReqVO reqVO) {
-        // 校验设备是否存在
+        workstationService.validateWorkstationExists(reqVO.getWorkstationId());
         machineryService.validateMachineryExists(reqVO.getMachineryId());
-        // 校验该设备是否已分配到其他工作站（一台设备只能分配到一个工作站）
-        MesMdWorkstationMachineDO existing = workstationMachineMapper.selectByMachineryId(reqVO.getMachineryId());
+        MesMdWorkstationMachineDO existing = workstationMachineMapper
+                .selectByWorkstationIdAndMachineryId(reqVO.getWorkstationId(), reqVO.getMachineryId());
         if (existing != null) {
-            MesMdWorkstationDO workstation = workstationService.getWorkstation(existing.getWorkstationId());
-            throw exception(MD_WORKSTATION_MACHINE_EXISTS,
-                    workstation != null ? workstation.getName() : String.valueOf(existing.getWorkstationId()));
+            throw exception(MD_WORKSTATION_MACHINE_EXISTS, reqVO.getWorkstationId());
         }
     }
 
@@ -84,5 +78,4 @@ public class MesMdWorkstationMachineServiceImpl implements MesMdWorkstationMachi
     public void deleteWorkstationMachineByWorkstationId(Long workstationId) {
         workstationMachineMapper.deleteByWorkstationId(workstationId);
     }
-
 }
