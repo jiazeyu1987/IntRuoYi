@@ -10,7 +10,7 @@ import java.time.Duration;
 /**
  * MES 编码规则的 Redis DAO
  *
- * @author 芋道源码
+ * @author 瑛泰源码
  */
 @Repository
 public class MesMdAutoCodeRedisDAO {

@@ -12,7 +12,7 @@ import java.util.List;
 /**
  * IoT 设备分组 Mapper
  *
- * @author 芋道源码
+ * @author 瑛泰源码
  */
 @Mapper
 public interface IotDeviceGroupMapper extends BaseMapperX<IotDeviceGroupDO> {

@@ -29,7 +29,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * {@link MailLogServiceImpl} 的单元测试类
  *
- * @author 芋道源码
+ * @author 瑛泰源码
  */
 @Import(MailLogServiceImpl.class)
 public class MailLogServiceImplTest extends BaseDbUnitTest {

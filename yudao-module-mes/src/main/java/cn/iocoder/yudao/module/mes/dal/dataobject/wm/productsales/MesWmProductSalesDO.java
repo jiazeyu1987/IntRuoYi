@@ -15,7 +15,7 @@ import cn.iocoder.yudao.module.mes.enums.DictTypeConstants;
 /**
  * MES 销售出库单 DO
  *
- * @author 芋道源码
+ * @author 瑛泰源码
  */
 @TableName("mes_wm_product_sales")
 @KeySequence("mes_wm_product_sales_seq")

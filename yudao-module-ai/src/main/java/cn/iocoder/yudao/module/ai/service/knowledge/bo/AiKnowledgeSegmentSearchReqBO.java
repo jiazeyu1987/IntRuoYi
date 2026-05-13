@@ -9,7 +9,7 @@ import jakarta.validation.constraints.NotEmpty;
 /**
  * AI 知识库段落搜索 Request BO
  *
- * @author 芋道源码
+ * @author 瑛泰源码
  */
 @Data
 public class AiKnowledgeSegmentSearchReqBO {

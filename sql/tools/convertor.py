@@ -1,5 +1,5 @@
 # encoding=utf8
-"""芋道系统数据库迁移工具
+"""瑛泰系统数据库迁移工具
 
 Author: dhb52 (https://gitee.com/dhb52)
 
@@ -951,7 +951,7 @@ class OpengaussConvertor(KingbaseConvertor):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="芋道系统数据库转换工具")
+    parser = argparse.ArgumentParser(description="瑛泰系统数据库转换工具")
     parser.add_argument(
         "type",
         type=str,

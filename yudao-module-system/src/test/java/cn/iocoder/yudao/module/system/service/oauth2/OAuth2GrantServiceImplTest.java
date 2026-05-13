@@ -23,7 +23,7 @@ import static org.mockito.Mockito.when;
 /**
  * {@link OAuth2GrantServiceImpl} 的单元测试
  *
- * @author 芋道源码
+ * @author 瑛泰源码
  */
 public class OAuth2GrantServiceImplTest extends BaseMockitoUnitTest {
 

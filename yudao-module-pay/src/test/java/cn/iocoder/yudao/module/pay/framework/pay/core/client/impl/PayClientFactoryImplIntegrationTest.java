@@ -20,7 +20,7 @@ import java.io.FileNotFoundException;
 /**
  * {@link PayClientFactoryImpl} 的集成测试
  *
- * @author 芋道源码
+ * @author 瑛泰源码
  */
 @Disabled
 public class PayClientFactoryImplIntegrationTest {

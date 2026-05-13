@@ -9,7 +9,7 @@ import java.util.Arrays;
 /**
  * IoT 数据目的的类型枚举
  *
- * @author 芋道源码
+ * @author 瑛泰源码
  */
 @RequiredArgsConstructor
 @Getter

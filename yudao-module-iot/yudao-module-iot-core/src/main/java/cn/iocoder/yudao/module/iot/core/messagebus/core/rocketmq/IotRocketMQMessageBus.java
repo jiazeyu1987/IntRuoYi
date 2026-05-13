@@ -23,7 +23,7 @@ import java.util.List;
 /**
  * 基于 RocketMQ 的 {@link IotMessageBus} 实现类
  *
- * @author 芋道源码
+ * @author 瑛泰源码
  */
 @RequiredArgsConstructor
 @Slf4j

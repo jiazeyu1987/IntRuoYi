@@ -6,7 +6,7 @@ import lombok.Getter;
 /**
  * 任务日志的状态枚举
  *
- * @author 芋道源码
+ * @author 瑛泰源码
  */
 @Getter
 @AllArgsConstructor

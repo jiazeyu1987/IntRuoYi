@@ -15,7 +15,7 @@ import java.io.IOException;
 /**
  * 文件类型 Utils
  *
- * @author 芋道源码
+ * @author 瑛泰源码
  */
 @Slf4j
 public class FileTypeUtils {

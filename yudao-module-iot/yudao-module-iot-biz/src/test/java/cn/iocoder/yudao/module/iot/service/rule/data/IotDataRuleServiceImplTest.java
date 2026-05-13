@@ -31,7 +31,7 @@ import static org.mockito.Mockito.when;
 /**
  * {@link IotDataRuleServiceImpl} 的单元测试类
  *
- * @author 芋道源码
+ * @author 瑛泰源码
  */
 @Import(IotDataRuleServiceImpl.class)
 class IotDataRuleServiceImplTest extends BaseDbUnitTest {

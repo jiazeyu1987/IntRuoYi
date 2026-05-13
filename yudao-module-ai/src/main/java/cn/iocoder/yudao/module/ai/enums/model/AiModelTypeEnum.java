@@ -9,7 +9,7 @@ import java.util.Arrays;
 /**
  * AI 模型类型的枚举
  *
- * @author 芋道源码
+ * @author 瑛泰源码
  */
 @Getter
 @RequiredArgsConstructor

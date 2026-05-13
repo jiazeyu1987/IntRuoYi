@@ -5,7 +5,7 @@ package cn.iocoder.yudao.module.iot.core.messagebus.core;
  *
  * 用于处理从消息总线接收到的消息
  *
- * @author 芋道源码
+ * @author 瑛泰源码
  */
 public interface IotMessageSubscriber<T> {
 

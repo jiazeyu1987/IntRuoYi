@@ -22,7 +22,7 @@ import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.
 /**
  * 签到记录 Convert
  *
- * @author 芋道源码
+ * @author 瑛泰源码
  */
 @Mapper
 public interface MemberSignInRecordConvert {

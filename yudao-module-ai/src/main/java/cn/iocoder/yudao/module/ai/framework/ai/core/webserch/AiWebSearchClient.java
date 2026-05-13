@@ -3,7 +3,7 @@ package cn.iocoder.yudao.module.ai.framework.ai.core.webserch;
 /**
  * 网络搜索客户端接口
  *
- * @author 芋道源码
+ * @author 瑛泰源码
  */
 public interface AiWebSearchClient {
 

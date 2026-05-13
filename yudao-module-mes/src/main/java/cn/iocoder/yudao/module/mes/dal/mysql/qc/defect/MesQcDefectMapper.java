@@ -12,7 +12,7 @@ import java.util.List;
 /**
  * MES 缺陷类型 Mapper
  *
- * @author 芋道源码
+ * @author 瑛泰源码
  */
 @Mapper
 public interface MesQcDefectMapper extends BaseMapperX<MesQcDefectDO> {

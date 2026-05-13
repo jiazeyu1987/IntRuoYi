@@ -10,7 +10,7 @@ import java.util.List;
 /**
  * MES 工艺路线产品 BOM Mapper
  *
- * @author 芋道源码
+ * @author 瑛泰源码
  */
 @Mapper
 public interface MesProRouteProductBomMapper extends BaseMapperX<MesProRouteProductBomDO> {

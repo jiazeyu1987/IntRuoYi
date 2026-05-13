@@ -10,7 +10,7 @@ import java.math.BigDecimal;
 /**
  * 管理后台 - MES 销售退货相关
  *
- * @author 芋道源码
+ * @author 瑛泰源码
  */
 @Schema(description = "管理后台 - MES 销售退货明细新增/修改 Request VO")
 @Data

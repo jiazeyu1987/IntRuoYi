@@ -7,7 +7,7 @@ import jakarta.validation.Valid;
 /**
  * 合同配置 Service 接口
  *
- * @author 芋道源码
+ * @author 瑛泰源码
  */
 public interface CrmContractConfigService {
 

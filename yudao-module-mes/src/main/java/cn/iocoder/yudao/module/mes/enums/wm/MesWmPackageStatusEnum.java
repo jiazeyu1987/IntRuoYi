@@ -10,7 +10,7 @@ import java.util.Arrays;
 /**
  * MES 装箱单状态枚举
  *
- * @author 芋道源码
+ * @author 瑛泰源码
  */
 @Getter
 @AllArgsConstructor

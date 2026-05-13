@@ -33,7 +33,7 @@ import static cn.iocoder.yudao.module.iot.gateway.enums.ErrorCodeConstants.DEVIC
 /**
  * WebSocket 上行消息处理器
  *
- * @author 芋道源码
+ * @author 瑛泰源码
  */
 @Slf4j
 public class IotWebSocketUpstreamHandler implements Handler<ServerWebSocket> {

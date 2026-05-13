@@ -10,7 +10,7 @@ import jakarta.validation.Valid;
 /**
  * MES 设备点检记录 Service 接口
  *
- * @author 芋道源码
+ * @author 瑛泰源码
  */
 public interface MesDvCheckRecordService {
 

@@ -26,7 +26,7 @@ import static org.mockito.Mockito.when;
 /**
  * {@link TradePriceServiceImpl} 的单元测试
  *
- * @author 芋道源码
+ * @author 瑛泰源码
  */
 public class TradePriceServiceImplTest extends BaseMockitoUnitTest {
 
