@@ -5,20 +5,31 @@ import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import com.fasterxml.jackson.databind.JsonNode;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.*;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestTemplate;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+import java.net.URLEncoder;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
-import static cn.iocoder.yudao.module.erp.enums.ErrorCodeConstants.*;
+import static cn.iocoder.yudao.module.erp.enums.ErrorCodeConstants.KINGDEE_PURCHASE_ORDER_REQUEST_FAIL;
+import static cn.iocoder.yudao.module.erp.enums.ErrorCodeConstants.KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID;
 
 @Component
 @RequiredArgsConstructor
@@ -28,6 +39,8 @@ public class ErpKingdeePurchaseOrderClientImpl implements ErpKingdeePurchaseOrde
             "Kingdee.BOS.WebApi.ServicesStub.AuthService.ValidateUser.common.kdsvc";
     private static final String QUERY_SERVICE =
             "Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc";
+    private static final String VIEW_SERVICE =
+            "Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.View.common.kdsvc";
     private static final String FIELD_KEYS = String.join(",",
             "FID",
             "FBillNo",
@@ -70,16 +83,34 @@ public class ErpKingdeePurchaseOrderClientImpl implements ErpKingdeePurchaseOrde
         return rowsToOrders(queryResponse);
     }
 
+    @Override
+    public Map<String, ErpKingdeeMaterialDetail> fetchMaterialDetails(ErpKingdeeProperties properties,
+                                                                      Collection<String> materialNumbers) {
+        properties.validatePurchaseOrderSyncConfig();
+        if (CollUtil.isEmpty(materialNumbers)) {
+            return Map.of();
+        }
+        String cookieHeader = login(properties);
+        Map<String, ErpKingdeeMaterialDetail> details = new LinkedHashMap<>();
+        for (String materialNumber : materialNumbers) {
+            if (StrUtil.isBlank(materialNumber)) {
+                continue;
+            }
+            details.put(materialNumber, fetchMaterialDetail(properties, cookieHeader, materialNumber));
+        }
+        return details;
+    }
+
     private String login(ErpKingdeeProperties properties) {
-        MultiValueMap<String, String> body = new LinkedMultiValueMap<>();
-        body.add("acctID", properties.getAcctId());
-        body.add("username", properties.getUsername());
-        body.add("password", properties.getPassword());
-        body.add("lcid", String.valueOf(properties.getLcid()));
+        Map<String, String> form = new LinkedHashMap<>();
+        form.put("acctID", properties.getAcctId());
+        form.put("username", properties.getUsername());
+        form.put("password", properties.getPassword());
+        form.put("lcid", String.valueOf(properties.getLcid()));
 
         ResponseEntity<String> response = restTemplate.postForEntity(
                 buildServiceUrl(properties.getBaseUrl(), AUTH_SERVICE),
-                new HttpEntity<>(body, buildFormHeaders(null)),
+                new HttpEntity<>(toFormUrlEncodedBody(form), buildFormHeaders(null)),
                 String.class);
         JsonNode responseJson = parseJson(response.getBody(), "ValidateUser response");
         if (!isLoginSuccess(responseJson)) {
@@ -114,6 +145,31 @@ public class ErpKingdeePurchaseOrderClientImpl implements ErpKingdeePurchaseOrde
                     errors.isMissingNode() || errors.isNull() ? status.toString() : errors.toString());
         }
         return responseJson;
+    }
+
+    private ErpKingdeeMaterialDetail fetchMaterialDetail(ErpKingdeeProperties properties,
+                                                         String cookieHeader,
+                                                         String materialNumber) {
+        MultiValueMap<String, String> body = new LinkedMultiValueMap<>();
+        body.add("formid", "BD_MATERIAL");
+        body.add("data", JsonUtils.toJsonString(Map.of("Number", materialNumber)));
+        ResponseEntity<String> response = restTemplate.postForEntity(
+                buildServiceUrl(properties.getBaseUrl(), VIEW_SERVICE),
+                new HttpEntity<>(body, buildFormHeaders(cookieHeader)),
+                String.class);
+        JsonNode responseJson = parseJson(response.getBody(), "BD_MATERIAL view response");
+        JsonNode result = responseJson.path("Result");
+        JsonNode status = result.path("ResponseStatus");
+        if (!status.path("IsSuccess").asBoolean(false)) {
+            JsonNode errors = status.path("Errors");
+            throw exception(KINGDEE_PURCHASE_ORDER_REQUEST_FAIL,
+                    errors.isMissingNode() || errors.isNull() ? status.toString() : errors.toString());
+        }
+        JsonNode material = result.path("Result");
+        if (!material.isObject()) {
+            throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "BD_MATERIAL view result is not an object");
+        }
+        return parseMaterialDetail(material, materialNumber);
     }
 
     private Map<String, Object> buildPurchaseOrderQuery(ErpKingdeeProperties properties) {
@@ -171,9 +227,25 @@ public class ErpKingdeePurchaseOrderClientImpl implements ErpKingdeePurchaseOrde
         return line;
     }
 
+    private ErpKingdeeMaterialDetail parseMaterialDetail(JsonNode material, String materialNumber) {
+        JsonNode materialBase = firstArrayObject(material.path("MaterialBase"), "MaterialBase", materialNumber);
+        JsonNode purchaseInfo = firstArrayObject(material.path("MaterialPurchase"), "MaterialPurchase", materialNumber);
+        JsonNode category = materialBase.path("CategoryID");
+        JsonNode purchaseUnit = purchaseInfo.path("PurchaseUnitID");
+
+        ErpKingdeeMaterialDetail detail = new ErpKingdeeMaterialDetail();
+        detail.setMaterialNumber(requiredObjectText(material, "Number", "BD_MATERIAL.Number", materialNumber));
+        detail.setMaterialName(requiredLocalizedText(material.path("Name"), "BD_MATERIAL.Name", materialNumber));
+        detail.setSpecification(optionalLocalizedText(material.path("Specification")));
+        detail.setCategoryCode(requiredObjectText(category, "Number", "BD_MATERIAL.CategoryID.Number", materialNumber));
+        detail.setCategoryName(requiredLocalizedText(category.path("Name"), "BD_MATERIAL.CategoryID.Name", materialNumber));
+        detail.setUnitName(requiredLocalizedText(purchaseUnit.path("Name"), "BD_MATERIAL.PurchaseUnitID.Name", materialNumber));
+        return detail;
+    }
+
     private HttpHeaders buildFormHeaders(String cookieHeader) {
         HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.APPLICATION_FORM_URLENCODED);
+        headers.setContentType(MediaType.parseMediaType("application/x-www-form-urlencoded;charset=UTF-8"));
         if (StrUtil.isNotBlank(cookieHeader)) {
             headers.set(HttpHeaders.COOKIE, cookieHeader);
         }
@@ -181,7 +253,11 @@ public class ErpKingdeePurchaseOrderClientImpl implements ErpKingdeePurchaseOrde
     }
 
     private String buildServiceUrl(String baseUrl, String serviceName) {
-        return StrUtil.removeSuffix(baseUrl.trim(), "/") + "/" + serviceName;
+        String normalizedBaseUrl = StrUtil.removeSuffix(baseUrl.trim(), "/");
+        if (!StrUtil.endWithIgnoreCase(normalizedBaseUrl, "/K3Cloud")) {
+            normalizedBaseUrl += "/K3Cloud";
+        }
+        return normalizedBaseUrl + "/" + serviceName;
     }
 
     private JsonNode parseJson(String body, String label) {
@@ -195,6 +271,59 @@ public class ErpKingdeePurchaseOrderClientImpl implements ErpKingdeePurchaseOrde
     private boolean isLoginSuccess(JsonNode responseJson) {
         return responseJson.path("LoginResultType").asInt() == 1
                 || responseJson.path("IsSuccessByAPI").asBoolean(false);
+    }
+
+    private JsonNode firstArrayObject(JsonNode node, String fieldName, String materialNumber) {
+        if (!node.isArray() || node.isEmpty() || !node.get(0).isObject()) {
+            throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID,
+                    fieldName + " is missing for material " + materialNumber);
+        }
+        return node.get(0);
+    }
+
+    private String requiredObjectText(JsonNode node, String propertyName, String fieldName, String materialNumber) {
+        if (!node.isObject()) {
+            throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID,
+                    fieldName + " is missing for material " + materialNumber);
+        }
+        String text = StrUtil.trim(node.path(propertyName).asText(null));
+        if (StrUtil.isBlank(text)) {
+            throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID,
+                    fieldName + " is blank for material " + materialNumber);
+        }
+        return text;
+    }
+
+    private String requiredLocalizedText(JsonNode node, String fieldName, String materialNumber) {
+        String text = optionalLocalizedText(node);
+        if (StrUtil.isBlank(text)) {
+            throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID,
+                    fieldName + " is blank for material " + materialNumber);
+        }
+        return text;
+    }
+
+    private String optionalLocalizedText(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return null;
+        }
+        if (node.isTextual()) {
+            return StrUtil.trim(node.asText());
+        }
+        if (node.isArray()) {
+            for (JsonNode item : node) {
+                if (!item.isObject()) {
+                    continue;
+                }
+                String value = StrUtil.emptyToNull(firstNonBlank(
+                        StrUtil.trim(item.path("Value").asText(null)),
+                        StrUtil.trim(item.path("Name").asText(null))));
+                if (value != null) {
+                    return value;
+                }
+            }
+        }
+        return null;
     }
 
     private String requiredText(JsonNode row, int index, String fieldName) {
@@ -241,7 +370,17 @@ public class ErpKingdeePurchaseOrderClientImpl implements ErpKingdeePurchaseOrde
                 return value;
             }
         }
-        return "Kingdee K3Cloud request failed";
+        return null;
+    }
+
+    private String toFormUrlEncodedBody(Map<String, String> form) {
+        return form.entrySet().stream()
+                .map(entry -> encodeFormItem(entry.getKey()) + "=" + encodeFormItem(entry.getValue()))
+                .collect(Collectors.joining("&"));
+    }
+
+    private String encodeFormItem(String value) {
+        return URLEncoder.encode(StrUtil.nullToEmpty(value), StandardCharsets.UTF_8);
     }
 
 }
