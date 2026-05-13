@@ -23,7 +23,7 @@ Rename the DCC standard backend menu labels from temporary English names to stab
 - [x] M3: BDD scenario and RED evidence captured for temporary non-Chinese DCC labels.
 - [x] M4: SQL seed labels updated to Chinese names.
 - [x] M5: Runtime menu labels updated through backend APIs and verified via `get-permission-info`.
-- [ ] M6: Task-only backend changes committed after verification passes.
+- [x] M6: Task-only backend changes committed after verification passes.
 
 ## Expected Verification
 
@@ -32,4 +32,4 @@ Rename the DCC standard backend menu labels from temporary English names to stab
 
 ## Current Status
 
-In progress. SQL seed and runtime menu labels are updated; backend commit remains pending.
+Completed. SQL seed, runtime menu labels, and task-only backend commit are complete.

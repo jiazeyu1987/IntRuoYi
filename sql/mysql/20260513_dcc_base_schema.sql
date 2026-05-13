@@ -239,67 +239,67 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_access_log` (
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 6800, '文控中心', '', 1, 70, 0, '/dcc', 'ep:files', '', 'DccRoot', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
+SELECT 6800, 'DCC文控中心', '', 1, 70, 0, '/dcc', 'ep:files', '', 'DccRoot', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 6800 OR `path` = '/dcc');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 6801, '文控目录管理', 'dcc:controlled-file:directory:manage', 2, 1, 6800, 'controlled-file/directories', 'ep:folder', 'dcc/controlled-file/directories/index', 'DccControlledFileDirectories', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
+SELECT 6801, 'DCC目录管理', 'dcc:controlled-file:directory:manage', 2, 1, 6800, 'controlled-file/directories', 'ep:folder', 'dcc/controlled-file/directories/index', 'DccControlledFileDirectories', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'dcc:controlled-file:directory:manage');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 6802, '文控访问规则', 'dcc:controlled-file:access-rule:manage', 2, 2, 6800, 'controlled-file/access-rules', 'ep:lock', 'dcc/controlled-file/access-rules/index', 'DccControlledFileAccessRules', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
+SELECT 6802, 'DCC访问规则', 'dcc:controlled-file:access-rule:manage', 2, 2, 6800, 'controlled-file/access-rules', 'ep:lock', 'dcc/controlled-file/access-rules/index', 'DccControlledFileAccessRules', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'dcc:controlled-file:access-rule:manage');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 6803, '文控文件类别', 'dcc:controlled-file:category:manage', 2, 3, 6800, 'controlled-file/categories', 'ep:collection-tag', 'dcc/controlled-file/categories/index', 'DccControlledFileCategories', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
+SELECT 6803, 'DCC文件类别', 'dcc:controlled-file:category:manage', 2, 3, 6800, 'controlled-file/categories', 'ep:collection-tag', 'dcc/controlled-file/categories/index', 'DccControlledFileCategories', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'dcc:controlled-file:category:manage');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 6804, '文控岗位分配', 'dcc:controlled-file:position:manage', 2, 4, 6800, 'controlled-file/positions', 'ep:user', 'dcc/controlled-file/positions/index', 'DccControlledFilePositions', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
+SELECT 6804, 'DCC岗位分配', 'dcc:controlled-file:position:manage', 2, 4, 6800, 'controlled-file/positions', 'ep:user', 'dcc/controlled-file/positions/index', 'DccControlledFilePositions', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'dcc:controlled-file:position:manage');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 6805, '文控审批路线', 'dcc:controlled-file:route:manage', 2, 5, 6800, 'controlled-file/routes', 'ep:share', 'dcc/controlled-file/routes/index', 'DccControlledFileRoutes', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
+SELECT 6805, 'DCC审批路线', 'dcc:controlled-file:route:manage', 2, 5, 6800, 'controlled-file/routes', 'ep:share', 'dcc/controlled-file/routes/index', 'DccControlledFileRoutes', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'dcc:controlled-file:route:manage');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 6806, '文控受控上传', 'dcc:controlled-file:submit', 2, 6, 6800, 'controlled-file/upload', 'ep:upload', 'dcc/controlled-file/upload/index', 'DccControlledFileUpload', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
+SELECT 6806, 'DCC受控上传', 'dcc:controlled-file:submit', 2, 6, 6800, 'controlled-file/upload', 'ep:upload', 'dcc/controlled-file/upload/index', 'DccControlledFileUpload', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'dcc:controlled-file:submit');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 6807, '文控受控浏览', 'dcc:controlled-file:query', 2, 7, 6800, 'controlled-file/browser', 'ep:document', 'dcc/controlled-file/browser/index', 'DccControlledFileBrowser', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
+SELECT 6807, 'DCC受控浏览', 'dcc:controlled-file:query', 2, 7, 6800, 'controlled-file/browser', 'ep:document', 'dcc/controlled-file/browser/index', 'DccControlledFileBrowser', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'dcc:controlled-file:query' AND `path` = 'controlled-file/browser');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 6810, '文控受控预览', 'dcc:controlled-file:preview', 3, 1, 6807, '', '', '', '', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
+SELECT 6810, 'DCC受控预览', 'dcc:controlled-file:preview', 3, 1, 6807, '', '', '', '', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'dcc:controlled-file:preview');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 6811, '文控受控下载', 'dcc:controlled-file:download', 3, 2, 6807, '', '', '', '', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
+SELECT 6811, 'DCC受控下载', 'dcc:controlled-file:download', 3, 2, 6807, '', '', '', '', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'dcc:controlled-file:download');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 6812, '文控盖章重试', 'dcc:controlled-file:stamp:retry', 3, 3, 6807, '', '', '', '', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
+SELECT 6812, 'DCC盖章重试', 'dcc:controlled-file:stamp:retry', 3, 3, 6807, '', '', '', '', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'dcc:controlled-file:stamp:retry');
  
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 6813, '文控我的文件', 'dcc:controlled-file:query', 2, 8, 6800, 'controlled-file/mine', 'ep:files', 'dcc/controlled-file/mine/index', 'DccControlledFileMine', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
+SELECT 6813, 'DCC我的文件', 'dcc:controlled-file:query', 2, 8, 6800, 'controlled-file/mine', 'ep:files', 'dcc/controlled-file/mine/index', 'DccControlledFileMine', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `path` = 'controlled-file/mine');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 6814, '文控审批任务', 'dcc:controlled-file:query', 2, 9, 6800, 'controlled-file/approval-tasks', 'ep:checked', 'dcc/controlled-file/approval-tasks/index', 'DccControlledFileApprovalTasks', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
+SELECT 6814, 'DCC审批任务', 'dcc:controlled-file:query', 2, 9, 6800, 'controlled-file/approval-tasks', 'ep:checked', 'dcc/controlled-file/approval-tasks/index', 'DccControlledFileApprovalTasks', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `path` = 'controlled-file/approval-tasks');
 
 
