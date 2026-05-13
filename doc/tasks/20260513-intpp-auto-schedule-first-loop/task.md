@@ -33,4 +33,4 @@ Implement the first closed loop of IntPP auto scheduling in IntRuoyi MES backend
 
 ## Current Status
 
-Implemented and verified on `feature/auto-schedule-first-loop`. Backend compile and targeted auto-schedule tests pass in `D:\wt\intsched-be`. Commit is still pending.
+Implemented and verified on `feature/auto-schedule-first-loop`. Backend compile, targeted tests, local SQL patch application, and real preview/apply runtime verification all pass in `D:\wt\intsched-be`. Commit is still pending only for follow-up evidence updates.

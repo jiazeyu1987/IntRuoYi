@@ -19,3 +19,4 @@ BDD: Expose route-based task dependencies -> Given the selected work orders refe
 - GREEN: `mvn -pl yudao-server -am -DskipTests compile` -> PASS, root reactor now includes `yudao-module-mes` and `yudao-server` compiles with the MES dependency enabled.
 - GREEN: local MySQL patch applied to container `int-ruoyi-mysql` using `sql\mysql\mes-auto-schedule-first-loop.sql`, and the first-loop tables plus `mes_md_workstation.production_line_id` now exist.
 - GREEN: `D:\wt\intsched-be\yudao-server\target\yudao-server.jar` started successfully on `http://localhost:48080`, and the auto-schedule endpoints respond from the updated backend.
+- GREEN: real local seeded MES data completed the full path: `POST /admin-api/mes/pro/auto-schedule/preview` -> 200 and `POST /admin-api/mes/pro/auto-schedule/apply` -> 200, then `mes_pro_task` contained one generated AUTO task for work order `900080` and `mes_pro_work_order.quantity_scheduled` became `1.00`.
