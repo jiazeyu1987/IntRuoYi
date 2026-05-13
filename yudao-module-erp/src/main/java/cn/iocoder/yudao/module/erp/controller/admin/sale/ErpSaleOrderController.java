@@ -9,6 +9,7 @@ import cn.iocoder.yudao.framework.common.util.collection.MapUtils;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.excel.core.util.ExcelUtils;
 import cn.iocoder.yudao.module.erp.controller.admin.product.vo.product.ErpProductRespVO;
+import cn.iocoder.yudao.module.erp.controller.admin.sale.vo.order.ErpKingdeeSaleOrderSyncRespVO;
 import cn.iocoder.yudao.module.erp.controller.admin.sale.vo.order.ErpSaleOrderPageReqVO;
 import cn.iocoder.yudao.module.erp.controller.admin.sale.vo.order.ErpSaleOrderRespVO;
 import cn.iocoder.yudao.module.erp.controller.admin.sale.vo.order.ErpSaleOrderSaveReqVO;
@@ -18,6 +19,8 @@ import cn.iocoder.yudao.module.erp.dal.dataobject.sale.ErpSaleOrderItemDO;
 import cn.iocoder.yudao.module.erp.service.product.ErpProductService;
 import cn.iocoder.yudao.module.erp.service.sale.ErpCustomerService;
 import cn.iocoder.yudao.module.erp.service.sale.ErpSaleOrderService;
+import cn.iocoder.yudao.module.erp.service.sale.sync.ErpKingdeeSaleOrderSyncResult;
+import cn.iocoder.yudao.module.erp.service.sale.sync.ErpKingdeeSaleOrderSyncService;
 import cn.iocoder.yudao.module.erp.service.stock.ErpStockService;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
@@ -58,12 +61,22 @@ public class ErpSaleOrderController {
 
     @Resource
     private AdminUserApi adminUserApi;
+    @Resource
+    private ErpKingdeeSaleOrderSyncService kingdeeSaleOrderSyncService;
 
     @PostMapping("/create")
     @Operation(summary = "创建销售订单")
     @PreAuthorize("@ss.hasPermission('erp:sale-out:create')")
     public CommonResult<Long> createSaleOrder(@Valid @RequestBody ErpSaleOrderSaveReqVO createReqVO) {
         return success(saleOrderService.createSaleOrder(createReqVO));
+    }
+
+    @PostMapping("/sync-kingdee")
+    @Operation(summary = "从 Kingdee K3Cloud 同步销售订单")
+    @PreAuthorize("@ss.hasPermission('erp:sale-order:create')")
+    public CommonResult<ErpKingdeeSaleOrderSyncRespVO> syncKingdeeSaleOrders() {
+        ErpKingdeeSaleOrderSyncResult result = kingdeeSaleOrderSyncService.syncSaleOrders();
+        return success(BeanUtils.toBean(result, ErpKingdeeSaleOrderSyncRespVO.class));
     }
 
     @PutMapping("/update")

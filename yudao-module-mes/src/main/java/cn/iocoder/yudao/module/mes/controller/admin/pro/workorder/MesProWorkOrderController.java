@@ -9,6 +9,7 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.collection.MapUtils;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.excel.core.util.ExcelUtils;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesKingdeeProductionOrderSyncRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderSaveReqVO;
@@ -22,6 +23,8 @@ import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
 import cn.iocoder.yudao.module.mes.service.md.unitmeasure.MesMdUnitMeasureService;
 import cn.iocoder.yudao.module.mes.service.md.vendor.MesMdVendorService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
+import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeProductionOrderSyncResult;
+import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeProductionOrderSyncService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -55,6 +58,8 @@ public class MesProWorkOrderController {
     private MesMdVendorService vendorService;
     @Resource
     private MesMdUnitMeasureService unitMeasureService;
+    @Resource
+    private MesKingdeeProductionOrderSyncService kingdeeProductionOrderSyncService;
 
     @PostMapping("/create")
     @Operation(summary = "创建生产工单")
@@ -140,6 +145,14 @@ public class MesProWorkOrderController {
     }
 
     // ==================== 拼接 VO ====================
+
+    @PostMapping("/sync-kingdee")
+    @Operation(summary = "从 Kingdee K3Cloud 同步生产工单")
+    @PreAuthorize("@ss.hasPermission('mes:pro-work-order:create')")
+    public CommonResult<MesKingdeeProductionOrderSyncRespVO> syncKingdeeWorkOrders() {
+        MesKingdeeProductionOrderSyncResult result = kingdeeProductionOrderSyncService.syncWorkOrders();
+        return success(BeanUtils.toBean(result, MesKingdeeProductionOrderSyncRespVO.class));
+    }
 
     private List<MesProWorkOrderRespVO> buildWorkOrderRespVOList(List<MesProWorkOrderDO> list) {
         if (CollUtil.isEmpty(list)) {

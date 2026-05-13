@@ -1,0 +1,26 @@
+package cn.iocoder.yudao.module.mes.service.pro.workorder.sync;
+
+import lombok.Data;
+
+import java.util.ArrayList;
+import java.util.List;
+
+@Data
+public class MesKingdeeProductionOrderSyncResult {
+
+    private int createdCount;
+    private int skippedCount;
+    private List<Long> createdWorkOrderIds = new ArrayList<>();
+    private List<String> skippedSourceKeys = new ArrayList<>();
+
+    public void addCreated(Long workOrderId) {
+        createdCount++;
+        createdWorkOrderIds.add(workOrderId);
+    }
+
+    public void addSkipped(String sourceKey) {
+        skippedCount++;
+        skippedSourceKeys.add(sourceKey);
+    }
+
+}

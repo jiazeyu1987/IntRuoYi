@@ -242,10 +242,15 @@ yudao:
       username: ${PRODUCTION_PLAN_ERP_K3CLOUD_USERNAME:}
       password: ${PRODUCTION_PLAN_ERP_K3CLOUD_PASSWORD:}
       lcid: ${PRODUCTION_PLAN_ERP_K3CLOUD_LCID:2052}
+      production-order:
+        query-limit: ${PRODUCTION_PLAN_ERP_K3CLOUD_ORDERS_LIMIT:1000}
       purchase-order:
         purchase-org-number: ${PRODUCTION_PLAN_ERP_K3CLOUD_PURCHASE_ORDERS_ORG_NO:}
         query-days: ${PRODUCTION_PLAN_ERP_K3CLOUD_PURCHASE_ORDERS_DAYS:365}
         query-limit: ${PRODUCTION_PLAN_ERP_K3CLOUD_PURCHASE_ORDERS_LIMIT:1000}
+      sale-order:
+        query-days: ${PRODUCTION_PLAN_ERP_K3CLOUD_PURCHASE_ORDERS_DAYS:365}
+        query-limit: ${PRODUCTION_PLAN_ERP_K3CLOUD_ORDERS_LIMIT:1000}
   pay:
     order-notify-url: https://yutou.mynatapp.cc/admin-api/pay/notify/order # 支付渠道的【支付】回调地址
     refund-notify-url: https://yutou.mynatapp.cc/admin-api/pay/notify/refund # 支付渠道的【退款】回调地址

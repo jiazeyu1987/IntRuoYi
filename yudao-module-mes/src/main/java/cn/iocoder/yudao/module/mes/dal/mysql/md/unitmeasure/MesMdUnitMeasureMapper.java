@@ -29,6 +29,10 @@ public interface MesMdUnitMeasureMapper extends BaseMapperX<MesMdUnitMeasureDO> 
         return selectOne(MesMdUnitMeasureDO::getCode, code);
     }
 
+    default MesMdUnitMeasureDO selectByName(String name) {
+        return selectOne(MesMdUnitMeasureDO::getName, name);
+    }
+
     default List<MesMdUnitMeasureDO> selectListByStatus(Integer status) {
         return selectList(MesMdUnitMeasureDO::getStatus, status);
     }
