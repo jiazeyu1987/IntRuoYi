@@ -21,3 +21,5 @@ DELETE FROM "mes_wm_material_stock";
 DELETE FROM "mes_pro_task";
 DELETE FROM "mes_pro_route_process";
 DELETE FROM "mes_qc_indicator_result";
+DELETE FROM "mes_pro_batch_record_template";
+DELETE FROM "mes_pro_batch_record_import";

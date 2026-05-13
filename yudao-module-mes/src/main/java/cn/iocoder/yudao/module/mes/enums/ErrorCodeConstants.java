@@ -708,4 +708,16 @@ public interface ErrorCodeConstants {
     ErrorCode WM_PACKAGE_HAS_CHILDREN = new ErrorCode(1_040_740_008, "存在子箱，不允许删除");
     ErrorCode WM_PACKAGE_LINE_NOT_EXISTS = new ErrorCode(1_040_740_100, "装箱明细不存在");
 
+    // ========== MES 生产管理-批处理模板（1-040-750-000）==========
+    ErrorCode PRO_BATCH_RECORD_IMPORT_NOT_EXISTS = new ErrorCode(1_040_750_000, "批处理导入记录不存在");
+    ErrorCode PRO_BATCH_RECORD_IMPORT_FILE_REQUIRED = new ErrorCode(1_040_750_001, "批处理文件不能为空");
+    ErrorCode PRO_BATCH_RECORD_IMPORT_FILE_EXTENSION_INVALID = new ErrorCode(1_040_750_002, "仅支持 doc 或 docx 批处理文件");
+    ErrorCode PRO_BATCH_RECORD_IMPORT_PARSE_FAILED = new ErrorCode(1_040_750_003, "批处理文件解析失败");
+    ErrorCode PRO_BATCH_RECORD_IMPORT_PARSE_TIMEOUT = new ErrorCode(1_040_750_004, "批处理文件解析超时");
+    ErrorCode PRO_BATCH_RECORD_IMPORT_STATUS_INVALID = new ErrorCode(1_040_750_005, "批处理导入状态不允许当前操作");
+    ErrorCode PRO_BATCH_RECORD_IMPORT_CANDIDATE_EMPTY = new ErrorCode(1_040_750_006, "批处理文件未解析出任何模板候选项");
+    ErrorCode PRO_BATCH_RECORD_IMPORT_COMMIT_EMPTY = new ErrorCode(1_040_750_007, "至少需要选择一个批处理模板");
+    ErrorCode PRO_BATCH_RECORD_IMPORT_TABLE_NOT_EXISTS = new ErrorCode(1_040_750_008, "指定的来源表格不存在");
+    ErrorCode PRO_BATCH_RECORD_TEMPLATE_NOT_EXISTS = new ErrorCode(1_040_750_100, "批处理模板不存在");
+    ErrorCode PRO_BATCH_RECORD_TEMPLATE_CODE_DUPLICATE = new ErrorCode(1_040_750_101, "批处理模板编码已存在");
 }
