@@ -5124,4 +5124,41 @@ INSERT INTO `system_menu` (`id`, `name`, `permission`, `type`, `sort`, `parent_i
 INSERT INTO `system_menu` (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`) VALUES (900013, '电子批记录模板删除', 'mes:pro-batch-record-template:delete', 3, 3, 900010, '', '', '', '', 0, b'1', b'1', b'1', '1', '2026-05-13 00:00:00', '1', '2026-05-13 00:00:00', b'0');
 COMMIT;
 
+-- ----------------------------
+-- Records of system_menu
+-- ----------------------------
+BEGIN;
+INSERT INTO `system_menu` (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`) VALUES (900014, '电子批记录执行查询', 'mes:pro-batch-record-execution:query', 3, 4, 900010, '', '', '', '', 0, b'1', b'1', b'1', '1', '2026-05-13 00:00:00', '1', '2026-05-13 00:00:00', b'0');
+INSERT INTO `system_menu` (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`) VALUES (900015, '电子批记录执行创建', 'mes:pro-batch-record-execution:create', 3, 5, 900010, '', '', '', '', 0, b'1', b'1', b'1', '1', '2026-05-13 00:00:00', '1', '2026-05-13 00:00:00', b'0');
+INSERT INTO `system_menu` (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`) VALUES (900016, '电子批记录执行更新', 'mes:pro-batch-record-execution:update', 3, 6, 900010, '', '', '', '', 0, b'1', b'1', b'1', '1', '2026-05-13 00:00:00', '1', '2026-05-13 00:00:00', b'0');
+COMMIT;
+
+-- ----------------------------
+-- Table structure for mes_pro_batch_record_execution
+-- ----------------------------
+DROP TABLE IF EXISTS `mes_pro_batch_record_execution`;
+CREATE TABLE `mes_pro_batch_record_execution`  (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `execution_code` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '执行编码',
+  `template_id` bigint NOT NULL COMMENT '模板ID',
+  `template_code` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '模板编码快照',
+  `template_name` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '模板名称快照',
+  `work_order_id` bigint NOT NULL COMMENT '工单ID',
+  `work_order_code` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '工单编码',
+  `batch_code` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '批次号',
+  `status` tinyint NOT NULL DEFAULT 0 COMMENT '执行状态',
+  `sheet_layout_json` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '模板布局快照',
+  `meta_json` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL COMMENT '模板元数据快照',
+  `cell_values_json` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL COMMENT '执行单元格值JSON',
+  `remark` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT '备注',
+  `creator` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '' COMMENT '创建者',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updater` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '' COMMENT '更新者',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  `deleted` bit(1) NOT NULL DEFAULT b'0' COMMENT '是否删除',
+  `tenant_id` bigint NOT NULL DEFAULT 0 COMMENT '租户编号',
+  PRIMARY KEY (`id`) USING BTREE,
+  UNIQUE INDEX `uk_mes_pro_batch_record_execution_code`(`execution_code` ASC) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = 'MES 批记录执行实例';
+
 SET FOREIGN_KEY_CHECKS = 1;
