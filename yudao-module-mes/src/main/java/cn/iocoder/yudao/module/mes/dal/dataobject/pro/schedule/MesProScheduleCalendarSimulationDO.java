@@ -22,7 +22,7 @@ public class MesProScheduleCalendarSimulationDO extends TenantBaseDO {
     @TableId
     private Long id;
 
-    @TableField("`current_date`")
+    @TableField("simulation_date")
     private LocalDateTime currentDate;
 
     private String remark;

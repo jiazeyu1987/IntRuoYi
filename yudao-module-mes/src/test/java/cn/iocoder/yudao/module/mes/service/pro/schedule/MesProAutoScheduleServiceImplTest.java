@@ -271,6 +271,7 @@ class MesProAutoScheduleServiceImplTest {
         ArgumentCaptor<BigDecimal> quantityCaptor = ArgumentCaptor.forClass(BigDecimal.class);
         verify(workOrderMapper).updateQuantityScheduled(eq(1L), quantityCaptor.capture());
         assertEquals(0, BigDecimal.ONE.compareTo(quantityCaptor.getValue()));
+        verify(scheduleIssueMapper, never()).insertBatch(any());
     }
 
     private MesProAutoSchedulePreviewReqVO buildReq() {

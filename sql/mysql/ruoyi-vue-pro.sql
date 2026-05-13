@@ -5059,6 +5059,171 @@ INSERT INTO `yudao_demo03_student` (`id`, `name`, `sex`, `birthday`, `descriptio
 INSERT INTO `yudao_demo03_student` (`id`, `name`, `sex`, `birthday`, `description`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`) VALUES (9, '小花', 1, '2023-11-07 00:00:00', '<p>哈哈哈</p>', '1', '2023-11-17 00:04:47', '1', '2025-04-19 10:49:04', b'0', 1);
 COMMIT;
 
+SET @production_line_column_sql = (
+    SELECT IF(
+        EXISTS (
+            SELECT 1
+            FROM information_schema.columns
+            WHERE table_schema = DATABASE()
+              AND table_name = 'mes_md_workstation'
+              AND column_name = 'production_line_id'
+        ),
+        'DO 0',
+        'ALTER TABLE `mes_md_workstation` ADD COLUMN `production_line_id` bigint NULL COMMENT ''production line id'' AFTER `process_id`'
+    )
+);
+PREPARE production_line_column_stmt FROM @production_line_column_sql;
+EXECUTE production_line_column_stmt;
+DEALLOCATE PREPARE production_line_column_stmt;
+
+-- ----------------------------
+-- Table structure for mes_md_production_line
+-- ----------------------------
+DROP TABLE IF EXISTS `mes_md_production_line`;
+CREATE TABLE `mes_md_production_line`  (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT 'id',
+  `code` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT 'line code',
+  `name` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT 'line name',
+  `workshop_id` bigint NULL DEFAULT NULL COMMENT 'workshop id',
+  `calendar_plan_id` bigint NULL DEFAULT NULL COMMENT 'calendar plan id',
+  `status` tinyint NULL DEFAULT NULL COMMENT 'status',
+  `remark` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT 'remark',
+  `creator` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '' COMMENT 'creator',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'create time',
+  `updater` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '' COMMENT 'updater',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT 'update time',
+  `deleted` bit(1) NOT NULL DEFAULT b'0' COMMENT 'deleted',
+  `tenant_id` bigint NOT NULL DEFAULT 0 COMMENT 'tenant id',
+  PRIMARY KEY (`id`) USING BTREE,
+  UNIQUE INDEX `uk_mes_md_production_line_code`(`code` ASC) USING BTREE,
+  UNIQUE INDEX `uk_mes_md_production_line_name`(`name` ASC) USING BTREE,
+  INDEX `idx_mes_md_production_line_workshop_id`(`workshop_id` ASC) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = 'MES production line';
+
+-- ----------------------------
+-- Table structure for mes_pro_capacity_plan
+-- ----------------------------
+DROP TABLE IF EXISTS `mes_pro_capacity_plan`;
+CREATE TABLE `mes_pro_capacity_plan`  (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT 'id',
+  `line_id` bigint NOT NULL COMMENT 'line id',
+  `calendar_date` datetime NOT NULL COMMENT 'calendar date',
+  `shift_id` bigint NOT NULL COMMENT 'shift id',
+  `capacity_minutes` int NOT NULL COMMENT 'capacity minutes',
+  `enabled` bit(1) NOT NULL DEFAULT b'1' COMMENT 'enabled',
+  `remark` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT 'remark',
+  `creator` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '' COMMENT 'creator',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'create time',
+  `updater` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '' COMMENT 'updater',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT 'update time',
+  `deleted` bit(1) NOT NULL DEFAULT b'0' COMMENT 'deleted',
+  `tenant_id` bigint NOT NULL DEFAULT 0 COMMENT 'tenant id',
+  PRIMARY KEY (`id`) USING BTREE,
+  UNIQUE INDEX `uk_mes_pro_capacity_plan_scope`(`line_id` ASC, `calendar_date` ASC, `shift_id` ASC) USING BTREE,
+  INDEX `idx_mes_pro_capacity_plan_date`(`calendar_date` ASC) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = 'MES planned capacity';
+
+-- ----------------------------
+-- Table structure for mes_pro_capacity_actual
+-- ----------------------------
+DROP TABLE IF EXISTS `mes_pro_capacity_actual`;
+CREATE TABLE `mes_pro_capacity_actual`  (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT 'id',
+  `line_id` bigint NOT NULL COMMENT 'line id',
+  `calendar_date` datetime NOT NULL COMMENT 'calendar date',
+  `shift_id` bigint NOT NULL COMMENT 'shift id',
+  `capacity_minutes` int NOT NULL COMMENT 'capacity minutes',
+  `enabled` bit(1) NOT NULL DEFAULT b'1' COMMENT 'enabled',
+  `remark` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT 'remark',
+  `creator` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '' COMMENT 'creator',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'create time',
+  `updater` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '' COMMENT 'updater',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT 'update time',
+  `deleted` bit(1) NOT NULL DEFAULT b'0' COMMENT 'deleted',
+  `tenant_id` bigint NOT NULL DEFAULT 0 COMMENT 'tenant id',
+  PRIMARY KEY (`id`) USING BTREE,
+  UNIQUE INDEX `uk_mes_pro_capacity_actual_scope`(`line_id` ASC, `calendar_date` ASC, `shift_id` ASC) USING BTREE,
+  INDEX `idx_mes_pro_capacity_actual_date`(`calendar_date` ASC) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = 'MES actual capacity';
+
+-- ----------------------------
+-- Table structure for mes_pro_task_schedule_ext
+-- ----------------------------
+DROP TABLE IF EXISTS `mes_pro_task_schedule_ext`;
+CREATE TABLE `mes_pro_task_schedule_ext`  (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT 'id',
+  `task_id` bigint NOT NULL COMMENT 'task id',
+  `schedule_source` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT 'schedule source',
+  `locked` bit(1) NOT NULL DEFAULT b'0' COMMENT 'locked',
+  `locked_reason` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT 'locked reason',
+  `generated_request_id` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT 'generated request id',
+  `risk_status` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT 'risk status',
+  `remark` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT 'remark',
+  `creator` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '' COMMENT 'creator',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'create time',
+  `updater` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '' COMMENT 'updater',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT 'update time',
+  `deleted` bit(1) NOT NULL DEFAULT b'0' COMMENT 'deleted',
+  `tenant_id` bigint NOT NULL DEFAULT 0 COMMENT 'tenant id',
+  PRIMARY KEY (`id`) USING BTREE,
+  UNIQUE INDEX `uk_mes_pro_task_schedule_ext_task_id`(`task_id` ASC) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = 'MES task schedule extension';
+
+-- ----------------------------
+-- Table structure for mes_pro_task_dependency
+-- ----------------------------
+DROP TABLE IF EXISTS `mes_pro_task_dependency`;
+CREATE TABLE `mes_pro_task_dependency`  (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT 'id',
+  `source_task_id` bigint NOT NULL COMMENT 'source task id',
+  `target_task_id` bigint NOT NULL COMMENT 'target task id',
+  `source_process_id` bigint NULL DEFAULT NULL COMMENT 'source process id',
+  `target_process_id` bigint NULL DEFAULT NULL COMMENT 'target process id',
+  `dependency_type` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT 'dependency type',
+  `enabled` bit(1) NOT NULL DEFAULT b'1' COMMENT 'enabled',
+  `creator` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '' COMMENT 'creator',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'create time',
+  `updater` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '' COMMENT 'updater',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT 'update time',
+  `deleted` bit(1) NOT NULL DEFAULT b'0' COMMENT 'deleted',
+  `tenant_id` bigint NOT NULL DEFAULT 0 COMMENT 'tenant id',
+  PRIMARY KEY (`id`) USING BTREE,
+  INDEX `idx_mes_pro_task_dependency_source_task_id`(`source_task_id` ASC) USING BTREE,
+  INDEX `idx_mes_pro_task_dependency_target_task_id`(`target_task_id` ASC) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = 'MES task dependency';
+
+-- ----------------------------
+-- Table structure for mes_pro_schedule_issue
+-- ----------------------------
+DROP TABLE IF EXISTS `mes_pro_schedule_issue`;
+CREATE TABLE `mes_pro_schedule_issue`  (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT 'id',
+  `issue_type` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT 'issue type',
+  `severity` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT 'severity',
+  `work_order_id` bigint NULL DEFAULT NULL COMMENT 'work order id',
+  `task_id` bigint NULL DEFAULT NULL COMMENT 'task id',
+  `process_id` bigint NULL DEFAULT NULL COMMENT 'process id',
+  `workstation_id` bigint NULL DEFAULT NULL COMMENT 'workstation id',
+  `material_id` bigint NULL DEFAULT NULL COMMENT 'material id',
+  `calendar_date` datetime NULL DEFAULT NULL COMMENT 'calendar date',
+  `shift_id` bigint NULL DEFAULT NULL COMMENT 'shift id',
+  `required_qty` decimal(14, 2) NULL DEFAULT NULL COMMENT 'required quantity',
+  `available_qty` decimal(14, 2) NULL DEFAULT NULL COMMENT 'available quantity',
+  `shortage_qty` decimal(14, 2) NULL DEFAULT NULL COMMENT 'shortage quantity',
+  `message` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT 'message',
+  `resolved` bit(1) NOT NULL DEFAULT b'0' COMMENT 'resolved',
+  `creator` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '' COMMENT 'creator',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'create time',
+  `updater` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '' COMMENT 'updater',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT 'update time',
+  `deleted` bit(1) NOT NULL DEFAULT b'0' COMMENT 'deleted',
+  `tenant_id` bigint NOT NULL DEFAULT 0 COMMENT 'tenant id',
+  PRIMARY KEY (`id`) USING BTREE,
+  INDEX `idx_mes_pro_schedule_issue_work_order_id`(`work_order_id` ASC) USING BTREE,
+  INDEX `idx_mes_pro_schedule_issue_task_id`(`task_id` ASC) USING BTREE,
+  INDEX `idx_mes_pro_schedule_issue_severity`(`severity` ASC) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = 'MES current schedule issue';
+
 -- ----------------------------
 -- Table structure for mes_pro_schedule_calendar_rule
 -- ----------------------------
@@ -5085,7 +5250,7 @@ CREATE TABLE `mes_pro_schedule_calendar_rule`  (
 DROP TABLE IF EXISTS `mes_pro_schedule_calendar_simulation`;
 CREATE TABLE `mes_pro_schedule_calendar_simulation`  (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT 'id',
-  `current_date` datetime NOT NULL COMMENT 'simulation current date',
+  `simulation_date` datetime NOT NULL COMMENT 'simulation current date',
   `remark` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT 'remark',
   `creator` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '' COMMENT 'creator',
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'create time',
