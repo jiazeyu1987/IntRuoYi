@@ -215,6 +215,8 @@ CREATE TABLE IF NOT EXISTS `mes_dv_machinery` (
   `specification` varchar(512) DEFAULT NULL,
   `machinery_type_id` bigint DEFAULT NULL,
   `workshop_id` bigint DEFAULT NULL,
+  `process_name` varchar(255) DEFAULT NULL,
+  `standard_hourly_capacity` decimal(10,2) DEFAULT NULL,
   `status` int DEFAULT NULL,
   `last_mainten_time` datetime DEFAULT NULL,
   `last_check_time` datetime DEFAULT NULL,

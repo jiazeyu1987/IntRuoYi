@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.*;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import cn.iocoder.yudao.module.mes.enums.DictTypeConstants;
 
@@ -57,6 +58,8 @@ public class MesDvMachineryDO extends BaseDO {
      * 关联 {@link cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkshopDO#getId()}
      */
     private Long workshopId;
+    private String processName;
+    private BigDecimal standardHourlyCapacity;
     /**
      * 设备状态
      *
