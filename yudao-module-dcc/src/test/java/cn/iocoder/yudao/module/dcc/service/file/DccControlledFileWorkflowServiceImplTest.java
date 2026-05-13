@@ -23,7 +23,9 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRouteSnapshot
 import cn.iocoder.yudao.module.dcc.dal.mysql.position.DccPositionAssignmentMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteNodeMapper;
+import cn.iocoder.yudao.module.dcc.enums.DccAccessTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
+import cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryAccessPermissionService;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import org.junit.jupiter.api.Test;
@@ -73,6 +75,8 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
     private BpmProcessInstanceService bpmProcessInstanceService;
     @Mock
     private AdminUserApi adminUserApi;
+    @Mock
+    private DccDirectoryAccessPermissionService directoryAccessPermissionService;
 
     @InjectMocks
     private DccControlledFileWorkflowServiceImpl workflowService;
@@ -236,6 +240,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void getControlledFilePage_success() {
         DccControlledFilePageReqVO reqVO = new DccControlledFilePageReqVO();
+        reqVO.setRequesterId(99L);
         reqVO.setDirectoryId(20L);
         PageResult<DccControlledFileDO> pageResult = new PageResult<>(List.of(
                 DccControlledFileDO.builder()
@@ -248,7 +253,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
                         .build()), 1L);
         when(controlledFileMapper.selectWorkflowPage(reqVO)).thenReturn(pageResult);
 
-        PageResult<DccControlledFileRespVO> actual = workflowService.getControlledFilePage(reqVO);
+        PageResult<DccControlledFileRespVO> actual = workflowService.getControlledFilePage(99L, reqVO);
 
         assertEquals(1L, actual.getTotal());
         assertEquals(1, actual.getList().size());
@@ -257,6 +262,40 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(LocalDate.of(2026, 6, 1), actual.getList().get(0).getEffectiveDate());
         assertEquals("目录过滤验证", actual.getList().get(0).getRemark());
         verify(controlledFileMapper).selectWorkflowPage(reqVO);
+    }
+
+    @Test
+    void getControlledFilePage_browserUnauthorizedDirectory_returnsEmpty() {
+        DccControlledFilePageReqVO reqVO = new DccControlledFilePageReqVO();
+        reqVO.setDirectoryId(30L);
+        when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(false);
+        when(directoryAccessPermissionService.getAuthorizedDirectoryIds(99L, DccAccessTypeEnum.QUERY))
+                .thenReturn(java.util.Set.of(20L));
+
+        PageResult<DccControlledFileRespVO> actual = workflowService.getControlledFilePage(99L, reqVO);
+
+        assertEquals(0L, actual.getTotal());
+        assertEquals(0, actual.getList().size());
+        verify(controlledFileMapper, never()).selectWorkflowPage(reqVO, java.util.Set.of(20L));
+    }
+
+    @Test
+    void getControlledFilePage_browserAuthorizedDirectories_filtersByPermission() {
+        DccControlledFilePageReqVO reqVO = new DccControlledFilePageReqVO();
+        java.util.Set<Long> visibleDirectoryIds = java.util.Set.of(20L, 21L);
+        PageResult<DccControlledFileDO> pageResult = new PageResult<>(List.of(
+                DccControlledFileDO.builder().id(2L).directoryId(20L).title("B").status(DccControlledFileStatusEnum.STAMPED.getStatus()).build()
+        ), 1L);
+        when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(false);
+        when(directoryAccessPermissionService.getAuthorizedDirectoryIds(99L, DccAccessTypeEnum.QUERY))
+                .thenReturn(visibleDirectoryIds);
+        when(controlledFileMapper.selectWorkflowPage(reqVO, visibleDirectoryIds)).thenReturn(pageResult);
+
+        PageResult<DccControlledFileRespVO> actual = workflowService.getControlledFilePage(99L, reqVO);
+
+        assertEquals(1L, actual.getTotal());
+        assertEquals("B", actual.getList().get(0).getTitle());
+        verify(controlledFileMapper).selectWorkflowPage(reqVO, visibleDirectoryIds);
     }
 
     @Test
@@ -269,10 +308,14 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void getControlledFilePage_returnsSameListWhenEmpty() {
         DccControlledFilePageReqVO reqVO = new DccControlledFilePageReqVO();
+        java.util.Set<Long> visibleDirectoryIds = java.util.Set.of(20L);
         PageResult<DccControlledFileDO> pageResult = PageResult.empty(0L);
-        when(controlledFileMapper.selectWorkflowPage(reqVO)).thenReturn(pageResult);
+        when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(false);
+        when(directoryAccessPermissionService.getAuthorizedDirectoryIds(99L, DccAccessTypeEnum.QUERY))
+                .thenReturn(visibleDirectoryIds);
+        when(controlledFileMapper.selectWorkflowPage(reqVO, visibleDirectoryIds)).thenReturn(pageResult);
 
-        PageResult<DccControlledFileRespVO> actual = workflowService.getControlledFilePage(reqVO);
+        PageResult<DccControlledFileRespVO> actual = workflowService.getControlledFilePage(99L, reqVO);
 
         assertEquals(0L, actual.getTotal());
         assertEquals(0, actual.getList().size());
