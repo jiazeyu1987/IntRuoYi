@@ -366,15 +366,15 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
             recordAccess(file.getId(), userId, accessType, false, "ACCESS_DENIED");
             throw exception(CONTROLLED_FILE_ACCESS_DENIED);
         }
-        FileDO publishedFile = fileMapper.selectById(file.getPublishedFileId());
-        if (publishedFile == null) {
-            recordAccess(file.getId(), userId, accessType, false, "PUBLISHED_FILE_MISSING");
+        FileDO stampedFile = fileMapper.selectById(file.getStampedFileId());
+        if (stampedFile == null) {
+            recordAccess(file.getId(), userId, accessType, false, "STAMPED_FILE_MISSING");
             throw exception(CONTROLLED_FILE_ACCESS_DENIED);
         }
         try {
-            byte[] content = fileService.getFileContent(publishedFile.getConfigId(), publishedFile.getPath());
+            byte[] content = fileService.getFileContent(stampedFile.getConfigId(), stampedFile.getPath());
             recordAccess(file.getId(), userId, accessType, true, "OK");
-            return new DccControlledFileBinary(publishedFile.getName(), publishedFile.getType(), content);
+            return new DccControlledFileBinary(stampedFile.getName(), stampedFile.getType(), content);
         } catch (Exception ex) {
             recordAccess(file.getId(), userId, accessType, false, ex.getMessage());
             throw exception(CONTROLLED_FILE_ACCESS_DENIED);
@@ -382,12 +382,7 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
     }
 
     private boolean canAccess(Long userId, DccControlledFileDO file, DccAccessTypeEnum accessType) {
-        boolean previewAllowed = DccAccessTypeEnum.PREVIEW == accessType
-                && Set.of(DccControlledFileStatusEnum.ACTIVE.getStatus(),
-                DccControlledFileStatusEnum.SUPERSEDED.getStatus()).contains(file.getStatus());
-        boolean downloadAllowed = DccAccessTypeEnum.DOWNLOAD == accessType
-                && DccControlledFileStatusEnum.ACTIVE.getStatus().equals(file.getStatus());
-        if ((!previewAllowed && !downloadAllowed) || file.getPublishedFileId() == null) {
+        if (!DccControlledFileStatusEnum.STAMPED.getStatus().equals(file.getStatus()) || file.getStampedFileId() == null) {
             return false;
         }
         AdminUserRespDTO user = adminUserApi.getUser(userId);
