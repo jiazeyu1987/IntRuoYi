@@ -1,5 +1,5 @@
 CREATE TABLE IF NOT EXISTS `dcc_file_directory` (
-  `id` BIGINT NOT NULL,
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
   `parent_id` BIGINT NULL,
   `code` VARCHAR(64) NOT NULL,
   `name` VARCHAR(128) NOT NULL,
@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS `dcc_file_directory` (
 );
 
 CREATE TABLE IF NOT EXISTS `dcc_directory_access_rule` (
-  `id` BIGINT NOT NULL,
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
   `directory_id` BIGINT NOT NULL,
   `subject_type` VARCHAR(32) NOT NULL,
   `subject_id` BIGINT NOT NULL,
@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS `dcc_directory_access_rule` (
 );
 
 CREATE TABLE IF NOT EXISTS `dcc_file_category` (
-  `id` BIGINT NOT NULL,
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
   `code` VARCHAR(64) NOT NULL,
   `name` VARCHAR(128) NOT NULL,
   `parent_id` BIGINT NULL,
@@ -53,7 +53,7 @@ CREATE TABLE IF NOT EXISTS `dcc_file_category` (
 );
 
 CREATE TABLE IF NOT EXISTS `dcc_category_directory_binding` (
-  `id` BIGINT NOT NULL,
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
   `category_id` BIGINT NOT NULL,
   `directory_id` BIGINT NOT NULL,
   `active` TINYINT NOT NULL DEFAULT 1,
@@ -67,7 +67,7 @@ CREATE TABLE IF NOT EXISTS `dcc_category_directory_binding` (
 );
 
 CREATE TABLE IF NOT EXISTS `dcc_approval_position` (
-  `id` BIGINT NOT NULL,
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
   `code` VARCHAR(64) NOT NULL,
   `name` VARCHAR(128) NOT NULL,
   `active` TINYINT NOT NULL DEFAULT 1,
@@ -83,7 +83,7 @@ CREATE TABLE IF NOT EXISTS `dcc_approval_position` (
 );
 
 CREATE TABLE IF NOT EXISTS `dcc_position_assignment` (
-  `id` BIGINT NOT NULL,
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
   `position_id` BIGINT NOT NULL,
   `assignment_type` VARCHAR(32) NOT NULL,
   `system_post_id` BIGINT NULL,
@@ -100,7 +100,7 @@ CREATE TABLE IF NOT EXISTS `dcc_position_assignment` (
 );
 
 CREATE TABLE IF NOT EXISTS `dcc_category_approval_route` (
-  `id` BIGINT NOT NULL,
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
   `category_id` BIGINT NOT NULL,
   `version_no` INT NOT NULL,
   `active` TINYINT NOT NULL DEFAULT 1,
@@ -116,7 +116,7 @@ CREATE TABLE IF NOT EXISTS `dcc_category_approval_route` (
 );
 
 CREATE TABLE IF NOT EXISTS `dcc_category_approval_route_node` (
-  `id` BIGINT NOT NULL,
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
   `route_id` BIGINT NOT NULL,
   `stage_no` INT NOT NULL,
   `stage_name` VARCHAR(128) NOT NULL,
@@ -136,13 +136,15 @@ CREATE TABLE IF NOT EXISTS `dcc_category_approval_route_node` (
 );
 
 CREATE TABLE IF NOT EXISTS `dcc_controlled_file` (
-  `id` BIGINT NOT NULL,
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
   `category_id` BIGINT NOT NULL,
   `directory_id` BIGINT NOT NULL,
   `original_file_id` BIGINT NOT NULL,
   `stamped_file_id` BIGINT NULL,
   `title` VARCHAR(128) NOT NULL,
   `version_no` VARCHAR(64) NOT NULL,
+  `effective_date` DATE NULL,
+  `remark` VARCHAR(255) NULL,
   `status` VARCHAR(32) NOT NULL,
   `requester_id` BIGINT NOT NULL,
   `process_instance_id` VARCHAR(64) NULL,
@@ -162,7 +164,7 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file` (
 );
 
 CREATE TABLE IF NOT EXISTS `dcc_controlled_file_route_snapshot` (
-  `id` BIGINT NOT NULL,
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
   `controlled_file_id` BIGINT NOT NULL,
   `route_version_no` INT NOT NULL,
   `stage_no` INT NOT NULL,
@@ -181,7 +183,7 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_route_snapshot` (
 );
 
 CREATE TABLE IF NOT EXISTS `dcc_controlled_file_stamp` (
-  `id` BIGINT NOT NULL,
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
   `controlled_file_id` BIGINT NOT NULL,
   `stamp_type` VARCHAR(32) NOT NULL,
   `template_id` VARCHAR(64) NOT NULL,
@@ -203,7 +205,7 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_stamp` (
 );
 
 CREATE TABLE IF NOT EXISTS `dcc_controlled_file_access_log` (
-  `id` BIGINT NOT NULL,
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
   `controlled_file_id` BIGINT NOT NULL,
   `user_id` BIGINT NOT NULL,
   `action_type` VARCHAR(32) NOT NULL,
