@@ -31,7 +31,7 @@ Implement the DCC backend finalization slice in the backend worktree for BPM res
 - [x] M6: Preview/download gate and access-log persistence implemented.
 - [x] M7: Notify template seed and submitter notification integration implemented.
 - [x] M8: GREEN verification captured with targeted Maven tests.
-- [ ] M9: Task status finalized and task-only changes committed after verification passes.
+- [x] M9: Task status finalized and task-only changes committed after verification passes.
 
 ## Expected Verification
 
@@ -40,4 +40,4 @@ Implement the DCC backend finalization slice in the backend worktree for BPM res
 
 ## Current Status
 
-In progress. Backend finalization code and verification are complete; task-specific verification report and commit remain pending.
+Completed. Backend finalization code, verification, and task-only commit are complete.
