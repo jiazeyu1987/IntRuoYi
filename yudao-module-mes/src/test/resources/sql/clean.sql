@@ -1,3 +1,4 @@
+DELETE FROM "mes_pro_batch_record_execution";
 DELETE FROM "mes_cal_team_shift";
 DELETE FROM "mes_cal_plan_team";
 DELETE FROM "mes_cal_plan_shift";
@@ -21,5 +22,6 @@ DELETE FROM "mes_wm_material_stock";
 DELETE FROM "mes_pro_task";
 DELETE FROM "mes_pro_route_process";
 DELETE FROM "mes_qc_indicator_result";
+DELETE FROM "mes_pro_work_order";
 DELETE FROM "mes_pro_batch_record_template";
 DELETE FROM "mes_pro_batch_record_import";
