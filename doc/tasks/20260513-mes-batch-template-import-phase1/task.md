@@ -18,7 +18,7 @@ Implement the backend Phase 1 paperless batch-processing slice in MES: upload on
 - [x] M3: Record BDD scenarios and RED evidence against the locked Phase 1 contract.
 - [x] M4: Implement backend parse/commit/template CRUD with focused tests.
 - [x] M5: Run agreed verification commands and complete backend review.
-- [ ] M6: Update final status and commit only current task changes.
+- [x] M6: Update final status and commit only current task changes.
 
 ## Expected Verification
 
@@ -29,4 +29,4 @@ Implement the backend Phase 1 paperless batch-processing slice in MES: upload on
 
 ## Current Status
 
-Implementation complete in `yudao-module-mes`. Focused Phase 1 tests pass in the clean worktree. Final task close-out depends on whether the verified changes are committed in this branch.
+Completed. Implementation is committed in the clean backend worktree, and the focused Phase 1 backend tests pass.
