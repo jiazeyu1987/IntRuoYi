@@ -17,3 +17,4 @@ BDD: 提交人撤回审批中的受控文件 -> Given 受控文件处于 APPROVI
   - GREEN: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\.worktrees\dcc-v1-backend\pom.xml -pl yudao-module-dcc -Dtest=DccControlledFileWorkflowServiceImplTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS.
   - REGRESSION: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\.worktrees\dcc-v1-backend\pom.xml -pl yudao-module-dcc -Dtest=DccControlledFileWorkflowServiceImplTest,DccDirectoryAdminServiceImplTest,DccApprovalRouteAdminServiceImplTest,DccFileDirectoryServiceImplTest,DccFileCategoryMapperTest,DccBaseSchemaTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS.
   - REGRESSION: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\.worktrees\dcc-v1-backend\pom.xml -pl yudao-module-dcc -am -Dmaven.test.skip=true package` -> PASS.
+- M8: Completed. Task-specific backend changes committed as `023e23889f` with message `任务: 完成DCC后端工作流接口`.
