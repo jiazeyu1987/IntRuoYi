@@ -21,7 +21,7 @@ Implement the first closed loop of IntPP auto scheduling in IntRuoyi MES backend
 - [x] M5: Scheduling adapter, capacity evaluation, material validation, dependency generation, and apply transaction implemented.
 - [x] M6: Targeted backend verification passes.
 - [x] M7: Evidence updated and backend task marked completed.
-- [ ] M8: Backend changes committed on `feature/auto-schedule-first-loop`.
+- [x] M8: Backend changes committed on `feature/auto-schedule-first-loop`.
 
 ## Expected Verification
 
@@ -33,4 +33,4 @@ Implement the first closed loop of IntPP auto scheduling in IntRuoyi MES backend
 
 ## Current Status
 
-Implemented and verified on `feature/auto-schedule-first-loop`. Backend compile, targeted tests, local SQL patch application, real preview/apply runtime verification, and repeatable demo-data replay all pass in `D:\wt\intsched-be`.
+Completed on `feature/auto-schedule-first-loop`. Backend compile, targeted tests, local SQL patch application, real preview/apply runtime verification, repeatable demo-data replay, and replay runbook documentation all pass in `D:\wt\intsched-be`.
