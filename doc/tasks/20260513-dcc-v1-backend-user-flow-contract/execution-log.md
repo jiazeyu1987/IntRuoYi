@@ -17,3 +17,4 @@ BDD: DCC 用户流菜单具备可访问入口 -> Given 用户拥有 DCC 对应�
   - REGRESSION: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\.worktrees\dcc-v1-backend\pom.xml -pl yudao-module-dcc -am -Dmaven.test.skip=true package` -> PASS.
   - GREEN: `python C:\Users\BJB110\.codex\skills\backend-api-delivery\scripts\validate_backend_api.py --evidence doc/tasks/20260513-dcc-v1-backend-user-flow-contract/backend-api-evidence.md` -> PASS.
   - GREEN: `python C:\Users\BJB110\.codex\skills\database-schema-delivery\scripts\validate_database_schema.py --evidence doc/tasks/20260513-dcc-v1-backend-user-flow-contract/database-schema-evidence.md` -> PASS.
+- M7: Completed. Task-specific backend contract-closure changes were committed as `81aa1e8337` with message `任务: 补齐DCC用户流后端契约`.

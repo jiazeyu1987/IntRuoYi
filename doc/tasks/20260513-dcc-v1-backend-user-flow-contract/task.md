@@ -30,7 +30,7 @@ Close the backend contract gap that currently blocks the documented DCC frontend
 - [x] M4: Schema, DO, and API contracts extended for effective date, remark, and directory filter.
 - [x] M5: Workflow service, mapper, and menu-seed behavior updated with targeted tests.
 - [x] M6: Evidence validators and targeted Maven verification completed.
-- [ ] M7: Task-only backend changes committed after verification passes.
+- [x] M7: Task-only backend changes committed after verification passes.
 
 ## Expected Verification
 
@@ -40,4 +40,4 @@ Close the backend contract gap that currently blocks the documented DCC frontend
 
 ## Current Status
 
-In progress. Contract closure code and evidence are complete; backend commit remains pending.
+Completed. Contract closure code, evidence, and task-only backend commit are complete.
