@@ -11,6 +11,7 @@ import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.excel.core.util.ExcelUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.task.vo.GanttDataRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.task.vo.MesProTaskPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.task.vo.MesProTaskLockReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.task.vo.MesProTaskRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.task.vo.MesProTaskSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderPageReqVO;
@@ -95,6 +96,23 @@ public class MesProTaskController {
     @PreAuthorize("@ss.hasPermission('mes:pro-task:update')")
     public CommonResult<Boolean> updateTask(@Valid @RequestBody MesProTaskSaveReqVO updateReqVO) {
         taskService.updateTask(updateReqVO);
+        return success(true);
+    }
+
+    @PutMapping("/lock")
+    @Operation(summary = "锁定生产任务")
+    @PreAuthorize("@ss.hasPermission('mes:pro-task:update')")
+    public CommonResult<Boolean> lockTask(@Valid @RequestBody MesProTaskLockReqVO reqVO) {
+        taskService.lockTask(reqVO.getTaskId(), reqVO.getLockedReason());
+        return success(true);
+    }
+
+    @PutMapping("/unlock")
+    @Operation(summary = "解锁生产任务")
+    @Parameter(name = "taskId", description = "任务编号", required = true)
+    @PreAuthorize("@ss.hasPermission('mes:pro-task:update')")
+    public CommonResult<Boolean> unlockTask(@RequestParam("taskId") Long taskId) {
+        taskService.unlockTask(taskId);
         return success(true);
     }
 
