@@ -100,6 +100,8 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
     private AdminUserApi adminUserApi;
     @Mock
     private PermissionApi permissionApi;
+    @Mock
+    private DccControlledFileQueryService queryService;
 
     @InjectMocks
     private DccControlledFileFinalizationServiceImpl finalizationService;
@@ -228,12 +230,9 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
 
     @Test
     void readPreviewFile_activePublishedRevision_staysDeniedUntilReadSideTask() {
-        when(controlledFileMapper.selectById(904L)).thenReturn(DccControlledFileDO.builder()
-                .id(904L)
-                .directoryId(20L)
-                .publishedFileId(500L)
-                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
-                .build());
+        when(queryService.readPreviewFile(99L, 904L))
+                .thenThrow(new ServiceException(CONTROLLED_FILE_ACCESS_DENIED.getCode(),
+                        CONTROLLED_FILE_ACCESS_DENIED.getMsg()));
 
         assertServiceException(() -> finalizationService.readPreviewFile(99L, 904L), CONTROLLED_FILE_ACCESS_DENIED);
     }

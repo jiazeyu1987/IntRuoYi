@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import org.apache.ibatis.annotations.Mapper;
 
 import java.util.Collection;
+import java.util.List;
 
 /**
  * DCC controlled file mapper.
@@ -16,26 +17,34 @@ import java.util.Collection;
 public interface DccControlledFileMapper extends BaseMapperX<DccControlledFileDO> {
 
     default PageResult<DccControlledFileDO> selectWorkflowPage(DccControlledFilePageReqVO reqVO) {
-        LambdaQueryWrapperX<DccControlledFileDO> query = new LambdaQueryWrapperX<DccControlledFileDO>()
-                .eqIfPresent(DccControlledFileDO::getCategoryId, reqVO.getCategoryId())
-                .eqIfPresent(DccControlledFileDO::getDirectoryId, reqVO.getDirectoryId())
-                .eqIfPresent(DccControlledFileDO::getRequesterId, reqVO.getRequesterId())
-                .eqIfPresent(DccControlledFileDO::getStatus, reqVO.getStatus())
-                .orderByDesc(DccControlledFileDO::getCreateTime)
-                .orderByDesc(DccControlledFileDO::getId);
-        return selectPage(reqVO, query);
+        return selectPage(reqVO, buildWorkflowQuery(reqVO));
     }
 
     default PageResult<DccControlledFileDO> selectWorkflowPage(DccControlledFilePageReqVO reqVO,
                                                                Collection<Long> visibleDirectoryIds) {
-        LambdaQueryWrapperX<DccControlledFileDO> query = new LambdaQueryWrapperX<DccControlledFileDO>()
+        return selectPage(reqVO, buildWorkflowQuery(reqVO).inIfPresent(DccControlledFileDO::getDirectoryId, visibleDirectoryIds));
+    }
+
+    default List<DccControlledFileDO> selectWorkflowList(DccControlledFilePageReqVO reqVO) {
+        return selectList(buildWorkflowQuery(reqVO));
+    }
+
+    default List<DccControlledFileDO> selectWorkflowList(DccControlledFilePageReqVO reqVO,
+                                                         Collection<Long> visibleDirectoryIds) {
+        return selectList(buildWorkflowQuery(reqVO).inIfPresent(DccControlledFileDO::getDirectoryId, visibleDirectoryIds));
+    }
+
+    default List<DccControlledFileDO> selectListByMasterId(Long masterId) {
+        return selectList(DccControlledFileDO::getMasterId, masterId);
+    }
+
+    private LambdaQueryWrapperX<DccControlledFileDO> buildWorkflowQuery(DccControlledFilePageReqVO reqVO) {
+        return new LambdaQueryWrapperX<DccControlledFileDO>()
                 .eqIfPresent(DccControlledFileDO::getCategoryId, reqVO.getCategoryId())
                 .eqIfPresent(DccControlledFileDO::getDirectoryId, reqVO.getDirectoryId())
-                .inIfPresent(DccControlledFileDO::getDirectoryId, visibleDirectoryIds)
                 .eqIfPresent(DccControlledFileDO::getRequesterId, reqVO.getRequesterId())
                 .eqIfPresent(DccControlledFileDO::getStatus, reqVO.getStatus())
                 .orderByDesc(DccControlledFileDO::getCreateTime)
                 .orderByDesc(DccControlledFileDO::getId);
-        return selectPage(reqVO, query);
     }
 }

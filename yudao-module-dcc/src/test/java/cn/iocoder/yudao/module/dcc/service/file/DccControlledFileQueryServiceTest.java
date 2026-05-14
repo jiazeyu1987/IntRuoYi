@@ -1,0 +1,269 @@
+package cn.iocoder.yudao.module.dcc.service.file;
+
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRespVO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileAccessLogDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDistributionDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDistributionRecipientDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRouteSnapshotDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileSignatureDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTrainingAssignmentDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTrainingDO;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileAccessLogMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileDistributionMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileDistributionRecipientMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRouteSnapshotMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileSignatureMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingAssignmentMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingMapper;
+import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
+import cn.iocoder.yudao.module.dcc.enums.DccControlledFileTrainingStatusEnum;
+import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum;
+import cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryAccessPermissionService;
+import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
+import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
+import cn.iocoder.yudao.module.infra.service.file.FileService;
+import org.junit.jupiter.api.Test;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Set;
+
+import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ACCESS_DENIED;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
+
+    @Mock
+    private DccControlledFileMapper controlledFileMapper;
+    @Mock
+    private DccControlledFileRouteSnapshotMapper routeSnapshotMapper;
+    @Mock
+    private DccControlledFileDistributionMapper distributionMapper;
+    @Mock
+    private DccControlledFileDistributionRecipientMapper distributionRecipientMapper;
+    @Mock
+    private DccControlledFileTrainingMapper trainingMapper;
+    @Mock
+    private DccControlledFileTrainingAssignmentMapper trainingAssignmentMapper;
+    @Mock
+    private DccControlledFileSignatureMapper signatureMapper;
+    @Mock
+    private DccControlledFileAccessLogMapper accessLogMapper;
+    @Mock
+    private DccControlledFileCategoryPermissionSupport permissionSupport;
+    @Mock
+    private DccDirectoryAccessPermissionService directoryAccessPermissionService;
+    @Mock
+    private FileMapper fileMapper;
+    @Mock
+    private FileService fileService;
+
+    @InjectMocks
+    private DccControlledFileQueryServiceImpl queryService;
+
+    @Test
+    void readPreviewFile_activeAndSupersededUseProtectedPublishedBinary() throws Exception {
+        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.VIEW))
+                .thenReturn(true);
+        when(fileMapper.selectById(501L)).thenReturn(FileDO.builder()
+                .id(501L)
+                .configId(1L)
+                .path("dcc/published/sample.pdf")
+                .name("sample.pdf")
+                .type("application/pdf")
+                .build());
+        when(fileService.getFileContent(1L, "dcc/published/sample.pdf")).thenReturn("pdf".getBytes());
+
+        for (String status : List.of(DccControlledFileStatusEnum.ACTIVE.getStatus(),
+                DccControlledFileStatusEnum.SUPERSEDED.getStatus())) {
+            when(controlledFileMapper.selectById(900L)).thenReturn(DccControlledFileDO.builder()
+                    .id(900L)
+                    .categoryId(10L)
+                    .publishedFileId(501L)
+                    .status(status)
+                    .build());
+
+            DccControlledFileBinary binary = queryService.readPreviewFile(99L, 900L);
+
+            assertEquals("sample.pdf", binary.fileName());
+            assertEquals("application/pdf", binary.contentType());
+            assertArrayEquals("pdf".getBytes(), binary.bytes());
+        }
+    }
+
+    @Test
+    void readDownloadFile_supersededRevisionDenied() {
+        when(controlledFileMapper.selectById(901L)).thenReturn(DccControlledFileDO.builder()
+                .id(901L)
+                .categoryId(10L)
+                .publishedFileId(502L)
+                .status(DccControlledFileStatusEnum.SUPERSEDED.getStatus())
+                .build());
+
+        assertServiceException(() -> queryService.readDownloadFile(99L, 901L), CONTROLLED_FILE_ACCESS_DENIED);
+
+        verify(accessLogMapper).insert(org.mockito.ArgumentMatchers.any(DccControlledFileAccessLogDO.class));
+    }
+
+    @Test
+    void getControlledFilePage_excludesObsoleteRowsForOrdinaryUser() {
+        DccControlledFilePageReqVO reqVO = new DccControlledFilePageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(10);
+        reqVO.setDirectoryId(20L);
+        when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(false);
+        when(directoryAccessPermissionService.getAuthorizedDirectoryIds(eq(99L), any())).thenReturn(Set.of(20L));
+        when(controlledFileMapper.selectWorkflowList(reqVO, Set.of(20L))).thenReturn(List.of(
+                DccControlledFileDO.builder()
+                        .id(900L)
+                        .categoryId(10L)
+                        .directoryId(20L)
+                        .requesterId(11L)
+                        .title("Visible")
+                        .versionNo("2.0")
+                        .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                        .effectiveDate(LocalDate.of(2026, 5, 1))
+                        .build(),
+                DccControlledFileDO.builder()
+                        .id(901L)
+                        .categoryId(10L)
+                        .directoryId(20L)
+                        .requesterId(12L)
+                        .title("Obsolete")
+                        .versionNo("1.0")
+                        .status(DccControlledFileStatusEnum.OBSOLETE.getStatus())
+                        .effectiveDate(LocalDate.of(2025, 5, 1))
+                        .build()));
+        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.VIEW))
+                .thenReturn(true);
+        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.OBSOLETE))
+                .thenReturn(false);
+
+        PageResult<DccControlledFileRespVO> result = queryService.getControlledFilePage(99L, reqVO);
+
+        assertEquals(1L, result.getTotal());
+        assertEquals(1, result.getList().size());
+        assertEquals(900L, result.getList().get(0).getId());
+        assertFalse(Boolean.TRUE.equals(result.getList().get(0).getCanDownload()));
+    }
+
+    @Test
+    void getControlledFile_includesVersionHistoryRouteSnapshotsAndDownstreamSummaries() {
+        LocalDateTime signedAt = LocalDateTime.of(2026, 5, 14, 9, 0);
+        when(controlledFileMapper.selectById(902L)).thenReturn(DccControlledFileDO.builder()
+                .id(902L)
+                .masterId(700L)
+                .categoryId(10L)
+                .directoryId(20L)
+                .requesterId(88L)
+                .publishedFileId(503L)
+                .title("SOP-001")
+                .fileNumber("FI-001")
+                .versionNo("2.0")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .effectiveDate(LocalDate.of(2026, 5, 14))
+                .build());
+        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.VIEW))
+                .thenReturn(true);
+        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.DOWNLOAD))
+                .thenReturn(true);
+        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.OBSOLETE))
+                .thenReturn(true);
+        when(routeSnapshotMapper.selectListByControlledFileId(902L)).thenReturn(List.of(
+                DccControlledFileRouteSnapshotDO.builder()
+                        .id(1001L)
+                        .controlledFileId(902L)
+                        .stageNo(1)
+                        .stageCode("DOC_CONTROL_REVIEW")
+                        .stageName("Doc Control Review")
+                        .resolvedUserIds("11,12")
+                        .build()));
+        when(controlledFileMapper.selectListByMasterId(700L)).thenReturn(List.of(
+                DccControlledFileDO.builder()
+                        .id(902L)
+                        .masterId(700L)
+                        .categoryId(10L)
+                        .title("SOP-001")
+                        .fileNumber("FI-001")
+                        .versionNo("2.0")
+                        .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                        .effectiveDate(LocalDate.of(2026, 5, 14))
+                        .build(),
+                DccControlledFileDO.builder()
+                        .id(801L)
+                        .masterId(700L)
+                        .categoryId(10L)
+                        .title("SOP-001")
+                        .fileNumber("FI-001")
+                        .versionNo("1.0")
+                        .status(DccControlledFileStatusEnum.SUPERSEDED.getStatus())
+                        .effectiveDate(LocalDate.of(2025, 5, 14))
+                        .build()));
+        when(distributionMapper.selectListByControlledFileId(902L)).thenReturn(List.of(
+                DccControlledFileDistributionDO.builder()
+                        .id(301L)
+                        .controlledFileId(902L)
+                        .departmentId(500L)
+                        .status("PENDING")
+                        .build()));
+        when(distributionRecipientMapper.selectListByDistributionId(301L)).thenReturn(List.of(
+                DccControlledFileDistributionRecipientDO.builder()
+                        .id(401L)
+                        .distributionId(301L)
+                        .userId(91L)
+                        .build()));
+        when(trainingMapper.selectListByControlledFileId(902L)).thenReturn(List.of(
+                DccControlledFileTrainingDO.builder()
+                        .id(302L)
+                        .controlledFileId(902L)
+                        .departmentId(600L)
+                        .status(DccControlledFileTrainingStatusEnum.ACKNOWLEDGED.getCode())
+                        .build()));
+        when(trainingAssignmentMapper.selectListByTrainingId(302L)).thenReturn(List.of(
+                DccControlledFileTrainingAssignmentDO.builder()
+                        .id(402L)
+                        .trainingId(302L)
+                        .userId(99L)
+                        .status(DccControlledFileTrainingStatusEnum.ACKNOWLEDGED.getCode())
+                        .acknowledgedAt(signedAt)
+                        .build()));
+        when(signatureMapper.selectListByControlledFileId(902L)).thenReturn(List.of(
+                DccControlledFileSignatureDO.builder()
+                        .id(501L)
+                        .controlledFileId(902L)
+                        .actorId(77L)
+                        .actionType("APPROVE")
+                        .signatureMode("PASSWORD")
+                        .signedAt(signedAt)
+                        .comment("Approved")
+                        .build()));
+
+        DccControlledFileRespVO respVO = queryService.getControlledFile(99L, 902L);
+
+        assertEquals(2, respVO.getVersionHistory().size());
+        assertEquals(1, respVO.getRouteSnapshots().size());
+        assertEquals(1, respVO.getDistributionStatuses().size());
+        assertEquals(1, respVO.getTrainingStatuses().size());
+        assertEquals(1, respVO.getSignatureSummaries().size());
+        assertTrue(Boolean.TRUE.equals(respVO.getCanPreview()));
+        assertTrue(Boolean.TRUE.equals(respVO.getCanDownload()));
+        assertTrue(Boolean.TRUE.equals(respVO.getCanObsolete()));
+        assertFalse(Boolean.TRUE.equals(respVO.getHasPendingTrainingAcknowledgement()));
+    }
+}

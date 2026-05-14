@@ -5,8 +5,13 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.bpm.api.task.BpmProcessInstanceApi;
 import cn.iocoder.yudao.module.bpm.api.task.dto.BpmProcessInstanceCreateReqDTO;
 import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.instance.BpmProcessInstanceCancelReqVO;
+import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.task.BpmTaskApproveReqVO;
+import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.task.BpmTaskRejectReqVO;
 import cn.iocoder.yudao.module.bpm.service.task.BpmProcessInstanceService;
+import cn.iocoder.yudao.module.bpm.service.task.BpmTaskService;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileApproveTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRejectTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRoutePreviewRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRouteSnapshotRespVO;
@@ -14,6 +19,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileSub
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileWithdrawReqVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccCategoryDirectoryBindingDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryPermissionRuleDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMasterDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRouteSnapshotDO;
@@ -22,6 +28,7 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.route.DccCategoryApprovalRoute
 import cn.iocoder.yudao.module.dcc.dal.dataobject.route.DccCategoryApprovalRouteNodeDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccCategoryDirectoryBindingMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryPermissionRuleMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRouteSnapshotMapper;
@@ -29,12 +36,17 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.position.DccPositionAssignmentMappe
 import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteNodeMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccAccessTypeEnum;
+import cn.iocoder.yudao.module.dcc.enums.DccAccessSubjectTypeEnum;
+import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStageCodeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileMasterStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
+import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum;
 import cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryAccessPermissionService;
+import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import jakarta.annotation.Resource;
+import org.flowable.task.api.Task;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
@@ -43,6 +55,7 @@ import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -55,6 +68,8 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ROUTE_NOT_CONFIGURED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SUBMIT_REQUIRED_METADATA_MISSING;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_TASK_ACTION_NOT_ALLOWED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_TASK_STAGE_UNSUPPORTED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_VERSION_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_VERSION_NOT_GREATER;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_WITHDRAW_NOT_ALLOWED;
@@ -92,13 +107,21 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     @Resource
     private DccControlledFileRouteSnapshotMapper routeSnapshotMapper;
     @Resource
+    private DccFileCategoryPermissionRuleMapper permissionRuleMapper;
+    @Resource
     private BpmProcessInstanceApi bpmProcessInstanceApi;
     @Resource
     private BpmProcessInstanceService bpmProcessInstanceService;
     @Resource
+    private BpmTaskService bpmTaskService;
+    @Resource
     private AdminUserApi adminUserApi;
     @Resource
     private DccDirectoryAccessPermissionService directoryAccessPermissionService;
+    @Resource
+    private PermissionApi permissionApi;
+    @Resource
+    private DccSignatureVerificationService signatureVerificationService;
 
     @Override
     public List<DccControlledFileRoutePreviewRespVO> previewRoute(Long categoryId) {
@@ -217,6 +240,35 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         controlledFileMapper.updateById(DccControlledFileDO.builder()
                 .id(file.getId())
                 .status(DccControlledFileStatusEnum.WITHDRAWN.getStatus())
+                .rejectReason(reqVO.getReason())
+                .build());
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void approveTask(Long userId, Long id, DccControlledFileApproveTaskReqVO reqVO) {
+        ValidatedTaskActionContext context = validateTaskAction(userId, id, reqVO.getTaskId());
+        signatureVerificationService.verifyPasswordAndCreateSignature(userId, id, reqVO.getTaskId(),
+                "APPROVE", reqVO.getPassword(), reqVO.getReason());
+        bpmTaskService.approveTask(userId, new BpmTaskApproveReqVO()
+                .setId(reqVO.getTaskId())
+                .setReason(reqVO.getReason()));
+        syncStatusAfterApprove(context.file(), context.stageCode());
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void rejectTask(Long userId, Long id, DccControlledFileRejectTaskReqVO reqVO) {
+        validateTaskAction(userId, id, reqVO.getTaskId());
+        signatureVerificationService.verifyPasswordAndCreateSignature(userId, id, reqVO.getTaskId(),
+                "REJECT", reqVO.getPassword(), reqVO.getReason());
+        bpmTaskService.rejectTask(userId, new BpmTaskRejectReqVO()
+                .setId(reqVO.getTaskId())
+                .setReason(reqVO.getReason()));
+        controlledFileMapper.updateById(DccControlledFileDO.builder()
+                .id(id)
+                .status(DccControlledFileStatusEnum.REJECTED.getStatus())
+                .rejectedTime(LocalDateTime.now())
                 .rejectReason(reqVO.getReason())
                 .build());
     }
@@ -352,6 +404,130 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         return List.of();
     }
 
+    private ValidatedTaskActionContext validateTaskAction(Long userId, Long controlledFileId, String taskId) {
+        DccControlledFileDO file = controlledFileMapper.selectById(controlledFileId);
+        if (file == null) {
+            throw exception(CONTROLLED_FILE_NOT_EXISTS);
+        }
+        if (!StrUtil.equals(file.getProcessDefinitionKey(), BPM_PROCESS_DEFINITION_KEY)
+                || StrUtil.isBlank(file.getProcessInstanceId())) {
+            throw exception(CONTROLLED_FILE_TASK_ACTION_NOT_ALLOWED);
+        }
+        Task task = bpmTaskService.validateTask(userId, taskId);
+        if (!StrUtil.equals(file.getProcessInstanceId(), task.getProcessInstanceId())) {
+            throw exception(CONTROLLED_FILE_TASK_ACTION_NOT_ALLOWED);
+        }
+        DccControlledFileStageCodeEnum stageCode = resolveTaskStage(task.getTaskDefinitionKey());
+        if (!StrUtil.equals(file.getStatus(), toPendingStatus(stageCode))) {
+            throw exception(CONTROLLED_FILE_TASK_ACTION_NOT_ALLOWED);
+        }
+        DccControlledFileRouteSnapshotDO stageSnapshot = routeSnapshotMapper.selectListByControlledFileId(controlledFileId).stream()
+                .filter(snapshot -> StrUtil.equals(snapshot.getStageCode(), stageCode.getCode()))
+                .findFirst()
+                .orElseThrow(() -> exception(CONTROLLED_FILE_TASK_STAGE_UNSUPPORTED));
+        if (!parseResolvedUserIds(stageSnapshot).contains(userId)) {
+            throw exception(CONTROLLED_FILE_TASK_ACTION_NOT_ALLOWED);
+        }
+        validateStagePermission(file.getCategoryId(), userId, stageCode);
+        return new ValidatedTaskActionContext(file, stageCode);
+    }
+
+    private void validateStagePermission(Long categoryId, Long userId, DccControlledFileStageCodeEnum stageCode) {
+        AdminUserRespDTO user = adminUserApi.getUser(userId);
+        if (user == null) {
+            throw exception(CONTROLLED_FILE_TASK_ACTION_NOT_ALLOWED);
+        }
+        String actionType = toPermissionAction(stageCode).getCode();
+        boolean matched = permissionRuleMapper.selectList(DccFileCategoryPermissionRuleDO::getCategoryId, categoryId).stream()
+                .filter(rule -> Boolean.TRUE.equals(rule.getActive()))
+                .filter(rule -> StrUtil.equalsIgnoreCase(rule.getActionType(), actionType))
+                .anyMatch(rule -> matchesPermissionSubject(rule, userId, user));
+        if (!matched) {
+            throw exception(CONTROLLED_FILE_TASK_ACTION_NOT_ALLOWED);
+        }
+    }
+
+    private boolean matchesPermissionSubject(DccFileCategoryPermissionRuleDO rule, Long userId, AdminUserRespDTO user) {
+        String subjectType = rule.getSubjectType();
+        if (matchesSubjectType(subjectType, DccAccessSubjectTypeEnum.USER) && userId.equals(rule.getSubjectId())) {
+            return true;
+        }
+        if (matchesSubjectType(subjectType, DccAccessSubjectTypeEnum.DEPT)
+                && user.getDeptId() != null && user.getDeptId().equals(rule.getSubjectId())) {
+            return true;
+        }
+        if (matchesSubjectType(subjectType, DccAccessSubjectTypeEnum.POSITION)
+                && user.getPostIds() != null && user.getPostIds().contains(rule.getSubjectId())) {
+            return true;
+        }
+        return matchesSubjectType(subjectType, DccAccessSubjectTypeEnum.ROLE)
+                && permissionApi.getUserRoleIdListByRoleIds(List.of(rule.getSubjectId())).contains(userId);
+    }
+
+    private boolean matchesSubjectType(String actual, DccAccessSubjectTypeEnum expected) {
+        return StrUtil.equals(actual, String.valueOf(expected.getType()))
+                || StrUtil.equalsIgnoreCase(actual, expected.name());
+    }
+
+    private void syncStatusAfterApprove(DccControlledFileDO file, DccControlledFileStageCodeEnum currentStageCode) {
+        List<DccControlledFileStageCodeEnum> configuredStageCodes = routeSnapshotMapper.selectListByControlledFileId(file.getId()).stream()
+                .sorted(Comparator.comparing(DccControlledFileRouteSnapshotDO::getStageOrder,
+                                Comparator.nullsLast(Integer::compareTo))
+                        .thenComparing(DccControlledFileRouteSnapshotDO::getStageNo, Comparator.nullsLast(Integer::compareTo))
+                        .thenComparing(DccControlledFileRouteSnapshotDO::getId, Comparator.nullsLast(Long::compareTo)))
+                .map(DccControlledFileRouteSnapshotDO::getStageCode)
+                .filter(StrUtil::isNotBlank)
+                .map(this::resolveTaskStage)
+                .distinct()
+                .toList();
+        int currentStageIndex = configuredStageCodes.indexOf(currentStageCode);
+        if (currentStageIndex < 0) {
+            throw exception(CONTROLLED_FILE_TASK_STAGE_UNSUPPORTED);
+        }
+        List<Task> runningTasks = bpmTaskService.getRunningTaskListByProcessInstanceId(file.getProcessInstanceId(), null, null);
+        if (runningTasks.isEmpty()) {
+            if (currentStageIndex != configuredStageCodes.size() - 1) {
+                throw exception(CONTROLLED_FILE_TASK_STAGE_UNSUPPORTED);
+            }
+            controlledFileMapper.updateById(DccControlledFileDO.builder()
+                    .id(file.getId())
+                    .status(DccControlledFileStatusEnum.FINALIZING.getStatus())
+                    .build());
+            return;
+        }
+        LinkedHashSet<DccControlledFileStageCodeEnum> runningStageCodes = runningTasks.stream()
+                .map(task -> resolveTaskStage(task.getTaskDefinitionKey()))
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        if (runningStageCodes.size() != 1) {
+            throw exception(CONTROLLED_FILE_TASK_STAGE_UNSUPPORTED);
+        }
+        DccControlledFileStageCodeEnum runningStageCode = runningStageCodes.iterator().next();
+        DccControlledFileStageCodeEnum expectedStageCode = runningStageCode == currentStageCode
+                ? currentStageCode
+                : resolveNextConfiguredStage(configuredStageCodes, currentStageIndex);
+        if (runningStageCode != expectedStageCode) {
+            throw exception(CONTROLLED_FILE_TASK_STAGE_UNSUPPORTED);
+        }
+        String nextStatus = toPendingStatus(runningStageCode);
+        if (nextStatus == null) {
+            throw exception(CONTROLLED_FILE_TASK_STAGE_UNSUPPORTED);
+        }
+        if (!StrUtil.equals(nextStatus, file.getStatus()) || runningStageCode != currentStageCode) {
+            controlledFileMapper.updateById(DccControlledFileDO.builder()
+                    .id(file.getId())
+                    .status(nextStatus)
+                    .build());
+        }
+    }
+
+    private DccControlledFileStageCodeEnum resolveNextConfiguredStage(List<DccControlledFileStageCodeEnum> configuredStageCodes,
+                                                                      int currentStageIndex) {
+        if (currentStageIndex < 0 || currentStageIndex >= configuredStageCodes.size() - 1) {
+            throw exception(CONTROLLED_FILE_TASK_STAGE_UNSUPPORTED);
+        }
+        return configuredStageCodes.get(currentStageIndex + 1);
+    }
+
     private String toPendingStatus(Integer stageNo) {
         if (stageNo == null) {
             return null;
@@ -362,6 +538,43 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
             case 3 -> DccControlledFileStatusEnum.PENDING_MATRIX_APPROVAL.getStatus();
             case 4 -> DccControlledFileStatusEnum.PENDING_DOC_CONTROL_APPROVAL.getStatus();
             default -> null;
+        };
+    }
+
+    private String toPendingStatus(DccControlledFileStageCodeEnum stageCode) {
+        if (stageCode == null) {
+            return null;
+        }
+        return switch (stageCode) {
+            case DOC_CONTROL_REVIEW -> DccControlledFileStatusEnum.PENDING_DOC_CONTROL_REVIEW.getStatus();
+            case MATRIX_REVIEW -> DccControlledFileStatusEnum.PENDING_MATRIX_REVIEW.getStatus();
+            case MATRIX_APPROVAL -> DccControlledFileStatusEnum.PENDING_MATRIX_APPROVAL.getStatus();
+            case DOC_CONTROL_APPROVAL -> DccControlledFileStatusEnum.PENDING_DOC_CONTROL_APPROVAL.getStatus();
+        };
+    }
+
+    private DccControlledFileStageCodeEnum resolveTaskStage(String taskDefinitionKey) {
+        return Arrays.stream(DccControlledFileStageCodeEnum.values())
+                .filter(stageCode -> StrUtil.equals(stageCode.getCode(), taskDefinitionKey))
+                .findFirst()
+                .orElseThrow(() -> exception(CONTROLLED_FILE_TASK_STAGE_UNSUPPORTED));
+    }
+
+    private Set<Long> parseResolvedUserIds(DccControlledFileRouteSnapshotDO snapshot) {
+        if (snapshot == null || StrUtil.isBlank(snapshot.getResolvedUserIds())) {
+            return Set.of();
+        }
+        return Arrays.stream(snapshot.getResolvedUserIds().split(","))
+                .filter(StrUtil::isNotBlank)
+                .map(String::trim)
+                .map(Long::valueOf)
+                .collect(Collectors.toSet());
+    }
+
+    private DccFileCategoryPermissionActionEnum toPermissionAction(DccControlledFileStageCodeEnum stageCode) {
+        return switch (stageCode) {
+            case DOC_CONTROL_REVIEW, MATRIX_REVIEW -> DccFileCategoryPermissionActionEnum.REVIEW;
+            case MATRIX_APPROVAL, DOC_CONTROL_APPROVAL -> DccFileCategoryPermissionActionEnum.APPROVE;
         };
     }
 
@@ -428,5 +641,8 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     private record ResolvedRouteNode(Integer stageNo, String stageCode, String stageName, Integer stageOrder,
                                      String candidateSourceType, Long candidateSourceId, String approveMethod,
                                      Integer approveRatio, Boolean requireAllApprovals, List<Long> resolvedUserIds) {
+    }
+
+    private record ValidatedTaskActionContext(DccControlledFileDO file, DccControlledFileStageCodeEnum stageCode) {
     }
 }
