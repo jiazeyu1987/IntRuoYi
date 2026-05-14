@@ -120,6 +120,15 @@ public interface BpmProcessInstanceConvert {
     }
 
     @Mapping(source = "from.id", target = "to.id", ignore = true)
+    @Mapping(source = "from.modelType", target = "to.type")
+    @Mapping(target = "version", ignore = true)
+    @Mapping(target = "name", ignore = true)
+    @Mapping(target = "key", ignore = true)
+    @Mapping(target = "categoryName", ignore = true)
+    @Mapping(target = "formName", ignore = true)
+    @Mapping(target = "suspensionState", ignore = true)
+    @Mapping(target = "deploymentTime", ignore = true)
+    @Mapping(target = "bpmnXml", ignore = true)
     void copyTo(BpmProcessDefinitionInfoDO from, @MappingTarget BpmProcessDefinitionRespVO to);
 
     default BpmProcessInstanceStatusEvent buildProcessInstanceStatusEvent(Object source, ProcessInstance instance,
