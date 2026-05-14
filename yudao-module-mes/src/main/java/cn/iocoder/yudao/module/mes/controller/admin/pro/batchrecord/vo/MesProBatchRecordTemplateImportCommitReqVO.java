@@ -15,7 +15,7 @@ public class MesProBatchRecordTemplateImportCommitReqVO {
     @NotNull(message = "导入会话 ID 不能为空")
     private Long importId;
 
-    @Schema(description = "选中的源表序号列表", requiredMode = Schema.RequiredMode.REQUIRED)
-    @NotEmpty(message = "至少需要选择一个源表序号")
+    @Schema(description = "选中的来源表序号", requiredMode = Schema.RequiredMode.REQUIRED)
+    @NotEmpty(message = "至少需要选择一个来源表")
     private List<Integer> selectedTableIndexes;
 }

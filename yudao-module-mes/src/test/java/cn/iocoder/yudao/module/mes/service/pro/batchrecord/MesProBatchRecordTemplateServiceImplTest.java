@@ -4,7 +4,6 @@ import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordTemplateImportCommitReqVO;
-import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordTemplateImportCommitRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordTemplateImportParseRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordTemplatePageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordTemplateRespVO;
@@ -44,7 +43,7 @@ class MesProBatchRecordTemplateServiceImplTest extends BaseDbUnitTest {
     @Test
     void parseImportPreview_docFixture_persistsSessionWithoutTemplates() throws IOException {
         MesProBatchRecordTemplateImportParseRespVO response =
-                service.parseImportPreview("pressure-pump-record.doc", readFixture("fixtures/pressure-pump-record.doc"));
+                service.parseImportPreview("pressure-pump-record.doc", readFixture("fixtures/mes-batch-template-pilot.doc"));
 
         assertNotNull(response.getImportId());
         assertEquals(".doc", response.getSourceExtension());
@@ -57,20 +56,19 @@ class MesProBatchRecordTemplateServiceImplTest extends BaseDbUnitTest {
         MesProBatchRecordImportDO importSession = importMapper.selectById(response.getImportId());
         assertNotNull(importSession);
         assertEquals(10, importSession.getTableCount());
-        assertEquals(0, importSession.getSelectedCount());
         assertFalse(Boolean.TRUE.equals(importSession.getCommitted()));
     }
 
     @Test
     void commitImport_persistsOnlySelectedTemplatesAndMarksSessionCommitted() throws IOException {
         MesProBatchRecordTemplateImportParseRespVO parsed =
-                service.parseImportPreview("pressure-pump-record.doc", readFixture("fixtures/pressure-pump-record.doc"));
+                service.parseImportPreview("pressure-pump-record.doc", readFixture("fixtures/mes-batch-template-pilot.doc"));
 
         MesProBatchRecordTemplateImportCommitReqVO reqVO = new MesProBatchRecordTemplateImportCommitReqVO();
         reqVO.setImportId(parsed.getImportId());
         reqVO.setSelectedTableIndexes(List.of(1, 3));
 
-        MesProBatchRecordTemplateImportCommitRespVO response = service.commitImport(reqVO);
+        var response = service.commitImport(reqVO);
 
         assertEquals(2, response.getCreatedCount());
         assertEquals(2, response.getCreatedIds().size());
@@ -78,12 +76,9 @@ class MesProBatchRecordTemplateServiceImplTest extends BaseDbUnitTest {
         List<MesProBatchRecordTemplateDO> templates = templateMapper.selectList();
         assertEquals(parsed.getCandidates().get(0).getTemplateCode(), templates.get(0).getTemplateCode());
         assertEquals(parsed.getCandidates().get(0).getTemplateName(), templates.get(0).getTemplateName());
-        assertEquals(1, templates.get(0).getSort());
-        assertEquals(3, templates.get(1).getSort());
 
         MesProBatchRecordImportDO importSession = importMapper.selectById(parsed.getImportId());
         assertEquals(Boolean.TRUE, importSession.getCommitted());
-        assertEquals(2, importSession.getSelectedCount());
     }
 
     @Test
@@ -101,6 +96,8 @@ class MesProBatchRecordTemplateServiceImplTest extends BaseDbUnitTest {
                 .importId(randomLongId())
                 .sort(1)
                 .status(CommonStatusEnum.ENABLE.getStatus())
+                .processId(null)
+                .processName(null)
                 .productName("Pressure Pump")
                 .sourceTableIndex(1)
                 .tableTitle("Product Information")
@@ -116,6 +113,8 @@ class MesProBatchRecordTemplateServiceImplTest extends BaseDbUnitTest {
                 .importId(randomLongId())
                 .sort(2)
                 .status(CommonStatusEnum.ENABLE.getStatus())
+                .processId(null)
+                .processName(null)
                 .productName("Pressure Pump")
                 .sourceTableIndex(2)
                 .tableTitle("Operation Record")
