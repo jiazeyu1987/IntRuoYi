@@ -1,0 +1,367 @@
+package cn.iocoder.yudao.module.dcc.service.file;
+
+import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileDistributionStatusRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRouteSnapshotRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileSignatureSummaryRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileTrainingAssignmentRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileTrainingStatusRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileVersionHistoryRespVO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileAccessLogDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDistributionRecipientDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRouteSnapshotDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileSignatureDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTrainingAssignmentDO;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileAccessLogMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileDistributionMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileDistributionRecipientMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRouteSnapshotMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileSignatureMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingAssignmentMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingMapper;
+import cn.iocoder.yudao.module.dcc.enums.DccAccessResultEnum;
+import cn.iocoder.yudao.module.dcc.enums.DccAccessTypeEnum;
+import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
+import cn.iocoder.yudao.module.dcc.enums.DccControlledFileTrainingStatusEnum;
+import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum;
+import cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryAccessPermissionService;
+import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
+import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
+import cn.iocoder.yudao.module.infra.service.file.FileService;
+import jakarta.annotation.Resource;
+import org.springframework.stereotype.Service;
+import org.springframework.validation.annotation.Validated;
+
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Set;
+
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertList;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ACCESS_DENIED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_NOT_EXISTS;
+
+@Service
+@Validated
+public class DccControlledFileQueryServiceImpl implements DccControlledFileQueryService {
+
+    @Resource
+    private DccControlledFileMapper controlledFileMapper;
+    @Resource
+    private DccControlledFileRouteSnapshotMapper routeSnapshotMapper;
+    @Resource
+    private DccControlledFileDistributionMapper distributionMapper;
+    @Resource
+    private DccControlledFileDistributionRecipientMapper distributionRecipientMapper;
+    @Resource
+    private DccControlledFileTrainingMapper trainingMapper;
+    @Resource
+    private DccControlledFileTrainingAssignmentMapper trainingAssignmentMapper;
+    @Resource
+    private DccControlledFileSignatureMapper signatureMapper;
+    @Resource
+    private DccControlledFileAccessLogMapper accessLogMapper;
+    @Resource
+    private DccControlledFileCategoryPermissionSupport permissionSupport;
+    @Resource
+    private DccDirectoryAccessPermissionService directoryAccessPermissionService;
+    @Resource
+    private FileMapper fileMapper;
+    @Resource
+    private FileService fileService;
+
+    @Override
+    public PageResult<DccControlledFileRespVO> getControlledFilePage(Long userId, DccControlledFilePageReqVO reqVO) {
+        List<DccControlledFileDO> candidates;
+        if (directoryAccessPermissionService.hasDirectoryManagementPermission(userId)
+                || (reqVO.getRequesterId() != null && reqVO.getRequesterId().equals(userId))) {
+            candidates = controlledFileMapper.selectWorkflowList(reqVO);
+        } else {
+            Set<Long> visibleDirectoryIds = directoryAccessPermissionService.getAuthorizedDirectoryIds(userId, DccAccessTypeEnum.QUERY);
+            if (visibleDirectoryIds.isEmpty()
+                    || (reqVO.getDirectoryId() != null && !visibleDirectoryIds.contains(reqVO.getDirectoryId()))) {
+                return PageResult.empty(0L);
+            }
+            candidates = controlledFileMapper.selectWorkflowList(reqVO, visibleDirectoryIds);
+        }
+        List<DccControlledFileRespVO> visibleRows = candidates.stream()
+                .filter(file -> canAccessQuery(userId, file, reqVO))
+                .map(file -> toRespVO(userId, file, false))
+                .toList();
+        return slicePage(reqVO, visibleRows);
+    }
+
+    @Override
+    public DccControlledFileRespVO getControlledFile(Long userId, Long id) {
+        DccControlledFileDO file = controlledFileMapper.selectById(id);
+        if (file == null) {
+            throw exception(CONTROLLED_FILE_NOT_EXISTS);
+        }
+        if (!canAccessDetail(userId, file)) {
+            throw exception(CONTROLLED_FILE_ACCESS_DENIED);
+        }
+        return toRespVO(userId, file, true);
+    }
+
+    @Override
+    public DccControlledFileBinary readPreviewFile(Long userId, Long id) {
+        return readBinary(userId, id, DccAccessTypeEnum.PREVIEW);
+    }
+
+    @Override
+    public DccControlledFileBinary readDownloadFile(Long userId, Long id) {
+        return readBinary(userId, id, DccAccessTypeEnum.DOWNLOAD);
+    }
+
+    private DccControlledFileBinary readBinary(Long userId, Long id, DccAccessTypeEnum accessType) {
+        DccControlledFileDO file = controlledFileMapper.selectById(id);
+        if (file == null) {
+            throw exception(CONTROLLED_FILE_NOT_EXISTS);
+        }
+        if (!canReadBinary(userId, file, accessType)) {
+            recordAccess(file.getId(), userId, accessType, false, "ACCESS_DENIED");
+            throw exception(CONTROLLED_FILE_ACCESS_DENIED);
+        }
+        FileDO publishedFile = fileMapper.selectById(file.getPublishedFileId());
+        if (publishedFile == null) {
+            recordAccess(file.getId(), userId, accessType, false, "PUBLISHED_FILE_MISSING");
+            throw exception(CONTROLLED_FILE_ACCESS_DENIED);
+        }
+        try {
+            byte[] content = fileService.getFileContent(publishedFile.getConfigId(), publishedFile.getPath());
+            recordAccess(file.getId(), userId, accessType, true, "OK");
+            return new DccControlledFileBinary(publishedFile.getName(), publishedFile.getType(), content);
+        } catch (Exception ex) {
+            recordAccess(file.getId(), userId, accessType, false, StrUtil.blankToDefault(ex.getMessage(), "READ_FAILED"));
+            throw exception(CONTROLLED_FILE_ACCESS_DENIED);
+        }
+    }
+
+    private boolean canAccessQuery(Long userId, DccControlledFileDO file, DccControlledFilePageReqVO reqVO) {
+        if (reqVO.getRequesterId() != null && reqVO.getRequesterId().equals(userId) && userId.equals(file.getRequesterId())) {
+            return true;
+        }
+        if (!permissionSupport.hasCategoryPermission(file.getCategoryId(), userId, DccFileCategoryPermissionActionEnum.VIEW)) {
+            return false;
+        }
+        return !DccControlledFileStatusEnum.OBSOLETE.getStatus().equals(file.getStatus()) || canSeeObsolete(userId, file);
+    }
+
+    private boolean canAccessDetail(Long userId, DccControlledFileDO file) {
+        if (userId != null && userId.equals(file.getRequesterId())) {
+            return true;
+        }
+        if (!permissionSupport.hasCategoryPermission(file.getCategoryId(), userId, DccFileCategoryPermissionActionEnum.VIEW)) {
+            return false;
+        }
+        return !DccControlledFileStatusEnum.OBSOLETE.getStatus().equals(file.getStatus()) || canSeeObsolete(userId, file);
+    }
+
+    private boolean canReadBinary(Long userId, DccControlledFileDO file, DccAccessTypeEnum accessType) {
+        if (file.getPublishedFileId() == null) {
+            return false;
+        }
+        if (accessType == DccAccessTypeEnum.PREVIEW) {
+            return (DccControlledFileStatusEnum.ACTIVE.getStatus().equals(file.getStatus())
+                    || DccControlledFileStatusEnum.SUPERSEDED.getStatus().equals(file.getStatus()))
+                    && permissionSupport.hasCategoryPermission(file.getCategoryId(), userId,
+                    DccFileCategoryPermissionActionEnum.VIEW);
+        }
+        return DccControlledFileStatusEnum.ACTIVE.getStatus().equals(file.getStatus())
+                && permissionSupport.hasCategoryPermission(file.getCategoryId(), userId,
+                DccFileCategoryPermissionActionEnum.DOWNLOAD);
+    }
+
+    private boolean canSeeObsolete(Long userId, DccControlledFileDO file) {
+        return userId != null && userId.equals(file.getRequesterId())
+                || permissionSupport.hasCategoryPermission(file.getCategoryId(), userId,
+                DccFileCategoryPermissionActionEnum.OBSOLETE);
+    }
+
+    private DccControlledFileRespVO toRespVO(Long userId, DccControlledFileDO file, boolean includeRouteSnapshots) {
+        DccControlledFileRespVO respVO = new DccControlledFileRespVO();
+        respVO.setId(file.getId());
+        respVO.setMasterId(file.getMasterId());
+        respVO.setCategoryId(file.getCategoryId());
+        respVO.setDirectoryId(file.getDirectoryId());
+        respVO.setOriginalFileId(file.getOriginalFileId());
+        respVO.setPublishedFileId(file.getPublishedFileId());
+        respVO.setStampedFileId(file.getStampedFileId());
+        respVO.setTitle(file.getTitle());
+        respVO.setFileName(file.getFileName());
+        respVO.setFileNumber(file.getFileNumber());
+        respVO.setVersionNo(file.getVersionNo());
+        respVO.setEffectiveDate(file.getEffectiveDate());
+        respVO.setRemark(file.getRemark());
+        respVO.setStatus(file.getStatus());
+        respVO.setRequesterId(file.getRequesterId());
+        respVO.setProcessInstanceId(file.getProcessInstanceId());
+        respVO.setProcessDefinitionKey(file.getProcessDefinitionKey());
+        respVO.setSubmittedTime(file.getSubmittedTime());
+        respVO.setApprovedTime(file.getApprovedTime());
+        respVO.setPublishedTime(file.getPublishedTime());
+        respVO.setRejectedTime(file.getRejectedTime());
+        respVO.setStampedTime(file.getStampedTime());
+        respVO.setObsoletedBy(file.getObsoletedBy());
+        respVO.setObsoletedTime(file.getObsoletedTime());
+        respVO.setObsoleteReason(file.getObsoleteReason());
+        respVO.setSupersededByFileId(file.getSupersededByFileId());
+        respVO.setRejectReason(file.getRejectReason());
+        respVO.setFinalizationError(file.getFinalizationError());
+        respVO.setCanPreview(canReadBinary(userId, file, DccAccessTypeEnum.PREVIEW));
+        respVO.setCanDownload(canReadBinary(userId, file, DccAccessTypeEnum.DOWNLOAD));
+        respVO.setCanObsolete(DccControlledFileStatusEnum.ACTIVE.getStatus().equals(file.getStatus())
+                && permissionSupport.hasCategoryPermission(file.getCategoryId(), userId,
+                DccFileCategoryPermissionActionEnum.OBSOLETE));
+        respVO.setVersionHistory(buildVersionHistory(userId, file));
+        respVO.setDistributionStatuses(buildDistributionStatuses(file.getId()));
+        respVO.setTrainingStatuses(buildTrainingStatuses(file.getId()));
+        respVO.setSignatureSummaries(buildSignatureSummaries(file.getId()));
+        respVO.setHasPendingTrainingAcknowledgement(respVO.getTrainingStatuses().stream()
+                .flatMap(status -> status.getAssignments().stream())
+                .anyMatch(assignment -> userId != null
+                        && userId.equals(assignment.getUserId())
+                        && !DccControlledFileTrainingStatusEnum.ACKNOWLEDGED.getCode().equals(assignment.getStatus())));
+        respVO.setRouteSnapshots(includeRouteSnapshots
+                ? convertList(routeSnapshotMapper.selectListByControlledFileId(file.getId()), this::toSnapshotRespVO)
+                : List.of());
+        return respVO;
+    }
+
+    private List<DccControlledFileVersionHistoryRespVO> buildVersionHistory(Long userId, DccControlledFileDO file) {
+        if (file.getMasterId() == null) {
+            return List.of();
+        }
+        return controlledFileMapper.selectListByMasterId(file.getMasterId()).stream()
+                .filter(history -> !DccControlledFileStatusEnum.OBSOLETE.getStatus().equals(history.getStatus()) || canSeeObsolete(userId, history))
+                .sorted(Comparator.comparing((DccControlledFileDO history) -> DccControlledFileVersion.parse(history.getVersionNo()),
+                                Comparator.nullsLast(DccControlledFileVersion::compareTo))
+                        .reversed()
+                        .thenComparing(DccControlledFileDO::getId, Comparator.nullsLast(Long::compareTo)).reversed())
+                .map(history -> {
+                    DccControlledFileVersionHistoryRespVO respVO = new DccControlledFileVersionHistoryRespVO();
+                    respVO.setId(history.getId());
+                    respVO.setTitle(history.getTitle());
+                    respVO.setFileNumber(history.getFileNumber());
+                    respVO.setVersionNo(history.getVersionNo());
+                    respVO.setStatus(history.getStatus());
+                    respVO.setEffectiveDate(history.getEffectiveDate());
+                    respVO.setPublishedTime(history.getPublishedTime());
+                    respVO.setObsoletedTime(history.getObsoletedTime());
+                    respVO.setSupersededByFileId(history.getSupersededByFileId());
+                    return respVO;
+                })
+                .toList();
+    }
+
+    private List<DccControlledFileDistributionStatusRespVO> buildDistributionStatuses(Long controlledFileId) {
+        return distributionMapper.selectListByControlledFileId(controlledFileId).stream()
+                .map(distribution -> {
+                    DccControlledFileDistributionStatusRespVO respVO = new DccControlledFileDistributionStatusRespVO();
+                    respVO.setId(distribution.getId());
+                    respVO.setDepartmentId(distribution.getDepartmentId());
+                    respVO.setStatus(distribution.getStatus());
+                    respVO.setRecipientUserIds(distributionRecipientMapper.selectListByDistributionId(distribution.getId()).stream()
+                            .map(DccControlledFileDistributionRecipientDO::getUserId)
+                            .toList());
+                    return respVO;
+                })
+                .toList();
+    }
+
+    private List<DccControlledFileTrainingStatusRespVO> buildTrainingStatuses(Long controlledFileId) {
+        return trainingMapper.selectListByControlledFileId(controlledFileId).stream()
+                .map(training -> {
+                    DccControlledFileTrainingStatusRespVO respVO = new DccControlledFileTrainingStatusRespVO();
+                    respVO.setId(training.getId());
+                    respVO.setDepartmentId(training.getDepartmentId());
+                    respVO.setStatus(training.getStatus());
+                    respVO.setAssignments(trainingAssignmentMapper.selectListByTrainingId(training.getId()).stream()
+                            .map(this::toTrainingAssignmentRespVO)
+                            .toList());
+                    return respVO;
+                })
+                .toList();
+    }
+
+    private List<DccControlledFileSignatureSummaryRespVO> buildSignatureSummaries(Long controlledFileId) {
+        return signatureMapper.selectListByControlledFileId(controlledFileId).stream()
+                .sorted(Comparator.comparing(DccControlledFileSignatureDO::getSignedAt, Comparator.nullsLast(LocalDateTimeComparator.INSTANCE)))
+                .map(signature -> {
+                    DccControlledFileSignatureSummaryRespVO respVO = new DccControlledFileSignatureSummaryRespVO();
+                    respVO.setId(signature.getId());
+                    respVO.setTaskId(signature.getTaskId());
+                    respVO.setActorId(signature.getActorId());
+                    respVO.setActionType(signature.getActionType());
+                    respVO.setSignatureMode(signature.getSignatureMode());
+                    respVO.setComment(signature.getComment());
+                    respVO.setSignedAt(signature.getSignedAt());
+                    return respVO;
+                })
+                .toList();
+    }
+
+    private DccControlledFileTrainingAssignmentRespVO toTrainingAssignmentRespVO(DccControlledFileTrainingAssignmentDO assignment) {
+        DccControlledFileTrainingAssignmentRespVO respVO = new DccControlledFileTrainingAssignmentRespVO();
+        respVO.setId(assignment.getId());
+        respVO.setUserId(assignment.getUserId());
+        respVO.setStatus(assignment.getStatus());
+        respVO.setAcknowledgedAt(assignment.getAcknowledgedAt());
+        return respVO;
+    }
+
+    private DccControlledFileRouteSnapshotRespVO toSnapshotRespVO(DccControlledFileRouteSnapshotDO snapshot) {
+        DccControlledFileRouteSnapshotRespVO respVO = new DccControlledFileRouteSnapshotRespVO();
+        respVO.setId(snapshot.getId());
+        respVO.setRouteVersionNo(snapshot.getRouteVersionNo());
+        respVO.setStageNo(snapshot.getStageNo());
+        respVO.setStageCode(snapshot.getStageCode());
+        respVO.setStageName(snapshot.getStageName());
+        respVO.setStageOrder(snapshot.getStageOrder());
+        respVO.setCandidateSourceType(snapshot.getCandidateSourceType());
+        respVO.setCandidateSourceId(snapshot.getCandidateSourceId());
+        respVO.setApproveMethod(snapshot.getApproveMethod());
+        respVO.setApproveRatio(snapshot.getApproveRatio());
+        respVO.setRequireAllApprovals(snapshot.getRequireAllApprovals());
+        respVO.setResolvedUserIds(StrUtil.isBlank(snapshot.getResolvedUserIds())
+                ? List.of()
+                : Arrays.stream(snapshot.getResolvedUserIds().split(",")).map(Long::valueOf).toList());
+        return respVO;
+    }
+
+    private void recordAccess(Long fileId, Long userId, DccAccessTypeEnum accessType, boolean allowed, String reason) {
+        accessLogMapper.insert(DccControlledFileAccessLogDO.builder()
+                .controlledFileId(fileId)
+                .userId(userId)
+                .actionType(accessType.name())
+                .result(allowed ? DccAccessResultEnum.ALLOWED.name() : DccAccessResultEnum.DENIED.name())
+                .reason(reason)
+                .build());
+    }
+
+    private PageResult<DccControlledFileRespVO> slicePage(DccControlledFilePageReqVO reqVO, List<DccControlledFileRespVO> rows) {
+        if (rows.isEmpty()) {
+            return PageResult.empty(0L);
+        }
+        int pageNo = Math.max(reqVO.getPageNo(), 1);
+        int pageSize = Math.max(reqVO.getPageSize(), 1);
+        int fromIndex = Math.min((pageNo - 1) * pageSize, rows.size());
+        int toIndex = Math.min(fromIndex + pageSize, rows.size());
+        return new PageResult<>(rows.subList(fromIndex, toIndex), (long) rows.size());
+    }
+
+    private static final class LocalDateTimeComparator implements Comparator<java.time.LocalDateTime> {
+        private static final LocalDateTimeComparator INSTANCE = new LocalDateTimeComparator();
+
+        @Override
+        public int compare(java.time.LocalDateTime left, java.time.LocalDateTime right) {
+            return left.compareTo(right);
+        }
+    }
+}

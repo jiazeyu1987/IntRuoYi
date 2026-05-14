@@ -14,7 +14,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 /**
- * DCC controlled file.
+ * DCC controlled file revision.
  */
 @TableName("dcc_controlled_file")
 @Data
@@ -27,22 +27,34 @@ public class DccControlledFileDO extends BaseDO {
 
     @TableId
     private Long id;
+    private Long masterId;
     private Long categoryId;
     private Long directoryId;
+    private Long sourceFileId;
     private Long originalFileId;
+    private Long publishedFileId;
     private Long stampedFileId;
+    private String fileName;
     private String title;
+    private String fileNumber;
     private String versionNo;
     private LocalDate effectiveDate;
     private String remark;
     private String status;
+    private Long submitterId;
     private Long requesterId;
     private String processInstanceId;
     private String processDefinitionKey;
     private LocalDateTime submittedTime;
     private LocalDateTime approvedTime;
+    private LocalDateTime publishedTime;
     private LocalDateTime rejectedTime;
     private LocalDateTime stampedTime;
+    private Long obsoletedBy;
+    private LocalDateTime obsoletedTime;
+    private String obsoleteReason;
+    private Long supersededByFileId;
     private String rejectReason;
+    private String finalizationError;
 
 }

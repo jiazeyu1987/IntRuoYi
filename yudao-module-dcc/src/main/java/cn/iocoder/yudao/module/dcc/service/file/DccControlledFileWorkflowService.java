@@ -1,7 +1,9 @@
 package cn.iocoder.yudao.module.dcc.service.file;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileApproveTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRejectTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRoutePreviewRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileSubmitReqVO;
@@ -20,4 +22,8 @@ public interface DccControlledFileWorkflowService {
     DccControlledFileRespVO getControlledFile(Long id);
 
     void withdrawControlledFile(Long userId, Long id, DccControlledFileWithdrawReqVO reqVO);
+
+    void approveTask(Long userId, Long id, DccControlledFileApproveTaskReqVO reqVO);
+
+    void rejectTask(Long userId, Long id, DccControlledFileRejectTaskReqVO reqVO);
 }

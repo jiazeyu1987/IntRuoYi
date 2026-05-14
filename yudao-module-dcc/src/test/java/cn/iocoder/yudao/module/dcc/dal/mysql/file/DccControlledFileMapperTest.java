@@ -6,8 +6,15 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRouteSna
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Field;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.time.LocalDate;
 
+import javax.sql.DataSource;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 class DccControlledFileMapperTest extends BaseDbUnitTest {
@@ -16,9 +23,18 @@ class DccControlledFileMapperTest extends BaseDbUnitTest {
     private DccControlledFileMapper controlledFileMapper;
     @Resource
     private DccControlledFileRouteSnapshotMapper routeSnapshotMapper;
+    @Resource
+    private DataSource dataSource;
 
     @Test
     void insert_assignsIdForControlledFileAndSnapshot() {
+        executeUpdate("""
+                INSERT INTO dcc_controlled_file_master
+                (id, category_id, file_name, file_number, current_active_controlled_file_id, status,
+                 tenant_id, create_time, update_time, creator, updater, deleted)
+                VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?, ?, ?)
+                """, 700L, 10L, "SOP-001", "FI-001", null, "ACTIVE_CHAIN", 0L, "1", "1", 0);
+
         DccControlledFileDO file = DccControlledFileDO.builder()
                 .categoryId(10L)
                 .directoryId(20L)
@@ -27,13 +43,21 @@ class DccControlledFileMapperTest extends BaseDbUnitTest {
                 .versionNo("V1.0")
                 .effectiveDate(LocalDate.of(2026, 5, 13))
                 .remark("mapper-id-check")
-                .status("APPROVING")
+                .status("PENDING_DOC_CONTROL_REVIEW")
                 .requesterId(99L)
                 .processDefinitionKey("dcc-controlled-file-approval")
                 .build();
+        setField(file, "masterId", 700L);
+        setField(file, "fileName", "SOP-001");
+        setField(file, "fileNumber", "FI-001");
+        setField(file, "sourceFileId", 30L);
+        setField(file, "submitterId", 99L);
 
         controlledFileMapper.insert(file);
         assertNotNull(file.getId());
+        assertEquals(700L, queryLong(
+                "SELECT master_id FROM dcc_controlled_file WHERE id = ?",
+                file.getId()));
 
         DccControlledFileRouteSnapshotDO snapshot = DccControlledFileRouteSnapshotDO.builder()
                 .controlledFileId(file.getId())
@@ -45,8 +69,157 @@ class DccControlledFileMapperTest extends BaseDbUnitTest {
                 .approveMethod("ALL")
                 .approveRatio(100)
                 .build();
+        setField(snapshot, "stageCode", "DOC_CONTROL_REVIEW");
+        setField(snapshot, "stageOrder", 1);
+        setField(snapshot, "requireAllApprovals", Boolean.TRUE);
 
         routeSnapshotMapper.insert(snapshot);
         assertNotNull(snapshot.getId());
+        assertEquals("DOC_CONTROL_REVIEW", queryString(
+                "SELECT stage_code FROM dcc_controlled_file_route_snapshot WHERE id = ?",
+                snapshot.getId()));
+    }
+
+    @Test
+    void insert_supportingLifecycleTables() {
+        executeUpdate("""
+                INSERT INTO dcc_controlled_file_master
+                (id, category_id, file_name, file_number, current_active_controlled_file_id, status,
+                 tenant_id, create_time, update_time, creator, updater, deleted)
+                VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?, ?, ?)
+                """, 701L, 10L, "SOP-002", "FI-002", null, "ACTIVE_CHAIN", 0L, "1", "1", 0);
+
+        DccControlledFileDO file = DccControlledFileDO.builder()
+                .categoryId(10L)
+                .directoryId(20L)
+                .originalFileId(31L)
+                .title("SOP-002")
+                .versionNo("V2.0")
+                .effectiveDate(LocalDate.of(2026, 5, 14))
+                .remark("supporting-entities-check")
+                .status("FINALIZATION_FAILED")
+                .requesterId(100L)
+                .processDefinitionKey("dcc-controlled-file-approval")
+                .build();
+        setField(file, "masterId", 701L);
+        setField(file, "fileName", "SOP-002");
+        setField(file, "fileNumber", "FI-002");
+        setField(file, "sourceFileId", 31L);
+        setField(file, "submitterId", 100L);
+        setField(file, "finalizationError", "message persistence failed");
+        controlledFileMapper.insert(file);
+
+        executeUpdate("""
+                INSERT INTO dcc_controlled_file_message_job
+                (id, business_type, business_id, template_code, recipient_user_id, status, error_message, sent_at,
+                 tenant_id, create_time, update_time, creator, updater, deleted)
+                VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP,
+                        ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?, ?, ?)
+                """, 810L, "DISTRIBUTION", file.getId(), "dcc_distribution", 300L, "PENDING", null, 0L, "1", "1", 0);
+        executeUpdate("""
+                INSERT INTO dcc_controlled_file_signature
+                (id, controlled_file_id, task_id, actor_id, action_type, signature_mode, password_verified, comment, signed_at,
+                 tenant_id, create_time, update_time, creator, updater, deleted)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP,
+                        ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?, ?, ?)
+                """, 820L, file.getId(), "task-1", 100L, "APPROVE", "PASSWORD", true, "approved", 0L, "1", "1", 0);
+        executeUpdate("""
+                INSERT INTO dcc_controlled_file_distribution
+                (id, controlled_file_id, department_id, status, tenant_id, create_time, update_time, creator, updater, deleted)
+                VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?, ?, ?)
+                """, 830L, file.getId(), 400L, "PENDING", 0L, "1", "1", 0);
+        executeUpdate("""
+                INSERT INTO dcc_controlled_file_distribution_recipient
+                (id, distribution_id, user_id, message_job_id, read_at, acknowledged_at,
+                 tenant_id, create_time, update_time, creator, updater, deleted)
+                VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP,
+                        ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?, ?, ?)
+                """, 831L, 830L, 300L, 810L, 0L, "1", "1", 0);
+        executeUpdate("""
+                INSERT INTO dcc_controlled_file_training
+                (id, controlled_file_id, department_id, status, tenant_id, create_time, update_time, creator, updater, deleted)
+                VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?, ?, ?)
+                """, 840L, file.getId(), 500L, "PENDING", 0L, "1", "1", 0);
+        executeUpdate("""
+                INSERT INTO dcc_controlled_file_training_assignment
+                (id, training_id, user_id, message_job_id, status, acknowledged_at,
+                 tenant_id, create_time, update_time, creator, updater, deleted)
+                VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP,
+                        ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?, ?, ?)
+                """, 841L, 840L, 301L, 810L, "ACKNOWLEDGED", 0L, "1", "1", 0);
+        executeUpdate("""
+                INSERT INTO dcc_controlled_file_obsolete_audit
+                (id, controlled_file_id, operator_id, obsolete_reason, status_before, status_after,
+                 tenant_id, create_time, update_time, creator, updater, deleted)
+                VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?, ?, ?)
+                """, 850L, file.getId(), 100L, "superseded by newer revision", "ACTIVE", "OBSOLETE", 0L, "1", "1", 0);
+
+        assertEquals(1, countById("dcc_controlled_file_message_job", 810L));
+        assertEquals(1, countById("dcc_controlled_file_signature", 820L));
+        assertEquals(1, countById("dcc_controlled_file_distribution", 830L));
+        assertEquals(1, countById("dcc_controlled_file_distribution_recipient", 831L));
+        assertEquals(1, countById("dcc_controlled_file_training", 840L));
+        assertEquals(1, countById("dcc_controlled_file_training_assignment", 841L));
+        assertEquals(1, countById("dcc_controlled_file_obsolete_audit", 850L));
+    }
+
+    private int countById(String tableName, Long id) {
+        return queryInt("SELECT COUNT(1) FROM " + tableName + " WHERE id = ?", id);
+    }
+
+    private static void setField(Object target, String fieldName, Object value) {
+        try {
+            Field field = target.getClass().getDeclaredField(fieldName);
+            field.setAccessible(true);
+            field.set(target, value);
+        } catch (ReflectiveOperationException ex) {
+            throw new IllegalStateException("Missing field " + target.getClass().getSimpleName() + "." + fieldName, ex);
+        }
+    }
+
+    private void executeUpdate(String sql, Object... params) {
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            bindParameters(statement, params);
+            statement.executeUpdate();
+        } catch (Exception ex) {
+            throw new IllegalStateException("Failed SQL update", ex);
+        }
+    }
+
+    private Long queryLong(String sql, Object... params) {
+        Object value = querySingleValue(sql, params);
+        return value == null ? null : ((Number) value).longValue();
+    }
+
+    private Integer queryInt(String sql, Object... params) {
+        Object value = querySingleValue(sql, params);
+        return value == null ? null : ((Number) value).intValue();
+    }
+
+    private String queryString(String sql, Object... params) {
+        Object value = querySingleValue(sql, params);
+        return value == null ? null : value.toString();
+    }
+
+    private Object querySingleValue(String sql, Object... params) {
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            bindParameters(statement, params);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                if (!resultSet.next()) {
+                    return null;
+                }
+                return resultSet.getObject(1);
+            }
+        } catch (Exception ex) {
+            throw new IllegalStateException("Failed SQL query", ex);
+        }
+    }
+
+    private void bindParameters(PreparedStatement statement, Object... params) throws Exception {
+        for (int i = 0; i < params.length; i++) {
+            statement.setObject(i + 1, params[i]);
+        }
     }
 }

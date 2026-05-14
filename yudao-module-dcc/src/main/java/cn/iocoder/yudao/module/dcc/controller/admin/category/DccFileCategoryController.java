@@ -2,9 +2,18 @@ package cn.iocoder.yudao.module.dcc.controller.admin.category;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
+import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryDistributionRuleRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryDistributionRuleSaveReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryDirectoryBindingSaveReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryPermissionRuleRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryPermissionRuleSaveReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryTrainingRuleRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryTrainingRuleSaveReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccFileCategoryRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccFileCategorySaveReqVO;
+import cn.iocoder.yudao.module.dcc.service.category.DccCategoryDistributionRuleAdminService;
+import cn.iocoder.yudao.module.dcc.service.category.DccCategoryPermissionAdminService;
+import cn.iocoder.yudao.module.dcc.service.category.DccCategoryTrainingRuleAdminService;
 import cn.iocoder.yudao.module.dcc.service.category.DccFileCategoryAdminService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -27,6 +36,12 @@ public class DccFileCategoryController {
 
     @Resource
     private DccFileCategoryAdminService categoryAdminService;
+    @Resource
+    private DccCategoryPermissionAdminService permissionAdminService;
+    @Resource
+    private DccCategoryDistributionRuleAdminService distributionRuleAdminService;
+    @Resource
+    private DccCategoryTrainingRuleAdminService trainingRuleAdminService;
 
     @GetMapping
     @Operation(summary = "获取文件类别列表")
@@ -64,5 +79,56 @@ public class DccFileCategoryController {
                                                @Valid @RequestBody DccCategoryDirectoryBindingSaveReqVO reqVO) {
         categoryAdminService.bindDirectory(id, reqVO);
         return success(true);
+    }
+
+    @GetMapping("/{id}/permission-rules")
+    @Operation(summary = "获取类别权限规则")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:category:manage')")
+    public CommonResult<List<DccCategoryPermissionRuleRespVO>> getPermissionRules(@PathVariable("id") Long id) {
+        return success(convertList(permissionAdminService.getPermissionRules(id),
+                item -> BeanUtils.toBean(item, DccCategoryPermissionRuleRespVO.class)));
+    }
+
+    @PutMapping("/{id}/permission-rules")
+    @Operation(summary = "替换类别权限规则")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:category:manage')")
+    public CommonResult<List<DccCategoryPermissionRuleRespVO>> replacePermissionRules(@PathVariable("id") Long id,
+                                                                                      @RequestBody List<@Valid DccCategoryPermissionRuleSaveReqVO> reqVOList) {
+        return success(convertList(permissionAdminService.replacePermissionRules(id, reqVOList),
+                item -> BeanUtils.toBean(item, DccCategoryPermissionRuleRespVO.class)));
+    }
+
+    @GetMapping("/{id}/distribution-rules")
+    @Operation(summary = "获取类别分发规则")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:category:manage')")
+    public CommonResult<List<DccCategoryDistributionRuleRespVO>> getDistributionRules(@PathVariable("id") Long id) {
+        return success(convertList(distributionRuleAdminService.getDistributionRules(id),
+                item -> BeanUtils.toBean(item, DccCategoryDistributionRuleRespVO.class)));
+    }
+
+    @PutMapping("/{id}/distribution-rules")
+    @Operation(summary = "替换类别分发规则")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:category:manage')")
+    public CommonResult<List<DccCategoryDistributionRuleRespVO>> replaceDistributionRules(@PathVariable("id") Long id,
+                                                                                          @RequestBody List<@Valid DccCategoryDistributionRuleSaveReqVO> reqVOList) {
+        return success(convertList(distributionRuleAdminService.replaceDistributionRules(id, reqVOList),
+                item -> BeanUtils.toBean(item, DccCategoryDistributionRuleRespVO.class)));
+    }
+
+    @GetMapping("/{id}/training-rules")
+    @Operation(summary = "获取类别培训规则")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:category:manage')")
+    public CommonResult<List<DccCategoryTrainingRuleRespVO>> getTrainingRules(@PathVariable("id") Long id) {
+        return success(convertList(trainingRuleAdminService.getTrainingRules(id),
+                item -> BeanUtils.toBean(item, DccCategoryTrainingRuleRespVO.class)));
+    }
+
+    @PutMapping("/{id}/training-rules")
+    @Operation(summary = "替换类别培训规则")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:category:manage')")
+    public CommonResult<List<DccCategoryTrainingRuleRespVO>> replaceTrainingRules(@PathVariable("id") Long id,
+                                                                                  @RequestBody List<@Valid DccCategoryTrainingRuleSaveReqVO> reqVOList) {
+        return success(convertList(trainingRuleAdminService.replaceTrainingRules(id, reqVOList),
+                item -> BeanUtils.toBean(item, DccCategoryTrainingRuleRespVO.class)));
     }
 }
