@@ -29,5 +29,16 @@ public interface ErrorCodeConstants {
     ErrorCode CONTROLLED_FILE_VERSION_INVALID = new ErrorCode(1_080_000_019, "Controlled file version format is invalid");
     ErrorCode CONTROLLED_FILE_VERSION_NOT_GREATER = new ErrorCode(1_080_000_020, "Controlled file version must be greater than the current chain version");
     ErrorCode CONTROLLED_FILE_FILE_NUMBER_CONFLICT = new ErrorCode(1_080_000_021, "Controlled file number conflicts with the existing logical document chain");
+    ErrorCode CONTROLLED_FILE_TASK_PASSWORD_INVALID = new ErrorCode(1_080_000_022, "Controlled file task password verification failed");
+    ErrorCode CONTROLLED_FILE_SIGNATURE_PERSIST_FAILED = new ErrorCode(1_080_000_023, "Controlled file signature evidence persistence failed");
+    ErrorCode CONTROLLED_FILE_TASK_ACTION_NOT_ALLOWED = new ErrorCode(1_080_000_024, "Current user cannot act on this controlled file task");
+    ErrorCode CONTROLLED_FILE_TASK_STAGE_UNSUPPORTED = new ErrorCode(1_080_000_025, "Controlled file task stage is not aligned with the fixed DCC workflow");
+    ErrorCode CONTROLLED_FILE_OBSOLETE_REASON_REQUIRED = new ErrorCode(1_080_000_026, "Controlled file obsolete reason is required");
+    ErrorCode CONTROLLED_FILE_OBSOLETE_NOT_ALLOWED = new ErrorCode(1_080_000_027, "Current controlled file cannot be obsoleted");
+    ErrorCode CONTROLLED_FILE_TRAINING_ACK_NOT_ALLOWED = new ErrorCode(1_080_000_028, "Current user cannot acknowledge this controlled file training");
+    ErrorCode INTAUTH_FILE_CATEGORY_SYNC_CONFIG_MISSING = new ErrorCode(1_080_000_029, "IntAuth file category sync config is missing");
+    ErrorCode INTAUTH_FILE_CATEGORY_SYNC_RESPONSE_INVALID = new ErrorCode(1_080_000_030, "IntAuth file category sync response is invalid");
+    ErrorCode INTAUTH_FILE_CATEGORY_SYNC_REQUEST_FAILED = new ErrorCode(1_080_000_031, "IntAuth file category sync request failed");
+    ErrorCode INTAUTH_FILE_CATEGORY_SYNC_AMBIGUOUS = new ErrorCode(1_080_000_032, "IntAuth file category sync found ambiguous local categories");
 
 }
