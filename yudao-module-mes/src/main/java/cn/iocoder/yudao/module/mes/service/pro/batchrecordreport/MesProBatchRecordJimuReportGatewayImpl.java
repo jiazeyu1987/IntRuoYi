@@ -1,0 +1,144 @@
+package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
+
+import cn.hutool.core.util.IdUtil;
+import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import org.jeecg.modules.jmreport.desreport.dao.JimuReportDao;
+import org.jeecg.modules.jmreport.desreport.entity.JimuReport;
+import org.jeecg.modules.jmreport.desreport.entity.JimuReportCategory;
+import org.jeecg.modules.jmreport.desreport.model.TreeModel;
+import org.jeecg.modules.jmreport.desreport.service.IJimuReportCategoryService;
+import org.springframework.stereotype.Component;
+
+import jakarta.annotation.Resource;
+
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.Date;
+import java.util.List;
+
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+
+@Component
+public class MesProBatchRecordJimuReportGatewayImpl implements MesProBatchRecordJimuReportGateway {
+
+    @Resource
+    private IJimuReportCategoryService reportCategoryService;
+    @Resource
+    private JimuReportDao jimuReportDao;
+    @Resource
+    private MesProBatchRecordReportJsonBuilder reportJsonBuilder;
+
+    @Override
+    public String ensureElectronicBatchRecordCategoryId() {
+        JimuReportCategory query = new JimuReportCategory();
+        query.setSourceType("report");
+        List<TreeModel> categories = reportCategoryService.queryList(query);
+        for (TreeModel category : categories) {
+            if (MesProBatchRecordReportConstants.CATEGORY_NAME.equals(category.getTitle())) {
+                return category.getId();
+            }
+        }
+
+        String categoryId = IdUtil.fastSimpleUUID();
+        Date now = new Date();
+        JimuReportCategory category = new JimuReportCategory();
+        category.setId(categoryId);
+        category.setName(MesProBatchRecordReportConstants.CATEGORY_NAME);
+        category.setParentId("0");
+        category.setIzLeaf(1);
+        category.setSourceType("report");
+        category.setCreateBy(resolveActor());
+        category.setCreateTime(now);
+        category.setUpdateBy(resolveActor());
+        category.setUpdateTime(now);
+        category.setTenantId(resolveTenantId());
+        category.setSortNo(resolveNextSortNo());
+        reportCategoryService.save(category);
+        return categoryId;
+    }
+
+    @Override
+    public MesProBatchRecordGeneratedReport saveOrUpdateReport(MesProBatchRecordJimuReportSaveReq saveReq) {
+        String jsonStr = reportJsonBuilder.build(saveReq.parsedTable());
+        Date now = new Date();
+        if (StrUtil.isBlank(saveReq.existingReportId())) {
+            JimuReport report = new JimuReport();
+            report.setId(IdUtil.fastSimpleUUID());
+            report.setCode(saveReq.reportCode());
+            report.setName(saveReq.reportName());
+            report.setType(saveReq.categoryId());
+            report.setJsonStr(jsonStr);
+            report.setCreateBy(resolveActor());
+            report.setCreateTime(now);
+            report.setUpdateBy(resolveActor());
+            report.setUpdateTime(now);
+            report.setDelFlag(0);
+            report.setViewCount(0L);
+            report.setTenantId(resolveTenantId());
+            report.setUpdateCount(0);
+            report.setSubmitForm(0);
+            report.setIsMultiSheet(0);
+            jimuReportDao.insert(report);
+            return new MesProBatchRecordGeneratedReport(report.getId(), report.getCode(), report.getName());
+        }
+
+        JimuReport report = jimuReportDao.get(saveReq.existingReportId());
+        if (report == null) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_LINKED_REPORT_MISSING,
+                    saveReq.existingReportId());
+        }
+        report.setCode(saveReq.reportCode());
+        report.setName(saveReq.reportName());
+        report.setType(saveReq.categoryId());
+        report.setJsonStr(jsonStr);
+        report.setUpdateBy(resolveActor());
+        report.setUpdateTime(now);
+        report.setTenantId(resolveTenantId());
+        report.setUpdateCount(report.getUpdateCount() == null ? 1 : report.getUpdateCount() + 1);
+        jimuReportDao.update(report);
+        return new MesProBatchRecordGeneratedReport(report.getId(), report.getCode(), report.getName());
+    }
+
+    @Override
+    public MesProBatchRecordReportInfo getReportInfo(String reportId) {
+        JimuReport report = jimuReportDao.get(reportId);
+        if (report == null) {
+            return null;
+        }
+        LocalDateTime updateTime = report.getUpdateTime() == null
+                ? null
+                : LocalDateTime.ofInstant(report.getUpdateTime().toInstant(), ZoneId.systemDefault());
+        return new MesProBatchRecordReportInfo(report.getId(), report.getCode(), report.getName(), updateTime);
+    }
+
+    @Override
+    public void deleteReport(String reportId) {
+        jimuReportDao.deleteById(reportId);
+    }
+
+    @Override
+    public String buildDesignerPath(String reportId) {
+        return "/jmreport/list?id=" + reportId + "&menuType=report";
+    }
+
+    private String resolveActor() {
+        String nickname = SecurityFrameworkUtils.getLoginUserNickname();
+        if (StrUtil.isNotBlank(nickname)) {
+            return nickname;
+        }
+        Long userId = SecurityFrameworkUtils.getLoginUserId();
+        return userId == null ? "system" : String.valueOf(userId);
+    }
+
+    private String resolveTenantId() {
+        Long tenantId = TenantContextHolder.getTenantId();
+        return tenantId == null ? null : String.valueOf(tenantId);
+    }
+
+    private Integer resolveNextSortNo() {
+        Integer current = reportCategoryService.getMinSortByParentId("0", "report");
+        return current == null ? 99 : current + 1;
+    }
+}

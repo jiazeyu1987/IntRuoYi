@@ -1,0 +1,35 @@
+package cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo;
+
+import io.swagger.v3.oas.annotations.media.Schema;
+import lombok.Data;
+
+import java.time.LocalDateTime;
+
+@Schema(description = "管理后台 - 电子批记录生成报表 Response VO")
+@Data
+public class BatchRecordReportRespVO {
+
+    @Schema(description = "来源表序号", example = "1")
+    private Integer sourceTableIndex;
+
+    @Schema(description = "来源表标题")
+    private String tableTitle;
+
+    @Schema(description = "积木报表 ID")
+    private String reportId;
+
+    @Schema(description = "积木报表编码")
+    private String reportCode;
+
+    @Schema(description = "积木报表名称")
+    private String reportName;
+
+    @Schema(description = "来源文件名")
+    private String sourceFileName;
+
+    @Schema(description = "最近导入时间")
+    private LocalDateTime lastImportTime;
+
+    @Schema(description = "最近修改时间")
+    private LocalDateTime updateTime;
+}

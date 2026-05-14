@@ -753,9 +753,7 @@ public interface ErrorCodeConstants {
     ErrorCode WM_PACKAGE_HAS_CHILDREN = new ErrorCode(1_040_740_008, "存在子箱，不允许删除");
     ErrorCode WM_PACKAGE_LINE_NOT_EXISTS = new ErrorCode(1_040_740_100, "装箱明细不存在");
 
-    ErrorCode MD_WORKSHOP_CHARGE_POST_NOT_READY = new ErrorCode(1_040_105_004, "杞﹂棿璐熻矗浜哄矖浣?{} 涓嶅瓨鍦ㄦ垨鏈惎鐢紝璇峰厛鍒涘缓骞跺惎鐢ㄨ宀椾綅");
-    ErrorCode MD_WORKSHOP_CHARGE_USER_EMPTY = new ErrorCode(1_040_105_005, "杞﹂棿璐熻矗浜哄矖浣?{} 涓嬫病鏈夊惎鐢ㄧ敤鎴凤紝璇峰厛鍒嗛厤鍚敤鐢ㄦ埛");
-=======
+    ErrorCode MD_WORKSHOP_CHARGE_POST_NOT_READY = new ErrorCode(1_040_105_004, "车间负责人岗位 {} 不存在或未启用，请先创建并启用该岗位");
+    ErrorCode MD_WORKSHOP_CHARGE_USER_EMPTY = new ErrorCode(1_040_105_005, "车间负责人岗位 {} 下没有启用用户，请先分配启用用户");
 
->>>>>>> 18410ed6bd (任务: 补齐自动排产日历上下文切片)
 }

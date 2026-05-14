@@ -1,0 +1,189 @@
+package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
+
+import com.alibaba.fastjson.JSON;
+import com.alibaba.fastjson.JSONArray;
+import com.alibaba.fastjson.JSONObject;
+import org.springframework.stereotype.Component;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+@Component
+public class MesProBatchRecordReportJsonBuilder {
+
+    public String build(MesProBatchRecordParsedTable parsedTable) {
+        JSONObject root = new JSONObject(true);
+        root.put("loopBlockList", new JSONArray());
+
+        JSONObject querySetting = new JSONObject(true);
+        querySetting.put("izOpenQueryBar", false);
+        querySetting.put("izDefaultQuery", true);
+        root.put("querySetting", querySetting);
+
+        root.put("recordSubTableOrCollection", new JSONObject(true));
+
+        JSONObject printConfig = new JSONObject(true);
+        printConfig.put("paper", "A4");
+        printConfig.put("width", 210);
+        printConfig.put("height", 297);
+        printConfig.put("definition", 1);
+        printConfig.put("isBackend", false);
+        printConfig.put("marginX", 10);
+        printConfig.put("marginY", 10);
+        printConfig.put("layout", "portrait");
+        printConfig.put("printCallBackUrl", "");
+        root.put("printConfig", printConfig);
+
+        root.put("hidden", new JSONObject(true));
+        root.put("dbexps", new JSONArray());
+        root.put("dicts", new JSONArray());
+        root.put("freeze", "A1");
+        root.put("autofilter", new JSONObject(true));
+        root.put("validations", new JSONArray());
+        root.put("area", false);
+        root.put("pyGroupEngine", false);
+        root.put("hiddenCells", new JSONArray());
+        root.put("zonedEditionList", new JSONArray());
+
+        Map<Integer, Integer> columnWidthMap = new HashMap<>();
+        JSONObject rowsObject = new JSONObject(true);
+        JSONArray styles = new JSONArray();
+        Map<String, Integer> styleIndexes = new HashMap<>();
+        List<String> merges = new ArrayList<>();
+
+        List<PlacedCell> placedCells = placeCells(parsedTable);
+        Map<Integer, List<PlacedCell>> cellsByRow = new HashMap<>();
+        int dataRectWidth = 0;
+        for (PlacedCell cell : placedCells) {
+            cellsByRow.computeIfAbsent(cell.rowIndex(), key -> new ArrayList<>()).add(cell);
+            int perColumnWidth = Math.max(60, cell.cell().getWidthPx() / Math.max(1, cell.cell().getColSpan()));
+            for (int offset = 0; offset < cell.cell().getColSpan(); offset++) {
+                columnWidthMap.merge(cell.columnIndex() + offset, perColumnWidth, Math::max);
+            }
+        }
+        for (Map.Entry<Integer, Integer> entry : columnWidthMap.entrySet()) {
+            dataRectWidth += entry.getValue();
+        }
+
+        for (int rowIndex = 0; rowIndex < parsedTable.getRowCount(); rowIndex++) {
+            JSONObject rowObject = new JSONObject(true);
+            JSONObject cellsObject = new JSONObject(true);
+            int rowHeight = 36;
+            for (PlacedCell cell : cellsByRow.getOrDefault(rowIndex, List.of())) {
+                rowHeight = Math.max(rowHeight, cell.cell().getHeightPx());
+                JSONObject cellObject = new JSONObject(true);
+                cellObject.put("text", cell.cell().getText().isBlank() ? " " : cell.cell().getText());
+                cellObject.put("style", resolveStyleIndex(cell.cell(), styles, styleIndexes));
+                if (cell.cell().getRowSpan() > 1 || cell.cell().getColSpan() > 1) {
+                    cellObject.put("merge", List.of(cell.cell().getRowSpan() - 1, cell.cell().getColSpan() - 1));
+                    merges.add(toMergeRange(rowIndex, cell.columnIndex(),
+                            rowIndex + cell.cell().getRowSpan() - 1,
+                            cell.columnIndex() + cell.cell().getColSpan() - 1));
+                }
+                cellsObject.put(String.valueOf(cell.columnIndex()), cellObject);
+            }
+            rowObject.put("cells", cellsObject);
+            rowObject.put("height", rowHeight);
+            rowsObject.put(String.valueOf(rowIndex), rowObject);
+        }
+        rowsObject.put("len", parsedTable.getRowCount());
+        root.put("rows", rowsObject);
+
+        JSONObject colsObject = new JSONObject(true);
+        for (int columnIndex = 0; columnIndex < parsedTable.getColumnCount(); columnIndex++) {
+            JSONObject colObject = new JSONObject(true);
+            colObject.put("width", columnWidthMap.getOrDefault(columnIndex, 120));
+            colsObject.put(String.valueOf(columnIndex), colObject);
+        }
+        colsObject.put("len", parsedTable.getColumnCount());
+        root.put("cols", colsObject);
+
+        JSONObject rpBar = new JSONObject(true);
+        rpBar.put("show", true);
+        rpBar.put("pageSize", "");
+        rpBar.put("btnList", new JSONArray());
+        root.put("rpbar", rpBar);
+        root.put("fixedPrintHeadRows", new JSONArray());
+        root.put("fixedPrintTailRows", new JSONArray());
+        root.put("displayConfig", new JSONObject(true));
+        root.put("background", false);
+        root.put("name", "sheet1");
+        root.put("styles", styles);
+        root.put("freezeLineColor", "rgb(185, 185, 185)");
+        root.put("merges", merges);
+        root.put("dataRectWidth", Math.max(dataRectWidth, parsedTable.getColumnCount() * 120));
+        return JSON.toJSONString(root);
+    }
+
+    private List<PlacedCell> placeCells(MesProBatchRecordParsedTable parsedTable) {
+        List<PlacedCell> placedCells = new ArrayList<>();
+        Map<Integer, Integer> blockedUntilRowByColumn = new HashMap<>();
+        for (int rowIndex = 0; rowIndex < parsedTable.getRows().size(); rowIndex++) {
+            int columnIndex = 0;
+            for (MesProBatchRecordParsedCell cell : parsedTable.getRows().get(rowIndex)) {
+                while (blockedUntilRowByColumn.getOrDefault(columnIndex, -1) >= rowIndex) {
+                    columnIndex++;
+                }
+                placedCells.add(new PlacedCell(rowIndex, columnIndex, cell));
+                if (cell.getRowSpan() > 1) {
+                    for (int offset = 0; offset < cell.getColSpan(); offset++) {
+                        blockedUntilRowByColumn.put(columnIndex + offset, rowIndex + cell.getRowSpan() - 1);
+                    }
+                }
+                columnIndex += Math.max(1, cell.getColSpan());
+            }
+        }
+        return placedCells;
+    }
+
+    private int resolveStyleIndex(MesProBatchRecordParsedCell cell, JSONArray styles, Map<String, Integer> styleIndexes) {
+        String key = cell.isBold() + "|" + cell.getFontSize() + "|" + cell.getHorizontalAlign() + "|" + cell.getVerticalAlign();
+        Integer existing = styleIndexes.get(key);
+        if (existing != null) {
+            return existing;
+        }
+        JSONObject style = new JSONObject(true);
+        style.put("align", cell.getHorizontalAlign());
+        style.put("valign", cell.getVerticalAlign());
+        style.put("textwrap", true);
+        JSONObject font = new JSONObject(true);
+        font.put("size", cell.getFontSize());
+        if (cell.isBold()) {
+            font.put("bold", true);
+        }
+        style.put("font", font);
+        JSONObject border = new JSONObject(true);
+        border.put("bottom", List.of("thin", "#000"));
+        border.put("top", List.of("thin", "#000"));
+        border.put("left", List.of("thin", "#000"));
+        border.put("right", List.of("thin", "#000"));
+        style.put("border", border);
+        int index = styles.size();
+        styles.add(style);
+        styleIndexes.put(key, index);
+        return index;
+    }
+
+    private String toMergeRange(int startRow, int startColumn, int endRow, int endColumn) {
+        return toCellRef(startRow, startColumn) + ":" + toCellRef(endRow, endColumn);
+    }
+
+    private String toCellRef(int rowIndex, int columnIndex) {
+        return toColumnName(columnIndex) + (rowIndex + 1);
+    }
+
+    private String toColumnName(int columnIndex) {
+        StringBuilder builder = new StringBuilder();
+        int current = columnIndex;
+        while (current >= 0) {
+            builder.insert(0, (char) ('A' + (current % 26)));
+            current = current / 26 - 1;
+        }
+        return builder.toString();
+    }
+
+    private record PlacedCell(int rowIndex, int columnIndex, MesProBatchRecordParsedCell cell) {
+    }
+}

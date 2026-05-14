@@ -1,0 +1,143 @@
+package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
+
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import jakarta.annotation.Resource;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.Import;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
+import java.util.List;
+
+import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_FILE_EXTENSION_INVALID;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_FILE_NAME_INVALID;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@Import(MesProBatchRecordReportServiceImpl.class)
+class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
+
+    private static final String PILOT_FILE_NAME =
+            "RE-PP-ID-01\uFF08A 1\uFF09\u7403\u56CA\u6269\u5F20\u538B\u529B\u6CF5\u751F\u4EA7\u8BB0\u5F55(1).doc";
+
+    @Resource
+    private MesProBatchRecordReportService reportService;
+    @Resource
+    private MesProBatchRecordReportMapper reportMapper;
+
+    @MockitoBean
+    private MesProBatchRecordDocParser parser;
+    @MockitoBean
+    private MesProBatchRecordJimuReportGateway jimuReportGateway;
+
+    @BeforeEach
+    void setUp() {
+        reportMapper.delete(new QueryWrapper<>());
+    }
+
+    @Test
+    void importPilotDoc_rejectsNonDocFile() {
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "pilot.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                "fake".getBytes(StandardCharsets.UTF_8));
+
+        assertServiceException(() -> reportService.importPilotDoc(file),
+                PRO_BATCH_RECORD_REPORT_FILE_EXTENSION_INVALID);
+    }
+
+    @Test
+    void importPilotDoc_rejectsUnexpectedFileName() {
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "unexpected.doc", "application/msword",
+                "fake".getBytes(StandardCharsets.UTF_8));
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> reportService.importPilotDoc(file));
+        assertEquals(PRO_BATCH_RECORD_REPORT_FILE_NAME_INVALID.getCode(), exception.getCode());
+    }
+
+    @Test
+    void importPilotDocWhenGatewayFails_rollsBackMetadataRows() throws Exception {
+        when(parser.parse(any())).thenReturn(List.of(
+                TestBatchRecordFixtures.parsedTable(1, "产品信息"),
+                TestBatchRecordFixtures.parsedTable(2, "工序记录")));
+        when(jimuReportGateway.ensureElectronicBatchRecordCategoryId()).thenReturn("category-ebrr");
+        when(jimuReportGateway.saveOrUpdateReport(any()))
+                .thenReturn(TestBatchRecordFixtures.generatedReport("rollback-report-1", "EBR_RE_PP_ID_01_T01", "表1"))
+                .thenThrow(new RuntimeException("gateway failed"));
+        when(jimuReportGateway.getReportInfo("rollback-report-1"))
+                .thenReturn(TestBatchRecordFixtures.reportInfo(
+                        "rollback-report-1", "EBR_RE_PP_ID_01_T01", "表1", LocalDateTime.now()));
+
+        MockMultipartFile file = new MockMultipartFile(
+                "file", PILOT_FILE_NAME, "application/msword",
+                "fake".getBytes(StandardCharsets.UTF_8));
+
+        RuntimeException exception = assertThrows(RuntimeException.class,
+                () -> reportService.importPilotDoc(file));
+
+        assertEquals("gateway failed", exception.getMessage());
+        assertEquals(0L, reportMapper.selectCount());
+    }
+
+    @Test
+    void importPilotDocTwice_updatesExistingRowsInsteadOfDuplicating() throws Exception {
+        when(parser.parse(any())).thenReturn(List.of(
+                TestBatchRecordFixtures.parsedTable(1, "产品信息"),
+                TestBatchRecordFixtures.parsedTable(2, "工序记录")));
+        when(jimuReportGateway.ensureElectronicBatchRecordCategoryId()).thenReturn("category-ebrr");
+        when(jimuReportGateway.saveOrUpdateReport(any()))
+                .thenReturn(TestBatchRecordFixtures.generatedReport("stable-report-1", "EBR_RE_PP_ID_01_T01", "表1"))
+                .thenReturn(TestBatchRecordFixtures.generatedReport("stable-report-2", "EBR_RE_PP_ID_01_T02", "表2"))
+                .thenReturn(TestBatchRecordFixtures.generatedReport("stable-report-1", "EBR_RE_PP_ID_01_T01", "表1-更新"))
+                .thenReturn(TestBatchRecordFixtures.generatedReport("stable-report-2", "EBR_RE_PP_ID_01_T02", "表2-更新"));
+        when(jimuReportGateway.getReportInfo("stable-report-1"))
+                .thenReturn(TestBatchRecordFixtures.reportInfo(
+                        "stable-report-1", "EBR_RE_PP_ID_01_T01", "表1", LocalDateTime.now()))
+                .thenReturn(TestBatchRecordFixtures.reportInfo(
+                        "stable-report-1", "EBR_RE_PP_ID_01_T01", "表1-更新", LocalDateTime.now()));
+        when(jimuReportGateway.getReportInfo("stable-report-2"))
+                .thenReturn(TestBatchRecordFixtures.reportInfo(
+                        "stable-report-2", "EBR_RE_PP_ID_01_T02", "表2", LocalDateTime.now()))
+                .thenReturn(TestBatchRecordFixtures.reportInfo(
+                        "stable-report-2", "EBR_RE_PP_ID_01_T02", "表2-更新", LocalDateTime.now()));
+
+        MockMultipartFile file = new MockMultipartFile(
+                "file", PILOT_FILE_NAME, "application/msword",
+                "fake".getBytes(StandardCharsets.UTF_8));
+
+        reportService.importPilotDoc(file);
+        reportService.importPilotDoc(file);
+
+        assertEquals(2L, reportMapper.selectCount());
+        verify(jimuReportGateway, times(4)).saveOrUpdateReport(any());
+    }
+
+    @Test
+    void deleteGeneratedReport_removesMetadataAndDelegatesJimuReportDelete() {
+        MesProBatchRecordReportDO report = TestBatchRecordFixtures.metadataReport(
+                1L, "sample-key", 1, "delete-report-1", "EBR_RE_PP_ID_01_T01", "表1", "pilot.doc");
+        reportMapper.insert(report);
+        when(jimuReportGateway.getReportInfo("delete-report-1"))
+                .thenReturn(TestBatchRecordFixtures.reportInfo(
+                        "delete-report-1", "EBR_RE_PP_ID_01_T01", "表1", LocalDateTime.now()));
+
+        reportService.deleteGeneratedReport(report.getReportId());
+
+        assertEquals(0L, reportMapper.selectCount());
+        verify(jimuReportGateway).deleteReport("delete-report-1");
+    }
+
+}

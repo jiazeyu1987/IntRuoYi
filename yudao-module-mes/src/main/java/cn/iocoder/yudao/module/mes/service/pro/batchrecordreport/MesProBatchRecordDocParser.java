@@ -1,0 +1,216 @@
+package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
+
+import org.apache.poi.hwpf.HWPFDocument;
+import org.apache.poi.hwpf.usermodel.CharacterRun;
+import org.apache.poi.hwpf.usermodel.Paragraph;
+import org.apache.poi.hwpf.usermodel.Range;
+import org.apache.poi.hwpf.usermodel.Table;
+import org.apache.poi.hwpf.usermodel.TableCell;
+import org.apache.poi.hwpf.usermodel.TableIterator;
+import org.apache.poi.hwpf.usermodel.TableRow;
+import org.springframework.stereotype.Component;
+
+import java.io.ByteArrayInputStream;
+import java.lang.reflect.Constructor;
+import java.util.ArrayList;
+import java.util.List;
+
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+
+@Component
+public class MesProBatchRecordDocParser {
+
+    public List<MesProBatchRecordParsedTable> parse(byte[] bytes) {
+        try (HWPFDocument document = new HWPFDocument(new ByteArrayInputStream(bytes))) {
+            Range range = document.getRange();
+            List<MesProBatchRecordParsedTable> tables = new ArrayList<>();
+            int sourceTableIndex = 1;
+            for (Table table : collectTables(range)) {
+                tables.add(parseTable(table, sourceTableIndex++));
+            }
+            return tables;
+        } catch (Exception ex) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_PARSE_FAILED,
+                    ex.getMessage());
+        }
+    }
+
+    private List<Table> collectTables(Range range) throws Exception {
+        List<Table> tables = new ArrayList<>();
+        Constructor<TableIterator> constructor = TableIterator.class.getDeclaredConstructor(Range.class, int.class);
+        constructor.setAccessible(true);
+        for (int level = 1; level <= 6; level++) {
+            TableIterator iterator = constructor.newInstance(range, level);
+            boolean foundAtLevel = false;
+            while (iterator.hasNext()) {
+                tables.add(iterator.next());
+                foundAtLevel = true;
+            }
+            if (!foundAtLevel) {
+                break;
+            }
+        }
+        return tables;
+    }
+
+    private MesProBatchRecordParsedTable parseTable(Table table, int sourceTableIndex) {
+        List<List<MesProBatchRecordParsedCell>> parsedRows = new ArrayList<>();
+        String tableTitle = "";
+        int maxColumnCount = 0;
+        for (int rowIndex = 0; rowIndex < table.numRows(); rowIndex++) {
+            TableRow row = table.getRow(rowIndex);
+            List<MesProBatchRecordParsedCell> parsedCells = new ArrayList<>();
+            int rowHeightPx = toPixels(row.getRowHeight(), 36);
+            for (int cellIndex = 0; cellIndex < row.numCells(); cellIndex++) {
+                TableCell cell = row.getCell(cellIndex);
+                if (isMergedFollower(cell)) {
+                    continue;
+                }
+                String text = normalizeCellText(cell.text());
+                MesProBatchRecordParsedCell parsedCell = MesProBatchRecordParsedCell.builder()
+                        .text(text)
+                        .rowSpan(resolveRowSpan(table, rowIndex, cellIndex))
+                        .colSpan(resolveColSpan(row, cellIndex))
+                        .bold(resolveBold(cell))
+                        .fontSize(resolveFontSize(cell))
+                        .horizontalAlign(resolveHorizontalAlign(cell))
+                        .verticalAlign(resolveVerticalAlign(cell))
+                        .widthPx(toPixels(cell.getWidth(), 120))
+                        .heightPx(rowHeightPx)
+                        .build();
+                parsedCells.add(parsedCell);
+                if (tableTitle.isBlank() && !text.isBlank()) {
+                    tableTitle = text;
+                }
+            }
+            maxColumnCount = Math.max(maxColumnCount, parsedCells.stream()
+                    .mapToInt(MesProBatchRecordParsedCell::getColSpan)
+                    .sum());
+            parsedRows.add(parsedCells);
+        }
+        if (tableTitle.isBlank()) {
+            tableTitle = "\u8868" + sourceTableIndex;
+        }
+        return MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(sourceTableIndex)
+                .tableTitle(tableTitle)
+                .rowCount(parsedRows.size())
+                .columnCount(maxColumnCount)
+                .rows(parsedRows)
+                .build();
+    }
+
+    private boolean isMergedFollower(TableCell cell) {
+        return (cell.isMerged() && !cell.isFirstMerged())
+                || (cell.isVerticallyMerged() && !cell.isFirstVerticallyMerged());
+    }
+
+    private int resolveColSpan(TableRow row, int startCellIndex) {
+        TableCell cell = row.getCell(startCellIndex);
+        if (!cell.isFirstMerged()) {
+            return 1;
+        }
+        int span = 1;
+        for (int index = startCellIndex + 1; index < row.numCells(); index++) {
+            TableCell nextCell = row.getCell(index);
+            if (nextCell.isMerged() && !nextCell.isFirstMerged()) {
+                span++;
+                continue;
+            }
+            break;
+        }
+        return span;
+    }
+
+    private int resolveRowSpan(Table table, int rowIndex, int cellIndex) {
+        TableCell cell = table.getRow(rowIndex).getCell(cellIndex);
+        if (!cell.isFirstVerticallyMerged()) {
+            return 1;
+        }
+        int span = 1;
+        for (int nextRowIndex = rowIndex + 1; nextRowIndex < table.numRows(); nextRowIndex++) {
+            TableRow nextRow = table.getRow(nextRowIndex);
+            if (cellIndex >= nextRow.numCells()) {
+                break;
+            }
+            TableCell nextCell = nextRow.getCell(cellIndex);
+            if (nextCell.isVerticallyMerged() && !nextCell.isFirstVerticallyMerged()) {
+                span++;
+                continue;
+            }
+            break;
+        }
+        return span;
+    }
+
+    private boolean resolveBold(TableCell cell) {
+        CharacterRun characterRun = firstCharacterRun(cell);
+        return characterRun != null && characterRun.isBold();
+    }
+
+    private int resolveFontSize(TableCell cell) {
+        CharacterRun characterRun = firstCharacterRun(cell);
+        if (characterRun == null) {
+            return 10;
+        }
+        int raw = characterRun.getFontSize();
+        return Math.max(10, raw > 20 ? raw / 2 : raw);
+    }
+
+    private String resolveHorizontalAlign(TableCell cell) {
+        Paragraph paragraph = firstParagraph(cell);
+        if (paragraph == null) {
+            return "left";
+        }
+        return switch (paragraph.getJustification()) {
+            case 1 -> "center";
+            case 2 -> "right";
+            default -> "left";
+        };
+    }
+
+    private String resolveVerticalAlign(TableCell cell) {
+        return switch (cell.getVertAlign()) {
+            case 1 -> "top";
+            case 2 -> "middle";
+            case 3 -> "bottom";
+            default -> "middle";
+        };
+    }
+
+    private Paragraph firstParagraph(TableCell cell) {
+        if (cell.numParagraphs() <= 0) {
+            return null;
+        }
+        return cell.getParagraph(0);
+    }
+
+    private CharacterRun firstCharacterRun(TableCell cell) {
+        Paragraph paragraph = firstParagraph(cell);
+        if (paragraph == null || paragraph.numCharacterRuns() <= 0) {
+            return null;
+        }
+        return paragraph.getCharacterRun(0);
+    }
+
+    private int toPixels(int twips, int defaultValue) {
+        if (twips <= 0) {
+            return defaultValue;
+        }
+        return Math.max(defaultValue, Math.round(twips / 15.0f));
+    }
+
+    private String normalizeCellText(String text) {
+        if (text == null) {
+            return "";
+        }
+        String normalized = text
+                .replace('\u0007', ' ')
+                .replace('\u0008', ' ')
+                .replace('\r', '\n')
+                .replace('\u0000', ' ')
+                .replaceAll("[\\n]{3,}", "\n\n")
+                .trim();
+        return normalized.isBlank() ? "" : normalized;
+    }
+}
