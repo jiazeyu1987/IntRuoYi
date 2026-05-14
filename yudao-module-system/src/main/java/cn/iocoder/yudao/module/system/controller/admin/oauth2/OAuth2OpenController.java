@@ -21,6 +21,7 @@ import cn.iocoder.yudao.module.system.service.oauth2.OAuth2ClientService;
 import cn.iocoder.yudao.module.system.service.oauth2.OAuth2GrantService;
 import cn.iocoder.yudao.module.system.service.oauth2.OAuth2TokenService;
 import cn.iocoder.yudao.module.system.util.oauth2.OAuth2Utils;
+import com.fasterxml.jackson.core.type.TypeReference;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.Parameters;
@@ -219,8 +220,7 @@ public class OAuth2OpenController {
                                               @RequestParam("redirect_uri") String redirectUri,
                                               @RequestParam(value = "auto_approve") Boolean autoApprove,
                                               @RequestParam(value = "state", required = false) String state) {
-        @SuppressWarnings("unchecked")
-        Map<String, Boolean> scopes = JsonUtils.parseObject(scope, Map.class);
+        Map<String, Boolean> scopes = JsonUtils.parseObject(scope, new TypeReference<Map<String, Boolean>>() {});
         scopes = ObjectUtil.defaultIfNull(scopes, Collections.emptyMap());
         // 0. 校验用户已经登录。通过 Spring Security 实现
 
@@ -269,9 +269,8 @@ public class OAuth2OpenController {
         OAuth2AccessTokenDO accessTokenDO = oauth2GrantService.grantImplicit(userId, getUserType(), client.getClientId(), scopes);
         Assert.notNull(accessTokenDO, "访问令牌不能为空"); // 防御性检查
         // 2. 拼接重定向的 URL
-        // noinspection unchecked
         return OAuth2Utils.buildImplicitRedirectUri(redirectUri, accessTokenDO.getAccessToken(), state, accessTokenDO.getExpiresTime(),
-                scopes, JsonUtils.parseObject(client.getAdditionalInformation(), Map.class));
+                scopes, JsonUtils.parseObject(client.getAdditionalInformation(), new TypeReference<Map<String, Object>>() {}));
     }
 
     private String getAuthorizationCodeRedirect(Long userId, OAuth2ClientDO client,

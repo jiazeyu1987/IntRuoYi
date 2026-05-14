@@ -33,6 +33,9 @@ public class TenantRocketMQInitializer implements BeanPostProcessor {
         if (producer == null) {
             return;
         }
+        // The current RocketMQ client still exposes hook registration through this
+        // deprecated internal accessor and does not provide an equivalent public API.
+        @SuppressWarnings("deprecation")
         DefaultMQProducerImpl producerImpl = producer.getDefaultMQProducerImpl();
         if (producerImpl == null) {
             return;
@@ -44,6 +47,9 @@ public class TenantRocketMQInitializer implements BeanPostProcessor {
         if (consumer == null) {
             return;
         }
+        // The current RocketMQ client still exposes hook registration through this
+        // deprecated internal accessor and does not provide an equivalent public API.
+        @SuppressWarnings("deprecation")
         DefaultMQPushConsumerImpl consumerImpl = consumer.getDefaultMQPushConsumerImpl();
         if (consumerImpl == null) {
             return;

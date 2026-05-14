@@ -158,6 +158,7 @@ public class AuthRequestFactory {
      * @param source {@link AuthSource}
      * @return {@link AuthRequest}
      */
+    @SuppressWarnings("deprecation")
     private AuthRequest getDefaultRequest(String source) {
         AuthDefaultSource authDefaultSource;
 
