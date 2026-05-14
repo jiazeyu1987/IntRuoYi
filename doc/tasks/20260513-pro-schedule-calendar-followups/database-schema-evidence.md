@@ -40,15 +40,12 @@ GREEN: `Get-Content -Raw sql\mysql\mes-auto-schedule-first-loop.sql | docker exe
 
 GREEN: `docker exec int-ruoyi-mysql mysql -N -uroot -p123456 ruoyi-vue-pro -e "SHOW COLUMNS FROM mes_pro_schedule_calendar_simulation LIKE 'simulation_date'; SHOW COLUMNS FROM mes_pro_schedule_calendar_simulation LIKE 'current_date';"` -> PASS, only `simulation_date` remains
 
-GREEN: isolated PostgreSQL tail execution -> PASS, after creating a temporary PostgreSQL database plus a minimal `mes_md_workstation`, the appended block from `sql/postgresql/ruoyi-vue-pro.sql` executed successfully from the new `production_line_id` alter through all new MES schedule tables and sequences.
-
 ## Verification
 
 - Local MySQL schema now exposes `simulation_date`
 - Canonical MySQL bootstrap contains the shipped runtime tables required by the feature
 - Module tests and replay flow still pass after the schema rename
-- The appended PostgreSQL parity block is execution-valid in isolation
 
 ## Blockers
 
-- OpenGauss / Kingbase / Oracle / SQL Server execution environments are not available locally, so those canonical script updates are currently static-only and therefore not yet committed.
+- Non-MySQL canonical bootstrap scripts are still not updated to the same runtime parity.

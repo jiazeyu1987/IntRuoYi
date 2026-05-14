@@ -40,4 +40,3 @@ GREEN: `Invoke-RestMethod GET http://127.0.0.1:48080/admin-api/mes/pro/schedule-
 ## Blockers
 
 - Persisting non-blocking shortage detail after a successful publish would require a product change, because the current shipped rule set treats shortage as blocking and aborts publish before any such current schedule can exist.
-- The remaining non-MySQL bootstrap updates are not committed yet because only PostgreSQL could be execution-validated locally; OpenGauss, Kingbase, Oracle, and SQL Server execution environments are missing.
