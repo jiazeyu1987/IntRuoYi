@@ -11,6 +11,7 @@ import cn.iocoder.yudao.module.infra.dal.dataobject.codegen.CodegenTableDO;
 import com.baomidou.mybatisplus.generator.config.po.TableField;
 import com.baomidou.mybatisplus.generator.config.po.TableInfo;
 import org.apache.ibatis.type.JdbcType;
+import org.mapstruct.BeanMapping;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 import org.mapstruct.Mappings;
@@ -27,6 +28,7 @@ public interface CodegenConvert {
 
     // ========== TableInfo 相关 ==========
 
+    @BeanMapping(ignoreByDefault = true)
     @Mappings({
             @Mapping(source = "name", target = "tableName"),
             @Mapping(source = "comment", target = "tableComment"),
@@ -35,6 +37,7 @@ public interface CodegenConvert {
 
     List<CodegenColumnDO> convertList(List<TableField> list);
 
+    @BeanMapping(ignoreByDefault = true)
     @Mappings({
             @Mapping(source = "name", target = "columnName"),
             @Mapping(source = "metaInfo.jdbcType", target = "dataType", qualifiedByName = "getDataType"),
