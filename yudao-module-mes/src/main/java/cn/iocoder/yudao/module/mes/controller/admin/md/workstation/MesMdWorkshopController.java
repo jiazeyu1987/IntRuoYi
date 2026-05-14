@@ -13,9 +13,13 @@ import cn.iocoder.yudao.module.mes.controller.admin.md.workstation.vo.workshop.M
 import cn.iocoder.yudao.module.mes.controller.admin.md.workstation.vo.workshop.MesMdWorkshopRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.md.workstation.vo.workshop.MesMdWorkshopSaveReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkshopDO;
+import cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkshopService;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
+import cn.iocoder.yudao.module.system.controller.admin.user.vo.user.UserSimpleRespVO;
+import cn.iocoder.yudao.module.system.dal.dataobject.dept.PostDO;
+import cn.iocoder.yudao.module.system.service.dept.PostService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -27,11 +31,13 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 import java.io.IOException;
+import java.util.Comparator;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
 import static cn.iocoder.yudao.framework.apilog.core.enums.OperateTypeEnum.EXPORT;
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.*;
 
@@ -41,11 +47,16 @@ import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.
 @Validated
 public class MesMdWorkshopController {
 
+    static final String WORKSHOP_DIRECTOR_POST_CODE = "WORKSHOP_DIRECTOR";
+
     @Resource
     private MesMdWorkshopService workshopService;
 
     @Resource
     private AdminUserApi adminUserApi;
+
+    @Resource
+    private PostService postService;
 
     @PostMapping("/create")
     @Operation(summary = "创建车间")
@@ -90,6 +101,29 @@ public class MesMdWorkshopController {
     public CommonResult<PageResult<MesMdWorkshopRespVO>> getWorkshopPage(@Valid MesMdWorkshopPageReqVO pageReqVO) {
         PageResult<MesMdWorkshopDO> pageResult = workshopService.getWorkshopPage(pageReqVO);
         return success(new PageResult<>(buildWorkshopRespVOList(pageResult.getList()), pageResult.getTotal()));
+    }
+
+    @GetMapping("/charge-user-list")
+    @Operation(summary = "鑾峰緱杞﹂棿璐熻矗浜哄€欓€夊垪琛?", description = "鍙繑鍥炶鍒嗛厤鍒?WORKSHOP_DIRECTOR 宀椾綅鐨勫惎鐢ㄧ敤鎴?")
+    @PreAuthorize("@ss.hasPermission('mes:md-workshop:query')")
+    public CommonResult<List<UserSimpleRespVO>> getWorkshopChargeUserList() {
+        PostDO workshopDirectorPost = postService.getPostList(null,
+                        Collections.singleton(CommonStatusEnum.ENABLE.getStatus()))
+                .stream()
+                .filter(post -> WORKSHOP_DIRECTOR_POST_CODE.equals(post.getCode()))
+                .findFirst()
+                .orElseThrow(() -> exception(ErrorCodeConstants.MD_WORKSHOP_CHARGE_POST_NOT_READY,
+                        WORKSHOP_DIRECTOR_POST_CODE));
+        List<AdminUserRespDTO> users = adminUserApi.getUserListByPostIds(Collections.singleton(workshopDirectorPost.getId()))
+                .stream()
+                .filter(user -> CommonStatusEnum.ENABLE.getStatus().equals(user.getStatus()))
+                .sorted(Comparator.comparing(AdminUserRespDTO::getNickname))
+                .toList();
+        if (CollUtil.isEmpty(users)) {
+            throw exception(ErrorCodeConstants.MD_WORKSHOP_CHARGE_USER_EMPTY, WORKSHOP_DIRECTOR_POST_CODE);
+        }
+        return success(convertList(users,
+                user -> new UserSimpleRespVO(user.getId(), user.getNickname(), user.getDeptId(), null)));
     }
 
     @GetMapping("/simple-list")
