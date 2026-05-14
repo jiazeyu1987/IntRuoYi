@@ -15,5 +15,8 @@ public class DccFileCategoryRespVO {
     private Integer sort;
     private String source;
     private String remark;
+    private String description;
+    private Boolean distributionRequired;
+    private Boolean trainingRequired;
     private LocalDateTime createTime;
 }

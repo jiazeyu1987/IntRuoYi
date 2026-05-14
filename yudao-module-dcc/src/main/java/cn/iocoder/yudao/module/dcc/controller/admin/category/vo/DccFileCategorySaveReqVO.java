@@ -26,4 +26,7 @@ public class DccFileCategorySaveReqVO {
 
     private String source;
     private String remark;
+    private String description;
+    private Boolean distributionRequired;
+    private Boolean trainingRequired;
 }

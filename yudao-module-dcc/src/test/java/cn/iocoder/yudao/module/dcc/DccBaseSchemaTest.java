@@ -1,11 +1,14 @@
 package cn.iocoder.yudao.module.dcc;
 
+import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -22,18 +25,64 @@ class DccBaseSchemaTest {
             Pattern.MULTILINE);
     private static final List<String> BASE_COLUMNS = List.of(
             "create_time", "update_time", "creator", "updater", "deleted", "tenant_id");
+    private static final Map<String, List<String>> REQUIRED_FOUNDATION_COLUMNS = Map.ofEntries(
+            Map.entry("dcc_file_category", List.of("description", "distribution_required", "training_required")),
+            Map.entry("dcc_file_category_permission_rule", List.of(
+                    "category_id", "action_type", "subject_type", "subject_id", "active", "remark")),
+            Map.entry("dcc_file_category_distribution_rule", List.of("category_id", "department_id", "active")),
+            Map.entry("dcc_file_category_training_rule", List.of("category_id", "department_id", "active")),
+            Map.entry("dcc_category_approval_route_node", List.of("stage_code", "stage_order", "require_all_approvals")),
+            Map.entry("dcc_controlled_file_master", List.of(
+                    "category_id", "file_name", "file_number", "current_active_controlled_file_id", "status")),
+            Map.entry("dcc_controlled_file", List.of(
+                    "master_id", "file_name", "file_number", "source_file_id", "published_file_id",
+                    "submitter_id", "published_time", "obsoleted_by", "obsoleted_time",
+                    "obsolete_reason", "superseded_by_file_id", "finalization_error")),
+            Map.entry("dcc_controlled_file_route_snapshot", List.of(
+                    "stage_code", "stage_name", "stage_order", "require_all_approvals")),
+            Map.entry("dcc_controlled_file_signature", List.of(
+                    "controlled_file_id", "task_id", "actor_id", "action_type",
+                    "signature_mode", "password_verified", "comment", "signed_at")),
+            Map.entry("dcc_controlled_file_distribution", List.of("controlled_file_id", "department_id", "status")),
+            Map.entry("dcc_controlled_file_distribution_recipient", List.of(
+                    "distribution_id", "user_id", "message_job_id", "read_at", "acknowledged_at")),
+            Map.entry("dcc_controlled_file_training", List.of("controlled_file_id", "department_id", "status")),
+            Map.entry("dcc_controlled_file_training_assignment", List.of(
+                    "training_id", "user_id", "message_job_id", "status", "acknowledged_at")),
+            Map.entry("dcc_controlled_file_message_job", List.of(
+                    "business_type", "business_id", "template_code", "recipient_user_id",
+                    "status", "error_message", "sent_at")),
+            Map.entry("dcc_controlled_file_obsolete_audit", List.of(
+                    "controlled_file_id", "operator_id", "obsolete_reason", "status_before", "status_after"))
+    );
+    private static final Set<String> REQUIRED_REVISION_STATUSES = Set.of(
+            "DRAFT",
+            "PENDING_DOC_CONTROL_REVIEW",
+            "PENDING_MATRIX_REVIEW",
+            "PENDING_MATRIX_APPROVAL",
+            "PENDING_DOC_CONTROL_APPROVAL",
+            "FINALIZING",
+            "ACTIVE",
+            "REJECTED",
+            "WITHDRAWN",
+            "OBSOLETE",
+            "SUPERSEDED",
+            "FINALIZATION_FAILED"
+    );
 
     @Test
     void mysqlSchemaShouldCoverEveryDccDoTableAndColumn() throws Exception {
         Path projectDir = findProjectDir();
-        Path schemaFile = projectDir.resolve("sql/mysql/20260513_dcc_base_schema.sql");
+        Path runtimeSchemaFile = projectDir.resolve("sql/mysql/20260513_dcc_base_schema.sql");
+        Path testSchemaFile = projectDir.resolve("yudao-module-dcc/src/test/resources/sql/create_tables.sql");
 
-        assertTrue(Files.exists(schemaFile), "DCC MySQL schema file must exist");
-        String schema = Files.readString(schemaFile);
-        assertFalse(Pattern.compile("\\b(DROP\\s+TABLE|TRUNCATE\\s+TABLE)\\b", Pattern.CASE_INSENSITIVE)
-                .matcher(schema).find(), "DCC schema must not contain destructive table operations");
-        assertFalse(Pattern.compile("\\bDELETE\\s+FROM\\s+`?dcc_", Pattern.CASE_INSENSITIVE)
-                .matcher(schema).find(), "DCC schema must not delete DCC data");
+        assertTrue(Files.exists(runtimeSchemaFile), "DCC MySQL schema file must exist");
+        assertTrue(Files.exists(testSchemaFile), "DCC test schema file must exist");
+
+        String runtimeSchema = Files.readString(runtimeSchemaFile);
+        String testSchema = Files.readString(testSchemaFile);
+        assertSchemaIsNonDestructive(runtimeSchema, "runtime");
+        assertSchemaIsNonDestructive(testSchema, "test");
 
         Path doRoot = projectDir.resolve(
                 "yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/dal/dataobject");
@@ -53,16 +102,14 @@ class DccBaseSchemaTest {
                 continue;
             }
             coveredTables++;
-            String createBlock = findCreateBlock(schema, tableName);
-            assertNotNull(createBlock, "Missing idempotent CREATE TABLE for " + tableName);
-            for (String column : expectedColumns(source)) {
-                assertTrue(Pattern.compile("`" + Pattern.quote(column) + "`\\s+", Pattern.CASE_INSENSITIVE)
-                                .matcher(createBlock).find(),
-                        "Missing column " + tableName + "." + column);
-            }
+            assertSchemaBlockHasExpectedColumns(runtimeSchema, tableName, expectedColumns(source), "runtime");
+            assertSchemaBlockHasExpectedColumns(testSchema, tableName, expectedColumns(source), "test");
         }
 
         assertTrue(coveredTables > 0, "DCC DO table scan must find tables");
+        assertFoundationTables(runtimeSchema, "runtime");
+        assertFoundationTables(testSchema, "test");
+        assertRevisionLifecycleEnum();
     }
 
     @Test
@@ -79,6 +126,47 @@ class DccBaseSchemaTest {
                 "DCC schema must seed the approval-task menu path");
         assertTrue(schema.contains("dcc/controlled-file/approval-tasks/index"),
                 "DCC schema must seed the approval-task menu component");
+    }
+
+    private static void assertSchemaIsNonDestructive(String schema, String schemaName) {
+        assertFalse(Pattern.compile("\\b(DROP\\s+TABLE|TRUNCATE\\s+TABLE)\\b", Pattern.CASE_INSENSITIVE)
+                        .matcher(schema).find(),
+                "DCC " + schemaName + " schema must not contain destructive table operations");
+        assertFalse(Pattern.compile("\\bDELETE\\s+FROM\\s+`?dcc_", Pattern.CASE_INSENSITIVE)
+                        .matcher(schema).find(),
+                "DCC " + schemaName + " schema must not delete DCC data");
+    }
+
+    private static void assertSchemaBlockHasExpectedColumns(String schema, String tableName, List<String> columns,
+                                                            String schemaName) {
+        String createBlock = findCreateBlock(schema, tableName);
+        assertNotNull(createBlock, "Missing idempotent CREATE TABLE for " + tableName + " in " + schemaName + " schema");
+        for (String column : columns) {
+            assertColumnExists(createBlock, tableName, column, schemaName);
+        }
+    }
+
+    private static void assertFoundationTables(String schema, String schemaName) {
+        for (Map.Entry<String, List<String>> entry : REQUIRED_FOUNDATION_COLUMNS.entrySet()) {
+            String tableName = entry.getKey();
+            String createBlock = findCreateBlock(schema, tableName);
+            assertNotNull(createBlock, "Missing foundation table " + tableName + " in " + schemaName + " schema");
+            for (String column : entry.getValue()) {
+                assertColumnExists(createBlock, tableName, column, schemaName);
+            }
+        }
+    }
+
+    private static void assertRevisionLifecycleEnum() {
+        Set<String> actualStatuses = Set.of(DccControlledFileStatusEnum.ARRAYS);
+        assertTrue(actualStatuses.containsAll(REQUIRED_REVISION_STATUSES),
+                "DCC revision status enum must contain the approved lifecycle states");
+    }
+
+    private static void assertColumnExists(String createBlock, String tableName, String column, String schemaName) {
+        assertTrue(Pattern.compile("`" + Pattern.quote(column) + "`\\s+", Pattern.CASE_INSENSITIVE)
+                        .matcher(createBlock).find(),
+                "Missing column " + tableName + "." + column + " in " + schemaName + " schema");
     }
 
     private static String parseTableName(String source) {
@@ -103,7 +191,7 @@ class DccBaseSchemaTest {
     private static String findCreateBlock(String schema, String tableName) {
         Pattern pattern = Pattern.compile(
                 "CREATE\\s+TABLE\\s+IF\\s+NOT\\s+EXISTS\\s+`?" + Pattern.quote(tableName)
-                        + "`?\\s*\\(([^;]+?)\\)\\s*ENGINE",
+                        + "`?\\s*\\(([^;]+?)\\)\\s*(?:ENGINE|;)",
                 Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
         Matcher matcher = pattern.matcher(schema);
         return matcher.find() ? matcher.group(1) : null;

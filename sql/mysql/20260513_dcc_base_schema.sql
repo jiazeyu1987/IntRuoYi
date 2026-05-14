@@ -1,4 +1,4 @@
-﻿-- DCC v1 backend foundation schema for MySQL.
+-- DCC v1 backend foundation schema for MySQL.
 -- Safe to run repeatedly: creates missing tables only and inserts only missing menu permissions.
 
 CREATE TABLE IF NOT EXISTS `dcc_file_directory` (
@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS `dcc_file_directory` (
   `deleted` tinyint NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_dcc_file_directory_parent_code` (`parent_id`, `code`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC 鏂囦欢鐩綍';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC file directory';
 
 CREATE TABLE IF NOT EXISTS `dcc_directory_access_rule` (
   `id` bigint NOT NULL AUTO_INCREMENT,
@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS `dcc_directory_access_rule` (
   `deleted` tinyint NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
   KEY `idx_dcc_access_rule_directory` (`directory_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC 鐩綍璁块棶瑙勫垯';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC directory access rule';
 
 CREATE TABLE IF NOT EXISTS `dcc_file_category` (
   `id` bigint NOT NULL AUTO_INCREMENT,
@@ -48,6 +48,9 @@ CREATE TABLE IF NOT EXISTS `dcc_file_category` (
   `sort` int NOT NULL DEFAULT 0,
   `source` varchar(32) NOT NULL,
   `remark` varchar(255) DEFAULT NULL,
+  `description` varchar(255) DEFAULT NULL,
+  `distribution_required` tinyint NOT NULL DEFAULT 0,
+  `training_required` tinyint NOT NULL DEFAULT 0,
   `tenant_id` bigint NOT NULL DEFAULT 0,
   `create_time` datetime DEFAULT NULL,
   `update_time` datetime DEFAULT NULL,
@@ -56,7 +59,55 @@ CREATE TABLE IF NOT EXISTS `dcc_file_category` (
   `deleted` tinyint NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_dcc_file_category_code` (`code`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC 鏂囦欢鍒嗙被';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC file category';
+
+CREATE TABLE IF NOT EXISTS `dcc_file_category_permission_rule` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `category_id` bigint NOT NULL,
+  `action_type` varchar(32) NOT NULL,
+  `subject_type` varchar(32) NOT NULL,
+  `subject_id` bigint NOT NULL,
+  `active` tinyint NOT NULL DEFAULT 1,
+  `remark` varchar(255) DEFAULT NULL,
+  `tenant_id` bigint NOT NULL DEFAULT 0,
+  `create_time` datetime DEFAULT NULL,
+  `update_time` datetime DEFAULT NULL,
+  `creator` varchar(64) DEFAULT NULL,
+  `updater` varchar(64) DEFAULT NULL,
+  `deleted` tinyint NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_dcc_category_permission_subject` (`category_id`, `action_type`, `subject_type`, `subject_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC file category permission rule';
+
+CREATE TABLE IF NOT EXISTS `dcc_file_category_distribution_rule` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `category_id` bigint NOT NULL,
+  `department_id` bigint NOT NULL,
+  `active` tinyint NOT NULL DEFAULT 1,
+  `tenant_id` bigint NOT NULL DEFAULT 0,
+  `create_time` datetime DEFAULT NULL,
+  `update_time` datetime DEFAULT NULL,
+  `creator` varchar(64) DEFAULT NULL,
+  `updater` varchar(64) DEFAULT NULL,
+  `deleted` tinyint NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_dcc_category_distribution_department` (`category_id`, `department_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC file category distribution rule';
+
+CREATE TABLE IF NOT EXISTS `dcc_file_category_training_rule` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `category_id` bigint NOT NULL,
+  `department_id` bigint NOT NULL,
+  `active` tinyint NOT NULL DEFAULT 1,
+  `tenant_id` bigint NOT NULL DEFAULT 0,
+  `create_time` datetime DEFAULT NULL,
+  `update_time` datetime DEFAULT NULL,
+  `creator` varchar(64) DEFAULT NULL,
+  `updater` varchar(64) DEFAULT NULL,
+  `deleted` tinyint NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_dcc_category_training_department` (`category_id`, `department_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC file category training rule';
 
 CREATE TABLE IF NOT EXISTS `dcc_category_directory_binding` (
   `id` bigint NOT NULL AUTO_INCREMENT,
@@ -71,7 +122,7 @@ CREATE TABLE IF NOT EXISTS `dcc_category_directory_binding` (
   `deleted` tinyint NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_dcc_category_directory_binding` (`category_id`, `directory_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC 鍒嗙被鐩綍缁戝畾';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC category directory binding';
 
 CREATE TABLE IF NOT EXISTS `dcc_approval_position` (
   `id` bigint NOT NULL AUTO_INCREMENT,
@@ -88,7 +139,7 @@ CREATE TABLE IF NOT EXISTS `dcc_approval_position` (
   `deleted` tinyint NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_dcc_approval_position_code` (`code`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC 瀹℃壒宀椾綅';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC approval position';
 
 CREATE TABLE IF NOT EXISTS `dcc_position_assignment` (
   `id` bigint NOT NULL AUTO_INCREMENT,
@@ -96,6 +147,9 @@ CREATE TABLE IF NOT EXISTS `dcc_position_assignment` (
   `assignment_type` varchar(32) NOT NULL,
   `system_post_id` bigint DEFAULT NULL,
   `user_id` bigint DEFAULT NULL,
+  `role_id` bigint DEFAULT NULL,
+  `post_id` bigint DEFAULT NULL,
+  `department_id` bigint DEFAULT NULL,
   `active` tinyint NOT NULL DEFAULT 1,
   `change_reason` varchar(255) DEFAULT NULL,
   `tenant_id` bigint NOT NULL DEFAULT 0,
@@ -106,7 +160,7 @@ CREATE TABLE IF NOT EXISTS `dcc_position_assignment` (
   `deleted` tinyint NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
   KEY `idx_dcc_position_assignment_position` (`position_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC 宀椾綅鍒嗛厤';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC position assignment';
 
 CREATE TABLE IF NOT EXISTS `dcc_category_approval_route` (
   `id` bigint NOT NULL AUTO_INCREMENT,
@@ -123,17 +177,20 @@ CREATE TABLE IF NOT EXISTS `dcc_category_approval_route` (
   `deleted` tinyint NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_dcc_category_route_version` (`category_id`, `version_no`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC 鍒嗙被瀹℃壒璺嚎';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC category approval route';
 
 CREATE TABLE IF NOT EXISTS `dcc_category_approval_route_node` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `route_id` bigint NOT NULL,
   `stage_no` int NOT NULL,
+  `stage_code` varchar(64) DEFAULT NULL,
   `stage_name` varchar(128) NOT NULL,
+  `stage_order` int DEFAULT NULL,
   `candidate_source_type` varchar(32) NOT NULL,
   `candidate_source_id` bigint DEFAULT NULL,
   `approve_method` varchar(32) NOT NULL,
   `approve_ratio` int DEFAULT NULL,
+  `require_all_approvals` tinyint NOT NULL DEFAULT 0,
   `required` tinyint NOT NULL DEFAULT 1,
   `sort` int NOT NULL DEFAULT 0,
   `tenant_id` bigint NOT NULL DEFAULT 0,
@@ -144,27 +201,15 @@ CREATE TABLE IF NOT EXISTS `dcc_category_approval_route_node` (
   `deleted` tinyint NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
   KEY `idx_dcc_route_node_route` (`route_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC 鍒嗙被瀹℃壒璺嚎鑺傜偣';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC category approval route node';
 
-CREATE TABLE IF NOT EXISTS `dcc_controlled_file` (
+CREATE TABLE IF NOT EXISTS `dcc_controlled_file_master` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `category_id` bigint NOT NULL,
-  `directory_id` bigint NOT NULL,
-  `original_file_id` bigint NOT NULL,
-  `stamped_file_id` bigint DEFAULT NULL,
-  `title` varchar(128) NOT NULL,
-  `version_no` varchar(64) NOT NULL,
-  `effective_date` date DEFAULT NULL,
-  `remark` varchar(255) DEFAULT NULL,
+  `file_name` varchar(128) NOT NULL,
+  `file_number` varchar(64) NOT NULL,
+  `current_active_controlled_file_id` bigint DEFAULT NULL,
   `status` varchar(32) NOT NULL,
-  `requester_id` bigint NOT NULL,
-  `process_instance_id` varchar(64) DEFAULT NULL,
-  `process_definition_key` varchar(128) DEFAULT NULL,
-  `submitted_time` datetime DEFAULT NULL,
-  `approved_time` datetime DEFAULT NULL,
-  `rejected_time` datetime DEFAULT NULL,
-  `stamped_time` datetime DEFAULT NULL,
-  `reject_reason` varchar(255) DEFAULT NULL,
   `tenant_id` bigint NOT NULL DEFAULT 0,
   `create_time` datetime DEFAULT NULL,
   `update_time` datetime DEFAULT NULL,
@@ -172,20 +217,67 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file` (
   `updater` varchar(64) DEFAULT NULL,
   `deleted` tinyint NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_dcc_controlled_file_master_chain` (`category_id`, `file_name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC logical document chain';
+
+CREATE TABLE IF NOT EXISTS `dcc_controlled_file` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `master_id` bigint NOT NULL,
+  `category_id` bigint NOT NULL,
+  `directory_id` bigint NOT NULL,
+  `source_file_id` bigint NOT NULL,
+  `original_file_id` bigint NOT NULL,
+  `published_file_id` bigint DEFAULT NULL,
+  `stamped_file_id` bigint DEFAULT NULL,
+  `file_name` varchar(128) NOT NULL,
+  `title` varchar(128) NOT NULL,
+  `file_number` varchar(64) NOT NULL,
+  `version_no` varchar(64) NOT NULL,
+  `effective_date` date DEFAULT NULL,
+  `remark` varchar(255) DEFAULT NULL,
+  `status` varchar(64) NOT NULL,
+  `submitter_id` bigint NOT NULL,
+  `requester_id` bigint NOT NULL,
+  `process_instance_id` varchar(64) DEFAULT NULL,
+  `process_definition_key` varchar(128) DEFAULT NULL,
+  `submitted_time` datetime DEFAULT NULL,
+  `approved_time` datetime DEFAULT NULL,
+  `published_time` datetime DEFAULT NULL,
+  `rejected_time` datetime DEFAULT NULL,
+  `stamped_time` datetime DEFAULT NULL,
+  `obsoleted_by` bigint DEFAULT NULL,
+  `obsoleted_time` datetime DEFAULT NULL,
+  `obsolete_reason` varchar(255) DEFAULT NULL,
+  `superseded_by_file_id` bigint DEFAULT NULL,
+  `reject_reason` varchar(255) DEFAULT NULL,
+  `finalization_error` varchar(500) DEFAULT NULL,
+  `tenant_id` bigint NOT NULL DEFAULT 0,
+  `create_time` datetime DEFAULT NULL,
+  `update_time` datetime DEFAULT NULL,
+  `creator` varchar(64) DEFAULT NULL,
+  `updater` varchar(64) DEFAULT NULL,
+  `deleted` tinyint NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  KEY `idx_dcc_controlled_file_master` (`master_id`),
   KEY `idx_dcc_controlled_file_category` (`category_id`),
-  KEY `idx_dcc_controlled_file_directory` (`directory_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC 鍙楁帶鏂囦欢';
+  KEY `idx_dcc_controlled_file_directory` (`directory_id`),
+  KEY `idx_dcc_controlled_file_status` (`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC controlled file revision';
 
 CREATE TABLE IF NOT EXISTS `dcc_controlled_file_route_snapshot` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `controlled_file_id` bigint NOT NULL,
   `route_version_no` int NOT NULL,
   `stage_no` int NOT NULL,
+  `stage_code` varchar(64) DEFAULT NULL,
+  `stage_name` varchar(128) DEFAULT NULL,
+  `stage_order` int DEFAULT NULL,
   `candidate_source_type` varchar(32) NOT NULL,
   `candidate_source_id` bigint DEFAULT NULL,
   `resolved_user_ids` varchar(1000) DEFAULT NULL,
   `approve_method` varchar(32) NOT NULL,
   `approve_ratio` int DEFAULT NULL,
+  `require_all_approvals` tinyint NOT NULL DEFAULT 0,
   `tenant_id` bigint NOT NULL DEFAULT 0,
   `create_time` datetime DEFAULT NULL,
   `update_time` datetime DEFAULT NULL,
@@ -194,7 +286,127 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_route_snapshot` (
   `deleted` tinyint NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
   KEY `idx_dcc_route_snapshot_file` (`controlled_file_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC 鍙楁帶鏂囦欢璺嚎蹇収';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC controlled file route snapshot';
+
+CREATE TABLE IF NOT EXISTS `dcc_controlled_file_signature` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `controlled_file_id` bigint NOT NULL,
+  `task_id` varchar(64) NOT NULL,
+  `actor_id` bigint NOT NULL,
+  `action_type` varchar(32) NOT NULL,
+  `signature_mode` varchar(32) NOT NULL,
+  `password_verified` tinyint NOT NULL DEFAULT 0,
+  `comment` varchar(500) DEFAULT NULL,
+  `signed_at` datetime DEFAULT NULL,
+  `tenant_id` bigint NOT NULL DEFAULT 0,
+  `create_time` datetime DEFAULT NULL,
+  `update_time` datetime DEFAULT NULL,
+  `creator` varchar(64) DEFAULT NULL,
+  `updater` varchar(64) DEFAULT NULL,
+  `deleted` tinyint NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  KEY `idx_dcc_signature_file` (`controlled_file_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC controlled file signature evidence';
+
+CREATE TABLE IF NOT EXISTS `dcc_controlled_file_distribution` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `controlled_file_id` bigint NOT NULL,
+  `department_id` bigint NOT NULL,
+  `status` varchar(32) NOT NULL,
+  `tenant_id` bigint NOT NULL DEFAULT 0,
+  `create_time` datetime DEFAULT NULL,
+  `update_time` datetime DEFAULT NULL,
+  `creator` varchar(64) DEFAULT NULL,
+  `updater` varchar(64) DEFAULT NULL,
+  `deleted` tinyint NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  KEY `idx_dcc_distribution_file` (`controlled_file_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC controlled file distribution';
+
+CREATE TABLE IF NOT EXISTS `dcc_controlled_file_distribution_recipient` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `distribution_id` bigint NOT NULL,
+  `user_id` bigint NOT NULL,
+  `message_job_id` bigint DEFAULT NULL,
+  `read_at` datetime DEFAULT NULL,
+  `acknowledged_at` datetime DEFAULT NULL,
+  `tenant_id` bigint NOT NULL DEFAULT 0,
+  `create_time` datetime DEFAULT NULL,
+  `update_time` datetime DEFAULT NULL,
+  `creator` varchar(64) DEFAULT NULL,
+  `updater` varchar(64) DEFAULT NULL,
+  `deleted` tinyint NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  KEY `idx_dcc_distribution_recipient_distribution` (`distribution_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC controlled file distribution recipient';
+
+CREATE TABLE IF NOT EXISTS `dcc_controlled_file_training` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `controlled_file_id` bigint NOT NULL,
+  `department_id` bigint NOT NULL,
+  `status` varchar(32) NOT NULL,
+  `tenant_id` bigint NOT NULL DEFAULT 0,
+  `create_time` datetime DEFAULT NULL,
+  `update_time` datetime DEFAULT NULL,
+  `creator` varchar(64) DEFAULT NULL,
+  `updater` varchar(64) DEFAULT NULL,
+  `deleted` tinyint NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  KEY `idx_dcc_training_file` (`controlled_file_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC controlled file training';
+
+CREATE TABLE IF NOT EXISTS `dcc_controlled_file_training_assignment` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `training_id` bigint NOT NULL,
+  `user_id` bigint NOT NULL,
+  `message_job_id` bigint DEFAULT NULL,
+  `status` varchar(32) NOT NULL,
+  `acknowledged_at` datetime DEFAULT NULL,
+  `tenant_id` bigint NOT NULL DEFAULT 0,
+  `create_time` datetime DEFAULT NULL,
+  `update_time` datetime DEFAULT NULL,
+  `creator` varchar(64) DEFAULT NULL,
+  `updater` varchar(64) DEFAULT NULL,
+  `deleted` tinyint NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  KEY `idx_dcc_training_assignment_training` (`training_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC controlled file training assignment';
+
+CREATE TABLE IF NOT EXISTS `dcc_controlled_file_message_job` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `business_type` varchar(32) NOT NULL,
+  `business_id` bigint NOT NULL,
+  `template_code` varchar(64) NOT NULL,
+  `recipient_user_id` bigint NOT NULL,
+  `status` varchar(32) NOT NULL,
+  `error_message` varchar(500) DEFAULT NULL,
+  `sent_at` datetime DEFAULT NULL,
+  `tenant_id` bigint NOT NULL DEFAULT 0,
+  `create_time` datetime DEFAULT NULL,
+  `update_time` datetime DEFAULT NULL,
+  `creator` varchar(64) DEFAULT NULL,
+  `updater` varchar(64) DEFAULT NULL,
+  `deleted` tinyint NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  KEY `idx_dcc_message_job_business` (`business_type`, `business_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC controlled file message job';
+
+CREATE TABLE IF NOT EXISTS `dcc_controlled_file_obsolete_audit` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `controlled_file_id` bigint NOT NULL,
+  `operator_id` bigint NOT NULL,
+  `obsolete_reason` varchar(255) NOT NULL,
+  `status_before` varchar(32) NOT NULL,
+  `status_after` varchar(32) NOT NULL,
+  `tenant_id` bigint NOT NULL DEFAULT 0,
+  `create_time` datetime DEFAULT NULL,
+  `update_time` datetime DEFAULT NULL,
+  `creator` varchar(64) DEFAULT NULL,
+  `updater` varchar(64) DEFAULT NULL,
+  `deleted` tinyint NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  KEY `idx_dcc_obsolete_audit_file` (`controlled_file_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC controlled file obsolete audit';
 
 CREATE TABLE IF NOT EXISTS `dcc_controlled_file_stamp` (
   `id` bigint NOT NULL AUTO_INCREMENT,
@@ -217,7 +429,7 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_stamp` (
   `deleted` tinyint NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
   KEY `idx_dcc_file_stamp_file` (`controlled_file_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC 鍙楁帶鏂囦欢鐩栫珷璁板綍';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC controlled file stamp record';
 
 CREATE TABLE IF NOT EXISTS `dcc_controlled_file_access_log` (
   `id` bigint NOT NULL AUTO_INCREMENT,
@@ -235,7 +447,7 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_access_log` (
   `deleted` tinyint NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
   KEY `idx_dcc_access_log_file` (`controlled_file_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC 鍙楁帶鏂囦欢璁块棶鏃ュ織';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC controlled file access log';
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
@@ -291,7 +503,7 @@ INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
 SELECT 6812, 'DCC盖章重试', 'dcc:controlled-file:stamp:retry', 3, 3, 6807, '', '', '', '', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'dcc:controlled-file:stamp:retry');
- 
+
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
 SELECT 6813, 'DCC我的文件', 'dcc:controlled-file:query', 2, 8, 6800, 'controlled-file/mine', 'ep:files', 'dcc/controlled-file/mine/index', 'DccControlledFileMine', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
@@ -301,5 +513,3 @@ INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
 SELECT 6814, 'DCC审批任务', 'dcc:controlled-file:query', 2, 9, 6800, 'controlled-file/approval-tasks', 'ep:checked', 'dcc/controlled-file/approval-tasks/index', 'DccControlledFileApprovalTasks', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `path` = 'controlled-file/approval-tasks');
-
-
