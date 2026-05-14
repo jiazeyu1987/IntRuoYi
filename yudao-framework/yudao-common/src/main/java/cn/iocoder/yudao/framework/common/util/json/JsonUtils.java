@@ -24,9 +24,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * JSON 工具类
+ * JSON 宸ュ叿绫?
  *
- * @author 瑛泰源码
+ * @author 鐟涙嘲婧愮爜
  */
 @Slf4j
 public class JsonUtils {
@@ -37,8 +37,8 @@ public class JsonUtils {
     static {
         objectMapper.configure(SerializationFeature.FAIL_ON_EMPTY_BEANS, false);
         objectMapper.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
-        objectMapper.setSerializationInclusion(JsonInclude.Include.NON_NULL); // 忽略 null 值
-        // 解决 LocalDateTime 的序列化
+        objectMapper.setDefaultPropertyInclusion(JsonInclude.Include.NON_NULL); // 蹇界暐 null 鍊?
+        // 瑙ｅ喅 LocalDateTime 鐨勫簭鍒楀寲
         SimpleModule simpleModule = new JavaTimeModule()
                 .addSerializer(LocalDateTime.class, TimestampLocalDateTimeSerializer.INSTANCE)
                 .addDeserializer(LocalDateTime.class, TimestampLocalDateTimeDeserializer.INSTANCE);
@@ -46,11 +46,11 @@ public class JsonUtils {
     }
 
     /**
-     * 初始化 objectMapper 属性
+     * 鍒濆鍖?objectMapper 灞炴€?
      * <p>
-     * 通过这样的方式，使用 Spring 创建的 ObjectMapper Bean
+     * 閫氳繃杩欐牱鐨勬柟寮忥紝浣跨敤 Spring 鍒涘缓鐨?ObjectMapper Bean
      *
-     * @param objectMapper ObjectMapper 对象
+     * @param objectMapper ObjectMapper 瀵硅薄
      */
     public static void init(ObjectMapper objectMapper) {
         JsonUtils.objectMapper = objectMapper;
@@ -122,13 +122,13 @@ public class JsonUtils {
     }
 
     /**
-     * 将字符串解析成指定类型的对象
-     * 使用 {@link #parseObject(String, Class)} 时，在@JsonTypeInfo(use = JsonTypeInfo.Id.CLASS) 的场景下，
-     * 如果 text 没有 class 属性，则会报错。此时，使用这个方法，可以解决。
+     * 灏嗗瓧绗︿覆瑙ｆ瀽鎴愭寚瀹氱被鍨嬬殑瀵硅薄
+     * 浣跨敤 {@link #parseObject(String, Class)} 鏃讹紝鍦ˊJsonTypeInfo(use = JsonTypeInfo.Id.CLASS) 鐨勫満鏅笅锛?
+     * 濡傛灉 text 娌℃湁 class 灞炴€э紝鍒欎細鎶ラ敊銆傛鏃讹紝浣跨敤杩欎釜鏂规硶锛屽彲浠ヨВ鍐炽€?
      *
-     * @param text 字符串
-     * @param clazz 类型
-     * @return 对象
+     * @param text 瀛楃涓?
+     * @param clazz 绫诲瀷
+     * @return 瀵硅薄
      */
     public static <T> T parseObject2(String text, Class<T> clazz) {
         if (StrUtil.isEmpty(text)) {
@@ -150,6 +150,9 @@ public class JsonUtils {
     }
 
     public static <T> T parseObject(String text, TypeReference<T> typeReference) {
+        if (StrUtil.isEmpty(text)) {
+            return null;
+        }
         try {
             return objectMapper.readValue(text, typeReference);
         } catch (IOException e) {
@@ -159,11 +162,11 @@ public class JsonUtils {
     }
 
     /**
-     * 解析 JSON 字符串成指定类型的对象，如果解析失败，则返回 null
+     * 瑙ｆ瀽 JSON 瀛楃涓叉垚鎸囧畾绫诲瀷鐨勫璞★紝濡傛灉瑙ｆ瀽澶辫触锛屽垯杩斿洖 null
      *
-     * @param text 字符串
-     * @param typeReference 类型引用
-     * @return 指定类型的对象
+     * @param text 瀛楃涓?
+     * @param typeReference 绫诲瀷寮曠敤
+     * @return 鎸囧畾绫诲瀷鐨勫璞?
      */
     public static <T> T parseObjectQuietly(String text, TypeReference<T> typeReference) {
         try {
@@ -174,11 +177,11 @@ public class JsonUtils {
     }
 
     /**
-     * 解析 JSON 字符串成指定类型的对象，如果解析失败，则返回 null
+     * 瑙ｆ瀽 JSON 瀛楃涓叉垚鎸囧畾绫诲瀷鐨勫璞★紝濡傛灉瑙ｆ瀽澶辫触锛屽垯杩斿洖 null
      *
-     * @param text 字符串
-     * @param clazz 类型
-     * @return 指定类型的对象
+     * @param text 瀛楃涓?
+     * @param clazz 绫诲瀷
+     * @return 鎸囧畾绫诲瀷鐨勫璞?
      */
     public static <T> T parseObjectQuietly(String text, Class<T> clazz) {
         if (StrUtil.isEmpty(text)) {
@@ -240,21 +243,21 @@ public class JsonUtils {
     }
 
     /**
-     * 判断字符串是否为 JSON 类型的字符串
-     * @param str 字符串
+     * 鍒ゆ柇瀛楃涓叉槸鍚︿负 JSON 绫诲瀷鐨勫瓧绗︿覆
+     * @param str 瀛楃涓?
      */
     public static boolean isJsonObject(String str) {
         return JSONUtil.isTypeJSONObject(str);
     }
 
     /**
-     * 将 Object 转换为目标类型
+     * 灏?Object 杞崲涓虹洰鏍囩被鍨?
      * <p>
-     * 避免先转 jsonString 再 parseObject 的性能损耗
+     * 閬垮厤鍏堣浆 jsonString 鍐?parseObject 鐨勬€ц兘鎹熻€?
      *
-     * @param obj   源对象（可以是 Map、POJO 等）
-     * @param clazz 目标类型
-     * @return 转换后的对象
+     * @param obj   婧愬璞★紙鍙互鏄?Map銆丳OJO 绛夛級
+     * @param clazz 鐩爣绫诲瀷
+     * @return 杞崲鍚庣殑瀵硅薄
      */
     public static <T> T convertObject(Object obj, Class<T> clazz) {
         if (obj == null) {
@@ -267,11 +270,11 @@ public class JsonUtils {
     }
 
     /**
-     * 将 Object 转换为目标类型（支持泛型）
+     * 灏?Object 杞崲涓虹洰鏍囩被鍨嬶紙鏀寔娉涘瀷锛?
      *
-     * @param obj           源对象
-     * @param typeReference 目标类型引用
-     * @return 转换后的对象
+     * @param obj           婧愬璞?
+     * @param typeReference 鐩爣绫诲瀷寮曠敤
+     * @return 杞崲鍚庣殑瀵硅薄
      */
     public static <T> T convertObject(Object obj, TypeReference<T> typeReference) {
         if (obj == null) {
@@ -281,13 +284,13 @@ public class JsonUtils {
     }
 
     /**
-     * 将 Object 转换为 List 类型
+     * 灏?Object 杞崲涓?List 绫诲瀷
      * <p>
-     * 避免先转 jsonString 再 parseArray 的性能损耗
+     * 閬垮厤鍏堣浆 jsonString 鍐?parseArray 鐨勬€ц兘鎹熻€?
      *
-     * @param obj   源对象（可以是 List、数组等）
-     * @param clazz 目标元素类型
-     * @return 转换后的 List
+     * @param obj   婧愬璞★紙鍙互鏄?List銆佹暟缁勭瓑锛?
+     * @param clazz 鐩爣鍏冪礌绫诲瀷
+     * @return 杞崲鍚庣殑 List
      */
     public static <T> List<T> convertList(Object obj, Class<T> clazz) {
         if (obj == null) {
