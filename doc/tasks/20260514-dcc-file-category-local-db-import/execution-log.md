@@ -22,4 +22,4 @@ BDD: DCC backend no longer carries runtime IntAuth integration code -> Given the
   - GREEN: post-import verification showed `dcc_file_category` row count is now `49` total, including imported rows such as `产品技术要求`, `说明书`, `包装设计`, and `生产许可/备案资料汇编`.
 - M6:
   - GREEN: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\.worktrees\dcc-v1-backend\pom.xml -pl yudao-module-dcc -Dtest=DccFileCategoryMapperTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS
-  - Pending Git commit in the owning backend repository after evidence finalization.
+  - GREEN: committed only this task's code and evidence changes as `5762cf4304` with message `任务: 通过本地库导入DCC文件类别`.

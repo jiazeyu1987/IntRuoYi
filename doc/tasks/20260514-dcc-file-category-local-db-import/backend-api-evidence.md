@@ -38,6 +38,7 @@
 - The file-category service no longer performs runtime IntAuth synchronization.
 - No current-system code change was made to introduce a new IntAuth dependency for the file-category path.
 - A separate uncommitted approval-position IntAuth sync workstream remains in this worktree and was intentionally not modified in this task.
+- Task commit: `5762cf4304` `任务: 通过本地库导入DCC文件类别`
 
 ## Blockers
 
