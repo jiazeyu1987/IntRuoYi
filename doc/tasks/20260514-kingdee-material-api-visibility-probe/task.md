@@ -15,9 +15,9 @@ Verify why the local Kingdee material sync does not return some PTCA-related mat
 
 - [x] M1: Previous backend task reviewed and confirmed completed before starting.
 - [x] M2: Backend task directory and initial task document created before substantial work.
-- [ ] M3: Record investigation BDD and RED evidence for the mismatch.
-- [ ] M4: Run targeted Kingdee API probes and collect exact results.
-- [ ] M5: Update evidence and conclude the root-cause direction.
+- [x] M3: Record investigation BDD and RED evidence for the mismatch.
+- [x] M4: Run targeted Kingdee API probes and collect exact results.
+- [x] M5: Update evidence and conclude the root-cause direction.
 
 ## Expected Verification
 
@@ -27,9 +27,4 @@ Verify why the local Kingdee material sync does not return some PTCA-related mat
 
 ## Current Status
 
-Blocked. The task directory was initialized, but the direct Kingdee API probe has not started because the active priority shifted to branch cleanup and scoped task commits.
-
-## Blocker And Impact
-
-- Blocker: Current thread priority switched before M3 started, so no direct `BD_MATERIAL` probe result has been collected yet.
-- Impact: The repository now preserves the investigation stub, but there is still no verified conclusion about whether the visibility gap comes from API query shape or account/data permissions.
+Completed.
