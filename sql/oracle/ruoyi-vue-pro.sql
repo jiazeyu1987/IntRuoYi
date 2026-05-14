@@ -5802,3 +5802,176 @@ COMMIT;
 CREATE SEQUENCE yudao_demo03_student_seq
     START WITH 10;
 
+ALTER TABLE mes_md_workstation ADD production_line_id number NULL;
+COMMENT ON COLUMN mes_md_workstation.production_line_id IS 'production line id';
+
+CREATE TABLE mes_md_production_line (
+    id number NOT NULL,
+    code varchar2(64) NULL,
+    name varchar2(255) NULL,
+    workshop_id number NULL,
+    calendar_plan_id number NULL,
+    status smallint NULL,
+    remark varchar2(500) NULL,
+    creator varchar2(64) DEFAULT '' NULL,
+    create_time date DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updater varchar2(64) DEFAULT '' NULL,
+    update_time date DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    deleted number(1,0) DEFAULT 0 NOT NULL,
+    tenant_id number DEFAULT 0 NOT NULL
+);
+ALTER TABLE mes_md_production_line ADD CONSTRAINT pk_mes_md_production_line PRIMARY KEY (id);
+CREATE UNIQUE INDEX uk_mes_md_production_line_code ON mes_md_production_line(code);
+CREATE UNIQUE INDEX uk_mes_md_production_line_name ON mes_md_production_line(name);
+CREATE INDEX idx_mes_md_production_line_workshop_id ON mes_md_production_line(workshop_id);
+COMMENT ON TABLE mes_md_production_line IS 'MES production line';
+CREATE SEQUENCE mes_md_production_line_seq START WITH 1;
+
+CREATE TABLE mes_pro_capacity_plan (
+    id number NOT NULL,
+    line_id number NOT NULL,
+    calendar_date date NOT NULL,
+    shift_id number NOT NULL,
+    capacity_minutes number(10,0) NOT NULL,
+    enabled number(1,0) DEFAULT 1 NOT NULL,
+    remark varchar2(500) NULL,
+    creator varchar2(64) DEFAULT '' NULL,
+    create_time date DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updater varchar2(64) DEFAULT '' NULL,
+    update_time date DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    deleted number(1,0) DEFAULT 0 NOT NULL,
+    tenant_id number DEFAULT 0 NOT NULL
+);
+ALTER TABLE mes_pro_capacity_plan ADD CONSTRAINT pk_mes_pro_capacity_plan PRIMARY KEY (id);
+CREATE UNIQUE INDEX uk_mes_pro_capacity_plan_scope ON mes_pro_capacity_plan(line_id, calendar_date, shift_id);
+CREATE INDEX idx_mes_pro_capacity_plan_date ON mes_pro_capacity_plan(calendar_date);
+COMMENT ON TABLE mes_pro_capacity_plan IS 'MES planned capacity';
+CREATE SEQUENCE mes_pro_capacity_plan_seq START WITH 1;
+
+CREATE TABLE mes_pro_capacity_actual (
+    id number NOT NULL,
+    line_id number NOT NULL,
+    calendar_date date NOT NULL,
+    shift_id number NOT NULL,
+    capacity_minutes number(10,0) NOT NULL,
+    enabled number(1,0) DEFAULT 1 NOT NULL,
+    remark varchar2(500) NULL,
+    creator varchar2(64) DEFAULT '' NULL,
+    create_time date DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updater varchar2(64) DEFAULT '' NULL,
+    update_time date DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    deleted number(1,0) DEFAULT 0 NOT NULL,
+    tenant_id number DEFAULT 0 NOT NULL
+);
+ALTER TABLE mes_pro_capacity_actual ADD CONSTRAINT pk_mes_pro_capacity_actual PRIMARY KEY (id);
+CREATE UNIQUE INDEX uk_mes_pro_capacity_actual_scope ON mes_pro_capacity_actual(line_id, calendar_date, shift_id);
+CREATE INDEX idx_mes_pro_capacity_actual_date ON mes_pro_capacity_actual(calendar_date);
+COMMENT ON TABLE mes_pro_capacity_actual IS 'MES actual capacity';
+CREATE SEQUENCE mes_pro_capacity_actual_seq START WITH 1;
+
+CREATE TABLE mes_pro_task_schedule_ext (
+    id number NOT NULL,
+    task_id number NOT NULL,
+    schedule_source varchar2(32) NOT NULL,
+    locked number(1,0) DEFAULT 0 NOT NULL,
+    locked_reason varchar2(255) NULL,
+    generated_request_id varchar2(128) NULL,
+    risk_status varchar2(32) NULL,
+    remark varchar2(500) NULL,
+    creator varchar2(64) DEFAULT '' NULL,
+    create_time date DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updater varchar2(64) DEFAULT '' NULL,
+    update_time date DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    deleted number(1,0) DEFAULT 0 NOT NULL,
+    tenant_id number DEFAULT 0 NOT NULL
+);
+ALTER TABLE mes_pro_task_schedule_ext ADD CONSTRAINT pk_mes_pro_task_schedule_ext PRIMARY KEY (id);
+CREATE UNIQUE INDEX uk_mes_pro_task_schedule_ext_task_id ON mes_pro_task_schedule_ext(task_id);
+COMMENT ON TABLE mes_pro_task_schedule_ext IS 'MES task schedule extension';
+CREATE SEQUENCE mes_pro_task_schedule_ext_seq START WITH 1;
+
+CREATE TABLE mes_pro_task_dependency (
+    id number NOT NULL,
+    source_task_id number NOT NULL,
+    target_task_id number NOT NULL,
+    source_process_id number NULL,
+    target_process_id number NULL,
+    dependency_type varchar2(32) NULL,
+    enabled number(1,0) DEFAULT 1 NOT NULL,
+    creator varchar2(64) DEFAULT '' NULL,
+    create_time date DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updater varchar2(64) DEFAULT '' NULL,
+    update_time date DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    deleted number(1,0) DEFAULT 0 NOT NULL,
+    tenant_id number DEFAULT 0 NOT NULL
+);
+ALTER TABLE mes_pro_task_dependency ADD CONSTRAINT pk_mes_pro_task_dependency PRIMARY KEY (id);
+CREATE INDEX idx_mes_pro_task_dependency_source_task_id ON mes_pro_task_dependency(source_task_id);
+CREATE INDEX idx_mes_pro_task_dependency_target_task_id ON mes_pro_task_dependency(target_task_id);
+COMMENT ON TABLE mes_pro_task_dependency IS 'MES task dependency';
+CREATE SEQUENCE mes_pro_task_dependency_seq START WITH 1;
+
+CREATE TABLE mes_pro_schedule_issue (
+    id number NOT NULL,
+    issue_type varchar2(64) NOT NULL,
+    severity varchar2(32) NOT NULL,
+    work_order_id number NULL,
+    task_id number NULL,
+    process_id number NULL,
+    workstation_id number NULL,
+    material_id number NULL,
+    calendar_date date NULL,
+    shift_id number NULL,
+    required_qty number(14, 2) NULL,
+    available_qty number(14, 2) NULL,
+    shortage_qty number(14, 2) NULL,
+    message varchar2(500) NULL,
+    resolved number(1,0) DEFAULT 0 NOT NULL,
+    creator varchar2(64) DEFAULT '' NULL,
+    create_time date DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updater varchar2(64) DEFAULT '' NULL,
+    update_time date DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    deleted number(1,0) DEFAULT 0 NOT NULL,
+    tenant_id number DEFAULT 0 NOT NULL
+);
+ALTER TABLE mes_pro_schedule_issue ADD CONSTRAINT pk_mes_pro_schedule_issue PRIMARY KEY (id);
+CREATE INDEX idx_mes_pro_schedule_issue_work_order_id ON mes_pro_schedule_issue(work_order_id);
+CREATE INDEX idx_mes_pro_schedule_issue_task_id ON mes_pro_schedule_issue(task_id);
+CREATE INDEX idx_mes_pro_schedule_issue_severity ON mes_pro_schedule_issue(severity);
+COMMENT ON TABLE mes_pro_schedule_issue IS 'MES current schedule issue';
+CREATE SEQUENCE mes_pro_schedule_issue_seq START WITH 1;
+
+CREATE TABLE mes_pro_schedule_calendar_rule (
+    id number NOT NULL,
+    skip_statutory_holidays number(1,0) DEFAULT 0 NOT NULL,
+    weekend_rest_mode varchar2(16) NOT NULL,
+    date_shift_mode_by_date_json clob NULL,
+    remark varchar2(500) NULL,
+    creator varchar2(64) DEFAULT '' NULL,
+    create_time date DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updater varchar2(64) DEFAULT '' NULL,
+    update_time date DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    deleted number(1,0) DEFAULT 0 NOT NULL,
+    tenant_id number DEFAULT 0 NOT NULL
+);
+ALTER TABLE mes_pro_schedule_calendar_rule ADD CONSTRAINT pk_mes_pro_schedule_calendar_rule PRIMARY KEY (id);
+CREATE UNIQUE INDEX uk_mes_pro_schedule_calendar_rule_tenant_id ON mes_pro_schedule_calendar_rule(tenant_id);
+COMMENT ON TABLE mes_pro_schedule_calendar_rule IS 'MES schedule calendar rule';
+CREATE SEQUENCE mes_pro_schedule_calendar_rule_seq START WITH 1;
+
+CREATE TABLE mes_pro_schedule_calendar_simulation (
+    id number NOT NULL,
+    simulation_date date NOT NULL,
+    remark varchar2(500) NULL,
+    creator varchar2(64) DEFAULT '' NULL,
+    create_time date DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updater varchar2(64) DEFAULT '' NULL,
+    update_time date DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    deleted number(1,0) DEFAULT 0 NOT NULL,
+    tenant_id number DEFAULT 0 NOT NULL
+);
+ALTER TABLE mes_pro_schedule_calendar_simulation ADD CONSTRAINT pk_mes_pro_schedule_calendar_simulation PRIMARY KEY (id);
+CREATE UNIQUE INDEX uk_mes_pro_schedule_calendar_simulation_tenant_id ON mes_pro_schedule_calendar_simulation(tenant_id);
+COMMENT ON TABLE mes_pro_schedule_calendar_simulation IS 'MES schedule calendar simulation state';
+CREATE SEQUENCE mes_pro_schedule_calendar_simulation_seq START WITH 1;
+

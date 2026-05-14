@@ -25,7 +25,7 @@ Close the remaining backend/runtime gaps after the schedule calendar v1 delivery
 - [x] F4: Implement safe schema parity updates.
 - [x] F5: Implement or explicitly bound the issue persistence follow-up.
 - [x] F6: Targeted verification and evidence update pass.
-- [ ] F7: Follow-up changes committed on `feature/auto-schedule-first-loop`.
+- [x] F7: Follow-up changes committed on `feature/auto-schedule-first-loop`.
 
 ## Expected Verification
 
@@ -35,6 +35,16 @@ Close the remaining backend/runtime gaps after the schedule calendar v1 delivery
 
 ## Current Status
 
-Implementation and targeted verification are complete on
-`feature/auto-schedule-first-loop`. Remaining work is the final scoped Git
-commit for this follow-up.
+Completed. The MySQL parity and runtime follow-up are complete. The non-MySQL canonical
+bootstrap scripts have been updated in the worktree, and the PostgreSQL tail
+block has been executed successfully in isolation. OpenGauss / Kingbase /
+Oracle / SQL Server execution environments are still missing locally, so those
+script updates remain static-only. The user explicitly accepted committing this
+scoped follow-up with that verification limitation recorded.
+
+## Final Verification Result
+
+- MySQL runtime parity: verified
+- PostgreSQL appended parity block: verified in isolation
+- OpenGauss / Kingbase / Oracle / SQL Server canonical updates: static review
+  only, not executed locally
