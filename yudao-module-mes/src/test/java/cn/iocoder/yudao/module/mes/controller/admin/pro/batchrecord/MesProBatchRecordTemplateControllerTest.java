@@ -17,11 +17,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.web.bind.annotation.DeleteMapping;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.PutMapping;
-import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.*;
 
 import java.lang.reflect.Method;
 import java.util.List;
@@ -53,13 +49,13 @@ class MesProBatchRecordTemplateControllerTest {
         MockMultipartFile file = new MockMultipartFile("file", "pressure-pump-record.doc", "application/msword",
                 new byte[]{1, 2, 3});
         MesProBatchRecordTemplateImportParseRespVO parseRespVO = new MesProBatchRecordTemplateImportParseRespVO();
-        when(importService.parseImportPreview(any())).thenReturn(parseRespVO);
+        when(importService.parseImportPreview(any(), any())).thenReturn(parseRespVO);
 
         CommonResult<MesProBatchRecordTemplateImportParseRespVO> parseResult = importController.parse(file);
 
         assertTrue(parseResult.isSuccess());
         assertSame(parseRespVO, parseResult.getData());
-        verify(importService).parseImportPreview(eq(file));
+        verify(importService).parseImportPreview(eq("pressure-pump-record.doc"), any());
 
         MesProBatchRecordTemplateImportCommitReqVO reqVO = new MesProBatchRecordTemplateImportCommitReqVO();
         when(importService.commitImport(reqVO))
@@ -97,7 +93,7 @@ class MesProBatchRecordTemplateControllerTest {
         Method parseMethod = MesProBatchRecordTemplateImportController.class.getDeclaredMethod("parse",
                 org.springframework.web.multipart.MultipartFile.class);
         assertArrayEquals(new String[]{"/parse"}, parseMethod.getAnnotation(PostMapping.class).value());
-        assertEquals("@ss.hasPermission('mes:pro-batch-record-template:import')",
+        assertEquals("@ss.hasPermission('mes:pro-batch-record-template:create')",
                 parseMethod.getAnnotation(PreAuthorize.class).value());
         assertEquals("file", parseMethod.getParameters()[0].getAnnotation(RequestParam.class).value());
 

@@ -846,6 +846,56 @@ CREATE TABLE IF NOT EXISTS `mes_pro_feedback` (
   KEY `idx_mes_pro_feedback_tenant_id` (`tenant_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='MesProFeedbackDO';
 
+CREATE TABLE IF NOT EXISTS `mes_pro_batch_record_import` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `import_no` varchar(64) NOT NULL,
+  `source_file_name` varchar(255) NOT NULL,
+  `source_extension` varchar(16) NOT NULL,
+  `source_file_id` bigint DEFAULT NULL,
+  `parse_status` tinyint NOT NULL DEFAULT 0,
+  `table_count` int NOT NULL DEFAULT 0,
+  `selected_count` int NOT NULL DEFAULT 0,
+  `committed` bit(1) NOT NULL DEFAULT b'0',
+  `raw_parse_json` longtext,
+  `error_message` varchar(1000) DEFAULT NULL,
+  `remark` varchar(500) DEFAULT NULL,
+  `creator` varchar(64) DEFAULT '',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updater` varchar(64) DEFAULT '',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `deleted` bit(1) NOT NULL DEFAULT b'0',
+  `tenant_id` bigint NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  KEY `idx_mes_pro_batch_record_import_tenant_id` (`tenant_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='MesProBatchRecordImportDO';
+
+CREATE TABLE IF NOT EXISTS `mes_pro_batch_record_template` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `template_code` varchar(64) NOT NULL,
+  `template_name` varchar(255) NOT NULL,
+  `import_id` bigint NOT NULL,
+  `sort` int NOT NULL DEFAULT 0,
+  `status` tinyint NOT NULL DEFAULT 0,
+  `process_id` bigint DEFAULT NULL,
+  `process_name` varchar(255) DEFAULT NULL,
+  `product_name` varchar(255) DEFAULT NULL,
+  `source_table_index` int NOT NULL,
+  `table_title` varchar(255) DEFAULT NULL,
+  `sheet_layout_json` longtext,
+  `meta_json` longtext,
+  `remark` varchar(500) DEFAULT NULL,
+  `creator` varchar(64) DEFAULT '',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updater` varchar(64) DEFAULT '',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `deleted` bit(1) NOT NULL DEFAULT b'0',
+  `tenant_id` bigint NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  KEY `idx_mes_pro_batch_record_template_tenant_id` (`tenant_id`),
+  KEY `idx_mes_pro_batch_record_template_code` (`template_code`),
+  KEY `idx_mes_pro_batch_record_template_import_id` (`import_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='MesProBatchRecordTemplateDO';
+
 CREATE TABLE IF NOT EXISTS `mes_pro_process` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `code` varchar(64) DEFAULT NULL,

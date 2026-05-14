@@ -10,6 +10,8 @@ public class MesProBatchRecordTemplatePageReqVO extends PageParam {
 
     private String templateName;
 
+    private String tableTitle;
+
     private Integer status;
 
     private Long processId;

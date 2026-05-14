@@ -3,7 +3,6 @@ package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import lombok.Data;
-import org.apache.poi.hwpf.HWPFDocument;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.apache.poi.xwpf.usermodel.XWPFTable;
 import org.apache.poi.xwpf.usermodel.XWPFTableCell;
@@ -116,7 +115,7 @@ public class MesProBatchRecordWordParser {
             }
             for (int i = 0; i < cells.size() - 1; i++) {
                 String label = StrUtil.blankToDefault(cells.get(i).getText(), "");
-                if (label.contains("产品名称")) {
+                if (label.contains("浜у搧鍚嶇О")) {
                     String value = StrUtil.blankToDefault(cells.get(i + 1).getText(), "");
                     if (StrUtil.isNotBlank(value)) {
                         return value;

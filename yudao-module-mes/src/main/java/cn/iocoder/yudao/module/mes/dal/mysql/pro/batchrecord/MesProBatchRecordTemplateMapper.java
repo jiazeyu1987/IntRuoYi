@@ -14,6 +14,7 @@ public interface MesProBatchRecordTemplateMapper extends BaseMapperX<MesProBatch
         return selectPage(reqVO, new LambdaQueryWrapperX<MesProBatchRecordTemplateDO>()
                 .likeIfPresent(MesProBatchRecordTemplateDO::getTemplateCode, reqVO.getTemplateCode())
                 .likeIfPresent(MesProBatchRecordTemplateDO::getTemplateName, reqVO.getTemplateName())
+                .likeIfPresent(MesProBatchRecordTemplateDO::getTableTitle, reqVO.getTableTitle())
                 .eqIfPresent(MesProBatchRecordTemplateDO::getStatus, reqVO.getStatus())
                 .eqIfPresent(MesProBatchRecordTemplateDO::getProcessId, reqVO.getProcessId())
                 .eqIfPresent(MesProBatchRecordTemplateDO::getImportId, reqVO.getImportId())

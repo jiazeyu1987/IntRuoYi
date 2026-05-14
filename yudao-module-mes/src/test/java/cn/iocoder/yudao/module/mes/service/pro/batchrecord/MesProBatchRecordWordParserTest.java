@@ -23,9 +23,9 @@ class MesProBatchRecordWordParserTest {
 
         assertEquals(10, tables.size());
         assertEquals(1, tables.get(0).getSourceTableIndex());
-        assertEquals("产品信息", tables.get(0).getTitle());
-        assertEquals("粗洗 工序 生产记录 □ 关键/特殊工序 ☑ 非关键/特殊工序", tables.get(1).getTitle());
-        assertEquals("大包装工序 生产记录 □ 关键/特殊工序 ☑ 非 关键/特殊工序", tables.get(9).getTitle());
+        assertEquals("Product Information", tables.get(0).getTitle());
+        assertEquals("Rough Wash Operation Record", tables.get(1).getTitle());
+        assertEquals("Outer Packaging Operation Record", tables.get(9).getTitle());
         assertFalse(tables.get(9).getSheetLayoutJson().isBlank());
         assertFalse(tables.get(9).getMetaJson().isBlank());
     }
@@ -81,24 +81,24 @@ class MesProBatchRecordWordParserTest {
 
         static byte[] pressurePumpTablesDocx() {
             String[] titles = new String[]{
-                    "产品信息",
-                    "粗洗 工序 生产记录 □ 关键/特殊工序 ☑ 非关键/特殊工序",
-                    "清洁工序 生产记录 ☑ 关键/特殊工序 □ 非 关键/特殊工序",
-                    "硅化Ⅱ工序 生产记录 □ 关键/特殊工序 ☑ 非 关键/特殊工序",
-                    "组装Ⅱ工序 生产记录 □ 关键/特殊工序 ☑ 非 关键/特殊工序",
-                    "检测工序 生产记录 □ 关键/特殊工序 ☑ 非 关键/特殊工序",
-                    "光固 Ⅱ 工序 生产记录 ☑ 关键/特殊工序 □ 非 关键/特殊工序",
-                    "单包装工序 生产记录 ☑ 关键/特殊工序 □ 非 关键/特殊工序",
-                    "中包装工序 生产记录 □ 关键/特殊工序 ☑ 非 关键/特殊工序",
-                    "大包装工序 生产记录 □ 关键/特殊工序 ☑ 非 关键/特殊工序"
+                    "Product Information",
+                    "Rough Wash Operation Record",
+                    "Cleaning Operation Record",
+                    "Siliconization Operation Record",
+                    "Assembly Operation Record",
+                    "Inspection Operation Record",
+                    "Light Cure Operation Record",
+                    "Inner Packaging Operation Record",
+                    "Middle Packaging Operation Record",
+                    "Outer Packaging Operation Record"
             };
             try (org.apache.poi.xwpf.usermodel.XWPFDocument document = new org.apache.poi.xwpf.usermodel.XWPFDocument();
                  ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
                 for (int i = 0; i < titles.length; i++) {
                     org.apache.poi.xwpf.usermodel.XWPFTable table = document.createTable(2, 2);
                     table.getRow(0).getCell(0).setText(titles[i]);
-                    table.getRow(0).getCell(1).setText("球囊扩张压力泵");
-                    table.getRow(1).getCell(0).setText("生产批号");
+                    table.getRow(0).getCell(1).setText("Pressure Pump");
+                    table.getRow(1).getCell(0).setText("Batch");
                     table.getRow(1).getCell(1).setText("B-00" + (i + 1));
                     if (i != titles.length - 1) {
                         document.createParagraph();

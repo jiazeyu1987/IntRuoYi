@@ -23,8 +23,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -38,6 +37,7 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_BATCH_REC
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_BATCH_RECORD_IMPORT_FILE_EXTENSION_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_BATCH_RECORD_IMPORT_FILE_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_BATCH_RECORD_IMPORT_NOT_EXISTS;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_BATCH_RECORD_IMPORT_PARSE_FAILED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_BATCH_RECORD_IMPORT_STATUS_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_BATCH_RECORD_IMPORT_TABLE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_BATCH_RECORD_TEMPLATE_CODE_DUPLICATE;
@@ -48,12 +48,9 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_N
 public class MesProBatchRecordTemplateServiceImpl
         implements MesProBatchRecordTemplateService, MesProBatchRecordTemplateImportService {
 
-    private static final int PARSE_STATUS_PREPARE = 0;
     private static final int PARSE_STATUS_SUCCESS = 1;
     private static final int PARSE_STATUS_FAILED = 2;
     private static final int PARSE_STATUS_COMMITTED = 3;
-
-    private static final DateTimeFormatter IMPORT_NO_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS");
 
     @Resource
     private MesProBatchRecordImportMapper importMapper;
@@ -79,24 +76,27 @@ public class MesProBatchRecordTemplateServiceImpl
         if (fileName.isEmpty() || content == null || content.length == 0) {
             throw exception(PRO_BATCH_RECORD_IMPORT_FILE_REQUIRED);
         }
-
         String extension = resolveExtension(fileName);
         MesProBatchRecordImportDO importDO = MesProBatchRecordImportDO.builder()
                 .importNo(buildImportNo())
                 .sourceFileName(fileName)
                 .sourceExtension(extension)
-                .parseStatus(PARSE_STATUS_PREPARE)
+                .parseStatus(0)
                 .tableCount(0)
                 .selectedCount(0)
                 .committed(Boolean.FALSE)
                 .build();
         importMapper.insert(importDO);
         try {
-            List<MesProBatchRecordWordParser.ParsedTable> parsedTables = wordParser.parse(fileName, content);
+            List<MesProBatchRecordWordParser.ParsedTable> parsedTables;
+            try {
+                parsedTables = wordParser.parse(fileName, content);
+            } catch (IOException ex) {
+                throw exception(PRO_BATCH_RECORD_IMPORT_PARSE_FAILED);
+            }
             if (CollUtil.isEmpty(parsedTables)) {
                 throw exception(PRO_BATCH_RECORD_IMPORT_CANDIDATE_EMPTY);
             }
-
             List<MesProBatchRecordTemplateImportParseRespVO.Candidate> candidates = new ArrayList<>(parsedTables.size());
             for (MesProBatchRecordWordParser.ParsedTable table : parsedTables) {
                 candidates.add(new MesProBatchRecordTemplateImportParseRespVO.Candidate()
@@ -117,7 +117,6 @@ public class MesProBatchRecordTemplateServiceImpl
                         .setMetaJson(table.getMetaJson())
                         .setRemark(""));
             }
-
             MesProBatchRecordTemplateImportParseRespVO response = new MesProBatchRecordTemplateImportParseRespVO()
                     .setImportId(importDO.getId())
                     .setImportNo(importDO.getImportNo())
@@ -128,15 +127,10 @@ public class MesProBatchRecordTemplateServiceImpl
 
             importDO.setParseStatus(PARSE_STATUS_SUCCESS);
             importDO.setTableCount(candidates.size());
-            importDO.setSelectedCount(0);
+            importDO.setSelectedCount(candidates.size());
             importDO.setRawParseJson(JsonUtils.toJsonString(response));
             importMapper.updateById(importDO);
             return response;
-        } catch (java.io.IOException ex) {
-            importDO.setParseStatus(PARSE_STATUS_FAILED);
-            importDO.setErrorMessage(ex.getMessage());
-            importMapper.updateById(importDO);
-            throw new IllegalStateException("Failed to parse batch record document", ex);
         } catch (RuntimeException ex) {
             importDO.setParseStatus(PARSE_STATUS_FAILED);
             importDO.setErrorMessage(ex.getMessage());
@@ -158,7 +152,6 @@ public class MesProBatchRecordTemplateServiceImpl
         if (!Objects.equals(importDO.getParseStatus(), PARSE_STATUS_SUCCESS) || Boolean.TRUE.equals(importDO.getCommitted())) {
             throw exception(PRO_BATCH_RECORD_IMPORT_STATUS_INVALID);
         }
-
         MesProBatchRecordTemplateImportParseRespVO parseResp =
                 JsonUtils.parseObject(importDO.getRawParseJson(), MesProBatchRecordTemplateImportParseRespVO.class);
         Map<Integer, MesProBatchRecordTemplateImportParseRespVO.Candidate> candidateMap = new LinkedHashMap<>();
@@ -167,6 +160,7 @@ public class MesProBatchRecordTemplateServiceImpl
         }
 
         List<Long> createdIds = new ArrayList<>();
+        int sort = 1;
         for (Integer selectedTableIndex : reqVO.getSelectedTableIndexes()) {
             MesProBatchRecordTemplateImportParseRespVO.Candidate candidate = candidateMap.get(selectedTableIndex);
             if (candidate == null) {
@@ -177,7 +171,7 @@ public class MesProBatchRecordTemplateServiceImpl
                     .templateCode(candidate.getTemplateCode())
                     .templateName(candidate.getTemplateName())
                     .importId(importDO.getId())
-                    .sort(candidate.getSort())
+                    .sort(sort++)
                     .status(candidate.getStatus())
                     .processId(candidate.getProcessId())
                     .productName(candidate.getProductName())
@@ -288,10 +282,10 @@ public class MesProBatchRecordTemplateServiceImpl
     }
 
     private String buildImportNo() {
-        return "BRI" + LocalDateTime.now().format(IMPORT_NO_FORMATTER);
+        return "BRI" + System.currentTimeMillis();
     }
 
     private String buildTemplateCode(String importNo, Integer sourceTableIndex) {
-        return String.format(Locale.ROOT, "%s-%03d", importNo, sourceTableIndex);
+        return String.format(Locale.ROOT, "%s-%02d", importNo, sourceTableIndex);
     }
 }
