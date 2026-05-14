@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.erp.service.product.sync;
 
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
+import cn.iocoder.yudao.module.erp.service.config.ErpKingdeeConfigService;
 import cn.iocoder.yudao.module.erp.dal.dataobject.product.ErpProductCategoryDO;
 import cn.iocoder.yudao.module.erp.dal.dataobject.product.ErpProductDO;
 import cn.iocoder.yudao.module.erp.dal.dataobject.product.ErpProductUnitDO;
@@ -33,6 +34,8 @@ class ErpKingdeeProductSyncServiceImplTest {
     @Mock
     private ErpKingdeeMaterialClient materialClient;
     @Mock
+    private ErpKingdeeConfigService kingdeeConfigService;
+    @Mock
     private ErpProductMapper productMapper;
     @Mock
     private ErpProductCategoryMapper productCategoryMapper;
@@ -51,8 +54,9 @@ class ErpKingdeeProductSyncServiceImplTest {
         kingdeeProperties.setPassword("password");
         kingdeeProperties.setLcid(2052);
         kingdeeProperties.getProduct().setQueryLimit(5000);
+        when(kingdeeConfigService.getEffectiveProperties()).thenReturn(kingdeeProperties);
         syncService = new ErpKingdeeProductSyncServiceImpl(
-                materialClient, kingdeeProperties, productMapper, productCategoryMapper, productUnitMapper);
+                materialClient, kingdeeConfigService, productMapper, productCategoryMapper, productUnitMapper);
     }
 
     @Test

@@ -14,6 +14,7 @@ import cn.iocoder.yudao.module.erp.dal.mysql.sale.ErpCustomerMapper;
 import cn.iocoder.yudao.module.erp.dal.mysql.sale.ErpKingdeeCustomerSyncRecordMapper;
 import cn.iocoder.yudao.module.erp.dal.mysql.sale.ErpKingdeeSaleOrderSyncRecordMapper;
 import cn.iocoder.yudao.module.erp.enums.ErpAuditStatus;
+import cn.iocoder.yudao.module.erp.service.config.ErpKingdeeConfigService;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeMaterialDetail;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProperties;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeePurchaseOrderClient;
@@ -46,6 +47,8 @@ class ErpKingdeeSaleOrderSyncServiceImplTest {
     @Mock
     private ErpKingdeeSaleOrderClient saleOrderClient;
     @Mock
+    private ErpKingdeeConfigService kingdeeConfigService;
+    @Mock
     private ErpKingdeePurchaseOrderClient materialDetailClient;
     @Mock
     private ErpKingdeeSaleOrderSyncRecordMapper syncRecordMapper;
@@ -73,8 +76,9 @@ class ErpKingdeeSaleOrderSyncServiceImplTest {
         kingdeeProperties.setUsername("user");
         kingdeeProperties.setPassword("password");
         kingdeeProperties.setLcid(2052);
+        when(kingdeeConfigService.getEffectiveProperties()).thenReturn(kingdeeProperties);
         syncService = new ErpKingdeeSaleOrderSyncServiceImpl(
-                saleOrderClient, materialDetailClient, kingdeeProperties, syncRecordMapper, saleOrderService,
+                saleOrderClient, materialDetailClient, kingdeeConfigService, syncRecordMapper, saleOrderService,
                 customerMapper, customerSyncRecordMapper, productMapper, productCategoryMapper, productUnitMapper);
     }
 

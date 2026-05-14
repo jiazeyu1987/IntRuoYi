@@ -14,6 +14,7 @@ import cn.iocoder.yudao.module.erp.dal.mysql.purchase.ErpKingdeePurchaseOrderSyn
 import cn.iocoder.yudao.module.erp.dal.mysql.purchase.ErpKingdeeSupplierSyncRecordMapper;
 import cn.iocoder.yudao.module.erp.dal.mysql.purchase.ErpSupplierMapper;
 import cn.iocoder.yudao.module.erp.enums.ErrorCodeConstants;
+import cn.iocoder.yudao.module.erp.service.config.ErpKingdeeConfigService;
 import cn.iocoder.yudao.module.erp.service.purchase.ErpPurchaseOrderService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -43,6 +44,8 @@ class ErpKingdeePurchaseOrderSyncServiceImplTest {
     @Mock
     private ErpKingdeePurchaseOrderClient kingdeePurchaseOrderClient;
     @Mock
+    private ErpKingdeeConfigService kingdeeConfigService;
+    @Mock
     private ErpKingdeePurchaseOrderSyncRecordMapper syncRecordMapper;
     @Mock
     private ErpPurchaseOrderService purchaseOrderService;
@@ -63,8 +66,9 @@ class ErpKingdeePurchaseOrderSyncServiceImplTest {
     @BeforeEach
     void setUp() {
         kingdeeProperties = buildConfiguredProperties();
+        when(kingdeeConfigService.getEffectiveProperties()).thenReturn(kingdeeProperties);
         syncService = new ErpKingdeePurchaseOrderSyncServiceImpl(
-                kingdeePurchaseOrderClient, kingdeeProperties, syncRecordMapper, purchaseOrderService,
+                kingdeePurchaseOrderClient, kingdeeConfigService, syncRecordMapper, purchaseOrderService,
                 supplierMapper, supplierSyncRecordMapper, productMapper, productCategoryMapper, productUnitMapper);
     }
 

@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.mes.service.md.item.sync;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeMaterial;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeMaterialClient;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProperties;
+import cn.iocoder.yudao.module.erp.service.config.ErpKingdeeConfigService;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemTypeDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.unitmeasure.MesMdUnitMeasureDO;
@@ -35,6 +36,8 @@ class MesKingdeeItemSyncServiceImplTest {
     @Mock
     private ErpKingdeeMaterialClient materialClient;
     @Mock
+    private ErpKingdeeConfigService kingdeeConfigService;
+    @Mock
     private MesMdItemMapper itemMapper;
     @Mock
     private MesMdItemTypeMapper itemTypeMapper;
@@ -53,8 +56,9 @@ class MesKingdeeItemSyncServiceImplTest {
         kingdeeProperties.setPassword("password");
         kingdeeProperties.setLcid(2052);
         kingdeeProperties.getProduct().setQueryLimit(5000);
+        when(kingdeeConfigService.getEffectiveProperties()).thenReturn(kingdeeProperties);
         syncService = new MesKingdeeItemSyncServiceImpl(
-                materialClient, kingdeeProperties, itemMapper, itemTypeMapper, unitMeasureMapper);
+                materialClient, kingdeeConfigService, itemMapper, itemTypeMapper, unitMeasureMapper);
     }
 
     @Test

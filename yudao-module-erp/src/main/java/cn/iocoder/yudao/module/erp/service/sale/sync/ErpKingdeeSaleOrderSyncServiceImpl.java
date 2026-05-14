@@ -5,6 +5,7 @@ import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.erp.controller.admin.sale.vo.order.ErpSaleOrderSaveReqVO;
+import cn.iocoder.yudao.module.erp.service.config.ErpKingdeeConfigService;
 import cn.iocoder.yudao.module.erp.dal.dataobject.sale.ErpCustomerDO;
 import cn.iocoder.yudao.module.erp.dal.dataobject.sale.ErpKingdeeCustomerSyncRecordDO;
 import cn.iocoder.yudao.module.erp.dal.dataobject.sale.ErpKingdeeSaleOrderSyncRecordDO;
@@ -46,7 +47,7 @@ public class ErpKingdeeSaleOrderSyncServiceImpl implements ErpKingdeeSaleOrderSy
 
     private final ErpKingdeeSaleOrderClient saleOrderClient;
     private final ErpKingdeePurchaseOrderClient materialDetailClient;
-    private final ErpKingdeeProperties kingdeeProperties;
+    private final ErpKingdeeConfigService kingdeeConfigService;
     private final ErpKingdeeSaleOrderSyncRecordMapper syncRecordMapper;
     private final ErpSaleOrderService saleOrderService;
     private final ErpCustomerMapper customerMapper;
@@ -58,6 +59,7 @@ public class ErpKingdeeSaleOrderSyncServiceImpl implements ErpKingdeeSaleOrderSy
     @Override
     @Transactional(rollbackFor = Exception.class)
     public ErpKingdeeSaleOrderSyncResult syncSaleOrders() {
+        ErpKingdeeProperties kingdeeProperties = kingdeeConfigService.getEffectiveProperties();
         kingdeeProperties.validateBaseConfig();
         List<ErpKingdeeSaleOrder> saleOrders = saleOrderClient.fetchSaleOrders(kingdeeProperties);
         Map<String, ErpKingdeeMaterialDetail> materialDetails = new HashMap<>();
@@ -67,7 +69,7 @@ public class ErpKingdeeSaleOrderSyncServiceImpl implements ErpKingdeeSaleOrderSy
                 result.addSkipped(saleOrder.getFid());
                 continue;
             }
-            Long saleOrderId = saleOrderService.createSaleOrder(buildCreateReqVO(saleOrder, materialDetails));
+            Long saleOrderId = saleOrderService.createSaleOrder(buildCreateReqVO(kingdeeProperties, saleOrder, materialDetails));
             if ("C".equalsIgnoreCase(saleOrder.getDocumentStatus())) {
                 saleOrderService.updateSaleOrderStatus(saleOrderId, ErpAuditStatus.APPROVE.getStatus());
             }
@@ -82,7 +84,8 @@ public class ErpKingdeeSaleOrderSyncServiceImpl implements ErpKingdeeSaleOrderSy
         return result;
     }
 
-    private ErpSaleOrderSaveReqVO buildCreateReqVO(ErpKingdeeSaleOrder saleOrder,
+    private ErpSaleOrderSaveReqVO buildCreateReqVO(ErpKingdeeProperties kingdeeProperties,
+                                                   ErpKingdeeSaleOrder saleOrder,
                                                    Map<String, ErpKingdeeMaterialDetail> materialDetails) {
         ErpSaleOrderSaveReqVO reqVO = new ErpSaleOrderSaveReqVO();
         reqVO.setCustomerId(resolveCustomerId(saleOrder));
@@ -90,11 +93,12 @@ public class ErpKingdeeSaleOrderSyncServiceImpl implements ErpKingdeeSaleOrderSy
         reqVO.setDiscountPercent(BigDecimal.ZERO);
         reqVO.setDepositPrice(BigDecimal.ZERO);
         reqVO.setRemark("Kingdee K3Cloud sale order: " + saleOrder.getBillNo());
-        reqVO.setItems(buildItems(saleOrder, materialDetails));
+        reqVO.setItems(buildItems(kingdeeProperties, saleOrder, materialDetails));
         return reqVO;
     }
 
-    private List<ErpSaleOrderSaveReqVO.Item> buildItems(ErpKingdeeSaleOrder saleOrder,
+    private List<ErpSaleOrderSaveReqVO.Item> buildItems(ErpKingdeeProperties kingdeeProperties,
+                                                        ErpKingdeeSaleOrder saleOrder,
                                                         Map<String, ErpKingdeeMaterialDetail> materialDetails) {
         if (CollUtil.isEmpty(saleOrder.getLines())) {
             throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "sale order lines are empty");
@@ -102,7 +106,7 @@ public class ErpKingdeeSaleOrderSyncServiceImpl implements ErpKingdeeSaleOrderSy
         List<ErpSaleOrderSaveReqVO.Item> items = new ArrayList<>(saleOrder.getLines().size());
         for (ErpKingdeeSaleOrder.Line line : saleOrder.getLines()) {
             ErpSaleOrderSaveReqVO.Item item = new ErpSaleOrderSaveReqVO.Item();
-            Long productId = resolveProductId(line, materialDetails);
+            Long productId = resolveProductId(kingdeeProperties, line, materialDetails);
             ErpProductDO product = productMapper.selectById(productId);
             item.setProductId(productId);
             item.setProductUnitId(product.getUnitId());
@@ -136,7 +140,8 @@ public class ErpKingdeeSaleOrderSyncServiceImpl implements ErpKingdeeSaleOrderSy
         return customer.getId();
     }
 
-    private Long resolveProductId(ErpKingdeeSaleOrder.Line line,
+    private Long resolveProductId(ErpKingdeeProperties kingdeeProperties,
+                                  ErpKingdeeSaleOrder.Line line,
                                   Map<String, ErpKingdeeMaterialDetail> materialDetails) {
         ErpProductDO existingProduct = productMapper.selectByBarCode(line.getMaterialNumber());
         if (existingProduct != null) {
@@ -144,7 +149,7 @@ public class ErpKingdeeSaleOrderSyncServiceImpl implements ErpKingdeeSaleOrderSy
         }
         ErpKingdeeMaterialDetail detail = materialDetails.computeIfAbsent(
                 line.getMaterialNumber(),
-                key -> fetchMaterialDetail(key));
+                key -> fetchMaterialDetail(kingdeeProperties, key));
         if (detail == null) {
             throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID,
                     "material detail is missing for material " + line.getMaterialNumber());
@@ -162,7 +167,7 @@ public class ErpKingdeeSaleOrderSyncServiceImpl implements ErpKingdeeSaleOrderSy
         return product.getId();
     }
 
-    private ErpKingdeeMaterialDetail fetchMaterialDetail(String materialNumber) {
+    private ErpKingdeeMaterialDetail fetchMaterialDetail(ErpKingdeeProperties kingdeeProperties, String materialNumber) {
         return materialDetailClient.fetchMaterialDetails(kingdeeProperties, List.of(materialNumber)).get(materialNumber);
     }
 

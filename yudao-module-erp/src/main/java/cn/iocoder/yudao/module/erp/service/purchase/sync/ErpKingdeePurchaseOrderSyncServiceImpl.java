@@ -5,6 +5,7 @@ import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.erp.controller.admin.purchase.vo.order.ErpPurchaseOrderSaveReqVO;
+import cn.iocoder.yudao.module.erp.service.config.ErpKingdeeConfigService;
 import cn.iocoder.yudao.module.erp.dal.dataobject.product.ErpProductCategoryDO;
 import cn.iocoder.yudao.module.erp.dal.dataobject.product.ErpProductDO;
 import cn.iocoder.yudao.module.erp.dal.dataobject.product.ErpProductUnitDO;
@@ -38,7 +39,7 @@ import static cn.iocoder.yudao.module.erp.enums.ErrorCodeConstants.KINGDEE_PURCH
 public class ErpKingdeePurchaseOrderSyncServiceImpl implements ErpKingdeePurchaseOrderSyncService {
 
     private final ErpKingdeePurchaseOrderClient kingdeePurchaseOrderClient;
-    private final ErpKingdeeProperties kingdeeProperties;
+    private final ErpKingdeeConfigService kingdeeConfigService;
     private final ErpKingdeePurchaseOrderSyncRecordMapper syncRecordMapper;
     private final ErpPurchaseOrderService purchaseOrderService;
     private final ErpSupplierMapper supplierMapper;
@@ -50,6 +51,7 @@ public class ErpKingdeePurchaseOrderSyncServiceImpl implements ErpKingdeePurchas
     @Override
     @Transactional(rollbackFor = Exception.class)
     public ErpKingdeePurchaseOrderSyncResult syncPurchaseOrders() {
+        ErpKingdeeProperties kingdeeProperties = kingdeeConfigService.getEffectiveProperties();
         kingdeeProperties.validatePurchaseOrderSyncConfig();
         List<ErpKingdeePurchaseOrder> purchaseOrders = kingdeePurchaseOrderClient.fetchPurchaseOrders(kingdeeProperties);
         Map<String, ErpKingdeeMaterialDetail> materialDetails = new HashMap<>();
@@ -61,7 +63,7 @@ public class ErpKingdeePurchaseOrderSyncServiceImpl implements ErpKingdeePurchas
                 continue;
             }
 
-            ErpPurchaseOrderSaveReqVO createReqVO = buildCreateReqVO(purchaseOrder, materialDetails);
+            ErpPurchaseOrderSaveReqVO createReqVO = buildCreateReqVO(kingdeeProperties, purchaseOrder, materialDetails);
             Long purchaseOrderId = purchaseOrderService.createPurchaseOrder(createReqVO);
             syncRecordMapper.insert(buildSyncRecord(purchaseOrder, purchaseOrderId));
             result.addCreated(purchaseOrderId);
@@ -69,18 +71,20 @@ public class ErpKingdeePurchaseOrderSyncServiceImpl implements ErpKingdeePurchas
         return result;
     }
 
-    private ErpPurchaseOrderSaveReqVO buildCreateReqVO(ErpKingdeePurchaseOrder kingdeeOrder,
+    private ErpPurchaseOrderSaveReqVO buildCreateReqVO(ErpKingdeeProperties kingdeeProperties,
+                                                       ErpKingdeePurchaseOrder kingdeeOrder,
                                                        Map<String, ErpKingdeeMaterialDetail> materialDetails) {
         ErpPurchaseOrderSaveReqVO createReqVO = new ErpPurchaseOrderSaveReqVO();
-        createReqVO.setSupplierId(resolveSupplierId(kingdeeOrder));
+        createReqVO.setSupplierId(resolveSupplierId(kingdeeProperties, kingdeeOrder));
         createReqVO.setOrderTime(kingdeeOrder.getBillDate());
         createReqVO.setDiscountPercent(BigDecimal.ZERO);
         createReqVO.setRemark("Kingdee K3Cloud采购订单：" + kingdeeOrder.getBillNo());
-        createReqVO.setItems(buildItems(kingdeeOrder, materialDetails));
+        createReqVO.setItems(buildItems(kingdeeProperties, kingdeeOrder, materialDetails));
         return createReqVO;
     }
 
-    private List<ErpPurchaseOrderSaveReqVO.Item> buildItems(ErpKingdeePurchaseOrder kingdeeOrder,
+    private List<ErpPurchaseOrderSaveReqVO.Item> buildItems(ErpKingdeeProperties kingdeeProperties,
+                                                            ErpKingdeePurchaseOrder kingdeeOrder,
                                                             Map<String, ErpKingdeeMaterialDetail> materialDetails) {
         if (CollUtil.isEmpty(kingdeeOrder.getLines())) {
             throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "purchase order lines are empty");
@@ -88,7 +92,7 @@ public class ErpKingdeePurchaseOrderSyncServiceImpl implements ErpKingdeePurchas
         List<ErpPurchaseOrderSaveReqVO.Item> items = new ArrayList<>(kingdeeOrder.getLines().size());
         for (ErpKingdeePurchaseOrder.Line line : kingdeeOrder.getLines()) {
             ErpPurchaseOrderSaveReqVO.Item item = new ErpPurchaseOrderSaveReqVO.Item();
-            item.setProductId(resolveProductId(line, materialDetails));
+            item.setProductId(resolveProductId(kingdeeProperties, line, materialDetails));
             item.setProductPrice(line.getPrice());
             item.setCount(line.getQuantity());
             item.setTaxPercent(line.getTaxPercent());
@@ -98,7 +102,7 @@ public class ErpKingdeePurchaseOrderSyncServiceImpl implements ErpKingdeePurchas
         return items;
     }
 
-    private Long resolveSupplierId(ErpKingdeePurchaseOrder kingdeeOrder) {
+    private Long resolveSupplierId(ErpKingdeeProperties kingdeeProperties, ErpKingdeePurchaseOrder kingdeeOrder) {
         Long supplierId = kingdeeProperties.getSupplierId(kingdeeOrder.getSupplierNumber());
         if (supplierId != null) {
             return supplierId;
@@ -127,7 +131,8 @@ public class ErpKingdeePurchaseOrderSyncServiceImpl implements ErpKingdeePurchas
         return supplier.getId();
     }
 
-    private Long resolveProductId(ErpKingdeePurchaseOrder.Line line,
+    private Long resolveProductId(ErpKingdeeProperties kingdeeProperties,
+                                  ErpKingdeePurchaseOrder.Line line,
                                   Map<String, ErpKingdeeMaterialDetail> materialDetails) {
         Long productId = kingdeeProperties.getProductId(line.getMaterialNumber());
         if (productId != null) {
@@ -140,7 +145,7 @@ public class ErpKingdeePurchaseOrderSyncServiceImpl implements ErpKingdeePurchas
 
         ErpKingdeeMaterialDetail detail = materialDetails.computeIfAbsent(
                 line.getMaterialNumber(),
-                key -> fetchMaterialDetail(key));
+                key -> fetchMaterialDetail(kingdeeProperties, key));
         if (detail == null) {
             throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID,
                     "material detail is missing for material " + line.getMaterialNumber());
@@ -157,7 +162,7 @@ public class ErpKingdeePurchaseOrderSyncServiceImpl implements ErpKingdeePurchas
         return product.getId();
     }
 
-    private ErpKingdeeMaterialDetail fetchMaterialDetail(String materialNumber) {
+    private ErpKingdeeMaterialDetail fetchMaterialDetail(ErpKingdeeProperties kingdeeProperties, String materialNumber) {
         Map<String, ErpKingdeeMaterialDetail> details =
                 kingdeePurchaseOrderClient.fetchMaterialDetails(kingdeeProperties, List.of(materialNumber));
         return details.get(materialNumber);

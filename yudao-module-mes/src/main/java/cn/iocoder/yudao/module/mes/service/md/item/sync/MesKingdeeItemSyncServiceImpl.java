@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.mes.service.md.item.sync;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil;
+import cn.iocoder.yudao.module.erp.service.config.ErpKingdeeConfigService;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeMaterial;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeMaterialClient;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProperties;
@@ -39,7 +40,7 @@ public class MesKingdeeItemSyncServiceImpl implements MesKingdeeItemSyncService 
     private static final String DEFAULT_UNIT_REMARK = "Kingdee imported unit";
 
     private final ErpKingdeeMaterialClient materialClient;
-    private final ErpKingdeeProperties kingdeeProperties;
+    private final ErpKingdeeConfigService kingdeeConfigService;
     private final MesMdItemMapper itemMapper;
     private final MesMdItemTypeMapper itemTypeMapper;
     private final MesMdUnitMeasureMapper unitMeasureMapper;
@@ -47,6 +48,7 @@ public class MesKingdeeItemSyncServiceImpl implements MesKingdeeItemSyncService 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public MesKingdeeItemSyncResult syncItems() {
+        ErpKingdeeProperties kingdeeProperties = kingdeeConfigService.getEffectiveProperties();
         kingdeeProperties.validateProductSyncConfig();
         List<ErpKingdeeMaterial> materials = materialClient.fetchMaterials(kingdeeProperties);
 
