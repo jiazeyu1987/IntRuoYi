@@ -10,6 +10,8 @@ GREEN: `git diff --check` on `ruoyi-vue-pro` -> PASS for the new task documents;
 
 GREEN: backend plan relocation -> PASS, the canonical plan document now lives at `pichuli/mes-paperless-batch-processing/backend-development-plan.md` while task-policy evidence remains under `doc/tasks/20260512-mes-paperless-batch-processing-plan/`.
 
+GREEN: backend plan location restored -> PASS, the backend plan document now lives again at `doc/tasks/20260512-mes-paperless-batch-processing-plan/development-plan.md`.
+
 BDD: phase 1 template-import slice is implementation-ready -> Given the user requires the first slice to stop at template import, preview, list, basic edit, and delete, When the backend plan, frontend plan, and review note are revised, Then `.doc` support, scope boundaries, backend contracts, and frontend slice boundaries are all explicit and aligned.
 
 RED: document review before hardening -> FAIL, the current documents still mixed phase 1 template work with later execution/signoff/export concepts and did not pin the phase 1 backend import model tightly enough.

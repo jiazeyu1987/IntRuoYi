@@ -756,4 +756,16 @@ public interface ErrorCodeConstants {
     ErrorCode MD_WORKSHOP_CHARGE_POST_NOT_READY = new ErrorCode(1_040_105_004, "车间负责人岗位 {} 不存在或未启用，请先创建并启用该岗位");
     ErrorCode MD_WORKSHOP_CHARGE_USER_EMPTY = new ErrorCode(1_040_105_005, "车间负责人岗位 {} 下没有启用用户，请先分配启用用户");
 
+    // ========== MES 鎵瑰鐞嗘ā鏉匡紙1-040-750-000锛?==========
+    ErrorCode PRO_BATCH_RECORD_IMPORT_NOT_EXISTS = new ErrorCode(1_040_750_000, "鎵瑰鐞嗗鍏ヨ褰曚笉瀛樺湪");
+    ErrorCode PRO_BATCH_RECORD_IMPORT_FILE_REQUIRED = new ErrorCode(1_040_750_001, "鎵瑰鐞嗘枃浠朵笉鑳戒负绌?");
+    ErrorCode PRO_BATCH_RECORD_IMPORT_FILE_EXTENSION_INVALID = new ErrorCode(1_040_750_002, "浠呮敮鎸?doc 鎴?docx 鎵瑰鐞嗘枃浠?");
+    ErrorCode PRO_BATCH_RECORD_IMPORT_PARSE_FAILED = new ErrorCode(1_040_750_003, "鎵瑰鐞嗘枃浠惰В鏋愬け璐?");
+    ErrorCode PRO_BATCH_RECORD_IMPORT_PARSE_TIMEOUT = new ErrorCode(1_040_750_004, "鎵瑰鐞嗘枃浠惰В鏋愯秴鏃?");
+    ErrorCode PRO_BATCH_RECORD_IMPORT_STATUS_INVALID = new ErrorCode(1_040_750_005, "鎵瑰鐞嗗鍏ョ姸鎬佷笉鍏佽褰撳墠鎿嶄綔");
+    ErrorCode PRO_BATCH_RECORD_IMPORT_CANDIDATE_EMPTY = new ErrorCode(1_040_750_006, "鎵瑰鐞嗘枃浠舵湭瑙ｆ瀽鍑轰换浣曟ā鏉垮€欓€夐」");
+    ErrorCode PRO_BATCH_RECORD_IMPORT_COMMIT_EMPTY = new ErrorCode(1_040_750_007, "鑷冲皯闇€瑕侀€夋嫨涓€涓壒澶勭悊妯℃澘");
+    ErrorCode PRO_BATCH_RECORD_IMPORT_TABLE_NOT_EXISTS = new ErrorCode(1_040_750_008, "鎸囧畾鐨勬潵婧愯〃鏍间笉瀛樺湪");
+    ErrorCode PRO_BATCH_RECORD_TEMPLATE_NOT_EXISTS = new ErrorCode(1_040_750_100, "鎵瑰鐞嗘ā鏉夸笉瀛樺湪");
+    ErrorCode PRO_BATCH_RECORD_TEMPLATE_CODE_DUPLICATE = new ErrorCode(1_040_750_101, "鎵瑰鐞嗘ā鏉跨紪鐮佸凡瀛樺湪");
 }

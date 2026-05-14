@@ -30,4 +30,4 @@
 
 ## Current Status
 
-Completed. Phase 1 scope is now narrowed and aligned across backend and frontend, and the review conclusion explicitly states whether coding can begin.
+Completed. The task record, execution evidence, and backend batch-processing plan remain under `doc/tasks/20260512-mes-paperless-batch-processing-plan/`, and the Phase 1 hardening conclusion explicitly states that coding can begin.
