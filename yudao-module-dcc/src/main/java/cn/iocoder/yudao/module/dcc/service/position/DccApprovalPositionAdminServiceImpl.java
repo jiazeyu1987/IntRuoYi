@@ -13,22 +13,36 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.APPROVAL_POSITION_NOT_EXISTS;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.INTAUTH_POSITION_SYNC_AMBIGUOUS;
 
 @Service
 @Validated
 public class DccApprovalPositionAdminServiceImpl implements DccApprovalPositionAdminService {
 
+    private static final String INTAUTH_SOURCE_PREFIX = "INTAUTH:";
+    private static final String INTAUTH_CODE_PREFIX = "INTAUTH-";
+
     @Resource
     private DccApprovalPositionMapper positionMapper;
     @Resource
     private DccPositionAssignmentMapper assignmentMapper;
+    @Resource
+    private DccIntAuthPositionClient intAuthPositionClient;
 
     @Override
     public List<DccApprovalPositionDO> getPositionList() {
-        return positionMapper.selectList();
+        syncPositionsFromIntAuth(intAuthPositionClient.listPositions());
+        return positionMapper.selectList().stream()
+                .filter(item -> parseIntAuthSourceId(item.getSource()) != null)
+                .filter(item -> Boolean.TRUE.equals(item.getActive()))
+                .toList();
     }
 
     @Override
@@ -55,5 +69,109 @@ public class DccApprovalPositionAdminServiceImpl implements DccApprovalPositionA
         if (positionMapper.selectById(positionId) == null) {
             throw exception(APPROVAL_POSITION_NOT_EXISTS);
         }
+    }
+
+    private void syncPositionsFromIntAuth(List<DccIntAuthPositionClient.IntAuthPosition> intAuthPositions) {
+        List<DccApprovalPositionDO> localPositions = positionMapper.selectList();
+        Map<Long, DccApprovalPositionDO> mappedPositions = buildMappedPositions(localPositions);
+        Map<String, List<DccApprovalPositionDO>> unmappedPositionsByName = localPositions.stream()
+                .filter(item -> parseIntAuthSourceId(item.getSource()) == null)
+                .collect(Collectors.groupingBy(item -> normalizeName(item.getName())));
+        Set<Long> activeSourceIds = intAuthPositions.stream()
+                .map(DccIntAuthPositionClient.IntAuthPosition::id)
+                .collect(Collectors.toSet());
+
+        for (DccIntAuthPositionClient.IntAuthPosition intAuthPosition : intAuthPositions) {
+            DccApprovalPositionDO mappedPosition = mappedPositions.get(intAuthPosition.id());
+            if (mappedPosition != null) {
+                updateSyncedPosition(mappedPosition, intAuthPosition);
+                continue;
+            }
+
+            List<DccApprovalPositionDO> sameNamePositions = unmappedPositionsByName
+                    .getOrDefault(normalizeName(intAuthPosition.name()), List.of());
+            if (sameNamePositions.size() > 1) {
+                throw exception(INTAUTH_POSITION_SYNC_AMBIGUOUS, intAuthPosition.name());
+            }
+            if (sameNamePositions.size() == 1) {
+                adoptExistingLocalPosition(sameNamePositions.get(0), intAuthPosition);
+                continue;
+            }
+
+            createSyncedPosition(intAuthPosition);
+        }
+
+        localPositions.stream()
+                .filter(item -> {
+                    Long sourceId = parseIntAuthSourceId(item.getSource());
+                    return sourceId != null && !activeSourceIds.contains(sourceId) && Boolean.TRUE.equals(item.getActive());
+                })
+                .forEach(item -> positionMapper.updateById(DccApprovalPositionDO.builder()
+                        .id(item.getId())
+                        .active(Boolean.FALSE)
+                        .build()));
+    }
+
+    private Map<Long, DccApprovalPositionDO> buildMappedPositions(List<DccApprovalPositionDO> localPositions) {
+        Map<Long, List<DccApprovalPositionDO>> groupedBySourceId = localPositions.stream()
+                .filter(item -> parseIntAuthSourceId(item.getSource()) != null)
+                .collect(Collectors.groupingBy(item -> parseIntAuthSourceId(item.getSource())));
+        groupedBySourceId.forEach((sourceId, positions) -> {
+            if (positions.size() > 1) {
+                throw exception(INTAUTH_POSITION_SYNC_AMBIGUOUS, String.valueOf(sourceId));
+            }
+        });
+        return groupedBySourceId.entrySet().stream()
+                .collect(Collectors.toMap(Map.Entry::getKey, entry -> entry.getValue().get(0)));
+    }
+
+    private void updateSyncedPosition(DccApprovalPositionDO existingPosition,
+                                      DccIntAuthPositionClient.IntAuthPosition intAuthPosition) {
+        positionMapper.updateById(DccApprovalPositionDO.builder()
+                .id(existingPosition.getId())
+                .name(intAuthPosition.name())
+                .active(Boolean.TRUE)
+                .source(buildIntAuthSource(intAuthPosition.id()))
+                .build());
+    }
+
+    private void adoptExistingLocalPosition(DccApprovalPositionDO existingPosition,
+                                            DccIntAuthPositionClient.IntAuthPosition intAuthPosition) {
+        positionMapper.updateById(DccApprovalPositionDO.builder()
+                .id(existingPosition.getId())
+                .name(intAuthPosition.name())
+                .active(Boolean.TRUE)
+                .source(buildIntAuthSource(intAuthPosition.id()))
+                .build());
+    }
+
+    private void createSyncedPosition(DccIntAuthPositionClient.IntAuthPosition intAuthPosition) {
+        DccApprovalPositionDO position = DccApprovalPositionDO.builder()
+                .code(INTAUTH_CODE_PREFIX + intAuthPosition.id())
+                .name(intAuthPosition.name())
+                .active(Boolean.TRUE)
+                .source(buildIntAuthSource(intAuthPosition.id()))
+                .remark("Synchronized from IntAuth")
+                .build();
+        positionMapper.insert(position);
+    }
+
+    private Long parseIntAuthSourceId(String source) {
+        if (source == null || !source.startsWith(INTAUTH_SOURCE_PREFIX)) {
+            return null;
+        }
+        try {
+            return Long.parseLong(source.substring(INTAUTH_SOURCE_PREFIX.length()));
+        } catch (NumberFormatException ex) {
+            throw exception(INTAUTH_POSITION_SYNC_AMBIGUOUS, source);
+        }
+    }
+
+    private String buildIntAuthSource(Long sourceId) {
+        return INTAUTH_SOURCE_PREFIX + sourceId;
+    }
+
+    private String normalizeName(String name) {
+        return name == null ? "" : name.trim();
     }
 }
