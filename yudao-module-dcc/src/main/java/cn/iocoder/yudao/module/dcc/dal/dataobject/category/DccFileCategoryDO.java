@@ -31,5 +31,8 @@ public class DccFileCategoryDO extends BaseDO {
     private Integer sort;
     private String source;
     private String remark;
+    private String description;
+    private Boolean distributionRequired;
+    private Boolean trainingRequired;
 
 }

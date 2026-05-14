@@ -7,8 +7,6 @@ import cn.iocoder.yudao.module.bpm.enums.task.BpmProcessInstanceStatusEnum;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDistributionRuleDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryTrainingRuleDO;
-import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccDirectoryAccessRuleDO;
-import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileAccessLogDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDistributionDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDistributionRecipientDO;
@@ -19,8 +17,6 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTraining
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryDistributionRuleMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryTrainingRuleMapper;
-import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccDirectoryAccessRuleMapper;
-import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileAccessLogMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileDistributionMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileDistributionRecipientMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
@@ -28,18 +24,11 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMessageJobMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingAssignmentMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingMapper;
-import cn.iocoder.yudao.module.dcc.enums.DccAccessResultEnum;
-import cn.iocoder.yudao.module.dcc.enums.DccAccessSubjectTypeEnum;
-import cn.iocoder.yudao.module.dcc.enums.DccAccessTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileDistributionStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileMasterStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileMessageJobStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileTrainingStatusEnum;
-import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
-import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
-import cn.iocoder.yudao.module.infra.service.file.FileService;
-import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import jakarta.annotation.Resource;
@@ -53,7 +42,6 @@ import java.util.Objects;
 import java.util.Set;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
-import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ACCESS_DENIED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_STAMP_GENERATION_FAILED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_STAMP_RETRY_NOT_ALLOWED;
@@ -98,17 +86,9 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
     @Resource
     private DccFileCategoryTrainingRuleMapper trainingRuleMapper;
     @Resource
-    private DccControlledFileAccessLogMapper accessLogMapper;
-    @Resource
-    private DccDirectoryAccessRuleMapper accessRuleMapper;
-    @Resource
-    private FileMapper fileMapper;
-    @Resource
-    private FileService fileService;
-    @Resource
     private AdminUserApi adminUserApi;
     @Resource
-    private PermissionApi permissionApi;
+    private DccControlledFileQueryService queryService;
 
     @Override
     public void handleProcessInstanceStatusChanged(BpmProcessInstanceStatusEvent event) {
@@ -154,12 +134,12 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
 
     @Override
     public DccControlledFileBinary readPreviewFile(Long userId, Long id) {
-        return readBinary(userId, id, DccAccessTypeEnum.PREVIEW);
+        return queryService.readPreviewFile(userId, id);
     }
 
     @Override
     public DccControlledFileBinary readDownloadFile(Long userId, Long id) {
-        return readBinary(userId, id, DccAccessTypeEnum.DOWNLOAD);
+        return queryService.readDownloadFile(userId, id);
     }
 
     private void runFinalizationWithFailureHandling(Long fileId) {
@@ -357,75 +337,4 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
         return new ServiceException(CONTROLLED_FILE_STAMP_GENERATION_FAILED.getCode(), reason);
     }
 
-    private DccControlledFileBinary readBinary(Long userId, Long id, DccAccessTypeEnum accessType) {
-        DccControlledFileDO file = controlledFileMapper.selectById(id);
-        if (file == null) {
-            throw exception(CONTROLLED_FILE_NOT_EXISTS);
-        }
-        if (!canAccess(userId, file, accessType)) {
-            recordAccess(file.getId(), userId, accessType, false, "ACCESS_DENIED");
-            throw exception(CONTROLLED_FILE_ACCESS_DENIED);
-        }
-        FileDO stampedFile = fileMapper.selectById(file.getStampedFileId());
-        if (stampedFile == null) {
-            recordAccess(file.getId(), userId, accessType, false, "STAMPED_FILE_MISSING");
-            throw exception(CONTROLLED_FILE_ACCESS_DENIED);
-        }
-        try {
-            byte[] content = fileService.getFileContent(stampedFile.getConfigId(), stampedFile.getPath());
-            recordAccess(file.getId(), userId, accessType, true, "OK");
-            return new DccControlledFileBinary(stampedFile.getName(), stampedFile.getType(), content);
-        } catch (Exception ex) {
-            recordAccess(file.getId(), userId, accessType, false, ex.getMessage());
-            throw exception(CONTROLLED_FILE_ACCESS_DENIED);
-        }
-    }
-
-    private boolean canAccess(Long userId, DccControlledFileDO file, DccAccessTypeEnum accessType) {
-        if (!DccControlledFileStatusEnum.STAMPED.getStatus().equals(file.getStatus()) || file.getStampedFileId() == null) {
-            return false;
-        }
-        AdminUserRespDTO user = adminUserApi.getUser(userId);
-        if (user == null) {
-            return false;
-        }
-        List<DccDirectoryAccessRuleDO> rules = accessRuleMapper.selectListByDirectoryId(file.getDirectoryId());
-        return rules.stream()
-                .filter(rule -> Boolean.TRUE.equals(rule.getActive()))
-                .filter(rule -> matchesSubject(rule, userId, user))
-                .anyMatch(rule -> accessType == DccAccessTypeEnum.PREVIEW
-                        ? Boolean.TRUE.equals(rule.getCanPreview())
-                        : Boolean.TRUE.equals(rule.getCanDownload()));
-    }
-
-    private boolean matchesSubject(DccDirectoryAccessRuleDO rule, Long userId, AdminUserRespDTO user) {
-        String subjectType = rule.getSubjectType();
-        if (matchesSubjectType(subjectType, DccAccessSubjectTypeEnum.USER) && userId.equals(rule.getSubjectId())) {
-            return true;
-        }
-        if (matchesSubjectType(subjectType, DccAccessSubjectTypeEnum.DEPT)
-                && user.getDeptId() != null && user.getDeptId().equals(rule.getSubjectId())) {
-            return true;
-        }
-        if (matchesSubjectType(subjectType, DccAccessSubjectTypeEnum.POSITION)
-                && user.getPostIds() != null && user.getPostIds().contains(rule.getSubjectId())) {
-            return true;
-        }
-        return matchesSubjectType(subjectType, DccAccessSubjectTypeEnum.ROLE)
-                && permissionApi.getUserRoleIdListByRoleIds(List.of(rule.getSubjectId())).contains(userId);
-    }
-
-    private boolean matchesSubjectType(String actual, DccAccessSubjectTypeEnum expected) {
-        return String.valueOf(expected.getType()).equals(actual) || expected.name().equalsIgnoreCase(actual);
-    }
-
-    private void recordAccess(Long fileId, Long userId, DccAccessTypeEnum accessType, boolean allowed, String reason) {
-        accessLogMapper.insert(DccControlledFileAccessLogDO.builder()
-                .controlledFileId(fileId)
-                .userId(userId)
-                .actionType(accessType.name())
-                .result(allowed ? DccAccessResultEnum.ALLOWED.name() : DccAccessResultEnum.DENIED.name())
-                .reason(reason)
-                .build());
-    }
 }

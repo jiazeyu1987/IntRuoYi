@@ -11,17 +11,30 @@ import java.util.Arrays;
 @AllArgsConstructor
 public enum DccControlledFileStatusEnum implements ArrayValuable<String> {
 
-    DRAFT("DRAFT", "草稿"),
-    SUBMIT_FAILED("SUBMIT_FAILED", "提交失败"),
-    APPROVING("APPROVING", "审批中"),
-    REJECTED("REJECTED", "已驳回"),
-    APPROVED("APPROVED", "审批通过"),
-    STAMPING("STAMPING", "盖章中"),
-    STAMP_FAILED("STAMP_FAILED", "盖章失败"),
-    STAMPED("STAMPED", "已盖章"),
-    WITHDRAWN("WITHDRAWN", "已撤回");
+    DRAFT("DRAFT", "Draft"),
+    PENDING_DOC_CONTROL_REVIEW("PENDING_DOC_CONTROL_REVIEW", "Pending doc control review"),
+    PENDING_MATRIX_REVIEW("PENDING_MATRIX_REVIEW", "Pending matrix review"),
+    PENDING_MATRIX_APPROVAL("PENDING_MATRIX_APPROVAL", "Pending matrix approval"),
+    PENDING_DOC_CONTROL_APPROVAL("PENDING_DOC_CONTROL_APPROVAL", "Pending doc control approval"),
+    FINALIZING("FINALIZING", "Finalizing"),
+    ACTIVE("ACTIVE", "Active"),
+    REJECTED("REJECTED", "Rejected"),
+    WITHDRAWN("WITHDRAWN", "Withdrawn"),
+    OBSOLETE("OBSOLETE", "Obsolete"),
+    SUPERSEDED("SUPERSEDED", "Superseded"),
+    FINALIZATION_FAILED("FINALIZATION_FAILED", "Finalization failed"),
 
-    public static final String[] ARRAYS = Arrays.stream(values()).map(DccControlledFileStatusEnum::getStatus).toArray(String[]::new);
+    // Legacy statuses retained temporarily so the current service layer still compiles.
+    SUBMIT_FAILED("SUBMIT_FAILED", "Submit failed"),
+    APPROVING("APPROVING", "Legacy approving"),
+    APPROVED("APPROVED", "Legacy approved"),
+    STAMPING("STAMPING", "Legacy stamping"),
+    STAMP_FAILED("STAMP_FAILED", "Legacy stamp failed"),
+    STAMPED("STAMPED", "Legacy stamped");
+
+    public static final String[] ARRAYS = Arrays.stream(values())
+            .map(DccControlledFileStatusEnum::getStatus)
+            .toArray(String[]::new);
 
     private final String status;
     private final String name;

@@ -10,11 +10,15 @@ import java.util.List;
 public class DccControlledFileRespVO {
 
     private Long id;
+    private Long masterId;
     private Long categoryId;
     private Long directoryId;
     private Long originalFileId;
+    private Long publishedFileId;
     private Long stampedFileId;
     private String title;
+    private String fileName;
+    private String fileNumber;
     private String versionNo;
     private LocalDate effectiveDate;
     private String remark;
@@ -24,8 +28,22 @@ public class DccControlledFileRespVO {
     private String processDefinitionKey;
     private LocalDateTime submittedTime;
     private LocalDateTime approvedTime;
+    private LocalDateTime publishedTime;
     private LocalDateTime rejectedTime;
     private LocalDateTime stampedTime;
+    private Long obsoletedBy;
+    private LocalDateTime obsoletedTime;
+    private String obsoleteReason;
+    private Long supersededByFileId;
     private String rejectReason;
+    private String finalizationError;
+    private Boolean canPreview;
+    private Boolean canDownload;
+    private Boolean canObsolete;
+    private Boolean hasPendingTrainingAcknowledgement;
     private List<DccControlledFileRouteSnapshotRespVO> routeSnapshots;
+    private List<DccControlledFileVersionHistoryRespVO> versionHistory;
+    private List<DccControlledFileDistributionStatusRespVO> distributionStatuses;
+    private List<DccControlledFileTrainingStatusRespVO> trainingStatuses;
+    private List<DccControlledFileSignatureSummaryRespVO> signatureSummaries;
 }

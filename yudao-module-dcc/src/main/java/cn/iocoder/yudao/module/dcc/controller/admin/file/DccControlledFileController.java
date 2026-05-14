@@ -2,7 +2,10 @@ package cn.iocoder.yudao.module.dcc.controller.admin.file;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileApproveTaskReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileObsoleteReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRejectTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRoutePreviewReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRoutePreviewRespVO;
@@ -10,17 +13,16 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileSub
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadPreviewReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileWithdrawReqVO;
-import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileBinary;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileFinalizationService;
+import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileObsoleteService;
+import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileQueryService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileUploadService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileWorkflowService;
+import cn.iocoder.yudao.module.dcc.service.file.DccTrainingAssignmentAckService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
-import org.springframework.http.ContentDisposition;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
@@ -46,6 +48,12 @@ public class DccControlledFileController {
     private DccControlledFileWorkflowService workflowService;
     @Resource
     private DccControlledFileFinalizationService finalizationService;
+    @Resource
+    private DccControlledFileQueryService queryService;
+    @Resource
+    private DccControlledFileObsoleteService obsoleteService;
+    @Resource
+    private DccTrainingAssignmentAckService trainingAssignmentAckService;
     @Resource
     private DccControlledFileUploadService uploadService;
 
@@ -75,14 +83,14 @@ public class DccControlledFileController {
     @Operation(summary = "Get controlled file page")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
     public CommonResult<PageResult<DccControlledFileRespVO>> getControlledFilePage(@Valid DccControlledFilePageReqVO reqVO) {
-        return success(workflowService.getControlledFilePage(getLoginUserId(), reqVO));
+        return success(queryService.getControlledFilePage(getLoginUserId(), reqVO));
     }
 
     @GetMapping("/{id}")
     @Operation(summary = "Get controlled file detail")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
     public CommonResult<DccControlledFileRespVO> getControlledFile(@PathVariable("id") Long id) {
-        return success(workflowService.getControlledFile(id));
+        return success(queryService.getControlledFile(getLoginUserId(), id));
     }
 
     @PostMapping("/{id}/withdraw")
@@ -91,6 +99,24 @@ public class DccControlledFileController {
     public CommonResult<Boolean> withdrawControlledFile(@PathVariable("id") Long id,
                                                         @Valid @RequestBody DccControlledFileWithdrawReqVO reqVO) {
         workflowService.withdrawControlledFile(getLoginUserId(), id, reqVO);
+        return success(true);
+    }
+
+    @PostMapping("/{id}/approve-task")
+    @Operation(summary = "Approve one DCC workflow task with password signature")
+    @PreAuthorize("@ss.hasAnyPermissions('dcc:controlled-file:review','dcc:controlled-file:approve')")
+    public CommonResult<Boolean> approveTask(@PathVariable("id") Long id,
+                                             @Valid @RequestBody DccControlledFileApproveTaskReqVO reqVO) {
+        workflowService.approveTask(getLoginUserId(), id, reqVO);
+        return success(true);
+    }
+
+    @PostMapping("/{id}/reject-task")
+    @Operation(summary = "Reject one DCC workflow task with password signature")
+    @PreAuthorize("@ss.hasAnyPermissions('dcc:controlled-file:review','dcc:controlled-file:approve')")
+    public CommonResult<Boolean> rejectTask(@PathVariable("id") Long id,
+                                            @Valid @RequestBody DccControlledFileRejectTaskReqVO reqVO) {
+        workflowService.rejectTask(getLoginUserId(), id, reqVO);
         return success(true);
     }
 
@@ -106,11 +132,11 @@ public class DccControlledFileController {
     @Operation(summary = "Preview controlled file")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:preview')")
     public ResponseEntity<byte[]> previewControlledFile(@PathVariable("id") Long id) {
-        DccControlledFileBinary binary = finalizationService.readPreviewFile(getLoginUserId(), id);
+        var binary = queryService.readPreviewFile(getLoginUserId(), id);
         return ResponseEntity.ok()
-                .contentType(MediaType.parseMediaType(binary.contentType()))
-                .header(HttpHeaders.CONTENT_DISPOSITION,
-                        ContentDisposition.inline().filename(binary.fileName()).build().toString())
+                .contentType(org.springframework.http.MediaType.parseMediaType(binary.contentType()))
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
+                        org.springframework.http.ContentDisposition.inline().filename(binary.fileName()).build().toString())
                 .body(binary.bytes());
     }
 
@@ -118,11 +144,28 @@ public class DccControlledFileController {
     @Operation(summary = "Download controlled file")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:download')")
     public ResponseEntity<byte[]> downloadControlledFile(@PathVariable("id") Long id) {
-        DccControlledFileBinary binary = finalizationService.readDownloadFile(getLoginUserId(), id);
+        var binary = queryService.readDownloadFile(getLoginUserId(), id);
         return ResponseEntity.ok()
-                .contentType(MediaType.parseMediaType(binary.contentType()))
-                .header(HttpHeaders.CONTENT_DISPOSITION,
-                        ContentDisposition.attachment().filename(binary.fileName()).build().toString())
+                .contentType(org.springframework.http.MediaType.parseMediaType(binary.contentType()))
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
+                        org.springframework.http.ContentDisposition.attachment().filename(binary.fileName()).build().toString())
                 .body(binary.bytes());
+    }
+
+    @PostMapping("/{id}/obsolete")
+    @Operation(summary = "Obsolete an active controlled file")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
+    public CommonResult<Boolean> obsoleteControlledFile(@PathVariable("id") Long id,
+                                                        @Valid @RequestBody DccControlledFileObsoleteReqVO reqVO) {
+        obsoleteService.obsoleteControlledFile(getLoginUserId(), id, reqVO);
+        return success(true);
+    }
+
+    @PostMapping("/{id}/training-acknowledge")
+    @Operation(summary = "Acknowledge controlled file training")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
+    public CommonResult<Boolean> acknowledgeTraining(@PathVariable("id") Long id) {
+        trainingAssignmentAckService.acknowledgeTraining(getLoginUserId(), id);
+        return success(true);
     }
 }
