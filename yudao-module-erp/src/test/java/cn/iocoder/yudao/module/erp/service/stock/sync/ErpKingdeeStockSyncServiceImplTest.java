@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.erp.dal.mysql.product.ErpProductUnitMapper;
 import cn.iocoder.yudao.module.erp.dal.mysql.stock.ErpKingdeeWarehouseSyncRecordMapper;
 import cn.iocoder.yudao.module.erp.dal.mysql.stock.ErpStockMapper;
 import cn.iocoder.yudao.module.erp.dal.mysql.stock.ErpWarehouseMapper;
+import cn.iocoder.yudao.module.erp.service.config.ErpKingdeeConfigService;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeInventoryClient;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeInventoryRow;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProperties;
@@ -39,6 +40,8 @@ class ErpKingdeeStockSyncServiceImplTest {
     @Mock
     private ErpKingdeeInventoryClient inventoryClient;
     @Mock
+    private ErpKingdeeConfigService kingdeeConfigService;
+    @Mock
     private ErpStockMapper stockMapper;
     @Mock
     private ErpWarehouseMapper warehouseMapper;
@@ -62,8 +65,9 @@ class ErpKingdeeStockSyncServiceImplTest {
         kingdeeProperties.setUsername("user");
         kingdeeProperties.setPassword("password");
         kingdeeProperties.setLcid(2052);
+        when(kingdeeConfigService.getEffectiveProperties()).thenReturn(kingdeeProperties);
         syncService = new ErpKingdeeStockSyncServiceImpl(
-                inventoryClient, kingdeeProperties, stockMapper, warehouseMapper,
+                inventoryClient, kingdeeConfigService, stockMapper, warehouseMapper,
                 warehouseSyncRecordMapper, productMapper, productCategoryMapper, productUnitMapper);
     }
 

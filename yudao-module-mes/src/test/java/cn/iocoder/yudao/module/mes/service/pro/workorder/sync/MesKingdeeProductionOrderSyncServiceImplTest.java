@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.mes.service.pro.workorder.sync;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProductionOrder;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProductionOrderClient;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProperties;
+import cn.iocoder.yudao.module.erp.service.config.ErpKingdeeConfigService;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderSaveReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemTypeDO;
@@ -41,6 +42,8 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
     @Mock
     private ErpKingdeeProductionOrderClient productionOrderClient;
     @Mock
+    private ErpKingdeeConfigService kingdeeConfigService;
+    @Mock
     private MesProWorkOrderService workOrderService;
     @Mock
     private MesProWorkOrderMapper workOrderMapper;
@@ -64,8 +67,9 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         kingdeeProperties.setUsername("user");
         kingdeeProperties.setPassword("password");
         kingdeeProperties.setLcid(2052);
+        when(kingdeeConfigService.getEffectiveProperties()).thenReturn(kingdeeProperties);
         syncService = new MesKingdeeProductionOrderSyncServiceImpl(
-                productionOrderClient, kingdeeProperties, workOrderService, workOrderMapper,
+                productionOrderClient, kingdeeConfigService, workOrderService, workOrderMapper,
                 syncRecordMapper, itemMapper, itemTypeMapper, unitMeasureMapper);
     }
 

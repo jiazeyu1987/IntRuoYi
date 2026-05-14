@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.erp.service.product.sync;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
+import cn.iocoder.yudao.module.erp.service.config.ErpKingdeeConfigService;
 import cn.iocoder.yudao.module.erp.dal.dataobject.product.ErpProductCategoryDO;
 import cn.iocoder.yudao.module.erp.dal.dataobject.product.ErpProductDO;
 import cn.iocoder.yudao.module.erp.dal.dataobject.product.ErpProductUnitDO;
@@ -32,7 +33,7 @@ import static cn.iocoder.yudao.module.erp.enums.ErrorCodeConstants.KINGDEE_PURCH
 public class ErpKingdeeProductSyncServiceImpl implements ErpKingdeeProductSyncService {
 
     private final ErpKingdeeMaterialClient materialClient;
-    private final ErpKingdeeProperties kingdeeProperties;
+    private final ErpKingdeeConfigService kingdeeConfigService;
     private final ErpProductMapper productMapper;
     private final ErpProductCategoryMapper productCategoryMapper;
     private final ErpProductUnitMapper productUnitMapper;
@@ -40,6 +41,7 @@ public class ErpKingdeeProductSyncServiceImpl implements ErpKingdeeProductSyncSe
     @Override
     @Transactional(rollbackFor = Exception.class)
     public ErpKingdeeProductSyncResult syncProducts() {
+        ErpKingdeeProperties kingdeeProperties = kingdeeConfigService.getEffectiveProperties();
         kingdeeProperties.validateProductSyncConfig();
         List<ErpKingdeeMaterial> materials = materialClient.fetchMaterials(kingdeeProperties);
         Map<String, ErpKingdeeMaterial> materialsByNumber = new LinkedHashMap<>();

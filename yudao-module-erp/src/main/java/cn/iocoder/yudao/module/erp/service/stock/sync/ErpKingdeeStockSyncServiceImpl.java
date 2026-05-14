@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.erp.service.stock.sync;
 
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
+import cn.iocoder.yudao.module.erp.service.config.ErpKingdeeConfigService;
 import cn.iocoder.yudao.module.erp.dal.dataobject.product.ErpProductCategoryDO;
 import cn.iocoder.yudao.module.erp.dal.dataobject.product.ErpProductDO;
 import cn.iocoder.yudao.module.erp.dal.dataobject.product.ErpProductUnitDO;
@@ -41,7 +42,7 @@ public class ErpKingdeeStockSyncServiceImpl implements ErpKingdeeStockSyncServic
     private static final String DEFAULT_CATEGORY_NAME = "Kingdee Imported Stock Product";
 
     private final ErpKingdeeInventoryClient inventoryClient;
-    private final ErpKingdeeProperties kingdeeProperties;
+    private final ErpKingdeeConfigService kingdeeConfigService;
     private final ErpStockMapper stockMapper;
     private final ErpWarehouseMapper warehouseMapper;
     private final ErpKingdeeWarehouseSyncRecordMapper warehouseSyncRecordMapper;
@@ -52,6 +53,7 @@ public class ErpKingdeeStockSyncServiceImpl implements ErpKingdeeStockSyncServic
     @Override
     @Transactional(rollbackFor = Exception.class)
     public ErpKingdeeStockSyncResult syncStocks() {
+        ErpKingdeeProperties kingdeeProperties = kingdeeConfigService.getEffectiveProperties();
         kingdeeProperties.validateBaseConfig();
         List<ErpKingdeeInventoryRow> rows = inventoryClient.fetchInventoryRows(kingdeeProperties);
         Map<String, Long> warehouseIds = new HashMap<>();

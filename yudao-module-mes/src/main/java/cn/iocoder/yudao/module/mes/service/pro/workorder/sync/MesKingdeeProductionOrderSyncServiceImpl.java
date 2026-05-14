@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.mes.service.pro.workorder.sync;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil;
+import cn.iocoder.yudao.module.erp.service.config.ErpKingdeeConfigService;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProductionOrder;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProductionOrderClient;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProperties;
@@ -42,7 +43,7 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
     private static final String DEFAULT_ITEM_TYPE_NAME = "Kingdee Imported Product";
 
     private final ErpKingdeeProductionOrderClient productionOrderClient;
-    private final ErpKingdeeProperties kingdeeProperties;
+    private final ErpKingdeeConfigService kingdeeConfigService;
     private final MesProWorkOrderService workOrderService;
     private final MesProWorkOrderMapper workOrderMapper;
     private final MesKingdeeProductionOrderSyncRecordMapper syncRecordMapper;
@@ -53,6 +54,7 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
     @Override
     @Transactional(rollbackFor = Exception.class)
     public MesKingdeeProductionOrderSyncResult syncWorkOrders() {
+        ErpKingdeeProperties kingdeeProperties = kingdeeConfigService.getEffectiveProperties();
         kingdeeProperties.validateBaseConfig();
         List<ErpKingdeeProductionOrder> productionOrders = productionOrderClient.fetchProductionOrders(kingdeeProperties);
         MesKingdeeProductionOrderSyncResult result = new MesKingdeeProductionOrderSyncResult();
