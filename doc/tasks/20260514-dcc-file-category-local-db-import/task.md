@@ -25,7 +25,7 @@ Populate DCC file categories by directly reading the local IntAuth SQLite databa
 - [x] M3: Record BDD and RED evidence for decoupled local import plus runtime-coupling removal.
 - [x] M4: Remove the recently added runtime IntAuth coupling code from DCC.
 - [x] M5: Import IntAuth file categories into the current DCC database and verify the resulting data.
-- [ ] M6: Run scoped verification, update evidence, and commit only this task's changes.
+- [x] M6: Run scoped verification, update evidence, and commit only this task's changes.
 
 ## Expected Verification
 
@@ -34,9 +34,19 @@ Populate DCC file categories by directly reading the local IntAuth SQLite databa
 
 ## Current Status
 
-Implementation and data import are complete for the file-category scope. IntAuth active file categories were read directly from `D:\ProjectPackage\Int\IntAuth\data\auth.db`, 48 missing categories were imported into DCC runtime table `dcc_file_category`, and `DccFileCategoryAdminServiceImpl` was restored to local-only list loading without runtime IntAuth calls.
+Completed. IntAuth active file categories were read directly from `D:\ProjectPackage\Int\IntAuth\data\auth.db`, 48 missing categories were imported into DCC runtime table `dcc_file_category`, and `DccFileCategoryAdminServiceImpl` was restored to local-only list loading without runtime IntAuth calls.
 
 ## Blocker And Impact
 
 - Blocker: none for the file-category scope.
 - Impact: the DCC runtime database now contains the imported categories. A separate uncommitted IntAuth-based approval-position sync workstream still exists in this worktree and was intentionally left untouched because it is outside the file-category scope and may belong to another in-progress task.
+
+## Final Verification Result
+
+- `docker exec int-ruoyi-mysql mysql -uroot -p123456 --default-character-set=utf8mb4 -N -B ruoyi-vue-pro -e "SELECT COUNT(1) FROM dcc_file_category WHERE deleted = 0;"`
+- `docker exec int-ruoyi-mysql mysql -uroot -p123456 --default-character-set=utf8mb4 -N -B ruoyi-vue-pro -e "SELECT code, name FROM dcc_file_category WHERE name IN ('包装设计','说明书','产品技术要求','生产许可/备案资料汇编') ORDER BY sort ASC;"`
+- `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\.worktrees\dcc-v1-backend\pom.xml -pl yudao-module-dcc -Dtest=DccFileCategoryMapperTest -Dsurefire.failIfNoSpecifiedTests=false test`
+
+## Completion Status
+
+- Backend commit: `5762cf4304` `任务: 通过本地库导入DCC文件类别`
