@@ -13,3 +13,6 @@ BDD: Issue persistence boundary -> Given blocking shortages still prevent automa
 - GREEN: `Get-Content -Raw sql\mysql\mes-auto-schedule-first-loop.sql | docker exec -i int-ruoyi-mysql mysql -uroot -p123456 ruoyi-vue-pro` -> PASS
 - GREEN: `powershell -ExecutionPolicy Bypass -File D:\wt\intsched-be\script\shell\mes-auto-schedule-first-loop-demo.ps1 -Action ReplayAndExercise` -> PASS
 - GREEN: authenticated `GET /admin-api/mes/pro/schedule-calendar/rules` -> PASS after renaming the simulation column to `simulation_date`
+- RED: full `sql/postgresql/ruoyi-vue-pro.sql` execution in a temporary PostgreSQL database -> FAIL before the appended MES parity block, due historical upstream comment/encoding issues already present near line 46.
+- GREEN: isolated appended PostgreSQL parity block execution in a temporary PostgreSQL database -> PASS after pre-creating only `mes_md_workstation`
+- NOTE: user accepted a scoped static-only commit for the remaining OpenGauss / Kingbase / Oracle / SQL Server canonical bootstrap updates after the missing local execution environments and impact were reported.
