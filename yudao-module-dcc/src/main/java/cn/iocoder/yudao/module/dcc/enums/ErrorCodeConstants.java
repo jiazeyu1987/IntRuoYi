@@ -40,5 +40,9 @@ public interface ErrorCodeConstants {
     ErrorCode INTAUTH_FILE_CATEGORY_SYNC_RESPONSE_INVALID = new ErrorCode(1_080_000_030, "IntAuth file category sync response is invalid");
     ErrorCode INTAUTH_FILE_CATEGORY_SYNC_REQUEST_FAILED = new ErrorCode(1_080_000_031, "IntAuth file category sync request failed");
     ErrorCode INTAUTH_FILE_CATEGORY_SYNC_AMBIGUOUS = new ErrorCode(1_080_000_032, "IntAuth file category sync found ambiguous local categories");
+    ErrorCode INTAUTH_POSITION_SYNC_CONFIG_MISSING = new ErrorCode(1_080_000_033, "IntAuth position sync config is missing");
+    ErrorCode INTAUTH_POSITION_SYNC_RESPONSE_INVALID = new ErrorCode(1_080_000_034, "IntAuth position sync response is invalid");
+    ErrorCode INTAUTH_POSITION_SYNC_REQUEST_FAILED = new ErrorCode(1_080_000_035, "IntAuth position sync request failed");
+    ErrorCode INTAUTH_POSITION_SYNC_AMBIGUOUS = new ErrorCode(1_080_000_036, "IntAuth position sync found ambiguous local positions");
 
 }
