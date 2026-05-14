@@ -1,0 +1,17 @@
+package cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo;
+
+import cn.iocoder.yudao.framework.common.pojo.PageParam;
+import io.swagger.v3.oas.annotations.media.Schema;
+import lombok.Data;
+import lombok.EqualsAndHashCode;
+import lombok.ToString;
+
+@Schema(description = "管理后台 - 电子批记录生成报表分页 Request VO")
+@Data
+@EqualsAndHashCode(callSuper = true)
+@ToString(callSuper = true)
+public class BatchRecordReportPageReqVO extends PageParam {
+
+    @Schema(description = "报表名称或编码")
+    private String name;
+}

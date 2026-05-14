@@ -1,0 +1,79 @@
+package cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport;
+
+import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportDesignerPathRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportImportRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportRespVO;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordImportResult;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportService;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportView;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.annotation.Resource;
+import jakarta.validation.Valid;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.util.List;
+
+import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
+
+@Tag(name = "管理后台 - MES 电子批记录生成报表")
+@RestController
+@RequestMapping("/mes/pro/batch-record-report")
+@Validated
+public class MesProBatchRecordReportController {
+
+    @Resource
+    private MesProBatchRecordReportService batchRecordReportService;
+
+    @PostMapping("/import")
+    @Operation(summary = "导入电子批记录试点 DOC 并生成报表")
+    public CommonResult<BatchRecordReportImportRespVO> importPilotDoc(@RequestParam("file") MultipartFile file) {
+        MesProBatchRecordImportResult result = batchRecordReportService.importPilotDoc(file);
+        BatchRecordReportImportRespVO response = new BatchRecordReportImportRespVO();
+        response.setImportedCount(result.importedCount());
+        response.setCreatedCount(result.createdCount());
+        response.setUpdatedCount(result.updatedCount());
+        response.setReports(toRespVOList(result.reports()));
+        return success(response);
+    }
+
+    @GetMapping("/page")
+    @Operation(summary = "分页查询电子批记录生成报表")
+    public CommonResult<PageResult<BatchRecordReportRespVO>> getGeneratedReportPage(@Valid BatchRecordReportPageReqVO pageReqVO) {
+        PageResult<MesProBatchRecordReportView> pageResult = batchRecordReportService.getGeneratedReportPage(pageReqVO);
+        return success(new PageResult<>(toRespVOList(pageResult.getList()), pageResult.getTotal()));
+    }
+
+    @GetMapping("/designer-path")
+    @Operation(summary = "获取电子批记录报表设计器路径")
+    @Parameter(name = "reportId", description = "积木报表 ID", required = true)
+    public CommonResult<BatchRecordReportDesignerPathRespVO> getDesignerPath(@RequestParam("reportId") String reportId) {
+        BatchRecordReportDesignerPathRespVO response = new BatchRecordReportDesignerPathRespVO();
+        response.setPath(batchRecordReportService.getDesignerPath(reportId));
+        return success(response);
+    }
+
+    @DeleteMapping("/delete")
+    @Operation(summary = "删除电子批记录生成报表")
+    @Parameter(name = "reportId", description = "积木报表 ID", required = true)
+    public CommonResult<Boolean> deleteGeneratedReport(@RequestParam("reportId") String reportId) {
+        batchRecordReportService.deleteGeneratedReport(reportId);
+        return success(true);
+    }
+
+    private List<BatchRecordReportRespVO> toRespVOList(List<MesProBatchRecordReportView> reports) {
+        return BeanUtils.toBean(reports, BatchRecordReportRespVO.class);
+    }
+}
