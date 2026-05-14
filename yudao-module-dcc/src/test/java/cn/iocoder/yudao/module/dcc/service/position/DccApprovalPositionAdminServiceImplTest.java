@@ -1,0 +1,140 @@
+package cn.iocoder.yudao.module.dcc.service.position;
+
+import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.position.DccApprovalPositionDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.position.DccPositionAssignmentDO;
+import cn.iocoder.yudao.module.dcc.dal.mysql.position.DccApprovalPositionMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.position.DccPositionAssignmentMapper;
+import jakarta.annotation.Resource;
+import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+
+import java.util.List;
+
+import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
+import static cn.iocoder.yudao.framework.test.core.util.RandomUtils.randomLongId;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.INTAUTH_POSITION_SYNC_AMBIGUOUS;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.INTAUTH_POSITION_SYNC_CONFIG_MISSING;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.when;
+
+@Import(DccApprovalPositionAdminServiceImpl.class)
+class DccApprovalPositionAdminServiceImplTest extends BaseDbUnitTest {
+
+    @Resource
+    private DccApprovalPositionAdminServiceImpl positionAdminService;
+    @Resource
+    private DccApprovalPositionMapper positionMapper;
+    @Resource
+    private DccPositionAssignmentMapper assignmentMapper;
+    @MockitoBean
+    private DccIntAuthPositionClient intAuthPositionClient;
+
+    @Test
+    void getPositionList_syncsNewIntAuthPositionIntoLocalTable() {
+        when(intAuthPositionClient.listPositions()).thenReturn(List.of(
+                new DccIntAuthPositionClient.IntAuthPosition(11L, "QA")
+        ));
+
+        List<DccApprovalPositionDO> positions = positionAdminService.getPositionList();
+
+        assertEquals(1, positions.size());
+        DccApprovalPositionDO position = positions.get(0);
+        assertEquals("QA", position.getName());
+        assertEquals("INTAUTH-11", position.getCode());
+        assertEquals("INTAUTH:11", position.getSource());
+        assertTrue(Boolean.TRUE.equals(position.getActive()));
+    }
+
+    @Test
+    void getPositionList_reusesSameNameLocalPositionAndPreservesAssignments() {
+        DccApprovalPositionDO localPosition = createPosition("POS-001", "QA", "LOCAL", true);
+        DccPositionAssignmentDO assignment = DccPositionAssignmentDO.builder()
+                .id(randomLongId())
+                .positionId(localPosition.getId())
+                .assignmentType("USER")
+                .userId(99L)
+                .active(Boolean.TRUE)
+                .changeReason("seed")
+                .build();
+        assignmentMapper.insert(assignment);
+
+        when(intAuthPositionClient.listPositions()).thenReturn(List.of(
+                new DccIntAuthPositionClient.IntAuthPosition(11L, "QA")
+        ));
+
+        List<DccApprovalPositionDO> positions = positionAdminService.getPositionList();
+
+        assertEquals(1, positions.size());
+        DccApprovalPositionDO synced = positionMapper.selectById(localPosition.getId());
+        assertEquals(localPosition.getId(), synced.getId());
+        assertEquals("POS-001", synced.getCode());
+        assertEquals("INTAUTH:11", synced.getSource());
+        assertEquals(1, assignmentMapper.selectList(DccPositionAssignmentDO::getPositionId, localPosition.getId()).size());
+    }
+
+    @Test
+    void getPositionList_disablesMappedPositionMissingFromIntAuth() {
+        DccApprovalPositionDO mappedPosition = createPosition("INTAUTH-11", "QA", "INTAUTH:11", true);
+
+        when(intAuthPositionClient.listPositions()).thenReturn(List.of());
+
+        List<DccApprovalPositionDO> positions = positionAdminService.getPositionList();
+
+        assertEquals(0, positions.size());
+        DccApprovalPositionDO disabled = positionMapper.selectById(mappedPosition.getId());
+        assertFalse(Boolean.TRUE.equals(disabled.getActive()));
+    }
+
+    @Test
+    void getPositionList_hidesUnmappedLocalSeedPositions() {
+        createPosition("DCC_RUNTIME_POSITION", "本地种子岗位", "E2E", true);
+
+        when(intAuthPositionClient.listPositions()).thenReturn(List.of(
+                new DccIntAuthPositionClient.IntAuthPosition(11L, "QA")
+        ));
+
+        List<DccApprovalPositionDO> positions = positionAdminService.getPositionList();
+
+        assertEquals(1, positions.size());
+        assertEquals("QA", positions.get(0).getName());
+    }
+
+    @Test
+    void getPositionList_duplicateSameNameLocalPositions_failFast() {
+        createPosition("POS-001", "QA", "LOCAL", true);
+        createPosition("POS-002", "QA", "LOCAL", true);
+
+        when(intAuthPositionClient.listPositions()).thenReturn(List.of(
+                new DccIntAuthPositionClient.IntAuthPosition(11L, "QA")
+        ));
+
+        assertServiceException(positionAdminService::getPositionList, INTAUTH_POSITION_SYNC_AMBIGUOUS);
+    }
+
+    @Test
+    void getPositionList_missingIntAuthConfig_failFast() {
+        when(intAuthPositionClient.listPositions())
+                .thenThrow(cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil
+                        .exception(INTAUTH_POSITION_SYNC_CONFIG_MISSING, "yudao.dcc.int-auth.internal-service-token"));
+
+        assertServiceException(positionAdminService::getPositionList, INTAUTH_POSITION_SYNC_CONFIG_MISSING);
+    }
+
+    private DccApprovalPositionDO createPosition(String code, String name, String source, boolean active) {
+        DccApprovalPositionDO position = DccApprovalPositionDO.builder()
+                .id(randomLongId())
+                .code(code)
+                .name(name)
+                .active(active)
+                .source(source)
+                .remark("seed")
+                .build();
+        positionMapper.insert(position);
+        return position;
+    }
+
+}
