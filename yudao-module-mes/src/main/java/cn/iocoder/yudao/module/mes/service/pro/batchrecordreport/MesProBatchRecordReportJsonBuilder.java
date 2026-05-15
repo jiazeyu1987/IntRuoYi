@@ -22,7 +22,11 @@ public class MesProBatchRecordReportJsonBuilder {
         querySetting.put("izDefaultQuery", true);
         root.put("querySetting", querySetting);
 
-        root.put("recordSubTableOrCollection", new JSONObject(true));
+        JSONObject recordSubTableOrCollection = new JSONObject(true);
+        recordSubTableOrCollection.put("record", new JSONArray());
+        recordSubTableOrCollection.put("range", new JSONArray());
+        recordSubTableOrCollection.put("group", new JSONArray());
+        root.put("recordSubTableOrCollection", recordSubTableOrCollection);
 
         JSONObject printConfig = new JSONObject(true);
         printConfig.put("paper", "A4");
@@ -36,16 +40,37 @@ public class MesProBatchRecordReportJsonBuilder {
         printConfig.put("printCallBackUrl", "");
         root.put("printConfig", printConfig);
 
-        root.put("hidden", new JSONObject(true));
+        JSONObject hidden = new JSONObject(true);
+        hidden.put("rows", new JSONArray());
+        hidden.put("cols", new JSONArray());
+        JSONObject hiddenConditions = new JSONObject(true);
+        hiddenConditions.put("rows", new JSONObject(true));
+        hiddenConditions.put("cols", new JSONObject(true));
+        hidden.put("conditions", hiddenConditions);
+        root.put("hidden", hidden);
         root.put("dbexps", new JSONArray());
         root.put("dicts", new JSONArray());
+        JSONObject queryFormSetting = new JSONObject(true);
+        queryFormSetting.put("idField", "");
+        queryFormSetting.put("useQueryForm", false);
+        queryFormSetting.put("dbKey", "");
+        root.put("queryFormSetting", queryFormSetting);
         root.put("freeze", "A1");
         root.put("autofilter", new JSONObject(true));
         root.put("validations", new JSONArray());
-        root.put("area", false);
+        JSONObject area = new JSONObject(true);
+        area.put("sri", 0);
+        area.put("sci", 0);
+        area.put("eri", 0);
+        area.put("eci", 0);
+        area.put("width", 120);
+        area.put("height", 36);
+        root.put("area", area);
         root.put("pyGroupEngine", false);
+        root.put("submitHandlers", new JSONArray());
         root.put("hiddenCells", new JSONArray());
         root.put("zonedEditionList", new JSONArray());
+        root.put("isViewContentHorizontalCenter", false);
 
         Map<Integer, Integer> columnWidthMap = new HashMap<>();
         JSONObject rowsObject = new JSONObject(true);
@@ -88,7 +113,7 @@ public class MesProBatchRecordReportJsonBuilder {
             rowObject.put("height", rowHeight);
             rowsObject.put(String.valueOf(rowIndex), rowObject);
         }
-        rowsObject.put("len", parsedTable.getRowCount());
+        rowsObject.put("len", Math.max(parsedTable.getRowCount(), 100));
         root.put("rows", rowsObject);
 
         JSONObject colsObject = new JSONObject(true);
@@ -97,7 +122,7 @@ public class MesProBatchRecordReportJsonBuilder {
             colObject.put("width", columnWidthMap.getOrDefault(columnIndex, 120));
             colsObject.put(String.valueOf(columnIndex), colObject);
         }
-        colsObject.put("len", parsedTable.getColumnCount());
+        colsObject.put("len", Math.max(parsedTable.getColumnCount(), 100));
         root.put("cols", colsObject);
 
         JSONObject rpBar = new JSONObject(true);
@@ -109,7 +134,11 @@ public class MesProBatchRecordReportJsonBuilder {
         root.put("fixedPrintTailRows", new JSONArray());
         root.put("displayConfig", new JSONObject(true));
         root.put("background", false);
-        root.put("name", "sheet1");
+        root.put("name", "默认Sheet");
+        JSONObject fillFormToolbar = new JSONObject(true);
+        fillFormToolbar.put("show", true);
+        fillFormToolbar.put("btnList", JSONArray.parseArray("[\"save\",\"subTable_add\",\"verify\",\"subTable_del\",\"print\",\"close\",\"first\",\"prev\",\"next\",\"paging\",\"total\",\"last\",\"exportPDF\",\"exportExcel\",\"exportWord\"]"));
+        root.put("fillFormToolbar", fillFormToolbar);
         root.put("styles", styles);
         root.put("freezeLineColor", "rgb(185, 185, 185)");
         root.put("merges", merges);
