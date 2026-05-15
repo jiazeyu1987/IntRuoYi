@@ -22,6 +22,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.Comparator;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertList;
@@ -65,7 +66,22 @@ public class DccApprovalRouteController {
         List<DccCategoryApprovalRouteNodeDO> nodes = routeNodeMapper.selectList(DccCategoryApprovalRouteNodeDO::getRouteId, route.getId()).stream()
                 .sorted(Comparator.comparing(DccCategoryApprovalRouteNodeDO::getSort).thenComparing(DccCategoryApprovalRouteNodeDO::getStageNo))
                 .toList();
-        respVO.setNodes(CollectionUtils.convertList(nodes, node -> BeanUtils.toBean(node, DccApprovalRouteNodeRespVO.class)));
+        respVO.setNodes(CollectionUtils.convertList(nodes, node -> {
+            DccApprovalRouteNodeRespVO nodeRespVO = BeanUtils.toBean(node, DccApprovalRouteNodeRespVO.class);
+            nodeRespVO.setCandidateSourceIds(parseIds(node.getCandidateSourceIds(), node.getCandidateSourceId()));
+            return nodeRespVO;
+        }));
         return respVO;
+    }
+
+    private List<Long> parseIds(String csv, Long fallbackId) {
+        if (csv != null && !csv.isBlank()) {
+            return List.of(csv.split(",")).stream()
+                    .map(String::trim)
+                    .filter(item -> !item.isBlank())
+                    .map(Long::valueOf)
+                    .collect(Collectors.toList());
+        }
+        return fallbackId == null ? List.of() : List.of(fallbackId);
     }
 }

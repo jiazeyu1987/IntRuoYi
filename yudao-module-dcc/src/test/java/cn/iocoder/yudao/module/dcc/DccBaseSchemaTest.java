@@ -31,7 +31,8 @@ class DccBaseSchemaTest {
                     "category_id", "action_type", "subject_type", "subject_id", "active", "remark")),
             Map.entry("dcc_file_category_distribution_rule", List.of("category_id", "department_id", "active")),
             Map.entry("dcc_file_category_training_rule", List.of("category_id", "department_id", "active")),
-            Map.entry("dcc_category_approval_route_node", List.of("stage_code", "stage_order", "require_all_approvals")),
+            Map.entry("dcc_category_approval_route_node", List.of(
+                    "stage_code", "stage_order", "candidate_source_ids", "require_all_approvals")),
             Map.entry("dcc_controlled_file_master", List.of(
                     "category_id", "file_name", "file_number", "current_active_controlled_file_id", "status")),
             Map.entry("dcc_controlled_file", List.of(
@@ -39,7 +40,7 @@ class DccBaseSchemaTest {
                     "submitter_id", "published_time", "obsoleted_by", "obsoleted_time",
                     "obsolete_reason", "superseded_by_file_id", "finalization_error")),
             Map.entry("dcc_controlled_file_route_snapshot", List.of(
-                    "stage_code", "stage_name", "stage_order", "require_all_approvals")),
+                    "stage_code", "stage_name", "stage_order", "candidate_source_ids", "require_all_approvals")),
             Map.entry("dcc_controlled_file_signature", List.of(
                     "controlled_file_id", "task_id", "actor_id", "action_type",
                     "signature_mode", "password_verified", "comment", "signed_at")),

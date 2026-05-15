@@ -4,6 +4,9 @@ import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryDistributionRuleRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryDistributionRuleSaveReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryApprovalMatrixRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryApprovalMatrixImportRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryApprovalMatrixSaveReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryDirectoryBindingSaveReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryPermissionRuleRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryPermissionRuleSaveReqVO;
@@ -13,6 +16,8 @@ import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccFileCategoryI
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccFileCategoryRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccFileCategorySaveReqVO;
 import cn.iocoder.yudao.module.dcc.service.category.DccCategoryDistributionRuleAdminService;
+import cn.iocoder.yudao.module.dcc.service.category.DccCategoryApprovalMatrixAdminService;
+import cn.iocoder.yudao.module.dcc.service.category.DccCategoryApprovalMatrixSeedService;
 import cn.iocoder.yudao.module.dcc.service.category.DccCategoryPermissionAdminService;
 import cn.iocoder.yudao.module.dcc.service.category.DccCategoryTrainingRuleAdminService;
 import cn.iocoder.yudao.module.dcc.service.category.DccFileCategoryAdminService;
@@ -43,6 +48,10 @@ public class DccFileCategoryController {
     private DccCategoryDistributionRuleAdminService distributionRuleAdminService;
     @Resource
     private DccCategoryTrainingRuleAdminService trainingRuleAdminService;
+    @Resource
+    private DccCategoryApprovalMatrixAdminService approvalMatrixAdminService;
+    @Resource
+    private DccCategoryApprovalMatrixSeedService approvalMatrixSeedService;
 
     @GetMapping
     @Operation(summary = "获取文件类别列表")
@@ -66,6 +75,18 @@ public class DccFileCategoryController {
         respVO.setCreatedCount(result.getCreatedCount());
         respVO.setAdoptedCount(result.getAdoptedCount());
         respVO.setUpdatedCount(result.getUpdatedCount());
+        return success(respVO);
+    }
+
+    @PostMapping("/import-intauth-matrix")
+    @Operation(summary = "按仓库内置 IntAuth 审批矩阵种子初始化类别审批矩阵")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:category:manage')")
+    public CommonResult<DccCategoryApprovalMatrixImportRespVO> importApprovalMatrixFromSeed() {
+        var result = approvalMatrixSeedService.importSeededMatrix();
+        DccCategoryApprovalMatrixImportRespVO respVO = new DccCategoryApprovalMatrixImportRespVO();
+        respVO.setTotalCount(result.getTotalCount());
+        respVO.setSeededCount(result.getSeededCount());
+        respVO.setSkippedCount(result.getSkippedCount());
         return success(respVO);
     }
 
@@ -144,5 +165,20 @@ public class DccFileCategoryController {
                                                                                   @RequestBody List<@Valid DccCategoryTrainingRuleSaveReqVO> reqVOList) {
         return success(convertList(trainingRuleAdminService.replaceTrainingRules(id, reqVOList),
                 item -> BeanUtils.toBean(item, DccCategoryTrainingRuleRespVO.class)));
+    }
+
+    @GetMapping("/{id}/matrix")
+    @Operation(summary = "获取类别审批矩阵")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:category:manage')")
+    public CommonResult<DccCategoryApprovalMatrixRespVO> getApprovalMatrix(@PathVariable("id") Long id) {
+        return success(approvalMatrixAdminService.getApprovalMatrix(id));
+    }
+
+    @PutMapping("/{id}/matrix")
+    @Operation(summary = "保存类别审批矩阵")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:category:manage')")
+    public CommonResult<Long> saveApprovalMatrix(@PathVariable("id") Long id,
+                                                 @Valid @RequestBody DccCategoryApprovalMatrixSaveReqVO reqVO) {
+        return success(approvalMatrixAdminService.saveApprovalMatrix(id, reqVO).getId());
     }
 }

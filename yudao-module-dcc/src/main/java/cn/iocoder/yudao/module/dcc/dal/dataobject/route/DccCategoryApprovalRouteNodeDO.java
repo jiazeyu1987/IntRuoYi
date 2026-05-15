@@ -31,6 +31,7 @@ public class DccCategoryApprovalRouteNodeDO extends BaseDO {
     private Integer stageOrder;
     private String candidateSourceType;
     private Long candidateSourceId;
+    private String candidateSourceIds;
     private String approveMethod;
     private Integer approveRatio;
     private Boolean requireAllApprovals;

@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.bpm.api.task.dto.BpmProcessInstanceCreateReqDTO;
 import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.instance.BpmProcessInstanceCancelReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.task.BpmTaskApproveReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.task.BpmTaskRejectReqVO;
+import cn.iocoder.yudao.module.bpm.framework.flowable.core.enums.BpmnVariableConstants;
 import cn.iocoder.yudao.module.bpm.service.task.BpmProcessInstanceService;
 import cn.iocoder.yudao.module.bpm.service.task.BpmTaskService;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileApproveTaskReqVO;
@@ -173,6 +174,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                     .stageOrder(routeNode.stageOrder())
                     .candidateSourceType(routeNode.candidateSourceType())
                     .candidateSourceId(routeNode.candidateSourceId())
+                    .candidateSourceIds(joinIds(routeNode.candidateSourceIds()))
                     .resolvedUserIds(routeNode.resolvedUserIds().stream().map(String::valueOf).collect(Collectors.joining(",")))
                     .approveMethod(routeNode.approveMethod())
                     .approveRatio(routeNode.approveRatio())
@@ -184,6 +186,8 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         variables.put("controlledFileId", file.getId());
         variables.put("categoryId", file.getCategoryId());
         variables.put("directoryId", file.getDirectoryId());
+        variables.put(BpmnVariableConstants.PROCESS_INSTANCE_VARIABLE_APPROVE_USER_SELECT_ASSIGNEES,
+                buildStageAssigneeMap(resolvedRoute.nodes()));
         String processInstanceId = bpmProcessInstanceApi.createProcessInstance(userId, new BpmProcessInstanceCreateReqDTO()
                 .setProcessDefinitionKey(BPM_PROCESS_DEFINITION_KEY)
                 .setBusinessKey(String.valueOf(file.getId()))
@@ -250,9 +254,11 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         ValidatedTaskActionContext context = validateTaskAction(userId, id, reqVO.getTaskId());
         signatureVerificationService.verifyPasswordAndCreateSignature(userId, id, reqVO.getTaskId(),
                 "APPROVE", reqVO.getPassword(), reqVO.getReason());
+        List<DccControlledFileRouteSnapshotDO> routeSnapshots = routeSnapshotMapper.selectListByControlledFileId(id);
         bpmTaskService.approveTask(userId, new BpmTaskApproveReqVO()
                 .setId(reqVO.getTaskId())
-                .setReason(reqVO.getReason()));
+                .setReason(reqVO.getReason())
+                .setNextAssignees(buildStageAssigneeMapFromSnapshots(routeSnapshots)));
         syncStatusAfterApprove(context.file(), context.stageCode());
     }
 
@@ -367,6 +373,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 routeNode.getStageOrder(),
                 routeNode.getCandidateSourceType(),
                 routeNode.getCandidateSourceId(),
+                readCandidateSourceIds(routeNode.getCandidateSourceIds(), routeNode.getCandidateSourceId()),
                 routeNode.getApproveMethod(),
                 routeNode.getApproveRatio(),
                 routeNode.getRequireAllApprovals(),
@@ -375,14 +382,15 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     }
 
     private List<Long> resolveApprovers(DccCategoryApprovalRouteNodeDO routeNode) {
+        List<Long> candidateSourceIds = readCandidateSourceIds(routeNode.getCandidateSourceIds(), routeNode.getCandidateSourceId());
         if ("USER".equalsIgnoreCase(routeNode.getCandidateSourceType())) {
-            return List.of(routeNode.getCandidateSourceId());
+            return candidateSourceIds;
         }
         if (!"POSITION".equalsIgnoreCase(routeNode.getCandidateSourceType())) {
             throw exception(ROUTE_PREVIEW_APPROVER_NOT_FOUND);
         }
-        List<DccPositionAssignmentDO> assignments = positionAssignmentMapper.selectActiveListByPositionId(routeNode.getCandidateSourceId());
-        List<Long> userIds = assignments.stream()
+        List<Long> userIds = candidateSourceIds.stream()
+                .flatMap(positionId -> positionAssignmentMapper.selectActiveListByPositionId(positionId).stream())
                 .flatMap(assignment -> resolveAssignmentUsers(assignment).stream())
                 .distinct()
                 .toList();
@@ -611,6 +619,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         respVO.setStageOrder(snapshot.getStageOrder());
         respVO.setCandidateSourceType(snapshot.getCandidateSourceType());
         respVO.setCandidateSourceId(snapshot.getCandidateSourceId());
+        respVO.setCandidateSourceIds(readCandidateSourceIds(snapshot.getCandidateSourceIds(), snapshot.getCandidateSourceId()));
         respVO.setApproveMethod(snapshot.getApproveMethod());
         respVO.setApproveRatio(snapshot.getApproveRatio());
         respVO.setRequireAllApprovals(snapshot.getRequireAllApprovals());
@@ -628,6 +637,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         respVO.setStageOrder(node.stageOrder());
         respVO.setCandidateSourceType(node.candidateSourceType());
         respVO.setCandidateSourceId(node.candidateSourceId());
+        respVO.setCandidateSourceIds(node.candidateSourceIds());
         respVO.setApproveMethod(node.approveMethod());
         respVO.setApproveRatio(node.approveRatio());
         respVO.setRequireAllApprovals(node.requireAllApprovals());
@@ -639,10 +649,37 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     }
 
     private record ResolvedRouteNode(Integer stageNo, String stageCode, String stageName, Integer stageOrder,
-                                     String candidateSourceType, Long candidateSourceId, String approveMethod,
+                                     String candidateSourceType, Long candidateSourceId, List<Long> candidateSourceIds, String approveMethod,
                                      Integer approveRatio, Boolean requireAllApprovals, List<Long> resolvedUserIds) {
     }
 
     private record ValidatedTaskActionContext(DccControlledFileDO file, DccControlledFileStageCodeEnum stageCode) {
+    }
+
+    private List<Long> readCandidateSourceIds(String candidateSourceIds, Long fallbackId) {
+        if (StrUtil.isNotBlank(candidateSourceIds)) {
+            return Arrays.stream(candidateSourceIds.split(","))
+                    .map(String::trim)
+                    .filter(StrUtil::isNotBlank)
+                    .map(Long::valueOf)
+                    .toList();
+        }
+        return fallbackId == null ? List.of() : List.of(fallbackId);
+    }
+
+    private String joinIds(List<Long> ids) {
+        return ids.stream().map(String::valueOf).collect(Collectors.joining(","));
+    }
+
+    private Map<String, List<Long>> buildStageAssigneeMap(List<ResolvedRouteNode> nodes) {
+        return nodes.stream().collect(Collectors.toMap(ResolvedRouteNode::stageCode,
+                ResolvedRouteNode::resolvedUserIds, (left, right) -> left, HashMap::new));
+    }
+
+    private Map<String, List<Long>> buildStageAssigneeMapFromSnapshots(List<DccControlledFileRouteSnapshotDO> snapshots) {
+        return snapshots.stream()
+                .filter(snapshot -> StrUtil.isNotBlank(snapshot.getStageCode()))
+                .collect(Collectors.toMap(DccControlledFileRouteSnapshotDO::getStageCode,
+                        snapshot -> List.copyOf(parseResolvedUserIds(snapshot)), (left, right) -> left, HashMap::new));
     }
 }

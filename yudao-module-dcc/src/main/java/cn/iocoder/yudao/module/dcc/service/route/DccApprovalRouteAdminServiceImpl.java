@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.dcc.service.route;
 
 import cn.iocoder.yudao.framework.common.exception.ErrorCode;
 import cn.iocoder.yudao.framework.common.util.collection.CollectionUtils;
+import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.module.dcc.controller.admin.route.vo.DccApprovalRouteNodeSaveReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.route.vo.DccApprovalRoutePreviewReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.route.vo.DccApprovalRoutePreviewRespVO;
@@ -15,7 +16,6 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.position.DccPositionAssignmentMappe
 import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteNodeMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccApprovalModeEnum;
-import cn.iocoder.yudao.module.dcc.enums.DccApproverTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStageCodeEnum;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
@@ -56,7 +56,7 @@ public class DccApprovalRouteAdminServiceImpl implements DccApprovalRouteAdminSe
     private static final Map<Integer, FixedStageDefinition> FIXED_STAGE_MAP = List.of(
             new FixedStageDefinition(1, DccControlledFileStageCodeEnum.DOC_CONTROL_REVIEW.getCode(), 1, false),
             new FixedStageDefinition(2, DccControlledFileStageCodeEnum.MATRIX_REVIEW.getCode(), 2, true),
-            new FixedStageDefinition(3, DccControlledFileStageCodeEnum.MATRIX_APPROVAL.getCode(), 3, true),
+            new FixedStageDefinition(3, DccControlledFileStageCodeEnum.MATRIX_APPROVAL.getCode(), 3, false),
             new FixedStageDefinition(4, DccControlledFileStageCodeEnum.DOC_CONTROL_APPROVAL.getCode(), 4, false)
     ).stream().collect(Collectors.toMap(FixedStageDefinition::stageNo, Function.identity()));
 
@@ -131,21 +131,20 @@ public class DccApprovalRouteAdminServiceImpl implements DccApprovalRouteAdminSe
     }
 
     private DccApprovalRoutePreviewRespVO previewNode(DccCategoryApprovalRouteNodeDO node) {
+        List<Long> candidateSourceIds = readCandidateSourceIds(node.getCandidateSourceIds(), node.getCandidateSourceId());
         List<Long> resolvedUserIds;
-        Integer approverType;
         Integer approvalMode;
         if ("USER".equals(node.getCandidateSourceType())) {
-            resolvedUserIds = List.of(node.getCandidateSourceId());
-            approverType = DccApproverTypeEnum.USER.getType();
+            resolvedUserIds = candidateSourceIds;
         } else {
             if (!"POSITION".equalsIgnoreCase(node.getCandidateSourceType())) {
                 throw exception(ROUTE_PREVIEW_APPROVER_NOT_FOUND);
             }
-            resolvedUserIds = positionAssignmentMapper.selectActiveListByPositionId(node.getCandidateSourceId()).stream()
+            resolvedUserIds = candidateSourceIds.stream()
+                    .flatMap(positionId -> positionAssignmentMapper.selectActiveListByPositionId(positionId).stream())
                     .flatMap(item -> resolveAssignmentUsers(item).stream())
                     .distinct()
                     .toList();
-            approverType = DccApproverTypeEnum.POSITION.getType();
         }
         if (resolvedUserIds.isEmpty()) {
             throw exception(ROUTE_PREVIEW_APPROVER_NOT_FOUND);
@@ -158,8 +157,8 @@ public class DccApprovalRouteAdminServiceImpl implements DccApprovalRouteAdminSe
         respVO.setStageName(node.getStageName());
         respVO.setStageOrder(node.getStageOrder());
         respVO.setApprovalMode(approvalMode);
-        respVO.setApproverType(approverType);
-        respVO.setApproverRefId(node.getCandidateSourceId());
+        respVO.setCandidateSourceType(node.getCandidateSourceType());
+        respVO.setCandidateSourceIds(candidateSourceIds);
         respVO.setRequireAllApprovals(node.getRequireAllApprovals());
         respVO.setResolvedUserIds(resolvedUserIds);
         return respVO;
@@ -175,6 +174,7 @@ public class DccApprovalRouteAdminServiceImpl implements DccApprovalRouteAdminSe
                 .stageOrder(stageDefinition.stageOrder())
                 .candidateSourceType(reqVO.getCandidateSourceType())
                 .candidateSourceId(reqVO.getCandidateSourceId())
+                .candidateSourceIds(String.valueOf(reqVO.getCandidateSourceId()))
                 .approveMethod(reqVO.getApproveMethod())
                 .approveRatio(reqVO.getApproveRatio())
                 .requireAllApprovals(stageDefinition.requireAllApprovals())
@@ -221,6 +221,17 @@ public class DccApprovalRouteAdminServiceImpl implements DccApprovalRouteAdminSe
                     .toList();
         }
         return List.of();
+    }
+
+    private List<Long> readCandidateSourceIds(String candidateSourceIds, Long candidateSourceId) {
+        if (StrUtil.isNotBlank(candidateSourceIds)) {
+            return List.of(candidateSourceIds.split(",")).stream()
+                    .map(String::trim)
+                    .filter(StrUtil::isNotBlank)
+                    .map(Long::valueOf)
+                    .toList();
+        }
+        return candidateSourceId == null ? List.of() : List.of(candidateSourceId);
     }
 
     private record FixedStageDefinition(Integer stageNo, String stageCode, Integer stageOrder,

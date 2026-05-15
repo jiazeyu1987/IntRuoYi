@@ -13,6 +13,7 @@ public class DccControlledFileRoutePreviewRespVO {
     private Integer stageOrder;
     private String candidateSourceType;
     private Long candidateSourceId;
+    private List<Long> candidateSourceIds;
     private String approveMethod;
     private Integer approveRatio;
     private Boolean requireAllApprovals;
