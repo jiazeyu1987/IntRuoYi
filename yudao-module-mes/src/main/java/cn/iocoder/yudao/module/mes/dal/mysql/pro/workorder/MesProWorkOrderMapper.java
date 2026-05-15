@@ -32,11 +32,30 @@ public interface MesProWorkOrderMapper extends BaseMapperX<MesProWorkOrderDO> {
                 .eqIfPresent(MesProWorkOrderDO::getStatus, reqVO.getStatus())
                 .eqIfPresent(MesProWorkOrderDO::getTemporaryFrozen, reqVO.getTemporaryFrozen())
                 .betweenIfPresent(MesProWorkOrderDO::getRequestDate, reqVO.getRequestDate())
+                .orderByAsc(MesProWorkOrderDO::getTemporaryFrozen)
                 .orderByDesc(MesProWorkOrderDO::getId));
     }
 
     default MesProWorkOrderDO selectByCode(String code) {
         return selectOne(MesProWorkOrderDO::getCode, code);
+    }
+
+    default List<MesProWorkOrderDO> selectListByCodes(Collection<String> codes) {
+        if (codes == null || codes.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return selectList(new LambdaQueryWrapperX<MesProWorkOrderDO>()
+                .in(MesProWorkOrderDO::getCode, codes)
+                .orderByDesc(MesProWorkOrderDO::getId));
+    }
+
+    default List<MesProWorkOrderDO> selectListByIds(Collection<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return selectList(new LambdaQueryWrapperX<MesProWorkOrderDO>()
+                .in(MesProWorkOrderDO::getId, ids)
+                .orderByDesc(MesProWorkOrderDO::getId));
     }
 
     default List<MesProWorkOrderDO> selectListByIdsForUpdate(Collection<Long> ids) {
