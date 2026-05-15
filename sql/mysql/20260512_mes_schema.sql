@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS `mes_md_item` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `code` varchar(64) DEFAULT NULL,
   `name` varchar(255) DEFAULT NULL,
-  `specification` varchar(255) DEFAULT NULL,
+  `specification` varchar(512) DEFAULT NULL,
   `unit_measure_id` bigint DEFAULT NULL,
   `item_type_id` bigint DEFAULT NULL,
   `status` tinyint DEFAULT NULL,
