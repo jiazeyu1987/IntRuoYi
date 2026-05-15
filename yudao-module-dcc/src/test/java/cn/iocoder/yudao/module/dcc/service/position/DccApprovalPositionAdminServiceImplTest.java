@@ -19,6 +19,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.INTAUTH_POSIT
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @Import(DccApprovalPositionAdminServiceImpl.class)
@@ -34,10 +35,9 @@ class DccApprovalPositionAdminServiceImplTest extends BaseDbUnitTest {
     private DccIntAuthPositionClient intAuthPositionClient;
 
     @Test
-    void getPositionList_syncsNewIntAuthPositionIntoLocalTable() {
-        when(intAuthPositionClient.listPositions()).thenReturn(List.of(
-                new DccIntAuthPositionClient.IntAuthPosition(11L, "QA")
-        ));
+    void getPositionList_readsImportedLocalTableWithoutCallingIntAuth() {
+        createPosition("INTAUTH-11", "QA", "INTAUTH:11", true);
+        createPosition("DCC_RUNTIME_POSITION", "本地种子岗位", "E2E", true);
 
         List<DccApprovalPositionDO> positions = positionAdminService.getPositionList();
 
@@ -47,10 +47,33 @@ class DccApprovalPositionAdminServiceImplTest extends BaseDbUnitTest {
         assertEquals("INTAUTH-11", position.getCode());
         assertEquals("INTAUTH:11", position.getSource());
         assertTrue(Boolean.TRUE.equals(position.getActive()));
+        verifyNoInteractions(intAuthPositionClient);
     }
 
     @Test
-    void getPositionList_reusesSameNameLocalPositionAndPreservesAssignments() {
+    void importPositionsFromIntAuth_createsMissingLocalPosition() {
+        when(intAuthPositionClient.listPositions()).thenReturn(List.of(
+                new DccIntAuthPositionClient.IntAuthPosition(11L, "QA")
+        ));
+
+        DccApprovalPositionImportResult result = positionAdminService.importPositionsFromIntAuth();
+
+        assertEquals(1, result.getTotalCount());
+        assertEquals(1, result.getCreatedCount());
+        assertEquals(0, result.getAdoptedCount());
+        assertEquals(0, result.getUpdatedCount());
+        assertEquals(0, result.getDisabledCount());
+        List<DccApprovalPositionDO> positions = positionAdminService.getPositionList();
+        assertEquals(1, positions.size());
+        DccApprovalPositionDO position = positions.get(0);
+        assertEquals("QA", position.getName());
+        assertEquals("INTAUTH-11", position.getCode());
+        assertEquals("INTAUTH:11", position.getSource());
+        assertTrue(Boolean.TRUE.equals(position.getActive()));
+    }
+
+    @Test
+    void importPositionsFromIntAuth_reusesSameNameLocalPositionAndPreservesAssignments() {
         DccApprovalPositionDO localPosition = createPosition("POS-001", "QA", "LOCAL", true);
         DccPositionAssignmentDO assignment = DccPositionAssignmentDO.builder()
                 .id(randomLongId())
@@ -66,9 +89,13 @@ class DccApprovalPositionAdminServiceImplTest extends BaseDbUnitTest {
                 new DccIntAuthPositionClient.IntAuthPosition(11L, "QA")
         ));
 
-        List<DccApprovalPositionDO> positions = positionAdminService.getPositionList();
+        DccApprovalPositionImportResult result = positionAdminService.importPositionsFromIntAuth();
 
-        assertEquals(1, positions.size());
+        assertEquals(1, result.getTotalCount());
+        assertEquals(0, result.getCreatedCount());
+        assertEquals(1, result.getAdoptedCount());
+        assertEquals(0, result.getUpdatedCount());
+        assertEquals(0, result.getDisabledCount());
         DccApprovalPositionDO synced = positionMapper.selectById(localPosition.getId());
         assertEquals(localPosition.getId(), synced.getId());
         assertEquals("POS-001", synced.getCode());
@@ -77,14 +104,18 @@ class DccApprovalPositionAdminServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
-    void getPositionList_disablesMappedPositionMissingFromIntAuth() {
+    void importPositionsFromIntAuth_disablesMappedPositionMissingFromIntAuth() {
         DccApprovalPositionDO mappedPosition = createPosition("INTAUTH-11", "QA", "INTAUTH:11", true);
 
         when(intAuthPositionClient.listPositions()).thenReturn(List.of());
 
-        List<DccApprovalPositionDO> positions = positionAdminService.getPositionList();
+        DccApprovalPositionImportResult result = positionAdminService.importPositionsFromIntAuth();
 
-        assertEquals(0, positions.size());
+        assertEquals(0, result.getTotalCount());
+        assertEquals(0, result.getCreatedCount());
+        assertEquals(0, result.getAdoptedCount());
+        assertEquals(0, result.getUpdatedCount());
+        assertEquals(1, result.getDisabledCount());
         DccApprovalPositionDO disabled = positionMapper.selectById(mappedPosition.getId());
         assertFalse(Boolean.TRUE.equals(disabled.getActive()));
     }
@@ -92,10 +123,7 @@ class DccApprovalPositionAdminServiceImplTest extends BaseDbUnitTest {
     @Test
     void getPositionList_hidesUnmappedLocalSeedPositions() {
         createPosition("DCC_RUNTIME_POSITION", "本地种子岗位", "E2E", true);
-
-        when(intAuthPositionClient.listPositions()).thenReturn(List.of(
-                new DccIntAuthPositionClient.IntAuthPosition(11L, "QA")
-        ));
+        createPosition("INTAUTH-11", "QA", "INTAUTH:11", true);
 
         List<DccApprovalPositionDO> positions = positionAdminService.getPositionList();
 
@@ -104,7 +132,7 @@ class DccApprovalPositionAdminServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
-    void getPositionList_duplicateSameNameLocalPositions_failFast() {
+    void importPositionsFromIntAuth_duplicateSameNameLocalPositions_failFast() {
         createPosition("POS-001", "QA", "LOCAL", true);
         createPosition("POS-002", "QA", "LOCAL", true);
 
@@ -112,16 +140,16 @@ class DccApprovalPositionAdminServiceImplTest extends BaseDbUnitTest {
                 new DccIntAuthPositionClient.IntAuthPosition(11L, "QA")
         ));
 
-        assertServiceException(positionAdminService::getPositionList, INTAUTH_POSITION_SYNC_AMBIGUOUS);
+        assertServiceException(positionAdminService::importPositionsFromIntAuth, INTAUTH_POSITION_SYNC_AMBIGUOUS);
     }
 
     @Test
-    void getPositionList_missingIntAuthConfig_failFast() {
+    void importPositionsFromIntAuth_missingIntAuthConfig_failFast() {
         when(intAuthPositionClient.listPositions())
                 .thenThrow(cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil
                         .exception(INTAUTH_POSITION_SYNC_CONFIG_MISSING, "yudao.dcc.int-auth.internal-service-token"));
 
-        assertServiceException(positionAdminService::getPositionList, INTAUTH_POSITION_SYNC_CONFIG_MISSING);
+        assertServiceException(positionAdminService::importPositionsFromIntAuth, INTAUTH_POSITION_SYNC_CONFIG_MISSING);
     }
 
     private DccApprovalPositionDO createPosition(String code, String name, String source, boolean active) {
