@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.Bat
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import jakarta.annotation.Resource;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
@@ -24,6 +25,7 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 
 @Service
 @Validated
+@Slf4j
 public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordReportService {
 
     @Resource
@@ -52,6 +54,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     @Override
     @Transactional(rollbackFor = Exception.class)
     public MesProBatchRecordImportResult importImage(MultipartFile file) {
+        long startNanos = System.nanoTime();
         if (file == null || file.isEmpty()) {
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_FILE_EMPTY);
         }
@@ -59,11 +62,18 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         byte[] bytes = getBytes(file);
         String sourceFileName = normalizeFileName(file.getOriginalFilename());
         String sha256 = sha256(bytes);
+        log.info("Batch record image report import started, fileName={}, sizeBytes={}, sha256Prefix={}",
+                sourceFileName, bytes.length, sha256.substring(0, Math.min(12, sha256.length())));
         List<MesProBatchRecordParsedTable> parsedTables = imageParser.parse(sourceFileName, bytes);
         if (parsedTables.isEmpty()) {
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_IMAGE_OUTPUT_INVALID);
         }
-        return saveGeneratedReports(parsedTables, sourceFileName, sha256, buildImageSampleKey(sha256), true);
+        MesProBatchRecordImportResult result = saveGeneratedReports(parsedTables, sourceFileName, sha256,
+                buildImageSampleKey(sha256), true);
+        log.info("Batch record image report import finished, fileName={}, importedCount={}, createdCount={}, updatedCount={}, elapsedMs={}",
+                sourceFileName, result.importedCount(), result.createdCount(), result.updatedCount(),
+                elapsedMs(startNanos));
+        return result;
     }
 
     @Override
@@ -285,5 +295,9 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_NOT_EXISTS);
         }
         return report;
+    }
+
+    private long elapsedMs(long startNanos) {
+        return java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
     }
 }
