@@ -19,7 +19,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 
@@ -94,7 +99,8 @@ public class MesProBatchRecordCodexCliImageParser implements MesProBatchRecordIm
             9. issues 列出不确定点；没有不确定点时返回空数组。
             """;
     private static final double DEFAULT_MIN_CONFIDENCE = 0.60D;
-    private static final long DEFAULT_TIMEOUT_MS = 240000L;
+    private static final long DEFAULT_TIMEOUT_MS = 600000L;
+    private static final long STDOUT_DRAIN_TIMEOUT_MS = 10000L;
 
     @Value("${yudao.mes.batch-record-report.image.codex-command:}")
     private String codexCommand;
@@ -108,7 +114,10 @@ public class MesProBatchRecordCodexCliImageParser implements MesProBatchRecordIm
     @Override
     public List<MesProBatchRecordParsedTable> parse(String originalFileName, byte[] bytes) {
         String extension = normalizeExtension(originalFileName);
+        String fileName = Objects.toString(originalFileName, "").trim();
+        long startNanos = System.nanoTime();
         Path tempDir = null;
+        ExecutorService stdoutExecutor = Executors.newSingleThreadExecutor();
         try {
             tempDir = Files.createTempDirectory("mes-batch-record-image-");
             Path imagePath = tempDir.resolve("source" + extension);
@@ -116,40 +125,69 @@ public class MesProBatchRecordCodexCliImageParser implements MesProBatchRecordIm
             Files.write(imagePath, bytes);
             Files.writeString(schemaPath, IMAGE_SCHEMA, StandardCharsets.UTF_8);
 
-            ProcessBuilder processBuilder = new ProcessBuilder(buildCommand(imagePath, schemaPath));
+            List<String> command = buildCommand(imagePath, schemaPath);
+            log.info("Batch record image recognition started, fileName={}, sizeBytes={}, timeoutMs={}, model={}, tempDir={}",
+                    fileName, bytes.length, timeoutMs, StrUtil.blankToDefault(codexModel, "<default>"), tempDir);
+
+            ProcessBuilder processBuilder = new ProcessBuilder(command);
             processBuilder.redirectErrorStream(true);
             processBuilder.directory(tempDir.toFile());
             Process process = processBuilder.start();
             closeStdin(process);
-            String stdout = readStdout(process);
+
+            long pid = process.pid();
+            log.info("Batch record image recognition process started, fileName={}, pid={}, command={}",
+                    fileName, pid, buildCommandSummary(command));
+            Future<String> stdoutFuture = stdoutExecutor.submit(() -> readStdout(process));
 
             boolean finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS);
+            long elapsedMs = elapsedMs(startNanos);
             if (!finished) {
                 process.destroyForcibly();
+                String stdoutPreview = tryGetStdout(stdoutFuture);
+                log.warn("Batch record image recognition timed out, fileName={}, pid={}, timeoutMs={}, elapsedMs={}, stdoutPreview={}",
+                        fileName, pid, timeoutMs, elapsedMs, trimForLog(stdoutPreview));
                 throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_IMAGE_CODEX_TIMEOUT);
             }
-            if (process.exitValue() != 0) {
-                log.warn("Codex CLI image parse failed, exitCode={}, stdout={}", process.exitValue(), trimForLog(stdout));
+
+            String stdout = getStdout(stdoutFuture);
+            int exitCode = process.exitValue();
+            log.info("Batch record image recognition process finished, fileName={}, pid={}, exitCode={}, elapsedMs={}, stdoutChars={}",
+                    fileName, pid, exitCode, elapsedMs, stdout.length());
+            if (exitCode != 0) {
+                log.warn("Codex CLI image parse failed, fileName={}, pid={}, exitCode={}, stdoutPreview={}",
+                        fileName, pid, exitCode, trimForLog(stdout));
                 throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_IMAGE_PARSE_FAILED,
-                        "codex_exit_" + process.exitValue());
+                        "codex_exit_" + exitCode);
             }
 
             CodexImageResponse response = extractStructuredResponse(stdout);
             if (response.getConfidence() < minConfidence) {
+                log.warn("Batch record image recognition confidence too low, fileName={}, confidence={}, minConfidence={}, issueCount={}",
+                        fileName, response.getConfidence(), minConfidence, sizeOf(response.getIssues()));
                 throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_IMAGE_CONFIDENCE_LOW,
                         response.getConfidence());
             }
             if (response.getTables() == null || response.getTables().isEmpty()) {
+                log.warn("Batch record image recognition returned no tables, fileName={}, stdoutPreview={}",
+                        fileName, trimForLog(stdout));
                 throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_IMAGE_OUTPUT_INVALID);
             }
-            return toParsedTables(response);
+
+            List<MesProBatchRecordParsedTable> tables = toParsedTables(response);
+            log.info("Batch record image recognition parsed structured output, fileName={}, confidence={}, issueCount={}, tableCount={}, elapsedMs={}",
+                    fileName, response.getConfidence(), sizeOf(response.getIssues()), tables.size(), elapsedMs(startNanos));
+            return tables;
         } catch (IOException ex) {
+            log.warn("Batch record image recognition I/O failed, fileName={}, message={}", fileName, ex.getMessage(), ex);
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_IMAGE_PARSE_FAILED,
                     ex.getMessage());
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
+            log.warn("Batch record image recognition interrupted, fileName={}", fileName, ex);
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_IMAGE_CODEX_TIMEOUT);
         } finally {
+            stdoutExecutor.shutdownNow();
             cleanupTempDir(tempDir);
         }
     }
@@ -217,12 +255,13 @@ public class MesProBatchRecordCodexCliImageParser implements MesProBatchRecordIm
             structuredText = itemNode.path("text").asText(null);
         }
         if (StrUtil.isBlank(structuredText)) {
-            log.warn("Codex CLI image parse missing structured item.completed output: {}", trimForLog(stdout));
+            log.warn("Codex CLI image parse missing structured item.completed output, stdoutPreview={}", trimForLog(stdout));
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_IMAGE_OUTPUT_INVALID);
         }
         CodexImageResponse response = JsonUtils.parseObjectQuietly(structuredText, CodexImageResponse.class);
         if (response == null) {
-            log.warn("Codex CLI image parse output is not valid JSON payload: {}", structuredText);
+            log.warn("Codex CLI image parse output is not valid JSON payload, payloadPreview={}",
+                    trimForLog(structuredText));
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_IMAGE_OUTPUT_INVALID);
         }
         return response;
@@ -287,6 +326,47 @@ public class MesProBatchRecordCodexCliImageParser implements MesProBatchRecordIm
         try (OutputStream outputStream = process.getOutputStream()) {
             outputStream.flush();
         }
+    }
+
+    private String buildCommandSummary(List<String> command) {
+        if (command.isEmpty()) {
+            return "";
+        }
+        List<String> summary = new ArrayList<>();
+        int limit = Math.min(command.size(), 10);
+        for (int index = 0; index < limit; index++) {
+            summary.add(command.get(index));
+        }
+        if (command.size() > limit) {
+            summary.add("...");
+        }
+        return String.join(" ", summary);
+    }
+
+    private String getStdout(Future<String> stdoutFuture) throws InterruptedException, IOException {
+        try {
+            return stdoutFuture.get(STDOUT_DRAIN_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+        } catch (ExecutionException ex) {
+            throw new IOException("failed_to_read_codex_stdout", ex.getCause());
+        } catch (TimeoutException ex) {
+            throw new IOException("timeout_waiting_for_codex_stdout", ex);
+        }
+    }
+
+    private String tryGetStdout(Future<String> stdoutFuture) {
+        try {
+            return stdoutFuture.get(1000L, TimeUnit.MILLISECONDS);
+        } catch (Exception ignored) {
+            return "";
+        }
+    }
+
+    private long elapsedMs(long startNanos) {
+        return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
+    }
+
+    private int sizeOf(List<?> list) {
+        return list == null ? 0 : list.size();
     }
 
     @Data
