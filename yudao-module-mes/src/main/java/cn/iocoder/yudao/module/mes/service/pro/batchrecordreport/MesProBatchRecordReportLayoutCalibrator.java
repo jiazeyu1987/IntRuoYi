@@ -17,6 +17,8 @@ public class MesProBatchRecordReportLayoutCalibrator {
     private static final String DOCUMENT_EFFECTIVE_DATE = "生效日期：2026年02月02日";
     private static final int FOOTER_TARGET_ROW_INDEX = 92;
     private static final int TARGET_RENDER_WIDTH = 720;
+    private static final int MIN_RENDER_CELL_WIDTH = 24;
+    private static final int MIN_HEADER_CELL_WIDTH = 40;
 
     public MesProBatchRecordParsedTable calibrate(MesProBatchRecordParsedTable parsedTable) {
         int columnCount = parsedTable.getColumnCount();
@@ -133,7 +135,7 @@ public class MesProBatchRecordReportLayoutCalibrator {
                 .fontSize(fontSize)
                 .horizontalAlign(horizontalAlign)
                 .verticalAlign("middle")
-                .widthPx(Math.max(120, Math.round(tableWidth * (colSpan / (float) Math.max(totalColSpan, 1)))))
+                .widthPx(Math.max(MIN_HEADER_CELL_WIDTH, Math.round(tableWidth * (colSpan / (float) Math.max(totalColSpan, 1)))))
                 .heightPx(heightPx)
                 .build();
     }
@@ -147,7 +149,7 @@ public class MesProBatchRecordReportLayoutCalibrator {
                 .fontSize(source.getFontSize())
                 .horizontalAlign(source.getHorizontalAlign())
                 .verticalAlign(source.getVerticalAlign())
-                .widthPx(Math.max(60, Math.round(source.getWidthPx() * scale)))
+                .widthPx(Math.max(MIN_RENDER_CELL_WIDTH, Math.round(source.getWidthPx() * scale)))
                 .heightPx(source.getHeightPx())
                 .build();
     }
