@@ -11,4 +11,9 @@ public interface MesProBatchRecordReportErrorCodeConstants {
     ErrorCode PRO_BATCH_RECORD_REPORT_PARSE_FAILED = new ErrorCode(1_040_509_004, "电子批记录 Word 解析失败：{}");
     ErrorCode PRO_BATCH_RECORD_REPORT_TABLE_COUNT_INVALID = new ErrorCode(1_040_509_005, "电子批记录试点样本应解析出 10 个顶层表，当前为：{}");
     ErrorCode PRO_BATCH_RECORD_REPORT_LINKED_REPORT_MISSING = new ErrorCode(1_040_509_006, "电子批记录绑定的积木报表不存在：{}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_IMAGE_FILE_EXTENSION_INVALID = new ErrorCode(1_040_509_007, "电子批记录图片仅支持 .png/.jpg/.jpeg/.bmp");
+    ErrorCode PRO_BATCH_RECORD_REPORT_IMAGE_PARSE_FAILED = new ErrorCode(1_040_509_008, "电子批记录图片解析失败：{}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_IMAGE_CODEX_TIMEOUT = new ErrorCode(1_040_509_009, "Codex CLI 图片识别超时");
+    ErrorCode PRO_BATCH_RECORD_REPORT_IMAGE_OUTPUT_INVALID = new ErrorCode(1_040_509_010, "Codex CLI 图片识别返回格式无效");
+    ErrorCode PRO_BATCH_RECORD_REPORT_IMAGE_CONFIDENCE_LOW = new ErrorCode(1_040_509_011, "Codex CLI 图片识别置信度过低：{}");
 }

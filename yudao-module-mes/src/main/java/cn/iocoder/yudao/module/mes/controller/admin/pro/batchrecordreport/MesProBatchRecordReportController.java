@@ -40,13 +40,13 @@ public class MesProBatchRecordReportController {
     @PostMapping("/import")
     @Operation(summary = "导入电子批记录试点 DOC 并生成报表")
     public CommonResult<BatchRecordReportImportRespVO> importPilotDoc(@RequestParam("file") MultipartFile file) {
-        MesProBatchRecordImportResult result = batchRecordReportService.importPilotDoc(file);
-        BatchRecordReportImportRespVO response = new BatchRecordReportImportRespVO();
-        response.setImportedCount(result.importedCount());
-        response.setCreatedCount(result.createdCount());
-        response.setUpdatedCount(result.updatedCount());
-        response.setReports(toRespVOList(result.reports()));
-        return success(response);
+        return success(toImportRespVO(batchRecordReportService.importPilotDoc(file)));
+    }
+
+    @PostMapping("/import-image")
+    @Operation(summary = "导入电子批记录图片并生成报表")
+    public CommonResult<BatchRecordReportImportRespVO> importImage(@RequestParam("file") MultipartFile file) {
+        return success(toImportRespVO(batchRecordReportService.importImage(file)));
     }
 
     @GetMapping("/page")
@@ -71,6 +71,15 @@ public class MesProBatchRecordReportController {
     public CommonResult<Boolean> deleteGeneratedReport(@RequestParam("reportId") String reportId) {
         batchRecordReportService.deleteGeneratedReport(reportId);
         return success(true);
+    }
+
+    private BatchRecordReportImportRespVO toImportRespVO(MesProBatchRecordImportResult result) {
+        BatchRecordReportImportRespVO response = new BatchRecordReportImportRespVO();
+        response.setImportedCount(result.importedCount());
+        response.setCreatedCount(result.createdCount());
+        response.setUpdatedCount(result.updatedCount());
+        response.setReports(toRespVOList(result.reports()));
+        return response;
     }
 
     private List<BatchRecordReportRespVO> toRespVOList(List<MesProBatchRecordReportView> reports) {
