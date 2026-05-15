@@ -32,6 +32,7 @@ route-separated report sets with a target count of 15 business templates.
 - [x] M3: Implement shared route orchestration, route-isolated persistence, and the six route parsers.
 - [x] M4: Run focused backend verification, update evidence, and mark the task completed.
 - [x] M5: Commit only the backend files produced by this task.
+- [x] M6: Harden the live-runtime blockers for route D and route E, then rerun focused verification.
 
 ## Expected Verification
 
@@ -39,8 +40,8 @@ route-separated report sets with a target count of 15 business templates.
 
 ## Current Status
 
-Completed for implementation and focused backend verification. The
-`batch-record-report` module now supports:
+Implementation, focused backend verification, and the runtime-hardening
+pass are complete. The `batch-record-report` module now supports:
 
 - `LEGACY` route isolation for the existing upload-based flows
 - fixed-sample route dispatch for `A-F`
@@ -49,8 +50,8 @@ Completed for implementation and focused backend verification. The
   - route A direct `.doc`
   - route B Word COM object model
   - route C `.doc -> .docx` normalization
-  - route D `doc -> PDF -> reflow docx`
-  - route E template rasterization plus image recognizer
+  - route D `doc -> PDF -> PDF text extraction`
+  - route E compact template rasterization plus batched image recognizer
   - route F Word-to-Excel intermediate round trip
 
 ## Final Verification Result
@@ -59,11 +60,14 @@ Completed for implementation and focused backend verification. The
 - `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-mes -am -Dtest=MesProBatchRecordRouteBRecognizerTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS
 - `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-mes -am -Dtest=MesProBatchRecordReportControllerTest,MesProBatchRecordReportServiceImplDbTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS
 - `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-mes -am -Dtest=MesProBatchRecordRouteARecognizerTest,MesProBatchRecordRouteBRecognizerTest,MesProBatchRecordRouteCRecognizerTest,MesProBatchRecordRouteDRecognizerTest,MesProBatchRecordRouteERecognizerTest,MesProBatchRecordRouteFRecognizerTest,MesProBatchRecordReportControllerTest,MesProBatchRecordReportServiceImplDbTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS
+- `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-mes -am -Dtest=MesProBatchRecordRouteDRecognizerTest,MesProBatchRecordRouteERecognizerTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS
+- authenticated live backend `recognize-fixed?routeKey=D` -> PASS, HTTP `200`, `importedCount=15`, elapsed about `5.5s`
+- authenticated live backend `recognize-fixed?routeKey=E` -> PASS, HTTP `200`, `importedCount=15`, elapsed about `934.8s`
 
-## Blocker And Impact
+## Residual Risk
 
-- Blocker: no additional backend-only commit was created in this turn.
-- Impact: the backend code and focused verification for this task are already
-  present in the current branch HEAD, while the remaining dirty backend files in
-  the workspace belong to unrelated parallel tasks and were intentionally left
-  out of this task's closeout scope.
+- Route E is now live-verified, but its end-to-end runtime remains high on this
+  workstation at roughly `15.6` minutes for the full fixed sample.
+- Impact: the feature is functionally complete, but route E should still be
+  treated as a heavy operation for operator expectations and future performance
+  tuning.

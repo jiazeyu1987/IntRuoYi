@@ -1,12 +1,8 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
 
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
-import org.apache.poi.xwpf.usermodel.XWPFDocument;
-import org.apache.poi.xwpf.usermodel.XWPFTable;
-import org.apache.poi.xwpf.usermodel.XWPFTableRow;
 import org.junit.jupiter.api.Test;
 
-import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -39,23 +35,20 @@ class MesProBatchRecordRouteDRecognizerTest {
     );
 
     @Test
-    void recognize_returnsFifteenTemplatesFromPdfReflowDocx() throws Exception {
+    void recognize_returnsFifteenTemplatesFromPdfText() throws Exception {
         Path tempDir = Files.createTempDirectory("route-d-recognizer-");
         Path fakePython = tempDir.resolve("fake-python.cmd");
         Path preparedDocx = tempDir.resolve("prepared.docx");
         try {
-            Files.write(preparedDocx, createPdfReflowDocxFixture());
             Files.writeString(fakePython, """
                     @echo off
                     setlocal
                     set "PDF_TARGET=%4"
-                    set "DOCX_TARGET=%5"
-                    copy /Y "%~dp0prepared.docx" "%DOCX_TARGET%" >nul
                     > "%PDF_TARGET%" echo fake-pdf
                     echo route-d-test-ok
                     """, StandardCharsets.UTF_8);
 
-            MesProBatchRecordRouteDRecognizer recognizer = new MesProBatchRecordRouteDRecognizer();
+            MesProBatchRecordRouteDRecognizer recognizer = new RouteDPdfLineStub(createPdfLinesFixture());
             setField(recognizer, "pythonCommand", fakePython.toString());
             setField(recognizer, "pythonWorkingDirectory", tempDir.toString());
             setField(recognizer, "timeoutMs", 5000L);
@@ -74,16 +67,14 @@ class MesProBatchRecordRouteDRecognizerTest {
     }
 
     @Test
-    void recognize_failsFastWhenReflowDocxIsMissing() throws Exception {
-        Path tempDir = Files.createTempDirectory("route-d-recognizer-missing-docx-");
-        Path fakePython = tempDir.resolve("fake-python-missing-docx.cmd");
+    void recognize_failsFastWhenPdfIsMissing() throws Exception {
+        Path tempDir = Files.createTempDirectory("route-d-recognizer-missing-pdf-");
+        Path fakePython = tempDir.resolve("fake-python-missing-pdf.cmd");
         try {
             Files.writeString(fakePython, """
                     @echo off
                     setlocal
-                    set "PDF_TARGET=%4"
-                    > "%PDF_TARGET%" echo fake-pdf
-                    echo route-d-test-missing-docx
+                    echo route-d-test-missing-pdf
                     """, StandardCharsets.UTF_8);
 
             MesProBatchRecordRouteDRecognizer recognizer = new MesProBatchRecordRouteDRecognizer();
@@ -96,7 +87,7 @@ class MesProBatchRecordRouteDRecognizerTest {
                     () -> recognizer.recognize("pilot.doc", loadPilotFixtureBytes()));
 
             assertEquals(PRO_BATCH_RECORD_REPORT_PARSE_FAILED.getCode(), exception.getCode());
-            assertTrue(exception.getMessage().contains("route_d_reflow_docx_missing"));
+            assertTrue(exception.getMessage().contains("route_d_pdf_missing"));
         } finally {
             deleteRecursively(tempDir);
         }
@@ -112,48 +103,16 @@ class MesProBatchRecordRouteDRecognizerTest {
         }
     }
 
-    private static byte[] createPdfReflowDocxFixture() throws Exception {
-        List<List<String>> groupedTitles = List.of(
-                List.of(EXPECTED_TITLES.get(0)),
-                List.of(EXPECTED_TITLES.get(1), EXPECTED_TITLES.get(2)),
-                List.of(EXPECTED_TITLES.get(3), EXPECTED_TITLES.get(4)),
-                List.of(EXPECTED_TITLES.get(5)),
-                List.of(EXPECTED_TITLES.get(6), EXPECTED_TITLES.get(7)),
-                List.of(EXPECTED_TITLES.get(8)),
-                List.of(EXPECTED_TITLES.get(9), EXPECTED_TITLES.get(10)),
-                List.of(EXPECTED_TITLES.get(11)),
-                List.of(EXPECTED_TITLES.get(12)),
-                List.of(EXPECTED_TITLES.get(13), EXPECTED_TITLES.get(14))
-        );
-        try (XWPFDocument document = new XWPFDocument();
-             ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
-            for (List<String> group : groupedTitles) {
-                XWPFTable table = document.createTable(1, 4);
-                populateRow(table.getRow(0), group.get(0), "", "", "");
-                appendTemplateBody(table, group.get(0));
-                for (int index = 1; index < group.size(); index++) {
-                    populateRow(table.createRow(), group.get(index), "", "", "");
-                    appendTemplateBody(table, group.get(index));
-                }
-            }
-            document.write(outputStream);
-            return outputStream.toByteArray();
+    private static List<String> createPdfLinesFixture() {
+        List<String> lines = new java.util.ArrayList<>();
+        lines.add("球囊扩张压力泵生产记录 记录编号 RE-PP-ID-01");
+        lines.add("生产记录汇总表");
+        for (String title : EXPECTED_TITLES) {
+            lines.add(title);
+            lines.add("检查项目 | 结果 | 操作人");
+            lines.add(title + " 明细记录");
         }
-    }
-
-    private static void appendTemplateBody(XWPFTable table, String title) {
-        populateRow(table.createRow(), "STEP", "RESULT", "OPERATOR", "REVIEWER");
-        populateRow(table.createRow(), title + "-1", "OK", "A", "B");
-    }
-
-    private static void populateRow(XWPFTableRow row, String... values) {
-        while (row.getTableCells().size() < values.length) {
-            row.addNewTableCell();
-        }
-        for (int index = 0; index < values.length; index++) {
-            row.getCell(index).removeParagraph(0);
-            row.getCell(index).setText(values[index]);
-        }
+        return lines;
     }
 
     private static void deleteRecursively(Path path) throws Exception {
@@ -173,8 +132,32 @@ class MesProBatchRecordRouteDRecognizerTest {
     }
 
     private static void setField(Object target, String fieldName, Object value) throws Exception {
-        var field = target.getClass().getDeclaredField(fieldName);
+        Class<?> type = target.getClass();
+        java.lang.reflect.Field field = null;
+        while (type != null && field == null) {
+            try {
+                field = type.getDeclaredField(fieldName);
+            } catch (NoSuchFieldException ignored) {
+                type = type.getSuperclass();
+            }
+        }
+        if (field == null) {
+            throw new NoSuchFieldException(fieldName);
+        }
         field.setAccessible(true);
         field.set(target, value);
+    }
+
+    private static final class RouteDPdfLineStub extends MesProBatchRecordRouteDRecognizer {
+
+        private final List<String> pdfLines;
+
+        private RouteDPdfLineStub(List<String> pdfLines) {
+            this.pdfLines = pdfLines;
+        }
+
+        protected List<String> extractPdfLines(Path pdfPath) {
+            return pdfLines;
+        }
     }
 }

@@ -62,3 +62,21 @@ GREEN: authenticated live backend fetches from the browser context -> PASS for r
 NOTE: route D remains a live-runtime blocker despite passing its focused backend tests; the real endpoint returns business code 500 with oute_d_pdf_reflow_converter_failed ... 'NoneType' object has no attribute 'SaveAs2', so the Word COM PDF reflow path is not stable on this workstation.
 
 NOTE: route E remains a live-runtime blocker; backend logs show the first Codex CLI image-recognition subprocess timing out and the request terminates with Codex CLI ͼƬʶ��ʱ.
+
+BDD: route D should complete from the exported PDF without reopening that PDF inside Word/WPS -> Given the backend can still export the fixed `.doc` sample to PDF, When route D parses the generated PDF text directly instead of saving a reflow `.docx`, Then it should still emit 15 business-template reports and avoid the workstation-specific `SaveAs2` failure.
+
+BDD: route E should batch compact template images so the image recognizer is invoked a small number of times -> Given route E already has 15 source templates, When it renders compact summary images and stitches them into recognition batches, Then the image parser should be called in a few batched requests and still return 15 ordered reports.
+
+RED: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-mes -am -Dtest=MesProBatchRecordRouteDRecognizerTest,MesProBatchRecordRouteERecognizerTest -Dsurefire.failIfNoSpecifiedTests=false test` -> FAIL, route D still required `route_d_reflow_docx_missing` even when a PDF already existed, and route E still rendered an oversized summary image with width `920`.
+
+GREEN: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-mes -am -Dtest=MesProBatchRecordRouteDRecognizerTest,MesProBatchRecordRouteERecognizerTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS, route D now parses exported PDF text directly and route E now renders compact summary images within the bounded dimensions.
+
+NOTE: after the compact-image change, route E no longer stalled on the first template. Live logs showed it advancing through template 1 to template 4 with rendered image sizes around `13 KB` to `25 KB`, but the one-template-per-call design was still too slow for end-to-end completion.
+
+RED: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-mes -am -Dtest=MesProBatchRecordRouteERecognizerTest -Dsurefire.failIfNoSpecifiedTests=false test` -> FAIL, the new batched route-E test expected 3 image-parser calls for 15 templates, but production route E still invoked the parser once per template and failed the batch contract.
+
+GREEN: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-mes -am -Dtest=MesProBatchRecordRouteERecognizerTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS, route E now stitches 5 compact templates per batch image, validates per-batch table counts, and still preserves 15 ordered template results.
+
+GREEN: authenticated live backend `POST /admin-api/mes/pro/batch-record-report/recognize-fixed?routeKey=D` -> PASS, HTTP `200`, `importedCount=15`, elapsed about `5719 ms` before the final server rebuild and `5535 ms` after the final server rebuild.
+
+GREEN: authenticated live backend `POST /admin-api/mes/pro/batch-record-report/recognize-fixed?routeKey=E` -> PASS, HTTP `200`, `importedCount=15`, elapsed about `934753 ms` after switching route E to compact batched image recognition.
