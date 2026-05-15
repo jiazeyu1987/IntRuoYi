@@ -120,7 +120,10 @@ public class MesProBatchRecordJimuReportGatewayImpl implements MesProBatchRecord
 
     @Override
     public String buildDesignerPath(String reportId) {
-        return "/jmreport/list?id=" + reportId + "&menuType=report";
+        String tenantId = resolveTenantId();
+        return StrUtil.isBlank(tenantId)
+                ? "/jmreport/index/" + reportId
+                : "/jmreport/index/" + reportId + "?tenantId=" + tenantId;
     }
 
     private String resolveActor() {
