@@ -872,6 +872,7 @@ CREATE TABLE IF NOT EXISTS `mes_pro_batch_record_import` (
 CREATE TABLE IF NOT EXISTS `mes_pro_batch_record_report` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `sample_key` varchar(64) NOT NULL,
+  `route_key` varchar(32) NOT NULL DEFAULT 'LEGACY',
   `source_file_name` varchar(255) NOT NULL,
   `source_file_sha256` char(64) NOT NULL,
   `source_table_index` int NOT NULL,
@@ -888,7 +889,7 @@ CREATE TABLE IF NOT EXISTS `mes_pro_batch_record_report` (
   `deleted` bit(1) NOT NULL DEFAULT b'0',
   `tenant_id` bigint NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_mes_batch_record_report_sample_table` (`sample_key`, `source_table_index`),
+  UNIQUE KEY `uk_mes_batch_record_report_sample_route_table` (`sample_key`, `route_key`, `source_table_index`),
   UNIQUE KEY `uk_mes_batch_record_report_report_id` (`report_id`),
   KEY `idx_mes_pro_batch_record_report_tenant_id` (`tenant_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='MesProBatchRecordReportDO';
