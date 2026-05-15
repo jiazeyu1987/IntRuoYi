@@ -22,10 +22,10 @@ Find and apply a faster `Codex CLI` recognition configuration for the exact elec
 ## Milestones
 
 - [x] M1: Confirm the previous backend task is completed and create this task document.
-- [ ] M2: Record BDD scenarios and RED baseline for the current slow configuration.
-- [ ] M3: Run comparative `Codex CLI` experiments on the exact screenshot file.
-- [ ] M4: Apply the best-performing backend configuration.
-- [ ] M5: Run targeted verification and create a scoped backend commit.
+- [x] M2: Record BDD scenarios and RED baseline for the current slow configuration.
+- [x] M3: Run comparative `Codex CLI` experiments on the exact screenshot file.
+- [x] M4: Apply the best-performing backend configuration.
+- [x] M5: Run targeted verification and create a scoped backend commit.
 
 ## Expected Verification
 
@@ -34,9 +34,20 @@ Find and apply a faster `Codex CLI` recognition configuration for the exact elec
 
 ## Current Status
 
-Blocked. 用户于 2026-05-16 明确切换优先级，先要求处理生产工单冻结展示排序相关问题；当前任务在 M2-M5 开始前暂停，待用户重新恢复后继续。
+Completed. The exact screenshot benchmarks showed that repo-root `-C` was not a safe optimization for this parser, while adding `--ephemeral` to the existing temp-directory execution path preserved valid structured JSON and reduced elapsed time from about `313537 ms` to about `210810 ms`. The backend parser now uses the faster `--ephemeral` mode and the targeted MES regression suite passes.
 
 ## Blocker And Impact
 
-- Blocker: user reprioritized work toward production work-order freeze display behavior and ordering.
-- Impact: 当前性能优化实验尚未继续执行；相关 `Codex CLI` 参数对比结果仍待后续恢复任务时补齐。
+- Blocker: none for the scoped parser/test change.
+- Impact: the backend image-recognition path keeps the same fail-fast JSON contract but avoids unnecessary session persistence overhead on the benchmark image.
+
+## Final Verification Result
+
+- temp-dir baseline without repo `-C` and without `--ephemeral`
+  - Result: valid structured JSON after about `313537 ms`.
+- temp-dir run with repo-root `-C D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro`
+  - Result: no final structured message; process exited after about `178121 ms` with unexpected repo-task/tool errors in stderr, so this option was rejected.
+- temp-dir run with `--ephemeral` and no repo `-C`
+  - Result: valid structured JSON after about `210810 ms` with `confidence=0.78`.
+- `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-mes -am -Dtest=MesProBatchRecordCodexCliImageParserTest,MesProBatchRecordReportControllerTest,MesProBatchRecordReportServiceImplDbTest -Dsurefire.failIfNoSpecifiedTests=false test`
+  - Result: PASS, `Tests run: 15, Failures: 0, Errors: 0, Skipped: 0`.
