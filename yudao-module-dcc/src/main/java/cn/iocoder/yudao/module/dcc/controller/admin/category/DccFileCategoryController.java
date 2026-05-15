@@ -9,6 +9,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryPermi
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryPermissionRuleSaveReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryTrainingRuleRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryTrainingRuleSaveReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccFileCategoryImportRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccFileCategoryRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccFileCategorySaveReqVO;
 import cn.iocoder.yudao.module.dcc.service.category.DccCategoryDistributionRuleAdminService;
@@ -53,6 +54,19 @@ public class DccFileCategoryController {
             respVO.setDirectoryId(bindingMap.get(item.getId()));
             return respVO;
         }));
+    }
+
+    @PostMapping("/import-intauth")
+    @Operation(summary = "从 IntAuth 一次性导入文件类别")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:category:manage')")
+    public CommonResult<DccFileCategoryImportRespVO> importCategoriesFromIntAuth() {
+        var result = categoryAdminService.importCategoriesFromIntAuth();
+        DccFileCategoryImportRespVO respVO = new DccFileCategoryImportRespVO();
+        respVO.setTotalCount(result.getTotalCount());
+        respVO.setCreatedCount(result.getCreatedCount());
+        respVO.setAdoptedCount(result.getAdoptedCount());
+        respVO.setUpdatedCount(result.getUpdatedCount());
+        return success(respVO);
     }
 
     @PostMapping

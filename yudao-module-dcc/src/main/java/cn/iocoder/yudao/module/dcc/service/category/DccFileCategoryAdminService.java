@@ -13,6 +13,7 @@ public interface DccFileCategoryAdminService {
     void updateCategory(DccFileCategorySaveReqVO reqVO);
     DccFileCategoryDO getCategory(Long id);
     List<DccFileCategoryDO> getCategoryList();
+    DccFileCategoryImportResult importCategoriesFromIntAuth();
     Map<Long, Long> getCategoryDirectoryBindingMap();
     DccCategoryDirectoryBindingDO bindDirectory(Long categoryId, DccCategoryDirectoryBindingSaveReqVO reqVO);
 }

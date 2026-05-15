@@ -15,15 +15,22 @@ import org.springframework.validation.annotation.Validated;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertMap;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_DIRECTORY_NOT_EXISTS;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.INTAUTH_FILE_CATEGORY_SYNC_AMBIGUOUS;
 
 @Service
 @Validated
 public class DccFileCategoryAdminServiceImpl implements DccFileCategoryAdminService {
+
+    private static final String INTAUTH_SOURCE_PREFIX = "INTAUTH:";
+    private static final String INTAUTH_CODE_PREFIX = "INTAUTH-";
 
     @Resource
     private DccFileCategoryMapper categoryMapper;
@@ -31,6 +38,8 @@ public class DccFileCategoryAdminServiceImpl implements DccFileCategoryAdminServ
     private DccCategoryDirectoryBindingMapper bindingMapper;
     @Resource
     private DccFileDirectoryMapper directoryMapper;
+    @Resource
+    private DccIntAuthFileCategoryClient intAuthFileCategoryClient;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -55,6 +64,59 @@ public class DccFileCategoryAdminServiceImpl implements DccFileCategoryAdminServ
     @Override
     public List<DccFileCategoryDO> getCategoryList() {
         return categoryMapper.selectList();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public DccFileCategoryImportResult importCategoriesFromIntAuth() {
+        List<DccIntAuthFileCategoryClient.IntAuthFileCategory> intAuthCategories = intAuthFileCategoryClient.listFileCategories();
+        List<DccFileCategoryDO> localCategories = categoryMapper.selectList();
+        Map<Long, DccFileCategoryDO> mappedCategories = buildMappedCategories(localCategories);
+        Map<String, List<DccFileCategoryDO>> unmappedCategoriesByName = localCategories.stream()
+                .filter(item -> parseIntAuthSourceId(item.getSource()) == null)
+                .collect(Collectors.groupingBy(item -> normalizeName(item.getName())));
+        Set<String> localCodes = localCategories.stream()
+                .map(DccFileCategoryDO::getCode)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        int nextSort = localCategories.stream()
+                .map(DccFileCategoryDO::getSort)
+                .filter(Objects::nonNull)
+                .max(Integer::compareTo)
+                .orElse(0);
+        int createdCount = 0;
+        int adoptedCount = 0;
+        int updatedCount = 0;
+
+        for (DccIntAuthFileCategoryClient.IntAuthFileCategory intAuthCategory : intAuthCategories) {
+            DccFileCategoryDO mappedCategory = mappedCategories.get(intAuthCategory.id());
+            if (mappedCategory != null) {
+                updateImportedCategory(mappedCategory, intAuthCategory);
+                updatedCount++;
+                continue;
+            }
+
+            List<DccFileCategoryDO> sameNameCategories = unmappedCategoriesByName
+                    .getOrDefault(normalizeName(intAuthCategory.name()), List.of());
+            if (sameNameCategories.size() > 1) {
+                throw exception(INTAUTH_FILE_CATEGORY_SYNC_AMBIGUOUS, intAuthCategory.name());
+            }
+            if (sameNameCategories.size() == 1) {
+                adoptExistingLocalCategory(sameNameCategories.get(0), intAuthCategory);
+                adoptedCount++;
+                continue;
+            }
+
+            String generatedCode = buildIntAuthCode(intAuthCategory.id());
+            if (localCodes.contains(generatedCode)) {
+                throw exception(INTAUTH_FILE_CATEGORY_SYNC_AMBIGUOUS, generatedCode);
+            }
+            createImportedCategory(intAuthCategory, ++nextSort, generatedCode);
+            localCodes.add(generatedCode);
+            createdCount++;
+        }
+
+        return new DccFileCategoryImportResult(intAuthCategories.size(), createdCount, adoptedCount, updatedCount);
     }
 
     @Override
@@ -84,5 +146,78 @@ public class DccFileCategoryAdminServiceImpl implements DccFileCategoryAdminServ
             throw exception(FILE_CATEGORY_NOT_EXISTS);
         }
         return category;
+    }
+
+    private Map<Long, DccFileCategoryDO> buildMappedCategories(List<DccFileCategoryDO> localCategories) {
+        Map<Long, List<DccFileCategoryDO>> groupedBySourceId = localCategories.stream()
+                .filter(item -> parseIntAuthSourceId(item.getSource()) != null)
+                .collect(Collectors.groupingBy(item -> parseIntAuthSourceId(item.getSource())));
+        groupedBySourceId.forEach((sourceId, categories) -> {
+            if (categories.size() > 1) {
+                throw exception(INTAUTH_FILE_CATEGORY_SYNC_AMBIGUOUS, String.valueOf(sourceId));
+            }
+        });
+        return groupedBySourceId.entrySet().stream()
+                .collect(Collectors.toMap(Map.Entry::getKey, entry -> entry.getValue().get(0)));
+    }
+
+    private void updateImportedCategory(DccFileCategoryDO existingCategory,
+                                        DccIntAuthFileCategoryClient.IntAuthFileCategory intAuthCategory) {
+        categoryMapper.updateById(DccFileCategoryDO.builder()
+                .id(existingCategory.getId())
+                .name(intAuthCategory.name())
+                .active(intAuthCategory.active())
+                .source(buildIntAuthSource(intAuthCategory.id()))
+                .build());
+    }
+
+    private void adoptExistingLocalCategory(DccFileCategoryDO existingCategory,
+                                            DccIntAuthFileCategoryClient.IntAuthFileCategory intAuthCategory) {
+        categoryMapper.updateById(DccFileCategoryDO.builder()
+                .id(existingCategory.getId())
+                .name(intAuthCategory.name())
+                .active(intAuthCategory.active())
+                .source(buildIntAuthSource(intAuthCategory.id()))
+                .build());
+    }
+
+    private void createImportedCategory(DccIntAuthFileCategoryClient.IntAuthFileCategory intAuthCategory,
+                                        int sort, String code) {
+        DccFileCategoryDO category = DccFileCategoryDO.builder()
+                .code(code)
+                .name(intAuthCategory.name())
+                .parentId(null)
+                .active(intAuthCategory.active())
+                .sort(sort)
+                .source(buildIntAuthSource(intAuthCategory.id()))
+                .remark("Imported from IntAuth")
+                .description(null)
+                .distributionRequired(Boolean.FALSE)
+                .trainingRequired(Boolean.FALSE)
+                .build();
+        categoryMapper.insert(category);
+    }
+
+    private Long parseIntAuthSourceId(String source) {
+        if (source == null || !source.startsWith(INTAUTH_SOURCE_PREFIX)) {
+            return null;
+        }
+        try {
+            return Long.parseLong(source.substring(INTAUTH_SOURCE_PREFIX.length()));
+        } catch (NumberFormatException ex) {
+            throw exception(INTAUTH_FILE_CATEGORY_SYNC_AMBIGUOUS, source);
+        }
+    }
+
+    private String buildIntAuthSource(Long sourceId) {
+        return INTAUTH_SOURCE_PREFIX + sourceId;
+    }
+
+    private String buildIntAuthCode(Long sourceId) {
+        return INTAUTH_CODE_PREFIX + sourceId;
+    }
+
+    private String normalizeName(String name) {
+        return name == null ? "" : name.trim();
     }
 }
