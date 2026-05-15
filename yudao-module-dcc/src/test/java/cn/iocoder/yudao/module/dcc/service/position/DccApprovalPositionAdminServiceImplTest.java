@@ -37,7 +37,7 @@ class DccApprovalPositionAdminServiceImplTest extends BaseDbUnitTest {
     @Test
     void getPositionList_readsImportedLocalTableWithoutCallingIntAuth() {
         createPosition("INTAUTH-11", "QA", "INTAUTH:11", true);
-        createPosition("DCC_RUNTIME_POSITION", "本地种子岗位", "E2E", true);
+        createPosition("DCC_RUNTIME_POSITION", "Local seed position", "E2E", true);
 
         List<DccApprovalPositionDO> positions = positionAdminService.getPositionList();
 
@@ -122,7 +122,7 @@ class DccApprovalPositionAdminServiceImplTest extends BaseDbUnitTest {
 
     @Test
     void getPositionList_hidesUnmappedLocalSeedPositions() {
-        createPosition("DCC_RUNTIME_POSITION", "本地种子岗位", "E2E", true);
+        createPosition("DCC_RUNTIME_POSITION", "Local seed position", "E2E", true);
         createPosition("INTAUTH-11", "QA", "INTAUTH:11", true);
 
         List<DccApprovalPositionDO> positions = positionAdminService.getPositionList();
@@ -164,5 +164,4 @@ class DccApprovalPositionAdminServiceImplTest extends BaseDbUnitTest {
         positionMapper.insert(position);
         return position;
     }
-
 }

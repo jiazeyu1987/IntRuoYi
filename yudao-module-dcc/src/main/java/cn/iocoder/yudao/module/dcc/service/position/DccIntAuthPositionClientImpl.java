@@ -16,6 +16,8 @@ import java.util.List;
 import java.util.Map;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.INTAUTH_POSITION_CREATE_REQUEST_FAILED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.INTAUTH_POSITION_CREATE_RESPONSE_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.INTAUTH_POSITION_SYNC_REQUEST_FAILED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.INTAUTH_POSITION_SYNC_RESPONSE_INVALID;
 
@@ -55,15 +57,47 @@ public class DccIntAuthPositionClientImpl implements DccIntAuthPositionClient {
         return rawPositions.stream().map(this::normalizePosition).toList();
     }
 
+    @Override
+    public IntAuthPosition createPosition(String name, String changeReason) {
+        properties.validatePositionSyncConfig();
+
+        ResponseEntity<Map<String, Object>> response;
+        try {
+            HttpHeaders headers = new HttpHeaders();
+            headers.setAccept(List.of(MediaType.APPLICATION_JSON));
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            headers.set("X-Internal-Token", properties.getInternalServiceToken().trim());
+            response = restTemplate.exchange(buildUrl(POSITION_PATH), HttpMethod.POST,
+                    new HttpEntity<>(Map.of(
+                            "name", name,
+                            "change_reason", changeReason
+                    ), headers), new ParameterizedTypeReference<>() {
+                    });
+        } catch (RuntimeException ex) {
+            throw exception(INTAUTH_POSITION_CREATE_REQUEST_FAILED, ex.getMessage());
+        }
+
+        Map<String, Object> body = response.getBody();
+        if (body == null) {
+            throw exception(INTAUTH_POSITION_CREATE_RESPONSE_INVALID);
+        }
+        return normalizePosition(body, INTAUTH_POSITION_CREATE_RESPONSE_INVALID);
+    }
+
     private IntAuthPosition normalizePosition(Object source) {
+        return normalizePosition(source, INTAUTH_POSITION_SYNC_RESPONSE_INVALID);
+    }
+
+    private IntAuthPosition normalizePosition(Object source,
+                                              cn.iocoder.yudao.framework.common.exception.ErrorCode errorCode) {
         if (!(source instanceof Map<?, ?> rawMap)) {
-            throw exception(INTAUTH_POSITION_SYNC_RESPONSE_INVALID);
+            throw exception(errorCode);
         }
         Long id = toLong(rawMap.get("id"));
         String name = StrUtil.trimToEmpty(rawMap.get("name") == null ? null : String.valueOf(rawMap.get("name")));
         if (!(rawMap.get("assigned_users") instanceof List<?>)
                 || id == null || id <= 0 || StrUtil.isBlank(name)) {
-            throw exception(INTAUTH_POSITION_SYNC_RESPONSE_INVALID);
+            throw exception(errorCode);
         }
         return new IntAuthPosition(id, name);
     }

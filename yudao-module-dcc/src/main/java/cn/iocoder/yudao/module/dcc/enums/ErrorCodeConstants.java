@@ -47,5 +47,7 @@ public interface ErrorCodeConstants {
     ErrorCode INTAUTH_DIRECTORY_IMPORT_CONFIG_MISSING = new ErrorCode(1_080_000_037, "IntAuth directory import config is missing");
     ErrorCode INTAUTH_DIRECTORY_IMPORT_SOURCE_INVALID = new ErrorCode(1_080_000_038, "IntAuth directory import source is invalid");
     ErrorCode INTAUTH_DIRECTORY_IMPORT_NOT_ALLOWED = new ErrorCode(1_080_000_039, "IntAuth directory import is not allowed after local directories exist");
+    ErrorCode INTAUTH_POSITION_CREATE_REQUEST_FAILED = new ErrorCode(1_080_000_040, "IntAuth position create request failed");
+    ErrorCode INTAUTH_POSITION_CREATE_RESPONSE_INVALID = new ErrorCode(1_080_000_041, "IntAuth position create response is invalid");
 
 }

@@ -62,7 +62,7 @@ class DccIntAuthPositionClientImplTest {
                         {
                           "positions": [
                             { "id": 11, "name": "QA", "in_signoff": true, "in_compiler": false, "in_approver": false, "assigned_users": [] },
-                            { "id": 12, "name": "批准人", "in_signoff": false, "in_compiler": false, "in_approver": true, "assigned_users": [] }
+                            { "id": 12, "name": "Approver", "in_signoff": false, "in_compiler": false, "in_approver": true, "assigned_users": [] }
                           ]
                         }
                         """, MediaType.APPLICATION_JSON));
@@ -73,7 +73,7 @@ class DccIntAuthPositionClientImplTest {
         assertEquals(11L, positions.get(0).id());
         assertEquals("QA", positions.get(0).name());
         assertEquals(12L, positions.get(1).id());
-        assertEquals("批准人", positions.get(1).name());
+        assertEquals("Approver", positions.get(1).name());
         server.verify();
     }
 
@@ -83,5 +83,4 @@ class DccIntAuthPositionClientImplTest {
         properties.setInternalServiceToken("shared-token");
         return properties;
     }
-
 }
