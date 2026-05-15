@@ -8,6 +8,7 @@ import java.util.List;
 
 public interface DccApprovalPositionAdminService {
     List<DccApprovalPositionDO> getPositionList();
+    DccApprovalPositionImportResult importPositionsFromIntAuth();
     List<DccPositionAssignmentDO> getAssignments(Long positionId);
     List<DccPositionAssignmentDO> replaceAssignments(Long positionId, List<DccPositionAssignmentSaveReqVO> reqVOList);
 }
