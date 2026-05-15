@@ -37,6 +37,24 @@ public interface MesMdItemMapper extends BaseMapperX<MesMdItemDO> {
         return selectOne(MesMdItemDO::getCode, code);
     }
 
+    default List<MesMdItemDO> selectListByCodes(Collection<String> codes) {
+        if (codes == null || codes.isEmpty()) {
+            return List.of();
+        }
+        return selectList(new LambdaQueryWrapperX<MesMdItemDO>()
+                .in(MesMdItemDO::getCode, codes)
+                .orderByDesc(MesMdItemDO::getId));
+    }
+
+    default List<MesMdItemDO> selectListByIds(Collection<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+        return selectList(new LambdaQueryWrapperX<MesMdItemDO>()
+                .in(MesMdItemDO::getId, ids)
+                .orderByDesc(MesMdItemDO::getId));
+    }
+
     default MesMdItemDO selectByName(String name) {
         return selectOne(MesMdItemDO::getName, name);
     }

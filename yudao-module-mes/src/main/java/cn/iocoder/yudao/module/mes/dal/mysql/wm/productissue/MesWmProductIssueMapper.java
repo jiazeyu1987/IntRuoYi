@@ -28,4 +28,8 @@ public interface MesWmProductIssueMapper extends BaseMapperX<MesWmProductIssueDO
         return selectOne(MesWmProductIssueDO::getCode, code);
     }
 
+    default Long selectCountByWorkOrderId(Long workOrderId) {
+        return selectCount(MesWmProductIssueDO::getWorkOrderId, workOrderId);
+    }
+
 }

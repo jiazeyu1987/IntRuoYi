@@ -309,6 +309,13 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_WORK_ORDER_NOT_CONFIRMED = new ErrorCode(1_040_502_003, "只有已确认状态的工单才能执行此操作");
     ErrorCode PRO_WORK_ORDER_HAS_CHILDREN = new ErrorCode(1_040_502_004, "存在子工单，无法删除");
     ErrorCode PRO_WORK_ORDER_PRODUCT_MISMATCH = new ErrorCode(1_040_502_005, "当前产品物料与生产工单产品不一致");
+    ErrorCode PRO_WORK_ORDER_ERP_BOM_SYNC_STATUS_INVALID = new ErrorCode(1_040_502_006, "当前工单状态不允许执行 ERP 同步 BOM");
+    ErrorCode PRO_WORK_ORDER_ERP_BOM_SYNC_PRODUCT_CODE_MISSING = new ErrorCode(1_040_502_007, "当前工单产品编码缺失，无法执行 ERP 同步 BOM");
+    ErrorCode PRO_WORK_ORDER_ERP_BOM_SYNC_NOT_FOUND = new ErrorCode(1_040_502_008, "ERP 中未找到产品编码 {} 的已审核 BOM");
+    ErrorCode PRO_WORK_ORDER_ERP_BOM_SYNC_MULTI_VERSION = new ErrorCode(1_040_502_009, "ERP 中产品编码 {} 命中了多个已审核 BOM 版本：{}");
+    ErrorCode PRO_WORK_ORDER_ERP_BOM_SYNC_DOWNSTREAM_EXISTS = new ErrorCode(1_040_502_010, "当前工单已存在领料、外协发料或物料消耗记录，禁止覆盖 BOM");
+    ErrorCode PRO_WORK_ORDER_ERP_BOM_SYNC_ITEM_MISSING = new ErrorCode(1_040_502_011, "ERP BOM 子项物料未映射到本地 MES 物料：{}");
+    ErrorCode PRO_WORK_ORDER_ERP_BOM_SYNC_RECURSIVE_ITEM = new ErrorCode(1_040_502_012, "ERP BOM 子项物料 {} 在本地仍配置了下级 BOM，禁止同步");
     ErrorCode PRO_WORK_ORDER_BOM_NOT_EXISTS = new ErrorCode(1_040_502_100, "生产工单BOM不存在");
 
     // ========== MES 生产管理-生产任务（1-040-503-000） ==========
@@ -345,6 +352,21 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_FEEDBACK_QUANTITY_MUST_POSITIVE = new ErrorCode(1_040_506_010, "报工数量必须大于 0");
     ErrorCode PRO_FEEDBACK_QUALIFIED_UNQUALIFIED_REQUIRED = new ErrorCode(1_040_506_011, "请输入合格品和不良品数量，且合计须大于 0");
     ErrorCode PRO_FEEDBACK_UNCHECK_QUANTITY_EXISTS = new ErrorCode(1_040_506_012, "当前报工单未完成检验（待检数量：{}），无法执行报工");
+    ErrorCode PRO_FEEDBACK_IMPORT_FILE_EMPTY = new ErrorCode(1_040_506_013, "第三方报工导入文件不能为空");
+    ErrorCode PRO_FEEDBACK_IMPORT_FILE_TYPE_INVALID = new ErrorCode(1_040_506_014, "第三方报工导入仅支持 .xlsx 文件");
+    ErrorCode PRO_FEEDBACK_IMPORT_WORKBOOK_EMPTY = new ErrorCode(1_040_506_015, "第三方报工导入文件中没有可导入的非空工作表");
+    ErrorCode PRO_FEEDBACK_IMPORT_HEADERS_INVALID = new ErrorCode(1_040_506_016, "第三方报工导入表头不匹配：{}");
+    ErrorCode PRO_FEEDBACK_IMPORT_REQUIRED_CELL_EMPTY = new ErrorCode(1_040_506_017, "第三方报工导入 {} 第 {} 行字段 [{}] 不能为空");
+    ErrorCode PRO_FEEDBACK_IMPORT_FEEDBACK_TIME_INVALID = new ErrorCode(1_040_506_018, "第三方报工导入 {} 第 {} 行报工日期格式不正确：{}");
+    ErrorCode PRO_FEEDBACK_IMPORT_TASK_NOT_EXISTS = new ErrorCode(1_040_506_019, "第三方报工导入 {} 第 {} 行派工单号不存在：{}");
+    ErrorCode PRO_FEEDBACK_IMPORT_TASK_NOT_UNIQUE = new ErrorCode(1_040_506_020, "第三方报工导入 {} 第 {} 行派工单号匹配到多条任务：{}");
+    ErrorCode PRO_FEEDBACK_IMPORT_WORK_ORDER_MISMATCH = new ErrorCode(1_040_506_021, "第三方报工导入 {} 第 {} 行生产订单号与任务不一致，导入值：{}，任务值：{}");
+    ErrorCode PRO_FEEDBACK_IMPORT_ITEM_MISMATCH = new ErrorCode(1_040_506_022, "第三方报工导入 {} 第 {} 行产品编码与任务不一致，导入值：{}，任务值：{}");
+    ErrorCode PRO_FEEDBACK_IMPORT_PROCESS_MISMATCH = new ErrorCode(1_040_506_023, "第三方报工导入 {} 第 {} 行工序编码与任务不一致，导入值：{}，任务值：{}");
+    ErrorCode PRO_FEEDBACK_IMPORT_FEEDBACK_USER_NOT_EXISTS = new ErrorCode(1_040_506_024, "第三方报工导入 {} 第 {} 行报工人编码不存在：{}");
+    ErrorCode PRO_FEEDBACK_IMPORT_APPROVER_NOT_EXISTS = new ErrorCode(1_040_506_025, "第三方报工导入 {} 第 {} 行工段长不存在：{}");
+    ErrorCode PRO_FEEDBACK_IMPORT_APPROVER_NOT_UNIQUE = new ErrorCode(1_040_506_026, "第三方报工导入 {} 第 {} 行工段长匹配到多名用户：{}");
+    ErrorCode PRO_FEEDBACK_IMPORT_ROW_DUPLICATE = new ErrorCode(1_040_506_027, "第三方报工导入 {} 第 {} 行已导入，不能重复导入同一文件");
 
     // ========== MES 生产管理-生产流转卡（1-040-507-000） ==========
     ErrorCode PRO_CARD_NOT_EXISTS = new ErrorCode(1_040_507_000, "生产流转卡不存在");

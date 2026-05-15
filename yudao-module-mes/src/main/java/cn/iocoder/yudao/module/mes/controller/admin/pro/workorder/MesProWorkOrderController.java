@@ -10,6 +10,7 @@ import cn.iocoder.yudao.framework.common.util.collection.MapUtils;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.excel.core.util.ExcelUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesKingdeeProductionOrderSyncRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesKingdeeWorkOrderBomSyncRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderSaveReqVO;
@@ -25,6 +26,8 @@ import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
 import cn.iocoder.yudao.module.mes.service.md.unitmeasure.MesMdUnitMeasureService;
 import cn.iocoder.yudao.module.mes.service.md.vendor.MesMdVendorService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
+import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeWorkOrderBomSyncResult;
+import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeWorkOrderBomSyncService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeProductionOrderSyncResult;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeProductionOrderSyncService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -62,6 +65,8 @@ public class MesProWorkOrderController {
     private MesMdUnitMeasureService unitMeasureService;
     @Resource
     private MesKingdeeProductionOrderSyncService kingdeeProductionOrderSyncService;
+    @Resource
+    private MesKingdeeWorkOrderBomSyncService kingdeeWorkOrderBomSyncService;
 
     @PostMapping("/create")
     @Operation(summary = "创建生产工单")
@@ -169,6 +174,15 @@ public class MesProWorkOrderController {
     public CommonResult<MesKingdeeProductionOrderSyncRespVO> syncKingdeeWorkOrders() {
         MesKingdeeProductionOrderSyncResult result = kingdeeProductionOrderSyncService.syncWorkOrders();
         return success(BeanUtils.toBean(result, MesKingdeeProductionOrderSyncRespVO.class));
+    }
+
+    @PostMapping("/{id}/sync-erp-bom")
+    @Operation(summary = "同步指定工单的 ERP BOM")
+    @Parameter(name = "id", description = "工单编号", required = true)
+    @PreAuthorize("@ss.hasPermission('mes:pro-work-order:update')")
+    public CommonResult<MesKingdeeWorkOrderBomSyncRespVO> syncErpBom(@PathVariable("id") Long id) {
+        MesKingdeeWorkOrderBomSyncResult result = kingdeeWorkOrderBomSyncService.syncErpBom(id);
+        return success(BeanUtils.toBean(result, MesKingdeeWorkOrderBomSyncRespVO.class));
     }
 
     private List<MesProWorkOrderRespVO> buildWorkOrderRespVOList(List<MesProWorkOrderDO> list) {

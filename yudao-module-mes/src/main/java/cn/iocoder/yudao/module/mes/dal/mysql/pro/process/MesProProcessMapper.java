@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.process.vo.MesProProcess
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import org.apache.ibatis.annotations.Mapper;
 
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -37,6 +38,24 @@ public interface MesProProcessMapper extends BaseMapperX<MesProProcessDO> {
 
     default MesProProcessDO selectByCode(String code) {
         return selectOne(MesProProcessDO::getCode, code);
+    }
+
+    default List<MesProProcessDO> selectListByCodes(Collection<String> codes) {
+        if (codes == null || codes.isEmpty()) {
+            return List.of();
+        }
+        return selectList(new LambdaQueryWrapperX<MesProProcessDO>()
+                .in(MesProProcessDO::getCode, codes)
+                .orderByDesc(MesProProcessDO::getId));
+    }
+
+    default List<MesProProcessDO> selectListByIds(Collection<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+        return selectList(new LambdaQueryWrapperX<MesProProcessDO>()
+                .in(MesProProcessDO::getId, ids)
+                .orderByDesc(MesProProcessDO::getId));
     }
 
     default MesProProcessDO selectByName(String name) {
