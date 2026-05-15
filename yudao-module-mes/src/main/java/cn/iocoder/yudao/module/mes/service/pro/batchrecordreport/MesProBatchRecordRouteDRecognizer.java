@@ -1,10 +1,9 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
 
 import cn.hutool.core.util.StrUtil;
-import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordParseCell;
-import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordParseRow;
-import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordWordParser;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.text.PDFTextStripper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -16,7 +15,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
@@ -28,8 +26,9 @@ public class MesProBatchRecordRouteDRecognizer implements MesProBatchRecordRoute
     public static final String ROUTE_KEY = MesProBatchRecordRecognitionRouteKeys.D;
     public static final int PILOT_TEMPLATE_TARGET = 15;
     private static final long DEFAULT_TIMEOUT_MS = 180_000L;
-    private static final int DOCX_FILE_FORMAT = 16;
     private static final int PDF_EXPORT_FORMAT = 17;
+    private static final int DEFAULT_LINE_WIDTH_PX = 720;
+    private static final int DEFAULT_LINE_HEIGHT_PX = 28;
     private static final List<String> PILOT_TEMPLATE_TITLES = List.of(
             "\u4ea7\u54c1\u4fe1\u606f",
             "\u7c97\u6d17\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55",
@@ -47,28 +46,20 @@ public class MesProBatchRecordRouteDRecognizer implements MesProBatchRecordRoute
             "\u4e2d\u5305\u88c5\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55",
             "\u5927\u5305\u88c5\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55"
     );
-    private static final String PDF_REFLOW_SCRIPT = String.join("\n",
+    private static final String PDF_EXPORT_SCRIPT = String.join("\n",
             "import sys",
             "import win32com.client",
             "source = sys.argv[1]",
             "pdf_target = sys.argv[2]",
-            "docx_target = sys.argv[3]",
             "word = None",
             "source_doc = None",
-            "pdf_doc = None",
             "try:",
             "    word = win32com.client.DispatchEx('Word.Application')",
             "    word.Visible = False",
             "    word.DisplayAlerts = 0",
-            "    source_doc = word.Documents.Open(source, ReadOnly=True)",
+            "    source_doc = word.Documents.Open(source, ReadOnly=True, AddToRecentFiles=False)",
             "    source_doc.ExportAsFixedFormat(pdf_target, " + PDF_EXPORT_FORMAT + ")",
-            "    source_doc.Close(False)",
-            "    source_doc = None",
-            "    pdf_doc = word.Documents.Open(pdf_target, ReadOnly=True, ConfirmConversions=False)",
-            "    pdf_doc.SaveAs2(docx_target, FileFormat=" + DOCX_FILE_FORMAT + ")",
             "finally:",
-            "    if pdf_doc is not None:",
-            "        pdf_doc.Close(False)",
             "    if source_doc is not None:",
             "        source_doc.Close(False)",
             "    if word is not None:",
@@ -81,17 +72,7 @@ public class MesProBatchRecordRouteDRecognizer implements MesProBatchRecordRoute
     private String pythonWorkingDirectory;
     @Value("${yudao.mes.batch-record-report.route-d.timeout-ms:" + DEFAULT_TIMEOUT_MS + "}")
     private long timeoutMs;
-    private String pythonScript = PDF_REFLOW_SCRIPT;
-
-    private final MesProBatchRecordWordParser wordParser;
-
-    public MesProBatchRecordRouteDRecognizer() {
-        this(new MesProBatchRecordWordParser());
-    }
-
-    MesProBatchRecordRouteDRecognizer(MesProBatchRecordWordParser wordParser) {
-        this.wordParser = wordParser;
-    }
+    private String pythonScript = PDF_EXPORT_SCRIPT;
 
     @Override
     public String routeKey() {
@@ -109,23 +90,13 @@ public class MesProBatchRecordRouteDRecognizer implements MesProBatchRecordRoute
         Path tempDir = null;
         try {
             tempDir = Files.createTempDirectory("mes-batch-record-route-d-");
-            Path sourcePath = tempDir.resolve(fileName);
-            Path pdfPath = tempDir.resolve(stripExtension(fileName) + ".route-d.pdf");
-            Path reflowDocxPath = tempDir.resolve(stripExtension(fileName) + ".route-d.docx");
+            Path sourcePath = tempDir.resolve("source.doc");
+            Path pdfPath = tempDir.resolve("source.route-d.pdf");
             Files.write(sourcePath, content);
 
-            runPdfReflowConversion(sourcePath, pdfPath, reflowDocxPath);
+            runPdfExport(sourcePath, pdfPath);
             ensureNonEmptyFile(pdfPath, "route_d_pdf_missing");
-            ensureNonEmptyFile(reflowDocxPath, "route_d_reflow_docx_missing");
-
-            byte[] reflowDocxBytes = Files.readAllBytes(reflowDocxPath);
-            List<MesProBatchRecordWordParser.ParsedTable> pdfTables =
-                    wordParser.parse(reflowDocxPath.getFileName().toString(), reflowDocxBytes);
-            if (pdfTables.isEmpty()) {
-                throw new IOException("route_d_pdf_reflow_contains_no_tables");
-            }
-
-            List<MesProBatchRecordParsedTable> parsedTables = normalizePdfReflowTables(pdfTables);
+            List<MesProBatchRecordParsedTable> parsedTables = parsePdfTextLines(extractPdfLines(pdfPath));
             if (parsedTables.size() != PILOT_TEMPLATE_TITLES.size()) {
                 throw new IOException("route_d_expected_15_templates_actual_" + parsedTables.size());
             }
@@ -151,14 +122,13 @@ public class MesProBatchRecordRouteDRecognizer implements MesProBatchRecordRoute
         }
     }
 
-    private void runPdfReflowConversion(Path sourcePath, Path pdfPath, Path reflowDocxPath) throws IOException {
+    private void runPdfExport(Path sourcePath, Path pdfPath) throws IOException {
         List<String> command = List.of(
                 resolvePythonCommand(),
                 "-c",
                 pythonScript,
                 sourcePath.toString(),
-                pdfPath.toString(),
-                reflowDocxPath.toString()
+                pdfPath.toString()
         );
         ProcessBuilder processBuilder = new ProcessBuilder(command);
         processBuilder.redirectErrorStream(true);
@@ -182,38 +152,55 @@ public class MesProBatchRecordRouteDRecognizer implements MesProBatchRecordRoute
         String stdout = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
         if (!finished) {
             process.destroyForcibly();
-            throw new IOException("route_d_pdf_reflow_converter_timed_out");
+            throw new IOException("route_d_pdf_export_converter_timed_out");
         }
         if (process.exitValue() != 0) {
-            throw new IOException("route_d_pdf_reflow_converter_failed:" + trimForError(stdout));
+            throw new IOException("route_d_pdf_export_converter_failed:" + trimForError(stdout));
         }
     }
 
-    private List<MesProBatchRecordParsedTable> normalizePdfReflowTables(List<MesProBatchRecordWordParser.ParsedTable> pdfTables) {
-        List<MesProBatchRecordParsedTable> templates = new ArrayList<>();
-        for (MesProBatchRecordWordParser.ParsedTable pdfTable : pdfTables) {
-            MesProBatchRecordParsedTable mapped = mapPdfTable(pdfTable);
-            templates.addAll(splitTemplates(mapped));
-        }
-        return templates;
-    }
-
-    private MesProBatchRecordParsedTable mapPdfTable(MesProBatchRecordWordParser.ParsedTable source) {
-        List<List<MesProBatchRecordParsedCell>> rows = new ArrayList<>();
-        for (MesProBatchRecordParseRow sourceRow : source.getRows()) {
-            List<MesProBatchRecordParsedCell> cells = new ArrayList<>();
-            if (sourceRow.getCells() != null) {
-                for (MesProBatchRecordParseCell sourceCell : sourceRow.getCells()) {
-                    cells.add(MesProBatchRecordParsedCell.builder()
-                            .text(normalizeText(sourceCell.getText()))
-                            .rowSpan(Math.max(1, valueOrDefault(sourceCell.getRowSpan(), 1)))
-                            .colSpan(Math.max(1, valueOrDefault(sourceCell.getColSpan(), 1)))
-                            .build());
+    protected List<String> extractPdfLines(Path pdfPath) throws IOException {
+        try (PDDocument document = PDDocument.load(Files.readAllBytes(pdfPath))) {
+            PDFTextStripper stripper = new PDFTextStripper();
+            stripper.setSortByPosition(true);
+            stripper.setLineSeparator("\n");
+            String text = stripper.getText(document);
+            List<String> lines = new ArrayList<>();
+            for (String rawLine : text.split("\\R")) {
+                String normalized = normalizeText(rawLine);
+                if (StrUtil.isNotBlank(normalized)) {
+                    lines.add(normalized);
                 }
             }
-            rows.add(cells);
+            if (lines.isEmpty()) {
+                throw new IOException("route_d_pdf_contains_no_lines");
+            }
+            return lines;
         }
-        return buildParsedTable(resolveTemplateTitle(source.getTitle()), rows);
+    }
+
+    private List<MesProBatchRecordParsedTable> parsePdfTextLines(List<String> pdfLines) throws IOException {
+        if (pdfLines == null || pdfLines.isEmpty()) {
+            throw new IOException("route_d_pdf_contains_no_lines");
+        }
+        List<List<MesProBatchRecordParsedCell>> rows = new ArrayList<>();
+        for (String line : pdfLines) {
+            rows.add(List.of(MesProBatchRecordParsedCell.builder()
+                    .text(line)
+                    .rowSpan(1)
+                    .colSpan(1)
+                    .widthPx(DEFAULT_LINE_WIDTH_PX)
+                    .heightPx(DEFAULT_LINE_HEIGHT_PX)
+                    .horizontalAlign("left")
+                    .verticalAlign("middle")
+                    .build()));
+        }
+        MesProBatchRecordParsedTable flatPdfTable = buildParsedTable(resolveTemplateTitle(pdfLines.get(0)), rows);
+        List<MesProBatchRecordParsedTable> templates = splitTemplates(flatPdfTable);
+        if (templates.isEmpty()) {
+            throw new IOException("route_d_pdf_contains_no_templates");
+        }
+        return templates;
     }
 
     private List<MesProBatchRecordParsedTable> splitTemplates(MesProBatchRecordParsedTable parsedTable) {
@@ -303,11 +290,6 @@ public class MesProBatchRecordRouteDRecognizer implements MesProBatchRecordRoute
         return StrUtil.blankToDefault(pythonCommand, "python");
     }
 
-    private String stripExtension(String fileName) {
-        int lastDotIndex = fileName.lastIndexOf('.');
-        return lastDotIndex >= 0 ? fileName.substring(0, lastDotIndex) : fileName;
-    }
-
     private String normalizeFileName(String originalFileName) {
         if (StrUtil.isBlank(originalFileName)) {
             return "";
@@ -329,12 +311,8 @@ public class MesProBatchRecordRouteDRecognizer implements MesProBatchRecordRoute
                 .trim();
     }
 
-    private int valueOrDefault(Integer value, int defaultValue) {
-        return value == null ? defaultValue : value;
-    }
-
     private String trimForError(String output) {
-        String normalized = normalizeText(Objects.toString(output, ""));
+        String normalized = normalizeText(output);
         return normalized.length() > 240 ? normalized.substring(0, 240) : normalized;
     }
 
