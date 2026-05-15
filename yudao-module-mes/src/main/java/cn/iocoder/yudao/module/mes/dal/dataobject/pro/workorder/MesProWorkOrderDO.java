@@ -131,6 +131,10 @@ public class MesProWorkOrderDO extends BaseDO {
      */
     private Integer status;
     /**
+     * 是否临时冻结
+     */
+    private Boolean temporaryFrozen;
+    /**
      * 备注
      */
     private String remark;

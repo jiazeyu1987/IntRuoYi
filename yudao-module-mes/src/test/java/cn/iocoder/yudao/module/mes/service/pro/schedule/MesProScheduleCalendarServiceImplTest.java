@@ -106,6 +106,7 @@ class MesProScheduleCalendarServiceImplTest {
         assertFalse(rules.getSkipStatutoryHolidays());
         assertEquals("DOUBLE", rules.getWeekendRestMode());
         assertTrue(rules.getDateShiftModeByDate().isEmpty());
+        assertFalse(rules.getTemporaryFreezeEnabled());
         assertNotNull(rules.getSimulationCurrentDate());
         verify(ruleMapper).insert(any(MesProScheduleCalendarRuleDO.class));
         verify(simulationMapper).insert(any(MesProScheduleCalendarSimulationDO.class));
@@ -116,6 +117,7 @@ class MesProScheduleCalendarServiceImplTest {
         MesProScheduleCalendarRuleDO rule = MesProScheduleCalendarRuleDO.builder()
                 .id(10L)
                 .skipStatutoryHolidays(Boolean.FALSE)
+                .temporaryFreezeEnabled(Boolean.TRUE)
                 .weekendRestMode("DOUBLE")
                 .dateShiftModeByDateJson("{}")
                 .build();
@@ -134,11 +136,13 @@ class MesProScheduleCalendarServiceImplTest {
         var resp = service.saveRules(reqVO);
 
         assertTrue(resp.getSkipStatutoryHolidays());
+        assertTrue(resp.getTemporaryFreezeEnabled());
         assertEquals("SINGLE", resp.getWeekendRestMode());
         assertEquals("NIGHT", resp.getDateShiftModeByDate().get("2026-05-20"));
         ArgumentCaptor<MesProScheduleCalendarRuleDO> captor = ArgumentCaptor.forClass(MesProScheduleCalendarRuleDO.class);
         verify(ruleMapper).updateById(captor.capture());
         assertTrue(captor.getValue().getDateShiftModeByDateJson().contains("2026-05-20"));
+        assertTrue(captor.getValue().getTemporaryFreezeEnabled());
     }
 
     @Test
@@ -146,6 +150,7 @@ class MesProScheduleCalendarServiceImplTest {
         MesProScheduleCalendarRuleDO rule = MesProScheduleCalendarRuleDO.builder()
                 .id(10L)
                 .skipStatutoryHolidays(Boolean.FALSE)
+                .temporaryFreezeEnabled(Boolean.FALSE)
                 .weekendRestMode("DOUBLE")
                 .dateShiftModeByDateJson("{}")
                 .build();
@@ -170,6 +175,7 @@ class MesProScheduleCalendarServiceImplTest {
         MesProScheduleCalendarRuleDO rule = MesProScheduleCalendarRuleDO.builder()
                 .id(10L)
                 .skipStatutoryHolidays(Boolean.FALSE)
+                .temporaryFreezeEnabled(Boolean.FALSE)
                 .weekendRestMode("DOUBLE")
                 .dateShiftModeByDateJson("{}")
                 .build();
@@ -396,6 +402,7 @@ class MesProScheduleCalendarServiceImplTest {
         MesProScheduleCalendarRuleDO rule = MesProScheduleCalendarRuleDO.builder()
                 .id(10L)
                 .skipStatutoryHolidays(Boolean.FALSE)
+                .temporaryFreezeEnabled(Boolean.FALSE)
                 .weekendRestMode("DOUBLE")
                 .dateShiftModeByDateJson("{}")
                 .build();

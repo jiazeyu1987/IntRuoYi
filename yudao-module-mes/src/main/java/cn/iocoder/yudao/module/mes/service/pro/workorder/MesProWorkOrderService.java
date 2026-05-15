@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.mes.service.pro.workorder;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderSaveReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderTemporaryFreezeStatusRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import jakarta.validation.Valid;
 
@@ -136,5 +137,20 @@ public interface MesProWorkOrderService {
      * @return 数量
      */
     Long getWorkOrderCountByVendorId(Long vendorId);
+
+    /**
+     * 获得临时冻结状态
+     *
+     * @return 临时冻结状态
+     */
+    MesProWorkOrderTemporaryFreezeStatusRespVO getTemporaryFreezeStatus();
+
+    /**
+     * 更新临时冻结状态
+     *
+     * @param enabled 是否启用
+     * @return 更新后的临时冻结状态
+     */
+    MesProWorkOrderTemporaryFreezeStatusRespVO updateTemporaryFreeze(Boolean enabled);
 
 }

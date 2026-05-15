@@ -71,6 +71,7 @@ CREATE TABLE IF NOT EXISTS `mes_pro_work_order` (
   `finish_date` datetime DEFAULT NULL,
   `cancel_date` datetime DEFAULT NULL,
   `status` tinyint DEFAULT NULL,
+  `temporary_frozen` bit(1) NOT NULL DEFAULT b'0',
   `remark` varchar(500) DEFAULT NULL,
   `creator` varchar(64) DEFAULT '',
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -85,6 +86,55 @@ CREATE TABLE IF NOT EXISTS `mes_pro_work_order` (
   KEY `idx_mes_pro_work_order_product_id` (`product_id`),
   KEY `idx_mes_pro_work_order_parent_id` (`parent_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='MesProWorkOrderDO';
+
+CREATE TABLE IF NOT EXISTS `mes_pro_schedule_calendar_rule` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `skip_statutory_holidays` bit(1) NOT NULL DEFAULT b'0',
+  `weekend_rest_mode` varchar(16) NOT NULL,
+  `date_shift_mode_by_date_json` text DEFAULT NULL,
+  `temporary_freeze_enabled` bit(1) NOT NULL DEFAULT b'0',
+  `remark` varchar(500) DEFAULT NULL,
+  `creator` varchar(64) DEFAULT '',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updater` varchar(64) DEFAULT '',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `deleted` bit(1) NOT NULL DEFAULT b'0',
+  `tenant_id` bigint NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_mes_pro_schedule_calendar_rule_tenant_id` (`tenant_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='MES schedule calendar rule';
+
+SET @mes_pro_work_order_has_temporary_frozen := (
+  SELECT COUNT(*)
+  FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'mes_pro_work_order'
+    AND COLUMN_NAME = 'temporary_frozen'
+);
+SET @mes_pro_work_order_temporary_frozen_sql := IF(
+  @mes_pro_work_order_has_temporary_frozen = 0,
+  'ALTER TABLE `mes_pro_work_order` ADD COLUMN `temporary_frozen` bit(1) NOT NULL DEFAULT b''0'' AFTER `status`',
+  'SELECT 1'
+);
+PREPARE mes_pro_work_order_temporary_frozen_stmt FROM @mes_pro_work_order_temporary_frozen_sql;
+EXECUTE mes_pro_work_order_temporary_frozen_stmt;
+DEALLOCATE PREPARE mes_pro_work_order_temporary_frozen_stmt;
+
+SET @mes_pro_schedule_calendar_rule_has_temporary_freeze_enabled := (
+  SELECT COUNT(*)
+  FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'mes_pro_schedule_calendar_rule'
+    AND COLUMN_NAME = 'temporary_freeze_enabled'
+);
+SET @mes_pro_schedule_calendar_rule_temporary_freeze_enabled_sql := IF(
+  @mes_pro_schedule_calendar_rule_has_temporary_freeze_enabled = 0,
+  'ALTER TABLE `mes_pro_schedule_calendar_rule` ADD COLUMN `temporary_freeze_enabled` bit(1) NOT NULL DEFAULT b''0'' AFTER `date_shift_mode_by_date_json`',
+  'SELECT 1'
+);
+PREPARE mes_pro_schedule_calendar_rule_temporary_freeze_enabled_stmt FROM @mes_pro_schedule_calendar_rule_temporary_freeze_enabled_sql;
+EXECUTE mes_pro_schedule_calendar_rule_temporary_freeze_enabled_stmt;
+DEALLOCATE PREPARE mes_pro_schedule_calendar_rule_temporary_freeze_enabled_stmt;
 
 CREATE TABLE IF NOT EXISTS `mes_pro_feedback` (
   `id` bigint NOT NULL AUTO_INCREMENT,

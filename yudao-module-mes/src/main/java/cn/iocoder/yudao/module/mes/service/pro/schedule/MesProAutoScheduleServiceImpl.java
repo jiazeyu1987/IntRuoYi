@@ -142,6 +142,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public MesProAutoScheduleApplyRespVO apply(MesProAutoSchedulePreviewReqVO reqVO) {
+        validateNoFrozenWorkOrders(reqVO.getWorkOrderIds());
         validateApplyCalendarContextTokenProvided(reqVO);
         workOrderMapper.selectListByIdsForUpdate(reqVO.getWorkOrderIds());
         ScheduleComputation computation = computeSchedule(reqVO);
@@ -278,6 +279,16 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 .toList();
     }
 
+    private void validateNoFrozenWorkOrders(Collection<Long> workOrderIds) {
+        if (CollUtil.isEmpty(workOrderIds)) {
+            return;
+        }
+        List<MesProWorkOrderDO> workOrders = workOrderService.getWorkOrderList(workOrderIds);
+        if (workOrders.stream().anyMatch(workOrder -> Boolean.TRUE.equals(workOrder.getTemporaryFrozen()))) {
+            throw exception(PRO_AUTO_SCHEDULE_FROZEN_WORK_ORDER);
+        }
+    }
+
     private ScheduleComputation computeSchedule(MesProAutoSchedulePreviewReqVO reqVO) {
         if (CollUtil.isEmpty(reqVO.getWorkOrderIds())) {
             throw exception(PRO_AUTO_SCHEDULE_SCOPE_EMPTY);
@@ -291,6 +302,9 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         computation.workOrders = workOrderService.getWorkOrderList(reqVO.getWorkOrderIds());
         if (CollUtil.isEmpty(computation.workOrders)) {
             throw exception(PRO_AUTO_SCHEDULE_SCOPE_EMPTY);
+        }
+        if (computation.workOrders.stream().anyMatch(workOrder -> Boolean.TRUE.equals(workOrder.getTemporaryFrozen()))) {
+            throw exception(PRO_AUTO_SCHEDULE_FROZEN_WORK_ORDER);
         }
         computation.workOrderMap = computation.workOrders.stream()
                 .collect(Collectors.toMap(MesProWorkOrderDO::getId, workOrder -> workOrder));

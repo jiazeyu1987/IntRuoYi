@@ -1096,6 +1096,7 @@ CREATE TABLE IF NOT EXISTS "mes_pro_work_order" (
     "finish_date" timestamp DEFAULT NULL,
     "cancel_date" timestamp DEFAULT NULL,
     "status" int DEFAULT NULL,
+    "temporary_frozen" boolean NOT NULL DEFAULT FALSE,
     "remark" varchar(500) DEFAULT NULL,
     "creator" varchar(64) DEFAULT '',
     "create_time" timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,

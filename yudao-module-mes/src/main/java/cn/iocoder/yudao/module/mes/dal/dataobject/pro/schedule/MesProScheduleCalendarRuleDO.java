@@ -25,6 +25,8 @@ public class MesProScheduleCalendarRuleDO extends TenantBaseDO {
 
     private String dateShiftModeByDateJson;
 
+    private Boolean temporaryFreezeEnabled;
+
     private String remark;
 
 }
