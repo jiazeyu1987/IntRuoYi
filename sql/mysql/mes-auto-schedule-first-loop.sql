@@ -154,6 +154,7 @@ CREATE TABLE IF NOT EXISTS `mes_pro_schedule_calendar_rule` (
     `skip_statutory_holidays` bit(1) NOT NULL DEFAULT b'0' COMMENT 'skip statutory holidays',
     `weekend_rest_mode` varchar(16) NOT NULL COMMENT 'DOUBLE/SINGLE/NONE',
     `date_shift_mode_by_date_json` text NULL COMMENT 'per-date shift mode json',
+    `temporary_freeze_enabled` bit(1) NOT NULL DEFAULT b'0' COMMENT 'temporary freeze enabled',
     `remark` varchar(500) DEFAULT NULL COMMENT 'remark',
     `creator` varchar(64) DEFAULT '' COMMENT 'creator',
     `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'create time',

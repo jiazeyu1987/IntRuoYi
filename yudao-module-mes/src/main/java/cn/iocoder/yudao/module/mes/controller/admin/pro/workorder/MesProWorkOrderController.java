@@ -13,6 +13,8 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesKingdeeP
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderSaveReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderTemporaryFreezeReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderTemporaryFreezeStatusRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.client.MesMdClientDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.unitmeasure.MesMdUnitMeasureDO;
@@ -103,6 +105,21 @@ public class MesProWorkOrderController {
     public CommonResult<PageResult<MesProWorkOrderRespVO>> getWorkOrderPage(@Valid MesProWorkOrderPageReqVO pageReqVO) {
         PageResult<MesProWorkOrderDO> pageResult = workOrderService.getWorkOrderPage(pageReqVO);
         return success(new PageResult<>(buildWorkOrderRespVOList(pageResult.getList()), pageResult.getTotal()));
+    }
+
+    @GetMapping("/temporary-freeze-status")
+    @Operation(summary = "获得生产工单临时冻结状态")
+    @PreAuthorize("@ss.hasPermission('mes:pro-work-order:query')")
+    public CommonResult<MesProWorkOrderTemporaryFreezeStatusRespVO> getTemporaryFreezeStatus() {
+        return success(workOrderService.getTemporaryFreezeStatus());
+    }
+
+    @PutMapping("/temporary-freeze")
+    @Operation(summary = "更新生产工单临时冻结状态")
+    @PreAuthorize("@ss.hasPermission('mes:pro-work-order:update')")
+    public CommonResult<MesProWorkOrderTemporaryFreezeStatusRespVO> updateTemporaryFreeze(
+            @Valid @RequestBody MesProWorkOrderTemporaryFreezeReqVO reqVO) {
+        return success(workOrderService.updateTemporaryFreeze(reqVO.getEnabled()));
     }
 
     @GetMapping("/export-excel")

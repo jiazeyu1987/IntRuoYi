@@ -2,13 +2,28 @@ package cn.iocoder.yudao.module.mes.service.pro.workorder;
 
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ObjUtil;
+import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderSaveReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderTemporaryFreezeStatusRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemBatchConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleCalendarRuleDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendarRuleMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleIssueMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProTaskDependencyMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProTaskScheduleExtMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProTaskStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.wm.BarcodeBizTypeEnum;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemBatchConfigService;
@@ -22,9 +37,13 @@ import org.springframework.validation.annotation.Validated;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.*;
@@ -51,6 +70,20 @@ public class MesProWorkOrderServiceImpl implements MesProWorkOrderService {
     private MesWmBarcodeService barcodeService;
     @Resource
     private MesProTaskService taskService;
+    @Resource
+    private MesProRouteMapper routeMapper;
+    @Resource
+    private MesProRouteProductMapper routeProductMapper;
+    @Resource
+    private MesProTaskMapper taskMapper;
+    @Resource
+    private MesProTaskScheduleExtMapper taskScheduleExtMapper;
+    @Resource
+    private MesProTaskDependencyMapper taskDependencyMapper;
+    @Resource
+    private MesProScheduleIssueMapper scheduleIssueMapper;
+    @Resource
+    private MesProScheduleCalendarRuleMapper scheduleCalendarRuleMapper;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -65,6 +98,7 @@ public class MesProWorkOrderServiceImpl implements MesProWorkOrderService {
         // 2.2 插入工单
         MesProWorkOrderDO workOrder = BeanUtils.toBean(createReqVO, MesProWorkOrderDO.class);
         workOrder.setStatus(MesProWorkOrderStatusEnum.PREPARE.getStatus());
+        workOrder.setTemporaryFrozen(Boolean.FALSE);
         workOrderMapper.insert(workOrder);
 
         // 3. 自动生成 BOM：根据产品 BOM 生成工单 BOM
@@ -248,6 +282,117 @@ public class MesProWorkOrderServiceImpl implements MesProWorkOrderService {
     @Override
     public Long getWorkOrderCountByVendorId(Long vendorId) {
         return workOrderMapper.selectCountByVendorId(vendorId);
+    }
+
+    @Override
+    public MesProWorkOrderTemporaryFreezeStatusRespVO getTemporaryFreezeStatus() {
+        MesProScheduleCalendarRuleDO rule = getOrCreateScheduleCalendarRule();
+        List<MesProWorkOrderDO> workOrders = workOrderMapper.selectList();
+        return buildTemporaryFreezeStatus(rule.getTemporaryFreezeEnabled(), workOrders, 0);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public MesProWorkOrderTemporaryFreezeStatusRespVO updateTemporaryFreeze(Boolean enabled) {
+        MesProScheduleCalendarRuleDO rule = getOrCreateScheduleCalendarRule();
+        int clearedTaskCount = 0;
+        if (Boolean.TRUE.equals(enabled)) {
+            clearedTaskCount = enableTemporaryFreeze();
+        } else {
+            workOrderMapper.updateTemporaryFrozenAll(Boolean.FALSE);
+        }
+        rule.setTemporaryFreezeEnabled(enabled);
+        scheduleCalendarRuleMapper.updateById(rule);
+        List<MesProWorkOrderDO> refreshedWorkOrders = workOrderMapper.selectList();
+        return buildTemporaryFreezeStatus(enabled, refreshedWorkOrders, clearedTaskCount);
+    }
+
+    private int enableTemporaryFreeze() {
+        List<MesProWorkOrderDO> workOrders = workOrderMapper.selectList();
+        Set<Long> whitelistProductIds = getEnabledRouteProductIds();
+        List<Long> freezeIds = new ArrayList<>();
+        List<Long> unfreezeIds = new ArrayList<>();
+        for (MesProWorkOrderDO workOrder : workOrders) {
+            boolean shouldFreeze = !whitelistProductIds.contains(workOrder.getProductId());
+            if (shouldFreeze) {
+                freezeIds.add(workOrder.getId());
+            } else if (Boolean.TRUE.equals(workOrder.getTemporaryFrozen())) {
+                unfreezeIds.add(workOrder.getId());
+            }
+        }
+        if (CollUtil.isNotEmpty(unfreezeIds)) {
+            workOrderMapper.updateTemporaryFrozenByIds(unfreezeIds, Boolean.FALSE);
+        }
+        if (CollUtil.isNotEmpty(freezeIds)) {
+            workOrderMapper.updateTemporaryFrozenByIds(freezeIds, Boolean.TRUE);
+            return clearOpenScheduleForWorkOrders(freezeIds);
+        }
+        return 0;
+    }
+
+    private Set<Long> getEnabledRouteProductIds() {
+        List<MesProRouteDO> enabledRoutes = routeMapper.selectListByStatus(CommonStatusEnum.ENABLE.getStatus());
+        if (CollUtil.isEmpty(enabledRoutes)) {
+            return Collections.emptySet();
+        }
+        List<MesProRouteProductDO> routeProducts = routeProductMapper.selectListByRouteIds(
+                enabledRoutes.stream().map(MesProRouteDO::getId).toList());
+        return routeProducts.stream()
+                .map(MesProRouteProductDO::getItemId)
+                .filter(ObjUtil::isNotNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+    }
+
+    private int clearOpenScheduleForWorkOrders(Collection<Long> workOrderIds) {
+        List<MesProTaskDO> tasks = taskMapper.selectListByWorkOrderIds(workOrderIds);
+        List<Long> openTaskIds = tasks.stream()
+                .filter(task -> !MesProTaskStatusEnum.isEndStatus(task.getStatus()))
+                .map(MesProTaskDO::getId)
+                .toList();
+        if (CollUtil.isNotEmpty(openTaskIds)) {
+            taskDependencyMapper.deleteByTaskIds(openTaskIds);
+            taskScheduleExtMapper.deleteByTaskIds(openTaskIds);
+            scheduleIssueMapper.deleteByTaskIds(openTaskIds);
+            for (Long taskId : openTaskIds) {
+                taskMapper.deleteById(taskId);
+            }
+        }
+        scheduleIssueMapper.deleteByWorkOrderIds(workOrderIds);
+        for (Long workOrderId : workOrderIds) {
+            workOrderMapper.updateQuantityScheduled(workOrderId, BigDecimal.ZERO);
+        }
+        return openTaskIds.size();
+    }
+
+    private MesProWorkOrderTemporaryFreezeStatusRespVO buildTemporaryFreezeStatus(Boolean enabled,
+                                                                                  List<MesProWorkOrderDO> workOrders,
+                                                                                  int clearedTaskCount) {
+        int frozenCount = (int) workOrders.stream().filter(workOrder -> Boolean.TRUE.equals(workOrder.getTemporaryFrozen())).count();
+        MesProWorkOrderTemporaryFreezeStatusRespVO response = new MesProWorkOrderTemporaryFreezeStatusRespVO();
+        response.setEnabled(Boolean.TRUE.equals(enabled));
+        response.setTotalWorkOrderCount(workOrders.size());
+        response.setFrozenWorkOrderCount(frozenCount);
+        response.setUnfrozenWorkOrderCount(workOrders.size() - frozenCount);
+        response.setClearedTaskCount(clearedTaskCount);
+        return response;
+    }
+
+    private MesProScheduleCalendarRuleDO getOrCreateScheduleCalendarRule() {
+        Long tenantId = TenantContextHolder.getRequiredTenantId();
+        MesProScheduleCalendarRuleDO rule = scheduleCalendarRuleMapper.selectByTenantId(tenantId);
+        if (rule != null) {
+            return rule;
+        }
+        MesProScheduleCalendarRuleDO create = MesProScheduleCalendarRuleDO.builder()
+                .skipStatutoryHolidays(Boolean.FALSE)
+                .weekendRestMode("DOUBLE")
+                .dateShiftModeByDateJson("{}")
+                .temporaryFreezeEnabled(Boolean.FALSE)
+                .remark("INIT")
+                .build();
+        create.setTenantId(tenantId);
+        scheduleCalendarRuleMapper.insert(create);
+        return create;
     }
 
 }

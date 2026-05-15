@@ -38,6 +38,9 @@ public class MesProWorkOrderPageReqVO extends PageParam {
     @Schema(description = "工单状态", example = "1")
     private Integer status;
 
+    @Schema(description = "是否临时冻结", example = "false")
+    private Boolean temporaryFrozen;
+
     @Schema(description = "需求日期")
     @DateTimeFormat(pattern = FORMAT_YEAR_MONTH_DAY_HOUR_MINUTE_SECOND)
     private LocalDateTime[] requestDate;

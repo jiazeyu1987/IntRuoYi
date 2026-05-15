@@ -5235,6 +5235,7 @@ CREATE TABLE `mes_pro_schedule_calendar_rule`  (
   `skip_statutory_holidays` bit(1) NOT NULL DEFAULT b'0' COMMENT 'skip statutory holidays',
   `weekend_rest_mode` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT 'DOUBLE/SINGLE/NONE',
   `date_shift_mode_by_date_json` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL COMMENT 'per-date shift mode json',
+  `temporary_freeze_enabled` bit(1) NOT NULL DEFAULT b'0' COMMENT 'temporary freeze enabled',
   `remark` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT 'remark',
   `creator` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '' COMMENT 'creator',
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'create time',

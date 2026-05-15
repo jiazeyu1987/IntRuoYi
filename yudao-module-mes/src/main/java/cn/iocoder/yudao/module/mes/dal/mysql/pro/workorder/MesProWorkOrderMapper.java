@@ -30,6 +30,7 @@ public interface MesProWorkOrderMapper extends BaseMapperX<MesProWorkOrderDO> {
                 .eqIfPresent(MesProWorkOrderDO::getProductId, reqVO.getProductId())
                 .eqIfPresent(MesProWorkOrderDO::getClientId, reqVO.getClientId())
                 .eqIfPresent(MesProWorkOrderDO::getStatus, reqVO.getStatus())
+                .eqIfPresent(MesProWorkOrderDO::getTemporaryFrozen, reqVO.getTemporaryFrozen())
                 .betweenIfPresent(MesProWorkOrderDO::getRequestDate, reqVO.getRequestDate())
                 .orderByDesc(MesProWorkOrderDO::getId));
     }
@@ -61,6 +62,20 @@ public interface MesProWorkOrderMapper extends BaseMapperX<MesProWorkOrderDO> {
 
     default Long selectCountByVendorId(Long vendorId) {
         return selectCount(MesProWorkOrderDO::getVendorId, vendorId);
+    }
+
+    default void updateTemporaryFrozenByIds(Collection<Long> ids, Boolean temporaryFrozen) {
+        if (ids == null || ids.isEmpty()) {
+            return;
+        }
+        update(null, new LambdaUpdateWrapper<MesProWorkOrderDO>()
+                .in(MesProWorkOrderDO::getId, ids)
+                .set(MesProWorkOrderDO::getTemporaryFrozen, temporaryFrozen));
+    }
+
+    default void updateTemporaryFrozenAll(Boolean temporaryFrozen) {
+        update(null, new LambdaUpdateWrapper<MesProWorkOrderDO>()
+                .set(MesProWorkOrderDO::getTemporaryFrozen, temporaryFrozen));
     }
 
 }

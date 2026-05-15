@@ -126,6 +126,9 @@ public class MesProWorkOrderRespVO {
     @DictFormat(DictTypeConstants.MES_PRO_WORK_ORDER_STATUS)
     private Integer status;
 
+    @Schema(description = "是否临时冻结", example = "false")
+    private Boolean temporaryFrozen;
+
     @Schema(description = "备注", example = "备注")
     @ExcelProperty("备注")
     private String remark;

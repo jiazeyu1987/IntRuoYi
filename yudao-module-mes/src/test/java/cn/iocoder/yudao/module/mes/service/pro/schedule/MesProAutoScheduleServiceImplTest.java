@@ -5,6 +5,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoSc
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoScheduleReplanPreviewRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoScheduleReplanReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.calendar.MesProScheduleCalendarRulesRespVO;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.mes.dal.dataobject.cal.plan.MesCalPlanDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.cal.plan.MesCalPlanShiftDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
@@ -49,6 +50,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.*;
 
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_AUTO_SCHEDULE_FROZEN_WORK_ORDER;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_AUTO_SCHEDULE_CALENDAR_CONTEXT_CHANGED;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -199,9 +201,9 @@ class MesProAutoScheduleServiceImplTest {
 
         when(workOrderService.getWorkOrderList(any())).thenReturn(List.of(workOrder));
         lenient().when(workOrderService.getWorkOrderMap(any())).thenReturn(Map.of(workOrder.getId(), workOrder));
-        when(routeProductService.getRouteProductByItemId(100L)).thenReturn(routeProduct);
-        when(routeProcessService.getRouteProcessListByRouteId(20L)).thenReturn(List.of(routeProcess));
-        when(itemService.getItemMap(any())).thenAnswer(invocation -> {
+        lenient().when(routeProductService.getRouteProductByItemId(100L)).thenReturn(routeProduct);
+        lenient().when(routeProcessService.getRouteProcessListByRouteId(20L)).thenReturn(List.of(routeProcess));
+        lenient().when(itemService.getItemMap(any())).thenAnswer(invocation -> {
             Collection<Long> ids = invocation.getArgument(0);
             Map<Long, MesMdItemDO> map = new LinkedHashMap<>();
             if (ids.contains(100L)) {
@@ -247,6 +249,26 @@ class MesProAutoScheduleServiceImplTest {
         verify(taskMapper, never()).insert(any(MesProTaskDO.class));
         verify(taskScheduleExtMapper, never()).insert(any(MesProTaskScheduleExtDO.class));
         verify(workOrderMapper, never()).updateQuantityScheduled(anyLong(), any());
+    }
+
+    @Test
+    void preview_shouldRejectTemporaryFrozenWorkOrder() {
+        workOrder.setTemporaryFrozen(Boolean.TRUE);
+
+        ServiceException ex = assertThrows(ServiceException.class, () -> autoScheduleService.preview(buildReq()));
+
+        assertEquals(PRO_AUTO_SCHEDULE_FROZEN_WORK_ORDER.getCode(), ex.getCode());
+        verify(routeProductService, never()).getRouteProductByItemId(anyLong());
+    }
+
+    @Test
+    void apply_shouldRejectTemporaryFrozenWorkOrder() {
+        workOrder.setTemporaryFrozen(Boolean.TRUE);
+
+        ServiceException ex = assertThrows(ServiceException.class, () -> autoScheduleService.apply(buildReq()));
+
+        assertEquals(PRO_AUTO_SCHEDULE_FROZEN_WORK_ORDER.getCode(), ex.getCode());
+        verify(taskMapper, never()).insert(any(MesProTaskDO.class));
     }
 
     @Test

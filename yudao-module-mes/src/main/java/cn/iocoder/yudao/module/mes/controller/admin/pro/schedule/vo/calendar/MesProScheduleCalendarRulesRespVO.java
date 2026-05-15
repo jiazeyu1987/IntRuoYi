@@ -17,6 +17,8 @@ public class MesProScheduleCalendarRulesRespVO {
 
     private String simulationCurrentDate;
 
+    private Boolean temporaryFreezeEnabled;
+
     private String calendarContextToken;
 
 }

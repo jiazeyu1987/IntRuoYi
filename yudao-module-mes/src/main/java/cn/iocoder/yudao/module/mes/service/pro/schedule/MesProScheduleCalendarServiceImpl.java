@@ -484,6 +484,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         response.setWeekendRestMode(rule.getWeekendRestMode());
         response.setDateShiftModeByDate(parseDateShiftModeByDate(rule.getDateShiftModeByDateJson()));
         response.setSimulationCurrentDate(simulation.getCurrentDate().toLocalDate().toString());
+        response.setTemporaryFreezeEnabled(rule.getTemporaryFreezeEnabled());
         response.setCalendarContextToken(MesProScheduleCalendarRuleSupport.buildCalendarContextToken(response));
         return response;
     }
@@ -498,6 +499,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 .skipStatutoryHolidays(Boolean.FALSE)
                 .weekendRestMode(MesProScheduleCalendarRuleSupport.WEEKEND_MODE_DOUBLE)
                 .dateShiftModeByDateJson("{}")
+                .temporaryFreezeEnabled(Boolean.FALSE)
                 .remark("INIT")
                 .build();
         create.setTenantId(tenantId);

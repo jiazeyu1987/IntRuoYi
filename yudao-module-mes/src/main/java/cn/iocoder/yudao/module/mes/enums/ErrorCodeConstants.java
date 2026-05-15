@@ -171,6 +171,7 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_AUTO_SCHEDULE_PROTECTED_TASK_CONFLICT = new ErrorCode(1_040_250_010, "受保护任务冲突，无法拼接现有工序链");
     ErrorCode PRO_AUTO_SCHEDULE_CALENDAR_CONTEXT_REQUIRED = new ErrorCode(1_040_250_011, "Auto schedule apply requires a preview calendar context token");
     ErrorCode PRO_AUTO_SCHEDULE_CALENDAR_CONTEXT_CHANGED = new ErrorCode(1_040_250_012, "Schedule calendar context changed; regenerate preview before apply");
+    ErrorCode PRO_AUTO_SCHEDULE_FROZEN_WORK_ORDER = new ErrorCode(1_040_250_013, "冻结工单不允许参与自动排产");
 
     // ========== MES 排程日历（1-040-260-000） ==========
     ErrorCode PRO_SCHEDULE_CALENDAR_INVALID_MONTH = new ErrorCode(1_040_260_000, "排程日历月份格式无效");
