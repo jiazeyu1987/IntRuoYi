@@ -49,5 +49,9 @@ public interface ErrorCodeConstants {
     ErrorCode INTAUTH_DIRECTORY_IMPORT_NOT_ALLOWED = new ErrorCode(1_080_000_039, "IntAuth directory import is not allowed after local directories exist");
     ErrorCode INTAUTH_POSITION_CREATE_REQUEST_FAILED = new ErrorCode(1_080_000_040, "IntAuth position create request failed");
     ErrorCode INTAUTH_POSITION_CREATE_RESPONSE_INVALID = new ErrorCode(1_080_000_041, "IntAuth position create response is invalid");
+    ErrorCode CATEGORY_APPROVAL_MATRIX_SIGNOFF_EMPTY = new ErrorCode(1_080_000_042, "Category approval matrix requires at least one signoff position");
+    ErrorCode CATEGORY_APPROVAL_MATRIX_APPROVAL_COUNT_INVALID = new ErrorCode(1_080_000_043, "Category approval matrix requires exactly two approval positions");
+    ErrorCode CATEGORY_APPROVAL_MATRIX_DOC_CONTROL_POSITION_MISSING = new ErrorCode(1_080_000_044, "Category approval matrix requires the fixed DCC position 文控");
+    ErrorCode CATEGORY_APPROVAL_MATRIX_POSITION_INACTIVE_OR_MISSING = new ErrorCode(1_080_000_045, "Category approval matrix references an inactive or missing DCC position");
 
 }

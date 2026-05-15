@@ -11,8 +11,8 @@ public class DccApprovalRoutePreviewRespVO {
     private String stageName;
     private Integer stageOrder;
     private Integer approvalMode;
-    private Integer approverType;
-    private Long approverRefId;
+    private String candidateSourceType;
+    private List<Long> candidateSourceIds;
     private Boolean requireAllApprovals;
     private List<Long> resolvedUserIds;
 }

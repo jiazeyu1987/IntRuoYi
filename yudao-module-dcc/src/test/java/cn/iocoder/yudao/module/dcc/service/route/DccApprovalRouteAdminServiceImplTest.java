@@ -16,7 +16,6 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.position.DccPositionAssignmentMappe
 import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteNodeMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccApprovalModeEnum;
-import cn.iocoder.yudao.module.dcc.enums.DccApproverTypeEnum;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import jakarta.annotation.Resource;
@@ -105,7 +104,8 @@ class DccApprovalRouteAdminServiceImplTest extends BaseDbUnitTest {
         assertEquals("DOC_CONTROL_REVIEW", preview.get(0).getStageCode());
         assertEquals(1, preview.get(0).getStageOrder());
         assertEquals(DccApprovalModeEnum.ANY_ONE.getMode(), preview.get(0).getApprovalMode());
-        assertEquals(DccApproverTypeEnum.USER.getType(), preview.get(0).getApproverType());
+        assertEquals("USER", preview.get(0).getCandidateSourceType());
+        assertEquals(List.of(200L), preview.get(0).getCandidateSourceIds());
         assertEquals(List.of(200L), preview.get(0).getResolvedUserIds());
     }
 
@@ -147,7 +147,7 @@ class DccApprovalRouteAdminServiceImplTest extends BaseDbUnitTest {
                 nodes.stream().map(DccCategoryApprovalRouteNodeDO::getStageCode).toList());
         assertEquals(List.of(1, 2, 3, 4),
                 nodes.stream().map(DccCategoryApprovalRouteNodeDO::getStageOrder).toList());
-        assertEquals(List.of(Boolean.FALSE, Boolean.TRUE, Boolean.TRUE, Boolean.FALSE),
+        assertEquals(List.of(Boolean.FALSE, Boolean.TRUE, Boolean.FALSE, Boolean.FALSE),
                 nodes.stream().map(DccCategoryApprovalRouteNodeDO::getRequireAllApprovals).toList());
     }
 
@@ -255,6 +255,7 @@ class DccApprovalRouteAdminServiceImplTest extends BaseDbUnitTest {
                 .stageOrder(stageNo)
                 .candidateSourceType(sourceType)
                 .candidateSourceId(sourceId)
+                .candidateSourceIds(String.valueOf(sourceId))
                 .approveMethod(approveMethod)
                 .approveRatio("ALL".equals(approveMethod) ? 100 : null)
                 .requireAllApprovals(requireAllApprovals)

@@ -96,6 +96,11 @@ CALL ensure_dcc_column(
 );
 CALL ensure_dcc_column(
   'dcc_category_approval_route_node',
+  'candidate_source_ids',
+  'ALTER TABLE `dcc_category_approval_route_node` ADD COLUMN `candidate_source_ids` varchar(1000) DEFAULT NULL AFTER `candidate_source_id`'
+);
+CALL ensure_dcc_column(
+  'dcc_category_approval_route_node',
   'require_all_approvals',
   'ALTER TABLE `dcc_category_approval_route_node` ADD COLUMN `require_all_approvals` tinyint NOT NULL DEFAULT 0 AFTER `approve_ratio`'
 );
@@ -130,6 +135,17 @@ SET `require_all_approvals` = CASE
                                   WHEN COALESCE(`approve_ratio`, 0) >= 100 THEN 1
                                   ELSE 0
                               END;
+
+UPDATE `dcc_category_approval_route_node`
+SET `candidate_source_ids` = CAST(`candidate_source_id` AS CHAR)
+WHERE (`candidate_source_ids` IS NULL OR `candidate_source_ids` = '')
+  AND `candidate_source_id` IS NOT NULL;
+
+UPDATE `dcc_category_approval_route_node`
+SET `approve_method` = 'ANY',
+    `approve_ratio` = NULL,
+    `require_all_approvals` = 0
+WHERE `stage_code` = 'MATRIX_APPROVAL';
 
 CREATE TABLE IF NOT EXISTS `dcc_controlled_file_master` (
   `id` bigint NOT NULL AUTO_INCREMENT,
@@ -260,6 +276,11 @@ CALL ensure_dcc_column(
 );
 CALL ensure_dcc_column(
   'dcc_controlled_file_route_snapshot',
+  'candidate_source_ids',
+  'ALTER TABLE `dcc_controlled_file_route_snapshot` ADD COLUMN `candidate_source_ids` varchar(1000) DEFAULT NULL AFTER `candidate_source_id`'
+);
+CALL ensure_dcc_column(
+  'dcc_controlled_file_route_snapshot',
   'require_all_approvals',
   'ALTER TABLE `dcc_controlled_file_route_snapshot` ADD COLUMN `require_all_approvals` tinyint NOT NULL DEFAULT 0 AFTER `approve_ratio`'
 );
@@ -294,6 +315,17 @@ SET `require_all_approvals` = CASE
                                   WHEN COALESCE(`approve_ratio`, 0) >= 100 THEN 1
                                   ELSE 0
                               END;
+
+UPDATE `dcc_controlled_file_route_snapshot`
+SET `candidate_source_ids` = CAST(`candidate_source_id` AS CHAR)
+WHERE (`candidate_source_ids` IS NULL OR `candidate_source_ids` = '')
+  AND `candidate_source_id` IS NOT NULL;
+
+UPDATE `dcc_controlled_file_route_snapshot`
+SET `approve_method` = 'ANY',
+    `approve_ratio` = NULL,
+    `require_all_approvals` = 0
+WHERE `stage_code` = 'MATRIX_APPROVAL';
 
 CREATE TABLE IF NOT EXISTS `dcc_controlled_file_signature` (
   `id` bigint NOT NULL AUTO_INCREMENT,

@@ -5,7 +5,9 @@ import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.task.BpmTaskApproveReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.task.BpmTaskRejectReqVO;
 import cn.iocoder.yudao.module.bpm.api.task.BpmProcessInstanceApi;
+import cn.iocoder.yudao.module.bpm.api.task.dto.BpmProcessInstanceCreateReqDTO;
 import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.instance.BpmProcessInstanceCancelReqVO;
+import cn.iocoder.yudao.module.bpm.framework.flowable.core.enums.BpmnVariableConstants;
 import cn.iocoder.yudao.module.bpm.service.task.BpmProcessInstanceService;
 import cn.iocoder.yudao.module.bpm.service.task.BpmTaskService;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileApproveTaskReqVO;
@@ -50,6 +52,7 @@ import org.flowable.task.api.Task;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_FILE_NUMBER_CONFLICT;
@@ -117,10 +120,26 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("1.0");
         mockCommonSubmitDependencies();
         when(routeNodeMapper.selectListByRouteId(30L)).thenReturn(List.of(
-                routeNode(1, DccControlledFileStageCodeEnum.DOC_CONTROL_REVIEW.getCode(), "Doc Control Review", "POSITION", 50L)));
+                routeNode(1, DccControlledFileStageCodeEnum.DOC_CONTROL_REVIEW.getCode(), "Doc Control Review", "POSITION", 50L),
+                routeNode(2, DccControlledFileStageCodeEnum.MATRIX_REVIEW.getCode(), "Matrix Review", "POSITION", 51L),
+                routeNode(3, DccControlledFileStageCodeEnum.MATRIX_APPROVAL.getCode(), "Matrix Approval", "POSITION", 52L),
+                routeNode(4, DccControlledFileStageCodeEnum.DOC_CONTROL_APPROVAL.getCode(), "Doc Control Approval", "POSITION", 53L)));
         when(positionAssignmentMapper.selectActiveListByPositionId(50L)).thenReturn(List.of(
                 DccPositionAssignmentDO.builder().id(60L).positionId(50L).assignmentType("POST").systemPostId(500L).active(Boolean.TRUE).build()));
+        when(positionAssignmentMapper.selectActiveListByPositionId(51L)).thenReturn(List.of(
+                DccPositionAssignmentDO.builder().id(61L).positionId(51L).assignmentType("POST").systemPostId(501L).active(Boolean.TRUE).build(),
+                DccPositionAssignmentDO.builder().id(62L).positionId(51L).assignmentType("POST").systemPostId(502L).active(Boolean.TRUE).build()));
+        when(positionAssignmentMapper.selectActiveListByPositionId(52L)).thenReturn(List.of(
+                DccPositionAssignmentDO.builder().id(63L).positionId(52L).assignmentType("POST").systemPostId(503L).active(Boolean.TRUE).build(),
+                DccPositionAssignmentDO.builder().id(64L).positionId(52L).assignmentType("POST").systemPostId(504L).active(Boolean.TRUE).build()));
+        when(positionAssignmentMapper.selectActiveListByPositionId(53L)).thenReturn(List.of(
+                DccPositionAssignmentDO.builder().id(65L).positionId(53L).assignmentType("POST").systemPostId(505L).active(Boolean.TRUE).build()));
         when(adminUserApi.getUserListByPostIds(List.of(500L))).thenReturn(List.of(new AdminUserRespDTO().setId(200L)));
+        when(adminUserApi.getUserListByPostIds(List.of(501L))).thenReturn(List.of(new AdminUserRespDTO().setId(201L)));
+        when(adminUserApi.getUserListByPostIds(List.of(502L))).thenReturn(List.of(new AdminUserRespDTO().setId(202L)));
+        when(adminUserApi.getUserListByPostIds(List.of(503L))).thenReturn(List.of(new AdminUserRespDTO().setId(203L)));
+        when(adminUserApi.getUserListByPostIds(List.of(504L))).thenReturn(List.of(new AdminUserRespDTO().setId(204L)));
+        when(adminUserApi.getUserListByPostIds(List.of(505L))).thenReturn(List.of(new AdminUserRespDTO().setId(205L)));
         doAnswer(invocation -> {
             DccControlledFileMasterDO master = invocation.getArgument(0);
             master.setId(700L);
@@ -148,8 +167,26 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         assertEquals("SOP-001", fileCaptor.getValue().getFileNumber());
         assertEquals(DccControlledFileStatusEnum.PENDING_DOC_CONTROL_REVIEW.getStatus(), fileCaptor.getValue().getStatus());
         assertEquals(LocalDate.of(2026, 5, 13), fileCaptor.getValue().getEffectiveDate());
-        verify(routeSnapshotMapper).insert(any(DccControlledFileRouteSnapshotDO.class));
-        verify(bpmProcessInstanceApi).createProcessInstance(any(Long.class), any());
+        ArgumentCaptor<DccControlledFileRouteSnapshotDO> snapshotCaptor =
+                ArgumentCaptor.forClass(DccControlledFileRouteSnapshotDO.class);
+        verify(routeSnapshotMapper, org.mockito.Mockito.times(4)).insert(snapshotCaptor.capture());
+        assertEquals(List.of(
+                        DccControlledFileStageCodeEnum.DOC_CONTROL_REVIEW.getCode(),
+                        DccControlledFileStageCodeEnum.MATRIX_REVIEW.getCode(),
+                        DccControlledFileStageCodeEnum.MATRIX_APPROVAL.getCode(),
+                        DccControlledFileStageCodeEnum.DOC_CONTROL_APPROVAL.getCode()),
+                snapshotCaptor.getAllValues().stream().map(DccControlledFileRouteSnapshotDO::getStageCode).toList());
+        assertEquals("51", snapshotCaptor.getAllValues().get(1).getCandidateSourceIds());
+        assertEquals("52", snapshotCaptor.getAllValues().get(2).getCandidateSourceIds());
+        ArgumentCaptor<BpmProcessInstanceCreateReqDTO> processCaptor = ArgumentCaptor.forClass(BpmProcessInstanceCreateReqDTO.class);
+        verify(bpmProcessInstanceApi).createProcessInstance(eq(99L), processCaptor.capture());
+        @SuppressWarnings("unchecked")
+        Map<String, List<Long>> nextAssignees = (Map<String, List<Long>>) processCaptor.getValue()
+                .getVariables().get(BpmnVariableConstants.PROCESS_INSTANCE_VARIABLE_APPROVE_USER_SELECT_ASSIGNEES);
+        assertEquals(List.of(200L), nextAssignees.get(DccControlledFileStageCodeEnum.DOC_CONTROL_REVIEW.getCode()));
+        assertEquals(List.of(201L, 202L), nextAssignees.get(DccControlledFileStageCodeEnum.MATRIX_REVIEW.getCode()));
+        assertEquals(List.of(203L, 204L), nextAssignees.get(DccControlledFileStageCodeEnum.MATRIX_APPROVAL.getCode()));
+        assertEquals(List.of(205L), nextAssignees.get(DccControlledFileStageCodeEnum.DOC_CONTROL_APPROVAL.getCode()));
         verify(controlledFileMapper).updateById(any(DccControlledFileDO.class));
     }
 
@@ -515,6 +552,81 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void approveTask_matrixApprovalAnyOneAdvancesToDocControlApproval() {
+        when(controlledFileMapper.selectById(900L)).thenReturn(DccControlledFileDO.builder()
+                .id(900L)
+                .categoryId(10L)
+                .processDefinitionKey(DccControlledFileWorkflowServiceImpl.BPM_PROCESS_DEFINITION_KEY)
+                .processInstanceId("proc-1")
+                .status(DccControlledFileStatusEnum.PENDING_MATRIX_APPROVAL.getStatus())
+                .build());
+        when(routeSnapshotMapper.selectListByControlledFileId(900L)).thenReturn(List.of(
+                DccControlledFileRouteSnapshotDO.builder()
+                        .id(1L)
+                        .controlledFileId(900L)
+                        .stageNo(1)
+                        .stageCode(DccControlledFileStageCodeEnum.DOC_CONTROL_REVIEW.getCode())
+                        .stageOrder(1)
+                        .candidateSourceIds("98")
+                        .requireAllApprovals(Boolean.FALSE)
+                        .resolvedUserIds("98")
+                        .build(),
+                DccControlledFileRouteSnapshotDO.builder()
+                        .id(2L)
+                        .controlledFileId(900L)
+                        .stageNo(2)
+                        .stageCode(DccControlledFileStageCodeEnum.MATRIX_REVIEW.getCode())
+                        .stageOrder(2)
+                        .candidateSourceIds("97,96")
+                        .requireAllApprovals(Boolean.TRUE)
+                        .resolvedUserIds("97,96")
+                        .build(),
+                DccControlledFileRouteSnapshotDO.builder()
+                        .id(3L)
+                        .controlledFileId(900L)
+                        .stageNo(3)
+                        .stageCode(DccControlledFileStageCodeEnum.MATRIX_APPROVAL.getCode())
+                        .stageOrder(3)
+                        .candidateSourceIds("99,100")
+                        .requireAllApprovals(Boolean.FALSE)
+                        .resolvedUserIds("99,100")
+                        .build(),
+                DccControlledFileRouteSnapshotDO.builder()
+                        .id(4L)
+                        .controlledFileId(900L)
+                        .stageNo(4)
+                        .stageCode(DccControlledFileStageCodeEnum.DOC_CONTROL_APPROVAL.getCode())
+                        .stageOrder(4)
+                        .candidateSourceIds("101")
+                        .requireAllApprovals(Boolean.FALSE)
+                        .resolvedUserIds("101")
+                        .build()));
+        Task currentTask = mockTask("task-3", "proc-1", DccControlledFileStageCodeEnum.MATRIX_APPROVAL.getCode());
+        Task nextStageTask = mockTask("task-4", "proc-1", DccControlledFileStageCodeEnum.DOC_CONTROL_APPROVAL.getCode());
+        when(bpmTaskService.validateTask(99L, "task-3")).thenReturn(currentTask);
+        when(bpmTaskService.getRunningTaskListByProcessInstanceId("proc-1", null, null)).thenReturn(List.of(nextStageTask));
+        when(adminUserApi.getUser(99L)).thenReturn(new AdminUserRespDTO().setId(99L));
+        when(permissionRuleMapper.selectList(
+                org.mockito.ArgumentMatchers.<SFunction<DccFileCategoryPermissionRuleDO, ?>>any(), eq(10L)))
+                .thenReturn(List.of(permissionRule(DccFileCategoryPermissionActionEnum.APPROVE.getCode(), "USER", 99L)));
+
+        DccControlledFileApproveTaskReqVO reqVO = new DccControlledFileApproveTaskReqVO();
+        reqVO.setTaskId("task-3");
+        reqVO.setPassword("secret");
+        reqVO.setReason("approved");
+
+        workflowService.approveTask(99L, 900L, reqVO);
+
+        ArgumentCaptor<BpmTaskApproveReqVO> approveCaptor = ArgumentCaptor.forClass(BpmTaskApproveReqVO.class);
+        verify(bpmTaskService).approveTask(eq(99L), approveCaptor.capture());
+        assertEquals(List.of(101L),
+                approveCaptor.getValue().getNextAssignees().get(DccControlledFileStageCodeEnum.DOC_CONTROL_APPROVAL.getCode()));
+        ArgumentCaptor<DccControlledFileDO> updateCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
+        verify(controlledFileMapper).updateById(updateCaptor.capture());
+        assertEquals(DccControlledFileStatusEnum.PENDING_DOC_CONTROL_APPROVAL.getStatus(), updateCaptor.getValue().getStatus());
+    }
+
+    @Test
     void approveTask_bpmSkipsConfiguredNextStage_rejectsTransition() {
         when(controlledFileMapper.selectById(900L)).thenReturn(DccControlledFileDO.builder()
                 .id(900L)
@@ -737,6 +849,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
                 .stageOrder(stageNo)
                 .candidateSourceType(candidateSourceType)
                 .candidateSourceId(candidateSourceId)
+                .candidateSourceIds(String.valueOf(candidateSourceId))
                 .approveMethod("ALL")
                 .approveRatio(100)
                 .requireAllApprovals(Boolean.FALSE)

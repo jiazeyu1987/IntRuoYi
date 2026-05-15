@@ -32,6 +32,7 @@ public class DccControlledFileRouteSnapshotDO extends BaseDO {
     private Integer stageOrder;
     private String candidateSourceType;
     private Long candidateSourceId;
+    private String candidateSourceIds;
     private String resolvedUserIds;
     private String approveMethod;
     private Integer approveRatio;
