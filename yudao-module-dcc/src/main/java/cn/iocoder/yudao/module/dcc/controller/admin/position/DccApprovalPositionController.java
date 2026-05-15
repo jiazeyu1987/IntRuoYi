@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.dcc.controller.admin.position;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
+import cn.iocoder.yudao.module.dcc.controller.admin.position.vo.DccApprovalPositionCreateReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.position.vo.DccApprovalPositionImportRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.position.vo.DccApprovalPositionRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.position.vo.DccPositionAssignmentRespVO;
@@ -39,6 +40,17 @@ public class DccApprovalPositionController {
                     assignment -> BeanUtils.toBean(assignment, DccPositionAssignmentRespVO.class)));
             return respVO;
         }));
+    }
+
+    @PostMapping
+    @Operation(summary = "新增 IntAuth 审批岗位")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:position:manage')")
+    public CommonResult<DccApprovalPositionRespVO> createPosition(@Valid @RequestBody DccApprovalPositionCreateReqVO reqVO) {
+        var position = positionAdminService.createPosition(reqVO.getName(), reqVO.getChangeReason());
+        DccApprovalPositionRespVO respVO = BeanUtils.toBean(position, DccApprovalPositionRespVO.class);
+        respVO.setAssignments(convertList(positionAdminService.getAssignments(position.getId()),
+                assignment -> BeanUtils.toBean(assignment, DccPositionAssignmentRespVO.class)));
+        return success(respVO);
     }
 
     @PostMapping("/import-intauth")

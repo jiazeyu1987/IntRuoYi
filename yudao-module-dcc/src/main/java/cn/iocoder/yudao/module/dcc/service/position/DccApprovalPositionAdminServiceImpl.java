@@ -46,6 +46,13 @@ public class DccApprovalPositionAdminServiceImpl implements DccApprovalPositionA
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    public DccApprovalPositionDO createPosition(String name, String changeReason) {
+        DccIntAuthPositionClient.IntAuthPosition intAuthPosition = intAuthPositionClient.createPosition(name, changeReason);
+        return upsertPositionFromIntAuth(intAuthPosition);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
     public DccApprovalPositionImportResult importPositionsFromIntAuth() {
         return syncPositionsFromIntAuth(intAuthPositionClient.listPositions());
     }
@@ -126,6 +133,34 @@ public class DccApprovalPositionAdminServiceImpl implements DccApprovalPositionA
 
         return new DccApprovalPositionImportResult(intAuthPositions.size(), createdCount, adoptedCount, updatedCount,
                 disabledCount);
+    }
+
+    private DccApprovalPositionDO upsertPositionFromIntAuth(DccIntAuthPositionClient.IntAuthPosition intAuthPosition) {
+        List<DccApprovalPositionDO> localPositions = positionMapper.selectList();
+        Map<Long, DccApprovalPositionDO> mappedPositions = buildMappedPositions(localPositions);
+        Map<String, List<DccApprovalPositionDO>> unmappedPositionsByName = localPositions.stream()
+                .filter(item -> parseIntAuthSourceId(item.getSource()) == null)
+                .collect(Collectors.groupingBy(item -> normalizeName(item.getName())));
+
+        DccApprovalPositionDO mappedPosition = mappedPositions.get(intAuthPosition.id());
+        if (mappedPosition != null) {
+            updateSyncedPosition(mappedPosition, intAuthPosition);
+            return positionMapper.selectById(mappedPosition.getId());
+        }
+
+        List<DccApprovalPositionDO> sameNamePositions = unmappedPositionsByName
+                .getOrDefault(normalizeName(intAuthPosition.name()), List.of());
+        if (sameNamePositions.size() > 1) {
+            throw exception(INTAUTH_POSITION_SYNC_AMBIGUOUS, intAuthPosition.name());
+        }
+        if (sameNamePositions.size() == 1) {
+            DccApprovalPositionDO existingPosition = sameNamePositions.get(0);
+            adoptExistingLocalPosition(existingPosition, intAuthPosition);
+            return positionMapper.selectById(existingPosition.getId());
+        }
+
+        createSyncedPosition(intAuthPosition);
+        return positionMapper.selectOne(DccApprovalPositionDO::getSource, buildIntAuthSource(intAuthPosition.id()));
     }
 
     private Map<Long, DccApprovalPositionDO> buildMappedPositions(List<DccApprovalPositionDO> localPositions) {
