@@ -186,11 +186,15 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         variables.put("controlledFileId", file.getId());
         variables.put("categoryId", file.getCategoryId());
         variables.put("directoryId", file.getDirectoryId());
+        Map<String, List<Long>> startUserSelectAssignees = buildStartUserSelectAssigneeMap(resolvedRoute.nodes());
+        variables.put(BpmnVariableConstants.PROCESS_INSTANCE_VARIABLE_START_USER_SELECT_ASSIGNEES,
+                startUserSelectAssignees);
         variables.put(BpmnVariableConstants.PROCESS_INSTANCE_VARIABLE_APPROVE_USER_SELECT_ASSIGNEES,
-                buildStageAssigneeMap(resolvedRoute.nodes()));
+                buildApproveUserSelectAssigneeMap(resolvedRoute.nodes()));
         String processInstanceId = bpmProcessInstanceApi.createProcessInstance(userId, new BpmProcessInstanceCreateReqDTO()
                 .setProcessDefinitionKey(BPM_PROCESS_DEFINITION_KEY)
                 .setBusinessKey(String.valueOf(file.getId()))
+                .setStartUserSelectAssignees(startUserSelectAssignees)
                 .setVariables(variables));
         controlledFileMapper.updateById(DccControlledFileDO.builder()
                 .id(file.getId())
@@ -252,6 +256,11 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     @Transactional(rollbackFor = Exception.class)
     public void approveTask(Long userId, Long id, DccControlledFileApproveTaskReqVO reqVO) {
         ValidatedTaskActionContext context = validateTaskAction(userId, id, reqVO.getTaskId());
+        Set<String> beforeRunningTaskIds = bpmTaskService.getRunningTaskListByProcessInstanceId(
+                        context.file().getProcessInstanceId(), null, null)
+                .stream()
+                .map(Task::getId)
+                .collect(Collectors.toSet());
         signatureVerificationService.verifyPasswordAndCreateSignature(userId, id, reqVO.getTaskId(),
                 "APPROVE", reqVO.getPassword(), reqVO.getReason());
         List<DccControlledFileRouteSnapshotDO> routeSnapshots = routeSnapshotMapper.selectListByControlledFileId(id);
@@ -259,7 +268,8 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 .setId(reqVO.getTaskId())
                 .setReason(reqVO.getReason())
                 .setNextAssignees(buildStageAssigneeMapFromSnapshots(routeSnapshots)));
-        syncStatusAfterApprove(context.file(), context.stageCode());
+        syncStatusAfterApprove(context.file(), context.stageCode(), beforeRunningTaskIds,
+                reqVO.getTaskId(), context.taskDefinitionKey());
     }
 
     @Override
@@ -425,7 +435,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         if (!StrUtil.equals(file.getProcessInstanceId(), task.getProcessInstanceId())) {
             throw exception(CONTROLLED_FILE_TASK_ACTION_NOT_ALLOWED);
         }
-        DccControlledFileStageCodeEnum stageCode = resolveTaskStage(task.getTaskDefinitionKey());
+        DccControlledFileStageCodeEnum stageCode = resolveCurrentTaskStage(task.getTaskDefinitionKey(), file.getStatus());
         if (!StrUtil.equals(file.getStatus(), toPendingStatus(stageCode))) {
             throw exception(CONTROLLED_FILE_TASK_ACTION_NOT_ALLOWED);
         }
@@ -437,7 +447,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
             throw exception(CONTROLLED_FILE_TASK_ACTION_NOT_ALLOWED);
         }
         validateStagePermission(file.getCategoryId(), userId, stageCode);
-        return new ValidatedTaskActionContext(file, stageCode);
+        return new ValidatedTaskActionContext(file, stageCode, task.getTaskDefinitionKey());
     }
 
     private void validateStagePermission(Long categoryId, Long userId, DccControlledFileStageCodeEnum stageCode) {
@@ -477,7 +487,9 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 || StrUtil.equalsIgnoreCase(actual, expected.name());
     }
 
-    private void syncStatusAfterApprove(DccControlledFileDO file, DccControlledFileStageCodeEnum currentStageCode) {
+    private void syncStatusAfterApprove(DccControlledFileDO file, DccControlledFileStageCodeEnum currentStageCode,
+                                        Set<String> beforeRunningTaskIds, String currentTaskId,
+                                        String currentTaskDefinitionKey) {
         List<DccControlledFileStageCodeEnum> configuredStageCodes = routeSnapshotMapper.selectListByControlledFileId(file.getId()).stream()
                 .sorted(Comparator.comparing(DccControlledFileRouteSnapshotDO::getStageOrder,
                                 Comparator.nullsLast(Integer::compareTo))
@@ -503,24 +515,51 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                     .build());
             return;
         }
-        LinkedHashSet<DccControlledFileStageCodeEnum> runningStageCodes = runningTasks.stream()
-                .map(task -> resolveTaskStage(task.getTaskDefinitionKey()))
-                .collect(Collectors.toCollection(LinkedHashSet::new));
-        if (runningStageCodes.size() != 1) {
-            throw exception(CONTROLLED_FILE_TASK_STAGE_UNSUPPORTED);
+        boolean explicitStageTasks = runningTasks.stream()
+                .map(Task::getTaskDefinitionKey)
+                .allMatch(this::isExplicitStageTaskDefinitionKey);
+        boolean genericCurrentTask = StrUtil.equalsIgnoreCase(currentTaskDefinitionKey, "approveTask");
+        if (explicitStageTasks && !genericCurrentTask) {
+            LinkedHashSet<DccControlledFileStageCodeEnum> runningStageCodes = runningTasks.stream()
+                    .map(task -> resolveTaskStage(task.getTaskDefinitionKey()))
+                    .collect(Collectors.toCollection(LinkedHashSet::new));
+            if (runningStageCodes.size() != 1) {
+                throw exception(CONTROLLED_FILE_TASK_STAGE_UNSUPPORTED);
+            }
+            DccControlledFileStageCodeEnum runningStageCode = runningStageCodes.iterator().next();
+            DccControlledFileStageCodeEnum expectedStageCode = runningStageCode == currentStageCode
+                    ? currentStageCode
+                    : resolveNextConfiguredStage(configuredStageCodes, currentStageIndex);
+            if (runningStageCode != expectedStageCode) {
+                throw exception(CONTROLLED_FILE_TASK_STAGE_UNSUPPORTED);
+            }
+            String nextStatus = toPendingStatus(runningStageCode);
+            if (nextStatus == null) {
+                throw exception(CONTROLLED_FILE_TASK_STAGE_UNSUPPORTED);
+            }
+            if (!StrUtil.equals(nextStatus, file.getStatus()) || runningStageCode != currentStageCode) {
+                controlledFileMapper.updateById(DccControlledFileDO.builder()
+                        .id(file.getId())
+                        .status(nextStatus)
+                        .build());
+            }
+            return;
         }
-        DccControlledFileStageCodeEnum runningStageCode = runningStageCodes.iterator().next();
-        DccControlledFileStageCodeEnum expectedStageCode = runningStageCode == currentStageCode
-                ? currentStageCode
-                : resolveNextConfiguredStage(configuredStageCodes, currentStageIndex);
-        if (runningStageCode != expectedStageCode) {
-            throw exception(CONTROLLED_FILE_TASK_STAGE_UNSUPPORTED);
+        Set<String> previousSiblingTaskIds = beforeRunningTaskIds.stream()
+                .filter(taskId -> !StrUtil.equals(taskId, currentTaskId))
+                .collect(Collectors.toSet());
+        boolean stillInCurrentStage = runningTasks.stream()
+                .map(Task::getId)
+                .anyMatch(previousSiblingTaskIds::contains);
+        if (stillInCurrentStage) {
+            return;
         }
-        String nextStatus = toPendingStatus(runningStageCode);
+        DccControlledFileStageCodeEnum nextStageCode = resolveNextConfiguredStage(configuredStageCodes, currentStageIndex);
+        String nextStatus = toPendingStatus(nextStageCode);
         if (nextStatus == null) {
             throw exception(CONTROLLED_FILE_TASK_STAGE_UNSUPPORTED);
         }
-        if (!StrUtil.equals(nextStatus, file.getStatus()) || runningStageCode != currentStageCode) {
+        if (!StrUtil.equals(nextStatus, file.getStatus())) {
             controlledFileMapper.updateById(DccControlledFileDO.builder()
                     .id(file.getId())
                     .status(nextStatus)
@@ -566,6 +605,35 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 .filter(stageCode -> StrUtil.equals(stageCode.getCode(), taskDefinitionKey))
                 .findFirst()
                 .orElseThrow(() -> exception(CONTROLLED_FILE_TASK_STAGE_UNSUPPORTED));
+    }
+
+    private boolean isExplicitStageTaskDefinitionKey(String taskDefinitionKey) {
+        return Arrays.stream(DccControlledFileStageCodeEnum.values())
+                .anyMatch(stageCode -> StrUtil.equals(stageCode.getCode(), taskDefinitionKey));
+    }
+
+    private DccControlledFileStageCodeEnum resolveCurrentTaskStage(String taskDefinitionKey, String currentFileStatus) {
+        if (Arrays.stream(DccControlledFileStageCodeEnum.values()).anyMatch(stageCode -> StrUtil.equals(stageCode.getCode(), taskDefinitionKey))) {
+            return resolveTaskStage(taskDefinitionKey);
+        }
+        DccControlledFileStageCodeEnum stageFromStatus = resolveStageCodeByStatus(currentFileStatus);
+        if (stageFromStatus != null && StrUtil.equalsIgnoreCase(taskDefinitionKey, "approveTask")) {
+            return stageFromStatus;
+        }
+        throw exception(CONTROLLED_FILE_TASK_STAGE_UNSUPPORTED);
+    }
+
+    private DccControlledFileStageCodeEnum resolveStageCodeByStatus(String status) {
+        if (!StrUtil.isNotBlank(status)) {
+            return null;
+        }
+        return switch (status) {
+            case "PENDING_DOC_CONTROL_REVIEW" -> DccControlledFileStageCodeEnum.DOC_CONTROL_REVIEW;
+            case "PENDING_MATRIX_REVIEW" -> DccControlledFileStageCodeEnum.MATRIX_REVIEW;
+            case "PENDING_MATRIX_APPROVAL" -> DccControlledFileStageCodeEnum.MATRIX_APPROVAL;
+            case "PENDING_DOC_CONTROL_APPROVAL" -> DccControlledFileStageCodeEnum.DOC_CONTROL_APPROVAL;
+            default -> null;
+        };
     }
 
     private Set<Long> parseResolvedUserIds(DccControlledFileRouteSnapshotDO snapshot) {
@@ -653,7 +721,8 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                                      Integer approveRatio, Boolean requireAllApprovals, List<Long> resolvedUserIds) {
     }
 
-    private record ValidatedTaskActionContext(DccControlledFileDO file, DccControlledFileStageCodeEnum stageCode) {
+    private record ValidatedTaskActionContext(DccControlledFileDO file, DccControlledFileStageCodeEnum stageCode,
+                                              String taskDefinitionKey) {
     }
 
     private List<Long> readCandidateSourceIds(String candidateSourceIds, Long fallbackId) {
@@ -671,8 +740,17 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         return ids.stream().map(String::valueOf).collect(Collectors.joining(","));
     }
 
-    private Map<String, List<Long>> buildStageAssigneeMap(List<ResolvedRouteNode> nodes) {
-        return nodes.stream().collect(Collectors.toMap(ResolvedRouteNode::stageCode,
+    private Map<String, List<Long>> buildStartUserSelectAssigneeMap(List<ResolvedRouteNode> nodes) {
+        return nodes.stream()
+                .filter(node -> DccControlledFileStageCodeEnum.DOC_CONTROL_REVIEW.getCode().equals(node.stageCode()))
+                .collect(Collectors.toMap(ResolvedRouteNode::stageCode,
+                        ResolvedRouteNode::resolvedUserIds, (left, right) -> left, HashMap::new));
+    }
+
+    private Map<String, List<Long>> buildApproveUserSelectAssigneeMap(List<ResolvedRouteNode> nodes) {
+        return nodes.stream()
+                .filter(node -> !DccControlledFileStageCodeEnum.DOC_CONTROL_REVIEW.getCode().equals(node.stageCode()))
+                .collect(Collectors.toMap(ResolvedRouteNode::stageCode,
                 ResolvedRouteNode::resolvedUserIds, (left, right) -> left, HashMap::new));
     }
 

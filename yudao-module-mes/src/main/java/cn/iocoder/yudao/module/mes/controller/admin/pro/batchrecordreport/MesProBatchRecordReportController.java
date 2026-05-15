@@ -49,6 +49,12 @@ public class MesProBatchRecordReportController {
         return success(toImportRespVO(batchRecordReportService.importImage(file)));
     }
 
+    @PostMapping("/recognize-fixed")
+    @Operation(summary = "指定识别路线识别固定电子批记录 DOC 并生成报表")
+    public CommonResult<BatchRecordReportImportRespVO> recognizeFixedRoute(@RequestParam("routeKey") String routeKey) {
+        return success(toImportRespVO(batchRecordReportService.recognizeFixedRoute(routeKey)));
+    }
+
     @GetMapping("/page")
     @Operation(summary = "分页查询电子批记录生成报表")
     public CommonResult<PageResult<BatchRecordReportRespVO>> getGeneratedReportPage(@Valid BatchRecordReportPageReqVO pageReqVO) {

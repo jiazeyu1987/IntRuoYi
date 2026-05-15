@@ -1,7 +1,9 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
 
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportPageReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
@@ -191,6 +193,29 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
 
         assertEquals(0L, reportMapper.selectCount());
         verify(jimuReportGateway).deleteReport("delete-report-1");
+    }
+
+    @Test
+    void getGeneratedReportPage_filtersByRouteKey() {
+        MesProBatchRecordReportDO routeAReport = TestBatchRecordFixtures.metadataReport(
+                1L, "fixed-doc", 1, "route-a-report-1", "EBR_A_T01", "A-表1", PILOT_FILE_NAME);
+        routeAReport.setRouteKey(MesProBatchRecordRecognitionRouteKeys.A);
+        MesProBatchRecordReportDO routeBReport = TestBatchRecordFixtures.metadataReport(
+                2L, "fixed-doc", 1, "route-b-report-1", "EBR_B_T01", "B-表1", PILOT_FILE_NAME);
+        routeBReport.setRouteKey(MesProBatchRecordRecognitionRouteKeys.B);
+        reportMapper.insert(routeAReport);
+        reportMapper.insert(routeBReport);
+
+        BatchRecordReportPageReqVO pageReqVO = new BatchRecordReportPageReqVO();
+        pageReqVO.setPageNo(1);
+        pageReqVO.setPageSize(20);
+        pageReqVO.setRouteKey(MesProBatchRecordRecognitionRouteKeys.A);
+
+        PageResult<MesProBatchRecordReportView> pageResult = reportService.getGeneratedReportPage(pageReqVO);
+
+        assertEquals(1L, pageResult.getTotal());
+        assertEquals(MesProBatchRecordRecognitionRouteKeys.A, pageResult.getList().get(0).routeKey());
+        assertEquals("route-a-report-1", pageResult.getList().get(0).reportId());
     }
 
 }

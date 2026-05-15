@@ -6,27 +6,35 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.Bat
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import jakarta.annotation.Resource;
-import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 
 @Service
 @Validated
-@Slf4j
 public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordReportService {
+
+    static final String FIXED_SAMPLE_PATH =
+            "C:\\Users\\BJB110\\Desktop\\2\\2\\RE-PP-ID-01（A 1）球囊扩张压力泵生产记录(1).doc";
+    static final String FIXED_SAMPLE_KEY = "FIXED_DOC";
+    static final int EXPECTED_ROUTE_REPORT_COUNT = 15;
 
     @Resource
     private MesProBatchRecordDocParser docParser;
@@ -36,6 +44,8 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     private MesProBatchRecordReportMapper reportMapper;
     @Resource
     private MesProBatchRecordJimuReportGateway jimuReportGateway;
+    @Autowired(required = false)
+    private List<MesProBatchRecordRouteRecognizer> routeRecognizers = List.of();
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -48,13 +58,13 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                     parsedTables.size());
         }
         return saveGeneratedReports(parsedTables, normalizeFileName(file.getOriginalFilename()), sha256(bytes),
-                MesProBatchRecordReportConstants.PILOT_SAMPLE_KEY, false);
+                MesProBatchRecordReportConstants.PILOT_SAMPLE_KEY,
+                MesProBatchRecordRecognitionRouteKeys.LEGACY, false);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public MesProBatchRecordImportResult importImage(MultipartFile file) {
-        long startNanos = System.nanoTime();
         if (file == null || file.isEmpty()) {
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_FILE_EMPTY);
         }
@@ -62,18 +72,46 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         byte[] bytes = getBytes(file);
         String sourceFileName = normalizeFileName(file.getOriginalFilename());
         String sha256 = sha256(bytes);
-        log.info("Batch record image report import started, fileName={}, sizeBytes={}, sha256Prefix={}",
-                sourceFileName, bytes.length, sha256.substring(0, Math.min(12, sha256.length())));
         List<MesProBatchRecordParsedTable> parsedTables = imageParser.parse(sourceFileName, bytes);
         if (parsedTables.isEmpty()) {
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_IMAGE_OUTPUT_INVALID);
         }
-        MesProBatchRecordImportResult result = saveGeneratedReports(parsedTables, sourceFileName, sha256,
-                buildImageSampleKey(sha256), true);
-        log.info("Batch record image report import finished, fileName={}, importedCount={}, createdCount={}, updatedCount={}, elapsedMs={}",
-                sourceFileName, result.importedCount(), result.createdCount(), result.updatedCount(),
-                elapsedMs(startNanos));
-        return result;
+        return saveGeneratedReports(parsedTables, sourceFileName, sha256, buildImageSampleKey(sha256),
+                MesProBatchRecordRecognitionRouteKeys.LEGACY, true);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public MesProBatchRecordImportResult recognizeFixedRoute(String routeKey) {
+        String normalizedRouteKey = MesProBatchRecordRecognitionRouteKeys.normalize(routeKey);
+        if (!MesProBatchRecordRecognitionRouteKeys.isFixedRoute(normalizedRouteKey)) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_INVALID, routeKey);
+        }
+        Path samplePath = Path.of(FIXED_SAMPLE_PATH);
+        if (!Files.exists(samplePath) || !Files.isRegularFile(samplePath)) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_FIXED_SAMPLE_MISSING,
+                    FIXED_SAMPLE_PATH);
+        }
+        byte[] bytes;
+        try {
+            bytes = Files.readAllBytes(samplePath);
+        } catch (Exception ex) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_FIXED_SAMPLE_READ_FAILED,
+                    ex.getMessage());
+        }
+        MesProBatchRecordRouteRecognizer recognizer = routeRecognizerMap().get(normalizedRouteKey);
+        if (recognizer == null) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_RECOGNIZER_MISSING,
+                    normalizedRouteKey);
+        }
+        List<MesProBatchRecordParsedTable> parsedTables = recognizer.recognize(
+                samplePath, bytes, samplePath.getFileName().toString());
+        if (parsedTables.size() != EXPECTED_ROUTE_REPORT_COUNT) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_RESULT_COUNT_INVALID,
+                    normalizedRouteKey, parsedTables.size());
+        }
+        return saveGeneratedReports(parsedTables, samplePath.getFileName().toString(), sha256(bytes),
+                FIXED_SAMPLE_KEY, normalizedRouteKey, false);
     }
 
     @Override
@@ -81,6 +119,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         List<MesProBatchRecordReportView> allReports = reportMapper.selectList()
                 .stream()
                 .map(this::toReportView)
+                .filter(report -> filterByRouteKey(report, pageReqVO.getRouteKey()))
                 .filter(report -> filterByName(report, pageReqVO.getName()))
                 .sorted(Comparator.comparing(MesProBatchRecordReportView::lastImportTime,
                                 Comparator.nullsLast(Comparator.reverseOrder()))
@@ -112,7 +151,9 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                                                                String sourceFileName,
                                                                String sha256,
                                                                String sampleKey,
+                                                               String routeKey,
                                                                boolean imageImport) {
+        String normalizedRouteKey = MesProBatchRecordRecognitionRouteKeys.normalize(routeKey);
         String categoryId = jimuReportGateway.ensureElectronicBatchRecordCategoryId();
         LocalDateTime now = LocalDateTime.now();
         int createdCount = 0;
@@ -121,13 +162,13 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
 
         for (MesProBatchRecordParsedTable parsedTable : parsedTables) {
             String reportCode = imageImport
-                    ? buildImageReportCode(sha256, parsedTable.getSourceTableIndex())
-                    : buildPilotReportCode(parsedTable.getSourceTableIndex());
+                    ? buildImageReportCode(sha256, normalizedRouteKey, parsedTable.getSourceTableIndex())
+                    : buildPilotReportCode(normalizedRouteKey, parsedTable.getSourceTableIndex());
             String reportName = imageImport
-                    ? buildImageReportName(sourceFileName, parsedTable)
-                    : buildPilotReportName(parsedTable);
-            MesProBatchRecordReportDO existing = reportMapper.selectBySampleKeyAndSourceTableIndex(
-                    sampleKey, parsedTable.getSourceTableIndex());
+                    ? buildImageReportName(normalizedRouteKey, sourceFileName, parsedTable)
+                    : buildPilotReportName(normalizedRouteKey, parsedTable);
+            MesProBatchRecordReportDO existing = reportMapper.selectBySampleKeyAndRouteKeyAndSourceTableIndex(
+                    sampleKey, normalizedRouteKey, parsedTable.getSourceTableIndex());
             MesProBatchRecordGeneratedReport generatedReport = jimuReportGateway.saveOrUpdateReport(
                     MesProBatchRecordJimuReportSaveReq.builder()
                             .existingReportId(existing == null ? null : existing.getReportId())
@@ -139,6 +180,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
             if (existing == null) {
                 MesProBatchRecordReportDO created = new MesProBatchRecordReportDO();
                 created.setSampleKey(sampleKey);
+                created.setRouteKey(normalizedRouteKey);
                 created.setSourceFileName(sourceFileName);
                 created.setSourceFileSha256(sha256);
                 created.setSourceTableIndex(parsedTable.getSourceTableIndex());
@@ -151,6 +193,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 reportMapper.insert(created);
                 createdCount++;
             } else {
+                existing.setRouteKey(normalizedRouteKey);
                 existing.setSourceFileName(sourceFileName);
                 existing.setSourceFileSha256(sha256);
                 existing.setTableTitle(parsedTable.getTableTitle());
@@ -163,6 +206,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 updatedCount++;
             }
             reports.add(MesProBatchRecordReportView.builder()
+                    .routeKey(normalizedRouteKey)
                     .sourceTableIndex(parsedTable.getSourceTableIndex())
                     .tableTitle(parsedTable.getTableTitle())
                     .reportId(generatedReport.reportId())
@@ -185,6 +229,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
 
     private MesProBatchRecordReportView toReportView(MesProBatchRecordReportDO metadata) {
         return MesProBatchRecordReportView.builder()
+                .routeKey(metadata.getRouteKey())
                 .sourceTableIndex(metadata.getSourceTableIndex())
                 .tableTitle(metadata.getTableTitle())
                 .reportId(metadata.getReportId())
@@ -203,6 +248,13 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         String normalized = name.trim().toLowerCase(Locale.ROOT);
         return report.reportName().toLowerCase(Locale.ROOT).contains(normalized)
                 || report.reportCode().toLowerCase(Locale.ROOT).contains(normalized);
+    }
+
+    private boolean filterByRouteKey(MesProBatchRecordReportView report, String routeKey) {
+        if (StrUtil.isBlank(routeKey)) {
+            return true;
+        }
+        return Objects.equals(report.routeKey(), MesProBatchRecordRecognitionRouteKeys.normalize(routeKey));
     }
 
     private void validatePilotDoc(MultipartFile file) {
@@ -266,26 +318,39 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         return "IMG_" + sha256.substring(0, Math.min(32, sha256.length()));
     }
 
-    private String buildPilotReportCode(Integer sourceTableIndex) {
-        return String.format("EBR_RE_PP_ID_01_T%02d", sourceTableIndex);
+    private String buildPilotReportCode(String routeKey, Integer sourceTableIndex) {
+        if (Objects.equals(routeKey, MesProBatchRecordRecognitionRouteKeys.LEGACY)) {
+            return String.format("EBR_RE_PP_ID_01_T%02d", sourceTableIndex);
+        }
+        return String.format("EBR_%s_T%02d", routeKey, sourceTableIndex);
     }
 
-    private String buildImageReportCode(String sha256, Integer sourceTableIndex) {
-        return String.format("EBR_IMG_%s_T%02d", sha256.substring(0, Math.min(12, sha256.length())),
-                sourceTableIndex);
+    private String buildImageReportCode(String sha256, String routeKey, Integer sourceTableIndex) {
+        if (Objects.equals(routeKey, MesProBatchRecordRecognitionRouteKeys.LEGACY)) {
+            return String.format("EBR_IMG_%s_T%02d", sha256.substring(0, Math.min(12, sha256.length())),
+                    sourceTableIndex);
+        }
+        return String.format("EBR_%s_IMG_%s_T%02d", routeKey,
+                sha256.substring(0, Math.min(8, sha256.length())), sourceTableIndex);
     }
 
-    private String buildPilotReportName(MesProBatchRecordParsedTable parsedTable) {
+    private String buildPilotReportName(String routeKey, MesProBatchRecordParsedTable parsedTable) {
         String title = StrUtil.blankToDefault(parsedTable.getTableTitle(), "表" + parsedTable.getSourceTableIndex());
         String normalizedTitle = title.replaceAll("\\s+", " ").trim();
-        String reportName = "电子批记录-表" + parsedTable.getSourceTableIndex() + "-" + normalizedTitle;
+        String prefix = Objects.equals(routeKey, MesProBatchRecordRecognitionRouteKeys.LEGACY)
+                ? "电子批记录"
+                : "电子批记录[" + routeKey + "]";
+        String reportName = prefix + "-表" + parsedTable.getSourceTableIndex() + "-" + normalizedTitle;
         return reportName.length() > 100 ? reportName.substring(0, 100) : reportName;
     }
 
-    private String buildImageReportName(String sourceFileName, MesProBatchRecordParsedTable parsedTable) {
+    private String buildImageReportName(String routeKey, String sourceFileName, MesProBatchRecordParsedTable parsedTable) {
         String title = StrUtil.blankToDefault(parsedTable.getTableTitle(), "图片表" + parsedTable.getSourceTableIndex());
         String safeFileName = normalizeFileName(sourceFileName).replaceAll("\\s+", " ").trim();
-        String reportName = "图片电子批记录-" + title + "-" + safeFileName;
+        String prefix = Objects.equals(routeKey, MesProBatchRecordRecognitionRouteKeys.LEGACY)
+                ? "图片电子批记录-"
+                : "图片电子批记录[" + routeKey + "]-";
+        String reportName = prefix + title + "-" + safeFileName;
         return reportName.length() > 100 ? reportName.substring(0, 100) : reportName;
     }
 
@@ -297,7 +362,11 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         return report;
     }
 
-    private long elapsedMs(long startNanos) {
-        return java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
+    private Map<String, MesProBatchRecordRouteRecognizer> routeRecognizerMap() {
+        Map<String, MesProBatchRecordRouteRecognizer> map = new LinkedHashMap<>();
+        for (MesProBatchRecordRouteRecognizer recognizer : routeRecognizers) {
+            map.put(MesProBatchRecordRecognitionRouteKeys.normalize(recognizer.routeKey()), recognizer);
+        }
+        return map;
     }
 }

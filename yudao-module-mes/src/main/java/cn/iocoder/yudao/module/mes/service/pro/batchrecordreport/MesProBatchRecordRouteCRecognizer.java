@@ -1,0 +1,439 @@
+package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
+
+import cn.hutool.core.util.StrUtil;
+import org.apache.poi.xwpf.usermodel.ParagraphAlignment;
+import org.apache.poi.xwpf.usermodel.TextAlignment;
+import org.apache.poi.xwpf.usermodel.XWPFDocument;
+import org.apache.poi.xwpf.usermodel.XWPFParagraph;
+import org.apache.poi.xwpf.usermodel.XWPFRun;
+import org.apache.poi.xwpf.usermodel.XWPFTable;
+import org.apache.poi.xwpf.usermodel.XWPFTableCell;
+import org.apache.poi.xwpf.usermodel.XWPFTableRow;
+import org.springframework.stereotype.Component;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.TimeUnit;
+
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+
+@Component
+public class MesProBatchRecordRouteCRecognizer implements MesProBatchRecordRouteRecognizer {
+
+    public static final String ROUTE_KEY = MesProBatchRecordRecognitionRouteKeys.C;
+    public static final int PILOT_TEMPLATE_TARGET = 15;
+
+    private static final String DOCX_FORMAT = "docx";
+    private static final long NORMALIZE_TIMEOUT_SECONDS = 120L;
+    private static final int DOCX_FILE_FORMAT = 16;
+    private static final String PYTHON_SCRIPT = String.join("\n",
+            "import sys",
+            "import win32com.client",
+            "source = sys.argv[1]",
+            "target = sys.argv[2]",
+            "word = None",
+            "doc = None",
+            "try:",
+            "    word = win32com.client.DispatchEx('Word.Application')",
+            "    word.Visible = False",
+            "    word.DisplayAlerts = 0",
+            "    doc = word.Documents.Open(source, ReadOnly=True)",
+            "    doc.SaveAs2(target, FileFormat=" + DOCX_FILE_FORMAT + ")",
+            "finally:",
+            "    if doc is not None:",
+            "        doc.Close(False)",
+            "    if word is not None:",
+            "        word.Quit()");
+
+    private final RouteCNormalizer normalizer;
+
+    public MesProBatchRecordRouteCRecognizer() {
+        this(new WordComDocxNormalizer());
+    }
+
+    MesProBatchRecordRouteCRecognizer(RouteCNormalizer normalizer) {
+        this.normalizer = normalizer;
+    }
+
+    @Override
+    public String routeKey() {
+        return ROUTE_KEY;
+    }
+
+    public List<MesProBatchRecordParsedTable> recognize(byte[] bytes) {
+        return recognize(MesProBatchRecordReportConstants.PILOT_FILE_NAME, bytes);
+    }
+
+    public List<MesProBatchRecordParsedTable> recognize(String originalFileName, byte[] bytes) {
+        return recognize(null, bytes, originalFileName);
+    }
+
+    @Override
+    public List<MesProBatchRecordParsedTable> recognize(Path sourcePath, byte[] sourceBytes, String originalFileName) {
+        if (sourceBytes == null || sourceBytes.length == 0) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_PARSE_FAILED,
+                    "route_c_source_bytes_empty");
+        }
+        String normalizedFileName = normalizeFileName(originalFileName, sourcePath);
+        try {
+            NormalizedDocument normalizedDocument = normalizer.normalize(normalizedFileName, sourceBytes);
+            validateNormalizedDocument(normalizedDocument);
+            List<MesProBatchRecordParsedTable> tables = parseNormalizedDocx(normalizedDocument.bytes());
+            if (tables.size() != PILOT_TEMPLATE_TARGET) {
+                throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_PARSE_FAILED,
+                        "route_c_template_count_invalid:" + tables.size());
+            }
+            return tables;
+        } catch (RuntimeException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_PARSE_FAILED,
+                    "route_c_normalize_parse_failed:" + ex.getMessage());
+        }
+    }
+
+    private void validateNormalizedDocument(NormalizedDocument normalizedDocument) {
+        if (normalizedDocument == null) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_PARSE_FAILED,
+                    "route_c_normalized_document_missing");
+        }
+        String format = StrUtil.blankToDefault(normalizedDocument.format(), "").trim().toLowerCase(Locale.ROOT);
+        if (!DOCX_FORMAT.equals(format)) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_PARSE_FAILED,
+                    "route_c_normalized_format_invalid:" + normalizedDocument.format());
+        }
+        if (normalizedDocument.bytes() == null || normalizedDocument.bytes().length == 0) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_PARSE_FAILED,
+                    "route_c_normalized_output_empty");
+        }
+    }
+
+    private List<MesProBatchRecordParsedTable> parseNormalizedDocx(byte[] bytes) {
+        try (XWPFDocument document = new XWPFDocument(new ByteArrayInputStream(bytes))) {
+            List<MesProBatchRecordParsedTable> parsedTables = new ArrayList<>();
+            for (XWPFTable table : document.getTables()) {
+                parsedTables.addAll(splitTemplates(parseTable(table)));
+            }
+            for (int index = 0; index < parsedTables.size(); index++) {
+                parsedTables.get(index).setSourceTableIndex(index + 1);
+            }
+            return parsedTables;
+        } catch (Exception ex) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_PARSE_FAILED,
+                    "route_c_normalized_docx_invalid:" + ex.getMessage());
+        }
+    }
+
+    private MesProBatchRecordParsedTable parseTable(XWPFTable table) {
+        List<List<MesProBatchRecordParsedCell>> parsedRows = new ArrayList<>();
+        String tableTitle = "";
+        int maxColumnCount = 0;
+        for (XWPFTableRow row : table.getRows()) {
+            List<MesProBatchRecordParsedCell> parsedCells = new ArrayList<>();
+            int rowHeightPx = toPixels(row.getHeight(), 36);
+            for (XWPFTableCell cell : row.getTableCells()) {
+                String text = normalizeCellText(cell.getText());
+                MesProBatchRecordParsedCell parsedCell = MesProBatchRecordParsedCell.builder()
+                        .text(text)
+                        .rowSpan(1)
+                        .colSpan(resolveColSpan(cell))
+                        .bold(resolveBold(cell))
+                        .fontSize(resolveFontSize(cell))
+                        .horizontalAlign(resolveHorizontalAlign(cell))
+                        .verticalAlign(resolveVerticalAlign(cell))
+                        .widthPx(resolveWidthPx(cell))
+                        .heightPx(rowHeightPx)
+                        .build();
+                parsedCells.add(parsedCell);
+                if (tableTitle.isBlank() && !text.isBlank()) {
+                    tableTitle = extractTemplateTitle(text);
+                }
+            }
+            maxColumnCount = Math.max(maxColumnCount, parsedCells.stream()
+                    .mapToInt(MesProBatchRecordParsedCell::getColSpan)
+                    .sum());
+            parsedRows.add(parsedCells);
+        }
+        if (tableTitle.isBlank()) {
+            tableTitle = "Table";
+        }
+        return MesProBatchRecordParsedTable.builder()
+                .tableTitle(tableTitle)
+                .rowCount(parsedRows.size())
+                .columnCount(maxColumnCount)
+                .rows(parsedRows)
+                .build();
+    }
+
+    private List<MesProBatchRecordParsedTable> splitTemplates(MesProBatchRecordParsedTable parsedTable) {
+        List<Integer> headerIndexes = findTemplateHeaderIndexes(parsedTable.getRows());
+        if (headerIndexes.isEmpty() || (headerIndexes.size() == 1 && headerIndexes.get(0) == 0)) {
+            parsedTable.setTableTitle(extractTemplateTitle(parsedTable.getTableTitle()));
+            return List.of(parsedTable);
+        }
+        List<MesProBatchRecordParsedTable> templates = new ArrayList<>();
+        for (int index = 0; index < headerIndexes.size(); index++) {
+            int segmentStart = index == 0 ? 0 : headerIndexes.get(index);
+            int titleRowIndex = headerIndexes.get(index);
+            int segmentEnd = index + 1 < headerIndexes.size() ? headerIndexes.get(index + 1) : parsedTable.getRows().size();
+            List<List<MesProBatchRecordParsedCell>> segmentRows = copyRows(parsedTable.getRows(), segmentStart, segmentEnd);
+            String title = extractTemplateTitle(firstNonBlankRowText(parsedTable.getRows().get(titleRowIndex)));
+            templates.add(buildParsedTable(title, segmentRows));
+        }
+        return templates;
+    }
+
+    private List<Integer> findTemplateHeaderIndexes(List<List<MesProBatchRecordParsedCell>> rows) {
+        List<Integer> headerIndexes = new ArrayList<>();
+        for (int index = 0; index < rows.size(); index++) {
+            String rowText = extractTemplateTitle(firstNonBlankRowText(rows.get(index)));
+            if (isTemplateHeader(rowText)) {
+                headerIndexes.add(index);
+            }
+        }
+        return headerIndexes;
+    }
+
+    private boolean isTemplateHeader(String rowText) {
+        if (rowText == null || rowText.isBlank()) {
+            return false;
+        }
+        String normalized = rowText.replaceAll("\\s+", " ").trim();
+        return "\u4ea7\u54c1\u4fe1\u606f".equals(normalized)
+                || normalized.contains("\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55")
+                || "Product Information".equalsIgnoreCase(normalized)
+                || normalized.toLowerCase(Locale.ROOT).contains("operation record");
+    }
+
+    private String firstNonBlankRowText(List<MesProBatchRecordParsedCell> row) {
+        for (MesProBatchRecordParsedCell cell : row) {
+            if (cell.getText() != null && !cell.getText().isBlank()) {
+                return cell.getText();
+            }
+        }
+        return "";
+    }
+
+    private List<List<MesProBatchRecordParsedCell>> copyRows(List<List<MesProBatchRecordParsedCell>> rows,
+                                                             int startInclusive,
+                                                             int endExclusive) {
+        List<List<MesProBatchRecordParsedCell>> copies = new ArrayList<>();
+        for (int index = startInclusive; index < endExclusive; index++) {
+            copies.add(new ArrayList<>(rows.get(index)));
+        }
+        return copies;
+    }
+
+    private MesProBatchRecordParsedTable buildParsedTable(String title, List<List<MesProBatchRecordParsedCell>> rows) {
+        int maxColumnCount = 0;
+        for (List<MesProBatchRecordParsedCell> row : rows) {
+            int rowColumnCount = row.stream().mapToInt(MesProBatchRecordParsedCell::getColSpan).sum();
+            maxColumnCount = Math.max(maxColumnCount, rowColumnCount);
+        }
+        return MesProBatchRecordParsedTable.builder()
+                .tableTitle(title)
+                .rowCount(rows.size())
+                .columnCount(maxColumnCount)
+                .rows(rows)
+                .build();
+    }
+
+    private String extractTemplateTitle(String text) {
+        if (text == null) {
+            return "";
+        }
+        String normalized = text.replace('\r', '\n').trim();
+        if (normalized.isBlank()) {
+            return "";
+        }
+        String firstLine = normalized.lines()
+                .map(String::trim)
+                .filter(line -> !line.isBlank())
+                .findFirst()
+                .orElse(normalized);
+        return firstLine.replaceAll("\\s+", " ").trim();
+    }
+
+    private int resolveColSpan(XWPFTableCell cell) {
+        if (cell.getCTTc().getTcPr() == null || !cell.getCTTc().getTcPr().isSetGridSpan()) {
+            return 1;
+        }
+        return Math.max(1, cell.getCTTc().getTcPr().getGridSpan().getVal().intValue());
+    }
+
+    private boolean resolveBold(XWPFTableCell cell) {
+        XWPFRun firstRun = firstRun(cell);
+        return firstRun != null && firstRun.isBold();
+    }
+
+    private int resolveFontSize(XWPFTableCell cell) {
+        XWPFRun firstRun = firstRun(cell);
+        if (firstRun == null || firstRun.getFontSize() <= 0) {
+            return 10;
+        }
+        return Math.max(10, firstRun.getFontSize());
+    }
+
+    private String resolveHorizontalAlign(XWPFTableCell cell) {
+        XWPFParagraph paragraph = firstParagraph(cell);
+        if (paragraph == null) {
+            return "left";
+        }
+        ParagraphAlignment alignment = paragraph.getAlignment();
+        if (alignment == ParagraphAlignment.CENTER) {
+            return "center";
+        }
+        if (alignment == ParagraphAlignment.RIGHT) {
+            return "right";
+        }
+        return "left";
+    }
+
+    private String resolveVerticalAlign(XWPFTableCell cell) {
+        if (cell.getVerticalAlignment() == XWPFTableCell.XWPFVertAlign.TOP) {
+            return "top";
+        }
+        if (cell.getVerticalAlignment() == XWPFTableCell.XWPFVertAlign.BOTTOM) {
+            return "bottom";
+        }
+        TextAlignment alignment = firstParagraph(cell) == null ? null : firstParagraph(cell).getVerticalAlignment();
+        if (alignment == TextAlignment.TOP) {
+            return "top";
+        }
+        if (alignment == TextAlignment.BOTTOM) {
+            return "bottom";
+        }
+        return "middle";
+    }
+
+    private int resolveWidthPx(XWPFTableCell cell) {
+        try {
+            return toPixels((int) Math.round(cell.getWidthDecimal()), 120);
+        } catch (Exception ignored) {
+            return 120;
+        }
+    }
+
+    private XWPFParagraph firstParagraph(XWPFTableCell cell) {
+        if (cell.getParagraphs().isEmpty()) {
+            return null;
+        }
+        return cell.getParagraphs().get(0);
+    }
+
+    private XWPFRun firstRun(XWPFTableCell cell) {
+        XWPFParagraph paragraph = firstParagraph(cell);
+        if (paragraph == null || paragraph.getRuns().isEmpty()) {
+            return null;
+        }
+        return paragraph.getRuns().get(0);
+    }
+
+    private int toPixels(int twips, int defaultValue) {
+        if (twips <= 0) {
+            return defaultValue;
+        }
+        return Math.max(defaultValue, Math.round(twips / 15.0f));
+    }
+
+    private String normalizeCellText(String text) {
+        if (text == null) {
+            return "";
+        }
+        String normalized = text
+                .replace('\u0007', ' ')
+                .replace('\u0008', ' ')
+                .replace('\r', '\n')
+                .replace('\u0000', ' ')
+                .replaceAll("[\\n]{3,}", "\n\n")
+                .trim();
+        return normalized.isBlank() ? "" : normalized;
+    }
+
+    private String normalizeFileName(String originalFileName, Path sourcePath) {
+        String fileName = StrUtil.blankToDefault(originalFileName, "");
+        if (StrUtil.isBlank(fileName) && sourcePath != null) {
+            fileName = sourcePath.getFileName().toString();
+        }
+        if (StrUtil.isBlank(fileName)) {
+            return MesProBatchRecordReportConstants.PILOT_FILE_NAME;
+        }
+        try {
+            return Path.of(fileName).getFileName().toString();
+        } catch (InvalidPathException ignored) {
+            return fileName;
+        }
+    }
+
+    @FunctionalInterface
+    interface RouteCNormalizer {
+
+        NormalizedDocument normalize(String originalFileName, byte[] sourceBytes) throws IOException;
+    }
+
+    public record NormalizedDocument(String format, byte[] bytes) {
+    }
+
+    static final class WordComDocxNormalizer implements RouteCNormalizer {
+
+        @Override
+        public NormalizedDocument normalize(String originalFileName, byte[] sourceBytes) throws IOException {
+            String fileName = StrUtil.blankToDefault(originalFileName, "batch-record.doc");
+            if (!fileName.toLowerCase(Locale.ROOT).endsWith(".doc")) {
+                throw new IOException("route_c_only_supports_doc_input");
+            }
+            Path tempDir = Files.createTempDirectory("mes-batch-record-route-c-");
+            Path sourcePath = tempDir.resolve(fileName);
+            Path targetPath = tempDir.resolve(fileName.substring(0, fileName.length() - 4) + ".route-c.docx");
+            try {
+                Files.write(sourcePath, sourceBytes);
+                runWordConversion(sourcePath, targetPath);
+                if (!Files.exists(targetPath) || Files.size(targetPath) == 0) {
+                    throw new IOException("route_c_normalized_docx_missing");
+                }
+                return new NormalizedDocument(DOCX_FORMAT, Files.readAllBytes(targetPath));
+            } finally {
+                try {
+                    Files.deleteIfExists(sourcePath);
+                    Files.deleteIfExists(targetPath);
+                    Files.deleteIfExists(tempDir);
+                } catch (IOException ignored) {
+                    // Keep the primary normalization failure visible.
+                }
+            }
+        }
+
+        private void runWordConversion(Path sourcePath, Path targetPath) throws IOException {
+            ProcessBuilder builder = new ProcessBuilder(
+                    "python",
+                    "-c",
+                    PYTHON_SCRIPT,
+                    sourcePath.toString(),
+                    targetPath.toString()
+            );
+            Process process = builder.start();
+            boolean finished;
+            try {
+                finished = process.waitFor(NORMALIZE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                throw new IOException("route_c_normalization_interrupted", ex);
+            }
+            if (!finished) {
+                process.destroyForcibly();
+                throw new IOException("route_c_normalization_timed_out");
+            }
+            String stderr = new String(process.getErrorStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+            if (process.exitValue() != 0) {
+                throw new IOException("route_c_normalization_failed:" + stderr);
+            }
+        }
+    }
+}

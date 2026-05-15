@@ -10,9 +10,11 @@ import java.util.List;
 @Mapper
 public interface MesProBatchRecordReportMapper extends BaseMapperX<MesProBatchRecordReportDO> {
 
-    default MesProBatchRecordReportDO selectBySampleKeyAndSourceTableIndex(String sampleKey, Integer sourceTableIndex) {
+    default MesProBatchRecordReportDO selectBySampleKeyAndRouteKeyAndSourceTableIndex(
+            String sampleKey, String routeKey, Integer sourceTableIndex) {
         return selectOne(new LambdaQueryWrapperX<MesProBatchRecordReportDO>()
                 .eq(MesProBatchRecordReportDO::getSampleKey, sampleKey)
+                .eq(MesProBatchRecordReportDO::getRouteKey, routeKey)
                 .eq(MesProBatchRecordReportDO::getSourceTableIndex, sourceTableIndex)
                 .orderByDesc(MesProBatchRecordReportDO::getId));
     }
@@ -21,9 +23,10 @@ public interface MesProBatchRecordReportMapper extends BaseMapperX<MesProBatchRe
         return selectOne(MesProBatchRecordReportDO::getReportId, reportId);
     }
 
-    default List<MesProBatchRecordReportDO> selectListBySampleKey(String sampleKey) {
+    default List<MesProBatchRecordReportDO> selectListBySampleKeyAndRouteKey(String sampleKey, String routeKey) {
         return selectList(new LambdaQueryWrapperX<MesProBatchRecordReportDO>()
                 .eq(MesProBatchRecordReportDO::getSampleKey, sampleKey)
+                .eq(MesProBatchRecordReportDO::getRouteKey, routeKey)
                 .orderByAsc(MesProBatchRecordReportDO::getSourceTableIndex));
     }
 }
