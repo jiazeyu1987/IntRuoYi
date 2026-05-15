@@ -29,6 +29,8 @@ public class MesProBatchRecordJimuReportGatewayImpl implements MesProBatchRecord
     private JimuReportDao jimuReportDao;
     @Resource
     private MesProBatchRecordReportJsonBuilder reportJsonBuilder;
+    @Resource
+    private MesProBatchRecordReportLayoutCalibrator reportLayoutCalibrator;
 
     @Override
     public String ensureElectronicBatchRecordCategoryId() {
@@ -61,7 +63,8 @@ public class MesProBatchRecordJimuReportGatewayImpl implements MesProBatchRecord
 
     @Override
     public MesProBatchRecordGeneratedReport saveOrUpdateReport(MesProBatchRecordJimuReportSaveReq saveReq) {
-        String jsonStr = reportJsonBuilder.build(saveReq.parsedTable());
+        MesProBatchRecordParsedTable calibratedTable = reportLayoutCalibrator.calibrate(saveReq.parsedTable());
+        String jsonStr = reportJsonBuilder.build(calibratedTable);
         Date now = new Date();
         if (StrUtil.isBlank(saveReq.existingReportId())) {
             JimuReport report = new JimuReport();
