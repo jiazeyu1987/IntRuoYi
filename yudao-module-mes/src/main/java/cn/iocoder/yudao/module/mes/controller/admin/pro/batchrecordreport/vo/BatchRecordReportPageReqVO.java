@@ -14,4 +14,7 @@ public class BatchRecordReportPageReqVO extends PageParam {
 
     @Schema(description = "报表名称或编码")
     private String name;
+
+    @Schema(description = "识别路线关键字")
+    private String routeKey;
 }

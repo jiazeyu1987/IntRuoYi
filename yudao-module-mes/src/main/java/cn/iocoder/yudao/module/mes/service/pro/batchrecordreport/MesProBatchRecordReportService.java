@@ -10,6 +10,8 @@ public interface MesProBatchRecordReportService {
 
     MesProBatchRecordImportResult importImage(MultipartFile file);
 
+    MesProBatchRecordImportResult recognizeFixedRoute(String routeKey);
+
     PageResult<MesProBatchRecordReportView> getGeneratedReportPage(BatchRecordReportPageReqVO pageReqVO);
 
     String getDesignerPath(String reportId);

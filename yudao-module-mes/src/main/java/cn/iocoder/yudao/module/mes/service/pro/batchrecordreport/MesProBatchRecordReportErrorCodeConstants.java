@@ -16,4 +16,9 @@ public interface MesProBatchRecordReportErrorCodeConstants {
     ErrorCode PRO_BATCH_RECORD_REPORT_IMAGE_CODEX_TIMEOUT = new ErrorCode(1_040_509_009, "Codex CLI 图片识别超时");
     ErrorCode PRO_BATCH_RECORD_REPORT_IMAGE_OUTPUT_INVALID = new ErrorCode(1_040_509_010, "Codex CLI 图片识别返回格式无效");
     ErrorCode PRO_BATCH_RECORD_REPORT_IMAGE_CONFIDENCE_LOW = new ErrorCode(1_040_509_011, "Codex CLI 图片识别置信度过低：{}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_ROUTE_INVALID = new ErrorCode(1_040_509_012, "电子批记录识别路线无效：{}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_FIXED_SAMPLE_MISSING = new ErrorCode(1_040_509_013, "电子批记录固定样本文件不存在：{}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_FIXED_SAMPLE_READ_FAILED = new ErrorCode(1_040_509_014, "电子批记录固定样本文件读取失败：{}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_ROUTE_RECOGNIZER_MISSING = new ErrorCode(1_040_509_015, "电子批记录识别路线未配置实现：{}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_ROUTE_RESULT_COUNT_INVALID = new ErrorCode(1_040_509_016, "电子批记录识别路线 {} 未能生成 15 份报表，当前为：{}");
 }

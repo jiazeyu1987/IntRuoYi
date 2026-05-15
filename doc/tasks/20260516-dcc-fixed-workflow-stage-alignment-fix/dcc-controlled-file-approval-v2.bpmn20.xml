@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+             xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+             xmlns:flowable="http://flowable.org/bpmn"
+             targetNamespace="http://www.flowable.org/processdef">
+  <process id="dcc-controlled-file-approval" name="DCC Controlled File Approval" isExecutable="true">
+    <startEvent id="startEvent" name="Start" />
+    <sequenceFlow id="flow_start_doc_control_review" sourceRef="startEvent" targetRef="DOC_CONTROL_REVIEW" />
+
+    <userTask id="DOC_CONTROL_REVIEW" name="文控审核">
+      <extensionElements>
+        <flowable:candidateStrategy>35</flowable:candidateStrategy>
+        <flowable:approveMethod>1</flowable:approveMethod>
+      </extensionElements>
+    </userTask>
+
+    <sequenceFlow id="flow_doc_control_review_matrix_review" sourceRef="DOC_CONTROL_REVIEW" targetRef="MATRIX_REVIEW" />
+
+    <userTask id="MATRIX_REVIEW" name="审核会签">
+      <extensionElements>
+        <flowable:candidateStrategy>34</flowable:candidateStrategy>
+        <flowable:approveMethod>2</flowable:approveMethod>
+      </extensionElements>
+      <multiInstanceLoopCharacteristics isSequential="false" flowable:collection="${coll_userList}" flowable:elementVariable="assignee">
+        <completionCondition>${ nrOfCompletedInstances/nrOfInstances >= 1.00 }</completionCondition>
+      </multiInstanceLoopCharacteristics>
+    </userTask>
+
+    <sequenceFlow id="flow_matrix_review_matrix_approval" sourceRef="MATRIX_REVIEW" targetRef="MATRIX_APPROVAL" />
+
+    <userTask id="MATRIX_APPROVAL" name="批准">
+      <extensionElements>
+        <flowable:candidateStrategy>34</flowable:candidateStrategy>
+        <flowable:approveMethod>3</flowable:approveMethod>
+      </extensionElements>
+      <multiInstanceLoopCharacteristics isSequential="false" flowable:collection="${coll_userList}" flowable:elementVariable="assignee">
+        <completionCondition>${ nrOfCompletedInstances > 0 }</completionCondition>
+      </multiInstanceLoopCharacteristics>
+    </userTask>
+
+    <sequenceFlow id="flow_matrix_approval_doc_control_approval" sourceRef="MATRIX_APPROVAL" targetRef="DOC_CONTROL_APPROVAL" />
+
+    <userTask id="DOC_CONTROL_APPROVAL" name="文控批准">
+      <extensionElements>
+        <flowable:candidateStrategy>34</flowable:candidateStrategy>
+        <flowable:approveMethod>1</flowable:approveMethod>
+      </extensionElements>
+    </userTask>
+
+    <sequenceFlow id="flow_doc_control_approval_end" sourceRef="DOC_CONTROL_APPROVAL" targetRef="endEvent" />
+    <endEvent id="endEvent" name="End" />
+  </process>
+</definitions>

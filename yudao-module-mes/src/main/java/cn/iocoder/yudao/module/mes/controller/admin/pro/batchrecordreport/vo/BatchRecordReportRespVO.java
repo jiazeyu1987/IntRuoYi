@@ -9,6 +9,9 @@ import java.time.LocalDateTime;
 @Data
 public class BatchRecordReportRespVO {
 
+    @Schema(description = "识别路线关键字")
+    private String routeKey;
+
     @Schema(description = "来源表序号", example = "1")
     private Integer sourceTableIndex;
 

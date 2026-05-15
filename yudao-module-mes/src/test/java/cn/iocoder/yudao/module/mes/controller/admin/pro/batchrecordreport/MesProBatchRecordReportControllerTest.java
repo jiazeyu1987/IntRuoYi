@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.lang.reflect.Method;
 import java.util.List;
@@ -104,5 +105,17 @@ class MesProBatchRecordReportControllerTest {
         Method deleteMethod = MesProBatchRecordReportController.class.getDeclaredMethod("deleteGeneratedReport",
                 String.class);
         assertArrayEquals(new String[]{"/delete"}, deleteMethod.getAnnotation(DeleteMapping.class).value());
+    }
+
+    @Test
+    void contractMappings_exposeFixedRouteRecognitionEndpoint() throws Exception {
+        Method recognizeMethod = MesProBatchRecordReportController.class.getDeclaredMethod(
+                "recognizeFixedRoute", String.class);
+        assertArrayEquals(new String[]{"/recognize-fixed"}, recognizeMethod.getAnnotation(PostMapping.class).value());
+        assertEquals("routeKey", recognizeMethod.getParameters()[0].getAnnotation(RequestParam.class).value());
+
+        Method pageMethod = MesProBatchRecordReportController.class.getDeclaredMethod("getGeneratedReportPage",
+                BatchRecordReportPageReqVO.class);
+        assertSame(BatchRecordReportPageReqVO.class, pageMethod.getParameters()[0].getType());
     }
 }
