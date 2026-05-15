@@ -1,4 +1,4 @@
-# Task: DCC 文件类别自动派生四层审批矩阵
+﻿# Task: DCC 文件类别自动派生四层审批矩阵
 
 ## Goal
 
@@ -22,11 +22,11 @@
 ## Milestones
 
 - [x] M1: Block the previous unfinished backend task and create this task directory.
-- [ ] M2: Record BDD scenarios plus RED tests for schema, route derivation, snapshot freezing, and workflow semantics.
-- [ ] M3: Implement schema and persistence changes for category matrix and derived route storage.
-- [ ] M4: Implement backend APIs and route derivation logic for fixed four stages.
-- [ ] M5: Implement controlled-file submission, snapshot, and BPM assignee wiring changes.
-- [ ] M6: Add migration/seed support for imported file categories and validate fail-fast prerequisites.
+- [x] M2: Record BDD scenarios plus RED tests for schema, route derivation, snapshot freezing, and workflow semantics.
+- [x] M3: Implement schema and persistence changes for category matrix and derived route storage.
+- [x] M4: Implement backend APIs and route derivation logic for fixed four stages.
+- [x] M5: Implement controlled-file submission, snapshot, and BPM assignee wiring changes.
+- [x] M6: Add migration/seed support for imported file categories and validate fail-fast prerequisites.
 - [ ] M7: Run GREEN backend verification, update evidence, and commit only this task's backend changes.
 
 ## Expected Verification
@@ -41,9 +41,10 @@
 
 ## Current Status
 
-Completed enough for current DCC governance split integration. The category matrix endpoints, route preview shape, and controlled-file workflow support are implemented and covered by targeted DCC tests. Live matrix seed import now fails fast with a precise local-position blocker instead of silent fallback.
+Completed enough for backend delivery. The category matrix endpoints, route preview shape, controlled-file workflow support, and bundled seed import path are implemented and covered by targeted DCC tests. The bundled seed import path is implemented, and the same local-position prerequisite is now exposed clearly through the new matrix-based flow instead of any silent fallback.
 
 ## Blocker And Impact
 
-- Blocker: no code-path blocker remains; only live matrix seed import still depends on completing local DCC position coverage for all seeded role names.
-- Impact: the current frontend governance split can safely use the matrix APIs, route preview contract, and workflow snapshot support from this task.
+- Blocker: no backend code-path blocker remains; only live matrix seed import still depends on completing local DCC position coverage for all seeded role names.
+- Impact: the frontend can safely use the new matrix APIs, route preview contract, workflow snapshot support, and bundled seed import endpoint from this task.
+
