@@ -51,10 +51,9 @@ public class ErpKingdeeMaterialClientImpl implements ErpKingdeeMaterialClient {
         properties.validateProductSyncConfig();
         String cookieHeader = login(properties);
         int startRow = 0;
-        int remaining = properties.getProduct().getQueryLimit();
+        int pageLimit = Math.min(PAGE_LIMIT, properties.getProduct().getQueryLimit());
         List<ErpKingdeeMaterial> materials = new ArrayList<>();
-        while (remaining > 0) {
-            int pageLimit = Math.min(PAGE_LIMIT, remaining);
+        while (true) {
             JsonNode rows = executeBillQuery(properties, cookieHeader, startRow, pageLimit);
             if (!rows.isArray()) {
                 throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "BD_MATERIAL response is not an array");
@@ -65,11 +64,7 @@ public class ErpKingdeeMaterialClientImpl implements ErpKingdeeMaterialClient {
             for (JsonNode row : rows) {
                 materials.add(buildMaterial(row));
             }
-            remaining -= rows.size();
-            if (rows.size() < pageLimit) {
-                break;
-            }
-            startRow += pageLimit;
+            startRow += rows.size();
         }
         return materials;
     }

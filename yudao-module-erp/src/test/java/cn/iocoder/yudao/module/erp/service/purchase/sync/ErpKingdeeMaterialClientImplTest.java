@@ -23,7 +23,7 @@ class ErpKingdeeMaterialClientImplTest {
         RestTemplate restTemplate = new RestTemplate();
         MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
         ErpKingdeeMaterialClientImpl client = new ErpKingdeeMaterialClientImpl(restTemplate);
-        ErpKingdeeProperties properties = buildProperties("https://k3.example.com");
+        ErpKingdeeProperties properties = buildProperties("https://k3.example.com", 500);
 
         server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.AuthService.ValidateUser.common.kdsvc"))
                 .andExpect(method(org.springframework.http.HttpMethod.POST))
@@ -35,31 +35,81 @@ class ErpKingdeeMaterialClientImplTest {
                 .andExpect(method(org.springframework.http.HttpMethod.POST))
                 .andExpect(header(HttpHeaders.COOKIE, containsString("kdservice-sessionid=abc")))
                 .andExpect(content().string(containsString("BD_MATERIAL")))
+                .andExpect(content().string(containsString("%22StartRow%22%3A0")))
                 .andExpect(content().string(containsString("FNumber+%3C%3E+%27%27")))
                 .andExpect(content().string(containsString("FDocumentStatus+%3D+%27C%27")))
                 .andExpect(content().string(containsString("%22Limit%22%3A500")))
                 .andRespond(withSuccess("""
-                        [["MAT-001","产品A","12ml","CHLB05_SYS","产成品","PCS","A","C"]]
+                        [["MAT-001","Product A","12ml","CHLB05_SYS","Finished Goods","PCS","A","C"]]
                         """, MediaType.APPLICATION_JSON));
+
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andExpect(header(HttpHeaders.COOKIE, containsString("kdservice-sessionid=abc")))
+                .andExpect(content().string(containsString("%22StartRow%22%3A1")))
+                .andExpect(content().string(containsString("%22Limit%22%3A500")))
+                .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
 
         List<ErpKingdeeMaterial> materials = client.fetchMaterials(properties);
 
         assertEquals(1, materials.size());
         assertEquals("MAT-001", materials.get(0).getMaterialNumber());
-        assertEquals("产品A", materials.get(0).getMaterialName());
+        assertEquals("Product A", materials.get(0).getMaterialName());
         assertEquals("CHLB05_SYS", materials.get(0).getCategoryCode());
         assertEquals("PCS", materials.get(0).getUnitName());
         server.verify();
     }
 
-    private static ErpKingdeeProperties buildProperties(String baseUrl) {
+    @Test
+    void fetchMaterials_continuesPagingUntilEmptyPage() {
+        RestTemplate restTemplate = new RestTemplate();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
+        ErpKingdeeMaterialClientImpl client = new ErpKingdeeMaterialClientImpl(restTemplate);
+        ErpKingdeeProperties properties = buildProperties("https://k3.example.com", 1);
+
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.AuthService.ValidateUser.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andRespond(withSuccess("{\"LoginResultType\":1}", MediaType.APPLICATION_JSON)
+                        .header(HttpHeaders.SET_COOKIE, "kdservice-sessionid=abc; Path=/"));
+
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andExpect(content().string(containsString("%22StartRow%22%3A0")))
+                .andExpect(content().string(containsString("%22Limit%22%3A1")))
+                .andRespond(withSuccess("""
+                        [["MAT-001","Product A","12ml","CHLB05_SYS","Finished Goods","PCS","A","C"]]
+                        """, MediaType.APPLICATION_JSON));
+
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andExpect(content().string(containsString("%22StartRow%22%3A1")))
+                .andExpect(content().string(containsString("%22Limit%22%3A1")))
+                .andRespond(withSuccess("""
+                        [["MAT-002","Product B","24ml","CHLB05_SYS","Finished Goods","PCS","A","C"]]
+                        """, MediaType.APPLICATION_JSON));
+
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andExpect(content().string(containsString("%22StartRow%22%3A2")))
+                .andExpect(content().string(containsString("%22Limit%22%3A1")))
+                .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
+
+        List<ErpKingdeeMaterial> materials = client.fetchMaterials(properties);
+
+        assertEquals(2, materials.size());
+        assertEquals("MAT-001", materials.get(0).getMaterialNumber());
+        assertEquals("MAT-002", materials.get(1).getMaterialNumber());
+        server.verify();
+    }
+
+    private static ErpKingdeeProperties buildProperties(String baseUrl, int queryLimit) {
         ErpKingdeeProperties properties = new ErpKingdeeProperties();
         properties.setBaseUrl(baseUrl);
         properties.setAcctId("acct");
         properties.setUsername("kingdee-user");
         properties.setPassword("kingdee-password");
         properties.setLcid(2052);
-        properties.getProduct().setQueryLimit(500);
+        properties.getProduct().setQueryLimit(queryLimit);
         return properties;
     }
 
