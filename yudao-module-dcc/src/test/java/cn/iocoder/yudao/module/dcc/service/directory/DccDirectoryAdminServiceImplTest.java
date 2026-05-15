@@ -8,8 +8,8 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccDirectoryAccessRu
 import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccFileDirectoryDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccDirectoryAccessRuleMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
-import cn.iocoder.yudao.module.dcc.enums.DccAccessTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccAccessSubjectTypeEnum;
+import cn.iocoder.yudao.module.dcc.enums.DccAccessTypeEnum;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Import;
@@ -19,9 +19,12 @@ import java.util.List;
 import java.util.Set;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertPojoEquals;
+import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.framework.test.core.util.RandomUtils.randomLongId;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.INTAUTH_DIRECTORY_IMPORT_NOT_ALLOWED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @Import(DccDirectoryAdminServiceImpl.class)
@@ -35,6 +38,8 @@ class DccDirectoryAdminServiceImplTest extends BaseDbUnitTest {
     private DccDirectoryAccessRuleMapper accessRuleMapper;
     @MockitoBean
     private DccDirectoryAccessPermissionService accessPermissionService;
+    @MockitoBean
+    private DccIntAuthDirectoryClient intAuthDirectoryClient;
 
     @Test
     void testCreateDirectoryAndGetTree_success() {
@@ -137,9 +142,66 @@ class DccDirectoryAdminServiceImplTest extends BaseDbUnitTest {
 
         directoryAdminService.replaceAccessRules(directory.getId(), List.of(saveReqVO));
 
-        List<DccDirectoryAccessRuleDO> rules = accessRuleMapper.selectList(DccDirectoryAccessRuleDO::getDirectoryId, directory.getId());
+        List<DccDirectoryAccessRuleDO> rules = accessRuleMapper.selectList(
+                DccDirectoryAccessRuleDO::getDirectoryId, directory.getId());
         assertEquals(1, rules.size());
         assertEquals(Boolean.TRUE, rules.get(0).getCanPreview());
         assertEquals(Boolean.FALSE, rules.get(0).getCanDownload());
+    }
+
+    @Test
+    void testImportDirectoriesFromIntAuth_success() {
+        when(intAuthDirectoryClient.listBaselineDirectories()).thenReturn(List.of(
+                new DccIntAuthDirectoryClient.IntAuthDirectoryNode("dmr-root", null, "3.DMR"),
+                new DccIntAuthDirectoryClient.IntAuthDirectoryNode("cat-a", "dmr-root", "01.图纸"),
+                new DccIntAuthDirectoryClient.IntAuthDirectoryNode("cat-b", "cat-a", "设计输入")
+        ));
+
+        DccDirectoryImportResult result = directoryAdminService.importDirectoriesFromIntAuth();
+
+        assertEquals(3, result.getImportedCount());
+        assertEquals(1, result.getRootCount());
+
+        when(accessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(true);
+        List<DccFileDirectoryDO> directories = directoryAdminService.getDirectoryTree(99L);
+
+        assertEquals(3, directories.size());
+        DccFileDirectoryDO root = directories.stream()
+                .filter(item -> item.getParentId() == null)
+                .findFirst()
+                .orElseThrow();
+        DccFileDirectoryDO firstChild = directories.stream()
+                .filter(item -> root.getId().equals(item.getParentId()))
+                .findFirst()
+                .orElseThrow();
+        DccFileDirectoryDO grandChild = directories.stream()
+                .filter(item -> firstChild.getId().equals(item.getParentId()))
+                .findFirst()
+                .orElseThrow();
+
+        assertEquals("3.DMR", root.getName());
+        assertEquals("01.图纸", firstChild.getName());
+        assertEquals("设计输入", grandChild.getName());
+        assertEquals(Boolean.TRUE, root.getActive());
+        assertEquals(1, root.getSort());
+        assertEquals(1, firstChild.getSort());
+        assertEquals(1, grandChild.getSort());
+    }
+
+    @Test
+    void testImportDirectoriesFromIntAuth_whenLocalDirectoryExists_failFast() {
+        directoryMapper.insert(DccFileDirectoryDO.builder()
+                .id(randomLongId())
+                .code("LOCAL-ROOT")
+                .name("本地目录")
+                .active(Boolean.TRUE)
+                .sort(1)
+                .remark("manual")
+                .build());
+
+        assertServiceException(directoryAdminService::importDirectoriesFromIntAuth,
+                INTAUTH_DIRECTORY_IMPORT_NOT_ALLOWED);
+
+        verifyNoInteractions(intAuthDirectoryClient);
     }
 }

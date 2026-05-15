@@ -235,6 +235,7 @@ yudao:
     int-auth:
       base-url: http://127.0.0.1:8020
       internal-service-token: ${INTERNAL_SERVICE_TOKEN:}
+      db-path: D:/ProjectPackage/Int/IntAuth/data/auth.db
   captcha:
     enable: false # 本地环境，暂时关闭图片验证码，方便登录等接口的测试；
   security:

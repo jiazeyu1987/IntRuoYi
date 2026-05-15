@@ -44,5 +44,8 @@ public interface ErrorCodeConstants {
     ErrorCode INTAUTH_POSITION_SYNC_RESPONSE_INVALID = new ErrorCode(1_080_000_034, "IntAuth position sync response is invalid");
     ErrorCode INTAUTH_POSITION_SYNC_REQUEST_FAILED = new ErrorCode(1_080_000_035, "IntAuth position sync request failed");
     ErrorCode INTAUTH_POSITION_SYNC_AMBIGUOUS = new ErrorCode(1_080_000_036, "IntAuth position sync found ambiguous local positions");
+    ErrorCode INTAUTH_DIRECTORY_IMPORT_CONFIG_MISSING = new ErrorCode(1_080_000_037, "IntAuth directory import config is missing");
+    ErrorCode INTAUTH_DIRECTORY_IMPORT_SOURCE_INVALID = new ErrorCode(1_080_000_038, "IntAuth directory import source is invalid");
+    ErrorCode INTAUTH_DIRECTORY_IMPORT_NOT_ALLOWED = new ErrorCode(1_080_000_039, "IntAuth directory import is not allowed after local directories exist");
 
 }
