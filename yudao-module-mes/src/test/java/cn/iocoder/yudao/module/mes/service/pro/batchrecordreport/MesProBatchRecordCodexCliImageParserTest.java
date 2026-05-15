@@ -76,6 +76,39 @@ class MesProBatchRecordCodexCliImageParserTest {
         }
     }
 
+    @Test
+    void parse_passesEphemeralFlagToCodexCommand() throws Exception {
+        Path tempDir = Files.createTempDirectory("fake-codex-cli-ephemeral-");
+        Path cmdScript = tempDir.resolve("fake-codex-ephemeral.cmd");
+        Path argsFile = tempDir.resolve("args.txt");
+        try {
+            Files.writeString(cmdScript, """
+                    @echo off
+                    setlocal
+                    set "OUT=%~dp0args.txt"
+                    > "%OUT%" echo %*
+                    more >nul
+                    echo {"type":"item.completed","item":{"type":"agent_message","text":"{\\"confidence\\":0.95,\\"issues\\":[],\\"tables\\":[{\\"title\\":\\"Test Table\\",\\"templateName\\":\\"Test Table\\",\\"productName\\":\\"\\",\\"rows\\":[{\\"cells\\":[{\\"text\\":\\"A\\",\\"rowSpan\\":1,\\"colSpan\\":1}]}]}]}"}}
+                    """, StandardCharsets.UTF_8);
+
+            MesProBatchRecordCodexCliImageParser parser = new MesProBatchRecordCodexCliImageParser();
+            setField(parser, "codexCommand", cmdScript.toString());
+            setField(parser, "codexModel", "");
+            setField(parser, "timeoutMs", 5000L);
+            setField(parser, "minConfidence", 0.6D);
+
+            parser.parse("sample.png", PNG_BYTES);
+
+            String args = new String(Files.readAllBytes(argsFile), StandardCharsets.ISO_8859_1);
+            assertEquals(true, args.contains("--ephemeral"));
+            assertEquals(false, args.contains(" -C "));
+        } finally {
+            Files.deleteIfExists(cmdScript);
+            Files.deleteIfExists(argsFile);
+            Files.deleteIfExists(tempDir);
+        }
+    }
+
     private static void setField(Object target, String fieldName, Object value) throws Exception {
         var field = target.getClass().getDeclaredField(fieldName);
         field.setAccessible(true);

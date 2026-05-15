@@ -197,6 +197,7 @@ public class MesProBatchRecordCodexCliImageParser implements MesProBatchRecordIm
         command.add(resolveCodexCommand());
         command.add("exec");
         command.add("--json");
+        command.add("--ephemeral");
         command.add("--skip-git-repo-check");
         command.add("--dangerously-bypass-approvals-and-sandbox");
         command.add("-i");
