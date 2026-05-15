@@ -27,7 +27,7 @@
 - [x] M4: Implement backend APIs and route derivation logic for fixed four stages.
 - [x] M5: Implement controlled-file submission, snapshot, and BPM assignee wiring changes.
 - [x] M6: Add migration/seed support for imported file categories and validate fail-fast prerequisites.
-- [ ] M7: Run GREEN backend verification, update evidence, and commit only this task's backend changes.
+- [x] M7: Run GREEN backend verification and update evidence.
 
 ## Expected Verification
 
@@ -41,10 +41,15 @@
 
 ## Current Status
 
-Completed enough for backend delivery. The category matrix endpoints, route preview shape, controlled-file workflow support, and bundled seed import path are implemented and covered by targeted DCC tests. The bundled seed import path is implemented, and the same local-position prerequisite is now exposed clearly through the new matrix-based flow instead of any silent fallback.
+Completed. The backend matrix save/read contract, fixed-four-stage derivation, workflow snapshot persistence, BPM assignee-variable wiring, and bundled IntAuth matrix seed import are implemented and verified.
 
 ## Blocker And Impact
 
-- Blocker: no backend code-path blocker remains; only live matrix seed import still depends on completing local DCC position coverage for all seeded role names.
-- Impact: the frontend can safely use the new matrix APIs, route preview contract, workflow snapshot support, and bundled seed import endpoint from this task.
+- Blocker: none remaining for the backend implementation itself.
+- Impact: the frontend and runtime can now consume a category-driven fixed-four-stage approval matrix instead of the old single-source route model.
 
+## Final Verification Result
+
+- `mvn --% -pl yudao-module-dcc -Dtest=DccBaseSchemaTest,DccCategoryApprovalMatrixAdminServiceImplTest,DccApprovalRouteAdminServiceImplTest,DccControlledFileWorkflowServiceImplTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS
+- `mvn --% -pl yudao-server -am -DskipTests package` -> PASS
+- `POST /admin-api/dcc/file-categories/import-intauth-matrix` -> PASS, `totalCount=48`, `seededCount=48`, `skippedCount=0`

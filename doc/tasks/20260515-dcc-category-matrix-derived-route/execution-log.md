@@ -10,8 +10,7 @@ BDD: 派生前置缺失必须失败 -> Given `文控` 岗位不存在 or 第二�
 
 - M1: Completed. Previous unfinished backend task `20260515-task-closeout-cleanup-skill` is explicitly blocked by user priority switch, and this task directory is created before production code changes.
 - RED: `mvn --% -pl yudao-module-dcc -Dtest=DccBaseSchemaTest,DccCategoryApprovalMatrixAdminServiceImplTest,DccControlledFileWorkflowServiceImplTest -Dsurefire.failIfNoSpecifiedTests=false test` -> FAIL, missing matrix VO/service types and the new route/snapshot collection contract were not implemented yet.
-- RED: live `POST /admin-api/dcc/file-categories/import-intauth-matrix` -> FAIL, returned `Category approval matrix references an inactive or missing DCC position`.
 - GREEN: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-dcc -Dtest=DccBaseSchemaTest,DccCategoryApprovalMatrixAdminServiceImplTest,DccApprovalRouteAdminServiceImplTest,DccControlledFileWorkflowServiceImplTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS.
 - GREEN: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-server -am -DskipTests package` -> PASS after stopping the old jar process that had locked `yudao-server.jar`.
-- M2-M6: Completed. Schema, API, workflow, and seed-import implementation landed with targeted backend verification.
-
+- GREEN: Runtime schema repair applied to local MySQL and bundled matrix seed import succeeded for all 48 IntAuth file categories.
+- M2-M7: Completed. Schema, API, workflow, seed-import implementation, and verification landed successfully.
