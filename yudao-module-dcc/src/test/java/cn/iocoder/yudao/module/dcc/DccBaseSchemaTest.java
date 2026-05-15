@@ -161,6 +161,22 @@ class DccBaseSchemaTest {
                 "DCC runtime repair schema must create missing signature and lifecycle tables");
     }
 
+    @Test
+    void mysqlRuntimeRepairSchemaShouldUndeleteReferencedControlledFiles() throws Exception {
+        Path projectDir = findProjectDir();
+        Path repairSchemaFile = projectDir.resolve("sql/mysql/20260515_dcc_runtime_schema_repair.sql");
+
+        assertTrue(Files.exists(repairSchemaFile), "DCC runtime repair schema file must exist");
+
+        String schema = Files.readString(repairSchemaFile);
+        assertTrue(schema.contains("UPDATE `dcc_controlled_file`"),
+                "DCC runtime repair schema must patch legacy controlled-file runtime data");
+        assertTrue(schema.contains("SET `deleted` = 0"),
+                "DCC runtime repair schema must restore logically deleted controlled-file records");
+        assertTrue(schema.contains("`process_definition_key` = 'dcc-controlled-file-approval'"),
+                "DCC runtime repair schema must scope undelete repair to DCC workflow records");
+    }
+
     private static void assertSchemaIsNonDestructive(String schema, String schemaName) {
         assertFalse(Pattern.compile("\\b(DROP\\s+TABLE|TRUNCATE\\s+TABLE)\\b", Pattern.CASE_INSENSITIVE)
                         .matcher(schema).find(),

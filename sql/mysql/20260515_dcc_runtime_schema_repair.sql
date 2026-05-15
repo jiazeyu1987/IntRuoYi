@@ -415,4 +415,78 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_obsolete_audit` (
   KEY `idx_dcc_obsolete_audit_file` (`controlled_file_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC controlled file obsolete audit';
 
+UPDATE `dcc_controlled_file`
+SET `deleted` = 0
+WHERE `deleted` = 1
+  AND `process_definition_key` = 'dcc-controlled-file-approval';
+
+UPDATE `dcc_controlled_file_master` master_record
+JOIN `dcc_controlled_file` controlled_file
+  ON controlled_file.`master_id` = master_record.`id`
+SET master_record.`deleted` = 0
+WHERE master_record.`deleted` = 1
+  AND controlled_file.`process_definition_key` = 'dcc-controlled-file-approval';
+
+UPDATE `dcc_controlled_file_route_snapshot` route_snapshot
+JOIN `dcc_controlled_file` controlled_file
+  ON controlled_file.`id` = route_snapshot.`controlled_file_id`
+SET route_snapshot.`deleted` = 0
+WHERE route_snapshot.`deleted` = 1
+  AND controlled_file.`process_definition_key` = 'dcc-controlled-file-approval';
+
+UPDATE `dcc_controlled_file_stamp` stamp_record
+JOIN `dcc_controlled_file` controlled_file
+  ON controlled_file.`id` = stamp_record.`controlled_file_id`
+SET stamp_record.`deleted` = 0
+WHERE stamp_record.`deleted` = 1
+  AND controlled_file.`process_definition_key` = 'dcc-controlled-file-approval';
+
+UPDATE `dcc_controlled_file_signature` signature_record
+JOIN `dcc_controlled_file` controlled_file
+  ON controlled_file.`id` = signature_record.`controlled_file_id`
+SET signature_record.`deleted` = 0
+WHERE signature_record.`deleted` = 1
+  AND controlled_file.`process_definition_key` = 'dcc-controlled-file-approval';
+
+UPDATE `dcc_controlled_file_distribution` distribution_record
+JOIN `dcc_controlled_file` controlled_file
+  ON controlled_file.`id` = distribution_record.`controlled_file_id`
+SET distribution_record.`deleted` = 0
+WHERE distribution_record.`deleted` = 1
+  AND controlled_file.`process_definition_key` = 'dcc-controlled-file-approval';
+
+UPDATE `dcc_controlled_file_distribution_recipient` recipient_record
+JOIN `dcc_controlled_file_distribution` distribution_record
+  ON distribution_record.`id` = recipient_record.`distribution_id`
+JOIN `dcc_controlled_file` controlled_file
+  ON controlled_file.`id` = distribution_record.`controlled_file_id`
+SET recipient_record.`deleted` = 0,
+    distribution_record.`deleted` = 0
+WHERE (recipient_record.`deleted` = 1 OR distribution_record.`deleted` = 1)
+  AND controlled_file.`process_definition_key` = 'dcc-controlled-file-approval';
+
+UPDATE `dcc_controlled_file_training` training_record
+JOIN `dcc_controlled_file` controlled_file
+  ON controlled_file.`id` = training_record.`controlled_file_id`
+SET training_record.`deleted` = 0
+WHERE training_record.`deleted` = 1
+  AND controlled_file.`process_definition_key` = 'dcc-controlled-file-approval';
+
+UPDATE `dcc_controlled_file_training_assignment` assignment_record
+JOIN `dcc_controlled_file_training` training_record
+  ON training_record.`id` = assignment_record.`training_id`
+JOIN `dcc_controlled_file` controlled_file
+  ON controlled_file.`id` = training_record.`controlled_file_id`
+SET assignment_record.`deleted` = 0,
+    training_record.`deleted` = 0
+WHERE (assignment_record.`deleted` = 1 OR training_record.`deleted` = 1)
+  AND controlled_file.`process_definition_key` = 'dcc-controlled-file-approval';
+
+UPDATE `dcc_controlled_file_obsolete_audit` audit_record
+JOIN `dcc_controlled_file` controlled_file
+  ON controlled_file.`id` = audit_record.`controlled_file_id`
+SET audit_record.`deleted` = 0
+WHERE audit_record.`deleted` = 1
+  AND controlled_file.`process_definition_key` = 'dcc-controlled-file-approval';
+
 DROP PROCEDURE IF EXISTS ensure_dcc_column;
