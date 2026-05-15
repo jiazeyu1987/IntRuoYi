@@ -24,9 +24,11 @@ public class MesProBatchRecordDocParser {
         try (HWPFDocument document = new HWPFDocument(new ByteArrayInputStream(bytes))) {
             Range range = document.getRange();
             List<MesProBatchRecordParsedTable> tables = new ArrayList<>();
-            int sourceTableIndex = 1;
-            for (Table table : collectTables(range)) {
-                tables.add(parseTable(table, sourceTableIndex++));
+            for (Table table : collectTopLevelTables(range)) {
+                tables.addAll(splitTemplates(parseTable(table)));
+            }
+            for (int index = 0; index < tables.size(); index++) {
+                tables.get(index).setSourceTableIndex(index + 1);
             }
             return tables;
         } catch (Exception ex) {
@@ -35,25 +37,18 @@ public class MesProBatchRecordDocParser {
         }
     }
 
-    private List<Table> collectTables(Range range) throws Exception {
-        List<Table> tables = new ArrayList<>();
+    private List<Table> collectTopLevelTables(Range range) throws Exception {
         Constructor<TableIterator> constructor = TableIterator.class.getDeclaredConstructor(Range.class, int.class);
         constructor.setAccessible(true);
-        for (int level = 1; level <= 6; level++) {
-            TableIterator iterator = constructor.newInstance(range, level);
-            boolean foundAtLevel = false;
-            while (iterator.hasNext()) {
-                tables.add(iterator.next());
-                foundAtLevel = true;
-            }
-            if (!foundAtLevel) {
-                break;
-            }
+        TableIterator iterator = constructor.newInstance(range, 1);
+        List<Table> tables = new ArrayList<>();
+        while (iterator.hasNext()) {
+            tables.add(iterator.next());
         }
         return tables;
     }
 
-    private MesProBatchRecordParsedTable parseTable(Table table, int sourceTableIndex) {
+    private MesProBatchRecordParsedTable parseTable(Table table) {
         List<List<MesProBatchRecordParsedCell>> parsedRows = new ArrayList<>();
         String tableTitle = "";
         int maxColumnCount = 0;
@@ -80,7 +75,7 @@ public class MesProBatchRecordDocParser {
                         .build();
                 parsedCells.add(parsedCell);
                 if (tableTitle.isBlank() && !text.isBlank()) {
-                    tableTitle = text;
+                    tableTitle = extractTemplateTitle(text);
                 }
             }
             maxColumnCount = Math.max(maxColumnCount, parsedCells.stream()
@@ -89,15 +84,96 @@ public class MesProBatchRecordDocParser {
             parsedRows.add(parsedCells);
         }
         if (tableTitle.isBlank()) {
-            tableTitle = "\u8868" + sourceTableIndex;
+            tableTitle = "\u8868";
         }
         return MesProBatchRecordParsedTable.builder()
-                .sourceTableIndex(sourceTableIndex)
                 .tableTitle(tableTitle)
                 .rowCount(parsedRows.size())
                 .columnCount(maxColumnCount)
                 .rows(parsedRows)
                 .build();
+    }
+
+    private List<MesProBatchRecordParsedTable> splitTemplates(MesProBatchRecordParsedTable parsedTable) {
+        List<Integer> headerIndexes = findTemplateHeaderIndexes(parsedTable.getRows());
+        if (headerIndexes.isEmpty() || headerIndexes.size() == 1 && headerIndexes.get(0) == 0) {
+            parsedTable.setTableTitle(extractTemplateTitle(parsedTable.getTableTitle()));
+            return List.of(parsedTable);
+        }
+
+        List<MesProBatchRecordParsedTable> templates = new ArrayList<>();
+        for (int index = 0; index < headerIndexes.size(); index++) {
+            int segmentStart = index == 0 ? 0 : headerIndexes.get(index);
+            int titleRowIndex = headerIndexes.get(index);
+            int segmentEnd = index + 1 < headerIndexes.size() ? headerIndexes.get(index + 1) : parsedTable.getRows().size();
+            List<List<MesProBatchRecordParsedCell>> segmentRows = copyRows(parsedTable.getRows(), segmentStart, segmentEnd);
+            String title = extractTemplateTitle(firstNonBlankRowText(parsedTable.getRows().get(titleRowIndex)));
+            templates.add(buildParsedTable(title, segmentRows));
+        }
+        return templates;
+    }
+
+    private List<Integer> findTemplateHeaderIndexes(List<List<MesProBatchRecordParsedCell>> rows) {
+        List<Integer> headerIndexes = new ArrayList<>();
+        for (int index = 0; index < rows.size(); index++) {
+            String rowText = extractTemplateTitle(firstNonBlankRowText(rows.get(index)));
+            if (isTemplateHeader(rowText)) {
+                headerIndexes.add(index);
+            }
+        }
+        return headerIndexes;
+    }
+
+    private boolean isTemplateHeader(String rowText) {
+        return "产品信息".equals(rowText) || rowText.contains("工序生产记录");
+    }
+
+    private String firstNonBlankRowText(List<MesProBatchRecordParsedCell> row) {
+        for (MesProBatchRecordParsedCell cell : row) {
+            if (cell.getText() != null && !cell.getText().isBlank()) {
+                return cell.getText();
+            }
+        }
+        return "";
+    }
+
+    private List<List<MesProBatchRecordParsedCell>> copyRows(List<List<MesProBatchRecordParsedCell>> rows, int startInclusive,
+                                                             int endExclusive) {
+        List<List<MesProBatchRecordParsedCell>> copies = new ArrayList<>();
+        for (int index = startInclusive; index < endExclusive; index++) {
+            copies.add(new ArrayList<>(rows.get(index)));
+        }
+        return copies;
+    }
+
+    private MesProBatchRecordParsedTable buildParsedTable(String title, List<List<MesProBatchRecordParsedCell>> rows) {
+        int maxColumnCount = 0;
+        for (List<MesProBatchRecordParsedCell> row : rows) {
+            int rowColumnCount = row.stream().mapToInt(MesProBatchRecordParsedCell::getColSpan).sum();
+            maxColumnCount = Math.max(maxColumnCount, rowColumnCount);
+        }
+        return MesProBatchRecordParsedTable.builder()
+                .tableTitle(title)
+                .rowCount(rows.size())
+                .columnCount(maxColumnCount)
+                .rows(rows)
+                .build();
+    }
+
+    private String extractTemplateTitle(String text) {
+        if (text == null) {
+            return "";
+        }
+        String normalized = text.replace('\r', '\n').trim();
+        if (normalized.isBlank()) {
+            return "";
+        }
+        String firstLine = normalized.lines()
+                .map(String::trim)
+                .filter(line -> !line.isBlank())
+                .findFirst()
+                .orElse(normalized);
+        return firstLine.replaceAll("\\s+", " ").trim();
     }
 
     private boolean isMergedFollower(TableCell cell) {
