@@ -11,6 +11,7 @@ import org.springframework.stereotype.Component;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -119,6 +120,7 @@ public class MesProBatchRecordCodexCliImageParser implements MesProBatchRecordIm
             processBuilder.redirectErrorStream(true);
             processBuilder.directory(tempDir.toFile());
             Process process = processBuilder.start();
+            closeStdin(process);
             String stdout = readStdout(process);
 
             boolean finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS);
@@ -279,6 +281,12 @@ public class MesProBatchRecordCodexCliImageParser implements MesProBatchRecordIm
 
     private String trimForLog(String stdout) {
         return StrUtil.maxLength(StrUtil.blankToDefault(stdout, ""), 4000);
+    }
+
+    private void closeStdin(Process process) throws IOException {
+        try (OutputStream outputStream = process.getOutputStream()) {
+            outputStream.flush();
+        }
     }
 
     @Data
