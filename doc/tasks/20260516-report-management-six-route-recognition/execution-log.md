@@ -56,3 +56,9 @@ GREEN: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yuda
 GREEN: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-mes -am -Dtest=MesProBatchRecordRouteARecognizerTest,MesProBatchRecordRouteBRecognizerTest,MesProBatchRecordRouteCRecognizerTest,MesProBatchRecordRouteDRecognizerTest,MesProBatchRecordRouteERecognizerTest,MesProBatchRecordRouteFRecognizerTest,MesProBatchRecordReportControllerTest,MesProBatchRecordReportServiceImplDbTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS, the complete six-route recognizer bundle plus shared controller/service regression package finished with `26` tests, `0` failures, and `0` errors.
 
 NOTE: the first real-page route-A smoke still failed even after backend code/tests were green because the local MySQL runtime table `mes_pro_batch_record_report` had not yet been upgraded with `route_key`. After applying the local schema upgrade and rebuilding/restarting the local server jar, the browser-side `recognize-fixed?routeKey=A` request returned HTTP `200` and the frontend rendered the route-A rows.
+
+GREEN: authenticated live backend fetches from the browser context -> PASS for routes B, C, and F, each returning HTTP 200 with importedCount=15 against the rebuilt local runtime.
+
+NOTE: route D remains a live-runtime blocker despite passing its focused backend tests; the real endpoint returns business code 500 with oute_d_pdf_reflow_converter_failed ... 'NoneType' object has no attribute 'SaveAs2', so the Word COM PDF reflow path is not stable on this workstation.
+
+NOTE: route E remains a live-runtime blocker; backend logs show the first Codex CLI image-recognition subprocess timing out and the request terminates with Codex CLI ͼƬʶ��ʱ.
