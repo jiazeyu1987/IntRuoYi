@@ -1,0 +1,27 @@
+# Backend API Evidence: 工单详情 ERP 同步 BOM
+
+## Scope
+
+- Added Kingdee BOM query client and `yudao.erp.kingdee.bom.query-limit`.
+- Added `POST /mes/pro/work-order/{id}/sync-erp-bom`.
+- Added fail-fast guards for invalid work-order status, downstream usage, multiple approved BOM versions, missing local MES items, and recursive local product-BOM risk.
+
+## Changed Interfaces
+
+- New backend endpoint: `POST /mes/pro/work-order/{id}/sync-erp-bom`
+- New response fields:
+  - `workOrderId`
+  - `erpBomVersion`
+  - `syncedBomCount`
+
+## Verification
+
+- `mvn --% -pl yudao-module-erp -Dtest=ErpKingdeeBomClientImplTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS
+- `mvn --% -pl yudao-module-mes -Dtest=MesKingdeeWorkOrderBomSyncServiceImplTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS
+- Live UI request reached the endpoint and returned the expected fail-fast missing-item error for unmapped ERP child material codes.
+
+## Remaining Blocker
+
+- The sampled live work order still cannot finish ERP BOM sync until local MES items exist for:
+  - `A002.09.001.000021`
+  - `A002.11.001.000012`

@@ -16,4 +16,8 @@ public interface MesWmItemConsumeMapper extends BaseMapperX<MesWmItemConsumeDO> 
         return selectOne(MesWmItemConsumeDO::getFeedbackId, feedbackId);
     }
 
+    default Long selectCountByWorkOrderId(Long workOrderId) {
+        return selectCount(MesWmItemConsumeDO::getWorkOrderId, workOrderId);
+    }
+
 }

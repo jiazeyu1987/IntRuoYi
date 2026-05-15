@@ -23,6 +23,7 @@ public class ErpKingdeeProperties {
     private String password;
     private Integer lcid;
     private ProductProperties product = new ProductProperties();
+    private BomProperties bom = new BomProperties();
     private ProductionOrderProperties productionOrder = new ProductionOrderProperties();
     private PurchaseOrderProperties purchaseOrder = new PurchaseOrderProperties();
     private SaleOrderProperties saleOrder = new SaleOrderProperties();
@@ -56,6 +57,14 @@ public class ErpKingdeeProperties {
             throw exception(KINGDEE_PURCHASE_ORDER_CONFIG_MISSING, "yudao.erp.kingdee.production-order");
         }
         requirePositive(productionOrder.getQueryLimit(), "yudao.erp.kingdee.production-order.query-limit");
+    }
+
+    public void validateBomSyncConfig() {
+        validateBaseConfig();
+        if (bom == null) {
+            throw exception(KINGDEE_PURCHASE_ORDER_CONFIG_MISSING, "yudao.erp.kingdee.bom");
+        }
+        requirePositive(bom.getQueryLimit(), "yudao.erp.kingdee.bom.query-limit");
     }
 
     public void validateProductSyncConfig() {
@@ -134,6 +143,13 @@ public class ErpKingdeeProperties {
 
     @Data
     public static class ProductProperties {
+
+        private Integer queryLimit;
+
+    }
+
+    @Data
+    public static class BomProperties {
 
         private Integer queryLimit;
 

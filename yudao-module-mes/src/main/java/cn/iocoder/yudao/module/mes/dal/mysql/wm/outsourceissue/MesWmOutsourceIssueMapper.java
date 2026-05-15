@@ -33,4 +33,8 @@ public interface MesWmOutsourceIssueMapper extends BaseMapperX<MesWmOutsourceIss
         return selectCount(MesWmOutsourceIssueDO::getVendorId, vendorId);
     }
 
+    default Long selectCountByWorkOrderId(Long workOrderId) {
+        return selectCount(MesWmOutsourceIssueDO::getWorkOrderId, workOrderId);
+    }
+
 }
