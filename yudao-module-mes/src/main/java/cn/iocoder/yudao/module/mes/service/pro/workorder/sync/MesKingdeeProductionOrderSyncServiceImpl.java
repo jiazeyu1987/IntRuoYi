@@ -202,7 +202,11 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
     }
 
     private String buildWorkOrderCode(ErpKingdeeProductionOrder productionOrder) {
-        return "KDMO-" + productionOrder.getFid() + "-" + Integer.toUnsignedString(productionOrder.getMaterialNumber().hashCode());
+        if (StrUtil.isBlank(productionOrder.getBillNo())) {
+            throw ServiceExceptionUtil.exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID,
+                    "production order billNo is blank for fid " + productionOrder.getFid());
+        }
+        return productionOrder.getBillNo();
     }
 
     private String buildSourceKey(ErpKingdeeProductionOrder productionOrder) {

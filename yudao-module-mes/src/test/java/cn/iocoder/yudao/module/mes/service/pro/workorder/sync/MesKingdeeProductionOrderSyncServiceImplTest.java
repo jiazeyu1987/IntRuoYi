@@ -106,6 +106,7 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         verify(workOrderService).createWorkOrder(workOrderCaptor.capture());
         MesProWorkOrderSaveReqVO reqVO = workOrderCaptor.getValue();
         assertEquals(20L, reqVO.getProductId());
+        assertEquals("881MO091049", reqVO.getCode());
         assertEquals("881MO091049", reqVO.getOrderSourceCode());
         verify(workOrderMapper).updateById(any(MesProWorkOrderDO.class));
         verify(syncRecordMapper).insert(any(MesKingdeeProductionOrderSyncRecordDO.class));
