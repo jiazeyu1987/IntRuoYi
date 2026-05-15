@@ -3,10 +3,10 @@ package cn.iocoder.yudao.module.mes.service.md.item.sync;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil;
-import cn.iocoder.yudao.module.erp.service.config.ErpKingdeeConfigService;
-import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeMaterial;
-import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeMaterialClient;
-import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProperties;
+import cn.iocoder.yudao.module.erp.dal.dataobject.product.ErpProductDO;
+import cn.iocoder.yudao.module.erp.dal.dataobject.product.ErpProductUnitDO;
+import cn.iocoder.yudao.module.erp.dal.mysql.product.ErpProductMapper;
+import cn.iocoder.yudao.module.erp.service.product.ErpProductUnitService;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemTypeDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.unitmeasure.MesMdUnitMeasureDO;
@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.module.erp.enums.ErrorCodeConstants.KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID;
 
@@ -36,11 +37,11 @@ public class MesKingdeeItemSyncServiceImpl implements MesKingdeeItemSyncService 
 
     static final String DEFAULT_ITEM_TYPE_CODE = "KINGDEE_PRODUCT";
     static final String DEFAULT_ITEM_TYPE_NAME = "金蝶同步产品";
-    private static final String DEFAULT_ITEM_REMARK = "Kingdee imported item";
-    private static final String DEFAULT_UNIT_REMARK = "Kingdee imported unit";
+    private static final String DEFAULT_ITEM_REMARK = "ERP imported item";
+    private static final String DEFAULT_UNIT_REMARK = "ERP imported unit";
 
-    private final ErpKingdeeMaterialClient materialClient;
-    private final ErpKingdeeConfigService kingdeeConfigService;
+    private final ErpProductMapper productMapper;
+    private final ErpProductUnitService productUnitService;
     private final MesMdItemMapper itemMapper;
     private final MesMdItemTypeMapper itemTypeMapper;
     private final MesMdUnitMeasureMapper unitMeasureMapper;
@@ -48,17 +49,23 @@ public class MesKingdeeItemSyncServiceImpl implements MesKingdeeItemSyncService 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public MesKingdeeItemSyncResult syncItems() {
-        ErpKingdeeProperties kingdeeProperties = kingdeeConfigService.getEffectiveProperties();
-        kingdeeProperties.validateProductSyncConfig();
-        List<ErpKingdeeMaterial> materials = materialClient.fetchMaterials(kingdeeProperties);
+        List<ErpProductDO> products = productMapper.selectList();
+        Map<Long, ErpProductUnitDO> productUnitMap = productUnitService.getProductUnitMap(products.stream()
+                .map(ErpProductDO::getUnitId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new)));
 
-        Map<String, ErpKingdeeMaterial> materialMap = new LinkedHashMap<>();
-        for (ErpKingdeeMaterial material : materials) {
-            if (StrUtil.isBlank(material.getMaterialNumber())) {
+        Map<String, ErpProductDO> productMap = new LinkedHashMap<>();
+        for (ErpProductDO product : products) {
+            String productCode = StrUtil.trimToEmpty(product.getBarCode());
+            if (StrUtil.isBlank(productCode)) {
                 throw ServiceExceptionUtil.exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID,
-                        "material number is blank");
+                        "erp product bar code is blank");
             }
-            materialMap.putIfAbsent(material.getMaterialNumber(), material);
+            if (productMap.putIfAbsent(productCode, product) != null) {
+                throw ServiceExceptionUtil.exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID,
+                        "duplicate erp product bar code: " + productCode);
+            }
         }
 
         List<MesMdItemDO> existingItems = itemMapper.selectListAll();
@@ -70,16 +77,16 @@ public class MesKingdeeItemSyncServiceImpl implements MesKingdeeItemSyncService 
         Long itemTypeId = ensureProductItemTypeId();
         Map<String, Long> unitIds = new LinkedHashMap<>();
         MesKingdeeItemSyncResult result = new MesKingdeeItemSyncResult();
-        for (ErpKingdeeMaterial material : materialMap.values()) {
-            Long unitMeasureId = ensureUnitMeasureId(material, unitIds);
-            Integer status = resolveStatus(material);
-            MesMdItemDO existingItem = existingItemMap.remove(material.getMaterialNumber());
+        for (ErpProductDO product : productMap.values()) {
+            Long unitMeasureId = ensureUnitMeasureId(product, productUnitMap, unitIds);
+            Integer status = resolveStatus(product);
+            MesMdItemDO existingItem = existingItemMap.remove(product.getBarCode());
             if (existingItem == null) {
-                itemMapper.insert(buildCreateItem(material, itemTypeId, unitMeasureId, status));
+                itemMapper.insert(buildCreateItem(product, itemTypeId, unitMeasureId, status));
                 result.addCreated();
                 continue;
             }
-            MesMdItemDO updateItem = buildUpdateItem(existingItem, material, itemTypeId, unitMeasureId, status);
+            MesMdItemDO updateItem = buildUpdateItem(existingItem, product, itemTypeId, unitMeasureId, status);
             if (updateItem == null) {
                 result.addSkipped();
                 continue;
@@ -88,8 +95,11 @@ public class MesKingdeeItemSyncServiceImpl implements MesKingdeeItemSyncService 
             result.addUpdated();
         }
 
-        Set<String> syncedCodes = new LinkedHashSet<>(materialMap.keySet());
+        Set<String> syncedCodes = new LinkedHashSet<>(productMap.keySet());
         for (MesMdItemDO existingItem : existingItemMap.values()) {
+            if (!Objects.equals(existingItem.getItemTypeId(), itemTypeId)) {
+                continue;
+            }
             if (syncedCodes.contains(existingItem.getCode())) {
                 continue;
             }
@@ -105,12 +115,12 @@ public class MesKingdeeItemSyncServiceImpl implements MesKingdeeItemSyncService 
         return result;
     }
 
-    private MesMdItemDO buildCreateItem(ErpKingdeeMaterial material, Long itemTypeId,
+    private MesMdItemDO buildCreateItem(ErpProductDO product, Long itemTypeId,
                                         Long unitMeasureId, Integer status) {
         MesMdItemDO item = new MesMdItemDO();
-        item.setCode(material.getMaterialNumber());
-        item.setName(material.getMaterialName());
-        item.setSpecification(StrUtil.emptyToNull(material.getSpecification()));
+        item.setCode(product.getBarCode());
+        item.setName(product.getName());
+        item.setSpecification(StrUtil.emptyToNull(product.getStandard()));
         item.setUnitMeasureId(unitMeasureId);
         item.setItemTypeId(itemTypeId);
         item.setStatus(status);
@@ -123,11 +133,11 @@ public class MesKingdeeItemSyncServiceImpl implements MesKingdeeItemSyncService 
         return item;
     }
 
-    private MesMdItemDO buildUpdateItem(MesMdItemDO existingItem, ErpKingdeeMaterial material,
+    private MesMdItemDO buildUpdateItem(MesMdItemDO existingItem, ErpProductDO product,
                                         Long itemTypeId, Long unitMeasureId, Integer status) {
-        String specification = StrUtil.emptyToNull(material.getSpecification());
-        if (Objects.equals(existingItem.getCode(), material.getMaterialNumber())
-                && Objects.equals(existingItem.getName(), material.getMaterialName())
+        String specification = StrUtil.emptyToNull(product.getStandard());
+        if (Objects.equals(existingItem.getCode(), product.getBarCode())
+                && Objects.equals(existingItem.getName(), product.getName())
                 && Objects.equals(existingItem.getSpecification(), specification)
                 && Objects.equals(existingItem.getUnitMeasureId(), unitMeasureId)
                 && Objects.equals(existingItem.getItemTypeId(), itemTypeId)
@@ -136,8 +146,8 @@ public class MesKingdeeItemSyncServiceImpl implements MesKingdeeItemSyncService 
         }
         MesMdItemDO update = new MesMdItemDO();
         update.setId(existingItem.getId());
-        update.setCode(material.getMaterialNumber());
-        update.setName(material.getMaterialName());
+        update.setCode(product.getBarCode());
+        update.setName(product.getName());
         update.setSpecification(specification);
         update.setUnitMeasureId(unitMeasureId);
         update.setItemTypeId(itemTypeId);
@@ -162,11 +172,22 @@ public class MesKingdeeItemSyncServiceImpl implements MesKingdeeItemSyncService 
         return itemType.getId();
     }
 
-    private Long ensureUnitMeasureId(ErpKingdeeMaterial material, Map<String, Long> unitIds) {
-        String unitName = StrUtil.trimToEmpty(material.getUnitName());
+    private Long ensureUnitMeasureId(ErpProductDO product,
+                                     Map<Long, ErpProductUnitDO> productUnitMap,
+                                     Map<String, Long> unitIds) {
+        if (product.getUnitId() == null) {
+            throw ServiceExceptionUtil.exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID,
+                    "erp product unit id is blank for product " + product.getBarCode());
+        }
+        ErpProductUnitDO productUnit = productUnitMap.get(product.getUnitId());
+        if (productUnit == null) {
+            throw ServiceExceptionUtil.exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID,
+                    "erp product unit is missing for product " + product.getBarCode());
+        }
+        String unitName = StrUtil.trimToEmpty(productUnit.getName());
         if (StrUtil.isBlank(unitName)) {
             throw ServiceExceptionUtil.exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID,
-                    "material unit is blank for material " + material.getMaterialNumber());
+                    "erp product unit name is blank for product " + product.getBarCode());
         }
         return unitIds.computeIfAbsent(unitName, key -> {
             MesMdUnitMeasureDO unitMeasure = unitMeasureMapper.selectByCode(key);
@@ -188,13 +209,14 @@ public class MesKingdeeItemSyncServiceImpl implements MesKingdeeItemSyncService 
         });
     }
 
-    private Integer resolveStatus(ErpKingdeeMaterial material) {
-        return switch (StrUtil.nullToEmpty(material.getForbidStatus())) {
-            case "A" -> CommonStatusEnum.ENABLE.getStatus();
-            case "B" -> CommonStatusEnum.DISABLE.getStatus();
-            default -> throw ServiceExceptionUtil.exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID,
-                    "unsupported material forbid status: " + material.getForbidStatus());
-        };
+    private Integer resolveStatus(ErpProductDO product) {
+        Integer status = product.getStatus();
+        if (Objects.equals(status, CommonStatusEnum.ENABLE.getStatus())
+                || Objects.equals(status, CommonStatusEnum.DISABLE.getStatus())) {
+            return status;
+        }
+        throw ServiceExceptionUtil.exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID,
+                "unsupported erp product status: " + status + ", product code: " + product.getBarCode());
     }
 
 }
