@@ -128,6 +128,39 @@ class DccBaseSchemaTest {
                 "DCC schema must seed the approval-task menu component");
     }
 
+    @Test
+    void mysqlRuntimeRepairSchemaShouldUpgradeLegacyDccTables() throws Exception {
+        Path projectDir = findProjectDir();
+        Path repairSchemaFile = projectDir.resolve("sql/mysql/20260515_dcc_runtime_schema_repair.sql");
+
+        assertTrue(Files.exists(repairSchemaFile), "DCC runtime repair schema file must exist");
+
+        String schema = Files.readString(repairSchemaFile);
+        assertSchemaIsNonDestructive(schema, "runtime repair");
+        assertTrue(schema.contains("CREATE PROCEDURE ensure_dcc_column"),
+                "DCC runtime repair schema must use an idempotent column-repair helper");
+        assertTrue(schema.contains("CALL ensure_dcc_column("),
+                "DCC runtime repair schema must patch legacy runtime columns through the helper");
+        assertTrue(schema.contains("'dcc_file_category'"),
+                "DCC runtime repair schema must patch legacy dcc_file_category columns");
+        assertTrue(schema.contains("'description'"),
+                "DCC runtime repair schema must add the category description column");
+        assertTrue(schema.contains("'dcc_controlled_file'"),
+                "DCC runtime repair schema must patch legacy dcc_controlled_file columns");
+        assertTrue(schema.contains("'master_id'"),
+                "DCC runtime repair schema must add the controlled-file master reference");
+        assertTrue(schema.contains("'dcc_category_approval_route_node'"),
+                "DCC runtime repair schema must patch legacy route-node columns");
+        assertTrue(schema.contains("'dcc_controlled_file_route_snapshot'"),
+                "DCC runtime repair schema must patch legacy route-snapshot columns");
+        assertTrue(schema.contains("CREATE TABLE IF NOT EXISTS `dcc_controlled_file_master`"),
+                "DCC runtime repair schema must create the controlled-file master table when absent");
+        assertTrue(schema.contains("CREATE TABLE IF NOT EXISTS `dcc_file_category_permission_rule`"),
+                "DCC runtime repair schema must create missing category permission-rule tables");
+        assertTrue(schema.contains("CREATE TABLE IF NOT EXISTS `dcc_controlled_file_signature`"),
+                "DCC runtime repair schema must create missing signature and lifecycle tables");
+    }
+
     private static void assertSchemaIsNonDestructive(String schema, String schemaName) {
         assertFalse(Pattern.compile("\\b(DROP\\s+TABLE|TRUNCATE\\s+TABLE)\\b", Pattern.CASE_INSENSITIVE)
                         .matcher(schema).find(),
