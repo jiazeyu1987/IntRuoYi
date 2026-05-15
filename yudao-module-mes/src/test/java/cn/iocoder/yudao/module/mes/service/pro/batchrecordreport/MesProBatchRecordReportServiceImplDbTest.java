@@ -19,6 +19,7 @@ import java.util.List;
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_FILE_EXTENSION_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_FILE_NAME_INVALID;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_IMAGE_FILE_EXTENSION_INVALID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -40,6 +41,8 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     @MockitoBean
     private MesProBatchRecordDocParser parser;
     @MockitoBean
+    private MesProBatchRecordImageParser imageParser;
+    @MockitoBean
     private MesProBatchRecordJimuReportGateway jimuReportGateway;
 
     @BeforeEach
@@ -55,6 +58,16 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
 
         assertServiceException(() -> reportService.importPilotDoc(file),
                 PRO_BATCH_RECORD_REPORT_FILE_EXTENSION_INVALID);
+    }
+
+    @Test
+    void importImage_rejectsNonImageFile() {
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "pilot.doc", "application/msword",
+                "fake".getBytes(StandardCharsets.UTF_8));
+
+        assertServiceException(() -> reportService.importImage(file),
+                PRO_BATCH_RECORD_REPORT_IMAGE_FILE_EXTENSION_INVALID);
     }
 
     @Test
@@ -93,6 +106,21 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     }
 
     @Test
+    void importImageWhenParserFails_rollsBackMetadataRows() {
+        when(imageParser.parse(any(), any())).thenThrow(new RuntimeException("codex failed"));
+
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "batch-record.png", "image/png",
+                "fake".getBytes(StandardCharsets.UTF_8));
+
+        RuntimeException exception = assertThrows(RuntimeException.class,
+                () -> reportService.importImage(file));
+
+        assertEquals("codex failed", exception.getMessage());
+        assertEquals(0L, reportMapper.selectCount());
+    }
+
+    @Test
     void importPilotDocTwice_updatesExistingRowsInsteadOfDuplicating() throws Exception {
         when(parser.parse(any())).thenReturn(List.of(
                 TestBatchRecordFixtures.parsedTable(1, "产品信息"),
@@ -123,6 +151,31 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
 
         assertEquals(2L, reportMapper.selectCount());
         verify(jimuReportGateway, times(4)).saveOrUpdateReport(any());
+    }
+
+    @Test
+    void importImage_createsImageScopedReports() throws Exception {
+        when(imageParser.parse(any(), any())).thenReturn(List.of(
+                TestBatchRecordFixtures.parsedTable(1, "鍥剧墖鎵归噺璁板綍")));
+        when(jimuReportGateway.ensureElectronicBatchRecordCategoryId()).thenReturn("category-ebrr");
+        when(jimuReportGateway.saveOrUpdateReport(any()))
+                .thenReturn(TestBatchRecordFixtures.generatedReport("image-report-1", "EBR_IMG_HASH_T01", "鍥剧墖琛?"));
+        when(jimuReportGateway.getReportInfo("image-report-1"))
+                .thenReturn(TestBatchRecordFixtures.reportInfo(
+                        "image-report-1", "EBR_IMG_HASH_T01", "鍥剧墖琛?", LocalDateTime.now()));
+
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "batch-record.png", "image/png",
+                "fake".getBytes(StandardCharsets.UTF_8));
+
+        MesProBatchRecordImportResult result = reportService.importImage(file);
+
+        assertEquals(1, result.importedCount());
+        assertEquals(1, result.createdCount());
+        assertEquals(0, result.updatedCount());
+        assertEquals(1L, reportMapper.selectCount());
+        MesProBatchRecordReportDO saved = reportMapper.selectList().get(0);
+        assertEquals("batch-record.png", saved.getSourceFileName());
     }
 
     @Test

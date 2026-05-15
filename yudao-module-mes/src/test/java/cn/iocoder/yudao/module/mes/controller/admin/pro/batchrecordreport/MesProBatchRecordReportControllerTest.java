@@ -1,0 +1,108 @@
+package cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport;
+
+import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportImportRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportRespVO;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordImportResult;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportService;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportView;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+
+import java.lang.reflect.Method;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class MesProBatchRecordReportControllerTest {
+
+    @Mock
+    private MesProBatchRecordReportService reportService;
+
+    @InjectMocks
+    private MesProBatchRecordReportController controller;
+
+    @Test
+    void importEndpointsAndPageEndpoints_delegateToService() {
+        MockMultipartFile docFile = new MockMultipartFile("file", "pilot.doc", "application/msword",
+                new byte[]{1, 2, 3});
+        MesProBatchRecordImportResult importResult = MesProBatchRecordImportResult.builder()
+                .importedCount(1)
+                .createdCount(1)
+                .updatedCount(0)
+                .reports(List.of(MesProBatchRecordReportView.builder()
+                        .sourceTableIndex(1)
+                        .reportId("report-1")
+                        .reportCode("CODE-1")
+                        .reportName("Report 1")
+                        .sourceFileName("pilot.doc")
+                        .build()))
+                .build();
+        when(reportService.importPilotDoc(any())).thenReturn(importResult);
+        when(reportService.importImage(any())).thenReturn(importResult);
+        when(reportService.getGeneratedReportPage(any()))
+                .thenReturn(new PageResult<>(List.of(MesProBatchRecordReportView.builder()
+                        .sourceTableIndex(1)
+                        .reportId("report-1")
+                        .reportCode("CODE-1")
+                        .reportName("Report 1")
+                        .sourceFileName("pilot.doc")
+                        .build()), 1L));
+
+        CommonResult<BatchRecordReportImportRespVO> docResult = controller.importPilotDoc(docFile);
+        CommonResult<BatchRecordReportImportRespVO> imageResult = controller.importImage(docFile);
+        CommonResult<PageResult<BatchRecordReportRespVO>> pageResult =
+                controller.getGeneratedReportPage(new BatchRecordReportPageReqVO());
+        CommonResult<Boolean> deleteResult = controller.deleteGeneratedReport("report-1");
+
+        assertTrue(docResult.isSuccess());
+        assertTrue(imageResult.isSuccess());
+        assertEquals(1, docResult.getData().getCreatedCount());
+        assertEquals(1, imageResult.getData().getCreatedCount());
+        assertEquals(1L, pageResult.getData().getTotal());
+        assertTrue(deleteResult.getData());
+        verify(reportService).importPilotDoc(docFile);
+        verify(reportService).importImage(docFile);
+        verify(reportService).getGeneratedReportPage(any());
+        verify(reportService).deleteGeneratedReport("report-1");
+    }
+
+    @Test
+    void contractMappings_matchImageImportAndExistingReportEndpoints() throws Exception {
+        Method importDocMethod = MesProBatchRecordReportController.class.getDeclaredMethod("importPilotDoc",
+                org.springframework.web.multipart.MultipartFile.class);
+        assertArrayEquals(new String[]{"/import"}, importDocMethod.getAnnotation(PostMapping.class).value());
+        assertEquals("file", importDocMethod.getParameters()[0].getAnnotation(RequestParam.class).value());
+
+        Method importImageMethod = MesProBatchRecordReportController.class.getDeclaredMethod("importImage",
+                org.springframework.web.multipart.MultipartFile.class);
+        assertArrayEquals(new String[]{"/import-image"}, importImageMethod.getAnnotation(PostMapping.class).value());
+        assertEquals("file", importImageMethod.getParameters()[0].getAnnotation(RequestParam.class).value());
+
+        Method pageMethod = MesProBatchRecordReportController.class.getDeclaredMethod("getGeneratedReportPage",
+                BatchRecordReportPageReqVO.class);
+        assertArrayEquals(new String[]{"/page"}, pageMethod.getAnnotation(GetMapping.class).value());
+
+        Method deleteMethod = MesProBatchRecordReportController.class.getDeclaredMethod("deleteGeneratedReport",
+                String.class);
+        assertArrayEquals(new String[]{"/delete"}, deleteMethod.getAnnotation(DeleteMapping.class).value());
+    }
+}
