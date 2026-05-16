@@ -52,5 +52,8 @@ class MesProBatchRecordReportLayoutCalibratorTest {
         assertTrue(calibrated.getRows().stream()
                 .flatMap(List::stream)
                 .anyMatch(cell -> cell.getText().startsWith("生效日期：")));
+        assertEquals(parsedTable.getColumnCount(), calibrated.getRows().get(2).get(0).getColSpan());
+        assertEquals(2, calibrated.getRows().get(8).get(0).getRowSpan());
+        assertEquals(2, calibrated.getRows().get(8).get(4).getColSpan());
     }
 }
