@@ -62,7 +62,7 @@ public class MesProBatchRecordReportLayoutCalibrator {
     private MesProBatchRecordParsedTable calibrateRoughWashFixedLayout(MesProBatchRecordParsedTable parsedTable) {
         List<List<MesProBatchRecordParsedCell>> rows = new ArrayList<>();
         rows.add(List.of(roughCell(0, "粗洗工序生产记录", 1, 20, true, 12, 28, "center")));
-        rows.add(List.of(roughCell(0, "□关键/特殊工序   □非关键/特殊工序",
+        rows.add(List.of(roughCell(0, "□关键/特殊工序   ☑非关键/特殊工序",
                 1, 20, false, 9, 18, "center")));
         rows.add(List.of(
                 roughCell(0, "生产批号", 1, 3, true, 10, 24, "center"),

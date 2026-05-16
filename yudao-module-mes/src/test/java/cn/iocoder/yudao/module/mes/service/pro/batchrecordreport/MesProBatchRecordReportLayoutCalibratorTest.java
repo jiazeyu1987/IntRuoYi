@@ -45,7 +45,7 @@ class MesProBatchRecordReportLayoutCalibratorTest {
 
         assertEquals(20, calibrated.getColumnCount());
         assertEquals("粗洗工序生产记录", calibrated.getRows().get(0).get(0).getText());
-        assertEquals("□关键/特殊工序   □非关键/特殊工序", calibrated.getRows().get(1).get(0).getText());
+        assertEquals("□关键/特殊工序   ☑非关键/特殊工序", calibrated.getRows().get(1).get(0).getText());
         assertEquals("生产批号", calibrated.getRows().get(2).get(0).getText());
         assertEquals("生产依据", calibrated.getRows().get(2).get(4).getText());
         assertEquals("PP-ID-1-04（    /    ）", calibrated.getRows().get(2).get(5).getText());

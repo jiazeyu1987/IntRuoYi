@@ -21,3 +21,21 @@ GREEN: real rough-wash screenshot recapture -> PASS, the latest screenshot at `d
 BLOCKER: `verify_tdd_compliance.py` gate script is not present under either `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro` or `D:\ProjectPackage\RagInt`, so the repository-specific TDD admission command from the local instructions could not be executed in this environment.
 
 CLOSEOUT PREVIEW: `python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260516-electronic-batch-record-rough-wash-fixed-layout --mode preview` -> ready, keep `task.md`, `execution-log.md`, and the final screenshot artifact `artifacts/rough-wash-B-live-20260517-0138.png`; delete none; blocked none.
+
+BDD: 粗洗工序页应恢复原始 DOC 的勾选态和标题灰条 -> Given 源 DOC 粗洗页标题区域显示 `☑非关键/特殊工序` 且标题行为灰条 When 系统重新生成 Route B 粗洗报表 Then 标题行应带灰底，勾选行应恢复 `☑非关键/特殊工序`，并且不要破坏现有单页压缩结果。
+
+BDD: 粗洗页首行标签应更接近纸质原单的灰底表头观感 -> Given 源 DOC 中 `生产批号 / 产品规格 / 生产依据` 所在行属于标签行 When 系统输出报表样式 Then 标题灰条和首行标签区域应具有更明确的表头层次感。
+
+RED: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-mes -am -Dtest=MesProBatchRecordReportLayoutCalibratorTest,MesProBatchRecordReportStyleEnhancerTest -Dsurefire.failIfNoSpecifiedTests=false test` -> FAIL, rough-wash checklist row still rendered as both unchecked, and `MesProBatchRecordReportStyleEnhancerTest.enhance_shouldAddSectionBackgroundForRoughWashTitleRow` showed the title row kept the original style instead of a shaded section bar.
+
+RED: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-mes -am -Dtest=MesProBatchRecordReportJsonBuilderTest -Dsurefire.failIfNoSpecifiedTests=false test` -> FAIL, `MesProBatchRecordReportJsonBuilderTest.build_shouldApplyExplicitBackgroundColorFromParsedCell` showed the builder was still discarding explicit cell background color metadata.
+
+GREEN: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-mes -am -Dtest=MesProBatchRecordReportJsonBuilderTest,MesProBatchRecordReportLayoutCalibratorTest,MesProBatchRecordReportStyleEnhancerTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS, `19` tests passed after restoring the checked non-key marker, rewriting the style enhancer rules in clean Chinese, and preserving explicit cell background colors in generated styles.
+
+GREEN: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-server -am -Dmaven.test.skip=true package` -> PASS, rebuilt `yudao-server.jar` with the updated title-bar, header-row, and explicit-background styling.
+
+GREEN: second runtime restart on `48081` -> PASS, backend switched to a newer `backend-rough-wash-tune-*.jar`, and `GET http://127.0.0.1:48081/v3/api-docs` returned HTTP `200`.
+
+GREEN: second real rough-wash regeneration -> PASS, `POST http://127.0.0.1:48081/admin-api/mes/pro/batch-record-report/recognize-fixed?routeKey=B` again returned `importedCount=15`, `updatedCount=15`, and preserved `reportId=1b1185fc32694fe1b24d2e83fdffddf5`.
+
+GREEN: second real rough-wash screenshot recapture -> PASS, the latest screenshot at `doc/tasks/20260516-electronic-batch-record-rough-wash-fixed-layout/artifacts/rough-wash-B-live-20260517-0221.png` shows the rough-wash title bar shaded, the `☑非关键/特殊工序` marker restored, and the first label row visually closer to the source DOC page.
