@@ -1,36 +1,17 @@
-# Execution Log: Batch Record Single-Page Layout Constraints
-
 BDD: generated batch-record reports should fit on one browser page -> Given a recognized batch-record table is converted into a JimuReport sheet, When the shared layout pipeline calibrates and serializes the report, Then the final report width, row heights, and font sizes should be constrained so the report can render within a single browser page view without the legacy oversized blank padding.
 
-BDD: recognized empty cells should show a visible text placeholder -> Given a recognized cell is empty and is intended to be filled by an operator, When the report JSON is built, Then the generated cell should contain a visible text placeholder instead of an invisible blank so the form remains clearly fillable in the browser.
+BDD: recognized empty cells should show a visible text placeholder -> Given a recognized cell is empty and is intended to be filled by an operator, When the report JSON is built, Then the generated cell should contain a visible text placeholder and an editable Jimu fill-form config instead of an invisible blank.
 
-RED: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-mes -am -Dtest=MesProBatchRecordReportLayoutCalibratorTest,MesProBatchRecordReportJsonBuilderTest -Dsurefire.failIfNoSpecifiedTests=false test` -> FAIL, new single-page assertions expected the legacy 92-row footer padding to disappear, expected default font size `9`, expected blank recognized cells to render `请填写`, and expected constrained row-height / font limits that the old implementation did not yet provide.
+BDD: generated reports remain visible in the Jimu category after the fillable conversion -> Given the report gateway persists a generated report into `jimu_report`, When the report is opened from the Jimu `电子批记录` category, Then the category query should still return the report and the view page should expose editable controls.
 
-GREEN: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-mes -am -Dtest=MesProBatchRecordReportLayoutCalibratorTest,MesProBatchRecordReportJsonBuilderTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS after:
-- removing the legacy footer-padding expansion in `MesProBatchRecordReportLayoutCalibrator`
-- capping shared font size and row height in `MesProBatchRecordReportShapeRules`
-- switching recognized empty-cell text to `请填写`
-- keeping fully synthetic spacer rows blank
-- applying placeholders to missing cells inside otherwise populated rows
+RED: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-mes -am -Dtest=MesProBatchRecordReportJsonBuilderTest,MesProBatchRecordReportLayoutCalibratorTest,MesProBatchRecordJimuReportGatewayImplTest -Dsurefire.failIfNoSpecifiedTests=false test` -> FAIL, the pre-fix builder still exposed the old `build(table)` signature, kept `submitForm=0`, emitted plain blanks instead of `fillForm`, and did not yet guarantee the new single-page budgets.
 
-GREEN: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-server -am -Dmaven.test.skip=true package` -> PASS, rebuilt the backend fat jar with the shared single-page constraint changes.
+GREEN: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-mes -am -Dtest=MesProBatchRecordReportJsonBuilderTest,MesProBatchRecordReportLayoutCalibratorTest,MesProBatchRecordJimuReportGatewayImplTest,MesProBatchRecordReportStyleEnhancerTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS, `Tests run: 19, Failures: 0, Errors: 0, Skipped: 0`.
 
-GREEN: live regeneration against the rebuilt runtime succeeded for representative routes:
-- `A` -> `importedCount=15`, `createdCount=0`, `updatedCount=15`
-- `B` -> `importedCount=15`, `createdCount=0`, `updatedCount=15`
-- `C` -> `importedCount=15`, `createdCount=0`, `updatedCount=15`
-- `D` -> `importedCount=15`, `createdCount=0`, `updatedCount=15`
-- `F` -> `importedCount=15`, `createdCount=0`, `updatedCount=15`
+GREEN: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-server -am -Dmaven.test.skip=true package` -> PASS, rebuilt the runnable backend jar while explicitly bypassing unrelated DCC test-compile failures outside this task’s scope.
 
-GREEN: fresh clean-view screenshots were recaptured through `/jmreport/view` for `A/B/C/D/F`, and the first-page image sizes are:
-- `A` -> `548 x 1638`
-- `B` -> `548 x 1638`
-- `C` -> `800 x 1556`
-- `D` -> `728 x 1502`
-- `F` -> `548 x 1638`
+GREEN: backend runtime restart -> PASS, switched the live backend to `output/runtime/backend-single-page-20260516-221618.jar`, and `GET http://127.0.0.1:48081/v3/api-docs` returned HTTP `200`.
 
-GREEN: visual spot checks confirmed both goals on the repaired runtime:
-- the forms now stay within a single browser-page image instead of the earlier oversized long page
-- recognized empty cells show a visible `请填写` placeholder for operator fill-in
+GREEN: real screenshot regeneration using the browser session token -> PASS, `POST http://127.0.0.1:48081/admin-api/mes/pro/batch-record-report/import-image` returned HTTP `200` with `createdCount=1`, `reportId=3913be917ee8459fa169a03c1b61a789`, and `reportCode=EBR_IMG_c48cdb7020e2_T01`.
 
-ASSUMPTION: this task intentionally kept placeholder text visible only for recognized empty cells and missing cells inside otherwise populated rows, while leaving pure synthetic spacer rows blank to avoid turning structural padding into a wall of placeholders.
+GREEN: real Jimu category and view-page validation -> PASS, `http://127.0.0.1:8081/report/jimu-report` showed the new card under the Jimu `电子批记录` category, and the direct view page for report `3913be917ee8459fa169a03c1b61a789` showed no viewport overflow while exposing live-editable `请填写` textboxes.

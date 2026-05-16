@@ -86,6 +86,9 @@ final class MesProBatchRecordReportShapeRules {
         if (cell == null) {
             return false;
         }
+        if (cell.isVisualBlank()) {
+            return false;
+        }
         return cell.isFillable() || cell.getText() == null || cell.getText().isBlank();
     }
 
