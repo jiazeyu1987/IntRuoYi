@@ -25,6 +25,9 @@ import static org.mockito.Mockito.when;
 @Import(DccApprovalPositionAdminServiceImpl.class)
 class DccApprovalPositionAdminServiceImplTest extends BaseDbUnitTest {
 
+    private static final String SPECIAL_DEPT_OWNER_CODE = "LOCAL-ROLE-APPROVER-DEPT";
+    private static final String SPECIAL_AUTH_REP_CODE = "LOCAL-ROLE-AUTH-REP";
+
     @Resource
     private DccApprovalPositionAdminServiceImpl positionAdminService;
     @Resource
@@ -47,6 +50,21 @@ class DccApprovalPositionAdminServiceImplTest extends BaseDbUnitTest {
         assertEquals("INTAUTH-11", position.getCode());
         assertEquals("INTAUTH:11", position.getSource());
         assertTrue(Boolean.TRUE.equals(position.getActive()));
+        verifyNoInteractions(intAuthPositionClient);
+    }
+
+    @Test
+    void getPositionList_includesFixedLocalPositionsButStillHidesOtherSeedRows() {
+        createPosition("INTAUTH-11", "QA", "INTAUTH:11", true);
+        createPosition(SPECIAL_DEPT_OWNER_CODE, "部门负责人", "LOCAL", true);
+        createPosition(SPECIAL_AUTH_REP_CODE, "部门授权代表", "LOCAL", true);
+        createPosition("DCC_RUNTIME_POSITION", "Local seed position", "E2E", true);
+
+        List<DccApprovalPositionDO> positions = positionAdminService.getPositionList();
+
+        assertEquals(3, positions.size());
+        assertEquals(List.of("QA", "部门授权代表", "部门负责人"),
+                positions.stream().map(DccApprovalPositionDO::getName).sorted().toList());
         verifyNoInteractions(intAuthPositionClient);
     }
 
