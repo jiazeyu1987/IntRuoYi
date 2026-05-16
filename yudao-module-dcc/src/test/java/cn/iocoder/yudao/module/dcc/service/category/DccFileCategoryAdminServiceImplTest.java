@@ -5,11 +5,18 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccCategoryDirectoryB
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccCategoryDirectoryBindingMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
+import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryDirectoryBindingSaveReqVO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccFileDirectoryDO;
+import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import java.util.List;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
@@ -31,6 +38,10 @@ class DccFileCategoryAdminServiceImplTest extends BaseDbUnitTest {
     private DccFileCategoryMapper categoryMapper;
     @Resource
     private DccCategoryDirectoryBindingMapper bindingMapper;
+    @Resource
+    private DccFileDirectoryMapper directoryMapper;
+    @Resource
+    private DataSource dataSource;
     @MockitoBean
     private DccIntAuthFileCategoryClient intAuthFileCategoryClient;
 
@@ -124,6 +135,25 @@ class DccFileCategoryAdminServiceImplTest extends BaseDbUnitTest {
         assertServiceException(categoryAdminService::importCategoriesFromIntAuth, INTAUTH_FILE_CATEGORY_SYNC_CONFIG_MISSING);
     }
 
+    @Test
+    void bindDirectory_rebindingWithHistoricalDeletedBinding_doesNotHitDuplicateKey() {
+        DccFileCategoryDO category = createCategory("LOCAL-SOP", "SOP", "LOCAL", true, 1);
+        DccFileDirectoryDO directory = createDirectory("DIR-001", "Root Directory", null, 1);
+        DccCategoryDirectoryBindingSaveReqVO reqVO = new DccCategoryDirectoryBindingSaveReqVO();
+        reqVO.setDirectoryId(directory.getId());
+        reqVO.setActive(Boolean.TRUE);
+
+        insertHistoricalDeletedBinding(category.getId(), directory.getId());
+
+        categoryAdminService.bindDirectory(category.getId(), reqVO);
+
+        List<DccCategoryDirectoryBindingDO> bindings = bindingMapper.selectList(
+                DccCategoryDirectoryBindingDO::getCategoryId, category.getId());
+        assertEquals(1, bindings.size());
+        assertEquals(directory.getId(), bindings.get(0).getDirectoryId());
+        assertTrue(Boolean.TRUE.equals(bindings.get(0).getActive()));
+    }
+
     private DccFileCategoryDO createCategory(String code, String name, String source, boolean active, int sort) {
         DccFileCategoryDO category = DccFileCategoryDO.builder()
                 .id(randomLongId())
@@ -140,6 +170,39 @@ class DccFileCategoryAdminServiceImplTest extends BaseDbUnitTest {
                 .build();
         categoryMapper.insert(category);
         return category;
+    }
+
+    private DccFileDirectoryDO createDirectory(String code, String name, Long parentId, int sort) {
+        DccFileDirectoryDO directory = DccFileDirectoryDO.builder()
+                .id(randomLongId())
+                .code(code)
+                .name(name)
+                .parentId(parentId)
+                .active(Boolean.TRUE)
+                .sort(sort)
+                .remark("seed")
+                .build();
+        directoryMapper.insert(directory);
+        return directory;
+    }
+
+    private void insertHistoricalDeletedBinding(Long categoryId, Long directoryId) {
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement statement = connection.prepareStatement("""
+                     INSERT INTO dcc_category_directory_binding
+                         (id, category_id, directory_id, active, tenant_id, create_time, update_time, creator, updater, deleted)
+                     VALUES
+                         (?, ?, ?, ?, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'system', 'system', ?)
+                     """)) {
+            statement.setLong(1, randomLongId());
+            statement.setLong(2, categoryId);
+            statement.setLong(3, directoryId);
+            statement.setBoolean(4, true);
+            statement.setBoolean(5, true);
+            statement.executeUpdate();
+        } catch (SQLException ex) {
+            throw new RuntimeException(ex);
+        }
     }
 
 }

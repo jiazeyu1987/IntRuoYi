@@ -131,7 +131,9 @@ public class DccFileCategoryAdminServiceImpl implements DccFileCategoryAdminServ
         if (directoryMapper.selectById(reqVO.getDirectoryId()) == null) {
             throw exception(FILE_DIRECTORY_NOT_EXISTS);
         }
-        bindingMapper.delete(DccCategoryDirectoryBindingDO::getCategoryId, categoryId);
+        // This relation is single-binding configuration data; physical delete prevents
+        // historical logic-deleted rows from continuing to occupy the unique pair.
+        bindingMapper.deleteAllByCategoryIdForce(categoryId);
         DccCategoryDirectoryBindingDO binding = new DccCategoryDirectoryBindingDO();
         binding.setCategoryId(categoryId);
         binding.setDirectoryId(reqVO.getDirectoryId());

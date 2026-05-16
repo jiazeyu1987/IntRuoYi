@@ -111,7 +111,8 @@ CREATE TABLE IF NOT EXISTS `dcc_category_directory_binding` (
   `creator` VARCHAR(64) NULL,
   `updater` VARCHAR(64) NULL,
   `deleted` TINYINT NOT NULL DEFAULT 0,
-  PRIMARY KEY (`id`)
+  PRIMARY KEY (`id`),
+  CONSTRAINT `uk_dcc_category_directory_binding` UNIQUE (`category_id`, `directory_id`)
 );
 
 CREATE TABLE IF NOT EXISTS `dcc_approval_position` (
