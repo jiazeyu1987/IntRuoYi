@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
+import com.alibaba.fastjson.JSON;
+import com.alibaba.fastjson.JSONObject;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
@@ -10,6 +12,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MesProBatchRecordWordParserTest {
 
@@ -41,6 +44,30 @@ class MesProBatchRecordWordParserTest {
         assertEquals("Product Information", tables.get(0).getTitle());
         assertEquals("Operation Record", tables.get(1).getTitle());
         assertEquals(2, tables.get(1).getSourceTableIndex());
+    }
+
+    @Test
+    void parseDocxBytes_embedsCompactDisplayConstraintsAndBlankPlaceholders() throws IOException {
+        byte[] bytes = TestDocxFactory.tableWithBlankInputDocx();
+        MesProBatchRecordWordParser parser = new MesProBatchRecordWordParser();
+
+        List<MesProBatchRecordWordParser.ParsedTable> tables = parser.parse("blank-input.docx", bytes);
+
+        JSONObject root = JSON.parseObject(tables.get(0).getSheetLayoutJson());
+        JSONObject displayConstraints = root.getJSONObject("displayConstraints");
+        assertNotNull(displayConstraints);
+        assertTrue(displayConstraints.getIntValue("defaultColumnWidthPx") > 0);
+        assertTrue(displayConstraints.getIntValue("defaultRowHeightPx") > 0);
+        assertTrue(displayConstraints.getIntValue("defaultFontSizePx") > 0);
+        assertEquals("请填写", displayConstraints.getString("placeholderText"));
+
+        JSONObject blankCell = root.getJSONArray("rows")
+                .getJSONObject(1)
+                .getJSONArray("cells")
+                .getJSONObject(1);
+        assertEquals("", blankCell.getString("text"));
+        assertEquals("请填写", blankCell.getString("placeholderText"));
+        assertTrue(blankCell.getBooleanValue("editable"));
     }
 
     private static byte[] readFixture(String path) throws IOException {
@@ -108,6 +135,21 @@ class MesProBatchRecordWordParserTest {
                 return outputStream.toByteArray();
             } catch (IOException ex) {
                 throw new IllegalStateException("Unable to create pressure pump docx fixture", ex);
+            }
+        }
+
+        static byte[] tableWithBlankInputDocx() {
+            try (org.apache.poi.xwpf.usermodel.XWPFDocument document = new org.apache.poi.xwpf.usermodel.XWPFDocument();
+                 ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+                org.apache.poi.xwpf.usermodel.XWPFTable table = document.createTable(2, 2);
+                table.getRow(0).getCell(0).setText("Operation Record");
+                table.getRow(0).getCell(1).setText("Mixing");
+                table.getRow(1).getCell(0).setText("Operator");
+                table.getRow(1).getCell(1).setText("");
+                document.write(outputStream);
+                return outputStream.toByteArray();
+            } catch (IOException ex) {
+                throw new IllegalStateException("Unable to create blank-input docx fixture", ex);
             }
         }
     }
