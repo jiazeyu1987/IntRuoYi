@@ -11,4 +11,7 @@ public class DccControlledFileTrainingAssignmentRespVO {
     private Long userId;
     private String status;
     private LocalDateTime acknowledgedAt;
+    private Integer accumulatedViewSeconds;
+    private Integer requiredViewSeconds;
+    private Boolean eligibleToAcknowledge;
 }

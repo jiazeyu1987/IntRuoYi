@@ -1,5 +1,7 @@
 DELETE FROM `dcc_controlled_file_obsolete_audit`;
 DELETE FROM `dcc_electronic_signature_authorization`;
+DELETE FROM `dcc_controlled_file_training_view_session`;
+DELETE FROM `dcc_controlled_file_training_progress`;
 DELETE FROM `dcc_controlled_file_training_assignment`;
 DELETE FROM `dcc_controlled_file_training`;
 DELETE FROM `dcc_controlled_file_distribution_recipient`;

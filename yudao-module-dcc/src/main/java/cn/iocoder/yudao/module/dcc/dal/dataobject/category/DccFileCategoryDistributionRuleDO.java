@@ -23,6 +23,7 @@ public class DccFileCategoryDistributionRuleDO extends BaseDO {
     private Long id;
     private Long categoryId;
     private Long departmentId;
+    private String distributionMedium;
     private Boolean active;
 
 }

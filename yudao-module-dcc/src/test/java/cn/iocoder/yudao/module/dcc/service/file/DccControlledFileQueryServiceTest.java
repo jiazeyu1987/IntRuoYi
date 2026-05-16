@@ -13,6 +13,7 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDistribu
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRouteSnapshotDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileSignatureDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTrainingAssignmentDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTrainingProgressDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTrainingDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileAccessLogMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileDistributionMapper;
@@ -21,6 +22,7 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRouteSnapshotMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileSignatureMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingAssignmentMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingProgressMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileTrainingStatusEnum;
@@ -63,6 +65,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     private DccControlledFileTrainingMapper trainingMapper;
     @Mock
     private DccControlledFileTrainingAssignmentMapper trainingAssignmentMapper;
+    @Mock
+    private DccControlledFileTrainingProgressMapper trainingProgressMapper;
     @Mock
     private DccControlledFileSignatureMapper signatureMapper;
     @Mock
@@ -307,6 +311,15 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                         .status(DccControlledFileTrainingStatusEnum.ACKNOWLEDGED.getCode())
                         .acknowledgedAt(signedAt)
                         .build()));
+        when(trainingProgressMapper.selectByControlledFileIdAndUserId(902L, 99L)).thenReturn(
+                DccControlledFileTrainingProgressDO.builder()
+                        .id(9001L)
+                        .controlledFileId(902L)
+                        .userId(99L)
+                        .requiredViewSeconds(600)
+                        .accumulatedViewSeconds(600)
+                        .acknowledgedAt(signedAt)
+                        .build());
         when(signatureMapper.selectListByControlledFileId(902L)).thenReturn(List.of(
                 DccControlledFileSignatureDO.builder()
                         .id(501L)
@@ -329,5 +342,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         assertTrue(Boolean.TRUE.equals(respVO.getCanDownload()));
         assertTrue(Boolean.TRUE.equals(respVO.getCanObsolete()));
         assertFalse(Boolean.TRUE.equals(respVO.getHasPendingTrainingAcknowledgement()));
+        assertEquals(600, respVO.getTrainingStatuses().get(0).getAssignments().get(0).getAccumulatedViewSeconds());
+        assertEquals(600, respVO.getTrainingStatuses().get(0).getAssignments().get(0).getRequiredViewSeconds());
+        assertFalse(Boolean.TRUE.equals(respVO.getTrainingStatuses().get(0).getAssignments().get(0).getEligibleToAcknowledge()));
     }
 }

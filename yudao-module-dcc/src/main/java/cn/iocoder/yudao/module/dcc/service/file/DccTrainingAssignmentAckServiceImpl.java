@@ -2,9 +2,11 @@ package cn.iocoder.yudao.module.dcc.service.file;
 
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTrainingAssignmentDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTrainingProgressDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTrainingDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingAssignmentMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingProgressMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileTrainingStatusEnum;
@@ -20,6 +22,7 @@ import java.util.Set;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_TRAINING_ACK_NOT_ALLOWED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_TRAINING_VIEW_SECONDS_NOT_ENOUGH;
 
 @Service
 @Validated
@@ -37,6 +40,8 @@ public class DccTrainingAssignmentAckServiceImpl implements DccTrainingAssignmen
     private DccControlledFileTrainingMapper trainingMapper;
     @Resource
     private DccControlledFileTrainingAssignmentMapper trainingAssignmentMapper;
+    @Resource
+    private DccControlledFileTrainingProgressMapper trainingProgressMapper;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -48,7 +53,18 @@ public class DccTrainingAssignmentAckServiceImpl implements DccTrainingAssignmen
         if (!ACK_ALLOWED_STATUSES.contains(file.getStatus())) {
             throw exception(CONTROLLED_FILE_TRAINING_ACK_NOT_ALLOWED);
         }
+        DccControlledFileTrainingProgressDO progress =
+                trainingProgressMapper.selectByControlledFileIdAndUserId(controlledFileId, userId);
+        if (progress == null) {
+            throw exception(CONTROLLED_FILE_TRAINING_ACK_NOT_ALLOWED);
+        }
+        int requiredViewSeconds = progress.getRequiredViewSeconds() == null ? 600 : progress.getRequiredViewSeconds();
+        int accumulatedViewSeconds = progress.getAccumulatedViewSeconds() == null ? 0 : progress.getAccumulatedViewSeconds();
+        if (accumulatedViewSeconds < requiredViewSeconds) {
+            throw exception(CONTROLLED_FILE_TRAINING_VIEW_SECONDS_NOT_ENOUGH);
+        }
         boolean updatedAny = false;
+        LocalDateTime acknowledgedAt = LocalDateTime.now();
         for (DccControlledFileTrainingDO training : trainingMapper.selectListByControlledFileId(controlledFileId)) {
             List<DccControlledFileTrainingAssignmentDO> assignments = trainingAssignmentMapper.selectListByTrainingId(training.getId());
             List<DccControlledFileTrainingAssignmentDO> currentUserPendingAssignments = assignments.stream()
@@ -60,7 +76,7 @@ public class DccTrainingAssignmentAckServiceImpl implements DccTrainingAssignmen
                 trainingAssignmentMapper.updateById(DccControlledFileTrainingAssignmentDO.builder()
                         .id(assignment.getId())
                         .status(DccControlledFileTrainingStatusEnum.ACKNOWLEDGED.getCode())
-                        .acknowledgedAt(LocalDateTime.now())
+                        .acknowledgedAt(acknowledgedAt)
                         .build());
             }
             boolean allAcknowledged = assignments.stream().allMatch(assignment ->
@@ -76,5 +92,9 @@ public class DccTrainingAssignmentAckServiceImpl implements DccTrainingAssignmen
         if (!updatedAny) {
             throw exception(CONTROLLED_FILE_TRAINING_ACK_NOT_ALLOWED);
         }
+        trainingProgressMapper.updateById(DccControlledFileTrainingProgressDO.builder()
+                .id(progress.getId())
+                .acknowledgedAt(acknowledgedAt)
+                .build());
     }
 }

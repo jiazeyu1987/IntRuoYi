@@ -29,7 +29,8 @@ class DccBaseSchemaTest {
             Map.entry("dcc_file_category", List.of("description", "distribution_required", "training_required")),
             Map.entry("dcc_file_category_permission_rule", List.of(
                     "category_id", "action_type", "subject_type", "subject_id", "active", "remark")),
-            Map.entry("dcc_file_category_distribution_rule", List.of("category_id", "department_id", "active")),
+            Map.entry("dcc_file_category_distribution_rule", List.of(
+                    "category_id", "department_id", "distribution_medium", "active")),
             Map.entry("dcc_file_category_training_rule", List.of("category_id", "department_id", "active")),
             Map.entry("dcc_category_approval_route_node", List.of(
                     "stage_code", "stage_order", "candidate_source_ids", "require_all_approvals")),
@@ -46,12 +47,19 @@ class DccBaseSchemaTest {
                     "signature_mode", "password_verified", "comment", "signed_at")),
             Map.entry("dcc_electronic_signature_authorization", List.of(
                     "user_id", "electronic_signature_enabled")),
-            Map.entry("dcc_controlled_file_distribution", List.of("controlled_file_id", "department_id", "status")),
+            Map.entry("dcc_controlled_file_distribution", List.of(
+                    "controlled_file_id", "department_id", "distribution_medium", "status")),
             Map.entry("dcc_controlled_file_distribution_recipient", List.of(
                     "distribution_id", "user_id", "message_job_id", "read_at", "acknowledged_at")),
             Map.entry("dcc_controlled_file_training", List.of("controlled_file_id", "department_id", "status")),
             Map.entry("dcc_controlled_file_training_assignment", List.of(
                     "training_id", "user_id", "message_job_id", "status", "acknowledged_at")),
+            Map.entry("dcc_controlled_file_training_progress", List.of(
+                    "controlled_file_id", "user_id", "required_view_seconds", "accumulated_view_seconds",
+                    "first_viewed_at", "last_viewed_at", "acknowledged_at")),
+            Map.entry("dcc_controlled_file_training_view_session", List.of(
+                    "training_progress_id", "user_id", "client_session_id", "started_at",
+                    "last_heartbeat_at", "ended_at", "accumulated_seconds")),
             Map.entry("dcc_controlled_file_message_job", List.of(
                     "business_type", "business_id", "template_code", "recipient_user_id",
                     "status", "error_message", "sent_at")),
@@ -129,6 +137,10 @@ class DccBaseSchemaTest {
                 "DCC schema must seed the approval-task menu path");
         assertTrue(schema.contains("dcc/controlled-file/approval-tasks/index"),
                 "DCC schema must seed the approval-task menu component");
+        assertTrue(schema.contains("controlled-file/training-mine"),
+                "DCC schema must seed the my-training menu path");
+        assertTrue(schema.contains("dcc/controlled-file/training/mine/index"),
+                "DCC schema must seed the my-training menu component");
     }
 
     @Test
@@ -162,6 +174,16 @@ class DccBaseSchemaTest {
                 "DCC runtime repair schema must create missing category permission-rule tables");
         assertTrue(schema.contains("CREATE TABLE IF NOT EXISTS `dcc_controlled_file_signature`"),
                 "DCC runtime repair schema must create missing signature and lifecycle tables");
+        assertTrue(schema.contains("CALL ensure_dcc_column("),
+                "DCC runtime repair schema must keep using the idempotent column helper");
+        assertTrue(schema.contains("'dcc_file_category_distribution_rule'"),
+                "DCC runtime repair schema must patch category distribution-rule columns");
+        assertTrue(schema.contains("'distribution_medium'"),
+                "DCC runtime repair schema must add distribution medium columns");
+        assertTrue(schema.contains("CREATE TABLE IF NOT EXISTS `dcc_controlled_file_training_progress`"),
+                "DCC runtime repair schema must create the training-progress table when absent");
+        assertTrue(schema.contains("CREATE TABLE IF NOT EXISTS `dcc_controlled_file_training_view_session`"),
+                "DCC runtime repair schema must create the training-view-session table when absent");
     }
 
     @Test

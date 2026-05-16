@@ -13,7 +13,9 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDistribu
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMasterDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMessageJobDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTrainingAssignmentDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTrainingProgressDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTrainingDO;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingProgressMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryDistributionRuleMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryTrainingRuleMapper;
@@ -31,6 +33,7 @@ import cn.iocoder.yudao.module.dcc.enums.DccControlledFileMasterStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileMessageJobStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileTrainingStatusEnum;
+import cn.iocoder.yudao.module.dcc.enums.DccDistributionMediumEnum;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
@@ -45,7 +48,10 @@ import org.mockito.Mock;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
@@ -81,6 +87,8 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
     @Mock
     private DccControlledFileTrainingAssignmentMapper trainingAssignmentMapper;
     @Mock
+    private DccControlledFileTrainingProgressMapper trainingProgressMapper;
+    @Mock
     private DccControlledFileMessageJobMapper messageJobMapper;
     @Mock
     private DccFileCategoryMapper categoryMapper;
@@ -109,6 +117,8 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
     private final AtomicLong distributionIdGenerator = new AtomicLong(2000L);
     private final AtomicLong trainingIdGenerator = new AtomicLong(3000L);
     private final AtomicLong messageJobIdGenerator = new AtomicLong(4000L);
+    private final AtomicLong trainingProgressIdGenerator = new AtomicLong(5000L);
+    private final Map<Long, List<DccControlledFileDistributionRecipientDO>> recipientsByDistributionId = new HashMap<>();
 
     @BeforeEach
     void setUp() {
@@ -132,6 +142,27 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
             messageJob.setId(messageJobIdGenerator.getAndIncrement());
             return 1;
         }).when(messageJobMapper).insert(any(DccControlledFileMessageJobDO.class));
+        lenient().doAnswer(invocation -> {
+            DccControlledFileDistributionRecipientDO recipient = invocation.getArgument(0);
+            recipientsByDistributionId
+                    .computeIfAbsent(recipient.getDistributionId(), ignored -> new ArrayList<>())
+                    .add(DccControlledFileDistributionRecipientDO.builder()
+                            .id(recipient.getId())
+                            .distributionId(recipient.getDistributionId())
+                            .userId(recipient.getUserId())
+                            .messageJobId(recipient.getMessageJobId())
+                            .build());
+            return 1;
+        }).when(distributionRecipientMapper).insert(any(DccControlledFileDistributionRecipientDO.class));
+        lenient().doAnswer(invocation -> {
+            Long distributionId = invocation.getArgument(0);
+            return recipientsByDistributionId.getOrDefault(distributionId, List.of());
+        }).when(distributionRecipientMapper).selectListByDistributionId(any());
+        lenient().doAnswer(invocation -> {
+            DccControlledFileTrainingProgressDO progress = invocation.getArgument(0);
+            progress.setId(trainingProgressIdGenerator.getAndIncrement());
+            return 1;
+        }).when(trainingProgressMapper).insert(any(DccControlledFileTrainingProgressDO.class));
     }
 
     @Test
@@ -146,33 +177,39 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
                 .build();
         when(controlledFileMapper.selectById(900L)).thenReturn(file, file);
         when(controlledFileMasterMapper.selectById(700L)).thenReturn(master);
-        when(categoryMapper.selectById(10L)).thenReturn(category(true, true));
+        when(categoryMapper.selectById(10L)).thenReturn(category(10L, true, false));
         when(distributionRuleMapper.selectList(
                 org.mockito.ArgumentMatchers.<SFunction<DccFileCategoryDistributionRuleDO, ?>>any(), eq(10L))).thenReturn(List.of(
-                DccFileCategoryDistributionRuleDO.builder().id(1L).categoryId(10L).departmentId(300L).active(Boolean.TRUE).build()));
-        when(trainingRuleMapper.selectList(
-                org.mockito.ArgumentMatchers.<SFunction<DccFileCategoryTrainingRuleDO, ?>>any(), eq(10L))).thenReturn(List.of(
-                DccFileCategoryTrainingRuleDO.builder().id(2L).categoryId(10L).departmentId(400L).active(Boolean.TRUE).build()));
+                DccFileCategoryDistributionRuleDO.builder()
+                        .id(1L)
+                        .categoryId(10L)
+                        .departmentId(300L)
+                        .distributionMedium(DccDistributionMediumEnum.PUBLIC_FOLDER.getCode())
+                        .active(Boolean.TRUE)
+                        .build()));
         when(adminUserApi.getUserListByDeptIds(List.of(300L))).thenReturn(List.of(
                 new AdminUserRespDTO().setId(501L),
                 new AdminUserRespDTO().setId(502L)));
-        when(adminUserApi.getUserListByDeptIds(List.of(400L))).thenReturn(List.of(
-                new AdminUserRespDTO().setId(601L)));
 
         finalizationService.handleProcessInstanceStatusChanged(approveEvent(900L));
 
         verify(distributionMapper).insert(any(DccControlledFileDistributionDO.class));
         verify(distributionRecipientMapper, org.mockito.Mockito.times(2))
                 .insert(any(DccControlledFileDistributionRecipientDO.class));
-        verify(trainingMapper).insert(any(DccControlledFileTrainingDO.class));
-        verify(trainingAssignmentMapper).insert(any(DccControlledFileTrainingAssignmentDO.class));
-        verify(messageJobMapper, org.mockito.Mockito.times(3)).insert(any(DccControlledFileMessageJobDO.class));
+        verify(trainingMapper, never()).insert(any(DccControlledFileTrainingDO.class));
+        verify(trainingAssignmentMapper, never()).insert(any(DccControlledFileTrainingAssignmentDO.class));
+        verify(messageJobMapper, org.mockito.Mockito.times(2)).insert(any(DccControlledFileMessageJobDO.class));
 
         ArgumentCaptor<DccControlledFileDO> fileCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
         verify(controlledFileMapper).updateById(fileCaptor.capture());
         assertEquals(DccControlledFileStatusEnum.ACTIVE.getStatus(), fileCaptor.getValue().getStatus());
         assertEquals(100L, fileCaptor.getValue().getPublishedFileId());
 
+        ArgumentCaptor<DccControlledFileDistributionDO> distributionCaptor =
+                ArgumentCaptor.forClass(DccControlledFileDistributionDO.class);
+        verify(distributionMapper).insert(distributionCaptor.capture());
+        assertEquals(DccDistributionMediumEnum.PUBLIC_FOLDER.getCode(),
+                distributionCaptor.getValue().getDistributionMedium());
         ArgumentCaptor<DccControlledFileMasterDO> masterCaptor = ArgumentCaptor.forClass(DccControlledFileMasterDO.class);
         verify(controlledFileMasterMapper).updateById(masterCaptor.capture());
         assertEquals(900L, masterCaptor.getValue().getCurrentActiveControlledFileId());
@@ -185,7 +222,7 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
         when(controlledFileMapper.selectById(901L)).thenReturn(file, file);
         when(controlledFileMasterMapper.selectById(701L)).thenReturn(DccControlledFileMasterDO.builder()
                 .id(701L).categoryId(11L).fileName("SOP-002").fileNumber("FI-002").build());
-        when(categoryMapper.selectById(11L)).thenReturn(category(true, false));
+        when(categoryMapper.selectById(11L)).thenReturn(category(11L, true, false));
         when(distributionRuleMapper.selectList(
                 org.mockito.ArgumentMatchers.<SFunction<DccFileCategoryDistributionRuleDO, ?>>any(), eq(11L))).thenReturn(List.of());
 
@@ -208,7 +245,7 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
         when(controlledFileMapper.selectById(902L)).thenReturn(file, file);
         when(controlledFileMasterMapper.selectById(702L)).thenReturn(DccControlledFileMasterDO.builder()
                 .id(702L).categoryId(12L).fileName("SOP-003").fileNumber("FI-003").build());
-        when(categoryMapper.selectById(12L)).thenReturn(category(false, false));
+        when(categoryMapper.selectById(12L)).thenReturn(category(12L, false, false));
 
         finalizationService.retryStamp(902L);
 
@@ -237,6 +274,81 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
         assertServiceException(() -> finalizationService.readPreviewFile(99L, 904L), CONTROLLED_FILE_ACCESS_DENIED);
     }
 
+    @Test
+    void handleProcessInstanceStatusChanged_trainingAssignmentsReuseDistributionRecipientsAndProgressIsUniquePerUser() {
+        DccControlledFileDO file = buildFinalizingFile(905L, 705L, 15L, 105L);
+        when(controlledFileMapper.selectById(905L)).thenReturn(file, file);
+        when(controlledFileMasterMapper.selectById(705L)).thenReturn(DccControlledFileMasterDO.builder()
+                .id(705L).categoryId(15L).fileName("SOP-005").fileNumber("FI-005").build());
+        when(categoryMapper.selectById(15L)).thenReturn(category(15L, true, true));
+        when(distributionRuleMapper.selectList(
+                org.mockito.ArgumentMatchers.<SFunction<DccFileCategoryDistributionRuleDO, ?>>any(), eq(15L))).thenReturn(List.of(
+                DccFileCategoryDistributionRuleDO.builder()
+                        .id(10L)
+                        .categoryId(15L)
+                        .departmentId(300L)
+                        .distributionMedium(DccDistributionMediumEnum.PUBLIC_FOLDER.getCode())
+                        .active(Boolean.TRUE)
+                        .build(),
+                DccFileCategoryDistributionRuleDO.builder()
+                        .id(11L)
+                        .categoryId(15L)
+                        .departmentId(400L)
+                        .distributionMedium(DccDistributionMediumEnum.PUBLIC_FOLDER.getCode())
+                        .active(Boolean.TRUE)
+                        .build()));
+        when(adminUserApi.getUserListByDeptIds(List.of(300L))).thenReturn(List.of(
+                new AdminUserRespDTO().setId(501L),
+                new AdminUserRespDTO().setId(502L)));
+        when(adminUserApi.getUserListByDeptIds(List.of(400L))).thenReturn(List.of(
+                new AdminUserRespDTO().setId(502L),
+                new AdminUserRespDTO().setId(503L)));
+
+        finalizationService.handleProcessInstanceStatusChanged(approveEvent(905L));
+
+        ArgumentCaptor<DccControlledFileTrainingAssignmentDO> assignmentCaptor =
+                ArgumentCaptor.forClass(DccControlledFileTrainingAssignmentDO.class);
+        verify(trainingAssignmentMapper, org.mockito.Mockito.times(4)).insert(assignmentCaptor.capture());
+        assertEquals(List.of(501L, 502L, 502L, 503L),
+                assignmentCaptor.getAllValues().stream().map(DccControlledFileTrainingAssignmentDO::getUserId).toList());
+
+        ArgumentCaptor<DccControlledFileTrainingProgressDO> progressCaptor =
+                ArgumentCaptor.forClass(DccControlledFileTrainingProgressDO.class);
+        verify(trainingProgressMapper, org.mockito.Mockito.times(3)).insert(progressCaptor.capture());
+        assertEquals(List.of(501L, 502L, 503L),
+                progressCaptor.getAllValues().stream().map(DccControlledFileTrainingProgressDO::getUserId).toList());
+        assertTrue(progressCaptor.getAllValues().stream()
+                .allMatch(progress -> Integer.valueOf(600).equals(progress.getRequiredViewSeconds())));
+    }
+
+    @Test
+    void handleProcessInstanceStatusChanged_paperDistributionSkipsDigitalRecipientsButSnapshotsMedium() {
+        DccControlledFileDO file = buildFinalizingFile(906L, 706L, 16L, 106L);
+        when(controlledFileMapper.selectById(906L)).thenReturn(file, file);
+        when(controlledFileMasterMapper.selectById(706L)).thenReturn(DccControlledFileMasterDO.builder()
+                .id(706L).categoryId(16L).fileName("SOP-006").fileNumber("FI-006").build());
+        when(categoryMapper.selectById(16L)).thenReturn(category(16L, true, false));
+        when(distributionRuleMapper.selectList(
+                org.mockito.ArgumentMatchers.<SFunction<DccFileCategoryDistributionRuleDO, ?>>any(), eq(16L))).thenReturn(List.of(
+                DccFileCategoryDistributionRuleDO.builder()
+                        .id(20L)
+                        .categoryId(16L)
+                        .departmentId(300L)
+                        .distributionMedium(DccDistributionMediumEnum.PAPER.getCode())
+                        .active(Boolean.TRUE)
+                        .build()));
+
+        finalizationService.handleProcessInstanceStatusChanged(approveEvent(906L));
+
+        ArgumentCaptor<DccControlledFileDistributionDO> distributionCaptor =
+                ArgumentCaptor.forClass(DccControlledFileDistributionDO.class);
+        verify(distributionMapper).insert(distributionCaptor.capture());
+        assertEquals(DccDistributionMediumEnum.PAPER.getCode(),
+                distributionCaptor.getValue().getDistributionMedium());
+        verify(distributionRecipientMapper, never()).insert(any(DccControlledFileDistributionRecipientDO.class));
+        verify(messageJobMapper, never()).insert(any(DccControlledFileMessageJobDO.class));
+    }
+
     private static DccControlledFileDO buildFinalizingFile(Long id, Long masterId, Long categoryId, Long sourceFileId) {
         return DccControlledFileDO.builder()
                 .id(id)
@@ -257,9 +369,9 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
                 .build();
     }
 
-    private static DccFileCategoryDO category(boolean distributionRequired, boolean trainingRequired) {
+    private static DccFileCategoryDO category(Long id, boolean distributionRequired, boolean trainingRequired) {
         return DccFileCategoryDO.builder()
-                .id(10L)
+                .id(id)
                 .code("SOP")
                 .name("SOP")
                 .active(Boolean.TRUE)

@@ -9,6 +9,7 @@ public class DccControlledFileDistributionStatusRespVO {
 
     private Long id;
     private Long departmentId;
+    private String distributionMedium;
     private String status;
     private List<Long> recipientUserIds;
 }
