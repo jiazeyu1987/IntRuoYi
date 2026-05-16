@@ -1,0 +1,612 @@
+{
+  "A": [
+    {
+      "routeKey": "A",
+      "sourceTableIndex": 1,
+      "tableTitle": "产品信息",
+      "reportId": "ddf1938f27b442ff80d2d07f61fa01f1",
+      "reportName": "电子批记录[A]-表1-产品信息",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "A",
+      "sourceTableIndex": 2,
+      "tableTitle": "粗洗工序生产记录",
+      "reportId": "70d638ebd50e4806ba28ddfe28378494",
+      "reportName": "电子批记录[A]-表2-粗洗工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "A",
+      "sourceTableIndex": 3,
+      "tableTitle": "精洗工序生产记录",
+      "reportId": "36418788ca4e4a9e8f65a982dcb85226",
+      "reportName": "电子批记录[A]-表3-精洗工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "A",
+      "sourceTableIndex": 4,
+      "tableTitle": "清洗工序生产记录",
+      "reportId": "1a4715810ea94526985851bfae48e6cc",
+      "reportName": "电子批记录[A]-表4-清洗工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "A",
+      "sourceTableIndex": 5,
+      "tableTitle": "清洁工序生产记录",
+      "reportId": "5b1e1ef637ce4268a03955017cbe1f1d",
+      "reportName": "电子批记录[A]-表5-清洁工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "A",
+      "sourceTableIndex": 6,
+      "tableTitle": "组装Ⅰ工序生产记录",
+      "reportId": "c0c049d30e664d81a98621935846fb14",
+      "reportName": "电子批记录[A]-表6-组装Ⅰ工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "A",
+      "sourceTableIndex": 7,
+      "tableTitle": "光固Ⅰ工序生产记录",
+      "reportId": "e6e561b4e8084282b439f348e1479ae2",
+      "reportName": "电子批记录[A]-表7-光固Ⅰ工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "A",
+      "sourceTableIndex": 8,
+      "tableTitle": "硅化Ⅰ工序生产记录",
+      "reportId": "e4f4c15c1f0748f4b6834f2d254d5166",
+      "reportName": "电子批记录[A]-表8-硅化Ⅰ工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "A",
+      "sourceTableIndex": 9,
+      "tableTitle": "硅化Ⅱ工序生产记录",
+      "reportId": "e4e494f5b1624908b7762bc21ca4e18d",
+      "reportName": "电子批记录[A]-表9-硅化Ⅱ工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "A",
+      "sourceTableIndex": 10,
+      "tableTitle": "组装Ⅱ工序生产记录",
+      "reportId": "e74a586689614cf0b2748c65e348a000",
+      "reportName": "电子批记录[A]-表10-组装Ⅱ工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "A",
+      "sourceTableIndex": 11,
+      "tableTitle": "检测工序生产记录",
+      "reportId": "c01f8a8b02524a38a38ef53928625de1",
+      "reportName": "电子批记录[A]-表11-检测工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "A",
+      "sourceTableIndex": 12,
+      "tableTitle": "光固Ⅱ工序生产记录",
+      "reportId": "c31f944cdc5b4ad8859b9ce6f0ea501e",
+      "reportName": "电子批记录[A]-表12-光固Ⅱ工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "A",
+      "sourceTableIndex": 13,
+      "tableTitle": "单包装工序生产记录",
+      "reportId": "ccf4c8029e534d07a419240c281bf80b",
+      "reportName": "电子批记录[A]-表13-单包装工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "A",
+      "sourceTableIndex": 14,
+      "tableTitle": "中包装工序生产记录",
+      "reportId": "21492b854f6a4fe2af747cca9af64bfa",
+      "reportName": "电子批记录[A]-表14-中包装工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "A",
+      "sourceTableIndex": 15,
+      "tableTitle": "大包装工序生产记录",
+      "reportId": "7e6cf7f4ec644ae0a69b687001f2876b",
+      "reportName": "电子批记录[A]-表15-大包装工序生产记录",
+      "summaryPath": ""
+    }
+  ],
+  "B": [
+    {
+      "routeKey": "B",
+      "sourceTableIndex": 1,
+      "tableTitle": "产品信息",
+      "reportId": "abfc97cfcdda470092af59ed84fdb231",
+      "reportName": "电子批记录[B]-表1-产品信息",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "B",
+      "sourceTableIndex": 2,
+      "tableTitle": "粗洗工序生产记录",
+      "reportId": "1b1185fc32694fe1b24d2e83fdffddf5",
+      "reportName": "电子批记录[B]-表2-粗洗工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "B",
+      "sourceTableIndex": 3,
+      "tableTitle": "精洗工序生产记录",
+      "reportId": "85468f144bf54c198df8ae6cf8027b41",
+      "reportName": "电子批记录[B]-表3-精洗工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "B",
+      "sourceTableIndex": 4,
+      "tableTitle": "清洗工序生产记录",
+      "reportId": "1bca0f0a6fdc48b2a3f12e38188452bf",
+      "reportName": "电子批记录[B]-表4-清洗工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "B",
+      "sourceTableIndex": 5,
+      "tableTitle": "清洁工序生产记录",
+      "reportId": "0b74c9d7852f4857834c78d0f45d757c",
+      "reportName": "电子批记录[B]-表5-清洁工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "B",
+      "sourceTableIndex": 6,
+      "tableTitle": "组装Ⅰ工序生产记录",
+      "reportId": "283488c0cdf14c6f97b980a0e7abbbd1",
+      "reportName": "电子批记录[B]-表6-组装Ⅰ工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "B",
+      "sourceTableIndex": 7,
+      "tableTitle": "光固Ⅰ工序生产记录",
+      "reportId": "ef281b00741c46758d143b737d0864ed",
+      "reportName": "电子批记录[B]-表7-光固Ⅰ工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "B",
+      "sourceTableIndex": 8,
+      "tableTitle": "硅化Ⅰ工序生产记录",
+      "reportId": "c25d49e60f6448a5b43b2d26059e1a7f",
+      "reportName": "电子批记录[B]-表8-硅化Ⅰ工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "B",
+      "sourceTableIndex": 9,
+      "tableTitle": "硅化Ⅱ工序生产记录",
+      "reportId": "1463b965ef7b456590e6ba49da86eba2",
+      "reportName": "电子批记录[B]-表9-硅化Ⅱ工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "B",
+      "sourceTableIndex": 10,
+      "tableTitle": "组装Ⅱ工序生产记录",
+      "reportId": "56a74354fcd94b95a23a3d7d3ea75aa7",
+      "reportName": "电子批记录[B]-表10-组装Ⅱ工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "B",
+      "sourceTableIndex": 11,
+      "tableTitle": "检测工序生产记录",
+      "reportId": "ed721a4c5d2747d3859b2c7edae2378f",
+      "reportName": "电子批记录[B]-表11-检测工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "B",
+      "sourceTableIndex": 12,
+      "tableTitle": "光固Ⅱ工序生产记录",
+      "reportId": "55572fa26f4640da8479cf89f3aebdae",
+      "reportName": "电子批记录[B]-表12-光固Ⅱ工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "B",
+      "sourceTableIndex": 13,
+      "tableTitle": "单包装工序生产记录",
+      "reportId": "004d70ecf89a442299009796d15f62fb",
+      "reportName": "电子批记录[B]-表13-单包装工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "B",
+      "sourceTableIndex": 14,
+      "tableTitle": "中包装工序生产记录",
+      "reportId": "8992265ea0b046ebb58a09db46ac5c4b",
+      "reportName": "电子批记录[B]-表14-中包装工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "B",
+      "sourceTableIndex": 15,
+      "tableTitle": "大包装工序生产记录",
+      "reportId": "c2d3720c613f4fd7bbf354d879e8c3a5",
+      "reportName": "电子批记录[B]-表15-大包装工序生产记录",
+      "summaryPath": ""
+    }
+  ],
+  "C": [
+    {
+      "routeKey": "C",
+      "sourceTableIndex": 1,
+      "tableTitle": "产品信息",
+      "reportId": "d7d67a8786854f1aa3036a16fec57aed",
+      "reportName": "电子批记录[C]-表1-产品信息",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "C",
+      "sourceTableIndex": 2,
+      "tableTitle": "粗洗工序生产记录",
+      "reportId": "0655fc41f99448a3b462e890666bea7c",
+      "reportName": "电子批记录[C]-表2-粗洗工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "C",
+      "sourceTableIndex": 3,
+      "tableTitle": "精洗工序生产记录",
+      "reportId": "4e640aaa33c4430688a161c6b553de1d",
+      "reportName": "电子批记录[C]-表3-精洗工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "C",
+      "sourceTableIndex": 4,
+      "tableTitle": "清洗工序生产记录",
+      "reportId": "ab67ab5856634736bdf470fffb330669",
+      "reportName": "电子批记录[C]-表4-清洗工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "C",
+      "sourceTableIndex": 5,
+      "tableTitle": "清洁工序生产记录",
+      "reportId": "5e5d3e6269224e99a9b294748db80285",
+      "reportName": "电子批记录[C]-表5-清洁工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "C",
+      "sourceTableIndex": 6,
+      "tableTitle": "组装Ⅰ工序生产记录",
+      "reportId": "29e6712680b34a61877333c6568a69c1",
+      "reportName": "电子批记录[C]-表6-组装Ⅰ工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "C",
+      "sourceTableIndex": 7,
+      "tableTitle": "光固Ⅰ工序生产记录",
+      "reportId": "3b5bdb004f1a4db68da3a50a5d213e54",
+      "reportName": "电子批记录[C]-表7-光固Ⅰ工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "C",
+      "sourceTableIndex": 8,
+      "tableTitle": "硅化Ⅰ工序生产记录",
+      "reportId": "e74c2ed177dd48c591a88e46e29e76c9",
+      "reportName": "电子批记录[C]-表8-硅化Ⅰ工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "C",
+      "sourceTableIndex": 9,
+      "tableTitle": "硅化Ⅱ工序生产记录",
+      "reportId": "0f4bc409954c433493cf9228db649490",
+      "reportName": "电子批记录[C]-表9-硅化Ⅱ工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "C",
+      "sourceTableIndex": 10,
+      "tableTitle": "组装Ⅱ工序生产记录",
+      "reportId": "0f3239106d8141f3ab93351eabc778de",
+      "reportName": "电子批记录[C]-表10-组装Ⅱ工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "C",
+      "sourceTableIndex": 11,
+      "tableTitle": "检测工序生产记录",
+      "reportId": "e3c3f495ce69411eaff0cdf0aac01156",
+      "reportName": "电子批记录[C]-表11-检测工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "C",
+      "sourceTableIndex": 12,
+      "tableTitle": "光固Ⅱ工序生产记录",
+      "reportId": "d919e97d7bde4d8289a301ecdf7736c8",
+      "reportName": "电子批记录[C]-表12-光固Ⅱ工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "C",
+      "sourceTableIndex": 13,
+      "tableTitle": "单包装工序生产记录",
+      "reportId": "5f5d7b7fb8724e6e9bd46b46835d6ce3",
+      "reportName": "电子批记录[C]-表13-单包装工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "C",
+      "sourceTableIndex": 14,
+      "tableTitle": "中包装工序生产记录",
+      "reportId": "49e676fed6764a76b47dd50d15a9cc2c",
+      "reportName": "电子批记录[C]-表14-中包装工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "C",
+      "sourceTableIndex": 15,
+      "tableTitle": "大包装工序生产记录",
+      "reportId": "0f8b67ff43024e52be81223673efc32b",
+      "reportName": "电子批记录[C]-表15-大包装工序生产记录",
+      "summaryPath": ""
+    }
+  ],
+  "D": [
+    {
+      "routeKey": "D",
+      "sourceTableIndex": 1,
+      "tableTitle": "产品信息",
+      "reportId": "74bf0d0f61a4410798792f9bd416c702",
+      "reportName": "电子批记录[D]-表1-产品信息",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "D",
+      "sourceTableIndex": 2,
+      "tableTitle": "粗洗工序生产记录",
+      "reportId": "ad76acedcf3c4cc48459a19bfa5e325f",
+      "reportName": "电子批记录[D]-表2-粗洗工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "D",
+      "sourceTableIndex": 3,
+      "tableTitle": "精洗工序生产记录",
+      "reportId": "3aa9c60b71d44b008f9e45eb49ddafbf",
+      "reportName": "电子批记录[D]-表3-精洗工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "D",
+      "sourceTableIndex": 4,
+      "tableTitle": "清洗工序生产记录",
+      "reportId": "2dc5529dc7804f189253d2e8dda1e22c",
+      "reportName": "电子批记录[D]-表4-清洗工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "D",
+      "sourceTableIndex": 5,
+      "tableTitle": "清洁工序生产记录",
+      "reportId": "cc6c657f3aa3493d80c857248477ffc9",
+      "reportName": "电子批记录[D]-表5-清洁工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "D",
+      "sourceTableIndex": 6,
+      "tableTitle": "组装Ⅰ工序生产记录",
+      "reportId": "28cfd064b8bc44e388889b6094045211",
+      "reportName": "电子批记录[D]-表6-组装Ⅰ工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "D",
+      "sourceTableIndex": 7,
+      "tableTitle": "光固Ⅰ工序生产记录",
+      "reportId": "3f04c7e98416483da74b277c48353487",
+      "reportName": "电子批记录[D]-表7-光固Ⅰ工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "D",
+      "sourceTableIndex": 8,
+      "tableTitle": "硅化Ⅰ工序生产记录",
+      "reportId": "14ae9109189b4db4a539a99b25ef4e96",
+      "reportName": "电子批记录[D]-表8-硅化Ⅰ工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "D",
+      "sourceTableIndex": 9,
+      "tableTitle": "硅化Ⅱ工序生产记录",
+      "reportId": "9e39d178f94748c9a6ec55f386d92340",
+      "reportName": "电子批记录[D]-表9-硅化Ⅱ工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "D",
+      "sourceTableIndex": 10,
+      "tableTitle": "组装Ⅱ工序生产记录",
+      "reportId": "a5e9c0b54ae7474690e13cc1e056b3f1",
+      "reportName": "电子批记录[D]-表10-组装Ⅱ工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "D",
+      "sourceTableIndex": 11,
+      "tableTitle": "检测工序生产记录",
+      "reportId": "9cad540f0c52498e80e8efc66c5a32d4",
+      "reportName": "电子批记录[D]-表11-检测工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "D",
+      "sourceTableIndex": 12,
+      "tableTitle": "光固Ⅱ工序生产记录",
+      "reportId": "ca2395079f6443c5a28a84f9924b2107",
+      "reportName": "电子批记录[D]-表12-光固Ⅱ工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "D",
+      "sourceTableIndex": 13,
+      "tableTitle": "单包装工序生产记录",
+      "reportId": "9e518f6b8ede4af79b295c7931c45e51",
+      "reportName": "电子批记录[D]-表13-单包装工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "D",
+      "sourceTableIndex": 14,
+      "tableTitle": "中包装工序生产记录",
+      "reportId": "19303b2068984a868f8bea552d83b22b",
+      "reportName": "电子批记录[D]-表14-中包装工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "D",
+      "sourceTableIndex": 15,
+      "tableTitle": "大包装工序生产记录",
+      "reportId": "9d75770a77a1488da931d5a317c1adf2",
+      "reportName": "电子批记录[D]-表15-大包装工序生产记录",
+      "summaryPath": ""
+    }
+  ],
+  "F": [
+    {
+      "routeKey": "F",
+      "sourceTableIndex": 1,
+      "tableTitle": "产品信息",
+      "reportId": "a963e1939a274b49b82577520273ae98",
+      "reportName": "电子批记录[F]-表1-产品信息",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "F",
+      "sourceTableIndex": 2,
+      "tableTitle": "粗洗工序生产记录",
+      "reportId": "afb016155cc740b49876889f8bf2a217",
+      "reportName": "电子批记录[F]-表2-粗洗工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "F",
+      "sourceTableIndex": 3,
+      "tableTitle": "精洗工序生产记录",
+      "reportId": "033b814fe06443bbad7235d43e435286",
+      "reportName": "电子批记录[F]-表3-精洗工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "F",
+      "sourceTableIndex": 4,
+      "tableTitle": "清洗工序生产记录",
+      "reportId": "34d0328f53e046d69e3d02998ffff141",
+      "reportName": "电子批记录[F]-表4-清洗工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "F",
+      "sourceTableIndex": 5,
+      "tableTitle": "清洁工序生产记录",
+      "reportId": "231ba9640e684b83a9c5233c7527394a",
+      "reportName": "电子批记录[F]-表5-清洁工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "F",
+      "sourceTableIndex": 6,
+      "tableTitle": "组装Ⅰ工序生产记录",
+      "reportId": "366e2a7739bc4be797cb485095169d74",
+      "reportName": "电子批记录[F]-表6-组装Ⅰ工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "F",
+      "sourceTableIndex": 7,
+      "tableTitle": "光固Ⅰ工序生产记录",
+      "reportId": "bf59c39d68d449e88e8435e4743eba51",
+      "reportName": "电子批记录[F]-表7-光固Ⅰ工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "F",
+      "sourceTableIndex": 8,
+      "tableTitle": "硅化Ⅰ工序生产记录",
+      "reportId": "70a7950bb2d94afea46e5a3db2f78e06",
+      "reportName": "电子批记录[F]-表8-硅化Ⅰ工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "F",
+      "sourceTableIndex": 9,
+      "tableTitle": "硅化Ⅱ工序生产记录",
+      "reportId": "3df535e4b330416fadfe54ee0fe78c97",
+      "reportName": "电子批记录[F]-表9-硅化Ⅱ工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "F",
+      "sourceTableIndex": 10,
+      "tableTitle": "组装Ⅱ工序生产记录",
+      "reportId": "06ed183e1e6e403483c5251eb7a874a1",
+      "reportName": "电子批记录[F]-表10-组装Ⅱ工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "F",
+      "sourceTableIndex": 11,
+      "tableTitle": "检测工序生产记录",
+      "reportId": "c6bd54bef21e4aeb96684850f9c02111",
+      "reportName": "电子批记录[F]-表11-检测工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "F",
+      "sourceTableIndex": 12,
+      "tableTitle": "光固Ⅱ工序生产记录",
+      "reportId": "8068cec76b0f4a4e872c1d2845e9e117",
+      "reportName": "电子批记录[F]-表12-光固Ⅱ工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "F",
+      "sourceTableIndex": 13,
+      "tableTitle": "单包装工序生产记录",
+      "reportId": "be8ebcbbbca643fd84bfa8b2b96bfbb6",
+      "reportName": "电子批记录[F]-表13-单包装工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "F",
+      "sourceTableIndex": 14,
+      "tableTitle": "中包装工序生产记录",
+      "reportId": "3ac944efb719462988ca9ba41438189e",
+      "reportName": "电子批记录[F]-表14-中包装工序生产记录",
+      "summaryPath": ""
+    },
+    {
+      "routeKey": "F",
+      "sourceTableIndex": 15,
+      "tableTitle": "大包装工序生产记录",
+      "reportId": "249328a09cd044f5b885512c7ba6fb06",
+      "reportName": "电子批记录[F]-表15-大包装工序生产记录",
+      "summaryPath": ""
+    }
+  ]
+}
