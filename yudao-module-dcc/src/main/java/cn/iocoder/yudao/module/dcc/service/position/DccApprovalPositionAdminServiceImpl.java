@@ -14,7 +14,6 @@ import org.springframework.validation.annotation.Validated;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -28,6 +27,10 @@ public class DccApprovalPositionAdminServiceImpl implements DccApprovalPositionA
 
     private static final String INTAUTH_SOURCE_PREFIX = "INTAUTH:";
     private static final String INTAUTH_CODE_PREFIX = "INTAUTH-";
+    private static final Set<String> VISIBLE_LOCAL_POSITION_CODES = Set.of(
+            "LOCAL-ROLE-APPROVER-DEPT",
+            "LOCAL-ROLE-AUTH-REP"
+    );
 
     @Resource
     private DccApprovalPositionMapper positionMapper;
@@ -39,8 +42,9 @@ public class DccApprovalPositionAdminServiceImpl implements DccApprovalPositionA
     @Override
     public List<DccApprovalPositionDO> getPositionList() {
         return positionMapper.selectList().stream()
-                .filter(item -> parseIntAuthSourceId(item.getSource()) != null)
                 .filter(item -> Boolean.TRUE.equals(item.getActive()))
+                .filter(item -> parseIntAuthSourceId(item.getSource()) != null
+                        || VISIBLE_LOCAL_POSITION_CODES.contains(item.getCode()))
                 .toList();
     }
 
