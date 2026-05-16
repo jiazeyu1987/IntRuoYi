@@ -8,18 +8,19 @@ import java.util.List;
 @Component
 public class MesProBatchRecordReportLayoutCalibrator {
 
-    private static final String DOCUMENT_TITLE = "球囊扩张压力泵生产记录";
-    private static final String DOCUMENT_RECORD_LABEL = "记录编号";
+    private static final String DOCUMENT_TITLE = "鐞冨泭鎵╁紶鍘嬪姏娉电敓浜ц褰?";
+    private static final String DOCUMENT_RECORD_LABEL = "璁板綍缂栧彿";
     private static final String DOCUMENT_RECORD_CODE = "RE-PP-ID-01";
-    private static final String DOCUMENT_VERSION_LABEL = "版本";
+    private static final String DOCUMENT_VERSION_LABEL = "鐗堟湰";
     private static final String DOCUMENT_VERSION = "A/1";
-    private static final String DOCUMENT_SUMMARY_TITLE = "生产记录汇总表";
-    private static final String DOCUMENT_EFFECTIVE_DATE = "生效日期：2026年02月02日";
+    private static final String DOCUMENT_SUMMARY_TITLE = "鐢熶骇璁板綍姹囨€昏〃";
+    private static final String DOCUMENT_EFFECTIVE_DATE = "鐢熸晥鏃ユ湡锛?026骞?2鏈?2鏃?";
     private static final int FOOTER_TARGET_ROW_INDEX = 92;
     private static final int TARGET_RENDER_WIDTH = 720;
     private static final int MIN_RENDER_CELL_WIDTH = 24;
     private static final int MIN_HEADER_CELL_WIDTH = 40;
-    private static final String PROCESS_TEMPLATE_KEYWORD = "工序生产记录";
+    private static final String PROCESS_TEMPLATE_KEYWORD = "宸ュ簭鐢熶骇璁板綍";
+    private static final int PROCESS_TEMPLATE_TOTAL_COL_SPAN = 20;
 
     public MesProBatchRecordParsedTable calibrate(MesProBatchRecordParsedTable parsedTable) {
         int columnCount = parsedTable.getColumnCount();
@@ -140,7 +141,7 @@ public class MesProBatchRecordReportLayoutCalibrator {
             return cloneRowWithDistributedSpans(originalRow, scale, renderWidth, columnCount,
                     new int[]{10, 3, 3, 3}, null);
         }
-        if (rowIndex == 4 && originalRow.size() == 1 && textOf(originalRow.get(0)).startsWith("备注")) {
+        if (rowIndex == 4 && originalRow.size() == 1 && textOf(originalRow.get(0)).startsWith("澶囨敞")) {
             MesProBatchRecordParsedCell noteCell = cloneCell(originalRow.get(0), scale);
             noteCell.setColSpan(columnCount);
             noteCell.setWidthPx(renderWidth);
@@ -149,17 +150,17 @@ public class MesProBatchRecordReportLayoutCalibrator {
             return List.of(noteCell);
         }
         if (rowIndex == 5 && originalRow.size() == 5) {
-            return cloneRowWithDistributedSpans(originalRow, scale, renderWidth, columnCount,
-                    new int[]{3, 5, 4, 4, 3}, null);
+            return cloneRowWithDistributedSpans(originalRow, scale, renderWidth, PROCESS_TEMPLATE_TOTAL_COL_SPAN,
+                    new int[]{5, 5, 5, 3, 2}, null);
         }
-        if (rowIndex == 6 && originalRow.size() == 14 && textOf(originalRow.get(0)).contains("操作")) {
-            return cloneRowWithDistributedSpans(originalRow, scale, renderWidth, columnCount,
-                    new int[]{1, 1, 1, 1, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1},
-                    new int[]{2, 2, 2, 2, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2});
+        if (rowIndex == 6 && originalRow.size() == 14 && textOf(originalRow.get(0)).contains("鎿嶄綔")) {
+            return cloneRowWithDistributedSpans(originalRow, scale, renderWidth, PROCESS_TEMPLATE_TOTAL_COL_SPAN,
+                    new int[]{3, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3},
+                    new int[]{2, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2});
         }
-        if (rowIndex == 7 && originalRow.size() == 10 && textOf(originalRow.get(0)).contains("参考值")) {
-            return cloneRowWithDistributedSpans(originalRow, scale, renderWidth, columnCount,
-                    new int[]{1, 1, 1, 1, 1, 1, 1, 1, 1, 1}, null);
+        if (rowIndex == 7 && originalRow.size() == 10 && textOf(originalRow.get(0)).contains("鍙傝€冨€?")) {
+            return cloneRowWithDistributedSpans(originalRow, scale, renderWidth, PROCESS_TEMPLATE_TOTAL_COL_SPAN,
+                    new int[]{1, 1, 1, 1, 2, 2, 2, 2, 2, 6}, null);
         }
         return null;
     }
