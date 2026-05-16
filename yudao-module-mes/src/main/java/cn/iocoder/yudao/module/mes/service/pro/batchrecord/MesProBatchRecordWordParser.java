@@ -127,19 +127,46 @@ public class MesProBatchRecordWordParser {
     }
 
     private String buildSheetLayoutJson(List<MesProBatchRecordParseRow> rows) {
+        int rowCount = rows.size();
+        int columnCount = determineColumnCount(rows);
+        int defaultColumnWidthPx = MesProBatchRecordTemplateLayoutRules.resolveColumnWidthPx(columnCount);
+        int defaultRowHeightPx = MesProBatchRecordTemplateLayoutRules.resolveRowHeightPx(rowCount);
+        int defaultFontSizePx = MesProBatchRecordTemplateLayoutRules.resolveFontSizePx(
+                defaultColumnWidthPx, defaultRowHeightPx);
         Map<String, Object> payload = new LinkedHashMap<>();
+        Map<String, Object> displayConstraints = new LinkedHashMap<>();
+        displayConstraints.put("fitMode", "single-page");
+        displayConstraints.put("viewportWidthPx", MesProBatchRecordTemplateLayoutRules.TARGET_VIEWPORT_WIDTH_PX);
+        displayConstraints.put("viewportHeightPx", MesProBatchRecordTemplateLayoutRules.TARGET_VIEWPORT_HEIGHT_PX);
+        displayConstraints.put("defaultColumnWidthPx", defaultColumnWidthPx);
+        displayConstraints.put("defaultRowHeightPx", defaultRowHeightPx);
+        displayConstraints.put("defaultFontSizePx", defaultFontSizePx);
+        displayConstraints.put("cellPaddingXpx", MesProBatchRecordTemplateLayoutRules.DEFAULT_CELL_PADDING_X_PX);
+        displayConstraints.put("cellPaddingYpx", MesProBatchRecordTemplateLayoutRules.DEFAULT_CELL_PADDING_Y_PX);
+        displayConstraints.put("placeholderText", MesProBatchRecordTemplateLayoutRules.EDITABLE_PLACEHOLDER_TEXT);
+        payload.put("displayConstraints", displayConstraints);
         List<Map<String, Object>> serializedRows = new ArrayList<>();
         for (MesProBatchRecordParseRow row : rows) {
             Map<String, Object> rowMap = new LinkedHashMap<>();
             rowMap.put("rowIndex", row.getRowIndex());
+            rowMap.put("heightPx", defaultRowHeightPx);
             List<Map<String, Object>> cells = new ArrayList<>();
             if (row.getCells() != null) {
                 for (MesProBatchRecordParseCell cell : row.getCells()) {
+                    String normalizedText = MesProBatchRecordTemplateLayoutRules.normalizeCellText(cell.getText());
+                    boolean editable = normalizedText.isEmpty();
                     Map<String, Object> cellMap = new LinkedHashMap<>();
                     cellMap.put("columnIndex", cell.getColumnIndex());
-                    cellMap.put("text", cell.getText());
+                    cellMap.put("text", normalizedText);
                     cellMap.put("rowSpan", cell.getRowSpan());
                     cellMap.put("colSpan", cell.getColSpan());
+                    cellMap.put("widthPx", defaultColumnWidthPx * Math.max(cell.getColSpan(), 1));
+                    cellMap.put("heightPx", defaultRowHeightPx * Math.max(cell.getRowSpan(), 1));
+                    cellMap.put("fontSizePx", defaultFontSizePx);
+                    cellMap.put("editable", editable);
+                    if (editable) {
+                        cellMap.put("placeholderText", MesProBatchRecordTemplateLayoutRules.EDITABLE_PLACEHOLDER_TEXT);
+                    }
                     cells.add(cellMap);
                 }
             }
