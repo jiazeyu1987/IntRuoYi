@@ -332,6 +332,35 @@ class MesProBatchRecordReportJsonBuilderTest {
         assertTrue(!footerStyle.containsKey("border"));
     }
 
+    @Test
+    void build_shouldApplyExplicitBackgroundColorFromParsedCell() {
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(2)
+                .tableTitle("rough-header")
+                .rowCount(1)
+                .columnCount(2)
+                .rows(List.of(List.of(
+                        MesProBatchRecordParsedCell.builder()
+                                .text("生产批号")
+                                .widthPx(120)
+                                .bold(true)
+                                .backgroundColor("#d9d9d9")
+                                .build(),
+                        MesProBatchRecordParsedCell.builder()
+                                .text("")
+                                .widthPx(120)
+                                .build()
+                )))
+                .build();
+
+        String json = builder.build(table, REPORT_CODE);
+        JSONObject root = JSON.parseObject(json);
+        JSONObject headerStyle = root.getJSONArray("styles").getJSONObject(
+                root.getJSONObject("rows").getJSONObject("0").getJSONObject("cells").getJSONObject("0").getIntValue("style"));
+
+        assertEquals("#d9d9d9", headerStyle.getString("bgcolor"));
+    }
+
     private static MesProBatchRecordParsedTable parsedTable(int index, String title) {
         return MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(index)

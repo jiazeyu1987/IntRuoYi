@@ -46,6 +46,8 @@ public class MesProBatchRecordParsedCell {
     @Builder.Default
     private boolean borderless = false;
 
+    private String backgroundColor;
+
     @Builder.Default
     private String placeholder = "请填写";
 

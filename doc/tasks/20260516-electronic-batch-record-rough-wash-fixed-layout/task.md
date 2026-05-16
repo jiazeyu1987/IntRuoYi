@@ -70,6 +70,16 @@ footer-like element instead of a boxed table row.
   left-aligned, page-foot style position that more closely matches the source
   image.
 
+- Focused rough-wash visual follow-up tests -> PASS, `19` tests passed across
+  JSON builder, layout calibrator, and style enhancer coverage after restoring
+  the `☑非关键/特殊工序` state and strengthening title/header shading.
+- Latest real screenshot validation -> PASS, the newer live screenshot at
+  `doc/tasks/20260516-electronic-batch-record-rough-wash-fixed-layout/artifacts/rough-wash-B-live-20260517-0221.png`
+  now keeps the rough-wash title bar shaded, restores the checked
+  `非关键/特殊工序` marker, and brings the header-row contrast closer to the
+  source DOC page.
+
 ## Cleanup Keep
 
 - doc/tasks/20260516-electronic-batch-record-rough-wash-fixed-layout/artifacts/rough-wash-B-live-20260517-0138.png
+- doc/tasks/20260516-electronic-batch-record-rough-wash-fixed-layout/artifacts/rough-wash-B-live-20260517-0221.png

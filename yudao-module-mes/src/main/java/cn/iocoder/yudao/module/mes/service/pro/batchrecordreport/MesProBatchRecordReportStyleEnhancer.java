@@ -88,7 +88,15 @@ public class MesProBatchRecordReportStyleEnhancer {
         if (row.size() == 1 && SECTION_TITLES.stream().anyMatch(compactFirstNonBlank::contains)) {
             return SECTION_BAR_COLOR;
         }
+        if (row.size() == 1 && compactFirstNonBlank.contains("工序生产记录")) {
+            return SECTION_BAR_COLOR;
+        }
         String joined = joinTexts(row);
+        if (joined.contains("生产批号")
+                && joined.contains("产品规格")
+                && joined.contains("生产依据")) {
+            return HEADER_ROW_COLOR;
+        }
         if (joined.contains("检查要求")
                 || joined.contains("设备编码")
                 || joined.contains("是否在计量效期内")
