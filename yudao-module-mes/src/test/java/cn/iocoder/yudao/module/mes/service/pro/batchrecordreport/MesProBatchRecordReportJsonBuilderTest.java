@@ -5,6 +5,9 @@ import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -51,5 +54,29 @@ class MesProBatchRecordReportJsonBuilderTest {
                 .getJSONObject("cells")
                 .getJSONObject("0")
                 .getString("text"));
+    }
+
+    @Test
+    void build_shouldAllowDenseTemplateColumnsBelowLegacySixtyPixelFloor() {
+        List<MesProBatchRecordParsedCell> headerCells = new ArrayList<>();
+        for (int index = 0; index < 19; index++) {
+            headerCells.add(MesProBatchRecordParsedCell.builder()
+                    .text("C" + index)
+                    .widthPx(24)
+                    .build());
+        }
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("dense")
+                .rowCount(1)
+                .columnCount(19)
+                .rows(List.of(headerCells))
+                .build();
+
+        String json = builder.build(table);
+        JSONObject root = JSON.parseObject(json);
+
+        assertEquals(24, root.getJSONObject("cols").getJSONObject("0").getIntValue("width"));
+        assertEquals(24, root.getJSONObject("cols").getJSONObject("18").getIntValue("width"));
     }
 }
