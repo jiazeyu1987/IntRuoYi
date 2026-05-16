@@ -509,10 +509,8 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
             if (currentStageIndex != configuredStageCodes.size() - 1) {
                 throw exception(CONTROLLED_FILE_TASK_STAGE_UNSUPPORTED);
             }
-            controlledFileMapper.updateById(DccControlledFileDO.builder()
-                    .id(file.getId())
-                    .status(DccControlledFileStatusEnum.FINALIZING.getStatus())
-                    .build());
+            // The publish listener owns the terminal status transition. Persisting FINALIZING here
+            // can win the commit race and overwrite the listener's later ACTIVE update.
             return;
         }
         boolean explicitStageTasks = runningTasks.stream()
