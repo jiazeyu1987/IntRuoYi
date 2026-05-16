@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.dcc.service.category;
 
+import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.exception.ErrorCode;
 import cn.iocoder.yudao.framework.common.util.collection.CollectionUtils;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
@@ -8,6 +9,7 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDistributionRuleDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryDistributionRuleMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
+import cn.iocoder.yudao.module.dcc.enums.DccDistributionMediumEnum;
 import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
@@ -18,6 +20,7 @@ import java.util.Comparator;
 import java.util.List;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_DISTRIBUTION_MEDIUM_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_NOT_EXISTS;
 
 @Service
@@ -53,6 +56,7 @@ public class DccCategoryDistributionRuleAdminServiceImpl implements DccCategoryD
         List<DccFileCategoryDistributionRuleDO> rules = CollectionUtils.convertList(reqVOList, reqVO -> {
             DccFileCategoryDistributionRuleDO rule = BeanUtils.toBean(reqVO, DccFileCategoryDistributionRuleDO.class);
             rule.setCategoryId(categoryId);
+            rule.setDistributionMedium(normalizeDistributionMedium(reqVO.getDistributionMedium()));
             return rule;
         });
         rules.forEach(distributionRuleMapper::insert);
@@ -86,5 +90,15 @@ public class DccCategoryDistributionRuleAdminServiceImpl implements DccCategoryD
             throw exception(FILE_CATEGORY_NOT_EXISTS);
         }
         return category;
+    }
+
+    private String normalizeDistributionMedium(String distributionMedium) {
+        if (StrUtil.isBlank(distributionMedium)) {
+            return DccDistributionMediumEnum.PUBLIC_FOLDER.getCode();
+        }
+        if (!DccDistributionMediumEnum.isValid(distributionMedium)) {
+            throw exception(CONTROLLED_FILE_DISTRIBUTION_MEDIUM_INVALID);
+        }
+        return distributionMedium;
     }
 }

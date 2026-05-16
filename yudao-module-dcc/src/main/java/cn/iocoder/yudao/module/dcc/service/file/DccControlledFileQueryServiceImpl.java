@@ -2,6 +2,8 @@ package cn.iocoder.yudao.module.dcc.service.file;
 
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadNameOptionRespVO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileDistributionStatusRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRespVO;
@@ -15,14 +17,20 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDistributionRecipientDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRouteSnapshotDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileSignatureDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMasterDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTrainingAssignmentDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTrainingDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTrainingProgressDO;
+import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileAccessLogMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileDistributionMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileDistributionRecipientMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRouteSnapshotMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileSignatureMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingAssignmentMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingProgressMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccAccessResultEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccAccessTypeEnum;
@@ -40,19 +48,28 @@ import org.springframework.validation.annotation.Validated;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertList;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ACCESS_DENIED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_CATEGORY_DISABLED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_NOT_EXISTS;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_NOT_EXISTS;
 
 @Service
 @Validated
 public class DccControlledFileQueryServiceImpl implements DccControlledFileQueryService {
 
     @Resource
+    private DccFileCategoryMapper categoryMapper;
+    @Resource
     private DccControlledFileMapper controlledFileMapper;
+    @Resource
+    private DccControlledFileMasterMapper controlledFileMasterMapper;
     @Resource
     private DccControlledFileRouteSnapshotMapper routeSnapshotMapper;
     @Resource
@@ -63,6 +80,8 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     private DccControlledFileTrainingMapper trainingMapper;
     @Resource
     private DccControlledFileTrainingAssignmentMapper trainingAssignmentMapper;
+    @Resource
+    private DccControlledFileTrainingProgressMapper trainingProgressMapper;
     @Resource
     private DccControlledFileSignatureMapper signatureMapper;
     @Resource
@@ -109,6 +128,35 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
             throw exception(CONTROLLED_FILE_ACCESS_DENIED);
         }
         return toRespVO(userId, file, true);
+    }
+
+    @Override
+    public List<DccControlledFileUploadNameOptionRespVO> listUploadNameOptions(Long categoryId) {
+        validateCategory(categoryId);
+        List<DccControlledFileMasterDO> masterList = controlledFileMasterMapper
+                .selectList(DccControlledFileMasterDO::getCategoryId, categoryId);
+        if (masterList.isEmpty()) {
+            return List.of();
+        }
+        List<Long> currentActiveFileIds = masterList.stream()
+                .map(DccControlledFileMasterDO::getCurrentActiveControlledFileId)
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+        Map<Long, String> currentVersionMap = currentActiveFileIds.isEmpty()
+                ? Map.of()
+                : controlledFileMapper.selectBatchIds(currentActiveFileIds).stream()
+                .filter(file -> file.getId() != null)
+                .collect(Collectors.toMap(DccControlledFileDO::getId, DccControlledFileDO::getVersionNo,
+                        (left, right) -> left));
+        return masterList.stream()
+                .sorted(Comparator.comparing(DccControlledFileMasterDO::getFileName,
+                        Comparator.nullsLast(String::compareToIgnoreCase)))
+                .map(master -> DccControlledFileUploadNameOptionRespVO.builder()
+                        .fileName(master.getFileName())
+                        .currentVersionNo(currentVersionMap.get(master.getCurrentActiveControlledFileId()))
+                        .build())
+                .toList();
     }
 
     @Override
@@ -301,6 +349,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                     DccControlledFileDistributionStatusRespVO respVO = new DccControlledFileDistributionStatusRespVO();
                     respVO.setId(distribution.getId());
                     respVO.setDepartmentId(distribution.getDepartmentId());
+                    respVO.setDistributionMedium(distribution.getDistributionMedium());
                     respVO.setStatus(distribution.getStatus());
                     respVO.setRecipientUserIds(distributionRecipientMapper.selectListByDistributionId(distribution.getId()).stream()
                             .map(DccControlledFileDistributionRecipientDO::getUserId)
@@ -318,7 +367,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                     respVO.setDepartmentId(training.getDepartmentId());
                     respVO.setStatus(training.getStatus());
                     respVO.setAssignments(trainingAssignmentMapper.selectListByTrainingId(training.getId()).stream()
-                            .map(this::toTrainingAssignmentRespVO)
+                            .map(assignment -> toTrainingAssignmentRespVO(training.getControlledFileId(), assignment))
                             .toList());
                     return respVO;
                 })
@@ -342,12 +391,25 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                 .toList();
     }
 
-    private DccControlledFileTrainingAssignmentRespVO toTrainingAssignmentRespVO(DccControlledFileTrainingAssignmentDO assignment) {
+    private DccControlledFileTrainingAssignmentRespVO toTrainingAssignmentRespVO(Long controlledFileId,
+                                                                                DccControlledFileTrainingAssignmentDO assignment) {
         DccControlledFileTrainingAssignmentRespVO respVO = new DccControlledFileTrainingAssignmentRespVO();
         respVO.setId(assignment.getId());
         respVO.setUserId(assignment.getUserId());
         respVO.setStatus(assignment.getStatus());
         respVO.setAcknowledgedAt(assignment.getAcknowledgedAt());
+        if (assignment.getUserId() != null) {
+            DccControlledFileTrainingProgressDO progress =
+                    trainingProgressMapper.selectByControlledFileIdAndUserId(controlledFileId, assignment.getUserId());
+            if (progress != null) {
+                int requiredViewSeconds = progress.getRequiredViewSeconds() == null ? 600 : progress.getRequiredViewSeconds();
+                int accumulatedViewSeconds = progress.getAccumulatedViewSeconds() == null ? 0 : progress.getAccumulatedViewSeconds();
+                respVO.setRequiredViewSeconds(requiredViewSeconds);
+                respVO.setAccumulatedViewSeconds(accumulatedViewSeconds);
+                respVO.setEligibleToAcknowledge(
+                        progress.getAcknowledgedAt() == null && accumulatedViewSeconds >= requiredViewSeconds);
+            }
+        }
         return respVO;
     }
 
@@ -368,6 +430,17 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                 ? List.of()
                 : Arrays.stream(snapshot.getResolvedUserIds().split(",")).map(Long::valueOf).toList());
         return respVO;
+    }
+
+    private DccFileCategoryDO validateCategory(Long categoryId) {
+        DccFileCategoryDO category = categoryMapper.selectById(categoryId);
+        if (category == null) {
+            throw exception(FILE_CATEGORY_NOT_EXISTS);
+        }
+        if (!Boolean.TRUE.equals(category.getActive())) {
+            throw exception(CONTROLLED_FILE_CATEGORY_DISABLED);
+        }
+        return category;
     }
 
     private void recordAccess(Long fileId, Long userId, DccAccessTypeEnum accessType, boolean allowed, String reason) {

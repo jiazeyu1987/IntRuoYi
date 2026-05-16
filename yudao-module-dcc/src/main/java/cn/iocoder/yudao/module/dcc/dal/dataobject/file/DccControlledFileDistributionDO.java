@@ -23,6 +23,7 @@ public class DccControlledFileDistributionDO extends BaseDO {
     private Long id;
     private Long controlledFileId;
     private Long departmentId;
+    private String distributionMedium;
     private String status;
 
 }

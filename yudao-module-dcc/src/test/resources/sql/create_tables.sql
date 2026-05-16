@@ -76,6 +76,7 @@ CREATE TABLE IF NOT EXISTS `dcc_file_category_distribution_rule` (
   `id` BIGINT NOT NULL AUTO_INCREMENT,
   `category_id` BIGINT NOT NULL,
   `department_id` BIGINT NOT NULL,
+  `distribution_medium` VARCHAR(32) NOT NULL DEFAULT 'PUBLIC_FOLDER',
   `active` TINYINT NOT NULL DEFAULT 1,
   `tenant_id` BIGINT NOT NULL DEFAULT 0,
   `create_time` DATETIME NULL,
@@ -307,6 +308,7 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_distribution` (
   `id` BIGINT NOT NULL AUTO_INCREMENT,
   `controlled_file_id` BIGINT NOT NULL,
   `department_id` BIGINT NOT NULL,
+  `distribution_medium` VARCHAR(32) NOT NULL DEFAULT 'PUBLIC_FOLDER',
   `status` VARCHAR(32) NOT NULL,
   `tenant_id` BIGINT NOT NULL DEFAULT 0,
   `create_time` DATETIME NULL,
@@ -354,6 +356,42 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_training_assignment` (
   `message_job_id` BIGINT NULL,
   `status` VARCHAR(32) NOT NULL,
   `acknowledged_at` DATETIME NULL,
+  `tenant_id` BIGINT NOT NULL DEFAULT 0,
+  `create_time` DATETIME NULL,
+  `update_time` DATETIME NULL,
+  `creator` VARCHAR(64) NULL,
+  `updater` VARCHAR(64) NULL,
+  `deleted` TINYINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`)
+);
+
+CREATE TABLE IF NOT EXISTS `dcc_controlled_file_training_progress` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `controlled_file_id` BIGINT NOT NULL,
+  `user_id` BIGINT NOT NULL,
+  `required_view_seconds` INT NOT NULL DEFAULT 600,
+  `accumulated_view_seconds` INT NOT NULL DEFAULT 0,
+  `first_viewed_at` DATETIME NULL,
+  `last_viewed_at` DATETIME NULL,
+  `acknowledged_at` DATETIME NULL,
+  `tenant_id` BIGINT NOT NULL DEFAULT 0,
+  `create_time` DATETIME NULL,
+  `update_time` DATETIME NULL,
+  `creator` VARCHAR(64) NULL,
+  `updater` VARCHAR(64) NULL,
+  `deleted` TINYINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`)
+);
+
+CREATE TABLE IF NOT EXISTS `dcc_controlled_file_training_view_session` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `training_progress_id` BIGINT NOT NULL,
+  `user_id` BIGINT NOT NULL,
+  `client_session_id` VARCHAR(64) NOT NULL,
+  `started_at` DATETIME NOT NULL,
+  `last_heartbeat_at` DATETIME NULL,
+  `ended_at` DATETIME NULL,
+  `accumulated_seconds` INT NOT NULL DEFAULT 0,
   `tenant_id` BIGINT NOT NULL DEFAULT 0,
   `create_time` DATETIME NULL,
   `update_time` DATETIME NULL,
