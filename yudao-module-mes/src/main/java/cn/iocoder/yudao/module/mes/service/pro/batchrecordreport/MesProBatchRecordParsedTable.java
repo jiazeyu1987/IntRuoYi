@@ -21,5 +21,7 @@ public class MesProBatchRecordParsedTable {
 
     private Integer columnCount;
 
+    private List<Integer> columnWidths;
+
     private List<List<MesProBatchRecordParsedCell>> rows;
 }
