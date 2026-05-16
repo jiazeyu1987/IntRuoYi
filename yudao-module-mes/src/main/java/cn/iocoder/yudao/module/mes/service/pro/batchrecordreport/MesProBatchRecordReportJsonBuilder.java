@@ -14,6 +14,10 @@ import java.util.Map;
 public class MesProBatchRecordReportJsonBuilder {
 
     private static final int MIN_COLUMN_WIDTH_PX = 24;
+    private static final int MAX_COLUMN_WIDTH_PX = 100;
+    private static final int DEFAULT_FONT_SIZE = 10;
+    private static final int DEFAULT_ROW_HEIGHT = 37;
+    private static final int ESTIMATED_CELL_HORIZONTAL_PADDING = 12;
 
     public String build(MesProBatchRecordParsedTable parsedTable) {
         JSONObject root = new JSONObject(true);
@@ -85,7 +89,7 @@ public class MesProBatchRecordReportJsonBuilder {
         int dataRectWidth = 0;
         for (PlacedCell cell : placedCells) {
             cellsByRow.computeIfAbsent(cell.rowIndex(), key -> new ArrayList<>()).add(cell);
-            int perColumnWidth = Math.max(MIN_COLUMN_WIDTH_PX,
+            int perColumnWidth = clampColumnWidth(
                     cell.cell().getWidthPx() / Math.max(1, cell.cell().getColSpan()));
             for (int offset = 0; offset < cell.cell().getColSpan(); offset++) {
                 columnWidthMap.merge(cell.columnIndex() + offset, perColumnWidth, Math::max);
@@ -98,9 +102,11 @@ public class MesProBatchRecordReportJsonBuilder {
         for (int rowIndex = 0; rowIndex < parsedTable.getRowCount(); rowIndex++) {
             JSONObject rowObject = new JSONObject(true);
             JSONObject cellsObject = new JSONObject(true);
-            int rowHeight = 36;
+            int rowHeight = DEFAULT_ROW_HEIGHT;
             for (PlacedCell cell : cellsByRow.getOrDefault(rowIndex, List.of())) {
-                rowHeight = Math.max(rowHeight, cell.cell().getHeightPx());
+                int effectiveWidth = resolveEffectiveCellWidth(columnWidthMap, cell.columnIndex(), cell.cell().getColSpan());
+                int estimatedHeight = estimateRowHeight(cell.cell().getText(), effectiveWidth);
+                rowHeight = Math.max(rowHeight, Math.max(cell.cell().getHeightPx(), estimatedHeight));
                 JSONObject cellObject = new JSONObject(true);
                 cellObject.put("text", cell.cell().getText().isBlank() ? " " : cell.cell().getText());
                 cellObject.put("style", resolveStyleIndex(cell.cell(), styles, styleIndexes));
@@ -122,7 +128,7 @@ public class MesProBatchRecordReportJsonBuilder {
         JSONObject colsObject = new JSONObject(true);
         for (int columnIndex = 0; columnIndex < parsedTable.getColumnCount(); columnIndex++) {
             JSONObject colObject = new JSONObject(true);
-            colObject.put("width", columnWidthMap.getOrDefault(columnIndex, 120));
+            colObject.put("width", clampColumnWidth(columnWidthMap.getOrDefault(columnIndex, MIN_COLUMN_WIDTH_PX)));
             colsObject.put(String.valueOf(columnIndex), colObject);
         }
         colsObject.put("len", Math.max(parsedTable.getColumnCount(), 100));
@@ -145,7 +151,7 @@ public class MesProBatchRecordReportJsonBuilder {
         root.put("styles", styles);
         root.put("freezeLineColor", "rgb(185, 185, 185)");
         root.put("merges", merges);
-        root.put("dataRectWidth", Math.max(dataRectWidth, parsedTable.getColumnCount() * 120));
+        root.put("dataRectWidth", Math.max(dataRectWidth, parsedTable.getColumnCount() * MIN_COLUMN_WIDTH_PX));
         return JSON.toJSONString(root);
     }
 
@@ -171,7 +177,7 @@ public class MesProBatchRecordReportJsonBuilder {
     }
 
     private int resolveStyleIndex(MesProBatchRecordParsedCell cell, JSONArray styles, Map<String, Integer> styleIndexes) {
-        String key = cell.isBold() + "|" + cell.getFontSize() + "|" + cell.getHorizontalAlign() + "|" + cell.getVerticalAlign();
+        String key = cell.isBold() + "|" + DEFAULT_FONT_SIZE + "|" + cell.getHorizontalAlign() + "|" + cell.getVerticalAlign();
         Integer existing = styleIndexes.get(key);
         if (existing != null) {
             return existing;
@@ -181,7 +187,7 @@ public class MesProBatchRecordReportJsonBuilder {
         style.put("valign", cell.getVerticalAlign());
         style.put("textwrap", true);
         JSONObject font = new JSONObject(true);
-        font.put("size", cell.getFontSize());
+        font.put("size", DEFAULT_FONT_SIZE);
         if (cell.isBold()) {
             font.put("bold", true);
         }
@@ -196,6 +202,32 @@ public class MesProBatchRecordReportJsonBuilder {
         styles.add(style);
         styleIndexes.put(key, index);
         return index;
+    }
+
+    private int clampColumnWidth(int width) {
+        return Math.max(MIN_COLUMN_WIDTH_PX, Math.min(MAX_COLUMN_WIDTH_PX, width));
+    }
+
+    private int resolveEffectiveCellWidth(Map<Integer, Integer> columnWidthMap, int columnIndex, int colSpan) {
+        int width = 0;
+        for (int offset = 0; offset < Math.max(colSpan, 1); offset++) {
+            width += clampColumnWidth(columnWidthMap.getOrDefault(columnIndex + offset, MIN_COLUMN_WIDTH_PX));
+        }
+        return width;
+    }
+
+    private int estimateRowHeight(String text, int effectiveWidth) {
+        if (text == null || text.isBlank()) {
+            return DEFAULT_ROW_HEIGHT;
+        }
+        int availableWidth = Math.max(effectiveWidth - ESTIMATED_CELL_HORIZONTAL_PADDING, MIN_COLUMN_WIDTH_PX);
+        int charsPerLine = Math.max(1, availableWidth / DEFAULT_FONT_SIZE);
+        int visualLines = 0;
+        for (String line : text.split("\\R", -1)) {
+            int length = Math.max(line.trim().length(), 1);
+            visualLines += Math.max(1, (int) Math.ceil(length / (double) charsPerLine));
+        }
+        return Math.max(DEFAULT_ROW_HEIGHT, visualLines * DEFAULT_ROW_HEIGHT);
     }
 
     private String toMergeRange(int startRow, int startColumn, int endRow, int endColumn) {

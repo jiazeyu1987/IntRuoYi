@@ -48,6 +48,7 @@ class MesProBatchRecordReportJsonBuilderTest {
         assertEquals("", queryFormSetting.getString("idField"));
         assertEquals(100, root.getJSONObject("rows").getIntValue("len"));
         assertEquals(100, root.getJSONObject("cols").getIntValue("len"));
+        assertEquals(10, root.getJSONArray("styles").getJSONObject(0).getJSONObject("font").getIntValue("size"));
 
         JSONObject rows = root.getJSONObject("rows");
         assertEquals("物料编码", rows.getJSONObject("0")
@@ -78,5 +79,25 @@ class MesProBatchRecordReportJsonBuilderTest {
 
         assertEquals(24, root.getJSONObject("cols").getJSONObject("0").getIntValue("width"));
         assertEquals(24, root.getJSONObject("cols").getJSONObject("18").getIntValue("width"));
+        assertEquals(19 * 24, root.getIntValue("dataRectWidth"));
+    }
+
+    @Test
+    void build_shouldCapColumnWidthAtOneHundredPixels() {
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("wide")
+                .rowCount(1)
+                .columnCount(1)
+                .rows(List.of(List.of(MesProBatchRecordParsedCell.builder()
+                        .text("超长单元格")
+                        .widthPx(500)
+                        .build())))
+                .build();
+
+        String json = builder.build(table);
+        JSONObject root = JSON.parseObject(json);
+
+        assertEquals(100, root.getJSONObject("cols").getJSONObject("0").getIntValue("width"));
     }
 }
