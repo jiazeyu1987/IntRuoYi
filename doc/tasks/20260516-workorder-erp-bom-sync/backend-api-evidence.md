@@ -19,6 +19,11 @@
 - `mvn --% -pl yudao-module-erp -Dtest=ErpKingdeeBomClientImplTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS
 - `mvn --% -pl yudao-module-mes -Dtest=MesKingdeeWorkOrderBomSyncServiceImplTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS
 - Live UI request reached the endpoint and returned the expected fail-fast missing-item error for unmapped ERP child material codes.
+- Live mapped candidate success:
+  - work order: `903544 / KDMO-309319-4244774834`
+  - ERP BOM version: `A003.017.15.001.2001_V1.0`
+  - BOM rows before sync: `0`
+  - BOM rows after sync: `3`
 
 ## Remaining Blocker
 
