@@ -80,6 +80,7 @@ public class MesProBatchRecordJimuReportGatewayImpl implements MesProBatchRecord
             report.setUpdateBy(resolveActor());
             report.setUpdateTime(now);
             report.setDelFlag(0);
+            report.setTemplate(0);
             report.setViewCount(0L);
             report.setTenantId(resolveTenantId());
             report.setUpdateCount(0);
@@ -98,6 +99,7 @@ public class MesProBatchRecordJimuReportGatewayImpl implements MesProBatchRecord
         report.setName(saveReq.reportName());
         report.setType(saveReq.categoryId());
         report.setJsonStr(jsonStr);
+        report.setTemplate(0);
         report.setUpdateBy(resolveActor());
         report.setUpdateTime(now);
         report.setTenantId(resolveTenantId());

@@ -10,6 +10,7 @@ import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.context.annotation.Import;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -24,6 +25,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBa
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_IMAGE_FILE_EXTENSION_INVALID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -178,6 +180,28 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         assertEquals(1L, reportMapper.selectCount());
         MesProBatchRecordReportDO saved = reportMapper.selectList().get(0);
         assertEquals("batch-record.png", saved.getSourceFileName());
+    }
+
+    @Test
+    void importImage_trimsGeneratedReportNameToJimuLimit() throws Exception {
+        when(imageParser.parse(any(), any())).thenReturn(List.of(
+                TestBatchRecordFixtures.parsedTable(1, "Long image report title for screenshot verification output")));
+        when(jimuReportGateway.ensureElectronicBatchRecordCategoryId()).thenReturn("category-ebrr");
+        when(jimuReportGateway.saveOrUpdateReport(any()))
+                .thenReturn(TestBatchRecordFixtures.generatedReport("image-report-2", "EBR_IMG_HASH_T01", "trimmed"));
+
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "ScreenShot_2026-05-15_170551_614.png", "image/png",
+                "fake".getBytes(StandardCharsets.UTF_8));
+
+        reportService.importImage(file);
+
+        ArgumentCaptor<MesProBatchRecordJimuReportSaveReq> saveReqCaptor =
+                ArgumentCaptor.forClass(MesProBatchRecordJimuReportSaveReq.class);
+        verify(jimuReportGateway).saveOrUpdateReport(saveReqCaptor.capture());
+        String reportName = saveReqCaptor.getValue().reportName();
+        assertEquals(MesProBatchRecordReportServiceImpl.JIMU_REPORT_NAME_MAX_LENGTH, reportName.length());
+        assertTrue(reportName.length() <= MesProBatchRecordReportServiceImpl.JIMU_REPORT_NAME_MAX_LENGTH);
     }
 
     @Test
