@@ -7,6 +7,8 @@ import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.apache.poi.xwpf.usermodel.XWPFTable;
 import org.apache.poi.xwpf.usermodel.XWPFTableCell;
 import org.apache.poi.xwpf.usermodel.XWPFTableRow;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTTcPr;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTVMerge;
 import org.springframework.stereotype.Component;
 
 import java.io.ByteArrayInputStream;
@@ -68,19 +70,47 @@ public class MesProBatchRecordWordParser {
 
     private List<MesProBatchRecordParseRow> toDocxRows(XWPFTable table) {
         List<MesProBatchRecordParseRow> rows = new ArrayList<>();
+        List<MesProBatchRecordParseCell> openVerticalCells = new ArrayList<>();
         int rowIndex = 0;
         for (XWPFTableRow row : table.getRows()) {
             MesProBatchRecordParseRow parsedRow = new MesProBatchRecordParseRow();
             parsedRow.setRowIndex(rowIndex++);
             List<MesProBatchRecordParseCell> cells = new ArrayList<>();
-            int cellIndex = 0;
+            int columnIndex = 0;
             for (XWPFTableCell cell : row.getTableCells()) {
+                int colSpan = resolveColSpan(cell);
+                String verticalMergeState = resolveVerticalMergeState(cell);
+                ensureCapacity(openVerticalCells, columnIndex + colSpan);
+
+                if ("continue".equals(verticalMergeState)) {
+                    MesProBatchRecordParseCell master = openVerticalCells.get(columnIndex);
+                    if (master != null) {
+                        master.setRowSpan(Math.max(1, master.getRowSpan()) + 1);
+                        for (int offset = 0; offset < colSpan; offset++) {
+                            openVerticalCells.set(columnIndex + offset, master);
+                        }
+                    }
+                    columnIndex += colSpan;
+                    continue;
+                }
+
                 MesProBatchRecordParseCell parsedCell = new MesProBatchRecordParseCell();
-                parsedCell.setColumnIndex(cellIndex++);
+                parsedCell.setColumnIndex(columnIndex);
                 parsedCell.setText(normalizeText(cell.getText()));
                 parsedCell.setRowSpan(1);
-                parsedCell.setColSpan(1);
+                parsedCell.setColSpan(colSpan);
                 cells.add(parsedCell);
+
+                if ("restart".equals(verticalMergeState)) {
+                    for (int offset = 0; offset < colSpan; offset++) {
+                        openVerticalCells.set(columnIndex + offset, parsedCell);
+                    }
+                } else {
+                    for (int offset = 0; offset < colSpan; offset++) {
+                        openVerticalCells.set(columnIndex + offset, null);
+                    }
+                }
+                columnIndex += colSpan;
             }
             parsedRow.setCells(cells);
             rows.add(parsedRow);
@@ -88,9 +118,43 @@ public class MesProBatchRecordWordParser {
         return rows;
     }
 
+    private void ensureCapacity(List<MesProBatchRecordParseCell> cells, int size) {
+        while (cells.size() < size) {
+            cells.add(null);
+        }
+    }
+
     private int determineColumnCount(List<MesProBatchRecordParseRow> rows) {
         return rows.stream().map(MesProBatchRecordParseRow::getCells).filter(Objects::nonNull)
-                .mapToInt(List::size).max().orElse(0);
+                .mapToInt(cells -> cells.stream()
+                        .filter(Objects::nonNull)
+                        .mapToInt(cell -> Math.max(1, cell.getColSpan()))
+                        .sum())
+                .max().orElse(0);
+    }
+
+    private int resolveColSpan(XWPFTableCell cell) {
+        CTTcPr tcPr = cell.getCTTc().getTcPr();
+        if (tcPr == null || !tcPr.isSetGridSpan() || tcPr.getGridSpan() == null || tcPr.getGridSpan().getVal() == null) {
+            return 1;
+        }
+        return Math.max(1, tcPr.getGridSpan().getVal().intValue());
+    }
+
+    private String resolveVerticalMergeState(XWPFTableCell cell) {
+        CTTcPr tcPr = cell.getCTTc().getTcPr();
+        if (tcPr == null || !tcPr.isSetVMerge()) {
+            return null;
+        }
+        CTVMerge vMerge = tcPr.getVMerge();
+        if (vMerge == null || vMerge.getVal() == null) {
+            return "continue";
+        }
+        String value = String.valueOf(vMerge.getVal()).trim().toLowerCase(Locale.ROOT);
+        if ("restart".equals(value)) {
+            return "restart";
+        }
+        return "continue";
     }
 
     private String resolveTitle(List<MesProBatchRecordParseRow> rows, int sourceTableIndex) {
