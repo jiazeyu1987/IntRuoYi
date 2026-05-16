@@ -41,13 +41,7 @@ final class MesProBatchRecordReportShapeRules {
 
     static String resolveHorizontalAlign(MesProBatchRecordParsedCell cell) {
         String text = cell == null || cell.getText() == null ? "" : cell.getText().trim();
-        if (text.startsWith("备注")
-                || text.startsWith("检验方法")
-                || text.startsWith("合格标准")
-                || text.contains("工作场所")
-                || text.contains("请洁净生产")
-                || text.length() > 24
-                || text.contains("\n")) {
+        if (isNarrativeText(text)) {
             return "left";
         }
         return DEFAULT_HORIZONTAL_ALIGN;
@@ -55,5 +49,22 @@ final class MesProBatchRecordReportShapeRules {
 
     static String resolveVerticalAlign() {
         return DEFAULT_VERTICAL_ALIGN;
+    }
+
+    private static boolean isNarrativeText(String text) {
+        if (text == null || text.isBlank()) {
+            return false;
+        }
+        return text.startsWith("备注")
+                || text.startsWith("检验方法")
+                || text.startsWith("合格标准")
+                || text.contains("工作场所")
+                || text.contains("请洁净生产")
+                || (text.contains("\n") && text.length() > 16)
+                || text.contains("；")
+                || text.contains("。")
+                || text.contains("《")
+                || text.contains("》")
+                || text.length() > 40;
     }
 }

@@ -40,6 +40,14 @@ public interface AdminUserMapper extends BaseMapperX<AdminUserDO> {
         return selectList(new LambdaQueryWrapperX<AdminUserDO>().like(AdminUserDO::getNickname, nickname));
     }
 
+    default List<AdminUserDO> selectListByUsernames(Collection<String> usernames) {
+        return selectList(new LambdaQueryWrapperX<AdminUserDO>().inIfPresent(AdminUserDO::getUsername, usernames));
+    }
+
+    default List<AdminUserDO> selectListByNicknamesExact(Collection<String> nicknames) {
+        return selectList(new LambdaQueryWrapperX<AdminUserDO>().inIfPresent(AdminUserDO::getNickname, nicknames));
+    }
+
     default List<AdminUserDO> selectListByStatus(Integer status) {
         return selectList(AdminUserDO::getStatus, status);
     }

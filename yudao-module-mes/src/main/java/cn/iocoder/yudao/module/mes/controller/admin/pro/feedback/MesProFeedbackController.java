@@ -24,6 +24,8 @@ import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
 import cn.iocoder.yudao.module.mes.service.md.unitmeasure.MesMdUnitMeasureService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationService;
 import cn.iocoder.yudao.module.mes.service.pro.feedback.MesProFeedbackService;
+import cn.iocoder.yudao.module.mes.service.pro.feedback.importer.ThirdPartyFeedbackImportResult;
+import cn.iocoder.yudao.module.mes.service.pro.feedback.importer.ThirdPartyFeedbackImportService;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteService;
@@ -33,6 +35,7 @@ import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.Parameters;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletResponse;
@@ -40,6 +43,7 @@ import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.util.*;
@@ -75,6 +79,8 @@ public class MesProFeedbackController {
     private MesProRouteProcessService routeProcessService;
     @Resource
     private MesProTaskService taskService;
+    @Resource
+    private ThirdPartyFeedbackImportService thirdPartyFeedbackImportService;
 
     @Resource
     private AdminUserApi adminUserApi;
@@ -84,6 +90,16 @@ public class MesProFeedbackController {
     @PreAuthorize("@ss.hasPermission('mes:pro-feedback:create')")
     public CommonResult<Long> createFeedback(@Valid @RequestBody MesProFeedbackSaveReqVO createReqVO) {
         return success(feedbackService.createFeedback(createReqVO));
+    }
+
+    @PostMapping("/import-third-party-xlsx")
+    @Operation(summary = "导入第三方生产报工 Excel")
+    @Parameters({
+            @Parameter(name = "file", description = "第三方报工 Excel 文件", required = true)
+    })
+    @PreAuthorize("@ss.hasPermission('mes:pro-feedback:create')")
+    public CommonResult<ThirdPartyFeedbackImportResult> importThirdPartyXlsx(@RequestParam("file") MultipartFile file) {
+        return success(thirdPartyFeedbackImportService.importWorkbook(file));
     }
 
     @PutMapping("/update")

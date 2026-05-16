@@ -18,6 +18,7 @@ import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
@@ -31,6 +32,14 @@ public class MesProBatchRecordRouteCRecognizer implements MesProBatchRecordRoute
     public static final int PILOT_TEMPLATE_TARGET = 15;
 
     private static final String DOCX_FORMAT = "docx";
+    private static final String CN_OPERATION_RECORD = "\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55";
+    private static final String EN_OPERATION_RECORD = "operation record";
+    private static final String CN_CHECKLIST_SUFFIX = "\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f";
+    private static final int LARGE_GRID_COLUMN_THRESHOLD = 35;
+    private static final int LARGE_GRID_TARGET_COLUMNS = 19;
+    private static final int MEDIUM_GRID_COLUMN_THRESHOLD = 20;
+    private static final int MEDIUM_GRID_TARGET_COLUMNS = 14;
+    private static final int MIN_COMPRESSED_CELL_WIDTH_PX = 24;
     private static final long NORMALIZE_TIMEOUT_SECONDS = 120L;
     private static final int DOCX_FILE_FORMAT = 16;
     private static final String PYTHON_SCRIPT = String.join("\n",
@@ -133,8 +142,6 @@ public class MesProBatchRecordRouteCRecognizer implements MesProBatchRecordRoute
 
     private MesProBatchRecordParsedTable parseTable(XWPFTable table) {
         List<List<MesProBatchRecordParsedCell>> parsedRows = new ArrayList<>();
-        String tableTitle = "";
-        int maxColumnCount = 0;
         for (XWPFTableRow row : table.getRows()) {
             List<MesProBatchRecordParsedCell> parsedCells = new ArrayList<>();
             int rowHeightPx = toPixels(row.getHeight(), 36);
@@ -152,23 +159,22 @@ public class MesProBatchRecordRouteCRecognizer implements MesProBatchRecordRoute
                         .heightPx(rowHeightPx)
                         .build();
                 parsedCells.add(parsedCell);
-                if (tableTitle.isBlank() && !text.isBlank()) {
-                    tableTitle = extractTemplateTitle(text);
-                }
             }
-            maxColumnCount = Math.max(maxColumnCount, parsedCells.stream()
-                    .mapToInt(MesProBatchRecordParsedCell::getColSpan)
-                    .sum());
             parsedRows.add(parsedCells);
         }
+        List<List<MesProBatchRecordParsedCell>> normalizedRows = normalizeTemplateHeaderRows(parsedRows);
+        int maxColumnCount = resolveMaxColumnCount(normalizedRows);
+        List<List<MesProBatchRecordParsedCell>> displayRows = compressWideGridColumns(normalizedRows, maxColumnCount);
+        String tableTitle = resolveTableTitle(displayRows);
+        maxColumnCount = resolveMaxColumnCount(displayRows);
         if (tableTitle.isBlank()) {
             tableTitle = "Table";
         }
         return MesProBatchRecordParsedTable.builder()
                 .tableTitle(tableTitle)
-                .rowCount(parsedRows.size())
+                .rowCount(displayRows.size())
                 .columnCount(maxColumnCount)
-                .rows(parsedRows)
+                .rows(displayRows)
                 .build();
     }
 
@@ -245,6 +251,166 @@ public class MesProBatchRecordRouteCRecognizer implements MesProBatchRecordRoute
                 .build();
     }
 
+    private List<List<MesProBatchRecordParsedCell>> normalizeTemplateHeaderRows(List<List<MesProBatchRecordParsedCell>> rows) {
+        List<List<MesProBatchRecordParsedCell>> normalizedRows = new ArrayList<>();
+        for (List<MesProBatchRecordParsedCell> row : rows) {
+            HeaderCellRewrite rewrite = rewriteTemplateHeaderRow(row);
+            normalizedRows.add(rewrite == null ? row
+                    : copyRowWithReplacement(row, rewrite.cellIndex(), rewrite.displayText(), rewrite.rowHeightPx()));
+        }
+        return normalizedRows;
+    }
+
+    private String resolveTableTitle(List<List<MesProBatchRecordParsedCell>> rows) {
+        for (List<MesProBatchRecordParsedCell> row : rows) {
+            String rowText = firstNonBlankRowText(row);
+            if (!rowText.isBlank()) {
+                return extractTemplateTitle(rowText);
+            }
+        }
+        return "";
+    }
+
+    private int resolveMaxColumnCount(List<List<MesProBatchRecordParsedCell>> rows) {
+        return rows.stream()
+                .mapToInt(row -> row.stream().mapToInt(MesProBatchRecordParsedCell::getColSpan).sum())
+                .max()
+                .orElse(0);
+    }
+
+    private List<List<MesProBatchRecordParsedCell>> compressWideGridColumns(List<List<MesProBatchRecordParsedCell>> rows,
+                                                                            int maxColumnCount) {
+        int targetColumnCount = resolveTargetColumnCount(maxColumnCount);
+        if (targetColumnCount >= maxColumnCount) {
+            return rows;
+        }
+        List<List<MesProBatchRecordParsedCell>> compressedRows = new ArrayList<>(rows.size());
+        for (List<MesProBatchRecordParsedCell> row : rows) {
+            compressedRows.add(compressRowColumns(row, targetColumnCount));
+        }
+        return compressedRows;
+    }
+
+    private int resolveTargetColumnCount(int maxColumnCount) {
+        if (maxColumnCount >= LARGE_GRID_COLUMN_THRESHOLD) {
+            return LARGE_GRID_TARGET_COLUMNS;
+        }
+        if (maxColumnCount >= MEDIUM_GRID_COLUMN_THRESHOLD) {
+            return MEDIUM_GRID_TARGET_COLUMNS;
+        }
+        return maxColumnCount;
+    }
+
+    private List<MesProBatchRecordParsedCell> compressRowColumns(List<MesProBatchRecordParsedCell> row, int targetColumnCount) {
+        int rowColumnCount = row.stream().mapToInt(MesProBatchRecordParsedCell::getColSpan).sum();
+        if (rowColumnCount <= targetColumnCount || row.isEmpty()) {
+            return row;
+        }
+        if (row.size() == 1) {
+            MesProBatchRecordParsedCell source = row.get(0);
+            return List.of(copyCell(source, source.getText(), targetColumnCount,
+                    Math.max(MIN_COMPRESSED_CELL_WIDTH_PX,
+                            Math.round(source.getWidthPx() * (targetColumnCount / (float) Math.max(source.getColSpan(), 1)))),
+                    source.getHeightPx()));
+        }
+        List<ScaledSpan> scaledSpans = new ArrayList<>(row.size());
+        int assigned = 0;
+        for (int index = 0; index < row.size(); index++) {
+            MesProBatchRecordParsedCell cell = row.get(index);
+            double exact = cell.getColSpan() * targetColumnCount / (double) rowColumnCount;
+            int scaled = Math.max(1, (int) Math.floor(exact));
+            assigned += scaled;
+            scaledSpans.add(new ScaledSpan(index, scaled, exact - scaled));
+        }
+        while (assigned < targetColumnCount) {
+            scaledSpans.stream()
+                    .max(Comparator.comparingDouble(ScaledSpan::fractionalPart)
+                            .thenComparingInt(ScaledSpan::index))
+                    .ifPresent(span -> {
+                        span.scaledSpan++;
+                    });
+            assigned++;
+        }
+        while (assigned > targetColumnCount) {
+            scaledSpans.stream()
+                    .filter(span -> span.scaledSpan > 1)
+                    .min(Comparator.comparingDouble(ScaledSpan::fractionalPart)
+                            .thenComparingInt(ScaledSpan::index))
+                    .ifPresent(span -> {
+                        span.scaledSpan--;
+                    });
+            assigned--;
+        }
+        List<MesProBatchRecordParsedCell> compressedRow = new ArrayList<>(row.size());
+        for (ScaledSpan span : scaledSpans) {
+            MesProBatchRecordParsedCell source = row.get(span.index);
+            int widthPx = Math.max(MIN_COMPRESSED_CELL_WIDTH_PX,
+                    Math.round(source.getWidthPx() * (span.scaledSpan / (float) Math.max(source.getColSpan(), 1))));
+            compressedRow.add(copyCell(source, source.getText(), span.scaledSpan, widthPx, source.getHeightPx()));
+        }
+        return compressedRow;
+    }
+
+    private HeaderCellRewrite rewriteTemplateHeaderRow(List<MesProBatchRecordParsedCell> row) {
+        int nonBlankCellIndex = -1;
+        int nonBlankCellCount = 0;
+        for (int index = 0; index < row.size(); index++) {
+            MesProBatchRecordParsedCell cell = row.get(index);
+            if (cell.getText() == null || cell.getText().isBlank()) {
+                continue;
+            }
+            nonBlankCellIndex = index;
+            nonBlankCellCount++;
+            if (nonBlankCellCount > 1) {
+                return null;
+            }
+        }
+        if (nonBlankCellCount != 1) {
+            return null;
+        }
+        MesProBatchRecordParsedCell cell = row.get(nonBlankCellIndex);
+        HeaderChecklistSplit split = splitHeaderChecklist(cell.getText());
+        if (split == null) {
+            return null;
+        }
+        int rowHeightPx = Math.max(48, cell.getHeightPx() * 2);
+        return new HeaderCellRewrite(nonBlankCellIndex, split.title() + "\n" + split.checklist(), rowHeightPx);
+    }
+
+    private List<MesProBatchRecordParsedCell> copyRowWithReplacement(List<MesProBatchRecordParsedCell> row,
+                                                                     int replacementIndex,
+                                                                     String replacementText,
+                                                                     int rowHeightPx) {
+        List<MesProBatchRecordParsedCell> copiedRow = new ArrayList<>(row.size());
+        for (int index = 0; index < row.size(); index++) {
+            MesProBatchRecordParsedCell source = row.get(index);
+            copiedRow.add(copyCell(source,
+                    index == replacementIndex ? replacementText : source.getText(),
+                    source.getColSpan(),
+                    source.getWidthPx(),
+                    rowHeightPx));
+        }
+        return copiedRow;
+    }
+
+    private MesProBatchRecordParsedCell copyCell(MesProBatchRecordParsedCell source,
+                                                 String text,
+                                                 int colSpan,
+                                                 int widthPx,
+                                                 int heightPx) {
+        return MesProBatchRecordParsedCell.builder()
+                .text(text)
+                .rowSpan(source.getRowSpan())
+                .colSpan(colSpan)
+                .bold(source.isBold())
+                .fontSize(source.getFontSize())
+                .horizontalAlign(source.getHorizontalAlign())
+                .verticalAlign(source.getVerticalAlign())
+                .widthPx(widthPx)
+                .heightPx(heightPx)
+                .build();
+    }
+
     private String extractTemplateTitle(String text) {
         if (text == null) {
             return "";
@@ -258,7 +424,43 @@ public class MesProBatchRecordRouteCRecognizer implements MesProBatchRecordRoute
                 .filter(line -> !line.isBlank())
                 .findFirst()
                 .orElse(normalized);
-        return firstLine.replaceAll("\\s+", " ").trim();
+        HeaderChecklistSplit split = splitHeaderChecklist(firstLine);
+        String title = split == null ? firstLine : split.title();
+        return title.replaceAll("\\s+", " ").trim();
+    }
+
+    private HeaderChecklistSplit splitHeaderChecklist(String text) {
+        if (text == null) {
+            return null;
+        }
+        String normalized = text.replace('\r', '\n').trim();
+        if (normalized.isBlank()) {
+            return null;
+        }
+        String flattened = normalized.replaceAll("\\s+", " ").trim();
+        int headerEnd = findOperationRecordEndIndex(flattened);
+        if (headerEnd < 0 || headerEnd >= flattened.length()) {
+            return null;
+        }
+        String title = flattened.substring(0, headerEnd).trim();
+        String checklist = flattened.substring(headerEnd).trim();
+        if (!isTemplateHeader(title) || checklist.isBlank() || !checklist.contains(CN_CHECKLIST_SUFFIX)) {
+            return null;
+        }
+        return new HeaderChecklistSplit(title, checklist);
+    }
+
+    private int findOperationRecordEndIndex(String text) {
+        int cnIndex = text.indexOf(CN_OPERATION_RECORD);
+        if (cnIndex >= 0) {
+            return cnIndex + CN_OPERATION_RECORD.length();
+        }
+        String lowerCaseText = text.toLowerCase(Locale.ROOT);
+        int enIndex = lowerCaseText.indexOf(EN_OPERATION_RECORD);
+        if (enIndex >= 0) {
+            return enIndex + EN_OPERATION_RECORD.length();
+        }
+        return -1;
     }
 
     private int resolveColSpan(XWPFTableCell cell) {
@@ -434,6 +636,33 @@ public class MesProBatchRecordRouteCRecognizer implements MesProBatchRecordRoute
             if (process.exitValue() != 0) {
                 throw new IOException("route_c_normalization_failed:" + stderr);
             }
+        }
+    }
+
+    private record HeaderChecklistSplit(String title, String checklist) {
+    }
+
+    private record HeaderCellRewrite(int cellIndex, String displayText, int rowHeightPx) {
+    }
+
+    private static final class ScaledSpan {
+
+        private final int index;
+        private final double fractionalPart;
+        private int scaledSpan;
+
+        private ScaledSpan(int index, int scaledSpan, double fractionalPart) {
+            this.index = index;
+            this.scaledSpan = scaledSpan;
+            this.fractionalPart = fractionalPart;
+        }
+
+        private int index() {
+            return index;
+        }
+
+        private double fractionalPart() {
+            return fractionalPart;
         }
     }
 }

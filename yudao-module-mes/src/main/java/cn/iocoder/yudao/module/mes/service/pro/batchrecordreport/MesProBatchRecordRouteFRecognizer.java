@@ -41,6 +41,7 @@ public class MesProBatchRecordRouteFRecognizer implements MesProBatchRecordRoute
 
     private static final int DEFAULT_WIDTH_PX = 120;
     private static final int DEFAULT_HEIGHT_PX = 36;
+    private static final float IMPLICIT_MERGE_WIDTH_THRESHOLD = 0.85f;
 
     private final MesProBatchRecordDocParser docParser;
 
@@ -127,8 +128,8 @@ public class MesProBatchRecordRouteFRecognizer implements MesProBatchRecordRoute
             Cell cell = row.createCell(placedCell.columnIndex(), CellType.STRING);
             cell.setCellValue(Objects.toString(sourceCell.getText(), ""));
             cell.setCellStyle(resolveStyle(workbook, sourceCell, styleCache));
-            int colSpan = Math.max(1, sourceCell.getColSpan());
-            int rowSpan = Math.max(1, sourceCell.getRowSpan());
+            int colSpan = placedCell.colSpan();
+            int rowSpan = placedCell.rowSpan();
             for (int spanOffset = 0; spanOffset < colSpan; spanOffset++) {
                 int widthPx = Math.max(32, sourceCell.getWidthPx() / colSpan);
                 int columnWidth = Math.max(sheet.getColumnWidth(placedCell.columnIndex() + spanOffset),
@@ -148,22 +149,52 @@ public class MesProBatchRecordRouteFRecognizer implements MesProBatchRecordRoute
     private List<PlacedCell> placeCells(MesProBatchRecordParsedTable table) {
         List<PlacedCell> placedCells = new ArrayList<>();
         Map<Integer, Integer> blockedUntilRowByColumn = new HashMap<>();
+        int tableWidthPx = resolveTableWidth(table);
+        int tableColumnCount = Math.max(1, table.getColumnCount() == null ? 0 : table.getColumnCount());
         for (int rowIndex = 0; rowIndex < table.getRows().size(); rowIndex++) {
             int columnIndex = 0;
-            for (MesProBatchRecordParsedCell cell : table.getRows().get(rowIndex)) {
+            int consumedWidthPx = 0;
+            List<MesProBatchRecordParsedCell> rowCells = table.getRows().get(rowIndex);
+            for (int cellIndex = 0; cellIndex < rowCells.size(); cellIndex++) {
+                MesProBatchRecordParsedCell cell = rowCells.get(cellIndex);
                 while (blockedUntilRowByColumn.getOrDefault(columnIndex, -1) >= rowIndex) {
                     columnIndex++;
                 }
-                placedCells.add(new PlacedCell(rowIndex, columnIndex, cell));
-                if (cell.getRowSpan() > 1) {
-                    for (int offset = 0; offset < cell.getColSpan(); offset++) {
-                        blockedUntilRowByColumn.put(columnIndex + offset, rowIndex + cell.getRowSpan() - 1);
+                int rowSpan = Math.max(1, cell.getRowSpan());
+                int colSpan = resolveEffectiveColSpan(rowCells, cellIndex, cell, columnIndex,
+                        consumedWidthPx, tableWidthPx, tableColumnCount);
+                placedCells.add(new PlacedCell(rowIndex, columnIndex, rowSpan, colSpan, cell));
+                if (rowSpan > 1) {
+                    for (int offset = 0; offset < colSpan; offset++) {
+                        blockedUntilRowByColumn.put(columnIndex + offset, rowIndex + rowSpan - 1);
                     }
                 }
-                columnIndex += Math.max(1, cell.getColSpan());
+                columnIndex += colSpan;
+                consumedWidthPx += Math.max(0, cell.getWidthPx());
             }
         }
         return placedCells;
+    }
+
+    private int resolveEffectiveColSpan(List<MesProBatchRecordParsedCell> rowCells, int cellIndex,
+                                        MesProBatchRecordParsedCell cell, int columnIndex, int consumedWidthPx,
+                                        int tableWidthPx, int tableColumnCount) {
+        int explicitColSpan = Math.max(1, cell.getColSpan());
+        if (explicitColSpan > 1) {
+            return explicitColSpan;
+        }
+        int remainingColumns = Math.max(1, tableColumnCount - columnIndex);
+        if (remainingColumns <= 1
+                || cellIndex != rowCells.size() - 1
+                || cell.getText() == null
+                || cell.getText().isBlank()) {
+            return explicitColSpan;
+        }
+        int remainingWidthPx = Math.max(cell.getWidthPx(), tableWidthPx - consumedWidthPx);
+        if (cell.getWidthPx() >= Math.round(remainingWidthPx * IMPLICIT_MERGE_WIDTH_THRESHOLD)) {
+            return remainingColumns;
+        }
+        return explicitColSpan;
     }
 
     private CellStyle resolveStyle(Workbook workbook, MesProBatchRecordParsedCell sourceCell,
@@ -331,6 +362,18 @@ public class MesProBatchRecordRouteFRecognizer implements MesProBatchRecordRoute
                 .orElse(DEFAULT_HEIGHT_PX);
     }
 
+    private int resolveTableWidth(MesProBatchRecordParsedTable table) {
+        if (table == null || table.getRows() == null) {
+            return DEFAULT_WIDTH_PX;
+        }
+        return table.getRows().stream()
+                .mapToInt(row -> row.stream()
+                        .mapToInt(cell -> Math.max(0, cell.getWidthPx()))
+                        .sum())
+                .max()
+                .orElse(DEFAULT_WIDTH_PX);
+    }
+
     private HorizontalAlignment toHorizontalAlignment(String align) {
         if ("center".equalsIgnoreCase(align)) {
             return HorizontalAlignment.CENTER;
@@ -396,7 +439,8 @@ public class MesProBatchRecordRouteFRecognizer implements MesProBatchRecordRoute
                                  VerticalAlignment verticalAlignment) {
     }
 
-    private record PlacedCell(int rowIndex, int columnIndex, MesProBatchRecordParsedCell cell) {
+    private record PlacedCell(int rowIndex, int columnIndex, int rowSpan, int colSpan,
+                              MesProBatchRecordParsedCell cell) {
     }
 
     private record MergedRegionLookup(Map<String, CellRangeAddress> topLeftRegions,

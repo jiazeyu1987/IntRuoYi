@@ -4,6 +4,8 @@ import cn.hutool.core.date.LocalDateTimeUtil;
 import cn.iocoder.yudao.framework.common.util.collection.CollectionUtils;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.system.dal.dataobject.oauth2.OAuth2AccessTokenDO;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.InvalidDataAccessApiUsageException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -22,6 +24,7 @@ import static cn.iocoder.yudao.module.system.dal.redis.RedisKeyConstants.OAUTH2_
  * @author 瑛泰源码
  */
 @Repository
+@Slf4j
 public class OAuth2AccessTokenRedisDAO {
 
     @Resource
@@ -29,7 +32,12 @@ public class OAuth2AccessTokenRedisDAO {
 
     public OAuth2AccessTokenDO get(String accessToken) {
         String redisKey = formatKey(accessToken);
-        return JsonUtils.parseObject(stringRedisTemplate.opsForValue().get(redisKey), OAuth2AccessTokenDO.class);
+        try {
+            return JsonUtils.parseObject(stringRedisTemplate.opsForValue().get(redisKey), OAuth2AccessTokenDO.class);
+        } catch (InvalidDataAccessApiUsageException | ClassCastException ex) {
+            log.warn("[get][Ignore invalid oauth2 access token cache payload for key({})]", redisKey, ex);
+            return null;
+        }
     }
 
     public void set(OAuth2AccessTokenDO accessTokenDO) {

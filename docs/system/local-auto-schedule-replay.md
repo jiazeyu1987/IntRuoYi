@@ -68,14 +68,18 @@ Package backend:
 mvn -pl yudao-server -am "-Dmaven.test.skip=true" package
 ```
 
-Start backend on `48080`:
+Start backend on `48080` using a runtime copy, not the mutable target jar:
 
 ```powershell
 $java = 'C:\Program Files\Eclipse Adoptium\jdk-21.0.10.7-hotspot\bin\java.exe'
-$jar = 'D:\wt\intsched-be\yudao-server\target\yudao-server.jar'
+$builtJar = 'D:\wt\intsched-be\yudao-server\target\yudao-server.jar'
+$runtimeJar = 'D:\wt\intsched-be\output\runtime\backend-auto-schedule-replay.jar'
+
+New-Item -ItemType Directory -Force -Path (Split-Path -Parent $runtimeJar) | Out-Null
+Copy-Item -LiteralPath $builtJar -Destination $runtimeJar -Force
 
 Start-Process -FilePath $java -ArgumentList @(
-  '-jar', $jar,
+  '-jar', $runtimeJar,
   '--server.port=48080',
   '--spring.profiles.active=local',
   '--spring.datasource.dynamic.datasource.master.url=jdbc:mysql://127.0.0.1:23306/ruoyi-vue-pro?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&nullCatalogMeansCurrent=true&rewriteBatchedStatements=true',

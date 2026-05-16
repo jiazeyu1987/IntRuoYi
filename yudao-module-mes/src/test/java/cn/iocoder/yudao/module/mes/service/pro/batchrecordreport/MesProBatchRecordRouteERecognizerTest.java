@@ -85,7 +85,21 @@ class MesProBatchRecordRouteERecognizerTest {
     }
 
     @Test
-    void renderTemplatePng_whenTemplateHasManyRows_keepsCompactSummaryImage() throws Exception {
+    void recognize_whenImageParserCollapsesSourceStructure_failFast() {
+        MesProBatchRecordRouteERecognizer recognizer =
+                new MesProBatchRecordRouteERecognizer(
+                        new StubDocParser(createSourceTables(15, 12, 6)),
+                        new CollapsedStructureImageParser());
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> recognizer.recognize(PILOT_SAMPLE, new byte[]{1}, "route-e-structure.doc"));
+
+        assertEquals(PRO_BATCH_RECORD_REPORT_IMAGE_OUTPUT_INVALID.getCode(), exception.getCode());
+        assertTrue(exception.getMessage().contains("route_e_template_row_coverage_too_low_1"));
+    }
+
+    @Test
+    void renderTemplatePng_whenTemplateHasManyRows_preservesSourceRowHeight() throws Exception {
         MesProBatchRecordRouteERecognizer recognizer =
                 new MesProBatchRecordRouteERecognizer(new MesProBatchRecordDocParser(),
                         (originalFileName, imageBytes) -> List.of());
@@ -94,10 +108,22 @@ class MesProBatchRecordRouteERecognizerTest {
         BufferedImage image = ImageIO.read(new ByteArrayInputStream(pngBytes));
 
         assertTrue(isPng(pngBytes));
-        assertTrue(image.getWidth() <= 700,
-                () -> "expected compact route-E width, actual=" + image.getWidth());
-        assertTrue(image.getHeight() <= 300,
-                () -> "expected compact route-E height, actual=" + image.getHeight());
+        assertTrue(image.getHeight() >= 380,
+                () -> "expected route-E image to preserve row height, actual=" + image.getHeight());
+    }
+
+    @Test
+    void renderTemplatePng_whenTemplateHasMultipleColumns_preservesSourceColumnWidth() throws Exception {
+        MesProBatchRecordRouteERecognizer recognizer =
+                new MesProBatchRecordRouteERecognizer(new MesProBatchRecordDocParser(),
+                        (originalFileName, imageBytes) -> List.of());
+
+        byte[] pngBytes = recognizer.renderTemplatePng(createWideSourceTable(), 1);
+        BufferedImage image = ImageIO.read(new ByteArrayInputStream(pngBytes));
+
+        assertTrue(isPng(pngBytes));
+        assertTrue(image.getWidth() >= 900,
+                () -> "expected route-E image to preserve multi-column width, actual=" + image.getWidth());
     }
 
     private static boolean isPng(byte[] bytes) {
@@ -125,6 +151,55 @@ class MesProBatchRecordRouteERecognizerTest {
                 .tableTitle("large-template")
                 .rowCount(rows.size())
                 .columnCount(1)
+                .rows(rows)
+                .build();
+    }
+
+    private static MesProBatchRecordParsedTable createWideSourceTable() {
+        List<MesProBatchRecordParsedCell> row = List.of(
+                MesProBatchRecordParsedCell.builder().text("col-1").widthPx(220).heightPx(36).build(),
+                MesProBatchRecordParsedCell.builder().text("col-2").widthPx(220).heightPx(36).build(),
+                MesProBatchRecordParsedCell.builder().text("col-3").widthPx(220).heightPx(36).build(),
+                MesProBatchRecordParsedCell.builder().text("col-4").widthPx(220).heightPx(36).build()
+        );
+        return MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("wide-template")
+                .rowCount(1)
+                .columnCount(4)
+                .rows(List.of(row))
+                .build();
+    }
+
+    private static List<MesProBatchRecordParsedTable> createSourceTables(int tableCount, int rowCount, int columnCount) {
+        List<MesProBatchRecordParsedTable> tables = new ArrayList<>();
+        for (int tableIndex = 0; tableIndex < tableCount; tableIndex++) {
+            tables.add(createStructuredTable(tableIndex + 1, "source-" + (tableIndex + 1), rowCount, columnCount));
+        }
+        return tables;
+    }
+
+    private static MesProBatchRecordParsedTable createStructuredTable(int sourceTableIndex, String title, int rowCount,
+                                                                      int columnCount) {
+        List<List<MesProBatchRecordParsedCell>> rows = new ArrayList<>();
+        for (int rowIndex = 0; rowIndex < rowCount; rowIndex++) {
+            List<MesProBatchRecordParsedCell> cells = new ArrayList<>();
+            for (int columnIndex = 0; columnIndex < columnCount; columnIndex++) {
+                cells.add(MesProBatchRecordParsedCell.builder()
+                        .text(title + "-r" + rowIndex + "-c" + columnIndex)
+                        .colSpan(1)
+                        .rowSpan(1)
+                        .widthPx(180)
+                        .heightPx(32)
+                        .build());
+            }
+            rows.add(cells);
+        }
+        return MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(sourceTableIndex)
+                .tableTitle(title)
+                .rowCount(rows.size())
+                .columnCount(columnCount)
                 .rows(rows)
                 .build();
     }
@@ -157,10 +232,41 @@ class MesProBatchRecordRouteERecognizerTest {
         @Override
         public List<MesProBatchRecordParsedTable> parse(String originalFileName, byte[] bytes) {
             callCount++;
-            int returnedCount = callCount == 1 ? 4 : 5;
+            int returnedCount = callCount == 1 ? 0 : 1;
             List<MesProBatchRecordParsedTable> tables = new ArrayList<>();
             for (int index = 0; index < returnedCount; index++) {
                 tables.add(TestBatchRecordFixtures.parsedTable(index + 1, "batch-" + callCount + "-" + index));
+            }
+            return tables;
+        }
+    }
+
+    private static final class StubDocParser extends MesProBatchRecordDocParser {
+
+        private final List<MesProBatchRecordParsedTable> tables;
+
+        private StubDocParser(List<MesProBatchRecordParsedTable> tables) {
+            this.tables = tables;
+        }
+
+        @Override
+        public List<MesProBatchRecordParsedTable> parse(byte[] bytes) {
+            return tables;
+        }
+    }
+
+    private static final class CollapsedStructureImageParser implements MesProBatchRecordImageParser {
+
+        private int callCount;
+
+        @Override
+        public List<MesProBatchRecordParsedTable> parse(String originalFileName, byte[] bytes) {
+            callCount++;
+            List<MesProBatchRecordParsedTable> tables = new ArrayList<>();
+            int startIndex = (callCount - 1) * 5;
+            for (int index = 0; index < 5; index++) {
+                int tableIndex = startIndex + index + 1;
+                tables.add(createStructuredTable(tableIndex, "collapsed-" + tableIndex, 4, 3));
             }
             return tables;
         }
