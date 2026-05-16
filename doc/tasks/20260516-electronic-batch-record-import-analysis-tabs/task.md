@@ -30,7 +30,7 @@
 2. [x] M2: 先写失败的后端权限回归测试。
 3. [x] M3: 最小修改导入控制器权限注解并保持接口契约不变。
 4. [x] M4: 运行后端目标测试并记录 GREEN 证据。
-5. [ ] M5: 仅提交当前任务相关后端改动。
+5. [x] M5: 仅提交当前任务相关后端改动。
 
 ## Expected Verification
 
@@ -40,4 +40,8 @@
 
 ## Current Status
 
-Completed. 后端导入控制器已改为校验 `mes:pro-batch-record-template:import`，控制器权限回归与本地模板导入服务回归均已通过。
+Completed. 后端导入控制器已改为校验 `mes:pro-batch-record-template:import`，控制器权限回归与本地模板导入服务回归均已通过，且当前任务相关后端改动已独立提交。
+
+## Final Verification Result
+
+- `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-mes -Dtest=MesProBatchRecordTemplateControllerTest,MesProBatchRecordTemplateServiceImplTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS
