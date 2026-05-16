@@ -86,12 +86,11 @@ public class MesProBatchRecordCodexCliImageParser implements MesProBatchRecordIm
     private static final String PROMPT = """
             你正在把一张电子批记录图片识别成系统报表表格。
             只返回符合 schema 的 JSON，不要输出解释。
-
             规则：
             1. tables 按图片从上到下排序。
-            2. 每个 table 的 title 使用该区域最明显的表标题。
+            2. 每个 table 的 title 使用该区域最明显的表格标题。
             3. templateName 与 title 保持一致。
-            4. productName 能确认就填，不能确认就输出空字符串。
+            4. productName 能确认就填写，不能确认就输出空字符串。
             5. rows 按从上到下排列，cells 按从左到右排列。
             6. cell.text 保留图片中能确认的原文；不能确认时输出空字符串，不要猜测。
             7. rowSpan 和 colSpan 至少为 1；遇到明显合并单元格时要体现出来。
@@ -106,6 +105,10 @@ public class MesProBatchRecordCodexCliImageParser implements MesProBatchRecordIm
     private String codexCommand;
     @Value("${yudao.mes.batch-record-report.image.codex-model:}")
     private String codexModel;
+    @Value("${yudao.mes.batch-record-report.image.codex-reasoning-effort:minimal}")
+    private String codexReasoningEffort;
+    @Value("${yudao.mes.batch-record-report.image.codex-working-directory:}")
+    private String codexWorkingDirectory;
     @Value("${yudao.mes.batch-record-report.image.codex-timeout-ms:" + DEFAULT_TIMEOUT_MS + "}")
     private long timeoutMs;
     @Value("${yudao.mes.batch-record-report.image.min-confidence:" + DEFAULT_MIN_CONFIDENCE + "}")
@@ -126,8 +129,9 @@ public class MesProBatchRecordCodexCliImageParser implements MesProBatchRecordIm
             Files.writeString(schemaPath, IMAGE_SCHEMA, StandardCharsets.UTF_8);
 
             List<String> command = buildCommand(imagePath, schemaPath);
-            log.info("Batch record image recognition started, fileName={}, sizeBytes={}, timeoutMs={}, model={}, tempDir={}",
-                    fileName, bytes.length, timeoutMs, StrUtil.blankToDefault(codexModel, "<default>"), tempDir);
+            log.info("Batch record image recognition started, fileName={}, sizeBytes={}, timeoutMs={}, model={}, codexWorkDir={}, tempDir={}",
+                    fileName, bytes.length, timeoutMs, StrUtil.blankToDefault(codexModel, "<default>"),
+                    StrUtil.blankToDefault(codexWorkingDirectory, "<unset>"), tempDir);
 
             ProcessBuilder processBuilder = new ProcessBuilder(command);
             processBuilder.redirectErrorStream(true);
@@ -207,6 +211,14 @@ public class MesProBatchRecordCodexCliImageParser implements MesProBatchRecordIm
         if (StrUtil.isNotBlank(codexModel)) {
             command.add("-m");
             command.add(codexModel);
+        }
+        if (StrUtil.isNotBlank(codexReasoningEffort)) {
+            command.add("-c");
+            command.add("model_reasoning_effort=\"" + codexReasoningEffort.trim() + "\"");
+        }
+        if (StrUtil.isNotBlank(codexWorkingDirectory)) {
+            command.add("-C");
+            command.add(codexWorkingDirectory.trim());
         }
         command.add(PROMPT);
         return command;
