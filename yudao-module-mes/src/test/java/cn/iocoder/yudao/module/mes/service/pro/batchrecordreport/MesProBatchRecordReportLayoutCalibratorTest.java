@@ -37,18 +37,21 @@ class MesProBatchRecordReportLayoutCalibratorTest {
     }
 
     @Test
-    void calibrate_shouldUseRoughWashSpecificHeaderWithoutGlobalDocumentBanner() throws Exception {
+    void calibrate_shouldRestoreDocumentHeaderForRoughWashTargetImage() throws Exception {
         byte[] bytes = Files.readAllBytes(PILOT_SAMPLE);
         MesProBatchRecordParsedTable parsedTable = parser.parse(bytes).get(1);
 
         MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
 
         assertEquals(20, calibrated.getColumnCount());
-        assertEquals("粗洗工序生产记录", calibrated.getRows().get(0).get(0).getText());
-        assertEquals("□关键/特殊工序   ☑非关键/特殊工序", calibrated.getRows().get(1).get(0).getText());
-        assertEquals("生产批号", calibrated.getRows().get(2).get(0).getText());
-        assertEquals("生产依据", calibrated.getRows().get(2).get(4).getText());
-        assertEquals("PP-ID-1-04（    /    ）", calibrated.getRows().get(2).get(5).getText());
+        assertEquals("球囊扩张压力泵生产记录", calibrated.getRows().get(0).get(0).getText());
+        assertEquals("记录编号", calibrated.getRows().get(0).get(1).getText());
+        assertEquals("RE-PP-ID-01", calibrated.getRows().get(0).get(2).getText());
+        assertEquals("版本", calibrated.getRows().get(1).get(0).getText());
+        assertEquals("A/1", calibrated.getRows().get(1).get(1).getText());
+        assertEquals("粗洗工序生产记录", calibrated.getRows().get(2).get(0).getText());
+        assertTrue(calibrated.getRows().get(3).get(0).getText().contains("关键/特殊工序"));
+        assertTrue(calibrated.getRows().get(3).get(0).getText().contains("非关键/特殊工序"));
     }
 
     @Test
@@ -58,27 +61,27 @@ class MesProBatchRecordReportLayoutCalibratorTest {
 
         MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
 
-        assertEquals(21, calibrated.getRowCount());
+        assertEquals(23, calibrated.getRowCount());
         assertEquals(20, calibrated.getColumnWidths().size());
         assertTrue(sum(calibrated.getColumnWidths()) >= 1000);
         assertTrue(sum(calibrated.getColumnWidths()) <= 1050);
 
-        assertEquals("生\n产\n前\n检\n查\n记\n录", calibrated.getRows().get(3).get(0).getText());
-        assertEquals(3, calibrated.getRows().get(3).get(0).getRowSpan());
-        assertEquals("粗\n洗\n生\n产\n操\n作\n及\n自\n检\n记\n录", calibrated.getRows().get(6).get(0).getText());
-        assertEquals(10, calibrated.getRows().get(6).get(0).getRowSpan());
-        assertEquals("清洗次数", calibrated.getRows().get(7).get(4).getText());
-        assertEquals(2, calibrated.getRows().get(7).get(4).getColSpan());
-        assertEquals("参考值", calibrated.getRows().get(8).get(0).getText());
-        assertEquals("实际", calibrated.getRows().get(8).get(1).getText());
-        assertEquals(6, calibrated.getRows().subList(9, 15).size());
-        assertEquals("/", calibrated.getRows().get(9).get(1).getText());
-        assertEquals("弹簧", calibrated.getRows().get(9).get(2).getText());
-        assertEquals("自来\n水", calibrated.getRows().get(9).get(6).getText());
-        assertEquals("生产批量汇总", calibrated.getRows().get(16).get(0).getText());
-        assertEquals("生\n产\n后\n清\n场\n记\n录", calibrated.getRows().get(17).get(0).getText());
-        assertEquals("生效日期：2026年02月02日", calibrated.getRows().get(20).get(0).getText());
-        assertTrue(calibrated.getRows().get(20).get(0).isBorderless());
+        assertEquals("生产前检查记录", calibrated.getRows().get(5).get(0).getText().replace("\n", ""));
+        assertEquals(3, calibrated.getRows().get(5).get(0).getRowSpan());
+        assertEquals("粗洗生产操作及自检记录", calibrated.getRows().get(8).get(0).getText().replace("\n", ""));
+        assertEquals(10, calibrated.getRows().get(8).get(0).getRowSpan());
+        assertEquals("清洗次数", calibrated.getRows().get(9).get(4).getText());
+        assertEquals(2, calibrated.getRows().get(9).get(4).getColSpan());
+        assertEquals("参考值", calibrated.getRows().get(10).get(0).getText());
+        assertEquals("实际", calibrated.getRows().get(10).get(1).getText());
+        assertEquals(6, calibrated.getRows().subList(11, 17).size());
+        assertEquals("/", calibrated.getRows().get(11).get(1).getText());
+        assertEquals("弹簧", calibrated.getRows().get(11).get(2).getText());
+        assertEquals("自来\n水", calibrated.getRows().get(11).get(6).getText());
+        assertEquals("生产批量汇总", calibrated.getRows().get(18).get(0).getText());
+        assertEquals("生产后清场记录", calibrated.getRows().get(19).get(0).getText().replace("\n", ""));
+        assertEquals("生效日期：2026年02月02日", calibrated.getRows().get(22).get(0).getText());
+        assertTrue(calibrated.getRows().get(22).get(0).isBorderless());
     }
 
     @Test

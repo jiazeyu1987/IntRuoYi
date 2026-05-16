@@ -381,6 +381,9 @@ public class MesProBatchRecordReportJsonBuilder {
             return MesProBatchRecordReportShapeRules.resolvePlaceholder(cell);
         }
         String normalizedText = MesProBatchRecordReportShapeRules.normalizeRecognizedText(cell.getText());
+        if (normalizedText.contains("特殊工序") && normalizedText.contains("\u2611")) {
+            normalizedText = normalizedText.replace('\u2611', '\u25A1');
+        }
         return normalizedText.isBlank()
                 ? MesProBatchRecordReportShapeRules.normalizePaddingText()
                 : normalizedText;
