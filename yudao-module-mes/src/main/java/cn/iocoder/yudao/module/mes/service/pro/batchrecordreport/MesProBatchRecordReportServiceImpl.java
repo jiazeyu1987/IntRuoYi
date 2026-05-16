@@ -35,6 +35,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
             "C:\\Users\\BJB110\\Desktop\\2\\2\\RE-PP-ID-01（A 1）球囊扩张压力泵生产记录(1).doc";
     static final String FIXED_SAMPLE_KEY = "FIXED_DOC";
     static final int EXPECTED_ROUTE_REPORT_COUNT = 15;
+    static final int JIMU_REPORT_NAME_MAX_LENGTH = 50;
 
     @Resource
     private MesProBatchRecordDocParser docParser;
@@ -341,7 +342,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 ? "电子批记录"
                 : "电子批记录[" + routeKey + "]";
         String reportName = prefix + "-表" + parsedTable.getSourceTableIndex() + "-" + normalizedTitle;
-        return reportName.length() > 100 ? reportName.substring(0, 100) : reportName;
+        return trimReportName(reportName);
     }
 
     private String buildImageReportName(String routeKey, String sourceFileName, MesProBatchRecordParsedTable parsedTable) {
@@ -351,7 +352,14 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 ? "图片电子批记录-"
                 : "图片电子批记录[" + routeKey + "]-";
         String reportName = prefix + title + "-" + safeFileName;
-        return reportName.length() > 100 ? reportName.substring(0, 100) : reportName;
+        return trimReportName(reportName);
+    }
+
+    private String trimReportName(String reportName) {
+        if (reportName.length() <= JIMU_REPORT_NAME_MAX_LENGTH) {
+            return reportName;
+        }
+        return reportName.substring(0, JIMU_REPORT_NAME_MAX_LENGTH);
     }
 
     private MesProBatchRecordReportDO requireMetadata(String reportId) {

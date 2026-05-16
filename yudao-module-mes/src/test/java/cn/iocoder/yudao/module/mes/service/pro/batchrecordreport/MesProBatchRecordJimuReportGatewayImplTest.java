@@ -1,10 +1,19 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
 
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import org.jeecg.modules.jmreport.desreport.dao.JimuReportDao;
+import org.jeecg.modules.jmreport.desreport.entity.JimuReport;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class MesProBatchRecordJimuReportGatewayImplTest {
 
@@ -29,5 +38,72 @@ class MesProBatchRecordJimuReportGatewayImplTest {
         String path = gateway.buildDesignerPath("report-123");
 
         assertEquals("/jmreport/index/report-123", path);
+    }
+
+    @Test
+    void saveOrUpdateReport_persistsTemplateZeroForNewReport() {
+        JimuReportDao jimuReportDao = mock(JimuReportDao.class);
+        MesProBatchRecordReportJsonBuilder reportJsonBuilder = mock(MesProBatchRecordReportJsonBuilder.class);
+        MesProBatchRecordReportLayoutCalibrator reportLayoutCalibrator =
+                mock(MesProBatchRecordReportLayoutCalibrator.class);
+        MesProBatchRecordReportStyleEnhancer reportStyleEnhancer =
+                mock(MesProBatchRecordReportStyleEnhancer.class);
+        ReflectionTestUtils.setField(gateway, "jimuReportDao", jimuReportDao);
+        ReflectionTestUtils.setField(gateway, "reportJsonBuilder", reportJsonBuilder);
+        ReflectionTestUtils.setField(gateway, "reportLayoutCalibrator", reportLayoutCalibrator);
+        ReflectionTestUtils.setField(gateway, "reportStyleEnhancer", reportStyleEnhancer);
+        when(reportLayoutCalibrator.calibrate(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(reportJsonBuilder.build(any())).thenReturn("{\"rows\":[]}");
+        when(reportStyleEnhancer.enhance(anyString(), any())).thenReturn("{\"styled\":true}");
+        TenantContextHolder.setTenantId(1L);
+        gateway.saveOrUpdateReport(MesProBatchRecordJimuReportSaveReq.builder()
+                .categoryId("category-ebrr")
+                .reportCode("EBR_IMG_HASH_T01")
+                .reportName("Image report")
+                .parsedTable(TestBatchRecordFixtures.parsedTable(1, "Image report"))
+                .build());
+
+        ArgumentCaptor<JimuReport> reportCaptor = ArgumentCaptor.forClass(JimuReport.class);
+        verify(jimuReportDao).insert(reportCaptor.capture());
+        JimuReport persisted = reportCaptor.getValue();
+        assertEquals(Integer.valueOf(0), persisted.getTemplate());
+        assertEquals("1", persisted.getTenantId());
+    }
+
+    @Test
+    void saveOrUpdateReport_normalizesTemplateZeroForExistingReport() {
+        JimuReportDao jimuReportDao = mock(JimuReportDao.class);
+        MesProBatchRecordReportJsonBuilder reportJsonBuilder = mock(MesProBatchRecordReportJsonBuilder.class);
+        MesProBatchRecordReportLayoutCalibrator reportLayoutCalibrator =
+                mock(MesProBatchRecordReportLayoutCalibrator.class);
+        MesProBatchRecordReportStyleEnhancer reportStyleEnhancer =
+                mock(MesProBatchRecordReportStyleEnhancer.class);
+        ReflectionTestUtils.setField(gateway, "jimuReportDao", jimuReportDao);
+        ReflectionTestUtils.setField(gateway, "reportJsonBuilder", reportJsonBuilder);
+        ReflectionTestUtils.setField(gateway, "reportLayoutCalibrator", reportLayoutCalibrator);
+        ReflectionTestUtils.setField(gateway, "reportStyleEnhancer", reportStyleEnhancer);
+        when(reportLayoutCalibrator.calibrate(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(reportJsonBuilder.build(any())).thenReturn("{\"rows\":[]}");
+        when(reportStyleEnhancer.enhance(anyString(), any())).thenReturn("{\"styled\":true}");
+        JimuReport existing = new JimuReport();
+        existing.setId("report-123");
+        existing.setCreateBy("芋道源码");
+        existing.setUpdateCount(null);
+        when(jimuReportDao.get("report-123")).thenReturn(existing);
+        TenantContextHolder.setTenantId(1L);
+        gateway.saveOrUpdateReport(MesProBatchRecordJimuReportSaveReq.builder()
+                .existingReportId("report-123")
+                .categoryId("category-ebrr")
+                .reportCode("EBR_IMG_HASH_T01")
+                .reportName("Image report")
+                .parsedTable(TestBatchRecordFixtures.parsedTable(1, "Image report"))
+                .build());
+
+        ArgumentCaptor<JimuReport> reportCaptor = ArgumentCaptor.forClass(JimuReport.class);
+        verify(jimuReportDao).update(reportCaptor.capture());
+        JimuReport persisted = reportCaptor.getValue();
+        assertEquals(Integer.valueOf(0), persisted.getTemplate());
+        assertEquals(Integer.valueOf(1), persisted.getUpdateCount());
+        assertEquals("1", persisted.getTenantId());
     }
 }
