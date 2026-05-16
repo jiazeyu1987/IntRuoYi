@@ -11,6 +11,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SIGNATURE_NOT_AUTHORIZED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SIGNATURE_PERSIST_FAILED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_TASK_PASSWORD_INVALID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -26,12 +27,15 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
     private AdminUserService adminUserService;
     @Mock
     private DccControlledFileSignatureMapper signatureMapper;
+    @Mock
+    private DccElectronicSignatureAuthorizationService electronicSignatureAuthorizationService;
 
     @InjectMocks
     private DccSignatureVerificationServiceImpl signatureVerificationService;
 
     @Test
     void verifyPasswordAndCreateSignature_success() {
+        when(electronicSignatureAuthorizationService.isElectronicSignatureEnabled(99L)).thenReturn(true);
         when(adminUserService.getUser(99L)).thenReturn(AdminUserDO.builder()
                 .id(99L)
                 .password("encoded-password")
@@ -53,6 +57,7 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
 
     @Test
     void verifyPasswordAndCreateSignature_wrongPassword_rejects() {
+        when(electronicSignatureAuthorizationService.isElectronicSignatureEnabled(99L)).thenReturn(true);
         when(adminUserService.getUser(99L)).thenReturn(AdminUserDO.builder()
                 .id(99L)
                 .password("encoded-password")
@@ -66,6 +71,7 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
 
     @Test
     void verifyPasswordAndCreateSignature_insertFailure_isExplicit() {
+        when(electronicSignatureAuthorizationService.isElectronicSignatureEnabled(99L)).thenReturn(true);
         when(adminUserService.getUser(99L)).thenReturn(AdminUserDO.builder()
                 .id(99L)
                 .password("encoded-password")
@@ -75,5 +81,15 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
 
         assertServiceException(() -> signatureVerificationService.verifyPasswordAndCreateSignature(
                 99L, 900L, "task-1", "REJECT", "secret", "fail"), CONTROLLED_FILE_SIGNATURE_PERSIST_FAILED);
+    }
+
+    @Test
+    void verifyPasswordAndCreateSignature_signatureAuthorizationDisabled_rejects() {
+        when(electronicSignatureAuthorizationService.isElectronicSignatureEnabled(99L)).thenReturn(false);
+
+        assertServiceException(() -> signatureVerificationService.verifyPasswordAndCreateSignature(
+                99L, 900L, "task-1", "APPROVE", "secret", "no auth"), CONTROLLED_FILE_SIGNATURE_NOT_AUTHORIZED);
+        verify(adminUserService, never()).getUser(99L);
+        verify(signatureMapper, never()).insert(org.mockito.ArgumentMatchers.any(DccControlledFileSignatureDO.class));
     }
 }

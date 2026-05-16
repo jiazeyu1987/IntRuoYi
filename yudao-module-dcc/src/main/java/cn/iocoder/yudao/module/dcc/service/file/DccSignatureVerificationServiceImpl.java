@@ -14,6 +14,7 @@ import org.springframework.validation.annotation.Validated;
 import java.time.LocalDateTime;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SIGNATURE_NOT_AUTHORIZED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SIGNATURE_PERSIST_FAILED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_TASK_PASSWORD_INVALID;
 
@@ -25,11 +26,16 @@ public class DccSignatureVerificationServiceImpl implements DccSignatureVerifica
     private AdminUserService adminUserService;
     @Resource
     private DccControlledFileSignatureMapper signatureMapper;
+    @Resource
+    private DccElectronicSignatureAuthorizationService electronicSignatureAuthorizationService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void verifyPasswordAndCreateSignature(Long actorId, Long controlledFileId, String taskId,
                                                  String actionType, String password, String comment) {
+        if (!electronicSignatureAuthorizationService.isElectronicSignatureEnabled(actorId)) {
+            throw exception(CONTROLLED_FILE_SIGNATURE_NOT_AUTHORIZED);
+        }
         AdminUserDO user = adminUserService.getUser(actorId);
         if (user == null || StrUtil.isBlank(user.getPassword())
                 || !adminUserService.isPasswordMatch(password, user.getPassword())) {

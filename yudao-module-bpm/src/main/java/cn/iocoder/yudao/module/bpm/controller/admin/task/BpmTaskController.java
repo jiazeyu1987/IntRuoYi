@@ -11,6 +11,7 @@ import cn.iocoder.yudao.module.bpm.dal.dataobject.definition.BpmProcessDefinitio
 import cn.iocoder.yudao.module.bpm.service.definition.BpmFormService;
 import cn.iocoder.yudao.module.bpm.service.definition.BpmProcessDefinitionService;
 import cn.iocoder.yudao.module.bpm.service.task.BpmProcessInstanceService;
+import cn.iocoder.yudao.module.bpm.service.task.BpmTaskExternalSignatureGuard;
 import cn.iocoder.yudao.module.bpm.service.task.BpmTaskService;
 import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
@@ -48,6 +49,8 @@ public class BpmTaskController {
 
     @Resource
     private BpmTaskService taskService;
+    @Resource
+    private BpmTaskExternalSignatureGuard taskExternalSignatureGuard;
     @Resource
     private BpmProcessInstanceService processInstanceService;
     @Resource
@@ -149,6 +152,7 @@ public class BpmTaskController {
     @Operation(summary = "通过任务")
     @PreAuthorize("@ss.hasPermission('bpm:task:update')")
     public CommonResult<Boolean> approveTask(@Valid @RequestBody BpmTaskApproveReqVO reqVO) {
+        taskExternalSignatureGuard.assertGenericApproveOrRejectAllowed(taskService.getTask(reqVO.getId()));
         taskService.approveTask(getLoginUserId(), reqVO);
         return success(true);
     }
@@ -157,6 +161,7 @@ public class BpmTaskController {
     @Operation(summary = "不通过任务")
     @PreAuthorize("@ss.hasPermission('bpm:task:update')")
     public CommonResult<Boolean> rejectTask(@Valid @RequestBody BpmTaskRejectReqVO reqVO) {
+        taskExternalSignatureGuard.assertGenericApproveOrRejectAllowed(taskService.getTask(reqVO.getId()));
         taskService.rejectTask(getLoginUserId(), reqVO);
         return success(true);
     }
