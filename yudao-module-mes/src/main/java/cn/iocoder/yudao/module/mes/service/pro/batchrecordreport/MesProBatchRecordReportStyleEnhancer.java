@@ -84,11 +84,14 @@ public class MesProBatchRecordReportStyleEnhancer {
         if (firstNonBlank.isBlank()) {
             return null;
         }
-        if (row.size() == 1 && SECTION_TITLES.stream().anyMatch(firstNonBlank::contains)) {
+        String compactFirstNonBlank = firstNonBlank.replace("\n", "");
+        if (row.size() == 1 && SECTION_TITLES.stream().anyMatch(compactFirstNonBlank::contains)) {
             return SECTION_BAR_COLOR;
         }
         String joined = joinTexts(row);
         if (joined.contains("检查要求")
+                || joined.contains("设备编码")
+                || joined.contains("是否在计量效期内")
                 || joined.contains("操作人/日期")
                 || joined.contains("复核人/日期")
                 || joined.contains("清洗次数")
@@ -96,9 +99,12 @@ public class MesProBatchRecordReportStyleEnhancer {
                 || joined.contains("清洗功率")
                 || joined.contains("清洗温度")
                 || joined.contains("清洗时间")
+                || joined.contains("参考值")
+                || joined.contains("实际")
                 || joined.contains("生产数量/pcs")
                 || joined.contains("自检合格数量/pcs")
                 || joined.contains("不合格数量/pcs")
+                || joined.contains("生产批量汇总")
                 || joined.contains("项目")
                 || joined.contains("要求")) {
             return HEADER_ROW_COLOR;
