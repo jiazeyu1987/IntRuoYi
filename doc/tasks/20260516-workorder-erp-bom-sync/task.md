@@ -33,12 +33,12 @@
 
 ## Current Status
 
-Completed and live-verified. The backend client, sync endpoint, fail-fast validations, and targeted tests are in place. A direct live sync test on work order `903544 / KDMO-309319-4244774834` succeeded with ERP BOM version `A003.017.15.001.2001_V1.0`, and the work-order BOM row count changed from `0` to `3`.
+Completed and live-verified. The backend client, sync endpoint, fail-fast validations, and targeted tests are in place. Besides the mapped candidate `903544 / KDMO-309319-4244774834`, the originally blocked work order `903245` was also re-verified successfully after补齐缺失主数据映射。
 
 ## Blocker And Impact
 
-- Blocker: some other live work orders can still fail fast when ERP child material codes are missing from local MES item master data.
-- Impact: the feature itself is verified as working end to end on a mapped candidate, while unmapped products still require master-data补齐 before they can sync successfully.
+- Blocker: no code-path blocker remains for this task; only future live products that still缺少本地 ERP/MES 主数据时，才会继续命中 fail-fast。
+- Impact: the feature itself is now verified end to end on both a pre-mapped candidate and the previously blocked sampled work order.
 
 ## Final Verification Result
 
@@ -47,3 +47,4 @@ Completed and live-verified. The backend client, sync endpoint, fail-fast valida
 - GREEN: `mvn --% -pl yudao-module-mes -Dtest=MesKingdeeWorkOrderBomSyncServiceImplTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS
 - GREEN: live frontend request hit `/admin-api/mes/pro/work-order/903245/sync-erp-bom` and surfaced the missing-item blocker instead of silently downgrading.
 - GREEN: live direct backend sync on `/admin-api/mes/pro/work-order/903544/sync-erp-bom` returned `{"workOrderId":903544,"erpBomVersion":"A003.017.15.001.2001_V1.0","syncedBomCount":3}` and persisted 3 BOM rows.
+- GREEN: after补齐 `A002.09.001.000021` and `A002.11.001.000012` 的本地 ERP/MES 主数据，live direct backend sync on `/admin-api/mes/pro/work-order/903245/sync-erp-bom` returned `{"workOrderId":903245,"erpBomVersion":"YXN.037.011.1002_V1.1","syncedBomCount":27}` and persisted 27 BOM rows.

@@ -18,6 +18,8 @@ GREEN: `mvn --% -pl yudao-module-erp -Dtest=ErpKingdeeBomClientImplTest -Dsurefi
 
 GREEN: `mvn --% -pl yudao-module-mes -Dtest=MesKingdeeWorkOrderBomSyncServiceImplTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS
 
-GREEN: real-page invocation -> PASS for request-path verification, the frontend reached `/admin-api/mes/pro/work-order/903245/sync-erp-bom` and the backend returned the expected fail-fast message `ERP BOM 子项物料未映射到本地 MES 物料：A002.09.001.000021, A002.11.001.000012`.
+GREEN: real-page invocation -> PASS for request-path verification, the frontend reached `/admin-api/mes/pro/work-order/903245/sync-erp-bom` and the backend initially returned the expected fail-fast message `ERP BOM 子项物料未映射到本地 MES 物料：A002.09.001.000021, A002.11.001.000012`.
 
 GREEN: live mapped candidate direct sync -> PASS, direct authenticated POST to `/admin-api/mes/pro/work-order/903544/sync-erp-bom` returned `erpBomVersion=A003.017.15.001.2001_V1.0`, `syncedBomCount=3`, and database verification confirmed work-order `903544` BOM rows changed from `0` to `3`.
+
+GREEN: live missing-master-data repair -> PASS, after manually补齐 ERP 产品与 MES 物料主数据 for `A002.09.001.000021` and `A002.11.001.000012`, direct authenticated POST to `/admin-api/mes/pro/work-order/903245/sync-erp-bom` returned `erpBomVersion=YXN.037.011.1002_V1.1`, `syncedBomCount=27`, and database verification confirmed work-order `903245` BOM rows changed from `0` to `27`.
