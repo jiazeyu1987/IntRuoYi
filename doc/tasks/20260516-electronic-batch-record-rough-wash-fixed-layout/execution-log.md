@@ -1,17 +1,23 @@
 # Execution Log: 电子批记录粗洗工序固定版式校准
 
-BDD: 粗洗工序页按目标截图完整显示 -> Given 用户上传真实 DOC 并生成粗洗工序生产记录 When 系统输出 Jimu 报表结构 Then 报表应包含文档页眉、粗洗标题、批号/规格/依据区、生产前检查、粗洗操作及自检、生产批量汇总、生产后清场和生效日期。
+BDD: 粗洗工序页应保持专用页头而不是总表页头 -> Given 粗洗工序生产记录来自固定 DOC 样本 When 系统生成 Jimu 报表 Then 页面顶部应直接呈现粗洗工序标题和工序勾选行，而不是再套一层全局记录编号/版本页头。
 
-BDD: 粗洗明细区使用固定真实报表结构 -> Given 粗洗工序生产记录包含清洗参数表 When 系统校准布局 Then 明细区应使用多级表头、固定 5 行明细、稳定列宽、灰底表头和纵向左侧分区标题。
+BDD: 粗洗工序页底部生效日期应表现为页脚样式 -> Given 粗洗工序页面底部存在生效日期 When 系统输出报表 JSON 并在 Jimu 预览中渲染 Then 生效日期应左对齐并呈现无边框的页脚观感，而不是被包在表格最后一行里。
 
-BDD: 粗洗页保持矩形与单页预算 -> Given 粗洗页存在复杂合并单元格和大量空白格 When 生成最终 JSON Then 表格应补齐为矩形，列宽总和接近目标截图版心，行高总和应落在单页显示预算内。
+BDD: 粗洗工序页仍需保持单页矩形布局 -> Given 粗洗工序页已经被校准成固定列宽和多级表头 When 继续做页脚样式优化 Then 不能破坏既有单页宽高预算、纵向分区和多级表头结构。
 
-RED: mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-mes -am -Dtest=MesProBatchRecordReportLayoutCalibratorTest,MesProBatchRecordReportJsonBuilderTest -Dsurefire.failIfNoSpecifiedTests=false test -> FAIL, MesProBatchRecordParsedTable lacks fixed columnWidths support required by the rough-wash fixed layout.
+RED: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-mes -am -Dtest=MesProBatchRecordReportLayoutCalibratorTest,MesProBatchRecordReportJsonBuilderTest -Dsurefire.failIfNoSpecifiedTests=false test` -> FAIL, `MesProBatchRecordReportJsonBuilderTest.build_shouldRenderBorderlessEffectiveDateFooterWithoutBoxBorder` still saw footer text aligned as `center`, and `MesProBatchRecordReportLayoutCalibratorTest.calibrate_shouldKeepRoughWashMergedSectionsAndFixedTableTree` showed the rough-wash effective-date cell was not yet marked as borderless.
 
-GREEN: mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-mes -am -Dtest=MesProBatchRecordReportLayoutCalibratorTest,MesProBatchRecordReportJsonBuilderTest -Dsurefire.failIfNoSpecifiedTests=false test -> PASS, 16 tests.
+GREEN: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-mes -am -Dtest=MesProBatchRecordReportLayoutCalibratorTest,MesProBatchRecordReportJsonBuilderTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS, 16 focused tests passed after introducing borderless footer cells and footer-aware alignment/style handling.
 
-GREEN: mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-mes -am -Dtest=MesProBatchRecordDocParserTest,MesProBatchRecordReportLayoutCalibratorTest,MesProBatchRecordReportJsonBuilderTest,MesProBatchRecordReportStyleEnhancerTest,MesProBatchRecordJimuReportGatewayImplTest -Dsurefire.failIfNoSpecifiedTests=false test -> PASS, 22 tests.
+GREEN: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-server -am -Dmaven.test.skip=true package` -> PASS, rebuilt `yudao-server.jar` with the latest rough-wash footer styling changes.
 
-GREEN: mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-server -am -Dmaven.test.skip=true package -> PASS.
+GREEN: runtime restart on `48081` -> PASS, backend switched to `D:\ProjectPackage\Int\IntRuoyi\output\runtime\backend-rough-wash-tune-20260517-013625.jar`, and `GET http://127.0.0.1:48081/v3/api-docs` returned HTTP `200`.
 
-CLOSEOUT PREVIEW: python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260516-electronic-batch-record-rough-wash-fixed-layout --mode preview -> ready, delete none, blocked none.
+GREEN: real rough-wash regeneration -> PASS, `POST http://127.0.0.1:48081/admin-api/mes/pro/batch-record-report/recognize-fixed?routeKey=B` returned `importedCount=15`, `updatedCount=15`, and the rough-wash report remained `reportId=1b1185fc32694fe1b24d2e83fdffddf5`.
+
+GREEN: real rough-wash screenshot recapture -> PASS, the latest screenshot at `doc/tasks/20260516-electronic-batch-record-rough-wash-fixed-layout/artifacts/rough-wash-B-live-20260517-0138.png` shows the extra global header removed and the `生效日期` moved to a left-aligned footer-like position outside the boxed table body.
+
+BLOCKER: `verify_tdd_compliance.py` gate script is not present under either `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro` or `D:\ProjectPackage\RagInt`, so the repository-specific TDD admission command from the local instructions could not be executed in this environment.
+
+CLOSEOUT PREVIEW: `python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260516-electronic-batch-record-rough-wash-fixed-layout --mode preview` -> ready, keep `task.md`, `execution-log.md`, and the final screenshot artifact `artifacts/rough-wash-B-live-20260517-0138.png`; delete none; blocked none.

@@ -390,7 +390,7 @@ public class MesProBatchRecordReportJsonBuilder {
         String align = MesProBatchRecordReportShapeRules.resolveHorizontalAlign(cell);
         String valign = MesProBatchRecordReportShapeRules.resolveVerticalAlign();
         int fontSize = MesProBatchRecordReportShapeRules.clampFontSize(cell.getFontSize(), cell.isBold());
-        String key = cell.isBold() + "|" + fontSize + "|" + align + "|" + valign;
+        String key = cell.isBold() + "|" + fontSize + "|" + align + "|" + valign + "|" + cell.isBorderless();
         Integer existing = styleIndexes.get(key);
         if (existing != null) {
             return existing;
@@ -405,12 +405,14 @@ public class MesProBatchRecordReportJsonBuilder {
             font.put("bold", true);
         }
         style.put("font", font);
-        JSONObject border = new JSONObject(true);
-        border.put("bottom", List.of("thin", "#000"));
-        border.put("top", List.of("thin", "#000"));
-        border.put("left", List.of("thin", "#000"));
-        border.put("right", List.of("thin", "#000"));
-        style.put("border", border);
+        if (!cell.isBorderless()) {
+            JSONObject border = new JSONObject(true);
+            border.put("bottom", List.of("thin", "#000"));
+            border.put("top", List.of("thin", "#000"));
+            border.put("left", List.of("thin", "#000"));
+            border.put("right", List.of("thin", "#000"));
+            style.put("border", border);
+        }
         int index = styles.size();
         styles.add(style);
         styleIndexes.put(key, index);

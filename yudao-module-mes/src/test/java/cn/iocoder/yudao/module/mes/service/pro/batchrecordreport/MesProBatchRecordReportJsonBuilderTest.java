@@ -303,6 +303,35 @@ class MesProBatchRecordReportJsonBuilderTest {
                 .getJSONObject("0").containsKey("fillForm"));
     }
 
+    @Test
+    void build_shouldRenderBorderlessEffectiveDateFooterWithoutBoxBorder() {
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(2)
+                .tableTitle("rough-footer")
+                .rowCount(1)
+                .columnCount(20)
+                .rows(List.of(List.of(
+                        MesProBatchRecordParsedCell.builder()
+                                .text("生效日期：2026年02月02日")
+                                .colSpan(20)
+                                .widthPx(640)
+                                .horizontalAlign("left")
+                                .fontSize(8)
+                                .borderless(true)
+                                .build()
+                )))
+                .build();
+
+        String json = builder.build(table, REPORT_CODE);
+        JSONObject root = JSON.parseObject(json);
+        JSONObject footerCell = root.getJSONObject("rows").getJSONObject("0").getJSONObject("cells").getJSONObject("0");
+        JSONObject footerStyle = root.getJSONArray("styles").getJSONObject(footerCell.getIntValue("style"));
+
+        assertEquals("生效日期：2026年02月02日", footerCell.getString("text"));
+        assertEquals("left", footerStyle.getString("align"));
+        assertTrue(!footerStyle.containsKey("border"));
+    }
+
     private static MesProBatchRecordParsedTable parsedTable(int index, String title) {
         return MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(index)

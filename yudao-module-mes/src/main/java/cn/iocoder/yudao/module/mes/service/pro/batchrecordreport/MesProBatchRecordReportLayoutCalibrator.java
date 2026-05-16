@@ -61,23 +61,14 @@ public class MesProBatchRecordReportLayoutCalibrator {
 
     private MesProBatchRecordParsedTable calibrateRoughWashFixedLayout(MesProBatchRecordParsedTable parsedTable) {
         List<List<MesProBatchRecordParsedCell>> rows = new ArrayList<>();
-        rows.add(List.of(
-                roughCell(0, DOCUMENT_TITLE, 2, 10, true, 10, 24, "center"),
-                roughCell(10, DOCUMENT_RECORD_LABEL, 1, 4, false, 10, 22, "center"),
-                roughCell(14, DOCUMENT_RECORD_CODE, 1, 6, false, 10, 22, "center")
-        ));
-        rows.add(List.of(
-                roughCell(10, DOCUMENT_VERSION_LABEL, 1, 4, false, 10, 22, "center"),
-                roughCell(14, DOCUMENT_VERSION, 1, 6, false, 10, 22, "center")
-        ));
-        rows.add(List.of(roughCell(0,
-                "粗洗工序生产记录\n□关键/特殊工序     ☑非关键/特殊工序",
-                1, 20, true, 10, 36, "center")));
+        rows.add(List.of(roughCell(0, "粗洗工序生产记录", 1, 20, true, 12, 28, "center")));
+        rows.add(List.of(roughCell(0, "□关键/特殊工序   □非关键/特殊工序",
+                1, 20, false, 9, 18, "center")));
         rows.add(List.of(
                 roughCell(0, "生产批号", 1, 3, true, 10, 24, "center"),
-                roughBlank(3, 3, 24),
+                roughFillableBlank(3, 3, 24),
                 roughCell(6, "产品规格", 1, 3, true, 10, 24, "center"),
-                roughBlank(9, 4, 24),
+                roughFillableBlank(9, 4, 24),
                 roughCell(13, "生产依据", 1, 3, true, 10, 24, "center"),
                 roughCell(16, "PP-ID-1-04（    /    ）", 1, 4, false, 10, 24, "center")
         ));
@@ -95,13 +86,13 @@ public class MesProBatchRecordReportLayoutCalibrator {
                                 + "具体清场标准及内容依据《INT/GL/7.5.8-03 清场管理制度》执行。",
                         1, 12, false, 9, 36, "left"),
                 roughCell(13, "□符合要求\n□不符合要求", 1, 3, false, 10, 36, "left"),
-                roughBlank(16, 2, 36),
-                roughBlank(18, 2, 36)
+                roughFillableBlank(16, 2, 36),
+                roughFillableBlank(18, 2, 36)
         ));
         rows.add(List.of(roughCell(0, "备注：检查结果符合要求后进行以下生产操作",
                 1, 20, false, 10, 22, "left")));
         rows.add(List.of(
-                roughCell(0, vertical("粗洗生产操作及自检记录"), 9, 1, true, 10, 28, "center"),
+                roughCell(0, vertical("粗洗生产操作及自检记录"), 10, 1, true, 10, 28, "center"),
                 roughCell(1, "设备编码", 1, 5, true, 10, 24, "center"),
                 roughCell(6, "超声波清洗机： B09393", 1, 5, false, 10, 24, "center"),
                 roughCell(11, "是否在计量效期内", 1, 5, true, 10, 24, "center"),
@@ -135,7 +126,7 @@ public class MesProBatchRecordReportLayoutCalibrator {
                 roughCell(13, "参考值", 1, 1, true, 10, 22, "center"),
                 roughCell(14, "实际", 1, 1, true, 10, 22, "center")
         ));
-        for (int index = 0; index < 5; index++) {
+        for (int index = 0; index < 6; index++) {
             rows.add(buildRoughWashDetailRow());
         }
         rows.add(List.of(
@@ -145,12 +136,12 @@ public class MesProBatchRecordReportLayoutCalibrator {
         ));
         rows.add(List.of(
                 roughCell(0, "生产批量汇总", 1, 14, true, 10, 24, "center"),
-                roughBlank(14, 1, 24),
-                roughBlank(15, 1, 24),
-                roughBlank(16, 1, 24),
-                roughBlank(17, 1, 24),
-                roughBlank(18, 1, 24),
-                roughBlank(19, 1, 24)
+                roughVisualBlank(14, 1, 24),
+                roughVisualBlank(15, 1, 24),
+                roughVisualBlank(16, 1, 24),
+                roughVisualBlank(17, 1, 24),
+                roughVisualBlank(18, 1, 24),
+                roughVisualBlank(19, 1, 24)
         ));
         rows.add(List.of(
                 roughCell(0, vertical("生产后清场记录"), 3, 1, true, 10, 28, "center"),
@@ -164,16 +155,16 @@ public class MesProBatchRecordReportLayoutCalibrator {
                 roughCell(1, "物料", 1, 3, false, 10, 34, "center"),
                 roughCell(4, "所有的物料转移到指定的区域存放并标识。", 1, 9, false, 9, 34, "center"),
                 roughCell(13, "□是  □否", 1, 3, false, 10, 34, "center"),
-                roughBlank(16, 2, 34),
-                roughBlank(18, 2, 34)
+                roughFillableBlank(16, 2, 34),
+                roughFillableBlank(18, 2, 34)
         ));
         rows.add(List.of(
                 roughCell(1, "清洁卫生", 1, 3, false, 10, 34, "center"),
                 roughCell(4, "按《INT/GL/7.5.8-03 清场管理制度》、《INT/PD/6.4 工作环境控制程序》规程执行清洁设备、工器具及环境。",
                         1, 9, false, 9, 34, "center"),
                 roughCell(13, "□是  □否", 1, 3, false, 10, 34, "center"),
-                roughBlank(16, 2, 34),
-                roughBlank(18, 2, 34)
+                roughFillableBlank(16, 2, 34),
+                roughFillableBlank(18, 2, 34)
         ));
         rows.add(List.of(roughCell(0, DOCUMENT_EFFECTIVE_DATE, 1, 20, false, 8, 20, "left")));
 
@@ -189,25 +180,25 @@ public class MesProBatchRecordReportLayoutCalibrator {
 
     private List<MesProBatchRecordParsedCell> buildRoughWashDetailRow() {
         return List.of(
-                roughBlank(1, 1, 28),
+                roughFillableBlank(1, 1, 28),
                 roughCell(2, "/", 1, 1, false, 10, 28, "center"),
                 roughCell(3, "弹簧", 1, 1, false, 10, 28, "center"),
-                roughBlank(4, 1, 28),
+                roughFillableBlank(4, 1, 28),
                 roughCell(5, "2", 1, 1, false, 10, 28, "center"),
-                roughBlank(6, 1, 28),
+                roughFillableBlank(6, 1, 28),
                 roughCell(7, "自来\n水", 1, 1, false, 10, 28, "center"),
-                roughBlank(8, 1, 28),
+                roughFillableBlank(8, 1, 28),
                 roughCell(9, "20-30\n%", 1, 1, false, 10, 28, "center"),
-                roughBlank(10, 1, 28),
+                roughFillableBlank(10, 1, 28),
                 roughCell(11, "室温", 1, 1, false, 10, 28, "center"),
-                roughBlank(12, 1, 28),
+                roughFillableBlank(12, 1, 28),
                 roughCell(13, "30min", 1, 1, false, 10, 28, "center"),
-                roughBlank(14, 1, 28),
-                roughBlank(15, 1, 28),
-                roughBlank(16, 1, 28),
-                roughBlank(17, 1, 28),
-                roughBlank(18, 1, 28),
-                roughBlank(19, 1, 28)
+                roughFillableBlank(14, 1, 28),
+                roughFillableBlank(15, 1, 28),
+                roughFillableBlank(16, 1, 28),
+                roughFillableBlank(17, 1, 28),
+                roughFillableBlank(18, 1, 28),
+                roughFillableBlank(19, 1, 28)
         );
     }
 
@@ -239,10 +230,15 @@ public class MesProBatchRecordReportLayoutCalibrator {
                 .heightPx(MesProBatchRecordReportShapeRules.clampRowHeight(heightPx))
                 .fillable(false)
                 .visualBlank(false)
+                .borderless(text != null && text.startsWith("生效日期"))
                 .build();
     }
 
     private MesProBatchRecordParsedCell roughBlank(int startColumn, int colSpan, int heightPx) {
+        return roughVisualBlank(startColumn, colSpan, heightPx);
+    }
+
+    private MesProBatchRecordParsedCell roughVisualBlank(int startColumn, int colSpan, int heightPx) {
         return MesProBatchRecordParsedCell.builder()
                 .text(MesProBatchRecordReportShapeRules.normalizePaddingText())
                 .rowSpan(1)
@@ -255,6 +251,22 @@ public class MesProBatchRecordReportLayoutCalibrator {
                 .heightPx(MesProBatchRecordReportShapeRules.clampRowHeight(heightPx))
                 .fillable(false)
                 .visualBlank(true)
+                .build();
+    }
+
+    private MesProBatchRecordParsedCell roughFillableBlank(int startColumn, int colSpan, int heightPx) {
+        return MesProBatchRecordParsedCell.builder()
+                .text("")
+                .rowSpan(1)
+                .colSpan(colSpan)
+                .bold(false)
+                .fontSize(MesProBatchRecordReportShapeRules.DEFAULT_FONT_SIZE)
+                .horizontalAlign("center")
+                .verticalAlign(MesProBatchRecordReportShapeRules.DEFAULT_VERTICAL_ALIGN)
+                .widthPx(roughSpanWidth(startColumn, colSpan))
+                .heightPx(MesProBatchRecordReportShapeRules.clampRowHeight(heightPx))
+                .fillable(true)
+                .visualBlank(false)
                 .build();
     }
 
@@ -486,6 +498,7 @@ public class MesProBatchRecordReportLayoutCalibrator {
                 .widthPx(resolveSpanWidth(width, colSpan))
                 .heightPx(MesProBatchRecordReportShapeRules.clampRowHeight(heightPx))
                 .fillable(false)
+                .borderless(text != null && text.startsWith("生效日期"))
                 .build();
     }
 
@@ -505,6 +518,8 @@ public class MesProBatchRecordReportLayoutCalibrator {
                 .widthPx(resolveSpanWidth(Math.round(source.getWidthPx() * scale), Math.max(source.getColSpan(), 1)))
                 .heightPx(MesProBatchRecordReportShapeRules.clampRowHeight(source.getHeightPx()))
                 .fillable(fillable)
+                .visualBlank(source.isVisualBlank())
+                .borderless(source.isBorderless())
                 .placeholder(placeholder)
                 .inputType(inputType)
                 .build();

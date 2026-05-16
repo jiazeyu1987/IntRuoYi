@@ -2,52 +2,74 @@
 
 ## Goal
 
-根据用户提供的目标截图，修复 `粗洗工序生产记录` 导入后与原 DOC 图片布局差异较大的问题。目标是把粗洗工序页从通用缩放模式提升为固定报表版式：
+根据用户提供的真实图片，继续优化 `粗洗工序生产记录` 的生成报表，让系统
+截图更接近原始 DOC 页面。本轮重点处理：
 
-- 页面宽度接近截图中的完整报表版心。
-- 表头、批号行、检查记录、粗洗操作及自检、生产批量汇总、生产后清场记录和底部生效日期完整呈现。
-- 左侧分区标题以纵向文字显示。
-- 粗洗明细区使用固定多级表头、固定 5 行明细、固定列宽和行高。
-- 表格保持矩形、灰底表头、统一对齐和单页显示约束。
+- 保持粗洗页不再回退到带全局总表头的页面结构
+- 避免可填写空白破坏整体截图构图
+- 将 `生效日期` 从“表格里的最后一行”进一步收紧为“更像原图页脚”的样式
 
 ## Scope
 
-- 修改电子批记录粗洗类工序模板的布局校准与 JSON 生成支持。
-- 不改变 DOC 解析数量，不改变导入接口，不改变非工序模板的业务行为。
-- 先增加失败回归测试，再做最小实现。
-- 只提交本轮与 `batchrecordreport` 固定版式直接相关的代码和测试。
+- 仅修改 `batchrecordreport` 相关的布局校准、报表 JSON 生成和对应测试
+- 不修改识别入口、接口契约、业务数据源和非粗洗模板业务行为
+- 先补失败测试，再做最小实现，再跑真实截图复核
 
 ## Previous Task Check
 
-- Previous task: `doc/tasks/20260516-electronic-batch-record-shape-constraints-hardening/task.md`
-- Status before this task: completed.
-- Impact: 前序任务已提交 `c740800b7a`，本轮在其统一形态规则基础上继续针对粗洗工序页做专用版式。
+- Previous task: `doc/tasks/20260516-batch-record-single-page-layout-constraints/task.md`
+- Status before this follow-up: completed for shared single-page constraints
+- Impact: the shared compression and fillability rules were already available,
+  so this round could focus on rough-wash-specific visual fidelity
 
 ## Milestones
 
-- [x] M1: 创建当前任务文档与 BDD 场景。
-- [x] M2: 增加粗洗工序固定版式 RED 回归测试。
-- [x] M3: 实现粗洗固定版式、列宽、行高、纵向分区和样式约束。
-- [x] M4: 运行聚焦回归与打包验证，记录阻塞。
-- [x] M5: 预览清理并提交本轮改动。
+- [x] M1: 复核真实粗洗截图与当前生成截图的差异，并确认继续沿用本任务包
+- [x] M2: 增加 `生效日期` 页脚样式的 RED 回归测试
+- [x] M3: 实现粗洗页脚无边框视觉约束并保留既有单页布局
+- [x] M4: 重新打包、真实重生 Route B 粗洗页并抓取新截图
+- [x] M5: 更新任务证据并完成本轮收口
 
 ## Expected Verification
 
-- `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-mes -am -Dtest=MesProBatchRecordReportLayoutCalibratorTest,MesProBatchRecordReportJsonBuilderTest,MesProBatchRecordReportStyleEnhancerTest -Dsurefire.failIfNoSpecifiedTests=false test`
+- `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-mes -am -Dtest=MesProBatchRecordReportLayoutCalibratorTest,MesProBatchRecordReportJsonBuilderTest -Dsurefire.failIfNoSpecifiedTests=false test`
 - `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-server -am -Dmaven.test.skip=true package`
+- `POST /admin-api/mes/pro/batch-record-report/recognize-fixed?routeKey=B`
+- 真实截图产物：
+  `doc/tasks/20260516-electronic-batch-record-rough-wash-fixed-layout/artifacts/rough-wash-B-live-20260517-0138.png`
 
 ## Current Status
 
-Completed. 粗洗固定版式、固定列宽 JSON 输出、纵向分区与样式增强均已完成，测试与打包验证通过。
+Completed. The rough-wash page now keeps its process-specific header, preserves
+the fixed multi-level table structure, and renders `生效日期` as a left-aligned
+footer-like element instead of a boxed table row.
 
 ## Blocker And Impact
 
-- Blocker: none at present.
-- Impact: none at present.
+- Blocker: the repository-specific `verify_tdd_compliance.py` admission script
+  referenced by the local instructions is not present under either
+  `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro` or `D:\ProjectPackage\RagInt`.
+- Impact: focused RED/GREEN evidence, package verification, runtime restart,
+  real regeneration, and real screenshot validation all passed, but the extra
+  repo-level TDD gate command could not be executed in this environment.
 
-## Verification Evidence
+## Final Verification Result
 
-- GREEN: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-mes -am -Dtest=MesProBatchRecordReportLayoutCalibratorTest,MesProBatchRecordReportJsonBuilderTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS, 16 tests.
-- GREEN: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-mes -am -Dtest=MesProBatchRecordDocParserTest,MesProBatchRecordReportLayoutCalibratorTest,MesProBatchRecordReportJsonBuilderTest,MesProBatchRecordReportStyleEnhancerTest,MesProBatchRecordJimuReportGatewayImplTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS, 22 tests.
-- GREEN: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-server -am -Dmaven.test.skip=true package` -> PASS.
-- CLOSEOUT PREVIEW: `python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260516-electronic-batch-record-rough-wash-fixed-layout --mode preview` -> ready, delete none, blocked none.
+- Focused backend tests -> PASS, `16` tests passed across the rough-wash
+  layout-calibrator and JSON-builder suites.
+- Server packaging -> PASS, `mvn ... -Dmaven.test.skip=true package` rebuilt
+  `yudao-server.jar`.
+- Runtime restart -> PASS, backend switched to
+  `D:\ProjectPackage\Int\IntRuoyi\output\runtime\backend-rough-wash-tune-20260517-013625.jar`,
+  and `GET http://127.0.0.1:48081/v3/api-docs` returned HTTP `200`.
+- Real rough-wash regeneration -> PASS, `POST /admin-api/mes/pro/batch-record-report/recognize-fixed?routeKey=B`
+  returned `importedCount=15`, `updatedCount=15`.
+- Real screenshot validation -> PASS, the new live screenshot at
+  `doc/tasks/20260516-electronic-batch-record-rough-wash-fixed-layout/artifacts/rough-wash-B-live-20260517-0138.png`
+  shows the extra global header removed and the effective-date footer moved to a
+  left-aligned, page-foot style position that more closely matches the source
+  image.
+
+## Cleanup Keep
+
+- doc/tasks/20260516-electronic-batch-record-rough-wash-fixed-layout/artifacts/rough-wash-B-live-20260517-0138.png
