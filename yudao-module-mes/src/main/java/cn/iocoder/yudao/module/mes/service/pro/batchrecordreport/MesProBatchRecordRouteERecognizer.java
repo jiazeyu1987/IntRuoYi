@@ -33,17 +33,19 @@ public class MesProBatchRecordRouteERecognizer implements MesProBatchRecordRoute
     public static final String ROUTE_KEY = MesProBatchRecordRecognitionRouteKeys.E;
     public static final int PILOT_TEMPLATE_TARGET = 15;
 
-    private static final int DEFAULT_COLUMN_WIDTH_PX = 620;
+    private static final int DEFAULT_COLUMN_WIDTH_PX = 160;
     private static final int DEFAULT_ROW_HEIGHT_PX = 28;
+    private static final int MIN_COLUMN_WIDTH_PX = 72;
+    private static final int MAX_TABLE_WIDTH_PX = 1000;
     private static final int TABLE_PADDING_PX = 20;
     private static final int TITLE_HEIGHT_PX = 40;
     private static final int CELL_PADDING_X = 8;
     private static final int CELL_PADDING_Y = 6;
-    private static final int MAX_RENDER_LINES = 6;
-    private static final int MAX_RENDER_CHARS_PER_LINE = 28;
     private static final int BATCH_TEMPLATE_COUNT = 5;
     private static final int BATCH_SPACING_PX = 24;
     private static final String DEFAULT_TABLE_TITLE = "\u7535\u5b50\u6279\u8bb0\u5f55\u6a21\u677f";
+    private static final double MIN_NON_BLANK_ROW_COVERAGE_RATIO = 0.80D;
+    private static final double MIN_COLUMN_COVERAGE_RATIO = 0.80D;
 
     private final MesProBatchRecordDocParser docParser;
     private final MesProBatchRecordImageParser imageParser;
@@ -82,11 +84,13 @@ public class MesProBatchRecordRouteERecognizer implements MesProBatchRecordRoute
             }
             for (int batchOffset = 0; batchOffset < imageTables.size(); batchOffset++) {
                 int templateIndex = batchStart + batchOffset + 1;
+                MesProBatchRecordParsedTable sourceTable = sourceBatch.get(batchOffset);
                 MesProBatchRecordParsedTable recognized = imageTables.get(batchOffset);
                 if (recognized.getRows() == null || recognized.getRows().isEmpty()) {
                     throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_IMAGE_OUTPUT_INVALID,
                             "route_e_template_rows_empty_" + templateIndex);
                 }
+                validateRecognizedStructure(sourceTable, recognized, templateIndex);
                 recognizedTables.add(MesProBatchRecordParsedTable.builder()
                         .sourceTableIndex(templateIndex)
                         .tableTitle(StrUtil.blankToDefault(recognized.getTableTitle(), "").trim())
@@ -161,6 +165,8 @@ public class MesProBatchRecordRouteERecognizer implements MesProBatchRecordRoute
                 BufferedImage.TYPE_INT_RGB);
         Graphics2D graphics = batchImage.createGraphics();
         try {
+            graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            graphics.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
             graphics.setColor(Color.WHITE);
             graphics.fillRect(0, 0, batchImage.getWidth(), batchImage.getHeight());
             int top = 0;
@@ -186,32 +192,13 @@ public class MesProBatchRecordRouteERecognizer implements MesProBatchRecordRoute
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_PARSE_FAILED,
                     "route_e_source_rows_empty_template_" + templateIndex);
         }
-        List<String> summaryLines = buildSummaryLines(rows);
-        int rowCount = Math.max(1, summaryLines.size());
-        int[] rowHeights = new int[rowCount];
-        Arrays.fill(rowHeights, DEFAULT_ROW_HEIGHT_PX);
-        List<RenderedCellPlacement> placements = new ArrayList<>();
-        for (int rowIndex = 0; rowIndex < summaryLines.size(); rowIndex++) {
-            String line = summaryLines.get(rowIndex);
-            placements.add(new RenderedCellPlacement(
-                    MesProBatchRecordParsedCell.builder()
-                            .text(line)
-                            .rowSpan(1)
-                            .colSpan(1)
-                            .bold(rowIndex == 0)
-                            .fontSize(rowIndex == 0 ? 14 : 12)
-                            .horizontalAlign("left")
-                            .verticalAlign("middle")
-                            .widthPx(DEFAULT_COLUMN_WIDTH_PX)
-                            .heightPx(DEFAULT_ROW_HEIGHT_PX)
-                            .build(),
-                    rowIndex,
-                    0,
-                    1,
-                    1
-            ));
-        }
-        int[] columnWidths = new int[]{DEFAULT_COLUMN_WIDTH_PX};
+        List<RenderedCellPlacement> placements = buildCellPlacements(rows);
+        int columnCount = placements.stream()
+                .mapToInt(placement -> placement.columnIndex() + placement.colSpan())
+                .max()
+                .orElse(Math.max(1, table.getColumnCount() == null ? 1 : table.getColumnCount()));
+        int[] columnWidths = resolveColumnWidths(columnCount, placements);
+        int[] rowHeights = resolveRowHeights(rows.size(), placements, columnWidths);
         return new RenderPlan(resolveTableTitle(table), columnWidths, rowHeights, placements);
     }
 
@@ -279,41 +266,182 @@ public class MesProBatchRecordRouteERecognizer implements MesProBatchRecordRoute
         return total;
     }
 
-    private List<String> buildSummaryLines(List<List<MesProBatchRecordParsedCell>> rows) {
-        List<String> lines = new ArrayList<>();
-        boolean truncated = false;
-        for (List<MesProBatchRecordParsedCell> row : rows) {
-            List<String> parts = new ArrayList<>();
+    private List<RenderedCellPlacement> buildCellPlacements(List<List<MesProBatchRecordParsedCell>> rows) {
+        int estimatedColumnCount = Math.max(1, rows.stream()
+                .filter(Objects::nonNull)
+                .mapToInt(this::resolveEstimatedColumnCount)
+                .max()
+                .orElse(1));
+        int[] occupiedColumns = new int[estimatedColumnCount];
+        List<RenderedCellPlacement> placements = new ArrayList<>();
+        for (int rowIndex = 0; rowIndex < rows.size(); rowIndex++) {
+            if (rowIndex > 0) {
+                decrementOccupiedColumns(occupiedColumns);
+            }
+            List<MesProBatchRecordParsedCell> row = rows.get(rowIndex);
+            if (row == null || row.isEmpty()) {
+                continue;
+            }
+            int columnIndex = 0;
             for (MesProBatchRecordParsedCell cell : row) {
-                String text = Objects.toString(cell.getText(), "").replaceAll("\\s+", " ").trim();
-                if (!text.isBlank()) {
-                    parts.add(text);
+                while (columnIndex < occupiedColumns.length && occupiedColumns[columnIndex] > 0) {
+                    columnIndex++;
                 }
-            }
-            if (!parts.isEmpty()) {
-                lines.add(truncateLine(String.join(" | ", parts)));
-            }
-            if (lines.size() >= MAX_RENDER_LINES) {
-                truncated = true;
-                break;
+                int rowSpan = Math.max(1, cell.getRowSpan());
+                int colSpan = Math.max(1, cell.getColSpan());
+                if (columnIndex + colSpan > occupiedColumns.length) {
+                    occupiedColumns = Arrays.copyOf(occupiedColumns, columnIndex + colSpan);
+                }
+                placements.add(new RenderedCellPlacement(cell, rowIndex, columnIndex, rowSpan, colSpan));
+                for (int spanOffset = 0; spanOffset < colSpan; spanOffset++) {
+                    occupiedColumns[columnIndex + spanOffset] = Math.max(occupiedColumns[columnIndex + spanOffset], rowSpan);
+                }
+                columnIndex += colSpan;
             }
         }
-        if (lines.isEmpty()) {
-            lines.add(resolveTableTitle(MesProBatchRecordParsedTable.builder().tableTitle("").rows(rows).build()));
-        }
-        if (truncated && !lines.isEmpty()) {
-            int lastIndex = lines.size() - 1;
-            lines.set(lastIndex, truncateLine(lines.get(lastIndex) + " ..."));
-        }
-        return lines;
+        return placements;
     }
 
-    private String truncateLine(String text) {
-        String normalized = Objects.toString(text, "").replaceAll("\\s+", " ").trim();
-        if (normalized.length() <= MAX_RENDER_CHARS_PER_LINE) {
-            return normalized;
+    private int resolveEstimatedColumnCount(List<MesProBatchRecordParsedCell> row) {
+        int count = 0;
+        for (MesProBatchRecordParsedCell cell : row) {
+            count += Math.max(1, cell.getColSpan());
         }
-        return normalized.substring(0, MAX_RENDER_CHARS_PER_LINE) + "...";
+        return Math.max(1, count);
+    }
+
+    private void decrementOccupiedColumns(int[] occupiedColumns) {
+        for (int index = 0; index < occupiedColumns.length; index++) {
+            if (occupiedColumns[index] > 0) {
+                occupiedColumns[index]--;
+            }
+        }
+    }
+
+    private int[] resolveColumnWidths(int columnCount, List<RenderedCellPlacement> placements) {
+        int[] widths = new int[Math.max(1, columnCount)];
+        for (RenderedCellPlacement placement : placements) {
+            int cellWidth = Math.max(MIN_COLUMN_WIDTH_PX, placement.sourceCell().getWidthPx());
+            int widthPerColumn = Math.max(MIN_COLUMN_WIDTH_PX,
+                    (int) Math.ceil(cellWidth / (double) Math.max(1, placement.colSpan())));
+            for (int offset = 0; offset < placement.colSpan() && placement.columnIndex() + offset < widths.length; offset++) {
+                widths[placement.columnIndex() + offset] = Math.max(widths[placement.columnIndex() + offset], widthPerColumn);
+            }
+        }
+        for (int index = 0; index < widths.length; index++) {
+            if (widths[index] <= 0) {
+                widths[index] = DEFAULT_COLUMN_WIDTH_PX;
+            }
+        }
+        return scaleDownWidths(widths);
+    }
+
+    private int[] scaleDownWidths(int[] widths) {
+        int totalWidth = Arrays.stream(widths).sum();
+        if (totalWidth <= MAX_TABLE_WIDTH_PX) {
+            return widths;
+        }
+        double scale = MAX_TABLE_WIDTH_PX / (double) totalWidth;
+        int[] scaledWidths = new int[widths.length];
+        for (int index = 0; index < widths.length; index++) {
+            scaledWidths[index] = Math.max(MIN_COLUMN_WIDTH_PX, (int) Math.floor(widths[index] * scale));
+        }
+        return scaledWidths;
+    }
+
+    private void validateRecognizedStructure(MesProBatchRecordParsedTable sourceTable,
+                                             MesProBatchRecordParsedTable recognizedTable,
+                                             int templateIndex) {
+        int sourceNonBlankRows = countNonBlankRows(sourceTable.getRows());
+        int recognizedNonBlankRows = countNonBlankRows(recognizedTable.getRows());
+        int requiredNonBlankRows = Math.max(1,
+                (int) Math.ceil(sourceNonBlankRows * MIN_NON_BLANK_ROW_COVERAGE_RATIO));
+        if (recognizedNonBlankRows < requiredNonBlankRows) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_IMAGE_OUTPUT_INVALID,
+                    "route_e_template_row_coverage_too_low_" + templateIndex
+                            + "_source_" + sourceNonBlankRows
+                            + "_actual_" + recognizedNonBlankRows);
+        }
+
+        int sourceColumnCount = resolveColumnCount(sourceTable);
+        int recognizedColumnCount = resolveColumnCount(recognizedTable);
+        int requiredColumnCount = Math.max(1,
+                (int) Math.ceil(sourceColumnCount * MIN_COLUMN_COVERAGE_RATIO));
+        if (recognizedColumnCount < requiredColumnCount) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_IMAGE_OUTPUT_INVALID,
+                    "route_e_template_column_coverage_too_low_" + templateIndex
+                            + "_source_" + sourceColumnCount
+                            + "_actual_" + recognizedColumnCount);
+        }
+    }
+
+    private int countNonBlankRows(List<List<MesProBatchRecordParsedCell>> rows) {
+        if (rows == null || rows.isEmpty()) {
+            return 0;
+        }
+        int count = 0;
+        for (List<MesProBatchRecordParsedCell> row : rows) {
+            if (row == null || row.isEmpty()) {
+                continue;
+            }
+            boolean hasVisibleText = false;
+            for (MesProBatchRecordParsedCell cell : row) {
+                if (cell != null && StrUtil.isNotBlank(cell.getText())) {
+                    hasVisibleText = true;
+                    break;
+                }
+            }
+            if (hasVisibleText) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private int resolveColumnCount(MesProBatchRecordParsedTable table) {
+        if (table == null) {
+            return 1;
+        }
+        if (table.getColumnCount() != null && table.getColumnCount() > 0) {
+            return table.getColumnCount();
+        }
+        if (table.getRows() == null || table.getRows().isEmpty()) {
+            return 1;
+        }
+        return table.getRows().stream()
+                .filter(Objects::nonNull)
+                .mapToInt(this::resolveEstimatedColumnCount)
+                .max()
+                .orElse(1);
+    }
+
+    private int[] resolveRowHeights(int rowCount, List<RenderedCellPlacement> placements, int[] columnWidths) {
+        int[] rowHeights = new int[Math.max(1, rowCount)];
+        Arrays.fill(rowHeights, DEFAULT_ROW_HEIGHT_PX);
+        BufferedImage measureImage = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB);
+        Graphics2D graphics = measureImage.createGraphics();
+        try {
+            for (RenderedCellPlacement placement : placements) {
+                MesProBatchRecordParsedCell cell = placement.sourceCell();
+                int fontSize = Math.max(10, cell.getFontSize());
+                Font font = new Font(Font.SANS_SERIF, cell.isBold() ? Font.BOLD : Font.PLAIN, fontSize);
+                graphics.setFont(font);
+                FontMetrics metrics = graphics.getFontMetrics(font);
+                int contentWidth = Math.max(24, spanSize(columnWidths, placement.columnIndex(), placement.colSpan()) - CELL_PADDING_X * 2);
+                int requiredHeight = Math.max(cell.getHeightPx(),
+                        wrapLines(cell.getText(), metrics, contentWidth).size() * metrics.getHeight() + CELL_PADDING_Y * 2);
+                int heightPerRow = Math.max(DEFAULT_ROW_HEIGHT_PX,
+                        (int) Math.ceil(requiredHeight / (double) Math.max(1, placement.rowSpan())));
+                for (int rowOffset = 0; rowOffset < placement.rowSpan()
+                        && placement.rowIndex() + rowOffset < rowHeights.length; rowOffset++) {
+                    int targetRowIndex = placement.rowIndex() + rowOffset;
+                    rowHeights[targetRowIndex] = Math.max(rowHeights[targetRowIndex], heightPerRow);
+                }
+            }
+        } finally {
+            graphics.dispose();
+        }
+        return rowHeights;
     }
 
     private List<String> wrapLines(String text, FontMetrics metrics, int maxWidth) {
@@ -415,6 +543,9 @@ public class MesProBatchRecordRouteERecognizer implements MesProBatchRecordRoute
         if (!title.isBlank()) {
             return title;
         }
+        if (table.getRows() == null) {
+            return DEFAULT_TABLE_TITLE;
+        }
         for (List<MesProBatchRecordParsedCell> row : table.getRows()) {
             for (MesProBatchRecordParsedCell cell : row) {
                 String text = Objects.toString(cell.getText(), "").trim();
@@ -424,10 +555,6 @@ public class MesProBatchRecordRouteERecognizer implements MesProBatchRecordRoute
             }
         }
         return DEFAULT_TABLE_TITLE;
-    }
-
-    private int sizeOf(List<?> items) {
-        return items == null ? 0 : items.size();
     }
 
     private record RenderPlan(String tableTitle, int[] columnWidths, int[] rowHeights,

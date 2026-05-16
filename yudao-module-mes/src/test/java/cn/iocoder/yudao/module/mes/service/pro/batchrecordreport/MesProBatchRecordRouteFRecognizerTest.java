@@ -59,4 +59,74 @@ class MesProBatchRecordRouteFRecognizerTest {
         assertEquals(PRO_BATCH_RECORD_REPORT_PARSE_FAILED.getCode(), exception.getCode());
         assertTrue(exception.getMessage().contains("route_f_excel_intermediate_empty"));
     }
+
+    @Test
+    void parseExcelIntermediate_preservesImplicitFullWidthRows() {
+        MesProBatchRecordRouteFRecognizer recognizer = new MesProBatchRecordRouteFRecognizer(new MesProBatchRecordDocParser());
+
+        MesProBatchRecordParsedTable sourceTable = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("产品信息")
+                .rowCount(2)
+                .columnCount(6)
+                .rows(List.of(
+                        List.of(cell("产品信息", 540)),
+                        List.of(
+                                cell("A", 100),
+                                cell("B", 100),
+                                cell("C", 100),
+                                cell("D", 100),
+                                cell("E", 100),
+                                cell("F", 100)
+                        )))
+                .build();
+
+        MesProBatchRecordParsedTable roundTripped = roundTrip(recognizer, sourceTable);
+
+        assertEquals(6, roundTripped.getRows().get(0).get(0).getColSpan());
+    }
+
+    @Test
+    void parseExcelIntermediate_preservesTrailingImplicitMergedSegments() {
+        MesProBatchRecordRouteFRecognizer recognizer = new MesProBatchRecordRouteFRecognizer(new MesProBatchRecordDocParser());
+
+        MesProBatchRecordParsedTable sourceTable = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(10)
+                .tableTitle("组装Ⅱ工序生产记录")
+                .rowCount(2)
+                .columnCount(6)
+                .rows(List.of(
+                        List.of(
+                                cell("组装Ⅱ生产操作及自检记录", 100),
+                                cell("物料编码\n物料名称\n批号", 500)
+                        ),
+                        List.of(
+                                cell("A", 100),
+                                cell("B", 100),
+                                cell("C", 100),
+                                cell("D", 100),
+                                cell("E", 100),
+                                cell("F", 100)
+                        )))
+                .build();
+
+        MesProBatchRecordParsedTable roundTripped = roundTrip(recognizer, sourceTable);
+
+        assertEquals(1, roundTripped.getRows().get(0).get(0).getColSpan());
+        assertEquals(5, roundTripped.getRows().get(0).get(1).getColSpan());
+    }
+
+    private MesProBatchRecordParsedTable roundTrip(MesProBatchRecordRouteFRecognizer recognizer,
+                                                   MesProBatchRecordParsedTable sourceTable) {
+        byte[] excelBytes = recognizer.buildExcelIntermediate(List.of(sourceTable));
+        return recognizer.parseExcelIntermediate(excelBytes).get(0);
+    }
+
+    private MesProBatchRecordParsedCell cell(String text, int widthPx) {
+        return MesProBatchRecordParsedCell.builder()
+                .text(text)
+                .widthPx(widthPx)
+                .heightPx(36)
+                .build();
+    }
 }

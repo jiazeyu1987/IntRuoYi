@@ -3,9 +3,12 @@ package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.apache.poi.xwpf.usermodel.XWPFTable;
+import org.apache.poi.xwpf.usermodel.XWPFTableCell;
+import org.apache.poi.xwpf.usermodel.XWPFTableRow;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
@@ -63,6 +66,33 @@ class MesProBatchRecordRouteCRecognizerTest {
         assertEquals(PRO_BATCH_RECORD_REPORT_PARSE_FAILED.getCode(), exception.getCode());
     }
 
+    @Test
+    void recognize_whenHeaderContainsChecklistSuffix_keepsHeaderVisibleAfterLayoutCalibration() throws Exception {
+        MesProBatchRecordRouteCRecognizer recognizer = new MesProBatchRecordRouteCRecognizer((originalFileName, bytes) ->
+                new MesProBatchRecordRouteCRecognizer.NormalizedDocument("docx",
+                        fifteenTemplateDocxWithCombinedChecklistHeadersAndWideGrid()));
+
+        List<MesProBatchRecordParsedTable> tables = recognizer.recognize(
+                MesProBatchRecordReportConstants.PILOT_FILE_NAME,
+                "fake-doc".getBytes(StandardCharsets.UTF_8));
+
+        MesProBatchRecordParsedTable firstOperationTable = tables.get(1);
+        MesProBatchRecordParsedTable calibrated = new MesProBatchRecordReportLayoutCalibrator().calibrate(firstOperationTable);
+        assertEquals("\u7c97\u6d17\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55", firstOperationTable.getTableTitle());
+        assertEquals("\u7c97\u6d17\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55\n\u25a1\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f \u2611\u975e\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f",
+                firstOperationTable.getRows().get(0).get(0).getText());
+        assertEquals("\u751f\u4ea7\u6279\u53f7", firstOperationTable.getRows().get(1).get(0).getText());
+        assertEquals("\u7c97\u6d17\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55\n\u25a1\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f \u2611\u975e\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f",
+                calibrated.getRows().get(2).get(0).getText());
+        assertEquals(19, calibrated.getRows().get(2).get(0).getColSpan());
+        assertEquals(6, calibrated.getRows().get(3).size());
+        assertEquals(19, calibrated.getRows().get(3).stream()
+                .mapToInt(MesProBatchRecordParsedCell::getColSpan)
+                .sum());
+        assertTrue(calibrated.getRows().get(3).get(0).getColSpan() < 6);
+        assertTrue(calibrated.getRows().get(3).get(5).getColSpan() < 8);
+    }
+
     private static byte[] fifteenTemplateDocx() {
         String[][] groupedTitles = new String[][]{
                 {"Product Information"},
@@ -100,5 +130,103 @@ class MesProBatchRecordRouteCRecognizerTest {
         } catch (Exception ex) {
             throw new IllegalStateException("Unable to build route-c docx fixture", ex);
         }
+    }
+
+    private static byte[] fifteenTemplateDocxWithCombinedChecklistHeaders() {
+        String[] titles = new String[]{
+                "\u4ea7\u54c1\u4fe1\u606f",
+                "\u7c97\u6d17\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55 \u25a1\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f \u2611\u975e\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f",
+                "\u7cbe\u6d17\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55 \u2611\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f \u25a1\u975e\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f",
+                "\u6e05\u6d17\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55 \u2611\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f \u25a1\u975e\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f",
+                "\u6e05\u6d01\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55 \u2611\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f \u25a1\u975e\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f",
+                "\u7ec4\u88c5\u2160\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55 \u25a1\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f \u2611\u975e\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f",
+                "\u5149\u56fa\u2160\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55 \u2611\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f \u25a1\u975e\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f",
+                "\u7845\u5316\u2160\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55 \u25a1\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f \u2611\u975e\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f",
+                "\u7845\u5316\u2161\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55 \u25a1\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f \u2611\u975e\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f",
+                "\u7ec4\u88c5\u2161\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55 \u25a1\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f \u2611\u975e\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f",
+                "\u68c0\u6d4b\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55 \u25a1\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f \u2611\u975e\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f",
+                "\u5149\u56fa\u2161\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55 \u2611\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f \u25a1\u975e\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f",
+                "\u5355\u5305\u88c5\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55 \u2611\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f \u25a1\u975e\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f",
+                "\u4e2d\u5305\u88c5\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55 \u25a1\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f \u2611\u975e\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f",
+                "\u5927\u5305\u88c5\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55 \u25a1\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f \u2611\u975e\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f"
+        };
+        try {
+            try (XWPFDocument document = new XWPFDocument();
+                 ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+                for (String title : titles) {
+                    XWPFTable table = document.createTable(2, 1);
+                    table.getRow(0).getCell(0).setText(title);
+                    table.getRow(1).getCell(0).setText("Batch No.");
+                    document.createParagraph();
+                }
+                document.write(outputStream);
+                return outputStream.toByteArray();
+            }
+        } catch (Exception ex) {
+            throw new IllegalStateException("Unable to build route-c checklist fixture", ex);
+        }
+    }
+
+    private static byte[] fifteenTemplateDocxWithCombinedChecklistHeadersAndWideGrid() {
+        String[] titles = new String[]{
+                "\u4ea7\u54c1\u4fe1\u606f",
+                "\u7c97\u6d17\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55 \u25a1\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f \u2611\u975e\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f",
+                "\u7cbe\u6d17\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55 \u2611\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f \u25a1\u975e\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f",
+                "\u6e05\u6d17\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55 \u2611\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f \u25a1\u975e\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f",
+                "\u6e05\u6d01\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55 \u2611\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f \u25a1\u975e\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f",
+                "\u7ec4\u88c5\u2160\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55 \u25a1\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f \u2611\u975e\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f",
+                "\u5149\u56fa\u2160\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55 \u2611\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f \u25a1\u975e\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f",
+                "\u7845\u5316\u2160\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55 \u25a1\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f \u2611\u975e\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f",
+                "\u7845\u5316\u2161\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55 \u25a1\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f \u2611\u975e\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f",
+                "\u7ec4\u88c5\u2161\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55 \u25a1\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f \u2611\u975e\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f",
+                "\u68c0\u6d4b\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55 \u25a1\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f \u2611\u975e\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f",
+                "\u5149\u56fa\u2161\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55 \u2611\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f \u25a1\u975e\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f",
+                "\u5355\u5305\u88c5\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55 \u2611\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f \u25a1\u975e\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f",
+                "\u4e2d\u5305\u88c5\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55 \u25a1\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f \u2611\u975e\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f",
+                "\u5927\u5305\u88c5\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55 \u25a1\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f \u2611\u975e\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f"
+        };
+        try {
+            try (XWPFDocument document = new XWPFDocument();
+                 ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+                document.createTable(1, 1).getRow(0).getCell(0).setText(titles[0]);
+                document.createParagraph();
+                for (int index = 1; index < titles.length; index++) {
+                    XWPFTable table = document.createTable(3, 1);
+                    setGridSpan(table.getRow(0).getCell(0), 44);
+                    table.getRow(0).getCell(0).setText(titles[index]);
+                    XWPFTableRow batchRow = table.getRow(1);
+                    populateGridRow(batchRow,
+                            new String[]{"\u751f\u4ea7\u6279\u53f7", "", "\u4ea7\u54c1\u89c4\u683c", "", "\u751f\u4ea7\u4f9d\u636e", "PP-ID-1-04"},
+                            new int[]{6, 7, 12, 8, 3, 8});
+                    XWPFTableRow headerRow = table.getRow(2);
+                    populateGridRow(headerRow,
+                            new String[]{"\u64cd\u4f5c\u65e5\u671f", "\u7269\u6599\u7f16\u7801", "\u7269\u6599\u540d\u79f0", "\u6279\u53f7", "\u6e05\u6d17\u6b21\u6570", "\u6e05\u6d17\u529f\u7387"},
+                            new int[]{3, 3, 3, 3, 3, 4});
+                    document.createParagraph();
+                }
+                document.write(outputStream);
+                return outputStream.toByteArray();
+            }
+        } catch (Exception ex) {
+            throw new IllegalStateException("Unable to build route-c wide-grid checklist fixture", ex);
+        }
+    }
+
+    private static void populateGridRow(XWPFTableRow row, String[] texts, int[] spans) {
+        for (int index = 1; index < texts.length; index++) {
+            row.addNewTableCell();
+        }
+        for (int index = 0; index < texts.length; index++) {
+            XWPFTableCell cell = row.getCell(index);
+            cell.setText(texts[index]);
+            setGridSpan(cell, spans[index]);
+        }
+    }
+
+    private static void setGridSpan(XWPFTableCell cell, int span) {
+        if (cell.getCTTc().getTcPr() == null) {
+            cell.getCTTc().addNewTcPr();
+        }
+        cell.getCTTc().getTcPr().addNewGridSpan().setVal(BigInteger.valueOf(span));
     }
 }

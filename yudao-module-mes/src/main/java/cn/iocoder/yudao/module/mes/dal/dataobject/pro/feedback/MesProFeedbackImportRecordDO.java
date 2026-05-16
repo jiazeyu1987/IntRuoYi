@@ -1,0 +1,43 @@
+package cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback;
+
+import cn.iocoder.yudao.framework.mybatis.core.dataobject.BaseDO;
+import com.baomidou.mybatisplus.annotation.KeySequence;
+import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.TableName;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.EqualsAndHashCode;
+import lombok.NoArgsConstructor;
+import lombok.ToString;
+
+/**
+ * Third-party feedback import audit record.
+ */
+@TableName("mes_pro_feedback_import_record")
+@KeySequence("mes_pro_feedback_import_record_seq")
+@Data
+@EqualsAndHashCode(callSuper = true)
+@ToString(callSuper = true)
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+public class MesProFeedbackImportRecordDO extends BaseDO {
+
+    @TableId
+    private Long id;
+
+    private String sourceFileName;
+
+    private String sourceFileSha256;
+
+    private String sheetName;
+
+    private Integer rowNo;
+
+    private Long feedbackId;
+
+    private String taskCode;
+
+    private String remark;
+}

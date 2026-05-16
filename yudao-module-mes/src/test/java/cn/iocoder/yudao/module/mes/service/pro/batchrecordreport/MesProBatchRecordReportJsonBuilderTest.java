@@ -100,4 +100,36 @@ class MesProBatchRecordReportJsonBuilderTest {
 
         assertEquals(100, root.getJSONObject("cols").getJSONObject("0").getIntValue("width"));
     }
+
+    @Test
+    void build_shouldCenterShortTextAndBlankCellsWhileLeftAligningNarrativeText() {
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("align")
+                .rowCount(1)
+                .columnCount(3)
+                .rows(List.of(List.of(
+                        MesProBatchRecordParsedCell.builder().text("标签").widthPx(80).build(),
+                        MesProBatchRecordParsedCell.builder().text("").widthPx(80).build(),
+                        MesProBatchRecordParsedCell.builder().text("备注：这里是一段较长的说明文字，用于验证叙述型内容左对齐。").widthPx(100).build()
+                )))
+                .build();
+
+        String json = builder.build(table);
+        JSONObject root = JSON.parseObject(json);
+        JSONObject row0 = root.getJSONObject("rows").getJSONObject("0").getJSONObject("cells");
+        JSONArray styles = root.getJSONArray("styles");
+
+        JSONObject shortStyle = styles.getJSONObject(row0.getJSONObject("0").getIntValue("style"));
+        JSONObject blankStyle = styles.getJSONObject(row0.getJSONObject("1").getIntValue("style"));
+        JSONObject narrativeStyle = styles.getJSONObject(row0.getJSONObject("2").getIntValue("style"));
+
+        assertEquals("center", shortStyle.getString("align"));
+        assertEquals("middle", shortStyle.getString("valign"));
+        assertEquals("center", blankStyle.getString("align"));
+        assertEquals("middle", blankStyle.getString("valign"));
+        assertEquals("left", narrativeStyle.getString("align"));
+        assertEquals("middle", narrativeStyle.getString("valign"));
+        assertEquals(" ", row0.getJSONObject("1").getString("text"));
+    }
 }

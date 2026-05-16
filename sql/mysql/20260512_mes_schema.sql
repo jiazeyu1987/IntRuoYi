@@ -176,6 +176,26 @@ CREATE TABLE IF NOT EXISTS `mes_pro_feedback` (
   KEY `idx_mes_pro_feedback_item_id` (`item_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='MesProFeedbackDO';
 
+CREATE TABLE IF NOT EXISTS `mes_pro_feedback_import_record` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `source_file_name` varchar(255) NOT NULL,
+  `source_file_sha256` char(64) NOT NULL,
+  `sheet_name` varchar(128) NOT NULL,
+  `row_no` int NOT NULL,
+  `feedback_id` bigint NOT NULL,
+  `task_code` varchar(64) NOT NULL,
+  `remark` varchar(500) DEFAULT NULL,
+  `creator` varchar(64) DEFAULT '',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updater` varchar(64) DEFAULT '',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `deleted` bit(1) NOT NULL DEFAULT b'0',
+  `tenant_id` bigint NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_mes_pro_feedback_import_record_source_row` (`source_file_sha256`, `sheet_name`, `row_no`),
+  KEY `idx_mes_pro_feedback_import_record_tenant_id` (`tenant_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='MesProFeedbackImportRecordDO';
+
 CREATE TABLE IF NOT EXISTS `mes_dv_machinery` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `code` varchar(64) DEFAULT NULL,

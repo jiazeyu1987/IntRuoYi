@@ -53,6 +53,19 @@ public interface MesProTaskMapper extends BaseMapperX<MesProTaskDO> {
                 .orderByDesc(MesProTaskDO::getId));
     }
 
+    default MesProTaskDO selectByCode(String code) {
+        return selectOne(MesProTaskDO::getCode, code);
+    }
+
+    default List<MesProTaskDO> selectListByCodes(Collection<String> codes) {
+        if (codes == null || codes.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return selectList(new LambdaQueryWrapperX<MesProTaskDO>()
+                .in(MesProTaskDO::getCode, codes)
+                .orderByDesc(MesProTaskDO::getId));
+    }
+
     default List<MesProTaskDO> selectListByWorkOrderIds(java.util.Collection<Long> workOrderIds) {
         return selectList(new LambdaQueryWrapperX<MesProTaskDO>()
                 .in(MesProTaskDO::getWorkOrderId, workOrderIds)

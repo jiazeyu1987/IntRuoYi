@@ -1,0 +1,36 @@
+from pathlib import Path
+import re
+
+
+def test_restart_script_uses_runtime_copy_for_backend_jar() -> None:
+    script_path = Path(__file__).resolve().parents[3] / "restart-ruoyi.bat"
+    text = script_path.read_text(encoding="utf-8")
+
+    assert "runtimeBackendJar" in text, "restart script should define a dedicated runtime backend jar path"
+    assert "Copy-Item -LiteralPath $backendJar -Destination $runtimeBackendJar -Force" in text, (
+        "restart script should copy the built backend jar into a runtime-specific location before launch"
+    )
+    assert 'Start-Process -FilePath \'java\'' in text
+    assert "'-jar', $runtimeBackendJar" in text, (
+        "restart script must launch Java with the copied runtime jar instead of the mutable target jar"
+    )
+
+
+def test_active_docs_do_not_recommend_running_target_backend_jar_directly() -> None:
+    docs_root = Path(__file__).resolve().parents[2] / "docs"
+    offending = []
+    needle = r"yudao-server\target\yudao-server.jar"
+    direct_launch_patterns = [
+        re.compile(r"-jar',\s*\$jar"),
+        re.compile(r"-jar',\s*\$builtJar"),
+        re.compile(r"-jar\s+.*yudao-server\\\\target\\\\yudao-server\.jar"),
+    ]
+    for path in docs_root.rglob("*.md"):
+        text = path.read_text(encoding="utf-8")
+        if needle in text and any(pattern.search(text) for pattern in direct_launch_patterns):
+            offending.append(str(path))
+
+    assert not offending, (
+        "active docs must not recommend running the mutable target backend jar directly: "
+        + ", ".join(offending)
+    )
