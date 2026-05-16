@@ -13,6 +13,8 @@ import java.util.Map;
 @Component
 public class MesProBatchRecordReportJsonBuilder {
 
+    private static final int MIN_COLUMN_WIDTH_PX = 24;
+
     public String build(MesProBatchRecordParsedTable parsedTable) {
         JSONObject root = new JSONObject(true);
         root.put("loopBlockList", new JSONArray());
@@ -83,7 +85,8 @@ public class MesProBatchRecordReportJsonBuilder {
         int dataRectWidth = 0;
         for (PlacedCell cell : placedCells) {
             cellsByRow.computeIfAbsent(cell.rowIndex(), key -> new ArrayList<>()).add(cell);
-            int perColumnWidth = Math.max(60, cell.cell().getWidthPx() / Math.max(1, cell.cell().getColSpan()));
+            int perColumnWidth = Math.max(MIN_COLUMN_WIDTH_PX,
+                    cell.cell().getWidthPx() / Math.max(1, cell.cell().getColSpan()));
             for (int offset = 0; offset < cell.cell().getColSpan(); offset++) {
                 columnWidthMap.merge(cell.columnIndex() + offset, perColumnWidth, Math::max);
             }
