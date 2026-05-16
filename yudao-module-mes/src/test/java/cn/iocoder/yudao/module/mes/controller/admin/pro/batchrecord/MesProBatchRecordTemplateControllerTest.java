@@ -93,13 +93,15 @@ class MesProBatchRecordTemplateControllerTest {
         Method parseMethod = MesProBatchRecordTemplateImportController.class.getDeclaredMethod("parse",
                 org.springframework.web.multipart.MultipartFile.class);
         assertArrayEquals(new String[]{"/parse"}, parseMethod.getAnnotation(PostMapping.class).value());
-        assertEquals("@ss.hasPermission('mes:pro-batch-record-template:create')",
+        assertEquals("@ss.hasPermission('mes:pro-batch-record-template:import')",
                 parseMethod.getAnnotation(PreAuthorize.class).value());
         assertEquals("file", parseMethod.getParameters()[0].getAnnotation(RequestParam.class).value());
 
         Method commitMethod = MesProBatchRecordTemplateImportController.class.getDeclaredMethod("commit",
                 MesProBatchRecordTemplateImportCommitReqVO.class);
         assertArrayEquals(new String[]{"/commit"}, commitMethod.getAnnotation(PostMapping.class).value());
+        assertEquals("@ss.hasPermission('mes:pro-batch-record-template:import')",
+                commitMethod.getAnnotation(PreAuthorize.class).value());
 
         Method pageMethod = MesProBatchRecordTemplateController.class.getDeclaredMethod("getTemplatePage",
                 MesProBatchRecordTemplatePageReqVO.class);

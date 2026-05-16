@@ -27,7 +27,7 @@ public class MesProBatchRecordTemplateImportController {
 
     @PostMapping("/parse")
     @Operation(summary = "解析批记录模板导入预览")
-    @PreAuthorize("@ss.hasPermission('mes:pro-batch-record-template:create')")
+    @PreAuthorize("@ss.hasPermission('mes:pro-batch-record-template:import')")
     public CommonResult<MesProBatchRecordTemplateImportParseRespVO> parse(
             @RequestParam("file") MultipartFile file) throws Exception {
         return success(importService.parseImportPreview(file.getOriginalFilename(), file.getBytes()));
@@ -35,7 +35,7 @@ public class MesProBatchRecordTemplateImportController {
 
     @PostMapping("/commit")
     @Operation(summary = "提交批记录模板导入")
-    @PreAuthorize("@ss.hasPermission('mes:pro-batch-record-template:create')")
+    @PreAuthorize("@ss.hasPermission('mes:pro-batch-record-template:import')")
     public CommonResult<MesProBatchRecordTemplateImportCommitRespVO> commit(
             @Valid @RequestBody MesProBatchRecordTemplateImportCommitReqVO reqVO) {
         return success(importService.commitImport(reqVO));
