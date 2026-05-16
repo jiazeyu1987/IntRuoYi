@@ -2,6 +2,8 @@ package cn.iocoder.yudao.module.dcc.service.file;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledPreviewWatermarkOverlayRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledPreviewWatermarkRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRespVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileAccessLogDO;
@@ -73,6 +75,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     private FileMapper fileMapper;
     @Mock
     private FileService fileService;
+    @Mock
+    private DccControlledPreviewWatermarkService watermarkService;
 
     @InjectMocks
     private DccControlledFileQueryServiceImpl queryService;
@@ -89,6 +93,23 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .type("application/pdf")
                 .build());
         when(fileService.getFileContent(1L, "dcc/published/sample.pdf")).thenReturn("pdf".getBytes());
+        when(watermarkService.build(99L, "preview", "sample.pdf"))
+                .thenReturn(DccControlledPreviewWatermarkRespVO.builder()
+                        .label("受控预览")
+                        .text("受控预览 | sample.pdf")
+                        .actorName("Quality User")
+                        .actorAccount("quality.user")
+                        .timestamp("2026-05-16 12:00:00")
+                        .purpose("preview")
+                        .overlay(DccControlledPreviewWatermarkOverlayRespVO.builder()
+                                .textColor("#6b7280")
+                                .opacity(0.18D)
+                                .rotationDeg(-24)
+                                .gapX(260)
+                                .gapY(180)
+                                .fontSize(18)
+                                .build())
+                        .build());
 
         for (String status : List.of(DccControlledFileStatusEnum.ACTIVE.getStatus(),
                 DccControlledFileStatusEnum.SUPERSEDED.getStatus())) {
@@ -104,7 +125,50 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
             assertEquals("sample.pdf", binary.fileName());
             assertEquals("application/pdf", binary.contentType());
             assertArrayEquals("pdf".getBytes(), binary.bytes());
+            assertEquals("preview", binary.watermark().getPurpose());
         }
+    }
+
+    @Test
+    void readPreviewFile_pendingRevisionRequesterReadsOriginalBinary() throws Exception {
+        when(fileMapper.selectById(601L)).thenReturn(FileDO.builder()
+                .id(601L)
+                .configId(1L)
+                .path("dcc/original/pending.pdf")
+                .name("pending.pdf")
+                .type("application/pdf")
+                .build());
+        when(fileService.getFileContent(1L, "dcc/original/pending.pdf")).thenReturn("pending".getBytes());
+        when(watermarkService.build(99L, "preview", "pending.pdf"))
+                .thenReturn(DccControlledPreviewWatermarkRespVO.builder()
+                        .label("受控预览")
+                        .text("受控预览 | pending.pdf")
+                        .actorName("Quality User")
+                        .actorAccount("quality.user")
+                        .timestamp("2026-05-16 12:10:00")
+                        .purpose("preview")
+                        .overlay(DccControlledPreviewWatermarkOverlayRespVO.builder()
+                                .textColor("#6b7280")
+                                .opacity(0.18D)
+                                .rotationDeg(-24)
+                                .gapX(260)
+                                .gapY(180)
+                                .fontSize(18)
+                                .build())
+                        .build());
+        when(controlledFileMapper.selectById(905L)).thenReturn(DccControlledFileDO.builder()
+                .id(905L)
+                .categoryId(10L)
+                .requesterId(99L)
+                .originalFileId(601L)
+                .status(DccControlledFileStatusEnum.PENDING_DOC_CONTROL_REVIEW.getStatus())
+                .build());
+
+        DccControlledFileBinary binary = queryService.readPreviewFile(99L, 905L);
+
+        assertEquals("pending.pdf", binary.fileName());
+        assertArrayEquals("pending".getBytes(), binary.bytes());
+        assertEquals("preview", binary.watermark().getPurpose());
     }
 
     @Test

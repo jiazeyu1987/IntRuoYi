@@ -1,7 +1,9 @@
 package cn.iocoder.yudao.module.dcc.controller.admin.file;
 
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledPreviewWatermarkRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileApproveTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileObsoleteReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO;
@@ -33,6 +35,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.List;
 
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
@@ -43,6 +47,8 @@ import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUti
 @RequestMapping("/dcc/controlled-files")
 @Validated
 public class DccControlledFileController {
+
+    public static final String PREVIEW_WATERMARK_HEADER = "X-DCC-Preview-Watermark";
 
     @Resource
     private DccControlledFileWorkflowService workflowService;
@@ -62,7 +68,7 @@ public class DccControlledFileController {
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:submit')")
     public CommonResult<DccControlledFileUploadRespVO> uploadPreviewFile(@Valid DccControlledFileUploadPreviewReqVO reqVO)
             throws Exception {
-        return success(uploadService.uploadPreviewFile(reqVO));
+        return success(uploadService.uploadPreviewFile(getLoginUserId(), reqVO));
     }
 
     @PostMapping("/route-preview")
@@ -137,6 +143,8 @@ public class DccControlledFileController {
                 .contentType(org.springframework.http.MediaType.parseMediaType(binary.contentType()))
                 .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
                         org.springframework.http.ContentDisposition.inline().filename(binary.fileName()).build().toString())
+                .header(org.springframework.http.HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, PREVIEW_WATERMARK_HEADER)
+                .header(PREVIEW_WATERMARK_HEADER, encodePreviewWatermark(binary.watermark()))
                 .body(binary.bytes());
     }
 
@@ -150,6 +158,11 @@ public class DccControlledFileController {
                 .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
                         org.springframework.http.ContentDisposition.attachment().filename(binary.fileName()).build().toString())
                 .body(binary.bytes());
+    }
+
+    private String encodePreviewWatermark(DccControlledPreviewWatermarkRespVO watermark) {
+        return Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(JsonUtils.toJsonString(watermark).getBytes(StandardCharsets.UTF_8));
     }
 
     @PostMapping("/{id}/obsolete")
