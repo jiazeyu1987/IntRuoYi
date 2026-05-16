@@ -25,7 +25,7 @@ Find and apply a faster `Codex CLI` recognition configuration for the exact elec
 - [x] M2: Record BDD scenarios and RED baseline for the current slow configuration.
 - [x] M3: Run comparative `Codex CLI` experiments on the exact screenshot file.
 - [x] M4: Apply the best-performing backend configuration.
-- [x] M5: Run targeted verification and create a scoped backend commit.
+- [x] M5: Run targeted verification for the scoped parser regression fix.
 
 ## Expected Verification
 
@@ -34,20 +34,24 @@ Find and apply a faster `Codex CLI` recognition configuration for the exact elec
 
 ## Current Status
 
-Completed. The exact screenshot benchmarks showed that repo-root `-C` was not a safe optimization for this parser, while adding `--ephemeral` to the existing temp-directory execution path preserved valid structured JSON and reduced elapsed time from about `313537 ms` to about `210810 ms`. The backend parser now uses the faster `--ephemeral` mode and the targeted MES regression suite passes.
+Completed for the scoped NO-GO fix. The accepted control experiment is now the temp-directory run without `-C`, with `--ephemeral`, and with minimal reasoning, which returned valid structured JSON in about `82147 ms`. The backend parser now keeps that path as the default, only appends `-C` when `codexWorkingDirectory` is explicitly configured, and restores the default timeout to `600000 ms` because the current evidence does not justify extending the fail-fast budget to `900000 ms`.
 
 ## Blocker And Impact
 
-- Blocker: none for the scoped parser/test change.
-- Impact: the backend image-recognition path keeps the same fail-fast JSON contract but avoids unnecessary session persistence overhead on the benchmark image.
+- Blocker: none for the scoped parser, test, and task-document fix.
+- Impact: the default runtime now stays on the fastest validated path, while explicit `codexWorkingDirectory` configuration still allows slower repo-context runs when a future operator wants that tradeoff deliberately.
 
 ## Final Verification Result
 
-- temp-dir baseline without repo `-C` and without `--ephemeral`
-  - Result: valid structured JSON after about `313537 ms`.
-- temp-dir run with repo-root `-C D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro`
-  - Result: no final structured message; process exited after about `178121 ms` with unexpected repo-task/tool errors in stderr, so this option was rejected.
-- temp-dir run with `--ephemeral` and no repo `-C`
-  - Result: valid structured JSON after about `210810 ms` with `confidence=0.78`.
-- `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-mes -am -Dtest=MesProBatchRecordCodexCliImageParserTest,MesProBatchRecordReportControllerTest,MesProBatchRecordReportServiceImplDbTest -Dsurefire.failIfNoSpecifiedTests=false test`
-  - Result: PASS, `Tests run: 15, Failures: 0, Errors: 0, Skipped: 0`.
+- exact screenshot run without `-C`, with `--ephemeral`, and with minimal reasoning
+  - Result: valid structured JSON after about `82147 ms`.
+- exact screenshot run with current prompt and `-C D:\ProjectPackage\Int\IntRuoyi`
+  - Result: valid structured JSON after about `293113 ms`.
+- exact screenshot run with current prompt and `-C D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro`
+  - Result: valid structured JSON after about `308173 ms`.
+- local source change applied:
+  - `MesProBatchRecordCodexCliImageParser` now defaults `codexWorkingDirectory` to blank, appends `-C <workingDir>` only when it is explicitly configured, and restores the default timeout to `600000 ms`.
+  - `MesProBatchRecordCodexCliImageParserTest` now covers blank-vs-explicit `codexWorkingDirectory` command building and locks the conservative timeout default.
+- targeted Maven verification:
+  - `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-mes -am -Dtest=MesProBatchRecordCodexCliImageParserTest -Dsurefire.failIfNoSpecifiedTests=false test`
+  - Result: PASS, `Tests run: 8, Failures: 0, Errors: 0, Skipped: 0`.
