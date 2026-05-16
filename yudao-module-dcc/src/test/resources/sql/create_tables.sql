@@ -290,6 +290,19 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_signature` (
   PRIMARY KEY (`id`)
 );
 
+CREATE TABLE IF NOT EXISTS `dcc_electronic_signature_authorization` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `user_id` BIGINT NOT NULL,
+  `electronic_signature_enabled` TINYINT NOT NULL DEFAULT 1,
+  `tenant_id` BIGINT NOT NULL DEFAULT 0,
+  `create_time` DATETIME NULL,
+  `update_time` DATETIME NULL,
+  `creator` VARCHAR(64) NULL,
+  `updater` VARCHAR(64) NULL,
+  `deleted` TINYINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`)
+);
+
 CREATE TABLE IF NOT EXISTS `dcc_controlled_file_distribution` (
   `id` BIGINT NOT NULL AUTO_INCREMENT,
   `controlled_file_id` BIGINT NOT NULL,

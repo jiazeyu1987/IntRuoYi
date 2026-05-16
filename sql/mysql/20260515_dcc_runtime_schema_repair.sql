@@ -84,6 +84,20 @@ CREATE TABLE IF NOT EXISTS `dcc_file_category_training_rule` (
   UNIQUE KEY `uk_dcc_category_training_department` (`category_id`, `department_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC file category training rule';
 
+CREATE TABLE IF NOT EXISTS `dcc_electronic_signature_authorization` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `user_id` bigint NOT NULL,
+  `electronic_signature_enabled` tinyint NOT NULL DEFAULT 1,
+  `tenant_id` bigint NOT NULL DEFAULT 0,
+  `create_time` datetime DEFAULT NULL,
+  `update_time` datetime DEFAULT NULL,
+  `creator` varchar(64) DEFAULT NULL,
+  `updater` varchar(64) DEFAULT NULL,
+  `deleted` tinyint NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_dcc_esign_authorization_user` (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC electronic signature authorization';
+
 CALL ensure_dcc_column(
   'dcc_category_approval_route_node',
   'stage_code',
