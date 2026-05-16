@@ -24,6 +24,7 @@ import cn.iocoder.yudao.module.system.dal.mysql.oauth2.OAuth2RefreshTokenMapper;
 import cn.iocoder.yudao.module.system.dal.redis.oauth2.OAuth2AccessTokenRedisDAO;
 import cn.iocoder.yudao.module.system.service.user.AdminUserService;
 import jakarta.annotation.Resource;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -42,6 +43,7 @@ import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.
  * @author 瑛泰源码
  */
 @Service
+@Slf4j
 public class OAuth2TokenServiceImpl implements OAuth2TokenService {
 
     @Resource
@@ -103,7 +105,12 @@ public class OAuth2TokenServiceImpl implements OAuth2TokenService {
     @Override
     public OAuth2AccessTokenDO getAccessToken(String accessToken) {
         // 优先从 Redis 中获取
-        OAuth2AccessTokenDO accessTokenDO = oauth2AccessTokenRedisDAO.get(accessToken);
+        OAuth2AccessTokenDO accessTokenDO = null;
+        try {
+            accessTokenDO = oauth2AccessTokenRedisDAO.get(accessToken);
+        } catch (RuntimeException ex) {
+            log.warn("[getAccessToken][Ignore runtime redis access-token lookup failure for accessToken({})]", accessToken, ex);
+        }
         if (accessTokenDO != null) {
             return accessTokenDO;
         }
