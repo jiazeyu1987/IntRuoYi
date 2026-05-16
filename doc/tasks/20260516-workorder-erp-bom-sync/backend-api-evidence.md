@@ -24,9 +24,17 @@
   - ERP BOM version: `A003.017.15.001.2001_V1.0`
   - BOM rows before sync: `0`
   - BOM rows after sync: `3`
+- Live repaired sampled-work-order success:
+  - work order: `903245`
+  - repaired local master data:
+    - ERP product `A002.09.001.000021`
+    - ERP product `A002.11.001.000012`
+    - MES item `A002.09.001.000021`
+    - MES item `A002.11.001.000012`
+  - ERP BOM version: `YXN.037.011.1002_V1.1`
+  - BOM rows before sync: `0`
+  - BOM rows after sync: `27`
 
 ## Remaining Blocker
 
-- The sampled live work order still cannot finish ERP BOM sync until local MES items exist for:
-  - `A002.09.001.000021`
-  - `A002.11.001.000012`
+- No backend code blocker remains in the verified path. Future live sync failures should now be limited to real主数据缺失或真实 ERP 数据异常。
