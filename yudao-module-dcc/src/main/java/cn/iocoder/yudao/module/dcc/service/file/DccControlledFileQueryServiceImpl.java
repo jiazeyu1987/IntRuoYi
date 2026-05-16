@@ -75,6 +75,8 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     private FileMapper fileMapper;
     @Resource
     private FileService fileService;
+    @Resource
+    private DccControlledPreviewWatermarkService watermarkService;
 
     @Override
     public PageResult<DccControlledFileRespVO> getControlledFilePage(Long userId, DccControlledFilePageReqVO reqVO) {
@@ -128,15 +130,22 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
             recordAccess(file.getId(), userId, accessType, false, "ACCESS_DENIED");
             throw exception(CONTROLLED_FILE_ACCESS_DENIED);
         }
-        FileDO publishedFile = fileMapper.selectById(file.getPublishedFileId());
-        if (publishedFile == null) {
+        Long binaryFileId = resolveBinaryFileId(file, accessType);
+        FileDO binaryFile = binaryFileId != null ? fileMapper.selectById(binaryFileId) : null;
+        if (binaryFile == null) {
             recordAccess(file.getId(), userId, accessType, false, "PUBLISHED_FILE_MISSING");
             throw exception(CONTROLLED_FILE_ACCESS_DENIED);
         }
         try {
-            byte[] content = fileService.getFileContent(publishedFile.getConfigId(), publishedFile.getPath());
+            byte[] content = fileService.getFileContent(binaryFile.getConfigId(), binaryFile.getPath());
             recordAccess(file.getId(), userId, accessType, true, "OK");
-            return new DccControlledFileBinary(publishedFile.getName(), publishedFile.getType(), content);
+            return new DccControlledFileBinary(
+                    binaryFile.getName(),
+                    binaryFile.getType(),
+                    content,
+                    accessType == DccAccessTypeEnum.PREVIEW
+                            ? watermarkService.build(userId, "preview", binaryFile.getName())
+                            : null);
         } catch (Exception ex) {
             recordAccess(file.getId(), userId, accessType, false, StrUtil.blankToDefault(ex.getMessage(), "READ_FAILED"));
             throw exception(CONTROLLED_FILE_ACCESS_DENIED);
@@ -164,18 +173,44 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     }
 
     private boolean canReadBinary(Long userId, DccControlledFileDO file, DccAccessTypeEnum accessType) {
-        if (file.getPublishedFileId() == null) {
+        if (accessType == DccAccessTypeEnum.PREVIEW) {
+            if ((DccControlledFileStatusEnum.ACTIVE.getStatus().equals(file.getStatus())
+                    || DccControlledFileStatusEnum.SUPERSEDED.getStatus().equals(file.getStatus()))
+                    && file.getPublishedFileId() != null) {
+                return permissionSupport.hasCategoryPermission(file.getCategoryId(), userId,
+                        DccFileCategoryPermissionActionEnum.VIEW);
+            }
+            if (isPendingPreviewStatus(file.getStatus()) && file.getOriginalFileId() != null) {
+                if (userId != null && userId.equals(file.getRequesterId())) {
+                    return true;
+                }
+                return permissionSupport.hasCategoryPermission(file.getCategoryId(), userId,
+                        DccFileCategoryPermissionActionEnum.VIEW)
+                        || permissionSupport.hasCategoryPermission(file.getCategoryId(), userId,
+                        DccFileCategoryPermissionActionEnum.REVIEW)
+                        || permissionSupport.hasCategoryPermission(file.getCategoryId(), userId,
+                        DccFileCategoryPermissionActionEnum.APPROVE);
+            }
             return false;
         }
-        if (accessType == DccAccessTypeEnum.PREVIEW) {
-            return (DccControlledFileStatusEnum.ACTIVE.getStatus().equals(file.getStatus())
-                    || DccControlledFileStatusEnum.SUPERSEDED.getStatus().equals(file.getStatus()))
-                    && permissionSupport.hasCategoryPermission(file.getCategoryId(), userId,
-                    DccFileCategoryPermissionActionEnum.VIEW);
-        }
-        return DccControlledFileStatusEnum.ACTIVE.getStatus().equals(file.getStatus())
+        return file.getPublishedFileId() != null
+                && DccControlledFileStatusEnum.ACTIVE.getStatus().equals(file.getStatus())
                 && permissionSupport.hasCategoryPermission(file.getCategoryId(), userId,
                 DccFileCategoryPermissionActionEnum.DOWNLOAD);
+    }
+
+    private Long resolveBinaryFileId(DccControlledFileDO file, DccAccessTypeEnum accessType) {
+        if (accessType == DccAccessTypeEnum.PREVIEW && isPendingPreviewStatus(file.getStatus())) {
+            return file.getOriginalFileId();
+        }
+        return file.getPublishedFileId();
+    }
+
+    private boolean isPendingPreviewStatus(String status) {
+        return DccControlledFileStatusEnum.PENDING_DOC_CONTROL_REVIEW.getStatus().equals(status)
+                || DccControlledFileStatusEnum.PENDING_MATRIX_REVIEW.getStatus().equals(status)
+                || DccControlledFileStatusEnum.PENDING_MATRIX_APPROVAL.getStatus().equals(status)
+                || DccControlledFileStatusEnum.PENDING_DOC_CONTROL_APPROVAL.getStatus().equals(status);
     }
 
     private boolean canSeeObsolete(Long userId, DccControlledFileDO file) {

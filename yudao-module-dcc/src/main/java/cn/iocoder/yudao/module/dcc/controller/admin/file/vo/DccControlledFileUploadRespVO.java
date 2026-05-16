@@ -9,4 +9,5 @@ public class DccControlledFileUploadRespVO {
     private String fileName;
     private String contentType;
     private Long fileSize;
+    private DccControlledPreviewWatermarkRespVO watermark;
 }

@@ -25,9 +25,11 @@ public class DccControlledFileUploadServiceImpl implements DccControlledFileUplo
     private FileService fileService;
     @Resource
     private FileMapper fileMapper;
+    @Resource
+    private DccControlledPreviewWatermarkService watermarkService;
 
     @Override
-    public DccControlledFileUploadRespVO uploadPreviewFile(DccControlledFileUploadPreviewReqVO reqVO) throws Exception {
+    public DccControlledFileUploadRespVO uploadPreviewFile(Long userId, DccControlledFileUploadPreviewReqVO reqVO) throws Exception {
         MultipartFile file = validatePreviewFile(reqVO);
         byte[] content = IoUtil.readBytes(file.getInputStream());
         String url = fileService.createFile(content, file.getOriginalFilename(), ORIGINAL_DIRECTORY, file.getContentType());
@@ -40,6 +42,7 @@ public class DccControlledFileUploadServiceImpl implements DccControlledFileUplo
         respVO.setFileName(storedFile.getName());
         respVO.setContentType(file.getContentType());
         respVO.setFileSize(file.getSize());
+        respVO.setWatermark(watermarkService.build(userId, "preview", storedFile.getName()));
         return respVO;
     }
 
