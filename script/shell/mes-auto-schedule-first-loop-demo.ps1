@@ -5,11 +5,13 @@ param(
     [string]$DbName = 'ruoyi-vue-pro',
     [string]$DbUser = 'root',
     [string]$DbPassword = '123456',
-    [string]$BaseUrl = 'http://127.0.0.1:48080/admin-api',
+    [string]$DbHost = '127.0.0.1',
+    [int]$DbPort = 23306,
+    [string]$BaseUrl = 'http://127.0.0.1:48081/admin-api',
     [int]$TenantId = 1,
     [string]$AdminUsername = 'admin',
     [string]$AdminPassword = 'admin123',
-    [string]$PreviewStartTime = '2026-05-13 10:00:00'
+    [string]$PreviewStartTime = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -18,6 +20,7 @@ $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $schemaScript = Join-Path $repoRoot 'sql\mysql\mes-auto-schedule-first-loop.sql'
 $cleanScript = Join-Path $repoRoot 'sql\mysql\mes-auto-schedule-first-loop-demo-clean.sql'
 $seedScript = Join-Path $repoRoot 'sql\mysql\mes-auto-schedule-first-loop-demo-data.sql'
+$script:UseDockerMySql = $false
 
 function Assert-Exists {
     param(
@@ -42,6 +45,120 @@ function Assert-DockerContainer {
     }
 }
 
+function Test-TcpPortOpen {
+    param(
+        [string]$HostName,
+        [int]$Port
+    )
+
+    try {
+        $client = [System.Net.Sockets.TcpClient]::new()
+        $iar = $client.BeginConnect($HostName, $Port, $null, $null)
+        if (-not $iar.AsyncWaitHandle.WaitOne(2000, $false)) {
+            $client.Close()
+            return $false
+        }
+        $client.EndConnect($iar)
+        $client.Close()
+        return $true
+    } catch {
+        return $false
+    }
+}
+
+function Initialize-DatabaseAccess {
+    $dockerAvailable = $false
+    if (Get-Command docker -ErrorAction SilentlyContinue) {
+        try {
+            docker ps --format "{{.Names}}" *> $null
+            if ($LASTEXITCODE -eq 0) {
+                $dockerAvailable = $true
+            }
+        } catch {
+            $dockerAvailable = $false
+        }
+    }
+
+    if ($dockerAvailable) {
+        try {
+            Assert-DockerContainer $DbContainer
+            $script:UseDockerMySql = $true
+            return
+        } catch {
+            $script:UseDockerMySql = $false
+        }
+    }
+
+    if (-not (Test-TcpPortOpen -HostName $DbHost -Port $DbPort)) {
+        throw "Neither Docker container [$DbContainer] nor TCP MySQL endpoint [${DbHost}:$DbPort] is available."
+    }
+}
+
+function Invoke-MySqlViaPython {
+    param(
+        [string]$ScriptPath,
+        [string]$Query
+    )
+
+    if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
+        throw 'python is required for direct TCP MySQL access'
+    }
+
+    $env:CODEX_DB_HOST = $DbHost
+    $env:CODEX_DB_PORT = [string]$DbPort
+    $env:CODEX_DB_NAME = $DbName
+    $env:CODEX_DB_USER = $DbUser
+    $env:CODEX_DB_PASSWORD = $DbPassword
+    $env:CODEX_DB_SCRIPT_PATH = $ScriptPath
+    $env:CODEX_DB_QUERY = $Query
+
+    $pythonScript = @'
+import os
+import pathlib
+import sys
+
+import pymysql
+
+
+def split_sql(text: str) -> list[str]:
+    return [statement.strip() for statement in text.split(";") if statement.strip()]
+
+
+conn = pymysql.connect(
+    host=os.environ["CODEX_DB_HOST"],
+    port=int(os.environ["CODEX_DB_PORT"]),
+    user=os.environ["CODEX_DB_USER"],
+    password=os.environ["CODEX_DB_PASSWORD"],
+    database=os.environ["CODEX_DB_NAME"],
+    charset="utf8mb4",
+    autocommit=True,
+)
+try:
+    with conn.cursor() as cur:
+        script_path = os.environ.get("CODEX_DB_SCRIPT_PATH", "")
+        query = os.environ.get("CODEX_DB_QUERY", "")
+        if script_path:
+            text = pathlib.Path(script_path).read_text(encoding="utf-8")
+            for statement in split_sql(text):
+                cur.execute(statement)
+        elif query:
+            cur.execute(query)
+            rows = cur.fetchall()
+            for row in rows:
+                print("\t".join("" if value is None else str(value) for value in row))
+        else:
+            raise RuntimeError("no_sql_input")
+finally:
+    conn.close()
+'@
+
+    $output = $pythonScript | python -
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Direct TCP MySQL execution failed'
+    }
+    return $output
+}
+
 function Invoke-MySqlScriptFile {
     param(
         [string]$ScriptPath,
@@ -49,6 +166,9 @@ function Invoke-MySqlScriptFile {
     )
 
     Assert-Exists $ScriptPath 'SQL script'
+    if (-not $script:UseDockerMySql) {
+        return Invoke-MySqlViaPython -ScriptPath $ScriptPath
+    }
     $arguments = @('exec', '-i')
     if ($DbPassword) {
         $arguments += @('-e', "MYSQL_PWD=$DbPassword")
@@ -68,6 +188,10 @@ function Invoke-MySqlScriptFile {
 
 function Invoke-MySqlQuery {
     param([string]$Query)
+
+    if (-not $script:UseDockerMySql) {
+        return Invoke-MySqlViaPython -Query $Query
+    }
 
     $arguments = @('exec', '-i')
     if ($DbPassword) {
@@ -106,6 +230,29 @@ function Show-VerifySummary {
     } else {
         Write-Host 'Formal tasks: <none>'
     }
+}
+
+function Resolve-PreviewStartTime {
+    if (-not [string]::IsNullOrWhiteSpace($PreviewStartTime)) {
+        return $PreviewStartTime
+    }
+
+    $simDate = (Invoke-MySqlQuery @"
+SELECT COALESCE(
+    (
+        SELECT DATE_FORMAT(simulation_date, '%Y-%m-%d')
+        FROM mes_pro_schedule_calendar_simulation
+        WHERE deleted = b'0' AND tenant_id = $TenantId
+        ORDER BY id DESC
+        LIMIT 1
+    ),
+    DATE_FORMAT(CURDATE(), '%Y-%m-%d')
+);
+"@).Trim()
+    if (-not $simDate) {
+        throw 'Unable to resolve simulation date for preview start time.'
+    }
+    return "$simDate 08:00:00"
 }
 
 function Invoke-ApiJson {
@@ -150,9 +297,10 @@ function Invoke-AutoScheduleApiFlow {
         'tenant-id' = "$TenantId"
         'Authorization' = "Bearer $token"
     }
+    $resolvedPreviewStartTime = Resolve-PreviewStartTime
     $payload = @{
         workOrderIds = @(900080)
-        startTime = $PreviewStartTime
+        startTime = $resolvedPreviewStartTime
         capacityMode = 'PLANNED'
         preserveManualLockedTasks = $true
     }
@@ -174,7 +322,7 @@ function Invoke-AutoScheduleApiFlow {
 
     $applyPayload = @{
         workOrderIds = @(900080)
-        startTime = $PreviewStartTime
+        startTime = $resolvedPreviewStartTime
         capacityMode = 'PLANNED'
         preserveManualLockedTasks = $true
         calendarContextToken = $calendarContextToken
@@ -194,7 +342,7 @@ function Invoke-AutoScheduleApiFlow {
 Assert-Exists $schemaScript 'Schema SQL'
 Assert-Exists $cleanScript 'Demo cleanup SQL'
 Assert-Exists $seedScript 'Demo seed SQL'
-Assert-DockerContainer $DbContainer
+Initialize-DatabaseAccess
 
 switch ($Action) {
     'ApplySchema' {

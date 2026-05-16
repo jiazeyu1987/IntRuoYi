@@ -35,6 +35,26 @@ DELETE FROM mes_md_auto_code_record WHERE rule_id = 900070;
 DELETE FROM mes_md_auto_code_part WHERE id IN (900071, 900072) OR rule_id = 900070;
 DELETE FROM mes_md_auto_code_rule WHERE id = 900070;
 
+SET @sim_date = (
+    SELECT COALESCE(
+        (
+            SELECT DATE_FORMAT(simulation_date, '%Y-%m-%d')
+            FROM mes_pro_schedule_calendar_simulation
+            WHERE deleted = b'0' AND tenant_id = 1
+            ORDER BY id DESC
+            LIMIT 1
+        ),
+        DATE_FORMAT(CURDATE(), '%Y-%m-%d')
+    )
+);
+SET @sim_date_start = CONCAT(@sim_date, ' 08:00:00');
+SET @sim_date_zero = CONCAT(@sim_date, ' 00:00:00');
+SET @date_shift_override_json = IF(
+    WEEKDAY(STR_TO_DATE(@sim_date, '%Y-%m-%d')) >= 5,
+    CAST(JSON_OBJECT(@sim_date, 'DAY') AS CHAR),
+    '{}'
+);
+
 INSERT INTO mes_md_unit_measure
     (id, code, name, primary_flag, change_rate, status, creator, updater, tenant_id)
 VALUES
@@ -74,7 +94,7 @@ VALUES
 INSERT INTO mes_cal_plan
     (id, code, name, calendar_type, start_date, end_date, shift_type, shift_method, shift_count, status, creator, updater, tenant_id)
 VALUES
-    (900030, 'AUTO-PLAN-01', 'AutoSchedulePlan', 1, '2026-01-01 00:00:00', '2027-12-31 00:00:00', 1, 1, 1, 0, 'codex', 'codex', 1);
+    (900030, 'AUTO-PLAN-01', 'AutoSchedulePlan', 1, @sim_date_zero, '2027-12-31 00:00:00', 1, 1, 1, 0, 'codex', 'codex', 1);
 
 INSERT INTO mes_cal_plan_shift
     (id, plan_id, sort, name, start_time, end_time, creator, updater, tenant_id)
@@ -94,7 +114,19 @@ VALUES
 INSERT INTO mes_pro_capacity_plan
     (id, line_id, calendar_date, shift_id, capacity_minutes, enabled, creator, updater, tenant_id)
 VALUES
-    (900060, 900040, '2026-05-13 00:00:00', 900031, 720, b'1', 'codex', 'codex', 1);
+    (900060, 900040, @sim_date_zero, 900031, 720, b'1', 'codex', 'codex', 1);
+
+INSERT INTO mes_pro_schedule_calendar_rule
+    (tenant_id, skip_statutory_holidays, weekend_rest_mode, date_shift_mode_by_date_json, temporary_freeze_enabled, remark, creator, updater)
+VALUES
+    (1, b'0', 'DOUBLE', @date_shift_override_json, b'0', 'AUTO-DEMO', 'codex', 'codex')
+ON DUPLICATE KEY UPDATE
+    skip_statutory_holidays = VALUES(skip_statutory_holidays),
+    weekend_rest_mode = VALUES(weekend_rest_mode),
+    date_shift_mode_by_date_json = VALUES(date_shift_mode_by_date_json),
+    temporary_freeze_enabled = VALUES(temporary_freeze_enabled),
+    updater = 'codex',
+    update_time = CURRENT_TIMESTAMP;
 
 INSERT INTO mes_md_auto_code_rule
     (id, code, name, description, max_length, padded, padded_char, padded_method, status, creator, updater, tenant_id)
@@ -110,7 +142,7 @@ VALUES
 INSERT INTO mes_pro_work_order
     (id, code, name, type, order_source_type, product_id, quantity, quantity_produced, quantity_changed, quantity_scheduled, batch_code, request_date, parent_id, status, creator, updater, tenant_id)
 VALUES
-    (900080, 'AUTO-WO-001', 'AutoScheduleWorkOrder', 1, 1, 900100, 1.00, 0.00, 0.00, 0.00, 'AUTO-BATCH-001', '2026-05-13 08:00:00', 0, 1, 'codex', 'codex', 1);
+    (900080, 'AUTO-WO-001', 'AutoScheduleWorkOrder', 1, 1, 900100, 1.00, 0.00, 0.00, 0.00, 'AUTO-BATCH-001', @sim_date_start, 0, 1, 'codex', 'codex', 1);
 
 INSERT INTO mes_pro_work_order_bom
     (id, work_order_id, item_id, quantity, creator, updater, tenant_id)
