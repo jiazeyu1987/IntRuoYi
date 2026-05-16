@@ -41,7 +41,7 @@ class MesProBatchRecordJimuReportGatewayImplTest {
     }
 
     @Test
-    void saveOrUpdateReport_persistsTemplateZeroForNewReport() {
+    void saveOrUpdateReport_persistsTemplateZeroAndSubmitFormForNewReport() {
         JimuReportDao jimuReportDao = mock(JimuReportDao.class);
         MesProBatchRecordReportJsonBuilder reportJsonBuilder = mock(MesProBatchRecordReportJsonBuilder.class);
         MesProBatchRecordReportLayoutCalibrator reportLayoutCalibrator =
@@ -53,25 +53,27 @@ class MesProBatchRecordJimuReportGatewayImplTest {
         ReflectionTestUtils.setField(gateway, "reportLayoutCalibrator", reportLayoutCalibrator);
         ReflectionTestUtils.setField(gateway, "reportStyleEnhancer", reportStyleEnhancer);
         when(reportLayoutCalibrator.calibrate(any())).thenAnswer(invocation -> invocation.getArgument(0));
-        when(reportJsonBuilder.build(any())).thenReturn("{\"rows\":[]}");
+        when(reportJsonBuilder.build(any(), anyString())).thenReturn("{\"rows\":[]}");
         when(reportStyleEnhancer.enhance(anyString(), any())).thenReturn("{\"styled\":true}");
         TenantContextHolder.setTenantId(1L);
+
         gateway.saveOrUpdateReport(MesProBatchRecordJimuReportSaveReq.builder()
                 .categoryId("category-ebrr")
                 .reportCode("EBR_IMG_HASH_T01")
                 .reportName("Image report")
-                .parsedTable(TestBatchRecordFixtures.parsedTable(1, "Image report"))
+                .parsedTable(parsedTable(1, "Image report"))
                 .build());
 
         ArgumentCaptor<JimuReport> reportCaptor = ArgumentCaptor.forClass(JimuReport.class);
         verify(jimuReportDao).insert(reportCaptor.capture());
         JimuReport persisted = reportCaptor.getValue();
         assertEquals(Integer.valueOf(0), persisted.getTemplate());
+        assertEquals(Integer.valueOf(1), persisted.getSubmitForm());
         assertEquals("1", persisted.getTenantId());
     }
 
     @Test
-    void saveOrUpdateReport_normalizesTemplateZeroForExistingReport() {
+    void saveOrUpdateReport_normalizesTemplateZeroAndSubmitFormForExistingReport() {
         JimuReportDao jimuReportDao = mock(JimuReportDao.class);
         MesProBatchRecordReportJsonBuilder reportJsonBuilder = mock(MesProBatchRecordReportJsonBuilder.class);
         MesProBatchRecordReportLayoutCalibrator reportLayoutCalibrator =
@@ -83,7 +85,7 @@ class MesProBatchRecordJimuReportGatewayImplTest {
         ReflectionTestUtils.setField(gateway, "reportLayoutCalibrator", reportLayoutCalibrator);
         ReflectionTestUtils.setField(gateway, "reportStyleEnhancer", reportStyleEnhancer);
         when(reportLayoutCalibrator.calibrate(any())).thenAnswer(invocation -> invocation.getArgument(0));
-        when(reportJsonBuilder.build(any())).thenReturn("{\"rows\":[]}");
+        when(reportJsonBuilder.build(any(), anyString())).thenReturn("{\"rows\":[]}");
         when(reportStyleEnhancer.enhance(anyString(), any())).thenReturn("{\"styled\":true}");
         JimuReport existing = new JimuReport();
         existing.setId("report-123");
@@ -91,19 +93,33 @@ class MesProBatchRecordJimuReportGatewayImplTest {
         existing.setUpdateCount(null);
         when(jimuReportDao.get("report-123")).thenReturn(existing);
         TenantContextHolder.setTenantId(1L);
+
         gateway.saveOrUpdateReport(MesProBatchRecordJimuReportSaveReq.builder()
                 .existingReportId("report-123")
                 .categoryId("category-ebrr")
                 .reportCode("EBR_IMG_HASH_T01")
                 .reportName("Image report")
-                .parsedTable(TestBatchRecordFixtures.parsedTable(1, "Image report"))
+                .parsedTable(parsedTable(1, "Image report"))
                 .build());
 
         ArgumentCaptor<JimuReport> reportCaptor = ArgumentCaptor.forClass(JimuReport.class);
         verify(jimuReportDao).update(reportCaptor.capture());
         JimuReport persisted = reportCaptor.getValue();
         assertEquals(Integer.valueOf(0), persisted.getTemplate());
+        assertEquals(Integer.valueOf(1), persisted.getSubmitForm());
         assertEquals(Integer.valueOf(1), persisted.getUpdateCount());
         assertEquals("1", persisted.getTenantId());
+    }
+
+    private static MesProBatchRecordParsedTable parsedTable(int index, String title) {
+        return MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(index)
+                .tableTitle(title)
+                .rowCount(1)
+                .columnCount(1)
+                .rows(java.util.List.of(java.util.List.of(MesProBatchRecordParsedCell.builder()
+                        .text(title)
+                        .build())))
+                .build();
     }
 }

@@ -66,7 +66,7 @@ public class MesProBatchRecordJimuReportGatewayImpl implements MesProBatchRecord
     @Override
     public MesProBatchRecordGeneratedReport saveOrUpdateReport(MesProBatchRecordJimuReportSaveReq saveReq) {
         MesProBatchRecordParsedTable calibratedTable = reportLayoutCalibrator.calibrate(saveReq.parsedTable());
-        String jsonStr = reportStyleEnhancer.enhance(reportJsonBuilder.build(calibratedTable), calibratedTable);
+        String jsonStr = reportStyleEnhancer.enhance(reportJsonBuilder.build(calibratedTable, saveReq.reportCode()), calibratedTable);
         Date now = new Date();
         if (StrUtil.isBlank(saveReq.existingReportId())) {
             JimuReport report = new JimuReport();
@@ -84,7 +84,7 @@ public class MesProBatchRecordJimuReportGatewayImpl implements MesProBatchRecord
             report.setViewCount(0L);
             report.setTenantId(resolveTenantId());
             report.setUpdateCount(0);
-            report.setSubmitForm(0);
+            report.setSubmitForm(1);
             report.setIsMultiSheet(0);
             jimuReportDao.insert(report);
             return new MesProBatchRecordGeneratedReport(report.getId(), report.getCode(), report.getName());
@@ -100,6 +100,7 @@ public class MesProBatchRecordJimuReportGatewayImpl implements MesProBatchRecord
         report.setType(saveReq.categoryId());
         report.setJsonStr(jsonStr);
         report.setTemplate(0);
+        report.setSubmitForm(1);
         report.setUpdateBy(resolveActor());
         report.setUpdateTime(now);
         report.setTenantId(resolveTenantId());

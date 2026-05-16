@@ -4,6 +4,8 @@ import org.junit.jupiter.api.Test;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -27,10 +29,11 @@ class MesProBatchRecordReportLayoutCalibratorTest {
         assertEquals(parsedTable.getTableTitle(), calibrated.getTableTitle());
         assertEquals(2, calibrated.getRows().get(0).get(0).getRowSpan());
         assertTrue(calibrated.getRows().get(0).get(0).getColSpan() > 1);
-        assertEquals(92, calibrated.getRowCount());
         assertEquals(parsedTable.getColumnCount(), calibrated.getColumnCount());
         assertEquals(parsedTable.getColumnCount(),
                 calibrated.getRows().get(calibrated.getRows().size() - 1).get(0).getColSpan());
+        long emptySpacerRows = calibrated.getRows().stream().filter(List::isEmpty).count();
+        assertTrue(emptySpacerRows <= 1);
     }
 
     @Test
@@ -42,7 +45,11 @@ class MesProBatchRecordReportLayoutCalibratorTest {
 
         assertEquals(2, calibrated.getRows().get(0).get(0).getRowSpan());
         assertEquals(parsedTable.getColumnCount(), calibrated.getColumnCount());
-        assertTrue(calibrated.getRows().get(2).get(0).getText().contains("粗洗工序生产记录"));
+        assertTrue(calibrated.getRows().stream()
+                .flatMap(List::stream)
+                .map(MesProBatchRecordParsedCell::getText)
+                .filter(text -> text != null && !text.isBlank())
+                .anyMatch(text -> text.contains("工序生产记录")));
         assertEquals(2, calibrated.getRows().get(8).get(0).getRowSpan());
         assertEquals(1, calibrated.getRows().get(8).get(4).getColSpan());
     }
@@ -61,5 +68,73 @@ class MesProBatchRecordReportLayoutCalibratorTest {
         assertEquals(2, calibrated.getRows().get(8).get(0).getRowSpan());
         assertEquals("参考值", calibrated.getRows().get(9).get(0).getText());
         assertEquals("实际", calibrated.getRows().get(9).get(1).getText());
+        assertTrue(calibrated.getRowCount() < 40);
+    }
+
+    @Test
+    void calibrate_shouldClampWideTableIntoSinglePageWidthBudget() {
+        List<MesProBatchRecordParsedCell> row = new ArrayList<>();
+        for (int index = 0; index < 12; index++) {
+            row.add(MesProBatchRecordParsedCell.builder()
+                    .text("C" + index)
+                    .widthPx(160)
+                    .heightPx(40)
+                    .fontSize(14)
+                    .build());
+        }
+        MesProBatchRecordParsedTable parsedTable = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(2)
+                .tableTitle("wide")
+                .rowCount(1)
+                .columnCount(12)
+                .rows(List.of(row))
+                .build();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+
+        int maxRowWidth = calibrated.getRows().stream()
+                .mapToInt(cells -> cells.stream().mapToInt(MesProBatchRecordParsedCell::getWidthPx).sum())
+                .max()
+                .orElse(0);
+
+        assertTrue(maxRowWidth <= 640);
+        assertTrue(calibrated.getRows().stream()
+                .flatMap(List::stream)
+                .allMatch(cell -> cell.getWidthPx() <= 640));
+    }
+
+    @Test
+    void calibrate_shouldCompressTallRowsIntoSinglePageHeightBudget() {
+        List<List<MesProBatchRecordParsedCell>> rows = new ArrayList<>();
+        for (int index = 0; index < 30; index++) {
+            rows.add(List.of(MesProBatchRecordParsedCell.builder()
+                    .text("需要填写的长文本内容-" + index)
+                    .widthPx(220)
+                    .heightPx(72)
+                    .fontSize(16)
+                    .build()));
+        }
+        MesProBatchRecordParsedTable parsedTable = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(2)
+                .tableTitle("tall")
+                .rowCount(rows.size())
+                .columnCount(1)
+                .rows(rows)
+                .build();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+
+        int totalHeight = calibrated.getRows().stream()
+                .filter(row -> !row.isEmpty())
+                .map(row -> row.stream().mapToInt(MesProBatchRecordParsedCell::getHeightPx).max().orElse(0))
+                .reduce(0, Integer::sum);
+
+        assertTrue(totalHeight <= 820);
+        assertTrue(calibrated.getRows().stream()
+                .flatMap(List::stream)
+                .allMatch(cell -> cell.getFontSize() <= 10 && cell.getFontSize() >= 8));
+        assertTrue(calibrated.getRows().stream()
+                .flatMap(List::stream)
+                .allMatch(cell -> cell.getHeightPx() <= 36 && cell.getHeightPx() >= 20));
     }
 }

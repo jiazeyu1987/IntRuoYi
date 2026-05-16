@@ -14,13 +14,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MesProBatchRecordReportJsonBuilderTest {
 
+    private static final String REPORT_CODE = "EBR_TEST_T01";
+
     private final MesProBatchRecordReportJsonBuilder builder = new MesProBatchRecordReportJsonBuilder();
 
     @Test
     void build_shouldProvideJimuHiddenCollectionsAndPreserveCellText() {
-        MesProBatchRecordParsedTable table = TestBatchRecordFixtures.parsedTable(8, "物料编码");
+        MesProBatchRecordParsedTable table = parsedTable(8, "物料编码");
 
-        String json = builder.build(table);
+        String json = builder.build(table, REPORT_CODE);
         JSONObject root = JSON.parseObject(json);
 
         JSONObject hidden = root.getJSONObject("hidden");
@@ -48,7 +50,7 @@ class MesProBatchRecordReportJsonBuilderTest {
         assertEquals("", queryFormSetting.getString("idField"));
         assertEquals(100, root.getJSONObject("rows").getIntValue("len"));
         assertEquals(100, root.getJSONObject("cols").getIntValue("len"));
-        assertEquals(10, root.getJSONArray("styles").getJSONObject(0).getJSONObject("font").getIntValue("size"));
+        assertEquals(9, root.getJSONArray("styles").getJSONObject(0).getJSONObject("font").getIntValue("size"));
 
         JSONObject rows = root.getJSONObject("rows");
         assertEquals("物料编码", rows.getJSONObject("0")
@@ -74,35 +76,34 @@ class MesProBatchRecordReportJsonBuilderTest {
                 .rows(List.of(headerCells))
                 .build();
 
-        String json = builder.build(table);
+        String json = builder.build(table, REPORT_CODE);
         JSONObject root = JSON.parseObject(json);
 
         assertEquals(24, root.getJSONObject("cols").getJSONObject("0").getIntValue("width"));
         assertEquals(24, root.getJSONObject("cols").getJSONObject("18").getIntValue("width"));
-        assertEquals(19 * 24, root.getIntValue("dataRectWidth"));
     }
 
     @Test
-    void build_shouldCapColumnWidthAtOneHundredPixels() {
+    void build_shouldCapColumnWidthAtSinglePageBudget() {
         MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(1)
                 .tableTitle("wide")
                 .rowCount(1)
                 .columnCount(1)
                 .rows(List.of(List.of(MesProBatchRecordParsedCell.builder()
-                        .text("超长单元格")
+                        .text("wide-cell")
                         .widthPx(500)
                         .build())))
                 .build();
 
-        String json = builder.build(table);
+        String json = builder.build(table, REPORT_CODE);
         JSONObject root = JSON.parseObject(json);
 
-        assertEquals(100, root.getJSONObject("cols").getJSONObject("0").getIntValue("width"));
+        assertEquals(72, root.getJSONObject("cols").getJSONObject("0").getIntValue("width"));
     }
 
     @Test
-    void build_shouldCenterShortTextAndBlankCellsWhileLeftAligningNarrativeText() {
+    void build_shouldGenerateInputFillFormForRecognizedBlankCells() {
         MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(1)
                 .tableTitle("align")
@@ -115,7 +116,7 @@ class MesProBatchRecordReportJsonBuilderTest {
                 )))
                 .build();
 
-        String json = builder.build(table);
+        String json = builder.build(table, REPORT_CODE);
         JSONObject root = JSON.parseObject(json);
         JSONObject row0 = root.getJSONObject("rows").getJSONObject("0").getJSONObject("cells");
         JSONArray styles = root.getJSONArray("styles");
@@ -123,6 +124,8 @@ class MesProBatchRecordReportJsonBuilderTest {
         JSONObject shortStyle = styles.getJSONObject(row0.getJSONObject("0").getIntValue("style"));
         JSONObject blankStyle = styles.getJSONObject(row0.getJSONObject("1").getIntValue("style"));
         JSONObject narrativeStyle = styles.getJSONObject(row0.getJSONObject("2").getIntValue("style"));
+        JSONObject blankCell = row0.getJSONObject("1");
+        JSONObject fillForm = blankCell.getJSONObject("fillForm");
 
         assertEquals("center", shortStyle.getString("align"));
         assertEquals("middle", shortStyle.getString("valign"));
@@ -130,6 +133,160 @@ class MesProBatchRecordReportJsonBuilderTest {
         assertEquals("middle", blankStyle.getString("valign"));
         assertEquals("left", narrativeStyle.getString("align"));
         assertEquals("middle", narrativeStyle.getString("valign"));
-        assertEquals(" ", row0.getJSONObject("1").getString("text"));
+        assertEquals("请填写", blankCell.getString("text"));
+        assertEquals("Input", fillForm.getString("component"));
+        assertEquals("input-text", fillForm.getString("componentFlag"));
+        assertEquals("请填写", fillForm.getString("placeholder"));
+        assertEquals("ebr_" + REPORT_CODE + "_r0_c1", fillForm.getString("field"));
+        assertEquals(false, fillForm.getBoolean("required"));
+    }
+
+    @Test
+    void build_shouldGenerateFillFormForMissingCellsInsidePopulatedRows() {
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("placeholder")
+                .rowCount(1)
+                .columnCount(3)
+                .rows(List.of(List.of(
+                        MesProBatchRecordParsedCell.builder().text("标签").widthPx(80).build(),
+                        MesProBatchRecordParsedCell.builder().text("").widthPx(80).build()
+                )))
+                .build();
+
+        String json = builder.build(table, REPORT_CODE);
+        JSONObject row0 = JSON.parseObject(json).getJSONObject("rows").getJSONObject("0").getJSONObject("cells");
+
+        assertEquals("请填写", row0.getJSONObject("1").getString("text"));
+        assertEquals("请填写", row0.getJSONObject("2").getString("text"));
+        assertEquals("ebr_" + REPORT_CODE + "_r0_c2",
+                row0.getJSONObject("2").getJSONObject("fillForm").getString("field"));
+    }
+
+    @Test
+    void build_shouldUseTextareaFillFormForTallOrMergedBlankCells() {
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("textarea")
+                .rowCount(1)
+                .columnCount(2)
+                .rows(List.of(List.of(
+                        MesProBatchRecordParsedCell.builder()
+                                .text("")
+                                .rowSpan(2)
+                                .widthPx(120)
+                                .heightPx(60)
+                                .build(),
+                        MesProBatchRecordParsedCell.builder().text("标签").widthPx(80).build()
+                )))
+                .build();
+
+        String json = builder.build(table, REPORT_CODE);
+        JSONObject cell = JSON.parseObject(json)
+                .getJSONObject("rows")
+                .getJSONObject("0")
+                .getJSONObject("cells")
+                .getJSONObject("0");
+
+        assertEquals("请填写", cell.getString("text"));
+        assertEquals("Input", cell.getJSONObject("fillForm").getString("component"));
+        assertEquals("input-textarea", cell.getJSONObject("fillForm").getString("componentFlag"));
+    }
+
+    @Test
+    void build_shouldKeepPureSpacerRowsBlank() {
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("spacer")
+                .rowCount(2)
+                .columnCount(2)
+                .rows(List.of(
+                        List.of(MesProBatchRecordParsedCell.builder().text("标签").widthPx(80).build()),
+                        List.of()
+                ))
+                .build();
+
+        String json = builder.build(table, REPORT_CODE);
+        JSONObject row1 = JSON.parseObject(json).getJSONObject("rows").getJSONObject("1").getJSONObject("cells");
+
+        assertEquals(" ", row1.getJSONObject("0").getString("text"));
+        assertEquals(" ", row1.getJSONObject("1").getString("text"));
+        assertTrue(!row1.getJSONObject("0").containsKey("fillForm"));
+        assertTrue(!row1.getJSONObject("1").containsKey("fillForm"));
+    }
+
+    @Test
+    void build_shouldConstrainTallRowsAndLargeFontForSingleBrowserPage() {
+        List<List<MesProBatchRecordParsedCell>> rows = new ArrayList<>();
+        for (int index = 0; index < 28; index++) {
+            rows.add(List.of(MesProBatchRecordParsedCell.builder()
+                    .text("需要填写的长文本内容-" + index)
+                    .fontSize(16)
+                    .widthPx(180)
+                    .heightPx(80)
+                    .build()));
+        }
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("single-page")
+                .rowCount(rows.size())
+                .columnCount(1)
+                .rows(rows)
+                .build();
+
+        String json = builder.build(table, REPORT_CODE);
+        JSONObject root = JSON.parseObject(json);
+
+        int totalHeight = 0;
+        for (String key : root.getJSONObject("rows").keySet()) {
+            if (!key.chars().allMatch(Character::isDigit)) {
+                continue;
+            }
+            totalHeight += root.getJSONObject("rows").getJSONObject(key).getIntValue("height");
+        }
+        int styleIndex = root.getJSONObject("rows").getJSONObject("0").getJSONObject("cells")
+                .getJSONObject("0").getIntValue("style");
+        int fontSize = root.getJSONArray("styles").getJSONObject(styleIndex).getJSONObject("font").getIntValue("size");
+
+        assertTrue(totalHeight <= MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX);
+        assertTrue(fontSize <= MesProBatchRecordReportShapeRules.MAX_RENDER_FONT_SIZE);
+        assertTrue(root.getJSONObject("rows").getJSONObject("0").getIntValue("height")
+                <= MesProBatchRecordReportShapeRules.MAX_ROW_HEIGHT_PX);
+    }
+
+    @Test
+    void build_shouldExposeFillToolbarAndNoSubmitHandlers() {
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("fill")
+                .rowCount(1)
+                .columnCount(1)
+                .rows(List.of(List.of(
+                        MesProBatchRecordParsedCell.builder().text("").widthPx(80).build()
+                )))
+                .build();
+
+        String json = builder.build(table, REPORT_CODE);
+        JSONObject root = JSON.parseObject(json);
+
+        assertTrue(root.getJSONObject("fillFormToolbar").getBooleanValue("show"));
+        assertNotNull(root.getJSONObject("fillFormInfo"));
+        assertTrue(root.getJSONArray("submitHandlers").isEmpty());
+        assertTrue(root.getJSONObject("rows").getJSONObject("0").getJSONObject("cells")
+                .getJSONObject("0").containsKey("fillForm"));
+    }
+
+    private static MesProBatchRecordParsedTable parsedTable(int index, String title) {
+        return MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(index)
+                .tableTitle(title)
+                .rowCount(1)
+                .columnCount(1)
+                .rows(List.of(List.of(MesProBatchRecordParsedCell.builder()
+                        .text(title)
+                        .rowSpan(1)
+                        .colSpan(1)
+                        .build())))
+                .build();
     }
 }

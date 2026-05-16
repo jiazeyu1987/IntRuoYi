@@ -36,4 +36,13 @@ public class MesProBatchRecordParsedCell {
 
     @Builder.Default
     private int heightPx = 36;
+
+    @Builder.Default
+    private boolean fillable = false;
+
+    @Builder.Default
+    private String placeholder = "请填写";
+
+    @Builder.Default
+    private String inputType = "Input";
 }

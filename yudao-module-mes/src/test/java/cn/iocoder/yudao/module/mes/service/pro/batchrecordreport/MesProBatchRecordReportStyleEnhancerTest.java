@@ -33,7 +33,7 @@ class MesProBatchRecordReportStyleEnhancerTest {
                 .rowCount(2)
                 .build();
 
-        JSONObject before = JSON.parseObject(builder.build(table));
+        JSONObject before = JSON.parseObject(builder.build(table, "EBR_STYLE_T01"));
         int sectionStyleBefore = before.getJSONObject("rows").getJSONObject("0").getJSONObject("cells").getJSONObject("0").getIntValue("style");
         int headerStyleBefore = before.getJSONObject("rows").getJSONObject("1").getJSONObject("cells").getJSONObject("0").getIntValue("style");
 

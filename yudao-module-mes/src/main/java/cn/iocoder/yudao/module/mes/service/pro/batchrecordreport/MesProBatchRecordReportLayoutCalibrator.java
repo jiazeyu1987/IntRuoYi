@@ -15,32 +15,31 @@ public class MesProBatchRecordReportLayoutCalibrator {
     private static final String DOCUMENT_VERSION = "A/1";
     private static final String DOCUMENT_SUMMARY_TITLE = "生产记录汇总表";
     private static final String DOCUMENT_EFFECTIVE_DATE = "生效日期：2026年02月02日";
-    private static final int FOOTER_TARGET_ROW_INDEX = 92;
-    private static final int TARGET_RENDER_WIDTH = 720;
-    private static final int MIN_RENDER_CELL_WIDTH = 24;
-    private static final int MIN_HEADER_CELL_WIDTH = 40;
-    private static final String PROCESS_TEMPLATE_KEYWORD = "工序生产记录";
+    private static final int FOOTER_SPACER_ROW_COUNT = 0;
     private static final int PROCESS_TEMPLATE_TOTAL_COL_SPAN = 20;
-    private static final int PROCESS_BODY_FONT_SIZE = 10;
-    private static final int PROCESS_HEADER_FONT_SIZE = 11;
+    private static final int PROCESS_BODY_FONT_SIZE = 9;
+    private static final int PROCESS_HEADER_FONT_SIZE = 10;
+    private static final String PROCESS_TEMPLATE_KEYWORD = "工序生产记录";
 
     public MesProBatchRecordParsedTable calibrate(MesProBatchRecordParsedTable parsedTable) {
-        int columnCount = parsedTable.getColumnCount();
-        int sourceWidth = resolveTableWidth(parsedTable.getRows());
-        int renderWidth = resolveRenderWidth(sourceWidth);
+        int columnCount = Math.max(parsedTable.getColumnCount(), 1);
+        int sourceWidth = resolveTableWidth(parsedTable.getRows(), columnCount);
+        int renderWidth = resolveRenderWidth(sourceWidth, columnCount);
         List<List<MesProBatchRecordParsedCell>> normalizedRows = normalizeImplicitMergedRows(
                 parsedTable.getRows(), columnCount, sourceWidth, renderWidth);
 
         List<List<MesProBatchRecordParsedCell>> rows = new ArrayList<>();
         rows.addAll(buildDocumentHeaderRows(columnCount, renderWidth));
         if (parsedTable.getSourceTableIndex() != null && parsedTable.getSourceTableIndex() == 1) {
-            rows.add(buildFullWidthRow(DOCUMENT_SUMMARY_TITLE, columnCount, renderWidth, true, 18, 40));
+            rows.add(buildFullWidthRow(DOCUMENT_SUMMARY_TITLE, columnCount, renderWidth, true, 10, 32));
         }
         rows.addAll(normalizedRows);
-        while (rows.size() < FOOTER_TARGET_ROW_INDEX - 1) {
+        for (int index = 0; index < FOOTER_SPACER_ROW_COUNT; index++) {
             rows.add(List.of());
         }
-        rows.add(buildFullWidthRow(DOCUMENT_EFFECTIVE_DATE, columnCount, renderWidth, false, 11, 28, "left"));
+        rows.add(buildFullWidthRow(DOCUMENT_EFFECTIVE_DATE, columnCount, renderWidth, false, 8, 20, "left"));
+
+        applySinglePageCompression(rows);
 
         return MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(parsedTable.getSourceTableIndex())
@@ -64,13 +63,13 @@ public class MesProBatchRecordReportLayoutCalibrator {
 
         List<List<MesProBatchRecordParsedCell>> rows = new ArrayList<>();
         rows.add(List.of(
-                buildCell(DOCUMENT_TITLE, 2, leftColSpan, true, 14, "center", tableWidth, columnCount, 30),
-                buildCell(DOCUMENT_RECORD_LABEL, 1, middleColSpan, true, 12, "center", tableWidth, columnCount, 30),
-                buildCell(DOCUMENT_RECORD_CODE, 1, rightColSpan, true, 12, "center", tableWidth, columnCount, 30)
+                buildCell(DOCUMENT_TITLE, 2, leftColSpan, true, 10, "center", tableWidth, columnCount, 30),
+                buildCell(DOCUMENT_RECORD_LABEL, 1, middleColSpan, true, 9, "center", tableWidth, columnCount, 26),
+                buildCell(DOCUMENT_RECORD_CODE, 1, rightColSpan, true, 9, "center", tableWidth, columnCount, 26)
         ));
         rows.add(List.of(
-                buildCell(DOCUMENT_VERSION_LABEL, 1, middleColSpan, true, 12, "center", tableWidth, columnCount, 30),
-                buildCell(DOCUMENT_VERSION, 1, rightColSpan, true, 12, "center", tableWidth, columnCount, 30)
+                buildCell(DOCUMENT_VERSION_LABEL, 1, middleColSpan, true, 9, "center", tableWidth, columnCount, 26),
+                buildCell(DOCUMENT_VERSION, 1, rightColSpan, true, 9, "center", tableWidth, columnCount, 26)
         ));
         return rows;
     }
@@ -106,7 +105,7 @@ public class MesProBatchRecordReportLayoutCalibrator {
                     clonedCell.setWidthPx(renderWidth);
                     clonedCell.setHorizontalAlign("center");
                     clonedCell.setBold(true);
-                    clonedCell.setFontSize(Math.max(clonedCell.getFontSize(), 12));
+                    clonedCell.setFontSize(10);
                 }
                 clonedRow.add(clonedCell);
             }
@@ -130,21 +129,21 @@ public class MesProBatchRecordReportLayoutCalibrator {
             titleCell.setWidthPx(renderWidth);
             titleCell.setHorizontalAlign("center");
             titleCell.setBold(true);
-            titleCell.setFontSize(14);
-            titleCell.setHeightPx(32);
+            titleCell.setFontSize(10);
+            titleCell.setHeightPx(30);
             return List.of(titleCell);
         }
         if (rowIndex == 1 && originalRow.size() == 6) {
             return tuneProcessRow(cloneRowWithDistributedSpans(originalRow, scale, renderWidth, columnCount,
-                    new int[]{3, 3, 3, 3, 3, 4}, null), PROCESS_BODY_FONT_SIZE, 28, false);
+                    new int[]{3, 3, 3, 3, 3, 4}, null), PROCESS_BODY_FONT_SIZE, 26, false);
         }
         if (rowIndex == 2 && originalRow.size() == 5) {
             return tuneProcessRow(cloneRowWithDistributedSpans(originalRow, scale, renderWidth, columnCount,
-                    new int[]{2, 9, 3, 3, 2}, null), PROCESS_HEADER_FONT_SIZE, 32, true);
+                    new int[]{2, 9, 3, 3, 2}, null), PROCESS_HEADER_FONT_SIZE, 28, true);
         }
         if (rowIndex == 3 && originalRow.size() == 4) {
             return tuneProcessRow(cloneRowWithDistributedSpans(originalRow, scale, renderWidth, columnCount,
-                    new int[]{10, 3, 3, 3}, null), PROCESS_BODY_FONT_SIZE, 32, false);
+                    new int[]{10, 3, 3, 3}, null), PROCESS_BODY_FONT_SIZE, 28, false);
         }
         if (rowIndex == 4 && textOf(originalRow.get(0)).startsWith("备注")) {
             MesProBatchRecordParsedCell noteCell = cloneCell(originalRow.get(0), scale);
@@ -152,36 +151,36 @@ public class MesProBatchRecordReportLayoutCalibrator {
             noteCell.setWidthPx(renderWidth);
             noteCell.setHorizontalAlign("left");
             noteCell.setFontSize(PROCESS_BODY_FONT_SIZE);
-            noteCell.setHeightPx(28);
+            noteCell.setHeightPx(24);
             return List.of(noteCell);
         }
         if (rowIndex == 5 && originalRow.size() == 5) {
             return tuneProcessRow(cloneRowWithDistributedSpans(originalRow, scale, renderWidth, PROCESS_TEMPLATE_TOTAL_COL_SPAN,
-                    new int[]{5, 5, 5, 3, 2}, null), PROCESS_HEADER_FONT_SIZE, 30, true);
+                    new int[]{5, 5, 5, 3, 2}, null), PROCESS_HEADER_FONT_SIZE, 28, true);
         }
         if (rowIndex == 6 && originalRow.size() == 14 && textOf(originalRow.get(0)).contains("操作")) {
             return tuneProcessRow(cloneRowWithDistributedSpans(originalRow, scale, renderWidth, PROCESS_TEMPLATE_TOTAL_COL_SPAN,
                     new int[]{3, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3},
-                    new int[]{2, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2}), PROCESS_BODY_FONT_SIZE, 28, true);
+                    new int[]{2, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2}), PROCESS_BODY_FONT_SIZE, 26, true);
         }
         if (rowIndex == 7 && originalRow.size() == 10 && textOf(originalRow.get(0)).contains("参考值")) {
             return tuneProcessRow(cloneRowWithDistributedSpans(originalRow, scale, renderWidth, PROCESS_TEMPLATE_TOTAL_COL_SPAN,
-                    new int[]{1, 1, 1, 1, 2, 2, 2, 2, 2, 6}, null), PROCESS_BODY_FONT_SIZE, 26, false);
+                    new int[]{1, 1, 1, 1, 2, 2, 2, 2, 2, 6}, null), PROCESS_BODY_FONT_SIZE, 24, false);
         }
         return null;
     }
 
     private List<MesProBatchRecordParsedCell> cloneRowWithDistributedSpans(List<MesProBatchRecordParsedCell> originalRow,
-                                                                            float scale,
-                                                                            int renderWidth,
-                                                                            int totalColSpan,
-                                                                            int[] colSpans,
-                                                                            int[] rowSpans) {
+                                                                           float scale,
+                                                                           int renderWidth,
+                                                                           int totalColSpan,
+                                                                           int[] colSpans,
+                                                                           int[] rowSpans) {
         List<MesProBatchRecordParsedCell> row = new ArrayList<>();
         for (int index = 0; index < originalRow.size(); index++) {
             MesProBatchRecordParsedCell cloned = cloneCell(originalRow.get(index), scale);
             cloned.setColSpan(colSpans[index]);
-            cloned.setWidthPx(Math.max(MIN_RENDER_CELL_WIDTH,
+            cloned.setWidthPx(Math.max(MesProBatchRecordReportShapeRules.MIN_COLUMN_WIDTH_PX,
                     Math.round(renderWidth * (colSpans[index] / (float) totalColSpan))));
             if (rowSpans != null) {
                 cloned.setRowSpan(rowSpans[index]);
@@ -196,7 +195,7 @@ public class MesProBatchRecordReportLayoutCalibrator {
                                                              int heightPx,
                                                              boolean bold) {
         for (MesProBatchRecordParsedCell cell : row) {
-            cell.setFontSize(Math.min(cell.getFontSize(), fontSize));
+            cell.setFontSize(fontSize);
             cell.setHeightPx(heightPx);
             if (bold) {
                 cell.setBold(true);
@@ -213,17 +212,20 @@ public class MesProBatchRecordReportLayoutCalibrator {
                 && cell.getWidthPx() >= Math.round(tableWidth * 0.85f);
     }
 
-    private int resolveTableWidth(List<List<MesProBatchRecordParsedCell>> rows) {
-        int width = 0;
+    private int resolveTableWidth(List<List<MesProBatchRecordParsedCell>> rows, int columnCount) {
+        int width = columnCount * MesProBatchRecordReportShapeRules.MIN_COLUMN_WIDTH_PX;
         for (List<MesProBatchRecordParsedCell> row : rows) {
             int rowWidth = row.stream().mapToInt(MesProBatchRecordParsedCell::getWidthPx).sum();
             width = Math.max(width, rowWidth);
         }
-        return Math.max(width, 720);
+        return Math.max(width, MesProBatchRecordReportShapeRules.TARGET_RENDER_WIDTH_PX);
     }
 
-    private int resolveRenderWidth(int sourceWidth) {
-        return Math.min(sourceWidth, TARGET_RENDER_WIDTH);
+    private int resolveRenderWidth(int sourceWidth, int columnCount) {
+        int minRequiredWidth = columnCount * MesProBatchRecordReportShapeRules.MIN_COLUMN_WIDTH_PX;
+        int candidate = Math.min(sourceWidth, MesProBatchRecordReportShapeRules.TARGET_RENDER_WIDTH_PX);
+        return Math.min(MesProBatchRecordReportShapeRules.TARGET_RENDER_WIDTH_PX,
+                Math.max(minRequiredWidth, candidate));
     }
 
     private List<MesProBatchRecordParsedCell> buildFullWidthRow(String text, int columnCount, int tableWidth,
@@ -239,32 +241,134 @@ public class MesProBatchRecordReportLayoutCalibrator {
 
     private MesProBatchRecordParsedCell buildCell(String text, int rowSpan, int colSpan, boolean bold, int fontSize,
                                                   String horizontalAlign, int tableWidth, int totalColSpan, int heightPx) {
+        int width = Math.round(tableWidth * (colSpan / (float) Math.max(totalColSpan, 1)));
         return MesProBatchRecordParsedCell.builder()
                 .text(text)
                 .rowSpan(rowSpan)
                 .colSpan(colSpan)
                 .bold(bold)
-                .fontSize(fontSize)
+                .fontSize(MesProBatchRecordReportShapeRules.clampFontSize(fontSize, bold))
                 .horizontalAlign(horizontalAlign)
                 .verticalAlign("middle")
-                .widthPx(Math.max(MIN_HEADER_CELL_WIDTH,
-                        Math.round(tableWidth * (colSpan / (float) Math.max(totalColSpan, 1)))))
-                .heightPx(heightPx)
+                .widthPx(resolveSpanWidth(width, colSpan))
+                .heightPx(MesProBatchRecordReportShapeRules.clampRowHeight(heightPx))
+                .fillable(false)
                 .build();
     }
 
     private MesProBatchRecordParsedCell cloneCell(MesProBatchRecordParsedCell source, float scale) {
+        String text = source.getText();
+        boolean fillable = MesProBatchRecordReportShapeRules.isFillable(source);
+        String placeholder = MesProBatchRecordReportShapeRules.resolvePlaceholder(source);
+        String inputType = MesProBatchRecordReportShapeRules.resolveInputType(source);
         return MesProBatchRecordParsedCell.builder()
-                .text(source.getText())
+                .text(text)
                 .rowSpan(source.getRowSpan())
                 .colSpan(source.getColSpan())
                 .bold(source.isBold())
-                .fontSize(source.getFontSize())
+                .fontSize(MesProBatchRecordReportShapeRules.clampFontSize(source.getFontSize(), source.isBold()))
                 .horizontalAlign(source.getHorizontalAlign())
                 .verticalAlign(source.getVerticalAlign())
-                .widthPx(Math.max(MIN_RENDER_CELL_WIDTH, Math.round(source.getWidthPx() * scale)))
-                .heightPx(source.getHeightPx())
+                .widthPx(resolveSpanWidth(Math.round(source.getWidthPx() * scale), Math.max(source.getColSpan(), 1)))
+                .heightPx(MesProBatchRecordReportShapeRules.clampRowHeight(source.getHeightPx()))
+                .fillable(fillable)
+                .placeholder(placeholder)
+                .inputType(inputType)
                 .build();
+    }
+
+    private void applySinglePageCompression(List<List<MesProBatchRecordParsedCell>> rows) {
+        normalizeCellWidths(rows);
+        List<Integer> rowHeights = resolveRowHeights(rows);
+        while (sumHeights(rowHeights) > MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX
+                && shrinkFonts(rows)) {
+            rowHeights = resolveRowHeights(rows);
+        }
+        if (sumHeights(rowHeights) > MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX) {
+            rowHeights = shrinkRowHeights(rowHeights);
+        }
+        for (int rowIndex = 0; rowIndex < rows.size(); rowIndex++) {
+            int height = rowHeights.get(rowIndex);
+            for (MesProBatchRecordParsedCell cell : rows.get(rowIndex)) {
+                cell.setHeightPx(height);
+            }
+        }
+    }
+
+    private void normalizeCellWidths(List<List<MesProBatchRecordParsedCell>> rows) {
+        for (List<MesProBatchRecordParsedCell> row : rows) {
+            for (MesProBatchRecordParsedCell cell : row) {
+                cell.setWidthPx(resolveSpanWidth(cell.getWidthPx(), Math.max(cell.getColSpan(), 1)));
+            }
+        }
+    }
+
+    private List<Integer> resolveRowHeights(List<List<MesProBatchRecordParsedCell>> rows) {
+        List<Integer> rowHeights = new ArrayList<>(rows.size());
+        for (List<MesProBatchRecordParsedCell> row : rows) {
+            if (row.isEmpty()) {
+                rowHeights.add(MesProBatchRecordReportShapeRules.MIN_ROW_HEIGHT_PX);
+                continue;
+            }
+            int rowHeight = MesProBatchRecordReportShapeRules.DEFAULT_ROW_HEIGHT;
+            for (MesProBatchRecordParsedCell cell : row) {
+                int fontSize = MesProBatchRecordReportShapeRules.clampFontSize(cell.getFontSize(), cell.isBold());
+                String visibleText = cell.isFillable()
+                        ? MesProBatchRecordReportShapeRules.resolvePlaceholder(cell)
+                        : MesProBatchRecordReportShapeRules.normalizeRecognizedText(cell.getText());
+                int estimatedHeight = MesProBatchRecordReportShapeRules.estimateRowHeight(
+                        visibleText, Math.max(cell.getWidthPx(), MesProBatchRecordReportShapeRules.MIN_COLUMN_WIDTH_PX), fontSize);
+                rowHeight = Math.max(rowHeight, Math.max(cell.getHeightPx(), estimatedHeight));
+            }
+            rowHeights.add(MesProBatchRecordReportShapeRules.clampRowHeight(rowHeight));
+        }
+        return rowHeights;
+    }
+
+    private boolean shrinkFonts(List<List<MesProBatchRecordParsedCell>> rows) {
+        boolean changed = false;
+        for (List<MesProBatchRecordParsedCell> row : rows) {
+            for (MesProBatchRecordParsedCell cell : row) {
+                int current = MesProBatchRecordReportShapeRules.clampFontSize(cell.getFontSize(), cell.isBold());
+                int next = MesProBatchRecordReportShapeRules.shrinkFontSize(current, cell.isBold());
+                if (next < current) {
+                    cell.setFontSize(next);
+                    changed = true;
+                }
+            }
+        }
+        return changed;
+    }
+
+    private List<Integer> shrinkRowHeights(List<Integer> rowHeights) {
+        List<Integer> heights = new ArrayList<>(rowHeights);
+        int totalHeight = sumHeights(heights);
+        while (totalHeight > MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX) {
+            boolean changed = false;
+            for (int index = 0; index < heights.size() && totalHeight > MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX; index++) {
+                int current = heights.get(index);
+                if (current > MesProBatchRecordReportShapeRules.MIN_ROW_HEIGHT_PX) {
+                    heights.set(index, current - 1);
+                    totalHeight--;
+                    changed = true;
+                }
+            }
+            if (!changed) {
+                break;
+            }
+        }
+        return heights;
+    }
+
+    private int sumHeights(List<Integer> rowHeights) {
+        return rowHeights.stream().reduce(0, Integer::sum);
+    }
+
+    private int resolveSpanWidth(int widthPx, int colSpan) {
+        int safeSpan = Math.max(colSpan, 1);
+        int perColumnWidth = MesProBatchRecordReportShapeRules.clampColumnWidth(
+                Math.max(1, Math.round(widthPx / (float) safeSpan)));
+        return perColumnWidth * safeSpan;
     }
 
     private String textOf(MesProBatchRecordParsedCell cell) {
