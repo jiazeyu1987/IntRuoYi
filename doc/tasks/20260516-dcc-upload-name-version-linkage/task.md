@@ -29,7 +29,7 @@
   option API.
 - [x] M3: Implement the minimal backend query endpoint and mapping.
 - [x] M4: Run targeted backend verification and update evidence.
-- [ ] M5: Commit only backend files produced by this task if verification fully
+- [x] M5: Commit only backend files produced by this task if verification fully
   passes.
 
 ## Expected Verification
@@ -40,17 +40,13 @@
 
 ## Current Status
 
-Completed for implementation and verification. The backend upload-name option
-endpoint, targeted tests, runtime packaging, and live backend consumer proof
-are complete. The remaining open point is commit isolation because the DCC
-service worktree still contains adjacent dirty files from test-suite cleanup
-and other paused DCC slices.
+Completed and committed. The backend upload-name option endpoint, targeted
+tests, runtime packaging, and live backend consumer proof are complete, and the
+verified DCC backend changes have been committed in the service repository.
 
 ## Blocker And Impact
 
-- No functional blocker remains for this feature slice.
-- Impact: commit is still pending because the surrounding DCC worktree is mixed
-  and should not be committed blindly.
+- No remaining blocker for this feature slice.
 
 ## Final Verification Result
 

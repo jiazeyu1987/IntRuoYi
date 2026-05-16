@@ -50,7 +50,7 @@ tests.
 2. [x] M2: Record BDD plus RED evidence for the current targeted Maven blockers.
 3. [x] M3: Apply minimal compile/test cleanup for training/signature/distribution drift.
 4. [x] M4: Re-run targeted Maven verification until it is either green or blocked only by separate missing-feature tests.
-5. [ ] M5: Update final evidence and commit only task-scoped files if verification fully passes.
+5. [x] M5: Update final evidence and commit only task-scoped files if verification fully passes.
 
 ## Expected Verification
 
@@ -59,16 +59,14 @@ tests.
 
 ## Current Status
 
-Completed for verification. After minimal cleanup plus resuming the
+Completed and committed. After minimal cleanup plus resuming the
 upload-name/version-linkage feature slice, the targeted DCC backend regression
-set now runs green. The remaining open point is commit isolation because the
-service worktree still contains adjacent dirty files from paused DCC slices.
+set runs green and the verified DCC changes have been committed in the service
+repository.
 
 ## Blocker And Impact
 
-- No code or regression blocker remains for the targeted Maven scope.
-- Impact: commit is still pending because the surrounding DCC worktree remains
-  mixed with adjacent paused slices.
+- No remaining blocker for the targeted Maven scope.
 
 ## Final Verification Result
 
