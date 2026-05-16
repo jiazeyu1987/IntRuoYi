@@ -103,6 +103,33 @@ class MesProBatchRecordReportJsonBuilderTest {
     }
 
     @Test
+    void build_shouldRespectFixedColumnWidthsFromCalibratedTemplate() {
+        List<Integer> columnWidths = List.of(34, 62, 72, 45, 65, 40, 40, 45, 45, 42,
+                42, 42, 42, 45, 45, 65, 65, 65, 65, 65);
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(2)
+                .tableTitle("rough")
+                .rowCount(1)
+                .columnCount(columnWidths.size())
+                .columnWidths(columnWidths)
+                .rows(List.of(List.of(MesProBatchRecordParsedCell.builder()
+                        .text("粗洗工序生产记录")
+                        .colSpan(columnWidths.size())
+                        .widthPx(columnWidths.stream().reduce(0, Integer::sum))
+                        .build())))
+                .build();
+
+        String json = builder.build(table, REPORT_CODE);
+        JSONObject root = JSON.parseObject(json);
+
+        assertEquals(columnWidths.stream().reduce(0, Integer::sum), root.getIntValue("dataRectWidth"));
+        assertEquals(columnWidths.stream().reduce(0, Integer::sum), root.getJSONObject("area").getIntValue("width"));
+        assertEquals(34, root.getJSONObject("cols").getJSONObject("0").getIntValue("width"));
+        assertEquals(72, root.getJSONObject("cols").getJSONObject("2").getIntValue("width"));
+        assertEquals(65, root.getJSONObject("cols").getJSONObject("19").getIntValue("width"));
+    }
+
+    @Test
     void build_shouldGenerateInputFillFormForRecognizedBlankCells() {
         MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(1)

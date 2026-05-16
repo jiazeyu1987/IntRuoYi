@@ -20,8 +20,17 @@ public class MesProBatchRecordReportLayoutCalibrator {
     private static final int PROCESS_BODY_FONT_SIZE = 9;
     private static final int PROCESS_HEADER_FONT_SIZE = 10;
     private static final String PROCESS_TEMPLATE_KEYWORD = "工序生产记录";
+    private static final String ROUGH_WASH_TEMPLATE_KEYWORD = "粗洗工序生产记录";
+    private static final List<Integer> ROUGH_WASH_COLUMN_WIDTHS = List.of(
+            34, 62, 72, 45, 65, 40, 40, 45, 45, 42,
+            42, 42, 42, 45, 45, 65, 65, 65, 65, 65);
+    private static final int ROUGH_WASH_COLUMN_COUNT = 20;
 
     public MesProBatchRecordParsedTable calibrate(MesProBatchRecordParsedTable parsedTable) {
+        if (isRoughWashTemplate(parsedTable)) {
+            return calibrateRoughWashFixedLayout(parsedTable);
+        }
+
         int columnCount = Math.max(parsedTable.getColumnCount(), 1);
         int sourceWidth = resolveTableWidth(parsedTable.getRows(), columnCount);
         int renderWidth = resolveRenderWidth(sourceWidth, columnCount);
@@ -48,6 +57,230 @@ public class MesProBatchRecordReportLayoutCalibrator {
                 .columnCount(columnCount)
                 .rows(rows)
                 .build();
+    }
+
+    private MesProBatchRecordParsedTable calibrateRoughWashFixedLayout(MesProBatchRecordParsedTable parsedTable) {
+        List<List<MesProBatchRecordParsedCell>> rows = new ArrayList<>();
+        rows.add(List.of(
+                roughCell(0, DOCUMENT_TITLE, 2, 10, true, 10, 24, "center"),
+                roughCell(10, DOCUMENT_RECORD_LABEL, 1, 4, false, 10, 22, "center"),
+                roughCell(14, DOCUMENT_RECORD_CODE, 1, 6, false, 10, 22, "center")
+        ));
+        rows.add(List.of(
+                roughCell(10, DOCUMENT_VERSION_LABEL, 1, 4, false, 10, 22, "center"),
+                roughCell(14, DOCUMENT_VERSION, 1, 6, false, 10, 22, "center")
+        ));
+        rows.add(List.of(roughCell(0,
+                "粗洗工序生产记录\n□关键/特殊工序     ☑非关键/特殊工序",
+                1, 20, true, 10, 36, "center")));
+        rows.add(List.of(
+                roughCell(0, "生产批号", 1, 3, true, 10, 24, "center"),
+                roughBlank(3, 3, 24),
+                roughCell(6, "产品规格", 1, 3, true, 10, 24, "center"),
+                roughBlank(9, 4, 24),
+                roughCell(13, "生产依据", 1, 3, true, 10, 24, "center"),
+                roughCell(16, "PP-ID-1-04（    /    ）", 1, 4, false, 10, 24, "center")
+        ));
+        rows.add(List.of(
+                roughCell(0, vertical("生产前检查记录"), 3, 1, true, 10, 28, "center"),
+                roughCell(1, "检查要求", 1, 12, true, 10, 24, "center"),
+                roughCell(13, "结果", 1, 3, true, 10, 24, "center"),
+                roughCell(16, "操作人/日期", 1, 2, true, 10, 24, "center"),
+                roughCell(18, "复核人/日期", 1, 2, true, 10, 24, "center")
+        ));
+        rows.add(List.of(
+                roughCell(1,
+                        "1、工作场所无上批遗留的产品、文件或与本批产品生产无关的物料、工具；\n"
+                                + "2、墙面、地面、天花板、灯具等环境清洁应符合《INT/PD/6.4 工作环境控制程序》。\n"
+                                + "具体清场标准及内容依据《INT/GL/7.5.8-03 清场管理制度》执行。",
+                        1, 12, false, 9, 36, "left"),
+                roughCell(13, "□符合要求\n□不符合要求", 1, 3, false, 10, 36, "left"),
+                roughBlank(16, 2, 36),
+                roughBlank(18, 2, 36)
+        ));
+        rows.add(List.of(roughCell(0, "备注：检查结果符合要求后进行以下生产操作",
+                1, 20, false, 10, 22, "left")));
+        rows.add(List.of(
+                roughCell(0, vertical("粗洗生产操作及自检记录"), 9, 1, true, 10, 28, "center"),
+                roughCell(1, "设备编码", 1, 5, true, 10, 24, "center"),
+                roughCell(6, "超声波清洗机： B09393", 1, 5, false, 10, 24, "center"),
+                roughCell(11, "是否在计量效期内", 1, 5, true, 10, 24, "center"),
+                roughCell(16, "□是  □否", 1, 4, false, 10, 24, "center")
+        ));
+        rows.add(List.of(
+                roughCell(1, "操作\n日期", 2, 1, true, 10, 32, "center"),
+                roughCell(2, "物料编码", 2, 1, true, 10, 32, "center"),
+                roughCell(3, "物料\n名称", 2, 1, true, 10, 32, "center"),
+                roughCell(4, "批号", 2, 1, true, 10, 32, "center"),
+                roughCell(5, "清洗次数", 1, 2, true, 10, 24, "center"),
+                roughCell(7, "清洗介质", 1, 2, true, 10, 24, "center"),
+                roughCell(9, "清洗功率", 1, 2, true, 10, 24, "center"),
+                roughCell(11, "清洗温度", 1, 2, true, 10, 24, "center"),
+                roughCell(13, "清洗时间", 1, 2, true, 10, 24, "center"),
+                roughCell(15, "生产\n数量/pcs", 2, 1, true, 10, 32, "center"),
+                roughCell(16, "自检合格\n数量/pcs", 2, 1, true, 10, 32, "center"),
+                roughCell(17, "不合格\n数量/pcs", 2, 1, true, 10, 32, "center"),
+                roughCell(18, "操作人", 2, 1, true, 10, 32, "center"),
+                roughCell(19, "复核人", 2, 1, true, 10, 32, "center")
+        ));
+        rows.add(List.of(
+                roughCell(5, "参考值", 1, 1, true, 10, 22, "center"),
+                roughCell(6, "实际", 1, 1, true, 10, 22, "center"),
+                roughCell(7, "参考值", 1, 1, true, 10, 22, "center"),
+                roughCell(8, "实际", 1, 1, true, 10, 22, "center"),
+                roughCell(9, "参考值", 1, 1, true, 10, 22, "center"),
+                roughCell(10, "实际", 1, 1, true, 10, 22, "center"),
+                roughCell(11, "参考值", 1, 1, true, 10, 22, "center"),
+                roughCell(12, "实际", 1, 1, true, 10, 22, "center"),
+                roughCell(13, "参考值", 1, 1, true, 10, 22, "center"),
+                roughCell(14, "实际", 1, 1, true, 10, 22, "center")
+        ));
+        for (int index = 0; index < 5; index++) {
+            rows.add(buildRoughWashDetailRow());
+        }
+        rows.add(List.of(
+                roughCell(1, "生产自检", 1, 3, true, 10, 28, "center"),
+                roughCell(4, "合格标准：产品表面无油污、杂质或异物。\n检验方法：目测，洁净无尘布擦拭配件表面，应合格。",
+                        1, 16, false, 9, 28, "left")
+        ));
+        rows.add(List.of(
+                roughCell(0, "生产批量汇总", 1, 14, true, 10, 24, "center"),
+                roughBlank(14, 1, 24),
+                roughBlank(15, 1, 24),
+                roughBlank(16, 1, 24),
+                roughBlank(17, 1, 24),
+                roughBlank(18, 1, 24),
+                roughBlank(19, 1, 24)
+        ));
+        rows.add(List.of(
+                roughCell(0, vertical("生产后清场记录"), 3, 1, true, 10, 28, "center"),
+                roughCell(1, "项目", 1, 3, true, 10, 24, "center"),
+                roughCell(4, "要求", 1, 9, true, 10, 24, "center"),
+                roughCell(13, "结果", 1, 3, true, 10, 24, "center"),
+                roughCell(16, "操作人/日期", 1, 2, true, 10, 24, "center"),
+                roughCell(18, "复核人/日期", 1, 2, true, 10, 24, "center")
+        ));
+        rows.add(List.of(
+                roughCell(1, "物料", 1, 3, false, 10, 34, "center"),
+                roughCell(4, "所有的物料转移到指定的区域存放并标识。", 1, 9, false, 9, 34, "center"),
+                roughCell(13, "□是  □否", 1, 3, false, 10, 34, "center"),
+                roughBlank(16, 2, 34),
+                roughBlank(18, 2, 34)
+        ));
+        rows.add(List.of(
+                roughCell(1, "清洁卫生", 1, 3, false, 10, 34, "center"),
+                roughCell(4, "按《INT/GL/7.5.8-03 清场管理制度》、《INT/PD/6.4 工作环境控制程序》规程执行清洁设备、工器具及环境。",
+                        1, 9, false, 9, 34, "center"),
+                roughCell(13, "□是  □否", 1, 3, false, 10, 34, "center"),
+                roughBlank(16, 2, 34),
+                roughBlank(18, 2, 34)
+        ));
+        rows.add(List.of(roughCell(0, DOCUMENT_EFFECTIVE_DATE, 1, 20, false, 8, 20, "left")));
+
+        return MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(parsedTable.getSourceTableIndex())
+                .tableTitle(parsedTable.getTableTitle())
+                .rowCount(rows.size())
+                .columnCount(ROUGH_WASH_COLUMN_COUNT)
+                .columnWidths(ROUGH_WASH_COLUMN_WIDTHS)
+                .rows(rows)
+                .build();
+    }
+
+    private List<MesProBatchRecordParsedCell> buildRoughWashDetailRow() {
+        return List.of(
+                roughBlank(1, 1, 28),
+                roughCell(2, "/", 1, 1, false, 10, 28, "center"),
+                roughCell(3, "弹簧", 1, 1, false, 10, 28, "center"),
+                roughBlank(4, 1, 28),
+                roughCell(5, "2", 1, 1, false, 10, 28, "center"),
+                roughBlank(6, 1, 28),
+                roughCell(7, "自来\n水", 1, 1, false, 10, 28, "center"),
+                roughBlank(8, 1, 28),
+                roughCell(9, "20-30\n%", 1, 1, false, 10, 28, "center"),
+                roughBlank(10, 1, 28),
+                roughCell(11, "室温", 1, 1, false, 10, 28, "center"),
+                roughBlank(12, 1, 28),
+                roughCell(13, "30min", 1, 1, false, 10, 28, "center"),
+                roughBlank(14, 1, 28),
+                roughBlank(15, 1, 28),
+                roughBlank(16, 1, 28),
+                roughBlank(17, 1, 28),
+                roughBlank(18, 1, 28),
+                roughBlank(19, 1, 28)
+        );
+    }
+
+    private boolean isRoughWashTemplate(MesProBatchRecordParsedTable parsedTable) {
+        if (parsedTable == null || parsedTable.getRows() == null) {
+            return false;
+        }
+        if (parsedTable.getTableTitle() != null && parsedTable.getTableTitle().contains(ROUGH_WASH_TEMPLATE_KEYWORD)) {
+            return true;
+        }
+        return parsedTable.getRows().stream()
+                .flatMap(List::stream)
+                .map(MesProBatchRecordParsedCell::getText)
+                .filter(text -> text != null && !text.isBlank())
+                .anyMatch(text -> text.contains(ROUGH_WASH_TEMPLATE_KEYWORD));
+    }
+
+    private MesProBatchRecordParsedCell roughCell(int startColumn, String text, int rowSpan, int colSpan,
+                                                  boolean bold, int fontSize, int heightPx, String horizontalAlign) {
+        return MesProBatchRecordParsedCell.builder()
+                .text(text)
+                .rowSpan(rowSpan)
+                .colSpan(colSpan)
+                .bold(bold)
+                .fontSize(MesProBatchRecordReportShapeRules.clampFontSize(fontSize, bold))
+                .horizontalAlign(horizontalAlign)
+                .verticalAlign(MesProBatchRecordReportShapeRules.DEFAULT_VERTICAL_ALIGN)
+                .widthPx(roughSpanWidth(startColumn, colSpan))
+                .heightPx(MesProBatchRecordReportShapeRules.clampRowHeight(heightPx))
+                .fillable(false)
+                .visualBlank(false)
+                .build();
+    }
+
+    private MesProBatchRecordParsedCell roughBlank(int startColumn, int colSpan, int heightPx) {
+        return MesProBatchRecordParsedCell.builder()
+                .text(MesProBatchRecordReportShapeRules.normalizePaddingText())
+                .rowSpan(1)
+                .colSpan(colSpan)
+                .bold(false)
+                .fontSize(MesProBatchRecordReportShapeRules.DEFAULT_FONT_SIZE)
+                .horizontalAlign(MesProBatchRecordReportShapeRules.DEFAULT_HORIZONTAL_ALIGN)
+                .verticalAlign(MesProBatchRecordReportShapeRules.DEFAULT_VERTICAL_ALIGN)
+                .widthPx(roughSpanWidth(startColumn, colSpan))
+                .heightPx(MesProBatchRecordReportShapeRules.clampRowHeight(heightPx))
+                .fillable(false)
+                .visualBlank(true)
+                .build();
+    }
+
+    private int roughSpanWidth(int startColumn, int colSpan) {
+        int width = 0;
+        for (int offset = 0; offset < Math.max(colSpan, 1); offset++) {
+            int columnIndex = startColumn + offset;
+            if (columnIndex < 0 || columnIndex >= ROUGH_WASH_COLUMN_WIDTHS.size()) {
+                throw new IllegalArgumentException("Rough wash fixed layout column span exceeds table width");
+            }
+            width += ROUGH_WASH_COLUMN_WIDTHS.get(columnIndex);
+        }
+        return width;
+    }
+
+    private String vertical(String text) {
+        StringBuilder builder = new StringBuilder();
+        for (int offset = 0; offset < text.length(); ) {
+            if (!builder.isEmpty()) {
+                builder.append("\n");
+            }
+            int codePoint = text.codePointAt(offset);
+            builder.appendCodePoint(codePoint);
+            offset += Character.charCount(codePoint);
+        }
+        return builder.toString();
     }
 
     private List<List<MesProBatchRecordParsedCell>> buildDocumentHeaderRows(int columnCount, int tableWidth) {

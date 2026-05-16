@@ -41,6 +41,9 @@ public class MesProBatchRecordParsedCell {
     private boolean fillable = false;
 
     @Builder.Default
+    private boolean visualBlank = false;
+
+    @Builder.Default
     private String placeholder = "请填写";
 
     @Builder.Default
