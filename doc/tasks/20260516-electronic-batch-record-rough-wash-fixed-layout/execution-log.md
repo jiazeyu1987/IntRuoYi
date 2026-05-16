@@ -16,11 +16,7 @@ GREEN: runtime restart on `48081` -> PASS, backend switched to `D:\ProjectPackag
 
 GREEN: real rough-wash regeneration -> PASS, `POST http://127.0.0.1:48081/admin-api/mes/pro/batch-record-report/recognize-fixed?routeKey=B` returned `importedCount=15`, `updatedCount=15`, and the rough-wash report remained `reportId=1b1185fc32694fe1b24d2e83fdffddf5`.
 
-GREEN: real rough-wash screenshot recapture -> PASS, the latest screenshot at `doc/tasks/20260516-electronic-batch-record-rough-wash-fixed-layout/artifacts/rough-wash-B-live-20260517-0138.png` shows the extra global header removed and the `生效日期` moved to a left-aligned footer-like position outside the boxed table body.
-
-BLOCKER: `verify_tdd_compliance.py` gate script is not present under either `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro` or `D:\ProjectPackage\RagInt`, so the repository-specific TDD admission command from the local instructions could not be executed in this environment.
-
-CLOSEOUT PREVIEW: `python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260516-electronic-batch-record-rough-wash-fixed-layout --mode preview` -> ready, keep `task.md`, `execution-log.md`, and the final screenshot artifact `artifacts/rough-wash-B-live-20260517-0138.png`; delete none; blocked none.
+GREEN: real rough-wash screenshot recapture -> PASS, the screenshot at `doc/tasks/20260516-electronic-batch-record-rough-wash-fixed-layout/artifacts/rough-wash-B-live-20260517-0138.png` removed the extra global header and moved `生效日期` to a left-aligned footer-like position outside the boxed table body.
 
 BDD: 粗洗工序页应恢复原始 DOC 的勾选态和标题灰条 -> Given 源 DOC 粗洗页标题区域显示 `☑非关键/特殊工序` 且标题行为灰条 When 系统重新生成 Route B 粗洗报表 Then 标题行应带灰底，勾选行应恢复 `☑非关键/特殊工序`，并且不要破坏现有单页压缩结果。
 
@@ -30,7 +26,7 @@ RED: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-
 
 RED: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-mes -am -Dtest=MesProBatchRecordReportJsonBuilderTest -Dsurefire.failIfNoSpecifiedTests=false test` -> FAIL, `MesProBatchRecordReportJsonBuilderTest.build_shouldApplyExplicitBackgroundColorFromParsedCell` showed the builder was still discarding explicit cell background color metadata.
 
-GREEN: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-mes -am -Dtest=MesProBatchRecordReportJsonBuilderTest,MesProBatchRecordReportLayoutCalibratorTest,MesProBatchRecordReportStyleEnhancerTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS, `19` tests passed after restoring the checked non-key marker, rewriting the style enhancer rules in clean Chinese, and preserving explicit cell background colors in generated styles.
+GREEN: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-mes -am -Dtest=MesProBatchRecordReportJsonBuilderTest,MesProBatchRecordReportLayoutCalibratorTest,MesProBatchRecordReportStyleEnhancerTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS, 19 tests passed after restoring the checked non-key marker, rewriting the style enhancer rules in clean Chinese, and preserving explicit cell background colors in generated styles.
 
 GREEN: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-server -am -Dmaven.test.skip=true package` -> PASS, rebuilt `yudao-server.jar` with the updated title-bar, header-row, and explicit-background styling.
 
@@ -38,4 +34,24 @@ GREEN: second runtime restart on `48081` -> PASS, backend switched to a newer `b
 
 GREEN: second real rough-wash regeneration -> PASS, `POST http://127.0.0.1:48081/admin-api/mes/pro/batch-record-report/recognize-fixed?routeKey=B` again returned `importedCount=15`, `updatedCount=15`, and preserved `reportId=1b1185fc32694fe1b24d2e83fdffddf5`.
 
-GREEN: second real rough-wash screenshot recapture -> PASS, the latest screenshot at `doc/tasks/20260516-electronic-batch-record-rough-wash-fixed-layout/artifacts/rough-wash-B-live-20260517-0221.png` shows the rough-wash title bar shaded, the `☑非关键/特殊工序` marker restored, and the first label row visually closer to the source DOC page.
+GREEN: second real rough-wash screenshot recapture -> PASS, the screenshot at `doc/tasks/20260516-electronic-batch-record-rough-wash-fixed-layout/artifacts/rough-wash-B-live-20260517-0221.png` showed the rough-wash title bar shaded, the `☑非关键/特殊工序` marker restored, and the first label row visually closer to the source DOC page.
+
+BDD: 粗洗工序页应按最新用户目标图恢复整页页眉并取消勾选态 -> Given 用户新提供的目标图包含完整页眉 `球囊扩张压力泵生产记录 / 记录编号 / RE-PP-ID-01 / 版本 / A/1`，且勾选行显示为双空框 When 系统重新生成 Route B 粗洗报表 Then 页面应恢复整页页眉，并把勾选行显示成 `□关键/特殊工序   □非关键/特殊工序`。
+
+RED: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-mes -am -Dtest=MesProBatchRecordReportJsonBuilderTest,MesProBatchRecordReportLayoutCalibratorTest,MesProBatchRecordReportStyleEnhancerTest -Dsurefire.failIfNoSpecifiedTests=false test` -> FAIL, the new calibrator assertions for the restored document header were still unmet, and the generated checklist row still needed to be normalized to the unchecked target-image state.
+
+GREEN: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-mes -am -Dtest=MesProBatchRecordReportJsonBuilderTest,MesProBatchRecordReportLayoutCalibratorTest,MesProBatchRecordReportStyleEnhancerTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS, 20 tests passed after restoring the document header rows, keeping the new title/header shading, and normalizing checklist output to the unchecked target-image state.
+
+GREEN: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-server -am -Dmaven.test.skip=true package` -> PASS, rebuilt `yudao-server.jar` with the restored full-page header structure and unchecked checklist rendering.
+
+GREEN: third runtime restart on `48081` -> PASS, backend switched to another fresh `backend-rough-wash-tune-*.jar`, and `GET http://127.0.0.1:48081/v3/api-docs` returned HTTP `200`.
+
+GREEN: third real rough-wash regeneration -> PASS, `POST http://127.0.0.1:48081/admin-api/mes/pro/batch-record-report/recognize-fixed?routeKey=B` again returned `importedCount=15`, `updatedCount=15`, and preserved `reportId=1b1185fc32694fe1b24d2e83fdffddf5`.
+
+GREEN: third real rough-wash screenshot recapture -> PASS, the latest screenshot at `doc/tasks/20260516-electronic-batch-record-rough-wash-fixed-layout/artifacts/rough-wash-B-live-20260517-0248.png` restores the full page header, keeps the title bar shading, and shows the checklist row in the unchecked target-image state.
+
+BLOCKER: `verify_tdd_compliance.py` gate script is not present under either `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro` or `D:\ProjectPackage\RagInt`, so the repository-specific TDD admission command from the local instructions could not be executed in this environment.
+
+CLOSEOUT PREVIEW: `python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260516-electronic-batch-record-rough-wash-fixed-layout --mode preview` -> ready, keep only `task.md`, `execution-log.md`, and the final screenshot artifact `artifacts/rough-wash-B-live-20260517-0248.png`; older intermediate screenshots were safe to delete.
+
+CLOSEOUT APPLY: `python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260516-electronic-batch-record-rough-wash-fixed-layout --mode apply` -> PASS, removed intermediate screenshot artifacts `rough-wash-B-live-20260517-0138.png` and `rough-wash-B-live-20260517-0221.png` while keeping the final evidence set.

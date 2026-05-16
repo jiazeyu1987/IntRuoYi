@@ -361,6 +361,30 @@ class MesProBatchRecordReportJsonBuilderTest {
         assertEquals("#d9d9d9", headerStyle.getString("bgcolor"));
     }
 
+    @Test
+    void build_shouldNormalizeChecklistRowToUncheckedTargetImageState() {
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(2)
+                .tableTitle("rough-check")
+                .rowCount(1)
+                .columnCount(20)
+                .rows(List.of(List.of(
+                        MesProBatchRecordParsedCell.builder()
+                                .text("□关键/特殊工序   ☑非关键/特殊工序")
+                                .colSpan(20)
+                                .widthPx(640)
+                                .build()
+                )))
+                .build();
+
+        String json = builder.build(table, REPORT_CODE);
+        JSONObject root = JSON.parseObject(json);
+        String text = root.getJSONObject("rows").getJSONObject("0").getJSONObject("cells")
+                .getJSONObject("0").getString("text");
+
+        assertEquals("□关键/特殊工序   □非关键/特殊工序", text);
+    }
+
     private static MesProBatchRecordParsedTable parsedTable(int index, String title) {
         return MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(index)

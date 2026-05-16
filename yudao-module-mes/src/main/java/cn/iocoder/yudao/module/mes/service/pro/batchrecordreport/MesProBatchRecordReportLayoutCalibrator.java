@@ -61,6 +61,7 @@ public class MesProBatchRecordReportLayoutCalibrator {
 
     private MesProBatchRecordParsedTable calibrateRoughWashFixedLayout(MesProBatchRecordParsedTable parsedTable) {
         List<List<MesProBatchRecordParsedCell>> rows = new ArrayList<>();
+        rows.addAll(buildDocumentHeaderRows(ROUGH_WASH_COLUMN_COUNT, roughTableWidth()));
         rows.add(List.of(roughCell(0, "粗洗工序生产记录", 1, 20, true, 12, 28, "center")));
         rows.add(List.of(roughCell(0, "□关键/特殊工序   ☑非关键/特殊工序",
                 1, 20, false, 9, 18, "center")));
@@ -280,6 +281,10 @@ public class MesProBatchRecordReportLayoutCalibrator {
             width += ROUGH_WASH_COLUMN_WIDTHS.get(columnIndex);
         }
         return width;
+    }
+
+    private int roughTableWidth() {
+        return ROUGH_WASH_COLUMN_WIDTHS.stream().reduce(0, Integer::sum);
     }
 
     private String vertical(String text) {
