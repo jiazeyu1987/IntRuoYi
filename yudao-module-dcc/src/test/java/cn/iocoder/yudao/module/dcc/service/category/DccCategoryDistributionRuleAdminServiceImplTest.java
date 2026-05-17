@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDistributionRuleDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryDistributionRuleMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
+import cn.iocoder.yudao.module.dcc.enums.DccDistributionMediumEnum;
 import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.Test;
@@ -60,6 +61,7 @@ class DccCategoryDistributionRuleAdminServiceImplTest extends BaseDbUnitTest {
 
         DccCategoryDistributionRuleSaveReqVO reqVO = new DccCategoryDistributionRuleSaveReqVO();
         reqVO.setDepartmentId(10L);
+        reqVO.setDistributionMedium(DccDistributionMediumEnum.PAPER.getCode());
         reqVO.setActive(Boolean.TRUE);
 
         List<DccFileCategoryDistributionRuleDO> saved = distributionRuleAdminService.replaceDistributionRules(
@@ -72,6 +74,35 @@ class DccCategoryDistributionRuleAdminServiceImplTest extends BaseDbUnitTest {
                         .stream()
                         .map(DccFileCategoryDistributionRuleDO::getDepartmentId)
                         .toList());
+        assertEquals(List.of(DccDistributionMediumEnum.PAPER.getCode()),
+                distributionRuleMapper.selectList(DccFileCategoryDistributionRuleDO::getCategoryId, category.getId())
+                        .stream()
+                        .map(DccFileCategoryDistributionRuleDO::getDistributionMedium)
+                        .toList());
+    }
+
+    @Test
+    void replaceDistributionRules_sameDepartmentTwice_shouldReplaceInsteadOfDuplicateKeyFailure() {
+        DccFileCategoryDO category = createCategory("SAME-DEPT", Boolean.TRUE, Boolean.FALSE);
+
+        DccCategoryDistributionRuleSaveReqVO first = new DccCategoryDistributionRuleSaveReqVO();
+        first.setDepartmentId(10L);
+        first.setDistributionMedium(DccDistributionMediumEnum.PUBLIC_FOLDER.getCode());
+        first.setActive(Boolean.TRUE);
+        distributionRuleAdminService.replaceDistributionRules(category.getId(), List.of(first));
+
+        DccCategoryDistributionRuleSaveReqVO second = new DccCategoryDistributionRuleSaveReqVO();
+        second.setDepartmentId(10L);
+        second.setDistributionMedium(DccDistributionMediumEnum.PAPER.getCode());
+        second.setActive(Boolean.TRUE);
+
+        List<DccFileCategoryDistributionRuleDO> saved = distributionRuleAdminService.replaceDistributionRules(
+                category.getId(), List.of(second));
+
+        assertEquals(1, saved.size());
+        assertEquals(DccDistributionMediumEnum.PAPER.getCode(), saved.get(0).getDistributionMedium());
+        assertEquals(1,
+                distributionRuleMapper.selectList(DccFileCategoryDistributionRuleDO::getCategoryId, category.getId()).size());
     }
 
     private DccFileCategoryDO createCategory(String code, Boolean distributionRequired, Boolean trainingRequired) {

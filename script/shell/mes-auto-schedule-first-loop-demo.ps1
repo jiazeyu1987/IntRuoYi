@@ -1,6 +1,8 @@
 param(
     [ValidateSet('ApplySchema', 'Clean', 'Seed', 'Verify', 'Replay', 'ExerciseApiFlow', 'ReplayAndExercise')]
     [string]$Action = 'Verify',
+    [ValidateSet('Minimal', 'Complete')]
+    [string]$Scenario = 'Minimal',
     [string]$DbContainer = 'int-ruoyi-mysql',
     [string]$DbName = 'ruoyi-vue-pro',
     [string]$DbUser = 'root',
@@ -18,9 +20,39 @@ $ErrorActionPreference = 'Stop'
 
 $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $schemaScript = Join-Path $repoRoot 'sql\mysql\mes-auto-schedule-first-loop.sql'
-$cleanScript = Join-Path $repoRoot 'sql\mysql\mes-auto-schedule-first-loop-demo-clean.sql'
-$seedScript = Join-Path $repoRoot 'sql\mysql\mes-auto-schedule-first-loop-demo-data.sql'
 $script:UseDockerMySql = $false
+$script:ScenarioConfig = $null
+
+function Get-ScenarioConfig {
+    switch ($Scenario) {
+        'Complete' {
+            return @{
+                Name = 'Complete'
+                CleanScript = 'sql\mysql\mes-auto-schedule-complete-demo-clean.sql'
+                SeedScript = 'sql\mysql\mes-auto-schedule-complete-demo-data.sql'
+                WorkOrderIds = @(900080, 900082)
+                ExpectedGeneratedTaskCount = 4
+                ExpectedFormalTaskCount = 4
+                ExpectedDependencyCount = 2
+            }
+        }
+        default {
+            return @{
+                Name = 'Minimal'
+                CleanScript = 'sql\mysql\mes-auto-schedule-first-loop-demo-clean.sql'
+                SeedScript = 'sql\mysql\mes-auto-schedule-first-loop-demo-data.sql'
+                WorkOrderIds = @(900080)
+                ExpectedGeneratedTaskCount = 1
+                ExpectedFormalTaskCount = 1
+                ExpectedDependencyCount = 0
+            }
+        }
+    }
+}
+
+$script:ScenarioConfig = Get-ScenarioConfig
+$cleanScript = Join-Path $repoRoot $script:ScenarioConfig.CleanScript
+$seedScript = Join-Path $repoRoot $script:ScenarioConfig.SeedScript
 
 function Assert-Exists {
     param(
@@ -209,27 +241,36 @@ function Invoke-MySqlQuery {
 }
 
 function Show-VerifySummary {
-    $taskCount = (Invoke-MySqlQuery "SELECT COUNT(*) FROM mes_pro_task WHERE work_order_id = 900080;").Trim()
-    $quantityScheduled = (Invoke-MySqlQuery "SELECT COALESCE(quantity_scheduled, 0) FROM mes_pro_work_order WHERE id = 900080;").Trim()
-    $workOrderLine = Invoke-MySqlQuery "SELECT CONCAT(id, ' | ', code, ' | ', status, ' | ', type, ' | tenant=', tenant_id) FROM mes_pro_work_order WHERE id = 900080;"
-    $taskLines = Invoke-MySqlQuery "SELECT CONCAT(id, ' | ', code, ' | ', start_time, ' | ', end_time, ' | ', remark) FROM mes_pro_task WHERE work_order_id = 900080 ORDER BY id;"
+    $workOrderIdCsv = ($script:ScenarioConfig.WorkOrderIds -join ',')
+    $taskCount = (Invoke-MySqlQuery "SELECT COUNT(*) FROM mes_pro_task WHERE work_order_id IN ($workOrderIdCsv);").Trim()
+    $dependencyCount = (Invoke-MySqlQuery @"
+SELECT COUNT(*)
+FROM mes_pro_task_dependency
+WHERE source_task_id IN (SELECT id FROM mes_pro_task WHERE work_order_id IN ($workOrderIdCsv))
+   OR target_task_id IN (SELECT id FROM mes_pro_task WHERE work_order_id IN ($workOrderIdCsv));
+"@).Trim()
 
-    Write-Host 'Demo work order:'
-    if ($workOrderLine) {
-        $workOrderLine | ForEach-Object { Write-Host "  $_" }
-    } else {
-        Write-Host '  <missing>'
+    Write-Host "Scenario: $($script:ScenarioConfig.Name)"
+    foreach ($workOrderId in $script:ScenarioConfig.WorkOrderIds) {
+        $workOrderLine = Invoke-MySqlQuery "SELECT CONCAT(id, ' | ', code, ' | ', status, ' | ', type, ' | tenant=', tenant_id, ' | qtyScheduled=', COALESCE(quantity_scheduled, 0)) FROM mes_pro_work_order WHERE id = $workOrderId;"
+        $taskLines = Invoke-MySqlQuery "SELECT CONCAT(id, ' | ', code, ' | ', start_time, ' | ', end_time, ' | ', remark) FROM mes_pro_task WHERE work_order_id = $workOrderId ORDER BY id;"
+        Write-Host "Demo work order [$workOrderId]:"
+        if ($workOrderLine) {
+            $workOrderLine | ForEach-Object { Write-Host "  $_" }
+        } else {
+            Write-Host '  <missing>'
+        }
+
+        if ($taskLines) {
+            Write-Host '  Formal tasks:'
+            $taskLines | ForEach-Object { Write-Host "    $_" }
+        } else {
+            Write-Host '  Formal tasks: <none>'
+        }
     }
 
     Write-Host "Formal task count: $taskCount"
-    Write-Host "quantityScheduled: $quantityScheduled"
-
-    if ($taskLines) {
-        Write-Host 'Formal tasks:'
-        $taskLines | ForEach-Object { Write-Host "  $_" }
-    } else {
-        Write-Host 'Formal tasks: <none>'
-    }
+    Write-Host "Dependency count: $dependencyCount"
 }
 
 function Resolve-PreviewStartTime {
@@ -299,7 +340,7 @@ function Invoke-AutoScheduleApiFlow {
     }
     $resolvedPreviewStartTime = Resolve-PreviewStartTime
     $payload = @{
-        workOrderIds = @(900080)
+        workOrderIds = @($script:ScenarioConfig.WorkOrderIds)
         startTime = $resolvedPreviewStartTime
         capacityMode = 'PLANNED'
         preserveManualLockedTasks = $true
@@ -315,13 +356,19 @@ function Invoke-AutoScheduleApiFlow {
     if ($preview.data.summary.blockingIssueCount -ne 0) {
         throw "Preview returned blocking issues: $($preview.data.summary.blockingIssueCount)"
     }
+    if ($preview.data.summary.generatedTaskCount -lt $script:ScenarioConfig.ExpectedGeneratedTaskCount) {
+        throw "Preview generated task count was too small: $($preview.data.summary.generatedTaskCount)"
+    }
+    if (@($preview.data.links).Count -lt $script:ScenarioConfig.ExpectedDependencyCount) {
+        throw "Preview dependency count was too small: $(@($preview.data.links).Count)"
+    }
     $calendarContextToken = [string]$preview.data.calendarContextToken
     if ([string]::IsNullOrWhiteSpace($calendarContextToken)) {
         throw 'Preview response did not include calendarContextToken'
     }
 
     $applyPayload = @{
-        workOrderIds = @(900080)
+        workOrderIds = @($script:ScenarioConfig.WorkOrderIds)
         startTime = $resolvedPreviewStartTime
         capacityMode = 'PLANNED'
         preserveManualLockedTasks = $true
@@ -334,6 +381,21 @@ function Invoke-AutoScheduleApiFlow {
     }
     if (-not $apply.data.applied) {
         throw 'Apply response did not mark applied=true'
+    }
+    if (@($apply.data.createdTaskIds).Count -lt $script:ScenarioConfig.ExpectedGeneratedTaskCount) {
+        throw "Apply created task count was too small: $(@($apply.data.createdTaskIds).Count)"
+    }
+
+    $queryPairs = @()
+    foreach ($workOrderId in $script:ScenarioConfig.WorkOrderIds) {
+        $queryPairs += "workOrderIds=$workOrderId"
+    }
+    $dependencyResp = Invoke-ApiJson -Method 'Get' -Uri ("$BaseUrl/mes/pro/auto-schedule/dependencies?" + ($queryPairs -join '&')) -Headers $headers
+    if ($dependencyResp.code -ne 0) {
+        throw "Dependency query failed: $($dependencyResp | ConvertTo-Json -Depth 10 -Compress)"
+    }
+    if (@($dependencyResp.data).Count -lt $script:ScenarioConfig.ExpectedDependencyCount) {
+        throw "Dependency query count was too small: $(@($dependencyResp.data).Count)"
     }
 
     Write-Host 'Preview/apply API flow passed.'

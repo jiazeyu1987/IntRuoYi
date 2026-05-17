@@ -84,7 +84,8 @@ CREATE TABLE IF NOT EXISTS `dcc_file_category_distribution_rule` (
   `creator` VARCHAR(64) NULL,
   `updater` VARCHAR(64) NULL,
   `deleted` TINYINT NOT NULL DEFAULT 0,
-  PRIMARY KEY (`id`)
+  PRIMARY KEY (`id`),
+  CONSTRAINT `uk_dcc_category_distribution_department` UNIQUE (`category_id`, `department_id`)
 );
 
 CREATE TABLE IF NOT EXISTS `dcc_file_category_training_rule` (

@@ -83,6 +83,7 @@ CREATE TABLE IF NOT EXISTS `dcc_file_category_distribution_rule` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `category_id` bigint NOT NULL,
   `department_id` bigint NOT NULL,
+  `distribution_medium` varchar(32) NOT NULL DEFAULT 'PUBLIC_FOLDER',
   `active` tinyint NOT NULL DEFAULT 1,
   `tenant_id` bigint NOT NULL DEFAULT 0,
   `create_time` datetime DEFAULT NULL,
@@ -328,6 +329,7 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_distribution` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `controlled_file_id` bigint NOT NULL,
   `department_id` bigint NOT NULL,
+  `distribution_medium` varchar(32) NOT NULL DEFAULT 'PUBLIC_FOLDER',
   `status` varchar(32) NOT NULL,
   `tenant_id` bigint NOT NULL DEFAULT 0,
   `create_time` datetime DEFAULT NULL,
@@ -387,6 +389,44 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_training_assignment` (
   PRIMARY KEY (`id`),
   KEY `idx_dcc_training_assignment_training` (`training_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC controlled file training assignment';
+
+CREATE TABLE IF NOT EXISTS `dcc_controlled_file_training_progress` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `controlled_file_id` bigint NOT NULL,
+  `user_id` bigint NOT NULL,
+  `required_view_seconds` int NOT NULL DEFAULT 600,
+  `accumulated_view_seconds` int NOT NULL DEFAULT 0,
+  `first_viewed_at` datetime DEFAULT NULL,
+  `last_viewed_at` datetime DEFAULT NULL,
+  `acknowledged_at` datetime DEFAULT NULL,
+  `tenant_id` bigint NOT NULL DEFAULT 0,
+  `create_time` datetime DEFAULT NULL,
+  `update_time` datetime DEFAULT NULL,
+  `creator` varchar(64) DEFAULT NULL,
+  `updater` varchar(64) DEFAULT NULL,
+  `deleted` tinyint NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_dcc_training_progress_file_user` (`controlled_file_id`, `user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC controlled file user training progress';
+
+CREATE TABLE IF NOT EXISTS `dcc_controlled_file_training_view_session` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `training_progress_id` bigint NOT NULL,
+  `user_id` bigint NOT NULL,
+  `client_session_id` varchar(64) NOT NULL,
+  `started_at` datetime NOT NULL,
+  `last_heartbeat_at` datetime DEFAULT NULL,
+  `ended_at` datetime DEFAULT NULL,
+  `accumulated_seconds` int NOT NULL DEFAULT 0,
+  `tenant_id` bigint NOT NULL DEFAULT 0,
+  `create_time` datetime DEFAULT NULL,
+  `update_time` datetime DEFAULT NULL,
+  `creator` varchar(64) DEFAULT NULL,
+  `updater` varchar(64) DEFAULT NULL,
+  `deleted` tinyint NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  KEY `idx_dcc_training_view_session_progress` (`training_progress_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC controlled file training focused-view sessions';
 
 CREATE TABLE IF NOT EXISTS `dcc_controlled_file_message_job` (
   `id` bigint NOT NULL AUTO_INCREMENT,
@@ -534,3 +574,8 @@ INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
 SELECT 6815, 'DCC电子签名管理', 'dcc:controlled-file:signature:manage', 2, 12, 6800, 'controlled-file/signatures', 'ep:management', 'dcc/controlled-file/signatures/index', 'DccControlledFileSignatures', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 6815 OR `path` = 'controlled-file/signatures');
+
+INSERT INTO `system_menu`
+(`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
+SELECT 6816, 'DCC鎴戠殑鍩硅', 'dcc:controlled-file:training:mine', 2, 13, 6800, 'controlled-file/training-mine', 'ep:reading', 'dcc/controlled-file/training/mine/index', 'DccControlledFileTrainingMine', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
+WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 6816 OR `path` = 'controlled-file/training-mine');

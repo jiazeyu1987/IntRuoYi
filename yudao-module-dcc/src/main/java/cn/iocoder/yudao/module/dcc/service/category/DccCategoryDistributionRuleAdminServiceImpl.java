@@ -52,7 +52,7 @@ public class DccCategoryDistributionRuleAdminServiceImpl implements DccCategoryD
         DccFileCategoryDO category = validateCategoryExists(categoryId);
         validateRequiredDepartments(category.getDistributionRequired(), reqVOList);
         validateDeptIds(reqVOList);
-        distributionRuleMapper.delete(DccFileCategoryDistributionRuleDO::getCategoryId, categoryId);
+        distributionRuleMapper.deleteByCategoryIdHard(categoryId);
         List<DccFileCategoryDistributionRuleDO> rules = CollectionUtils.convertList(reqVOList, reqVO -> {
             DccFileCategoryDistributionRuleDO rule = BeanUtils.toBean(reqVO, DccFileCategoryDistributionRuleDO.class);
             rule.setCategoryId(categoryId);

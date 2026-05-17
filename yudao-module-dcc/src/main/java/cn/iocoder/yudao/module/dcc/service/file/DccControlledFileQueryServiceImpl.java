@@ -310,7 +310,8 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                 .flatMap(status -> status.getAssignments().stream())
                 .anyMatch(assignment -> userId != null
                         && userId.equals(assignment.getUserId())
-                        && !DccControlledFileTrainingStatusEnum.ACKNOWLEDGED.getCode().equals(assignment.getStatus())));
+                        && !DccControlledFileTrainingStatusEnum.ACKNOWLEDGED.getCode().equals(assignment.getStatus())
+                        && Boolean.TRUE.equals(assignment.getEligibleToAcknowledge())));
         respVO.setRouteSnapshots(includeRouteSnapshots
                 ? convertList(routeSnapshotMapper.selectListByControlledFileId(file.getId()), this::toSnapshotRespVO)
                 : List.of());
