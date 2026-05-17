@@ -208,10 +208,15 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         return masterList.stream()
                 .sorted(Comparator.comparing(DccControlledFileMasterDO::getFileName,
                         Comparator.nullsLast(String::compareToIgnoreCase)))
-                .map(master -> DccControlledFileUploadNameOptionRespVO.builder()
-                        .fileName(master.getFileName())
-                        .currentVersionNo(currentVersionMap.get(master.getCurrentActiveControlledFileId()))
-                        .build())
+                .map(master -> {
+                    Long currentActiveControlledFileId = master.getCurrentActiveControlledFileId();
+                    return DccControlledFileUploadNameOptionRespVO.builder()
+                            .fileName(master.getFileName())
+                            .currentVersionNo(currentActiveControlledFileId == null
+                                    ? null
+                                    : currentVersionMap.get(currentActiveControlledFileId))
+                            .build();
+                })
                 .toList();
     }
 
