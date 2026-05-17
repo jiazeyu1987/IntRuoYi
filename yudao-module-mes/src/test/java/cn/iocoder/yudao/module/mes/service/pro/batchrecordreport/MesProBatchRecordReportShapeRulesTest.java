@@ -16,6 +16,15 @@ class MesProBatchRecordReportShapeRulesTest {
     }
 
     @Test
+    void resolveSharedPageWidthBudget_shouldFollowGenericDensityBands() {
+        assertEquals(720, MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(6));
+        assertEquals(720, MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(8));
+        assertEquals(640, MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(9));
+        assertEquals(640, MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(14));
+        assertEquals(620, MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(15));
+    }
+
+    @Test
     void estimateRowHeight_shouldReserveExtraWhitespaceForNarrativeBlocks() {
         int compactHeight = MesProBatchRecordReportShapeRules.estimateRowHeight(
                 "\u751f\u4ea7\u6279\u53f7", 220, 9);
@@ -26,6 +35,13 @@ class MesProBatchRecordReportShapeRulesTest {
 
         assertTrue(narrativeHeight > compactHeight);
         assertTrue(narrativeHeight >= 40);
+    }
+
+    @Test
+    void resolveNarrativeRowHeightFloor_shouldReserveStepwiseWhitespace() {
+        assertEquals(40, MesProBatchRecordReportShapeRules.resolveNarrativeRowHeightFloor(1));
+        assertEquals(44, MesProBatchRecordReportShapeRules.resolveNarrativeRowHeightFloor(2));
+        assertEquals(48, MesProBatchRecordReportShapeRules.resolveNarrativeRowHeightFloor(3));
     }
 
     @Test
