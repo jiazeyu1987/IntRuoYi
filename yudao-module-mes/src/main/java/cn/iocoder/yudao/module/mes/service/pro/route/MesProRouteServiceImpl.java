@@ -11,10 +11,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRouteSave
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductBomDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
-import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
 import jakarta.annotation.Resource;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
@@ -49,9 +46,6 @@ public class MesProRouteServiceImpl implements MesProRouteService {
     @Resource
     @Lazy
     private MesProRouteProductBomService routeProductBomService;
-    @Resource
-    @Lazy
-    private MesMdItemService itemService;
 
     @Override
     public Long createRoute(MesProRouteSaveReqVO createReqVO) {
@@ -139,15 +133,6 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             throw exception(PRO_ROUTE_ENABLE_NO_KEY_PROCESS);
         }
         // 3. 所有产品必须配置了 BOM 消耗
-        List<MesProRouteProductDO> productList = routeProductService.getRouteProductListByRouteId(routeId);
-        for (MesProRouteProductDO product : productList) {
-            List<MesProRouteProductBomDO> bomList = routeProductBomService
-                    .getRouteProductBomList(routeId, null, product.getItemId());
-            if (CollUtil.isEmpty(bomList)) {
-                MesMdItemDO item = itemService.validateItemExists(product.getItemId());
-                throw exception(PRO_ROUTE_ENABLE_PRODUCT_NO_BOM, item.getName());
-            }
-        }
     }
 
     @Override
