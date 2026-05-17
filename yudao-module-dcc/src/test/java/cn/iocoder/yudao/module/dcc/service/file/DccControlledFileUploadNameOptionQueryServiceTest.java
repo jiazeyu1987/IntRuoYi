@@ -115,6 +115,37 @@ class DccControlledFileUploadNameOptionQueryServiceTest extends BaseMockitoUnitT
     }
 
     @Test
+    void listUploadNameOptions_allCurrentActiveIdsNull_returnsNullVersions() {
+        when(categoryMapper.selectById(10L)).thenReturn(DccFileCategoryDO.builder()
+                .id(10L)
+                .active(true)
+                .build());
+        doReturn(List.of(
+                DccControlledFileMasterDO.builder()
+                        .id(700L)
+                        .categoryId(10L)
+                        .fileName("SOP-001")
+                        .currentActiveControlledFileId(null)
+                        .build(),
+                DccControlledFileMasterDO.builder()
+                        .id(701L)
+                        .categoryId(10L)
+                        .fileName("WI-002")
+                        .currentActiveControlledFileId(null)
+                        .build()))
+                .when(controlledFileMasterMapper)
+                .selectList(org.mockito.ArgumentMatchers.<SFunction<DccControlledFileMasterDO, ?>>any(), eq(10L));
+
+        List<DccControlledFileUploadNameOptionRespVO> result = queryService.listUploadNameOptions(10L);
+
+        assertEquals(2, result.size());
+        assertEquals("SOP-001", result.get(0).getFileName());
+        assertEquals(null, result.get(0).getCurrentVersionNo());
+        assertEquals("WI-002", result.get(1).getFileName());
+        assertEquals(null, result.get(1).getCurrentVersionNo());
+    }
+
+    @Test
     void listUploadNameOptions_withoutHistory_returnsEmptyList() {
         when(categoryMapper.selectById(10L)).thenReturn(DccFileCategoryDO.builder()
                 .id(10L)
