@@ -30,7 +30,9 @@ import org.springframework.validation.annotation.Validated;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 import static cn.iocoder.yudao.module.erp.enums.ErrorCodeConstants.KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID;
 
@@ -58,15 +60,25 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
         kingdeeProperties.validateBaseConfig();
         List<ErpKingdeeProductionOrder> productionOrders = productionOrderClient.fetchProductionOrders(kingdeeProperties);
         MesKingdeeProductionOrderSyncResult result = new MesKingdeeProductionOrderSyncResult();
+        Set<String> processedWorkOrderCodes = new LinkedHashSet<>();
         for (ErpKingdeeProductionOrder productionOrder : productionOrders) {
             String sourceKey = buildSourceKey(productionOrder);
             if (syncRecordMapper.selectBySourceKey(productionOrder.getFid(), productionOrder.getMaterialNumber()) != null) {
                 result.addSkipped(sourceKey);
                 continue;
             }
+            String workOrderCode = buildWorkOrderCode(productionOrder);
+            if (!processedWorkOrderCodes.add(workOrderCode)) {
+                result.addSkipped(sourceKey);
+                continue;
+            }
+            if (workOrderService.getWorkOrder(workOrderCode) != null) {
+                result.addSkipped(sourceKey);
+                continue;
+            }
             Long productId = ensureMesItem(productionOrder);
             Long workOrderId = workOrderService.createWorkOrder(buildCreateReqVO(productionOrder, productId));
-            updateWorkOrderStatus(workOrderId, productionOrder);
+            updateWorkOrderStatus(workOrderId);
             syncRecordMapper.insert(new MesKingdeeProductionOrderSyncRecordDO()
                     .setSourceFid(productionOrder.getFid())
                     .setSourceBillNo(productionOrder.getBillNo())
@@ -174,31 +186,11 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
         return unitMeasure.getId();
     }
 
-    private void updateWorkOrderStatus(Long workOrderId, ErpKingdeeProductionOrder productionOrder) {
-        Integer targetStatus = mapStatus(productionOrder.getStatus());
-        if (targetStatus == null || targetStatus.equals(MesProWorkOrderStatusEnum.PREPARE.getStatus())) {
-            return;
-        }
-        MesProWorkOrderDO update = new MesProWorkOrderDO().setId(workOrderId).setStatus(targetStatus);
-        if (targetStatus.equals(MesProWorkOrderStatusEnum.FINISHED.getStatus())) {
-            update.setFinishDate(LocalDateTime.now());
-        }
-        if (targetStatus.equals(MesProWorkOrderStatusEnum.CANCELED.getStatus())) {
-            update.setCancelDate(LocalDateTime.now());
-        }
+    private void updateWorkOrderStatus(Long workOrderId) {
+        MesProWorkOrderDO update = new MesProWorkOrderDO()
+                .setId(workOrderId)
+                .setStatus(MesProWorkOrderStatusEnum.CONFIRMED.getStatus());
         workOrderMapper.updateById(update);
-    }
-
-    private Integer mapStatus(String status) {
-        // Kingdee PRD_MO business statuses: 1 plan, 2 plan-confirmed, 3 issued, 4 started,
-        // 5 finished, 6 closed, 7 settled.
-        return switch (StrUtil.nullToEmpty(status)) {
-            case "1" -> MesProWorkOrderStatusEnum.PREPARE.getStatus();
-            case "2", "3", "4" -> MesProWorkOrderStatusEnum.CONFIRMED.getStatus();
-            case "5", "6", "7" -> MesProWorkOrderStatusEnum.FINISHED.getStatus();
-            default -> throw ServiceExceptionUtil.exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID,
-                    "unsupported production status: " + status);
-        };
     }
 
     private String buildWorkOrderCode(ErpKingdeeProductionOrder productionOrder) {
