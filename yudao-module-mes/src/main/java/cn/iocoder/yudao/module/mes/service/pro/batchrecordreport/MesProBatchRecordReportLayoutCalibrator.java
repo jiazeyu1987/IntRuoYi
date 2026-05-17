@@ -135,7 +135,8 @@ public class MesProBatchRecordReportLayoutCalibrator {
                         1, 16, false, 9, 28, "left")
         ));
         rows.add(List.of(
-                roughCell(0, "生产批量汇总", 1, 14, true, 10, 24, "center"),
+                roughVisualBlank(0, 1, 24),
+                roughCell(1, "生产批量汇总", 1, 13, true, 10, 24, "center"),
                 roughVisualBlank(14, 1, 24),
                 roughVisualBlank(15, 1, 24),
                 roughVisualBlank(16, 1, 24),
