@@ -42,7 +42,7 @@ class MesProBatchRecordReportStyleEnhancerTest {
 
         assertNotEquals(styleBefore, styleAfter);
         assertEquals("#d9d9d9", styles.getJSONObject(styleAfter).getString("bgcolor"));
-        assertEquals("medium", styles.getJSONObject(styleAfter).getJSONObject("border").getJSONArray("top").getString(0));
+        assertEquals("thick", styles.getJSONObject(styleAfter).getJSONObject("border").getJSONArray("top").getString(0));
     }
 
     @Test
@@ -73,9 +73,9 @@ class MesProBatchRecordReportStyleEnhancerTest {
 
         assertNotEquals(firstStyleBefore, firstStyleAfter);
         assertNotEquals(lastStyleBefore, lastStyleAfter);
-        assertEquals("#f2f2f2", styles.getJSONObject(firstStyleAfter).getString("bgcolor"));
-        assertEquals("#f2f2f2", styles.getJSONObject(lastStyleAfter).getString("bgcolor"));
-        assertEquals("medium", styles.getJSONObject(firstStyleAfter).getJSONObject("border").getJSONArray("top").getString(0));
+        assertEquals("#ececec", styles.getJSONObject(firstStyleAfter).getString("bgcolor"));
+        assertEquals("#ececec", styles.getJSONObject(lastStyleAfter).getString("bgcolor"));
+        assertEquals("thick", styles.getJSONObject(firstStyleAfter).getJSONObject("border").getJSONArray("top").getString(0));
     }
 
     @Test
@@ -105,7 +105,7 @@ class MesProBatchRecordReportStyleEnhancerTest {
         int valueAStyleAfter = styleIndex(after, 0, "1");
 
         assertNotEquals(labelAStyleBefore, labelAStyleAfter);
-        assertEquals("#f2f2f2", styles.getJSONObject(labelAStyleAfter).getString("bgcolor"));
+        assertEquals("#ececec", styles.getJSONObject(labelAStyleAfter).getString("bgcolor"));
         assertNull(styles.getJSONObject(valueAStyleAfter).getString("bgcolor"));
     }
 
@@ -138,9 +138,37 @@ class MesProBatchRecordReportStyleEnhancerTest {
 
         assertNotEquals(boldStyleBefore, boldStyleAfter);
         assertNotEquals(labelStyleBefore, labelStyleAfter);
-        assertEquals("#f2f2f2", styles.getJSONObject(boldStyleAfter).getString("bgcolor"));
-        assertEquals("#f2f2f2", styles.getJSONObject(labelStyleAfter).getString("bgcolor"));
+        assertEquals("#ececec", styles.getJSONObject(boldStyleAfter).getString("bgcolor"));
+        assertEquals("#f7f7f7", styles.getJSONObject(labelStyleAfter).getString("bgcolor"));
         assertNull(styles.getJSONObject(valueStyleAfter).getString("bgcolor"));
+    }
+
+    @Test
+    void enhance_shouldPreserveOuterBorderWeightForSectionBand() {
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(5)
+                .tableTitle("\u6d4b\u8bd5\u8868")
+                .columnCount(4)
+                .rowCount(1)
+                .rows(List.of(
+                        List.of(MesProBatchRecordParsedCell.builder()
+                                .text("\u751f\u4ea7\u6279\u91cf\u6c47\u603b")
+                                .colSpan(4)
+                                .widthPx(720)
+                                .bold(true)
+                                .build())
+                ))
+                .build();
+
+        JSONObject before = JSON.parseObject(builder.build(table, "EBR_STYLE_T05"));
+        JSONObject after = JSON.parseObject(enhancer.enhance(before.toJSONString(), table));
+        JSONObject style = after.getJSONArray("styles").getJSONObject(styleIndex(after, 0, "0"));
+        JSONObject border = style.getJSONObject("border");
+
+        assertEquals("thick", border.getJSONArray("top").getString(0));
+        assertEquals("thick", border.getJSONArray("bottom").getString(0));
+        assertEquals("thick", border.getJSONArray("left").getString(0));
+        assertEquals("thick", border.getJSONArray("right").getString(0));
     }
 
     private static int styleIndex(JSONObject root, int rowIndex, String columnIndex) {

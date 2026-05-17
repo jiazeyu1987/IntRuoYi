@@ -275,6 +275,75 @@ class MesProBatchRecordReportLayoutCalibratorTest {
     }
 
     @Test
+    void calibrate_shouldReserveMoreWidthForDenseTailColumns() {
+        MesProBatchRecordParsedTable parsedTable = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(2)
+                .tableTitle("通用工序生产记录")
+                .rowCount(7)
+                .columnCount(20)
+                .rows(List.of(
+                        row("通用工序生产记录"),
+                        row("生产批号", "", "产品规格", "", "生产依据", ""),
+                        row("检查要求", "结果", "操作人/日期", "复核人/日期"),
+                        row("备注：确认环境、工具与物料满足进入工序前要求"),
+                        row("操作日期", "物料编码", "物料名称", "批号", "清洗次数", "清洗介质", "清洗功率",
+                                "清洗温度", "清洗时间", "生产数量/pcs", "自检合格数量/pcs", "不合格数量/pcs",
+                                "操作人", "复核人"),
+                        row("参考值", "实际", "参考值", "实际", "参考值", "实际", "参考值", "实际", "参考值", "实际"),
+                        row("2026-05-17", "A001", "弹簧", "B-01", "2", "纯化水", "100%", "室温", "30min",
+                                "120", "118", "2", "张三", "李四")
+                ))
+                .build();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+        List<MesProBatchRecordParsedCell> headerRow = calibrated.getRows().stream()
+                .filter(row -> !row.isEmpty() && "操作日期".equals(textOf(row.get(0))))
+                .findFirst()
+                .orElseThrow();
+
+        MesProBatchRecordParsedCell batchCell = cellByText(headerRow, "批号");
+        MesProBatchRecordParsedCell quantityCell = cellByText(headerRow, "生产数量/pcs");
+        MesProBatchRecordParsedCell operatorCell = cellByText(headerRow, "操作人");
+        MesProBatchRecordParsedCell reviewerCell = cellByText(headerRow, "复核人");
+
+        assertTrue(quantityCell.getWidthPx() >= 44);
+        assertTrue(operatorCell.getWidthPx() >= 40);
+        assertTrue(reviewerCell.getWidthPx() >= 40);
+        assertTrue(headerRow.stream().mapToInt(MesProBatchRecordParsedCell::getWidthPx).sum()
+                <= MesProBatchRecordReportShapeRules.resolveTargetRenderWidth(20));
+    }
+
+    @Test
+    void calibrate_shouldUseDensePageWidthBudgetForHighColumnCountTables() {
+        List<MesProBatchRecordParsedCell> row = new ArrayList<>();
+        for (int index = 0; index < 20; index++) {
+            row.add(MesProBatchRecordParsedCell.builder()
+                    .text("C" + index)
+                    .widthPx(160)
+                    .heightPx(40)
+                    .fontSize(14)
+                    .build());
+        }
+        MesProBatchRecordParsedTable parsedTable = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(2)
+                .tableTitle("dense")
+                .rowCount(1)
+                .columnCount(20)
+                .rows(List.of(row))
+                .build();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+
+        int maxRowWidth = calibrated.getRows().stream()
+                .mapToInt(cells -> cells.stream().mapToInt(MesProBatchRecordParsedCell::getWidthPx).sum())
+                .max()
+                .orElse(0);
+
+        assertTrue(maxRowWidth <= MesProBatchRecordReportShapeRules.resolveTargetRenderWidth(20));
+        assertTrue(maxRowWidth > MesProBatchRecordReportShapeRules.TARGET_RENDER_WIDTH_PX);
+    }
+
+    @Test
     void calibrate_shouldCompressTallRowsIntoSinglePageHeightBudget() {
         List<List<MesProBatchRecordParsedCell>> rows = new ArrayList<>();
         for (int index = 0; index < 30; index++) {
@@ -370,6 +439,13 @@ class MesProBatchRecordReportLayoutCalibratorTest {
                     .build());
         }
         return row;
+    }
+
+    private MesProBatchRecordParsedCell cellByText(List<MesProBatchRecordParsedCell> row, String text) {
+        return row.stream()
+                .filter(cell -> text.equals(textOf(cell)))
+                .findFirst()
+                .orElseThrow();
     }
 
     private String textOf(MesProBatchRecordParsedCell cell) {

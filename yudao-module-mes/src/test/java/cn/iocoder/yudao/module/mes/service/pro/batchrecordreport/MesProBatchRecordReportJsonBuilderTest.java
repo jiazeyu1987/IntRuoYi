@@ -51,6 +51,8 @@ class MesProBatchRecordReportJsonBuilderTest {
         assertEquals(100, root.getJSONObject("rows").getIntValue("len"));
         assertEquals(100, root.getJSONObject("cols").getIntValue("len"));
         assertEquals(9, root.getJSONArray("styles").getJSONObject(0).getJSONObject("font").getIntValue("size"));
+        assertEquals(false, root.getJSONObject("rpbar").getBoolean("show"));
+        assertEquals(false, root.getJSONObject("fillFormToolbar").getBoolean("show"));
 
         JSONObject rows = root.getJSONObject("rows");
         assertEquals("物料编码", rows.getJSONObject("0")
@@ -160,10 +162,10 @@ class MesProBatchRecordReportJsonBuilderTest {
         assertEquals("middle", blankStyle.getString("valign"));
         assertEquals("left", narrativeStyle.getString("align"));
         assertEquals("middle", narrativeStyle.getString("valign"));
-        assertEquals("请填写", blankCell.getString("text"));
+        assertEquals("", blankCell.getString("text"));
         assertEquals("Input", fillForm.getString("component"));
         assertEquals("input-text", fillForm.getString("componentFlag"));
-        assertEquals("请填写", fillForm.getString("placeholder"));
+        assertEquals("\u8bf7\u586b\u5199", fillForm.getString("placeholder"));
         assertEquals("ebr_" + REPORT_CODE + "_r0_c1", fillForm.getString("field"));
         assertEquals(false, fillForm.getBoolean("required"));
     }
@@ -214,8 +216,9 @@ class MesProBatchRecordReportJsonBuilderTest {
         String json = builder.build(table, REPORT_CODE);
         JSONObject row0 = JSON.parseObject(json).getJSONObject("rows").getJSONObject("0").getJSONObject("cells");
 
-        assertEquals("请填写", row0.getJSONObject("1").getString("text"));
-        assertEquals("请填写", row0.getJSONObject("2").getString("text"));
+        assertEquals("", row0.getJSONObject("1").getString("text"));
+        assertEquals("", row0.getJSONObject("2").getString("text"));
+        assertEquals("\u8bf7\u586b\u5199", row0.getJSONObject("2").getJSONObject("fillForm").getString("placeholder"));
         assertEquals("ebr_" + REPORT_CODE + "_r0_c2",
                 row0.getJSONObject("2").getJSONObject("fillForm").getString("field"));
     }
@@ -245,9 +248,10 @@ class MesProBatchRecordReportJsonBuilderTest {
                 .getJSONObject("cells")
                 .getJSONObject("0");
 
-        assertEquals("请填写", cell.getString("text"));
+        assertEquals("", cell.getString("text"));
         assertEquals("Input", cell.getJSONObject("fillForm").getString("component"));
         assertEquals("input-textarea", cell.getJSONObject("fillForm").getString("componentFlag"));
+        assertEquals("\u8bf7\u586b\u5199", cell.getJSONObject("fillForm").getString("placeholder"));
     }
 
     @Test
@@ -326,7 +330,7 @@ class MesProBatchRecordReportJsonBuilderTest {
         String json = builder.build(table, REPORT_CODE);
         JSONObject root = JSON.parseObject(json);
 
-        assertTrue(root.getJSONObject("fillFormToolbar").getBooleanValue("show"));
+        assertEquals(false, root.getJSONObject("fillFormToolbar").getBooleanValue("show"));
         assertNotNull(root.getJSONObject("fillFormInfo"));
         assertTrue(root.getJSONArray("submitHandlers").isEmpty());
         assertTrue(root.getJSONObject("rows").getJSONObject("0").getJSONObject("cells")
