@@ -122,6 +122,11 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
 
     @BeforeEach
     void setUp() {
+        distributionIdGenerator.set(2000L);
+        trainingIdGenerator.set(3000L);
+        messageJobIdGenerator.set(4000L);
+        trainingProgressIdGenerator.set(5000L);
+        recipientsByDistributionId.clear();
         lenient().doAnswer(invocation -> {
             Consumer<TransactionStatus> action = invocation.getArgument(0);
             action.accept(null);

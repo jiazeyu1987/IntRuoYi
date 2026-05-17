@@ -98,11 +98,12 @@ public class DccTrainingTaskServiceImpl implements DccTrainingTaskService {
         List<DccTrainingTaskRespVO> rows = trainingProgressMapper.selectListByUserId(userId).stream()
                 .map(this::buildTaskRow)
                 .filter(row -> matchesTaskFilter(row, reqVO))
-                .sorted(Comparator.comparing(DccTrainingTaskRespVO::getPublishedTime,
-                                Comparator.nullsLast(LocalDateTime::compareTo))
-                        .reversed()
-                        .thenComparing(DccTrainingTaskRespVO::getProgressId, Comparator.nullsLast(Long::compareTo))
-                        .reversed())
+                .sorted(Comparator.comparing(
+                                DccTrainingTaskRespVO::getPublishedTime,
+                                Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparing(
+                                DccTrainingTaskRespVO::getProgressId,
+                                Comparator.nullsLast(Comparator.reverseOrder())))
                 .toList();
         return slicePage(reqVO.getPageNo(), reqVO.getPageSize(), rows);
     }
@@ -221,11 +222,12 @@ public class DccTrainingTaskServiceImpl implements DccTrainingTaskService {
         List<DccTrainingExecutionRespVO> rows = trainingProgressMapper.selectList().stream()
                 .map(this::buildExecutionRow)
                 .filter(row -> matchesExecutionFilter(row, reqVO))
-                .sorted(Comparator.comparing(DccTrainingExecutionRespVO::getPublishedTime,
-                                Comparator.nullsLast(LocalDateTime::compareTo))
-                        .reversed()
-                        .thenComparing(DccTrainingExecutionRespVO::getProgressId, Comparator.nullsLast(Long::compareTo))
-                        .reversed())
+                .sorted(Comparator.comparing(
+                                DccTrainingExecutionRespVO::getPublishedTime,
+                                Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparing(
+                                DccTrainingExecutionRespVO::getProgressId,
+                                Comparator.nullsLast(Comparator.reverseOrder())))
                 .toList();
         return slicePage(reqVO.getPageNo(), reqVO.getPageSize(), rows);
     }
