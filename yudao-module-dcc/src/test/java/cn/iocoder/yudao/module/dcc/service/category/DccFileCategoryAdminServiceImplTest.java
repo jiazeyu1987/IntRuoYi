@@ -2,12 +2,24 @@ package cn.iocoder.yudao.module.dcc.service.category;
 
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccCategoryDirectoryBindingDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDistributionRuleDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryPermissionRuleDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryTrainingRuleDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccCategoryDirectoryBindingMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryDistributionRuleMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryDirectoryBindingSaveReqVO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMasterDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.route.DccCategoryApprovalRouteDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.route.DccCategoryApprovalRouteNodeDO;
+import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryPermissionRuleMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryTrainingRuleMapper;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccFileDirectoryDO;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteNodeMapper;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Import;
@@ -17,11 +29,14 @@ import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.time.LocalDateTime;
 import java.util.List;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.framework.test.core.util.RandomUtils.randomLongId;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_DELETE_CHILD_EXISTS;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_DELETE_REFERENCED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.INTAUTH_FILE_CATEGORY_SYNC_AMBIGUOUS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.INTAUTH_FILE_CATEGORY_SYNC_CONFIG_MISSING;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -39,7 +54,19 @@ class DccFileCategoryAdminServiceImplTest extends BaseDbUnitTest {
     @Resource
     private DccCategoryDirectoryBindingMapper bindingMapper;
     @Resource
+    private DccFileCategoryPermissionRuleMapper permissionRuleMapper;
+    @Resource
+    private DccFileCategoryDistributionRuleMapper distributionRuleMapper;
+    @Resource
+    private DccFileCategoryTrainingRuleMapper trainingRuleMapper;
+    @Resource
     private DccFileDirectoryMapper directoryMapper;
+    @Resource
+    private DccCategoryApprovalRouteMapper routeMapper;
+    @Resource
+    private DccCategoryApprovalRouteNodeMapper routeNodeMapper;
+    @Resource
+    private DccControlledFileMasterMapper controlledFileMasterMapper;
     @Resource
     private DataSource dataSource;
     @MockitoBean
@@ -154,12 +181,110 @@ class DccFileCategoryAdminServiceImplTest extends BaseDbUnitTest {
         assertTrue(Boolean.TRUE.equals(bindings.get(0).getActive()));
     }
 
+    @Test
+    void deleteCategory_removesCategoryAndGovernanceRecords() {
+        DccFileCategoryDO category = createCategory("LOCAL-SOP", "SOP", "LOCAL", true, 1);
+        bindingMapper.insert(DccCategoryDirectoryBindingDO.builder()
+                .id(randomLongId())
+                .categoryId(category.getId())
+                .directoryId(88L)
+                .active(Boolean.TRUE)
+                .build());
+        permissionRuleMapper.insert(DccFileCategoryPermissionRuleDO.builder()
+                .id(randomLongId())
+                .categoryId(category.getId())
+                .actionType("VIEW")
+                .subjectType("USER")
+                .subjectId(99L)
+                .active(Boolean.TRUE)
+                .remark("seed")
+                .build());
+        distributionRuleMapper.insert(DccFileCategoryDistributionRuleDO.builder()
+                .id(randomLongId())
+                .categoryId(category.getId())
+                .departmentId(100L)
+                .distributionMedium("PAPER")
+                .active(Boolean.TRUE)
+                .build());
+        trainingRuleMapper.insert(DccFileCategoryTrainingRuleDO.builder()
+                .id(randomLongId())
+                .categoryId(category.getId())
+                .departmentId(101L)
+                .active(Boolean.TRUE)
+                .build());
+        DccCategoryApprovalRouteDO route = DccCategoryApprovalRouteDO.builder()
+                .id(randomLongId())
+                .categoryId(category.getId())
+                .versionNo(1)
+                .active(Boolean.TRUE)
+                .effectiveTime(LocalDateTime.now())
+                .remark("seed")
+                .build();
+        routeMapper.insert(route);
+        routeNodeMapper.insert(DccCategoryApprovalRouteNodeDO.builder()
+                .id(randomLongId())
+                .routeId(route.getId())
+                .stageNo(2)
+                .stageCode("MATRIX_REVIEW")
+                .stageName("审核")
+                .stageOrder(2)
+                .candidateSourceType("POSITION")
+                .candidateSourceId(900001L)
+                .candidateSourceIds("900001")
+                .approveMethod("ALL")
+                .approveRatio(100)
+                .requireAllApprovals(Boolean.TRUE)
+                .required(Boolean.TRUE)
+                .sort(2)
+                .build());
+
+        categoryAdminService.deleteCategory(category.getId());
+
+        assertEquals(0, categoryMapper.selectList(DccFileCategoryDO::getId, category.getId()).size());
+        assertEquals(0, bindingMapper.selectList(DccCategoryDirectoryBindingDO::getCategoryId, category.getId()).size());
+        assertEquals(0, permissionRuleMapper.selectList(DccFileCategoryPermissionRuleDO::getCategoryId, category.getId()).size());
+        assertEquals(0, distributionRuleMapper.selectList(DccFileCategoryDistributionRuleDO::getCategoryId, category.getId()).size());
+        assertEquals(0, trainingRuleMapper.selectList(DccFileCategoryTrainingRuleDO::getCategoryId, category.getId()).size());
+        assertEquals(0, routeMapper.selectList(DccCategoryApprovalRouteDO::getCategoryId, category.getId()).size());
+        assertEquals(0, routeNodeMapper.selectList(DccCategoryApprovalRouteNodeDO::getRouteId, route.getId()).size());
+    }
+
+    @Test
+    void deleteCategory_whenChildCategoryExists_failFast() {
+        DccFileCategoryDO parent = createCategory("LOCAL-PARENT", "Parent", "LOCAL", true, 1);
+        createCategory("LOCAL-CHILD", "Child", "LOCAL", true, 2, parent.getId());
+
+        assertServiceException(() -> categoryAdminService.deleteCategory(parent.getId()),
+                FILE_CATEGORY_DELETE_CHILD_EXISTS);
+    }
+
+    @Test
+    void deleteCategory_whenControlledFileMasterExists_failFast() {
+        DccFileCategoryDO category = createCategory("LOCAL-SOP", "SOP", "LOCAL", true, 1);
+        controlledFileMasterMapper.insert(DccControlledFileMasterDO.builder()
+                .id(randomLongId())
+                .categoryId(category.getId())
+                .fileName("seed.pdf")
+                .fileNumber("DOC-001")
+                .currentActiveControlledFileId(null)
+                .status("ACTIVE")
+                .build());
+
+        assertServiceException(() -> categoryAdminService.deleteCategory(category.getId()),
+                FILE_CATEGORY_DELETE_REFERENCED);
+    }
+
     private DccFileCategoryDO createCategory(String code, String name, String source, boolean active, int sort) {
+        return createCategory(code, name, source, active, sort, null);
+    }
+
+    private DccFileCategoryDO createCategory(String code, String name, String source, boolean active, int sort,
+                                             Long parentId) {
         DccFileCategoryDO category = DccFileCategoryDO.builder()
                 .id(randomLongId())
                 .code(code)
                 .name(name)
-                .parentId(null)
+                .parentId(parentId)
                 .active(active)
                 .sort(sort)
                 .source(source)

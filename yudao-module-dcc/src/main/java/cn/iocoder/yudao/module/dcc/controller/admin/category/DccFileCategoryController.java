@@ -61,6 +61,9 @@ public class DccFileCategoryController {
         return success(convertList(categoryAdminService.getCategoryList(), item -> {
             DccFileCategoryRespVO respVO = BeanUtils.toBean(item, DccFileCategoryRespVO.class);
             respVO.setDirectoryId(bindingMap.get(item.getId()));
+            DccCategoryApprovalMatrixRespVO matrix = approvalMatrixAdminService.getApprovalMatrix(item.getId());
+            respVO.setSignoffPositionIds(matrix.getSignoffPositionIds());
+            respVO.setApprovalPositionIds(matrix.getApprovalPositionIds());
             return respVO;
         }));
     }
@@ -104,6 +107,14 @@ public class DccFileCategoryController {
                                                 @Valid @RequestBody DccFileCategorySaveReqVO reqVO) {
         reqVO.setId(id);
         categoryAdminService.updateCategory(reqVO);
+        return success(true);
+    }
+
+    @DeleteMapping("/{id}")
+    @Operation(summary = "删除文件类别")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:category:manage')")
+    public CommonResult<Boolean> deleteCategory(@PathVariable("id") Long id) {
+        categoryAdminService.deleteCategory(id);
         return success(true);
     }
 
