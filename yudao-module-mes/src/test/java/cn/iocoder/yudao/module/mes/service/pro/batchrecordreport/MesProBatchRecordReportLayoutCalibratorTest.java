@@ -5,7 +5,9 @@ import org.junit.jupiter.api.Test;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -49,9 +51,11 @@ class MesProBatchRecordReportLayoutCalibratorTest {
         assertEquals("RE-PP-ID-01", calibrated.getRows().get(0).get(2).getText());
         assertEquals("版本", calibrated.getRows().get(1).get(0).getText());
         assertEquals("A/1", calibrated.getRows().get(1).get(1).getText());
-        assertEquals("粗洗工序生产记录", calibrated.getRows().get(2).get(0).getText());
-        assertTrue(calibrated.getRows().get(3).get(0).getText().contains("关键/特殊工序"));
-        assertTrue(calibrated.getRows().get(3).get(0).getText().contains("非关键/特殊工序"));
+        String processHeaderText = calibrated.getRows().get(2).get(0).getText();
+        assertTrue(processHeaderText.startsWith("粗洗工序生产记录\n"));
+        assertTrue(processHeaderText.contains("□关键/特殊工序"));
+        assertTrue(processHeaderText.contains("☑非关键/特殊工序"));
+        assertEquals(20, calibrated.getRows().get(2).get(0).getColSpan());
     }
 
     @Test
@@ -61,27 +65,29 @@ class MesProBatchRecordReportLayoutCalibratorTest {
 
         MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
 
-        assertEquals(23, calibrated.getRowCount());
+        assertEquals(22, calibrated.getRowCount());
         assertEquals(20, calibrated.getColumnWidths().size());
         assertTrue(sum(calibrated.getColumnWidths()) >= 1000);
         assertTrue(sum(calibrated.getColumnWidths()) <= 1050);
 
-        assertEquals("生产前检查记录", calibrated.getRows().get(5).get(0).getText().replace("\n", ""));
-        assertEquals(3, calibrated.getRows().get(5).get(0).getRowSpan());
-        assertEquals("粗洗生产操作及自检记录", calibrated.getRows().get(8).get(0).getText().replace("\n", ""));
-        assertEquals(10, calibrated.getRows().get(8).get(0).getRowSpan());
-        assertEquals("清洗次数", calibrated.getRows().get(9).get(4).getText());
-        assertEquals(2, calibrated.getRows().get(9).get(4).getColSpan());
-        assertEquals("参考值", calibrated.getRows().get(10).get(0).getText());
-        assertEquals("实际", calibrated.getRows().get(10).get(1).getText());
-        assertEquals(6, calibrated.getRows().subList(11, 17).size());
-        assertEquals("/", calibrated.getRows().get(11).get(1).getText());
-        assertEquals("弹簧", calibrated.getRows().get(11).get(2).getText());
-        assertEquals("自来\n水", calibrated.getRows().get(11).get(6).getText());
-        assertEquals("生产批量汇总", calibrated.getRows().get(18).get(0).getText());
-        assertEquals("生产后清场记录", calibrated.getRows().get(19).get(0).getText().replace("\n", ""));
-        assertEquals("生效日期：2026年02月02日", calibrated.getRows().get(22).get(0).getText());
-        assertTrue(calibrated.getRows().get(22).get(0).isBorderless());
+        assertEquals("生产前检查记录", calibrated.getRows().get(4).get(0).getText().replace("\n", ""));
+        assertEquals(3, calibrated.getRows().get(4).get(0).getRowSpan());
+        assertEquals("粗洗生产操作及自检记录", calibrated.getRows().get(7).get(0).getText().replace("\n", ""));
+        assertEquals(10, calibrated.getRows().get(7).get(0).getRowSpan());
+        assertEquals("清洗次数", calibrated.getRows().get(8).get(4).getText());
+        assertEquals(2, calibrated.getRows().get(8).get(4).getColSpan());
+        assertEquals("参考值", calibrated.getRows().get(9).get(0).getText());
+        assertEquals("实际", calibrated.getRows().get(9).get(1).getText());
+        assertEquals(6, calibrated.getRows().subList(10, 16).size());
+        assertEquals("/", calibrated.getRows().get(10).get(1).getText());
+        assertEquals("弹簧", calibrated.getRows().get(10).get(2).getText());
+        assertEquals("自来\n水", calibrated.getRows().get(10).get(6).getText());
+        assertEquals("生产批量汇总", calibrated.getRows().get(17).get(0).getText());
+        assertEquals("生产后清场记录", calibrated.getRows().get(18).get(0).getText().replace("\n", ""));
+        assertEquals("生效日期：2026年02月02日", calibrated.getRows().get(21).get(0).getText());
+        assertTrue(calibrated.getRows().get(21).get(0).isBorderless());
+        assertEquals(19, calibrated.getRows().get(6).get(0).getColSpan());
+        assertNoMergedCellExceedsColumnCount(calibrated);
     }
 
     @Test
@@ -153,5 +159,25 @@ class MesProBatchRecordReportLayoutCalibratorTest {
 
     private int sum(List<Integer> values) {
         return values.stream().reduce(0, Integer::sum);
+    }
+
+    private static void assertNoMergedCellExceedsColumnCount(MesProBatchRecordParsedTable table) {
+        Map<Integer, Integer> blockedUntilRowByColumn = new HashMap<>();
+        for (int rowIndex = 0; rowIndex < table.getRows().size(); rowIndex++) {
+            int columnIndex = 0;
+            for (MesProBatchRecordParsedCell cell : table.getRows().get(rowIndex)) {
+                while (blockedUntilRowByColumn.getOrDefault(columnIndex, -1) >= rowIndex) {
+                    columnIndex++;
+                }
+                assertTrue(columnIndex + cell.getColSpan() <= table.getColumnCount(),
+                        "cell at row " + rowIndex + " exceeds fixed column count");
+                if (cell.getRowSpan() > 1) {
+                    for (int offset = 0; offset < cell.getColSpan(); offset++) {
+                        blockedUntilRowByColumn.put(columnIndex + offset, rowIndex + cell.getRowSpan() - 1);
+                    }
+                }
+                columnIndex += Math.max(1, cell.getColSpan());
+            }
+        }
     }
 }

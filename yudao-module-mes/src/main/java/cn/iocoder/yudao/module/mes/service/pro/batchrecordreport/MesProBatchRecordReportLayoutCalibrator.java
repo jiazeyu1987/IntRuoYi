@@ -62,9 +62,8 @@ public class MesProBatchRecordReportLayoutCalibrator {
     private MesProBatchRecordParsedTable calibrateRoughWashFixedLayout(MesProBatchRecordParsedTable parsedTable) {
         List<List<MesProBatchRecordParsedCell>> rows = new ArrayList<>();
         rows.addAll(buildDocumentHeaderRows(ROUGH_WASH_COLUMN_COUNT, roughTableWidth()));
-        rows.add(List.of(roughCell(0, "粗洗工序生产记录", 1, 20, true, 12, 28, "center")));
-        rows.add(List.of(roughCell(0, "□关键/特殊工序   ☑非关键/特殊工序",
-                1, 20, false, 9, 18, "center")));
+        rows.add(List.of(roughCell(0, "粗洗工序生产记录\n□关键/特殊工序   ☑非关键/特殊工序",
+                1, 20, true, 10, 36, "center")));
         rows.add(List.of(
                 roughCell(0, "生产批号", 1, 3, true, 10, 24, "center"),
                 roughFillableBlank(3, 3, 24),
@@ -90,8 +89,8 @@ public class MesProBatchRecordReportLayoutCalibrator {
                 roughFillableBlank(16, 2, 36),
                 roughFillableBlank(18, 2, 36)
         ));
-        rows.add(List.of(roughCell(0, "备注：检查结果符合要求后进行以下生产操作",
-                1, 20, false, 10, 22, "left")));
+        rows.add(List.of(roughCell(1, "备注：检查结果符合要求后进行以下生产操作",
+                1, 19, false, 10, 22, "left")));
         rows.add(List.of(
                 roughCell(0, vertical("粗洗生产操作及自检记录"), 10, 1, true, 10, 28, "center"),
                 roughCell(1, "设备编码", 1, 5, true, 10, 24, "center"),
@@ -257,7 +256,7 @@ public class MesProBatchRecordReportLayoutCalibrator {
 
     private MesProBatchRecordParsedCell roughFillableBlank(int startColumn, int colSpan, int heightPx) {
         return MesProBatchRecordParsedCell.builder()
-                .text("")
+                .text(MesProBatchRecordReportShapeRules.normalizePaddingText())
                 .rowSpan(1)
                 .colSpan(colSpan)
                 .bold(false)
@@ -266,8 +265,8 @@ public class MesProBatchRecordReportLayoutCalibrator {
                 .verticalAlign(MesProBatchRecordReportShapeRules.DEFAULT_VERTICAL_ALIGN)
                 .widthPx(roughSpanWidth(startColumn, colSpan))
                 .heightPx(MesProBatchRecordReportShapeRules.clampRowHeight(heightPx))
-                .fillable(true)
-                .visualBlank(false)
+                .fillable(false)
+                .visualBlank(true)
                 .build();
     }
 
