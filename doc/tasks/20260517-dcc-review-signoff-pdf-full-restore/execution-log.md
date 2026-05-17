@@ -40,6 +40,9 @@ GREEN: final representative active routes confirmed:
 GREEN: `category_id=1` drift was corrected back to the previously confirmed
 route `65 / version 39` after an unexpected temporary switch to `route 66`.
 
+GREEN: post-fix active-route coverage query -> PASS, final live runtime now has
+`category_count=48` and `active_route_count=48`.
+
 NOTE: the active matrices now exist for all 48 categories, but these active-route
 positions still have no assignment in live MySQL:
 - `QC`
