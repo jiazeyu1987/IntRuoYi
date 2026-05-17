@@ -84,3 +84,15 @@ def test_auto_schedule_demo_ps1_supports_explicit_simulation_date_sync() -> None
     assert "mes_pro_schedule_calendar_simulation" in text, (
         "demo replay script should update the schedule calendar simulation table instead of requiring manual SQL"
     )
+
+
+def test_auto_schedule_demo_ps1_supports_standalone_simulation_date_sync_action() -> None:
+    script_path = Path(__file__).resolve().parents[1] / "shell" / "mes-auto-schedule-first-loop-demo.ps1"
+    text = script_path.read_text(encoding="utf-8")
+
+    assert "'SyncSimulationDate'" in text, (
+        "demo replay script should expose a standalone simulation-date sync action"
+    )
+    assert "Simulation date synced." in text, (
+        "standalone simulation-date sync should produce an explicit success message"
+    )
