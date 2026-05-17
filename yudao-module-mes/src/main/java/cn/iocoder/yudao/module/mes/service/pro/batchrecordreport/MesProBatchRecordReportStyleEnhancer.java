@@ -115,12 +115,20 @@ public class MesProBatchRecordReportStyleEnhancer {
     }
 
     private boolean isHeaderCell(List<MesProBatchRecordParsedCell> row, MesProBatchRecordParsedCell cell) {
-        return row != null
-                && row.size() > 1
-                && cell != null
-                && cell.isBold()
-                && !cell.isVisualBlank()
-                && !compactText(cell.getText()).isBlank();
+        if (row == null || row.size() <= 1 || cell == null || cell.isVisualBlank()) {
+            return false;
+        }
+        String compactText = compactText(cell.getText());
+        if (compactText.isBlank()) {
+            return false;
+        }
+        if (cell.isBold() || hasBackgroundColor(cell) || cell.getColSpan() > 1 || cell.getRowSpan() > 1) {
+            return true;
+        }
+        if (!isHeaderLikeRow(row)) {
+            return false;
+        }
+        return isCompactLabelText(compactText);
     }
 
     private String resolveCellTextColor(String text) {
@@ -129,6 +137,71 @@ public class MesProBatchRecordReportStyleEnhancer {
 
     private String compactText(String text) {
         return text == null ? "" : text.replace("\n", "").replace(" ", "").trim();
+    }
+
+    private boolean isHeaderLikeRow(List<MesProBatchRecordParsedCell> row) {
+        if (row == null || row.size() <= 1) {
+            return false;
+        }
+        long decoratedCount = row.stream().filter(this::hasDecorationSignal).count();
+        if (decoratedCount == 0) {
+            return false;
+        }
+        long compactCount = row.stream()
+                .map(item -> compactText(item.getText()))
+                .filter(text -> !text.isBlank())
+                .filter(text -> text.length() <= 18)
+                .count();
+        return compactCount >= 2;
+    }
+
+    private boolean hasBackgroundColor(MesProBatchRecordParsedCell cell) {
+        return cell != null && cell.getBackgroundColor() != null && !cell.getBackgroundColor().trim().isBlank();
+    }
+
+    private boolean hasDecorationSignal(MesProBatchRecordParsedCell cell) {
+        return cell != null && (cell.isBold()
+                || hasBackgroundColor(cell)
+                || cell.getColSpan() > 1
+                || cell.getRowSpan() > 1);
+    }
+
+    private boolean isCompactLabelText(String compactText) {
+        if (compactText == null || compactText.isBlank()) {
+            return false;
+        }
+        if (compactText.length() > 12) {
+            return false;
+        }
+        if (MesProBatchRecordReportShapeRules.isNarrativeText(compactText)) {
+            return false;
+        }
+        return !looksLikeValueText(compactText);
+    }
+
+    private boolean looksLikeValueText(String compactText) {
+        if (compactText == null || compactText.isBlank()) {
+            return false;
+        }
+        if (compactText.matches(".*\\d.*")) {
+            return true;
+        }
+        if (compactText.matches(".*[A-Za-z].*")) {
+            return true;
+        }
+        for (int index = 0; index < compactText.length(); index++) {
+            char current = compactText.charAt(index);
+            if (current == '%'
+                    || current == '\uFF05'
+                    || current == '\u2103'
+                    || current == '\u00B0'
+                    || current == '\u25A1'
+                    || current == ':'
+                    || current == '\uFF1A') {
+                return true;
+            }
+        }
+        return false;
     }
 
     private int resolveEnhancedStyleIndex(JSONArray styles, Map<String, Integer> styleCache, int originalStyleIndex,

@@ -17,7 +17,13 @@ final class MesProBatchRecordReportShapeRules {
     static final int ESTIMATED_LINE_PADDING = 6;
     static final int NARRATIVE_LINE_PADDING = 8;
     static final int NARRATIVE_MIN_ROW_HEIGHT_PX = 40;
+    static final int NARRATIVE_EXTRA_LINE_HEIGHT_PX = 4;
     static final int NARRATIVE_MAX_CHAR_PER_LINE = 24;
+    static final int SHARED_PAGE_WIDTH_NARROW_COLUMN_COUNT = 8;
+    static final int SHARED_PAGE_WIDTH_MEDIUM_COLUMN_COUNT = 14;
+    static final int SHARED_PAGE_WIDTH_NARROW_BUDGET_PX = 720;
+    static final int SHARED_PAGE_WIDTH_MEDIUM_BUDGET_PX = 640;
+    static final int SHARED_PAGE_WIDTH_DENSE_BUDGET_PX = 620;
     static final int DEFAULT_ROWS_LEN = 100;
     static final int DEFAULT_COLS_LEN = 100;
     static final String DEFAULT_HORIZONTAL_ALIGN = "center";
@@ -44,15 +50,20 @@ final class MesProBatchRecordReportShapeRules {
             throw new IllegalArgumentException("columnCount must be positive");
         }
         int minimumWidth = columnCount * MIN_COLUMN_WIDTH_PX;
-        int sharedBudget;
-        if (columnCount <= 8) {
-            sharedBudget = 720;
-        } else if (columnCount <= 14) {
-            sharedBudget = 640;
-        } else {
-            sharedBudget = 620;
+        return Math.max(minimumWidth, resolveSharedPageWidthBudget(columnCount));
+    }
+
+    static int resolveSharedPageWidthBudget(int columnCount) {
+        if (columnCount <= 0) {
+            throw new IllegalArgumentException("columnCount must be positive");
         }
-        return Math.max(minimumWidth, sharedBudget);
+        if (columnCount <= SHARED_PAGE_WIDTH_NARROW_COLUMN_COUNT) {
+            return SHARED_PAGE_WIDTH_NARROW_BUDGET_PX;
+        }
+        if (columnCount <= SHARED_PAGE_WIDTH_MEDIUM_COLUMN_COUNT) {
+            return SHARED_PAGE_WIDTH_MEDIUM_BUDGET_PX;
+        }
+        return SHARED_PAGE_WIDTH_DENSE_BUDGET_PX;
     }
 
     static int clampColumnWidth(int width) {
@@ -79,12 +90,12 @@ final class MesProBatchRecordReportShapeRules {
             return DEFAULT_ROW_HEIGHT;
         }
         boolean narrative = isNarrativeText(text);
-        int horizontalPadding = narrative ? NARRATIVE_CELL_HORIZONTAL_PADDING : ESTIMATED_CELL_HORIZONTAL_PADDING;
+        int horizontalPadding = resolveHorizontalPadding(narrative);
         int availableWidth = Math.max(effectiveWidth - horizontalPadding, MIN_COLUMN_WIDTH_PX);
         int effectiveFontSize = Math.max(1, fontSize);
         int charsPerLine = Math.max(1, availableWidth / effectiveFontSize);
         if (narrative) {
-            charsPerLine = Math.min(charsPerLine, NARRATIVE_MAX_CHAR_PER_LINE);
+            charsPerLine = Math.min(charsPerLine, resolveNarrativeMaxCharsPerLine());
         }
 
         int visualLines = 0;
@@ -93,13 +104,19 @@ final class MesProBatchRecordReportShapeRules {
             visualLines += Math.max(1, (int) Math.ceil(length / (double) charsPerLine));
         }
 
-        int lineHeight = effectiveFontSize + (narrative ? NARRATIVE_LINE_PADDING : ESTIMATED_LINE_PADDING);
+        int lineHeight = effectiveFontSize + resolveLinePadding(narrative);
         int estimatedHeight = Math.max(DEFAULT_ROW_HEIGHT, visualLines * lineHeight);
         if (narrative) {
-            estimatedHeight = Math.max(estimatedHeight,
-                    NARRATIVE_MIN_ROW_HEIGHT_PX + Math.max(0, visualLines - 1) * 4);
+            estimatedHeight = Math.max(estimatedHeight, resolveNarrativeRowHeightFloor(visualLines));
         }
         return clampRowHeight(estimatedHeight);
+    }
+
+    static int resolveNarrativeRowHeightFloor(int visualLines) {
+        if (visualLines <= 0) {
+            throw new IllegalArgumentException("visualLines must be positive");
+        }
+        return NARRATIVE_MIN_ROW_HEIGHT_PX + Math.max(0, visualLines - 1) * NARRATIVE_EXTRA_LINE_HEIGHT_PX;
     }
 
     static String resolveHorizontalAlign(MesProBatchRecordParsedCell cell) {
@@ -183,5 +200,17 @@ final class MesProBatchRecordReportShapeRules {
 
     private static boolean isBulletNarrative(String text) {
         return text.matches("^(?:\\d+|[\\u4e00-\\u5341]+)[\\u3001.\\uff0e].+");
+    }
+
+    private static int resolveHorizontalPadding(boolean narrative) {
+        return narrative ? NARRATIVE_CELL_HORIZONTAL_PADDING : ESTIMATED_CELL_HORIZONTAL_PADDING;
+    }
+
+    private static int resolveLinePadding(boolean narrative) {
+        return narrative ? NARRATIVE_LINE_PADDING : ESTIMATED_LINE_PADDING;
+    }
+
+    private static int resolveNarrativeMaxCharsPerLine() {
+        return NARRATIVE_MAX_CHAR_PER_LINE;
     }
 }

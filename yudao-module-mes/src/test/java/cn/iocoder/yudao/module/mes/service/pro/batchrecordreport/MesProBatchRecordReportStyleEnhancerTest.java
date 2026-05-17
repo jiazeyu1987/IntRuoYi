@@ -109,6 +109,40 @@ class MesProBatchRecordReportStyleEnhancerTest {
         assertNull(styles.getJSONObject(valueAStyleAfter).getString("bgcolor"));
     }
 
+    @Test
+    void enhance_shouldShadeCompactLabelCellsByRowShapeEvenIfTheyAreNotBold() {
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(4)
+                .tableTitle("\u6d4b\u8bd5\u8868")
+                .columnCount(3)
+                .rowCount(1)
+                .rows(List.of(
+                        List.of(
+                                MesProBatchRecordParsedCell.builder().text("\u68c0\u67e5\u9879\u76ee").bold(true).widthPx(120).build(),
+                                MesProBatchRecordParsedCell.builder().text("\u64cd\u4f5c\u4eba/\u65e5\u671f").bold(false).widthPx(120).build(),
+                                MesProBatchRecordParsedCell.builder().text("100%").bold(false).widthPx(120).build()
+                        )
+                ))
+                .build();
+
+        JSONObject before = JSON.parseObject(builder.build(table, "EBR_STYLE_T04"));
+        int boldStyleBefore = styleIndex(before, 0, "0");
+        int labelStyleBefore = styleIndex(before, 0, "1");
+        int valueStyleBefore = styleIndex(before, 0, "2");
+
+        JSONObject after = JSON.parseObject(enhancer.enhance(before.toJSONString(), table));
+        JSONArray styles = after.getJSONArray("styles");
+        int boldStyleAfter = styleIndex(after, 0, "0");
+        int labelStyleAfter = styleIndex(after, 0, "1");
+        int valueStyleAfter = styleIndex(after, 0, "2");
+
+        assertNotEquals(boldStyleBefore, boldStyleAfter);
+        assertNotEquals(labelStyleBefore, labelStyleAfter);
+        assertEquals("#f2f2f2", styles.getJSONObject(boldStyleAfter).getString("bgcolor"));
+        assertEquals("#f2f2f2", styles.getJSONObject(labelStyleAfter).getString("bgcolor"));
+        assertNull(styles.getJSONObject(valueStyleAfter).getString("bgcolor"));
+    }
+
     private static int styleIndex(JSONObject root, int rowIndex, String columnIndex) {
         return root.getJSONObject("rows").getJSONObject(String.valueOf(rowIndex))
                 .getJSONObject("cells").getJSONObject(columnIndex).getIntValue("style");
