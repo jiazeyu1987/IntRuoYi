@@ -301,7 +301,7 @@ public class MesProBatchRecordReportLayoutCalibrator {
     }
 
     private List<List<MesProBatchRecordParsedCell>> buildDocumentHeaderRows(int columnCount, int tableWidth) {
-        int leftColSpan = Math.max(1, Math.round(columnCount * 0.45f));
+        int leftColSpan = Math.max(1, Math.round(columnCount * 0.50f));
         int middleColSpan = Math.max(1, Math.round(columnCount * 0.20f));
         int rightColSpan = Math.max(1, columnCount - leftColSpan - middleColSpan);
         if (leftColSpan + middleColSpan + rightColSpan != columnCount) {

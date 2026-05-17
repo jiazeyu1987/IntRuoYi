@@ -59,6 +59,22 @@ class MesProBatchRecordReportLayoutCalibratorTest {
     }
 
     @Test
+    void calibrate_shouldUseDocLikeHeaderProportionsForRoughWash() throws Exception {
+        byte[] bytes = Files.readAllBytes(PILOT_SAMPLE);
+        MesProBatchRecordParsedTable parsedTable = parser.parse(bytes).get(1);
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+        List<MesProBatchRecordParsedCell> headerRow = calibrated.getRows().get(0);
+
+        assertEquals(10, headerRow.get(0).getColSpan());
+        assertEquals(4, headerRow.get(1).getColSpan());
+        assertEquals(6, headerRow.get(2).getColSpan());
+        assertEquals(520, headerRow.get(0).getWidthPx());
+        assertEquals(208, headerRow.get(1).getWidthPx());
+        assertEquals(312, headerRow.get(2).getWidthPx());
+    }
+
+    @Test
     void calibrate_shouldKeepRoughWashMergedSectionsAndFixedTableTree() throws Exception {
         byte[] bytes = Files.readAllBytes(PILOT_SAMPLE);
         MesProBatchRecordParsedTable parsedTable = parser.parse(bytes).get(1);
