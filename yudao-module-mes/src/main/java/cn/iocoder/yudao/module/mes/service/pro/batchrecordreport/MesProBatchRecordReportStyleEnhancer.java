@@ -10,7 +10,6 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.TreeMap;
 
 @Component
@@ -20,58 +19,6 @@ public class MesProBatchRecordReportStyleEnhancer {
     private static final String HEADER_ROW_COLOR = "#f2f2f2";
     private static final String HEADER_BORDER_STYLE = "medium";
     private static final String PCS_TEXT_COLOR = "#c00000";
-    private static final Set<String> HEADER_LABELS = Set.of(
-            "生产批号",
-            "产品规格",
-            "生产依据",
-            "检查要求",
-            "结果",
-            "操作人/日期",
-            "复核人/日期",
-            "设备编码",
-            "是否在计量效期内",
-            "操作日期",
-            "物料编码",
-            "物料名称",
-            "批号",
-            "清洗次数",
-            "清洗介质",
-            "清洗功率",
-            "清洗温度",
-            "清洗时间",
-            "参考值",
-            "实际",
-            "生产数量/pcs",
-            "自检合格数量/pcs",
-            "不合格数量/pcs",
-            "操作人",
-            "复核人",
-            "项目",
-            "要求"
-    );
-    private static final Set<String> SECTION_TITLES = Set.of(
-            "生产记录汇总表",
-            "产品信息",
-            "生产零配件批号信息",
-            "配件进货批号信息",
-            "生产前检查记录",
-            "粗洗生产操作及自检记录",
-            "精洗生产操作及自检记录",
-            "清洗生产操作及自检记录",
-            "清洁生产操作及自检记录",
-            "硅化Ⅰ生产操作及自检记录",
-            "硅化Ⅱ生产操作及自检记录",
-            "组装Ⅰ生产操作及自检记录",
-            "组装Ⅱ生产操作及自检记录",
-            "检测生产操作及自检记录",
-            "光固Ⅰ生产操作及自检记录",
-            "光固Ⅱ生产操作及自检记录",
-            "单包装生产操作及自检记录",
-            "中包装生产操作及自检记录",
-            "大包装生产操作及自检记录",
-            "生产自检",
-            "生产批量汇总"
-    );
 
     public String enhance(String jsonStr, MesProBatchRecordParsedTable parsedTable) {
         JSONObject root = JSON.parseObject(jsonStr);
@@ -107,7 +54,7 @@ public class MesProBatchRecordReportStyleEnhancer {
                 if (parsedCell == null) {
                     continue;
                 }
-                CellDecoration decoration = resolveCellDecoration(rowIndex, row, parsedCell);
+                CellDecoration decoration = resolveCellDecoration(row, parsedCell);
                 String textColor = resolveCellTextColor(parsedCell.getText());
                 if (decoration == null && textColor == null) {
                     continue;
@@ -142,31 +89,38 @@ public class MesProBatchRecordReportStyleEnhancer {
         return result;
     }
 
-    private CellDecoration resolveCellDecoration(int rowIndex, List<MesProBatchRecordParsedCell> row,
+    private CellDecoration resolveCellDecoration(List<MesProBatchRecordParsedCell> row,
                                                  MesProBatchRecordParsedCell cell) {
+        if (cell == null) {
+            return null;
+        }
         String compactText = compactText(cell.getText());
         if (compactText.isBlank()) {
             return null;
         }
-        if (isSectionRow(row) || isSectionCell(compactText)) {
+        if (isSectionRow(row, cell)) {
             return new CellDecoration(SECTION_BAR_COLOR, HEADER_BORDER_STYLE);
         }
-        if (rowIndex >= 4 && cell.isBold()) {
-            return new CellDecoration(HEADER_ROW_COLOR, HEADER_BORDER_STYLE);
-        }
-        if (HEADER_LABELS.contains(compactText)) {
+        if (isHeaderCell(row, cell)) {
             return new CellDecoration(HEADER_ROW_COLOR, HEADER_BORDER_STYLE);
         }
         return null;
     }
 
-    private boolean isSectionRow(List<MesProBatchRecordParsedCell> row) {
-        return row.size() == 1 && isSectionCell(compactText(row.get(0).getText()));
+    private boolean isSectionRow(List<MesProBatchRecordParsedCell> row, MesProBatchRecordParsedCell cell) {
+        return row != null
+                && row.size() == 1
+                && cell != null
+                && (cell.getColSpan() > 1 || cell.getWidthPx() >= MesProBatchRecordReportShapeRules.TARGET_RENDER_WIDTH_PX / 3);
     }
 
-    private boolean isSectionCell(String compactText) {
-        return SECTION_TITLES.stream().anyMatch(compactText::contains)
-                || compactText.contains("工序生产记录");
+    private boolean isHeaderCell(List<MesProBatchRecordParsedCell> row, MesProBatchRecordParsedCell cell) {
+        return row != null
+                && row.size() > 1
+                && cell != null
+                && cell.isBold()
+                && !cell.isVisualBlank()
+                && !compactText(cell.getText()).isBlank();
     }
 
     private String resolveCellTextColor(String text) {
