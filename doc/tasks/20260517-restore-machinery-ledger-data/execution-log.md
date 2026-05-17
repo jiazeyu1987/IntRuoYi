@@ -11,3 +11,5 @@ GREEN: 直接查库回归 -> PASS，`mes_dv_machinery=31`、`mes_dv_machinery_pr
 GREEN: 明细抽样回归 -> PASS，`A03190` 工序明细数 `2`，`A03196` 工序明细数 `8`
 
 GREEN: Playwright 真实页面路径 -> PASS，设备台账页面重新命中 `GET /admin-api/mes/dv/machinery/page?pageNo=1&pageSize=10`，请求状态为 `200`
+
+GREEN: 原因排查 -> PASS，确认“清空”不是 `最终版 Excel 同步` 逻辑本身直接造成；恢复前连 `mes_dv_machinery_type` 也为空，而同步逻辑并不会删除设备类型，说明后续发生过更大范围的数据库清表、重置或空库导入
