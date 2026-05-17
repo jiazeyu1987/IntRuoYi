@@ -108,7 +108,11 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         assertEquals(20L, reqVO.getProductId());
         assertEquals("881MO091049", reqVO.getCode());
         assertEquals("881MO091049", reqVO.getOrderSourceCode());
-        verify(workOrderMapper).updateById(any(MesProWorkOrderDO.class));
+        ArgumentCaptor<MesProWorkOrderDO> updateCaptor = ArgumentCaptor.forClass(MesProWorkOrderDO.class);
+        verify(workOrderMapper).updateById(updateCaptor.capture());
+        MesProWorkOrderDO update = updateCaptor.getValue();
+        assertEquals(MesProWorkOrderStatusEnum.CONFIRMED.getStatus(), update.getStatus());
+        assertEquals(501L, update.getId());
         verify(syncRecordMapper).insert(any(MesKingdeeProductionOrderSyncRecordDO.class));
     }
 
@@ -127,7 +131,38 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
     }
 
     @Test
-    void syncWorkOrders_mapsClosedKingdeeStatusToFinished() {
+    void syncWorkOrders_skipsExistingWorkOrderCodeAndContinuesWithLaterOrders() {
+        ErpKingdeeProductionOrder existingOrder = buildOrder();
+        ErpKingdeeProductionOrder newOrder = buildOrder();
+        newOrder.setFid("310120");
+        newOrder.setBillNo("881MO091050");
+        newOrder.setMaterialNumber("MAT-002");
+        newOrder.setMaterialName("Material B");
+
+        when(productionOrderClient.fetchProductionOrders(kingdeeProperties))
+                .thenReturn(List.of(existingOrder, newOrder));
+        when(syncRecordMapper.selectBySourceKey("310119", "MAT-001")).thenReturn(null);
+        when(syncRecordMapper.selectBySourceKey("310120", "MAT-002")).thenReturn(null);
+        when(workOrderService.getWorkOrder("881MO091049"))
+                .thenReturn(new MesProWorkOrderDO().setId(900L).setCode("881MO091049"));
+        when(workOrderService.getWorkOrder("881MO091050")).thenReturn(null);
+        when(itemMapper.selectByCode("MAT-002")).thenReturn(new MesMdItemDO().setId(20L));
+        when(workOrderService.createWorkOrder(any(MesProWorkOrderSaveReqVO.class))).thenReturn(501L);
+
+        MesKingdeeProductionOrderSyncResult result = syncService.syncWorkOrders();
+
+        assertEquals(1, result.getCreatedCount());
+        assertEquals(1, result.getSkippedCount());
+        verify(workOrderService).getWorkOrder("881MO091049");
+        verify(workOrderService).getWorkOrder("881MO091050");
+        verify(workOrderService).createWorkOrder(any(MesProWorkOrderSaveReqVO.class));
+        verify(itemMapper, never()).selectByCode("MAT-001");
+        verify(itemMapper).selectByCode("MAT-002");
+        verify(syncRecordMapper).insert(any(MesKingdeeProductionOrderSyncRecordDO.class));
+    }
+
+    @Test
+    void syncWorkOrders_defaultsNewWorkOrdersToConfirmed() {
         ErpKingdeeProductionOrder order = buildOrder();
         order.setStatus("6");
         when(productionOrderClient.fetchProductionOrders(kingdeeProperties)).thenReturn(List.of(order));
@@ -140,8 +175,40 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         ArgumentCaptor<MesProWorkOrderDO> updateCaptor = ArgumentCaptor.forClass(MesProWorkOrderDO.class);
         verify(workOrderMapper).updateById(updateCaptor.capture());
         MesProWorkOrderDO update = updateCaptor.getValue();
-        assertEquals(MesProWorkOrderStatusEnum.FINISHED.getStatus(), update.getStatus());
-        assertNotNull(update.getFinishDate());
+        assertEquals(MesProWorkOrderStatusEnum.CONFIRMED.getStatus(), update.getStatus());
+        assertEquals(501L, update.getId());
+        assertEquals(null, update.getFinishDate());
+        assertEquals(null, update.getCancelDate());
+    }
+
+    @Test
+    void syncWorkOrders_skipsLaterRowsWithSameBillNoInSingleBatch() {
+        ErpKingdeeProductionOrder firstOrder = buildOrder();
+        firstOrder.setFid("310110");
+        firstOrder.setBillNo("908MO000020");
+        firstOrder.setMaterialNumber("WQ12F1017501");
+
+        ErpKingdeeProductionOrder secondOrder = buildOrder();
+        secondOrder.setFid("310110");
+        secondOrder.setBillNo("908MO000020");
+        secondOrder.setMaterialNumber("WQ12F1004301");
+
+        when(productionOrderClient.fetchProductionOrders(kingdeeProperties))
+                .thenReturn(List.of(firstOrder, secondOrder));
+        when(syncRecordMapper.selectBySourceKey("310110", "WQ12F1017501")).thenReturn(null);
+        when(syncRecordMapper.selectBySourceKey("310110", "WQ12F1004301")).thenReturn(null);
+        when(workOrderService.getWorkOrder("908MO000020")).thenReturn(null);
+        when(itemMapper.selectByCode("WQ12F1017501")).thenReturn(new MesMdItemDO().setId(21L));
+        when(workOrderService.createWorkOrder(any(MesProWorkOrderSaveReqVO.class))).thenReturn(601L);
+
+        MesKingdeeProductionOrderSyncResult result = syncService.syncWorkOrders();
+
+        assertEquals(1, result.getCreatedCount());
+        assertEquals(1, result.getSkippedCount());
+        verify(workOrderService).getWorkOrder("908MO000020");
+        verify(workOrderService).createWorkOrder(any(MesProWorkOrderSaveReqVO.class));
+        verify(syncRecordMapper).insert(any(MesKingdeeProductionOrderSyncRecordDO.class));
+        verify(itemMapper, never()).selectByCode("WQ12F1004301");
     }
 
     private static ErpKingdeeProductionOrder buildOrder() {
