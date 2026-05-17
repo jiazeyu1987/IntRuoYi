@@ -6,6 +6,10 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledPreview
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledPreviewWatermarkRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadDirectoryTreeRespVO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccCategoryDirectoryBindingDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccFileDirectoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileAccessLogDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDistributionDO;
@@ -15,6 +19,9 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileSignatur
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTrainingAssignmentDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTrainingProgressDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTrainingDO;
+import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccCategoryDirectoryBindingMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileAccessLogMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileDistributionMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileDistributionRecipientMapper;
@@ -55,6 +62,12 @@ import static org.mockito.Mockito.when;
 class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
 
     @Mock
+    private DccFileCategoryMapper categoryMapper;
+    @Mock
+    private DccCategoryDirectoryBindingMapper categoryDirectoryBindingMapper;
+    @Mock
+    private DccFileDirectoryMapper directoryMapper;
+    @Mock
     private DccControlledFileMapper controlledFileMapper;
     @Mock
     private DccControlledFileRouteSnapshotMapper routeSnapshotMapper;
@@ -85,6 +98,32 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
 
     @InjectMocks
     private DccControlledFileQueryServiceImpl queryService;
+
+    @Test
+    void getUploadDirectoryTree_returnsBindingPathAndSubtree() {
+        when(categoryMapper.selectById(10L)).thenReturn(DccFileCategoryDO.builder()
+                .id(10L)
+                .active(Boolean.TRUE)
+                .build());
+        when(categoryDirectoryBindingMapper.selectActiveByCategoryId(10L)).thenReturn(
+                DccCategoryDirectoryBindingDO.builder().id(1L).categoryId(10L).directoryId(20L).active(Boolean.TRUE).build());
+        when(directoryMapper.selectEnabledList()).thenReturn(List.of(
+                directory(1L, null, "3.DMR"),
+                directory(20L, 1L, "01.图纸"),
+                directory(21L, 20L, "二级目录"),
+                directory(22L, 21L, "三级叶子"),
+                directory(30L, null, "其他根目录")));
+
+        DccControlledFileUploadDirectoryTreeRespVO result = queryService.getUploadDirectoryTree(10L);
+
+        assertEquals(20L, result.getBindingDirectoryId());
+        assertEquals("3.DMR/01.图纸", result.getBindingDirectoryPath());
+        assertFalse(Boolean.TRUE.equals(result.getLeafBinding()));
+        assertEquals(1, result.getChildren().size());
+        assertEquals(21L, result.getChildren().get(0).getId());
+        assertEquals(1, result.getChildren().get(0).getChildren().size());
+        assertEquals(22L, result.getChildren().get(0).getChildren().get(0).getId());
+    }
 
     @Test
     void readPreviewFile_activeAndSupersededUseProtectedPublishedBinary() throws Exception {
@@ -233,6 +272,81 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void getControlledFilePage_includeDescendantDirectories_returnsFilesFromParentSubtree() {
+        DccControlledFilePageReqVO reqVO = new DccControlledFilePageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(10);
+        reqVO.setDirectoryId(20L);
+        reqVO.setIncludeDescendantDirectories(true);
+        when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(true);
+        when(directoryMapper.selectEnabledList()).thenReturn(List.of(
+                directory(20L, null, "父目录"),
+                directory(21L, 20L, "子目录A"),
+                directory(22L, 20L, "子目录B")));
+        when(controlledFileMapper.selectWorkflowList(any(DccControlledFilePageReqVO.class), eq(Set.of(20L, 21L, 22L))))
+                .thenReturn(List.of(
+                        DccControlledFileDO.builder()
+                                .id(910L)
+                                .categoryId(10L)
+                                .directoryId(21L)
+                                .requesterId(11L)
+                                .title("A")
+                                .versionNo("1.0")
+                                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                                .effectiveDate(LocalDate.of(2026, 5, 1))
+                                .build(),
+                        DccControlledFileDO.builder()
+                                .id(911L)
+                                .categoryId(10L)
+                                .directoryId(22L)
+                                .requesterId(12L)
+                                .title("B")
+                                .versionNo("1.0")
+                                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                                .effectiveDate(LocalDate.of(2026, 5, 2))
+                                .build()));
+
+        PageResult<DccControlledFileRespVO> result = queryService.getControlledFilePage(99L, reqVO);
+
+        assertEquals(2L, result.getTotal());
+        assertEquals(List.of(910L, 911L), result.getList().stream().map(DccControlledFileRespVO::getId).toList());
+    }
+
+    @Test
+    void getControlledFilePage_includeDescendantDirectories_forOrdinaryUserIntersectsAuthorizedSubtree() {
+        DccControlledFilePageReqVO reqVO = new DccControlledFilePageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(10);
+        reqVO.setDirectoryId(20L);
+        reqVO.setIncludeDescendantDirectories(true);
+        when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(false);
+        when(directoryAccessPermissionService.getAuthorizedDirectoryIds(eq(99L), any())).thenReturn(Set.of(21L));
+        when(directoryMapper.selectEnabledList()).thenReturn(List.of(
+                directory(20L, null, "父目录"),
+                directory(21L, 20L, "授权目录"),
+                directory(22L, 20L, "未授权目录")));
+        when(controlledFileMapper.selectWorkflowList(any(DccControlledFilePageReqVO.class), eq(Set.of(21L))))
+                .thenReturn(List.of(
+                        DccControlledFileDO.builder()
+                                .id(920L)
+                                .categoryId(10L)
+                                .directoryId(21L)
+                                .requesterId(11L)
+                                .title("授权文件")
+                                .versionNo("1.0")
+                                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                                .effectiveDate(LocalDate.of(2026, 5, 3))
+                                .build()));
+        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.VIEW))
+                .thenReturn(true);
+
+        PageResult<DccControlledFileRespVO> result = queryService.getControlledFilePage(99L, reqVO);
+
+        assertEquals(1L, result.getTotal());
+        assertEquals(920L, result.getList().get(0).getId());
+    }
+
+    @Test
     void getControlledFile_includesVersionHistoryRouteSnapshotsAndDownstreamSummaries() {
         LocalDateTime signedAt = LocalDateTime.of(2026, 5, 14, 9, 0);
         when(controlledFileMapper.selectById(902L)).thenReturn(DccControlledFileDO.builder()
@@ -349,5 +463,16 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         assertEquals(600, respVO.getTrainingStatuses().get(0).getAssignments().get(0).getAccumulatedViewSeconds());
         assertEquals(600, respVO.getTrainingStatuses().get(0).getAssignments().get(0).getRequiredViewSeconds());
         assertFalse(Boolean.TRUE.equals(respVO.getTrainingStatuses().get(0).getAssignments().get(0).getEligibleToAcknowledge()));
+    }
+
+    private DccFileDirectoryDO directory(Long id, Long parentId, String name) {
+        return DccFileDirectoryDO.builder()
+                .id(id)
+                .parentId(parentId)
+                .code("DIR-" + id)
+                .name(name)
+                .active(Boolean.TRUE)
+                .sort(1)
+                .build();
     }
 }

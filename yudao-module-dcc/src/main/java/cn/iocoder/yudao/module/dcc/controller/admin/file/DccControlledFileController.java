@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRes
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRoutePreviewReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRoutePreviewRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileSubmitReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadDirectoryTreeRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadNameOptionRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadPreviewReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadRespVO;
@@ -83,6 +84,13 @@ public class DccControlledFileController {
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:submit')")
     public CommonResult<List<DccControlledFileUploadNameOptionRespVO>> getUploadNameOptions(Long categoryId) {
         return success(queryService.listUploadNameOptions(categoryId));
+    }
+
+    @GetMapping("/upload-directory-tree")
+    @Operation(summary = "Get upload directory tree for one controlled file category")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:submit')")
+    public CommonResult<DccControlledFileUploadDirectoryTreeRespVO> getUploadDirectoryTree(Long categoryId) {
+        return success(queryService.getUploadDirectoryTree(categoryId));
     }
 
     @PostMapping("/submit")

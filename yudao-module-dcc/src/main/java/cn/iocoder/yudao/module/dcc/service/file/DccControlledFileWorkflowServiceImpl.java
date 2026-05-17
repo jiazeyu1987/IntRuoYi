@@ -21,6 +21,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileWit
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccCategoryDirectoryBindingDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryPermissionRuleDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccFileDirectoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMasterDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRouteSnapshotDO;
@@ -30,6 +31,7 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.route.DccCategoryApprovalRoute
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccCategoryDirectoryBindingMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryPermissionRuleMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRouteSnapshotMapper;
@@ -59,6 +61,7 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -68,6 +71,8 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_FILE_NUMBER_CONFLICT;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ROUTE_NOT_CONFIGURED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SUBMIT_DIRECTORY_INVALID;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SUBMIT_DIRECTORY_NOT_LEAF;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SUBMIT_REQUIRED_METADATA_MISSING;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_TASK_ACTION_NOT_ALLOWED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_TASK_STAGE_UNSUPPORTED;
@@ -101,6 +106,8 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     private DccCategoryApprovalRouteNodeMapper routeNodeMapper;
     @Resource
     private DccPositionAssignmentMapper positionAssignmentMapper;
+    @Resource
+    private DccFileDirectoryMapper directoryMapper;
     @Resource
     private DccControlledFileMapper controlledFileMapper;
     @Resource
@@ -140,6 +147,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         if (binding == null) {
             throw exception(FILE_CATEGORY_DIRECTORY_BINDING_NOT_EXISTS);
         }
+        Long selectedDirectoryId = validateSelectedDirectory(binding.getDirectoryId(), reqVO.getDirectoryId());
         ResolvedRoute resolvedRoute = resolveRoute(category.getId());
         DccControlledFileMasterDO master = loadOrCreateMaster(reqVO);
         validateVersionChain(master.getId(), requestedVersion);
@@ -147,7 +155,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         DccControlledFileDO file = DccControlledFileDO.builder()
                 .masterId(master.getId())
                 .categoryId(category.getId())
-                .directoryId(binding.getDirectoryId())
+                .directoryId(selectedDirectoryId)
                 .sourceFileId(reqVO.getOriginalFileId())
                 .originalFileId(reqVO.getOriginalFileId())
                 .fileName(reqVO.getFileName())
@@ -205,17 +213,37 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
 
     @Override
     public PageResult<DccControlledFileRespVO> getControlledFilePage(Long userId, DccControlledFilePageReqVO reqVO) {
+        Set<Long> requestedDirectoryIds = resolveRequestedDirectoryIds(reqVO);
         PageResult<DccControlledFileDO> pageResult;
         if (directoryAccessPermissionService.hasDirectoryManagementPermission(userId)
                 || (reqVO.getRequesterId() != null && reqVO.getRequesterId().equals(userId))) {
-            pageResult = controlledFileMapper.selectWorkflowPage(reqVO);
+            if (requestedDirectoryIds != null) {
+                if (requestedDirectoryIds.isEmpty()) {
+                    return PageResult.empty(0L);
+                }
+                pageResult = controlledFileMapper.selectWorkflowPage(buildPageReqWithoutDirectory(reqVO), requestedDirectoryIds);
+            } else {
+                pageResult = controlledFileMapper.selectWorkflowPage(reqVO);
+            }
         } else {
             java.util.Set<Long> visibleDirectoryIds = directoryAccessPermissionService.getAuthorizedDirectoryIds(userId, DccAccessTypeEnum.QUERY);
-            if (visibleDirectoryIds.isEmpty()
-                    || (reqVO.getDirectoryId() != null && !visibleDirectoryIds.contains(reqVO.getDirectoryId()))) {
+            if (visibleDirectoryIds.isEmpty()) {
                 return PageResult.empty(0L);
             }
-            pageResult = controlledFileMapper.selectWorkflowPage(reqVO, visibleDirectoryIds);
+            if (requestedDirectoryIds != null) {
+                Set<Long> effectiveDirectoryIds = requestedDirectoryIds.stream()
+                        .filter(visibleDirectoryIds::contains)
+                        .collect(Collectors.toSet());
+                if (effectiveDirectoryIds.isEmpty()) {
+                    return PageResult.empty(0L);
+                }
+                pageResult = controlledFileMapper.selectWorkflowPage(buildPageReqWithoutDirectory(reqVO), effectiveDirectoryIds);
+            } else {
+                if (reqVO.getDirectoryId() != null && !visibleDirectoryIds.contains(reqVO.getDirectoryId())) {
+                    return PageResult.empty(0L);
+                }
+                pageResult = controlledFileMapper.selectWorkflowPage(reqVO, visibleDirectoryIds);
+            }
         }
         return new PageResult<>(convertList(pageResult.getList(), this::toRespVO), pageResult.getTotal());
     }
@@ -295,10 +323,29 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 || reqVO.getOriginalFileId() == null
                 || StrUtil.isBlank(reqVO.getFileName())
                 || StrUtil.isBlank(reqVO.getFileNumber())
+                || reqVO.getDirectoryId() == null
                 || StrUtil.isBlank(reqVO.getVersionNo())
                 || reqVO.getEffectiveDate() == null) {
             throw exception(CONTROLLED_FILE_SUBMIT_REQUIRED_METADATA_MISSING);
         }
+    }
+
+    private Long validateSelectedDirectory(Long bindingDirectoryId, Long selectedDirectoryId) {
+        List<DccFileDirectoryDO> directories = directoryMapper.selectEnabledList();
+        boolean bindingExists = directories.stream().anyMatch(item -> Objects.equals(item.getId(), bindingDirectoryId));
+        if (!bindingExists) {
+            throw exception(CONTROLLED_FILE_SUBMIT_DIRECTORY_INVALID);
+        }
+        Map<Long, List<DccFileDirectoryDO>> childrenByParentId = groupChildrenByParentId(directories);
+        java.util.LinkedHashSet<Long> subtreeIds = new java.util.LinkedHashSet<>();
+        collectDirectoryIds(bindingDirectoryId, childrenByParentId, subtreeIds);
+        if (subtreeIds.isEmpty() || !subtreeIds.contains(selectedDirectoryId)) {
+            throw exception(CONTROLLED_FILE_SUBMIT_DIRECTORY_INVALID);
+        }
+        if (childrenByParentId.containsKey(selectedDirectoryId)) {
+            throw exception(CONTROLLED_FILE_SUBMIT_DIRECTORY_NOT_LEAF);
+        }
+        return selectedDirectoryId;
     }
 
     private DccControlledFileMasterDO loadOrCreateMaster(DccControlledFileSubmitReqVO reqVO) {
@@ -350,6 +397,51 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
             throw exception(CONTROLLED_FILE_CATEGORY_DISABLED);
         }
         return category;
+    }
+
+    private Set<Long> resolveRequestedDirectoryIds(DccControlledFilePageReqVO reqVO) {
+        if (!Boolean.TRUE.equals(reqVO.getIncludeDescendantDirectories()) || reqVO.getDirectoryId() == null) {
+            return null;
+        }
+        Map<Long, List<DccFileDirectoryDO>> childrenByParentId = groupChildrenByParentId(directoryMapper.selectEnabledList());
+        if (!childrenByParentId.containsKey(reqVO.getDirectoryId())
+                && childrenByParentId.values().stream().flatMap(List::stream).noneMatch(item -> Objects.equals(item.getId(), reqVO.getDirectoryId()))) {
+            return Set.of();
+        }
+        java.util.LinkedHashSet<Long> directoryIds = new java.util.LinkedHashSet<>();
+        collectDirectoryIds(reqVO.getDirectoryId(), childrenByParentId, directoryIds);
+        return directoryIds;
+    }
+
+    private void collectDirectoryIds(Long directoryId,
+                                     Map<Long, List<DccFileDirectoryDO>> childrenByParentId,
+                                     java.util.LinkedHashSet<Long> container) {
+        if (directoryId == null || !container.add(directoryId)) {
+            return;
+        }
+        for (DccFileDirectoryDO child : childrenByParentId.getOrDefault(directoryId, List.of())) {
+            collectDirectoryIds(child.getId(), childrenByParentId, container);
+        }
+    }
+
+    private DccControlledFilePageReqVO buildPageReqWithoutDirectory(DccControlledFilePageReqVO reqVO) {
+        DccControlledFilePageReqVO sanitizedReqVO = new DccControlledFilePageReqVO();
+        sanitizedReqVO.setPageNo(reqVO.getPageNo());
+        sanitizedReqVO.setPageSize(reqVO.getPageSize());
+        sanitizedReqVO.setCategoryId(reqVO.getCategoryId());
+        sanitizedReqVO.setRequesterId(reqVO.getRequesterId());
+        sanitizedReqVO.setStatus(reqVO.getStatus());
+        sanitizedReqVO.setIncludeDescendantDirectories(reqVO.getIncludeDescendantDirectories());
+        return sanitizedReqVO;
+    }
+
+    private Map<Long, List<DccFileDirectoryDO>> groupChildrenByParentId(List<DccFileDirectoryDO> directories) {
+        Map<Long, List<DccFileDirectoryDO>> childrenByParentId = new java.util.LinkedHashMap<>();
+        for (DccFileDirectoryDO directory : directories) {
+            childrenByParentId.computeIfAbsent(directory.getParentId(), key -> new java.util.ArrayList<>())
+                    .add(directory);
+        }
+        return childrenByParentId;
     }
 
     private ResolvedRoute resolveRoute(Long categoryId) {

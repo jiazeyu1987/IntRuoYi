@@ -20,6 +20,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileWit
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccCategoryDirectoryBindingDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryPermissionRuleDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccFileDirectoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMasterDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRouteSnapshotDO;
@@ -29,6 +30,7 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.route.DccCategoryApprovalRoute
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccCategoryDirectoryBindingMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryPermissionRuleMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRouteSnapshotMapper;
@@ -58,6 +60,8 @@ import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServic
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_FILE_NUMBER_CONFLICT;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ROUTE_NOT_CONFIGURED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SUBMIT_DIRECTORY_INVALID;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SUBMIT_DIRECTORY_NOT_LEAF;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SUBMIT_REQUIRED_METADATA_MISSING;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_TASK_ACTION_NOT_ALLOWED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_TASK_STAGE_UNSUPPORTED;
@@ -93,6 +97,8 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
     private DccPositionAssignmentMapper positionAssignmentMapper;
     @Mock
     private DccControlledFileMapper controlledFileMapper;
+    @Mock
+    private DccFileDirectoryMapper directoryMapper;
     @Mock
     private DccControlledFileMasterMapper controlledFileMasterMapper;
     @Mock
@@ -162,7 +168,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         ArgumentCaptor<DccControlledFileDO> fileCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
         verify(controlledFileMapper).insert(fileCaptor.capture());
         assertEquals(700L, fileCaptor.getValue().getMasterId());
-        assertEquals(20L, fileCaptor.getValue().getDirectoryId());
+        assertEquals(21L, fileCaptor.getValue().getDirectoryId());
         assertEquals("SOP-001", fileCaptor.getValue().getFileName());
         assertEquals("SOP-001", fileCaptor.getValue().getFileNumber());
         assertEquals(DccControlledFileStatusEnum.PENDING_DOC_CONTROL_REVIEW.getStatus(), fileCaptor.getValue().getStatus());
@@ -193,6 +199,65 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(List.of(203L, 204L), nextAssignees.get(DccControlledFileStageCodeEnum.MATRIX_APPROVAL.getCode()));
         assertEquals(List.of(205L), nextAssignees.get(DccControlledFileStageCodeEnum.DOC_CONTROL_APPROVAL.getCode()));
         verify(controlledFileMapper).updateById(any(DccControlledFileDO.class));
+    }
+
+    @Test
+    void submitControlledFile_bindingDirectoryWithChildren_requiresLeafDirectorySelection() {
+        DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("1.0");
+        reqVO.setDirectoryId(20L);
+        mockCommonSubmitDependencies();
+
+        assertServiceException(() -> workflowService.submitControlledFile(99L, reqVO),
+                CONTROLLED_FILE_SUBMIT_DIRECTORY_NOT_LEAF);
+        verify(bpmProcessInstanceApi, never()).createProcessInstance(any(Long.class), any());
+    }
+
+    @Test
+    void submitControlledFile_directoryOutsideBindingSubtree_throwsInvalidDirectory() {
+        DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("1.0");
+        reqVO.setDirectoryId(30L);
+        mockCommonSubmitDependencies();
+        when(directoryMapper.selectEnabledList()).thenReturn(List.of(
+                directory(20L, null, "01.图纸"),
+                directory(21L, 20L, "二级目录"),
+                directory(30L, null, "越界目录")));
+
+        assertServiceException(() -> workflowService.submitControlledFile(99L, reqVO),
+                CONTROLLED_FILE_SUBMIT_DIRECTORY_INVALID);
+        verify(bpmProcessInstanceApi, never()).createProcessInstance(any(Long.class), any());
+    }
+
+    @Test
+    void submitControlledFile_bindingDirectoryAlreadyLeaf_allowsSubmitWithBindingDirectory() {
+        DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("1.0");
+        reqVO.setDirectoryId(20L);
+        when(categoryMapper.selectById(10L)).thenReturn(DccFileCategoryDO.builder()
+                .id(10L).code("SOP").name("SOP").active(Boolean.TRUE).source("LOCAL").build());
+        when(categoryDirectoryBindingMapper.selectActiveByCategoryId(10L)).thenReturn(
+                DccCategoryDirectoryBindingDO.builder().id(1L).categoryId(10L).directoryId(20L).active(Boolean.TRUE).build());
+        when(directoryMapper.selectEnabledList()).thenReturn(List.of(directory(20L, null, "叶子目录")));
+        lenient().when(routeMapper.selectLatestActiveByCategoryId(10L)).thenReturn(
+                DccCategoryApprovalRouteDO.builder().id(30L).categoryId(10L).versionNo(2).active(Boolean.TRUE).effectiveTime(LocalDateTime.now()).build());
+        when(routeNodeMapper.selectListByRouteId(30L)).thenReturn(List.of(
+                routeNode(1, DccControlledFileStageCodeEnum.DOC_CONTROL_REVIEW.getCode(), "Doc Control Review", "USER", 200L)));
+        doAnswer(invocation -> {
+            DccControlledFileMasterDO master = invocation.getArgument(0);
+            master.setId(700L);
+            return 1;
+        }).when(controlledFileMasterMapper).insert(any(DccControlledFileMasterDO.class));
+        doAnswer(invocation -> {
+            DccControlledFileDO file = invocation.getArgument(0);
+            file.setId(900L);
+            return 1;
+        }).when(controlledFileMapper).insert(any(DccControlledFileDO.class));
+        when(bpmProcessInstanceApi.createProcessInstance(any(Long.class), any())).thenReturn("proc-1");
+
+        Long fileId = workflowService.submitControlledFile(99L, reqVO);
+
+        assertEquals(900L, fileId);
+        ArgumentCaptor<DccControlledFileDO> fileCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
+        verify(controlledFileMapper).insert(fileCaptor.capture());
+        assertEquals(20L, fileCaptor.getValue().getDirectoryId());
     }
 
     @Test
@@ -258,7 +323,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
     void submitControlledFile_nonIncreasingVersion_throws() {
         DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("1.0");
         mockCommonSubmitDependencies();
-        when(routeNodeMapper.selectListByRouteId(30L)).thenReturn(List.of(
+        lenient().when(routeNodeMapper.selectListByRouteId(30L)).thenReturn(List.of(
                 routeNode(1, DccControlledFileStageCodeEnum.DOC_CONTROL_REVIEW.getCode(), "Doc Control Review", "USER", 200L)));
         when(controlledFileMasterMapper.selectOne(
                 org.mockito.ArgumentMatchers.<SFunction<DccControlledFileMasterDO, ?>>any(), eq(10L),
@@ -276,7 +341,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
     void submitControlledFile_fileNumberConflict_throws() {
         DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("1.1");
         mockCommonSubmitDependencies();
-        when(routeNodeMapper.selectListByRouteId(30L)).thenReturn(List.of(
+        lenient().when(routeNodeMapper.selectListByRouteId(30L)).thenReturn(List.of(
                 routeNode(1, DccControlledFileStageCodeEnum.DOC_CONTROL_REVIEW.getCode(), "Doc Control Review", "USER", 200L)));
         when(controlledFileMasterMapper.selectOne(
                 org.mockito.ArgumentMatchers.<SFunction<DccControlledFileMasterDO, ?>>any(), eq(10L),
@@ -950,7 +1015,10 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
                 .id(10L).code("SOP").name("SOP").active(Boolean.TRUE).source("LOCAL").build());
         when(categoryDirectoryBindingMapper.selectActiveByCategoryId(10L)).thenReturn(
                 DccCategoryDirectoryBindingDO.builder().id(1L).categoryId(10L).directoryId(20L).active(Boolean.TRUE).build());
-        when(routeMapper.selectLatestActiveByCategoryId(10L)).thenReturn(
+        when(directoryMapper.selectEnabledList()).thenReturn(List.of(
+                directory(20L, null, "01.图纸"),
+                directory(21L, 20L, "二级目录")));
+        lenient().when(routeMapper.selectLatestActiveByCategoryId(10L)).thenReturn(
                 DccCategoryApprovalRouteDO.builder().id(30L).categoryId(10L).versionNo(2).active(Boolean.TRUE).effectiveTime(LocalDateTime.now()).build());
     }
 
@@ -960,10 +1028,22 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setOriginalFileId(100L);
         reqVO.setFileName("SOP-001");
         reqVO.setFileNumber("SOP-001");
+        reqVO.setDirectoryId(21L);
         reqVO.setVersionNo(versionNo);
         reqVO.setEffectiveDate(LocalDate.of(2026, 5, 13));
         reqVO.setRemark("initial release");
         return reqVO;
+    }
+
+    private DccFileDirectoryDO directory(Long id, Long parentId, String name) {
+        return DccFileDirectoryDO.builder()
+                .id(id)
+                .parentId(parentId)
+                .code("DIR-" + id)
+                .name(name)
+                .active(Boolean.TRUE)
+                .sort(1)
+                .build();
     }
 
     private DccCategoryApprovalRouteNodeDO routeNode(Integer stageNo, String stageCode, String stageName,

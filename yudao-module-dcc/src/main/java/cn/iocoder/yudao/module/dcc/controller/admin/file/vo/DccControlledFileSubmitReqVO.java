@@ -21,6 +21,9 @@ public class DccControlledFileSubmitReqVO {
     @NotBlank(message = "fileNumber is required")
     private String fileNumber;
 
+    @NotNull(message = "directoryId is required")
+    private Long directoryId;
+
     @NotBlank(message = "versionNo is required")
     private String versionNo;
 
