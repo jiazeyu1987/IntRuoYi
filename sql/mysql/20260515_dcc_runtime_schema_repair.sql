@@ -378,6 +378,8 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_distribution` (
   `department_id` bigint NOT NULL,
   `distribution_medium` varchar(32) NOT NULL DEFAULT 'PUBLIC_FOLDER',
   `status` varchar(32) NOT NULL,
+  `acknowledged_by` bigint DEFAULT NULL,
+  `acknowledged_at` datetime DEFAULT NULL,
   `tenant_id` bigint NOT NULL DEFAULT 0,
   `create_time` datetime DEFAULT NULL,
   `update_time` datetime DEFAULT NULL,
@@ -392,6 +394,16 @@ CALL ensure_dcc_column(
   'dcc_controlled_file_distribution',
   'distribution_medium',
   'ALTER TABLE `dcc_controlled_file_distribution` ADD COLUMN `distribution_medium` varchar(32) NOT NULL DEFAULT ''PUBLIC_FOLDER'' AFTER `department_id`'
+);
+CALL ensure_dcc_column(
+  'dcc_controlled_file_distribution',
+  'acknowledged_by',
+  'ALTER TABLE `dcc_controlled_file_distribution` ADD COLUMN `acknowledged_by` bigint DEFAULT NULL AFTER `status`'
+);
+CALL ensure_dcc_column(
+  'dcc_controlled_file_distribution',
+  'acknowledged_at',
+  'ALTER TABLE `dcc_controlled_file_distribution` ADD COLUMN `acknowledged_at` datetime DEFAULT NULL AFTER `acknowledged_by`'
 );
 
 UPDATE `dcc_controlled_file_distribution`

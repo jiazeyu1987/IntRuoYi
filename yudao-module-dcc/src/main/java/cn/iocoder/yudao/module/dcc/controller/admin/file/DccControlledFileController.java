@@ -59,7 +59,6 @@ public class DccControlledFileController {
     private DccControlledFileQueryService queryService;
     @Resource
     private DccControlledFileObsoleteService obsoleteService;
-    @Resource
     private DccTrainingAssignmentAckService trainingAssignmentAckService;
     @Resource
     private DccControlledFileUploadService uploadService;

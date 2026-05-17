@@ -11,5 +11,7 @@ public class DccControlledFileDistributionStatusRespVO {
     private Long departmentId;
     private String distributionMedium;
     private String status;
+    private Long acknowledgedBy;
+    private java.time.LocalDateTime acknowledgedAt;
     private List<Long> recipientUserIds;
 }

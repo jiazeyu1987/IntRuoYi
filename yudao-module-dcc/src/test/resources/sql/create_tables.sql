@@ -311,6 +311,8 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_distribution` (
   `department_id` BIGINT NOT NULL,
   `distribution_medium` VARCHAR(32) NOT NULL DEFAULT 'PUBLIC_FOLDER',
   `status` VARCHAR(32) NOT NULL,
+  `acknowledged_by` BIGINT NULL,
+  `acknowledged_at` DATETIME NULL,
   `tenant_id` BIGINT NOT NULL DEFAULT 0,
   `create_time` DATETIME NULL,
   `update_time` DATETIME NULL,

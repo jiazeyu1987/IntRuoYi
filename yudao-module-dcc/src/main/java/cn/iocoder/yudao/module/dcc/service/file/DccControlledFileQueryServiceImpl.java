@@ -352,6 +352,8 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                     respVO.setDepartmentId(distribution.getDepartmentId());
                     respVO.setDistributionMedium(distribution.getDistributionMedium());
                     respVO.setStatus(distribution.getStatus());
+                    respVO.setAcknowledgedBy(distribution.getAcknowledgedBy());
+                    respVO.setAcknowledgedAt(distribution.getAcknowledgedAt());
                     respVO.setRecipientUserIds(distributionRecipientMapper.selectListByDistributionId(distribution.getId()).stream()
                             .map(DccControlledFileDistributionRecipientDO::getUserId)
                             .toList());

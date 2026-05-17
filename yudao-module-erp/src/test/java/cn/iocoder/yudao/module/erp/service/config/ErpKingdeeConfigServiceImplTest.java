@@ -34,7 +34,7 @@ class ErpKingdeeConfigServiceImplTest {
         ErpKingdeeProperties defaultProperties = new ErpKingdeeProperties();
         defaultProperties.setBaseUrl("http://172.30.30.8/K3Cloud");
         defaultProperties.setAcctId("6977227150362f");
-        defaultProperties.setUsername("default-user");
+        defaultProperties.setUsername("贾泽宇");
         defaultProperties.setPassword("default-password");
         defaultProperties.setLcid(2052);
         defaultProperties.getProduct().setQueryLimit(5000);
@@ -55,10 +55,19 @@ class ErpKingdeeConfigServiceImplTest {
 
         assertEquals("http://172.30.30.8/K3Cloud", config.getBaseUrl());
         assertEquals("6977227150362f", config.getAcctId());
-        assertEquals("default-user", config.getUsername());
+        assertEquals("贾泽宇", config.getUsername());
         assertEquals(5000, config.getProduct().getQueryLimit());
         assertEquals(1000, config.getProductionOrder().getQueryLimit());
         assertEquals("881", config.getPurchaseOrder().getPurchaseOrgNumber());
+    }
+
+    @Test
+    void getConfig_preservesChineseUsername() {
+        when(configService.getConfigByKey(ErpKingdeeConfigServiceImpl.CONFIG_KEY)).thenReturn(null);
+
+        ErpKingdeeConfigRespVO config = kingdeeConfigService.getConfig();
+
+        assertEquals("贾泽宇", config.getUsername());
     }
 
     @Test
