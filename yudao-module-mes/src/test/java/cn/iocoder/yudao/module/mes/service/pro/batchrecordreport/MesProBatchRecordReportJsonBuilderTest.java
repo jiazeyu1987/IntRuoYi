@@ -169,6 +169,36 @@ class MesProBatchRecordReportJsonBuilderTest {
     }
 
     @Test
+    void build_shouldRespectExplicitCenterAlignForMultilineProcessHeader() {
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(2)
+                .tableTitle("rough")
+                .rowCount(1)
+                .columnCount(20)
+                .rows(List.of(List.of(
+                        MesProBatchRecordParsedCell.builder()
+                                .text("粗洗工序生产记录\n□关键/特殊工序   ☑非关键/特殊工序")
+                                .colSpan(20)
+                                .widthPx(1040)
+                                .heightPx(36)
+                                .fontSize(10)
+                                .bold(true)
+                                .horizontalAlign("center")
+                                .verticalAlign("middle")
+                                .build()
+                )))
+                .build();
+
+        String json = builder.build(table, REPORT_CODE);
+        JSONObject root = JSON.parseObject(json);
+        JSONObject headerCell = root.getJSONObject("rows").getJSONObject("0").getJSONObject("cells").getJSONObject("0");
+        JSONObject headerStyle = root.getJSONArray("styles").getJSONObject(headerCell.getIntValue("style"));
+
+        assertEquals("center", headerStyle.getString("align"));
+        assertEquals("middle", headerStyle.getString("valign"));
+    }
+
+    @Test
     void build_shouldGenerateFillFormForMissingCellsInsidePopulatedRows() {
         MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(1)

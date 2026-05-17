@@ -76,6 +76,10 @@ final class MesProBatchRecordReportShapeRules {
                     ? "left"
                     : cell.getHorizontalAlign();
         }
+        if (cell != null && ("center".equalsIgnoreCase(cell.getHorizontalAlign())
+                || "right".equalsIgnoreCase(cell.getHorizontalAlign()))) {
+            return cell.getHorizontalAlign();
+        }
         String text = cell == null || cell.getText() == null ? "" : cell.getText().trim();
         if (isNarrativeText(text)) {
             return "left";
