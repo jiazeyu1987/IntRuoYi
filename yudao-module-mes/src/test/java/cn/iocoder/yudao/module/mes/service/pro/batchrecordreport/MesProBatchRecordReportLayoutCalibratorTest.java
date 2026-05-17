@@ -127,6 +127,122 @@ class MesProBatchRecordReportLayoutCalibratorTest {
     }
 
     @Test
+    void calibrate_shouldPreserveRepeatedSubtableHeaderShapesAcrossSegments() {
+        MesProBatchRecordParsedTable parsedTable = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(2)
+                .tableTitle("通用工序生产记录")
+                .rowCount(12)
+                .columnCount(20)
+                .rows(List.of(
+                        row("通用工序生产记录"),
+                        row("生产批号", "", "产品规格", "", "生产依据", ""),
+                        row("设备编码", "超声波清洗机：T01", "是否在计量效期内", "□是", "□否"),
+                        row("检查要求", "结果", "操作人/日期", "复核人/日期"),
+                        row("备注：检查结果符合要求后进行以下生产操作"),
+                        row("清洗次数", "清洗介质", "清洗功率", "清洗温度", "清洗时间"),
+                        row("操作日期", "物料编码", "物料名称", "批号", "清洗次数", "清洗介质", "清洗功率",
+                                "清洗温度", "清洗时间", "生产数量/pcs", "自检合格数量/pcs", "不合格数量/pcs",
+                                "操作人", "复核人"),
+                        row("参考值", "实际", "参考值", "实际", "参考值", "实际", "参考值", "实际", "参考值", "实际"),
+                        row("2026-05-17", "A001", "弹簧", "B-01", "2", "纯化水", "100%", "室温", "30min", "1"),
+                        row("清洗次数", "清洗介质", "清洗功率", "清洗温度", "清洗时间"),
+                        row("操作日期", "物料编码", "物料名称", "批号", "清洗次数", "清洗介质", "清洗功率",
+                                "清洗温度", "清洗时间", "生产数量/pcs", "自检合格数量/pcs", "不合格数量/pcs",
+                                "操作人", "复核人"),
+                        row("参考值", "实际", "参考值", "实际", "参考值", "实际", "参考值", "实际", "参考值", "实际")
+                ))
+                .build();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+        List<List<MesProBatchRecordParsedCell>> rows = calibrated.getRows();
+
+        List<Integer> sectionHeaderRows = findRows(rows, "清洗次数");
+        List<Integer> detailHeaderRows = findRows(rows, "操作日期");
+        List<Integer> valueHeaderRows = findRows(rows, "参考值");
+
+        assertEquals(2, sectionHeaderRows.size());
+        assertEquals(2, detailHeaderRows.size());
+        assertEquals(2, valueHeaderRows.size());
+
+        assertRowShapeEquals(rows.get(sectionHeaderRows.get(0)), rows.get(sectionHeaderRows.get(1)));
+        assertRowShapeEquals(rows.get(detailHeaderRows.get(0)), rows.get(detailHeaderRows.get(1)));
+        assertRowShapeEquals(rows.get(valueHeaderRows.get(0)), rows.get(valueHeaderRows.get(1)));
+    }
+
+    @Test
+    void calibrate_shouldKeepRepeatedSubheadersWhenColumnCountChanges() {
+        MesProBatchRecordParsedTable parsedTable = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(2)
+                .tableTitle("通用工序生产记录")
+                .rowCount(8)
+                .columnCount(20)
+                .rows(List.of(
+                        row("通用工序生产记录"),
+                        row("生产批号", "", "产品规格", "", "生产依据", ""),
+                        row("检查要求", "结果", "操作人/日期", "复核人/日期"),
+                        row("备注：检查结果符合要求后进行以下生产操作"),
+                        row("分段A", "子项1", "子项2", "子项3", "子项4"),
+                        row("2026-05-17", "A001", "弹簧", "B-01", "2", "纯化水", "100%"),
+                        row("分段A", "", "子项1", "子项2", "子项3", "子项4"),
+                        row("2026-05-18", "A002", "弹簧", "B-02", "2", "纯化水", "100%")
+                ))
+                .build();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+        List<List<MesProBatchRecordParsedCell>> rows = calibrated.getRows();
+        List<Integer> repeatedHeaderRows = findRows(rows, "分段A");
+
+        assertEquals(2, repeatedHeaderRows.size());
+        assertEquals(5, rows.get(repeatedHeaderRows.get(0)).size());
+        assertEquals(6, rows.get(repeatedHeaderRows.get(1)).size());
+        assertEquals(20, rows.get(repeatedHeaderRows.get(0)).stream()
+                .mapToInt(MesProBatchRecordParsedCell::getColSpan)
+                .sum());
+        assertEquals(20, rows.get(repeatedHeaderRows.get(1)).stream()
+                .mapToInt(MesProBatchRecordParsedCell::getColSpan)
+                .sum());
+        assertTrue(rows.get(repeatedHeaderRows.get(0)).stream().allMatch(cell -> cell.getHeightPx() >= 24));
+        assertTrue(rows.get(repeatedHeaderRows.get(1)).stream().allMatch(cell -> cell.getHeightPx() >= 24));
+    }
+
+    @Test
+    void calibrate_shouldKeepFirstSegmentAlignedWhenAnExtraNoteRowIsInserted() {
+        MesProBatchRecordParsedTable parsedTable = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(2)
+                .tableTitle("通用工序生产记录")
+                .rowCount(9)
+                .columnCount(20)
+                .rows(List.of(
+                        row("通用工序生产记录"),
+                        row("生产批号", "", "产品规格", "", "生产依据", ""),
+                        row("检查要求", "结果", "操作人/日期", "复核人/日期"),
+                        row("备注：检查结果符合要求后进行以下生产操作"),
+                        row("补充说明：请先确认设备状态与物料准备完成"),
+                        row("分段A", "子项1", "子项2", "子项3", "子项4"),
+                        row("2026-05-17", "A001", "弹簧", "B-01", "2", "纯化水", "100%"),
+                        row("分段A", "", "子项1", "子项2", "子项3", "子项4"),
+                        row("2026-05-18", "A002", "弹簧", "B-02", "2", "纯化水", "100%")
+                ))
+                .build();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+        List<List<MesProBatchRecordParsedCell>> rows = calibrated.getRows();
+        List<Integer> insertedNoteRows = findRows(rows, "补充说明：请先确认设备状态与物料准备完成");
+        List<Integer> repeatedHeaderRows = findRows(rows, "分段A");
+
+        assertEquals(1, insertedNoteRows.size());
+        assertEquals(20, rows.get(insertedNoteRows.get(0)).get(0).getColSpan());
+        assertEquals(2, repeatedHeaderRows.size());
+        assertTrue(repeatedHeaderRows.get(0) > insertedNoteRows.get(0));
+        assertEquals(20, rows.get(repeatedHeaderRows.get(0)).stream()
+                .mapToInt(MesProBatchRecordParsedCell::getColSpan)
+                .sum());
+        assertEquals(20, rows.get(repeatedHeaderRows.get(1)).stream()
+                .mapToInt(MesProBatchRecordParsedCell::getColSpan)
+                .sum());
+    }
+
+    @Test
     void calibrate_shouldClampWideTableIntoSinglePageWidthBudget() {
         List<MesProBatchRecordParsedCell> row = new ArrayList<>();
         for (int index = 0; index < 12; index++) {
@@ -197,6 +313,30 @@ class MesProBatchRecordReportLayoutCalibratorTest {
         return values.stream().reduce(0, Integer::sum);
     }
 
+    private List<Integer> findRows(List<List<MesProBatchRecordParsedCell>> rows, String firstCellText) {
+        List<Integer> indexes = new ArrayList<>();
+        for (int index = 0; index < rows.size(); index++) {
+            List<MesProBatchRecordParsedCell> row = rows.get(index);
+            if (!row.isEmpty() && firstCellText.equals(textOf(row.get(0)))) {
+                indexes.add(index);
+            }
+        }
+        return indexes;
+    }
+
+    private void assertRowShapeEquals(List<MesProBatchRecordParsedCell> expected, List<MesProBatchRecordParsedCell> actual) {
+        assertEquals(expected.size(), actual.size());
+        for (int index = 0; index < expected.size(); index++) {
+            MesProBatchRecordParsedCell expectedCell = expected.get(index);
+            MesProBatchRecordParsedCell actualCell = actual.get(index);
+            assertEquals(expectedCell.getRowSpan(), actualCell.getRowSpan(), "rowSpan mismatch at cell " + index);
+            assertEquals(expectedCell.getColSpan(), actualCell.getColSpan(), "colSpan mismatch at cell " + index);
+            assertEquals(expectedCell.getWidthPx(), actualCell.getWidthPx(), "width mismatch at cell " + index);
+            assertEquals(expectedCell.getHeightPx(), actualCell.getHeightPx(), "height mismatch at cell " + index);
+            assertEquals(expectedCell.isBold(), actualCell.isBold(), "bold mismatch at cell " + index);
+        }
+    }
+
     private static void assertNoMergedCellExceedsColumnCount(MesProBatchRecordParsedTable table) {
         Map<Integer, Integer> blockedUntilRowByColumn = new HashMap<>();
         for (int rowIndex = 0; rowIndex < table.getRows().size(); rowIndex++) {
@@ -215,5 +355,24 @@ class MesProBatchRecordReportLayoutCalibratorTest {
                 columnIndex += Math.max(1, cell.getColSpan());
             }
         }
+    }
+
+    private List<MesProBatchRecordParsedCell> row(String... texts) {
+        List<MesProBatchRecordParsedCell> row = new ArrayList<>(texts.length);
+        for (String text : texts) {
+            row.add(MesProBatchRecordParsedCell.builder()
+                    .text(text)
+                    .widthPx(48)
+                    .heightPx(24)
+                    .fontSize(9)
+                    .horizontalAlign("center")
+                    .verticalAlign("middle")
+                    .build());
+        }
+        return row;
+    }
+
+    private String textOf(MesProBatchRecordParsedCell cell) {
+        return cell == null || cell.getText() == null ? "" : cell.getText().trim();
     }
 }
