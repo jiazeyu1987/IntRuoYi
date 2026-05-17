@@ -33,7 +33,7 @@ Helper script, complete scenario:
 powershell -ExecutionPolicy Bypass -File D:\wt\intsched-be\script\shell\mes-auto-schedule-first-loop-demo.ps1 -Scenario Complete -Action Replay
 ```
 
-The helper supports `ApplySchema`, `Clean`, `Seed`, `Verify`, `Replay`, `ExerciseApiFlow`, and `ReplayAndExercise`, and accepts `-Scenario Minimal` or `-Scenario Complete`.
+The helper supports `ApplySchema`, `Clean`, `Seed`, `Verify`, `Replay`, `ExerciseApiFlow`, `ReplayAndExercise`, and `SyncSimulationDate`, and accepts `-Scenario Minimal` or `-Scenario Complete`.
 When you need to normalize the simulation row to a specific day in the active temporary database, add `-SimulationDate yyyy-MM-dd`.
 
 Apply schema patch directly:
@@ -61,6 +61,12 @@ Get-Content D:\wt\intsched-be\sql\mysql\mes-auto-schedule-complete-demo-clean.sq
 
 Get-Content D:\wt\intsched-be\sql\mysql\mes-auto-schedule-complete-demo-data.sql -Raw |
   docker exec -i int-ruoyi-mysql mysql -uroot -p123456 ruoyi-vue-pro
+```
+
+Standalone simulation-date sync:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File D:\wt\intsched-be\script\shell\mes-auto-schedule-first-loop-demo.ps1 -Action SyncSimulationDate -SimulationDate 2026-05-17
 ```
 
 One-command replay and API exercise:

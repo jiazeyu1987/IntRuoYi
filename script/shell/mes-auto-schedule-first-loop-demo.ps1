@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('ApplySchema', 'Clean', 'Seed', 'Verify', 'Replay', 'ExerciseApiFlow', 'ReplayAndExercise')]
+    [ValidateSet('ApplySchema', 'Clean', 'Seed', 'Verify', 'Replay', 'ExerciseApiFlow', 'ReplayAndExercise', 'SyncSimulationDate')]
     [string]$Action = 'Verify',
     [ValidateSet('Minimal', 'Complete')]
     [string]$Scenario = 'Minimal',
@@ -445,6 +445,13 @@ switch ($Action) {
     }
     'Verify' {
         Show-VerifySummary
+    }
+    'SyncSimulationDate' {
+        if ([string]::IsNullOrWhiteSpace($SimulationDate)) {
+            throw 'SimulationDate is required when Action=SyncSimulationDate'
+        }
+        Sync-SimulationDateIfRequested
+        Write-Host 'Simulation date synced.'
     }
     'Replay' {
         Invoke-MySqlScriptFile -ScriptPath $schemaScript -Force
