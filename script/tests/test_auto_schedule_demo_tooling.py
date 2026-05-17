@@ -69,3 +69,18 @@ def test_minimal_demo_cleanup_clears_complete_scenario_owned_ids() -> None:
     assert "900082" in text, "minimal cleanup should remove the complete scenario's second work order too"
     assert "900023" in text, "minimal cleanup should remove the complete scenario's second route process too"
     assert "900051" in text, "minimal cleanup should remove the complete scenario's second workstation too"
+
+
+def test_auto_schedule_demo_ps1_supports_explicit_simulation_date_sync() -> None:
+    script_path = Path(__file__).resolve().parents[1] / "shell" / "mes-auto-schedule-first-loop-demo.ps1"
+    text = script_path.read_text(encoding="utf-8")
+
+    assert "[string]$SimulationDate = ''" in text, (
+        "demo replay script should accept an explicit simulation date parameter"
+    )
+    assert "Sync-SimulationDateIfRequested" in text, (
+        "demo replay script should synchronize the simulation date when the caller requests one"
+    )
+    assert "mes_pro_schedule_calendar_simulation" in text, (
+        "demo replay script should update the schedule calendar simulation table instead of requiring manual SQL"
+    )

@@ -13,6 +13,7 @@ param(
     [int]$TenantId = 1,
     [string]$AdminUsername = 'admin',
     [string]$AdminPassword = 'admin123',
+    [string]$SimulationDate = '',
     [string]$PreviewStartTime = ''
 )
 
@@ -240,6 +241,28 @@ function Invoke-MySqlQuery {
     return $output
 }
 
+function Sync-SimulationDateIfRequested {
+    if ([string]::IsNullOrWhiteSpace($SimulationDate)) {
+        return
+    }
+    if ($SimulationDate -notmatch '^\d{4}-\d{2}-\d{2}$') {
+        throw "SimulationDate must use yyyy-MM-dd: $SimulationDate"
+    }
+
+    Invoke-MySqlQuery @"
+INSERT INTO mes_pro_schedule_calendar_simulation
+    (tenant_id, simulation_date, remark, creator, updater, deleted)
+VALUES
+    ($TenantId, '${SimulationDate} 00:00:00', 'DEMO-SYNC', 'codex', 'codex', b'0')
+ON DUPLICATE KEY UPDATE
+    simulation_date = VALUES(simulation_date),
+    remark = VALUES(remark),
+    updater = 'codex',
+    update_time = CURRENT_TIMESTAMP,
+    deleted = b'0';
+"@ | Out-Null
+}
+
 function Show-VerifySummary {
     $workOrderIdCsv = ($script:ScenarioConfig.WorkOrderIds -join ',')
     $taskCount = (Invoke-MySqlQuery "SELECT COUNT(*) FROM mes_pro_task WHERE work_order_id IN ($workOrderIdCsv);").Trim()
@@ -416,6 +439,7 @@ switch ($Action) {
         Write-Host 'Demo data cleaned.'
     }
     'Seed' {
+        Sync-SimulationDateIfRequested
         Invoke-MySqlScriptFile -ScriptPath $seedScript
         Write-Host 'Demo data seeded.'
     }
@@ -424,16 +448,19 @@ switch ($Action) {
     }
     'Replay' {
         Invoke-MySqlScriptFile -ScriptPath $schemaScript -Force
+        Sync-SimulationDateIfRequested
         Invoke-MySqlScriptFile -ScriptPath $cleanScript
         Invoke-MySqlScriptFile -ScriptPath $seedScript
         Show-VerifySummary
     }
     'ExerciseApiFlow' {
+        Sync-SimulationDateIfRequested
         Invoke-AutoScheduleApiFlow
         Show-VerifySummary
     }
     'ReplayAndExercise' {
         Invoke-MySqlScriptFile -ScriptPath $schemaScript -Force
+        Sync-SimulationDateIfRequested
         Invoke-MySqlScriptFile -ScriptPath $cleanScript
         Invoke-MySqlScriptFile -ScriptPath $seedScript
         Invoke-AutoScheduleApiFlow

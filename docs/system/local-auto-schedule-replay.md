@@ -34,6 +34,7 @@ powershell -ExecutionPolicy Bypass -File D:\wt\intsched-be\script\shell\mes-auto
 ```
 
 The helper supports `ApplySchema`, `Clean`, `Seed`, `Verify`, `Replay`, `ExerciseApiFlow`, and `ReplayAndExercise`, and accepts `-Scenario Minimal` or `-Scenario Complete`.
+When you need to normalize the simulation row to a specific day in the active temporary database, add `-SimulationDate yyyy-MM-dd`.
 
 Apply schema patch directly:
 
@@ -68,6 +69,8 @@ One-command replay and API exercise:
 powershell -ExecutionPolicy Bypass -File D:\wt\intsched-be\script\shell\mes-auto-schedule-first-loop-demo.ps1 -Scenario Minimal -Action ReplayAndExercise
 
 powershell -ExecutionPolicy Bypass -File D:\wt\intsched-be\script\shell\mes-auto-schedule-first-loop-demo.ps1 -Scenario Complete -Action ReplayAndExercise
+
+powershell -ExecutionPolicy Bypass -File D:\wt\intsched-be\script\shell\mes-auto-schedule-first-loop-demo.ps1 -Scenario Complete -SimulationDate 2026-05-17 -Action ReplayAndExercise
 ```
 
 Expected minimal seed:
