@@ -82,12 +82,32 @@ class MesProBatchRecordReportLayoutCalibratorTest {
         assertEquals("/", calibrated.getRows().get(10).get(1).getText());
         assertEquals("弹簧", calibrated.getRows().get(10).get(2).getText());
         assertEquals("自来\n水", calibrated.getRows().get(10).get(6).getText());
-        assertEquals("生产批量汇总", calibrated.getRows().get(17).get(0).getText());
+        assertEquals("生产批量汇总", calibrated.getRows().get(17).get(1).getText());
         assertEquals("生产后清场记录", calibrated.getRows().get(18).get(0).getText().replace("\n", ""));
         assertEquals("生效日期：2026年02月02日", calibrated.getRows().get(21).get(0).getText());
         assertTrue(calibrated.getRows().get(21).get(0).isBorderless());
         assertEquals(19, calibrated.getRows().get(6).get(0).getColSpan());
         assertNoMergedCellExceedsColumnCount(calibrated);
+    }
+
+    @Test
+    void calibrate_shouldKeepProductionBatchSummaryBehindRoughWashSideColumn() throws Exception {
+        byte[] bytes = Files.readAllBytes(PILOT_SAMPLE);
+        MesProBatchRecordParsedTable parsedTable = parser.parse(bytes).get(1);
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+        List<MesProBatchRecordParsedCell> summaryRow = calibrated.getRows().get(17);
+
+        assertEquals(8, summaryRow.size());
+        assertTrue(summaryRow.get(0).isVisualBlank());
+        assertEquals(1, summaryRow.get(0).getColSpan());
+        assertEquals(34, summaryRow.get(0).getWidthPx());
+        assertEquals("\u751f\u4ea7\u6279\u91cf\u6c47\u603b", summaryRow.get(1).getText());
+        assertEquals(13, summaryRow.get(1).getColSpan());
+        assertEquals(6, summaryRow.subList(2, summaryRow.size()).stream()
+                .filter(MesProBatchRecordParsedCell::isVisualBlank)
+                .count());
+        assertEquals(20, summaryRow.stream().mapToInt(MesProBatchRecordParsedCell::getColSpan).sum());
     }
 
     @Test
