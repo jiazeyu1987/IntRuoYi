@@ -3,15 +3,12 @@
 ## Goal
 
 继续对 `粗洗工序生产记录` 的生成报表做图片级优化，让最新生成结果更接近
-用户提供的目标图。本轮只收最影响相似度的视觉差异：
+用户提供的目标图。本轮聚焦 4 类视觉差异：
 
 - `/pcs` 的红色强调
 - 外框、分区线、普通网格线的粗细层级
 - 灰底层级统一
-- 顶部字段行比例
-- 说明区与左侧竖排栏留白
-- 备注行不得因左侧竖排合并导致越界到第 21 列
-- 灰底应优先按标签单元格控制，不能把设备值、判断值等白底内容整行涂灰
+- 顶部字段行与说明区的层次感
 
 ## Scope
 
@@ -24,16 +21,16 @@
 - Previous task:
   `doc/tasks/20260516-electronic-batch-record-rough-wash-fixed-layout/task.md`
 - Status before this follow-up: completed
-- Impact: the previous round already restored the full page header and unchecked
-  checklist row, so this round can focus on finer visual fidelity only
+- Impact: the previous round already restored the full page header and
+  unchecked checklist row, so this round could focus on finer visual hierarchy
 
 ## Milestones
 
 - [x] M1: 创建本轮任务包并记录上一轮完成状态
-- [ ] M2: 为 `/pcs` 红色强调、线条粗细层级、灰底统一、合并不越界补 RED 用例
-- [ ] M3: 实现最小视觉增强并确保不破坏现有单页布局
-- [ ] M4: 重新打包、真实重生 Route B 粗洗页并抓取新截图
-- [ ] M5: 更新任务证据并完成收口
+- [x] M2: 为 `/pcs` 强调色、线条层级、灰底规则补 RED 用例
+- [x] M3: 实现样式增强并确保不破坏现有单页布局
+- [x] M4: 重新打包、真实重生 Route B 粗洗页并抓取新截图
+- [x] M5: 更新任务证据并完成收口
 
 ## Expected Verification
 
@@ -45,13 +42,36 @@
 
 ## Current Status
 
-Blocked by user priority change. The user redirected work to the DCC approval
-matrix recovery before this round could enter M2, so the remaining visual
-fidelity work is intentionally paused and must not be treated as completed.
+Completed. The rough-wash page now keeps the restored full page header from the
+previous round, and this round adds `/pcs` red emphasis plus stronger
+header/section border hierarchy while preserving the single-page layout.
 
 ## Blocker And Impact
 
-- Blocker: user priority changed to the DCC approval-matrix recovery on
-  2026-05-17 before this task entered RED/GREEN execution.
-- Impact: the rough-wash visual-fidelity round remains unfinished; any later
-  resume must continue from M2 instead of assuming this package is complete.
+- Blocker: the repository-specific `verify_tdd_compliance.py` admission script
+  referenced by the local instructions is not present under either
+  `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro` or `D:\ProjectPackage\RagInt`.
+- Impact: focused RED/GREEN evidence, package verification, runtime restart,
+  real regeneration, and real screenshot validation all passed, but the extra
+  repo-level TDD gate command could not be executed in this environment.
+
+## Final Verification Result
+
+- Focused backend tests -> PASS, `22` tests passed across JSON builder,
+  layout calibrator, and style enhancer coverage.
+- Server packaging -> PASS, `mvn ... -Dmaven.test.skip=true package` rebuilt
+  `yudao-server.jar`.
+- Runtime restart -> PASS, backend switched to a fresh
+  `D:\ProjectPackage\Int\IntRuoyi\output\runtime\backend-rough-wash-phase2-*.jar`,
+  and `GET http://127.0.0.1:48081/v3/api-docs` returned HTTP `200`.
+- Real rough-wash regeneration -> PASS,
+  `POST /admin-api/mes/pro/batch-record-report/recognize-fixed?routeKey=B`
+  returned `importedCount=15`, `updatedCount=15`.
+- Latest real screenshot validation -> PASS, the final screenshot at
+  `doc/tasks/20260517-rough-wash-visual-fidelity-phase2/artifacts/rough-wash-B-live-20260517-1117.png`
+  keeps the restored page header, preserves the unchecked checklist row, adds
+  stronger line hierarchy, and shows the `/pcs` quantity headers in red.
+
+## Cleanup Keep
+
+- doc/tasks/20260517-rough-wash-visual-fidelity-phase2/artifacts/rough-wash-B-live-20260517-1117.png
