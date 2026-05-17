@@ -39,6 +39,8 @@ public interface ErrorCodeConstants {
     ErrorCode CONTROLLED_FILE_DISTRIBUTION_ACK_NOT_ALLOWED = new ErrorCode(1_080_000_049, "Current user cannot acknowledge this paper distribution");
     ErrorCode CONTROLLED_FILE_TRAINING_VIEW_SECONDS_NOT_ENOUGH = new ErrorCode(1_080_000_047, "Current user has not completed the required training view time");
     ErrorCode CONTROLLED_FILE_DISTRIBUTION_MEDIUM_INVALID = new ErrorCode(1_080_000_048, "Controlled file distribution medium is invalid");
+    ErrorCode FILE_CATEGORY_DELETE_CHILD_EXISTS = new ErrorCode(1_080_000_050, "Controlled file category cannot be deleted because child categories still exist");
+    ErrorCode FILE_CATEGORY_DELETE_REFERENCED = new ErrorCode(1_080_000_051, "Controlled file category cannot be deleted because DCC files still reference it");
     ErrorCode INTAUTH_FILE_CATEGORY_SYNC_CONFIG_MISSING = new ErrorCode(1_080_000_029, "IntAuth file category sync config is missing");
     ErrorCode INTAUTH_FILE_CATEGORY_SYNC_RESPONSE_INVALID = new ErrorCode(1_080_000_030, "IntAuth file category sync response is invalid");
     ErrorCode INTAUTH_FILE_CATEGORY_SYNC_REQUEST_FAILED = new ErrorCode(1_080_000_031, "IntAuth file category sync request failed");

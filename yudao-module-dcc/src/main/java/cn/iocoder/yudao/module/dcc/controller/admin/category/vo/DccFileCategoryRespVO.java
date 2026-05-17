@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.dcc.controller.admin.category.vo;
 import lombok.Data;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Data
 public class DccFileCategoryRespVO {
@@ -18,5 +19,7 @@ public class DccFileCategoryRespVO {
     private String description;
     private Boolean distributionRequired;
     private Boolean trainingRequired;
+    private List<Long> signoffPositionIds;
+    private List<Long> approvalPositionIds;
     private LocalDateTime createTime;
 }

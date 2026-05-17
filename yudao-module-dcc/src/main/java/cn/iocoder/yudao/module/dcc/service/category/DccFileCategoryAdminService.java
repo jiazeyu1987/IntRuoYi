@@ -11,6 +11,7 @@ import java.util.Map;
 public interface DccFileCategoryAdminService {
     Long createCategory(DccFileCategorySaveReqVO reqVO);
     void updateCategory(DccFileCategorySaveReqVO reqVO);
+    void deleteCategory(Long id);
     DccFileCategoryDO getCategory(Long id);
     List<DccFileCategoryDO> getCategoryList();
     DccFileCategoryImportResult importCategoriesFromIntAuth();
