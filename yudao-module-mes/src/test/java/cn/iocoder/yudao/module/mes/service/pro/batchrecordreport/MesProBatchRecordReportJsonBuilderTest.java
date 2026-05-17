@@ -392,6 +392,108 @@ class MesProBatchRecordReportJsonBuilderTest {
     }
 
     @Test
+    void build_shouldAccentPcsTextGenericallyWithoutTemplateBranching() {
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(3)
+                .tableTitle("generic-pcs")
+                .rowCount(1)
+                .columnCount(3)
+                .rows(List.of(List.of(
+                        MesProBatchRecordParsedCell.builder().text("生产数量/pcs").widthPx(80).bold(true).build(),
+                        MesProBatchRecordParsedCell.builder().text("自检合格数量/pcs").widthPx(80).bold(true).build(),
+                        MesProBatchRecordParsedCell.builder().text("操作人").widthPx(80).bold(true).build()
+                )))
+                .build();
+
+        JSONObject root = JSON.parseObject(builder.build(table, REPORT_CODE));
+        JSONObject pcsStyleA = styleOf(root, 0, 0);
+        JSONObject pcsStyleB = styleOf(root, 0, 1);
+        JSONObject regularStyle = styleOf(root, 0, 2);
+
+        assertEquals("#c00000", pcsStyleA.getString("color"));
+        assertEquals("#c00000", pcsStyleB.getString("color"));
+        assertTrue(!regularStyle.containsKey("color"));
+    }
+
+    @Test
+    void build_shouldDifferentiateOuterFrameSectionAndGridBordersFromCellShape() {
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(3)
+                .tableTitle("generic-border")
+                .rowCount(3)
+                .columnCount(3)
+                .rows(List.of(
+                        List.of(MesProBatchRecordParsedCell.builder()
+                                .text("Section")
+                                .colSpan(3)
+                                .widthPx(240)
+                                .bold(true)
+                                .horizontalAlign("center")
+                                .build()),
+                        List.of(
+                                MesProBatchRecordParsedCell.builder().text("H1").widthPx(80).bold(true).backgroundColor("#d9d9d9").build(),
+                                MesProBatchRecordParsedCell.builder().text("H2").widthPx(80).bold(true).backgroundColor("#d9d9d9").build(),
+                                MesProBatchRecordParsedCell.builder().text("H3").widthPx(80).bold(true).backgroundColor("#d9d9d9").build()
+                        ),
+                        List.of(
+                                MesProBatchRecordParsedCell.builder().text("A").widthPx(80).build(),
+                                MesProBatchRecordParsedCell.builder().text("B").widthPx(80).build(),
+                                MesProBatchRecordParsedCell.builder().text("C").widthPx(80).build()
+                        )))
+                .build();
+
+        JSONObject root = JSON.parseObject(builder.build(table, REPORT_CODE));
+
+        JSONObject sectionStyle = styleOf(root, 0, 0);
+        JSONObject headerStyle = styleOf(root, 1, 1);
+        JSONObject gridStyle = styleOf(root, 2, 1);
+
+        assertEquals("thick", borderWeight(sectionStyle, "top"));
+        assertEquals("medium", borderWeight(sectionStyle, "bottom"));
+        assertEquals("thick", borderWeight(sectionStyle, "left"));
+        assertEquals("thick", borderWeight(sectionStyle, "right"));
+
+        assertEquals("medium", borderWeight(headerStyle, "top"));
+        assertEquals("medium", borderWeight(headerStyle, "bottom"));
+        assertEquals("thin", borderWeight(headerStyle, "left"));
+        assertEquals("thin", borderWeight(headerStyle, "right"));
+
+        assertEquals("thin", borderWeight(gridStyle, "top"));
+        assertEquals("thick", borderWeight(gridStyle, "bottom"));
+        assertEquals("thin", borderWeight(gridStyle, "left"));
+        assertEquals("thin", borderWeight(gridStyle, "right"));
+    }
+
+    @Test
+    void build_shouldKeepOuterFrameHierarchyForAutoFilledBlankCells() {
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(4)
+                .tableTitle("generic-fill")
+                .rowCount(2)
+                .columnCount(3)
+                .rows(List.of(
+                        List.of(MesProBatchRecordParsedCell.builder()
+                                .text("Section")
+                                .colSpan(3)
+                                .widthPx(240)
+                                .bold(true)
+                                .horizontalAlign("center")
+                                .build()),
+                        List.of(
+                                MesProBatchRecordParsedCell.builder().text("Label").widthPx(80).build(),
+                                MesProBatchRecordParsedCell.builder().text("").widthPx(80).build()
+                        )))
+                .build();
+
+        JSONObject root = JSON.parseObject(builder.build(table, REPORT_CODE));
+        JSONObject autoFilledBlankStyle = styleOf(root, 1, 2);
+
+        assertEquals("thin", borderWeight(autoFilledBlankStyle, "top"));
+        assertEquals("thick", borderWeight(autoFilledBlankStyle, "right"));
+        assertEquals("thick", borderWeight(autoFilledBlankStyle, "bottom"));
+    }
+
+    @Test
     void build_shouldNormalizeChecklistRowToUncheckedTargetImageState() {
         MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(2)
@@ -427,5 +529,18 @@ class MesProBatchRecordReportJsonBuilderTest {
                         .colSpan(1)
                         .build())))
                 .build();
+    }
+
+    private static JSONObject styleOf(JSONObject root, int rowIndex, int columnIndex) {
+        int styleIndex = root.getJSONObject("rows")
+                .getJSONObject(String.valueOf(rowIndex))
+                .getJSONObject("cells")
+                .getJSONObject(String.valueOf(columnIndex))
+                .getIntValue("style");
+        return root.getJSONArray("styles").getJSONObject(styleIndex);
+    }
+
+    private static String borderWeight(JSONObject style, String side) {
+        return style.getJSONObject("border").getJSONArray(side).getString(0);
     }
 }
