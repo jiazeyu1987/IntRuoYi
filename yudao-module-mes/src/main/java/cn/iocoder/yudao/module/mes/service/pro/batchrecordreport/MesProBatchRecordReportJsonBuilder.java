@@ -157,7 +157,7 @@ public class MesProBatchRecordReportJsonBuilder {
         root.put("cols", colsObject);
 
         JSONObject rpBar = new JSONObject(true);
-        rpBar.put("show", true);
+        rpBar.put("show", false);
         rpBar.put("pageSize", "");
         rpBar.put("btnList", new JSONArray());
         root.put("rpbar", rpBar);
@@ -168,7 +168,7 @@ public class MesProBatchRecordReportJsonBuilder {
         root.put("name", MesProBatchRecordReportShapeRules.DEFAULT_SHEET_NAME);
 
         JSONObject fillFormToolbar = new JSONObject(true);
-        fillFormToolbar.put("show", true);
+        fillFormToolbar.put("show", false);
         fillFormToolbar.put("btnList", JSONArray.parseArray(
                 "[\"save\",\"subTable_add\",\"verify\",\"subTable_del\",\"print\",\"close\",\"first\",\"prev\",\"next\",\"paging\",\"total\",\"last\",\"exportPDF\",\"exportExcel\",\"exportWord\"]"));
         root.put("fillFormToolbar", fillFormToolbar);
@@ -307,7 +307,7 @@ public class MesProBatchRecordReportJsonBuilder {
                     sectionRow, null);
             JSONObject blankObject = new JSONObject(true);
             blankObject.put("text", populatedRow
-                    ? MesProBatchRecordReportShapeRules.EDITABLE_PLACEHOLDER_TEXT
+                    ? ""
                     : MesProBatchRecordReportShapeRules.normalizePaddingText());
             blankObject.put("style", blankStyle);
             if (populatedRow) {
@@ -391,7 +391,10 @@ public class MesProBatchRecordReportJsonBuilder {
 
     private String resolveVisibleText(MesProBatchRecordParsedCell cell) {
         if (MesProBatchRecordReportShapeRules.isFillable(cell)) {
-            return MesProBatchRecordReportShapeRules.resolvePlaceholder(cell);
+            String normalizedText = MesProBatchRecordReportShapeRules.normalizeRecognizedText(cell.getText());
+            return normalizedText.isBlank()
+                    ? ""
+                    : normalizedText;
         }
         String normalizedText = MesProBatchRecordReportShapeRules.normalizeRecognizedText(cell.getText());
         if (normalizedText.contains("特殊工序") && normalizedText.contains("\u2611")) {

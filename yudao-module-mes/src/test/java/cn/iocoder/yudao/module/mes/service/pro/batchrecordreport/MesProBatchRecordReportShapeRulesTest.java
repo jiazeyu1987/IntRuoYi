@@ -12,7 +12,7 @@ class MesProBatchRecordReportShapeRulesTest {
         assertEquals(720, MesProBatchRecordReportShapeRules.resolveTargetRenderWidth(8));
         assertEquals(MesProBatchRecordReportShapeRules.TARGET_RENDER_WIDTH_PX,
                 MesProBatchRecordReportShapeRules.resolveTargetRenderWidth(12));
-        assertEquals(620, MesProBatchRecordReportShapeRules.resolveTargetRenderWidth(20));
+        assertEquals(700, MesProBatchRecordReportShapeRules.resolveTargetRenderWidth(20));
     }
 
     @Test
@@ -21,7 +21,19 @@ class MesProBatchRecordReportShapeRulesTest {
         assertEquals(720, MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(8));
         assertEquals(640, MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(9));
         assertEquals(640, MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(14));
-        assertEquals(620, MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(15));
+        assertEquals(700, MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(15));
+    }
+
+    @Test
+    void resolveDenseTailColumnWidthFloor_shouldReserveMoreBreathingRoomForRightSideDenseLabels() {
+        assertEquals(44, MesProBatchRecordReportShapeRules.resolveDenseTailColumnWidthFloor(
+                "生产数量/pcs", 16, 20));
+        assertEquals(40, MesProBatchRecordReportShapeRules.resolveDenseTailColumnWidthFloor(
+                "操作人", 18, 20));
+        assertEquals(44, MesProBatchRecordReportShapeRules.resolveDenseTailColumnWidthFloor(
+                "复核人/日期", 19, 20));
+        assertEquals(0, MesProBatchRecordReportShapeRules.resolveDenseTailColumnWidthFloor(
+                "物料编码", 2, 20));
     }
 
     @Test

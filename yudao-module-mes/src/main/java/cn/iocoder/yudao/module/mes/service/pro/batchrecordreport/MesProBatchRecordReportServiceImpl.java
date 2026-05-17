@@ -137,7 +137,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     @Override
     public String getDesignerPath(String reportId) {
         requireMetadata(reportId);
-        return jimuReportGateway.buildDesignerPath(reportId);
+        return jimuReportGateway.buildPreviewPath(reportId);
     }
 
     @Override

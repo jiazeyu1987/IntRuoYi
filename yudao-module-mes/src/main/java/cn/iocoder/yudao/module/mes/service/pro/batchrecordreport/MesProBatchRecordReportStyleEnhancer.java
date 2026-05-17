@@ -16,8 +16,9 @@ import java.util.TreeMap;
 public class MesProBatchRecordReportStyleEnhancer {
 
     private static final String SECTION_BAR_COLOR = "#d9d9d9";
-    private static final String HEADER_ROW_COLOR = "#f2f2f2";
-    private static final String HEADER_BORDER_STYLE = "medium";
+    private static final String HEADER_GROUP_COLOR = "#ececec";
+    private static final String HEADER_LABEL_COLOR = "#f7f7f7";
+    private static final String BAND_BORDER_STYLE = "medium";
     private static final String PCS_TEXT_COLOR = "#c00000";
 
     public String enhance(String jsonStr, MesProBatchRecordParsedTable parsedTable) {
@@ -99,10 +100,13 @@ public class MesProBatchRecordReportStyleEnhancer {
             return null;
         }
         if (isSectionRow(row, cell)) {
-            return new CellDecoration(SECTION_BAR_COLOR, HEADER_BORDER_STYLE);
+            return new CellDecoration(SECTION_BAR_COLOR, BorderDecoration.horizontalBand(BAND_BORDER_STYLE));
         }
         if (isHeaderCell(row, cell)) {
-            return new CellDecoration(HEADER_ROW_COLOR, HEADER_BORDER_STYLE);
+            if (isStrongHeaderSignal(cell)) {
+                return new CellDecoration(HEADER_GROUP_COLOR, BorderDecoration.horizontalBand(BAND_BORDER_STYLE));
+            }
+            return new CellDecoration(HEADER_LABEL_COLOR, BorderDecoration.none());
         }
         return null;
     }
@@ -122,13 +126,20 @@ public class MesProBatchRecordReportStyleEnhancer {
         if (compactText.isBlank()) {
             return false;
         }
-        if (cell.isBold() || hasBackgroundColor(cell) || cell.getColSpan() > 1 || cell.getRowSpan() > 1) {
+        if (isStrongHeaderSignal(cell)) {
             return true;
         }
         if (!isHeaderLikeRow(row)) {
             return false;
         }
         return isCompactLabelText(compactText);
+    }
+
+    private boolean isStrongHeaderSignal(MesProBatchRecordParsedCell cell) {
+        return cell != null && (cell.isBold()
+                || hasBackgroundColor(cell)
+                || cell.getColSpan() > 1
+                || cell.getRowSpan() > 1);
     }
 
     private String resolveCellTextColor(String text) {
@@ -207,8 +218,8 @@ public class MesProBatchRecordReportStyleEnhancer {
     private int resolveEnhancedStyleIndex(JSONArray styles, Map<String, Integer> styleCache, int originalStyleIndex,
                                           CellDecoration decoration, String textColor) {
         String backgroundColor = decoration == null ? "" : decoration.backgroundColor();
-        String borderStyle = decoration == null ? "" : decoration.borderStyle();
-        String cacheKey = originalStyleIndex + "|" + backgroundColor + "|" + borderStyle
+        String borderKey = decoration == null ? "" : decoration.borderDecoration().cacheKey();
+        String cacheKey = originalStyleIndex + "|" + backgroundColor + "|" + borderKey
                 + "|" + (textColor == null ? "" : textColor);
         Integer cached = styleCache.get(cacheKey);
         if (cached != null) {
@@ -221,7 +232,7 @@ public class MesProBatchRecordReportStyleEnhancer {
         if (!backgroundColor.isBlank()) {
             enhanced.put("bgcolor", backgroundColor);
         }
-        applyBorderStyle(enhanced, borderStyle);
+        applyBorderDecoration(enhanced, decoration == null ? null : decoration.borderDecoration());
         if (textColor != null && !textColor.isBlank()) {
             enhanced.put("color", textColor);
         }
@@ -231,8 +242,8 @@ public class MesProBatchRecordReportStyleEnhancer {
         return newIndex;
     }
 
-    private void applyBorderStyle(JSONObject style, String borderStyle) {
-        if (borderStyle == null || borderStyle.isBlank()) {
+    private void applyBorderDecoration(JSONObject style, BorderDecoration decoration) {
+        if (decoration == null || decoration.isEmpty()) {
             return;
         }
         JSONObject border = style.getJSONObject("border");
@@ -244,20 +255,60 @@ public class MesProBatchRecordReportStyleEnhancer {
             border.put("right", List.of("thin", "#000"));
             style.put("border", border);
         }
-        updateBorderSide(border, "top", borderStyle);
-        updateBorderSide(border, "bottom", borderStyle);
-        updateBorderSide(border, "left", borderStyle);
-        updateBorderSide(border, "right", borderStyle);
+        updateBorderSide(border, "top", decoration.top());
+        updateBorderSide(border, "bottom", decoration.bottom());
+        updateBorderSide(border, "left", decoration.left());
+        updateBorderSide(border, "right", decoration.right());
     }
 
     private void updateBorderSide(JSONObject border, String side, String borderStyle) {
+        if (borderStyle == null || borderStyle.isBlank()) {
+            return;
+        }
         JSONArray current = border.getJSONArray(side);
         String color = current != null && current.size() > 1 && current.getString(1) != null
                 ? current.getString(1)
                 : "#000";
-        border.put(side, List.of(borderStyle, color));
+        String currentStyle = current != null && !current.isEmpty() ? current.getString(0) : "";
+        border.put(side, List.of(strongerBorderStyle(currentStyle, borderStyle), color));
     }
 
-    private record CellDecoration(String backgroundColor, String borderStyle) {
+    private String strongerBorderStyle(String currentStyle, String requestedStyle) {
+        return borderRank(currentStyle) >= borderRank(requestedStyle) ? currentStyle : requestedStyle;
+    }
+
+    private int borderRank(String borderStyle) {
+        if ("thick".equals(borderStyle)) {
+            return 3;
+        }
+        if ("medium".equals(borderStyle)) {
+            return 2;
+        }
+        if ("thin".equals(borderStyle)) {
+            return 1;
+        }
+        return 0;
+    }
+
+    private record CellDecoration(String backgroundColor, BorderDecoration borderDecoration) {
+    }
+
+    private record BorderDecoration(String top, String bottom, String left, String right) {
+
+        private static BorderDecoration horizontalBand(String borderStyle) {
+            return new BorderDecoration(borderStyle, borderStyle, "", "");
+        }
+
+        private static BorderDecoration none() {
+            return new BorderDecoration("", "", "", "");
+        }
+
+        private boolean isEmpty() {
+            return top.isBlank() && bottom.isBlank() && left.isBlank() && right.isBlank();
+        }
+
+        private String cacheKey() {
+            return top + ":" + bottom + ":" + left + ":" + right;
+        }
     }
 }

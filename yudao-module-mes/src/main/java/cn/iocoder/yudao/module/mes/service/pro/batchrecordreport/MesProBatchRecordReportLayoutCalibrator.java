@@ -635,7 +635,7 @@ public class MesProBatchRecordReportLayoutCalibrator {
         int totalWeight = 0;
         int[] weights = new int[size];
         for (int index = 0; index < size; index++) {
-            weights[index] = estimateCellWeight(originalRow.get(index));
+            weights[index] = estimateCellWeight(originalRow, index, totalColSpan);
             totalWeight += weights[index];
             colSpans[index] = 1;
         }
@@ -656,15 +656,25 @@ public class MesProBatchRecordReportLayoutCalibrator {
         return colSpans;
     }
 
-    private int estimateCellWeight(MesProBatchRecordParsedCell cell) {
+    private int estimateCellWeight(List<MesProBatchRecordParsedCell> row, int index, int totalColSpan) {
+        MesProBatchRecordParsedCell cell = row.get(index);
         String text = normalizeStructureToken(cell == null ? null : cell.getText());
         if (text.isBlank()) {
             return 1;
         }
+        int widthFloor = MesProBatchRecordReportShapeRules.resolveDenseTailColumnWidthFloor(text, index, totalColSpan);
         if (looksLikeParagraphText(text)) {
             return Math.max(3, Math.min(8, text.length() / 6 + 1));
         }
-        return Math.max(1, Math.min(6, text.length() / 3 + 1));
+        int weight = Math.max(1, Math.min(6, text.length() / 3 + 1));
+        if (widthFloor >= MesProBatchRecordReportShapeRules.DENSE_TAIL_UNIT_COLUMN_WIDTH_FLOOR_PX) {
+            weight += 3;
+        } else if (widthFloor >= MesProBatchRecordReportShapeRules.DENSE_TAIL_COLUMN_WIDTH_FLOOR_PX) {
+            weight += 2;
+        } else if (widthFloor > 0) {
+            weight += 1;
+        }
+        return Math.min(8, weight);
     }
 
     private int countNonEmptyCells(List<MesProBatchRecordParsedCell> row) {
@@ -837,13 +847,14 @@ public class MesProBatchRecordReportLayoutCalibrator {
             int rowWidth = row.stream().mapToInt(MesProBatchRecordParsedCell::getWidthPx).sum();
             width = Math.max(width, rowWidth);
         }
-        return Math.max(width, MesProBatchRecordReportShapeRules.TARGET_RENDER_WIDTH_PX);
+        return Math.max(width, MesProBatchRecordReportShapeRules.resolveTargetRenderWidth(columnCount));
     }
 
     private int resolveRenderWidth(int sourceWidth, int columnCount) {
         int minRequiredWidth = columnCount * MesProBatchRecordReportShapeRules.MIN_COLUMN_WIDTH_PX;
-        int candidate = Math.min(sourceWidth, MesProBatchRecordReportShapeRules.TARGET_RENDER_WIDTH_PX);
-        return Math.min(MesProBatchRecordReportShapeRules.TARGET_RENDER_WIDTH_PX,
+        int targetWidth = MesProBatchRecordReportShapeRules.resolveTargetRenderWidth(columnCount);
+        int candidate = Math.min(sourceWidth, targetWidth);
+        return Math.min(targetWidth,
                 Math.max(minRequiredWidth, candidate));
     }
 
@@ -901,6 +912,7 @@ public class MesProBatchRecordReportLayoutCalibrator {
 
     private void applySinglePageCompression(List<List<MesProBatchRecordParsedCell>> rows) {
         normalizeCellWidths(rows);
+        rebalanceDenseTailColumns(rows);
         List<Integer> rowHeights = resolveRowHeights(rows);
         while (sumHeights(rowHeights) > MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX
                 && shrinkFonts(rows)) {
@@ -923,6 +935,24 @@ public class MesProBatchRecordReportLayoutCalibrator {
                 cell.setWidthPx(resolveSpanWidth(cell.getWidthPx(), Math.max(cell.getColSpan(), 1)));
             }
         }
+    }
+
+    private void rebalanceDenseTailColumns(List<List<MesProBatchRecordParsedCell>> rows) {
+        int columnCount = resolveMaxColumnCount(rows);
+        if (columnCount < 12) {
+            return;
+        }
+        int targetWidth = rows.stream()
+                .mapToInt(row -> row.stream().mapToInt(MesProBatchRecordParsedCell::getWidthPx).sum())
+                .max()
+                .orElse(MesProBatchRecordReportShapeRules.resolveTargetRenderWidth(columnCount));
+        int[] columnWidths = resolveColumnWidths(rows, columnCount);
+        fitColumnWidthsToBudget(columnWidths, targetWidth);
+        int[] floors = resolveDenseTailColumnFloors(rows, columnCount);
+        if (!applyColumnFloors(columnWidths, floors)) {
+            return;
+        }
+        applyResolvedColumnWidths(rows, columnWidths);
     }
 
     private List<Integer> resolveRowHeights(List<List<MesProBatchRecordParsedCell>> rows) {
@@ -991,6 +1021,126 @@ public class MesProBatchRecordReportLayoutCalibrator {
         int perColumnWidth = MesProBatchRecordReportShapeRules.clampColumnWidth(
                 Math.max(1, Math.round(widthPx / (float) safeSpan)));
         return perColumnWidth * safeSpan;
+    }
+
+    private int resolveMaxColumnCount(List<List<MesProBatchRecordParsedCell>> rows) {
+        int columnCount = 0;
+        for (List<MesProBatchRecordParsedCell> row : rows) {
+            int rowColSpan = row.stream().mapToInt(cell -> Math.max(1, cell.getColSpan())).sum();
+            columnCount = Math.max(columnCount, rowColSpan);
+        }
+        return columnCount;
+    }
+
+    private int[] resolveColumnWidths(List<List<MesProBatchRecordParsedCell>> rows, int columnCount) {
+        int[] columnWidths = new int[columnCount];
+        for (List<MesProBatchRecordParsedCell> row : rows) {
+            int cursor = 0;
+            for (MesProBatchRecordParsedCell cell : row) {
+                int colSpan = Math.max(1, cell.getColSpan());
+                int width = Math.max(MesProBatchRecordReportShapeRules.MIN_COLUMN_WIDTH_PX,
+                        Math.round(cell.getWidthPx() / (float) colSpan));
+                for (int index = 0; index < colSpan && cursor + index < columnCount; index++) {
+                    columnWidths[cursor + index] = Math.max(columnWidths[cursor + index], width);
+                }
+                cursor += colSpan;
+            }
+        }
+        for (int index = 0; index < columnWidths.length; index++) {
+            if (columnWidths[index] <= 0) {
+                columnWidths[index] = MesProBatchRecordReportShapeRules.MIN_COLUMN_WIDTH_PX;
+            }
+        }
+        return columnWidths;
+    }
+
+    private int[] resolveDenseTailColumnFloors(List<List<MesProBatchRecordParsedCell>> rows, int columnCount) {
+        int[] floors = new int[columnCount];
+        for (List<MesProBatchRecordParsedCell> row : rows) {
+            int cursor = 0;
+            for (MesProBatchRecordParsedCell cell : row) {
+                int colSpan = Math.max(1, cell.getColSpan());
+                if (colSpan == 1) {
+                    floors[cursor] = Math.max(floors[cursor],
+                            MesProBatchRecordReportShapeRules.resolveDenseTailColumnWidthFloor(
+                                    cell.getText(), cursor, columnCount));
+                }
+                cursor += colSpan;
+            }
+        }
+        return floors;
+    }
+
+    private boolean applyColumnFloors(int[] columnWidths, int[] floors) {
+        int deficit = 0;
+        for (int index = 0; index < columnWidths.length; index++) {
+            if (floors[index] > columnWidths[index]) {
+                deficit += floors[index] - columnWidths[index];
+            }
+        }
+        if (deficit <= 0) {
+            return false;
+        }
+        for (int index = 0; index < floors.length; index++) {
+            if (floors[index] > columnWidths[index]) {
+                columnWidths[index] = floors[index];
+            }
+        }
+        while (deficit > 0) {
+            int donor = findBestWidthDonor(columnWidths, floors);
+            if (donor < 0) {
+                break;
+            }
+            columnWidths[donor]--;
+            deficit--;
+        }
+        return true;
+    }
+
+    private void fitColumnWidthsToBudget(int[] columnWidths, int targetWidth) {
+        int totalWidth = 0;
+        for (int columnWidth : columnWidths) {
+            totalWidth += columnWidth;
+        }
+        while (totalWidth > targetWidth) {
+            int donor = findBestWidthDonor(columnWidths, new int[columnWidths.length]);
+            if (donor < 0) {
+                break;
+            }
+            columnWidths[donor]--;
+            totalWidth--;
+        }
+    }
+
+    private int findBestWidthDonor(int[] columnWidths, int[] floors) {
+        int bestIndex = -1;
+        int bestSlack = 0;
+        for (int index = 0; index < columnWidths.length; index++) {
+            int floor = floors[index] > 0
+                    ? floors[index]
+                    : MesProBatchRecordReportShapeRules.MIN_COLUMN_WIDTH_PX;
+            int slack = columnWidths[index] - floor;
+            if (slack > bestSlack) {
+                bestSlack = slack;
+                bestIndex = index;
+            }
+        }
+        return bestIndex;
+    }
+
+    private void applyResolvedColumnWidths(List<List<MesProBatchRecordParsedCell>> rows, int[] columnWidths) {
+        for (List<MesProBatchRecordParsedCell> row : rows) {
+            int cursor = 0;
+            for (MesProBatchRecordParsedCell cell : row) {
+                int colSpan = Math.max(1, cell.getColSpan());
+                int width = 0;
+                for (int index = 0; index < colSpan && cursor + index < columnWidths.length; index++) {
+                    width += columnWidths[cursor + index];
+                }
+                cell.setWidthPx(width);
+                cursor += colSpan;
+            }
+        }
     }
 
     private String textOf(MesProBatchRecordParsedCell cell) {

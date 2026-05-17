@@ -23,7 +23,10 @@ final class MesProBatchRecordReportShapeRules {
     static final int SHARED_PAGE_WIDTH_MEDIUM_COLUMN_COUNT = 14;
     static final int SHARED_PAGE_WIDTH_NARROW_BUDGET_PX = 720;
     static final int SHARED_PAGE_WIDTH_MEDIUM_BUDGET_PX = 640;
-    static final int SHARED_PAGE_WIDTH_DENSE_BUDGET_PX = 620;
+    static final int SHARED_PAGE_WIDTH_DENSE_BUDGET_PX = 700;
+    static final int DENSE_TAIL_COLUMN_WIDTH_FLOOR_PX = 40;
+    static final int DENSE_TAIL_UNIT_COLUMN_WIDTH_FLOOR_PX = 44;
+    static final int DENSE_TAIL_COMPACT_LABEL_WIDTH_FLOOR_PX = 38;
     static final int DEFAULT_ROWS_LEN = 100;
     static final int DEFAULT_COLS_LEN = 100;
     static final String DEFAULT_HORIZONTAL_ALIGN = "center";
@@ -64,6 +67,36 @@ final class MesProBatchRecordReportShapeRules {
             return SHARED_PAGE_WIDTH_MEDIUM_BUDGET_PX;
         }
         return SHARED_PAGE_WIDTH_DENSE_BUDGET_PX;
+    }
+
+    static int resolveDenseTailColumnWidthFloor(String text, int columnIndex, int columnCount) {
+        String normalized = normalizeRecognizedText(text).replace('\n', ' ');
+        if (normalized.isBlank() || isNarrativeText(normalized)) {
+            return 0;
+        }
+        String lowerCase = normalized.toLowerCase();
+        boolean denseTailColumn = isDenseTailColumn(columnIndex, columnCount);
+        boolean semanticTailColumn = isDenseSemanticTailColumn(columnIndex, columnCount);
+        if (normalized.contains("/") || lowerCase.contains("pcs")
+                || normalized.contains("数量") || lowerCase.contains("qty")
+                || lowerCase.contains("quantity")) {
+            if (!semanticTailColumn) {
+                return 0;
+            }
+            return DENSE_TAIL_UNIT_COLUMN_WIDTH_FLOOR_PX;
+        }
+        if (normalized.contains("日期") || lowerCase.contains("date")
+                || normalized.endsWith("人") || lowerCase.contains("operator")
+                || lowerCase.contains("reviewer")) {
+            if (!semanticTailColumn) {
+                return 0;
+            }
+            return DENSE_TAIL_COLUMN_WIDTH_FLOOR_PX;
+        }
+        if (denseTailColumn && normalized.length() <= 4) {
+            return DENSE_TAIL_COMPACT_LABEL_WIDTH_FLOOR_PX;
+        }
+        return 0;
     }
 
     static int clampColumnWidth(int width) {
@@ -212,5 +245,21 @@ final class MesProBatchRecordReportShapeRules {
 
     private static int resolveNarrativeMaxCharsPerLine() {
         return NARRATIVE_MAX_CHAR_PER_LINE;
+    }
+
+    private static boolean isDenseTailColumn(int columnIndex, int columnCount) {
+        if (columnCount < 12 || columnIndex < 0) {
+            return false;
+        }
+        int tailStart = columnCount - Math.max(5, (int) Math.ceil(columnCount * 0.35d));
+        return columnIndex >= tailStart;
+    }
+
+    private static boolean isDenseSemanticTailColumn(int columnIndex, int columnCount) {
+        if (columnCount < 12 || columnIndex < 0) {
+            return false;
+        }
+        int tailStart = Math.max(6, (int) Math.floor(columnCount / 3d));
+        return columnIndex >= tailStart;
     }
 }
