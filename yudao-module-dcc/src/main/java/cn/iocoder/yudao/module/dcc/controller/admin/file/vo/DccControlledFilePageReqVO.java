@@ -10,6 +10,7 @@ public class DccControlledFilePageReqVO extends PageParam {
 
     private Long categoryId;
     private Long directoryId;
+    private Boolean includeDescendantDirectories;
     private Long requesterId;
     private String status;
 }
