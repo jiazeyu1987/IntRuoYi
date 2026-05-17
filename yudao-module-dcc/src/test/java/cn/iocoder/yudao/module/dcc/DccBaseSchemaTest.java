@@ -48,7 +48,8 @@ class DccBaseSchemaTest {
             Map.entry("dcc_electronic_signature_authorization", List.of(
                     "user_id", "electronic_signature_enabled")),
             Map.entry("dcc_controlled_file_distribution", List.of(
-                    "controlled_file_id", "department_id", "distribution_medium", "status")),
+                    "controlled_file_id", "department_id", "distribution_medium", "status",
+                    "acknowledged_by", "acknowledged_at")),
             Map.entry("dcc_controlled_file_distribution_recipient", List.of(
                     "distribution_id", "user_id", "message_job_id", "read_at", "acknowledged_at")),
             Map.entry("dcc_controlled_file_training", List.of("controlled_file_id", "department_id", "status")),

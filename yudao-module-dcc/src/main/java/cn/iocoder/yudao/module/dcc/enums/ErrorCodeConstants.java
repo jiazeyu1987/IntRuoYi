@@ -36,6 +36,7 @@ public interface ErrorCodeConstants {
     ErrorCode CONTROLLED_FILE_OBSOLETE_REASON_REQUIRED = new ErrorCode(1_080_000_026, "Controlled file obsolete reason is required");
     ErrorCode CONTROLLED_FILE_OBSOLETE_NOT_ALLOWED = new ErrorCode(1_080_000_027, "Current controlled file cannot be obsoleted");
     ErrorCode CONTROLLED_FILE_TRAINING_ACK_NOT_ALLOWED = new ErrorCode(1_080_000_028, "Current user cannot acknowledge this controlled file training");
+    ErrorCode CONTROLLED_FILE_DISTRIBUTION_ACK_NOT_ALLOWED = new ErrorCode(1_080_000_049, "Current user cannot acknowledge this paper distribution");
     ErrorCode CONTROLLED_FILE_TRAINING_VIEW_SECONDS_NOT_ENOUGH = new ErrorCode(1_080_000_047, "Current user has not completed the required training view time");
     ErrorCode CONTROLLED_FILE_DISTRIBUTION_MEDIUM_INVALID = new ErrorCode(1_080_000_048, "Controlled file distribution medium is invalid");
     ErrorCode INTAUTH_FILE_CATEGORY_SYNC_CONFIG_MISSING = new ErrorCode(1_080_000_029, "IntAuth file category sync config is missing");

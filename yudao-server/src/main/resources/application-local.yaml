@@ -244,7 +244,7 @@ yudao:
     kingdee:
       base-url: ${PRODUCTION_PLAN_ERP_K3CLOUD_BASE_URL:}
       acct-id: ${PRODUCTION_PLAN_ERP_K3CLOUD_ACCT_ID:}
-      username: ${PRODUCTION_PLAN_ERP_K3CLOUD_USERNAME:}
+      username: 贾泽宇
       password: ${PRODUCTION_PLAN_ERP_K3CLOUD_PASSWORD:}
       lcid: ${PRODUCTION_PLAN_ERP_K3CLOUD_LCID:2052}
       product:

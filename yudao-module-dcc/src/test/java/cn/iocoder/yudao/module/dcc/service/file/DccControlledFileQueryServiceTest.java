@@ -26,6 +26,7 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingProgr
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileTrainingStatusEnum;
+import cn.iocoder.yudao.module.dcc.enums.DccDistributionMediumEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum;
 import cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryAccessPermissionService;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
@@ -288,6 +289,9 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                         .id(301L)
                         .controlledFileId(902L)
                         .departmentId(500L)
+                        .distributionMedium(DccDistributionMediumEnum.PAPER.getCode())
+                        .acknowledgedBy(88L)
+                        .acknowledgedAt(signedAt)
                         .status("PENDING")
                         .build()));
         when(distributionRecipientMapper.selectListByDistributionId(301L)).thenReturn(List.of(

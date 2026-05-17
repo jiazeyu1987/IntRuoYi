@@ -41,9 +41,13 @@
 
 ## Current Status
 
-In progress. This phase will be executed with four parallel sub agents and
-reviewed centrally.
+Blocked. This phase was interrupted by a higher-priority request to restore
+MES 工艺路线 data and will resume later if re-issued.
 
 Subagent slice 1/4 is complete: the style enhancer now derives header and
 section shading from row/cell shape only, with no template-name lookup. The
 other three slices remain pending.
+
+Blocker: this task was interrupted by a higher-priority request to restore
+five MES 工艺路线 records. No further work from this phase was performed in
+this turn.

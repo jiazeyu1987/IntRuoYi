@@ -10,6 +10,8 @@ import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 import lombok.ToString;
 
+import java.time.LocalDateTime;
+
 @TableName("dcc_controlled_file_distribution")
 @Data
 @EqualsAndHashCode(callSuper = true)
@@ -25,5 +27,7 @@ public class DccControlledFileDistributionDO extends BaseDO {
     private Long departmentId;
     private String distributionMedium;
     private String status;
+    private Long acknowledgedBy;
+    private LocalDateTime acknowledgedAt;
 
 }
