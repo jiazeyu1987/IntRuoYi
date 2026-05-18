@@ -83,6 +83,7 @@ public class MesProBatchRecordDocParser {
                     .sum());
             parsedRows.add(parsedCells);
         }
+        tableTitle = MesProBatchRecordSharedPageTitleRules.resolveRepresentativeTitle(tableTitle, parsedRows);
         if (tableTitle.isBlank()) {
             tableTitle = "\u8868";
         }
@@ -97,7 +98,8 @@ public class MesProBatchRecordDocParser {
     private List<MesProBatchRecordParsedTable> splitTemplates(MesProBatchRecordParsedTable parsedTable) {
         List<Integer> headerIndexes = findTemplateHeaderIndexes(parsedTable.getRows());
         if (headerIndexes.isEmpty() || headerIndexes.size() == 1 && headerIndexes.get(0) == 0) {
-            parsedTable.setTableTitle(extractTemplateTitle(parsedTable.getTableTitle()));
+            parsedTable.setTableTitle(MesProBatchRecordSharedPageTitleRules.resolveRepresentativeTitle(
+                    parsedTable.getTableTitle(), parsedTable.getRows()));
             return List.of(parsedTable);
         }
 
@@ -116,16 +118,11 @@ public class MesProBatchRecordDocParser {
     private List<Integer> findTemplateHeaderIndexes(List<List<MesProBatchRecordParsedCell>> rows) {
         List<Integer> headerIndexes = new ArrayList<>();
         for (int index = 0; index < rows.size(); index++) {
-            String rowText = extractTemplateTitle(firstNonBlankRowText(rows.get(index)));
-            if (isTemplateHeader(rowText)) {
+            if (MesProBatchRecordSharedPageTitleRules.isSharedPageTitleRow(rows.get(index))) {
                 headerIndexes.add(index);
             }
         }
         return headerIndexes;
-    }
-
-    private boolean isTemplateHeader(String rowText) {
-        return "产品信息".equals(rowText) || rowText.contains("工序生产记录");
     }
 
     private String firstNonBlankRowText(List<MesProBatchRecordParsedCell> row) {
@@ -137,8 +134,8 @@ public class MesProBatchRecordDocParser {
         return "";
     }
 
-    private List<List<MesProBatchRecordParsedCell>> copyRows(List<List<MesProBatchRecordParsedCell>> rows, int startInclusive,
-                                                             int endExclusive) {
+    private List<List<MesProBatchRecordParsedCell>> copyRows(List<List<MesProBatchRecordParsedCell>> rows,
+                                                             int startInclusive, int endExclusive) {
         List<List<MesProBatchRecordParsedCell>> copies = new ArrayList<>();
         for (int index = startInclusive; index < endExclusive; index++) {
             copies.add(new ArrayList<>(rows.get(index)));
@@ -288,5 +285,91 @@ public class MesProBatchRecordDocParser {
                 .replaceAll("[\\n]{3,}", "\n\n")
                 .trim();
         return normalized.isBlank() ? "" : normalized;
+    }
+}
+
+final class MesProBatchRecordSharedPageTitleRules {
+
+    private MesProBatchRecordSharedPageTitleRules() {
+    }
+
+    static boolean isSharedPageTitleRow(List<MesProBatchRecordParsedCell> row) {
+        if (row == null || row.isEmpty()) {
+            return false;
+        }
+        String rowText = normalizeTitle(firstNonBlankRowText(row));
+        if (rowText.isBlank()) {
+            return false;
+        }
+        int nonBlankCells = (int) row.stream()
+                .filter(cell -> cell.getText() != null && !cell.getText().isBlank())
+                .count();
+        if (rowText.contains("\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55")) {
+            return true;
+        }
+        if (nonBlankCells != 1) {
+            return false;
+        }
+        if (rowText.length() < 2 || rowText.length() > 18) {
+            return false;
+        }
+        if (looksLikeNarrativeOrFieldLabel(rowText)) {
+            return false;
+        }
+        return rowText.endsWith("\u4fe1\u606f")
+                || rowText.endsWith("\u8bb0\u5f55")
+                || rowText.contains("\u6c47\u603b");
+    }
+
+    static String resolveRepresentativeTitle(String fallbackTitle, List<List<MesProBatchRecordParsedCell>> rows) {
+        String normalizedFallback = normalizeTitle(fallbackTitle);
+        if (rows == null || rows.isEmpty()) {
+            return normalizedFallback;
+        }
+        for (List<MesProBatchRecordParsedCell> row : rows) {
+            if (!isSharedPageTitleRow(row)) {
+                continue;
+            }
+            String title = normalizeTitle(firstNonBlankRowText(row));
+            if (!title.isBlank()) {
+                return title;
+            }
+        }
+        return normalizedFallback;
+    }
+
+    private static String firstNonBlankRowText(List<MesProBatchRecordParsedCell> row) {
+        for (MesProBatchRecordParsedCell cell : row) {
+            if (cell.getText() != null && !cell.getText().isBlank()) {
+                return cell.getText();
+            }
+        }
+        return "";
+    }
+
+    private static String normalizeTitle(String text) {
+        if (text == null) {
+            return "";
+        }
+        String normalized = text.replace('\r', '\n').trim();
+        if (normalized.isBlank()) {
+            return "";
+        }
+        String firstLine = normalized.lines()
+                .map(String::trim)
+                .filter(line -> !line.isBlank())
+                .findFirst()
+                .orElse(normalized);
+        return firstLine.replaceAll("\\s+", " ").trim();
+    }
+
+    private static boolean looksLikeNarrativeOrFieldLabel(String text) {
+        return text.contains("\u8981\u6c42")
+                || text.contains("\u7ed3\u679c")
+                || text.contains("\u65e5\u671f")
+                || text.contains("\u5907\u6ce8")
+                || text.contains("\u68c0\u67e5")
+                || text.contains("\u64cd\u4f5c\u4eba")
+                || text.contains("\u590d\u6838\u4eba");
     }
 }
