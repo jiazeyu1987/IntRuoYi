@@ -70,3 +70,19 @@ def test_publish_bat_wrapper_delegates_to_verified_powershell_script() -> None:
     assert 'if not exist "%PS1%"' in text
     assert 'powershell -NoProfile -ExecutionPolicy Bypass -File "%PS1%" %*' in text
     assert 'exit /b %EXIT_CODE%' in text
+
+
+def test_publish_bat_wrapper_exposes_menu_and_preset_modes() -> None:
+    bat_path = Path(__file__).resolve().parents[1] / "deploy" / "publish-int-ruoyi-to-test.bat"
+    text = bat_path.read_text(encoding="utf-8")
+
+    assert "set /p CHOICE=" in text, "bat wrapper should prompt for a menu choice when no arguments are provided"
+    assert "1. Default publish" in text
+    assert "2. Skip database sync" in text
+    assert "3. Skip MinIO sync" in text
+    assert "4. Skip database and MinIO" in text
+    assert "5. Cancel" in text
+    assert 'if /i "%~1"=="default"' in text
+    assert 'if /i "%~1"=="skip-db"' in text
+    assert 'if /i "%~1"=="skip-minio"' in text
+    assert 'if /i "%~1"=="skip-data"' in text
