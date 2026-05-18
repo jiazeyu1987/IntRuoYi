@@ -29,6 +29,8 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 public class DccTrainingAssignmentAckServiceImpl implements DccTrainingAssignmentAckService {
 
     private static final Set<String> ACK_ALLOWED_STATUSES = Set.of(
+            DccControlledFileStatusEnum.TRAINING_IN_PROGRESS.getStatus(),
+            DccControlledFileStatusEnum.PENDING_MANUAL_DISTRIBUTION.getStatus(),
             DccControlledFileStatusEnum.ACTIVE.getStatus(),
             DccControlledFileStatusEnum.SUPERSEDED.getStatus(),
             DccControlledFileStatusEnum.OBSOLETE.getStatus()
@@ -91,6 +93,15 @@ public class DccTrainingAssignmentAckServiceImpl implements DccTrainingAssignmen
         }
         if (!updatedAny) {
             throw exception(CONTROLLED_FILE_TRAINING_ACK_NOT_ALLOWED);
+        }
+        boolean allTrainingsAcknowledged = trainingMapper.selectListByControlledFileId(controlledFileId).stream()
+                .allMatch(training -> DccControlledFileTrainingStatusEnum.ACKNOWLEDGED.getCode().equals(training.getStatus()));
+        if (allTrainingsAcknowledged
+                && DccControlledFileStatusEnum.TRAINING_IN_PROGRESS.getStatus().equals(file.getStatus())) {
+            controlledFileMapper.updateById(DccControlledFileDO.builder()
+                    .id(controlledFileId)
+                    .status(DccControlledFileStatusEnum.PENDING_MANUAL_DISTRIBUTION.getStatus())
+                    .build());
         }
         trainingProgressMapper.updateById(DccControlledFileTrainingProgressDO.builder()
                 .id(progress.getId())

@@ -17,6 +17,8 @@ public enum DccControlledFileStatusEnum implements ArrayValuable<String> {
     PENDING_MATRIX_APPROVAL("PENDING_MATRIX_APPROVAL", "Pending matrix approval"),
     PENDING_DOC_CONTROL_APPROVAL("PENDING_DOC_CONTROL_APPROVAL", "Pending doc control approval"),
     FINALIZING("FINALIZING", "Finalizing"),
+    TRAINING_IN_PROGRESS("TRAINING_IN_PROGRESS", "Training in progress"),
+    PENDING_MANUAL_DISTRIBUTION("PENDING_MANUAL_DISTRIBUTION", "Pending manual distribution"),
     ACTIVE("ACTIVE", "Active"),
     REJECTED("REJECTED", "Rejected"),
     WITHDRAWN("WITHDRAWN", "Withdrawn"),

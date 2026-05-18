@@ -46,14 +46,21 @@ class DccTrainingAssignmentAckServiceTest extends BaseMockitoUnitTest {
     void acknowledgeTraining_marksAssignmentsAndTrainingComplete() {
         when(controlledFileMapper.selectById(900L)).thenReturn(DccControlledFileDO.builder()
                 .id(900L)
-                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .status(DccControlledFileStatusEnum.TRAINING_IN_PROGRESS.getStatus())
                 .build());
-        when(trainingMapper.selectListByControlledFileId(900L)).thenReturn(List.of(
-                DccControlledFileTrainingDO.builder()
-                        .id(301L)
-                        .controlledFileId(900L)
-                        .status(DccControlledFileTrainingStatusEnum.PENDING.getCode())
-                        .build()));
+        when(trainingMapper.selectListByControlledFileId(900L))
+                .thenReturn(List.of(
+                        DccControlledFileTrainingDO.builder()
+                                .id(301L)
+                                .controlledFileId(900L)
+                                .status(DccControlledFileTrainingStatusEnum.PENDING.getCode())
+                                .build()))
+                .thenReturn(List.of(
+                        DccControlledFileTrainingDO.builder()
+                                .id(301L)
+                                .controlledFileId(900L)
+                                .status(DccControlledFileTrainingStatusEnum.ACKNOWLEDGED.getCode())
+                                .build()));
         when(trainingAssignmentMapper.selectListByTrainingId(301L)).thenReturn(List.of(
                 DccControlledFileTrainingAssignmentDO.builder()
                         .id(401L)
@@ -82,6 +89,10 @@ class DccTrainingAssignmentAckServiceTest extends BaseMockitoUnitTest {
                 ArgumentCaptor.forClass(DccControlledFileTrainingDO.class);
         verify(trainingMapper).updateById(trainingCaptor.capture());
         assertEquals(DccControlledFileTrainingStatusEnum.ACKNOWLEDGED.getCode(), trainingCaptor.getValue().getStatus());
+
+        ArgumentCaptor<DccControlledFileDO> fileCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
+        verify(controlledFileMapper).updateById(fileCaptor.capture());
+        assertEquals(DccControlledFileStatusEnum.PENDING_MANUAL_DISTRIBUTION.getStatus(), fileCaptor.getValue().getStatus());
 
         ArgumentCaptor<DccControlledFileTrainingProgressDO> progressCaptor =
                 ArgumentCaptor.forClass(DccControlledFileTrainingProgressDO.class);
