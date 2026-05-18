@@ -32,17 +32,15 @@ Refine the repository-root `运维工具.bat` menu so publish, restart, status, 
 
 ## Current Status
 
-Completed on 2026-05-19. The unified launcher menu is now grouped by action type without changing any routing behavior.
+Completed on 2026-05-19. The unified launcher now uses a two-level grouped menu: first choose `Publish / Restart / Status / Cancel`, then choose `Test / Production` for the selected action.
 
 ## Final Verification Result
 
 - PASS: `python -m pytest D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\tests\test_publish_int_ruoyi_to_test_tooling.py -q`
 - PASS: `cmd /c D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\运维工具.bat cancel`
 - PASS: grouped menu headings now expose:
-  - `[Publish]`
-  - `[Restart]`
-  - `[Status]`
-  - `[Control]`
+  - root level `Publish / Restart / Status / Cancel`
+  - nested target selection `Test / Production / Cancel`
 
 ## Blocker And Impact
 

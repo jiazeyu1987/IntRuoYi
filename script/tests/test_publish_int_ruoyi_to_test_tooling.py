@@ -123,13 +123,16 @@ def test_unified_ops_bat_routes_to_test_and_prod_wrappers() -> None:
     assert 'if /i "%~1"=="test"' in text
     assert 'if /i "%~1"=="prod"' in text
     assert 'if /i "%~1"=="cancel"' in text
-    assert "1. Test publish" in text
-    assert "2. Production publish" in text
-    assert "3. Test restart" in text
-    assert "4. Production restart" in text
-    assert "5. Test status" in text
-    assert "6. Production status" in text
-    assert "7. Cancel" in text
+    assert "1. Publish" in text
+    assert "2. Restart" in text
+    assert "3. Status" in text
+    assert "4. Cancel" in text
+    assert "Choose publish target:" in text
+    assert "Choose restart target:" in text
+    assert "Choose status target:" in text
+    assert "1. Test" in text
+    assert "2. Production" in text
+    assert "3. Cancel" in text
 
 
 def test_restart_remote_script_waits_for_live_runtime() -> None:
@@ -189,7 +192,7 @@ def test_unified_ops_bat_exposes_status_routes() -> None:
     assert "Publish" in text
     assert "Restart" in text
     assert "Status" in text
-    assert "Control" in text
-    assert "5. Test status" in text
-    assert "6. Production status" in text
-    assert "7. Cancel" in text
+    assert "1. Publish" in text
+    assert "2. Restart" in text
+    assert "3. Status" in text
+    assert "4. Cancel" in text

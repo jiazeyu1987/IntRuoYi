@@ -52,32 +52,61 @@ echo.
 echo ==============================
 echo IntRuoyi Ops Tool
 echo ==============================
-echo [Publish]
-echo 1. Test publish
-echo 2. Production publish
-echo.
-echo [Restart]
-echo 3. Test restart
-echo 4. Production restart
-echo.
-echo [Status]
-echo 5. Test status
-echo 6. Production status
-echo.
-echo [Control]
-echo 7. Cancel
+echo 1. Publish
+echo 2. Restart
+echo 3. Status
+echo 4. Cancel
 echo.
 set /p CHOICE=Choose option number:
 
-if "%CHOICE%"=="1" goto route_test
-if "%CHOICE%"=="2" goto route_prod
-if "%CHOICE%"=="3" goto route_test_restart
-if "%CHOICE%"=="4" goto route_prod_restart
-if "%CHOICE%"=="5" goto route_test_status
-if "%CHOICE%"=="6" goto route_prod_status
-if "%CHOICE%"=="7" goto cancel
+if "%CHOICE%"=="1" goto menu_publish
+if "%CHOICE%"=="2" goto menu_restart
+if "%CHOICE%"=="3" goto menu_status
+if "%CHOICE%"=="4" goto cancel
 
 echo [FAIL] Invalid option: %CHOICE%
+exit /b 1
+
+:menu_publish
+echo.
+echo [Publish]
+echo 1. Test
+echo 2. Production
+echo 3. Cancel
+echo.
+set /p SUB_CHOICE=Choose publish target:
+if "%SUB_CHOICE%"=="1" goto route_test
+if "%SUB_CHOICE%"=="2" goto route_prod
+if "%SUB_CHOICE%"=="3" goto cancel
+echo [FAIL] Invalid publish option: %SUB_CHOICE%
+exit /b 1
+
+:menu_restart
+echo.
+echo [Restart]
+echo 1. Test
+echo 2. Production
+echo 3. Cancel
+echo.
+set /p SUB_CHOICE=Choose restart target:
+if "%SUB_CHOICE%"=="1" goto route_test_restart
+if "%SUB_CHOICE%"=="2" goto route_prod_restart
+if "%SUB_CHOICE%"=="3" goto cancel
+echo [FAIL] Invalid restart option: %SUB_CHOICE%
+exit /b 1
+
+:menu_status
+echo.
+echo [Status]
+echo 1. Test
+echo 2. Production
+echo 3. Cancel
+echo.
+set /p SUB_CHOICE=Choose status target:
+if "%SUB_CHOICE%"=="1" goto route_test_status
+if "%SUB_CHOICE%"=="2" goto route_prod_status
+if "%SUB_CHOICE%"=="3" goto cancel
+echo [FAIL] Invalid status option: %SUB_CHOICE%
 exit /b 1
 
 :route_test
