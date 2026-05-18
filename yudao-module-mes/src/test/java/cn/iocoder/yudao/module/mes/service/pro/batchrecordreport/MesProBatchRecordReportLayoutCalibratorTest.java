@@ -477,6 +477,32 @@ class MesProBatchRecordReportLayoutCalibratorTest {
     }
 
     @Test
+    void calibrate_shouldUseSharedTargetWidthForOverviewPagesWithStandaloneInfoTitles() {
+        MesProBatchRecordParsedTable parsedTable = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("\u88c5\u914d\u53ca\u5305\u88c5\u4fe1\u606f")
+                .rowCount(3)
+                .columnCount(6)
+                .rows(List.of(
+                        row("\u88c5\u914d\u53ca\u5305\u88c5\u4fe1\u606f"),
+                        row("\u5de5\u5e8f\u540d\u79f0", "\u64cd\u4f5c\u4eba\u5458", "\u88c5\u914d\u65e5\u671f",
+                                "\u5de5\u5e8f\u540d\u79f0", "\u64cd\u4f5c\u4eba\u5458", "\u88c5\u914d\u65e5\u671f"),
+                        row("\u7c97\u6d17", "", "", "\u7845\u5316\u2161", "", "")
+                ))
+                .build();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+
+        int maxRowWidth = calibrated.getRows().stream()
+                .filter(row -> !row.isEmpty())
+                .mapToInt(row -> row.stream().mapToInt(MesProBatchRecordParsedCell::getWidthPx).sum())
+                .max()
+                .orElse(0);
+
+        assertTrue(maxRowWidth >= MesProBatchRecordReportShapeRules.resolveTargetRenderWidth(6));
+    }
+
+    @Test
     void calibrate_shouldCompressTallRowsIntoSinglePageHeightBudget() {
         List<List<MesProBatchRecordParsedCell>> rows = new ArrayList<>();
         for (int index = 0; index < 30; index++) {

@@ -36,7 +36,8 @@ public class MesProBatchRecordReportLayoutCalibrator {
         int sourceWidth = resolveTableWidth(parsedTable.getRows(), columnCount);
         Map<String, Integer> rowSignatureCounts = MesProBatchRecordSharedRowTypeRules.countRowSignatures(parsedTable.getRows());
         boolean processTemplate = isMultiSegmentProcessPage(parsedTable.getRows(), rowSignatureCounts);
-        int renderWidth = resolveRenderWidth(sourceWidth, columnCount, processTemplate);
+        boolean sharedOverviewTemplate = isSharedOverviewTemplate(parsedTable);
+        int renderWidth = resolveRenderWidth(sourceWidth, columnCount, processTemplate || sharedOverviewTemplate);
         List<List<MesProBatchRecordParsedCell>> normalizedRows = normalizeImplicitMergedRows(
                 parsedTable.getRows(), columnCount, sourceWidth, renderWidth);
 
@@ -48,13 +49,20 @@ public class MesProBatchRecordReportLayoutCalibrator {
         }
         rows.add(buildFullWidthRow(DOCUMENT_EFFECTIVE_DATE, columnCount, renderWidth, false, 8, 20, "left"));
 
+        List<Integer> overviewColumnWidths = sharedOverviewTemplate
+                ? buildUniformOverviewWidths(columnCount, renderWidth)
+                : null;
         applySinglePageCompression(rows);
+        if (overviewColumnWidths != null) {
+            applyResolvedColumnWidths(rows, toIntArray(overviewColumnWidths));
+        }
 
         return MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(parsedTable.getSourceTableIndex())
                 .tableTitle(parsedTable.getTableTitle())
                 .rowCount(rows.size())
                 .columnCount(columnCount)
+                .columnWidths(overviewColumnWidths)
                 .rows(rows)
                 .build();
     }
@@ -900,6 +908,51 @@ public class MesProBatchRecordReportLayoutCalibrator {
         int candidate = processTemplate ? targetWidth : Math.min(sourceWidth, targetWidth);
         return Math.min(targetWidth,
                 Math.max(minRequiredWidth, candidate));
+    }
+
+    private boolean isSharedOverviewTemplate(MesProBatchRecordParsedTable parsedTable) {
+        if (parsedTable == null) {
+            return false;
+        }
+        if (parsedTable.getSourceTableIndex() != null && parsedTable.getSourceTableIndex() == 1) {
+            return true;
+        }
+        List<MesProBatchRecordParsedCell> probeRow = List.of(MesProBatchRecordParsedCell.builder()
+                .text(parsedTable.getTableTitle())
+                .rowSpan(1)
+                .colSpan(1)
+                .widthPx(MesProBatchRecordReportShapeRules.MIN_COLUMN_WIDTH_PX)
+                .heightPx(MesProBatchRecordReportShapeRules.DEFAULT_ROW_HEIGHT)
+                .build());
+        MesProBatchRecordSharedPageTitleRules.SharedPageTitleType titleType =
+                MesProBatchRecordSharedPageTitleRules.detectTitleType(probeRow);
+        return titleType == MesProBatchRecordSharedPageTitleRules.SharedPageTitleType.INFORMATION_SUMMARY
+                || titleType == MesProBatchRecordSharedPageTitleRules.SharedPageTitleType.OTHER_SHORT_TITLE;
+    }
+
+    private List<Integer> buildUniformOverviewWidths(int columnCount, int renderWidth) {
+        int[] columnWidths = new int[Math.max(columnCount, 1)];
+        int baseWidth = Math.max(1, renderWidth / Math.max(columnCount, 1));
+        int remainder = Math.max(0, renderWidth - baseWidth * columnWidths.length);
+        for (int index = 0; index < columnWidths.length; index++) {
+            columnWidths[index] = baseWidth + (index < remainder ? 1 : 0);
+        }
+        List<Integer> widths = new ArrayList<>(columnWidths.length);
+        for (int width : columnWidths) {
+            widths.add(width);
+        }
+        return widths;
+    }
+
+    private int[] toIntArray(List<Integer> widths) {
+        int[] values = new int[widths == null ? 0 : widths.size()];
+        if (widths == null) {
+            return values;
+        }
+        for (int index = 0; index < widths.size(); index++) {
+            values[index] = widths.get(index) == null ? 0 : widths.get(index);
+        }
+        return values;
     }
 
     private List<MesProBatchRecordParsedCell> buildFullWidthRow(String text, int columnCount, int tableWidth,
