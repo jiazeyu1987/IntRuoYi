@@ -390,16 +390,26 @@ public class MesProBatchRecordRouteDRecognizer implements MesProBatchRecordRoute
     private List<Integer> findTemplateHeaderIndexes(List<List<MesProBatchRecordParsedCell>> rows) {
         List<Integer> headerIndexes = new ArrayList<>();
         for (int index = 0; index < rows.size(); index++) {
-            if (isTemplateHeader(firstNonBlankRowText(rows.get(index)))) {
+            MesProBatchRecordSharedPageTitleRules.SharedPageTitleType titleType =
+                    MesProBatchRecordSharedPageTitleRules.detectTitleType(rows.get(index));
+            if (PILOT_TEMPLATE_TITLES.contains(normalizeCellText(firstNonBlankRowText(rows.get(index))))) {
+                headerIndexes.add(index);
+                continue;
+            }
+            if (MesProBatchRecordSharedPageTitleRules.shouldStartNewTemplate(titleType, !headerIndexes.isEmpty())) {
                 headerIndexes.add(index);
             }
         }
         return headerIndexes;
     }
 
-    private boolean isTemplateHeader(String rowText) {
-        String normalized = normalizeCellText(rowText);
-        return PILOT_TEMPLATE_TITLES.contains(normalized);
+    private boolean isTemplateHeader(List<MesProBatchRecordParsedCell> row) {
+        String normalized = normalizeCellText(firstNonBlankRowText(row));
+        if (normalized.isBlank()) {
+            return false;
+        }
+        return PILOT_TEMPLATE_TITLES.contains(normalized)
+                || MesProBatchRecordSharedPageTitleRules.isSharedPageTitleRow(row);
     }
 
     private String resolveTemplateTitle(String rawText) {
@@ -409,7 +419,22 @@ public class MesProBatchRecordRouteDRecognizer implements MesProBatchRecordRoute
                 return title;
             }
         }
+        if (MesProBatchRecordSharedPageTitleRules.isSharedPageTitleRow(buildHeaderProbeRow(normalized))) {
+            return MesProBatchRecordSharedPageTitleRules.normalizeSharedTitle(normalized);
+        }
         return normalized;
+    }
+
+    private List<MesProBatchRecordParsedCell> buildHeaderProbeRow(String text) {
+        return List.of(MesProBatchRecordParsedCell.builder()
+                .text(text)
+                .rowSpan(1)
+                .colSpan(1)
+                .widthPx(DEFAULT_CELL_WIDTH_PX)
+                .heightPx(DEFAULT_CELL_HEIGHT_PX)
+                .horizontalAlign("left")
+                .verticalAlign("middle")
+                .build());
     }
 
     private String firstNonBlankRowText(List<MesProBatchRecordParsedCell> row) {

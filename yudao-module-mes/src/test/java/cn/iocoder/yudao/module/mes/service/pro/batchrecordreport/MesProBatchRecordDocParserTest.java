@@ -81,6 +81,33 @@ class MesProBatchRecordDocParserTest {
     }
 
     @Test
+    void splitTemplates_trimsLeadingInfoBlocksWhenLaterSharedSectionIsTheRepresentativeSummaryAnchor() throws Exception {
+        List<MesProBatchRecordParsedTable> templates = invokeSplitTemplates(MesProBatchRecordParsedTable.builder()
+                .tableTitle("\u4ea7\u54c1\u4fe1\u606f")
+                .rowCount(9)
+                .columnCount(3)
+                .rows(List.of(
+                        row("\u4ea7\u54c1\u4fe1\u606f"),
+                        row("\u4ea7\u54c1\u540d\u79f0", "\u7403\u56ca\u6269\u5f20\u538b\u529b\u6cf5", "\u578b\u53f7\u89c4\u683c"),
+                        row("\u914d\u4ef6\u8fdb\u8d27\u6279\u53f7\u4fe1\u606f"),
+                        row("\u7269\u6599\u7f16\u7801", "\u7269\u6599\u540d\u79f0", "\u7269\u6599\u6279\u53f7"),
+                        row("\u88c5\u914d\u53ca\u5305\u88c5\u4fe1\u606f"),
+                        row("\u5de5\u5e8f\u540d\u79f0", "\u64cd\u4f5c\u4eba\u5458", "\u88c5\u914d\u65e5\u671f"),
+                        row("\u7c97\u6d17", "", ""),
+                        row("\u8fc7\u7a0b\u653e\u884c\u4fe1\u606f"),
+                        row("\u8fc7\u7a0b\u653e\u884c\u4eba/\u653e\u884c\u65e5\u671f\uff1a")
+                ))
+                .build());
+
+        assertEquals(1, templates.size());
+        assertEquals("\u88c5\u914d\u53ca\u5305\u88c5\u4fe1\u606f", templates.get(0).getTableTitle());
+        assertEquals(5, templates.get(0).getRowCount());
+        assertEquals("\u88c5\u914d\u53ca\u5305\u88c5\u4fe1\u606f", templates.get(0).getRows().get(0).get(0).getText());
+        assertEquals("\u8fc7\u7a0b\u653e\u884c\u4eba/\u653e\u884c\u65e5\u671f\uff1a",
+                templates.get(0).getRows().get(4).get(0).getText());
+    }
+
+    @Test
     void parsePilotSample_returnsTemplatesFromPilotDoc() throws Exception {
         Assumptions.assumeTrue(Files.exists(PILOT_SAMPLE), "pilot sample doc fixture is not available on this machine");
         byte[] bytes = Files.readAllBytes(PILOT_SAMPLE);

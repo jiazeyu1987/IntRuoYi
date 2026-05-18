@@ -201,7 +201,7 @@ class MesProBatchRecordReportJsonBuilderTest {
     }
 
     @Test
-    void build_shouldGenerateFillFormForMissingCellsInsidePopulatedRows() {
+    void build_shouldReducePlaceholderDensityForAutoFilledStructuralBlankCells() {
         MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(1)
                 .tableTitle("placeholder")
@@ -218,9 +218,38 @@ class MesProBatchRecordReportJsonBuilderTest {
 
         assertEquals("", row0.getJSONObject("1").getString("text"));
         assertEquals("", row0.getJSONObject("2").getString("text"));
-        assertEquals("\u8bf7\u586b\u5199", row0.getJSONObject("2").getJSONObject("fillForm").getString("placeholder"));
+        assertEquals("\u8bf7\u586b\u5199", row0.getJSONObject("1").getJSONObject("fillForm").getString("placeholder"));
+        assertEquals("", row0.getJSONObject("2").getJSONObject("fillForm").getString("placeholder"));
         assertEquals("ebr_" + REPORT_CODE + "_r0_c2",
                 row0.getJSONObject("2").getJSONObject("fillForm").getString("field"));
+    }
+
+    @Test
+    void build_shouldPromoteWideBlankNarrativeAreasToTextareaWithMoreWhitespace() {
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("narrative-area")
+                .rowCount(1)
+                .columnCount(4)
+                .rows(List.of(List.of(
+                        MesProBatchRecordParsedCell.builder().text("\u8bf4\u660e").widthPx(80).build(),
+                        MesProBatchRecordParsedCell.builder()
+                                .text("")
+                                .colSpan(3)
+                                .widthPx(360)
+                                .heightPx(36)
+                                .build()
+                )))
+                .build();
+
+        JSONObject root = JSON.parseObject(builder.build(table, REPORT_CODE));
+        JSONObject narrativeCell = root.getJSONObject("rows")
+                .getJSONObject("0")
+                .getJSONObject("cells")
+                .getJSONObject("1");
+
+        assertEquals("input-textarea", narrativeCell.getJSONObject("fillForm").getString("componentFlag"));
+        assertEquals(40, root.getJSONObject("rows").getJSONObject("0").getIntValue("height"));
     }
 
     @Test
@@ -519,6 +548,83 @@ class MesProBatchRecordReportJsonBuilderTest {
                 .getJSONObject("0").getString("text");
 
         assertEquals("□关键/特殊工序   □非关键/特殊工序", text);
+    }
+
+    @Test
+    void build_shouldPreserveMoreHeightForSummaryRowsThanDetailRowsWhenFittingSinglePage() {
+        List<List<MesProBatchRecordParsedCell>> rows = new ArrayList<>();
+        rows.add(List.of(MesProBatchRecordParsedCell.builder()
+                .text("\u901a\u7528\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55")
+                .colSpan(20)
+                .widthPx(1040)
+                .heightPx(30)
+                .bold(true)
+                .build()));
+        rows.add(List.of(
+                MesProBatchRecordParsedCell.builder().text("\u751f\u4ea7\u6279\u53f7").widthPx(120).heightPx(26).build(),
+                MesProBatchRecordParsedCell.builder().text("").widthPx(120).heightPx(26).build(),
+                MesProBatchRecordParsedCell.builder().text("\u4ea7\u54c1\u89c4\u683c").widthPx(120).heightPx(26).build(),
+                MesProBatchRecordParsedCell.builder().text("").widthPx(120).heightPx(26).build(),
+                MesProBatchRecordParsedCell.builder().text("\u751f\u4ea7\u4f9d\u636e").widthPx(120).heightPx(26).build(),
+                MesProBatchRecordParsedCell.builder().text("").widthPx(120).heightPx(26).build()
+        ));
+        rows.add(List.of(
+                MesProBatchRecordParsedCell.builder().text("\u64cd\u4f5c\u65e5\u671f").widthPx(120).heightPx(26).bold(true).build(),
+                MesProBatchRecordParsedCell.builder().text("\u7269\u6599\u7f16\u7801").widthPx(120).heightPx(26).bold(true).build(),
+                MesProBatchRecordParsedCell.builder().text("\u7269\u6599\u540d\u79f0").widthPx(120).heightPx(26).bold(true).build(),
+                MesProBatchRecordParsedCell.builder().text("\u6279\u53f7").widthPx(120).heightPx(26).bold(true).build(),
+                MesProBatchRecordParsedCell.builder().text("\u751f\u4ea7\u6570\u91cf/pcs").widthPx(120).heightPx(26).bold(true).build(),
+                MesProBatchRecordParsedCell.builder().text("\u81ea\u68c0\u5408\u683c\u6570\u91cf/pcs").widthPx(120).heightPx(26).bold(true).build(),
+                MesProBatchRecordParsedCell.builder().text("\u4e0d\u5408\u683c\u6570\u91cf/pcs").widthPx(120).heightPx(26).bold(true).build(),
+                MesProBatchRecordParsedCell.builder().text("\u64cd\u4f5c\u4eba").widthPx(120).heightPx(26).bold(true).build(),
+                MesProBatchRecordParsedCell.builder().text("\u590d\u6838\u4eba").widthPx(120).heightPx(26).bold(true).build()
+        ));
+        for (int index = 0; index < 30; index++) {
+            rows.add(List.of(
+                    MesProBatchRecordParsedCell.builder().text("2026-05-17").widthPx(120).heightPx(26).build(),
+                    MesProBatchRecordParsedCell.builder().text("A00" + index).widthPx(120).heightPx(26).build(),
+                    MesProBatchRecordParsedCell.builder().text("\u5f39\u7c27").widthPx(120).heightPx(26).build(),
+                    MesProBatchRecordParsedCell.builder().text("B-" + index).widthPx(120).heightPx(26).build(),
+                    MesProBatchRecordParsedCell.builder().text("120").widthPx(120).heightPx(26).build(),
+                    MesProBatchRecordParsedCell.builder().text("118").widthPx(120).heightPx(26).build(),
+                    MesProBatchRecordParsedCell.builder().text("2").widthPx(120).heightPx(26).build(),
+                    MesProBatchRecordParsedCell.builder().text("\u5f20\u4e09").widthPx(120).heightPx(26).build(),
+                    MesProBatchRecordParsedCell.builder().text("\u674e\u56db").widthPx(120).heightPx(26).build()
+            ));
+        }
+        rows.add(List.of(
+                MesProBatchRecordParsedCell.builder().text("\u751f\u4ea7\u6279\u91cf\u6c47\u603b").widthPx(180).heightPx(26).bold(true).build(),
+                MesProBatchRecordParsedCell.builder().text("\u5408\u683c\u6570\u91cf").widthPx(120).heightPx(26).bold(true).build(),
+                MesProBatchRecordParsedCell.builder().text("118").widthPx(120).heightPx(26).build(),
+                MesProBatchRecordParsedCell.builder().text("\u4e0d\u5408\u683c\u6570\u91cf").widthPx(120).heightPx(26).bold(true).build(),
+                MesProBatchRecordParsedCell.builder().text("2").widthPx(120).heightPx(26).build()
+        ));
+        rows.add(List.of(MesProBatchRecordParsedCell.builder()
+                .text("\u751f\u6548\u65e5\u671f\uff1a2026\u5e7402\u670802\u65e5")
+                .colSpan(20)
+                .widthPx(1040)
+                .heightPx(22)
+                .horizontalAlign("left")
+                .borderless(true)
+                .build()));
+
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(2)
+                .tableTitle("\u901a\u7528\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55")
+                .rowCount(rows.size())
+                .columnCount(20)
+                .rows(rows)
+                .build();
+
+        JSONObject root = JSON.parseObject(builder.build(table, REPORT_CODE));
+        int detailHeight = root.getJSONObject("rows").getJSONObject("3").getIntValue("height");
+        int summaryHeight = root.getJSONObject("rows")
+                .getJSONObject(String.valueOf(rows.size() - 2))
+                .getIntValue("height");
+
+        assertTrue(detailHeight <= 18);
+        assertTrue(summaryHeight >= 22);
+        assertTrue(summaryHeight > detailHeight);
     }
 
     private static MesProBatchRecordParsedTable parsedTable(int index, String title) {

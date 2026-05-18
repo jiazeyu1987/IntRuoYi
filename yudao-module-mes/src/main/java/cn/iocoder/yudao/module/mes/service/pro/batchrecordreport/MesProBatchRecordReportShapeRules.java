@@ -3,13 +3,17 @@ package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
 final class MesProBatchRecordReportShapeRules {
 
     static final int TARGET_RENDER_WIDTH_PX = resolveTargetRenderWidth(12);
-    static final int SINGLE_PAGE_MAX_HEIGHT_PX = 820;
+    static final int SINGLE_PAGE_MAX_HEIGHT_PX = 650;
     static final int DEFAULT_FONT_SIZE = 9;
     static final int MAX_RENDER_FONT_SIZE = 10;
     static final int MIN_RENDER_FONT_SIZE = 8;
     static final int DEFAULT_ROW_HEIGHT = 28;
-    static final int MIN_ROW_HEIGHT_PX = 20;
+    static final int MIN_ROW_HEIGHT_PX = 18;
     static final int MAX_ROW_HEIGHT_PX = 44;
+    static final int TITLE_ROW_HEIGHT_FLOOR_PX = 22;
+    static final int HEADER_ROW_HEIGHT_FLOOR_PX = 20;
+    static final int SUMMARY_ROW_HEIGHT_FLOOR_PX = 22;
+    static final int FOOTER_ROW_HEIGHT_FLOOR_PX = 20;
     static final int MIN_COLUMN_WIDTH_PX = 18;
     static final int MAX_COLUMN_WIDTH_PX = 72;
     static final int ESTIMATED_CELL_HORIZONTAL_PADDING = 8;
@@ -21,9 +25,11 @@ final class MesProBatchRecordReportShapeRules {
     static final int NARRATIVE_MAX_CHAR_PER_LINE = 24;
     static final int SHARED_PAGE_WIDTH_NARROW_COLUMN_COUNT = 8;
     static final int SHARED_PAGE_WIDTH_MEDIUM_COLUMN_COUNT = 14;
-    static final int SHARED_PAGE_WIDTH_NARROW_BUDGET_PX = 720;
-    static final int SHARED_PAGE_WIDTH_MEDIUM_BUDGET_PX = 640;
-    static final int SHARED_PAGE_WIDTH_DENSE_BUDGET_PX = 700;
+    static final int SHARED_PAGE_WIDTH_NARROW_BUDGET_PX = 960;
+    static final int SHARED_PAGE_WIDTH_MEDIUM_BUDGET_PX = 1000;
+    static final int SHARED_PAGE_WIDTH_DENSE_BUDGET_PX = 1040;
+    static final int DENSE_TAIL_MIN_COLUMN_COUNT = 10;
+    static final int DENSE_SEMANTIC_TAIL_MIN_COLUMN_COUNT = 9;
     static final int DENSE_TAIL_COLUMN_WIDTH_FLOOR_PX = 40;
     static final int DENSE_TAIL_UNIT_COLUMN_WIDTH_FLOOR_PX = 44;
     static final int DENSE_TAIL_COMPACT_LABEL_WIDTH_FLOOR_PX = 38;
@@ -78,15 +84,15 @@ final class MesProBatchRecordReportShapeRules {
         boolean denseTailColumn = isDenseTailColumn(columnIndex, columnCount);
         boolean semanticTailColumn = isDenseSemanticTailColumn(columnIndex, columnCount);
         if (normalized.contains("/") || lowerCase.contains("pcs")
-                || normalized.contains("数量") || lowerCase.contains("qty")
+                || normalized.contains("\u6570\u91cf") || lowerCase.contains("qty")
                 || lowerCase.contains("quantity")) {
             if (!semanticTailColumn) {
                 return 0;
             }
             return DENSE_TAIL_UNIT_COLUMN_WIDTH_FLOOR_PX;
         }
-        if (normalized.contains("日期") || lowerCase.contains("date")
-                || normalized.endsWith("人") || lowerCase.contains("operator")
+        if (normalized.contains("\u65e5\u671f") || lowerCase.contains("date")
+                || normalized.endsWith("\u4eba") || lowerCase.contains("operator")
                 || lowerCase.contains("reviewer")) {
             if (!semanticTailColumn) {
                 return 0;
@@ -150,6 +156,20 @@ final class MesProBatchRecordReportShapeRules {
             throw new IllegalArgumentException("visualLines must be positive");
         }
         return NARRATIVE_MIN_ROW_HEIGHT_PX + Math.max(0, visualLines - 1) * NARRATIVE_EXTRA_LINE_HEIGHT_PX;
+    }
+
+    static int resolveRowHeightFloor(MesProBatchRecordSharedRowTypeRules.RowType rowType, int visualLines) {
+        if (rowType == null) {
+            return MIN_ROW_HEIGHT_PX;
+        }
+        return switch (rowType) {
+            case TITLE -> TITLE_ROW_HEIGHT_FLOOR_PX;
+            case FIELD, DETAIL_DATA -> MIN_ROW_HEIGHT_PX;
+            case TABLE_HEADER -> HEADER_ROW_HEIGHT_FLOOR_PX;
+            case SUMMARY -> SUMMARY_ROW_HEIGHT_FLOOR_PX;
+            case FOOTER -> FOOTER_ROW_HEIGHT_FLOOR_PX;
+            case LONG_DESCRIPTION -> Math.max(32, resolveNarrativeRowHeightFloor(Math.max(visualLines, 1)));
+        };
     }
 
     static String resolveHorizontalAlign(MesProBatchRecordParsedCell cell) {
@@ -224,7 +244,7 @@ final class MesProBatchRecordReportShapeRules {
     private static boolean containsNarrativeDelimiter(String text) {
         for (int index = 0; index < text.length(); index++) {
             char current = text.charAt(index);
-            if ("，。；：、,.!?;:()（）《》".indexOf(current) >= 0) {
+            if ("\uFF0C\u3002\uFF1B\uFF1A\u3001,.!?;:()\uFF08\uFF09\u300A\u300B".indexOf(current) >= 0) {
                 return true;
             }
         }
@@ -248,7 +268,7 @@ final class MesProBatchRecordReportShapeRules {
     }
 
     private static boolean isDenseTailColumn(int columnIndex, int columnCount) {
-        if (columnCount < 12 || columnIndex < 0) {
+        if (columnCount < DENSE_TAIL_MIN_COLUMN_COUNT || columnIndex < 0) {
             return false;
         }
         int tailStart = columnCount - Math.max(5, (int) Math.ceil(columnCount * 0.35d));
@@ -256,7 +276,7 @@ final class MesProBatchRecordReportShapeRules {
     }
 
     private static boolean isDenseSemanticTailColumn(int columnIndex, int columnCount) {
-        if (columnCount < 12 || columnIndex < 0) {
+        if (columnCount < DENSE_SEMANTIC_TAIL_MIN_COLUMN_COUNT || columnIndex < 0) {
             return false;
         }
         int tailStart = Math.max(6, (int) Math.floor(columnCount / 3d));

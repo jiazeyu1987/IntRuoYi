@@ -3,7 +3,7 @@
 ## Goal
 
 Use six subagents to compare the fixed source document
-`C:\Users\BJB110\Desktop\2\2\RE-PP-ID-01（A 1）球囊扩张压力泵生产记录(1).doc`
+`D:\ProjectPackage\Int\IntRuoyi\resource\批记录模板.doc`
 against the generated report outputs for routes `A-F`, using visual page
 rendering and screenshot evidence as the primary acceptance standard. Identify
 image-display mismatches and apply scoped fixes until each route's generated
@@ -48,8 +48,11 @@ reports visually align with the source document as shown in the system.
 
 ## Current Status
 
-In progress. The second six-agent review pass switched acceptance to real
-page-image comparison and the route status is now:
+Blocked and partially superseded for Route `B`. The second six-agent review pass
+switched acceptance to real page-image comparison, and the remaining Route-B
+generic page-title / first-screen layout work has now been moved into
+`doc/tasks/20260518-batch-record-generic-page-layers-fix/` so it can proceed
+under its own BDD/TDD evidence. The route status here is now:
 
 - `A`: no Route-A recognizer defect found. The visible mismatch comes from the
   current screenshot/display chain still capturing JMReport designer chrome and
@@ -75,8 +78,8 @@ The task remains open because:
 
 - the shared screenshot/display chain still captures the designer chrome rather
   than a clean final report image for `A/B/F`
-- `C` needs one final live rerun plus screenshot confirmation after its latest
-  visual fix
+- `C` still needs one final live rerun plus screenshot confirmation after its latest
+  visual fix outside the dedicated Route-B follow-up task
 - `D` and `E` remain blocked by route-specific live-runtime failures
 - the local backend runtime has not yet been stabilized after rebuilding the
   task's missing infrastructure endpoints (`23306` MySQL and `26379` Redis)
@@ -98,3 +101,27 @@ Latest repair state:
   - low confidence (`0.39`) on a successful upstream run
   - timeout on a later retry even with a temporary local validation threshold
     of `0.35`
+
+Latest generic-fix progress:
+
+- Route `B` now has a shared title-resolution rule for standalone short
+  template titles, so the recognizer no longer hard-codes page headers to only
+  `产品信息` or `...工序生产记录`.
+- The shared width budget for generic reports has been widened materially
+  (`narrow/medium/dense`) so non-rough-wash process pages are allowed to use
+  more of the browser page width instead of collapsing into the left half of
+  the canvas.
+- The shared process-page calibrator now treats “one long narrative cell plus a
+  few short result/date cells” as a generic mixed row shape and gives the
+  narrative cell extra width instead of squeezing it into near-vertical text.
+- The route-B and layout test suites now isolate the missing external pilot DOC
+  fixture by skipping only the sample-dependent assertions on machines where
+  that file is absent, while still running the new generic rule regressions.
+
+Latest source-contract change:
+
+- The fixed-sample contract has now been explicitly changed by the user from
+  the missing desktop `.doc` to
+  `D:\ProjectPackage\Int\IntRuoyi\resource\批记录模板.doc`.
+- The backend shared constants and fixed-route service path are being aligned
+  to that new source location.
