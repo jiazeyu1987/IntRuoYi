@@ -296,6 +296,26 @@ function Wait-RemoteContainerHealth {
     Fail "Remote container $ContainerName did not become healthy within $TimeoutSeconds seconds. Last status: $lastStatus"
 }
 
+function Wait-RemoteMySqlReady {
+    param(
+        [int]$TimeoutSeconds = 180
+    )
+
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    $lastStatus = ''
+    do {
+        $result = Invoke-SshCapture -Command "docker exec intruoyi-mysql mysqladmin -uroot -p$mySqlRootPassword ping --silent" -IgnoreExitCode
+        if ($result.Ok) {
+            Info 'Remote MySQL accepts client connections'
+            return
+        }
+        $lastStatus = $result.Output
+        Start-Sleep -Seconds 2
+    } while ((Get-Date) -lt $deadline)
+
+    Fail "Remote MySQL did not accept client connections within $TimeoutSeconds seconds. Last status: $lastStatus"
+}
+
 function Wait-RemoteHttpOk {
     param(
         [Parameter(Mandatory = $true)]
@@ -527,11 +547,18 @@ if (-not $SkipMinioSync) {
     Invoke-CheckedShell -Command $minioSyncCommand
 }
 
+if (-not $SkipDatabaseSync) {
+    Info 'Resetting remote MySQL container and data directory before import'
+    Invoke-SshCommand "docker rm -f intruoyi-mysql 2>/dev/null || true"
+    Invoke-SshCommand "rm -rf '$RemoteAppDir/data/mysql' && mkdir -p '$RemoteAppDir/data/mysql'"
+}
+
 Info 'Starting MySQL and Redis on the test server'
 Invoke-SshCommand "cd '$RemoteAppDir' && docker compose up -d mysql redis"
 
 Info 'Waiting for remote MySQL health'
 Wait-RemoteContainerHealth -ContainerName 'intruoyi-mysql' -TimeoutSeconds 180
+Wait-RemoteMySqlReady -TimeoutSeconds 180
 
 if (-not $SkipDatabaseSync) {
     Info 'Replacing remote MySQL database with the current local dump'
