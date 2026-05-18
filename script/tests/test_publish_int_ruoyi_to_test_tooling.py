@@ -60,3 +60,13 @@ def test_publish_dockerfiles_point_at_current_workspace_artifacts() -> None:
     assert "FROM maven:3.9.9-eclipse-temurin-21" in backend_dockerfile
     assert "COPY yudao-ui-admin-vue3/dist-intruoyi-test/ /usr/share/nginx/html/" in frontend_dockerfile
     assert "COPY ruoyi-vue-pro/script/deploy/int-ruoyi-test/nginx.conf" in frontend_dockerfile
+
+
+def test_publish_bat_wrapper_delegates_to_verified_powershell_script() -> None:
+    bat_path = Path(__file__).resolve().parents[1] / "deploy" / "publish-int-ruoyi-to-test.bat"
+    text = bat_path.read_text(encoding="utf-8")
+
+    assert 'set "PS1=%SCRIPT_DIR%publish-int-ruoyi-to-test.ps1"' in text
+    assert 'if not exist "%PS1%"' in text
+    assert 'powershell -NoProfile -ExecutionPolicy Bypass -File "%PS1%" %*' in text
+    assert 'exit /b %EXIT_CODE%' in text
