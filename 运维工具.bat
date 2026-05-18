@@ -119,18 +119,18 @@ echo ==============================
 echo IntRuoyi Ops Help
 echo ==============================
 echo Direct commands:
-echo   杩愮淮宸ュ叿.bat test
-echo   杩愮淮宸ュ叿.bat prod
-echo   杩愮淮宸ュ叿.bat test-restart
-echo   杩愮淮宸ュ叿.bat prod-restart
-echo   杩愮淮宸ュ叿.bat test-status
-echo   杩愮淮宸ュ叿.bat prod-status
-echo   杩愮淮宸ュ叿.bat cancel
+echo   %~nx0 test
+echo   %~nx0 prod
+echo   %~nx0 test-restart
+echo   %~nx0 prod-restart
+echo   %~nx0 test-status
+echo   %~nx0 prod-status
+echo   %~nx0 cancel
 echo.
 echo Menu flow:
-echo   1. Publish  -> Test / Production / Cancel
-echo   2. Restart  -> Test / Production / Cancel
-echo   3. Status   -> Test / Production / Cancel
+echo   1. Publish  -^> Test / Production / Cancel
+echo   2. Restart  -^> Test / Production / Cancel
+echo   3. Status   -^> Test / Production / Cancel
 echo   4. Help
 echo   5. Cancel
 exit /b 0
