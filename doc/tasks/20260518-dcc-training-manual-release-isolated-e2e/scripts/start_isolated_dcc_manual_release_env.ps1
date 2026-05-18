@@ -175,7 +175,8 @@ $env:VITE_OPEN = 'false'
 $env:VITE_BASE_URL = "http://127.0.0.1:$backendPort"
 Push-Location $frontendDir
 try {
-    & pnpm.cmd build:local *> (Join-Path $logDir "frontend-build-$stamp.log")
+    $buildLog = Join-Path $logDir "frontend-build-$stamp.log"
+    cmd /c "pnpm.cmd build:local > `"$buildLog`" 2>&1"
     if ($LASTEXITCODE -ne 0) {
         Fail 'Frontend build failed.'
     }
