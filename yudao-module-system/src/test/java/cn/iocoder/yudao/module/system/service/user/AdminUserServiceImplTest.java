@@ -368,6 +368,86 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
         assertPojoEquals(dbUser, pageResult.getList().get(0));
     }
 
+    @Test
+    public void testGetUserPage_prioritizesDeptLeaderOnFirstPage() {
+        UserPageReqVO reqVO = new UserPageReqVO();
+        reqVO.setDeptId(1L);
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(1);
+
+        when(deptService.getChildDeptList(eq(reqVO.getDeptId()))).thenReturn(Collections.emptyList());
+
+        AdminUserDO earliestMember = randomAdminUserDO(o -> {
+            o.setDeptId(1L);
+            o.setUsername("member-earliest");
+        });
+        userMapper.insert(earliestMember);
+        AdminUserDO deptLeader = randomAdminUserDO(o -> {
+            o.setDeptId(1L);
+            o.setUsername("dept-leader");
+        });
+        userMapper.insert(deptLeader);
+        AdminUserDO latestMember = randomAdminUserDO(o -> {
+            o.setDeptId(1L);
+            o.setUsername("member-latest");
+        });
+        userMapper.insert(latestMember);
+
+        when(deptService.getDeptList(argThat((Collection<Long> ids) -> ids != null && ids.size() == 1 && ids.contains(1L))))
+                .thenReturn(singletonList(new DeptDO().setId(1L).setLeaderUserId(deptLeader.getId())));
+
+        PageResult<AdminUserDO> pageResult = userService.getUserPage(reqVO);
+
+        assertEquals(3, pageResult.getTotal());
+        assertEquals(1, pageResult.getList().size());
+        assertEquals(deptLeader.getId(), pageResult.getList().get(0).getId());
+    }
+
+    @Test
+    public void testGetUserPage_prioritizesSelectedDeptLeaderBeforeChildDeptUsers() {
+        UserPageReqVO reqVO = new UserPageReqVO();
+        reqVO.setDeptId(1L);
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(1);
+
+        when(deptService.getChildDeptList(eq(reqVO.getDeptId())))
+                .thenReturn(singletonList(new DeptDO().setId(2L)));
+
+        AdminUserDO selectedDeptMember = randomAdminUserDO(o -> {
+            o.setDeptId(1L);
+            o.setUsername("selected-member");
+        });
+        userMapper.insert(selectedDeptMember);
+        AdminUserDO selectedDeptLeader = randomAdminUserDO(o -> {
+            o.setDeptId(1L);
+            o.setUsername("selected-leader");
+        });
+        userMapper.insert(selectedDeptLeader);
+        AdminUserDO childDeptLeader = randomAdminUserDO(o -> {
+            o.setDeptId(2L);
+            o.setUsername("child-leader");
+        });
+        userMapper.insert(childDeptLeader);
+        AdminUserDO childDeptMember = randomAdminUserDO(o -> {
+            o.setDeptId(2L);
+            o.setUsername("child-member");
+        });
+        userMapper.insert(childDeptMember);
+
+        when(deptService.getDeptList(argThat((Collection<Long> ids) ->
+                ids != null && ids.size() == 2 && ids.containsAll(Arrays.asList(1L, 2L)))))
+                .thenReturn(Arrays.asList(
+                        new DeptDO().setId(1L).setLeaderUserId(selectedDeptLeader.getId()),
+                        new DeptDO().setId(2L).setLeaderUserId(childDeptLeader.getId())
+                ));
+
+        PageResult<AdminUserDO> pageResult = userService.getUserPage(reqVO);
+
+        assertEquals(4, pageResult.getTotal());
+        assertEquals(1, pageResult.getList().size());
+        assertEquals(selectedDeptLeader.getId(), pageResult.getList().get(0).getId());
+    }
+
     /**
      * 初始化 getUserPage 方法的测试数据
      */
