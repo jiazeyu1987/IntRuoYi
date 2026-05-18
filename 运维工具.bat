@@ -52,12 +52,19 @@ echo.
 echo ==============================
 echo IntRuoyi Ops Tool
 echo ==============================
+echo [Publish]
 echo 1. Test publish
 echo 2. Production publish
+echo.
+echo [Restart]
 echo 3. Test restart
 echo 4. Production restart
+echo.
+echo [Status]
 echo 5. Test status
 echo 6. Production status
+echo.
+echo [Control]
 echo 7. Cancel
 echo.
 set /p CHOICE=Choose option number:
