@@ -281,7 +281,8 @@ public class MesProBatchRecordRouteBRecognizer implements MesProBatchRecordRoute
             rows.add(row);
             maxColumnCount = Math.max(maxColumnCount, rowColumnCount);
         }
-        String tableTitle = extractTemplateTitle(StrUtil.blankToDefault(rawTable.getTitle(), ""));
+        String tableTitle = resolveRepresentativeTitle(
+                extractTemplateTitle(StrUtil.blankToDefault(rawTable.getTitle(), "")), rows);
         if (tableTitle.isBlank()) {
             tableTitle = "Table";
         }
@@ -296,8 +297,11 @@ public class MesProBatchRecordRouteBRecognizer implements MesProBatchRecordRoute
     private List<MesProBatchRecordParsedTable> splitTemplates(MesProBatchRecordParsedTable parsedTable) {
         List<Integer> headerIndexes = findTemplateHeaderIndexes(parsedTable.getRows());
         if (headerIndexes.isEmpty() || (headerIndexes.size() == 1 && headerIndexes.get(0) == 0)) {
-            parsedTable.setTableTitle(extractTemplateTitle(parsedTable.getTableTitle()));
-            return List.of(parsedTable);
+            List<List<MesProBatchRecordParsedCell>> representativeRows =
+                    MesProBatchRecordSharedPageTitleRules.resolveRepresentativeRows(parsedTable.getRows());
+            String representativeTitle = MesProBatchRecordSharedPageTitleRules.resolveRepresentativeTitle(
+                    parsedTable.getTableTitle(), representativeRows);
+            return List.of(buildParsedTable(representativeTitle, representativeRows));
         }
         List<MesProBatchRecordParsedTable> templates = new ArrayList<>();
         for (int index = 0; index < headerIndexes.size(); index++) {
@@ -305,7 +309,8 @@ public class MesProBatchRecordRouteBRecognizer implements MesProBatchRecordRoute
             int segmentStart = index == 0 ? 0 : titleRowIndex;
             int segmentEnd = index + 1 < headerIndexes.size() ? headerIndexes.get(index + 1) : parsedTable.getRows().size();
             List<List<MesProBatchRecordParsedCell>> segmentRows = copyRows(parsedTable.getRows(), segmentStart, segmentEnd);
-            String title = extractTemplateTitle(firstNonBlankRowText(parsedTable.getRows().get(titleRowIndex)));
+            String title = MesProBatchRecordSharedPageTitleRules.normalizeSharedTitle(
+                    firstNonBlankRowText(parsedTable.getRows().get(titleRowIndex)));
             templates.add(buildParsedTable(title, segmentRows));
         }
         return templates;
@@ -314,21 +319,17 @@ public class MesProBatchRecordRouteBRecognizer implements MesProBatchRecordRoute
     private List<Integer> findTemplateHeaderIndexes(List<List<MesProBatchRecordParsedCell>> rows) {
         List<Integer> headerIndexes = new ArrayList<>();
         for (int index = 0; index < rows.size(); index++) {
-            String rowText = extractTemplateTitle(firstNonBlankRowText(rows.get(index)));
-            if (isTemplateHeader(rowText)) {
+            MesProBatchRecordSharedPageTitleRules.SharedPageTitleType titleType =
+                    MesProBatchRecordSharedPageTitleRules.detectTitleType(rows.get(index));
+            if (MesProBatchRecordSharedPageTitleRules.shouldStartNewTemplate(titleType, !headerIndexes.isEmpty())) {
                 headerIndexes.add(index);
             }
         }
         return headerIndexes;
     }
 
-    private boolean isTemplateHeader(String rowText) {
-        if (rowText == null || rowText.isBlank()) {
-            return false;
-        }
-        String normalized = rowText.replaceAll("\\s+", " ").trim();
-        return "\u4ea7\u54c1\u4fe1\u606f".equals(normalized)
-                || normalized.contains("\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55");
+    boolean isGenericTemplateHeaderRow(List<MesProBatchRecordParsedCell> row) {
+        return MesProBatchRecordSharedPageTitleRules.isSharedPageTitleRow(row);
     }
 
     private String firstNonBlankRowText(List<MesProBatchRecordParsedCell> row) {
@@ -376,7 +377,13 @@ public class MesProBatchRecordRouteBRecognizer implements MesProBatchRecordRoute
                 .filter(line -> !line.isBlank())
                 .findFirst()
                 .orElse(normalized);
-        return firstLine.replaceAll("\\s+", " ").trim();
+        return MesProBatchRecordSharedPageTitleRules.normalizeSharedTitle(
+                firstLine.replaceAll("\\s+", " ").trim());
+    }
+
+    String resolveRepresentativeTitle(String fallbackTitle, List<List<MesProBatchRecordParsedCell>> rows) {
+        return MesProBatchRecordSharedPageTitleRules.resolveRepresentativeTitle(
+                extractTemplateTitle(fallbackTitle), rows);
     }
 
     private String normalizeFileName(String originalFileName) {

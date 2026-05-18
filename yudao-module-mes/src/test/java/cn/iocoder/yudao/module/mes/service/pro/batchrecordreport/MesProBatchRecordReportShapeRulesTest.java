@@ -9,31 +9,41 @@ class MesProBatchRecordReportShapeRulesTest {
 
     @Test
     void resolveTargetRenderWidth_shouldUseSharedBudgetByColumnDensity() {
-        assertEquals(720, MesProBatchRecordReportShapeRules.resolveTargetRenderWidth(8));
+        assertEquals(960, MesProBatchRecordReportShapeRules.resolveTargetRenderWidth(8));
         assertEquals(MesProBatchRecordReportShapeRules.TARGET_RENDER_WIDTH_PX,
                 MesProBatchRecordReportShapeRules.resolveTargetRenderWidth(12));
-        assertEquals(700, MesProBatchRecordReportShapeRules.resolveTargetRenderWidth(20));
+        assertEquals(1040, MesProBatchRecordReportShapeRules.resolveTargetRenderWidth(20));
     }
 
     @Test
     void resolveSharedPageWidthBudget_shouldFollowGenericDensityBands() {
-        assertEquals(720, MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(6));
-        assertEquals(720, MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(8));
-        assertEquals(640, MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(9));
-        assertEquals(640, MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(14));
-        assertEquals(700, MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(15));
+        assertEquals(960, MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(6));
+        assertEquals(960, MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(8));
+        assertEquals(1000, MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(9));
+        assertEquals(1000, MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(14));
+        assertEquals(1040, MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(15));
     }
 
     @Test
     void resolveDenseTailColumnWidthFloor_shouldReserveMoreBreathingRoomForRightSideDenseLabels() {
         assertEquals(44, MesProBatchRecordReportShapeRules.resolveDenseTailColumnWidthFloor(
-                "生产数量/pcs", 16, 20));
+                "\u751f\u4ea7\u6570\u91cf/pcs", 16, 20));
         assertEquals(40, MesProBatchRecordReportShapeRules.resolveDenseTailColumnWidthFloor(
-                "操作人", 18, 20));
+                "\u64cd\u4f5c\u4eba", 18, 20));
         assertEquals(44, MesProBatchRecordReportShapeRules.resolveDenseTailColumnWidthFloor(
-                "复核人/日期", 19, 20));
+                "\u590d\u6838\u4eba/\u65e5\u671f", 19, 20));
         assertEquals(0, MesProBatchRecordReportShapeRules.resolveDenseTailColumnWidthFloor(
-                "物料编码", 2, 20));
+                "\u7269\u6599\u7f16\u7801", 2, 20));
+    }
+
+    @Test
+    void resolveDenseTailColumnWidthFloor_shouldAlsoProtectMediumDensitySemanticTailColumns() {
+        assertEquals(44, MesProBatchRecordReportShapeRules.resolveDenseTailColumnWidthFloor(
+                "\u751f\u4ea7\u6570\u91cf/pcs", 6, 10));
+        assertEquals(40, MesProBatchRecordReportShapeRules.resolveDenseTailColumnWidthFloor(
+                "\u590d\u6838\u4eba", 9, 10));
+        assertEquals(0, MesProBatchRecordReportShapeRules.resolveDenseTailColumnWidthFloor(
+                "\u751f\u4ea7\u6570\u91cf/pcs", 6, 8));
     }
 
     @Test
@@ -54,6 +64,22 @@ class MesProBatchRecordReportShapeRulesTest {
         assertEquals(40, MesProBatchRecordReportShapeRules.resolveNarrativeRowHeightFloor(1));
         assertEquals(44, MesProBatchRecordReportShapeRules.resolveNarrativeRowHeightFloor(2));
         assertEquals(48, MesProBatchRecordReportShapeRules.resolveNarrativeRowHeightFloor(3));
+    }
+
+    @Test
+    void resolveRowHeightFloor_shouldVaryBySharedRowType() {
+        assertEquals(18, MesProBatchRecordReportShapeRules.resolveRowHeightFloor(
+                MesProBatchRecordSharedRowTypeRules.RowType.FIELD, 1));
+        assertEquals(18, MesProBatchRecordReportShapeRules.resolveRowHeightFloor(
+                MesProBatchRecordSharedRowTypeRules.RowType.DETAIL_DATA, 1));
+        assertEquals(20, MesProBatchRecordReportShapeRules.resolveRowHeightFloor(
+                MesProBatchRecordSharedRowTypeRules.RowType.TABLE_HEADER, 1));
+        assertEquals(22, MesProBatchRecordReportShapeRules.resolveRowHeightFloor(
+                MesProBatchRecordSharedRowTypeRules.RowType.SUMMARY, 1));
+        assertEquals(20, MesProBatchRecordReportShapeRules.resolveRowHeightFloor(
+                MesProBatchRecordSharedRowTypeRules.RowType.FOOTER, 1));
+        assertTrue(MesProBatchRecordReportShapeRules.resolveRowHeightFloor(
+                MesProBatchRecordSharedRowTypeRules.RowType.LONG_DESCRIPTION, 2) >= 40);
     }
 
     @Test

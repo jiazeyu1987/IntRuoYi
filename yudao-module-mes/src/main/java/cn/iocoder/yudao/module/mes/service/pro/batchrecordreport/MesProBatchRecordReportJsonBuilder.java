@@ -94,6 +94,7 @@ public class MesProBatchRecordReportJsonBuilder {
         List<PlacedCell> placedCells = placeCells(parsedTable);
         Map<Integer, List<PlacedCell>> cellsByRow = new HashMap<>();
         Map<Integer, boolean[]> occupiedColumnsByRow = buildOccupiedColumns(parsedTable, placedCells);
+        List<MesProBatchRecordSharedRowTypeRules.RowType> rowTypes = classifyRowTypes(parsedTable.getRows());
         if (!fixedColumnWidths.isEmpty()) {
             for (int columnIndex = 0; columnIndex < fixedColumnWidths.size(); columnIndex++) {
                 columnWidthMap.put(columnIndex, fixedColumnWidths.get(columnIndex));
@@ -115,20 +116,25 @@ public class MesProBatchRecordReportJsonBuilder {
             JSONObject rowObject = new JSONObject(true);
             JSONObject cellsObject = new JSONObject(true);
             int rowHeight = MesProBatchRecordReportShapeRules.DEFAULT_ROW_HEIGHT;
+            int maxVisualLines = 1;
             List<MesProBatchRecordParsedCell> sourceRow = rowIndex < parsedTable.getRows().size()
                     ? parsedTable.getRows().get(rowIndex)
                     : List.of();
+            MesProBatchRecordSharedRowTypeRules.RowType rowType = rowTypeAt(rowTypes, rowIndex);
             boolean sectionRow = isSectionLikeRow(sourceRow);
             for (PlacedCell cell : cellsByRow.getOrDefault(rowIndex, List.of())) {
                 int effectiveWidth = resolveEffectiveCellWidth(columnWidthMap, cell.columnIndex(), cell.cell().getColSpan());
                 int fontSize = MesProBatchRecordReportShapeRules.clampFontSize(cell.cell().getFontSize(), cell.cell().isBold());
                 String visibleText = resolveVisibleText(cell.cell());
                 int estimatedHeight = MesProBatchRecordReportShapeRules.estimateRowHeight(visibleText, effectiveWidth, fontSize);
+                estimatedHeight = reserveWhitespaceForWideBlankArea(cell.cell(), effectiveWidth, estimatedHeight);
+                maxVisualLines = Math.max(maxVisualLines, estimateVisualLines(visibleText, effectiveWidth, fontSize));
                 rowHeight = Math.max(rowHeight,
                         MesProBatchRecordReportShapeRules.clampRowHeight(Math.max(cell.cell().getHeightPx(), estimatedHeight)));
 
                 JSONObject cellObject = buildCellObject(cell.cell(), styles, styleIndexes, reportCode,
-                        rowIndex, cell.columnIndex(), parsedTable.getRowCount(), parsedTable.getColumnCount(), sourceRow, sectionRow);
+                        rowIndex, cell.columnIndex(), parsedTable.getRowCount(), parsedTable.getColumnCount(),
+                        sourceRow, sectionRow, effectiveWidth);
                 if (cell.cell().getRowSpan() > 1 || cell.cell().getColSpan() > 1) {
                     cellObject.put("merge", List.of(cell.cell().getRowSpan() - 1, cell.cell().getColSpan() - 1));
                     merges.add(toMergeRange(rowIndex, cell.columnIndex(),
@@ -137,12 +143,14 @@ public class MesProBatchRecordReportJsonBuilder {
                 }
                 cellsObject.put(String.valueOf(cell.columnIndex()), cellObject);
             }
-            fillBlankCells(parsedTable, rowIndex, occupiedColumnsByRow, cellsObject, styles, styleIndexes, reportCode, sectionRow);
+            fillBlankCells(parsedTable, rowIndex, occupiedColumnsByRow, cellsObject, styles, styleIndexes,
+                    reportCode, sectionRow, columnWidthMap);
             rowObject.put("cells", cellsObject);
-            rowObject.put("height", MesProBatchRecordReportShapeRules.clampRowHeight(rowHeight));
+            rowObject.put("height", MesProBatchRecordReportShapeRules.clampRowHeight(Math.max(rowHeight,
+                    MesProBatchRecordReportShapeRules.resolveRowHeightFloor(rowType, maxVisualLines))));
             rowsObject.put(String.valueOf(rowIndex), rowObject);
         }
-        shrinkRowsToSinglePage(rowsObject, parsedTable.getRowCount());
+        shrinkRowsToSinglePage(rowsObject, parsedTable.getRowCount(), rowTypes);
         rowsObject.put("len", Math.max(parsedTable.getRowCount(), MesProBatchRecordReportShapeRules.DEFAULT_ROWS_LEN));
         root.put("rows", rowsObject);
 
@@ -255,14 +263,15 @@ public class MesProBatchRecordReportJsonBuilder {
     private JSONObject buildCellObject(MesProBatchRecordParsedCell cell, JSONArray styles,
                                        Map<String, Integer> styleIndexes, String reportCode,
                                        int rowIndex, int columnIndex, int rowCount, int columnCount,
-                                       List<MesProBatchRecordParsedCell> sourceRow, boolean sectionRow) {
+                                       List<MesProBatchRecordParsedCell> sourceRow, boolean sectionRow,
+                                       int effectiveWidth) {
         JSONObject cellObject = new JSONObject(true);
         String visibleText = resolveVisibleText(cell);
         cellObject.put("text", visibleText);
         cellObject.put("style", resolveStyleIndex(cell, styles, styleIndexes, rowIndex, columnIndex, rowCount, columnCount,
                 sourceRow, sectionRow, resolveTextColor(visibleText)));
         if (MesProBatchRecordReportShapeRules.isFillable(cell)) {
-            cellObject.put("fillForm", buildFillForm(cell, reportCode, rowIndex, columnIndex));
+            cellObject.put("fillForm", buildFillForm(cell, reportCode, rowIndex, columnIndex, effectiveWidth));
         }
         return cellObject;
     }
@@ -270,7 +279,7 @@ public class MesProBatchRecordReportJsonBuilder {
     private void fillBlankCells(MesProBatchRecordParsedTable parsedTable, int rowIndex,
                                 Map<Integer, boolean[]> occupiedColumnsByRow,
                                 JSONObject cellsObject, JSONArray styles, Map<String, Integer> styleIndexes,
-                                String reportCode, boolean sectionRow) {
+                                String reportCode, boolean sectionRow, Map<Integer, Integer> columnWidthMap) {
         int columnCount = parsedTable.getColumnCount();
         boolean[] occupied = occupiedColumnsByRow.getOrDefault(rowIndex, new boolean[columnCount]);
         boolean populatedRow = hasVisibleContentRow(occupied, cellsObject);
@@ -284,7 +293,7 @@ public class MesProBatchRecordReportJsonBuilder {
                 .widthPx(MesProBatchRecordReportShapeRules.MIN_COLUMN_WIDTH_PX)
                 .heightPx(MesProBatchRecordReportShapeRules.DEFAULT_ROW_HEIGHT)
                 .fillable(true)
-                .placeholder(MesProBatchRecordReportShapeRules.EDITABLE_PLACEHOLDER_TEXT)
+                .placeholder("")
                 .inputType(MesProBatchRecordReportShapeRules.INPUT_TYPE_INPUT)
                 .build()
                 : MesProBatchRecordParsedCell.builder()
@@ -311,7 +320,8 @@ public class MesProBatchRecordReportJsonBuilder {
                     : MesProBatchRecordReportShapeRules.normalizePaddingText());
             blankObject.put("style", blankStyle);
             if (populatedRow) {
-                blankObject.put("fillForm", buildFillForm(blankCell, reportCode, rowIndex, columnIndex));
+                int effectiveWidth = resolveEffectiveCellWidth(columnWidthMap, columnIndex, 1);
+                blankObject.put("fillForm", buildFillForm(blankCell, reportCode, rowIndex, columnIndex, effectiveWidth));
             }
             cellsObject.put(String.valueOf(columnIndex), blankObject);
         }
@@ -329,21 +339,30 @@ public class MesProBatchRecordReportJsonBuilder {
         return false;
     }
 
-    private void shrinkRowsToSinglePage(JSONObject rowsObject, int rowCount) {
+    private void shrinkRowsToSinglePage(JSONObject rowsObject, int rowCount,
+                                        List<MesProBatchRecordSharedRowTypeRules.RowType> rowTypes) {
         int totalHeight = sumRowHeights(rowsObject, rowCount);
         while (totalHeight > MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX) {
             boolean changed = false;
-            for (int rowIndex = 0; rowIndex < rowCount
-                    && totalHeight > MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX; rowIndex++) {
-                JSONObject rowObject = rowsObject.getJSONObject(String.valueOf(rowIndex));
-                if (rowObject == null) {
-                    continue;
-                }
-                int currentHeight = rowObject.getIntValue("height");
-                if (currentHeight > MesProBatchRecordReportShapeRules.MIN_ROW_HEIGHT_PX) {
-                    rowObject.put("height", currentHeight - 1);
-                    totalHeight--;
-                    changed = true;
+            for (int priority = 0; priority <= 6
+                    && totalHeight > MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX; priority++) {
+                for (int rowIndex = 0; rowIndex < rowCount
+                        && totalHeight > MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX; rowIndex++) {
+                    JSONObject rowObject = rowsObject.getJSONObject(String.valueOf(rowIndex));
+                    if (rowObject == null) {
+                        continue;
+                    }
+                    MesProBatchRecordSharedRowTypeRules.RowType rowType = rowTypeAt(rowTypes, rowIndex);
+                    if (resolveCompressionPriority(rowType) != priority) {
+                        continue;
+                    }
+                    int currentHeight = rowObject.getIntValue("height");
+                    int floor = MesProBatchRecordReportShapeRules.resolveRowHeightFloor(rowType, 1);
+                    if (currentHeight > floor) {
+                        rowObject.put("height", currentHeight - 1);
+                        totalHeight--;
+                        changed = true;
+                    }
                 }
             }
             if (!changed) {
@@ -363,9 +382,63 @@ public class MesProBatchRecordReportJsonBuilder {
         return totalHeight;
     }
 
-    private JSONObject buildFillForm(MesProBatchRecordParsedCell cell, String reportCode, int rowIndex, int columnIndex) {
+    private List<MesProBatchRecordSharedRowTypeRules.RowType> classifyRowTypes(List<List<MesProBatchRecordParsedCell>> rows) {
+        Map<String, Integer> rowSignatureCounts = MesProBatchRecordSharedRowTypeRules.countRowSignatures(rows);
+        List<MesProBatchRecordSharedRowTypeRules.RowType> rowTypes = new ArrayList<>(rows.size());
+        for (int rowIndex = 0; rowIndex < rows.size(); rowIndex++) {
+            rowTypes.add(MesProBatchRecordSharedRowTypeRules.classifyRow(rows, rowIndex, rowSignatureCounts));
+        }
+        return rowTypes;
+    }
+
+    private MesProBatchRecordSharedRowTypeRules.RowType rowTypeAt(
+            List<MesProBatchRecordSharedRowTypeRules.RowType> rowTypes, int rowIndex) {
+        if (rowTypes == null || rowIndex < 0 || rowIndex >= rowTypes.size()) {
+            return MesProBatchRecordSharedRowTypeRules.RowType.FIELD;
+        }
+        return rowTypes.get(rowIndex);
+    }
+
+    private int estimateVisualLines(String text, int effectiveWidth, int fontSize) {
+        if (text == null || text.isBlank()) {
+            return 1;
+        }
+        boolean narrative = MesProBatchRecordReportShapeRules.isNarrativeText(text);
+        int horizontalPadding = narrative
+                ? MesProBatchRecordReportShapeRules.NARRATIVE_CELL_HORIZONTAL_PADDING
+                : MesProBatchRecordReportShapeRules.ESTIMATED_CELL_HORIZONTAL_PADDING;
+        int availableWidth = Math.max(effectiveWidth - horizontalPadding, MesProBatchRecordReportShapeRules.MIN_COLUMN_WIDTH_PX);
+        int charsPerLine = Math.max(1, availableWidth / Math.max(fontSize, 1));
+        if (narrative) {
+            charsPerLine = Math.min(charsPerLine, MesProBatchRecordReportShapeRules.NARRATIVE_MAX_CHAR_PER_LINE);
+        }
+        int visualLines = 0;
+        for (String line : text.split("\\R", -1)) {
+            int length = Math.max(line.trim().length(), 1);
+            visualLines += Math.max(1, (int) Math.ceil(length / (double) charsPerLine));
+        }
+        return Math.max(1, visualLines);
+    }
+
+    private int resolveCompressionPriority(MesProBatchRecordSharedRowTypeRules.RowType rowType) {
+        if (rowType == null) {
+            return 0;
+        }
+        return switch (rowType) {
+            case FIELD -> 0;
+            case DETAIL_DATA -> 1;
+            case TITLE -> 2;
+            case TABLE_HEADER -> 3;
+            case FOOTER -> 4;
+            case SUMMARY -> 5;
+            case LONG_DESCRIPTION -> 6;
+        };
+    }
+
+    private JSONObject buildFillForm(MesProBatchRecordParsedCell cell, String reportCode,
+                                     int rowIndex, int columnIndex, int effectiveWidth) {
         JSONObject fillForm = new JSONObject(true);
-        String inputType = MesProBatchRecordReportShapeRules.resolveInputType(cell);
+        String inputType = resolveFillInputType(cell, effectiveWidth);
         fillForm.put("component", "Input");
         fillForm.put("field", buildFieldName(reportCode, rowIndex, columnIndex));
         fillForm.put("componentFlag", MesProBatchRecordReportShapeRules.INPUT_TYPE_TEXTAREA.equals(inputType)
@@ -373,15 +446,29 @@ public class MesProBatchRecordReportJsonBuilder {
                 : "input-text");
         fillForm.put("value", "");
         fillForm.put("defaultValue", "");
-        fillForm.put("placeholder", MesProBatchRecordReportShapeRules.resolvePlaceholder(cell));
+        fillForm.put("placeholder", resolveFillPlaceholder(cell));
         fillForm.put("required", false);
-        fillForm.put("requiredTip", "不能为空~");
+        fillForm.put("requiredTip", "\u4e0d\u80fd\u4e3a\u7a7a~");
         fillForm.put("label", "");
         fillForm.put("labelText", "");
         fillForm.put("pattern", "");
         fillForm.put("patternErrorTip", "");
         fillForm.put("requiredRelevanceCell", "");
         return fillForm;
+    }
+
+    private String resolveFillInputType(MesProBatchRecordParsedCell cell, int effectiveWidth) {
+        if (isWideBlankNarrativeArea(cell, effectiveWidth)) {
+            return MesProBatchRecordReportShapeRules.INPUT_TYPE_TEXTAREA;
+        }
+        return MesProBatchRecordReportShapeRules.resolveInputType(cell);
+    }
+
+    private String resolveFillPlaceholder(MesProBatchRecordParsedCell cell) {
+        if (cell != null && cell.getPlaceholder() != null && cell.getPlaceholder().isEmpty()) {
+            return "";
+        }
+        return MesProBatchRecordReportShapeRules.resolvePlaceholder(cell);
     }
 
     private String buildFieldName(String reportCode, int rowIndex, int columnIndex) {
@@ -451,6 +538,13 @@ public class MesProBatchRecordReportJsonBuilder {
 
     private String resolveTextColor(String text) {
         return compactText(text).contains("/pcs") ? "#c00000" : null;
+    }
+
+    private int reserveWhitespaceForWideBlankArea(MesProBatchRecordParsedCell cell, int effectiveWidth, int estimatedHeight) {
+        if (!isWideBlankNarrativeArea(cell, effectiveWidth)) {
+            return estimatedHeight;
+        }
+        return Math.max(estimatedHeight, MesProBatchRecordReportShapeRules.resolveNarrativeRowHeightFloor(1));
     }
 
     private BorderSpec resolveBorderSpec(MesProBatchRecordParsedCell cell, int rowIndex, int columnIndex,
@@ -544,6 +638,16 @@ public class MesProBatchRecordReportJsonBuilder {
 
     private String compactText(String text) {
         return text == null ? "" : text.replace("\n", "").replace(" ", "").trim();
+    }
+
+    private boolean isWideBlankNarrativeArea(MesProBatchRecordParsedCell cell, int effectiveWidth) {
+        if (cell == null || !MesProBatchRecordReportShapeRules.isFillable(cell)) {
+            return false;
+        }
+        if (!MesProBatchRecordReportShapeRules.normalizeRecognizedText(cell.getText()).isBlank()) {
+            return false;
+        }
+        return effectiveWidth >= 180 && (cell.getColSpan() > 1 || cell.getWidthPx() >= 180);
     }
 
     private int resolveEffectiveCellWidth(Map<Integer, Integer> columnWidthMap, int columnIndex, int colSpan) {
