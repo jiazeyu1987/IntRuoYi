@@ -503,6 +503,39 @@ class MesProBatchRecordReportLayoutCalibratorTest {
     }
 
     @Test
+    void calibrate_shouldUseProcessWidthBudgetWhenTableTitleMarksAProcessPageWithoutStandaloneTitleRow() {
+        MesProBatchRecordParsedTable parsedTable = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(5)
+                .tableTitle("\u6e05\u6d01\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55")
+                .rowCount(6)
+                .columnCount(10)
+                .rows(List.of(
+                        row("\u751f\u4ea7\u6279\u53f7", "", "\u4ea7\u54c1\u89c4\u683c", "", "\u751f\u4ea7\u4f9d\u636e", ""),
+                        row("\u68c0\u67e5\u8981\u6c42", "\u7ed3\u679c", "\u64cd\u4f5c\u4eba/\u65e5\u671f", "\u590d\u6838\u4eba/\u65e5\u671f"),
+                        row("1\u3001\u5de5\u4f5c\u573a\u6240\u65e0\u4e0a\u6279\u9057\u7559\u7684\u4ea7\u54c1\u3001\u6587\u4ef6\u6216\u4e0e\u672c\u6279\u4ea7\u54c1\u751f\u4ea7\u65e0\u5173\u7684\u7269\u6599\u3001\u5de5\u5177\uff1b"
+                                        + "2\u3001\u5899\u9762\u3001\u5730\u9762\u3001\u5929\u82b1\u677f\u3001\u706f\u5177\u7b49\u73af\u5883\u6e05\u6d01\u5e94\u7b26\u5408\u8981\u6c42\u3002",
+                                "\u25a1\u7b26\u5408\u8981\u6c42\\n\u25a1\u4e0d\u7b26\u5408\u8981\u6c42", "", ""),
+                        row("\u64cd\u4f5c\u65e5\u671f", "\u7269\u6599\u7f16\u7801", "\u7269\u6599\u540d\u79f0", "\u6279\u53f7",
+                                "\u751f\u4ea7\u6570\u91cf/pcs", "\u81ea\u68c0\u5408\u683c\u6570\u91cf/pcs", "\u4e0d\u5408\u683c\u6570\u91cf/pcs",
+                                "\u64cd\u4f5c\u4eba", "\u590d\u6838\u4eba"),
+                        row("2026-05-17", "/", "\u538b\u529b\u8868", "B-01", "120", "118", "2", "\u5f20\u4e09", "\u674e\u56db"),
+                        row("\u751f\u4ea7\u6279\u91cf\u6c47\u603b", "\u5408\u683c\u6570\u91cf", "118", "\u4e0d\u5408\u683c\u6570\u91cf", "2")
+                ))
+                .build();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+
+        int maxRowWidth = calibrated.getRows().stream()
+                .filter(row -> !row.isEmpty())
+                .mapToInt(row -> row.stream().mapToInt(MesProBatchRecordParsedCell::getWidthPx).sum())
+                .max()
+                .orElse(0);
+
+        assertTrue(maxRowWidth >= MesProBatchRecordReportShapeRules.resolveTargetRenderWidth(10),
+                "maxRowWidth=" + maxRowWidth);
+    }
+
+    @Test
     void calibrate_shouldCompressTallRowsIntoSinglePageHeightBudget() {
         List<List<MesProBatchRecordParsedCell>> rows = new ArrayList<>();
         for (int index = 0; index < 30; index++) {
