@@ -157,6 +157,37 @@ public class YudaoAiProperties {
         private Integer rate = 0;
         private Integer volume = 100;
         private Long timeoutMs = 30000L;
+        private Dashscope dashscope = new Dashscope();
+        private AliyunNls aliyunNls = new AliyunNls();
+
+    }
+
+    @Data
+    public static class Dashscope {
+
+        private String model = "cosyvoice-v3-plus";
+        private String voice = "longyang";
+        private Integer speechRate;
+        private Integer volume = 50;
+        private Long timeoutMs = 30000L;
+        private Integer pitchRate;
+
+    }
+
+    @Data
+    public static class AliyunNls {
+
+        private String url = "";
+        private String region = "cn-shanghai";
+        private String appkey = "";
+        private String accessToken = "";
+        private String voice = "xiaoyun";
+        private String format = "wav";
+        private Integer sampleRate = 16000;
+        private Integer speechRate;
+        private Integer pitchRate;
+        private Integer volume = 50;
+        private Long timeoutMs = 30000L;
 
     }
 

@@ -28,7 +28,7 @@ public class AiTtsController {
     @Operation(summary = "生成 TTS 测试音频")
     @PreAuthorize("@ss.hasPermission('ai:music:query')")
     public ResponseEntity<byte[]> generate(@Valid @RequestBody AiTtsGenerateReqVO reqVO) {
-        AiTtsService.AudioPayload payload = aiTtsService.generateSpeech(reqVO.getText());
+        AiTtsService.AudioPayload payload = aiTtsService.generateSpeech(reqVO.getText(), reqVO.getProvider(), reqVO.getVoice());
         MediaType contentType = payload.contentType() != null ? payload.contentType() : MediaType.parseMediaType("audio/wav");
         return ResponseEntity.ok()
                 .contentType(contentType)

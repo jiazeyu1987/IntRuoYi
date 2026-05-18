@@ -9,6 +9,7 @@ import org.mockito.Mock;
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.module.ai.enums.ErrorCodeConstants.TTS_TEST_AUDIO_EMPTY;
 import static cn.iocoder.yudao.module.ai.enums.ErrorCodeConstants.TTS_TEST_TARGET_NOT_CONFIGURED;
+import static cn.iocoder.yudao.module.ai.enums.ErrorCodeConstants.TTS_TEST_VOICE_UNSUPPORTED;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.when;
@@ -19,12 +20,16 @@ class AiTtsServiceImplTest extends BaseMockitoUnitTest {
     private YudaoAiProperties yudaoAiProperties;
     @Mock
     private WindowsTtsSynthesizer windowsTtsSynthesizer;
+    @Mock
+    private DashscopeTtsSynthesizer dashscopeTtsSynthesizer;
+    @Mock
+    private AliyunNlsTtsSynthesizer aliyunNlsTtsSynthesizer;
 
     @InjectMocks
     private AiTtsServiceImpl aiTtsService;
 
     @Test
-    void generateSpeech_whenModelReturnsAudio_returnsBytesAndMimeType() {
+    void generateSpeech_whenWindowsProviderReturnsAudio_returnsBytesAndMimeType() {
         String text = "测试一句内部 TTS";
         byte[] expectedAudio = new byte[] {1, 2, 3, 4};
         YudaoAiProperties.Tts tts = new YudaoAiProperties.Tts();
@@ -33,31 +38,123 @@ class AiTtsServiceImplTest extends BaseMockitoUnitTest {
         when(yudaoAiProperties.getTts()).thenReturn(tts);
         when(windowsTtsSynthesizer.synthesize(text, tts)).thenReturn(expectedAudio);
 
-        AiTtsService.AudioPayload payload = aiTtsService.generateSpeech(text);
+        AiTtsService.AudioPayload payload = aiTtsService.generateSpeech(text, "windows", "");
 
         assertArrayEquals(expectedAudio, payload.audioBytes());
         assertEquals("audio/wav", payload.contentType().toString());
     }
 
     @Test
-    void generateSpeech_whenModelReturnsEmptyAudio_throwsServiceException() {
+    void generateSpeech_whenDashScopeProviderUsesSelectedVoice_returnsBytesAndMimeType() {
+        String text = "测试一句 DashScope TTS";
+        byte[] expectedAudio = new byte[] {5, 6, 7, 8};
         YudaoAiProperties.Tts tts = new YudaoAiProperties.Tts();
         tts.setEnable(true);
         tts.setProvider("windows");
         when(yudaoAiProperties.getTts()).thenReturn(tts);
-        when(windowsTtsSynthesizer.synthesize("测试一句内部 TTS", tts)).thenReturn(new byte[0]);
+        when(dashscopeTtsSynthesizer.synthesize(text, tts, "longxiaochun")).thenReturn(expectedAudio);
 
-        assertServiceException(() -> aiTtsService.generateSpeech("测试一句内部 TTS"), TTS_TEST_AUDIO_EMPTY);
+        AiTtsService.AudioPayload payload = aiTtsService.generateSpeech(text, "dashscope", "longxiaochun");
+
+        assertArrayEquals(expectedAudio, payload.audioBytes());
+        assertEquals("audio/wav", payload.contentType().toString());
     }
 
     @Test
-    void generateSpeech_whenProviderIsNotWindows_throwsServiceException() {
+    void generateSpeech_whenRagIntFlashProviderUsesSelectedVoice_returnsBytesAndMimeType() {
+        String text = "测试一句 RagInt Flash TTS";
+        byte[] expectedAudio = new byte[] {9, 10, 11, 12};
         YudaoAiProperties.Tts tts = new YudaoAiProperties.Tts();
         tts.setEnable(true);
-        tts.setProvider("openai");
+        tts.setProvider("windows");
+        when(yudaoAiProperties.getTts()).thenReturn(tts);
+        when(dashscopeTtsSynthesizer.synthesize(text, tts, "longxiaoxia")).thenReturn(expectedAudio);
+
+        AiTtsService.AudioPayload payload = aiTtsService.generateSpeech(text, "flash", "longxiaoxia");
+
+        assertArrayEquals(expectedAudio, payload.audioBytes());
+        assertEquals("audio/wav", payload.contentType().toString());
+    }
+
+    @Test
+    void generateSpeech_whenDashScopeVoiceUnsupported_throwsServiceException() {
+        YudaoAiProperties.Tts tts = new YudaoAiProperties.Tts();
+        tts.setEnable(true);
+        tts.setProvider("windows");
         when(yudaoAiProperties.getTts()).thenReturn(tts);
 
-        assertServiceException(() -> aiTtsService.generateSpeech("测试一句内部 TTS"), TTS_TEST_TARGET_NOT_CONFIGURED);
+        assertServiceException(
+                () -> aiTtsService.generateSpeech("测试一句 DashScope TTS", "dashscope", "badvoice"),
+                TTS_TEST_VOICE_UNSUPPORTED, "badvoice");
+    }
+
+    @Test
+    void generateSpeech_whenAliyunNlsProviderUsesSelectedVoice_returnsBytesAndMimeType() {
+        String text = "测试一句阿里云 NLS TTS";
+        byte[] expectedAudio = new byte[] {13, 14, 15, 16};
+        YudaoAiProperties.Tts tts = new YudaoAiProperties.Tts();
+        tts.setEnable(true);
+        tts.setProvider("windows");
+        when(yudaoAiProperties.getTts()).thenReturn(tts);
+        when(aliyunNlsTtsSynthesizer.synthesize(text, tts, "xiaoyun")).thenReturn(expectedAudio);
+
+        AiTtsService.AudioPayload payload = aiTtsService.generateSpeech(text, "aliyun_nls", "xiaoyun");
+
+        assertArrayEquals(expectedAudio, payload.audioBytes());
+        assertEquals("audio/wav", payload.contentType().toString());
+    }
+
+    @Test
+    void generateSpeech_whenRagIntNlsAliasUsesSelectedVoice_returnsBytesAndMimeType() {
+        String text = "测试一句 RagInt NLS TTS";
+        byte[] expectedAudio = new byte[] {17, 18, 19, 20};
+        YudaoAiProperties.Tts tts = new YudaoAiProperties.Tts();
+        tts.setEnable(true);
+        tts.setProvider("windows");
+        when(yudaoAiProperties.getTts()).thenReturn(tts);
+        when(aliyunNlsTtsSynthesizer.synthesize(text, tts, "ruoxi")).thenReturn(expectedAudio);
+
+        AiTtsService.AudioPayload payload = aiTtsService.generateSpeech(text, "nls", "ruoxi");
+
+        assertArrayEquals(expectedAudio, payload.audioBytes());
+        assertEquals("audio/wav", payload.contentType().toString());
+    }
+
+    @Test
+    void generateSpeech_whenAliyunNlsVoiceUnsupported_throwsServiceException() {
+        YudaoAiProperties.Tts tts = new YudaoAiProperties.Tts();
+        tts.setEnable(true);
+        tts.setProvider("windows");
+        when(yudaoAiProperties.getTts()).thenReturn(tts);
+
+        assertServiceException(
+                () -> aiTtsService.generateSpeech("测试一句阿里云 NLS TTS", "aliyun_nls", "badvoice"),
+                TTS_TEST_VOICE_UNSUPPORTED, "badvoice");
+    }
+
+    @Test
+    void generateSpeech_whenDashScopeProviderReturnsEmptyAudio_throwsServiceException() {
+        YudaoAiProperties.Tts tts = new YudaoAiProperties.Tts();
+        tts.setEnable(true);
+        tts.setProvider("windows");
+        when(yudaoAiProperties.getTts()).thenReturn(tts);
+        when(dashscopeTtsSynthesizer.synthesize("测试一句 DashScope TTS", tts, "longyang")).thenReturn(new byte[0]);
+
+        assertServiceException(
+                () -> aiTtsService.generateSpeech("测试一句 DashScope TTS", "dashscope", "longyang"),
+                TTS_TEST_AUDIO_EMPTY);
+    }
+
+    @Test
+    void generateSpeech_whenProviderUnsupported_throwsServiceException() {
+        YudaoAiProperties.Tts tts = new YudaoAiProperties.Tts();
+        tts.setEnable(true);
+        tts.setProvider("windows");
+        when(yudaoAiProperties.getTts()).thenReturn(tts);
+
+        assertServiceException(
+                () -> aiTtsService.generateSpeech("测试一句内部 TTS", "mystery", ""),
+                TTS_TEST_TARGET_NOT_CONFIGURED);
     }
 
 }
