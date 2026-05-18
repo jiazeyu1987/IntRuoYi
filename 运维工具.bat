@@ -46,6 +46,8 @@ if /i "%~1"=="test-restart" goto route_test_restart
 if /i "%~1"=="prod-restart" goto route_prod_restart
 if /i "%~1"=="test-status" goto route_test_status
 if /i "%~1"=="prod-status" goto route_prod_status
+if /i "%~1"=="help" goto show_help
+if /i "%~1"=="/?" goto show_help
 if /i "%~1"=="cancel" goto cancel
 
 echo.
@@ -55,14 +57,16 @@ echo ==============================
 echo 1. Publish
 echo 2. Restart
 echo 3. Status
-echo 4. Cancel
+echo 4. Help
+echo 5. Cancel
 echo.
 set /p CHOICE=Choose option number:
 
 if "%CHOICE%"=="1" goto menu_publish
 if "%CHOICE%"=="2" goto menu_restart
 if "%CHOICE%"=="3" goto menu_status
-if "%CHOICE%"=="4" goto cancel
+if "%CHOICE%"=="4" goto show_help
+if "%CHOICE%"=="5" goto cancel
 
 echo [FAIL] Invalid option: %CHOICE%
 exit /b 1
@@ -108,6 +112,28 @@ if "%SUB_CHOICE%"=="2" goto route_prod_status
 if "%SUB_CHOICE%"=="3" goto cancel
 echo [FAIL] Invalid status option: %SUB_CHOICE%
 exit /b 1
+
+:show_help
+echo.
+echo ==============================
+echo IntRuoyi Ops Help
+echo ==============================
+echo Direct commands:
+echo   杩愮淮宸ュ叿.bat test
+echo   杩愮淮宸ュ叿.bat prod
+echo   杩愮淮宸ュ叿.bat test-restart
+echo   杩愮淮宸ュ叿.bat prod-restart
+echo   杩愮淮宸ュ叿.bat test-status
+echo   杩愮淮宸ュ叿.bat prod-status
+echo   杩愮淮宸ュ叿.bat cancel
+echo.
+echo Menu flow:
+echo   1. Publish  -> Test / Production / Cancel
+echo   2. Restart  -> Test / Production / Cancel
+echo   3. Status   -> Test / Production / Cancel
+echo   4. Help
+echo   5. Cancel
+exit /b 0
 
 :route_test
 call "%TEST_BAT%" %2 %3 %4 %5 %6 %7 %8 %9

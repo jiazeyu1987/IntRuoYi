@@ -122,11 +122,14 @@ def test_unified_ops_bat_routes_to_test_and_prod_wrappers() -> None:
     assert 'set "PROD_BAT=%ROOT%script\\deploy\\publish-int-ruoyi-to-prod.bat"' in text
     assert 'if /i "%~1"=="test"' in text
     assert 'if /i "%~1"=="prod"' in text
+    assert 'if /i "%~1"=="help"' in text
+    assert 'if /i "%~1"=="/?"' in text
     assert 'if /i "%~1"=="cancel"' in text
     assert "1. Publish" in text
     assert "2. Restart" in text
     assert "3. Status" in text
-    assert "4. Cancel" in text
+    assert "4. Help" in text
+    assert "5. Cancel" in text
     assert "Choose publish target:" in text
     assert "Choose restart target:" in text
     assert "Choose status target:" in text
@@ -192,7 +195,23 @@ def test_unified_ops_bat_exposes_status_routes() -> None:
     assert "Publish" in text
     assert "Restart" in text
     assert "Status" in text
+    assert "Help" in text
     assert "1. Publish" in text
     assert "2. Restart" in text
     assert "3. Status" in text
-    assert "4. Cancel" in text
+    assert "4. Help" in text
+    assert "5. Cancel" in text
+
+
+def test_unified_ops_bat_exposes_command_quick_reference() -> None:
+    bat_path = Path(__file__).resolve().parents[2] / "运维工具.bat"
+    text = bat_path.read_text(encoding="utf-8")
+
+    assert "Direct commands:" in text
+    assert " test" in text
+    assert " prod" in text
+    assert " test-restart" in text
+    assert " prod-restart" in text
+    assert " test-status" in text
+    assert " prod-status" in text
+    assert " cancel" in text
