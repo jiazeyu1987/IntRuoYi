@@ -127,7 +127,9 @@ def test_unified_ops_bat_routes_to_test_and_prod_wrappers() -> None:
     assert "2. Production publish" in text
     assert "3. Test restart" in text
     assert "4. Production restart" in text
-    assert "5. Cancel" in text
+    assert "5. Test status" in text
+    assert "6. Production status" in text
+    assert "7. Cancel" in text
 
 
 def test_restart_remote_script_waits_for_live_runtime() -> None:
@@ -151,3 +153,39 @@ def test_restart_bat_wrappers_target_test_and_production() -> None:
     assert 'set "PS1=%SCRIPT_DIR%restart-int-ruoyi-remote.ps1"' in prod_text
     assert 'set "SERVER_HOST=172.30.30.57"' in prod_text
     assert 'if /i "%~1"=="cancel"' in prod_text
+
+
+def test_status_remote_script_reports_runtime_dir_health_and_containers() -> None:
+    script_path = Path(__file__).resolve().parents[1] / "deploy" / "show-int-ruoyi-remote-status.ps1"
+    text = script_path.read_text(encoding="utf-8")
+
+    assert "[string]$ServerHost" in text
+    assert "[string]$RemoteAppDir" in text
+    assert "docker ps -a --format" in text
+    assert "/actuator/health" in text
+    assert "Runtime directory:" in text
+    assert "Container status:" in text
+
+
+def test_status_bat_wrappers_target_test_and_production() -> None:
+    deploy_root = Path(__file__).resolve().parents[1] / "deploy"
+    test_text = (deploy_root / "show-int-ruoyi-test-status.bat").read_text(encoding="utf-8")
+    prod_text = (deploy_root / "show-int-ruoyi-prod-status.bat").read_text(encoding="utf-8")
+
+    assert 'set "PS1=%SCRIPT_DIR%show-int-ruoyi-remote-status.ps1"' in test_text
+    assert 'set "SERVER_HOST=172.30.30.58"' in test_text
+    assert 'set "PS1=%SCRIPT_DIR%show-int-ruoyi-remote-status.ps1"' in prod_text
+    assert 'set "SERVER_HOST=172.30.30.57"' in prod_text
+
+
+def test_unified_ops_bat_exposes_status_routes() -> None:
+    bat_path = Path(__file__).resolve().parents[2] / "运维工具.bat"
+    text = bat_path.read_text(encoding="utf-8")
+
+    assert 'set "TEST_STATUS_BAT=%ROOT%script\\deploy\\show-int-ruoyi-test-status.bat"' in text
+    assert 'set "PROD_STATUS_BAT=%ROOT%script\\deploy\\show-int-ruoyi-prod-status.bat"' in text
+    assert 'if /i "%~1"=="test-status"' in text
+    assert 'if /i "%~1"=="prod-status"' in text
+    assert "5. Test status" in text
+    assert "6. Production status" in text
+    assert "7. Cancel" in text
