@@ -4,6 +4,8 @@ import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 
 import java.util.Collection;
 import java.util.List;
@@ -53,5 +55,14 @@ public interface MesProRouteProcessMapper extends BaseMapperX<MesProRouteProcess
         return selectList(new LambdaQueryWrapperX<MesProRouteProcessDO>()
                 .in(MesProRouteProcessDO::getRouteId, routeIds));
     }
+
+    @Select({
+            "<script>",
+            "SELECT * FROM mes_pro_route_process ",
+            "WHERE route_id IN ",
+            "<foreach collection='routeIds' item='routeId' open='(' separator=',' close=')'>#{routeId}</foreach>",
+            "</script>"
+    })
+    List<MesProRouteProcessDO> selectListByRouteIdsIgnoreDeleted(@Param("routeIds") Collection<Long> routeIds);
 
 }

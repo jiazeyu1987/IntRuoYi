@@ -199,12 +199,12 @@ public class MesProFeedbackController {
                 convertSet(list, MesProFeedbackDO::getWorkstationId));
         // 1.5 工艺路线
         Set<Long> routeIds = convertSet(list, MesProFeedbackDO::getRouteId);
-        Map<Long, MesProRouteDO> routeMap = routeService.getRouteMap(routeIds);
+        Map<Long, MesProRouteDO> routeMap = routeService.getRouteMapIgnoreDeleted(routeIds);
         // 1.6 工序
         Map<Long, MesProProcessDO> processMap = processService.getProcessMap(
                 new ArrayList<>(convertSet(list, MesProFeedbackDO::getProcessId)));
         // 1.7 工序的 checkFlag：批量查询后直接构建 routeId -> processId -> checkFlag 的双层 Map
-        List<MesProRouteProcessDO> allRouteProcesses = routeProcessService.getRouteProcessListByRouteIds(routeIds);
+        List<MesProRouteProcessDO> allRouteProcesses = routeProcessService.getRouteProcessListByRouteIdsIgnoreDeleted(routeIds);
         Map<Long, Map<Long, Boolean>> routeProcessCheckFlagMap = new HashMap<>();
         for (MesProRouteProcessDO rp : allRouteProcesses) {
             routeProcessCheckFlagMap

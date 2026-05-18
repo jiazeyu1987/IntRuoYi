@@ -48,6 +48,14 @@ public interface MesProRouteProcessService {
     List<MesProRouteProcessDO> getRouteProcessListByRouteIds(Collection<Long> routeIds);
 
     /**
+     * 按多个工艺路线获得工序列表（忽略逻辑删除）
+     *
+     * @param routeIds 工艺路线编号数组
+     * @return 工序列表
+     */
+    List<MesProRouteProcessDO> getRouteProcessListByRouteIdsIgnoreDeleted(Collection<Long> routeIds);
+
+    /**
      * 按工艺路线和工序获得工艺路线工序
      *
      * @param routeId   工艺路线编号
