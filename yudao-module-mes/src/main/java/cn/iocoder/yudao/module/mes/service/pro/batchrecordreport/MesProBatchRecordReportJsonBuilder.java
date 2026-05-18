@@ -19,9 +19,6 @@ public class MesProBatchRecordReportJsonBuilder {
 
     public String build(MesProBatchRecordParsedTable parsedTable, String reportCode) {
         List<Integer> fixedColumnWidths = resolveFixedColumnWidths(parsedTable);
-        int tableWidth = fixedColumnWidths.isEmpty()
-                ? MesProBatchRecordReportShapeRules.TARGET_RENDER_WIDTH_PX
-                : sumWidths(fixedColumnWidths);
 
         JSONObject root = new JSONObject(true);
         root.put("loopBlockList", new JSONArray());
@@ -75,7 +72,7 @@ public class MesProBatchRecordReportJsonBuilder {
         area.put("sci", 0);
         area.put("eri", 0);
         area.put("eci", 0);
-        area.put("width", tableWidth);
+        area.put("width", MesProBatchRecordReportShapeRules.TARGET_RENDER_WIDTH_PX);
         area.put("height", MesProBatchRecordReportShapeRules.DEFAULT_ROW_HEIGHT);
         root.put("area", area);
 
@@ -103,14 +100,16 @@ public class MesProBatchRecordReportJsonBuilder {
         for (PlacedCell cell : placedCells) {
             cellsByRow.computeIfAbsent(cell.rowIndex(), key -> new ArrayList<>()).add(cell);
             if (fixedColumnWidths.isEmpty()) {
-                int perColumnWidth = MesProBatchRecordReportShapeRules.clampColumnWidth(
+                int perColumnWidth = Math.max(MesProBatchRecordReportShapeRules.MIN_COLUMN_WIDTH_PX,
                         cell.cell().getWidthPx() / Math.max(1, cell.cell().getColSpan()));
                 for (int offset = 0; offset < cell.cell().getColSpan(); offset++) {
                     columnWidthMap.merge(cell.columnIndex() + offset, perColumnWidth, Math::max);
                 }
             }
         }
-        int dataRectWidth = sumWidths(columnWidthMap);
+        Map<Integer, Integer> renderedColumnWidthMap = resolveRenderedColumnWidths(columnWidthMap, parsedTable.getColumnCount());
+        int dataRectWidth = resolveRenderedTableWidth(renderedColumnWidthMap, parsedTable.getColumnCount());
+        area.put("width", dataRectWidth);
 
         for (int rowIndex = 0; rowIndex < parsedTable.getRowCount(); rowIndex++) {
             JSONObject rowObject = new JSONObject(true);
@@ -123,7 +122,7 @@ public class MesProBatchRecordReportJsonBuilder {
             MesProBatchRecordSharedRowTypeRules.RowType rowType = rowTypeAt(rowTypes, rowIndex);
             boolean sectionRow = isSectionLikeRow(sourceRow);
             for (PlacedCell cell : cellsByRow.getOrDefault(rowIndex, List.of())) {
-                int effectiveWidth = resolveEffectiveCellWidth(columnWidthMap, cell.columnIndex(), cell.cell().getColSpan());
+                int effectiveWidth = resolveEffectiveCellWidth(renderedColumnWidthMap, cell.columnIndex(), cell.cell().getColSpan());
                 int fontSize = MesProBatchRecordReportShapeRules.clampFontSize(cell.cell().getFontSize(), cell.cell().isBold());
                 String visibleText = resolveVisibleText(cell.cell());
                 int estimatedHeight = MesProBatchRecordReportShapeRules.estimateRowHeight(visibleText, effectiveWidth, fontSize);
@@ -144,7 +143,7 @@ public class MesProBatchRecordReportJsonBuilder {
                 cellsObject.put(String.valueOf(cell.columnIndex()), cellObject);
             }
             fillBlankCells(parsedTable, rowIndex, occupiedColumnsByRow, cellsObject, styles, styleIndexes,
-                    reportCode, sectionRow, columnWidthMap);
+                    reportCode, sectionRow, renderedColumnWidthMap);
             rowObject.put("cells", cellsObject);
             rowObject.put("height", MesProBatchRecordReportShapeRules.clampRowHeight(Math.max(rowHeight,
                     MesProBatchRecordReportShapeRules.resolveRowHeightFloor(rowType, maxVisualLines))));
@@ -157,8 +156,8 @@ public class MesProBatchRecordReportJsonBuilder {
         JSONObject colsObject = new JSONObject(true);
         for (int columnIndex = 0; columnIndex < parsedTable.getColumnCount(); columnIndex++) {
             JSONObject colObject = new JSONObject(true);
-            colObject.put("width", MesProBatchRecordReportShapeRules.clampColumnWidth(
-                    columnWidthMap.getOrDefault(columnIndex, MesProBatchRecordReportShapeRules.MIN_COLUMN_WIDTH_PX)));
+            colObject.put("width",
+                    renderedColumnWidthMap.getOrDefault(columnIndex, MesProBatchRecordReportShapeRules.MIN_COLUMN_WIDTH_PX));
             colsObject.put(String.valueOf(columnIndex), colObject);
         }
         colsObject.put("len", Math.max(parsedTable.getColumnCount(), MesProBatchRecordReportShapeRules.DEFAULT_COLS_LEN));
@@ -192,8 +191,7 @@ public class MesProBatchRecordReportJsonBuilder {
         root.put("styles", styles);
         root.put("freezeLineColor", "rgb(185, 185, 185)");
         root.put("merges", merges);
-        root.put("dataRectWidth",
-                Math.max(dataRectWidth, parsedTable.getColumnCount() * MesProBatchRecordReportShapeRules.MIN_COLUMN_WIDTH_PX));
+        root.put("dataRectWidth", dataRectWidth);
         return JSON.toJSONString(root);
     }
 
@@ -220,6 +218,32 @@ public class MesProBatchRecordReportJsonBuilder {
 
     private int sumWidths(Map<Integer, Integer> widthsByColumn) {
         return widthsByColumn.values().stream().reduce(0, Integer::sum);
+    }
+
+    private Map<Integer, Integer> resolveRenderedColumnWidths(Map<Integer, Integer> rawColumnWidths, int columnCount) {
+        Map<Integer, Integer> renderedColumnWidths = new HashMap<>();
+        if (columnCount <= 0) {
+            return renderedColumnWidths;
+        }
+        int sharedBudget = MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(columnCount);
+        int rawTotalWidth = sumWidths(rawColumnWidths);
+        int tolerance = Math.max(12, columnCount * 2);
+        boolean preserveBudgetSizedWidths = rawColumnWidths.size() >= columnCount
+                && Math.abs(rawTotalWidth - sharedBudget) <= tolerance;
+        for (int columnIndex = 0; columnIndex < columnCount; columnIndex++) {
+            int rawWidth = rawColumnWidths.getOrDefault(columnIndex, MesProBatchRecordReportShapeRules.MIN_COLUMN_WIDTH_PX);
+            renderedColumnWidths.put(columnIndex, preserveBudgetSizedWidths
+                    ? rawWidth
+                    : MesProBatchRecordReportShapeRules.clampColumnWidth(rawWidth));
+        }
+        return renderedColumnWidths;
+    }
+
+    private int resolveRenderedTableWidth(Map<Integer, Integer> renderedColumnWidths, int columnCount) {
+        if (!renderedColumnWidths.isEmpty()) {
+            return sumWidths(renderedColumnWidths);
+        }
+        return MesProBatchRecordReportShapeRules.resolveTargetRenderWidth(Math.max(columnCount, 1));
     }
 
     private List<PlacedCell> placeCells(MesProBatchRecordParsedTable parsedTable) {

@@ -57,11 +57,15 @@ public class MesProBatchRecordReportStyleEnhancer {
                 }
                 CellDecoration decoration = resolveCellDecoration(row, parsedCell);
                 String textColor = resolveCellTextColor(parsedCell.getText());
-                if (decoration == null && textColor == null) {
+                Integer fontSizeOverride = resolveFontSizeOverride(row, parsedCell);
+                String verticalAlignOverride = resolveVerticalAlignOverride(row, parsedCell);
+                if (decoration == null && textColor == null
+                        && fontSizeOverride == null && verticalAlignOverride == null) {
                     continue;
                 }
                 int originalStyleIndex = cellObject.getIntValue("style");
-                int enhancedStyleIndex = resolveEnhancedStyleIndex(styles, styleCache, originalStyleIndex, decoration, textColor);
+                int enhancedStyleIndex = resolveEnhancedStyleIndex(styles, styleCache, originalStyleIndex,
+                        decoration, textColor, fontSizeOverride, verticalAlignOverride);
                 cellObject.put("style", enhancedStyleIndex);
             }
         }
@@ -108,6 +112,9 @@ public class MesProBatchRecordReportStyleEnhancer {
             }
             return new CellDecoration(HEADER_LABEL_COLOR, BorderDecoration.none());
         }
+        if (isGenericLabelValueCell(row, cell)) {
+            return new CellDecoration(HEADER_LABEL_COLOR, BorderDecoration.none());
+        }
         return null;
     }
 
@@ -135,6 +142,38 @@ public class MesProBatchRecordReportStyleEnhancer {
         return isCompactLabelText(compactText);
     }
 
+    private boolean isGenericLabelValueCell(List<MesProBatchRecordParsedCell> row, MesProBatchRecordParsedCell cell) {
+        if (!isLabelValueRow(row) || cell == null) {
+            return false;
+        }
+        int index = indexOfCell(row, cell);
+        if (index < 0 || index % 2 != 0) {
+            return false;
+        }
+        return isCompactLabelText(compactText(cell.getText()));
+    }
+
+    private boolean isLabelValueRow(List<MesProBatchRecordParsedCell> row) {
+        if (row == null || row.size() < 2 || row.size() % 2 != 0) {
+            return false;
+        }
+        int labelCount = 0;
+        for (int index = 0; index < row.size(); index += 2) {
+            MesProBatchRecordParsedCell labelCell = row.get(index);
+            MesProBatchRecordParsedCell valueCell = row.get(index + 1);
+            String labelText = compactText(labelCell == null ? null : labelCell.getText());
+            String valueText = compactText(valueCell == null ? null : valueCell.getText());
+            if (labelText.isBlank() || !isCompactLabelText(labelText)) {
+                return false;
+            }
+            if (!valueText.isBlank() && isCompactLabelText(valueText) && !looksLikeValueText(valueText)) {
+                return false;
+            }
+            labelCount++;
+        }
+        return labelCount > 0;
+    }
+
     private boolean isStrongHeaderSignal(MesProBatchRecordParsedCell cell) {
         return cell != null && (cell.isBold()
                 || hasBackgroundColor(cell)
@@ -144,6 +183,75 @@ public class MesProBatchRecordReportStyleEnhancer {
 
     private String resolveCellTextColor(String text) {
         return compactText(text).contains("/pcs") ? PCS_TEXT_COLOR : null;
+    }
+
+    private Integer resolveFontSizeOverride(List<MesProBatchRecordParsedCell> row, MesProBatchRecordParsedCell cell) {
+        if (cell == null || cell.isVisualBlank()) {
+            return null;
+        }
+        int baseFontSize = MesProBatchRecordReportShapeRules.clampFontSize(cell.getFontSize(), cell.isBold());
+        if (shouldCompactNarrativeCell(row, cell)) {
+            return Math.max(8, baseFontSize - 2);
+        }
+        if (shouldCompactDenseRepeatedDetailCell(row, cell)) {
+            return Math.max(8, baseFontSize - 1);
+        }
+        return null;
+    }
+
+    private String resolveVerticalAlignOverride(List<MesProBatchRecordParsedCell> row, MesProBatchRecordParsedCell cell) {
+        return shouldCompactNarrativeCell(row, cell) ? "top" : null;
+    }
+
+    private boolean shouldCompactNarrativeCell(List<MesProBatchRecordParsedCell> row, MesProBatchRecordParsedCell cell) {
+        if (cell == null || cell.isVisualBlank() || cell.isBold()) {
+            return false;
+        }
+        String normalizedText = MesProBatchRecordReportShapeRules.normalizeRecognizedText(cell.getText());
+        if (!MesProBatchRecordReportShapeRules.isNarrativeText(normalizedText)) {
+            return false;
+        }
+        if (isSectionRow(row, cell) || isHeaderCell(row, cell)) {
+            return false;
+        }
+        return cell.getColSpan() > 1
+                || cell.getWidthPx() >= 220
+                || (row != null && row.size() <= 3);
+    }
+
+    private boolean shouldCompactDenseRepeatedDetailCell(List<MesProBatchRecordParsedCell> row, MesProBatchRecordParsedCell cell) {
+        if (cell == null || cell.isVisualBlank() || cell.isBold()) {
+            return false;
+        }
+        if (!isDenseRepeatedDetailRow(row) || isSectionRow(row, cell) || isHeaderCell(row, cell)) {
+            return false;
+        }
+        String normalizedText = MesProBatchRecordReportShapeRules.normalizeRecognizedText(cell.getText());
+        String compactText = compactText(normalizedText);
+        if (compactText.isBlank() || MesProBatchRecordReportShapeRules.isNarrativeText(normalizedText)) {
+            return false;
+        }
+        return cell.getWidthPx() <= 140 || compactText.length() >= 10;
+    }
+
+    private boolean isDenseRepeatedDetailRow(List<MesProBatchRecordParsedCell> row) {
+        if (row == null || row.size() < 6) {
+            return false;
+        }
+        int blankishCount = 0;
+        int shortTextCount = 0;
+        for (MesProBatchRecordParsedCell item : row) {
+            String normalizedText = MesProBatchRecordReportShapeRules.normalizeRecognizedText(item == null ? null : item.getText());
+            String compactText = compactText(normalizedText);
+            if (compactText.isBlank() || item != null && (item.isVisualBlank() || item.isFillable())) {
+                blankishCount++;
+                continue;
+            }
+            if (!MesProBatchRecordReportShapeRules.isNarrativeText(normalizedText) && compactText.length() <= 18) {
+                shortTextCount++;
+            }
+        }
+        return blankishCount >= row.size() / 2 && shortTextCount >= 2;
     }
 
     private String compactText(String text) {
@@ -197,6 +305,10 @@ public class MesProBatchRecordReportStyleEnhancer {
         if (compactText.matches(".*\\d.*")) {
             return true;
         }
+        String lowerCase = compactText.toLowerCase();
+        if (lowerCase.contains("/pcs") || lowerCase.contains("/qty") || lowerCase.contains("/quantity")) {
+            return false;
+        }
         if (compactText.matches(".*[A-Za-z].*")) {
             return true;
         }
@@ -215,12 +327,24 @@ public class MesProBatchRecordReportStyleEnhancer {
         return false;
     }
 
+    private int indexOfCell(List<MesProBatchRecordParsedCell> row, MesProBatchRecordParsedCell cell) {
+        for (int index = 0; index < row.size(); index++) {
+            if (row.get(index) == cell) {
+                return index;
+            }
+        }
+        return -1;
+    }
+
     private int resolveEnhancedStyleIndex(JSONArray styles, Map<String, Integer> styleCache, int originalStyleIndex,
-                                          CellDecoration decoration, String textColor) {
+                                          CellDecoration decoration, String textColor,
+                                          Integer fontSizeOverride, String verticalAlignOverride) {
         String backgroundColor = decoration == null ? "" : decoration.backgroundColor();
         String borderKey = decoration == null ? "" : decoration.borderDecoration().cacheKey();
         String cacheKey = originalStyleIndex + "|" + backgroundColor + "|" + borderKey
-                + "|" + (textColor == null ? "" : textColor);
+                + "|" + (textColor == null ? "" : textColor)
+                + "|" + (fontSizeOverride == null ? "" : fontSizeOverride)
+                + "|" + (verticalAlignOverride == null ? "" : verticalAlignOverride);
         Integer cached = styleCache.get(cacheKey);
         if (cached != null) {
             return cached;
@@ -236,10 +360,26 @@ public class MesProBatchRecordReportStyleEnhancer {
         if (textColor != null && !textColor.isBlank()) {
             enhanced.put("color", textColor);
         }
+        applyFontSizeOverride(enhanced, fontSizeOverride);
+        if (verticalAlignOverride != null && !verticalAlignOverride.isBlank()) {
+            enhanced.put("valign", verticalAlignOverride);
+        }
         int newIndex = styles.size();
         styles.add(enhanced);
         styleCache.put(cacheKey, newIndex);
         return newIndex;
+    }
+
+    private void applyFontSizeOverride(JSONObject style, Integer fontSizeOverride) {
+        if (fontSizeOverride == null || fontSizeOverride <= 0) {
+            return;
+        }
+        JSONObject font = style.getJSONObject("font");
+        if (font == null) {
+            font = new JSONObject(true);
+            style.put("font", font);
+        }
+        font.put("size", fontSizeOverride);
     }
 
     private void applyBorderDecoration(JSONObject style, BorderDecoration decoration) {

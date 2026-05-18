@@ -27,12 +27,13 @@ final class MesProBatchRecordReportShapeRules {
     static final int SHARED_PAGE_WIDTH_MEDIUM_COLUMN_COUNT = 14;
     static final int SHARED_PAGE_WIDTH_NARROW_BUDGET_PX = 960;
     static final int SHARED_PAGE_WIDTH_MEDIUM_BUDGET_PX = 1000;
-    static final int SHARED_PAGE_WIDTH_DENSE_BUDGET_PX = 1040;
+    static final int SHARED_PAGE_WIDTH_DENSE_BUDGET_PX = 1120;
     static final int DENSE_TAIL_MIN_COLUMN_COUNT = 10;
     static final int DENSE_SEMANTIC_TAIL_MIN_COLUMN_COUNT = 9;
     static final int DENSE_TAIL_COLUMN_WIDTH_FLOOR_PX = 40;
     static final int DENSE_TAIL_UNIT_COLUMN_WIDTH_FLOOR_PX = 44;
     static final int DENSE_TAIL_COMPACT_LABEL_WIDTH_FLOOR_PX = 38;
+    static final int CHECKLIST_CHOICE_COLUMN_WIDTH_FLOOR_PX = 36;
     static final int DEFAULT_ROWS_LEN = 100;
     static final int DEFAULT_COLS_LEN = 100;
     static final String DEFAULT_HORIZONTAL_ALIGN = "center";
@@ -77,12 +78,21 @@ final class MesProBatchRecordReportShapeRules {
 
     static int resolveDenseTailColumnWidthFloor(String text, int columnIndex, int columnCount) {
         String normalized = normalizeRecognizedText(text).replace('\n', ' ');
-        if (normalized.isBlank() || isNarrativeText(normalized)) {
+        if (normalized.isBlank()) {
             return 0;
         }
         String lowerCase = normalized.toLowerCase();
         boolean denseTailColumn = isDenseTailColumn(columnIndex, columnCount);
         boolean semanticTailColumn = isDenseSemanticTailColumn(columnIndex, columnCount);
+        if (looksLikeChecklistChoiceText(normalized)) {
+            if (!semanticTailColumn) {
+                return 0;
+            }
+            return CHECKLIST_CHOICE_COLUMN_WIDTH_FLOOR_PX;
+        }
+        if (isNarrativeText(normalized)) {
+            return 0;
+        }
         if (normalized.contains("/") || lowerCase.contains("pcs")
                 || normalized.contains("\u6570\u91cf") || lowerCase.contains("qty")
                 || lowerCase.contains("quantity")) {
@@ -228,6 +238,9 @@ final class MesProBatchRecordReportShapeRules {
             return false;
         }
         String normalized = text.trim();
+        if (looksLikeChecklistChoiceText(normalized)) {
+            return false;
+        }
         int lineCount = normalized.split("\\R", -1).length;
         if (lineCount >= 2) {
             return true;
@@ -253,6 +266,21 @@ final class MesProBatchRecordReportShapeRules {
 
     private static boolean isBulletNarrative(String text) {
         return text.matches("^(?:\\d+|[\\u4e00-\\u5341]+)[\\u3001.\\uff0e].+");
+    }
+
+    private static boolean looksLikeChecklistChoiceText(String text) {
+        if (text == null || text.isBlank()) {
+            return false;
+        }
+        String normalized = text.replace('\r', ' ')
+                .replace('\n', ' ')
+                .replace("  ", " ")
+                .trim();
+        if (normalized.contains("□")) {
+            return true;
+        }
+        return (normalized.contains("是") && normalized.contains("否"))
+                || (normalized.contains("符合要求") && normalized.contains("不符合要求"));
     }
 
     private static int resolveHorizontalPadding(boolean narrative) {

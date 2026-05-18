@@ -168,6 +168,7 @@ public class MesProBatchRecordReportLayoutCalibrator {
                 roughFillableBlank(18, 2, 34)
         ));
         rows.add(List.of(roughCell(0, DOCUMENT_EFFECTIVE_DATE, 1, 20, false, 8, 20, "left")));
+        applySinglePageCompression(rows);
 
         return MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(parsedTable.getSourceTableIndex())
@@ -965,6 +966,11 @@ public class MesProBatchRecordReportLayoutCalibrator {
         if (sumHeights(rowHeights) > MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX) {
             rowHeights = shrinkRowHeights(rowHeights, rowTypes);
         }
+        int preferredViewportBudget = resolvePreferredViewportHeightBudget(rowTypes);
+        if (preferredViewportBudget < MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX
+                && sumHeights(rowHeights) > preferredViewportBudget) {
+            rowHeights = shrinkRowHeights(rowHeights, rowTypes, preferredViewportBudget);
+        }
         for (int rowIndex = 0; rowIndex < rows.size(); rowIndex++) {
             int height = rowHeights.get(rowIndex);
             for (MesProBatchRecordParsedCell cell : rows.get(rowIndex)) {
@@ -1045,14 +1051,20 @@ public class MesProBatchRecordReportLayoutCalibrator {
 
     private List<Integer> shrinkRowHeights(List<Integer> rowHeights,
                                            List<MesProBatchRecordSharedRowTypeRules.RowType> rowTypes) {
+        return shrinkRowHeights(rowHeights, rowTypes, MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX);
+    }
+
+    private List<Integer> shrinkRowHeights(List<Integer> rowHeights,
+                                           List<MesProBatchRecordSharedRowTypeRules.RowType> rowTypes,
+                                           int targetHeight) {
         List<Integer> heights = new ArrayList<>(rowHeights);
         int totalHeight = sumHeights(heights);
-        while (totalHeight > MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX) {
+        while (totalHeight > targetHeight) {
             boolean changed = false;
             for (int priority = 0; priority <= 6
-                    && totalHeight > MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX; priority++) {
+                    && totalHeight > targetHeight; priority++) {
                 for (int index = 0; index < heights.size()
-                        && totalHeight > MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX; index++) {
+                        && totalHeight > targetHeight; index++) {
                     MesProBatchRecordSharedRowTypeRules.RowType rowType = rowTypeAt(rowTypes, index);
                     if (resolveCompressionPriority(rowType) != priority) {
                         continue;
@@ -1071,6 +1083,33 @@ public class MesProBatchRecordReportLayoutCalibrator {
             }
         }
         return heights;
+    }
+
+    private int resolvePreferredViewportHeightBudget(
+            List<MesProBatchRecordSharedRowTypeRules.RowType> rowTypes) {
+        long headerRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.TABLE_HEADER);
+        long fieldRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.FIELD);
+        long longDescriptionRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.LONG_DESCRIPTION);
+        long summaryRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.SUMMARY);
+        long footerRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.FOOTER);
+        long structuredRows = headerRows + fieldRows + longDescriptionRows;
+        if (rowTypes == null || rowTypes.size() < 18 || structuredRows < 8
+                || summaryRows == 0 || footerRows == 0) {
+            return MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX;
+        }
+        return MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX
+                - MesProBatchRecordReportShapeRules.HEADER_ROW_HEIGHT_FLOOR_PX
+                - MesProBatchRecordReportShapeRules.FOOTER_ROW_HEIGHT_FLOOR_PX;
+    }
+
+    private long countRowsOfType(List<MesProBatchRecordSharedRowTypeRules.RowType> rowTypes,
+                                 MesProBatchRecordSharedRowTypeRules.RowType targetType) {
+        if (rowTypes == null || targetType == null) {
+            return 0;
+        }
+        return rowTypes.stream()
+                .filter(targetType::equals)
+                .count();
     }
 
     private int sumHeights(List<Integer> rowHeights) {

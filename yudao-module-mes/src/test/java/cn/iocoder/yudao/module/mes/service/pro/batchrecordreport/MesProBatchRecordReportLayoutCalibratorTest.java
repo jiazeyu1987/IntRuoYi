@@ -133,6 +133,36 @@ class MesProBatchRecordReportLayoutCalibratorTest {
     }
 
     @Test
+    void calibrate_shouldApplySharedViewportBudgetToRoughWashFixedLayout() {
+        MesProBatchRecordParsedTable parsedTable = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("粗洗工序生产记录")
+                .rowCount(0)
+                .columnCount(20)
+                .rows(List.of())
+                .build();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+
+        int totalHeight = calibrated.getRows().stream()
+                .filter(row -> !row.isEmpty())
+                .map(row -> row.stream().mapToInt(MesProBatchRecordParsedCell::getHeightPx).max().orElse(0))
+                .reduce(0, Integer::sum);
+        int detailRowHeight = calibrated.getRows().get(10).stream()
+                .mapToInt(MesProBatchRecordParsedCell::getHeightPx)
+                .max()
+                .orElse(0);
+        int summaryRowHeight = calibrated.getRows().get(17).stream()
+                .mapToInt(MesProBatchRecordParsedCell::getHeightPx)
+                .max()
+                .orElse(0);
+
+        assertTrue(totalHeight <= 610, "totalHeight=" + totalHeight);
+        assertTrue(detailRowHeight < 28, "detailRowHeight=" + detailRowHeight);
+        assertTrue(summaryRowHeight >= 22, "summaryRowHeight=" + summaryRowHeight);
+    }
+
+    @Test
     void calibrate_shouldPreserveRepeatedSubtableHeaderShapesAcrossSegments() {
         MesProBatchRecordParsedTable parsedTable = MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(2)

@@ -12,7 +12,7 @@ class MesProBatchRecordReportShapeRulesTest {
         assertEquals(960, MesProBatchRecordReportShapeRules.resolveTargetRenderWidth(8));
         assertEquals(MesProBatchRecordReportShapeRules.TARGET_RENDER_WIDTH_PX,
                 MesProBatchRecordReportShapeRules.resolveTargetRenderWidth(12));
-        assertEquals(1040, MesProBatchRecordReportShapeRules.resolveTargetRenderWidth(20));
+        assertEquals(1120, MesProBatchRecordReportShapeRules.resolveTargetRenderWidth(20));
     }
 
     @Test
@@ -21,7 +21,7 @@ class MesProBatchRecordReportShapeRulesTest {
         assertEquals(960, MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(8));
         assertEquals(1000, MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(9));
         assertEquals(1000, MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(14));
-        assertEquals(1040, MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(15));
+        assertEquals(1120, MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(15));
     }
 
     @Test
@@ -44,6 +44,16 @@ class MesProBatchRecordReportShapeRulesTest {
                 "\u590d\u6838\u4eba", 9, 10));
         assertEquals(0, MesProBatchRecordReportShapeRules.resolveDenseTailColumnWidthFloor(
                 "\u751f\u4ea7\u6570\u91cf/pcs", 6, 8));
+    }
+
+    @Test
+    void resolveDenseTailColumnWidthFloor_shouldProtectChecklistChoiceColumns() {
+        assertEquals(36, MesProBatchRecordReportShapeRules.resolveDenseTailColumnWidthFloor(
+                "□符合要求\n□不符合要求", 7, 10));
+        assertEquals(36, MesProBatchRecordReportShapeRules.resolveDenseTailColumnWidthFloor(
+                "□是 □否", 8, 12));
+        assertEquals(0, MesProBatchRecordReportShapeRules.resolveDenseTailColumnWidthFloor(
+                "□符合要求\n□不符合要求", 2, 8));
     }
 
     @Test

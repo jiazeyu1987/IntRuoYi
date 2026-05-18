@@ -132,6 +132,39 @@ class MesProBatchRecordReportJsonBuilderTest {
     }
 
     @Test
+    void build_shouldPreserveBudgetSizedWideColumnsForGenericOverviewPages() {
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(2)
+                .tableTitle("overview")
+                .rowCount(2)
+                .columnCount(6)
+                .rows(List.of(
+                        List.of(MesProBatchRecordParsedCell.builder()
+                                .text("装配及包装信息")
+                                .colSpan(6)
+                                .widthPx(960)
+                                .bold(true)
+                                .build()),
+                        List.of(
+                                MesProBatchRecordParsedCell.builder().text("工序名称").widthPx(160).bold(true).build(),
+                                MesProBatchRecordParsedCell.builder().text("操作人员").widthPx(160).bold(true).build(),
+                                MesProBatchRecordParsedCell.builder().text("装配日期").widthPx(160).bold(true).build(),
+                                MesProBatchRecordParsedCell.builder().text("工序名称").widthPx(160).bold(true).build(),
+                                MesProBatchRecordParsedCell.builder().text("操作人员").widthPx(160).bold(true).build(),
+                                MesProBatchRecordParsedCell.builder().text("装配日期").widthPx(160).bold(true).build()
+                        )
+                ))
+                .build();
+
+        JSONObject root = JSON.parseObject(builder.build(table, REPORT_CODE));
+
+        assertEquals(960, root.getIntValue("dataRectWidth"));
+        assertEquals(960, root.getJSONObject("area").getIntValue("width"));
+        assertEquals(160, root.getJSONObject("cols").getJSONObject("0").getIntValue("width"));
+        assertEquals(160, root.getJSONObject("cols").getJSONObject("5").getIntValue("width"));
+    }
+
+    @Test
     void build_shouldGenerateInputFillFormForRecognizedBlankCells() {
         MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(1)
