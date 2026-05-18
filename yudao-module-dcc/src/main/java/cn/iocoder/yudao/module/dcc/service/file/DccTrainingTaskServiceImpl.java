@@ -63,6 +63,8 @@ public class DccTrainingTaskServiceImpl implements DccTrainingTaskService {
     private static final String STATUS_READY_TO_ACKNOWLEDGE = "READY_TO_ACKNOWLEDGE";
     private static final String STATUS_ACKNOWLEDGED = "ACKNOWLEDGED";
     private static final Set<String> TRAINING_VISIBLE_FILE_STATUSES = Set.of(
+            DccControlledFileStatusEnum.TRAINING_IN_PROGRESS.getStatus(),
+            DccControlledFileStatusEnum.PENDING_MANUAL_DISTRIBUTION.getStatus(),
             DccControlledFileStatusEnum.ACTIVE.getStatus(),
             DccControlledFileStatusEnum.SUPERSEDED.getStatus(),
             DccControlledFileStatusEnum.OBSOLETE.getStatus()

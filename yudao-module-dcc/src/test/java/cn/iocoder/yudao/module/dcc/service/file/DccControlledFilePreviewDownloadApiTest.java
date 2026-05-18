@@ -121,4 +121,16 @@ class DccControlledFilePreviewDownloadApiTest extends BaseMockitoUnitTest {
             verify(trainingAssignmentAckService).acknowledgeTraining(99L, 903L);
         }
     }
+
+    @Test
+    void releaseManualDistribution_delegatesToFinalizationService() {
+        try (MockedStatic<SecurityFrameworkUtils> securityFrameworkUtilsMock = mockStatic(SecurityFrameworkUtils.class)) {
+            securityFrameworkUtilsMock.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+
+            CommonResult<Boolean> result = controller.releaseManualDistribution(904L);
+
+            assertTrue(Boolean.TRUE.equals(result.getData()));
+            verify(finalizationService).releaseManualDistribution(99L, 904L);
+        }
+    }
 }

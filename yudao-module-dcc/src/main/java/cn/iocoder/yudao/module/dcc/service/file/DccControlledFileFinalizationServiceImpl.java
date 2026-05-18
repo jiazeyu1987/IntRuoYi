@@ -32,6 +32,7 @@ import cn.iocoder.yudao.module.dcc.enums.DccControlledFileMessageJobStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileTrainingStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccDistributionMediumEnum;
+import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import jakarta.annotation.Resource;
@@ -45,6 +46,7 @@ import java.util.Objects;
 import java.util.Set;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_MANUAL_RELEASE_NOT_ALLOWED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_DISTRIBUTION_MEDIUM_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_STAMP_GENERATION_FAILED;
@@ -95,6 +97,8 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
     private AdminUserApi adminUserApi;
     @Resource
     private DccControlledFileQueryService queryService;
+    @Resource
+    private DccControlledFileCategoryPermissionSupport permissionSupport;
 
     @Override
     public void handleProcessInstanceStatusChanged(BpmProcessInstanceStatusEvent event) {
@@ -139,6 +143,34 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
     }
 
     @Override
+    public void releaseManualDistribution(Long userId, Long id) {
+        DccControlledFileDO file = controlledFileMapper.selectById(id);
+        if (file == null) {
+            throw exception(CONTROLLED_FILE_NOT_EXISTS);
+        }
+        if (!DccControlledFileStatusEnum.PENDING_MANUAL_DISTRIBUTION.getStatus().equals(file.getStatus())
+                || !permissionSupport.hasCategoryPermission(file.getCategoryId(), userId,
+                DccFileCategoryPermissionActionEnum.DISTRIBUTE)) {
+            throw exception(CONTROLLED_FILE_MANUAL_RELEASE_NOT_ALLOWED);
+        }
+        DccFileCategoryDO category = categoryMapper.selectById(file.getCategoryId());
+        if (category == null) {
+            throw exception(FILE_CATEGORY_NOT_EXISTS);
+        }
+        if (!allTrainingAcknowledged(file.getId())) {
+            throw exception(CONTROLLED_FILE_MANUAL_RELEASE_NOT_ALLOWED);
+        }
+        DccControlledFileMasterDO master = controlledFileMasterMapper.selectById(file.getMasterId());
+        if (master == null) {
+            throw new IllegalStateException("Controlled file master is missing for manual release");
+        }
+        transactionTemplate.executeWithoutResult(status ->
+                activateRevision(file, master, category, file.getPublishedFileId() != null
+                        ? file.getPublishedFileId()
+                        : resolvePublishedFileId(file)));
+    }
+
+    @Override
     public DccControlledFileBinary readPreviewFile(Long userId, Long id) {
         return queryService.readPreviewFile(userId, id);
     }
@@ -168,18 +200,48 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
         if (master == null) {
             throw new IllegalStateException("Controlled file master is missing for finalization");
         }
-        if (DccControlledFileStatusEnum.ACTIVE.getStatus().equals(file.getStatus())
-                && Objects.equals(master.getCurrentActiveControlledFileId(), file.getId())
-                && file.getPublishedFileId() != null) {
+        if (file.getPublishedFileId() != null
+                && (DccControlledFileStatusEnum.TRAINING_IN_PROGRESS.getStatus().equals(file.getStatus())
+                || DccControlledFileStatusEnum.PENDING_MANUAL_DISTRIBUTION.getStatus().equals(file.getStatus())
+                || (DccControlledFileStatusEnum.ACTIVE.getStatus().equals(file.getStatus())
+                && Objects.equals(master.getCurrentActiveControlledFileId(), file.getId())))) {
             return;
         }
         DccFileCategoryDO category = categoryMapper.selectById(file.getCategoryId());
         if (category == null) {
             throw exception(FILE_CATEGORY_NOT_EXISTS);
         }
+        if (Boolean.TRUE.equals(category.getTrainingRequired())) {
+            prepareTrainingGatedRevision(file, category, publishedFileId);
+            return;
+        }
+        activateRevision(file, master, category, publishedFileId);
+    }
 
-        List<ResolvedDistributionRecipients> resolvedDistributions = createDistributionRecords(file, category);
-        createTrainingRecords(file, category, resolvedDistributions);
+    private Long resolvePublishedFileId(DccControlledFileDO file) {
+        Long publishedFileId = file.getSourceFileId() != null ? file.getSourceFileId() : file.getOriginalFileId();
+        if (publishedFileId == null) {
+            throw new IllegalStateException("Controlled file source PDF is missing for finalization");
+        }
+        return publishedFileId;
+    }
+
+    private void prepareTrainingGatedRevision(DccControlledFileDO file, DccFileCategoryDO category, Long publishedFileId) {
+        List<ResolvedDistributionPlan> distributionPlans = resolveDistributionPlans(category, true);
+        createTrainingRecords(file, category, distributionPlans);
+        controlledFileMapper.updateById(DccControlledFileDO.builder()
+                .id(file.getId())
+                .publishedFileId(publishedFileId)
+                .approvedTime(LocalDateTime.now())
+                .status(DccControlledFileStatusEnum.TRAINING_IN_PROGRESS.getStatus())
+                .finalizationError("")
+                .build());
+    }
+
+    private void activateRevision(DccControlledFileDO file, DccControlledFileMasterDO master,
+                                  DccFileCategoryDO category, Long publishedFileId) {
+        List<ResolvedDistributionPlan> distributionPlans = resolveDistributionPlans(category, false);
+        createDistributionRecords(file, category, distributionPlans);
         supersedePreviousActiveRevision(master, file.getId());
 
         controlledFileMapper.updateById(DccControlledFileDO.builder()
@@ -197,15 +259,8 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
                 .build());
     }
 
-    private Long resolvePublishedFileId(DccControlledFileDO file) {
-        Long publishedFileId = file.getSourceFileId() != null ? file.getSourceFileId() : file.getOriginalFileId();
-        if (publishedFileId == null) {
-            throw new IllegalStateException("Controlled file source PDF is missing for finalization");
-        }
-        return publishedFileId;
-    }
-
-    private List<ResolvedDistributionRecipients> createDistributionRecords(DccControlledFileDO file, DccFileCategoryDO category) {
+    private List<ResolvedDistributionPlan> resolveDistributionPlans(DccFileCategoryDO category,
+                                                                    boolean resolveRecipientsForPaper) {
         if (!Boolean.TRUE.equals(category.getDistributionRequired())) {
             return List.of();
         }
@@ -216,27 +271,46 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
         if (rules.isEmpty()) {
             throw new IllegalStateException("Missing required distribution departments");
         }
-        List<ResolvedDistributionRecipients> resolvedDistributions = new java.util.ArrayList<>();
+        List<ResolvedDistributionPlan> distributionPlans = new java.util.ArrayList<>();
         for (DccFileCategoryDistributionRuleDO rule : rules) {
             if (rule.getDepartmentId() == null) {
                 throw new IllegalStateException("Distribution rule department is missing");
             }
             String distributionMedium = normalizeDistributionMedium(rule.getDistributionMedium());
+            boolean shouldResolveRecipients = resolveRecipientsForPaper
+                    || !DccDistributionMediumEnum.PAPER.getCode().equals(distributionMedium);
+            List<Long> recipientUserIds = List.of();
+            if (shouldResolveRecipients) {
+                recipientUserIds = resolveDepartmentUserIds(rule.getDepartmentId(), "distribution recipients");
+            }
+            distributionPlans.add(new ResolvedDistributionPlan(
+                    rule.getDepartmentId(),
+                    distributionMedium,
+                    List.copyOf(recipientUserIds)));
+        }
+        return distributionPlans;
+    }
+
+    private void createDistributionRecords(DccControlledFileDO file, DccFileCategoryDO category,
+                                           List<ResolvedDistributionPlan> distributionPlans) {
+        if (!Boolean.TRUE.equals(category.getDistributionRequired())) {
+            return;
+        }
+        if (distributionPlans == null || distributionPlans.isEmpty()) {
+            throw new IllegalStateException("Missing required distribution departments");
+        }
+        for (ResolvedDistributionPlan distributionPlan : distributionPlans) {
             DccControlledFileDistributionDO distribution = DccControlledFileDistributionDO.builder()
                     .controlledFileId(file.getId())
-                    .departmentId(rule.getDepartmentId())
-                    .distributionMedium(distributionMedium)
+                    .departmentId(distributionPlan.departmentId())
+                    .distributionMedium(distributionPlan.distributionMedium())
                     .status(DccControlledFileDistributionStatusEnum.PENDING.getCode())
                     .build();
             distributionMapper.insert(distribution);
-            if (DccDistributionMediumEnum.PAPER.getCode().equals(distributionMedium)) {
-                resolvedDistributions.add(new ResolvedDistributionRecipients(
-                        distribution.getId(), distribution.getDepartmentId(), List.of()));
+            if (DccDistributionMediumEnum.PAPER.getCode().equals(distributionPlan.distributionMedium())) {
                 continue;
             }
-            List<Long> recipientUserIds = resolveDepartmentUserIds(rule.getDepartmentId(),
-                    "distribution recipients");
-            for (Long recipientUserId : recipientUserIds) {
+            for (Long recipientUserId : distributionPlan.recipientUserIds()) {
                 DccControlledFileMessageJobDO messageJob = createMessageJob(
                         MESSAGE_BUSINESS_TYPE_DISTRIBUTION, distribution.getId(),
                         MESSAGE_TEMPLATE_DISTRIBUTION, recipientUserId);
@@ -246,35 +320,32 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
                         .messageJobId(messageJob.getId())
                         .build());
             }
-            resolvedDistributions.add(new ResolvedDistributionRecipients(
-                    distribution.getId(), distribution.getDepartmentId(), List.copyOf(recipientUserIds)));
         }
-        return resolvedDistributions;
     }
 
     private void createTrainingRecords(DccControlledFileDO file, DccFileCategoryDO category,
-                                       List<ResolvedDistributionRecipients> resolvedDistributions) {
+                                       List<ResolvedDistributionPlan> distributionPlans) {
         if (!Boolean.TRUE.equals(category.getTrainingRequired())) {
             return;
         }
-        if (resolvedDistributions == null || resolvedDistributions.isEmpty()) {
+        if (distributionPlans == null || distributionPlans.isEmpty()) {
             throw new IllegalStateException("Training requires distribution recipients");
         }
         Set<Long> uniqueRecipientUserIds = new LinkedHashSet<>();
-        for (ResolvedDistributionRecipients distribution : resolvedDistributions) {
-            if (distribution.departmentId() == null) {
+        for (ResolvedDistributionPlan distributionPlan : distributionPlans) {
+            if (distributionPlan.departmentId() == null) {
                 throw new IllegalStateException("Distribution department is missing for training inheritance");
             }
-            if (distribution.recipientUserIds().isEmpty()) {
+            if (distributionPlan.recipientUserIds().isEmpty()) {
                 continue;
             }
             DccControlledFileTrainingDO training = DccControlledFileTrainingDO.builder()
                     .controlledFileId(file.getId())
-                    .departmentId(distribution.departmentId())
+                    .departmentId(distributionPlan.departmentId())
                     .status(DccControlledFileTrainingStatusEnum.PENDING.getCode())
                     .build();
             trainingMapper.insert(training);
-            for (Long assigneeUserId : distribution.recipientUserIds()) {
+            for (Long assigneeUserId : distributionPlan.recipientUserIds()) {
                 uniqueRecipientUserIds.add(assigneeUserId);
                 DccControlledFileMessageJobDO messageJob = createMessageJob(
                         MESSAGE_BUSINESS_TYPE_TRAINING, training.getId(),
@@ -298,6 +369,12 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
                     .accumulatedViewSeconds(0)
                     .build());
         }
+    }
+
+    private boolean allTrainingAcknowledged(Long controlledFileId) {
+        List<DccControlledFileTrainingDO> trainings = trainingMapper.selectListByControlledFileId(controlledFileId);
+        return !trainings.isEmpty() && trainings.stream()
+                .allMatch(training -> DccControlledFileTrainingStatusEnum.ACKNOWLEDGED.getCode().equals(training.getStatus()));
     }
 
     private List<Long> resolveDepartmentUserIds(Long departmentId, String businessContext) {
@@ -375,7 +452,7 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
         return distributionMedium;
     }
 
-    private record ResolvedDistributionRecipients(Long distributionId, Long departmentId,
+    private record ResolvedDistributionPlan(Long departmentId, String distributionMedium,
                                                   List<Long> recipientUserIds) {
     }
 

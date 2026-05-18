@@ -149,6 +149,14 @@ public class DccControlledFileController {
         return success(true);
     }
 
+    @PostMapping("/{id}/manual-release")
+    @Operation(summary = "Manually release one training-gated controlled file distribution")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
+    public CommonResult<Boolean> releaseManualDistribution(@PathVariable("id") Long id) {
+        finalizationService.releaseManualDistribution(getLoginUserId(), id);
+        return success(true);
+    }
+
     @GetMapping("/{id}/preview")
     @Operation(summary = "Preview controlled file")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:preview')")

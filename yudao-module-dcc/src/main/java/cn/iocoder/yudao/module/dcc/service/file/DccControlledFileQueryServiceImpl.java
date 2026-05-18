@@ -442,7 +442,13 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                 DccFileCategoryPermissionActionEnum.OBSOLETE));
         respVO.setVersionHistory(buildVersionHistory(userId, file));
         respVO.setDistributionStatuses(buildDistributionStatuses(file.getId()));
-        respVO.setTrainingStatuses(buildTrainingStatuses(file.getId()));
+        List<DccControlledFileTrainingStatusRespVO> trainingStatuses = buildTrainingStatuses(file.getId());
+        respVO.setTrainingStatuses(trainingStatuses);
+        respVO.setCanManualRelease(
+                DccControlledFileStatusEnum.PENDING_MANUAL_DISTRIBUTION.getStatus().equals(file.getStatus())
+                        && permissionSupport.hasCategoryPermission(file.getCategoryId(), userId,
+                        DccFileCategoryPermissionActionEnum.DISTRIBUTE)
+                        && allTrainingStatusesAcknowledged(trainingStatuses));
         respVO.setSignatureSummaries(buildSignatureSummaries(file.getId()));
         respVO.setHasPendingTrainingAcknowledgement(respVO.getTrainingStatuses().stream()
                 .flatMap(status -> status.getAssignments().stream())
@@ -513,6 +519,13 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                     return respVO;
                 })
                 .toList();
+    }
+
+    private boolean allTrainingStatusesAcknowledged(List<DccControlledFileTrainingStatusRespVO> trainingStatuses) {
+        return trainingStatuses != null
+                && !trainingStatuses.isEmpty()
+                && trainingStatuses.stream()
+                .allMatch(status -> DccControlledFileTrainingStatusEnum.ACKNOWLEDGED.getCode().equals(status.getStatus()));
     }
 
     private List<DccControlledFileSignatureSummaryRespVO> buildSignatureSummaries(Long controlledFileId) {

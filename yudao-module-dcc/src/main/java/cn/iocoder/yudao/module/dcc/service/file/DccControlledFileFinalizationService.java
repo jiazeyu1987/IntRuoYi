@@ -8,6 +8,8 @@ public interface DccControlledFileFinalizationService {
 
     void retryStamp(Long id);
 
+    void releaseManualDistribution(Long userId, Long id);
+
     DccControlledFileBinary readPreviewFile(Long userId, Long id);
 
     DccControlledFileBinary readDownloadFile(Long userId, Long id);

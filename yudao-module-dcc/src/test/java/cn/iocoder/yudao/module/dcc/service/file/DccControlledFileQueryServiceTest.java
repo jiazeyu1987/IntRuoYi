@@ -465,6 +465,57 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         assertFalse(Boolean.TRUE.equals(respVO.getTrainingStatuses().get(0).getAssignments().get(0).getEligibleToAcknowledge()));
     }
 
+    @Test
+    void getControlledFile_pendingManualDistribution_exposesManualReleaseFlag() {
+        when(controlledFileMapper.selectById(903L)).thenReturn(DccControlledFileDO.builder()
+                .id(903L)
+                .masterId(701L)
+                .categoryId(10L)
+                .directoryId(20L)
+                .requesterId(88L)
+                .publishedFileId(504L)
+                .title("SOP-002")
+                .fileNumber("FI-002")
+                .versionNo("3.0")
+                .status(DccControlledFileStatusEnum.PENDING_MANUAL_DISTRIBUTION.getStatus())
+                .effectiveDate(LocalDate.of(2026, 5, 15))
+                .build());
+        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.VIEW))
+                .thenReturn(true);
+        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.DISTRIBUTE))
+                .thenReturn(true);
+        when(trainingMapper.selectListByControlledFileId(903L)).thenReturn(List.of(
+                DccControlledFileTrainingDO.builder()
+                        .id(303L)
+                        .controlledFileId(903L)
+                        .departmentId(600L)
+                        .status(DccControlledFileTrainingStatusEnum.ACKNOWLEDGED.getCode())
+                        .build()));
+        when(trainingAssignmentMapper.selectListByTrainingId(303L)).thenReturn(List.of(
+                DccControlledFileTrainingAssignmentDO.builder()
+                        .id(403L)
+                        .trainingId(303L)
+                        .userId(99L)
+                        .status(DccControlledFileTrainingStatusEnum.ACKNOWLEDGED.getCode())
+                        .acknowledgedAt(LocalDateTime.of(2026, 5, 15, 9, 0))
+                        .build()));
+        when(trainingProgressMapper.selectByControlledFileIdAndUserId(903L, 99L)).thenReturn(
+                DccControlledFileTrainingProgressDO.builder()
+                        .id(9002L)
+                        .controlledFileId(903L)
+                        .userId(99L)
+                        .requiredViewSeconds(600)
+                        .accumulatedViewSeconds(600)
+                        .acknowledgedAt(LocalDateTime.of(2026, 5, 15, 9, 0))
+                        .build());
+
+        DccControlledFileRespVO respVO = queryService.getControlledFile(99L, 903L);
+
+        assertTrue(Boolean.TRUE.equals(respVO.getCanManualRelease()));
+        assertFalse(Boolean.TRUE.equals(respVO.getCanDownload()));
+        assertFalse(Boolean.TRUE.equals(respVO.getCanPreview()));
+    }
+
     private DccFileDirectoryDO directory(Long id, Long parentId, String name) {
         return DccFileDirectoryDO.builder()
                 .id(id)

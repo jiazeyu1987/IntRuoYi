@@ -40,6 +40,7 @@ public class DccControlledFileRespVO {
     private Boolean canPreview;
     private Boolean canDownload;
     private Boolean canObsolete;
+    private Boolean canManualRelease;
     private Boolean hasPendingTrainingAcknowledgement;
     private List<DccControlledFileRouteSnapshotRespVO> routeSnapshots;
     private List<DccControlledFileVersionHistoryRespVO> versionHistory;
