@@ -112,3 +112,17 @@ def test_publish_prod_bat_wrapper_targets_production_and_requires_confirmation()
     assert 'if /i not "%PROD_CONFIRM%"=="PROD"' in text
     assert 'set "PS_ARGS=-ServerHost ""%SERVER_HOST%"" -RemoteAppDir ""%REMOTE_APP_DIR%"" -FrontendPort %FRONTEND_PORT% -BackendPort %BACKEND_PORT%"' in text
     assert 'powershell -NoProfile -ExecutionPolicy Bypass -File "%PS1%" %PS_ARGS%' in text
+
+
+def test_unified_ops_bat_routes_to_test_and_prod_wrappers() -> None:
+    bat_path = Path(__file__).resolve().parents[2] / "运维工具.bat"
+    text = bat_path.read_text(encoding="utf-8")
+
+    assert 'set "TEST_BAT=%ROOT%script\\deploy\\publish-int-ruoyi-to-test.bat"' in text
+    assert 'set "PROD_BAT=%ROOT%script\\deploy\\publish-int-ruoyi-to-prod.bat"' in text
+    assert 'if /i "%~1"=="test"' in text
+    assert 'if /i "%~1"=="prod"' in text
+    assert 'if /i "%~1"=="cancel"' in text
+    assert "1. Test publish" in text
+    assert "2. Production publish" in text
+    assert "3. Cancel" in text
