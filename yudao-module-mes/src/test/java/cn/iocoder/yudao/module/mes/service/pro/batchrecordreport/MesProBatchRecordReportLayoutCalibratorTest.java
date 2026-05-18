@@ -163,6 +163,35 @@ class MesProBatchRecordReportLayoutCalibratorTest {
     }
 
     @Test
+    void calibrate_shouldTightenPreferredViewportBudgetWhenDetailRowsIncrease() {
+        MesProBatchRecordParsedTable lighterTable = buildDetailHeavyStructuredTable(5);
+        MesProBatchRecordParsedTable denserTable = buildDetailHeavyStructuredTable(8);
+
+        MesProBatchRecordParsedTable lighterCalibrated = calibrator.calibrate(lighterTable);
+        MesProBatchRecordParsedTable denserCalibrated = calibrator.calibrate(denserTable);
+
+        int lighterDetailHeight = lighterCalibrated.getRows().stream()
+                .filter(row -> !row.isEmpty() && "2026-05-17".equals(textOf(row.get(0))))
+                .findFirst()
+                .orElseThrow()
+                .stream()
+                .mapToInt(MesProBatchRecordParsedCell::getHeightPx)
+                .max()
+                .orElse(0);
+        int denserDetailHeight = denserCalibrated.getRows().stream()
+                .filter(row -> !row.isEmpty() && "2026-05-17".equals(textOf(row.get(0))))
+                .findFirst()
+                .orElseThrow()
+                .stream()
+                .mapToInt(MesProBatchRecordParsedCell::getHeightPx)
+                .max()
+                .orElse(0);
+
+        assertTrue(denserDetailHeight <= lighterDetailHeight,
+                "denserDetailHeight=" + denserDetailHeight + ", lighterDetailHeight=" + lighterDetailHeight);
+    }
+
+    @Test
     void calibrate_shouldPreserveRepeatedSubtableHeaderShapesAcrossSegments() {
         MesProBatchRecordParsedTable parsedTable = MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(2)
@@ -521,6 +550,33 @@ class MesProBatchRecordReportLayoutCalibratorTest {
 
     private int sum(List<Integer> values) {
         return values.stream().reduce(0, Integer::sum);
+    }
+
+    private int sumVisibleRowHeights(MesProBatchRecordParsedTable table) {
+        return table.getRows().stream()
+                .filter(row -> !row.isEmpty())
+                .map(row -> row.stream().mapToInt(MesProBatchRecordParsedCell::getHeightPx).max().orElse(0))
+                .reduce(0, Integer::sum);
+    }
+
+    private MesProBatchRecordParsedTable buildDetailHeavyStructuredTable(int detailRowCount) {
+        List<List<MesProBatchRecordParsedCell>> rows = new ArrayList<>();
+        rows.add(row("通用工序生产记录"));
+        rows.add(row("生产批号", "", "产品规格", "", "生产依据", ""));
+        rows.add(row("操作日期", "物料编码", "物料名称", "批号",
+                "生产数量/pcs", "自检合格数量/pcs", "不合格数量/pcs", "操作人", "复核人"));
+        for (int index = 0; index < detailRowCount; index++) {
+            rows.add(row("2026-05-17", "A00" + index, "弹簧", "B-" + index, "120", "118", "2", "张三", "李四"));
+        }
+        rows.add(row("生产批量汇总", "合格数量", "118", "不合格数量", "2"));
+        rows.add(row("生效日期：2026年02月02日"));
+        return MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(2)
+                .tableTitle("通用工序生产记录")
+                .rowCount(rows.size())
+                .columnCount(20)
+                .rows(rows)
+                .build();
     }
 
     private void assumePilotSampleAvailable() {

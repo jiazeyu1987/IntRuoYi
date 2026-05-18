@@ -1090,6 +1090,7 @@ public class MesProBatchRecordReportLayoutCalibrator {
         long headerRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.TABLE_HEADER);
         long fieldRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.FIELD);
         long longDescriptionRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.LONG_DESCRIPTION);
+        long detailRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.DETAIL_DATA);
         long summaryRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.SUMMARY);
         long footerRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.FOOTER);
         long structuredRows = headerRows + fieldRows + longDescriptionRows;
@@ -1097,9 +1098,15 @@ public class MesProBatchRecordReportLayoutCalibrator {
                 || summaryRows == 0 || footerRows == 0) {
             return MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX;
         }
-        return MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX
+        int budget = MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX
                 - MesProBatchRecordReportShapeRules.HEADER_ROW_HEIGHT_FLOOR_PX
                 - MesProBatchRecordReportShapeRules.FOOTER_ROW_HEIGHT_FLOOR_PX;
+        if (detailRows >= 8) {
+            budget -= 36;
+        } else if (detailRows >= 6) {
+            budget -= 24;
+        }
+        return Math.max(520, budget);
     }
 
     private long countRowsOfType(List<MesProBatchRecordSharedRowTypeRules.RowType> rowTypes,
