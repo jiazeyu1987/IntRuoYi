@@ -35,6 +35,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
@@ -198,5 +199,61 @@ class MesProWorkOrderServiceImplTest {
         assertEquals(2, response.getUnfrozenWorkOrderCount());
         verify(workOrderMapper).updateTemporaryFrozenAll(false);
         verify(taskMapper, never()).selectListByWorkOrderIds(anyCollection());
+    }
+
+    @Test
+    void updateWorkOrderTemporaryFrozen_shouldFreezeOneWorkOrderAndClearOpenTasks() {
+        MesProWorkOrderDO workOrder = MesProWorkOrderDO.builder()
+                .id(200L)
+                .productId(20L)
+                .temporaryFrozen(false)
+                .build();
+        MesProTaskDO openTask = MesProTaskDO.builder()
+                .id(300L)
+                .workOrderId(200L)
+                .status(MesProTaskStatusEnum.PREPARE.getStatus())
+                .quantity(new BigDecimal("5"))
+                .build();
+        MesProTaskDO finishedTask = MesProTaskDO.builder()
+                .id(301L)
+                .workOrderId(200L)
+                .status(MesProTaskStatusEnum.FINISHED.getStatus())
+                .quantity(new BigDecimal("5"))
+                .build();
+        when(workOrderMapper.selectById(200L)).thenReturn(workOrder);
+        when(taskMapper.selectListByWorkOrderIds(List.of(200L))).thenReturn(List.of(openTask, finishedTask));
+
+        workOrderService.updateWorkOrderTemporaryFrozen(200L, true);
+
+        verify(workOrderMapper).updateTemporaryFrozenByIds(List.of(200L), true);
+        verify(taskDependencyMapper).deleteByTaskIds(List.of(300L));
+        verify(taskScheduleExtMapper).deleteByTaskIds(List.of(300L));
+        verify(scheduleIssueMapper).deleteByTaskIds(List.of(300L));
+        verify(scheduleIssueMapper).deleteByWorkOrderIds(List.of(200L));
+        verify(taskMapper).deleteById(300L);
+        verify(taskMapper, never()).deleteById(301L);
+        verify(workOrderMapper).updateQuantityScheduled(200L, BigDecimal.ZERO);
+    }
+
+    @Test
+    void updateWorkOrderTemporaryFrozen_shouldUnfreezeOneWorkOrderWithoutClearingTasks() {
+        MesProWorkOrderDO workOrder = MesProWorkOrderDO.builder()
+                .id(201L)
+                .productId(21L)
+                .temporaryFrozen(true)
+                .build();
+        when(workOrderMapper.selectById(201L)).thenReturn(workOrder);
+
+        workOrderService.updateWorkOrderTemporaryFrozen(201L, false);
+
+        verify(workOrderMapper).updateTemporaryFrozenByIds(List.of(201L), false);
+        verify(taskMapper, never()).selectListByWorkOrderIds(anyCollection());
+    }
+
+    @Test
+    void updateWorkOrderTemporaryFrozen_shouldFailFastWhenWorkOrderMissing() {
+        when(workOrderMapper.selectById(999L)).thenReturn(null);
+
+        assertThrows(RuntimeException.class, () -> workOrderService.updateWorkOrderTemporaryFrozen(999L, true));
     }
 }

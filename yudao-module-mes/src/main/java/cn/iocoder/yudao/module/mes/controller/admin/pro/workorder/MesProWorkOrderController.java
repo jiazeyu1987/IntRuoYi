@@ -16,6 +16,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkO
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderTemporaryFreezeReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderTemporaryFreezeStatusRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderUpdateTemporaryFrozenReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.client.MesMdClientDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.unitmeasure.MesMdUnitMeasureDO;
@@ -125,6 +126,15 @@ public class MesProWorkOrderController {
     public CommonResult<MesProWorkOrderTemporaryFreezeStatusRespVO> updateTemporaryFreeze(
             @Valid @RequestBody MesProWorkOrderTemporaryFreezeReqVO reqVO) {
         return success(workOrderService.updateTemporaryFreeze(reqVO.getEnabled()));
+    }
+
+    @PutMapping("/update-temporary-frozen")
+    @Operation(summary = "更新生产工单单行临时冻结状态")
+    @PreAuthorize("@ss.hasPermission('mes:pro-work-order:update')")
+    public CommonResult<Boolean> updateWorkOrderTemporaryFrozen(
+            @Valid @RequestBody MesProWorkOrderUpdateTemporaryFrozenReqVO reqVO) {
+        workOrderService.updateWorkOrderTemporaryFrozen(reqVO.getId(), reqVO.getTemporaryFrozen());
+        return success(true);
     }
 
     @GetMapping("/export-excel")

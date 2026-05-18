@@ -153,4 +153,12 @@ public interface MesProWorkOrderService {
      */
     MesProWorkOrderTemporaryFreezeStatusRespVO updateTemporaryFreeze(Boolean enabled);
 
+    /**
+     * 更新单个工单的临时冻结状态
+     *
+     * @param id 工单编号
+     * @param temporaryFrozen 是否临时冻结
+     */
+    void updateWorkOrderTemporaryFrozen(Long id, Boolean temporaryFrozen);
+
 }
