@@ -1,0 +1,52 @@
+@echo off
+setlocal
+chcp 65001 >nul
+
+set "ROOT=%~dp0"
+set "TEST_BAT=%ROOT%script\deploy\publish-int-ruoyi-to-test.bat"
+set "PROD_BAT=%ROOT%script\deploy\publish-int-ruoyi-to-prod.bat"
+
+if not exist "%TEST_BAT%" (
+  echo [FAIL] Missing test publish wrapper: %TEST_BAT%
+  exit /b 1
+)
+
+if not exist "%PROD_BAT%" (
+  echo [FAIL] Missing production publish wrapper: %PROD_BAT%
+  exit /b 1
+)
+
+if /i "%~1"=="test" goto route_test
+if /i "%~1"=="prod" goto route_prod
+if /i "%~1"=="cancel" goto cancel
+
+echo.
+echo ==============================
+echo IntRuoyi Ops Tool
+echo ==============================
+echo 1. Test publish
+echo 2. Production publish
+echo 3. Cancel
+echo.
+set /p CHOICE=Choose option number:
+
+if "%CHOICE%"=="1" goto route_test
+if "%CHOICE%"=="2" goto route_prod
+if "%CHOICE%"=="3" goto cancel
+
+echo [FAIL] Invalid option: %CHOICE%
+exit /b 1
+
+:route_test
+call "%TEST_BAT%" %2 %3 %4 %5 %6 %7 %8 %9
+set "EXIT_CODE=%ERRORLEVEL%"
+exit /b %EXIT_CODE%
+
+:route_prod
+call "%PROD_BAT%" %2 %3 %4 %5 %6 %7 %8 %9
+set "EXIT_CODE=%ERRORLEVEL%"
+exit /b %EXIT_CODE%
+
+:cancel
+echo [INFO] Ops launcher cancelled.
+exit /b 0
