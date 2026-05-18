@@ -1,0 +1,96 @@
+name: intruoyi-runtime
+
+services:
+  mysql:
+    image: mysql:8.0.39
+    container_name: intruoyi-mysql
+    restart: unless-stopped
+    command:
+      - --default-authentication-plugin=mysql_native_password
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_general_ci
+      - --explicit_defaults_for_timestamp=true
+      - --lower_case_table_names=1
+    environment:
+      TZ: Asia/Shanghai
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+    volumes:
+      - ./data/mysql:/var/lib/mysql
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - mysqladmin ping -uroot -p${MYSQL_ROOT_PASSWORD} --silent
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    networks:
+      - intruoyi_net
+
+  redis:
+    image: redis:7-alpine
+    container_name: intruoyi-redis
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+    volumes:
+      - ./data/redis:/data
+    healthcheck:
+      test:
+        - CMD
+        - redis-cli
+        - ping
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    networks:
+      - intruoyi_net
+
+  backend:
+    image: intruoyi-backend:${IMAGE_TAG}
+    container_name: intruoyi-backend
+    restart: unless-stopped
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      TZ: Asia/Shanghai
+      JAVA_OPTS: ${JAVA_OPTS}
+      ARGS: >-
+        --spring.profiles.active=local
+        --spring.datasource.dynamic.datasource.master.url=jdbc:mysql://mysql:3306/${MYSQL_DATABASE}?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&nullCatalogMeansCurrent=true&rewriteBatchedStatements=true
+        --spring.datasource.dynamic.datasource.master.username=root
+        --spring.datasource.dynamic.datasource.master.password=${MYSQL_ROOT_PASSWORD}
+        --spring.datasource.dynamic.datasource.slave.url=jdbc:mysql://mysql:3306/${MYSQL_DATABASE}?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true&nullCatalogMeansCurrent=true
+        --spring.datasource.dynamic.datasource.slave.username=root
+        --spring.datasource.dynamic.datasource.slave.password=${MYSQL_ROOT_PASSWORD}
+        --spring.data.redis.host=redis
+        --spring.data.redis.port=6379
+        --yudao.web.admin-ui.url=http://${SERVER_HOST}:${FRONTEND_HOST_PORT}
+    ports:
+      - ${BACKEND_HOST_PORT}:48080
+    volumes:
+      - ./data/backend-logs:/root/logs
+    networks:
+      - intruoyi_net
+
+  frontend:
+    image: intruoyi-frontend:${IMAGE_TAG}
+    container_name: intruoyi-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - ${FRONTEND_HOST_PORT}:80
+    networks:
+      - intruoyi_net
+
+networks:
+  intruoyi_net:
+    driver: bridge

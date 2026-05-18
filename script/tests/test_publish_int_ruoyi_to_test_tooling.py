@@ -1,0 +1,51 @@
+from pathlib import Path
+
+
+def test_publish_script_reads_runtime_credentials_instead_of_hardcoding() -> None:
+    script_path = Path(__file__).resolve().parents[1] / "deploy" / "publish-int-ruoyi-to-test.ps1"
+    text = script_path.read_text(encoding="utf-8")
+
+    assert "Get-LocalContainerEnvValue" in text, (
+        "publish script should read local container environment values at runtime"
+    )
+    assert "Get-RemoteContainerEnvValue" in text, (
+        "publish script should read remote container environment values at runtime"
+    )
+    assert "MYSQL_ROOT_PASSWORD=123456" not in text, (
+        "publish script must not store the MySQL root password directly in the repository"
+    )
+    assert "infini_rag_flow" not in text, (
+        "publish script must not store MinIO secret values directly in the repository"
+    )
+    assert "rag_flow" not in text, (
+        "publish script must not store MinIO access key values directly in the repository"
+    )
+
+
+def test_publish_compose_uses_isolated_test_runtime_names_and_ports() -> None:
+    compose_path = (
+        Path(__file__).resolve().parents[1] / "deploy" / "int-ruoyi-test" / "docker-compose.yml"
+    )
+    text = compose_path.read_text(encoding="utf-8")
+
+    assert "name: intruoyi-runtime" in text
+    assert "container_name: intruoyi-backend" in text
+    assert "container_name: intruoyi-frontend" in text
+    assert "container_name: intruoyi-mysql" in text
+    assert "container_name: intruoyi-redis" in text
+    assert "${BACKEND_HOST_PORT}:48080" in text
+    assert "${FRONTEND_HOST_PORT}:80" in text
+    assert "host.docker.internal:host-gateway" in text, (
+        "backend container should expose the host gateway alias for remote MinIO access"
+    )
+
+
+def test_publish_dockerfiles_point_at_current_workspace_artifacts() -> None:
+    deploy_root = Path(__file__).resolve().parents[1] / "deploy" / "int-ruoyi-test"
+    backend_dockerfile = (deploy_root / "Dockerfile.backend").read_text(encoding="utf-8")
+    frontend_dockerfile = (deploy_root / "Dockerfile.frontend").read_text(encoding="utf-8")
+
+    assert "COPY ruoyi-vue-pro/yudao-server/target/yudao-server.jar app.jar" in backend_dockerfile
+    assert "FROM maven:3.9.9-eclipse-temurin-21" in backend_dockerfile
+    assert "COPY yudao-ui-admin-vue3/dist-intruoyi-test/ /usr/share/nginx/html/" in frontend_dockerfile
+    assert "COPY ruoyi-vue-pro/script/deploy/int-ruoyi-test/nginx.conf" in frontend_dockerfile
