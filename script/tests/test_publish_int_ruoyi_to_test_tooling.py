@@ -34,6 +34,13 @@ def test_publish_script_reads_runtime_credentials_instead_of_hardcoding() -> Non
     assert "ChangeExtension($resolvedSource, '.cmd')" in text, (
         "publish script should prefer a sibling .cmd launcher when a PowerShell tool shim also exposes one"
     )
+    assert "docker rm -f intruoyi-mysql 2>/dev/null || true" in text
+    assert "rm -rf '$RemoteAppDir/data/mysql' && mkdir -p '$RemoteAppDir/data/mysql'" in text, (
+        "full database sync should rebuild the remote MySQL data directory to avoid stale password/data drift"
+    )
+    assert "docker exec intruoyi-mysql mysqladmin -uroot -p$mySqlRootPassword ping --silent" in text, (
+        "publish script should wait for remote MySQL to accept client connections before importing data"
+    )
 
 
 def test_publish_compose_uses_isolated_test_runtime_names_and_ports() -> None:
