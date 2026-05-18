@@ -35,11 +35,12 @@ public class MesProBatchRecordReportLayoutCalibrator {
         int columnCount = Math.max(parsedTable.getColumnCount(), 1);
         int sourceWidth = resolveTableWidth(parsedTable.getRows(), columnCount);
         Map<String, Integer> rowSignatureCounts = MesProBatchRecordSharedRowTypeRules.countRowSignatures(parsedTable.getRows());
-        boolean processTemplate = isMultiSegmentProcessPage(parsedTable.getRows(), rowSignatureCounts);
+        boolean processTemplate = isSharedProcessTemplate(parsedTable)
+                || isMultiSegmentProcessPage(parsedTable.getRows(), rowSignatureCounts);
         boolean sharedOverviewTemplate = isSharedOverviewTemplate(parsedTable);
         int renderWidth = resolveRenderWidth(sourceWidth, columnCount, processTemplate || sharedOverviewTemplate);
         List<List<MesProBatchRecordParsedCell>> normalizedRows = normalizeImplicitMergedRows(
-                parsedTable.getRows(), columnCount, sourceWidth, renderWidth);
+                parsedTable.getRows(), columnCount, sourceWidth, renderWidth, processTemplate);
 
         List<List<MesProBatchRecordParsedCell>> rows = new ArrayList<>();
         rows.addAll(buildDocumentHeaderRows(columnCount, renderWidth));
@@ -49,20 +50,18 @@ public class MesProBatchRecordReportLayoutCalibrator {
         }
         rows.add(buildFullWidthRow(DOCUMENT_EFFECTIVE_DATE, columnCount, renderWidth, false, 8, 20, "left"));
 
-        List<Integer> overviewColumnWidths = sharedOverviewTemplate
+        List<Integer> fixedColumnWidths = sharedOverviewTemplate
                 ? buildUniformOverviewWidths(columnCount, renderWidth)
-                : null;
+                : resolveFullWidthColumnBudget(rows, columnCount, renderWidth);
         applySinglePageCompression(rows);
-        if (overviewColumnWidths != null) {
-            applyResolvedColumnWidths(rows, toIntArray(overviewColumnWidths));
-        }
+        applyResolvedColumnWidths(rows, toIntArray(fixedColumnWidths));
 
         return MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(parsedTable.getSourceTableIndex())
                 .tableTitle(parsedTable.getTableTitle())
                 .rowCount(rows.size())
                 .columnCount(columnCount)
-                .columnWidths(overviewColumnWidths)
+                .columnWidths(fixedColumnWidths)
                 .rows(rows)
                 .build();
     }
@@ -334,11 +333,11 @@ public class MesProBatchRecordReportLayoutCalibrator {
     }
 
     private List<List<MesProBatchRecordParsedCell>> normalizeImplicitMergedRows(
-            List<List<MesProBatchRecordParsedCell>> originalRows, int columnCount, int sourceWidth, int renderWidth) {
+            List<List<MesProBatchRecordParsedCell>> originalRows, int columnCount, int sourceWidth, int renderWidth,
+            boolean processTemplate) {
         List<List<MesProBatchRecordParsedCell>> rows = new ArrayList<>();
         float scale = renderWidth / (float) sourceWidth;
         Map<String, Integer> rowSignatureCounts = MesProBatchRecordSharedRowTypeRules.countRowSignatures(originalRows);
-        boolean processTemplate = isMultiSegmentProcessPage(originalRows, rowSignatureCounts);
         Map<String, RowShapeTemplate> repeatedRowTemplates = new HashMap<>();
 
         for (int rowIndex = 0; rowIndex < originalRows.size(); rowIndex++) {
@@ -917,6 +916,21 @@ public class MesProBatchRecordReportLayoutCalibrator {
         if (parsedTable.getSourceTableIndex() != null && parsedTable.getSourceTableIndex() == 1) {
             return true;
         }
+        MesProBatchRecordSharedPageTitleRules.SharedPageTitleType titleType = detectSharedPageTitleType(parsedTable);
+        return titleType == MesProBatchRecordSharedPageTitleRules.SharedPageTitleType.INFORMATION_SUMMARY
+                || titleType == MesProBatchRecordSharedPageTitleRules.SharedPageTitleType.OTHER_SHORT_TITLE;
+    }
+
+    private boolean isSharedProcessTemplate(MesProBatchRecordParsedTable parsedTable) {
+        return detectSharedPageTitleType(parsedTable)
+                == MesProBatchRecordSharedPageTitleRules.SharedPageTitleType.PROCESS_RECORD;
+    }
+
+    private MesProBatchRecordSharedPageTitleRules.SharedPageTitleType detectSharedPageTitleType(
+            MesProBatchRecordParsedTable parsedTable) {
+        if (parsedTable == null) {
+            return MesProBatchRecordSharedPageTitleRules.SharedPageTitleType.NONE;
+        }
         List<MesProBatchRecordParsedCell> probeRow = List.of(MesProBatchRecordParsedCell.builder()
                 .text(parsedTable.getTableTitle())
                 .rowSpan(1)
@@ -924,10 +938,7 @@ public class MesProBatchRecordReportLayoutCalibrator {
                 .widthPx(MesProBatchRecordReportShapeRules.MIN_COLUMN_WIDTH_PX)
                 .heightPx(MesProBatchRecordReportShapeRules.DEFAULT_ROW_HEIGHT)
                 .build());
-        MesProBatchRecordSharedPageTitleRules.SharedPageTitleType titleType =
-                MesProBatchRecordSharedPageTitleRules.detectTitleType(probeRow);
-        return titleType == MesProBatchRecordSharedPageTitleRules.SharedPageTitleType.INFORMATION_SUMMARY
-                || titleType == MesProBatchRecordSharedPageTitleRules.SharedPageTitleType.OTHER_SHORT_TITLE;
+        return MesProBatchRecordSharedPageTitleRules.detectTitleType(probeRow);
     }
 
     private List<Integer> buildUniformOverviewWidths(int columnCount, int renderWidth) {
@@ -944,6 +955,18 @@ public class MesProBatchRecordReportLayoutCalibrator {
         return widths;
     }
 
+    private List<Integer> resolveFullWidthColumnBudget(List<List<MesProBatchRecordParsedCell>> rows,
+                                                       int columnCount,
+                                                       int renderWidth) {
+        int[] resolvedColumnWidths = resolveColumnWidths(rows, columnCount);
+        fitColumnWidthsToBudget(resolvedColumnWidths, renderWidth);
+        if (columnCount > 1) {
+            int[] floors = resolveDenseTailColumnFloors(rows, columnCount);
+            applyColumnFloors(resolvedColumnWidths, floors);
+        }
+        return toIntegerList(resolvedColumnWidths);
+    }
+
     private int[] toIntArray(List<Integer> widths) {
         int[] values = new int[widths == null ? 0 : widths.size()];
         if (widths == null) {
@@ -951,6 +974,17 @@ public class MesProBatchRecordReportLayoutCalibrator {
         }
         for (int index = 0; index < widths.size(); index++) {
             values[index] = widths.get(index) == null ? 0 : widths.get(index);
+        }
+        return values;
+    }
+
+    private List<Integer> toIntegerList(int[] widths) {
+        List<Integer> values = new ArrayList<>(widths == null ? 0 : widths.length);
+        if (widths == null) {
+            return values;
+        }
+        for (int width : widths) {
+            values.add(width);
         }
         return values;
     }
