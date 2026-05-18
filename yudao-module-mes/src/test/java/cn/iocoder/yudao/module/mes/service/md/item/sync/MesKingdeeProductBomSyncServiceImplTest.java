@@ -20,6 +20,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -72,7 +73,7 @@ class MesKingdeeProductBomSyncServiceImplTest {
         ArgumentCaptor<List<MesMdProductBomDO>> rows = ArgumentCaptor.forClass(List.class);
         verify(productBomMapper).insertBatch(rows.capture());
         assertEquals(new BigDecimal("2"), rows.getValue().get(0).getQuantity());
-        assertEquals("ERP BOM版本: V1", rows.getValue().get(0).getRemark());
+        assertEquals("ERP BOM\u7248\u672c: V1", rows.getValue().get(0).getRemark());
     }
 
     @Test
@@ -107,7 +108,9 @@ class MesKingdeeProductBomSyncServiceImplTest {
         ));
         when(itemMapper.selectByCode("SUB-MISSING")).thenReturn(null);
 
-        assertThrows(RuntimeException.class, () -> syncService.syncErpBom(10L));
+        RuntimeException exception = assertThrows(RuntimeException.class, () -> syncService.syncErpBom(10L));
+        assertTrue(exception.getMessage().contains(
+                "ERP BOM \u5b50\u9879\u7269\u6599\u672a\u6620\u5c04\u5230\u672c\u5730 MES \u7269\u6599"));
         verify(productBomMapper, never()).deleteByItemId(any());
     }
 
