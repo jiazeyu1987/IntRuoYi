@@ -186,6 +186,10 @@ def test_unified_ops_bat_exposes_status_routes() -> None:
     assert 'set "PROD_STATUS_BAT=%ROOT%script\\deploy\\show-int-ruoyi-prod-status.bat"' in text
     assert 'if /i "%~1"=="test-status"' in text
     assert 'if /i "%~1"=="prod-status"' in text
+    assert "Publish" in text
+    assert "Restart" in text
+    assert "Status" in text
+    assert "Control" in text
     assert "5. Test status" in text
     assert "6. Production status" in text
     assert "7. Cancel" in text
