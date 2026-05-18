@@ -7,6 +7,7 @@ BDD: direct command mode should remain stable -> Given automation or operators m
   - invalid-choice failure
   - explicit cancel path
   - preserved direct passthrough behavior for custom arguments
+- GREEN: updated `publish-int-ruoyi-to-test.ps1` command resolution so Windows wrapper executions prefer a sibling `.cmd` launcher when a tool like `pnpm` is exposed as both `pnpm.ps1` and `pnpm.cmd`.
 - GREEN: converted the `.bat` file to Windows `CRLF` line endings and kept the menu text ASCII-safe so `cmd.exe` no longer mis-parses the script.
 - GREEN: `python -m pytest D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\tests\test_publish_int_ruoyi_to_test_tooling.py -q` -> PASS, `5 passed`.
 - GREEN: `cmd /c D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\deploy\publish-int-ruoyi-to-test.bat default` -> PASS, the preset mode completed a full real publish and printed the final frontend/backend URLs.

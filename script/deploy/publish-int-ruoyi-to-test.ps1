@@ -62,8 +62,14 @@ function Invoke-ProcessCapture {
             $resolvedSource = if ($resolvedCommand.Source) { $resolvedCommand.Source } else { $resolvedCommand.Path }
             if ($resolvedSource) {
                 if ($resolvedSource.ToLower().EndsWith('.ps1')) {
-                    $effectiveFilePath = 'powershell.exe'
-                    $effectiveArguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $resolvedSource) + $ArgumentList
+                    $cmdSibling = [System.IO.Path]::ChangeExtension($resolvedSource, '.cmd')
+                    if (Test-Path -LiteralPath $cmdSibling) {
+                        $effectiveFilePath = 'cmd.exe'
+                        $effectiveArguments = @('/c', $cmdSibling) + $ArgumentList
+                    } else {
+                        $effectiveFilePath = 'powershell.exe'
+                        $effectiveArguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $resolvedSource) + $ArgumentList
+                    }
                 } elseif ($resolvedSource.ToLower().EndsWith('.cmd') -or $resolvedSource.ToLower().EndsWith('.bat')) {
                     $effectiveFilePath = 'cmd.exe'
                     $effectiveArguments = @('/c', $resolvedSource) + $ArgumentList
