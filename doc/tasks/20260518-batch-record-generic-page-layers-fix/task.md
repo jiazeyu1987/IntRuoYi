@@ -45,7 +45,7 @@
 In progress. 这轮 4 层共享修复已经进入 live Route B 运行时，并且又完成了一轮“4 个子 agent 分项优化 + 主线程 review”收口，当前重点结果如下：
 
 - `页型识别层` 仍稳定把固定源第 1 张信息汇总表锚到 `装配及包装信息 / 过程放行信息` 尾段，没有退回 `产品信息`
-- `版式求解层 + JSON 构建层` 现在统一使用预算后的渲染列宽，避免首张概览页在 builder 中被二次压窄
+- `版式求解层 + JSON 构建层` 现在统一使用预算后的渲染列宽，并且共享信息汇总页已解除 `72px` 列宽天花板，首张 live 纸面宽度已从 `432` 拉到 `960`
 - `共享高度预算` 现在同时覆盖通用工序页和粗洗固定布局，并增加了“明细行数量感知”的 preferred viewport budget
 - `共享行类型 / shape / style` 现在能更好地区分勾选结果列、长说明区和密集重复明细区，减轻 `精洗 / 清洁` 页的挤压与重复明细可读性问题
 
@@ -54,7 +54,7 @@ Latest live verification:
 - 新 fixed source `D:\ProjectPackage\Int\IntRuoyi\resource\批记录模板.doc` 已经在重启后的 `48082` runtime 上成功重生
 - `recognize-fixed?routeKey=B` 持续返回 `importedCount=15`, `updatedCount=15`
 - live Route B 第 1 张报表标题仍保持为 `装配及包装信息`
-- 新一轮 live 对比中，`3.png` 的改进最明显；`2.png / 4.png` 的首屏完整度继续改善；`1.png` 页型依旧正确，但纸面占比和右侧留白问题仍未完全收敛
+- 新一轮 live 对比中，`1.png` 的纸面占比也有了实质提升；`3.png` 仍是改进最明显的一张；`2.png / 4.png` 的首屏完整度继续改善
 
 ## Review Notes
 
@@ -67,4 +67,4 @@ Latest live verification:
 
 - 是否需要继续把 `MesProBatchRecordSharedPageTitleRules` 扩展为显式“页锚点 + 页主体范围”模型，减少后续 route 之间的重复接线
 - 如果后续还要继续压 `2/4` 的下半页，可考虑在不改模板数的前提下继续细化共享首屏高度预算，而不是恢复按工序名特判
-- `1.png` 目前仍然更多像“viewer 里纸面占比不足”而不只是表内结构问题，后续可能要继续看 report canvas 与 screenshot clipping 的耦合，而不一定全在 backend 模板 JSON
+- `1.png` 的主要矛盾已从“纸面太窄”收敛到“纸面占比仍可再贴近目标图”；如果后续继续追它，优先看页边距、首屏截图口径和整体缩放，而不是再回到 `432px` 级别的结构性宽度问题
