@@ -208,6 +208,13 @@ def test_unified_ops_bat_exposes_command_quick_reference() -> None:
     text = bat_path.read_text(encoding="utf-8")
 
     assert "Direct commands:" in text
+    assert "%~nx0 test" in text
+    assert "%~nx0 prod" in text
+    assert "%~nx0 test-restart" in text
+    assert "%~nx0 prod-restart" in text
+    assert "%~nx0 test-status" in text
+    assert "%~nx0 prod-status" in text
+    assert "%~nx0 cancel" in text
     assert " test" in text
     assert " prod" in text
     assert " test-restart" in text

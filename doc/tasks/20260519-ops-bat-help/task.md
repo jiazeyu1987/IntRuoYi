@@ -37,13 +37,14 @@ Completed on 2026-05-19. The unified launcher now exposes a help page and direct
 ## Final Verification Result
 
 - PASS: `python -m pytest D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\tests\test_publish_int_ruoyi_to_test_tooling.py -q`
-- PASS: `cmd /c D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\运维工具.bat help`
+- PASS: `cmd /c "\"D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\运维工具.bat\" help"`
 - PASS: `cmd /c D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\运维工具.bat cancel`
 - PASS: help output includes direct command quick reference for:
   - publish
   - restart
   - status
   - cancel
+  and now expands the current bat filename to `运维工具.bat`
 
 ## Blocker And Impact
 
