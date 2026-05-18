@@ -22,6 +22,9 @@ public class MesProRouteSaveReqVO {
     @Schema(description = "工艺路线说明")
     private String description;
 
+    @Schema(description = "负责人")
+    private String ownerName;
+
     @Schema(description = "备注")
     private String remark;
 

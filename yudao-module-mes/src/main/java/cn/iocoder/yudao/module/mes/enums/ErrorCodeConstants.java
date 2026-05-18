@@ -791,4 +791,9 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_BATCH_RECORD_IMPORT_TABLE_NOT_EXISTS = new ErrorCode(1_040_750_008, "鎸囧畾鐨勬潵婧愯〃鏍间笉瀛樺湪");
     ErrorCode PRO_BATCH_RECORD_TEMPLATE_NOT_EXISTS = new ErrorCode(1_040_750_100, "鎵瑰鐞嗘ā鏉夸笉瀛樺湪");
     ErrorCode PRO_BATCH_RECORD_TEMPLATE_CODE_DUPLICATE = new ErrorCode(1_040_750_101, "鎵瑰鐞嗘ā鏉跨紪鐮佸凡瀛樺湪");
+    ErrorCode MD_PRODUCT_BOM_ERP_SYNC_ITEM_CODE_MISSING = new ErrorCode(1_040_107_004, "褰撳墠鐗╂枡/浜у搧缂栫爜缂哄け锛屾棤娉曟墽琛?ERP 鍚屾 BOM");
+    ErrorCode MD_PRODUCT_BOM_ERP_SYNC_NOT_FOUND = new ErrorCode(1_040_107_005, "ERP 涓湭鎵惧埌鐗╂枡/浜у搧缂栫爜 {} 鐨勫凡瀹℃牳 BOM");
+    ErrorCode MD_PRODUCT_BOM_ERP_SYNC_MULTI_VERSION = new ErrorCode(1_040_107_006, "ERP 涓墿鏂?浜у搧缂栫爜 {} 鍛戒腑浜嗗涓凡瀹℃牳 BOM 鐗堟湰锛歿}");
+    ErrorCode MD_PRODUCT_BOM_ERP_SYNC_ITEM_MISSING = new ErrorCode(1_040_107_007, "ERP BOM 瀛愰」鐗╂枡鏈槧灏勫埌鏈湴 MES 鐗╂枡锛歿}");
+    ErrorCode MD_PRODUCT_BOM_ERP_SYNC_RECURSIVE_ITEM = new ErrorCode(1_040_107_008, "ERP BOM 瀛愰」鐗╂枡 {} 鍦ㄦ湰鍦颁粛閰嶇疆浜嗕笅绾?BOM锛岀姝㈠悓姝?");
 }

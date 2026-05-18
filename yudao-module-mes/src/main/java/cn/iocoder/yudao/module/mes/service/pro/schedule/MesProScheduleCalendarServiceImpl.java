@@ -6,6 +6,7 @@ import cn.hutool.core.date.LocalDateTimeUtil;
 import cn.hutool.core.util.ObjUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.framework.tenant.core.util.TenantUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.calendar.*;
 import cn.iocoder.yudao.module.mes.dal.dataobject.cal.holiday.MesCalHolidayDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.cal.plan.MesCalPlanDO;
@@ -15,13 +16,16 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdProduction
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkshopDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleCalendarRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleCalendarSimulationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProCapacityPlanDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleIssueDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProTaskScheduleExtDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderBomDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.wm.materialstock.MesWmMaterialStockDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProCapacityPlanMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendarRuleMapper;
@@ -29,6 +33,8 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendar
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleIssueMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProTaskScheduleExtMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderBomMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.wm.materialstock.MesWmMaterialStockMapper;
 import cn.iocoder.yudao.module.mes.enums.cal.MesCalHolidayTypeEnum;
 import cn.iocoder.yudao.module.mes.service.cal.holiday.MesCalHolidayService;
 import cn.iocoder.yudao.module.mes.service.cal.plan.MesCalPlanService;
@@ -37,6 +43,7 @@ import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdProductionLineService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkshopService;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
 import jakarta.annotation.Resource;
 import lombok.Builder;
@@ -81,13 +88,19 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
     @Resource
     private MesProWorkOrderService workOrderService;
     @Resource
+    private MesProWorkOrderBomMapper workOrderBomMapper;
+    @Resource
     private MesMdWorkstationMapper workstationMapper;
+    @Resource
+    private MesWmMaterialStockMapper materialStockMapper;
     @Resource
     private MesMdProductionLineService productionLineService;
     @Resource
     private MesMdWorkshopService workshopService;
     @Resource
     private MesProProcessService processService;
+    @Resource
+    private MesProRouteService routeService;
     @Resource
     private MesMdItemService itemService;
     @Resource
@@ -150,7 +163,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
             LocalDate currentDate = month.atDay(day);
             String dateText = currentDate.toString();
             List<TaskCalendarRow> taskRows = context.tasksByDate.getOrDefault(dateText, Collections.emptyList());
-            List<MesProScheduleIssueDO> issues = context.issuesByDate.getOrDefault(dateText, Collections.emptyList());
+            List<DailyMaterialSummaryRow> materialRows = context.materialRowsByDate.getOrDefault(dateText, Collections.emptyList());
             days.add(MesProScheduleCalendarMonthRespVO.DaySummaryItem.builder()
                     .date(dateText)
                     .holiday(context.holidayDateSet.contains(dateText))
@@ -159,7 +172,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                     .totalOrderCount((int) taskRows.stream().map(TaskCalendarRow::getWorkOrderId).distinct().count())
                     .dayShiftTaskCount((int) taskRows.stream().filter(row -> MesProScheduleCalendarRuleSupport.DATE_SHIFT_DAY.equals(row.shiftCode)).count())
                     .nightShiftTaskCount((int) taskRows.stream().filter(row -> MesProScheduleCalendarRuleSupport.DATE_SHIFT_NIGHT.equals(row.shiftCode)).count())
-                    .shortageCount(issues.size())
+                    .shortageCount((int) materialRows.stream().filter(row -> hasPositive(row.shortageQty)).count())
                     .build());
         }
 
@@ -180,7 +193,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         LocalDate selectedDate = parseDate(dateText);
         CalendarContext context = buildContext(selectedDate, selectedDate);
         List<TaskCalendarRow> rows = context.tasksByDate.getOrDefault(dateText, Collections.emptyList());
-        List<MesProScheduleIssueDO> dateIssues = context.issuesByDate.getOrDefault(dateText, Collections.emptyList());
+        List<DailyMaterialSummaryRow> dailyMaterialRows = context.materialRowsByDate.getOrDefault(dateText, Collections.emptyList());
 
         Map<Long, List<TaskCalendarRow>> rowsByWorkshop = rows.stream()
                 .collect(Collectors.groupingBy(TaskCalendarRow::getWorkshopId, LinkedHashMap::new, Collectors.toList()));
@@ -200,6 +213,8 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                                 .taskCode(row.taskCode)
                                 .workOrderId(row.workOrderId)
                                 .workOrderCode(row.workOrderCode)
+                                .routeId(row.routeId)
+                                .routeName(row.routeName)
                                 .processName(row.processName)
                                 .itemCode(row.itemCode)
                                 .itemName(row.itemName)
@@ -233,23 +248,25 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                     .build());
         }
 
-        List<MesProScheduleCalendarDayDetailRespVO.MaterialShortageItem> materialIssues = dateIssues.stream()
-                .filter(issue -> ObjUtil.equal(issue.getIssueType(), "MATERIAL"))
-                .map(issue -> {
-                    MesProWorkOrderDO workOrder = context.workOrderMap.get(issue.getWorkOrderId());
-                    MesMdItemDO material = context.itemMap.get(issue.getMaterialId());
+        List<MesProScheduleCalendarDayDetailRespVO.MaterialShortageItem> materialIssues = dailyMaterialRows.stream()
+                .map(row -> {
+                    MesMdItemDO material = context.itemMap.get(row.materialId);
+                    MesProWorkOrderDO workOrder = row.singleWorkOrderId != null ? context.workOrderMap.get(row.singleWorkOrderId) : null;
                     return MesProScheduleCalendarDayDetailRespVO.MaterialShortageItem.builder()
-                            .issueId(issue.getId())
-                            .severity(issue.getSeverity())
-                            .workOrderId(issue.getWorkOrderId())
+                            .issueId(null)
+                            .severity(hasPositive(row.shortageQty) ? "WARNING" : "INFO")
+                            .workOrderId(row.singleWorkOrderId)
                             .workOrderCode(workOrder != null ? workOrder.getCode() : "")
-                            .materialId(issue.getMaterialId())
+                            .materialId(row.materialId)
                             .materialCode(material != null ? material.getCode() : "")
                             .materialName(material != null ? material.getName() : "")
-                            .requiredQty(issue.getRequiredQty())
-                            .availableQty(issue.getAvailableQty())
-                            .shortageQty(issue.getShortageQty())
-                            .message(issue.getMessage())
+                            .scheduledUsageQty(row.scheduledUsageQty)
+                            .remainingAvailableQty(row.remainingAvailableQty)
+                            .affectedWorkOrderCount(row.affectedWorkOrderCount)
+                            .requiredQty(row.scheduledUsageQty)
+                            .availableQty(row.remainingAvailableQty)
+                            .shortageQty(row.shortageQty)
+                            .message(buildMaterialSummaryMessage(row))
                             .build();
                 })
                 .toList();
@@ -263,10 +280,10 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         response.setNightShiftTaskCount((int) rows.stream().filter(row -> MesProScheduleCalendarRuleSupport.DATE_SHIFT_NIGHT.equals(row.shiftCode)).count());
         response.setWorkshops(workshops);
         response.setMaterialShortageSummary(MesProScheduleCalendarDayDetailRespVO.MaterialShortageSummary.builder()
-                .shortageCount(materialIssues.size())
+                .shortageCount((int) materialIssues.stream().filter(item -> hasPositive(item.getShortageQty())).count())
                 .totalShortageQty(materialIssues.stream()
                         .map(MesProScheduleCalendarDayDetailRespVO.MaterialShortageItem::getShortageQty)
-                        .filter(Objects::nonNull)
+                        .filter(this::hasPositive)
                         .reduce(BigDecimal.ZERO, BigDecimal::add))
                 .items(materialIssues)
                 .build());
@@ -285,24 +302,57 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 .map(holiday -> holiday.getDay().toLocalDate().toString())
                 .collect(Collectors.toCollection(LinkedHashSet::new));
 
-        List<MesProTaskDO> tasks = taskMapper.selectListByCalendarRange(startDateTime, endDateTime);
+        List<MesProTaskDO> tasksBeforeEnd = taskMapper.selectListByStartTimeRange(null, endDateTime);
         Long currentTaskCount = ObjUtil.defaultIfNull(taskMapper.selectCurrentScheduleCount(), 0L);
         MesProTaskDO latestUpdatedTask = taskMapper.selectLatestUpdatedTask();
-        if (tasks.isEmpty() && currentTaskCount <= 0) {
+        if (tasksBeforeEnd.isEmpty() && currentTaskCount <= 0) {
             throw exception(PRO_SCHEDULE_CALENDAR_CURRENT_SCHEDULE_REQUIRED);
         }
-        if (tasks.isEmpty()) {
+        if (tasksBeforeEnd.isEmpty()) {
             return new CalendarContext(rule, simulation, ruleMap, holidayDateSet, Collections.emptyList(),
                     Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(),
-                    Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(),
+                    Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(),
                     currentTaskCount.intValue(), latestUpdatedTask != null ? latestUpdatedTask.getUpdateTime() : null, true);
         }
-        Set<Long> workOrderIds = tasks.stream().map(MesProTaskDO::getWorkOrderId).filter(Objects::nonNull).collect(Collectors.toCollection(LinkedHashSet::new));
+        List<MesProTaskDO> visibleTasks = tasksBeforeEnd.stream()
+                .filter(task -> overlapsRange(task, startDateTime, endDateTime))
+                .toList();
+        Set<Long> workOrderIds = tasksBeforeEnd.stream().map(MesProTaskDO::getWorkOrderId).filter(Objects::nonNull).collect(Collectors.toCollection(LinkedHashSet::new));
         Map<Long, MesProWorkOrderDO> workOrderMap = workOrderService.getWorkOrderMap(
                 workOrderIds);
         validateIdsFound(workOrderIds, workOrderMap, PRO_WORK_ORDER_NOT_EXISTS);
 
-        Set<Long> workstationIds = tasks.stream().map(MesProTaskDO::getWorkstationId).filter(Objects::nonNull)
+        List<MesProWorkOrderBomDO> bomList = ObjUtil.defaultIfNull(
+                workOrderBomMapper.selectListByWorkOrderIds(workOrderMap.keySet()),
+                Collections.emptyList());
+        Map<Long, List<MesProWorkOrderBomDO>> bomByWorkOrderId = bomList.stream()
+                .collect(Collectors.groupingBy(MesProWorkOrderBomDO::getWorkOrderId, LinkedHashMap::new, Collectors.toList()));
+        Set<Long> materialIds = bomList.stream()
+                .map(MesProWorkOrderBomDO::getItemId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        Map<Long, BigDecimal> availableStockByItemId = ObjUtil.defaultIfNull(
+                        materialStockMapper.selectListByItemIds(materialIds),
+                        Collections.<MesWmMaterialStockDO>emptyList())
+                .stream()
+                .collect(Collectors.groupingBy(MesWmMaterialStockDO::getItemId,
+                        LinkedHashMap::new,
+                        Collectors.reducing(BigDecimal.ZERO, MesWmMaterialStockDO::getQuantity, BigDecimal::add)));
+        Map<String, List<DailyMaterialSummaryRow>> materialRowsByDate = buildMaterialRowsByDate(
+                startDate, endDate, tasksBeforeEnd, workOrderMap, bomByWorkOrderId, availableStockByItemId);
+
+        if (visibleTasks.isEmpty()) {
+            Map<Long, MesMdItemDO> itemMap = materialIds.isEmpty()
+                    ? Collections.emptyMap()
+                    : itemService.getItemMap(materialIds);
+            validateIdsFound(materialIds, itemMap, MD_ITEM_NOT_EXISTS);
+            return new CalendarContext(rule, simulation, ruleMap, holidayDateSet, Collections.emptyList(),
+                    Collections.emptyMap(), Collections.emptyMap(), workOrderMap,
+                    Collections.emptyMap(), Collections.emptyMap(), itemMap, materialRowsByDate,
+                    currentTaskCount.intValue(), latestUpdatedTask != null ? latestUpdatedTask.getUpdateTime() : null, currentTaskCount > 0);
+        }
+
+        Set<Long> workstationIds = visibleTasks.stream().map(MesProTaskDO::getWorkstationId).filter(Objects::nonNull)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
         Map<Long, MesMdWorkstationDO> workstationMap = workstationMapper.selectByIds(workstationIds).stream()
                 .collect(Collectors.toMap(MesMdWorkstationDO::getId, Function.identity()));
@@ -332,12 +382,18 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         Map<Long, MesMdWorkshopDO> workshopMap = workshopService.getWorkshopMap(workshopIds);
         validateIdsFound(workshopIds, workshopMap, MD_WORKSHOP_NOT_EXISTS);
 
-        Set<Long> processIds = tasks.stream().map(MesProTaskDO::getProcessId).filter(Objects::nonNull).collect(Collectors.toCollection(LinkedHashSet::new));
+        Set<Long> processIds = visibleTasks.stream().map(MesProTaskDO::getProcessId).filter(Objects::nonNull).collect(Collectors.toCollection(LinkedHashSet::new));
         Map<Long, MesProProcessDO> processMap = processService.getProcessMap(processIds);
         validateIdsFound(processIds, processMap, PRO_PROCESS_NOT_EXISTS);
 
+        Set<Long> routeIds = visibleTasks.stream().map(MesProTaskDO::getRouteId).filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        Map<Long, MesProRouteDO> routeMap = routeIds.isEmpty()
+                ? Collections.emptyMap()
+                : ObjUtil.defaultIfNull(TenantUtils.executeIgnore(() -> routeService.getRouteMapIgnoreDeleted(routeIds)), Collections.emptyMap());
+
         Map<Long, MesProTaskScheduleExtDO> extMap = taskScheduleExtMapper.selectListByTaskIds(
-                tasks.stream().map(MesProTaskDO::getId).toList()).stream()
+                visibleTasks.stream().map(MesProTaskDO::getId).toList()).stream()
                 .collect(Collectors.toMap(MesProTaskScheduleExtDO::getTaskId, item -> item));
 
         Set<Long> planIds = lineMap.values().stream().map(MesMdProductionLineDO::getCalendarPlanId).filter(Objects::nonNull).collect(Collectors.toSet());
@@ -348,33 +404,38 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                     .toList());
         }
 
-        List<MesProScheduleIssueDO> issues = scheduleIssueMapper.selectListByWorkOrderIds(workOrderMap.keySet());
+        List<MesProScheduleIssueDO> issues = ObjUtil.defaultIfNull(
+                scheduleIssueMapper.selectListByWorkOrderIds(workOrderMap.keySet()),
+                Collections.emptyList());
         Set<Long> itemIds = new LinkedHashSet<>();
-        tasks.stream().map(MesProTaskDO::getItemId).filter(Objects::nonNull).forEach(itemIds::add);
+        visibleTasks.stream().map(MesProTaskDO::getItemId).filter(Objects::nonNull).forEach(itemIds::add);
+        materialIds.forEach(itemIds::add);
         Set<Long> issueMaterialIds = issues.stream().map(MesProScheduleIssueDO::getMaterialId).filter(Objects::nonNull)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
         issueMaterialIds.forEach(itemIds::add);
         Map<Long, MesMdItemDO> itemMap = itemService.getItemMap(itemIds);
-        validateIdsFound(tasks.stream().map(MesProTaskDO::getItemId).filter(Objects::nonNull).collect(Collectors.toCollection(LinkedHashSet::new)),
+        validateIdsFound(visibleTasks.stream().map(MesProTaskDO::getItemId).filter(Objects::nonNull).collect(Collectors.toCollection(LinkedHashSet::new)),
                 itemMap, MD_ITEM_NOT_EXISTS);
+        validateIdsFound(materialIds, itemMap, MD_ITEM_NOT_EXISTS);
         validateIdsFound(issueMaterialIds, itemMap, MD_ITEM_NOT_EXISTS);
         Map<String, List<MesProScheduleIssueDO>> issuesByDate = new LinkedHashMap<>();
         for (MesProScheduleIssueDO issue : issues) {
-            String issueDate = resolveIssueDate(issue, workOrderMap, tasks);
+            String issueDate = resolveIssueDate(issue, workOrderMap, tasksBeforeEnd);
             if (issueDate == null) {
                 continue;
             }
             issuesByDate.computeIfAbsent(issueDate, key -> new ArrayList<>()).add(issue);
         }
 
-        List<TaskCalendarRow> taskRows = tasks.stream()
-                .map(task -> toTaskRow(task, workOrderMap, workstationMap, lineMap, workshopMap, processMap, itemMap, extMap, shiftsByPlanId))
+        List<TaskCalendarRow> taskRows = visibleTasks.stream()
+                .map(task -> toTaskRow(task, workOrderMap, workstationMap, lineMap, workshopMap, processMap,
+                        routeMap, itemMap, extMap, shiftsByPlanId))
                 .toList();
         validateCapacityPlanCoverage(startDateTime, endDateTime, taskRows);
         Map<String, List<TaskCalendarRow>> tasksByDate = buildTasksByDate(startDate, endDate, taskRows);
 
         return new CalendarContext(rule, simulation, ruleMap, holidayDateSet, taskRows, tasksByDate, issuesByDate,
-                workOrderMap, lineMap, workshopMap, itemMap, currentTaskCount.intValue(),
+                workOrderMap, lineMap, workshopMap, itemMap, materialRowsByDate, currentTaskCount.intValue(),
                 latestUpdatedTask != null ? latestUpdatedTask.getUpdateTime() : null, currentTaskCount > 0);
     }
 
@@ -384,6 +445,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                                       Map<Long, MesMdProductionLineDO> lineMap,
                                       Map<Long, MesMdWorkshopDO> workshopMap,
                                       Map<Long, MesProProcessDO> processMap,
+                                      Map<Long, MesProRouteDO> routeMap,
                                       Map<Long, MesMdItemDO> itemMap,
                                       Map<Long, MesProTaskScheduleExtDO> extMap,
                                       Map<Long, List<MesCalPlanShiftDO>> shiftsByPlanId) {
@@ -392,6 +454,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         MesMdProductionLineDO line = workstation != null ? lineMap.get(workstation.getProductionLineId()) : null;
         MesMdWorkshopDO workshop = workstation != null ? workshopMap.get(workstation.getWorkshopId()) : null;
         MesProProcessDO process = processMap.get(task.getProcessId());
+        MesProRouteDO route = routeMap.get(task.getRouteId());
         MesMdItemDO item = itemMap.get(task.getItemId());
         MesProTaskScheduleExtDO ext = extMap.get(task.getId());
         String shiftCode = resolveShiftCode(task, line, shiftsByPlanId);
@@ -401,6 +464,8 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 .taskCode(task.getCode())
                 .workOrderId(task.getWorkOrderId())
                 .workOrderCode(workOrder != null ? workOrder.getCode() : "")
+                .routeId(task.getRouteId())
+                .routeName(route != null ? route.getName() : "")
                 .workshopId(workshop != null ? workshop.getId() : null)
                 .workshopCode(workshop != null ? workshop.getCode() : "")
                 .workshopName(workshop != null ? workshop.getName() : "")
@@ -571,6 +636,107 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         return value == null ? "" : LocalDateTimeUtil.format(value, DatePattern.NORM_DATETIME_PATTERN);
     }
 
+    private boolean overlapsRange(MesProTaskDO task, LocalDateTime rangeStart, LocalDateTime rangeEnd) {
+        return task != null
+                && task.getStartTime() != null
+                && task.getEndTime() != null
+                && task.getStartTime().isBefore(rangeEnd)
+                && task.getEndTime().isAfter(rangeStart);
+    }
+
+    private Map<String, List<DailyMaterialSummaryRow>> buildMaterialRowsByDate(LocalDate rangeStart,
+                                                                               LocalDate rangeEnd,
+                                                                               List<MesProTaskDO> tasksBeforeEnd,
+                                                                               Map<Long, MesProWorkOrderDO> workOrderMap,
+                                                                               Map<Long, List<MesProWorkOrderBomDO>> bomByWorkOrderId,
+                                                                               Map<Long, BigDecimal> availableStockByItemId) {
+        if (CollUtil.isEmpty(tasksBeforeEnd) || CollUtil.isEmpty(bomByWorkOrderId)) {
+            return Collections.emptyMap();
+        }
+
+        Map<Long, LocalDate> firstStartDateByWorkOrder = new LinkedHashMap<>();
+        for (MesProTaskDO task : tasksBeforeEnd) {
+            if (task.getWorkOrderId() == null || task.getStartTime() == null) {
+                continue;
+            }
+            LocalDate taskDate = task.getStartTime().toLocalDate();
+            firstStartDateByWorkOrder.merge(task.getWorkOrderId(), taskDate,
+                    (oldDate, newDate) -> oldDate.isAfter(newDate) ? newDate : oldDate);
+        }
+        if (firstStartDateByWorkOrder.isEmpty()) {
+            return Collections.emptyMap();
+        }
+
+        Map<LocalDate, Map<Long, DailyMaterialAccumulator>> accumulatorsByDate = new TreeMap<>();
+        for (Map.Entry<Long, LocalDate> entry : firstStartDateByWorkOrder.entrySet()) {
+            List<MesProWorkOrderBomDO> bomList = bomByWorkOrderId.get(entry.getKey());
+            if (CollUtil.isEmpty(bomList)) {
+                continue;
+            }
+            Map<Long, DailyMaterialAccumulator> dayAccumulators = accumulatorsByDate.computeIfAbsent(entry.getValue(), key -> new LinkedHashMap<>());
+            for (MesProWorkOrderBomDO bom : bomList) {
+                if (bom.getItemId() == null || bom.getQuantity() == null) {
+                    continue;
+                }
+                DailyMaterialAccumulator accumulator = dayAccumulators.computeIfAbsent(bom.getItemId(),
+                        key -> new DailyMaterialAccumulator(bom.getItemId()));
+                accumulator.scheduledUsageQty = accumulator.scheduledUsageQty.add(bom.getQuantity());
+                accumulator.workOrderIds.add(entry.getKey());
+            }
+        }
+        if (accumulatorsByDate.isEmpty()) {
+            return Collections.emptyMap();
+        }
+
+        Map<Long, BigDecimal> consumedBeforeByMaterialId = new HashMap<>();
+        Map<String, List<DailyMaterialSummaryRow>> materialRowsByDate = new LinkedHashMap<>();
+        for (Map.Entry<LocalDate, Map<Long, DailyMaterialAccumulator>> dateEntry : accumulatorsByDate.entrySet()) {
+            LocalDate date = dateEntry.getKey();
+            for (DailyMaterialAccumulator accumulator : dateEntry.getValue().values()) {
+                BigDecimal totalStock = availableStockByItemId.getOrDefault(accumulator.materialId, BigDecimal.ZERO);
+                BigDecimal consumedBefore = consumedBeforeByMaterialId.getOrDefault(accumulator.materialId, BigDecimal.ZERO);
+                BigDecimal remainingAvailableQty = totalStock.subtract(consumedBefore);
+                if (remainingAvailableQty.compareTo(BigDecimal.ZERO) < 0) {
+                    remainingAvailableQty = BigDecimal.ZERO;
+                }
+                BigDecimal shortageQty = accumulator.scheduledUsageQty.subtract(remainingAvailableQty);
+                if (shortageQty.compareTo(BigDecimal.ZERO) < 0) {
+                    shortageQty = BigDecimal.ZERO;
+                }
+                if (!date.isBefore(rangeStart) && !date.isAfter(rangeEnd)) {
+                    DailyMaterialSummaryRow.DailyMaterialSummaryRowBuilder rowBuilder = DailyMaterialSummaryRow.builder()
+                            .date(date.toString())
+                            .materialId(accumulator.materialId)
+                            .scheduledUsageQty(accumulator.scheduledUsageQty)
+                            .remainingAvailableQty(remainingAvailableQty)
+                            .shortageQty(shortageQty)
+                            .affectedWorkOrderCount(accumulator.workOrderIds.size());
+                    if (accumulator.workOrderIds.size() == 1) {
+                        Long singleWorkOrderId = accumulator.workOrderIds.iterator().next();
+                        rowBuilder.singleWorkOrderId(singleWorkOrderId);
+                    }
+                    materialRowsByDate.computeIfAbsent(date.toString(), key -> new ArrayList<>()).add(rowBuilder.build());
+                }
+                consumedBeforeByMaterialId.merge(accumulator.materialId, accumulator.scheduledUsageQty, BigDecimal::add);
+            }
+        }
+        return materialRowsByDate;
+    }
+
+    private boolean hasPositive(BigDecimal value) {
+        return value != null && value.compareTo(BigDecimal.ZERO) > 0;
+    }
+
+    private String buildMaterialSummaryMessage(DailyMaterialSummaryRow row) {
+        if (row == null) {
+            return "";
+        }
+        if (hasPositive(row.shortageQty)) {
+            return "鐗╂枡搴撳瓨涓嶈冻";
+        }
+        return "鐗╂枡搴撳瓨鍏呰冻";
+    }
+
     private void validateCapacityPlanCoverage(LocalDateTime startDateTime, LocalDateTime endDateTime, List<TaskCalendarRow> taskRows) {
         if (taskRows.isEmpty()) {
             return;
@@ -644,6 +810,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         private final Map<Long, MesMdProductionLineDO> lineMap;
         private final Map<Long, MesMdWorkshopDO> workshopMap;
         private final Map<Long, MesMdItemDO> itemMap;
+        private final Map<String, List<DailyMaterialSummaryRow>> materialRowsByDate;
         private final Integer totalCurrentTaskCount;
         private final LocalDateTime latestUpdatedAt;
         private final Boolean hasCurrentSchedule;
@@ -659,6 +826,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                                 Map<Long, MesMdProductionLineDO> lineMap,
                                 Map<Long, MesMdWorkshopDO> workshopMap,
                                 Map<Long, MesMdItemDO> itemMap,
+                                Map<String, List<DailyMaterialSummaryRow>> materialRowsByDate,
                                 Integer totalCurrentTaskCount,
                                 LocalDateTime latestUpdatedAt,
                                 Boolean hasCurrentSchedule) {
@@ -673,9 +841,32 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
             this.lineMap = lineMap;
             this.workshopMap = workshopMap;
             this.itemMap = itemMap;
+            this.materialRowsByDate = materialRowsByDate;
             this.totalCurrentTaskCount = totalCurrentTaskCount;
             this.latestUpdatedAt = latestUpdatedAt;
             this.hasCurrentSchedule = hasCurrentSchedule;
+        }
+    }
+
+    @Getter
+    @Builder
+    private static class DailyMaterialSummaryRow {
+        private String date;
+        private Long materialId;
+        private Long singleWorkOrderId;
+        private BigDecimal scheduledUsageQty;
+        private BigDecimal remainingAvailableQty;
+        private BigDecimal shortageQty;
+        private Integer affectedWorkOrderCount;
+    }
+
+    private static class DailyMaterialAccumulator {
+        private final Long materialId;
+        private BigDecimal scheduledUsageQty = BigDecimal.ZERO;
+        private final Set<Long> workOrderIds = new LinkedHashSet<>();
+
+        private DailyMaterialAccumulator(Long materialId) {
+            this.materialId = materialId;
         }
     }
 
@@ -686,6 +877,8 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         private String taskCode;
         private Long workOrderId;
         private String workOrderCode;
+        private Long routeId;
+        private String routeName;
         private Long workshopId;
         private String workshopCode;
         private String workshopName;

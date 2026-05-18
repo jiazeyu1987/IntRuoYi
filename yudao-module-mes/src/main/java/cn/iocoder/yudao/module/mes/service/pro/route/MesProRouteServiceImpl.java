@@ -1,17 +1,26 @@
 package cn.iocoder.yudao.module.mes.service.pro.route;
 
 import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.util.StrUtil;
 import cn.hutool.core.util.BooleanUtil;
 import cn.hutool.core.util.ObjUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRoutePageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRouteRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRouteSaveReqVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductBomDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
+import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
 import jakarta.annotation.Resource;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
@@ -20,7 +29,13 @@ import org.springframework.validation.annotation.Validated;
 
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.*;
@@ -34,8 +49,17 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.*;
 @Validated
 public class MesProRouteServiceImpl implements MesProRouteService {
 
+    private static final String OWNER_PREFIX = "[owner]";
+    private static final String OWNER_SUFFIX = "[/owner]";
+
     @Resource
     private MesProRouteMapper routeMapper;
+    @Resource
+    private MesProRouteProductMapper routeProductMapper;
+    @Resource
+    private MesProRouteProcessMapper routeProcessMapper;
+    @Resource
+    private MesProProcessMapper processMapper;
 
     @Resource
     @Lazy
@@ -46,6 +70,9 @@ public class MesProRouteServiceImpl implements MesProRouteService {
     @Resource
     @Lazy
     private MesProRouteProductBomService routeProductBomService;
+    @Resource
+    @Lazy
+    private MesMdItemService itemService;
 
     @Override
     public Long createRoute(MesProRouteSaveReqVO createReqVO) {
@@ -53,6 +80,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
         validateRouteCodeUnique(null, createReqVO.getCode());
         // 2. 插入
         MesProRouteDO route = BeanUtils.toBean(createReqVO, MesProRouteDO.class);
+        route.setRemark(buildRouteRemark(createReqVO.getRemark(), createReqVO.getOwnerName()));
         route.setStatus(CommonStatusEnum.DISABLE.getStatus());
         routeMapper.insert(route);
         return route.getId();
@@ -67,6 +95,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
 
         // 2. 更新
         MesProRouteDO updateObj = BeanUtils.toBean(updateReqVO, MesProRouteDO.class);
+        updateObj.setRemark(buildRouteRemark(updateReqVO.getRemark(), updateReqVO.getOwnerName()));
         routeMapper.updateById(updateObj);
     }
 
@@ -141,8 +170,30 @@ public class MesProRouteServiceImpl implements MesProRouteService {
     }
 
     @Override
+    public MesProRouteRespVO getRouteRespVO(Long id) {
+        MesProRouteDO route = routeMapper.selectById(id);
+        if (route == null) {
+            route = routeMapper.selectByIdIgnoreDeleted(id);
+        }
+        if (route == null) {
+            return null;
+        }
+        MesProRouteRespVO respVO = BeanUtils.toBean(route, MesProRouteRespVO.class);
+        enrichRouteDisplayFields(List.of(respVO));
+        return respVO;
+    }
+
+    @Override
     public PageResult<MesProRouteDO> getRoutePage(MesProRoutePageReqVO pageReqVO) {
         return routeMapper.selectPage(pageReqVO);
+    }
+
+    @Override
+    public PageResult<MesProRouteRespVO> getRoutePageRespVO(MesProRoutePageReqVO pageReqVO) {
+        PageResult<MesProRouteDO> pageResult = routeMapper.selectPage(pageReqVO);
+        List<MesProRouteRespVO> list = BeanUtils.toBean(pageResult.getList(), MesProRouteRespVO.class);
+        enrichRouteDisplayFields(list);
+        return new PageResult<>(list, pageResult.getTotal());
     }
 
     @Override
@@ -164,6 +215,221 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             return Collections.emptyList();
         }
         return routeMapper.selectByIds(ids);
+    }
+
+    @Override
+    public List<MesProRouteDO> getRouteListIgnoreDeleted(Collection<Long> ids) {
+        if (CollUtil.isEmpty(ids)) {
+            return Collections.emptyList();
+        }
+        return routeMapper.selectListByIdsIgnoreDeleted(ids);
+    }
+
+    private void enrichRouteDisplayFields(List<MesProRouteRespVO> routes) {
+        if (CollUtil.isEmpty(routes)) {
+            return;
+        }
+
+        Map<Long, String> parsedOwnerByRouteId = new HashMap<>();
+        for (MesProRouteRespVO route : routes) {
+            RouteRemarkParts parts = splitRouteRemark(route.getRemark());
+            route.setRemark(parts.visibleRemark());
+            if (StrUtil.isNotBlank(parts.ownerName())) {
+                route.setOwnerName(parts.ownerName());
+                parsedOwnerByRouteId.put(route.getId(), parts.ownerName());
+            }
+        }
+
+        Set<Long> routeIds = routes.stream()
+                .map(MesProRouteRespVO::getId)
+                .filter(ObjUtil::isNotNull)
+                .collect(Collectors.toSet());
+        if (CollUtil.isEmpty(routeIds)) {
+            return;
+        }
+
+        Map<Long, String> ownerByRouteId = buildOwnerByRouteId(routeIds);
+        Map<Long, String> keyProcessByRouteId = buildKeyProcessByRouteId(routeIds);
+        Map<Long, String> lastProcessByRouteId = buildLastProcessByRouteId(routeIds);
+        Map<Long, String> productCodesByRouteId = buildProductCodesByRouteId(routeIds);
+        for (MesProRouteRespVO route : routes) {
+            route.setOwnerName(StrUtil.blankToDefault(route.getOwnerName(), ownerByRouteId.get(route.getId())));
+            route.setKeyProcessName(keyProcessByRouteId.get(route.getId()));
+            route.setLastProcessName(lastProcessByRouteId.get(route.getId()));
+            route.setProductCodes(productCodesByRouteId.get(route.getId()));
+        }
+    }
+
+    private Map<Long, String> buildOwnerByRouteId(Set<Long> routeIds) {
+        List<MesProRouteProductDO> routeProducts = routeProductMapper.selectListByRouteIds(routeIds);
+        Map<Long, String> ownerByRouteId = new HashMap<>();
+        routeProducts.stream()
+                .sorted(Comparator.comparing(MesProRouteProductDO::getId, Comparator.nullsLast(Long::compareTo)))
+                .forEach(routeProduct -> {
+                    String ownerName = extractOwnerName(routeProduct.getRemark());
+                    if (StrUtil.isNotBlank(ownerName)) {
+                        ownerByRouteId.putIfAbsent(routeProduct.getRouteId(), ownerName);
+                    }
+                });
+        return ownerByRouteId;
+    }
+
+    private Map<Long, String> buildLastProcessByRouteId(Set<Long> routeIds) {
+        List<MesProRouteProcessDO> routeProcesses = routeProcessMapper.selectListByRouteIds(routeIds);
+        if (CollUtil.isEmpty(routeProcesses)) {
+            return Collections.emptyMap();
+        }
+
+        Map<Long, MesProRouteProcessDO> lastRouteProcessByRouteId = new HashMap<>();
+        for (MesProRouteProcessDO routeProcess : routeProcesses) {
+            MesProRouteProcessDO current = lastRouteProcessByRouteId.get(routeProcess.getRouteId());
+            if (current == null
+                    || Comparator.comparing(MesProRouteProcessDO::getSort, Comparator.nullsLast(Integer::compareTo))
+                    .thenComparing(MesProRouteProcessDO::getId, Comparator.nullsLast(Long::compareTo))
+                    .compare(routeProcess, current) > 0) {
+                lastRouteProcessByRouteId.put(routeProcess.getRouteId(), routeProcess);
+            }
+        }
+
+        Set<Long> processIds = lastRouteProcessByRouteId.values().stream()
+                .map(MesProRouteProcessDO::getProcessId)
+                .filter(ObjUtil::isNotNull)
+                .collect(Collectors.toSet());
+        Map<Long, MesProProcessDO> processMap = processMapper.selectListByIds(processIds).stream()
+                .collect(Collectors.toMap(MesProProcessDO::getId, process -> process));
+
+        Map<Long, String> lastProcessNameByRouteId = new HashMap<>();
+        for (Map.Entry<Long, MesProRouteProcessDO> entry : lastRouteProcessByRouteId.entrySet()) {
+            MesProProcessDO process = processMap.get(entry.getValue().getProcessId());
+            if (process != null) {
+                lastProcessNameByRouteId.put(entry.getKey(), process.getName());
+            }
+        }
+        return lastProcessNameByRouteId;
+    }
+
+    private Map<Long, String> buildKeyProcessByRouteId(Set<Long> routeIds) {
+        List<MesProRouteProcessDO> routeProcesses = routeProcessMapper.selectListByRouteIds(routeIds);
+        if (CollUtil.isEmpty(routeProcesses)) {
+            return Collections.emptyMap();
+        }
+
+        Map<Long, MesProRouteProcessDO> keyProcessByRouteId = new HashMap<>();
+        for (MesProRouteProcessDO routeProcess : routeProcesses) {
+            if (!Boolean.TRUE.equals(routeProcess.getKeyFlag())) {
+                continue;
+            }
+            MesProRouteProcessDO current = keyProcessByRouteId.get(routeProcess.getRouteId());
+            if (current == null
+                    || Comparator.comparing(MesProRouteProcessDO::getSort, Comparator.nullsLast(Integer::compareTo))
+                    .thenComparing(MesProRouteProcessDO::getId, Comparator.nullsLast(Long::compareTo))
+                    .compare(routeProcess, current) < 0) {
+                keyProcessByRouteId.put(routeProcess.getRouteId(), routeProcess);
+            }
+        }
+
+        Set<Long> processIds = keyProcessByRouteId.values().stream()
+                .map(MesProRouteProcessDO::getProcessId)
+                .filter(ObjUtil::isNotNull)
+                .collect(Collectors.toSet());
+        Map<Long, MesProProcessDO> processMap = processIds.isEmpty()
+                ? Collections.emptyMap()
+                : processMapper.selectListByIds(processIds).stream()
+                .collect(Collectors.toMap(MesProProcessDO::getId, process -> process));
+
+        Map<Long, String> keyProcessNameByRouteId = new HashMap<>();
+        for (Map.Entry<Long, MesProRouteProcessDO> entry : keyProcessByRouteId.entrySet()) {
+            MesProProcessDO process = processMap.get(entry.getValue().getProcessId());
+            if (process != null) {
+                keyProcessNameByRouteId.put(entry.getKey(), process.getName());
+            }
+        }
+        return keyProcessNameByRouteId;
+    }
+
+    private Map<Long, String> buildProductCodesByRouteId(Set<Long> routeIds) {
+        List<MesProRouteProductDO> routeProducts = routeProductMapper.selectListByRouteIds(routeIds);
+        if (CollUtil.isEmpty(routeProducts)) {
+            return Collections.emptyMap();
+        }
+
+        Set<Long> itemIds = routeProducts.stream()
+                .map(MesProRouteProductDO::getItemId)
+                .filter(ObjUtil::isNotNull)
+                .collect(Collectors.toSet());
+        Map<Long, MesMdItemDO> itemMap = itemIds.isEmpty() ? Collections.emptyMap() : itemService.getItemMap(itemIds);
+
+        Map<Long, LinkedHashSet<String>> productCodesByRouteId = new HashMap<>();
+        routeProducts.stream()
+                .sorted(Comparator.comparing(MesProRouteProductDO::getId, Comparator.nullsLast(Long::compareTo)))
+                .forEach(routeProduct -> {
+                    MesMdItemDO item = itemMap.get(routeProduct.getItemId());
+                    if (item == null || StrUtil.isBlank(item.getCode())) {
+                        return;
+                    }
+                    productCodesByRouteId
+                            .computeIfAbsent(routeProduct.getRouteId(), key -> new LinkedHashSet<>())
+                            .add(item.getCode());
+                });
+
+        Map<Long, String> joined = new HashMap<>();
+        for (Map.Entry<Long, LinkedHashSet<String>> entry : productCodesByRouteId.entrySet()) {
+            joined.put(entry.getKey(), StrUtil.join("、", entry.getValue()));
+        }
+        return joined;
+    }
+
+    private String extractOwnerName(String remark) {
+        RouteRemarkParts parts = splitRouteRemark(remark);
+        if (StrUtil.isNotBlank(parts.ownerName())) {
+            return parts.ownerName();
+        }
+        String normalized = parts.visibleRemark();
+        if (StrUtil.isBlank(normalized)) {
+            return null;
+        }
+        int ownerIndex = normalized.lastIndexOf("owner ");
+        if (ownerIndex >= 0) {
+            String ownerName = StrUtil.trim(normalized.substring(ownerIndex + "owner ".length()));
+            return StrUtil.blankToDefault(ownerName, null);
+        }
+        int chineseOwnerIndex = normalized.lastIndexOf("负责人");
+        if (chineseOwnerIndex >= 0) {
+            String ownerName = StrUtil.trim(normalized.substring(chineseOwnerIndex + "负责人".length()));
+            return StrUtil.blankToDefault(ownerName, null);
+        }
+        return null;
+    }
+
+    private String buildRouteRemark(String visibleRemark, String ownerName) {
+        String normalizedRemark = StrUtil.trimToEmpty(visibleRemark);
+        String normalizedOwner = StrUtil.trimToEmpty(ownerName);
+        if (StrUtil.isBlank(normalizedOwner)) {
+            return normalizedRemark;
+        }
+        if (StrUtil.isBlank(normalizedRemark)) {
+            return OWNER_PREFIX + normalizedOwner + OWNER_SUFFIX;
+        }
+        return OWNER_PREFIX + normalizedOwner + OWNER_SUFFIX + "\n" + normalizedRemark;
+    }
+
+    private RouteRemarkParts splitRouteRemark(String remark) {
+        if (StrUtil.isBlank(remark)) {
+            return new RouteRemarkParts(null, null);
+        }
+        String normalized = StrUtil.trimToEmpty(remark);
+        int prefixIndex = normalized.indexOf(OWNER_PREFIX);
+        int suffixIndex = normalized.indexOf(OWNER_SUFFIX);
+        if (prefixIndex >= 0 && suffixIndex > prefixIndex) {
+            String ownerName = StrUtil.trim(normalized.substring(prefixIndex + OWNER_PREFIX.length(), suffixIndex));
+            String visibleRemark = StrUtil.trim(
+                    normalized.substring(0, prefixIndex) + normalized.substring(suffixIndex + OWNER_SUFFIX.length()));
+            return new RouteRemarkParts(StrUtil.blankToDefault(ownerName, null), StrUtil.blankToDefault(visibleRemark, null));
+        }
+        return new RouteRemarkParts(null, StrUtil.blankToDefault(normalized, null));
+    }
+
+    private record RouteRemarkParts(String ownerName, String visibleRemark) {
     }
 
 }

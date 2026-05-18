@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.mes.service.pro.route;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRoutePageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRouteRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRouteSaveReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import jakarta.validation.Valid;
@@ -48,9 +49,19 @@ public interface MesProRouteService {
     MesProRouteDO getRoute(Long id);
 
     /**
+     * 获得带展示聚合字段的工艺路线
+     */
+    MesProRouteRespVO getRouteRespVO(Long id);
+
+    /**
      * 获得工艺路线分页
      */
     PageResult<MesProRouteDO> getRoutePage(MesProRoutePageReqVO pageReqVO);
+
+    /**
+     * 获得带展示聚合字段的工艺路线分页
+     */
+    PageResult<MesProRouteRespVO> getRoutePageRespVO(MesProRoutePageReqVO pageReqVO);
 
     /**
      * 获得启用状态的工艺路线列表
@@ -81,6 +92,14 @@ public interface MesProRouteService {
     List<MesProRouteDO> getRouteList(Collection<Long> ids);
 
     /**
+     * 获得工艺路线列表（忽略逻辑删除）
+     *
+     * @param ids 编号数组
+     * @return 工艺路线列表
+     */
+    List<MesProRouteDO> getRouteListIgnoreDeleted(Collection<Long> ids);
+
+    /**
      * 获得工艺路线 Map
      *
      * @param ids 编号数组
@@ -88,6 +107,16 @@ public interface MesProRouteService {
      */
     default Map<Long, MesProRouteDO> getRouteMap(Collection<Long> ids) {
         return convertMap(getRouteList(ids), MesProRouteDO::getId);
+    }
+
+    /**
+     * 获得工艺路线 Map（忽略逻辑删除）
+     *
+     * @param ids 编号数组
+     * @return 工艺路线 Map
+     */
+    default Map<Long, MesProRouteDO> getRouteMapIgnoreDeleted(Collection<Long> ids) {
+        return convertMap(getRouteListIgnoreDeleted(ids), MesProRouteDO::getId);
     }
 
 }

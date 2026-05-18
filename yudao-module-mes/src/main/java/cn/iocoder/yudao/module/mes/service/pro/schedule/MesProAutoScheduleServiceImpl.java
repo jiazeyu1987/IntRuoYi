@@ -77,6 +77,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     private static final String ISSUE_TYPE_CAPACITY = "CAPACITY";
     private static final String ISSUE_TYPE_PROTECTED = "PROTECTED_TASK";
     private static final String ISSUE_SEVERITY_BLOCKING = "BLOCKING";
+    private static final String ISSUE_SEVERITY_WARNING = "WARNING";
     private static final String SCHEDULE_SOURCE_AUTO = "AUTO";
     private static final String SCHEDULE_SOURCE_MANUAL = "MANUAL";
     private static final String RISK_STATUS_NONE = "NONE";
@@ -547,7 +548,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                     if (!currentWorkOrderUsesItem) {
                         continue;
                     }
-                    computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_MATERIAL, workOrder.getId(), null, null, entry.getKey(),
+                    computation.issues.add(ScheduleIssueDraft.warning(ISSUE_TYPE_MATERIAL, workOrder.getId(), null, null, entry.getKey(),
                             "物料库存不足")
                             .withQty(entry.getValue(), available, shortage));
                 }
@@ -1375,6 +1376,20 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             draft.id = sequence--;
             draft.issueType = issueType;
             draft.severity = ISSUE_SEVERITY_BLOCKING;
+            draft.workOrderId = workOrderId;
+            draft.processId = processId;
+            draft.workstationId = workstationId;
+            draft.materialId = materialId;
+            draft.message = message;
+            return draft;
+        }
+
+        private static ScheduleIssueDraft warning(String issueType, Long workOrderId, Long processId,
+                                                  Long workstationId, Long materialId, String message) {
+            ScheduleIssueDraft draft = new ScheduleIssueDraft();
+            draft.id = sequence--;
+            draft.issueType = issueType;
+            draft.severity = ISSUE_SEVERITY_WARNING;
             draft.workOrderId = workOrderId;
             draft.processId = processId;
             draft.workstationId = workstationId;

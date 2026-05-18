@@ -28,6 +28,12 @@ public class MesProRouteRespVO {
     @ExcelProperty("工艺路线说明")
     private String description;
 
+    @Schema(description = "负责人", example = "张三")
+    private String ownerName;
+
+    @Schema(description = "关键工序", example = "绕簧")
+    private String keyProcessName;
+
     @Schema(description = "状态", requiredMode = Schema.RequiredMode.REQUIRED, example = "0")
     @ExcelProperty("状态")
     private Integer status;
@@ -35,6 +41,12 @@ public class MesProRouteRespVO {
     @Schema(description = "备注")
     @ExcelProperty("备注")
     private String remark;
+
+    @Schema(description = "末道工序", example = "末道工序A")
+    private String lastProcessName;
+
+    @Schema(description = "关联产品编号", example = "PRD-TAB-STD-001、PRD-TAB-PKG-002")
+    private String productCodes;
 
     @Schema(description = "创建时间", requiredMode = Schema.RequiredMode.REQUIRED)
     @ExcelProperty("创建时间")
