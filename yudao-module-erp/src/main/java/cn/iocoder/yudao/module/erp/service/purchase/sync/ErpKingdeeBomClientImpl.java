@@ -185,7 +185,7 @@ public class ErpKingdeeBomClientImpl implements ErpKingdeeBomClient {
 
     private String optionalText(JsonNode row, int index) {
         JsonNode value = row.get(index);
-        return value == null || value.isNull() ? "" : StrUtil.trim(value.asText());
+        return value == null || value.isNull() ? "" : ErpKingdeeTextNormalizer.normalize(value.asText());
     }
 
     private BigDecimal parsePositiveDecimal(String text, String fieldName) {
