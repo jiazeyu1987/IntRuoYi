@@ -122,16 +122,14 @@ public class MesProRouteController {
     @Parameter(name = "id", description = "编号", required = true, example = "1024")
     @PreAuthorize("@ss.hasPermission('mes:pro-route:query')")
     public CommonResult<MesProRouteRespVO> getRoute(@RequestParam("id") Long id) {
-        MesProRouteDO route = routeService.getRoute(id);
-        return success(BeanUtils.toBean(route, MesProRouteRespVO.class));
+        return success(routeService.getRouteRespVO(id));
     }
 
     @GetMapping("/page")
     @Operation(summary = "获得工艺路线分页")
     @PreAuthorize("@ss.hasPermission('mes:pro-route:query')")
     public CommonResult<PageResult<MesProRouteRespVO>> getRoutePage(@Valid MesProRoutePageReqVO pageReqVO) {
-        PageResult<MesProRouteDO> pageResult = routeService.getRoutePage(pageReqVO);
-        return success(BeanUtils.toBean(pageResult, MesProRouteRespVO.class));
+        return success(routeService.getRoutePageRespVO(pageReqVO));
     }
 
     @GetMapping("/simple-list")
@@ -149,8 +147,7 @@ public class MesProRouteController {
     public void exportRouteExcel(@Valid MesProRoutePageReqVO pageReqVO,
                                   HttpServletResponse response) throws IOException {
         pageReqVO.setPageSize(PageParam.PAGE_SIZE_NONE);
-        List<MesProRouteDO> list = routeService.getRoutePage(pageReqVO).getList();
-        List<MesProRouteRespVO> data = BeanUtils.toBean(list, MesProRouteRespVO.class);
+        List<MesProRouteRespVO> data = routeService.getRoutePageRespVO(pageReqVO).getList();
         ExcelUtils.write(response, "工艺路线.xls", "数据", MesProRouteRespVO.class, data);
     }
 

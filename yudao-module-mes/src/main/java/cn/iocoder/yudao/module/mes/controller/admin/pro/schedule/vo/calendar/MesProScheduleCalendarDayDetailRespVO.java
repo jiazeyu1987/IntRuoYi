@@ -57,6 +57,8 @@ public class MesProScheduleCalendarDayDetailRespVO {
         private String taskCode;
         private Long workOrderId;
         private String workOrderCode;
+        private Long routeId;
+        private String routeName;
         private String processName;
         private String itemCode;
         private String itemName;
@@ -87,6 +89,9 @@ public class MesProScheduleCalendarDayDetailRespVO {
         private Long materialId;
         private String materialCode;
         private String materialName;
+        private BigDecimal scheduledUsageQty;
+        private BigDecimal remainingAvailableQty;
+        private Integer affectedWorkOrderCount;
         private BigDecimal requiredQty;
         private BigDecimal availableQty;
         private BigDecimal shortageQty;

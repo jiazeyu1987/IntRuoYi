@@ -6,7 +6,10 @@ import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRoutePageReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -38,5 +41,19 @@ public interface MesProRouteMapper extends BaseMapperX<MesProRouteDO> {
     default List<MesProRouteDO> selectListByStatus(Integer status) {
         return selectList(MesProRouteDO::getStatus, status);
     }
+
+    @Select({
+            "<script>",
+            "SELECT id, code, name, description, status, remark, create_time, update_time, creator, updater, deleted, tenant_id ",
+            "FROM mes_pro_route ",
+            "WHERE id IN ",
+            "<foreach collection='ids' item='id' open='(' separator=',' close=')'>#{id}</foreach>",
+            "</script>"
+    })
+    List<MesProRouteDO> selectListByIdsIgnoreDeleted(@Param("ids") Collection<Long> ids);
+
+    @Select("SELECT id, code, name, description, status, remark, create_time, update_time, creator, updater, deleted, tenant_id " +
+            "FROM mes_pro_route WHERE id = #{id} LIMIT 1")
+    MesProRouteDO selectByIdIgnoreDeleted(@Param("id") Long id);
 
 }

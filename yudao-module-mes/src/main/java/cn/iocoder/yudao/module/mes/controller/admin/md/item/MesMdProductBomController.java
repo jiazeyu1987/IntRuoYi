@@ -5,6 +5,7 @@ import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.collection.MapUtils;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
+import cn.iocoder.yudao.module.mes.controller.admin.md.item.vo.bom.MesKingdeeProductBomSyncRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.md.item.vo.bom.MesMdProductBomPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.md.item.vo.bom.MesMdProductBomRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.md.item.vo.bom.MesMdProductBomSaveReqVO;
@@ -15,6 +16,8 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.unitmeasure.MesMdUnitMeasur
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemTypeService;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdProductBomService;
+import cn.iocoder.yudao.module.mes.service.md.item.sync.MesKingdeeProductBomSyncResult;
+import cn.iocoder.yudao.module.mes.service.md.item.sync.MesKingdeeProductBomSyncService;
 import cn.iocoder.yudao.module.mes.service.md.unitmeasure.MesMdUnitMeasureService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -46,6 +49,8 @@ public class MesMdProductBomController {
     private MesMdItemTypeService itemTypeService;
     @Resource
     private MesMdUnitMeasureService unitMeasureService;
+    @Resource
+    private MesKingdeeProductBomSyncService kingdeeProductBomSyncService;
 
     @PostMapping("/create")
     @Operation(summary = "创建产品BOM")
@@ -97,6 +102,15 @@ public class MesMdProductBomController {
             @RequestParam("itemId") Long itemId) {
         List<MesMdProductBomDO> list = productBomService.getProductBomListByItemId(itemId);
         return success(buildProductBomRespVOList(list));
+    }
+
+    @PostMapping("/{itemId}/sync-erp-bom")
+    @Operation(summary = "鍚屾鎸囧畾鐗╂枡/浜у搧鐨?ERP BOM")
+    @Parameter(name = "itemId", description = "鐗╂枡/浜у搧缂栧彿", required = true, example = "1")
+    @PreAuthorize("@ss.hasPermission('mes:md-item:update')")
+    public CommonResult<MesKingdeeProductBomSyncRespVO> syncErpBom(@PathVariable("itemId") Long itemId) {
+        MesKingdeeProductBomSyncResult result = kingdeeProductBomSyncService.syncErpBom(itemId);
+        return success(BeanUtils.toBean(result, MesKingdeeProductBomSyncRespVO.class));
     }
 
     // ==================== 拼接 VO ====================

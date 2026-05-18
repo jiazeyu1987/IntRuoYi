@@ -14,6 +14,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstatio
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProCapacityPlanDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleIssueDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProTaskScheduleExtDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProTaskScheduleExtDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
@@ -224,7 +225,7 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
-    void preview_shouldBlockShortageAndNotWriteTasks() {
+    void preview_shouldExposeShortageAsWarningAndKeepGeneratedTasks() {
         MesWmMaterialStockDO shortageStock = MesWmMaterialStockDO.builder()
                 .id(81L)
                 .itemId(200L)
@@ -233,19 +234,22 @@ class MesProAutoScheduleServiceImplTest {
                 .build();
         when(workOrderBomMapper.selectListByWorkOrderIds(any())).thenReturn(List.of(workOrderBom));
         when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(shortageStock));
-        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(Collections.emptyList());
-        when(productionLineService.getProductionLineMap(any())).thenReturn(Collections.emptyMap());
-        when(planService.getPlanMap(any())).thenReturn(Collections.emptyMap());
-        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(Collections.emptyList());
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
         when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
 
         MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(buildReq());
 
         assertTrue(preview.getPreviewOnly());
-        assertEquals(1, preview.getSummary().getBlockingIssueCount());
+        assertEquals(0, preview.getSummary().getBlockingIssueCount());
         assertEquals(1, preview.getSummary().getShortageCount());
+        assertEquals(1, preview.getSummary().getGeneratedTaskCount());
         assertEquals("MATERIAL", preview.getIssues().get(0).getIssueType());
-        assertEquals(1, preview.getTasks().size());
+        assertEquals("WARNING", preview.getIssues().get(0).getSeverity());
+        assertEquals(2, preview.getTasks().size());
         verify(taskMapper, never()).insert(any(MesProTaskDO.class));
         verify(taskScheduleExtMapper, never()).insert(any(MesProTaskScheduleExtDO.class));
         verify(workOrderMapper, never()).updateQuantityScheduled(anyLong(), any());
@@ -376,6 +380,52 @@ class MesProAutoScheduleServiceImplTest {
         verify(workOrderMapper).updateQuantityScheduled(eq(1L), quantityCaptor.capture());
         assertEquals(0, BigDecimal.ONE.compareTo(quantityCaptor.getValue()));
         verify(scheduleIssueMapper, never()).insertBatch(any());
+    }
+
+    @Test
+    void apply_shouldCreateTaskAndPersistShortageWarnings() {
+        List<MesProTaskDO> storedTasks = new ArrayList<>();
+        MesWmMaterialStockDO shortageStock = MesWmMaterialStockDO.builder()
+                .id(81L)
+                .itemId(200L)
+                .quantity(new BigDecimal("0.5"))
+                .frozen(Boolean.FALSE)
+                .build();
+        when(workOrderBomMapper.selectListByWorkOrderIds(any())).thenReturn(List.of(workOrderBom));
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(shortageStock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenAnswer(invocation -> new ArrayList<>(storedTasks));
+        when(autoCodeRecordService.generateAutoCode(anyString())).thenReturn("PT-001");
+        doAnswer(invocation -> {
+            MesProTaskDO task = invocation.getArgument(0);
+            task.setId(700L + storedTasks.size());
+            storedTasks.add(task);
+            return 1;
+        }).when(taskMapper).insert(any(MesProTaskDO.class));
+
+        MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(buildReq());
+        MesProAutoSchedulePreviewReqVO applyReq = buildReq();
+        writeRequiredStringField(applyReq, "calendarContextToken", readRequiredStringField(preview, "calendarContextToken"));
+
+        var response = autoScheduleService.apply(applyReq);
+
+        assertTrue(response.getApplied());
+        assertEquals(1, response.getCreatedTaskIds().size());
+        assertEquals(1, storedTasks.size());
+        assertEquals(0, response.getSummary().getBlockingIssueCount());
+        assertEquals(1, response.getSummary().getShortageCount());
+        verify(taskScheduleExtMapper, times(1)).insert(any(MesProTaskScheduleExtDO.class));
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<MesProScheduleIssueDO>> issueCaptor = (ArgumentCaptor<List<MesProScheduleIssueDO>>) (ArgumentCaptor<?>) ArgumentCaptor.forClass(List.class);
+        verify(scheduleIssueMapper).insertBatch(issueCaptor.capture());
+        assertEquals(1, issueCaptor.getValue().size());
+        assertEquals("MATERIAL", issueCaptor.getValue().get(0).getIssueType());
+        assertEquals("WARNING", issueCaptor.getValue().get(0).getSeverity());
+        assertEquals(0, new BigDecimal("0.5").compareTo(issueCaptor.getValue().get(0).getShortageQty()));
     }
 
     @Test
