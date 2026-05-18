@@ -307,6 +307,19 @@ public class MesProWorkOrderServiceImpl implements MesProWorkOrderService {
         return buildTemporaryFreezeStatus(enabled, refreshedWorkOrders, clearedTaskCount);
     }
 
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void updateWorkOrderTemporaryFrozen(Long id, Boolean temporaryFrozen) {
+        MesProWorkOrderDO workOrder = validateWorkOrderExists(id);
+        if (ObjUtil.equal(workOrder.getTemporaryFrozen(), temporaryFrozen)) {
+            return;
+        }
+        workOrderMapper.updateTemporaryFrozenByIds(List.of(id), temporaryFrozen);
+        if (Boolean.TRUE.equals(temporaryFrozen)) {
+            clearOpenScheduleForWorkOrders(List.of(id));
+        }
+    }
+
     private int enableTemporaryFreeze() {
         List<MesProWorkOrderDO> workOrders = workOrderMapper.selectList();
         Set<Long> whitelistProductIds = getEnabledRouteProductIds();
