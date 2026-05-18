@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDistri
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryPermissionRuleDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryTrainingRuleDO;
+import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccFileCategorySaveReqVO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccCategoryDirectoryBindingMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryDistributionRuleMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
@@ -101,6 +102,26 @@ class DccFileCategoryAdminServiceImplTest extends BaseDbUnitTest {
         assertEquals("INTAUTH:11", categories.get(0).getSource());
         assertEquals("QA", categories.get(0).getName());
         assertTrue(Boolean.TRUE.equals(categories.get(0).getActive()));
+        assertTrue(Boolean.TRUE.equals(categories.get(0).getDistributionRequired()));
+        assertTrue(Boolean.TRUE.equals(categories.get(0).getTrainingRequired()));
+    }
+
+    @Test
+    void createCategory_missingRequirementFlags_defaultsToTrue() {
+        DccFileCategorySaveReqVO reqVO = new DccFileCategorySaveReqVO();
+        reqVO.setCode("LOCAL-REQ");
+        reqVO.setName("Local Requirement");
+        reqVO.setActive(Boolean.TRUE);
+        reqVO.setSort(1);
+        reqVO.setSource("LOCAL");
+        reqVO.setRemark("seed");
+        reqVO.setDescription("seed");
+
+        Long categoryId = categoryAdminService.createCategory(reqVO);
+
+        DccFileCategoryDO category = categoryMapper.selectById(categoryId);
+        assertTrue(Boolean.TRUE.equals(category.getDistributionRequired()));
+        assertTrue(Boolean.TRUE.equals(category.getTrainingRequired()));
     }
 
     @Test
