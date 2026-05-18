@@ -964,6 +964,7 @@ public class MesProBatchRecordReportLayoutCalibrator {
             int[] floors = resolveDenseTailColumnFloors(rows, columnCount);
             applyColumnFloors(resolvedColumnWidths, floors);
         }
+        stretchColumnWidthsToBudget(resolvedColumnWidths, renderWidth);
         return toIntegerList(resolvedColumnWidths);
     }
 
@@ -1359,6 +1360,33 @@ public class MesProBatchRecordReportLayoutCalibrator {
         }
     }
 
+    private void stretchColumnWidthsToBudget(int[] columnWidths, int targetWidth) {
+        int totalWidth = 0;
+        for (int columnWidth : columnWidths) {
+            totalWidth += columnWidth;
+        }
+        if (totalWidth <= 0 || totalWidth >= targetWidth) {
+            return;
+        }
+        int extraWidth = targetWidth - totalWidth;
+        double[] fractions = new double[columnWidths.length];
+        int distributed = 0;
+        for (int index = 0; index < columnWidths.length; index++) {
+            double exactShare = extraWidth * (columnWidths[index] / (double) totalWidth);
+            int share = (int) Math.floor(exactShare);
+            columnWidths[index] += share;
+            fractions[index] = exactShare - share;
+            distributed += share;
+        }
+        int remaining = extraWidth - distributed;
+        while (remaining > 0) {
+            int receiver = findBestWidthReceiver(fractions);
+            columnWidths[receiver]++;
+            fractions[receiver] = 0;
+            remaining--;
+        }
+    }
+
     private int findBestWidthDonor(int[] columnWidths, int[] floors) {
         int bestIndex = -1;
         int bestSlack = 0;
@@ -1369,6 +1397,18 @@ public class MesProBatchRecordReportLayoutCalibrator {
             int slack = columnWidths[index] - floor;
             if (slack > bestSlack) {
                 bestSlack = slack;
+                bestIndex = index;
+            }
+        }
+        return bestIndex;
+    }
+
+    private int findBestWidthReceiver(double[] fractions) {
+        int bestIndex = 0;
+        double bestFraction = Double.NEGATIVE_INFINITY;
+        for (int index = 0; index < fractions.length; index++) {
+            if (fractions[index] > bestFraction) {
+                bestFraction = fractions[index];
                 bestIndex = index;
             }
         }

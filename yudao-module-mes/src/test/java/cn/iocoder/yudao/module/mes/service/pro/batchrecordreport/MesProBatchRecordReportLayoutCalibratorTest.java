@@ -536,6 +536,24 @@ class MesProBatchRecordReportLayoutCalibratorTest {
     }
 
     @Test
+    void calibrate_shouldStretchSharedProcessColumnsToTargetWidthEvenWhenOnlyDetailRowsStayNarrow() {
+        MesProBatchRecordParsedTable parsedTable = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(5)
+                .tableTitle("\u6e05\u6d01\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55")
+                .rowCount(2)
+                .columnCount(10)
+                .rows(List.of(
+                        row("2026-05-17", "/", "\u538b\u529b\u8868", "B-01", "120", "118", "2", "\u5f20\u4e09", "\u674e\u56db"),
+                        row("2026-05-18", "/", "\u538b\u529b\u8868", "B-02", "120", "118", "2", "\u738b\u4e94", "\u8d75\u516d")
+                ))
+                .build();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+
+        assertEquals(MesProBatchRecordReportShapeRules.resolveTargetRenderWidth(10), sum(calibrated.getColumnWidths()));
+    }
+
+    @Test
     void calibrate_shouldCompressTallRowsIntoSinglePageHeightBudget() {
         List<List<MesProBatchRecordParsedCell>> rows = new ArrayList<>();
         for (int index = 0; index < 30; index++) {

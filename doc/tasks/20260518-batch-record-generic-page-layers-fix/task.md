@@ -52,13 +52,17 @@ In progress. 这轮 4 层共享修复已经进入 live Route B 运行时，并�
   - 只要 `tableTitle` 已经被共享标题规则识别为 `PROCESS_RECORD`
   - 即使原始行里没有单独的标题行，仍然走工序页的满宽归一化
   - 同时把最终 `columnWidths` 的预算前移到单页压缩之前计算，避免被 `72px` 每列上限先压扁再也回不来
+- 最新一轮继续把这个共享预算补齐到真实目标宽度：
+  - 当共享工序页的列宽总和仍低于目标渲染宽度时
+  - 现在会按当前列宽占比把剩余预算继续分配回各列
+  - 这样 `清洁工序生产记录` 这类原始内容偏窄、但整体应按工序页满宽展示的页面，不会再停在 `720px`
 
 Latest live verification:
 
 - 新 fixed source `D:\ProjectPackage\Int\IntRuoyi\resource\批记录模板.doc` 已经在重启后的 `48082` runtime 上成功重生
 - `recognize-fixed?routeKey=B` 持续返回 `importedCount=15`, `updatedCount=15`
 - live Route B 第 1 张报表标题仍保持为 `装配及包装信息`
-- 新一轮 live 对比中，`1.png` 的纸面占比继续保持提升；`4.png` 的横向展开也比上一轮更开，重复明细与底部清场区的横向压缩有所缓解；`3.png` 仍是改进最明显的一张；`2.png / 4.png` 的首屏完整度继续改善
+- 新一轮 live 对比中，`1.png` 的纸面占比继续保持提升；`4.png` 的 live `show` 已从 `dataRectWidth = 720` 拉到 `1000`，纸面横向展开进一步改善；`3.png` 仍是改进最明显的一张；`2.png / 4.png` 的首屏完整度继续改善
 
 ## Review Notes
 
