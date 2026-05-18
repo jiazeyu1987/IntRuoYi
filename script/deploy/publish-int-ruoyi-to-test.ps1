@@ -13,6 +13,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+if (Get-Variable -Name PSNativeCommandUseErrorActionPreference -ErrorAction SilentlyContinue) {
+    $PSNativeCommandUseErrorActionPreference = $false
+}
 
 function Fail([string]$Message) {
     Write-Host "[FAIL] $Message" -ForegroundColor Red
@@ -23,9 +26,69 @@ function Info([string]$Message) {
     Write-Host "[INFO] $Message"
 }
 
+function Remove-SshNoise([string]$Text) {
+    if ([string]::IsNullOrWhiteSpace($Text)) {
+        return ''
+    }
+    return (($Text -split "`r?`n") | Where-Object {
+        $_ -and $_ -notlike 'close - IO is still pending on closed socket.*'
+    }) -join "`n"
+}
+
 function Require-Command([string]$Name) {
     if (-not (Get-Command $Name -ErrorAction SilentlyContinue)) {
         Fail "Missing command: $Name"
+    }
+}
+
+function Invoke-ProcessCapture {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$FilePath,
+        [string[]]$ArgumentList = @(),
+        [string]$WorkingDirectory = $null
+    )
+
+    $tempDir = Join-Path ([System.IO.Path]::GetTempPath()) ("publish-int-ruoyi-" + [System.Guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Force -Path $tempDir | Out-Null
+    $stdoutPath = Join-Path $tempDir 'stdout.log'
+    $stderrPath = Join-Path $tempDir 'stderr.log'
+    try {
+        $effectiveWorkingDirectory = if ($WorkingDirectory) { $WorkingDirectory } else { (Get-Location).Path }
+        $resolvedCommand = Get-Command $FilePath -ErrorAction SilentlyContinue
+        $effectiveFilePath = $FilePath
+        $effectiveArguments = @($ArgumentList)
+        if ($resolvedCommand) {
+            $resolvedSource = if ($resolvedCommand.Source) { $resolvedCommand.Source } else { $resolvedCommand.Path }
+            if ($resolvedSource) {
+                if ($resolvedSource.ToLower().EndsWith('.ps1')) {
+                    $effectiveFilePath = 'powershell.exe'
+                    $effectiveArguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $resolvedSource) + $ArgumentList
+                } elseif ($resolvedSource.ToLower().EndsWith('.cmd') -or $resolvedSource.ToLower().EndsWith('.bat')) {
+                    $effectiveFilePath = 'cmd.exe'
+                    $effectiveArguments = @('/c', $resolvedSource) + $ArgumentList
+                } else {
+                    $effectiveFilePath = $resolvedSource
+                }
+            }
+        }
+        $process = Start-Process -FilePath $effectiveFilePath `
+            -ArgumentList $effectiveArguments `
+            -WorkingDirectory $effectiveWorkingDirectory `
+            -RedirectStandardOutput $stdoutPath `
+            -RedirectStandardError $stderrPath `
+            -NoNewWindow `
+            -Wait `
+            -PassThru
+        $stdout = if (Test-Path $stdoutPath) { Get-Content -LiteralPath $stdoutPath -Raw -ErrorAction SilentlyContinue } else { '' }
+        $stderr = if (Test-Path $stderrPath) { Get-Content -LiteralPath $stderrPath -Raw -ErrorAction SilentlyContinue } else { '' }
+        return @{
+            ExitCode = $process.ExitCode
+            StdOut = $stdout
+            StdErr = $stderr
+        }
+    } finally {
+        Remove-Item -LiteralPath $tempDir -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
 
@@ -43,9 +106,15 @@ function Invoke-CheckedCommand {
         if ($WorkingDirectory) {
             Set-Location -LiteralPath $WorkingDirectory
         }
-        & $FilePath @ArgumentList
-        if ($LASTEXITCODE -ne 0) {
-            Fail "Command failed with exit code ${LASTEXITCODE}: $FilePath"
+        $result = Invoke-ProcessCapture -FilePath $FilePath -ArgumentList $ArgumentList -WorkingDirectory ((Get-Location).Path)
+        $stdOut = if ($null -ne $result.StdOut) { $result.StdOut } else { '' }
+        $stdErr = if ($null -ne $result.StdErr) { $result.StdErr } else { '' }
+        $cleanOutput = Remove-SshNoise (($stdOut + "`n" + $stdErr).Trim())
+        if ($cleanOutput) {
+            Write-Host $cleanOutput
+        }
+        if ($result.ExitCode -ne 0) {
+            Fail "Command failed with exit code $($result.ExitCode): $FilePath`n$cleanOutput"
         }
     } finally {
         if ($WorkingDirectory) {
@@ -99,9 +168,16 @@ function Invoke-SshCapture {
         [switch]$IgnoreExitCode
     )
 
-    $output = & ssh -o BatchMode=yes -o StrictHostKeyChecking=no "$ServerUser@$ServerHost" $Command 2>&1
-    $exitCode = $LASTEXITCODE
-    $text = ($output | Out-String).Trim()
+    $result = Invoke-ProcessCapture -FilePath 'ssh' -ArgumentList @(
+        '-o', 'BatchMode=yes',
+        '-o', 'StrictHostKeyChecking=no',
+        "$ServerUser@$ServerHost",
+        $Command
+    )
+    $exitCode = $result.ExitCode
+    $stdOut = if ($null -ne $result.StdOut) { $result.StdOut } else { '' }
+    $stdErr = if ($null -ne $result.StdErr) { $result.StdErr } else { '' }
+    $text = Remove-SshNoise (($stdOut + "`n" + $stdErr).Trim())
     if ($exitCode -ne 0 -and -not $IgnoreExitCode) {
         Fail "SSH command failed ($exitCode): $Command`n$text"
     }
@@ -388,12 +464,11 @@ if (-not $SkipDatabaseSync) {
         Fail "mysqldump failed: $stderr"
     }
 
-    $resetDbSql = @"
+    $resetDbSql = @'
 DROP DATABASE IF EXISTS `ruoyi-vue-pro`;
 CREATE DATABASE `ruoyi-vue-pro` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
-"@
+'@
     $postImportSql = @"
-USE `ruoyi-vue-pro`;
 UPDATE infra_file
 SET url = REPLACE(url, 'http://127.0.0.1:9000', 'http://$ServerHost:9000')
 WHERE config_id = 28;
@@ -442,14 +517,8 @@ Invoke-SshCommand "docker load -i '$remoteImageTar'"
 
 if (-not $SkipMinioSync) {
     Info 'Syncing MinIO bucket yudao from local host to the test server'
-    Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @(
-        'run',
-        '--rm',
-        '--entrypoint', '/bin/sh',
-        'minio/mc',
-        '-c',
-        "mc alias set src http://host.docker.internal:9000 $localMinioAccessKey $localMinioSecretKey && mc alias set dst http://$ServerHost:9000 $remoteMinioAccessKey $remoteMinioSecretKey && mc mb --ignore-existing dst/yudao && mc mirror --overwrite src/yudao dst/yudao"
-    )
+    $minioSyncCommand = "docker run --rm --add-host host.docker.internal:host-gateway --entrypoint /bin/sh minio/mc -c 'mc alias set src http://host.docker.internal:9000 $localMinioAccessKey $localMinioSecretKey && mc alias set dst http://${ServerHost}:9000 $remoteMinioAccessKey $remoteMinioSecretKey && mc mb --ignore-existing dst/yudao && mc mirror --overwrite src/yudao dst/yudao && mc anonymous set download dst/yudao'"
+    Invoke-CheckedShell -Command $minioSyncCommand
 }
 
 Info 'Starting MySQL and Redis on the test server'
@@ -462,7 +531,7 @@ if (-not $SkipDatabaseSync) {
     Info 'Replacing remote MySQL database with the current local dump'
     Invoke-SshCommand "cat '$remoteResetDbSql' | docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword"
     Invoke-SshCommand "cat '$remoteDbDump' | docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword"
-    Invoke-SshCommand "cat '$remotePostImportSql' | docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword"
+    Invoke-SshCommand "cat '$remotePostImportSql' | docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword -D ruoyi-vue-pro"
 }
 
 Info 'Starting backend and frontend on the test server'

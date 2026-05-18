@@ -104,13 +104,14 @@ Verification covered local package/build success, remote service startup, remote
 - Frontend returned HTTP `200` on the test server.
 - A synchronized file object URL returned HTTP `200`.
 - Remote MySQL verification showed `48` rows in `infra_file` and `48` rows already rewritten to `http://172.30.30.58:9000/...`.
+- A full rerun of `script/deploy/publish-int-ruoyi-to-test.ps1` completed successfully end to end after the final script fixes.
 
 ## Artifacts And Release Output
 
 - Remote backend image tag used in the successful release:
-  `intruoyi-backend:20260518_191735`
+  `intruoyi-backend:20260518_202708`
 - Remote frontend image tag used in the successful release:
-  `intruoyi-frontend:20260518_191735`
+  `intruoyi-frontend:20260518_202708`
 - Remote access URLs:
   frontend `http://172.30.30.58:8081`
   backend health `http://172.30.30.58:48081/actuator/health`

@@ -216,6 +216,13 @@ spring:
 
 yudao:
   ai:
+    tts:
+      enable: true
+      provider: windows
+      voice: ""
+      rate: 0
+      volume: 100
+      timeout-ms: 30000
     gemini: # 谷歌 Gemini
       enable: true
       api-key: AIzaSyAVoBxgoFvvte820vEQMma2LKBnC98bqMQ

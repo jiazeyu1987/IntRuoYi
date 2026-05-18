@@ -20,6 +20,17 @@ def test_publish_script_reads_runtime_credentials_instead_of_hardcoding() -> Non
     assert "rag_flow" not in text, (
         "publish script must not store MinIO access key values directly in the repository"
     )
+    assert "--add-host host.docker.internal:host-gateway" in text or "host.docker.internal:host-gateway" in text, (
+        "publish script should map host.docker.internal to the host gateway for MinIO sync containers"
+    )
+    assert "mc anonymous set download dst/yudao" in text, (
+        "publish script should set the destination bucket to downloadable public access"
+    )
+    assert "DROP DATABASE IF EXISTS `ruoyi-vue-pro`;" in text
+    assert "CREATE DATABASE `ruoyi-vue-pro` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;" in text
+    assert "docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword -D ruoyi-vue-pro" in text, (
+        "post-import SQL should target the intended database explicitly instead of relying on a generated USE statement"
+    )
 
 
 def test_publish_compose_uses_isolated_test_runtime_names_and_ports() -> None:
