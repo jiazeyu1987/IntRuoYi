@@ -262,7 +262,7 @@ public class MesProTaskController {
         Set<Long> routeIds = convertSet(list, MesProTaskDO::getRouteId);
         Map<Long, Map<Long, Boolean>> routeProcessCheckFlagMap = new HashMap<>();
         if (CollUtil.isNotEmpty(routeIds)) {
-            List<MesProRouteProcessDO> allRouteProcesses = routeProcessService.getRouteProcessListByRouteIds(routeIds);
+            List<MesProRouteProcessDO> allRouteProcesses = routeProcessService.getRouteProcessListByRouteIdsIgnoreDeleted(routeIds);
             for (MesProRouteProcessDO rp : allRouteProcesses) {
                 routeProcessCheckFlagMap
                         .computeIfAbsent(rp.getRouteId(), k -> new HashMap<>())
