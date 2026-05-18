@@ -62,6 +62,23 @@ public class ShowroomContentService {
                 Optional.ofNullable(company.currentRevisionId), company.currentRevisionId != null);
     }
 
+    public ShowroomCompanyRevision getCompanyRevision(Long revisionId) {
+        CompanyAggregate company = requireCompanyByRevision(revisionId);
+        ShowroomCompanyRevision revision = company.revisions.get(revisionId);
+        if (revision == null) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: company revision not found");
+        }
+        return revision;
+    }
+
+    public ShowroomCompanyRevision requireCurrentCompanyRevision() {
+        return companies.values().stream()
+                .filter(company -> company.currentRevisionId != null)
+                .findFirst()
+                .map(company -> company.revisions.get(company.currentRevisionId))
+                .orElseThrow(() -> new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: live company revision not found"));
+    }
+
     public ShowroomCompanyRevision publishCompanyRevision(Long revisionId, Long operatorId) {
         requireNonNull(operatorId, "SHOWROOM_ROLE_BINDING_MISSING: publish operator is required");
         CompanyAggregate company = requireCompanyByRevision(revisionId);
@@ -98,6 +115,31 @@ public class ShowroomContentService {
                 product.currentRevisionId != null);
     }
 
+    public ShowroomProductRevision getProductRevision(Long revisionId) {
+        ProductAggregate product = requireProductByRevision(revisionId);
+        ShowroomProductRevision revision = product.revisions.get(revisionId);
+        if (revision == null) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: product revision not found");
+        }
+        return revision;
+    }
+
+    public ShowroomProductRevision requireCurrentProductRevision(Long productId) {
+        ProductAggregate product = requireProduct(productId);
+        if (product.currentRevisionId == null) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: live product revision not found");
+        }
+        return product.revisions.get(product.currentRevisionId);
+    }
+
+    public List<ShowroomProductSnapshot> listProducts() {
+        return products.values().stream()
+                .map(product -> new ShowroomProductSnapshot(product.productId, product.productCode,
+                        Optional.ofNullable(product.currentRevisionId), product.incomplete,
+                        product.currentRevisionId != null))
+                .toList();
+    }
+
     public ShowroomProductRevision publishProductRevision(Long revisionId, Long operatorId) {
         requireNonNull(operatorId, "SHOWROOM_ROLE_BINDING_MISSING: publish operator is required");
         ProductAggregate product = requireProductByRevision(revisionId);
@@ -124,6 +166,15 @@ public class ShowroomContentService {
         return hall;
     }
 
+    public ShowroomHall updateHall(Long hallId, String name, String description) {
+        ShowroomHall hall = requireHall(hallId);
+        ShowroomHall updated = new ShowroomHall(hall.hallId(), hall.hallCode(),
+                requireText(name, "SHOWROOM_REQUIRED_FIELD_MISSING: hall name is required"), description,
+                hall.productMappings());
+        halls.put(hallId, updated);
+        return updated;
+    }
+
     public ShowroomHall replaceHallProductMappings(Long hallId, List<ShowroomHallProductMapping> mappings) {
         ShowroomHall hall = requireHall(hallId);
         requireNonNull(mappings, "SHOWROOM_REQUIRED_FIELD_MISSING: hall product mappings are required");
@@ -145,6 +196,10 @@ public class ShowroomContentService {
 
     public ShowroomHall getHall(Long hallId) {
         return requireHall(hallId);
+    }
+
+    public List<ShowroomHall> listHalls() {
+        return List.copyOf(halls.values());
     }
 
     public List<ShowroomVersionAudit> versionAudits(String targetType, Long targetId) {
