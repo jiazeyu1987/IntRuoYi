@@ -31,6 +31,9 @@ def test_publish_script_reads_runtime_credentials_instead_of_hardcoding() -> Non
     assert "docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword -D ruoyi-vue-pro" in text, (
         "post-import SQL should target the intended database explicitly instead of relying on a generated USE statement"
     )
+    assert "ChangeExtension($resolvedSource, '.cmd')" in text, (
+        "publish script should prefer a sibling .cmd launcher when a PowerShell tool shim also exposes one"
+    )
 
 
 def test_publish_compose_uses_isolated_test_runtime_names_and_ports() -> None:
