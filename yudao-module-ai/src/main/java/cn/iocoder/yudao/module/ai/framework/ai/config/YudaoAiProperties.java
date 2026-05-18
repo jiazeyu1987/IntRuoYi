@@ -21,6 +21,7 @@ public class YudaoAiProperties {
     private Suno suno;
     private Grok grok;
     private WebSearch webSearch;
+    private Tts tts = new Tts();
 
     @Data
     public static class CodexCli {
@@ -144,6 +145,18 @@ public class YudaoAiProperties {
 
         private boolean enable;
         private String apiKey;
+
+    }
+
+    @Data
+    public static class Tts {
+
+        private boolean enable = true;
+        private String provider = "windows";
+        private String voice = "";
+        private Integer rate = 0;
+        private Integer volume = 100;
+        private Long timeoutMs = 30000L;
 
     }
 
