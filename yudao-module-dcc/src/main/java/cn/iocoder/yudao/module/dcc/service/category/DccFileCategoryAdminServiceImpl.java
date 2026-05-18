@@ -74,6 +74,7 @@ public class DccFileCategoryAdminServiceImpl implements DccFileCategoryAdminServ
     @Transactional(rollbackFor = Exception.class)
     public Long createCategory(DccFileCategorySaveReqVO reqVO) {
         DccFileCategoryDO category = BeanUtils.toBean(reqVO, DccFileCategoryDO.class);
+        applyRequirementDefaults(category);
         categoryMapper.insert(category);
         return category.getId();
     }
@@ -250,10 +251,19 @@ public class DccFileCategoryAdminServiceImpl implements DccFileCategoryAdminServ
                 .source(buildIntAuthSource(intAuthCategory.id()))
                 .remark("Imported from IntAuth")
                 .description(null)
-                .distributionRequired(Boolean.FALSE)
-                .trainingRequired(Boolean.FALSE)
+                .distributionRequired(Boolean.TRUE)
+                .trainingRequired(Boolean.TRUE)
                 .build();
         categoryMapper.insert(category);
+    }
+
+    private void applyRequirementDefaults(DccFileCategoryDO category) {
+        if (category.getDistributionRequired() == null) {
+            category.setDistributionRequired(Boolean.TRUE);
+        }
+        if (category.getTrainingRequired() == null) {
+            category.setTrainingRequired(Boolean.TRUE);
+        }
     }
 
     private Long parseIntAuthSourceId(String source) {
