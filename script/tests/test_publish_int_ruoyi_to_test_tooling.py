@@ -125,4 +125,29 @@ def test_unified_ops_bat_routes_to_test_and_prod_wrappers() -> None:
     assert 'if /i "%~1"=="cancel"' in text
     assert "1. Test publish" in text
     assert "2. Production publish" in text
-    assert "3. Cancel" in text
+    assert "3. Test restart" in text
+    assert "4. Production restart" in text
+    assert "5. Cancel" in text
+
+
+def test_restart_remote_script_waits_for_live_runtime() -> None:
+    script_path = Path(__file__).resolve().parents[1] / "deploy" / "restart-int-ruoyi-remote.ps1"
+    text = script_path.read_text(encoding="utf-8")
+
+    assert "[string]$ServerHost" in text
+    assert "[string]$RemoteAppDir" in text
+    assert "docker compose restart backend frontend" in text
+    assert "http://${ServerHost}:$BackendPort/actuator/health" in text
+    assert "http://${ServerHost}:$FrontendPort/" in text
+
+
+def test_restart_bat_wrappers_target_test_and_production() -> None:
+    deploy_root = Path(__file__).resolve().parents[1] / "deploy"
+    test_text = (deploy_root / "restart-int-ruoyi-to-test.bat").read_text(encoding="utf-8")
+    prod_text = (deploy_root / "restart-int-ruoyi-to-prod.bat").read_text(encoding="utf-8")
+
+    assert 'set "PS1=%SCRIPT_DIR%restart-int-ruoyi-remote.ps1"' in test_text
+    assert 'set "SERVER_HOST=172.30.30.58"' in test_text
+    assert 'set "PS1=%SCRIPT_DIR%restart-int-ruoyi-remote.ps1"' in prod_text
+    assert 'set "SERVER_HOST=172.30.30.57"' in prod_text
+    assert 'if /i "%~1"=="cancel"' in prod_text
