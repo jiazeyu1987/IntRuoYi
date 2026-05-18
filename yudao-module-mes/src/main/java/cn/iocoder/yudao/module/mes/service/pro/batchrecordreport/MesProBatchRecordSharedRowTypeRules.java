@@ -295,6 +295,9 @@ final class MesProBatchRecordSharedRowTypeRules {
 
     private static boolean looksLikeParagraphText(String text) {
         String normalized = normalizeStructureToken(text);
+        if (looksLikeChecklistChoiceText(normalized)) {
+            return false;
+        }
         return normalized.length() >= 18 || normalized.contains("\n") || normalized.contains("。")
                 || normalized.contains("，") || normalized.contains("；");
     }
@@ -334,5 +337,17 @@ final class MesProBatchRecordSharedRowTypeRules {
 
     private static String textOf(MesProBatchRecordParsedCell cell) {
         return cell == null || cell.getText() == null ? "" : cell.getText().trim();
+    }
+
+    private static boolean looksLikeChecklistChoiceText(String text) {
+        if (text == null || text.isBlank()) {
+            return false;
+        }
+        String normalized = normalizeStructureToken(text);
+        if (normalized.contains("□")) {
+            return true;
+        }
+        return (normalized.contains("是") && normalized.contains("否"))
+                || (normalized.contains("符合要求") && normalized.contains("不符合要求"));
     }
 }

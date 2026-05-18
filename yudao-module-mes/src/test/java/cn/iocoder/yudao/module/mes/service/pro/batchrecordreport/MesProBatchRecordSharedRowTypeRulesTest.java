@@ -44,6 +44,16 @@ class MesProBatchRecordSharedRowTypeRulesTest {
     }
 
     @Test
+    void classifyRow_returnsLongDescriptionForChecklistNarrativeRows() {
+        assertEquals(MesProBatchRecordSharedRowTypeRules.RowType.LONG_DESCRIPTION, classify(List.of(
+                row("精洗工序生产记录"),
+                row("1、工作场所无上批遗留的产品、文件或与本批产品生产无关的物料、工具；"
+                                + "2、墙面、地面、天花板、灯具等环境清洁应符合要求。",
+                        "□符合要求\n□不符合要求", "", "")
+        ), 1));
+    }
+
+    @Test
     void classifyRow_returnsTableHeaderForColumnLabelAndValueHeaderRows() {
         assertEquals(MesProBatchRecordSharedRowTypeRules.RowType.TABLE_HEADER, classify(List.of(
                 row("通用工序生产记录"),
