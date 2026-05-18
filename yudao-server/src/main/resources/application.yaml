@@ -223,6 +223,22 @@ yudao:
       rate: 0
       volume: 100
       timeout-ms: 30000
+      dashscope:
+        model: cosyvoice-v3-plus
+        voice: longyang
+        speech-rate: 1.0
+        volume: 50
+        timeout-ms: 30000
+      aliyun-nls:
+        url: ""
+        region: cn-shanghai
+        appkey: ${ALIYUN_NLS_APPKEY:}
+        access-token: ${ALIYUN_NLS_ACCESS_TOKEN:}
+        voice: xiaoyun
+        format: wav
+        sample-rate: 16000
+        volume: 50
+        timeout-ms: 30000
     gemini: # 谷歌 Gemini
       enable: true
       api-key: AIzaSyAVoBxgoFvvte820vEQMma2LKBnC98bqMQ

@@ -12,4 +12,10 @@ public class AiTtsGenerateReqVO {
     @NotBlank(message = "待合成文本不能为空")
     private String text;
 
+    @Schema(description = "TTS 提供方", example = "windows")
+    private String provider;
+
+    @Schema(description = "指定音色", example = "longyang")
+    private String voice;
+
 }
