@@ -186,7 +186,7 @@ public class ErpKingdeeMaterialClientImpl implements ErpKingdeeMaterialClient {
         if (value == null || value.isNull()) {
             return "";
         }
-        return StrUtil.trim(value.asText());
+        return ErpKingdeeTextNormalizer.normalize(value.asText());
     }
 
 }

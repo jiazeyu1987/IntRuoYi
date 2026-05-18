@@ -1,11 +1,13 @@
 package cn.iocoder.yudao.module.erp.service.purchase.sync;
 
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestTemplate;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import static org.hamcrest.Matchers.containsString;
@@ -102,6 +104,45 @@ class ErpKingdeeMaterialClientImplTest {
         server.verify();
     }
 
+    @Test
+    void fetchMaterials_normalizesUtf8MojibakeChineseText() {
+        RestTemplate restTemplate = new RestTemplate();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
+        ErpKingdeeMaterialClientImpl client = new ErpKingdeeMaterialClientImpl(restTemplate);
+        ErpKingdeeProperties properties = buildProperties("https://k3.example.com", 500);
+
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.AuthService.ValidateUser.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andRespond(withSuccess("{\"LoginResultType\":1}", MediaType.APPLICATION_JSON)
+                        .header(HttpHeaders.SET_COOKIE, "kdservice-sessionid=abc; Path=/"));
+
+        String responseBody = JsonUtils.toJsonString(List.of(List.of(
+                "A002.11.001.000012",
+                toUtf8Mojibake("合格证（内贸INT）"),
+                toUtf8Mojibake("三类产品（包含 介入手术器械不带配件）（90*65mm）规格型号、数量根据订单变量 黑色 70克书写纸"),
+                "CHLB05_SYS",
+                "Finished Goods",
+                "PCS",
+                "A",
+                "C"
+        )));
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andRespond(withSuccess(responseBody, MediaType.APPLICATION_JSON));
+
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
+
+        List<ErpKingdeeMaterial> materials = client.fetchMaterials(properties);
+
+        assertEquals(1, materials.size());
+        assertEquals("合格证（内贸INT）", materials.get(0).getMaterialName());
+        assertEquals("三类产品（包含 介入手术器械不带配件）（90*65mm）规格型号、数量根据订单变量 黑色 70克书写纸",
+                materials.get(0).getSpecification());
+        server.verify();
+    }
+
     private static ErpKingdeeProperties buildProperties(String baseUrl, int queryLimit) {
         ErpKingdeeProperties properties = new ErpKingdeeProperties();
         properties.setBaseUrl(baseUrl);
@@ -111,6 +152,10 @@ class ErpKingdeeMaterialClientImplTest {
         properties.setLcid(2052);
         properties.getProduct().setQueryLimit(queryLimit);
         return properties;
+    }
+
+    private static String toUtf8Mojibake(String text) {
+        return new String(text.getBytes(StandardCharsets.UTF_8), StandardCharsets.ISO_8859_1);
     }
 
 }
