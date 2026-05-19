@@ -1,0 +1,254 @@
+package cn.iocoder.yudao.module.dcc.service.position;
+
+import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.position.DccApprovalPositionDO;
+import cn.iocoder.yudao.module.dcc.dal.mysql.position.DccApprovalPositionMapper;
+import cn.iocoder.yudao.module.dcc.service.category.DccIntAuthProperties;
+import cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO;
+import cn.iocoder.yudao.module.system.service.user.AdminUserService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Component;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.APPROVAL_POSITION_NOT_EXISTS;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.APPROVAL_POSITION_UPLOADER_CONTEXT_REQUIRED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.APPROVAL_POSITION_UPLOADER_MAPPING_INVALID;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.INTAUTH_ORG_SOURCE_INVALID;
+
+@Component
+@RequiredArgsConstructor
+public class DccApprovalPositionRuntimeResolver {
+
+    private final DccApprovalPositionMapper positionMapper;
+    private final DccIntAuthProperties properties;
+    private final AdminUserService adminUserService;
+
+    public boolean isUploaderDerivedPosition(Long positionId) {
+        DccApprovalPositionDO position = positionMapper.selectById(positionId);
+        return DccUploaderDerivedPositionSupport.isUploaderDerivedPosition(position);
+    }
+
+    public List<Long> resolveUserIds(Long positionId, Long submitterUserId, boolean allowDeferredContext) {
+        DccApprovalPositionDO position = positionMapper.selectById(positionId);
+        if (position == null) {
+            throw exception(APPROVAL_POSITION_NOT_EXISTS);
+        }
+        if (!DccUploaderDerivedPositionSupport.isUploaderDerivedPosition(position)) {
+            return List.of();
+        }
+        if (submitterUserId == null) {
+            if (allowDeferredContext) {
+                return List.of();
+            }
+            throw exception(APPROVAL_POSITION_UPLOADER_CONTEXT_REQUIRED, position.getName());
+        }
+        if (DccUploaderDerivedPositionSupport.isDirectManagerPositionName(position.getName())) {
+            return resolveDirectManagerUserIds(position.getName(), submitterUserId);
+        }
+        if (DccUploaderDerivedPositionSupport.isAuthorizedRepresentativePositionName(position.getName())) {
+            throw exception(APPROVAL_POSITION_UPLOADER_MAPPING_INVALID,
+                    position.getName() + ":authorized_representative_source_missing");
+        }
+        if (DccUploaderDerivedPositionSupport.isDepartmentScopedPositionName(position.getName())) {
+            return resolveDepartmentScopedUserIds(position.getName(), submitterUserId);
+        }
+        return List.of();
+    }
+
+    private List<Long> resolveDirectManagerUserIds(String positionName, Long submitterUserId) {
+        AdminUserDO localSubmitter = requireLocalEnabledUserById(submitterUserId, positionName,
+                "local_submitter_missing");
+        IntAuthUser submitter = requireIntAuthUserByUsername(localSubmitter.getUsername(), positionName,
+                "intauth_submitter_missing");
+        String managerUserId = StrUtil.trimToNull(submitter.managerUserId());
+        if (managerUserId == null) {
+            throw exception(APPROVAL_POSITION_UPLOADER_MAPPING_INVALID, positionName + ":direct_manager_missing");
+        }
+        IntAuthUser manager = requireIntAuthUserByUserId(managerUserId, positionName, "intauth_manager_missing");
+        AdminUserDO localManager = requireLocalEnabledUserByUsername(manager.username(), positionName,
+                "local_manager_missing");
+        return List.of(localManager.getId());
+    }
+
+    private List<Long> resolveDepartmentScopedUserIds(String positionName, Long submitterUserId) {
+        AdminUserDO localSubmitter = requireLocalEnabledUserById(submitterUserId, positionName,
+                "local_submitter_missing");
+        IntAuthUser submitter = requireIntAuthUserByUsername(localSubmitter.getUsername(), positionName,
+                "intauth_submitter_missing");
+        Long departmentId = submitter.departmentId();
+        if (departmentId == null || departmentId <= 0) {
+            throw exception(APPROVAL_POSITION_UPLOADER_MAPPING_INVALID, positionName + ":department_missing");
+        }
+        List<String> managerEmployeeUserIds = loadDepartmentManagerEmployeeUserIds(positionName, departmentId);
+        if (managerEmployeeUserIds.isEmpty()) {
+            throw exception(APPROVAL_POSITION_UPLOADER_MAPPING_INVALID,
+                    positionName + ":department_manager_missing");
+        }
+        Set<Long> resolvedUserIds = new LinkedHashSet<>();
+        for (String employeeUserId : managerEmployeeUserIds) {
+            IntAuthUser manager = requireIntAuthUserByEmployeeUserId(employeeUserId, positionName,
+                    "intauth_department_manager_missing");
+            AdminUserDO localManager = requireLocalEnabledUserByUsername(manager.username(), positionName,
+                    "local_department_manager_missing");
+            resolvedUserIds.add(localManager.getId());
+        }
+        return new ArrayList<>(resolvedUserIds);
+    }
+
+    private AdminUserDO requireLocalEnabledUserById(Long userId, String positionName, String reason) {
+        AdminUserDO user = adminUserService.getUser(userId);
+        if (user == null || StrUtil.isBlank(user.getUsername())
+                || !Objects.equals(user.getStatus(), CommonStatusEnum.ENABLE.getStatus())) {
+            throw exception(APPROVAL_POSITION_UPLOADER_MAPPING_INVALID, positionName + ":" + reason);
+        }
+        return user;
+    }
+
+    private AdminUserDO requireLocalEnabledUserByUsername(String username, String positionName, String reason) {
+        if (StrUtil.isBlank(username)) {
+            throw exception(APPROVAL_POSITION_UPLOADER_MAPPING_INVALID, positionName + ":" + reason);
+        }
+        AdminUserDO user = adminUserService.getUserByUsername(username.trim());
+        if (user == null || !Objects.equals(user.getStatus(), CommonStatusEnum.ENABLE.getStatus())) {
+            throw exception(APPROVAL_POSITION_UPLOADER_MAPPING_INVALID, positionName + ":" + reason);
+        }
+        return user;
+    }
+
+    private IntAuthUser requireIntAuthUserByUsername(String username, String positionName, String reason) {
+        if (StrUtil.isBlank(username)) {
+            throw exception(APPROVAL_POSITION_UPLOADER_MAPPING_INVALID, positionName + ":" + reason);
+        }
+        try (Connection connection = openIntAuthConnection();
+             PreparedStatement statement = connection.prepareStatement("""
+                     SELECT user_id, username, status, manager_user_id, employee_user_id, department_id
+                     FROM users
+                     WHERE username = ?
+                     """)) {
+            statement.setString(1, username.trim());
+            try (ResultSet resultSet = statement.executeQuery()) {
+                if (!resultSet.next()) {
+                    throw exception(APPROVAL_POSITION_UPLOADER_MAPPING_INVALID, positionName + ":" + reason);
+                }
+                return toActiveIntAuthUser(positionName, reason, resultSet);
+            }
+        } catch (SQLException ex) {
+            throw exception(INTAUTH_ORG_SOURCE_INVALID, ex.getMessage());
+        }
+    }
+
+    private IntAuthUser requireIntAuthUserByUserId(String userId, String positionName, String reason) {
+        try (Connection connection = openIntAuthConnection();
+             PreparedStatement statement = connection.prepareStatement("""
+                     SELECT user_id, username, status, manager_user_id, employee_user_id, department_id
+                     FROM users
+                     WHERE user_id = ?
+                     """)) {
+            statement.setString(1, userId);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                if (!resultSet.next()) {
+                    throw exception(APPROVAL_POSITION_UPLOADER_MAPPING_INVALID, positionName + ":" + reason);
+                }
+                return toActiveIntAuthUser(positionName, reason, resultSet);
+            }
+        } catch (SQLException ex) {
+            throw exception(INTAUTH_ORG_SOURCE_INVALID, ex.getMessage());
+        }
+    }
+
+    private IntAuthUser requireIntAuthUserByEmployeeUserId(String employeeUserId, String positionName, String reason) {
+        try (Connection connection = openIntAuthConnection();
+             PreparedStatement statement = connection.prepareStatement("""
+                     SELECT user_id, username, status, manager_user_id, employee_user_id, department_id
+                     FROM users
+                     WHERE employee_user_id = ?
+                     """)) {
+            statement.setString(1, employeeUserId);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                if (!resultSet.next()) {
+                    throw exception(APPROVAL_POSITION_UPLOADER_MAPPING_INVALID, positionName + ":" + reason);
+                }
+                return toActiveIntAuthUser(positionName, reason, resultSet);
+            }
+        } catch (SQLException ex) {
+            throw exception(INTAUTH_ORG_SOURCE_INVALID, ex.getMessage());
+        }
+    }
+
+    private List<String> loadDepartmentManagerEmployeeUserIds(String positionName, Long departmentId) {
+        try (Connection connection = openIntAuthConnection();
+             PreparedStatement statement = connection.prepareStatement("""
+                     SELECT employee_user_id
+                     FROM org_employees
+                     WHERE department_id = ?
+                       AND is_department_manager = 1
+                     ORDER BY sort_order ASC, employee_id ASC
+                     """)) {
+            statement.setLong(1, departmentId);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                List<String> employeeUserIds = new ArrayList<>();
+                while (resultSet.next()) {
+                    String employeeUserId = StrUtil.trimToNull(resultSet.getString("employee_user_id"));
+                    if (employeeUserId != null) {
+                        employeeUserIds.add(employeeUserId);
+                    }
+                }
+                return employeeUserIds;
+            }
+        } catch (SQLException ex) {
+            throw exception(INTAUTH_ORG_SOURCE_INVALID, positionName + ":" + ex.getMessage());
+        }
+    }
+
+    private IntAuthUser toActiveIntAuthUser(String positionName, String reason, ResultSet resultSet) throws SQLException {
+        String username = StrUtil.trimToNull(resultSet.getString("username"));
+        String status = StrUtil.trimToEmpty(resultSet.getString("status"));
+        if (username == null || !"active".equalsIgnoreCase(status)) {
+            throw exception(APPROVAL_POSITION_UPLOADER_MAPPING_INVALID, positionName + ":" + reason);
+        }
+        Long departmentId = null;
+        long rawDepartmentId = resultSet.getLong("department_id");
+        if (!resultSet.wasNull()) {
+            departmentId = rawDepartmentId;
+        }
+        return new IntAuthUser(
+                StrUtil.trimToEmpty(resultSet.getString("user_id")),
+                username,
+                status,
+                StrUtil.trimToNull(resultSet.getString("manager_user_id")),
+                StrUtil.trimToNull(resultSet.getString("employee_user_id")),
+                departmentId
+        );
+    }
+
+    private Connection openIntAuthConnection() throws SQLException {
+        String dbPath = StrUtil.trimToNull(properties.getDbPath());
+        if (dbPath == null) {
+            throw exception(INTAUTH_ORG_SOURCE_INVALID, "yudao.dcc.int-auth.db-path");
+        }
+        Path path = Path.of(dbPath);
+        if (!Files.isRegularFile(path)) {
+            throw exception(INTAUTH_ORG_SOURCE_INVALID, dbPath);
+        }
+        return DriverManager.getConnection("jdbc:sqlite:" + path);
+    }
+
+    private record IntAuthUser(String userId, String username, String status,
+                               String managerUserId, String employeeUserId, Long departmentId) {
+    }
+
+}

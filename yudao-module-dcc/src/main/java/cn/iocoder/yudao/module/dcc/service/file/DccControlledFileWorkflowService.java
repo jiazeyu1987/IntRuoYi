@@ -13,7 +13,7 @@ import java.util.List;
 
 public interface DccControlledFileWorkflowService {
 
-    List<DccControlledFileRoutePreviewRespVO> previewRoute(Long categoryId);
+    List<DccControlledFileRoutePreviewRespVO> previewRoute(Long userId, Long categoryId);
 
     Long submitControlledFile(Long userId, DccControlledFileSubmitReqVO reqVO);
 

@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.dcc.service.position;
 
+import cn.iocoder.yudao.module.dcc.controller.admin.position.vo.DccPositionAssignmentSaveReqVO;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.position.DccApprovalPositionDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.position.DccPositionAssignmentDO;
@@ -14,6 +15,7 @@ import java.util.List;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.framework.test.core.util.RandomUtils.randomLongId;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.APPROVAL_POSITION_UPLOADER_DERIVED_ASSIGNMENT_NOT_ALLOWED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.INTAUTH_POSITION_SYNC_AMBIGUOUS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.INTAUTH_POSITION_SYNC_CONFIG_MISSING;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -168,6 +170,44 @@ class DccApprovalPositionAdminServiceImplTest extends BaseDbUnitTest {
                         .exception(INTAUTH_POSITION_SYNC_CONFIG_MISSING, "yudao.dcc.int-auth.internal-service-token"));
 
         assertServiceException(positionAdminService::importPositionsFromIntAuth, INTAUTH_POSITION_SYNC_CONFIG_MISSING);
+    }
+
+    @Test
+    void replaceAssignments_uploaderDerivedPositionWithManualUsers_failFast() {
+        DccApprovalPositionDO directManager = createPosition("INTAUTH-1", "编制人直接主管", "INTAUTH:1", true);
+
+        assertServiceException(() -> positionAdminService.replaceAssignments(directManager.getId(), List.of(
+                DccPositionAssignmentSaveReqVOBuilder.user(99L)
+        )), APPROVAL_POSITION_UPLOADER_DERIVED_ASSIGNMENT_NOT_ALLOWED);
+    }
+
+    @Test
+    void replaceAssignments_uploaderDerivedPositionWithEmptyPayload_clearsLegacyRows() {
+        DccApprovalPositionDO departmentOwner = createPosition("LOCAL-ROLE-APPROVER-DEPT", "部门负责人", "LOCAL", true);
+        assignmentMapper.insert(DccPositionAssignmentDO.builder()
+                .id(randomLongId())
+                .positionId(departmentOwner.getId())
+                .assignmentType("USER")
+                .userId(99L)
+                .active(Boolean.TRUE)
+                .changeReason("legacy")
+                .build());
+
+        List<DccPositionAssignmentDO> saved = positionAdminService.replaceAssignments(departmentOwner.getId(), List.of());
+
+        assertEquals(List.of(), saved);
+        assertEquals(0, assignmentMapper.selectList(DccPositionAssignmentDO::getPositionId, departmentOwner.getId()).size());
+    }
+
+    private static final class DccPositionAssignmentSaveReqVOBuilder {
+        private static DccPositionAssignmentSaveReqVO user(Long userId) {
+            DccPositionAssignmentSaveReqVO reqVO = new DccPositionAssignmentSaveReqVO();
+            reqVO.setAssignmentType("USER");
+            reqVO.setUserId(userId);
+            reqVO.setActive(Boolean.TRUE);
+            reqVO.setChangeReason("seed");
+            return reqVO;
+        }
     }
 
     private DccApprovalPositionDO createPosition(String code, String name, String source, boolean active) {

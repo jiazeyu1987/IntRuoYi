@@ -42,6 +42,7 @@ import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStageCodeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum;
 import cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryAccessPermissionService;
+import cn.iocoder.yudao.module.dcc.service.position.DccApprovalPositionRuntimeResolver;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
@@ -57,6 +58,7 @@ import java.util.List;
 import java.util.Map;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.APPROVAL_POSITION_UPLOADER_MAPPING_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_FILE_NUMBER_CONFLICT;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ROUTE_NOT_CONFIGURED;
@@ -117,6 +119,8 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
     private DccDirectoryAccessPermissionService directoryAccessPermissionService;
     @Mock
     private DccSignatureVerificationService signatureVerificationService;
+    @Mock
+    private DccApprovalPositionRuntimeResolver positionRuntimeResolver;
 
     @InjectMocks
     private DccControlledFileWorkflowServiceImpl workflowService;
@@ -362,7 +366,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         when(routeNodeMapper.selectListByRouteId(30L)).thenReturn(List.of(
                 routeNode(1, DccControlledFileStageCodeEnum.DOC_CONTROL_REVIEW.getCode(), "Doc Control Review", "USER", 200L)));
 
-        List<DccControlledFileRoutePreviewRespVO> respVOS = workflowService.previewRoute(10L);
+        List<DccControlledFileRoutePreviewRespVO> respVOS = workflowService.previewRoute(99L, 10L);
 
         assertEquals(1, respVOS.size());
         assertEquals(1, respVOS.get(0).getStageNo());
@@ -380,7 +384,41 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
                 routeNode(1, DccControlledFileStageCodeEnum.DOC_CONTROL_REVIEW.getCode(), "Doc Control Review", "POSITION", 50L)));
         when(positionAssignmentMapper.selectActiveListByPositionId(50L)).thenReturn(List.of());
 
-        assertServiceException(() -> workflowService.previewRoute(10L), ROUTE_PREVIEW_APPROVER_NOT_FOUND);
+        assertServiceException(() -> workflowService.previewRoute(99L, 10L), ROUTE_PREVIEW_APPROVER_NOT_FOUND);
+    }
+
+    @Test
+    void previewRoute_uploaderDerivedPosition_usesSubmitterContextResolver() {
+        when(categoryMapper.selectById(10L)).thenReturn(DccFileCategoryDO.builder()
+                .id(10L).active(Boolean.TRUE).source("LOCAL").build());
+        when(routeMapper.selectLatestActiveByCategoryId(10L)).thenReturn(
+                DccCategoryApprovalRouteDO.builder().id(30L).categoryId(10L).versionNo(2).active(Boolean.TRUE).build());
+        when(routeNodeMapper.selectListByRouteId(30L)).thenReturn(List.of(
+                routeNode(1, DccControlledFileStageCodeEnum.DOC_CONTROL_REVIEW.getCode(), "Doc Control Review", "POSITION", 50L)));
+        when(positionRuntimeResolver.isUploaderDerivedPosition(50L)).thenReturn(Boolean.TRUE);
+        when(positionRuntimeResolver.resolveUserIds(50L, 99L, false)).thenReturn(List.of(300L));
+
+        List<DccControlledFileRoutePreviewRespVO> respVOS = workflowService.previewRoute(99L, 10L);
+
+        assertEquals(1, respVOS.size());
+        assertEquals(List.of(300L), respVOS.get(0).getResolvedUserIds());
+    }
+
+    @Test
+    void previewRoute_authorizedRepresentativeWithSubmitterContext_failFast() {
+        when(categoryMapper.selectById(10L)).thenReturn(DccFileCategoryDO.builder()
+                .id(10L).active(Boolean.TRUE).source("LOCAL").build());
+        when(routeMapper.selectLatestActiveByCategoryId(10L)).thenReturn(
+                DccCategoryApprovalRouteDO.builder().id(30L).categoryId(10L).versionNo(2).active(Boolean.TRUE).build());
+        when(routeNodeMapper.selectListByRouteId(30L)).thenReturn(List.of(
+                routeNode(1, DccControlledFileStageCodeEnum.DOC_CONTROL_REVIEW.getCode(), "Doc Control Review", "POSITION", 900334L)));
+        when(positionRuntimeResolver.isUploaderDerivedPosition(900334L)).thenReturn(Boolean.TRUE);
+        when(positionRuntimeResolver.resolveUserIds(900334L, 99L, false))
+                .thenThrow(new cn.iocoder.yudao.framework.common.exception.ServiceException(
+                        APPROVAL_POSITION_UPLOADER_MAPPING_INVALID.getCode(),
+                        APPROVAL_POSITION_UPLOADER_MAPPING_INVALID.getMsg()));
+
+        assertServiceException(() -> workflowService.previewRoute(99L, 10L), APPROVAL_POSITION_UPLOADER_MAPPING_INVALID);
     }
 
     @Test
