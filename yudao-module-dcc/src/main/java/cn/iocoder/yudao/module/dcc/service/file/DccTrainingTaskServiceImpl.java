@@ -257,6 +257,7 @@ public class DccTrainingTaskServiceImpl implements DccTrainingTaskService {
         respVO.setProgressId(progress.getId());
         respVO.setControlledFileId(file.getId());
         respVO.setCategoryId(file.getCategoryId());
+        respVO.setFileName(file.getFileName());
         respVO.setTitle(file.getTitle());
         respVO.setFileNumber(file.getFileNumber());
         respVO.setVersionNo(file.getVersionNo());
@@ -279,6 +280,7 @@ public class DccTrainingTaskServiceImpl implements DccTrainingTaskService {
         respVO.setProgressId(progress.getId());
         respVO.setControlledFileId(file.getId());
         respVO.setCategoryId(file.getCategoryId());
+        respVO.setFileName(file.getFileName());
         respVO.setTitle(file.getTitle());
         respVO.setFileNumber(file.getFileNumber());
         respVO.setVersionNo(file.getVersionNo());
