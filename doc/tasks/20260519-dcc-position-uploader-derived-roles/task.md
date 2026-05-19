@@ -26,19 +26,20 @@
 ## Milestones
 
 - [x] M1: Create the task package and inspect current special-position behavior.
-- [ ] M2: Add RED tests proving the current backend still allows fixed-user assignments or static resolution for uploader-derived positions.
-- [ ] M3: Implement minimal runtime resolution and save validation for uploader-derived positions.
-- [ ] M4: Run focused backend verification and evidence validation.
-- [ ] M5: Execute closeout preview and prepare a task-only commit.
+- [x] M2: Add RED tests proving the current backend still allows fixed-user assignments or static resolution for uploader-derived positions.
+- [x] M3: Implement minimal runtime resolution and save validation for uploader-derived positions.
+- [x] M4: Run focused backend verification and evidence validation.
+- [x] M5: Execute closeout preview and prepare a task-only commit.
 
 ## Expected Verification
 
 - `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-dcc "-Dtest=DccApprovalPositionAdminServiceImplTest,DccControlledFileWorkflowServiceImplTest,DccApprovalRouteAdminServiceImplTest" "-Dsurefire.failIfNoSpecifiedTests=false" test`
 - `python C:\Users\BJB110\.codex\skills\backend-api-delivery\scripts\validate_backend_api.py --evidence D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\doc\tasks\20260519-dcc-position-uploader-derived-roles\backend-api-evidence.md`
+- `python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --workspace D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro --task-id 20260519-dcc-position-uploader-derived-roles --mode preview`
 
 ## Current Status
 
-Completed. The DCC uploader-derived position rule now resolves direct-manager and department-scoped approvers from the live IntAuth org source, rejects manual assignments for those roles, and preserves route preview semantics when no submitter context is available.
+Completed. The DCC uploader-derived position rule now resolves `编制人直接主管` and `部门负责人` from the live IntAuth org source, rejects manual assignments for those roles, preserves route preview semantics when no submitter context is available, and fail-fast blocks `部门授权代表` because the current data model still lacks a confirmed runtime source.
 
 ## Write Boundary
 
@@ -59,3 +60,5 @@ Completed. The DCC uploader-derived position rule now resolves direct-manager an
 ## Final Verification Result
 
 - PASS: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-dcc "-Dtest=DccApprovalPositionRuntimeResolverTest,DccApprovalPositionAdminServiceImplTest,DccControlledFileWorkflowServiceImplTest,DccApprovalRouteAdminServiceImplTest" "-Dsurefire.failIfNoSpecifiedTests=false" test`
+- PASS: `python C:\Users\BJB110\.codex\skills\backend-api-delivery\scripts\validate_backend_api.py --evidence D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\doc\tasks\20260519-dcc-position-uploader-derived-roles\backend-api-evidence.md`
+- PASS: `python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --workspace D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro --task-id 20260519-dcc-position-uploader-derived-roles --mode preview`
