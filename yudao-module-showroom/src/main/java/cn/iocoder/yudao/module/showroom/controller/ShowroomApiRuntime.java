@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.showroom.controller;
 
+import cn.iocoder.yudao.module.ai.framework.ai.config.YudaoAiProperties;
+import cn.iocoder.yudao.module.ai.service.tts.AiTtsAliyunNlsCredentialService;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCommentAnchorType;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyRevision;
@@ -25,6 +27,7 @@ import cn.iocoder.yudao.module.showroom.foundation.enums.ShowroomFieldTierEnum;
 import cn.iocoder.yudao.module.showroom.foundation.meta.ShowroomFieldCatalog;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationAudienceType;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationAudioDraftCommand;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomCompanyNarrationTranslationService;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationDraftCommand;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationKey;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationLanguage;
@@ -92,6 +95,7 @@ public class ShowroomApiRuntime {
             Map.entry("indication_content", "适应症"),
             Map.entry("core_selling_points", "核心卖点"),
             Map.entry("model_specification", "型号规格"),
+            Map.entry("cover_image", "封面"),
             Map.entry("registration_certificate", "注册证"),
             Map.entry("clinical_effect", "临床效果"),
             Map.entry("fim_status", "FIM状态")
@@ -100,8 +104,11 @@ public class ShowroomApiRuntime {
     private final ShowroomPersistentContentService contentService;
     private final ShowroomProductCommentService commentService;
     private final ShowroomNarrationOperations narrationService;
+    private final ShowroomCompanyNarrationTranslationService narrationTranslationService;
     private final ShowroomPreviewAssetVersionMapper previewAssetVersionMapper;
     private final FileMapper fileMapper;
+    private final AiTtsAliyunNlsCredentialService aliyunNlsCredentialService;
+    private final YudaoAiProperties yudaoAiProperties;
     private final ShowroomProductRevisionRelationMapper productRevisionRelationMapper;
     private final ShowroomChangeRequestMapper changeRequestMapper;
 
@@ -109,15 +116,21 @@ public class ShowroomApiRuntime {
     public ShowroomApiRuntime(ShowroomPersistentContentService contentService,
                               ShowroomProductCommentService commentService,
                               ShowroomPersistentNarrationService narrationService,
+                              ShowroomCompanyNarrationTranslationService narrationTranslationService,
                               ShowroomPreviewAssetVersionMapper previewAssetVersionMapper,
                               FileMapper fileMapper,
+                              AiTtsAliyunNlsCredentialService aliyunNlsCredentialService,
+                              YudaoAiProperties yudaoAiProperties,
                               ShowroomProductRevisionRelationMapper productRevisionRelationMapper,
                               ShowroomChangeRequestMapper changeRequestMapper) {
         this.contentService = contentService;
         this.commentService = commentService;
         this.narrationService = narrationService;
+        this.narrationTranslationService = narrationTranslationService;
         this.previewAssetVersionMapper = previewAssetVersionMapper;
         this.fileMapper = fileMapper;
+        this.aliyunNlsCredentialService = aliyunNlsCredentialService;
+        this.yudaoAiProperties = yudaoAiProperties;
         this.productRevisionRelationMapper = productRevisionRelationMapper;
         this.changeRequestMapper = changeRequestMapper;
     }
@@ -125,6 +138,16 @@ public class ShowroomApiRuntime {
     public ShowroomCompanyRevision saveCompanyDraft(ShowroomAdminController.CompanyDraftReqVO req) {
         return contentService.saveCompanyDraft(new ShowroomCompanyDraft(req.companyId(), req.companyType(),
                 req.displayName(), requireMap(req.fields(), "SHOWROOM_REQUIRED_FIELD_MISSING: company fields are required")));
+    }
+
+    public ShowroomAdminController.CompanyCurrentRespVO publishCompany(ShowroomAdminController.CompanyDraftReqVO req,
+                                                                       Long operatorUserId) {
+        ShowroomCompanyRevision draft = saveCompanyDraft(req);
+        ShowroomCompanyRevision published = contentService.publishCompanyRevision(draft.revisionId(), operatorUserId);
+        ShowroomCompanySnapshot snapshot = contentService.getCompany(published.companyId());
+        return new ShowroomAdminController.CompanyCurrentRespVO(published.companyId(), published.revisionId(),
+                published.revisionNo(), published.status(), published.fields(), snapshot.companyType(),
+                snapshot.displayName(), snapshot.live());
     }
 
     public ShowroomAdminController.CompanyCurrentRespVO getCompanyCurrent() {
@@ -139,10 +162,63 @@ public class ShowroomApiRuntime {
                 snapshot.displayName(), snapshot.live());
     }
 
+    public ShowroomAdminController.CompanyNarrationGenerateRespVO generateCompanyNarrationAudio(
+            ShowroomAdminController.CompanyNarrationGenerateReqVO req) {
+        ShowroomCompanySnapshot company = contentService.getCompany(requireId(req.companyId(),
+                "SHOWROOM_TARGET_NOT_FOUND: company id is required"));
+        Long sourceRevisionId = requireId(req.sourceRevisionId(),
+                "SHOWROOM_TARGET_NOT_FOUND: company source revision id is required");
+        ShowroomCompanyRevision sourceRevision = contentService.getCompanyRevision(sourceRevisionId);
+        if (!sourceRevision.companyId().equals(company.companyId())) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: company narration source revision mismatch");
+        }
+        String introTextZh = requireText(req.introTextZh(),
+                "SHOWROOM_SCRIPT_MISSING: company narration introduction text is required");
+        String introTextEn = narrationTranslationService.translateZhToEn(introTextZh);
+
+        ShowroomNarrationVersion zhDraft = narrationService.draftScript(new ShowroomNarrationDraftCommand(
+                ShowroomNarrationTargetType.COMPANY, company.companyId(), sourceRevisionId,
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.ZH, introTextZh, false));
+        ShowroomNarrationVersion enDraft = narrationService.draftScript(new ShowroomNarrationDraftCommand(
+                ShowroomNarrationTargetType.COMPANY, company.companyId(), sourceRevisionId,
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.EN, introTextEn, true));
+
+        ShowroomNarrationVersion generatedZh = narrationService.generateAudio(zhDraft.id());
+        ShowroomNarrationVersion generatedEn = narrationService.generateAudio(enDraft.id());
+
+        return new ShowroomAdminController.CompanyNarrationGenerateRespVO(company.companyId(), sourceRevisionId,
+                introTextZh, introTextEn, toCompanyNarrationVersionResp(generatedZh),
+                toCompanyNarrationVersionResp(generatedEn), nullToEmpty(generatedZh.voice()));
+    }
+
+    public ShowroomAdminController.CompanyNarrationPublishRespVO publishCompanyNarration(
+            ShowroomAdminController.CompanyNarrationPublishReqVO req) {
+        ShowroomNarrationVersion zhNarration = narrationService.version(requireId(req.zhNarrationVersionId(),
+                "SHOWROOM_TARGET_NOT_FOUND: zh narration version id is required"));
+        ShowroomNarrationVersion enNarration = narrationService.version(requireId(req.enNarrationVersionId(),
+                "SHOWROOM_TARGET_NOT_FOUND: en narration version id is required"));
+        validateCompanyNarrationPublishPair(zhNarration, enNarration);
+        ShowroomNarrationVersion publishedZh = narrationService.publishDirectly(zhNarration.id());
+        ShowroomNarrationVersion publishedEn = narrationService.publishDirectly(enNarration.id());
+        return new ShowroomAdminController.CompanyNarrationPublishRespVO(publishedZh.key().targetId(),
+                publishedZh.id(), publishedEn.id());
+    }
+
     public ShowroomProductRevision saveProductDraft(ShowroomAdminController.ProductDraftReqVO req) {
         return contentService.saveProductDraft(new ShowroomProductDraft(req.productId(), req.productCode(),
                 req.nameCn(), req.nameEn(), requireMap(req.fields(),
                 "SHOWROOM_REQUIRED_FIELD_MISSING: product fields are required")));
+    }
+
+    public ShowroomAdminController.ProductNarrationGenerateRespVO generateProductNarrationAudio(Long productId) {
+        ShowroomNarrationVersion latestZh = requireLatestNarrationForAudio(productId, ShowroomNarrationLanguage.ZH);
+        ShowroomNarrationVersion latestEn = requireLatestNarrationForAudio(productId, ShowroomNarrationLanguage.EN);
+
+        ShowroomNarrationVersion generatedZh = narrationService.generateAudio(latestZh.id());
+        ShowroomNarrationVersion generatedEn = narrationService.generateAudio(latestEn.id());
+
+        return new ShowroomAdminController.ProductNarrationGenerateRespVO(productId, generatedZh.id(),
+                generatedEn.id(), nullToEmpty(generatedZh.voice()));
     }
 
     public List<ShowroomAdminController.ProductPageRespVO> listProducts() {
@@ -253,10 +329,47 @@ public class ShowroomApiRuntime {
     }
 
     public ShowroomNarrationVersion submitNarration(ShowroomAdminController.NarrationSubmitReqVO req) {
-        narrationService.submit(req.narrationVersionId());
-        narrationService.supervisorApprove(req.narrationVersionId(), req.supervisorUserId());
-        narrationService.gaoxinApprove(req.narrationVersionId(), req.gaoxinUserId());
+        return narrationService.submit(req.narrationVersionId());
+    }
+
+    public ShowroomNarrationVersion supervisorApproveNarration(ShowroomAdminController.NarrationApprovalReqVO req) {
+        return narrationService.supervisorApprove(req.narrationVersionId(), req.reviewerUserId());
+    }
+
+    public ShowroomNarrationVersion gaoxinApproveNarration(ShowroomAdminController.NarrationApprovalReqVO req) {
+        return narrationService.gaoxinApprove(req.narrationVersionId(), req.reviewerUserId());
+    }
+
+    public ShowroomNarrationVersion publishNarration(ShowroomAdminController.NarrationPublishReqVO req) {
         return narrationService.publish(req.narrationVersionId());
+    }
+
+    public ShowroomAdminController.NarrationTtsDefaultsRespVO getNarrationTtsDefaults() {
+        AiTtsAliyunNlsCredentialService.VoiceStatus voiceStatus =
+                aliyunNlsCredentialService.getVoiceStatus(yudaoAiProperties.getTts());
+        AiTtsAliyunNlsCredentialService.AppKeyStatus appKeyStatus =
+                aliyunNlsCredentialService.getAppKeyStatus(yudaoAiProperties.getTts());
+        AiTtsAliyunNlsCredentialService.AccessTokenStatus tokenStatus =
+                aliyunNlsCredentialService.getAccessTokenStatus(yudaoAiProperties.getTts());
+        return new ShowroomAdminController.NarrationTtsDefaultsRespVO(voiceStatus.voice(),
+                voiceStatus.saved(), voiceStatus.configured(), voiceStatus.source(), appKeyStatus.saved(),
+                appKeyStatus.configured(), appKeyStatus.source(), appKeyStatus.maskedAppKey(),
+                tokenStatus.saved(), tokenStatus.configured(), tokenStatus.source(), tokenStatus.maskedAccessToken());
+    }
+
+    public boolean saveNarrationTtsDefaultVoice(String voice) {
+        aliyunNlsCredentialService.saveVoice(voice);
+        return true;
+    }
+
+    public boolean saveNarrationTtsDefaultToken(String accessToken) {
+        aliyunNlsCredentialService.saveAccessToken(accessToken);
+        return true;
+    }
+
+    public boolean saveNarrationTtsDefaultAppKey(String appKey) {
+        aliyunNlsCredentialService.saveAppKey(appKey);
+        return true;
     }
 
     public ShowroomDisplayController.HomePayload displayHome() {
@@ -371,6 +484,49 @@ public class ShowroomApiRuntime {
                             audioReady ? nullToEmpty(version.voice()) : "");
                 })
                 .orElse(null);
+    }
+
+    private ShowroomNarrationVersion requireLatestNarrationForAudio(Long productId,
+                                                                    ShowroomNarrationLanguage language) {
+        ShowroomNarrationKey key = new ShowroomNarrationKey(ShowroomNarrationTargetType.PRODUCT, productId,
+                ShowroomNarrationAudienceType.PUBLIC, language);
+        ShowroomNarrationVersion version = narrationService.latest(key)
+                .orElseThrow(() -> new IllegalStateException(
+                        "SHOWROOM_TARGET_NOT_FOUND: latest " + language.name() + " narration not found"));
+        if (!hasText(version.scriptText())) {
+            throw new IllegalStateException(
+                    "SHOWROOM_SCRIPT_MISSING: latest " + language.name() + " narration script is required");
+        }
+        return version;
+    }
+
+    private void validateCompanyNarrationPublishPair(ShowroomNarrationVersion zhNarration,
+                                                     ShowroomNarrationVersion enNarration) {
+        if (zhNarration.key().targetType() != ShowroomNarrationTargetType.COMPANY
+                || enNarration.key().targetType() != ShowroomNarrationTargetType.COMPANY) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: company narration versions are required");
+        }
+        if (!zhNarration.key().targetId().equals(enNarration.key().targetId())) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: company narration target mismatch");
+        }
+        if (zhNarration.key().audienceType() != ShowroomNarrationAudienceType.PUBLIC
+                || enNarration.key().audienceType() != ShowroomNarrationAudienceType.PUBLIC) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: company narration audience mismatch");
+        }
+        if (zhNarration.key().language() != ShowroomNarrationLanguage.ZH
+                || enNarration.key().language() != ShowroomNarrationLanguage.EN) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: company narration language mismatch");
+        }
+        if (zhNarration.audioFileId() == null || enNarration.audioFileId() == null) {
+            throw new IllegalStateException("SHOWROOM_AUDIO_GENERATION_FAILED: both company narration audios are required");
+        }
+    }
+
+    private ShowroomAdminController.CompanyNarrationVersionRespVO toCompanyNarrationVersionResp(
+            ShowroomNarrationVersion narration) {
+        return new ShowroomAdminController.CompanyNarrationVersionRespVO(narration.id(),
+                narration.key().language().name(), narration.scriptText(), narration.audioFileId(),
+                narration.audioDurationSeconds(), fileUrl(narration.audioFileId()), nullToEmpty(narration.voice()));
     }
 
     private List<ShowroomAdminController.NarrationAvailabilityRespVO> narrationAvailabilities(
@@ -589,11 +745,25 @@ public class ShowroomApiRuntime {
         return Map.copyOf(value);
     }
 
+    private static Long requireId(Long value, String message) {
+        if (value == null || value <= 0L) {
+            throw new IllegalStateException(message);
+        }
+        return value;
+    }
+
     private static <T> List<T> requireList(List<T> value, String message) {
         if (value == null || value.isEmpty()) {
             throw new IllegalStateException(message);
         }
         return List.copyOf(value);
+    }
+
+    private static String requireText(String value, String message) {
+        if (!hasText(value)) {
+            throw new IllegalStateException(message);
+        }
+        return value.trim();
     }
 
     private static String normalizeKeyword(String keyword) {

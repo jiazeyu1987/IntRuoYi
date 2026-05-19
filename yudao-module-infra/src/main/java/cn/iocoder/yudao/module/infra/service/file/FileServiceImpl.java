@@ -70,6 +70,18 @@ public class FileServiceImpl implements FileService {
     @Override
     @SneakyThrows
     public String createFile(byte[] content, String name, String directory, String type) {
+        FileDO file = createFileRecord(content, name, directory, type);
+        return file.getUrl();
+    }
+
+    @Override
+    @SneakyThrows
+    public Long createFileAndReturnId(byte[] content, String name, String directory, String type) {
+        return createFileRecord(content, name, directory, type).getId();
+    }
+
+    @SneakyThrows
+    private FileDO createFileRecord(byte[] content, String name, String directory, String type) {
         // 1.1 处理 type 为空的情况
         if (StrUtil.isEmpty(type)) {
             type = FileTypeUtils.getMineType(content, name);
@@ -94,10 +106,11 @@ public class FileServiceImpl implements FileService {
         String url = client.upload(content, path, type);
 
         // 3. 保存到数据库
-        fileMapper.insert(new FileDO().setConfigId(client.getId())
+        FileDO file = new FileDO().setConfigId(client.getId())
                 .setName(name).setPath(path).setUrl(url)
-                .setType(type).setSize((long) content.length));
-        return url;
+                .setType(type).setSize((long) content.length);
+        fileMapper.insert(file);
+        return file;
     }
 
     @VisibleForTesting

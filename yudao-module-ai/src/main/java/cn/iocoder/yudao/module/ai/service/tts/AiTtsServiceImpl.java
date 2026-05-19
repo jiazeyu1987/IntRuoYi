@@ -44,10 +44,11 @@ public class AiTtsServiceImpl implements AiTtsService {
                     yield dashscopeTtsSynthesizer.synthesize(text, tts, voice);
                 }
                 case "aliyun_nls" -> {
-                    validateAliyunNlsVoice(voice);
+                    String resolvedVoice = aliyunNlsCredentialService.resolveVoice(tts, voice);
                     contentType = resolveAliyunNlsMediaType(tts);
                     String accessToken = aliyunNlsCredentialService.resolveAccessToken(tts);
-                    yield aliyunNlsTtsSynthesizer.synthesize(text, tts, voice, accessToken);
+                    String appKey = aliyunNlsCredentialService.resolveAppKey(tts);
+                    yield aliyunNlsTtsSynthesizer.synthesize(text, tts, resolvedVoice, accessToken, appKey);
                 }
                 default -> throw exception(TTS_TEST_TARGET_NOT_CONFIGURED);
             };

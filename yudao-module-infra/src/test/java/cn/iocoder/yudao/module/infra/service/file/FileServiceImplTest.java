@@ -145,6 +145,34 @@ public class FileServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    public void testCreateFileAndReturnId_success() throws Exception {
+        byte[] content = ResourceUtil.readBytes("file/erweima.jpg");
+        String name = "showroom-audio.wav";
+        String directory = "showroom/narration";
+        String type = "audio/wav";
+        FileClient client = mock(FileClient.class);
+        when(fileConfigService.getMasterFileClient()).thenReturn(client);
+        String url = randomString();
+        AtomicReference<String> pathRef = new AtomicReference<>();
+        when(client.upload(same(content), argThat(path -> {
+            assertTrue(path.matches(directory + "/\\d{8}/\\d+/" + name));
+            pathRef.set(path);
+            return true;
+        }), eq(type))).thenReturn(url);
+        when(client.getId()).thenReturn(11L);
+
+        Long fileId = fileService.createFileAndReturnId(content, name, directory, type);
+
+        FileDO file = fileMapper.selectById(fileId);
+        assertNotNull(file);
+        assertEquals(11L, file.getConfigId());
+        assertEquals(pathRef.get(), file.getPath());
+        assertEquals(url, file.getUrl());
+        assertEquals(type, file.getType());
+        assertEquals(content.length, file.getSize());
+    }
+
+    @Test
     public void testDeleteFile_success() throws Exception {
         // mock 数据
         FileDO dbFile = randomPojo(FileDO.class, o -> o.setConfigId(10L).setPath("tudou.jpg"));
