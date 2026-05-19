@@ -1,5 +1,8 @@
 package cn.iocoder.yudao.module.showroom.foundation;
 
+import cn.iocoder.yudao.framework.mybatis.core.dataobject.BaseDO;
+import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
+import cn.iocoder.yudao.framework.tenant.core.aop.TenantIgnore;
 import cn.iocoder.yudao.module.showroom.foundation.contract.ShowroomApprovalRouteContract;
 import cn.iocoder.yudao.module.showroom.foundation.contract.ShowroomBackendRootContract;
 import cn.iocoder.yudao.module.showroom.foundation.contract.ShowroomNotifyPrerequisiteChecker;
@@ -7,6 +10,8 @@ import cn.iocoder.yudao.module.showroom.foundation.contract.ShowroomPublishContr
 import cn.iocoder.yudao.module.showroom.foundation.contract.ShowroomV1ScopeContract;
 import cn.iocoder.yudao.module.showroom.foundation.enums.ShowroomFieldTierEnum;
 import cn.iocoder.yudao.module.showroom.foundation.meta.ShowroomFieldCatalog;
+import com.baomidou.mybatisplus.annotation.TableName;
+import org.apache.ibatis.annotations.Mapper;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Files;
@@ -16,6 +21,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -55,6 +61,73 @@ class ShowroomFoundationContractTest {
         assertFalse(schema.contains("CREATE TABLE IF NOT EXISTS `bpm_"));
         assertFalse(schema.contains("CREATE TABLE IF NOT EXISTS `infra_file"));
         assertFalse(schema.contains("CREATE TABLE IF NOT EXISTS `ai_knowledge"));
+    }
+
+    @Test
+    void unitTestSchemaShouldCoverSchemaRemediationTables() throws Exception {
+        String schema = Files.readString(findProjectDir()
+                .resolve("yudao-module-showroom/src/test/resources/sql/create_tables.sql"));
+        List<String> requiredTables = List.of(
+                "showroom_product_revision_relation",
+                "showroom_change_request",
+                "showroom_change_request_item",
+                "showroom_field_assignment",
+                "showroom_product_comment",
+                "showroom_narration_version",
+                "showroom_preview_asset_version"
+        );
+        for (String table : requiredTables) {
+            assertTrue(schema.contains("CREATE TABLE IF NOT EXISTS \"" + table + "\""),
+                    "Missing test table " + table);
+        }
+        assertTrue(schema.contains("CONSTRAINT \"uk_showroom_product_revision_relation\" UNIQUE (\"product_revision_id\", \"related_product_id\", \"relation_type\")"));
+        assertTrue(schema.contains("CONSTRAINT \"uk_showroom_preview_asset_version_no\" UNIQUE (\"target_type\", \"target_id\", \"version_no\")"));
+        assertTrue(schema.contains("CONSTRAINT \"uk_showroom_narration_version_no\" UNIQUE (\"target_type\", \"target_id\", \"audience_type\", \"language\", \"version_no\")"));
+    }
+
+    @Test
+    void remediationPersistenceContractsShouldExposeDoAndMapperPairs() throws Exception {
+        List<PersistenceContract> contracts = List.of(
+                new PersistenceContract(
+                        "showroom_product_revision_relation",
+                        "cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomProductRevisionRelationDO",
+                        "cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomProductRevisionRelationMapper"
+                ),
+                new PersistenceContract(
+                        "showroom_change_request",
+                        "cn.iocoder.yudao.module.showroom.dal.dataobject.workflow.ShowroomChangeRequestDO",
+                        "cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomChangeRequestMapper"
+                ),
+                new PersistenceContract(
+                        "showroom_change_request_item",
+                        "cn.iocoder.yudao.module.showroom.dal.dataobject.workflow.ShowroomChangeRequestItemDO",
+                        "cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomChangeRequestItemMapper"
+                ),
+                new PersistenceContract(
+                        "showroom_field_assignment",
+                        "cn.iocoder.yudao.module.showroom.dal.dataobject.workflow.ShowroomFieldAssignmentDO",
+                        "cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomFieldAssignmentMapper"
+                ),
+                new PersistenceContract(
+                        "showroom_product_comment",
+                        "cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomProductCommentDO",
+                        "cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomProductCommentMapper"
+                ),
+                new PersistenceContract(
+                        "showroom_narration_version",
+                        "cn.iocoder.yudao.module.showroom.dal.dataobject.narration.ShowroomNarrationVersionDO",
+                        "cn.iocoder.yudao.module.showroom.dal.mysql.narration.ShowroomNarrationVersionMapper"
+                ),
+                new PersistenceContract(
+                        "showroom_preview_asset_version",
+                        "cn.iocoder.yudao.module.showroom.dal.dataobject.asset.ShowroomPreviewAssetVersionDO",
+                        "cn.iocoder.yudao.module.showroom.dal.mysql.asset.ShowroomPreviewAssetVersionMapper"
+                )
+        );
+        for (PersistenceContract contract : contracts) {
+            assertDataObjectContract(contract);
+            assertMapperContract(contract);
+        }
     }
 
     @Test
@@ -106,6 +179,28 @@ class ShowroomFoundationContractTest {
         return "yudao-module-showroom".equals(currentDir.getFileName().toString())
                 ? currentDir.getParent()
                 : currentDir;
+    }
+
+    private static void assertDataObjectContract(PersistenceContract contract) throws ClassNotFoundException {
+        Class<?> dataObjectClass = Class.forName(contract.dataObjectClassName());
+        assertTrue(BaseDO.class.isAssignableFrom(dataObjectClass),
+                () -> "Data object must extend BaseDO: " + contract.dataObjectClassName());
+        assertTrue(dataObjectClass.isAnnotationPresent(TenantIgnore.class),
+                () -> "Data object must ignore tenant scoping: " + contract.dataObjectClassName());
+        TableName tableName = dataObjectClass.getAnnotation(TableName.class);
+        assertNotNull(tableName, () -> "Missing @TableName on " + contract.dataObjectClassName());
+        assertEquals(contract.tableName(), tableName.value());
+    }
+
+    private static void assertMapperContract(PersistenceContract contract) throws ClassNotFoundException {
+        Class<?> mapperClass = Class.forName(contract.mapperClassName());
+        assertTrue(BaseMapperX.class.isAssignableFrom(mapperClass),
+                () -> "Mapper must extend BaseMapperX: " + contract.mapperClassName());
+        assertTrue(mapperClass.isAnnotationPresent(Mapper.class),
+                () -> "Mapper must declare @Mapper: " + contract.mapperClassName());
+    }
+
+    private record PersistenceContract(String tableName, String dataObjectClassName, String mapperClassName) {
     }
 
 }

@@ -6,10 +6,10 @@
 
 ## 里程碑
 
-- [ ] 记录 BDD 与 TDD 目标
-- [ ] 补齐缺失表结构与 DO / Mapper
-- [ ] 运行测试
-- [ ] 更新任务记录并提交
+- [x] 记录 BDD 与 TDD 目标
+- [x] 补齐缺失表结构与 DO / Mapper
+- [x] 运行测试
+- [x] 更新任务记录并提交
 
 ## 范围
 
@@ -54,7 +54,16 @@
 
 ## 当前状态
 
-待执行。
+completed: B1 持久化缺口已补齐，schema / mapper 契约测试与指定 foundation 测试均已通过，任务记录已更新并准备按任务边界提交。
+
+## 验证结果
+
+- PASS: `mvn -pl yudao-module-showroom "-Dtest=ShowroomSchemaMapperContractTest,ShowroomFoundationContractTest" "-Dsurefire.failIfNoSpecifiedTests=false" test`
+- PASS: `mvn -pl yudao-module-showroom -Dtest=ShowroomFoundationContractTest "-Dsurefire.failIfNoSpecifiedTests=false" test`
+
+## Current Status
+
+completed
 
 ## 无上下文 LLM 提示词
 
