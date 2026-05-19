@@ -685,8 +685,8 @@ class MesProBatchRecordReportJsonBuilderTest {
                 .mapToInt(row -> row.getIntValue("height"))
                 .sum();
 
-        assertTrue(totalHeight > MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX,
-                "totalHeight=" + totalHeight);
+        assertTrue(totalHeight >= 610, "totalHeight=" + totalHeight);
+        assertTrue(totalHeight <= 670, "totalHeight=" + totalHeight);
     }
 
     @Test
@@ -708,8 +708,56 @@ class MesProBatchRecordReportJsonBuilderTest {
                 .mapToInt(row -> row.getIntValue("height"))
                 .sum();
 
-        assertTrue(totalHeight > MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX,
-                "totalHeight=" + totalHeight);
+        assertTrue(totalHeight >= 610, "totalHeight=" + totalHeight);
+        assertTrue(totalHeight <= 670, "totalHeight=" + totalHeight);
+    }
+
+    @Test
+    void build_shouldPreserveCompactedOneLineDetailHeightsOnStructuredTailPages() {
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(buildStructuredTailAfterSummaryTable());
+        int detailRowIndex = findRowIndex(calibrated.getRows(), "2026-05-17");
+        int tailRowIndex = findRowIndex(calibrated.getRows(), "1、工作场所无上批遗留的产品、文件或与本批产品生产无关的物料、工具；");
+        int calibratedDetailHeight = rowHeightAt(calibrated, detailRowIndex);
+        int calibratedTailHeight = rowHeightAt(calibrated, tailRowIndex);
+
+        JSONObject root = JSON.parseObject(builder.build(calibrated, REPORT_CODE));
+        int builtDetailHeight = root.getJSONObject("rows")
+                .getJSONObject(String.valueOf(detailRowIndex))
+                .getIntValue("height");
+        int builtTailHeight = root.getJSONObject("rows")
+                .getJSONObject(String.valueOf(tailRowIndex))
+                .getIntValue("height");
+
+        assertTrue(calibratedDetailHeight <= 18, "calibratedDetailHeight=" + calibratedDetailHeight);
+        assertTrue(builtDetailHeight <= calibratedDetailHeight,
+                "builtDetailHeight=" + builtDetailHeight + ", calibratedDetailHeight=" + calibratedDetailHeight);
+        assertTrue(builtTailHeight >= calibratedTailHeight,
+                "builtTailHeight=" + builtTailHeight + ", calibratedTailHeight=" + calibratedTailHeight);
+    }
+
+    @Test
+    void build_shouldNotReinflateLiveRepeatedChecklistDetailRowsOnFixedCleanProcessPage() throws Exception {
+        Assumptions.assumeTrue(Files.exists(FIXED_SAMPLE), "fixed route-B source doc is not available on this machine");
+        byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
+        MesProBatchRecordRouteBRecognizer recognizer = new MesProBatchRecordRouteBRecognizer();
+        MesProBatchRecordParsedTable parsedTable = recognizer.recognize(FIXED_SAMPLE, bytes, FIXED_SAMPLE.getFileName().toString())
+                .stream()
+                .filter(item -> "清洁工序生产记录".equals(item.getTableTitle()))
+                .findFirst()
+                .orElseThrow();
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+        int detailRowIndex = findRowIndexContaining(calibrated.getRows(), "□30atm压力表");
+        int calibratedDetailHeight = rowHeightAt(calibrated, detailRowIndex);
+
+        JSONObject root = JSON.parseObject(builder.build(calibrated, REPORT_CODE));
+        int builtDetailHeight = root.getJSONObject("rows")
+                .getJSONObject(String.valueOf(detailRowIndex))
+                .getIntValue("height");
+
+        assertTrue(calibratedDetailHeight < MesProBatchRecordReportShapeRules.DEFAULT_ROW_HEIGHT,
+                "calibratedDetailHeight=" + calibratedDetailHeight);
+        assertTrue(builtDetailHeight <= calibratedDetailHeight,
+                "builtDetailHeight=" + builtDetailHeight + ", calibratedDetailHeight=" + calibratedDetailHeight);
     }
 
     private static MesProBatchRecordParsedTable parsedTable(int index, String title) {
@@ -737,5 +785,82 @@ class MesProBatchRecordReportJsonBuilderTest {
 
     private static String borderWeight(JSONObject style, String side) {
         return style.getJSONObject("border").getJSONArray(side).getString(0);
+    }
+
+    private static MesProBatchRecordParsedTable buildStructuredTailAfterSummaryTable() {
+        List<List<MesProBatchRecordParsedCell>> rows = new ArrayList<>();
+        rows.add(row("通用工序生产记录"));
+        rows.add(row("生产批号", "", "产品规格", "", "生产依据", ""));
+        rows.add(row("设备编码", "超声波清洗机：T01", "是否在计量效期内", "□是", "□否"));
+        rows.add(row("检查要求", "结果", "操作人/日期", "复核人/日期"));
+        rows.add(row("备注：检查结果符合要求后进行以下生产操作"));
+        rows.add(row("物料批号", "", "清洗介质", "", "清洗时间", ""));
+        rows.add(row("清洗温度", "", "操作人员", "", "复核人员", ""));
+        rows.add(row("操作日期", "物料编码", "物料名称", "批号",
+                "生产数量/pcs", "自检合格数量/pcs", "不合格数量/pcs", "操作人", "复核人"));
+        for (int index = 0; index < 30; index++) {
+            rows.add(row("2026-05-17", "A00" + index, "弹簧", "B-" + index, "120", "118", "2", "张三", "李四"));
+        }
+        rows.add(row("生产批量汇总", "合格数量", "118", "不合格数量", "2"));
+        rows.add(row("生产后清场记录", "结果", "操作人/日期", "复核人/日期"));
+        rows.add(row("1、工作场所无上批遗留的产品、文件或与本批产品生产无关的物料、工具；",
+                "□符合要求\n□不符合要求", "", ""));
+        rows.add(row("2、墙面、地面、天花板、灯具等环境清洁应符合要求。",
+                "□符合要求\n□不符合要求", "", ""));
+        rows.add(row("生效日期：2026年02月02日"));
+        return MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(2)
+                .tableTitle("通用工序生产记录")
+                .rowCount(rows.size())
+                .columnCount(20)
+                .rows(rows)
+                .build();
+    }
+
+    private static int findRowIndex(List<List<MesProBatchRecordParsedCell>> rows, String firstCellText) {
+        for (int index = 0; index < rows.size(); index++) {
+            List<MesProBatchRecordParsedCell> row = rows.get(index);
+            if (!row.isEmpty() && firstCellText.equals(textOf(row.get(0)))) {
+                return index;
+            }
+        }
+        throw new IllegalStateException("row not found: " + firstCellText);
+    }
+
+    private static int findRowIndexContaining(List<List<MesProBatchRecordParsedCell>> rows, String text) {
+        for (int index = 0; index < rows.size(); index++) {
+            List<MesProBatchRecordParsedCell> row = rows.get(index);
+            boolean found = row.stream().anyMatch(cell -> text.equals(textOf(cell)));
+            if (found) {
+                return index;
+            }
+        }
+        throw new IllegalStateException("row not found: " + text);
+    }
+
+    private static int rowHeightAt(MesProBatchRecordParsedTable table, int rowIndex) {
+        return table.getRows().get(rowIndex).stream().mapToInt(MesProBatchRecordParsedCell::getHeightPx).max().orElse(0);
+    }
+
+    private static String textOf(MesProBatchRecordParsedCell cell) {
+        return cell == null || cell.getText() == null ? "" : cell.getText().trim();
+    }
+
+    private static List<MesProBatchRecordParsedCell> row(String... texts) {
+        List<MesProBatchRecordParsedCell> row = new ArrayList<>();
+        for (String text : texts) {
+            row.add(MesProBatchRecordParsedCell.builder()
+                    .text(text)
+                    .rowSpan(1)
+                    .colSpan(1)
+                    .bold(false)
+                    .fontSize(10)
+                    .horizontalAlign("center")
+                    .verticalAlign("middle")
+                    .widthPx(120)
+                    .heightPx(24)
+                    .build());
+        }
+        return row;
     }
 }
