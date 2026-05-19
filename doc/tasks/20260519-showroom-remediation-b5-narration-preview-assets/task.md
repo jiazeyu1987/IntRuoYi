@@ -6,10 +6,10 @@
 
 ## 里程碑
 
-- [ ] 记录 BDD 与 TDD 目标
-- [ ] 实现 narration 持久化与读取
-- [ ] 实现 preview asset 持久化与读取
-- [ ] 运行测试并提交
+- [x] 记录 BDD 与 TDD 目标
+- [x] 实现 narration 持久化与读取
+- [x] 实现 preview asset 持久化与读取
+- [x] 运行测试并提交
 
 ## 范围
 
@@ -49,7 +49,12 @@
 
 ## 当前状态
 
-待执行。
+completed: 已在干净 worktree `D:\ProjectPackage\Int\IntRuoyi\worktrees\showroom-remediation-b5`、分支 `codex/showroom-remediation-b5`、基线提交 `2ead7a55c0` 上重启并完成 B5；narration latest/get、preview asset 持久化与 display preview URL 已补齐，`generate-audio` 仍保持显式失败语义。
+
+## 验证结果
+
+- PASS: `mvn -pl yudao-module-showroom clean '-Dtest=ShowroomNarrationLifecycleTest,ShowroomAudioGenerationContractTest,ShowroomPreviewAssetLifecycleTest,ShowroomHttpApiIntegrationTest' '-Dsurefire.failIfNoSpecifiedTests=false' test`
+- PASS: `mvn -pl yudao-module-showroom '-Dtest=ShowroomNarrationLifecycleTest,ShowroomAudioGenerationContractTest,ShowroomPreviewAssetLifecycleTest,ShowroomHttpApiIntegrationTest,ShowroomPersistentNarrationServiceTest' '-Dsurefire.failIfNoSpecifiedTests=false' test`
 
 ## 无上下文 LLM 提示词
 

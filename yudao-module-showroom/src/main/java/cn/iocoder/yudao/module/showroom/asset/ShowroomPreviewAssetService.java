@@ -7,7 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 
-public class ShowroomPreviewAssetService {
+public class ShowroomPreviewAssetService implements ShowroomPreviewAssetOperations {
 
     private final Clock clock;
     private final Map<Long, ShowroomPreviewAssetVersion> versionsById = new LinkedHashMap<>();
@@ -19,6 +19,7 @@ public class ShowroomPreviewAssetService {
         this.clock = clock;
     }
 
+    @Override
     public synchronized ShowroomPreviewAssetVersion bindStaticPreviewAssets(ShowroomPreviewAssetDraftCommand command) {
         if (!command.files().hasAllDeviceFiles()) {
             throw new ShowroomPreviewAssetException("SHOWROOM_PREVIEW_STATIC_ASSET_MISSING",
@@ -33,12 +34,14 @@ public class ShowroomPreviewAssetService {
         return version;
     }
 
+    @Override
     public synchronized ShowroomPreviewAssetVersion submit(Long previewAssetVersionId) {
         ShowroomPreviewAssetVersion version = requireVersion(previewAssetVersionId);
         requireStatus(version, ShowroomPreviewAssetStatus.DRAFT);
         return replace(version.withStatus(ShowroomPreviewAssetStatus.PENDING_SUPERVISOR_REVIEW));
     }
 
+    @Override
     public synchronized ShowroomPreviewAssetVersion supervisorApprove(Long previewAssetVersionId,
                                                                       Long supervisorUserId) {
         if (supervisorUserId == null) {
@@ -50,6 +53,7 @@ public class ShowroomPreviewAssetService {
         return replace(version.withStatus(ShowroomPreviewAssetStatus.PENDING_GAOXIN_APPROVAL));
     }
 
+    @Override
     public synchronized ShowroomPreviewAssetVersion gaoxinApprove(Long previewAssetVersionId,
                                                                  Long gaoxinApproverUserId) {
         if (gaoxinApproverUserId == null) {
@@ -61,6 +65,7 @@ public class ShowroomPreviewAssetService {
         return replace(version.withStatus(ShowroomPreviewAssetStatus.APPROVED));
     }
 
+    @Override
     public synchronized ShowroomPreviewAssetVersion publish(Long previewAssetVersionId) {
         ShowroomPreviewAssetVersion version = requireVersion(previewAssetVersionId);
         if (version.status() != ShowroomPreviewAssetStatus.APPROVED) {
@@ -77,6 +82,7 @@ public class ShowroomPreviewAssetService {
         return published;
     }
 
+    @Override
     public synchronized Optional<ShowroomPreviewAssetVersion> live(ShowroomPreviewAssetKey key) {
         Long liveVersionId = liveVersionIdByKey.get(key);
         if (liveVersionId == null) {
@@ -86,6 +92,12 @@ public class ShowroomPreviewAssetService {
         return liveVersion == null || !liveVersion.live() ? Optional.empty() : Optional.of(liveVersion);
     }
 
+    @Override
+    public synchronized Optional<Long> liveImageFileId(ShowroomPreviewAssetKey key) {
+        return live(key).map(version -> version.files().desktopFileId());
+    }
+
+    @Override
     public synchronized ShowroomPreviewAssetVersion version(Long previewAssetVersionId) {
         return requireVersion(previewAssetVersionId);
     }

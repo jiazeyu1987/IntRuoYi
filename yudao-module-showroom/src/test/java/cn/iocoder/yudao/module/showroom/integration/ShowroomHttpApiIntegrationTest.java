@@ -1,11 +1,15 @@
 package cn.iocoder.yudao.module.showroom.integration;
 
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetDraftCommand;
+import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetFiles;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomPersistentContentService;
 import cn.iocoder.yudao.module.showroom.controller.ShowroomApiRuntime;
 import cn.iocoder.yudao.module.showroom.controller.admin.ShowroomAdminController;
 import cn.iocoder.yudao.module.showroom.controller.display.ShowroomDisplayController;
+import cn.iocoder.yudao.module.showroom.asset.ShowroomPersistentPreviewAssetService;
+import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetTargetType;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomPersistentNarrationService;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomApprovalDetail;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomPersistentWorkflowService;
@@ -25,9 +29,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Import({
         ShowroomAdminController.class,
+        ShowroomDisplayController.class,
         ShowroomApiRuntime.class,
         ShowroomPersistentContentService.class,
         ShowroomPersistentNarrationService.class,
+        ShowroomPersistentPreviewAssetService.class,
         ShowroomPersistentWorkflowService.class,
         ShowroomWorkflowFacade.class
 })
@@ -38,6 +44,12 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
 
     @Resource
     private ShowroomPersistentContentService contentService;
+
+    @Resource
+    private ShowroomDisplayController displayController;
+
+    @Resource
+    private ShowroomPersistentPreviewAssetService previewAssetService;
 
     @Test
     void controllersShouldExposeRealAdminAndDisplayRoutes() {
@@ -125,6 +137,40 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         assertFalse(contentService.versionAudits("PRODUCT", liveRevision.productId()).isEmpty());
         assertTrue(contentService.versionAudits("PRODUCT", liveRevision.productId()).stream()
                 .anyMatch(audit -> "target_market".equals(audit.fieldCode())));
+    }
+
+    @Test
+    void narrationGetAndDisplayPayloadShouldExposePersistedLiveAssets() {
+        var liveRevision = publishBaselineProduct();
+        var narrationDraft = adminController.saveNarrationDraft(new ShowroomAdminController.NarrationDraftReqVO(
+                "PRODUCT", liveRevision.productId(), liveRevision.revisionId(), "PUBLIC", "ZH",
+                "产品中文讲解", 9001L, 66, true)).getCheckedData();
+        adminController.submitNarration(new ShowroomAdminController.NarrationSubmitReqVO(
+                narrationDraft.id(), 200L, 300L));
+
+        var previewDraft = previewAssetService.bindStaticPreviewAssets(new ShowroomPreviewAssetDraftCommand(
+                ShowroomPreviewAssetTargetType.PRODUCT, liveRevision.productId(), liveRevision.revisionId(),
+                new ShowroomPreviewAssetFiles(99001L, 99002L, 99003L)));
+        previewAssetService.publish(previewAssetService.gaoxinApprove(
+                previewAssetService.supervisorApprove(previewAssetService.submit(previewDraft.id()).id(), 200L).id(),
+                300L).id());
+
+        var hall = adminController.createHall(new ShowroomAdminController.HallSaveReqVO(
+                "cardiology", "心内介入类", "心内介入产品展厅")).getCheckedData();
+        adminController.updateHallProductMapping(new ShowroomAdminController.HallMappingReqVO(
+                hall.hallId(), List.of(new ShowroomAdminController.HallProductMappingReqVO(
+                liveRevision.productId(), 1))));
+
+        var narration = adminController.getNarration("PRODUCT", liveRevision.productId(), "PUBLIC", "ZH")
+                .getCheckedData();
+        assertEquals("产品中文讲解", narration.scriptText());
+        assertTrue(narration.audioFileId() != null);
+
+        var displayProduct = displayController.getProduct(liveRevision.productId()).getCheckedData();
+        assertEquals("/infra/file/get?id=99001", displayProduct.productCard().previewImageUrl());
+
+        var displayHall = displayController.getHall(hall.hallId()).getCheckedData();
+        assertEquals("/infra/file/get?id=99001", displayHall.productCards().get(0).previewImageUrl());
     }
 
     private cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision publishBaselineProduct() {

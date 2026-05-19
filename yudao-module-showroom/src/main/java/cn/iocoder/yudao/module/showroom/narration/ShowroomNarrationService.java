@@ -126,6 +126,15 @@ public class ShowroomNarrationService implements ShowroomNarrationOperations {
         return liveVersion == null || !liveVersion.live() ? Optional.empty() : Optional.of(liveVersion);
     }
 
+    @Override
+    public synchronized Optional<ShowroomNarrationVersion> latest(ShowroomNarrationKey key) {
+        ShowroomNarrationVersion latest = versionsById.values().stream()
+                .filter(version -> version.key().equals(key))
+                .reduce((previous, current) -> current)
+                .orElse(null);
+        return Optional.ofNullable(latest);
+    }
+
     public synchronized ShowroomNarrationVersion version(Long narrationVersionId) {
         return requireVersion(narrationVersionId);
     }

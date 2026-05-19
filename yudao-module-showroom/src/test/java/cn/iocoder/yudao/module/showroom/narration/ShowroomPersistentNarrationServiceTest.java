@@ -5,12 +5,14 @@ import cn.iocoder.yudao.module.showroom.dal.mysql.narration.ShowroomNarrationVer
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Bean;
+import org.springframework.boot.test.context.TestConfiguration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-@Import(ShowroomPersistentNarrationService.class)
+@Import({ShowroomPersistentNarrationService.class, ShowroomPersistentNarrationServiceTest.AudioAdapterConfig.class})
 class ShowroomPersistentNarrationServiceTest extends BaseDbUnitTest {
 
     @Resource
@@ -18,6 +20,16 @@ class ShowroomPersistentNarrationServiceTest extends BaseDbUnitTest {
 
     @Resource
     private ShowroomNarrationVersionMapper narrationVersionMapper;
+
+    @TestConfiguration
+    static class AudioAdapterConfig {
+
+        @Bean
+        ShowroomAudioGenerationAdapter showroomAudioGenerationAdapter() {
+            return request -> new ShowroomGeneratedAudio(9101L, 77);
+        }
+
+    }
 
     @Test
     void publishedNarrationShouldSurviveFreshServiceInstance() {
@@ -66,6 +78,21 @@ class ShowroomPersistentNarrationServiceTest extends BaseDbUnitTest {
         assertEquals(9002L, live.audioFileId());
         assertTrue(restartedService.version(latestPublished.id()).live());
         assertFalse(restartedService.version(v1.id()).live());
+    }
+
+    @Test
+    void generateAudioShouldUseInjectedAdapterAndPersistAudioMetadata() {
+        ShowroomNarrationVersion draft = narrationService.draftScript(new ShowroomNarrationDraftCommand(
+                ShowroomNarrationTargetType.PRODUCT, 88L, 103L,
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.ZH,
+                "产品讲解脚本", true));
+
+        ShowroomNarrationVersion generated = narrationService.generateAudio(draft.id());
+
+        assertEquals(9101L, generated.audioFileId());
+        assertEquals(77, generated.audioDurationSeconds());
+        assertEquals(ShowroomNarrationGenerationStatus.AUDIO_GENERATED, generated.generationStatus());
+        assertEquals(generated.audioFileId(), narrationVersionMapper.selectById(generated.id()).getAudioFileId());
     }
 
 }

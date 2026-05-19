@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.showroom.narration;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.narration.ShowroomNarrationVersionDO;
 import cn.iocoder.yudao.module.showroom.dal.mysql.narration.ShowroomNarrationVersionMapper;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,9 +20,14 @@ public class ShowroomPersistentNarrationService implements ShowroomNarrationOper
     private final Clock clock;
     private final ShowroomAudioGenerationAdapter audioGenerationAdapter;
 
-    @Autowired
     public ShowroomPersistentNarrationService(ShowroomNarrationVersionMapper narrationVersionMapper) {
         this(narrationVersionMapper, Clock.systemUTC(), null);
+    }
+
+    @Autowired
+    public ShowroomPersistentNarrationService(ShowroomNarrationVersionMapper narrationVersionMapper,
+                                              ObjectProvider<ShowroomAudioGenerationAdapter> audioGenerationAdapter) {
+        this(narrationVersionMapper, Clock.systemUTC(), audioGenerationAdapter.getIfAvailable());
     }
 
     ShowroomPersistentNarrationService(ShowroomNarrationVersionMapper narrationVersionMapper, Clock clock,
@@ -151,6 +157,13 @@ public class ShowroomPersistentNarrationService implements ShowroomNarrationOper
         ShowroomNarrationVersionDO version = narrationVersionMapper.selectLatestPublishedByKey(key.targetType().name(),
                 key.targetId(), key.audienceType().name(), key.language().name());
         return version == null ? Optional.empty() : Optional.of(toDomain(version, true));
+    }
+
+    @Override
+    public Optional<ShowroomNarrationVersion> latest(ShowroomNarrationKey key) {
+        ShowroomNarrationVersionDO version = narrationVersionMapper.selectLatestByKey(key.targetType().name(),
+                key.targetId(), key.audienceType().name(), key.language().name());
+        return version == null ? Optional.empty() : Optional.of(toDomain(version, isLiveVersion(version)));
     }
 
     @Override
