@@ -9,6 +9,7 @@ import cn.iocoder.yudao.module.system.controller.admin.dept.vo.dept.DeptListReqV
 import cn.iocoder.yudao.module.system.controller.admin.dept.vo.dept.DeptSaveReqVO;
 import cn.iocoder.yudao.module.system.dal.dataobject.dept.DeptDO;
 import cn.iocoder.yudao.module.system.dal.mysql.dept.DeptMapper;
+import cn.iocoder.yudao.module.system.dal.mysql.user.AdminUserMapper;
 import cn.iocoder.yudao.module.system.dal.redis.RedisKeyConstants;
 import com.google.common.annotations.VisibleForTesting;
 import lombok.extern.slf4j.Slf4j;
@@ -36,6 +37,8 @@ public class DeptServiceImpl implements DeptService {
 
     @Resource
     private DeptMapper deptMapper;
+    @Resource
+    private AdminUserMapper userMapper;
 
     @Override
     @CacheEvict(cacheNames = RedisKeyConstants.DEPT_CHILDREN_ID_LIST,
@@ -80,12 +83,14 @@ public class DeptServiceImpl implements DeptService {
     public void deleteDept(Long id) {
         // 校验是否存在
         validateDeptExists(id);
-        // 校验是否有子部门
-        if (deptMapper.selectCountByParentId(id) > 0) {
-            throw exception(DEPT_EXITS_CHILDREN);
-        }
-        // 删除部门
-        deptMapper.deleteById(id);
+        // 计算整棵待删除组织树
+        LinkedHashSet<Long> deleteDeptIds = new LinkedHashSet<>();
+        deleteDeptIds.add(id);
+        getChildDeptList(id).forEach(dept -> deleteDeptIds.add(dept.getId()));
+        // 树内只要还有员工，就禁止删除
+        validateDeptTreeHasNoUsers(deleteDeptIds);
+        // 删除整棵组织树
+        deptMapper.deleteByIds(new ArrayList<>(deleteDeptIds));
     }
 
     @Override
@@ -161,6 +166,16 @@ public class DeptServiceImpl implements DeptService {
         }
         if (ObjectUtil.notEqual(dept.getId(), id)) {
             throw exception(DEPT_NAME_DUPLICATE);
+        }
+    }
+
+    @VisibleForTesting
+    void validateDeptTreeHasNoUsers(Collection<Long> deptIds) {
+        if (CollUtil.isEmpty(deptIds)) {
+            return;
+        }
+        if (userMapper.selectCountByDeptIds(deptIds) > 0) {
+            throw exception(DEPT_EXITS_USERS);
         }
     }
 
