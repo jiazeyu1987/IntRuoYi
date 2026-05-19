@@ -32,3 +32,14 @@ def test_dcc_notify_template_seed_includes_distribution_training_and_obsolete() 
 
     for snippet in required_snippets:
         assert snippet in text
+
+    update_snippets = [
+        "UPDATE `system_notify_template`",
+        "WHERE `code` = 'dcc_controlled_file_approved'",
+        "WHERE `code` = 'dcc_controlled_file_rejected'",
+        "WHERE `code` = 'dcc_task_assigned'",
+        "WHERE `code` = 'dcc_task_timeout'",
+    ]
+
+    for snippet in update_snippets:
+        assert snippet in text

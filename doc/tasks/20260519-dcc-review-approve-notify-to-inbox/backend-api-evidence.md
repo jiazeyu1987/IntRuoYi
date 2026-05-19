@@ -75,6 +75,9 @@
     - task timeout -> `dcc_task_timeout`
   - all other BPM processes -> existing SMS templates
 - DCC notify seed file `sql/mysql/20260513_dcc_notify_template_seed.sql` now includes all four DCC BPM inbox templates.
+- Local runtime verification on 2026-05-20 Asia/Shanghai:
+  - applied `sql/mysql/20260513_dcc_notify_template_seed.sql` to `127.0.0.1:23306/ruoyi-vue-pro`
+  - confirmed runtime `system_notify_template` rows now match the DCC station-message parameter contracts
 
 ## Observability Touchpoints
 
