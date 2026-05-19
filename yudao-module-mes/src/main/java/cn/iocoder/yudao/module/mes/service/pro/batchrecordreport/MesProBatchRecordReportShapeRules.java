@@ -26,7 +26,7 @@ final class MesProBatchRecordReportShapeRules {
     static final int SHARED_PAGE_WIDTH_NARROW_COLUMN_COUNT = 8;
     static final int SHARED_PAGE_WIDTH_MEDIUM_COLUMN_COUNT = 14;
     static final int SHARED_PAGE_WIDTH_NARROW_BUDGET_PX = 1120;
-    static final int SHARED_PAGE_WIDTH_MEDIUM_BUDGET_PX = 1040;
+    static final int SHARED_PAGE_WIDTH_MEDIUM_BUDGET_PX = 1044;
     static final int SHARED_PAGE_WIDTH_DENSE_BUDGET_PX = 1044;
     static final int DENSE_TAIL_MIN_COLUMN_COUNT = 10;
     static final int DENSE_SEMANTIC_TAIL_MIN_COLUMN_COUNT = 9;

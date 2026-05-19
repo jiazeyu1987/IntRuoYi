@@ -19,8 +19,8 @@ class MesProBatchRecordReportShapeRulesTest {
     void resolveSharedPageWidthBudget_shouldFollowGenericDensityBands() {
         assertEquals(1120, MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(6));
         assertEquals(1120, MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(8));
-        assertEquals(1040, MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(9));
-        assertEquals(1040, MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(14));
+        assertEquals(1044, MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(9));
+        assertEquals(1044, MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(14));
         assertEquals(1044, MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(15));
     }
 
