@@ -22,9 +22,11 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMessageJobMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingAssignmentMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingProgressMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileMessageJobStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
+import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
@@ -71,6 +73,8 @@ class DccControlledFileMessageOutboxTest extends BaseMockitoUnitTest {
     @Mock
     private DccControlledFileTrainingAssignmentMapper trainingAssignmentMapper;
     @Mock
+    private DccControlledFileTrainingProgressMapper trainingProgressMapper;
+    @Mock
     private DccControlledFileMessageJobMapper messageJobMapper;
     @Mock
     private DccFileCategoryMapper categoryMapper;
@@ -86,6 +90,8 @@ class DccControlledFileMessageOutboxTest extends BaseMockitoUnitTest {
     private FileMapper fileMapper;
     @Mock
     private FileService fileService;
+    @Mock
+    private DccPdfStampService pdfStampService;
     @Mock
     private AdminUserApi adminUserApi;
     @Mock
@@ -117,7 +123,7 @@ class DccControlledFileMessageOutboxTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void handleProcessInstanceStatusChanged_persistsOutboxJobsForDistributionAndTrainingRecipients() {
+    void handleProcessInstanceStatusChanged_trainingGatedRevisionPersistsTrainingOutboxJobsOnly() throws Exception {
         DccControlledFileDO file = DccControlledFileDO.builder()
                 .id(920L)
                 .masterId(720L)
@@ -140,32 +146,27 @@ class DccControlledFileMessageOutboxTest extends BaseMockitoUnitTest {
         when(distributionRuleMapper.selectList(
                 org.mockito.ArgumentMatchers.<SFunction<DccFileCategoryDistributionRuleDO, ?>>any(), eq(20L))).thenReturn(List.of(
                 DccFileCategoryDistributionRuleDO.builder().id(10L).categoryId(20L).departmentId(500L).active(Boolean.TRUE).build()));
-        when(trainingRuleMapper.selectList(
-                org.mockito.ArgumentMatchers.<SFunction<DccFileCategoryTrainingRuleDO, ?>>any(), eq(20L))).thenReturn(List.of(
-                DccFileCategoryTrainingRuleDO.builder().id(11L).categoryId(20L).departmentId(600L).active(Boolean.TRUE).build()));
         when(adminUserApi.getUserListByDeptIds(List.of(500L))).thenReturn(List.of(
                 new AdminUserRespDTO().setId(701L),
                 new AdminUserRespDTO().setId(702L)));
-        when(adminUserApi.getUserListByDeptIds(List.of(600L))).thenReturn(List.of(
-                new AdminUserRespDTO().setId(703L)));
+        stubStampedArtifact(120L, 9120L);
 
         finalizationService.handleProcessInstanceStatusChanged(approveEvent(920L));
 
         ArgumentCaptor<DccControlledFileMessageJobDO> messageCaptor = ArgumentCaptor.forClass(DccControlledFileMessageJobDO.class);
-        verify(messageJobMapper, org.mockito.Mockito.times(3)).insert(messageCaptor.capture());
+        verify(messageJobMapper, org.mockito.Mockito.times(2)).insert(messageCaptor.capture());
         List<DccControlledFileMessageJobDO> jobs = messageCaptor.getAllValues();
-        assertEquals(List.of("DISTRIBUTION", "DISTRIBUTION", "TRAINING"),
+        assertEquals(List.of("TRAINING", "TRAINING"),
                 jobs.stream().map(DccControlledFileMessageJobDO::getBusinessType).toList());
-        assertEquals(List.of(701L, 702L, 703L),
+        assertEquals(List.of(701L, 702L),
                 jobs.stream().map(DccControlledFileMessageJobDO::getRecipientUserId).toList());
         assertEquals(List.of(DccControlledFileMessageJobStatusEnum.PENDING.getCode(),
-                        DccControlledFileMessageJobStatusEnum.PENDING.getCode(),
                         DccControlledFileMessageJobStatusEnum.PENDING.getCode()),
                 jobs.stream().map(DccControlledFileMessageJobDO::getStatus).toList());
     }
 
     @Test
-    void handleProcessInstanceStatusChanged_messagePersistenceFailureMarksFinalizationFailed() {
+    void handleProcessInstanceStatusChanged_messagePersistenceFailureMarksFinalizationFailed() throws Exception {
         DccControlledFileDO file = DccControlledFileDO.builder()
                 .id(921L)
                 .masterId(721L)
@@ -190,6 +191,7 @@ class DccControlledFileMessageOutboxTest extends BaseMockitoUnitTest {
                 DccFileCategoryDistributionRuleDO.builder().id(12L).categoryId(21L).departmentId(501L).active(Boolean.TRUE).build()));
         when(adminUserApi.getUserListByDeptIds(List.of(501L))).thenReturn(List.of(
                 new AdminUserRespDTO().setId(801L)));
+        stubStampedArtifact(121L, 9121L);
         doAnswer(invocation -> {
             throw new IllegalStateException("message persistence failed");
         }).when(messageJobMapper).insert(any(DccControlledFileMessageJobDO.class));
@@ -202,6 +204,28 @@ class DccControlledFileMessageOutboxTest extends BaseMockitoUnitTest {
         verify(controlledFileMapper).updateById(updateCaptor.capture());
         assertEquals(DccControlledFileStatusEnum.FINALIZATION_FAILED.getStatus(), updateCaptor.getValue().getStatus());
         verify(controlledFileMasterMapper, never()).updateById(any(cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMasterDO.class));
+    }
+
+    private void stubStampedArtifact(Long sourceFileId, Long stampedFileId) throws Exception {
+        when(fileMapper.selectById(sourceFileId)).thenReturn(FileDO.builder()
+                .id(sourceFileId)
+                .configId(1L)
+                .path("dcc/original/source.pdf")
+                .name("source.pdf")
+                .type("application/pdf")
+                .build());
+        when(fileService.getFileContent(1L, "dcc/original/source.pdf")).thenReturn("source-pdf".getBytes());
+        when(pdfStampService.stamp("source-pdf".getBytes())).thenReturn("stamped-pdf".getBytes());
+        when(fileService.createFile("stamped-pdf".getBytes(), "source.pdf", "dcc/stamped", "application/pdf"))
+                .thenReturn("https://example.com/dcc/stamped/source.pdf");
+        when(fileMapper.selectFirstOne(any(), eq("https://example.com/dcc/stamped/source.pdf"))).thenReturn(FileDO.builder()
+                .id(stampedFileId)
+                .configId(1L)
+                .path("dcc/stamped/source.pdf")
+                .name("source.pdf")
+                .type("application/pdf")
+                .url("https://example.com/dcc/stamped/source.pdf")
+                .build());
     }
 
     private static BpmProcessInstanceStatusEvent approveEvent(Long fileId) {
