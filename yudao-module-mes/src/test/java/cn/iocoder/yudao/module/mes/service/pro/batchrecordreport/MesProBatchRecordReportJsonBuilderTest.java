@@ -3,10 +3,13 @@ package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -15,8 +18,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class MesProBatchRecordReportJsonBuilderTest {
 
     private static final String REPORT_CODE = "EBR_TEST_T01";
+    private static final Path FIXED_SAMPLE = Path.of(
+            "D:\\ProjectPackage\\Int\\IntRuoyi\\resource\\批记录模板.doc");
 
     private final MesProBatchRecordReportJsonBuilder builder = new MesProBatchRecordReportJsonBuilder();
+    private final MesProBatchRecordReportLayoutCalibrator calibrator = new MesProBatchRecordReportLayoutCalibrator();
 
     @Test
     void build_shouldProvideJimuHiddenCollectionsAndPreserveCellText() {
@@ -658,6 +664,29 @@ class MesProBatchRecordReportJsonBuilderTest {
         assertTrue(detailHeight <= 18);
         assertTrue(summaryHeight >= 22);
         assertTrue(summaryHeight > detailHeight);
+    }
+
+    @Test
+    void build_shouldAllowLiveLikeDenseProcessPagesToExceedTheGeneric650pxJsonCap() throws Exception {
+        Assumptions.assumeTrue(Files.exists(FIXED_SAMPLE), "fixed route-B source doc is not available on this machine");
+        byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
+        MesProBatchRecordRouteBRecognizer recognizer = new MesProBatchRecordRouteBRecognizer();
+        MesProBatchRecordParsedTable parsedTable = recognizer.recognize(FIXED_SAMPLE, bytes, FIXED_SAMPLE.getFileName().toString())
+                .stream()
+                .filter(item -> "精洗工序生产记录".equals(item.getTableTitle()))
+                .findFirst()
+                .orElseThrow();
+        MesProBatchRecordParsedTable table = calibrator.calibrate(parsedTable);
+
+        JSONObject root = JSON.parseObject(builder.build(table, REPORT_CODE));
+        int totalHeight = root.getJSONObject("rows").keySet().stream()
+                .filter(key -> !"len".equals(key))
+                .map(root.getJSONObject("rows")::getJSONObject)
+                .mapToInt(row -> row.getIntValue("height"))
+                .sum();
+
+        assertTrue(totalHeight > MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX,
+                "totalHeight=" + totalHeight);
     }
 
     private static MesProBatchRecordParsedTable parsedTable(int index, String title) {
