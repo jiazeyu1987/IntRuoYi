@@ -21,6 +21,8 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingMappe
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileMasterStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum;
+import cn.iocoder.yudao.module.system.api.notify.NotifyMessageSendApi;
+import cn.iocoder.yudao.module.system.api.notify.dto.NotifySendSingleToUserReqDTO;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
@@ -31,6 +33,8 @@ import java.util.List;
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_OBSOLETE_NOT_ALLOWED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -56,6 +60,8 @@ class DccControlledFileObsoleteServiceTest extends BaseMockitoUnitTest {
     private DccControlledFileMessageJobMapper messageJobMapper;
     @Mock
     private DccControlledFileCategoryPermissionSupport permissionSupport;
+    @Mock
+    private NotifyMessageSendApi notifyMessageSendApi;
 
     @InjectMocks
     private DccControlledFileObsoleteServiceImpl obsoleteService;
@@ -86,6 +92,8 @@ class DccControlledFileObsoleteServiceTest extends BaseMockitoUnitTest {
         when(trainingAssignmentMapper.selectListByTrainingId(302L)).thenReturn(List.of(
                 DccControlledFileTrainingAssignmentDO.builder().id(402L).trainingId(302L).userId(601L).build()));
         when(messageJobMapper.insert(org.mockito.ArgumentMatchers.any(DccControlledFileMessageJobDO.class))).thenReturn(1);
+        when(notifyMessageSendApi.sendSingleMessageToAdmin(any(NotifySendSingleToUserReqDTO.class)))
+                .thenReturn(9001L, 9002L);
 
         obsoleteService.obsoleteControlledFile(99L, 900L, reqVO);
 
@@ -102,6 +110,14 @@ class DccControlledFileObsoleteServiceTest extends BaseMockitoUnitTest {
 
         verify(obsoleteAuditMapper).insert(org.mockito.ArgumentMatchers.any(DccControlledFileObsoleteAuditDO.class));
         verify(messageJobMapper, times(2)).insert(org.mockito.ArgumentMatchers.any(DccControlledFileMessageJobDO.class));
+        verify(messageJobMapper, times(2)).updateById(org.mockito.ArgumentMatchers.any(DccControlledFileMessageJobDO.class));
+        ArgumentCaptor<NotifySendSingleToUserReqDTO> notifyCaptor =
+                ArgumentCaptor.forClass(NotifySendSingleToUserReqDTO.class);
+        verify(notifyMessageSendApi, times(2)).sendSingleMessageToAdmin(notifyCaptor.capture());
+        assertEquals(List.of(501L, 601L),
+                notifyCaptor.getAllValues().stream().map(NotifySendSingleToUserReqDTO::getUserId).toList());
+        assertTrue(notifyCaptor.getAllValues().stream()
+                .allMatch(req -> "dcc_obsolete".equals(req.getTemplateCode())));
     }
 
     @Test

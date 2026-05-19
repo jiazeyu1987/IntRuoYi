@@ -20,14 +20,20 @@ import cn.iocoder.yudao.module.dcc.enums.DccControlledFileMasterStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileMessageJobStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum;
+import cn.iocoder.yudao.module.system.api.notify.NotifyMessageSendApi;
+import cn.iocoder.yudao.module.system.api.notify.dto.NotifySendSingleToUserReqDTO;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.validation.annotation.Validated;
 
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
@@ -60,6 +66,8 @@ public class DccControlledFileObsoleteServiceImpl implements DccControlledFileOb
     private DccControlledFileMessageJobMapper messageJobMapper;
     @Resource
     private DccControlledFileCategoryPermissionSupport permissionSupport;
+    @Resource
+    private NotifyMessageSendApi notifyMessageSendApi;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -104,17 +112,66 @@ public class DccControlledFileObsoleteServiceImpl implements DccControlledFileOb
         }
 
         for (Long recipientUserId : resolveAffectedRecipientUserIds(file.getId())) {
-            int inserted = messageJobMapper.insert(DccControlledFileMessageJobDO.builder()
+            DccControlledFileMessageJobDO messageJob = DccControlledFileMessageJobDO.builder()
                     .businessType(MESSAGE_BUSINESS_TYPE_OBSOLETE)
                     .businessId(file.getId())
                     .templateCode(MESSAGE_TEMPLATE_OBSOLETE)
                     .recipientUserId(recipientUserId)
                     .status(DccControlledFileMessageJobStatusEnum.PENDING.getCode())
-                    .build());
+                    .build();
+            int inserted = messageJobMapper.insert(messageJob);
             if (inserted <= 0) {
                 throw new IllegalStateException("Failed to persist obsolete notification");
             }
+            dispatchMessageJob(messageJob, buildObsoleteNotifyParams(file, reqVO.getReason()));
         }
+    }
+
+    private void dispatchMessageJob(DccControlledFileMessageJobDO messageJob, Map<String, Object> templateParams) {
+        Runnable action = () -> sendMessageJob(messageJob, templateParams);
+        if (TransactionSynchronizationManager.isSynchronizationActive()
+                && TransactionSynchronizationManager.isActualTransactionActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
+            return;
+        }
+        action.run();
+    }
+
+    private void sendMessageJob(DccControlledFileMessageJobDO messageJob, Map<String, Object> templateParams) {
+        try {
+            NotifySendSingleToUserReqDTO reqDTO = new NotifySendSingleToUserReqDTO();
+            reqDTO.setUserId(messageJob.getRecipientUserId());
+            reqDTO.setTemplateCode(messageJob.getTemplateCode());
+            reqDTO.setTemplateParams(templateParams);
+            notifyMessageSendApi.sendSingleMessageToAdmin(reqDTO);
+            messageJobMapper.updateById(DccControlledFileMessageJobDO.builder()
+                    .id(messageJob.getId())
+                    .status(DccControlledFileMessageJobStatusEnum.SENT.getCode())
+                    .errorMessage(null)
+                    .sentAt(LocalDateTime.now())
+                    .build());
+        } catch (RuntimeException ex) {
+            messageJobMapper.updateById(DccControlledFileMessageJobDO.builder()
+                    .id(messageJob.getId())
+                    .status(DccControlledFileMessageJobStatusEnum.FAILED.getCode())
+                    .errorMessage(StrUtil.blankToDefault(ex.getMessage(), "DCC obsolete notify delivery failed"))
+                    .sentAt(null)
+                    .build());
+            throw ex;
+        }
+    }
+
+    private Map<String, Object> buildObsoleteNotifyParams(DccControlledFileDO file, String obsoleteReason) {
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("title", StrUtil.blankToDefault(file.getTitle(), file.getFileName()));
+        params.put("version", StrUtil.blankToDefault(file.getVersionNo(), "-"));
+        params.put("reason", StrUtil.blankToDefault(obsoleteReason, "-"));
+        return params;
     }
 
     private Set<Long> resolveAffectedRecipientUserIds(Long controlledFileId) {

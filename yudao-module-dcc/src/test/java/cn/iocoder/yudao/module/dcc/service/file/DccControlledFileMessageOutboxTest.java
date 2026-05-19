@@ -29,6 +29,8 @@ import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
+import cn.iocoder.yudao.module.system.api.notify.NotifyMessageSendApi;
+import cn.iocoder.yudao.module.system.api.notify.dto.NotifySendSingleToUserReqDTO;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
@@ -95,6 +97,8 @@ class DccControlledFileMessageOutboxTest extends BaseMockitoUnitTest {
     @Mock
     private AdminUserApi adminUserApi;
     @Mock
+    private NotifyMessageSendApi notifyMessageSendApi;
+    @Mock
     private PermissionApi permissionApi;
 
     @InjectMocks
@@ -149,6 +153,8 @@ class DccControlledFileMessageOutboxTest extends BaseMockitoUnitTest {
         when(adminUserApi.getUserListByDeptIds(List.of(500L))).thenReturn(List.of(
                 new AdminUserRespDTO().setId(701L),
                 new AdminUserRespDTO().setId(702L)));
+        when(notifyMessageSendApi.sendSingleMessageToAdmin(any(NotifySendSingleToUserReqDTO.class)))
+                .thenReturn(9101L, 9102L);
         stubStampedArtifact(120L, 9120L);
 
         finalizationService.handleProcessInstanceStatusChanged(approveEvent(920L));
