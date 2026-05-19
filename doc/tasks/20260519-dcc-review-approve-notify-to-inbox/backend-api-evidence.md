@@ -11,9 +11,13 @@
 ## API Contract And Data Contract
 
 - Current BPM task-assigned notifications use SMS template code `bpm_task_assigned`.
-- This task adds a DCC-only station-message branch for task-assigned notifications when the process definition key is `dcc-controlled-file-approval`.
-- Expected DCC task-assigned notify template will be added to the DCC notify seed.
-- `BpmMessageSendWhenTaskCreatedReqDTO` now carries `processDefinitionKey`.
+- This task adds DCC-only station-message branches for:
+  - task assigned
+  - process instance approve
+  - process instance reject
+  - task timeout
+  when the process definition key is `dcc-controlled-file-approval`.
+- `BpmMessageSendWhenTaskCreatedReqDTO`, `BpmMessageSendWhenProcessInstanceApproveReqDTO`, `BpmMessageSendWhenProcessInstanceRejectReqDTO`, and `BpmMessageSendWhenTaskTimeoutReqDTO` now carry `processDefinitionKey`.
 
 ## Auth, Permissions, Validation, And Error Behavior
 
@@ -24,7 +28,11 @@
 ## Required Config, Services, Fixtures, And Migrations
 
 - System notify send API must be available from `yudao-module-system`.
-- DCC notify seed must include the DCC review/approve assigned-task station template `dcc_task_assigned`.
+- DCC notify seed must include:
+  - `dcc_task_assigned`
+  - `dcc_controlled_file_approved`
+  - `dcc_controlled_file_rejected`
+  - `dcc_task_timeout`
 - No schema migration is expected.
 
 ## BDD Scenarios
@@ -45,22 +53,28 @@
 
 - `python -m pytest D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\tests\test_dcc_notify_sql_scripts.py -q`
 - PASS:
-  - DCC notify seed includes `dcc_task_assigned`
+  - DCC notify seed includes `dcc_task_assigned`, `dcc_controlled_file_approved`, `dcc_controlled_file_rejected`, and `dcc_task_timeout`
 - `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-bpm -am -Dtest=BpmTaskConvertTest,BpmMessageServiceImplTest -Dsurefire.failIfNoSpecifiedTests=false test`
 - PASS:
-  - DCC task assignment uses `NotifyMessageSendApi`
-  - non-DCC task assignment keeps `SmsSendApi`
+  - DCC task assignment / process approve / process reject / task timeout all use `NotifyMessageSendApi`
+  - non-DCC BPM notifications keep `SmsSendApi`
 - `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-dcc -am -Dtest=DccNotifyTemplateSeedTest -Dsurefire.failIfNoSpecifiedTests=false test`
 - PASS:
-  - DCC seed verification recognizes `dcc_task_assigned`
+  - DCC seed verification recognizes all new DCC BPM inbox templates
 
 ## Contract Or Integration Verification
 
 - `BpmTaskConvert` propagates `processDefinitionKey` into `BpmMessageSendWhenTaskCreatedReqDTO`.
-- `BpmMessageServiceImpl.sendMessageWhenTaskAssigned(...)` now branches:
-  - DCC process `dcc-controlled-file-approval` -> station message template `dcc_task_assigned`
-  - all other BPM processes -> existing SMS template `bpm_task_assigned`
-- DCC notify seed file `sql/mysql/20260513_dcc_notify_template_seed.sql` now includes `dcc_task_assigned`.
+- `BpmProcessInstanceConvert` propagates `processDefinitionKey` into process-approve and process-reject message DTOs.
+- `BpmTaskServiceImpl.processTaskTimeout(...)` propagates `processDefinitionKey` into timeout message DTOs.
+- `BpmMessageServiceImpl` now branches:
+  - DCC process `dcc-controlled-file-approval`
+    - task assigned -> `dcc_task_assigned`
+    - process approve -> `dcc_controlled_file_approved`
+    - process reject -> `dcc_controlled_file_rejected`
+    - task timeout -> `dcc_task_timeout`
+  - all other BPM processes -> existing SMS templates
+- DCC notify seed file `sql/mysql/20260513_dcc_notify_template_seed.sql` now includes all four DCC BPM inbox templates.
 
 ## Observability Touchpoints
 
@@ -92,6 +106,6 @@
 - `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-bpm -am -Dtest=BpmTaskConvertTest,BpmMessageServiceImplTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS
 - `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-dcc -am -Dtest=DccNotifyTemplateSeedTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS
 - Passing evidence:
-  - DCC 审核/批准待办通知改走真实站内信
-  - 非 DCC BPM 待办通知仍保持短信
-  - DCC 通知种子包含 `dcc_task_assigned`
+  - DCC 审核/批准待办、通过、驳回、超时通知改走真实站内信
+  - 非 DCC BPM 通知仍保持短信
+  - DCC 通知种子包含 `dcc_task_assigned`、`dcc_controlled_file_approved`、`dcc_controlled_file_rejected`、`dcc_task_timeout`

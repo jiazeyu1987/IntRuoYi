@@ -30,6 +30,9 @@ public class BpmMessageServiceImpl implements BpmMessageService {
 
     static final String DCC_CONTROLLED_FILE_PROCESS_DEFINITION_KEY = "dcc-controlled-file-approval";
     static final String DCC_TASK_ASSIGNED_NOTIFY_TEMPLATE_CODE = "dcc_task_assigned";
+    static final String DCC_PROCESS_INSTANCE_APPROVE_NOTIFY_TEMPLATE_CODE = "dcc_controlled_file_approved";
+    static final String DCC_PROCESS_INSTANCE_REJECT_NOTIFY_TEMPLATE_CODE = "dcc_controlled_file_rejected";
+    static final String DCC_TASK_TIMEOUT_NOTIFY_TEMPLATE_CODE = "dcc_task_timeout";
 
     @Resource
     private SmsSendApi smsSendApi;
@@ -44,6 +47,14 @@ public class BpmMessageServiceImpl implements BpmMessageService {
         Map<String, Object> templateParams = new HashMap<>();
         templateParams.put("processInstanceName", reqDTO.getProcessInstanceName());
         templateParams.put("detailUrl", getProcessInstanceDetailUrl(reqDTO.getProcessInstanceId()));
+        if (DCC_CONTROLLED_FILE_PROCESS_DEFINITION_KEY.equals(reqDTO.getProcessDefinitionKey())) {
+            NotifySendSingleToUserReqDTO notifyReqDTO = new NotifySendSingleToUserReqDTO();
+            notifyReqDTO.setUserId(reqDTO.getStartUserId());
+            notifyReqDTO.setTemplateCode(DCC_PROCESS_INSTANCE_APPROVE_NOTIFY_TEMPLATE_CODE);
+            notifyReqDTO.setTemplateParams(templateParams);
+            notifyMessageSendApi.sendSingleMessageToAdmin(notifyReqDTO);
+            return;
+        }
         smsSendApi.sendSingleSmsToAdmin(BpmMessageConvert.INSTANCE.convert(reqDTO.getStartUserId(),
                 BpmMessageEnum.PROCESS_INSTANCE_APPROVE.getSmsTemplateCode(), templateParams));
     }
@@ -54,6 +65,14 @@ public class BpmMessageServiceImpl implements BpmMessageService {
         templateParams.put("processInstanceName", reqDTO.getProcessInstanceName());
         templateParams.put("reason", reqDTO.getReason());
         templateParams.put("detailUrl", getProcessInstanceDetailUrl(reqDTO.getProcessInstanceId()));
+        if (DCC_CONTROLLED_FILE_PROCESS_DEFINITION_KEY.equals(reqDTO.getProcessDefinitionKey())) {
+            NotifySendSingleToUserReqDTO notifyReqDTO = new NotifySendSingleToUserReqDTO();
+            notifyReqDTO.setUserId(reqDTO.getStartUserId());
+            notifyReqDTO.setTemplateCode(DCC_PROCESS_INSTANCE_REJECT_NOTIFY_TEMPLATE_CODE);
+            notifyReqDTO.setTemplateParams(templateParams);
+            notifyMessageSendApi.sendSingleMessageToAdmin(notifyReqDTO);
+            return;
+        }
         smsSendApi.sendSingleSmsToAdmin(BpmMessageConvert.INSTANCE.convert(reqDTO.getStartUserId(),
                 BpmMessageEnum.PROCESS_INSTANCE_REJECT.getSmsTemplateCode(), templateParams));
     }
@@ -83,6 +102,14 @@ public class BpmMessageServiceImpl implements BpmMessageService {
         templateParams.put("processInstanceName", reqDTO.getProcessInstanceName());
         templateParams.put("taskName", reqDTO.getTaskName());
         templateParams.put("detailUrl", getProcessInstanceDetailUrl(reqDTO.getProcessInstanceId()));
+        if (DCC_CONTROLLED_FILE_PROCESS_DEFINITION_KEY.equals(reqDTO.getProcessDefinitionKey())) {
+            NotifySendSingleToUserReqDTO notifyReqDTO = new NotifySendSingleToUserReqDTO();
+            notifyReqDTO.setUserId(reqDTO.getAssigneeUserId());
+            notifyReqDTO.setTemplateCode(DCC_TASK_TIMEOUT_NOTIFY_TEMPLATE_CODE);
+            notifyReqDTO.setTemplateParams(templateParams);
+            notifyMessageSendApi.sendSingleMessageToAdmin(notifyReqDTO);
+            return;
+        }
         smsSendApi.sendSingleSmsToAdmin(BpmMessageConvert.INSTANCE.convert(reqDTO.getAssigneeUserId(),
                 BpmMessageEnum.TASK_TIMEOUT.getSmsTemplateCode(), templateParams));
     }
