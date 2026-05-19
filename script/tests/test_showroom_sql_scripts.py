@@ -47,3 +47,37 @@ def test_showroom_v1_schema_keeps_foundation_constraints() -> None:
     assert "`clinical_effect` text DEFAULT NULL" in text
     assert "`fim_status` varchar(64) DEFAULT NULL" in text
     assert "`voice` varchar(64) DEFAULT NULL" in text
+
+
+def test_showroom_menu_seed_declares_manageable_backoffice_tabs() -> None:
+    seed_path = REPO_ROOT / "sql" / "showroom" / "20260519_showroom_menu_seed.sql"
+    text = seed_path.read_text(encoding="utf-8")
+
+    required_snippets = [
+        "INSERT INTO `system_menu`",
+        "'展厅'",
+        "'showroom'",
+        "'展厅公司'",
+        "'产品管理'",
+        "'展厅管理'",
+        "'审批中心'",
+        "'版本历史'",
+        "'补充指派'",
+        "'产品讨论'",
+        "'讲解工作台'",
+        "'showroom-admin/index'",
+        "'ShowroomAdminCompany'",
+        "'ShowroomAdminProduct'",
+        "'ShowroomAdminHall'",
+        "'ShowroomAdminApproval'",
+        "'ShowroomAdminHistory'",
+        "'ShowroomAdminAssignment'",
+        "'ShowroomAdminDiscussion'",
+        "'ShowroomAdminNarration'",
+    ]
+
+    for snippet in required_snippets:
+        assert snippet in text
+
+    assert "INSERT INTO system_role_menu" not in text
+    assert "'display/screen/home'" not in text

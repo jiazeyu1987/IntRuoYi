@@ -54,7 +54,12 @@
 
 ## 当前状态
 
-待执行。
+blocked: 当前用户优先处理“菜单管理缺少展厅页签管理”缺口，本任务暂不继续推进。
+
+## 阻塞与影响
+
+- 阻塞原因：当前会话优先修复展厅菜单管理缺口，B2 内容/展示契约对齐顺延。
+- 影响：`/showroom/company/current`、`/showroom/product/page`、`/showroom/hall/page` 的契约收敛延后。
 
 ## 无上下文 LLM 提示词
 
