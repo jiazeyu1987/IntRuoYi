@@ -67,6 +67,10 @@ In progress. 这轮 4 层共享修复已经进入 live Route B 运行时，并�
   - 真实 live-like dense 工序页继续走 `680px`
   - 真实 live-like medium 工序页也开始走 `670px`
   - 这样 `清洁工序生产记录` 这类 10 列、带汇总和页脚的共享工序页，不再被 generic `650px` 首屏上限过早截断
+- 最新一轮继续把剩余的 `2/4` 下半页问题收口到两条共享规则：
+  - `SharedRowTypeRules` 现在会把“位于结构化表头之后、带大量空白列、重复出现的稀疏勾选明细”识别成 `DETAIL_DATA`，不再误落到 `TABLE_HEADER`
+  - `LayoutCalibrator` 的 preferred viewport budget 现在会识别 `SUMMARY` 后仍挂着 `TABLE_HEADER + LONG_DESCRIPTION` 结构化尾段的页面，为这类共享页型回补首屏高度预算
+  - 两条规则都不依赖 `粗洗 / 清洁` 名称，仍然只依赖共享 `RowType` 信号
 
 Latest live verification:
 
@@ -75,6 +79,7 @@ Latest live verification:
 - live Route B 第 1 张报表标题仍保持为 `装配及包装信息`
 - 新一轮 live 对比中，`1.png` 的纸面占比继续保持提升；`3.png` 的 live `show` 已从 `1120` 收到 `1044`，横向占比更贴近目标图；`4.png` 的 live `show` 已从 `dataRectWidth = 720` 拉到 `1040`，纸面横向展开进一步改善；同时真实 fixed-source `精洗` JSON 也已经能越过通用 `650px` 单页上限；`2.png / 4.png` 的首屏完整度继续改善
 - 这一轮补充后，真实 fixed-source `清洁` JSON 也已经能越过通用 `650px` 单页上限；重新运行 MES 聚焦回归后为 `84` 通过、`0` 失败、`6` 跳过；前端再次按真实纸宽抓图后，`3-fine-wash-live.png = 1044x720`、`4-clean-process-live.png = 1040x720` 继续保持稳定
+- 最新一轮共享尾段/重复明细修复 live 后，MES 聚焦回归已更新为 `86` 通过、`0` 失败、`6` 跳过；`Route B` 真实重生继续返回 `importedCount=15`, `updatedCount=15`；重新抓图后，`2.png` 的 `生产后清场记录` 更靠近首屏，`4.png` 的重复压力表明细被压得更平，`生产后清场记录` 标题和尾段也比上一轮更完整地进入首屏
 
 ## Review Notes
 

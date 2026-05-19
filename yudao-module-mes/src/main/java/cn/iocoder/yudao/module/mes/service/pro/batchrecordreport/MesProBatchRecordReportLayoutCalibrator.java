@@ -1182,6 +1182,7 @@ public class MesProBatchRecordReportLayoutCalibrator {
         long summaryRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.SUMMARY);
         long footerRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.FOOTER);
         long structuredRows = headerRows + fieldRows + longDescriptionRows;
+        boolean structuredTailAfterSummary = hasStructuredTailAfterSummary(rowTypes);
         if (rowTypes == null || rowTypes.size() < 18 || structuredRows < 8
                 || summaryRows == 0 || footerRows == 0) {
             return MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX;
@@ -1190,11 +1191,52 @@ public class MesProBatchRecordReportLayoutCalibrator {
                 - MesProBatchRecordReportShapeRules.HEADER_ROW_HEIGHT_FLOOR_PX
                 - MesProBatchRecordReportShapeRules.FOOTER_ROW_HEIGHT_FLOOR_PX;
         if (detailRows >= 8) {
-            budget -= 36;
+            budget -= structuredTailAfterSummary ? 12 : 36;
         } else if (detailRows >= 6) {
-            budget -= 24;
+            budget -= structuredTailAfterSummary ? 0 : 24;
         }
-        return Math.max(520, budget);
+        if (structuredTailAfterSummary) {
+            budget += 12;
+        }
+        return Math.max(520, Math.min(MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX - 1, budget));
+    }
+
+    private boolean hasStructuredTailAfterSummary(List<MesProBatchRecordSharedRowTypeRules.RowType> rowTypes) {
+        if (rowTypes == null || rowTypes.isEmpty()) {
+            return false;
+        }
+        int lastSummaryIndex = -1;
+        for (int index = 0; index < rowTypes.size(); index++) {
+            if (rowTypes.get(index) == MesProBatchRecordSharedRowTypeRules.RowType.SUMMARY) {
+                lastSummaryIndex = index;
+            }
+        }
+        if (lastSummaryIndex < 0) {
+            return false;
+        }
+        int footerIndex = -1;
+        for (int index = lastSummaryIndex + 1; index < rowTypes.size(); index++) {
+            if (rowTypes.get(index) == MesProBatchRecordSharedRowTypeRules.RowType.FOOTER) {
+                footerIndex = index;
+                break;
+            }
+        }
+        if (footerIndex <= lastSummaryIndex + 1) {
+            return false;
+        }
+        int tailRows = 0;
+        int tailHeaderRows = 0;
+        int tailNarrativeRows = 0;
+        for (int index = lastSummaryIndex + 1; index < footerIndex; index++) {
+            MesProBatchRecordSharedRowTypeRules.RowType rowType = rowTypes.get(index);
+            tailRows++;
+            if (rowType == MesProBatchRecordSharedRowTypeRules.RowType.TABLE_HEADER) {
+                tailHeaderRows++;
+            } else if (rowType == MesProBatchRecordSharedRowTypeRules.RowType.LONG_DESCRIPTION) {
+                tailNarrativeRows++;
+            }
+        }
+        return tailRows >= 3 && tailHeaderRows >= 1 && tailNarrativeRows >= 1;
     }
 
     private long countRowsOfType(List<MesProBatchRecordSharedRowTypeRules.RowType> rowTypes,

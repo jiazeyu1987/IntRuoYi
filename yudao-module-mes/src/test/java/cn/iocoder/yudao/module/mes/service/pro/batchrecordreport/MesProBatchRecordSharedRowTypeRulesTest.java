@@ -66,6 +66,16 @@ class MesProBatchRecordSharedRowTypeRulesTest {
     }
 
     @Test
+    void classifyRow_returnsDetailDataForRepeatedSparseChecklistRowsAfterStructuredHeader() {
+        assertEquals(MesProBatchRecordSharedRowTypeRules.RowType.DETAIL_DATA, classify(List.of(
+                row("清洁工序生产记录"),
+                row("检查项目", "结果", "操作人/日期", "复核人/日期"),
+                row("/", "□30atm压力表", "", ""),
+                row("/", "□30atm压力表", "", "")
+        ), 2));
+    }
+
+    @Test
     void classifyRow_returnsDetailDataForActualRecordRows() {
         assertEquals(MesProBatchRecordSharedRowTypeRules.RowType.DETAIL_DATA, classify(List.of(
                 row("通用工序生产记录"),

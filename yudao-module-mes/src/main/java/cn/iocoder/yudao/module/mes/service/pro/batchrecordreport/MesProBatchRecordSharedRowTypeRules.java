@@ -51,6 +51,9 @@ final class MesProBatchRecordSharedRowTypeRules {
         if (isFieldRow(row)) {
             return RowType.FIELD;
         }
+        if (isRepeatedSparseDetailRow(rows, rowIndex, row, rowSignatureCounts)) {
+            return RowType.DETAIL_DATA;
+        }
         if (isTableHeaderRow(row, rowSignatureCounts)) {
             return RowType.TABLE_HEADER;
         }
@@ -181,6 +184,22 @@ final class MesProBatchRecordSharedRowTypeRules {
                 || rowSignatureCounts.getOrDefault(rowStructureKey(row), 0) >= 2 && countShortLabelCells(row) >= 2;
     }
 
+    private static boolean isRepeatedSparseDetailRow(List<List<MesProBatchRecordParsedCell>> rows, int rowIndex,
+                                                     List<MesProBatchRecordParsedCell> row,
+                                                     Map<String, Integer> rowSignatureCounts) {
+        int nonEmptyCells = countNonEmptyCells(row);
+        if (rowSignatureCounts.getOrDefault(rowStructureKey(row), 0) < 2
+                || nonEmptyCells < 2
+                || nonEmptyCells > 4
+                || countBlankCells(row) < Math.max(1, row.size() / 2)
+                || countLongTextCells(row) > 0
+                || countValueLikeCells(row) > 1
+                || !containsSparseDetailMarker(row)) {
+            return false;
+        }
+        return hasPriorStructuredHeader(rows, rowIndex);
+    }
+
     private static boolean isStructuredHeaderRow(List<MesProBatchRecordParsedCell> row) {
         int nonEmptyCells = countNonEmptyCells(row);
         if (nonEmptyCells < 3 || nonEmptyCells > 16) {
@@ -215,6 +234,19 @@ final class MesProBatchRecordSharedRowTypeRules {
         return nonEmptyCells > 0
                 && countValueLikeCells(row) >= Math.max(2, nonEmptyCells / 2)
                 && countLongTextCells(row) == 0;
+    }
+
+    private static boolean hasPriorStructuredHeader(List<List<MesProBatchRecordParsedCell>> rows, int rowIndex) {
+        for (int index = 0; index < rowIndex; index++) {
+            List<MesProBatchRecordParsedCell> candidate = rows.get(index);
+            if (candidate == null || candidate.isEmpty()) {
+                continue;
+            }
+            if (isStructuredHeaderRow(candidate) || isValueHeaderRow(candidate)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean isFirstMeaningfulRow(List<List<MesProBatchRecordParsedCell>> rows, int rowIndex) {
@@ -349,5 +381,21 @@ final class MesProBatchRecordSharedRowTypeRules {
         }
         return (normalized.contains("是") && normalized.contains("否"))
                 || (normalized.contains("符合要求") && normalized.contains("不符合要求"));
+    }
+
+    private static boolean containsSparseDetailMarker(List<MesProBatchRecordParsedCell> row) {
+        for (MesProBatchRecordParsedCell cell : row) {
+            String normalized = normalizeStructureToken(textOf(cell));
+            if (normalized.isBlank()) {
+                continue;
+            }
+            if (looksLikeChecklistChoiceText(normalized)
+                    || "/".equals(normalized)
+                    || "／".equals(normalized)
+                    || normalized.matches(".*\\d+(%|℃|°C|mm|cm|ml|kg|g|min|pcs|atm|bar|kpa).*")) {
+                return true;
+            }
+        }
+        return false;
     }
 }
