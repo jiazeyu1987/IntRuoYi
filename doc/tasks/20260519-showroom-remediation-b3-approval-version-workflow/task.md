@@ -6,10 +6,10 @@
 
 ## 里程碑
 
-- [ ] 记录 BDD 与 TDD 目标
-- [ ] 实现持久化审批与版本工作流
-- [ ] 运行测试
-- [ ] 更新任务记录并提交
+- [x] 记录 BDD 与 TDD 目标
+- [x] 实现持久化审批与版本工作流
+- [x] 运行测试
+- [x] 更新任务记录并提交
 
 ## 范围
 
@@ -47,7 +47,20 @@
 
 ## 当前状态
 
-待执行。
+completed: 已在 B3 写入边界内完成 change request 主契约持久化、approval/get 详情契约、supervisor-reject / gaoxin-reject，并通过指定测试清除 B4 对审批主契约的阻塞。
+
+## Current Status
+
+completed
+
+## 阻塞记录
+
+- 历史阻塞背景：当前主干实现仍依赖内存态 `ShowroomWorkflowService` / `ShowroomApiRuntime.changeRequests`，`approval/get` 与 reject 路由未形成稳定可追踪契约。
+- 本次处理：已在 B3 范围内落持久化审批工作流与详情契约，作为 B4 的前置清障；未实现 B4 自身 assignment/comment 业务。
+
+## 验证结果
+
+- PASS: `mvn -pl yudao-module-showroom '-Dtest=ShowroomWorkflowApprovalTest,ShowroomHttpApiIntegrationTest' '-Dsurefire.failIfNoSpecifiedTests=false' test`
 
 ## 无上下文 LLM 提示词
 
