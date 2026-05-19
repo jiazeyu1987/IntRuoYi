@@ -87,6 +87,10 @@ Latest live verification:
   - 而是按当前列宽占比把宽度补足到共享预算
   - fixed-source `装配及包装信息` 概览页 builder 测试已经转成 `dataRectWidth = 1120`
   - 清缓存后重新抓图，live `1-assembly-packaging-live.png` 也已经从 `960x720` 拉到 `1120x720`
+- 这一轮继续微调共享中密度页纸宽预算：
+  - `MesProBatchRecordReportShapeRules` 的 medium band 预算从 `1040` 提到 `1044`
+  - 这样 `清洁工序生产记录` 这类 10 列共享工序页在 live `json_str` 中也能对齐到 `dataRectWidth = 1044`
+  - 配合抓图脚本改成以 `showMeta.dataRectWidth` 为主裁切，最新 live `4-clean-process-live.png` 已经从 `1040x723` 变成 `1044x723`
 
 ## Review Notes
 
@@ -99,6 +103,7 @@ Latest live verification:
   - `4.png` 更像是重复稀疏勾选明细被误判成 `TABLE_HEADER`，导致共享高度预算和 JSON 压缩优先级都没有把它当真正明细处理
 - 最新一轮主线程修复后，`JsonBuilder` 已开始尊重 `calibrator` 的短明细压缩结果，不再在 JSON 层把单行重复明细重新撑高；这一步主要影响 `4.png` 的重复压力表细节和 `2.png` 的尾段推进空间
 - 这轮进一步确认 `1.png` 的主矛盾确实是概览页横向预算，而不是页型、缓存或 viewer 外壳；builder 小回归、固定源概览页回归和清缓存后的 live 抓图三者已经对齐到同一结论
+- 最新一轮确认 `4.png` 的宽度差距已经不再来自 viewer 裁切，而是可以直接通过共享中密度预算收敛；`2.png` 仍然是 rough fixed layout，当前宽度并不受 medium band 常量控制
 
 ## Open Questions
 

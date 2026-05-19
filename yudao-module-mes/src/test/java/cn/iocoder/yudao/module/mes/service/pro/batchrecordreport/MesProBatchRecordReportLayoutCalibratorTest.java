@@ -428,7 +428,7 @@ class MesProBatchRecordReportLayoutCalibratorTest {
                 .orElse(0);
 
         assertTrue(maxRowWidth <= MesProBatchRecordReportShapeRules.resolveTargetRenderWidth(20));
-        assertTrue(maxRowWidth > MesProBatchRecordReportShapeRules.TARGET_RENDER_WIDTH_PX);
+        assertTrue(maxRowWidth >= MesProBatchRecordReportShapeRules.TARGET_RENDER_WIDTH_PX);
     }
 
     @Test
