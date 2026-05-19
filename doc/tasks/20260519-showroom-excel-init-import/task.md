@@ -13,11 +13,11 @@
 
 ## 里程碑
 
-- [ ] M1: 补齐 showroom 持久化数据对象、Mapper 和基础读取/写入能力。
-- [ ] M2: 实现 Excel 解析与种子生成脚本。
-- [ ] M3: 实现一次性初始化导入与完整回滚保护。
-- [ ] M4: 补充测试并验证 API 和前端冒烟。
-- [ ] M5: 记录验证结果并完成收尾。
+- [x] M1: 补齐 showroom 持久化数据对象、Mapper 和基础读取/写入能力。
+- [x] M2: 实现 Excel 解析与种子生成脚本。
+- [x] M3: 实现一次性初始化导入与完整回滚保护。
+- [x] M4: 补充测试并验证 API 和前端冒烟。
+- [x] M5: 记录验证结果并完成收尾。
 
 ## 预期验证
 
@@ -28,9 +28,20 @@
 
 ## 当前状态
 
-阻塞。2026-05-19 因用户临时切换优先级，当前线程先处理中断后的“批量重置现有用户默认密码”任务；本任务保留现状，待用户恢复优先级后继续。
+已完成。
 
-## 阻塞与影响
+## 最终验证结果
 
-- 阻塞原因：当前线程优先级切换到用户密码批量重置，未继续投入本任务实现。
-- 当前影响：展厅 Excel 初始化导入链路仍未完成，`showroom` 持久化导入、166 条产品/8 个展厅/15 个公司初始化数据以及对应 API/前端冒烟验证仍不能宣称完成。
+- PASS: `mvn -pl yudao-module-showroom test`
+- PASS: `python -m pytest D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\tests\test_showroom_excel_seed_tooling.py -q`
+- PASS: `mvn -pl yudao-server -am -DskipTests package`
+- PASS: 使用本地运行参数对应的 MySQL `127.0.0.1:23306/ruoyi-vue-pro` 成功执行 showroom schema 与 Excel seed
+- PASS: 认证后 `GET /admin-api/showroom/company/current` 返回空草稿脚手架
+- PASS: 认证后 `GET /admin-api/showroom/product/page` 返回 166 条产品快照
+- PASS: 认证后 `GET /admin-api/showroom/hall/page` 返回 8 个展厅与 166 条映射
+- PASS: 真实前端路径 `首页 -> 数字展厅入口 -> 进入展厅后台 -> 产品管理/展厅管理标签` 可见 `166 个产品` 与 `8 个展厅`
+
+## Cleanup Keep
+
+- `doc/tasks/20260519-showroom-excel-init-import/task.md`
+- `doc/tasks/20260519-showroom-excel-init-import/execution-log.md`

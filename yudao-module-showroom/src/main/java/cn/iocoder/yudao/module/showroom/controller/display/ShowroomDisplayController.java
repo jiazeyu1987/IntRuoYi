@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.showroom.controller.display;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.module.showroom.controller.ShowroomApiRuntime;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -24,6 +25,7 @@ public class ShowroomDisplayController {
         this(ShowroomApiRuntime.shared());
     }
 
+    @Autowired
     public ShowroomDisplayController(ShowroomApiRuntime runtime) {
         this.runtime = runtime;
     }

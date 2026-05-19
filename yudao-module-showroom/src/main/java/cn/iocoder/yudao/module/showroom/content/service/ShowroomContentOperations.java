@@ -1,0 +1,56 @@
+package cn.iocoder.yudao.module.showroom.content.service;
+
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyDraft;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyRevision;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanySnapshot;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomHall;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductSnapshot;
+import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomVersionAudit;
+
+import java.util.List;
+import java.util.Optional;
+
+public interface ShowroomContentOperations {
+
+    ShowroomCompanyRevision saveCompanyDraft(ShowroomCompanyDraft draft);
+
+    ShowroomCompanySnapshot getCompany(Long companyId);
+
+    ShowroomCompanyRevision getCompanyRevision(Long revisionId);
+
+    ShowroomCompanyRevision requireCurrentCompanyRevision();
+
+    Optional<ShowroomCompanyRevision> findCurrentOrLatestCompanyRevision();
+
+    ShowroomCompanyRevision publishCompanyRevision(Long revisionId, Long operatorId);
+
+    ShowroomProductRevision saveProductDraft(ShowroomProductDraft draft);
+
+    ShowroomProductSnapshot getProduct(Long productId);
+
+    ShowroomProductRevision getProductRevision(Long revisionId);
+
+    ShowroomProductRevision getCurrentOrLatestProductRevision(Long productId);
+
+    ShowroomProductRevision requireCurrentProductRevision(Long productId);
+
+    List<ShowroomProductSnapshot> listProducts();
+
+    ShowroomProductRevision publishProductRevision(Long revisionId, Long operatorId);
+
+    ShowroomHall createHall(String hallCode, String name, String description);
+
+    ShowroomHall updateHall(Long hallId, String name, String description);
+
+    ShowroomHall replaceHallProductMappings(Long hallId, List<ShowroomHallProductMapping> mappings);
+
+    ShowroomHall getHall(Long hallId);
+
+    List<ShowroomHall> listHalls();
+
+    List<ShowroomVersionAudit> versionAudits(String targetType, Long targetId);
+
+}

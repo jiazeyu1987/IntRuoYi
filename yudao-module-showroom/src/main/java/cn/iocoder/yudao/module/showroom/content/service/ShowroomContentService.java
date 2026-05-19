@@ -22,7 +22,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
-public class ShowroomContentService {
+public class ShowroomContentService implements ShowroomContentOperations {
 
     private static final String STATUS_DRAFT = "DRAFT";
     private static final String STATUS_PUBLISHED = "PUBLISHED";
@@ -143,6 +143,18 @@ public class ShowroomContentService {
             throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: live product revision not found");
         }
         return product.revisions.get(product.currentRevisionId);
+    }
+
+    @Override
+    public ShowroomProductRevision getCurrentOrLatestProductRevision(Long productId) {
+        ProductAggregate product = requireProduct(productId);
+        if (product.currentRevisionId != null) {
+            return product.revisions.get(product.currentRevisionId);
+        }
+        return product.revisions.values().stream()
+                .max(Comparator.comparingInt(ShowroomProductRevision::revisionNo)
+                        .thenComparingLong(ShowroomProductRevision::revisionId))
+                .orElseThrow(() -> new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: product revision not found"));
     }
 
     public List<ShowroomProductSnapshot> listProducts() {

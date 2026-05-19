@@ -10,7 +10,9 @@ import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductComment;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductSnapshot;
+import cn.iocoder.yudao.module.showroom.content.service.ShowroomContentOperations;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomContentService;
+import cn.iocoder.yudao.module.showroom.content.service.ShowroomPersistentContentService;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomProductCommentService;
 import cn.iocoder.yudao.module.showroom.controller.admin.ShowroomAdminController;
 import cn.iocoder.yudao.module.showroom.controller.display.ShowroomDisplayController;
@@ -29,6 +31,8 @@ import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomChangeRequestItem
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomVersionAudit;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomWorkflowStart;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomWorkflowService;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Component;
 
 import java.time.Clock;
 import java.util.ArrayList;
@@ -36,15 +40,38 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+@Component
 public class ShowroomApiRuntime {
 
     private static final ShowroomApiRuntime SHARED = new ShowroomApiRuntime();
 
-    private final ShowroomContentService contentService = new ShowroomContentService();
-    private final ShowroomWorkflowService workflowService = new ShowroomWorkflowService();
-    private final ShowroomProductCommentService commentService = new ShowroomProductCommentService();
-    private final ShowroomNarrationService narrationService = ShowroomNarrationService.withoutAudioAdapter(Clock.systemUTC());
+    private final ShowroomContentOperations contentService;
+    private final ShowroomWorkflowService workflowService;
+    private final ShowroomProductCommentService commentService;
+    private final ShowroomNarrationService narrationService;
     private final Map<Long, ShowroomChangeRequest> changeRequests = new LinkedHashMap<>();
+
+    public ShowroomApiRuntime() {
+        this(new ShowroomContentService());
+    }
+
+    @Autowired
+    public ShowroomApiRuntime(ShowroomPersistentContentService contentService) {
+        this((ShowroomContentOperations) contentService);
+    }
+
+    private ShowroomApiRuntime(ShowroomContentOperations contentService) {
+        this(contentService, new ShowroomWorkflowService(), new ShowroomProductCommentService(),
+                ShowroomNarrationService.withoutAudioAdapter(Clock.systemUTC()));
+    }
+
+    ShowroomApiRuntime(ShowroomContentOperations contentService, ShowroomWorkflowService workflowService,
+                       ShowroomProductCommentService commentService, ShowroomNarrationService narrationService) {
+        this.contentService = contentService;
+        this.workflowService = workflowService;
+        this.commentService = commentService;
+        this.narrationService = narrationService;
+    }
 
     public static ShowroomApiRuntime shared() {
         return SHARED;
@@ -73,7 +100,7 @@ public class ShowroomApiRuntime {
     }
 
     public ShowroomProductRevision getProductRevision(Long productId) {
-        return contentService.requireCurrentProductRevision(productId);
+        return contentService.getCurrentOrLatestProductRevision(productId);
     }
 
     public ShowroomHall createHall(ShowroomAdminController.HallSaveReqVO req) {

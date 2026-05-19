@@ -1,0 +1,86 @@
+package cn.iocoder.yudao.module.showroom.content;
+
+import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyDraft;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
+import cn.iocoder.yudao.module.showroom.content.service.ShowroomPersistentContentService;
+import jakarta.annotation.Resource;
+import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.Import;
+
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+@Import(ShowroomPersistentContentService.class)
+class ShowroomPersistentContentServiceTest extends BaseDbUnitTest {
+
+    @Resource
+    private ShowroomPersistentContentService contentService;
+
+    @Test
+    void companyDraftShouldPersistAndPublishToCurrentRevision() {
+        assertTrue(contentService.findCurrentOrLatestCompanyRevision().isEmpty());
+
+        var draft = contentService.saveCompanyDraft(new ShowroomCompanyDraft(
+                null, "MAIN", "瑛泰展厅", Map.of("development_history", "草稿发展史")));
+
+        var latestDraft = contentService.findCurrentOrLatestCompanyRevision().orElseThrow();
+        assertEquals(draft.revisionId(), latestDraft.revisionId());
+        assertEquals("DRAFT", latestDraft.status());
+
+        var published = contentService.publishCompanyRevision(draft.revisionId(), 901L);
+        assertEquals(published.revisionId(), contentService.requireCurrentCompanyRevision().revisionId());
+        assertFalse(contentService.versionAudits("COMPANY", published.companyId()).isEmpty());
+    }
+
+    @Test
+    void productDraftShouldPersistLatestRevisionAndRequireNamesBeforePublish() {
+        var incomplete = contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "P-001", "", null, Map.of("target_market", "public")));
+
+        assertTrue(contentService.getProduct(incomplete.productId()).incomplete());
+        assertEquals(incomplete.revisionId(),
+                contentService.getCurrentOrLatestProductRevision(incomplete.productId()).revisionId());
+        IllegalStateException missingName = assertThrows(IllegalStateException.class,
+                () -> contentService.publishProductRevision(incomplete.revisionId(), 902L));
+        assertTrue(missingName.getMessage().contains("SHOWROOM_REQUIRED_FIELD_MISSING"));
+
+        var complete = contentService.saveProductDraft(new ShowroomProductDraft(
+                incomplete.productId(), "P-001", "导管鞘组", "Introducer Sheath Set",
+                Map.of("target_market", "public", "registration_certificate", "注册证信息")));
+        var published = contentService.publishProductRevision(complete.revisionId(), 902L);
+
+        assertEquals(published.revisionId(),
+                contentService.requireCurrentProductRevision(complete.productId()).revisionId());
+        assertTrue(contentService.versionAudits("PRODUCT", complete.productId()).stream()
+                .anyMatch(audit -> "name_cn".equals(audit.fieldCode())));
+        assertTrue(contentService.versionAudits("PRODUCT", complete.productId()).stream()
+                .anyMatch(audit -> "registration_certificate".equals(audit.fieldCode())));
+    }
+
+    @Test
+    void hallMappingsShouldPersistInDisplayOrder() {
+        var productA = contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "P-101", "产品A", "Product A", Map.of()));
+        var productB = contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "P-102", "产品B", "Product B", Map.of()));
+
+        var hall = contentService.createHall("hall_01", "心内介植入展厅", "");
+        contentService.replaceHallProductMappings(hall.hallId(), List.of(
+                new ShowroomHallProductMapping(productB.productId(), 2),
+                new ShowroomHallProductMapping(productA.productId(), 1)
+        ));
+
+        var persisted = contentService.getHall(hall.hallId());
+        assertEquals(List.of(productA.productId(), productB.productId()),
+                persisted.productMappings().stream().map(ShowroomHallProductMapping::productId).toList());
+        assertEquals(1, contentService.listHalls().size());
+    }
+
+}
