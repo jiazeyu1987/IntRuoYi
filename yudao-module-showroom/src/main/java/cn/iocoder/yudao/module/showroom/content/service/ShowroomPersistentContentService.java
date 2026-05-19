@@ -250,6 +250,25 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
     }
 
     @Override
+    public List<ShowroomProductSnapshot> listProducts(String keyword, Integer pageNo, Integer pageSize) {
+        String normalizedKeyword = normalizeKeyword(keyword);
+        return page(listProducts().stream()
+                .filter(snapshot -> matchesProduct(snapshot, normalizedKeyword))
+                .toList(), pageNo, pageSize);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteProduct(Long productId) {
+        ShowroomProductDO product = requireProduct(productId);
+        hallProductMapper.delete(new LambdaQueryWrapper<ShowroomHallProductDO>()
+                .eq(ShowroomHallProductDO::getProductId, product.getId()));
+        productRevisionMapper.delete(new LambdaQueryWrapper<ShowroomProductRevisionDO>()
+                .eq(ShowroomProductRevisionDO::getProductId, product.getId()));
+        productMapper.deleteById(product.getId());
+    }
+
+    @Override
     @Transactional(rollbackFor = Exception.class)
     public ShowroomProductRevision publishProductRevision(Long revisionId, Long operatorId) {
         requireNonNull(operatorId, "SHOWROOM_ROLE_BINDING_MISSING: publish operator is required");
@@ -348,6 +367,23 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         return halls.stream()
                 .map(hall -> toHall(hall, mappingsByHallId.getOrDefault(hall.getId(), List.of())))
                 .toList();
+    }
+
+    @Override
+    public List<ShowroomHall> listHalls(String keyword, Integer pageNo, Integer pageSize) {
+        String normalizedKeyword = normalizeKeyword(keyword);
+        return page(listHalls().stream()
+                .filter(hall -> matchesHall(hall, normalizedKeyword))
+                .toList(), pageNo, pageSize);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteHall(Long hallId) {
+        ShowroomHallDO hall = requireHallDO(hallId);
+        hallProductMapper.delete(new LambdaQueryWrapper<ShowroomHallProductDO>()
+                .eq(ShowroomHallProductDO::getHallId, hall.getId()));
+        hallMapper.deleteById(hall.getId());
     }
 
     @Override
@@ -494,6 +530,40 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         return new ShowroomProductSnapshot(product.getId(), product.getProductCode(),
                 Optional.ofNullable(product.getCurrentRevisionId()), Boolean.TRUE.equals(product.getIncompleteFlag()),
                 product.getCurrentRevisionId() != null);
+    }
+
+    private boolean matchesProduct(ShowroomProductSnapshot snapshot, String keyword) {
+        if (!hasText(keyword)) {
+            return true;
+        }
+        if (containsIgnoreCase(snapshot.productCode(), keyword)) {
+            return true;
+        }
+        ShowroomProductRevision revision = getCurrentOrLatestProductRevision(snapshot.productId());
+        return containsIgnoreCase(revision.nameCn(), keyword) || containsIgnoreCase(revision.nameEn(), keyword);
+    }
+
+    private static boolean matchesHall(ShowroomHall hall, String keyword) {
+        return !hasText(keyword)
+                || containsIgnoreCase(hall.hallCode(), keyword)
+                || containsIgnoreCase(hall.name(), keyword)
+                || containsIgnoreCase(hall.description(), keyword);
+    }
+
+    private static <T> List<T> page(List<T> values, Integer pageNo, Integer pageSize) {
+        int resolvedPageNo = pageNo == null || pageNo < 1 ? 1 : pageNo;
+        int resolvedPageSize = pageSize == null || pageSize < 1 ? 20 : Math.min(pageSize, 20);
+        int fromIndex = Math.min((resolvedPageNo - 1) * resolvedPageSize, values.size());
+        int toIndex = Math.min(fromIndex + resolvedPageSize, values.size());
+        return values.subList(fromIndex, toIndex);
+    }
+
+    private static String normalizeKeyword(String keyword) {
+        return keyword == null ? "" : keyword.trim();
+    }
+
+    private static boolean containsIgnoreCase(String value, String keyword) {
+        return value != null && value.toLowerCase().contains(keyword.toLowerCase());
     }
 
     private ShowroomProductRevision toProductRevision(ShowroomProductRevisionDO revision) {

@@ -39,6 +39,10 @@ public interface ShowroomContentOperations {
 
     List<ShowroomProductSnapshot> listProducts();
 
+    List<ShowroomProductSnapshot> listProducts(String keyword, Integer pageNo, Integer pageSize);
+
+    void deleteProduct(Long productId);
+
     ShowroomProductRevision publishProductRevision(Long revisionId, Long operatorId);
 
     ShowroomHall createHall(String hallCode, String name, String description);
@@ -50,6 +54,10 @@ public interface ShowroomContentOperations {
     ShowroomHall getHall(Long hallId);
 
     List<ShowroomHall> listHalls();
+
+    List<ShowroomHall> listHalls(String keyword, Integer pageNo, Integer pageSize);
+
+    void deleteHall(Long hallId);
 
     List<ShowroomVersionAudit> versionAudits(String targetType, Long targetId);
 
