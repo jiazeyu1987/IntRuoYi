@@ -7,6 +7,8 @@ import cn.iocoder.yudao.module.bpm.service.message.dto.BpmMessageSendWhenProcess
 import cn.iocoder.yudao.module.bpm.service.message.dto.BpmMessageSendWhenProcessInstanceRejectReqDTO;
 import cn.iocoder.yudao.module.bpm.service.message.dto.BpmMessageSendWhenTaskCreatedReqDTO;
 import cn.iocoder.yudao.module.bpm.service.message.dto.BpmMessageSendWhenTaskTimeoutReqDTO;
+import cn.iocoder.yudao.module.system.api.notify.NotifyMessageSendApi;
+import cn.iocoder.yudao.module.system.api.notify.dto.NotifySendSingleToUserReqDTO;
 import cn.iocoder.yudao.module.system.api.sms.SmsSendApi;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -26,8 +28,13 @@ import java.util.Map;
 @Slf4j
 public class BpmMessageServiceImpl implements BpmMessageService {
 
+    static final String DCC_CONTROLLED_FILE_PROCESS_DEFINITION_KEY = "dcc-controlled-file-approval";
+    static final String DCC_TASK_ASSIGNED_NOTIFY_TEMPLATE_CODE = "dcc_task_assigned";
+
     @Resource
     private SmsSendApi smsSendApi;
+    @Resource
+    private NotifyMessageSendApi notifyMessageSendApi;
 
     @Resource
     private WebProperties webProperties;
@@ -58,6 +65,14 @@ public class BpmMessageServiceImpl implements BpmMessageService {
         templateParams.put("taskName", reqDTO.getTaskName());
         templateParams.put("startUserNickname", reqDTO.getStartUserNickname());
         templateParams.put("detailUrl", getProcessInstanceDetailUrl(reqDTO.getProcessInstanceId()));
+        if (DCC_CONTROLLED_FILE_PROCESS_DEFINITION_KEY.equals(reqDTO.getProcessDefinitionKey())) {
+            NotifySendSingleToUserReqDTO notifyReqDTO = new NotifySendSingleToUserReqDTO();
+            notifyReqDTO.setUserId(reqDTO.getAssigneeUserId());
+            notifyReqDTO.setTemplateCode(DCC_TASK_ASSIGNED_NOTIFY_TEMPLATE_CODE);
+            notifyReqDTO.setTemplateParams(templateParams);
+            notifyMessageSendApi.sendSingleMessageToAdmin(notifyReqDTO);
+            return;
+        }
         smsSendApi.sendSingleSmsToAdmin(BpmMessageConvert.INSTANCE.convert(reqDTO.getAssigneeUserId(),
                 BpmMessageEnum.TASK_ASSIGNED.getSmsTemplateCode(), templateParams));
     }

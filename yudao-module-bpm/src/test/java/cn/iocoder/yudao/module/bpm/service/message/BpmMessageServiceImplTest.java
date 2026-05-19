@@ -1,0 +1,92 @@
+package cn.iocoder.yudao.module.bpm.service.message;
+
+import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
+import cn.iocoder.yudao.framework.web.config.WebProperties;
+import cn.iocoder.yudao.module.bpm.service.message.dto.BpmMessageSendWhenTaskCreatedReqDTO;
+import cn.iocoder.yudao.module.system.api.notify.NotifyMessageSendApi;
+import cn.iocoder.yudao.module.system.api.notify.dto.NotifySendSingleToUserReqDTO;
+import cn.iocoder.yudao.module.system.api.sms.SmsSendApi;
+import cn.iocoder.yudao.module.system.api.sms.dto.send.SmsSendSingleToUserReqDTO;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class BpmMessageServiceImplTest extends BaseMockitoUnitTest {
+
+    private static final String DCC_PROCESS_DEFINITION_KEY = "dcc-controlled-file-approval";
+
+    @Mock
+    private SmsSendApi smsSendApi;
+    @Mock
+    private NotifyMessageSendApi notifyMessageSendApi;
+
+    @InjectMocks
+    private BpmMessageServiceImpl messageService;
+
+    @BeforeEach
+    void setUp() {
+        WebProperties webProperties = new WebProperties();
+        WebProperties.Ui ui = new WebProperties.Ui();
+        ui.setUrl("http://127.0.0.1:8081");
+        webProperties.setAdminUi(ui);
+        org.springframework.test.util.ReflectionTestUtils.setField(messageService, "webProperties", webProperties);
+    }
+
+    @Test
+    void sendMessageWhenTaskAssigned_dccProcess_usesNotifyInbox() {
+        BpmMessageSendWhenTaskCreatedReqDTO reqDTO = new BpmMessageSendWhenTaskCreatedReqDTO();
+        reqDTO.setProcessInstanceId("proc-1");
+        reqDTO.setProcessInstanceName("DCC受控文件流程");
+        reqDTO.setProcessDefinitionKey(DCC_PROCESS_DEFINITION_KEY);
+        reqDTO.setStartUserId(99L);
+        reqDTO.setStartUserNickname("提交人");
+        reqDTO.setTaskId("task-1");
+        reqDTO.setTaskName("审批矩阵审核");
+        reqDTO.setAssigneeUserId(100L);
+        when(notifyMessageSendApi.sendSingleMessageToAdmin(any(NotifySendSingleToUserReqDTO.class))).thenReturn(9001L);
+
+        messageService.sendMessageWhenTaskAssigned(reqDTO);
+
+        ArgumentCaptor<NotifySendSingleToUserReqDTO> notifyCaptor =
+                ArgumentCaptor.forClass(NotifySendSingleToUserReqDTO.class);
+        verify(notifyMessageSendApi).sendSingleMessageToAdmin(notifyCaptor.capture());
+        assertEquals(100L, notifyCaptor.getValue().getUserId());
+        assertEquals("dcc_task_assigned", notifyCaptor.getValue().getTemplateCode());
+        assertEquals("DCC受控文件流程", notifyCaptor.getValue().getTemplateParams().get("processInstanceName"));
+        assertEquals("审批矩阵审核", notifyCaptor.getValue().getTemplateParams().get("taskName"));
+        assertTrue(String.valueOf(notifyCaptor.getValue().getTemplateParams().get("detailUrl"))
+                .contains("/bpm/process-instance/detail?id=proc-1"));
+        verify(smsSendApi, never()).sendSingleSmsToAdmin(any(SmsSendSingleToUserReqDTO.class));
+    }
+
+    @Test
+    void sendMessageWhenTaskAssigned_nonDccProcess_keepsSmsPath() {
+        BpmMessageSendWhenTaskCreatedReqDTO reqDTO = new BpmMessageSendWhenTaskCreatedReqDTO();
+        reqDTO.setProcessInstanceId("proc-2");
+        reqDTO.setProcessInstanceName("其他流程");
+        reqDTO.setProcessDefinitionKey("leave-process");
+        reqDTO.setStartUserId(88L);
+        reqDTO.setStartUserNickname("申请人");
+        reqDTO.setTaskId("task-2");
+        reqDTO.setTaskName("部门负责人审批");
+        reqDTO.setAssigneeUserId(101L);
+
+        messageService.sendMessageWhenTaskAssigned(reqDTO);
+
+        ArgumentCaptor<SmsSendSingleToUserReqDTO> smsCaptor =
+                ArgumentCaptor.forClass(SmsSendSingleToUserReqDTO.class);
+        verify(smsSendApi).sendSingleSmsToAdmin(smsCaptor.capture());
+        assertEquals(101L, smsCaptor.getValue().getUserId());
+        assertEquals("bpm_task_assigned", smsCaptor.getValue().getTemplateCode());
+        verify(notifyMessageSendApi, never()).sendSingleMessageToAdmin(any(NotifySendSingleToUserReqDTO.class));
+    }
+}

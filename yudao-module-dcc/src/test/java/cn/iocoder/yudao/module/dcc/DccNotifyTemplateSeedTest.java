@@ -18,6 +18,8 @@ class DccNotifyTemplateSeedTest {
                 "DCC notify template seed must contain distribution template");
         assertTrue(content.contains("dcc_training"),
                 "DCC notify template seed must contain training template");
+        assertTrue(content.contains("dcc_task_assigned"),
+                "DCC notify template seed must contain task-assigned template");
         assertTrue(content.contains("dcc_obsolete"),
                 "DCC notify template seed must contain obsolete template");
     }
