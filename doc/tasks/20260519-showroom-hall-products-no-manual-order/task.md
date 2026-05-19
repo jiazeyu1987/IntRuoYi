@@ -35,10 +35,13 @@
 - 已确认根因：`showroom_hall_product` 继承 `BaseDO` 默认逻辑删除，而表上对 `(hall_id, product_id)` 建了唯一键；`replaceHallProductMappings` 之前先逻辑删再插入，同一套映射原样保存也会撞唯一索引。
 - 已完成最小修复：新增 `ShowroomHallProductMapper.deleteByHallIdForce`，在替换 hall 产品映射时改为按 `hall_id` 物理删除旧关系，再按新的产品集合重建。
 - 已完成验证：新增单测 `hallMappingsShouldAllowSavingTheSameProductSetTwice` 通过，证明同一展厅同一套产品集合可连续保存。
+- 已完成运行时验证：重打 `yudao-server.jar` 后，本地 `48081` 已切换到新 runtime copy，并通过真实 API 验证 `update-product-mapping` 原样保存返回 `code=0`。
 
 ## 最终验证
 
 - PASS：`mvn -pl yudao-module-showroom -am "-Dsurefire.failIfNoSpecifiedTests=false" "-Dtest=ShowroomPersistentContentServiceTest#hallMappingsShouldAllowSavingTheSameProductSetTwice" test`
+- PASS：`mvn -pl yudao-server -am "-Dmaven.test.skip=true" package`
+- PASS：认证后对 `PUT /admin-api/showroom/hall/update-product-mapping` 发送 hall 当前原样映射，返回 `code=0`
 
 ## 风险与约束
 

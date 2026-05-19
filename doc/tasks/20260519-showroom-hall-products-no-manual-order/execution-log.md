@@ -9,5 +9,7 @@ ROOT CAUSE: `replaceHallProductMappings` 使用 MyBatis Plus 默认 `delete(...)
 REGRESSION TEST: 在 `ShowroomPersistentContentServiceTest` 新增 `hallMappingsShouldAllowSavingTheSameProductSetTwice`，要求同一展厅同一套产品集合连续保存两次都成功。
 RED: `mvn -pl yudao-module-showroom -am "-Dsurefire.failIfNoSpecifiedTests=false" "-Dtest=ShowroomPersistentContentServiceTest#hallMappingsShouldAllowSavingTheSameProductSetTwice" test` -> FAIL，第二次保存触发 `uk_showroom_hall_product` 唯一键冲突。
 GREEN: `mvn -pl yudao-module-showroom -am "-Dsurefire.failIfNoSpecifiedTests=false" "-Dtest=ShowroomPersistentContentServiceTest#hallMappingsShouldAllowSavingTheSameProductSetTwice" test` -> PASS。
+GREEN: `mvn -pl yudao-server -am "-Dmaven.test.skip=true" package` -> PASS，生成最新 `yudao-server.jar`。
+GREEN: 本地 runtime 切换到 `D:\ProjectPackage\Int\IntRuoyi\output\runtime\backend-20260519-214110.jar` 后，认证调用 `PUT /admin-api/showroom/hall/update-product-mapping` 使用 hall 当前原样映射返回 `code=0`。
 RISK: 本次修复只收口 hall 产品关系替换语义，未改动 showroom 其他逻辑删除表的行为。
 BLOCKER: 无剩余 blocker。
