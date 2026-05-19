@@ -54,6 +54,8 @@ public class ShowroomProductRevisionDO extends BaseDO {
 
     private String modelSpecification;
 
+    private String coverImage;
+
     private String clinicalEffect;
 
     private String fimStatus;

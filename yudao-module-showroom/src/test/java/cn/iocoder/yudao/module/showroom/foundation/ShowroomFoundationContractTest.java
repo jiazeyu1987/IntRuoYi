@@ -136,6 +136,7 @@ class ShowroomFoundationContractTest {
 
     @Test
     void productFieldCatalogShouldExposeBasicAndAdvancedPartitions() {
+        assertEquals(ShowroomFieldTierEnum.BASIC, ShowroomFieldCatalog.productField("cover_image").tier());
         assertEquals(ShowroomFieldTierEnum.ADVANCED,
                 ShowroomFieldCatalog.productField("registration_certificate").tier());
         assertEquals(ShowroomFieldTierEnum.ADVANCED,

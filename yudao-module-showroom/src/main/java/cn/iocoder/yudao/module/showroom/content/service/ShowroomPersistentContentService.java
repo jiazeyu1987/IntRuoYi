@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.showroom.content.service;
 
 import cn.hutool.crypto.digest.DigestUtil;
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanySnapshot;
@@ -198,6 +199,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
                 .indicationContent(nullableText(fields.get("indication_content")))
                 .coreSellingPoints(nullableText(fields.get("core_selling_points")))
                 .modelSpecification(nullableText(fields.get("model_specification")))
+                .coverImage(nullableText(fields.get("cover_image")))
                 .clinicalEffect(nullableText(fields.get("clinical_effect")))
                 .fimStatus(nullableText(fields.get("fim_status")))
                 .build();
@@ -509,12 +511,16 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
                     .revisionId(revisionId)
                     .fieldCode(entry.getKey())
                     .oldValueJson(null)
-                    .newValueJson(entry.getValue())
+                    .newValueJson(jsonAuditValue(entry.getValue()))
                     .operatorId(operatorId)
                     .operatorAction(operatorAction)
                     .createdAt(LocalDateTime.now())
                     .build());
         }
+    }
+
+    private static String jsonAuditValue(String value) {
+        return JsonUtils.toJsonString(Map.of("value", value == null ? "" : value));
     }
 
     private ShowroomCompanySnapshot toCompanySnapshot(ShowroomCompanyDO company) {
@@ -608,6 +614,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         putIfNonNull(fields, "indication_content", revision.getIndicationContent());
         putIfNonNull(fields, "core_selling_points", revision.getCoreSellingPoints());
         putIfNonNull(fields, "model_specification", revision.getModelSpecification());
+        putIfNonNull(fields, "cover_image", revision.getCoverImage());
         putIfNonNull(fields, "clinical_effect", revision.getClinicalEffect());
         putIfNonNull(fields, "fim_status", revision.getFimStatus());
         return Collections.unmodifiableMap(fields);

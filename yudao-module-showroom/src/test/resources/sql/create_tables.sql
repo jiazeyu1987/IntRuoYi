@@ -188,6 +188,7 @@ CREATE TABLE IF NOT EXISTS "showroom_product_revision" (
     "indication_content" clob DEFAULT NULL,
     "core_selling_points" clob DEFAULT NULL,
     "model_specification" clob DEFAULT NULL,
+    "cover_image" clob DEFAULT NULL,
     "clinical_effect" clob DEFAULT NULL,
     "fim_status" varchar(64) DEFAULT NULL,
     "submitted_by" bigint DEFAULT NULL,

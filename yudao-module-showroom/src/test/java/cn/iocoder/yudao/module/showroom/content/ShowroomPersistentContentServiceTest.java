@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.showroom.content;
 
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
@@ -37,6 +38,9 @@ class ShowroomPersistentContentServiceTest extends BaseDbUnitTest {
         var published = contentService.publishCompanyRevision(draft.revisionId(), 901L);
         assertEquals(published.revisionId(), contentService.requireCurrentCompanyRevision().revisionId());
         assertFalse(contentService.versionAudits("COMPANY", published.companyId()).isEmpty());
+        assertEquals("草稿发展史", JsonUtils.parseObject(
+                contentService.versionAudits("COMPANY", published.companyId()).get(0).newValueJson(),
+                Map.class).get("value"));
     }
 
     @Test
