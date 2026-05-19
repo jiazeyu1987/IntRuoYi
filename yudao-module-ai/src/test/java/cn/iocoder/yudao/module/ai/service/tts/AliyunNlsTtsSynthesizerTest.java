@@ -120,6 +120,32 @@ class AliyunNlsTtsSynthesizerTest {
         }
     }
 
+    @Test
+    void synthesize_whenNlsErrorMentionsAppKey_masksAppKeyInMessage() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/stream/v1/tts", exchange -> {
+            byte[] body = "The appkey 'appkey-1' is invalid".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(400, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        server.start();
+        try {
+            AliyunNlsTtsSynthesizer synthesizer = new AliyunNlsTtsSynthesizer();
+            YudaoAiProperties.Tts tts = buildTtsConfig("http://127.0.0.1:" + server.getAddress().getPort() + "/stream/v1/tts");
+
+            IllegalStateException ex = assertThrows(
+                    IllegalStateException.class,
+                    () -> synthesizer.synthesize("中文测试", tts, "xiaoyun"));
+
+            assertTrue(ex.getMessage().contains("aliyun_nls_tts_failed status=400"));
+            assertFalse(ex.getMessage().contains("appkey-1"));
+            assertTrue(ex.getMessage().contains("The appkey '****' is invalid"));
+        } finally {
+            server.stop(0);
+        }
+    }
+
     private static YudaoAiProperties.Tts buildTtsConfig(String url) {
         YudaoAiProperties.Tts tts = new YudaoAiProperties.Tts();
         YudaoAiProperties.AliyunNls aliyunNls = new YudaoAiProperties.AliyunNls();

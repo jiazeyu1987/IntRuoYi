@@ -1,6 +1,8 @@
 package cn.iocoder.yudao.module.showroom.controller.admin;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.framework.security.core.service.SecurityFrameworkService;
+import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCommentAnchorType;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHall;
@@ -33,26 +35,36 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
+import static cn.iocoder.yudao.framework.common.exception.enums.GlobalErrorCodeConstants.FORBIDDEN;
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception0;
 
 @RestController
 @RequestMapping("/showroom")
 @Validated
 public class ShowroomAdminController {
 
+    public static final String SHOWROOM_PUBLICITY_ROLE_CODE = "showroom_publicity";
+
     private final ShowroomApiRuntime runtime;
     private final ShowroomWorkflowFacade workflowFacade;
     private final ShowroomAssignmentService assignmentService;
     private final ShowroomProductCommentService commentService;
+    private final SecurityFrameworkService securityFrameworkService;
 
     @Autowired
     public ShowroomAdminController(ShowroomApiRuntime runtime, ShowroomWorkflowFacade workflowFacade,
                                    ShowroomAssignmentService assignmentService,
-                                   ShowroomProductCommentService commentService) {
+                                   ShowroomProductCommentService commentService,
+                                   SecurityFrameworkService securityFrameworkService) {
         this.runtime = runtime;
         this.workflowFacade = workflowFacade;
         this.assignmentService = assignmentService;
         this.commentService = commentService;
+        this.securityFrameworkService = securityFrameworkService;
     }
 
     @GetMapping("/company/current")
@@ -60,13 +72,36 @@ public class ShowroomAdminController {
         return success(runtime.getCompanyCurrent());
     }
 
+    @PostMapping("/company/generate-narration-audio")
+    public CommonResult<CompanyNarrationGenerateRespVO> generateCompanyNarrationAudio(
+            @RequestBody CompanyNarrationGenerateReqVO reqVO) {
+        requirePublicityRole();
+        return success(runtime.generateCompanyNarrationAudio(reqVO));
+    }
+
+    @PostMapping("/company/publish-narration")
+    public CommonResult<CompanyNarrationPublishRespVO> publishCompanyNarration(
+            @RequestBody CompanyNarrationPublishReqVO reqVO) {
+        requirePublicityRole();
+        return success(runtime.publishCompanyNarration(reqVO));
+    }
+
+    @PutMapping("/company/publish")
+    public CommonResult<CompanyCurrentRespVO> publishCompany(@RequestBody CompanyDraftReqVO reqVO) {
+        requirePublicityRole();
+        Long operatorUserId = requireOperatorUserId();
+        return success(runtime.publishCompany(reqVO, operatorUserId));
+    }
+
     @PutMapping("/company/draft")
     public CommonResult<ShowroomCompanyRevision> saveCompanyDraft(@RequestBody CompanyDraftReqVO reqVO) {
+        requirePublicityRole();
         return success(runtime.saveCompanyDraft(reqVO));
     }
 
     @PostMapping("/company/submit")
     public CommonResult<ShowroomChangeRequest> submitCompany(@RequestBody SubmitReqVO reqVO) {
+        requirePublicityRole();
         return success(workflowFacade.submit("COMPANY", reqVO.targetId(), reqVO.targetRevisionId(),
                 reqVO.fieldCodes(), reqVO.moduleCode(), reqVO.submittedBy(), reqVO.submitterDeptId(),
                 reqVO.supervisorUserId(), reqVO.gaoxinUserId()));
@@ -113,6 +148,12 @@ public class ShowroomAdminController {
     @GetMapping("/product/history")
     public CommonResult<List<VersionHistoryRespVO>> getProductHistory(@RequestParam("id") Long id) {
         return success(runtime.versionHistory("PRODUCT", id));
+    }
+
+    @PostMapping("/product/generate-narration-audio")
+    public CommonResult<ProductNarrationGenerateRespVO> generateProductNarrationAudio(
+            @RequestBody ProductNarrationGenerateReqVO reqVO) {
+        return success(runtime.generateProductNarrationAudio(reqVO.productId()));
     }
 
     @GetMapping("/hall/page")
@@ -238,6 +279,26 @@ public class ShowroomAdminController {
         return success(runtime.generateNarrationAudio(reqVO));
     }
 
+    @GetMapping("/narration/tts-defaults")
+    public CommonResult<NarrationTtsDefaultsRespVO> getNarrationTtsDefaults() {
+        return success(runtime.getNarrationTtsDefaults());
+    }
+
+    @PutMapping("/narration/tts-default-voice")
+    public CommonResult<Boolean> saveNarrationTtsDefaultVoice(@RequestBody NarrationTtsDefaultVoiceReqVO reqVO) {
+        return success(runtime.saveNarrationTtsDefaultVoice(reqVO.voice()));
+    }
+
+    @PutMapping("/narration/tts-default-token")
+    public CommonResult<Boolean> saveNarrationTtsDefaultToken(@RequestBody NarrationTtsDefaultTokenReqVO reqVO) {
+        return success(runtime.saveNarrationTtsDefaultToken(reqVO.accessToken()));
+    }
+
+    @PutMapping("/narration/tts-default-appkey")
+    public CommonResult<Boolean> saveNarrationTtsDefaultAppKey(@RequestBody NarrationTtsDefaultAppKeyReqVO reqVO) {
+        return success(runtime.saveNarrationTtsDefaultAppKey(reqVO.appKey()));
+    }
+
     @PutMapping("/narration/draft")
     public CommonResult<ShowroomNarrationVersion> saveNarrationDraft(@RequestBody NarrationDraftReqVO reqVO) {
         return success(runtime.saveNarrationDraft(reqVO));
@@ -248,6 +309,23 @@ public class ShowroomAdminController {
         return success(runtime.submitNarration(reqVO));
     }
 
+    @PostMapping("/narration/supervisor-approve")
+    public CommonResult<ShowroomNarrationVersion> supervisorApproveNarration(
+            @RequestBody NarrationApprovalReqVO reqVO) {
+        return success(runtime.supervisorApproveNarration(reqVO));
+    }
+
+    @PostMapping("/narration/gaoxin-approve")
+    public CommonResult<ShowroomNarrationVersion> gaoxinApproveNarration(
+            @RequestBody NarrationApprovalReqVO reqVO) {
+        return success(runtime.gaoxinApproveNarration(reqVO));
+    }
+
+    @PostMapping("/narration/publish")
+    public CommonResult<ShowroomNarrationVersion> publishNarration(@RequestBody NarrationPublishReqVO reqVO) {
+        return success(runtime.publishNarration(reqVO));
+    }
+
     public record CompanyDraftReqVO(Long companyId, String companyType, String displayName,
                                     Map<String, String> fields) {
     }
@@ -255,6 +333,25 @@ public class ShowroomAdminController {
     public record CompanyCurrentRespVO(Long companyId, Long revisionId, int revisionNo, String status,
                                        Map<String, String> fields, String companyType, String displayName,
                                        boolean live) {
+    }
+
+    public record CompanyNarrationGenerateReqVO(Long companyId, Long sourceRevisionId, String introTextZh) {
+    }
+
+    public record CompanyNarrationVersionRespVO(Long narrationVersionId, String language, String scriptText,
+                                                Long audioFileId, Integer audioDurationSeconds, String audioUrl,
+                                                String voice) {
+    }
+
+    public record CompanyNarrationGenerateRespVO(Long companyId, Long sourceRevisionId, String introTextZh,
+                                                 String introTextEn, CompanyNarrationVersionRespVO zhNarration,
+                                                 CompanyNarrationVersionRespVO enNarration, String voice) {
+    }
+
+    public record CompanyNarrationPublishReqVO(Long zhNarrationVersionId, Long enNarrationVersionId) {
+    }
+
+    public record CompanyNarrationPublishRespVO(Long companyId, Long zhNarrationVersionId, Long enNarrationVersionId) {
     }
 
     public record PageQueryReqVO(String keyword, Integer pageNo, Integer pageSize, String ownerCompanyId,
@@ -268,6 +365,13 @@ public class ShowroomAdminController {
 
     public record ProductDraftReqVO(Long productId, String productCode, String nameCn, String nameEn,
                                     Map<String, String> fields) {
+    }
+
+    public record ProductNarrationGenerateReqVO(Long productId) {
+    }
+
+    public record ProductNarrationGenerateRespVO(Long productId, Long zhNarrationVersionId,
+                                                 Long enNarrationVersionId, String voice) {
     }
 
     public record SubmitReqVO(Long targetId, Long targetRevisionId, List<String> fieldCodes, String moduleCode,
@@ -362,7 +466,48 @@ public class ShowroomAdminController {
     public record NarrationAudioGenerateReqVO(Long narrationVersionId) {
     }
 
+    public record NarrationTtsDefaultsRespVO(String defaultVoice, boolean voiceSaved, boolean voiceConfigured,
+                                             String voiceSource, boolean appKeySaved, boolean appKeyConfigured,
+                                             String appKeySource, String maskedAppKey, boolean tokenSaved,
+                                             boolean tokenConfigured, String tokenSource, String maskedAccessToken) {
+    }
+
+    public record NarrationTtsDefaultVoiceReqVO(@NotBlank(message = "默认音色不能为空")
+                                                @Size(max = 64, message = "默认音色长度不能超过 64 个字符")
+                                                String voice) {
+    }
+
+    public record NarrationTtsDefaultTokenReqVO(@NotBlank(message = "AccessToken 不能为空")
+                                                @Size(max = 500, message = "AccessToken 长度不能超过 500 个字符")
+                                                String accessToken) {
+    }
+
+    public record NarrationTtsDefaultAppKeyReqVO(@NotBlank(message = "AppKey 不能为空")
+                                                 @Size(max = 500, message = "AppKey 长度不能超过 500 个字符")
+                                                 String appKey) {
+    }
+
     public record NarrationSubmitReqVO(Long narrationVersionId, Long supervisorUserId, Long gaoxinUserId) {
+    }
+
+    public record NarrationApprovalReqVO(Long narrationVersionId, Long reviewerUserId) {
+    }
+
+    public record NarrationPublishReqVO(Long narrationVersionId) {
+    }
+
+    private void requirePublicityRole() {
+        if (!securityFrameworkService.hasRole(SHOWROOM_PUBLICITY_ROLE_CODE)) {
+            throw exception0(FORBIDDEN.getCode(), "只有企宣角色可以编辑公司信息");
+        }
+    }
+
+    private Long requireOperatorUserId() {
+        Long operatorUserId = SecurityFrameworkUtils.getLoginUserId();
+        if (operatorUserId == null) {
+            throw exception0(FORBIDDEN.getCode(), "只有企宣角色可以编辑公司信息");
+        }
+        return operatorUserId;
     }
 
 }

@@ -31,13 +31,19 @@ public class AliyunNlsTtsSynthesizer {
     private static final String DEFAULT_REGION = "cn-shanghai";
 
     public byte[] synthesize(String text, YudaoAiProperties.Tts tts, String selectedVoice) {
-        return synthesize(text, tts, selectedVoice, null);
+        return synthesize(text, tts, selectedVoice, null, null);
     }
 
     public byte[] synthesize(String text, YudaoAiProperties.Tts tts, String selectedVoice, String accessTokenOverride) {
+        return synthesize(text, tts, selectedVoice, accessTokenOverride, null);
+    }
+
+    public byte[] synthesize(String text, YudaoAiProperties.Tts tts, String selectedVoice,
+                             String accessTokenOverride, String appKeyOverride) {
         YudaoAiProperties.AliyunNls config = tts != null && tts.getAliyunNls() != null
                 ? tts.getAliyunNls() : new YudaoAiProperties.AliyunNls();
-        String appkey = required(config.getAppkey(), "aliyun_nls_appkey_missing");
+        String appkey = required(StrUtil.blankToDefault(appKeyOverride, config.getAppkey()),
+                "aliyun_nls_appkey_missing");
         String accessToken = required(StrUtil.blankToDefault(accessTokenOverride, config.getAccessToken()),
                 "aliyun_nls_access_token_missing");
         String voice = resolveVoice(config, selectedVoice);
@@ -68,7 +74,7 @@ public class AliyunNlsTtsSynthesizer {
             HttpResponse<byte[]> response = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
             if (response.statusCode() != 200) {
                 throw new IllegalStateException("aliyun_nls_tts_failed status=" + response.statusCode()
-                        + " body=" + responseBodyPreview(response.body(), accessToken));
+                        + " body=" + responseBodyPreview(response.body(), accessToken, appkey));
             }
             return response.body();
         } catch (InterruptedException ex) {
@@ -171,13 +177,16 @@ public class AliyunNlsTtsSynthesizer {
                 .replace("%7E", "~");
     }
 
-    private static String responseBodyPreview(byte[] body, String accessToken) {
+    private static String responseBodyPreview(byte[] body, String accessToken, String appKey) {
         if (body == null || body.length == 0) {
             return "";
         }
         String text = new String(body, StandardCharsets.UTF_8);
         if (StrUtil.isNotBlank(accessToken)) {
             text = text.replace(accessToken, "****");
+        }
+        if (StrUtil.isNotBlank(appKey)) {
+            text = text.replace(appKey, "****");
         }
         return text.length() > 200 ? text.substring(0, 200) : text;
     }

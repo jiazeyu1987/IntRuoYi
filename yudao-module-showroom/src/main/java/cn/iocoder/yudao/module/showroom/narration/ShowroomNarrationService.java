@@ -99,6 +99,15 @@ public class ShowroomNarrationService implements ShowroomNarrationOperations {
             throw new ShowroomNarrationException("SHOWROOM_NARRATION_NOT_APPROVED",
                     "narration script and audio must be approved before publish");
         }
+        return publishPreparedVersion(version);
+    }
+
+    public synchronized ShowroomNarrationVersion publishDirectly(Long narrationVersionId) {
+        ShowroomNarrationVersion version = requireVersion(narrationVersionId);
+        return publishPreparedVersion(version);
+    }
+
+    private ShowroomNarrationVersion publishPreparedVersion(ShowroomNarrationVersion version) {
         if (isBlank(version.scriptText())) {
             throw new ShowroomNarrationException("SHOWROOM_SCRIPT_MISSING",
                     "script text is required before narration publish");

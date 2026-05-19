@@ -7,6 +7,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.ai.enums.ErrorCodeConstants.TTS_TEST_AUDIO_EMPTY;
 import static cn.iocoder.yudao.module.ai.enums.ErrorCodeConstants.TTS_TEST_TARGET_NOT_CONFIGURED;
 import static cn.iocoder.yudao.module.ai.enums.ErrorCodeConstants.TTS_TEST_VOICE_UNSUPPORTED;
@@ -99,14 +100,38 @@ class AiTtsServiceImplTest extends BaseMockitoUnitTest {
         tts.setEnable(true);
         tts.setProvider("windows");
         when(yudaoAiProperties.getTts()).thenReturn(tts);
+        when(aliyunNlsCredentialService.resolveVoice(tts, "xiaoyun")).thenReturn("xiaoyun");
         when(aliyunNlsCredentialService.resolveAccessToken(tts)).thenReturn("saved-token");
-        when(aliyunNlsTtsSynthesizer.synthesize(text, tts, "xiaoyun", "saved-token")).thenReturn(expectedAudio);
+        when(aliyunNlsCredentialService.resolveAppKey(tts)).thenReturn("saved-appkey");
+        when(aliyunNlsTtsSynthesizer.synthesize(text, tts, "xiaoyun", "saved-token", "saved-appkey"))
+                .thenReturn(expectedAudio);
 
         AiTtsService.AudioPayload payload = aiTtsService.generateSpeech(text, "aliyun_nls", "xiaoyun");
 
         assertArrayEquals(expectedAudio, payload.audioBytes());
         assertEquals("audio/wav", payload.contentType().toString());
-        verify(aliyunNlsTtsSynthesizer).synthesize(text, tts, "xiaoyun", "saved-token");
+        verify(aliyunNlsTtsSynthesizer).synthesize(text, tts, "xiaoyun", "saved-token", "saved-appkey");
+    }
+
+    @Test
+    void generateSpeech_whenAliyunNlsVoiceBlank_usesSharedResolvedVoice() {
+        String text = "测试一句阿里云 NLS 默认音色";
+        byte[] expectedAudio = new byte[] {21, 22, 23, 24};
+        YudaoAiProperties.Tts tts = new YudaoAiProperties.Tts();
+        tts.setEnable(true);
+        tts.setProvider("windows");
+        when(yudaoAiProperties.getTts()).thenReturn(tts);
+        when(aliyunNlsCredentialService.resolveVoice(tts, "")).thenReturn("ruoxi");
+        when(aliyunNlsCredentialService.resolveAccessToken(tts)).thenReturn("saved-token");
+        when(aliyunNlsCredentialService.resolveAppKey(tts)).thenReturn("saved-appkey");
+        when(aliyunNlsTtsSynthesizer.synthesize(text, tts, "ruoxi", "saved-token", "saved-appkey"))
+                .thenReturn(expectedAudio);
+
+        AiTtsService.AudioPayload payload = aiTtsService.generateSpeech(text, "aliyun_nls", "");
+
+        assertArrayEquals(expectedAudio, payload.audioBytes());
+        assertEquals("audio/wav", payload.contentType().toString());
+        verify(aliyunNlsTtsSynthesizer).synthesize(text, tts, "ruoxi", "saved-token", "saved-appkey");
     }
 
     @Test
@@ -117,14 +142,17 @@ class AiTtsServiceImplTest extends BaseMockitoUnitTest {
         tts.setEnable(true);
         tts.setProvider("windows");
         when(yudaoAiProperties.getTts()).thenReturn(tts);
+        when(aliyunNlsCredentialService.resolveVoice(tts, "ruoxi")).thenReturn("ruoxi");
         when(aliyunNlsCredentialService.resolveAccessToken(tts)).thenReturn("saved-token");
-        when(aliyunNlsTtsSynthesizer.synthesize(text, tts, "ruoxi", "saved-token")).thenReturn(expectedAudio);
+        when(aliyunNlsCredentialService.resolveAppKey(tts)).thenReturn("saved-appkey");
+        when(aliyunNlsTtsSynthesizer.synthesize(text, tts, "ruoxi", "saved-token", "saved-appkey"))
+                .thenReturn(expectedAudio);
 
         AiTtsService.AudioPayload payload = aiTtsService.generateSpeech(text, "nls", "ruoxi");
 
         assertArrayEquals(expectedAudio, payload.audioBytes());
         assertEquals("audio/wav", payload.contentType().toString());
-        verify(aliyunNlsTtsSynthesizer).synthesize(text, tts, "ruoxi", "saved-token");
+        verify(aliyunNlsTtsSynthesizer).synthesize(text, tts, "ruoxi", "saved-token", "saved-appkey");
     }
 
     @Test
@@ -133,6 +161,8 @@ class AiTtsServiceImplTest extends BaseMockitoUnitTest {
         tts.setEnable(true);
         tts.setProvider("windows");
         when(yudaoAiProperties.getTts()).thenReturn(tts);
+        when(aliyunNlsCredentialService.resolveVoice(tts, "badvoice"))
+                .thenThrow(exception(TTS_TEST_VOICE_UNSUPPORTED, "badvoice"));
 
         assertServiceException(
                 () -> aiTtsService.generateSpeech("测试一句阿里云 NLS TTS", "aliyun_nls", "badvoice"),

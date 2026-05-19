@@ -139,6 +139,17 @@ public class ShowroomPersistentNarrationService implements ShowroomNarrationOper
     public ShowroomNarrationVersion publish(Long narrationVersionId) {
         ShowroomNarrationVersionDO version = requireVersionDO(narrationVersionId);
         requireStatus(version, ShowroomNarrationStatus.APPROVED);
+        return publishPreparedVersion(version);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ShowroomNarrationVersion publishDirectly(Long narrationVersionId) {
+        ShowroomNarrationVersionDO version = requireVersionDO(narrationVersionId);
+        return publishPreparedVersion(version);
+    }
+
+    private ShowroomNarrationVersion publishPreparedVersion(ShowroomNarrationVersionDO version) {
         if (isBlank(version.getScriptText())) {
             throw new ShowroomNarrationException("SHOWROOM_SCRIPT_MISSING",
                     "script text is required before narration publish");

@@ -18,6 +18,8 @@ public interface ShowroomNarrationOperations {
 
     ShowroomNarrationVersion publish(Long narrationVersionId);
 
+    ShowroomNarrationVersion publishDirectly(Long narrationVersionId);
+
     Optional<ShowroomNarrationVersion> latest(ShowroomNarrationKey key);
 
     Optional<ShowroomNarrationVersion> live(ShowroomNarrationKey key);

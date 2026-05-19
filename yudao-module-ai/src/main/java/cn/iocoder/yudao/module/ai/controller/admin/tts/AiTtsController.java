@@ -1,8 +1,11 @@
 package cn.iocoder.yudao.module.ai.controller.admin.tts;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.module.ai.controller.admin.tts.vo.AiTtsAliyunNlsAppKeySaveReqVO;
+import cn.iocoder.yudao.module.ai.controller.admin.tts.vo.AiTtsAliyunNlsDefaultsRespVO;
 import cn.iocoder.yudao.module.ai.controller.admin.tts.vo.AiTtsAliyunNlsTokenRespVO;
 import cn.iocoder.yudao.module.ai.controller.admin.tts.vo.AiTtsAliyunNlsTokenSaveReqVO;
+import cn.iocoder.yudao.module.ai.controller.admin.tts.vo.AiTtsAliyunNlsVoiceSaveReqVO;
 import cn.iocoder.yudao.module.ai.controller.admin.tts.vo.AiTtsGenerateReqVO;
 import cn.iocoder.yudao.module.ai.framework.ai.config.YudaoAiProperties;
 import cn.iocoder.yudao.module.ai.service.tts.AiTtsAliyunNlsCredentialService;
@@ -51,6 +54,22 @@ public class AiTtsController {
                 .body(payload.audioBytes());
     }
 
+    @GetMapping("/aliyun-nls-defaults")
+    @Operation(summary = "获得阿里云 NLS 默认配置")
+    @PreAuthorize("@ss.hasPermission('ai:music:query')")
+    public CommonResult<AiTtsAliyunNlsDefaultsRespVO> getAliyunNlsDefaults() {
+        AiTtsAliyunNlsCredentialService.VoiceStatus voiceStatus =
+                aliyunNlsCredentialService.getVoiceStatus(yudaoAiProperties.getTts());
+        AiTtsAliyunNlsCredentialService.AppKeyStatus appKeyStatus =
+                aliyunNlsCredentialService.getAppKeyStatus(yudaoAiProperties.getTts());
+        AiTtsAliyunNlsCredentialService.AccessTokenStatus tokenStatus =
+                aliyunNlsCredentialService.getAccessTokenStatus(yudaoAiProperties.getTts());
+        return success(new AiTtsAliyunNlsDefaultsRespVO(voiceStatus.voice(), voiceStatus.saved(),
+                voiceStatus.configured(), voiceStatus.source(), appKeyStatus.saved(), appKeyStatus.configured(),
+                appKeyStatus.source(), appKeyStatus.maskedAppKey(), tokenStatus.saved(), tokenStatus.configured(),
+                tokenStatus.source(), tokenStatus.maskedAccessToken()));
+    }
+
     @GetMapping("/aliyun-nls-token")
     @Operation(summary = "获得阿里云 NLS AccessToken 状态")
     @PreAuthorize("@ss.hasPermission('ai:music:query')")
@@ -67,6 +86,22 @@ public class AiTtsController {
     @PreAuthorize("@ss.hasPermission('ai:music:update')")
     public CommonResult<Boolean> saveAliyunNlsToken(@Valid @RequestBody AiTtsAliyunNlsTokenSaveReqVO reqVO) {
         aliyunNlsCredentialService.saveAccessToken(reqVO.getAccessToken());
+        return success(true);
+    }
+
+    @PutMapping("/aliyun-nls-default-voice")
+    @Operation(summary = "保存阿里云 NLS 默认音色")
+    @PreAuthorize("@ss.hasPermission('ai:music:update')")
+    public CommonResult<Boolean> saveAliyunNlsDefaultVoice(@Valid @RequestBody AiTtsAliyunNlsVoiceSaveReqVO reqVO) {
+        aliyunNlsCredentialService.saveVoice(reqVO.getVoice());
+        return success(true);
+    }
+
+    @PutMapping("/aliyun-nls-appkey")
+    @Operation(summary = "保存阿里云 NLS AppKey")
+    @PreAuthorize("@ss.hasPermission('ai:music:update')")
+    public CommonResult<Boolean> saveAliyunNlsAppKey(@Valid @RequestBody AiTtsAliyunNlsAppKeySaveReqVO reqVO) {
+        aliyunNlsCredentialService.saveAppKey(reqVO.getAppKey());
         return success(true);
     }
 
