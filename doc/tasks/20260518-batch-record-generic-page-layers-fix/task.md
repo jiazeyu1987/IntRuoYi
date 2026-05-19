@@ -62,6 +62,11 @@ In progress. 这轮 4 层共享修复已经进入 live Route B 运行时，并�
   - 不再全局抬高所有页面的 `650px` 单页上限
   - 只对真实 `Route B` dense 工序页在 `JsonBuilder` 层应用更高的单页高度目标
   - 这样 `精洗 / 清洁` 下半页能多进首屏，而 `粗洗` 固定布局不会被一起放大到失真
+- 这一轮继续把同样的思路补到了共享中密度工序页：
+  - `JsonBuilder` 仍保持通用 `650px` 作为默认单页上限
+  - 真实 live-like dense 工序页继续走 `680px`
+  - 真实 live-like medium 工序页也开始走 `670px`
+  - 这样 `清洁工序生产记录` 这类 10 列、带汇总和页脚的共享工序页，不再被 generic `650px` 首屏上限过早截断
 
 Latest live verification:
 
@@ -69,6 +74,7 @@ Latest live verification:
 - `recognize-fixed?routeKey=B` 持续返回 `importedCount=15`, `updatedCount=15`
 - live Route B 第 1 张报表标题仍保持为 `装配及包装信息`
 - 新一轮 live 对比中，`1.png` 的纸面占比继续保持提升；`3.png` 的 live `show` 已从 `1120` 收到 `1044`，横向占比更贴近目标图；`4.png` 的 live `show` 已从 `dataRectWidth = 720` 拉到 `1040`，纸面横向展开进一步改善；同时真实 fixed-source `精洗` JSON 也已经能越过通用 `650px` 单页上限；`2.png / 4.png` 的首屏完整度继续改善
+- 这一轮补充后，真实 fixed-source `清洁` JSON 也已经能越过通用 `650px` 单页上限；重新运行 MES 聚焦回归后为 `84` 通过、`0` 失败、`6` 跳过；前端再次按真实纸宽抓图后，`3-fine-wash-live.png = 1044x720`、`4-clean-process-live.png = 1040x720` 继续保持稳定
 
 ## Review Notes
 
@@ -76,6 +82,9 @@ Latest live verification:
 - 行类型识别层现在不仅参与列宽分配，也参与单页高度预算和压缩优先级
 - 这轮没有引入按 `粗洗 / 精洗 / 清洁 / 装配` 名称写死的分支，规则仍保持在共享标题/共享行类型/共享 shape/style 层
 - 子 agent 回传里最值得保留的是“builder 二次压宽修复”“粗洗固定布局接入共享首屏预算”“勾选列语义宽度保护”“密集重复明细轻量缩字”，这些都已通过主线程 review
+- 最新一轮子 agent 复核也把剩余问题进一步收敛到了两类共享信号：
+  - `2.png` 更像是 `SUMMARY` 后还挂着结构化尾段，但当前 preferred viewport budget 仍把它当普通 6-detail 页在压
+  - `4.png` 更像是重复稀疏勾选明细被误判成 `TABLE_HEADER`，导致共享高度预算和 JSON 压缩优先级都没有把它当真正明细处理
 
 ## Open Questions
 
