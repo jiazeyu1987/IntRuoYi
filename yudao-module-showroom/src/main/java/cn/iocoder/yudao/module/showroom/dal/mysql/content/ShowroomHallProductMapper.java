@@ -3,13 +3,18 @@ package cn.iocoder.yudao.module.showroom.dal.mysql.content;
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomHallProductDO;
+import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
 
 import java.util.Collection;
 import java.util.List;
 
 @Mapper
 public interface ShowroomHallProductMapper extends BaseMapperX<ShowroomHallProductDO> {
+
+    @Delete("DELETE FROM showroom_hall_product WHERE hall_id = #{hallId}")
+    int deleteByHallIdForce(@Param("hallId") Long hallId);
 
     default List<ShowroomHallProductDO> selectListByHallIds(Collection<Long> hallIds) {
         if (hallIds == null || hallIds.isEmpty()) {
