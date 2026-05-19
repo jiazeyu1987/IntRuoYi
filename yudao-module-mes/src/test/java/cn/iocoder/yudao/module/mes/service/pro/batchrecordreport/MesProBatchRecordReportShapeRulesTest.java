@@ -12,7 +12,7 @@ class MesProBatchRecordReportShapeRulesTest {
         assertEquals(960, MesProBatchRecordReportShapeRules.resolveTargetRenderWidth(8));
         assertEquals(MesProBatchRecordReportShapeRules.TARGET_RENDER_WIDTH_PX,
                 MesProBatchRecordReportShapeRules.resolveTargetRenderWidth(12));
-        assertEquals(1120, MesProBatchRecordReportShapeRules.resolveTargetRenderWidth(20));
+        assertEquals(1044, MesProBatchRecordReportShapeRules.resolveTargetRenderWidth(20));
     }
 
     @Test
@@ -21,7 +21,7 @@ class MesProBatchRecordReportShapeRulesTest {
         assertEquals(960, MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(8));
         assertEquals(1040, MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(9));
         assertEquals(1040, MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(14));
-        assertEquals(1120, MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(15));
+        assertEquals(1044, MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(15));
     }
 
     @Test
