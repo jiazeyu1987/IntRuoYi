@@ -48,6 +48,39 @@ class ShowroomHttpApiIntegrationTest {
     }
 
     @Test
+    void adminProductAndHallCrudShouldExposeSearchDeleteAndMaximumPageSize() {
+        ShowroomAdminController admin = new ShowroomAdminController(new ShowroomApiRuntime());
+
+        for (int index = 1; index <= 25; index++) {
+            admin.createProduct(new ShowroomAdminController.ProductDraftReqVO(
+                    null, "P-" + index, "产品" + index, "Product " + index,
+                    Map.of("product_owner_type", "YINGTAI", "lifecycle_stage", "REGISTERED")));
+            admin.createHall(new ShowroomAdminController.HallSaveReqVO(
+                    "H-" + index, "展厅" + index, "描述" + index));
+        }
+
+        assertEquals(20, admin.getProductPage(new ShowroomAdminController.PageQueryReqVO(
+                "", 1, 99)).getCheckedData().size());
+        assertEquals(7, admin.getProductPage(new ShowroomAdminController.PageQueryReqVO(
+                "P-2", 1, 20)).getCheckedData().size());
+        Long productId = admin.getProductPage(new ShowroomAdminController.PageQueryReqVO(
+                "P-25", 1, 20)).getCheckedData().get(0).productId();
+        assertTrue(admin.deleteProduct(productId).getCheckedData());
+        assertTrue(admin.getProductPage(new ShowroomAdminController.PageQueryReqVO(
+                "P-25", 1, 20)).getCheckedData().isEmpty());
+
+        assertEquals(20, admin.getHallPage(new ShowroomAdminController.PageQueryReqVO(
+                "", 1, 99)).getCheckedData().size());
+        assertEquals(7, admin.getHallPage(new ShowroomAdminController.PageQueryReqVO(
+                "H-2", 1, 20)).getCheckedData().size());
+        Long hallId = admin.getHallPage(new ShowroomAdminController.PageQueryReqVO(
+                "H-25", 1, 20)).getCheckedData().get(0).hallId();
+        assertTrue(admin.deleteHall(hallId).getCheckedData());
+        assertTrue(admin.getHallPage(new ShowroomAdminController.PageQueryReqVO(
+                "H-25", 1, 20)).getCheckedData().isEmpty());
+    }
+
+    @Test
     void adminApprovalPublishShouldFeedFrontstageLiveDisplayPayloads() {
         ShowroomApiRuntime runtime = new ShowroomApiRuntime();
         ShowroomAdminController admin = new ShowroomAdminController(runtime);

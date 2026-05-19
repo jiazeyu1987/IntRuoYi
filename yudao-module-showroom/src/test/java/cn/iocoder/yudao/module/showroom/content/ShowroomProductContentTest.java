@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.showroom.content.service.ShowroomContentService;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -36,6 +37,22 @@ class ShowroomProductContentTest {
                 .anyMatch(audit -> "name_cn".equals(audit.fieldCode())));
         assertTrue(contentService.versionAudits("PRODUCT", complete.productId()).stream()
                 .anyMatch(audit -> "name_en".equals(audit.fieldCode())));
+    }
+
+    @Test
+    void productListShouldSupportSearchDeleteAndMaximumPageSize() {
+        IntStream.rangeClosed(1, 25).forEach(index -> contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "code-" + index, "产品" + index, "Product " + index,
+                Map.of("product_owner_type", "YINGTAI", "lifecycle_stage", "REGISTERED"))));
+
+        assertEquals(20, contentService.listProducts("", 1, 99).size());
+        assertEquals(7, contentService.listProducts("code-2", 1, 20).size());
+
+        Long productId = contentService.listProducts("code-25", 1, 20).get(0).productId();
+        contentService.deleteProduct(productId);
+
+        assertTrue(contentService.listProducts("code-25", 1, 20).isEmpty());
+        assertThrows(IllegalStateException.class, () -> contentService.getProduct(productId));
     }
 
 }

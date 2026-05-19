@@ -11,6 +11,7 @@ import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationVersion;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomChangeRequest;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomVersionAudit;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -62,8 +63,8 @@ public class ShowroomAdminController {
     }
 
     @GetMapping("/product/page")
-    public CommonResult<List<ShowroomProductSnapshot>> getProductPage() {
-        return success(runtime.listProducts());
+    public CommonResult<List<ShowroomProductSnapshot>> getProductPage(PageQueryReqVO reqVO) {
+        return success(runtime.listProducts(reqVO));
     }
 
     @PostMapping("/product/create")
@@ -81,6 +82,12 @@ public class ShowroomAdminController {
         return success(runtime.saveProductDraft(reqVO));
     }
 
+    @DeleteMapping("/product/delete")
+    public CommonResult<Boolean> deleteProduct(@RequestParam("id") Long id) {
+        runtime.deleteProduct(id);
+        return success(true);
+    }
+
     @PostMapping("/product/submit")
     public CommonResult<ShowroomChangeRequest> submitProduct(@RequestBody SubmitReqVO reqVO) {
         return success(runtime.submit("PRODUCT", reqVO));
@@ -92,8 +99,8 @@ public class ShowroomAdminController {
     }
 
     @GetMapping("/hall/page")
-    public CommonResult<List<ShowroomHall>> getHallPage() {
-        return success(runtime.listHalls());
+    public CommonResult<List<ShowroomHall>> getHallPage(PageQueryReqVO reqVO) {
+        return success(runtime.listHalls(reqVO));
     }
 
     @PostMapping("/hall/create")
@@ -104,6 +111,12 @@ public class ShowroomAdminController {
     @PutMapping("/hall/update")
     public CommonResult<ShowroomHall> updateHall(@RequestBody HallUpdateReqVO reqVO) {
         return success(runtime.updateHall(reqVO));
+    }
+
+    @DeleteMapping("/hall/delete")
+    public CommonResult<Boolean> deleteHall(@RequestParam("id") Long id) {
+        runtime.deleteHall(id);
+        return success(true);
     }
 
     @PutMapping("/hall/update-product-mapping")
@@ -167,6 +180,9 @@ public class ShowroomAdminController {
 
     public record CompanyCurrentRespVO(Long companyId, Long revisionId, int revisionNo, String status,
                                        Map<String, String> fields) {
+    }
+
+    public record PageQueryReqVO(String keyword, Integer pageNo, Integer pageSize) {
     }
 
     public record ProductDraftReqVO(Long productId, String productCode, String nameCn, String nameEn,

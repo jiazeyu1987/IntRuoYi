@@ -102,6 +102,14 @@ public class ShowroomApiRuntime {
         return contentService.listProducts();
     }
 
+    public List<ShowroomProductSnapshot> listProducts(ShowroomAdminController.PageQueryReqVO req) {
+        return contentService.listProducts(req.keyword(), req.pageNo(), req.pageSize());
+    }
+
+    public void deleteProduct(Long productId) {
+        contentService.deleteProduct(productId);
+    }
+
     public ShowroomProductRevision getProductRevision(Long productId) {
         return contentService.getCurrentOrLatestProductRevision(productId);
     }
@@ -125,6 +133,14 @@ public class ShowroomApiRuntime {
 
     public List<ShowroomHall> listHalls() {
         return contentService.listHalls();
+    }
+
+    public List<ShowroomHall> listHalls(ShowroomAdminController.PageQueryReqVO req) {
+        return contentService.listHalls(req.keyword(), req.pageNo(), req.pageSize());
+    }
+
+    public void deleteHall(Long hallId) {
+        contentService.deleteHall(hallId);
     }
 
     public ShowroomChangeRequest submit(String targetType, ShowroomAdminController.SubmitReqVO req) {

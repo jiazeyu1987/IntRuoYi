@@ -5,6 +5,7 @@ import cn.iocoder.yudao.module.showroom.content.service.ShowroomContentService;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -30,6 +31,21 @@ class ShowroomHallContentTest {
         assertEquals(List.of(1001L, 1002L), contentService.getHall(hallId).productMappings().stream()
                 .map(ShowroomHallProductMapping::productId)
                 .toList());
+    }
+
+    @Test
+    void hallListShouldSupportSearchDeleteAndMaximumPageSize() {
+        IntStream.rangeClosed(1, 25).forEach(index ->
+                contentService.createHall("hall-" + index, "展厅" + index, "描述" + index));
+
+        assertEquals(20, contentService.listHalls("", 1, 99).size());
+        assertEquals(7, contentService.listHalls("hall-2", 1, 20).size());
+
+        Long hallId = contentService.listHalls("hall-25", 1, 20).get(0).hallId();
+        contentService.deleteHall(hallId);
+
+        assertTrue(contentService.listHalls("hall-25", 1, 20).isEmpty());
+        assertThrows(IllegalStateException.class, () -> contentService.getHall(hallId));
     }
 
 }

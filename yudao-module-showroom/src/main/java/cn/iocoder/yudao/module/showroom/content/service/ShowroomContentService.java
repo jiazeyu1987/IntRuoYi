@@ -165,6 +165,25 @@ public class ShowroomContentService implements ShowroomContentOperations {
                 .toList();
     }
 
+    @Override
+    public List<ShowroomProductSnapshot> listProducts(String keyword, Integer pageNo, Integer pageSize) {
+        String normalizedKeyword = normalizeKeyword(keyword);
+        return page(listProducts().stream()
+                .filter(snapshot -> matchesProduct(snapshot, normalizedKeyword))
+                .toList(), pageNo, pageSize);
+    }
+
+    @Override
+    public void deleteProduct(Long productId) {
+        ProductAggregate product = requireProduct(productId);
+        products.remove(product.productId);
+        product.revisions.keySet().forEach(productRevisionOwners::remove);
+        halls.replaceAll((hallId, hall) -> new ShowroomHall(hall.hallId(), hall.hallCode(), hall.name(),
+                hall.description(), hall.productMappings().stream()
+                .filter(mapping -> !product.productId.equals(mapping.productId()))
+                .toList()));
+    }
+
     public ShowroomProductRevision publishProductRevision(Long revisionId, Long operatorId) {
         requireNonNull(operatorId, "SHOWROOM_ROLE_BINDING_MISSING: publish operator is required");
         ProductAggregate product = requireProductByRevision(revisionId);
@@ -225,6 +244,20 @@ public class ShowroomContentService implements ShowroomContentOperations {
 
     public List<ShowroomHall> listHalls() {
         return List.copyOf(halls.values());
+    }
+
+    @Override
+    public List<ShowroomHall> listHalls(String keyword, Integer pageNo, Integer pageSize) {
+        String normalizedKeyword = normalizeKeyword(keyword);
+        return page(listHalls().stream()
+                .filter(hall -> matchesHall(hall, normalizedKeyword))
+                .toList(), pageNo, pageSize);
+    }
+
+    @Override
+    public void deleteHall(Long hallId) {
+        requireHall(hallId);
+        halls.remove(hallId);
     }
 
     public List<ShowroomVersionAudit> versionAudits(String targetType, Long targetId) {
@@ -289,6 +322,40 @@ public class ShowroomContentService implements ShowroomContentOperations {
             throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: hall not found");
         }
         return hall;
+    }
+
+    private boolean matchesProduct(ShowroomProductSnapshot snapshot, String keyword) {
+        if (!hasText(keyword)) {
+            return true;
+        }
+        if (containsIgnoreCase(snapshot.productCode(), keyword)) {
+            return true;
+        }
+        ShowroomProductRevision revision = getCurrentOrLatestProductRevision(snapshot.productId());
+        return containsIgnoreCase(revision.nameCn(), keyword) || containsIgnoreCase(revision.nameEn(), keyword);
+    }
+
+    private static boolean matchesHall(ShowroomHall hall, String keyword) {
+        return !hasText(keyword)
+                || containsIgnoreCase(hall.hallCode(), keyword)
+                || containsIgnoreCase(hall.name(), keyword)
+                || containsIgnoreCase(hall.description(), keyword);
+    }
+
+    private static <T> List<T> page(List<T> values, Integer pageNo, Integer pageSize) {
+        int resolvedPageNo = pageNo == null || pageNo < 1 ? 1 : pageNo;
+        int resolvedPageSize = pageSize == null || pageSize < 1 ? 20 : Math.min(pageSize, 20);
+        int fromIndex = Math.min((resolvedPageNo - 1) * resolvedPageSize, values.size());
+        int toIndex = Math.min(fromIndex + resolvedPageSize, values.size());
+        return values.subList(fromIndex, toIndex);
+    }
+
+    private static String normalizeKeyword(String keyword) {
+        return keyword == null ? "" : keyword.trim();
+    }
+
+    private static boolean containsIgnoreCase(String value, String keyword) {
+        return value != null && value.toLowerCase().contains(keyword.toLowerCase());
     }
 
     private static boolean isProductIncomplete(String nameCn, String nameEn) {
