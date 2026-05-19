@@ -51,6 +51,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.validation.annotation.Validated;
 
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -144,8 +145,13 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                 candidates = controlledFileMapper.selectWorkflowList(reqVO, visibleDirectoryIds);
             }
         }
-        List<DccControlledFileRespVO> visibleRows = candidates.stream()
+        List<DccControlledFileDO> visibleFiles = candidates.stream()
                 .filter(file -> canAccessQuery(userId, file, reqVO))
+                .toList();
+        if (Boolean.TRUE.equals(reqVO.getLatestVersionOnly())) {
+            visibleFiles = aggregateLatestVisibleFiles(visibleFiles);
+        }
+        List<DccControlledFileRespVO> visibleRows = visibleFiles.stream()
                 .map(file -> toRespVO(userId, file, false))
                 .toList();
         return slicePage(reqVO, visibleRows);
@@ -367,7 +373,43 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         sanitizedReqVO.setRequesterId(reqVO.getRequesterId());
         sanitizedReqVO.setStatus(reqVO.getStatus());
         sanitizedReqVO.setIncludeDescendantDirectories(reqVO.getIncludeDescendantDirectories());
+        sanitizedReqVO.setLatestVersionOnly(reqVO.getLatestVersionOnly());
         return sanitizedReqVO;
+    }
+
+    private List<DccControlledFileDO> aggregateLatestVisibleFiles(List<DccControlledFileDO> visibleFiles) {
+        if (visibleFiles.isEmpty()) {
+            return List.of();
+        }
+        Map<String, DccControlledFileDO> latestByGroup = new LinkedHashMap<>();
+        for (DccControlledFileDO file : visibleFiles) {
+            String groupKey = resolveVersionGroupKey(file);
+            DccControlledFileDO current = latestByGroup.get(groupKey);
+            if (current == null || compareVersionPriority(file, current) > 0) {
+                latestByGroup.put(groupKey, file);
+            }
+        }
+        Set<Long> latestIds = latestByGroup.values().stream()
+                .map(DccControlledFileDO::getId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Set<String> appendedGroups = new HashSet<>();
+        return visibleFiles.stream()
+                .filter(file -> file.getId() != null && latestIds.contains(file.getId()))
+                .filter(file -> appendedGroups.add(resolveVersionGroupKey(file)))
+                .toList();
+    }
+
+    private String resolveVersionGroupKey(DccControlledFileDO file) {
+        return file.getMasterId() != null ? "MASTER:" + file.getMasterId() : "FILE:" + file.getId();
+    }
+
+    private int compareVersionPriority(DccControlledFileDO left, DccControlledFileDO right) {
+        Comparator<DccControlledFileDO> comparator = Comparator
+                .comparing((DccControlledFileDO file) -> DccControlledFileVersion.parse(file.getVersionNo()),
+                        Comparator.nullsLast(DccControlledFileVersion::compareTo))
+                .thenComparing(DccControlledFileDO::getId, Comparator.nullsLast(Long::compareTo));
+        return comparator.compare(left, right);
     }
 
     private String buildDirectoryPath(Long directoryId, Map<Long, DccFileDirectoryDO> directoryMap) {
@@ -483,6 +525,9 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                     respVO.setPublishedTime(history.getPublishedTime());
                     respVO.setObsoletedTime(history.getObsoletedTime());
                     respVO.setSupersededByFileId(history.getSupersededByFileId());
+                    respVO.setRemark(history.getRemark());
+                    respVO.setCanPreview(canReadBinary(userId, history, DccAccessTypeEnum.PREVIEW));
+                    respVO.setCanDownload(canReadBinary(userId, history, DccAccessTypeEnum.DOWNLOAD));
                     return respVO;
                 })
                 .toList();
