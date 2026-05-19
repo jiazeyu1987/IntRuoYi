@@ -1,3 +1,9 @@
+DELETE FROM "showroom_product_comment";
+DELETE FROM "showroom_field_assignment";
+DELETE FROM "showroom_change_request_item";
+DELETE FROM "showroom_change_request";
+DELETE FROM "showroom_product_revision_relation";
+DELETE FROM "showroom_preview_asset_version";
 DELETE FROM "showroom_hall_product";
 DELETE FROM "showroom_narration_version";
 DELETE FROM "showroom_version_audit";
