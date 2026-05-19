@@ -164,10 +164,10 @@ class MesProBatchRecordReportJsonBuilderTest {
 
         JSONObject root = JSON.parseObject(builder.build(table, REPORT_CODE));
 
-        assertEquals(960, root.getIntValue("dataRectWidth"));
-        assertEquals(960, root.getJSONObject("area").getIntValue("width"));
-        assertEquals(160, root.getJSONObject("cols").getJSONObject("0").getIntValue("width"));
-        assertEquals(160, root.getJSONObject("cols").getJSONObject("5").getIntValue("width"));
+        assertEquals(1120, root.getIntValue("dataRectWidth"));
+        assertEquals(1120, root.getJSONObject("area").getIntValue("width"));
+        assertTrue(root.getJSONObject("cols").getJSONObject("0").getIntValue("width") >= 186);
+        assertTrue(root.getJSONObject("cols").getJSONObject("5").getIntValue("width") >= 186);
     }
 
     @Test
@@ -758,6 +758,24 @@ class MesProBatchRecordReportJsonBuilderTest {
                 "calibratedDetailHeight=" + calibratedDetailHeight);
         assertTrue(builtDetailHeight <= calibratedDetailHeight,
                 "builtDetailHeight=" + builtDetailHeight + ", calibratedDetailHeight=" + calibratedDetailHeight);
+    }
+
+    @Test
+    void build_shouldUse1120WidthForFixedOverviewPage() throws Exception {
+        Assumptions.assumeTrue(Files.exists(FIXED_SAMPLE), "fixed route-B source doc is not available on this machine");
+        byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
+        MesProBatchRecordRouteBRecognizer recognizer = new MesProBatchRecordRouteBRecognizer();
+        MesProBatchRecordParsedTable parsedTable = recognizer.recognize(FIXED_SAMPLE, bytes, FIXED_SAMPLE.getFileName().toString())
+                .stream()
+                .filter(item -> "装配及包装信息".equals(item.getTableTitle()))
+                .findFirst()
+                .orElseThrow();
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+
+        JSONObject root = JSON.parseObject(builder.build(calibrated, REPORT_CODE));
+
+        assertEquals(1120, root.getIntValue("dataRectWidth"));
+        assertEquals(1120, root.getJSONObject("area").getIntValue("width"));
     }
 
     private static MesProBatchRecordParsedTable parsedTable(int index, String title) {
