@@ -268,6 +268,16 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                 .size(123L)
                 .build();
         when(fileMapper.selectById(99001L)).thenReturn(previewFile);
+        FileDO narrationAudioFile = FileDO.builder()
+                .id(99101L)
+                .configId(29L)
+                .name("product-audio.wav")
+                .path("showroom/narration/test/product-audio.wav")
+                .url("http://127.0.0.1:9000/yudao/showroom/narration/test/product-audio.wav")
+                .type("audio/wav")
+                .size(456L)
+                .build();
+        when(fileMapper.selectById(99101L)).thenReturn(narrationAudioFile);
         var narrationDraft = adminController.saveNarrationDraft(new ShowroomAdminController.NarrationDraftReqVO(
                 "PRODUCT", liveRevision.productId(), liveRevision.revisionId(), "PUBLIC", "ZH",
                 "产品中文讲解", 9001L, 66, true)).getCheckedData();
@@ -357,7 +367,8 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         assertEquals("ZH", withAudioRow.latestNarration().language());
         assertEquals("PUBLIC", withAudioRow.latestNarration().audienceType());
         assertTrue(withAudioRow.latestNarration().audioReady());
-        assertEquals("/admin-api/infra/file/get?id=99101", withAudioRow.latestNarration().audioUrl());
+        assertEquals("/admin-api/infra/file/29/get/showroom/narration/test/product-audio.wav",
+                withAudioRow.latestNarration().audioUrl());
         assertEquals("ruoxi", withAudioRow.latestNarration().voice());
 
         assertNotNull(noAudioRow.latestNarration());
