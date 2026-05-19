@@ -44,6 +44,8 @@ public class ShowroomNarrationVersionDO extends BaseDO {
 
     private Integer audioDurationSeconds;
 
+    private String voice;
+
     private String generationStatus;
 
     private String status;

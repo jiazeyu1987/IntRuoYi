@@ -46,3 +46,4 @@ def test_showroom_v1_schema_keeps_foundation_constraints() -> None:
     assert "`registration_certificate` text DEFAULT NULL" in text
     assert "`clinical_effect` text DEFAULT NULL" in text
     assert "`fim_status` varchar(64) DEFAULT NULL" in text
+    assert "`voice` varchar(64) DEFAULT NULL" in text

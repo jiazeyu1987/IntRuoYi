@@ -277,6 +277,7 @@ CREATE TABLE IF NOT EXISTS `showroom_narration_version` (
     `script_text` text DEFAULT NULL,
     `audio_file_id` bigint DEFAULT NULL,
     `audio_duration_seconds` int DEFAULT NULL,
+    `voice` varchar(64) DEFAULT NULL,
     `generation_status` varchar(32) NOT NULL,
     `status` varchar(32) NOT NULL,
     `generated_by_ai` bit(1) NOT NULL DEFAULT b'0',

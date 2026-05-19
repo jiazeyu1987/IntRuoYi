@@ -74,6 +74,7 @@ public class ShowroomPersistentNarrationService implements ShowroomNarrationOper
         ShowroomNarrationVersionDO version = requireVersionDO(command.narrationVersionId());
         version.setAudioFileId(command.audioFileId());
         version.setAudioDurationSeconds(command.audioDurationSeconds());
+        version.setVoice(command.voice());
         version.setGenerationStatus(ShowroomNarrationGenerationStatus.AUDIO_GENERATED.name());
         narrationVersionMapper.updateById(version);
         return toDomain(version, isLiveVersion(version));
@@ -92,7 +93,7 @@ public class ShowroomPersistentNarrationService implements ShowroomNarrationOper
                     "audio generation adapter returned no audio metadata");
         }
         return attachAudio(new ShowroomNarrationAudioDraftCommand(version.id(), generatedAudio.audioFileId(),
-                generatedAudio.audioDurationSeconds()));
+                generatedAudio.audioDurationSeconds(), generatedAudio.voice()));
     }
 
     @Override
@@ -196,7 +197,8 @@ public class ShowroomPersistentNarrationService implements ShowroomNarrationOper
                 ShowroomNarrationAudienceType.valueOf(version.getAudienceType()),
                 ShowroomNarrationLanguage.valueOf(version.getLanguage())), requireNonNull(version.getSourceRevisionId(),
                 "sourceRevisionId"), version.getVersionNo(), version.getScriptText(), version.getAudioFileId(),
-                version.getAudioDurationSeconds(), ShowroomNarrationGenerationStatus.valueOf(version.getGenerationStatus()),
+                version.getAudioDurationSeconds(), version.getVoice(),
+                ShowroomNarrationGenerationStatus.valueOf(version.getGenerationStatus()),
                 ShowroomNarrationStatus.valueOf(version.getStatus()), Boolean.TRUE.equals(version.getGeneratedByAi()),
                 toInstant(version.getGeneratedAt()), toInstant(version.getPublishedAt()), live);
     }

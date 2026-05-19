@@ -95,4 +95,35 @@ class ShowroomPersistentNarrationServiceTest extends BaseDbUnitTest {
         assertEquals(generated.audioFileId(), narrationVersionMapper.selectById(generated.id()).getAudioFileId());
     }
 
+    @Test
+    void latestNarrationShouldKeepVoiceAndIgnoreOtherLanguage() {
+        ShowroomNarrationKey zhKey = new ShowroomNarrationKey(ShowroomNarrationTargetType.PRODUCT, 8L,
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.ZH);
+        ShowroomNarrationKey enKey = new ShowroomNarrationKey(ShowroomNarrationTargetType.PRODUCT, 8L,
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.EN);
+
+        ShowroomNarrationVersion zhV1 = narrationService.draftScript(new ShowroomNarrationDraftCommand(
+                zhKey.targetType(), zhKey.targetId(), 501L, zhKey.audienceType(), zhKey.language(), "中文讲解 V1", true));
+        narrationService.attachAudio(new ShowroomNarrationAudioDraftCommand(zhV1.id(), 9201L, 60, "ruoxi"));
+
+        ShowroomNarrationVersion enV1 = narrationService.draftScript(new ShowroomNarrationDraftCommand(
+                enKey.targetType(), enKey.targetId(), 501L, enKey.audienceType(), enKey.language(), "English narration", true));
+        narrationService.attachAudio(new ShowroomNarrationAudioDraftCommand(enV1.id(), 9202L, 61, "xiaoyun"));
+
+        ShowroomNarrationVersion zhLatest = narrationService.draftScript(new ShowroomNarrationDraftCommand(
+                zhKey.targetType(), zhKey.targetId(), 502L, zhKey.audienceType(), zhKey.language(), "中文讲解 V2", false));
+        narrationService.attachAudio(new ShowroomNarrationAudioDraftCommand(zhLatest.id(), 9203L, 62, "ruoxi"));
+
+        ShowroomPersistentNarrationService restartedService = new ShowroomPersistentNarrationService(
+                narrationVersionMapper);
+
+        ShowroomNarrationVersion latestZh = restartedService.latest(zhKey).orElseThrow();
+        ShowroomNarrationVersion latestEn = restartedService.latest(enKey).orElseThrow();
+
+        assertEquals(zhLatest.id(), latestZh.id());
+        assertEquals("ruoxi", latestZh.voice());
+        assertEquals(enV1.id(), latestEn.id());
+        assertEquals("xiaoyun", latestEn.voice());
+    }
+
 }

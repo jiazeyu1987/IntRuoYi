@@ -1,6 +1,8 @@
 package cn.iocoder.yudao.module.showroom.integration;
 
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
+import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.showroom.asset.ShowroomPersistentPreviewAssetService;
 import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetDraftCommand;
 import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetFiles;
@@ -13,6 +15,13 @@ import cn.iocoder.yudao.module.showroom.content.service.ShowroomProductCommentSe
 import cn.iocoder.yudao.module.showroom.controller.ShowroomApiRuntime;
 import cn.iocoder.yudao.module.showroom.controller.admin.ShowroomAdminController;
 import cn.iocoder.yudao.module.showroom.controller.display.ShowroomDisplayController;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationAudienceType;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationAudioDraftCommand;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationDraftCommand;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationKey;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationLanguage;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationTargetType;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationVersion;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomPersistentNarrationService;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomApprovalDetail;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomChangeRequest;
@@ -33,6 +42,7 @@ import cn.iocoder.yudao.module.system.service.notify.NotifySendServiceImpl;
 import cn.iocoder.yudao.module.system.service.notify.NotifyTemplateServiceImpl;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -46,6 +56,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.when;
 
 @Import({
         ShowroomAdminController.class,
@@ -78,6 +89,11 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
 
     @Resource
     private ShowroomPersistentPreviewAssetService previewAssetService;
+    @Resource
+    private ShowroomPersistentNarrationService narrationService;
+
+    @MockBean
+    private FileMapper fileMapper;
 
     @Resource
     private AdminUserMapper adminUserMapper;
@@ -242,6 +258,16 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
     @Test
     void narrationGetAndDisplayPayloadShouldExposePersistedLiveAssets() {
         var liveRevision = publishBaselineProduct();
+        FileDO previewFile = FileDO.builder()
+                .id(99001L)
+                .configId(28L)
+                .name("preview.png")
+                .path("showroom/preview/temp/20260519/preview.png")
+                .url("http://127.0.0.1:9000/yudao/showroom/preview/temp/20260519/preview.png")
+                .type("image/png")
+                .size(123L)
+                .build();
+        when(fileMapper.selectById(99001L)).thenReturn(previewFile);
         var narrationDraft = adminController.saveNarrationDraft(new ShowroomAdminController.NarrationDraftReqVO(
                 "PRODUCT", liveRevision.productId(), liveRevision.revisionId(), "PUBLIC", "ZH",
                 "产品中文讲解", 9001L, 66, true)).getCheckedData();
@@ -267,10 +293,78 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         assertTrue(narration.audioFileId() != null);
 
         var displayProduct = displayController.getProduct(liveRevision.productId()).getCheckedData();
-        assertEquals("/admin-api/infra/file/get?id=99001", displayProduct.productCard().previewImageUrl());
+        assertEquals("/admin-api/infra/file/28/get/showroom/preview/temp/20260519/preview.png",
+                displayProduct.productCard().previewImageUrl());
+        assertFalse(displayProduct.productCard().previewImageUrl().contains("/infra/file/get?id="));
 
         var displayHall = displayController.getHall(hall.hallId()).getCheckedData();
-        assertEquals("/admin-api/infra/file/get?id=99001", displayHall.productCards().get(0).previewImageUrl());
+        assertEquals("/admin-api/infra/file/28/get/showroom/preview/temp/20260519/preview.png",
+                displayHall.productCards().get(0).previewImageUrl());
+        assertFalse(displayHall.productCards().get(0).previewImageUrl().contains("/infra/file/get?id="));
+    }
+
+    @Test
+    void productPageShouldExposeLatestZhNarrationAudioAndVoiceWithoutFallback() {
+        var withAudioRevision = publishBaselineProduct();
+        ShowroomNarrationKey zhKeyWithAudio = new ShowroomNarrationKey(ShowroomNarrationTargetType.PRODUCT,
+                withAudioRevision.productId(), ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.ZH);
+        ShowroomNarrationKey enKeyWithAudio = new ShowroomNarrationKey(ShowroomNarrationTargetType.PRODUCT,
+                withAudioRevision.productId(), ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.EN);
+
+        ShowroomNarrationVersion zhWithAudio = narrationService.draftScript(new ShowroomNarrationDraftCommand(
+                zhKeyWithAudio.targetType(), zhKeyWithAudio.targetId(), withAudioRevision.revisionId(),
+                zhKeyWithAudio.audienceType(), zhKeyWithAudio.language(), "中文讲解", true));
+        zhWithAudio = narrationService.attachAudio(new ShowroomNarrationAudioDraftCommand(
+                zhWithAudio.id(), 99101L, 65, "ruoxi"));
+        narrationService.publish(narrationService.gaoxinApprove(
+                narrationService.supervisorApprove(narrationService.submit(zhWithAudio.id()).id(), 200L).id(), 300L).id());
+
+        ShowroomNarrationVersion enWithAudio = narrationService.draftScript(new ShowroomNarrationDraftCommand(
+                enKeyWithAudio.targetType(), enKeyWithAudio.targetId(), withAudioRevision.revisionId(),
+                enKeyWithAudio.audienceType(), enKeyWithAudio.language(), "English narration", true));
+        enWithAudio = narrationService.attachAudio(new ShowroomNarrationAudioDraftCommand(
+                enWithAudio.id(), 99102L, 66, "xiaoyun"));
+        narrationService.publish(narrationService.gaoxinApprove(
+                narrationService.supervisorApprove(narrationService.submit(enWithAudio.id()).id(), 201L).id(), 301L).id());
+
+        var noAudioLatestRevision = contentService.publishProductRevision(contentService.saveProductDraft(
+                new ShowroomProductDraft(null, "YT-GW-002", "导管鞘组 V2", "Introducer Sheath Set II",
+                        Map.of("target_market", "市场二", "registration_certificate", "注册证 V2",
+                                "core_selling_points", "卖点二")))
+                .revisionId(), 902L);
+        ShowroomNarrationKey zhKeyNoAudio = new ShowroomNarrationKey(ShowroomNarrationTargetType.PRODUCT,
+                noAudioLatestRevision.productId(), ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.ZH);
+
+        ShowroomNarrationVersion zhPublishedOld = narrationService.draftScript(new ShowroomNarrationDraftCommand(
+                zhKeyNoAudio.targetType(), zhKeyNoAudio.targetId(), noAudioLatestRevision.revisionId(),
+                zhKeyNoAudio.audienceType(), zhKeyNoAudio.language(), "旧中文讲解", false));
+        zhPublishedOld = narrationService.attachAudio(new ShowroomNarrationAudioDraftCommand(
+                zhPublishedOld.id(), 99201L, 67, "ruoxi"));
+        narrationService.publish(narrationService.gaoxinApprove(
+                narrationService.supervisorApprove(narrationService.submit(zhPublishedOld.id()).id(), 202L).id(), 302L).id());
+
+        ShowroomNarrationVersion zhLatestWithoutAudio = narrationService.draftScript(new ShowroomNarrationDraftCommand(
+                zhKeyNoAudio.targetType(), zhKeyNoAudio.targetId(), noAudioLatestRevision.revisionId(),
+                zhKeyNoAudio.audienceType(), zhKeyNoAudio.language(), "新中文讲解无音频", false));
+
+        var page = adminController.getProductPage(new ShowroomAdminController.PageQueryReqVO(null, 1, 20))
+                .getCheckedData();
+        var withAudioRow = page.stream().filter(row -> row.productId().equals(withAudioRevision.productId())).findFirst().orElseThrow();
+        var noAudioRow = page.stream().filter(row -> row.productId().equals(noAudioLatestRevision.productId())).findFirst().orElseThrow();
+
+        assertNotNull(withAudioRow.latestNarration());
+        assertEquals(zhWithAudio.id(), withAudioRow.latestNarration().narrationVersionId());
+        assertEquals("ZH", withAudioRow.latestNarration().language());
+        assertEquals("PUBLIC", withAudioRow.latestNarration().audienceType());
+        assertTrue(withAudioRow.latestNarration().audioReady());
+        assertEquals("/admin-api/infra/file/get?id=99101", withAudioRow.latestNarration().audioUrl());
+        assertEquals("ruoxi", withAudioRow.latestNarration().voice());
+
+        assertNotNull(noAudioRow.latestNarration());
+        assertEquals(zhLatestWithoutAudio.id(), noAudioRow.latestNarration().narrationVersionId());
+        assertFalse(noAudioRow.latestNarration().audioReady());
+        assertEquals("", noAudioRow.latestNarration().audioUrl());
+        assertEquals("", noAudioRow.latestNarration().voice());
     }
 
     private ShowroomProductRevision publishBaselineProduct() {

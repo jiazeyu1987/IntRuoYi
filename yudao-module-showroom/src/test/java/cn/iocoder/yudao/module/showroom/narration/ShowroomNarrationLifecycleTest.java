@@ -94,6 +94,29 @@ class ShowroomNarrationLifecycleTest {
         assertEquals(enLive.id(), service.live(enLive.key()).orElseThrow().id());
     }
 
+    @Test
+    void latestNarrationShouldTrackLatestVersionPerLanguageOnly() {
+        ShowroomNarrationService service = ShowroomNarrationService.withoutAudioAdapter(FIXED_CLOCK);
+        ShowroomNarrationKey zhKey = new ShowroomNarrationKey(ShowroomNarrationTargetType.PRODUCT, 301L,
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.ZH);
+        ShowroomNarrationKey enKey = new ShowroomNarrationKey(ShowroomNarrationTargetType.PRODUCT, 301L,
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.EN);
+
+        ShowroomNarrationVersion zhV1 = service.draftScript(new ShowroomNarrationDraftCommand(
+                zhKey.targetType(), zhKey.targetId(), 610L, zhKey.audienceType(), zhKey.language(), "ZH v1", false));
+        service.attachAudio(new ShowroomNarrationAudioDraftCommand(zhV1.id(), 8301L, 91, "ruoxi"));
+
+        ShowroomNarrationVersion enV1 = service.draftScript(new ShowroomNarrationDraftCommand(
+                enKey.targetType(), enKey.targetId(), 610L, enKey.audienceType(), enKey.language(), "EN v1", false));
+        service.attachAudio(new ShowroomNarrationAudioDraftCommand(enV1.id(), 8302L, 92, "xiaoyun"));
+
+        ShowroomNarrationVersion zhV2 = service.draftScript(new ShowroomNarrationDraftCommand(
+                zhKey.targetType(), zhKey.targetId(), 611L, zhKey.audienceType(), zhKey.language(), "ZH v2", false));
+
+        assertEquals(zhV2.id(), service.latest(zhKey).orElseThrow().id());
+        assertEquals(enV1.id(), service.latest(enKey).orElseThrow().id());
+    }
+
     private static ShowroomNarrationVersion approvedLive(ShowroomNarrationService service,
                                                          ShowroomNarrationLanguage language,
                                                          String scriptText,
@@ -101,7 +124,7 @@ class ShowroomNarrationLifecycleTest {
         ShowroomNarrationVersion draft = service.draftScript(new ShowroomNarrationDraftCommand(
                 ShowroomNarrationTargetType.PRODUCT, 300L, 600L,
                 ShowroomNarrationAudienceType.PUBLIC, language, scriptText, false));
-        draft = service.attachAudio(new ShowroomNarrationAudioDraftCommand(draft.id(), audioFileId, 90));
+        draft = service.attachAudio(new ShowroomNarrationAudioDraftCommand(draft.id(), audioFileId, 90, "ruoxi"));
         return service.publish(service.gaoxinApprove(
                 service.supervisorApprove(service.submit(draft.id()).id(), 310L).id(), 410L).id());
     }

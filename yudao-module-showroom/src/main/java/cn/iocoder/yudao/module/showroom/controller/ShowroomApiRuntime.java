@@ -14,6 +14,8 @@ import cn.iocoder.yudao.module.showroom.content.service.ShowroomPersistentConten
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomProductCommentService;
 import cn.iocoder.yudao.module.showroom.controller.admin.ShowroomAdminController;
 import cn.iocoder.yudao.module.showroom.controller.display.ShowroomDisplayController;
+import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
+import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.asset.ShowroomPreviewAssetVersionDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.workflow.ShowroomChangeRequestDO;
 import cn.iocoder.yudao.module.showroom.dal.mysql.asset.ShowroomPreviewAssetVersionMapper;
@@ -99,6 +101,7 @@ public class ShowroomApiRuntime {
     private final ShowroomProductCommentService commentService;
     private final ShowroomNarrationOperations narrationService;
     private final ShowroomPreviewAssetVersionMapper previewAssetVersionMapper;
+    private final FileMapper fileMapper;
     private final ShowroomProductRevisionRelationMapper productRevisionRelationMapper;
     private final ShowroomChangeRequestMapper changeRequestMapper;
 
@@ -107,12 +110,14 @@ public class ShowroomApiRuntime {
                               ShowroomProductCommentService commentService,
                               ShowroomPersistentNarrationService narrationService,
                               ShowroomPreviewAssetVersionMapper previewAssetVersionMapper,
+                              FileMapper fileMapper,
                               ShowroomProductRevisionRelationMapper productRevisionRelationMapper,
                               ShowroomChangeRequestMapper changeRequestMapper) {
         this.contentService = contentService;
         this.commentService = commentService;
         this.narrationService = narrationService;
         this.previewAssetVersionMapper = previewAssetVersionMapper;
+        this.fileMapper = fileMapper;
         this.productRevisionRelationMapper = productRevisionRelationMapper;
         this.changeRequestMapper = changeRequestMapper;
     }
@@ -299,7 +304,8 @@ public class ShowroomApiRuntime {
     private ShowroomAdminController.ProductPageRespVO toProductPageRow(ShowroomProductSnapshot snapshot) {
         ShowroomAdminController.ProductDetailRespVO detail = buildProductDetail(snapshot);
         return new ShowroomAdminController.ProductPageRespVO(snapshot.productId(), snapshot.productCode(),
-                detail.currentRevisionId(), detail.incomplete(), detail.live(), detail);
+                detail.currentRevisionId(), detail.incomplete(), detail.live(), detail,
+                latestNarrationSummary(snapshot.productId()));
     }
 
     private ShowroomAdminController.ProductDetailRespVO buildProductDetail(ShowroomProductSnapshot snapshot) {
@@ -350,6 +356,21 @@ public class ShowroomApiRuntime {
         int open = (int) comments.stream().filter(comment -> STATUS_OPEN.equals(comment.status())).count();
         int resolved = (int) comments.stream().filter(comment -> STATUS_RESOLVED.equals(comment.status())).count();
         return new ShowroomAdminController.DiscussionSummaryRespVO(total, open, resolved);
+    }
+
+    private ShowroomAdminController.LatestNarrationRespVO latestNarrationSummary(Long productId) {
+        ShowroomNarrationKey key = new ShowroomNarrationKey(ShowroomNarrationTargetType.PRODUCT, productId,
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.ZH);
+        return narrationService.latest(key)
+                .map(version -> {
+                    boolean audioReady = version.audioFileId() != null;
+                    return new ShowroomAdminController.LatestNarrationRespVO(version.id(),
+                            version.key().language().name(), version.key().audienceType().name(),
+                            version.status().name(), version.live(), audioReady,
+                            audioReady ? fileUrl(version.audioFileId()) : "",
+                            audioReady ? nullToEmpty(version.voice()) : "");
+                })
+                .orElse(null);
     }
 
     private List<ShowroomAdminController.NarrationAvailabilityRespVO> narrationAvailabilities(
@@ -481,8 +502,12 @@ public class ShowroomApiRuntime {
         return imageFileId == null ? "" : fileUrl(imageFileId);
     }
 
-    private static String fileUrl(Long fileId) {
-        return "/admin-api/infra/file/get?id=" + fileId;
+    private String fileUrl(Long fileId) {
+        FileDO file = fileMapper.selectById(fileId);
+        if (file == null) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: preview file not found: " + fileId);
+        }
+        return "/admin-api/infra/file/" + file.getConfigId() + "/get/" + file.getPath();
     }
 
     private static String fieldLabel(String targetType, String fieldCode) {
