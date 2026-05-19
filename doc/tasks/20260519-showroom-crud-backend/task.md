@@ -10,7 +10,7 @@
 - [x] 补充失败测试
 - [x] 实现查询参数、删除接口和分页上限
 - [x] 运行后端测试
-- [ ] 提交并合并回主分支
+- [x] 提交并合并回主分支
 
 ## Expected Verification
 
@@ -18,8 +18,9 @@
 
 ## Status
 
-Completed implementation and verification; pending merge.
+Completed, verified, and merged into `int_main`.
 
 ## Verification
 
 - `mvn -pl yudao-module-showroom "-Dtest=ShowroomProductContentTest,ShowroomHallContentTest,ShowroomHttpApiIntegrationTest" test` -> PASS, 9 tests.
+- 合并后主工作区复验通过：`mvn -pl yudao-module-showroom "-Dtest=ShowroomProductContentTest,ShowroomHallContentTest,ShowroomHttpApiIntegrationTest" test` -> PASS, 9 tests.
