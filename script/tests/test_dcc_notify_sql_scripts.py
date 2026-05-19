@@ -15,12 +15,15 @@ def test_dcc_notify_template_seed_includes_distribution_training_and_obsolete() 
         "dcc_distribution",
         "dcc_training",
         "dcc_obsolete",
+        "dcc_task_assigned",
         "DCC下发通知",
         "DCC培训通知",
         "DCC作废通知",
+        "DCC待办通知",
         "请及时查阅",
         "请及时完成培训确认",
         "已作废，原因：{reason}",
+        "您收到一条 DCC 待办任务",
     ]
 
     for snippet in required_snippets:

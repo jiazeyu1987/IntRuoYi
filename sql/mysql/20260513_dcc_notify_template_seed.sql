@@ -39,3 +39,10 @@ SELECT 6805, 'DCC作废通知', 'dcc_obsolete', 2, 'DCC系统',
        '受控文件《{title}》版本 {version} 已作废，原因：{reason}。',
        '["title","version","reason"]', 0, 'DCC obsolete notify seed', '1', NOW(), '1', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_notify_template` WHERE `code` = 'dcc_obsolete');
+
+INSERT INTO `system_notify_template`
+(`id`, `name`, `code`, `type`, `nickname`, `content`, `params`, `status`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
+SELECT 6806, 'DCC待办通知', 'dcc_task_assigned', 2, 'DCC系统',
+       '您收到一条 DCC 待办任务：{processInstanceName} - {taskName}，提交人：{startUserNickname}。请尽快处理。',
+       '["processInstanceName","taskName","startUserNickname","detailUrl"]', 0, 'DCC task assigned notify seed', '1', NOW(), '1', NOW(), b'0'
+WHERE NOT EXISTS (SELECT 1 FROM `system_notify_template` WHERE `code` = 'dcc_task_assigned');
