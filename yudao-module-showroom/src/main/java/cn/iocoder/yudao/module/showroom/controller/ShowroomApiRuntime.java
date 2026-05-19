@@ -422,7 +422,7 @@ public class ShowroomApiRuntime {
     }
 
     private ShowroomAdminController.ProductDetailRespVO buildProductDetail(ShowroomProductSnapshot snapshot) {
-        ShowroomProductRevision revision = contentService.getCurrentOrLatestProductRevision(snapshot.productId());
+        ShowroomProductRevision revision = contentService.getLatestProductRevision(snapshot.productId());
         List<ShowroomProductComment> comments = commentService.pageByProduct(snapshot.productId(), null, null, null);
         return new ShowroomAdminController.ProductDetailRespVO(snapshot.productId(), snapshot.productCode(),
                 snapshot.currentRevisionId().orElse(revision.revisionId()), revision.incomplete(), snapshot.live(),
