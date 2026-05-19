@@ -31,8 +31,8 @@
 - [x] M1: Create this task package before production code changes.
 - [x] M2: Record BDD scenarios and RED evidence for DCC review/approve inbox delivery.
 - [x] M3: Implement minimal DCC-only station-message path and seed updates.
-- [ ] M4: Run targeted backend tests and evidence validation.
-- [ ] M5: Run closeout preview, update task records, and prepare the scoped commit.
+- [x] M4: Run targeted backend tests and evidence validation.
+- [x] M5: Run closeout preview, update task records, and prepare the scoped commit.
 
 ## Expected Verification
 
@@ -42,4 +42,4 @@
 
 ## Current Status
 
-In progress. DCC-only BPM task-assigned station-message path and seed updates are complete, and targeted verification is green; evidence validation and closeout preview remain before the scoped commit.
+Completed. DCC review/approve task-assigned notifications now use real station messages for `dcc-controlled-file-approval`, non-DCC BPM flows remain on SMS, and targeted verification plus closeout preview passed on 2026-05-19.
