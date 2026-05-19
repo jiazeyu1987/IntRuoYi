@@ -257,7 +257,7 @@ public class DccTrainingTaskServiceImpl implements DccTrainingTaskService {
         respVO.setProgressId(progress.getId());
         respVO.setControlledFileId(file.getId());
         respVO.setCategoryId(file.getCategoryId());
-        respVO.setFileName(file.getFileName());
+        respVO.setFileName(resolveBusinessFileName(file));
         respVO.setTitle(file.getTitle());
         respVO.setFileNumber(file.getFileNumber());
         respVO.setVersionNo(file.getVersionNo());
@@ -280,7 +280,7 @@ public class DccTrainingTaskServiceImpl implements DccTrainingTaskService {
         respVO.setProgressId(progress.getId());
         respVO.setControlledFileId(file.getId());
         respVO.setCategoryId(file.getCategoryId());
-        respVO.setFileName(file.getFileName());
+        respVO.setFileName(resolveBusinessFileName(file));
         respVO.setTitle(file.getTitle());
         respVO.setFileNumber(file.getFileNumber());
         respVO.setVersionNo(file.getVersionNo());
@@ -323,6 +323,10 @@ public class DccTrainingTaskServiceImpl implements DccTrainingTaskService {
             return false;
         }
         return StrUtil.isBlank(reqVO.getStatus()) || StrUtil.equals(reqVO.getStatus(), row.getStatus());
+    }
+
+    private String resolveBusinessFileName(DccControlledFileDO file) {
+        return StrUtil.blankToDefault(file.getFileName(), file.getTitle());
     }
 
     private <T> PageResult<T> slicePage(Integer pageNo, Integer pageSize, List<T> rows) {
