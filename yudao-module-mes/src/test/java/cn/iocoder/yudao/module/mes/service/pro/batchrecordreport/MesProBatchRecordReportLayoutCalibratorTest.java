@@ -405,6 +405,33 @@ class MesProBatchRecordReportLayoutCalibratorTest {
     }
 
     @Test
+    void calibrate_shouldMergeTrailingBlankResultColumnsAcrossRepeatedOperationBlocks() throws Exception {
+        assumeFixedSampleAvailable();
+        byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
+        MesProBatchRecordParsedTable parsedTable = routeBRecognizer.recognize(
+                        FIXED_SAMPLE, bytes, FIXED_SAMPLE.getFileName().toString())
+                .stream()
+                .filter(table -> "清洗工序生产记录".equals(table.getTableTitle()))
+                .findFirst()
+                .orElseThrow();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+        List<List<MesProBatchRecordParsedCell>> rows = calibrated.getRows();
+
+        MesProBatchRecordParsedCell firstBlockTailCell = cellOccupying(rows, 10, 18);
+        MesProBatchRecordParsedCell firstBlockLowerTailCell = cellOccupying(rows, 11, 18);
+        MesProBatchRecordParsedCell secondBlockTailCell = cellOccupying(rows, 13, 18);
+        MesProBatchRecordParsedCell secondBlockLowerTailCell = cellOccupying(rows, 16, 18);
+
+        assertTrue(isBlankCell(firstBlockTailCell));
+        assertEquals(3, firstBlockTailCell.getRowSpan());
+        assertTrue(firstBlockTailCell == firstBlockLowerTailCell);
+        assertTrue(isBlankCell(secondBlockTailCell));
+        assertEquals(4, secondBlockTailCell.getRowSpan());
+        assertTrue(secondBlockTailCell == secondBlockLowerTailCell);
+    }
+
+    @Test
     void calibrate_shouldClampWideTableIntoSinglePageWidthBudget() {
         List<MesProBatchRecordParsedCell> row = new ArrayList<>();
         for (int index = 0; index < 12; index++) {
@@ -814,6 +841,36 @@ class MesProBatchRecordReportLayoutCalibratorTest {
         return indexes;
     }
 
+    private MesProBatchRecordParsedCell cellOccupying(List<List<MesProBatchRecordParsedCell>> rows,
+                                                      int targetRowIndex,
+                                                      int targetColumnIndex) {
+        Map<Integer, OccupiedCell> occupiedByColumn = new HashMap<>();
+        for (int rowIndex = 0; rowIndex <= targetRowIndex; rowIndex++) {
+            int columnIndex = 0;
+            for (MesProBatchRecordParsedCell cell : rows.get(rowIndex)) {
+                while (occupiedByColumn.containsKey(columnIndex)
+                        && occupiedByColumn.get(columnIndex).untilRow >= rowIndex) {
+                    columnIndex++;
+                }
+                int rowSpan = Math.max(cell.getRowSpan(), 1);
+                int colSpan = Math.max(cell.getColSpan(), 1);
+                for (int offset = 0; offset < colSpan; offset++) {
+                    occupiedByColumn.put(columnIndex + offset, new OccupiedCell(cell, rowIndex + rowSpan - 1));
+                }
+                columnIndex += colSpan;
+            }
+        }
+        OccupiedCell occupiedCell = occupiedByColumn.get(targetColumnIndex);
+        if (occupiedCell == null || occupiedCell.untilRow < targetRowIndex) {
+            throw new AssertionError("No cell occupies row " + targetRowIndex + ", column " + targetColumnIndex);
+        }
+        return occupiedCell.cell;
+    }
+
+    private boolean isBlankCell(MesProBatchRecordParsedCell cell) {
+        return textOf(cell).isBlank() || cell.isVisualBlank();
+    }
+
     private void assertRowShapeEquals(List<MesProBatchRecordParsedCell> expected, List<MesProBatchRecordParsedCell> actual) {
         assertEquals(expected.size(), actual.size());
         for (int index = 0; index < expected.size(); index++) {
@@ -871,5 +928,8 @@ class MesProBatchRecordReportLayoutCalibratorTest {
 
     private String textOf(MesProBatchRecordParsedCell cell) {
         return cell == null || cell.getText() == null ? "" : cell.getText().trim();
+    }
+
+    private record OccupiedCell(MesProBatchRecordParsedCell cell, int untilRow) {
     }
 }

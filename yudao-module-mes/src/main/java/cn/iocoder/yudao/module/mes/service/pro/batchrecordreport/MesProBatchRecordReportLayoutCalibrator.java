@@ -52,6 +52,7 @@ public class MesProBatchRecordReportLayoutCalibrator {
         rows.addAll(normalizedRows);
         insertContinuationHeadersForLongRepeatedOperationSegments(rows, columnCount, renderWidth, processTemplate);
         insertContinuationHeadersForLongOverviewSections(rows, columnCount, renderWidth, sharedOverviewTemplate);
+        mergeTrailingBlankColumnsAcrossRepeatedOperationBlocks(rows, columnCount, processTemplate);
         for (int index = 0; index < FOOTER_SPACER_ROW_COUNT; index++) {
             rows.add(List.of());
         }
@@ -1603,6 +1604,130 @@ public class MesProBatchRecordReportLayoutCalibrator {
         return cell == null || cell.getText() == null ? "" : cell.getText().trim();
     }
 
+    private void mergeTrailingBlankColumnsAcrossRepeatedOperationBlocks(List<List<MesProBatchRecordParsedCell>> rows,
+                                                                       int columnCount,
+                                                                       boolean processTemplate) {
+        if (!processTemplate || columnCount < 10) {
+            return;
+        }
+        int scanIndex = 0;
+        while (scanIndex < rows.size()) {
+            if (!isRepeatedOperationBlockStartRow(rows.get(scanIndex))) {
+                scanIndex++;
+                continue;
+            }
+            int blockEndIndex = scanIndex + 1;
+            while (blockEndIndex < rows.size()
+                    && !isRepeatedOperationBlockStartRow(rows.get(blockEndIndex))
+                    && !isRepeatedOperationBlockBoundaryRow(rows.get(blockEndIndex))) {
+                blockEndIndex++;
+            }
+            if (blockEndIndex - scanIndex >= 3 && containsDryingSubsection(rows, scanIndex, blockEndIndex)) {
+                mergeTrailingBlankColumns(rows, scanIndex, blockEndIndex - 1, columnCount - 5, columnCount - 1);
+            }
+            scanIndex = blockEndIndex;
+        }
+    }
+
+    private boolean isRepeatedOperationBlockStartRow(List<MesProBatchRecordParsedCell> row) {
+        if (row == null || row.isEmpty()) {
+            return false;
+        }
+        boolean hasSlashMarker = false;
+        boolean hasMaterialToken = false;
+        for (int index = 0; index < row.size(); index++) {
+            String text = textOf(row.get(index));
+            if (index <= 2 && "/".equals(text)) {
+                hasSlashMarker = true;
+            }
+            if (!text.isBlank()
+                    && !"/".equals(text)
+                    && !text.contains("清洗次数")
+                    && !text.contains("清洗介质")
+                    && !text.contains("清洗功率")
+                    && !text.contains("清洗温度")
+                    && !text.contains("清洗时间")
+                    && !text.contains("烘干温度")
+                    && !text.contains("烘干时间")) {
+                hasMaterialToken = true;
+            }
+        }
+        return hasSlashMarker && hasMaterialToken;
+    }
+
+    private boolean isRepeatedOperationBlockBoundaryRow(List<MesProBatchRecordParsedCell> row) {
+        String text = rowText(row);
+        return text.contains(DOCUMENT_TITLE)
+                || text.contains("生产自检")
+                || text.contains("生产批量汇总")
+                || text.contains("生产后清场记录")
+                || text.contains(DOCUMENT_EFFECTIVE_DATE);
+    }
+
+    private boolean containsDryingSubsection(List<List<MesProBatchRecordParsedCell>> rows, int startIndex, int endExclusive) {
+        for (int index = startIndex; index < endExclusive; index++) {
+            if (rowText(rows.get(index)).contains("烘干温度")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void mergeTrailingBlankColumns(List<List<MesProBatchRecordParsedCell>> rows,
+                                           int startRowIndex,
+                                           int endRowIndex,
+                                           int startColumnIndex,
+                                           int endColumnIndex) {
+        for (int columnIndex = endColumnIndex; columnIndex >= startColumnIndex; columnIndex--) {
+            List<CellPosition> positions = new ArrayList<>();
+            boolean allBlank = true;
+            for (int rowIndex = startRowIndex; rowIndex <= endRowIndex; rowIndex++) {
+                CellPosition position = findCellPositionAtColumn(rows.get(rowIndex), columnIndex);
+                if (position == null || !textOf(position.cell()).isBlank()) {
+                    allBlank = false;
+                    break;
+                }
+                positions.add(position);
+            }
+            if (!allBlank || positions.size() < 2) {
+                continue;
+            }
+            CellPosition first = positions.get(0);
+            first.cell().setRowSpan(positions.size());
+            for (int index = positions.size() - 1; index >= 1; index--) {
+                CellPosition position = positions.get(index);
+                rows.get(startRowIndex + index).remove(position.cellIndex());
+            }
+        }
+    }
+
+    private CellPosition findCellPositionAtColumn(List<MesProBatchRecordParsedCell> row, int targetColumnIndex) {
+        if (row == null) {
+            return null;
+        }
+        int columnIndex = 0;
+        for (int cellIndex = 0; cellIndex < row.size(); cellIndex++) {
+            MesProBatchRecordParsedCell cell = row.get(cellIndex);
+            int colSpan = Math.max(cell.getColSpan(), 1);
+            if (targetColumnIndex >= columnIndex && targetColumnIndex < columnIndex + colSpan) {
+                return new CellPosition(cellIndex, cell);
+            }
+            columnIndex += colSpan;
+        }
+        return null;
+    }
+
+    private String rowText(List<MesProBatchRecordParsedCell> row) {
+        StringBuilder builder = new StringBuilder();
+        if (row == null) {
+            return "";
+        }
+        for (MesProBatchRecordParsedCell cell : row) {
+            builder.append(textOf(cell));
+        }
+        return builder.toString();
+    }
+
     private String rowSignature(List<MesProBatchRecordParsedCell> row) {
         StringBuilder builder = new StringBuilder();
         for (MesProBatchRecordParsedCell cell : row) {
@@ -1666,5 +1791,8 @@ public class MesProBatchRecordReportLayoutCalibrator {
         private boolean isBoldRow() {
             return bolds.stream().anyMatch(Boolean::booleanValue);
         }
+    }
+
+    private record CellPosition(int cellIndex, MesProBatchRecordParsedCell cell) {
     }
 }
