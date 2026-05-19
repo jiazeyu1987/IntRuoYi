@@ -17,6 +17,7 @@ public final class ShowroomFieldCatalog {
             basic("indication_content", false),
             basic("core_selling_points", false),
             basic("model_specification", false),
+            basic("cover_image", false),
             advanced("registration_certificate"),
             advanced("clinical_effect"),
             advanced("fim_status")

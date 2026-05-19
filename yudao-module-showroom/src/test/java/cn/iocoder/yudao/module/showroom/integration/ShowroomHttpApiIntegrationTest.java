@@ -314,6 +314,20 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
     }
 
     @Test
+    void displayProductShouldFallbackToCoverImageWhenPreviewAssetIsAbsent() {
+        var liveRevision = contentService.publishProductRevision(contentService.saveProductDraft(
+                new ShowroomProductDraft(null, "YT-COVER-001", "封面导管", "Cover Catheter",
+                        Map.of("target_market", "市场一",
+                                "cover_image", "https://cdn.example.com/showroom/product-cover.png")))
+                .revisionId(), 901L);
+
+        var displayProduct = displayController.getProduct(liveRevision.productId()).getCheckedData();
+
+        assertEquals("https://cdn.example.com/showroom/product-cover.png",
+                displayProduct.productCard().previewImageUrl());
+    }
+
+    @Test
     void productPageShouldExposeLatestZhNarrationAudioAndVoiceWithoutFallback() {
         var withAudioRevision = publishBaselineProduct();
         ShowroomNarrationKey zhKeyWithAudio = new ShowroomNarrationKey(ShowroomNarrationTargetType.PRODUCT,

@@ -450,13 +450,15 @@ public class ShowroomApiRuntime {
 
     private ShowroomDisplayController.DisplayCard productCard(Long productId) {
         ShowroomProductSnapshot snapshot = contentService.getProduct(productId);
-        String previewImageUrl = previewImageUrl(TARGET_PRODUCT, productId);
         try {
             ShowroomProductRevision revision = contentService.getCurrentOrLatestProductRevision(productId);
+            String previewImageUrl = firstNonBlank(previewImageUrl(TARGET_PRODUCT, productId),
+                    revision.fields().get("cover_image"));
             String nameCn = hasText(revision.nameCn()) ? revision.nameCn() : snapshot.productCode();
             return new ShowroomDisplayController.DisplayCard(productId, nameCn, nullToEmpty(revision.nameEn()),
                     revision.incomplete(), previewImageUrl);
         } catch (IllegalStateException ex) {
+            String previewImageUrl = previewImageUrl(TARGET_PRODUCT, productId);
             return new ShowroomDisplayController.DisplayCard(productId, snapshot.productCode(), "",
                     snapshot.incomplete(), previewImageUrl);
         }
