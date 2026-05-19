@@ -2,15 +2,21 @@ package cn.iocoder.yudao.module.showroom.controller.admin;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyRevision;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomCommentAnchorType;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHall;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductComment;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
-import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductSnapshot;
+import cn.iocoder.yudao.module.showroom.content.service.ShowroomProductCommentService;
 import cn.iocoder.yudao.module.showroom.controller.ShowroomApiRuntime;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationVersion;
+import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomAssignmentDetail;
+import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomAssignmentSubmitResult;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomApprovalDetail;
+import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomAssignmentCreate;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomChangeRequest;
+import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomFieldAssignment;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomVersionAudit;
+import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomAssignmentService;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomWorkflowFacade;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -36,11 +42,17 @@ public class ShowroomAdminController {
 
     private final ShowroomApiRuntime runtime;
     private final ShowroomWorkflowFacade workflowFacade;
+    private final ShowroomAssignmentService assignmentService;
+    private final ShowroomProductCommentService commentService;
 
     @Autowired
-    public ShowroomAdminController(ShowroomApiRuntime runtime, ShowroomWorkflowFacade workflowFacade) {
+    public ShowroomAdminController(ShowroomApiRuntime runtime, ShowroomWorkflowFacade workflowFacade,
+                                   ShowroomAssignmentService assignmentService,
+                                   ShowroomProductCommentService commentService) {
         this.runtime = runtime;
         this.workflowFacade = workflowFacade;
+        this.assignmentService = assignmentService;
+        this.commentService = commentService;
     }
 
     @GetMapping("/company/current")
@@ -159,14 +171,53 @@ public class ShowroomAdminController {
         return success(workflowFacade.gaoxinReject(reqVO.id(), reqVO.reviewerUserId(), reqVO.reason()));
     }
 
+    @PostMapping("/assignment/create")
+    public CommonResult<ShowroomFieldAssignment> createAssignment(@RequestBody AssignmentCreateReqVO reqVO) {
+        return success(assignmentService.createAssignment(new ShowroomAssignmentCreate(reqVO.targetType(),
+                reqVO.targetId(), reqVO.fieldCode(), reqVO.assigneeUserId(), reqVO.assignedBy(), null)));
+    }
+
+    @GetMapping("/assignment/get")
+    public CommonResult<ShowroomAssignmentDetail> getAssignment(@RequestParam("id") Long id) {
+        return success(assignmentService.getAssignment(id));
+    }
+
+    @GetMapping("/assignment/page")
+    public CommonResult<List<ShowroomAssignmentDetail>> getAssignmentPage(AssignmentPageReqVO reqVO) {
+        return success(assignmentService.pageAssignments(reqVO.targetType(), reqVO.targetId(),
+                reqVO.assigneeUserId(), reqVO.status(), reqVO.pageNo(), reqVO.pageSize()));
+    }
+
+    @PostMapping("/assignment/complete-and-submit")
+    public CommonResult<ShowroomAssignmentSubmitResult> completeAndSubmitAssignment(
+            @RequestBody AssignmentCompleteReqVO reqVO) {
+        return success(assignmentService.completeAndSubmit(reqVO.assignmentId(), reqVO.fieldValue(),
+                reqVO.operatorUserId(), reqVO.gaoxinUserId()));
+    }
+
     @PostMapping("/product-comment/create")
     public CommonResult<ShowroomProductComment> createProductComment(@RequestBody ProductCommentCreateReqVO reqVO) {
-        return success(runtime.createComment(reqVO));
+        return success(commentService.createThread(reqVO.productId(), reqVO.targetRevisionId(), reqVO.changeRequestId(),
+                ShowroomCommentAnchorType.valueOf(reqVO.anchorType()), reqVO.anchorKey(), reqVO.createdBy(),
+                reqVO.content()));
     }
 
     @GetMapping("/product-comment/page")
     public CommonResult<List<ShowroomProductComment>> getProductCommentPage(ProductCommentPageReqVO reqVO) {
-        return success(runtime.pageComments(reqVO));
+        ShowroomCommentAnchorType anchorType = reqVO.anchorType() == null ? null
+                : ShowroomCommentAnchorType.valueOf(reqVO.anchorType());
+        return success(commentService.pageByProduct(reqVO.productId(), anchorType, reqVO.anchorKey(),
+                reqVO.changeRequestId(), reqVO.status()));
+    }
+
+    @PostMapping("/product-comment/reply")
+    public CommonResult<ShowroomProductComment> replyProductComment(@RequestBody ProductCommentReplyReqVO reqVO) {
+        return success(commentService.reply(reqVO.commentId(), reqVO.createdBy(), reqVO.content()));
+    }
+
+    @PostMapping("/product-comment/resolve")
+    public CommonResult<ShowroomProductComment> resolveProductComment(@RequestBody ProductCommentResolveReqVO reqVO) {
+        return success(commentService.resolve(reqVO.commentId(), reqVO.resolvedBy()));
     }
 
     @PostMapping("/narration/generate-script")
@@ -233,6 +284,18 @@ public class ShowroomAdminController {
     public record ApprovalRejectReqVO(Long id, Long reviewerUserId, String reason) {
     }
 
+    public record AssignmentCreateReqVO(String targetType, Long targetId, String fieldCode, Long assigneeUserId,
+                                        Long assignedBy) {
+    }
+
+    public record AssignmentPageReqVO(String targetType, Long targetId, Long assigneeUserId, String status,
+                                      Integer pageNo, Integer pageSize) {
+    }
+
+    public record AssignmentCompleteReqVO(Long assignmentId, String fieldValue, Long operatorUserId,
+                                          Long gaoxinUserId) {
+    }
+
     public record DiscussionSummaryRespVO(int totalComments, int openComments, int resolvedComments) {
     }
 
@@ -267,7 +330,14 @@ public class ShowroomAdminController {
                                             String anchorType, String anchorKey, Long createdBy, String content) {
     }
 
-    public record ProductCommentPageReqVO(Long productId, String anchorType, String anchorKey, Long changeRequestId) {
+    public record ProductCommentPageReqVO(Long productId, String anchorType, String anchorKey, Long changeRequestId,
+                                          String status) {
+    }
+
+    public record ProductCommentReplyReqVO(Long commentId, Long createdBy, String content) {
+    }
+
+    public record ProductCommentResolveReqVO(Long commentId, Long resolvedBy) {
     }
 
     public record NarrationDraftReqVO(String targetType, Long targetId, Long sourceRevisionId, String audienceType,
