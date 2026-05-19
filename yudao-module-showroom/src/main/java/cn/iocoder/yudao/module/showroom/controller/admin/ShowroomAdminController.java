@@ -8,8 +8,10 @@ import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductSnapshot;
 import cn.iocoder.yudao.module.showroom.controller.ShowroomApiRuntime;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationVersion;
+import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomApprovalDetail;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomChangeRequest;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomVersionAudit;
+import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomWorkflowFacade;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.validation.annotation.Validated;
@@ -21,6 +23,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
@@ -32,14 +35,12 @@ import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 public class ShowroomAdminController {
 
     private final ShowroomApiRuntime runtime;
-
-    public ShowroomAdminController() {
-        this(ShowroomApiRuntime.shared());
-    }
+    private final ShowroomWorkflowFacade workflowFacade;
 
     @Autowired
-    public ShowroomAdminController(ShowroomApiRuntime runtime) {
+    public ShowroomAdminController(ShowroomApiRuntime runtime, ShowroomWorkflowFacade workflowFacade) {
         this.runtime = runtime;
+        this.workflowFacade = workflowFacade;
     }
 
     @GetMapping("/company/current")
@@ -54,16 +55,18 @@ public class ShowroomAdminController {
 
     @PostMapping("/company/submit")
     public CommonResult<ShowroomChangeRequest> submitCompany(@RequestBody SubmitReqVO reqVO) {
-        return success(runtime.submit("COMPANY", reqVO));
+        return success(workflowFacade.submit("COMPANY", reqVO.targetId(), reqVO.targetRevisionId(),
+                reqVO.fieldCodes(), reqVO.moduleCode(), reqVO.submittedBy(), reqVO.submitterDeptId(),
+                reqVO.supervisorUserId(), reqVO.gaoxinUserId()));
     }
 
     @GetMapping("/company/history")
-    public CommonResult<List<ShowroomVersionAudit>> getCompanyHistory(@RequestParam("id") Long id) {
-        return success(runtime.versionAudits("COMPANY", id));
+    public CommonResult<List<VersionHistoryRespVO>> getCompanyHistory(@RequestParam("id") Long id) {
+        return success(runtime.versionHistory("COMPANY", id));
     }
 
     @GetMapping("/product/page")
-    public CommonResult<List<ShowroomProductSnapshot>> getProductPage(PageQueryReqVO reqVO) {
+    public CommonResult<List<ProductPageRespVO>> getProductPage(PageQueryReqVO reqVO) {
         return success(runtime.listProducts(reqVO));
     }
 
@@ -73,8 +76,8 @@ public class ShowroomAdminController {
     }
 
     @GetMapping("/product/get")
-    public CommonResult<ShowroomProductRevision> getProduct(@RequestParam("id") Long id) {
-        return success(runtime.getProductRevision(id));
+    public CommonResult<ProductDetailRespVO> getProduct(@RequestParam("id") Long id) {
+        return success(runtime.getProductDetail(id));
     }
 
     @PutMapping("/product/draft")
@@ -90,16 +93,18 @@ public class ShowroomAdminController {
 
     @PostMapping("/product/submit")
     public CommonResult<ShowroomChangeRequest> submitProduct(@RequestBody SubmitReqVO reqVO) {
-        return success(runtime.submit("PRODUCT", reqVO));
+        return success(workflowFacade.submit("PRODUCT", reqVO.targetId(), reqVO.targetRevisionId(),
+                reqVO.fieldCodes(), reqVO.moduleCode(), reqVO.submittedBy(), reqVO.submitterDeptId(),
+                reqVO.supervisorUserId(), reqVO.gaoxinUserId()));
     }
 
     @GetMapping("/product/history")
-    public CommonResult<List<ShowroomVersionAudit>> getProductHistory(@RequestParam("id") Long id) {
-        return success(runtime.versionAudits("PRODUCT", id));
+    public CommonResult<List<VersionHistoryRespVO>> getProductHistory(@RequestParam("id") Long id) {
+        return success(runtime.versionHistory("PRODUCT", id));
     }
 
     @GetMapping("/hall/page")
-    public CommonResult<List<ShowroomHall>> getHallPage(PageQueryReqVO reqVO) {
+    public CommonResult<List<HallPageRespVO>> getHallPage(PageQueryReqVO reqVO) {
         return success(runtime.listHalls(reqVO));
     }
 
@@ -126,22 +131,32 @@ public class ShowroomAdminController {
 
     @GetMapping("/approval/page")
     public CommonResult<List<ShowroomChangeRequest>> getApprovalPage() {
-        return success(runtime.listChangeRequests());
+        return success(workflowFacade.listApprovals());
     }
 
     @GetMapping("/approval/get")
-    public CommonResult<ShowroomChangeRequest> getApproval(@RequestParam("id") Long id) {
-        return success(runtime.getChangeRequest(id));
+    public CommonResult<ShowroomApprovalDetail> getApproval(@RequestParam("id") Long id) {
+        return success(workflowFacade.getApproval(id));
     }
 
     @PostMapping("/approval/supervisor-approve")
     public CommonResult<ShowroomChangeRequest> supervisorApprove(@RequestBody ApprovalActionReqVO reqVO) {
-        return success(runtime.supervisorApprove(reqVO));
+        return success(workflowFacade.supervisorApprove(reqVO.id(), reqVO.reviewerUserId()));
+    }
+
+    @PostMapping("/approval/supervisor-reject")
+    public CommonResult<ShowroomChangeRequest> supervisorReject(@RequestBody ApprovalRejectReqVO reqVO) {
+        return success(workflowFacade.supervisorReject(reqVO.id(), reqVO.reviewerUserId(), reqVO.reason()));
     }
 
     @PostMapping("/approval/gaoxin-approve")
     public CommonResult<ShowroomChangeRequest> gaoxinApprove(@RequestBody ApprovalActionReqVO reqVO) {
-        return success(runtime.gaoxinApproveAndPublish(reqVO));
+        return success(workflowFacade.gaoxinApproveAndPublish(reqVO.id(), reqVO.reviewerUserId()));
+    }
+
+    @PostMapping("/approval/gaoxin-reject")
+    public CommonResult<ShowroomChangeRequest> gaoxinReject(@RequestBody ApprovalRejectReqVO reqVO) {
+        return success(workflowFacade.gaoxinReject(reqVO.id(), reqVO.reviewerUserId(), reqVO.reason()));
     }
 
     @PostMapping("/product-comment/create")
@@ -179,10 +194,17 @@ public class ShowroomAdminController {
     }
 
     public record CompanyCurrentRespVO(Long companyId, Long revisionId, int revisionNo, String status,
-                                       Map<String, String> fields) {
+                                       Map<String, String> fields, String companyType, String displayName,
+                                       boolean live) {
     }
 
-    public record PageQueryReqVO(String keyword, Integer pageNo, Integer pageSize) {
+    public record PageQueryReqVO(String keyword, Integer pageNo, Integer pageSize, String ownerCompanyId,
+                                 String ownerType, String lifecycleStage, String incompleteStatus,
+                                 String approvalStatus) {
+
+        public PageQueryReqVO(String keyword, Integer pageNo, Integer pageSize) {
+            this(keyword, pageNo, pageSize, null, null, null, null, null);
+        }
     }
 
     public record ProductDraftReqVO(Long productId, String productCode, String nameCn, String nameEn,
@@ -206,6 +228,39 @@ public class ShowroomAdminController {
     }
 
     public record ApprovalActionReqVO(Long id, Long reviewerUserId) {
+    }
+
+    public record ApprovalRejectReqVO(Long id, Long reviewerUserId, String reason) {
+    }
+
+    public record DiscussionSummaryRespVO(int totalComments, int openComments, int resolvedComments) {
+    }
+
+    public record NarrationAvailabilityRespVO(Long narrationVersionId, String language, String audienceType,
+                                              String status, boolean live, boolean audioReady) {
+    }
+
+    public record ProductDetailRespVO(Long productId, String productCode, Long currentRevisionId, boolean incomplete,
+                                      boolean live, Long revisionId, int revisionNo, String status, String nameCn,
+                                      String nameEn, Map<String, String> fields, List<Long> relatedProductIds,
+                                      DiscussionSummaryRespVO discussionSummary,
+                                      List<NarrationAvailabilityRespVO> narrations) {
+    }
+
+    public record ProductPageRespVO(Long productId, String productCode, Long currentRevisionId, boolean incomplete,
+                                    boolean live, ProductDetailRespVO revision) {
+    }
+
+    public record HallPageRespVO(Long hallId, String hallCode, String name, String description,
+                                 List<HallProductMappingReqVO> productMappings, int productCount) {
+    }
+
+    public record VersionDiffItemRespVO(String fieldCode, String label, String oldValue, String newValue,
+                                        Long operatorId, String operatorAction, Instant createdAt) {
+    }
+
+    public record VersionHistoryRespVO(Long revisionId, Integer revisionNo, String status,
+                                       List<VersionDiffItemRespVO> diffItems) {
     }
 
     public record ProductCommentCreateReqVO(Long productId, Long targetRevisionId, Long changeRequestId,

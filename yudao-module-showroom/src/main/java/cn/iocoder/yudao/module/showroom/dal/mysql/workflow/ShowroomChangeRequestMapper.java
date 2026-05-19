@@ -18,6 +18,12 @@ public interface ShowroomChangeRequestMapper extends BaseMapperX<ShowroomChangeR
                 .orderByDesc(ShowroomChangeRequestDO::getId));
     }
 
+    default List<ShowroomChangeRequestDO> selectListOrdered() {
+        return selectList(new LambdaQueryWrapperX<ShowroomChangeRequestDO>()
+                .orderByDesc(ShowroomChangeRequestDO::getSubmittedAt)
+                .orderByDesc(ShowroomChangeRequestDO::getId));
+    }
+
     default ShowroomChangeRequestDO selectByProcessInstanceId(String processInstanceId) {
         return selectOne(new LambdaQueryWrapperX<ShowroomChangeRequestDO>()
                 .eq(ShowroomChangeRequestDO::getProcessInstanceId, processInstanceId)
