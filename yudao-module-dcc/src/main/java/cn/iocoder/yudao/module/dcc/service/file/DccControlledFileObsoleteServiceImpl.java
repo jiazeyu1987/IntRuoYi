@@ -20,17 +20,12 @@ import cn.iocoder.yudao.module.dcc.enums.DccControlledFileMasterStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileMessageJobStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum;
-import cn.iocoder.yudao.module.system.api.notify.NotifyMessageSendApi;
-import cn.iocoder.yudao.module.system.api.notify.dto.NotifySendSingleToUserReqDTO;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.validation.annotation.Validated;
 
 import java.time.LocalDateTime;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -45,7 +40,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 @Validated
 public class DccControlledFileObsoleteServiceImpl implements DccControlledFileObsoleteService {
 
-    private static final String MESSAGE_BUSINESS_TYPE_OBSOLETE = "OBSOLETE";
+    static final String MESSAGE_BUSINESS_TYPE_OBSOLETE = "OBSOLETE";
     private static final String MESSAGE_TEMPLATE_OBSOLETE = "dcc_obsolete";
 
     @Resource
@@ -67,7 +62,7 @@ public class DccControlledFileObsoleteServiceImpl implements DccControlledFileOb
     @Resource
     private DccControlledFileCategoryPermissionSupport permissionSupport;
     @Resource
-    private NotifyMessageSendApi notifyMessageSendApi;
+    private DccControlledFileMessageDeliveryService messageDeliveryService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -123,51 +118,12 @@ public class DccControlledFileObsoleteServiceImpl implements DccControlledFileOb
             if (inserted <= 0) {
                 throw new IllegalStateException("Failed to persist obsolete notification");
             }
-            dispatchMessageJob(messageJob, buildObsoleteNotifyParams(file, reqVO.getReason()));
-        }
-    }
-
-    private void dispatchMessageJob(DccControlledFileMessageJobDO messageJob, Map<String, Object> templateParams) {
-        Runnable action = () -> sendMessageJob(messageJob, templateParams);
-        if (TransactionSynchronizationManager.isSynchronizationActive()
-                && TransactionSynchronizationManager.isActualTransactionActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    action.run();
-                }
-            });
-            return;
-        }
-        action.run();
-    }
-
-    private void sendMessageJob(DccControlledFileMessageJobDO messageJob, Map<String, Object> templateParams) {
-        try {
-            NotifySendSingleToUserReqDTO reqDTO = new NotifySendSingleToUserReqDTO();
-            reqDTO.setUserId(messageJob.getRecipientUserId());
-            reqDTO.setTemplateCode(messageJob.getTemplateCode());
-            reqDTO.setTemplateParams(templateParams);
-            notifyMessageSendApi.sendSingleMessageToAdmin(reqDTO);
-            messageJobMapper.updateById(DccControlledFileMessageJobDO.builder()
-                    .id(messageJob.getId())
-                    .status(DccControlledFileMessageJobStatusEnum.SENT.getCode())
-                    .errorMessage(null)
-                    .sentAt(LocalDateTime.now())
-                    .build());
-        } catch (RuntimeException ex) {
-            messageJobMapper.updateById(DccControlledFileMessageJobDO.builder()
-                    .id(messageJob.getId())
-                    .status(DccControlledFileMessageJobStatusEnum.FAILED.getCode())
-                    .errorMessage(StrUtil.blankToDefault(ex.getMessage(), "DCC obsolete notify delivery failed"))
-                    .sentAt(null)
-                    .build());
-            throw ex;
+            messageDeliveryService.dispatchMessageJob(messageJob, buildObsoleteNotifyParams(file, reqVO.getReason()));
         }
     }
 
     private Map<String, Object> buildObsoleteNotifyParams(DccControlledFileDO file, String obsoleteReason) {
-        Map<String, Object> params = new LinkedHashMap<>();
+        Map<String, Object> params = new java.util.LinkedHashMap<>();
         params.put("title", StrUtil.blankToDefault(file.getTitle(), file.getFileName()));
         params.put("version", StrUtil.blankToDefault(file.getVersionNo(), "-"));
         params.put("reason", StrUtil.blankToDefault(obsoleteReason, "-"));

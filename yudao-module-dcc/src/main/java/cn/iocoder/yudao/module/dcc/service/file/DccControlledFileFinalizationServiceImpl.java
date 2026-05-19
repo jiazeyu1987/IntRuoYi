@@ -36,17 +36,12 @@ import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
-import cn.iocoder.yudao.module.system.api.notify.NotifyMessageSendApi;
-import cn.iocoder.yudao.module.system.api.notify.dto.NotifySendSingleToUserReqDTO;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -112,11 +107,11 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
     @Resource
     private AdminUserApi adminUserApi;
     @Resource
-    private NotifyMessageSendApi notifyMessageSendApi;
-    @Resource
     private DccControlledFileQueryService queryService;
     @Resource
     private DccControlledFileCategoryPermissionSupport permissionSupport;
+    @Resource
+    private DccControlledFileMessageDeliveryService messageDeliveryService;
 
     @Override
     public void handleProcessInstanceStatusChanged(BpmProcessInstanceStatusEvent event) {
@@ -454,47 +449,8 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
                 .status(DccControlledFileMessageJobStatusEnum.PENDING.getCode())
                 .build();
         messageJobMapper.insert(messageJob);
-        dispatchMessageJob(messageJob, templateParams);
+        messageDeliveryService.dispatchMessageJob(messageJob, templateParams);
         return messageJob;
-    }
-
-    private void dispatchMessageJob(DccControlledFileMessageJobDO messageJob, Map<String, Object> templateParams) {
-        Runnable action = () -> sendMessageJob(messageJob, templateParams);
-        if (TransactionSynchronizationManager.isSynchronizationActive()
-                && TransactionSynchronizationManager.isActualTransactionActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    action.run();
-                }
-            });
-            return;
-        }
-        action.run();
-    }
-
-    private void sendMessageJob(DccControlledFileMessageJobDO messageJob, Map<String, Object> templateParams) {
-        try {
-            NotifySendSingleToUserReqDTO reqDTO = new NotifySendSingleToUserReqDTO();
-            reqDTO.setUserId(messageJob.getRecipientUserId());
-            reqDTO.setTemplateCode(messageJob.getTemplateCode());
-            reqDTO.setTemplateParams(templateParams);
-            notifyMessageSendApi.sendSingleMessageToAdmin(reqDTO);
-            messageJobMapper.updateById(DccControlledFileMessageJobDO.builder()
-                    .id(messageJob.getId())
-                    .status(DccControlledFileMessageJobStatusEnum.SENT.getCode())
-                    .errorMessage(null)
-                    .sentAt(LocalDateTime.now())
-                    .build());
-        } catch (RuntimeException ex) {
-            messageJobMapper.updateById(DccControlledFileMessageJobDO.builder()
-                    .id(messageJob.getId())
-                    .status(DccControlledFileMessageJobStatusEnum.FAILED.getCode())
-                    .errorMessage(resolveFailureReason(ex))
-                    .sentAt(null)
-                    .build());
-            throw ex;
-        }
     }
 
     private Map<String, Object> buildDistributionNotifyParams(DccControlledFileDO file) {

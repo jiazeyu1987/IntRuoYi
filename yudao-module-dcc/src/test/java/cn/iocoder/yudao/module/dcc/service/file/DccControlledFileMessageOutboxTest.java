@@ -40,6 +40,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -102,6 +103,8 @@ class DccControlledFileMessageOutboxTest extends BaseMockitoUnitTest {
     private PermissionApi permissionApi;
 
     @InjectMocks
+    private DccControlledFileMessageDeliveryService messageDeliveryService;
+    @InjectMocks
     private DccControlledFileFinalizationServiceImpl finalizationService;
 
     private final AtomicLong distributionIdGenerator = new AtomicLong(5100L);
@@ -109,6 +112,7 @@ class DccControlledFileMessageOutboxTest extends BaseMockitoUnitTest {
 
     @BeforeEach
     void setUp() {
+        ReflectionTestUtils.setField(finalizationService, "messageDeliveryService", messageDeliveryService);
         lenient().doAnswer(invocation -> {
             Consumer<TransactionStatus> action = invocation.getArgument(0);
             action.accept(null);

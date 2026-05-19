@@ -27,6 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
 
@@ -63,8 +64,20 @@ class DccControlledFileObsoleteServiceTest extends BaseMockitoUnitTest {
     @Mock
     private NotifyMessageSendApi notifyMessageSendApi;
 
+    private DccControlledFileMessageDeliveryService messageDeliveryService;
     @InjectMocks
     private DccControlledFileObsoleteServiceImpl obsoleteService;
+
+    @org.junit.jupiter.api.BeforeEach
+    void setUp() {
+        messageDeliveryService = new DccControlledFileMessageDeliveryService();
+        ReflectionTestUtils.setField(messageDeliveryService, "messageJobMapper", messageJobMapper);
+        ReflectionTestUtils.setField(messageDeliveryService, "notifyMessageSendApi", notifyMessageSendApi);
+        ReflectionTestUtils.setField(messageDeliveryService, "controlledFileMapper", controlledFileMapper);
+        ReflectionTestUtils.setField(messageDeliveryService, "distributionMapper", distributionMapper);
+        ReflectionTestUtils.setField(messageDeliveryService, "trainingMapper", trainingMapper);
+        ReflectionTestUtils.setField(obsoleteService, "messageDeliveryService", messageDeliveryService);
+    }
 
     @Test
     void obsoleteControlledFile_successUpdatesLifecycleAuditAndMessages() {
