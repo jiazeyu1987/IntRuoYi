@@ -399,10 +399,13 @@ public class MesProBatchRecordReportJsonBuilder {
     private int resolveTargetSinglePageHeight(int rowCount, int columnCount,
                                               List<MesProBatchRecordSharedRowTypeRules.RowType> rowTypes) {
         int targetHeight = MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX;
-        if (!isLiveLikeDenseProcessPage(rowCount, columnCount, rowTypes)) {
-            return targetHeight;
+        if (isLiveLikeDenseProcessPage(rowCount, columnCount, rowTypes)) {
+            return 680;
         }
-        return 680;
+        if (isLiveLikeMediumProcessPage(rowCount, columnCount, rowTypes)) {
+            return 670;
+        }
+        return targetHeight;
     }
 
     private boolean isLiveLikeDenseProcessPage(int rowCount, int columnCount,
@@ -419,6 +422,22 @@ public class MesProBatchRecordReportJsonBuilder {
                 && footerRows >= 1
                 && fieldRows >= 2
                 && (longDescriptionRows >= 1 || titleRows >= 2);
+    }
+
+    private boolean isLiveLikeMediumProcessPage(int rowCount, int columnCount,
+                                                List<MesProBatchRecordSharedRowTypeRules.RowType> rowTypes) {
+        if (rowTypes == null || columnCount < 9 || columnCount > 14 || rowCount < 22) {
+            return false;
+        }
+        long titleRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.TITLE);
+        long fieldRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.FIELD);
+        long longDescriptionRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.LONG_DESCRIPTION);
+        long summaryRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.SUMMARY);
+        long footerRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.FOOTER);
+        return summaryRows >= 1
+                && footerRows >= 1
+                && fieldRows >= 2
+                && (longDescriptionRows >= 1 || titleRows >= 1);
     }
 
     private long countRowsOfType(List<MesProBatchRecordSharedRowTypeRules.RowType> rowTypes,

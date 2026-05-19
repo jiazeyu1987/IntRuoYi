@@ -689,6 +689,29 @@ class MesProBatchRecordReportJsonBuilderTest {
                 "totalHeight=" + totalHeight);
     }
 
+    @Test
+    void build_shouldAllowLiveLikeMediumProcessPagesToExceedTheGeneric650pxJsonCap() throws Exception {
+        Assumptions.assumeTrue(Files.exists(FIXED_SAMPLE), "fixed route-B source doc is not available on this machine");
+        byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
+        MesProBatchRecordRouteBRecognizer recognizer = new MesProBatchRecordRouteBRecognizer();
+        MesProBatchRecordParsedTable parsedTable = recognizer.recognize(FIXED_SAMPLE, bytes, FIXED_SAMPLE.getFileName().toString())
+                .stream()
+                .filter(item -> "清洁工序生产记录".equals(item.getTableTitle()))
+                .findFirst()
+                .orElseThrow();
+        MesProBatchRecordParsedTable table = calibrator.calibrate(parsedTable);
+
+        JSONObject root = JSON.parseObject(builder.build(table, REPORT_CODE));
+        int totalHeight = root.getJSONObject("rows").keySet().stream()
+                .filter(key -> !"len".equals(key))
+                .map(root.getJSONObject("rows")::getJSONObject)
+                .mapToInt(row -> row.getIntValue("height"))
+                .sum();
+
+        assertTrue(totalHeight > MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX,
+                "totalHeight=" + totalHeight);
+    }
+
     private static MesProBatchRecordParsedTable parsedTable(int index, String title) {
         return MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(index)
