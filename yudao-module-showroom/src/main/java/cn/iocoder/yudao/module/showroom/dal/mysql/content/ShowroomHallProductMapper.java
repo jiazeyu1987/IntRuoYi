@@ -1,0 +1,25 @@
+package cn.iocoder.yudao.module.showroom.dal.mysql.content;
+
+import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
+import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
+import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomHallProductDO;
+import org.apache.ibatis.annotations.Mapper;
+
+import java.util.Collection;
+import java.util.List;
+
+@Mapper
+public interface ShowroomHallProductMapper extends BaseMapperX<ShowroomHallProductDO> {
+
+    default List<ShowroomHallProductDO> selectListByHallIds(Collection<Long> hallIds) {
+        if (hallIds == null || hallIds.isEmpty()) {
+            return List.of();
+        }
+        return selectList(new LambdaQueryWrapperX<ShowroomHallProductDO>()
+                .in(ShowroomHallProductDO::getHallId, hallIds)
+                .orderByAsc(ShowroomHallProductDO::getHallId)
+                .orderByAsc(ShowroomHallProductDO::getDisplayOrder)
+                .orderByAsc(ShowroomHallProductDO::getId));
+    }
+
+}

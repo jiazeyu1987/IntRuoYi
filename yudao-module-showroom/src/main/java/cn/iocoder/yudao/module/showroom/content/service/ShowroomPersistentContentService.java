@@ -1,0 +1,632 @@
+package cn.iocoder.yudao.module.showroom.content.service;
+
+import cn.hutool.crypto.digest.DigestUtil;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyDraft;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyRevision;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanySnapshot;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomHall;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductSnapshot;
+import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomCompanyDO;
+import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomCompanyRevisionDO;
+import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomHallDO;
+import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomHallProductDO;
+import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomProductDO;
+import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomProductRevisionDO;
+import cn.iocoder.yudao.module.showroom.dal.dataobject.workflow.ShowroomVersionAuditDO;
+import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomCompanyMapper;
+import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomCompanyRevisionMapper;
+import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomHallMapper;
+import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomHallProductMapper;
+import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomProductMapper;
+import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomProductRevisionMapper;
+import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomVersionAuditMapper;
+import cn.iocoder.yudao.module.showroom.foundation.contract.ShowroomPublishContract;
+import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomVersionAudit;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+@Service
+public class ShowroomPersistentContentService implements ShowroomContentOperations {
+
+    private static final String STATUS_DRAFT = "DRAFT";
+    private static final String STATUS_PUBLISHED = "PUBLISHED";
+    private static final String MASTER_STATUS_DRAFT_ONLY = "DRAFT_ONLY";
+    private static final String MASTER_STATUS_LIVE = "LIVE";
+    private static final String MASTER_STATUS_INCOMPLETE = "INCOMPLETE";
+    private static final String HALL_STATUS_ACTIVE = "ACTIVE";
+    private static final String ACTION_PUBLISH = "PUBLISH";
+
+    private final ShowroomCompanyMapper companyMapper;
+    private final ShowroomCompanyRevisionMapper companyRevisionMapper;
+    private final ShowroomProductMapper productMapper;
+    private final ShowroomProductRevisionMapper productRevisionMapper;
+    private final ShowroomHallMapper hallMapper;
+    private final ShowroomHallProductMapper hallProductMapper;
+    private final ShowroomVersionAuditMapper versionAuditMapper;
+
+    public ShowroomPersistentContentService(ShowroomCompanyMapper companyMapper,
+                                            ShowroomCompanyRevisionMapper companyRevisionMapper,
+                                            ShowroomProductMapper productMapper,
+                                            ShowroomProductRevisionMapper productRevisionMapper,
+                                            ShowroomHallMapper hallMapper,
+                                            ShowroomHallProductMapper hallProductMapper,
+                                            ShowroomVersionAuditMapper versionAuditMapper) {
+        this.companyMapper = companyMapper;
+        this.companyRevisionMapper = companyRevisionMapper;
+        this.productMapper = productMapper;
+        this.productRevisionMapper = productRevisionMapper;
+        this.hallMapper = hallMapper;
+        this.hallProductMapper = hallProductMapper;
+        this.versionAuditMapper = versionAuditMapper;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ShowroomCompanyRevision saveCompanyDraft(ShowroomCompanyDraft draft) {
+        requireNonNull(draft, "SHOWROOM_REQUIRED_FIELD_MISSING: company draft is required");
+        Map<String, String> fields = copyFields(draft.fields());
+        ShowroomCompanyDO company = draft.companyId() == null
+                ? resolveOrCreateCompany(draft.companyType(), draft.displayName())
+                : requireCompany(draft.companyId());
+        company.setCompanyType(requireText(draft.companyType(),
+                "SHOWROOM_REQUIRED_FIELD_MISSING: company type is required"));
+        company.setDisplayName(requireText(draft.displayName(),
+                "SHOWROOM_REQUIRED_FIELD_MISSING: company display name is required"));
+        ShowroomCompanyRevisionDO latestRevision = companyRevisionMapper.selectLatestByCompanyId(company.getId());
+        int nextRevisionNo = latestRevision == null ? 1 : latestRevision.getRevisionNo() + 1;
+        ShowroomCompanyRevisionDO revision = ShowroomCompanyRevisionDO.builder()
+                .companyId(company.getId())
+                .revisionNo(nextRevisionNo)
+                .status(STATUS_DRAFT)
+                .developmentHistory(fields.get("development_history"))
+                .parkIntroduction(fields.get("park_introduction"))
+                .incubationPlatform(fields.get("incubation_platform"))
+                .subsidiaryOverview(fields.get("subsidiary_overview"))
+                .stockInfo(fields.get("stock_info"))
+                .coreManufacturingCapability(fields.get("core_manufacturing_capability"))
+                .honorsAwards(fields.get("honors_awards"))
+                .build();
+        companyRevisionMapper.insert(revision);
+
+        company.setCurrentRevisionNo(nextRevisionNo);
+        company.setStatus(company.getCurrentRevisionId() == null ? MASTER_STATUS_DRAFT_ONLY : MASTER_STATUS_LIVE);
+        company.setIncompleteFlag(Boolean.FALSE);
+        companyMapper.updateById(company);
+        return toCompanyRevision(revision);
+    }
+
+    @Override
+    public ShowroomCompanySnapshot getCompany(Long companyId) {
+        return toCompanySnapshot(requireCompany(companyId));
+    }
+
+    @Override
+    public ShowroomCompanyRevision getCompanyRevision(Long revisionId) {
+        ShowroomCompanyRevisionDO revision = companyRevisionMapper.selectById(requireId(revisionId,
+                "SHOWROOM_TARGET_NOT_FOUND: company revision id is required"));
+        if (revision == null) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: company revision not found");
+        }
+        return toCompanyRevision(revision);
+    }
+
+    @Override
+    public ShowroomCompanyRevision requireCurrentCompanyRevision() {
+        ShowroomCompanyDO company = companyMapper.selectMainCompany();
+        if (company == null || company.getCurrentRevisionId() == null) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: live company revision not found");
+        }
+        return getCompanyRevision(company.getCurrentRevisionId());
+    }
+
+    @Override
+    public Optional<ShowroomCompanyRevision> findCurrentOrLatestCompanyRevision() {
+        ShowroomCompanyDO company = companyMapper.selectMainCompany();
+        if (company == null) {
+            return Optional.empty();
+        }
+        if (company.getCurrentRevisionId() != null) {
+            return Optional.of(getCompanyRevision(company.getCurrentRevisionId()));
+        }
+        ShowroomCompanyRevisionDO latest = companyRevisionMapper.selectLatestByCompanyId(company.getId());
+        return latest == null ? Optional.empty() : Optional.of(toCompanyRevision(latest));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ShowroomCompanyRevision publishCompanyRevision(Long revisionId, Long operatorId) {
+        requireNonNull(operatorId, "SHOWROOM_ROLE_BINDING_MISSING: publish operator is required");
+        ShowroomCompanyRevisionDO revision = requireCompanyRevisionDO(revisionId);
+        ShowroomCompanyDO company = requireCompany(revision.getCompanyId());
+        revision.setStatus(STATUS_PUBLISHED);
+        revision.setApprovedBy(operatorId);
+        revision.setPublishedAt(LocalDateTime.now());
+        companyRevisionMapper.updateById(revision);
+
+        company.setCurrentRevisionId(revision.getId());
+        company.setCurrentRevisionNo(revision.getRevisionNo());
+        company.setStatus(MASTER_STATUS_LIVE);
+        company.setIncompleteFlag(Boolean.FALSE);
+        companyMapper.updateById(company);
+
+        appendAudits("COMPANY", company.getId(), revision.getId(), toCompanyFieldMap(revision), operatorId, ACTION_PUBLISH);
+        return toCompanyRevision(revision);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ShowroomProductRevision saveProductDraft(ShowroomProductDraft draft) {
+        requireNonNull(draft, "SHOWROOM_REQUIRED_FIELD_MISSING: product draft is required");
+        Map<String, String> fields = copyFields(draft.fields());
+        ShowroomProductDO product = draft.productId() == null
+                ? createProduct(requireText(draft.productCode(),
+                "SHOWROOM_REQUIRED_FIELD_MISSING: product code is required"))
+                : requireProduct(draft.productId());
+        product.setProductCode(requireText(draft.productCode(),
+                "SHOWROOM_REQUIRED_FIELD_MISSING: product code is required"));
+        boolean incomplete = isProductIncomplete(draft.nameCn(), draft.nameEn());
+        ShowroomProductRevisionDO latestRevision = productRevisionMapper.selectLatestByProductId(product.getId());
+        int nextRevisionNo = latestRevision == null ? 1 : latestRevision.getRevisionNo() + 1;
+        ShowroomProductRevisionDO revision = ShowroomProductRevisionDO.builder()
+                .productId(product.getId())
+                .revisionNo(nextRevisionNo)
+                .status(STATUS_DRAFT)
+                .nameCn(draft.nameCn())
+                .nameEn(draft.nameEn())
+                .ownerCompanyId(parseLongField(fields, "owner_company_id"))
+                .productOwnerType(nullableText(fields.get("product_owner_type")))
+                .lifecycleStage(nullableText(fields.get("lifecycle_stage")))
+                .targetMarket(nullableText(fields.get("target_market")))
+                .pipelineLayout(nullableText(fields.get("pipeline_layout")))
+                .registrationCertificate(nullableText(fields.get("registration_certificate")))
+                .indicationContent(nullableText(fields.get("indication_content")))
+                .coreSellingPoints(nullableText(fields.get("core_selling_points")))
+                .modelSpecification(nullableText(fields.get("model_specification")))
+                .clinicalEffect(nullableText(fields.get("clinical_effect")))
+                .fimStatus(nullableText(fields.get("fim_status")))
+                .build();
+        productRevisionMapper.insert(revision);
+
+        product.setCurrentRevisionNo(nextRevisionNo);
+        product.setIncompleteFlag(incomplete);
+        product.setStatus(resolveProductMasterStatus(product.getCurrentRevisionId(), incomplete));
+        productMapper.updateById(product);
+        return toProductRevision(revision);
+    }
+
+    @Override
+    public ShowroomProductSnapshot getProduct(Long productId) {
+        return toProductSnapshot(requireProduct(productId));
+    }
+
+    @Override
+    public ShowroomProductRevision getProductRevision(Long revisionId) {
+        return toProductRevision(requireProductRevisionDO(revisionId));
+    }
+
+    @Override
+    public ShowroomProductRevision getCurrentOrLatestProductRevision(Long productId) {
+        ShowroomProductDO product = requireProduct(productId);
+        if (product.getCurrentRevisionId() != null) {
+            return getProductRevision(product.getCurrentRevisionId());
+        }
+        ShowroomProductRevisionDO latest = productRevisionMapper.selectLatestByProductId(product.getId());
+        if (latest == null) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: product revision not found");
+        }
+        return toProductRevision(latest);
+    }
+
+    @Override
+    public ShowroomProductRevision requireCurrentProductRevision(Long productId) {
+        ShowroomProductDO product = requireProduct(productId);
+        if (product.getCurrentRevisionId() == null) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: live product revision not found");
+        }
+        return getProductRevision(product.getCurrentRevisionId());
+    }
+
+    @Override
+    public List<ShowroomProductSnapshot> listProducts() {
+        return productMapper.selectListOrdered().stream()
+                .map(this::toProductSnapshot)
+                .toList();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ShowroomProductRevision publishProductRevision(Long revisionId, Long operatorId) {
+        requireNonNull(operatorId, "SHOWROOM_ROLE_BINDING_MISSING: publish operator is required");
+        ShowroomProductRevisionDO revision = requireProductRevisionDO(revisionId);
+        if (isProductIncomplete(revision.getNameCn(), revision.getNameEn())) {
+            throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: product publish requires name_cn and name_en");
+        }
+        ShowroomProductDO product = requireProduct(revision.getProductId());
+        revision.setStatus(STATUS_PUBLISHED);
+        revision.setApprovedBy(operatorId);
+        revision.setPublishedAt(LocalDateTime.now());
+        productRevisionMapper.updateById(revision);
+
+        product.setCurrentRevisionId(revision.getId());
+        product.setCurrentRevisionNo(revision.getRevisionNo());
+        product.setIncompleteFlag(Boolean.FALSE);
+        product.setStatus(MASTER_STATUS_LIVE);
+        productMapper.updateById(product);
+
+        appendAudits("PRODUCT", product.getId(), revision.getId(), productAuditFields(revision), operatorId, ACTION_PUBLISH);
+        return toProductRevision(revision);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ShowroomHall createHall(String hallCode, String name, String description) {
+        ShowroomHallDO hall = ShowroomHallDO.builder()
+                .hallCode(requireText(hallCode, "SHOWROOM_REQUIRED_FIELD_MISSING: hall code is required"))
+                .name(requireText(name, "SHOWROOM_REQUIRED_FIELD_MISSING: hall name is required"))
+                .description(description)
+                .displayOrder(nextHallDisplayOrder())
+                .status(HALL_STATUS_ACTIVE)
+                .build();
+        hallMapper.insert(hall);
+        return toHall(hall, List.of());
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ShowroomHall updateHall(Long hallId, String name, String description) {
+        ShowroomHallDO hall = requireHallDO(hallId);
+        hall.setName(requireText(name, "SHOWROOM_REQUIRED_FIELD_MISSING: hall name is required"));
+        hall.setDescription(description);
+        hallMapper.updateById(hall);
+        return toHall(hall, loadMappings(List.of(hall.getId())).getOrDefault(hall.getId(), List.of()));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ShowroomHall replaceHallProductMappings(Long hallId, List<ShowroomHallProductMapping> mappings) {
+        ShowroomHallDO hall = requireHallDO(hallId);
+        requireNonNull(mappings, "SHOWROOM_REQUIRED_FIELD_MISSING: hall product mappings are required");
+        LinkedHashSet<Long> productIds = new LinkedHashSet<>();
+        LinkedHashSet<Integer> displayOrders = new LinkedHashSet<>();
+        List<ShowroomHallProductMapping> orderedMappings = new ArrayList<>();
+        for (ShowroomHallProductMapping mapping : mappings) {
+            requireNonNull(mapping.productId(), "SHOWROOM_REQUIRED_FIELD_MISSING: hall product_id is required");
+            requireNonNull(mapping.displayOrder(), "SHOWROOM_REQUIRED_FIELD_MISSING: hall display_order is required");
+            if (!productIds.add(mapping.productId())) {
+                throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: duplicate hall product mapping is invalid");
+            }
+            if (!displayOrders.add(mapping.displayOrder())) {
+                throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: duplicate hall display_order is invalid");
+            }
+            requireProduct(mapping.productId());
+            orderedMappings.add(mapping);
+        }
+        orderedMappings.sort(Comparator.comparing(ShowroomHallProductMapping::displayOrder));
+        hallProductMapper.delete(new LambdaQueryWrapper<ShowroomHallProductDO>()
+                .eq(ShowroomHallProductDO::getHallId, hall.getId()));
+        for (ShowroomHallProductMapping mapping : orderedMappings) {
+            hallProductMapper.insert(ShowroomHallProductDO.builder()
+                    .hallId(hall.getId())
+                    .productId(mapping.productId())
+                    .displayOrder(mapping.displayOrder())
+                    .build());
+        }
+        return toHall(hall, orderedMappings);
+    }
+
+    @Override
+    public ShowroomHall getHall(Long hallId) {
+        ShowroomHallDO hall = requireHallDO(hallId);
+        return toHall(hall, loadMappings(List.of(hall.getId())).getOrDefault(hall.getId(), List.of()));
+    }
+
+    @Override
+    public List<ShowroomHall> listHalls() {
+        List<ShowroomHallDO> halls = hallMapper.selectListOrdered();
+        if (halls.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, List<ShowroomHallProductMapping>> mappingsByHallId = loadMappings(halls.stream()
+                .map(ShowroomHallDO::getId)
+                .toList());
+        return halls.stream()
+                .map(hall -> toHall(hall, mappingsByHallId.getOrDefault(hall.getId(), List.of())))
+                .toList();
+    }
+
+    @Override
+    public List<ShowroomVersionAudit> versionAudits(String targetType, Long targetId) {
+        return versionAuditMapper.selectListByTarget(targetType, targetId).stream()
+                .map(this::toVersionAudit)
+                .toList();
+    }
+
+    private ShowroomCompanyDO resolveOrCreateCompany(String companyType, String displayName) {
+        String normalizedCompanyType = requireText(companyType,
+                "SHOWROOM_REQUIRED_FIELD_MISSING: company type is required");
+        String normalizedDisplayName = requireText(displayName,
+                "SHOWROOM_REQUIRED_FIELD_MISSING: company display name is required");
+        if ("MAIN".equals(normalizedCompanyType)) {
+            ShowroomCompanyDO mainCompany = companyMapper.selectMainCompany();
+            if (mainCompany != null) {
+                return mainCompany;
+            }
+        }
+        String companyCode = generateCompanyCode(normalizedDisplayName);
+        ShowroomCompanyDO existing = companyMapper.selectOne(new LambdaQueryWrapper<ShowroomCompanyDO>()
+                .eq(ShowroomCompanyDO::getCompanyCode, companyCode)
+                .last("LIMIT 1"));
+        if (existing != null) {
+            return existing;
+        }
+        ShowroomCompanyDO company = ShowroomCompanyDO.builder()
+                .companyCode(companyCode)
+                .displayName(normalizedDisplayName)
+                .companyType(normalizedCompanyType)
+                .currentRevisionNo(0)
+                .currentRevisionId(null)
+                .incompleteFlag(Boolean.FALSE)
+                .status(MASTER_STATUS_DRAFT_ONLY)
+                .build();
+        companyMapper.insert(company);
+        return company;
+    }
+
+    private ShowroomProductDO createProduct(String productCode) {
+        ShowroomProductDO product = ShowroomProductDO.builder()
+                .productCode(productCode)
+                .currentRevisionNo(0)
+                .currentRevisionId(null)
+                .incompleteFlag(Boolean.TRUE)
+                .status(MASTER_STATUS_DRAFT_ONLY)
+                .build();
+        productMapper.insert(product);
+        return product;
+    }
+
+    private ShowroomCompanyDO requireCompany(Long companyId) {
+        ShowroomCompanyDO company = companyMapper.selectById(requireId(companyId,
+                "SHOWROOM_TARGET_NOT_FOUND: company id is required"));
+        if (company == null) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: company not found");
+        }
+        return company;
+    }
+
+    private ShowroomCompanyRevisionDO requireCompanyRevisionDO(Long revisionId) {
+        ShowroomCompanyRevisionDO revision = companyRevisionMapper.selectById(requireId(revisionId,
+                "SHOWROOM_TARGET_NOT_FOUND: company revision id is required"));
+        if (revision == null) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: company revision not found");
+        }
+        return revision;
+    }
+
+    private ShowroomProductDO requireProduct(Long productId) {
+        ShowroomProductDO product = productMapper.selectById(requireId(productId,
+                "SHOWROOM_TARGET_NOT_FOUND: product id is required"));
+        if (product == null) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: product not found");
+        }
+        return product;
+    }
+
+    private ShowroomProductRevisionDO requireProductRevisionDO(Long revisionId) {
+        ShowroomProductRevisionDO revision = productRevisionMapper.selectById(requireId(revisionId,
+                "SHOWROOM_TARGET_NOT_FOUND: product revision id is required"));
+        if (revision == null) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: product revision not found");
+        }
+        return revision;
+    }
+
+    private ShowroomHallDO requireHallDO(Long hallId) {
+        ShowroomHallDO hall = hallMapper.selectById(requireId(hallId, "SHOWROOM_TARGET_NOT_FOUND: hall id is required"));
+        if (hall == null) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: hall not found");
+        }
+        return hall;
+    }
+
+    private Map<Long, List<ShowroomHallProductMapping>> loadMappings(Collection<Long> hallIds) {
+        List<ShowroomHallProductDO> rows = hallProductMapper.selectListByHallIds(hallIds);
+        Map<Long, List<ShowroomHallProductMapping>> result = new LinkedHashMap<>();
+        for (ShowroomHallProductDO row : rows) {
+            result.computeIfAbsent(row.getHallId(), ignored -> new ArrayList<>())
+                    .add(new ShowroomHallProductMapping(row.getProductId(), row.getDisplayOrder()));
+        }
+        result.values().forEach(list -> list.sort(Comparator.comparing(ShowroomHallProductMapping::displayOrder)));
+        return result;
+    }
+
+    private int nextHallDisplayOrder() {
+        return hallMapper.selectListOrdered().stream()
+                .map(ShowroomHallDO::getDisplayOrder)
+                .filter(order -> order != null)
+                .max(Integer::compareTo)
+                .orElse(0) + 1;
+    }
+
+    private void appendAudits(String targetType, Long targetId, Long revisionId, Map<String, String> fields,
+                              Long operatorId, String operatorAction) {
+        for (Map.Entry<String, String> entry : fields.entrySet()) {
+            versionAuditMapper.insert(ShowroomVersionAuditDO.builder()
+                    .targetType(targetType)
+                    .targetId(targetId)
+                    .revisionId(revisionId)
+                    .fieldCode(entry.getKey())
+                    .oldValueJson(null)
+                    .newValueJson(entry.getValue())
+                    .operatorId(operatorId)
+                    .operatorAction(operatorAction)
+                    .createdAt(LocalDateTime.now())
+                    .build());
+        }
+    }
+
+    private ShowroomCompanySnapshot toCompanySnapshot(ShowroomCompanyDO company) {
+        return new ShowroomCompanySnapshot(company.getId(), company.getCompanyType(), company.getDisplayName(),
+                Optional.ofNullable(company.getCurrentRevisionId()), company.getCurrentRevisionId() != null);
+    }
+
+    private ShowroomCompanyRevision toCompanyRevision(ShowroomCompanyRevisionDO revision) {
+        return new ShowroomCompanyRevision(revision.getCompanyId(), revision.getId(), revision.getRevisionNo(),
+                revision.getStatus(), toCompanyFieldMap(revision));
+    }
+
+    private ShowroomProductSnapshot toProductSnapshot(ShowroomProductDO product) {
+        return new ShowroomProductSnapshot(product.getId(), product.getProductCode(),
+                Optional.ofNullable(product.getCurrentRevisionId()), Boolean.TRUE.equals(product.getIncompleteFlag()),
+                product.getCurrentRevisionId() != null);
+    }
+
+    private ShowroomProductRevision toProductRevision(ShowroomProductRevisionDO revision) {
+        return new ShowroomProductRevision(revision.getProductId(), revision.getId(), revision.getRevisionNo(),
+                revision.getStatus(), revision.getNameCn(), revision.getNameEn(),
+                isProductIncomplete(revision.getNameCn(), revision.getNameEn()), toProductFieldMap(revision));
+    }
+
+    private ShowroomHall toHall(ShowroomHallDO hall, List<ShowroomHallProductMapping> mappings) {
+        return new ShowroomHall(hall.getId(), hall.getHallCode(), hall.getName(), hall.getDescription(),
+                mappings == null ? List.of() : List.copyOf(mappings));
+    }
+
+    private ShowroomVersionAudit toVersionAudit(ShowroomVersionAuditDO audit) {
+        return new ShowroomVersionAudit(audit.getTargetType(), audit.getTargetId(), audit.getRevisionId(),
+                audit.getFieldCode(), audit.getOldValueJson(), audit.getNewValueJson(), audit.getOperatorId(),
+                audit.getOperatorAction(), audit.getCreatedAt().toInstant(ZoneOffset.UTC));
+    }
+
+    private static Map<String, String> toCompanyFieldMap(ShowroomCompanyRevisionDO revision) {
+        LinkedHashMap<String, String> fields = new LinkedHashMap<>();
+        putIfNonNull(fields, "development_history", revision.getDevelopmentHistory());
+        putIfNonNull(fields, "park_introduction", revision.getParkIntroduction());
+        putIfNonNull(fields, "incubation_platform", revision.getIncubationPlatform());
+        putIfNonNull(fields, "subsidiary_overview", revision.getSubsidiaryOverview());
+        putIfNonNull(fields, "stock_info", revision.getStockInfo());
+        putIfNonNull(fields, "core_manufacturing_capability", revision.getCoreManufacturingCapability());
+        putIfNonNull(fields, "honors_awards", revision.getHonorsAwards());
+        return Collections.unmodifiableMap(fields);
+    }
+
+    private static Map<String, String> toProductFieldMap(ShowroomProductRevisionDO revision) {
+        LinkedHashMap<String, String> fields = new LinkedHashMap<>();
+        putIfNonNull(fields, "owner_company_id", revision.getOwnerCompanyId() == null ? null
+                : String.valueOf(revision.getOwnerCompanyId()));
+        putIfNonNull(fields, "product_owner_type", revision.getProductOwnerType());
+        putIfNonNull(fields, "lifecycle_stage", revision.getLifecycleStage());
+        putIfNonNull(fields, "target_market", revision.getTargetMarket());
+        putIfNonNull(fields, "pipeline_layout", revision.getPipelineLayout());
+        putIfNonNull(fields, "registration_certificate", revision.getRegistrationCertificate());
+        putIfNonNull(fields, "indication_content", revision.getIndicationContent());
+        putIfNonNull(fields, "core_selling_points", revision.getCoreSellingPoints());
+        putIfNonNull(fields, "model_specification", revision.getModelSpecification());
+        putIfNonNull(fields, "clinical_effect", revision.getClinicalEffect());
+        putIfNonNull(fields, "fim_status", revision.getFimStatus());
+        return Collections.unmodifiableMap(fields);
+    }
+
+    private static Map<String, String> productAuditFields(ShowroomProductRevisionDO revision) {
+        LinkedHashMap<String, String> values = new LinkedHashMap<>();
+        putIfNonNull(values, "name_cn", revision.getNameCn());
+        putIfNonNull(values, "name_en", revision.getNameEn());
+        values.putAll(toProductFieldMap(revision));
+        return values;
+    }
+
+    private static Map<String, String> copyFields(Map<String, String> fields) {
+        requireNonNull(fields, "SHOWROOM_REQUIRED_FIELD_MISSING: draft fields are required");
+        LinkedHashMap<String, String> copied = new LinkedHashMap<>();
+        for (Map.Entry<String, String> entry : fields.entrySet()) {
+            if (entry.getKey() == null || entry.getValue() == null) {
+                continue;
+            }
+            copied.put(entry.getKey(), entry.getValue());
+        }
+        return Collections.unmodifiableMap(copied);
+    }
+
+    private static void putIfNonNull(Map<String, String> target, String key, String value) {
+        if (value != null) {
+            target.put(key, value);
+        }
+    }
+
+    private static Long parseLongField(Map<String, String> fields, String fieldCode) {
+        String value = fields.get(fieldCode);
+        if (!hasText(value)) {
+            return null;
+        }
+        try {
+            return Long.valueOf(value.trim());
+        } catch (NumberFormatException ex) {
+            throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: invalid numeric field " + fieldCode);
+        }
+    }
+
+    private static boolean isProductIncomplete(String nameCn, String nameEn) {
+        for (String requiredField : ShowroomPublishContract.requiredProductPublishFields()) {
+            if ("name_cn".equals(requiredField) && !hasText(nameCn)) {
+                return true;
+            }
+            if ("name_en".equals(requiredField) && !hasText(nameEn)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String resolveProductMasterStatus(Long currentRevisionId, boolean incomplete) {
+        if (currentRevisionId == null) {
+            return MASTER_STATUS_DRAFT_ONLY;
+        }
+        return incomplete ? MASTER_STATUS_INCOMPLETE : MASTER_STATUS_LIVE;
+    }
+
+    private static String generateCompanyCode(String displayName) {
+        return "OWNER_" + DigestUtil.md5Hex(displayName).substring(0, 12).toUpperCase();
+    }
+
+    private static Long requireId(Long value, String message) {
+        requireNonNull(value, message);
+        return value;
+    }
+
+    private static void requireNonNull(Object value, String message) {
+        if (value == null) {
+            throw new IllegalStateException(message);
+        }
+    }
+
+    private static String requireText(String value, String message) {
+        if (!hasText(value)) {
+            throw new IllegalStateException(message);
+        }
+        return value;
+    }
+
+    private static String nullableText(String value) {
+        return hasText(value) ? value : null;
+    }
+
+    private static boolean hasText(String value) {
+        return value != null && !value.isBlank();
+    }
+
+}
