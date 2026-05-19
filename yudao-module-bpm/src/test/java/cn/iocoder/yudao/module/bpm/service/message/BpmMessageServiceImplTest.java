@@ -2,7 +2,10 @@ package cn.iocoder.yudao.module.bpm.service.message;
 
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.framework.web.config.WebProperties;
+import cn.iocoder.yudao.module.bpm.service.message.dto.BpmMessageSendWhenProcessInstanceApproveReqDTO;
+import cn.iocoder.yudao.module.bpm.service.message.dto.BpmMessageSendWhenProcessInstanceRejectReqDTO;
 import cn.iocoder.yudao.module.bpm.service.message.dto.BpmMessageSendWhenTaskCreatedReqDTO;
+import cn.iocoder.yudao.module.bpm.service.message.dto.BpmMessageSendWhenTaskTimeoutReqDTO;
 import cn.iocoder.yudao.module.system.api.notify.NotifyMessageSendApi;
 import cn.iocoder.yudao.module.system.api.notify.dto.NotifySendSingleToUserReqDTO;
 import cn.iocoder.yudao.module.system.api.sms.SmsSendApi;
@@ -88,5 +91,66 @@ class BpmMessageServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(101L, smsCaptor.getValue().getUserId());
         assertEquals("bpm_task_assigned", smsCaptor.getValue().getTemplateCode());
         verify(notifyMessageSendApi, never()).sendSingleMessageToAdmin(any(NotifySendSingleToUserReqDTO.class));
+    }
+
+    @Test
+    void sendMessageWhenProcessInstanceApprove_dccProcess_usesNotifyInbox() {
+        BpmMessageSendWhenProcessInstanceApproveReqDTO reqDTO = new BpmMessageSendWhenProcessInstanceApproveReqDTO();
+        reqDTO.setProcessInstanceId("proc-3");
+        reqDTO.setProcessInstanceName("DCC审批通过");
+        reqDTO.setProcessDefinitionKey(DCC_PROCESS_DEFINITION_KEY);
+        reqDTO.setStartUserId(77L);
+        when(notifyMessageSendApi.sendSingleMessageToAdmin(any(NotifySendSingleToUserReqDTO.class))).thenReturn(9002L);
+
+        messageService.sendMessageWhenProcessInstanceApprove(reqDTO);
+
+        ArgumentCaptor<NotifySendSingleToUserReqDTO> notifyCaptor =
+                ArgumentCaptor.forClass(NotifySendSingleToUserReqDTO.class);
+        verify(notifyMessageSendApi).sendSingleMessageToAdmin(notifyCaptor.capture());
+        assertEquals(77L, notifyCaptor.getValue().getUserId());
+        assertEquals("dcc_controlled_file_approved", notifyCaptor.getValue().getTemplateCode());
+        verify(smsSendApi, never()).sendSingleSmsToAdmin(any(SmsSendSingleToUserReqDTO.class));
+    }
+
+    @Test
+    void sendMessageWhenProcessInstanceReject_dccProcess_usesNotifyInbox() {
+        BpmMessageSendWhenProcessInstanceRejectReqDTO reqDTO = new BpmMessageSendWhenProcessInstanceRejectReqDTO();
+        reqDTO.setProcessInstanceId("proc-4");
+        reqDTO.setProcessInstanceName("DCC审批驳回");
+        reqDTO.setProcessDefinitionKey(DCC_PROCESS_DEFINITION_KEY);
+        reqDTO.setStartUserId(78L);
+        reqDTO.setReason("资料不完整");
+        when(notifyMessageSendApi.sendSingleMessageToAdmin(any(NotifySendSingleToUserReqDTO.class))).thenReturn(9003L);
+
+        messageService.sendMessageWhenProcessInstanceReject(reqDTO);
+
+        ArgumentCaptor<NotifySendSingleToUserReqDTO> notifyCaptor =
+                ArgumentCaptor.forClass(NotifySendSingleToUserReqDTO.class);
+        verify(notifyMessageSendApi).sendSingleMessageToAdmin(notifyCaptor.capture());
+        assertEquals(78L, notifyCaptor.getValue().getUserId());
+        assertEquals("dcc_controlled_file_rejected", notifyCaptor.getValue().getTemplateCode());
+        assertEquals("资料不完整", notifyCaptor.getValue().getTemplateParams().get("reason"));
+        verify(smsSendApi, never()).sendSingleSmsToAdmin(any(SmsSendSingleToUserReqDTO.class));
+    }
+
+    @Test
+    void sendMessageWhenTaskTimeout_dccProcess_usesNotifyInbox() {
+        BpmMessageSendWhenTaskTimeoutReqDTO reqDTO = new BpmMessageSendWhenTaskTimeoutReqDTO();
+        reqDTO.setProcessInstanceId("proc-5");
+        reqDTO.setProcessInstanceName("DCC超时提醒");
+        reqDTO.setProcessDefinitionKey(DCC_PROCESS_DEFINITION_KEY);
+        reqDTO.setTaskId("task-5");
+        reqDTO.setTaskName("文控批准");
+        reqDTO.setAssigneeUserId(79L);
+        when(notifyMessageSendApi.sendSingleMessageToAdmin(any(NotifySendSingleToUserReqDTO.class))).thenReturn(9004L);
+
+        messageService.sendMessageWhenTaskTimeout(reqDTO);
+
+        ArgumentCaptor<NotifySendSingleToUserReqDTO> notifyCaptor =
+                ArgumentCaptor.forClass(NotifySendSingleToUserReqDTO.class);
+        verify(notifyMessageSendApi).sendSingleMessageToAdmin(notifyCaptor.capture());
+        assertEquals(79L, notifyCaptor.getValue().getUserId());
+        assertEquals("dcc_task_timeout", notifyCaptor.getValue().getTemplateCode());
+        verify(smsSendApi, never()).sendSingleSmsToAdmin(any(SmsSendSingleToUserReqDTO.class));
     }
 }

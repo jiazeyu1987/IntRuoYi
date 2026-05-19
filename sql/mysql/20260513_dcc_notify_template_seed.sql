@@ -46,3 +46,24 @@ SELECT 6806, 'DCC待办通知', 'dcc_task_assigned', 2, 'DCC系统',
        '您收到一条 DCC 待办任务：{processInstanceName} - {taskName}，提交人：{startUserNickname}。请尽快处理。',
        '["processInstanceName","taskName","startUserNickname","detailUrl"]', 0, 'DCC task assigned notify seed', '1', NOW(), '1', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_notify_template` WHERE `code` = 'dcc_task_assigned');
+
+INSERT INTO `system_notify_template`
+(`id`, `name`, `code`, `type`, `nickname`, `content`, `params`, `status`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
+SELECT 6807, 'DCC审批通过通知', 'dcc_controlled_file_approved', 2, 'DCC系统',
+       '受控文件流程《{processInstanceName}》已审批通过，请查看详情。',
+       '["processInstanceName","detailUrl"]', 0, 'DCC process approve notify seed', '1', NOW(), '1', NOW(), b'0'
+WHERE NOT EXISTS (SELECT 1 FROM `system_notify_template` WHERE `code` = 'dcc_controlled_file_approved');
+
+INSERT INTO `system_notify_template`
+(`id`, `name`, `code`, `type`, `nickname`, `content`, `params`, `status`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
+SELECT 6808, 'DCC审批驳回通知', 'dcc_controlled_file_rejected', 2, 'DCC系统',
+       '受控文件流程《{processInstanceName}》已被驳回，原因：{reason}。',
+       '["processInstanceName","reason","detailUrl"]', 0, 'DCC process reject notify seed', '1', NOW(), '1', NOW(), b'0'
+WHERE NOT EXISTS (SELECT 1 FROM `system_notify_template` WHERE `code` = 'dcc_controlled_file_rejected');
+
+INSERT INTO `system_notify_template`
+(`id`, `name`, `code`, `type`, `nickname`, `content`, `params`, `status`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
+SELECT 6809, 'DCC待办超时提醒', 'dcc_task_timeout', 2, 'DCC系统',
+       '您有一条 DCC 待办任务超时提醒：{processInstanceName} - {taskName}。请尽快处理。',
+       '["processInstanceName","taskName","detailUrl"]', 0, 'DCC task timeout notify seed', '1', NOW(), '1', NOW(), b'0'
+WHERE NOT EXISTS (SELECT 1 FROM `system_notify_template` WHERE `code` = 'dcc_task_timeout');

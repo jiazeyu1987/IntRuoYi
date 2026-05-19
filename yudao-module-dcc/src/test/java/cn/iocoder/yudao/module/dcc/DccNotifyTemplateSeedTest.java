@@ -20,6 +20,12 @@ class DccNotifyTemplateSeedTest {
                 "DCC notify template seed must contain training template");
         assertTrue(content.contains("dcc_task_assigned"),
                 "DCC notify template seed must contain task-assigned template");
+        assertTrue(content.contains("dcc_controlled_file_approved"),
+                "DCC notify template seed must contain process-approve template");
+        assertTrue(content.contains("dcc_controlled_file_rejected"),
+                "DCC notify template seed must contain process-reject template");
+        assertTrue(content.contains("dcc_task_timeout"),
+                "DCC notify template seed must contain task-timeout template");
         assertTrue(content.contains("dcc_obsolete"),
                 "DCC notify template seed must contain obsolete template");
     }

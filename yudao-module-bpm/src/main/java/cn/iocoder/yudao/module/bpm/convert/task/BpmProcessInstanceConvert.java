@@ -141,6 +141,7 @@ public interface BpmProcessInstanceConvert {
         return new BpmMessageSendWhenProcessInstanceApproveReqDTO()
                 .setStartUserId(NumberUtils.parseLong(instance.getStartUserId()))
                 .setProcessInstanceId(instance.getId())
+                .setProcessDefinitionKey(instance.getProcessDefinitionKey())
                 .setProcessInstanceName(instance.getName());
     }
 
@@ -148,6 +149,7 @@ public interface BpmProcessInstanceConvert {
         return new BpmMessageSendWhenProcessInstanceRejectReqDTO()
             .setProcessInstanceName(instance.getName())
             .setProcessInstanceId(instance.getId())
+            .setProcessDefinitionKey(instance.getProcessDefinitionKey())
             .setReason(reason)
             .setStartUserId(NumberUtils.parseLong(instance.getStartUserId()));
     }

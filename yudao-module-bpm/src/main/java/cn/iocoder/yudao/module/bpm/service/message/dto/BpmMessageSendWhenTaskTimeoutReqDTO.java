@@ -20,6 +20,11 @@ public class BpmMessageSendWhenTaskTimeoutReqDTO {
      */
     @NotEmpty(message = "流程实例的名字不能为空")
     private String processInstanceName;
+    /**
+     * 流程定义 key
+     */
+    @NotEmpty(message = "流程定义标识不能为空")
+    private String processDefinitionKey;
 
     /**
      * 流程任务的编号
