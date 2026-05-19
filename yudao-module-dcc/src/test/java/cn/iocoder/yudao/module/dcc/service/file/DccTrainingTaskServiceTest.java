@@ -159,6 +159,7 @@ class DccTrainingTaskServiceTest extends BaseMockitoUnitTest {
                 .id(901L)
                 .publishedFileId(502L)
                 .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .fileName("sop-002.pdf")
                 .title("SOP-002")
                 .fileNumber("FI-002")
                 .versionNo("1.0")
@@ -182,6 +183,7 @@ class DccTrainingTaskServiceTest extends BaseMockitoUnitTest {
         verify(trainingProgressMapper).updateById(progressCaptor.capture());
         assertTrue(progressCaptor.getValue().getAccumulatedViewSeconds() >= 600);
         assertTrue(Boolean.TRUE.equals(respVO.getEligibleToAcknowledge()));
+        assertEquals("sop-002.pdf", respVO.getFileName());
         assertEquals("READY_TO_ACKNOWLEDGE", respVO.getStatus());
     }
 
@@ -198,6 +200,7 @@ class DccTrainingTaskServiceTest extends BaseMockitoUnitTest {
         when(controlledFileMapper.selectById(902L)).thenReturn(DccControlledFileDO.builder()
                 .id(902L)
                 .categoryId(10L)
+                .fileName("sop-003.pdf")
                 .title("SOP-003")
                 .fileNumber("FI-003")
                 .versionNo("2.0")
@@ -219,6 +222,7 @@ class DccTrainingTaskServiceTest extends BaseMockitoUnitTest {
 
         assertEquals(1L, result.getTotal());
         DccTrainingExecutionRespVO row = result.getList().get(0);
+        assertEquals("sop-003.pdf", row.getFileName());
         assertEquals(List.of(500L, 600L), row.getDepartmentIds());
         assertEquals("PENDING_VIEW", row.getStatus());
         assertFalse(Boolean.TRUE.equals(row.getEligibleToAcknowledge()));

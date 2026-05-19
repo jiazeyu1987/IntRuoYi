@@ -11,6 +11,7 @@ public class DccTrainingExecutionRespVO {
     private Long progressId;
     private Long controlledFileId;
     private Long categoryId;
+    private String fileName;
     private String title;
     private String fileNumber;
     private String versionNo;
