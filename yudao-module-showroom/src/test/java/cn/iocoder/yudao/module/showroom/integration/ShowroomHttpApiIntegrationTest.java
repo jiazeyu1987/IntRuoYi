@@ -28,6 +28,7 @@ import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationLanguage;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationTargetType;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationVersion;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomAliyunNlsAudioGenerationAdapter;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomCompanyNarrationTranslationService;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomPersistentNarrationService;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomApprovalDetail;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomChangeRequest;
@@ -125,6 +126,8 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
     private YudaoAiProperties yudaoAiProperties;
     @MockBean
     private SecurityFrameworkService securityFrameworkService;
+    @MockBean
+    private ShowroomCompanyNarrationTranslationService narrationTranslationService;
 
     @Resource
     private AdminUserMapper adminUserMapper;
