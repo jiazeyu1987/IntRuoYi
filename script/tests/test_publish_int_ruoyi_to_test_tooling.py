@@ -102,16 +102,30 @@ def test_publish_prod_bat_wrapper_targets_production_and_requires_confirmation()
     bat_path = Path(__file__).resolve().parents[1] / "deploy" / "publish-int-ruoyi-to-prod.bat"
     text = bat_path.read_text(encoding="utf-8")
 
-    assert 'set "PS1=%SCRIPT_DIR%publish-int-ruoyi-to-test.ps1"' in text
-    assert 'set "SERVER_HOST=172.30.30.57"' in text
-    assert 'set "REMOTE_APP_DIR=/opt/intruoyi/runtime"' in text
-    assert 'set "FRONTEND_PORT=8081"' in text
-    assert 'set "BACKEND_PORT=48081"' in text
+    assert 'set "PS1=%SCRIPT_DIR%promote-int-ruoyi-test-to-prod.ps1"' in text
     assert 'if /i "%~1"=="cancel"' in text
     assert 'set /p PROD_CONFIRM=Type PROD to continue:' in text
     assert 'if /i not "%PROD_CONFIRM%"=="PROD"' in text
-    assert 'set "PS_ARGS=-ServerHost ""%SERVER_HOST%"" -RemoteAppDir ""%REMOTE_APP_DIR%"" -FrontendPort %FRONTEND_PORT% -BackendPort %BACKEND_PORT%"' in text
-    assert 'powershell -NoProfile -ExecutionPolicy Bypass -File "%PS1%" %PS_ARGS%' in text
+    assert 'powershell -NoProfile -ExecutionPolicy Bypass -File "%PS1%"' in text
+    assert "Source test server: 172.30.30.58" in text
+    assert "Target production server: 172.30.30.57" in text
+
+
+def test_promote_test_to_prod_script_reads_test_release_and_targets_prod() -> None:
+    script_path = Path(__file__).resolve().parents[1] / "deploy" / "promote-int-ruoyi-test-to-prod.ps1"
+    text = script_path.read_text(encoding="utf-8")
+
+    assert "[string]$SourceServerHost = '172.30.30.58'" in text
+    assert "[string]$TargetServerHost = '172.30.30.57'" in text
+    assert "[string]$SourceRemoteAppDir = '/opt/intruoyi/runtime'" in text
+    assert "[string]$TargetRemoteAppDir = '/opt/intruoyi/runtime'" in text
+    assert "docker save" in text
+    assert "mysqldump" in text
+    assert "mc mirror --overwrite" in text
+    assert "http://${SourceServerHost}:9000" in text
+    assert "http://${TargetServerHost}:9000" in text
+    assert "Copy-FromServer -ServerHost $SourceServerHost" in text
+    assert "Copy-ToServer -ServerHost $TargetServerHost" in text
 
 
 def test_unified_ops_bat_routes_to_test_and_prod_wrappers() -> None:
@@ -133,8 +147,8 @@ def test_unified_ops_bat_routes_to_test_and_prod_wrappers() -> None:
     assert "Choose publish target:" in text
     assert "Choose restart target:" in text
     assert "Choose status target:" in text
-    assert "1. Test" in text
-    assert "2. Production" in text
+    assert "1. Test publish" in text
+    assert "2. Promote test release to production" in text
     assert "3. Cancel" in text
 
 

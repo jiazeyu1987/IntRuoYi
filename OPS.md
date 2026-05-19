@@ -18,7 +18,7 @@ This guide summarizes the currently verified operations toolkit for IntRuoyi.
 | Menu Level | Options |
 |---|---|
 | Root menu | `Publish`, `Restart`, `Status`, `Help`, `Cancel` |
-| Publish submenu | `Test`, `Production`, `Cancel` |
+| Publish submenu | `Test publish`, `Promote test release to production`, `Cancel` |
 | Restart submenu | `Test`, `Production`, `Cancel` |
 | Status submenu | `Test`, `Production`, `Cancel` |
 
@@ -26,8 +26,8 @@ This guide summarizes the currently verified operations toolkit for IntRuoyi.
 
 | Command | Meaning |
 |---|---|
-| `运维工具.bat test` | Test publish |
-| `运维工具.bat prod` | Production publish |
+| `运维工具.bat test` | Publish current local workspace to the test server |
+| `运维工具.bat prod` | Promote the current tested runtime from the test server to production |
 | `运维工具.bat test-restart` | Test restart |
 | `运维工具.bat prod-restart` | Production restart |
 | `运维工具.bat test-status` | Test status |
@@ -47,8 +47,9 @@ This guide summarizes the currently verified operations toolkit for IntRuoyi.
 | Script | Purpose | Modes / Notes |
 |---|---|---|
 | `script\deploy\publish-int-ruoyi-to-test.bat` | Test publish wrapper | `default`, `skip-db`, `skip-minio`, `skip-data`, `cancel` |
-| `script\deploy\publish-int-ruoyi-to-prod.bat` | Production publish wrapper | Same modes as test, but targets `172.30.30.57` and requires `PROD` confirmation unless `default --yes` is used |
-| `script\deploy\publish-int-ruoyi-to-test.ps1` | Shared publish implementation | Builds backend/frontend, exports images, syncs MinIO, resets/imports MySQL, starts backend/frontend, verifies readiness |
+| `script\deploy\publish-int-ruoyi-to-prod.bat` | Production promotion wrapper | Promotes the current tested runtime from `172.30.30.58` to `172.30.30.57`, requires `PROD` confirmation unless `default --yes` is used |
+| `script\deploy\publish-int-ruoyi-to-test.ps1` | Test publish implementation | Builds backend/frontend from the local workspace, exports images, syncs MinIO, resets/imports MySQL, starts backend/frontend, verifies readiness |
+| `script\deploy\promote-int-ruoyi-test-to-prod.ps1` | Test-to-production promotion implementation | Reads the current tested release from `172.30.30.58`, exports that tested image/database bundle, mirrors MinIO, and deploys the exact tested runtime to `172.30.30.57` |
 
 ## Restart Toolkit
 

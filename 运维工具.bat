@@ -74,8 +74,8 @@ exit /b 1
 :menu_publish
 echo.
 echo [Publish]
-echo 1. Test
-echo 2. Production
+echo 1. Test publish
+echo 2. Promote test release to production
 echo 3. Cancel
 echo.
 set /p SUB_CHOICE=Choose publish target:
@@ -128,7 +128,7 @@ echo   %~nx0 prod-status
 echo   %~nx0 cancel
 echo.
 echo Menu flow:
-echo   1. Publish  -^> Test / Production / Cancel
+echo   1. Publish  -^> Test publish / Promote test release to production / Cancel
 echo   2. Restart  -^> Test / Production / Cancel
 echo   3. Status   -^> Test / Production / Cancel
 echo   4. Help
