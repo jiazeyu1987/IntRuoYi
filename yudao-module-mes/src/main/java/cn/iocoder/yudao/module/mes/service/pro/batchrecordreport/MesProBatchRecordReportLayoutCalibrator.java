@@ -26,6 +26,8 @@ public class MesProBatchRecordReportLayoutCalibrator {
             34, 62, 72, 45, 65, 40, 40, 45, 45, 42,
             42, 42, 42, 45, 45, 65, 65, 65, 65, 65);
     private static final int ROUGH_WASH_COLUMN_COUNT = 20;
+    private static final List<String> REPEATED_OPERATION_PARAMETER_LABELS = List.of(
+            "清洗次数", "清洗介质", "清洗功率", "清洗温度", "清洗时间");
 
     public MesProBatchRecordParsedTable calibrate(MesProBatchRecordParsedTable parsedTable) {
         if (isRoughWashTemplate(parsedTable)) {
@@ -45,6 +47,7 @@ public class MesProBatchRecordReportLayoutCalibrator {
         List<List<MesProBatchRecordParsedCell>> rows = new ArrayList<>();
         rows.addAll(buildDocumentHeaderRows(columnCount, renderWidth));
         rows.addAll(normalizedRows);
+        insertContinuationHeadersForLongRepeatedOperationSegments(rows, columnCount, renderWidth, processTemplate);
         for (int index = 0; index < FOOTER_SPACER_ROW_COUNT; index++) {
             rows.add(List.of());
         }
@@ -375,6 +378,61 @@ public class MesProBatchRecordReportLayoutCalibrator {
             rows.add(clonedRow);
         }
         return rows;
+    }
+
+    private void insertContinuationHeadersForLongRepeatedOperationSegments(List<List<MesProBatchRecordParsedCell>> rows,
+                                                                           int columnCount,
+                                                                           int renderWidth,
+                                                                           boolean processTemplate) {
+        if (!processTemplate || countDocumentHeaderRows(rows) > 1) {
+            return;
+        }
+        int continuationIndex = resolveRepeatedOperationContinuationIndex(rows);
+        if (continuationIndex < 0) {
+            return;
+        }
+        rows.addAll(continuationIndex, buildDocumentHeaderRows(columnCount, renderWidth));
+    }
+
+    private int countDocumentHeaderRows(List<List<MesProBatchRecordParsedCell>> rows) {
+        int count = 0;
+        for (List<MesProBatchRecordParsedCell> row : rows) {
+            if (!row.isEmpty() && DOCUMENT_TITLE.equals(textOf(row.get(0)))) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private int resolveRepeatedOperationContinuationIndex(List<List<MesProBatchRecordParsedCell>> rows) {
+        List<Integer> operationParameterRows = new ArrayList<>();
+        for (int index = 0; index < rows.size(); index++) {
+            if (isRepeatedOperationParameterRow(rows.get(index))) {
+                operationParameterRows.add(index);
+            }
+        }
+        if (operationParameterRows.size() < 6) {
+            return -1;
+        }
+        return operationParameterRows.get(3);
+    }
+
+    private boolean isRepeatedOperationParameterRow(List<MesProBatchRecordParsedCell> row) {
+        if (row == null || row.isEmpty()) {
+            return false;
+        }
+        StringBuilder combinedText = new StringBuilder();
+        for (MesProBatchRecordParsedCell cell : row) {
+            combinedText.append(textOf(cell));
+        }
+        int matchedLabelCount = 0;
+        String text = combinedText.toString();
+        for (String label : REPEATED_OPERATION_PARAMETER_LABELS) {
+            if (text.contains(label)) {
+                matchedLabelCount++;
+            }
+        }
+        return matchedLabelCount >= 3;
     }
 
     private List<MesProBatchRecordParsedCell> normalizeProcessTemplateRow(List<List<MesProBatchRecordParsedCell>> originalRows,
