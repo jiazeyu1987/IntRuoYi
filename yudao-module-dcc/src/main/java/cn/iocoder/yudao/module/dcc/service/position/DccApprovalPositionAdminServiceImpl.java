@@ -19,6 +19,7 @@ import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.APPROVAL_POSITION_NOT_EXISTS;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.APPROVAL_POSITION_UPLOADER_DERIVED_ASSIGNMENT_NOT_ALLOWED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.INTAUTH_POSITION_SYNC_AMBIGUOUS;
 
 @Service
@@ -70,8 +71,14 @@ public class DccApprovalPositionAdminServiceImpl implements DccApprovalPositionA
     @Override
     @Transactional(rollbackFor = Exception.class)
     public List<DccPositionAssignmentDO> replaceAssignments(Long positionId, List<DccPositionAssignmentSaveReqVO> reqVOList) {
-        validatePositionExists(positionId);
+        DccApprovalPositionDO position = requirePosition(positionId);
+        if (DccUploaderDerivedPositionSupport.isUploaderDerivedPosition(position) && !reqVOList.isEmpty()) {
+            throw exception(APPROVAL_POSITION_UPLOADER_DERIVED_ASSIGNMENT_NOT_ALLOWED, position.getName());
+        }
         assignmentMapper.delete(DccPositionAssignmentDO::getPositionId, positionId);
+        if (DccUploaderDerivedPositionSupport.isUploaderDerivedPosition(position)) {
+            return List.of();
+        }
         List<DccPositionAssignmentDO> assignments = CollectionUtils.convertList(reqVOList, reqVO -> {
             DccPositionAssignmentDO assignment = BeanUtils.toBean(reqVO, DccPositionAssignmentDO.class);
             assignment.setPositionId(positionId);
@@ -82,9 +89,15 @@ public class DccApprovalPositionAdminServiceImpl implements DccApprovalPositionA
     }
 
     private void validatePositionExists(Long positionId) {
-        if (positionMapper.selectById(positionId) == null) {
+        requirePosition(positionId);
+    }
+
+    private DccApprovalPositionDO requirePosition(Long positionId) {
+        DccApprovalPositionDO position = positionMapper.selectById(positionId);
+        if (position == null) {
             throw exception(APPROVAL_POSITION_NOT_EXISTS);
         }
+        return position;
     }
 
     private DccApprovalPositionImportResult syncPositionsFromIntAuth(List<DccIntAuthPositionClient.IntAuthPosition> intAuthPositions) {

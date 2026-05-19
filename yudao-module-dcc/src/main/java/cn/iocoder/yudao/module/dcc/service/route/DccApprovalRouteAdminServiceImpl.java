@@ -17,6 +17,7 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteMappe
 import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteNodeMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccApprovalModeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStageCodeEnum;
+import cn.iocoder.yudao.module.dcc.service.position.DccApprovalPositionRuntimeResolver;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import jakarta.annotation.Resource;
@@ -24,7 +25,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -52,6 +55,8 @@ public class DccApprovalRouteAdminServiceImpl implements DccApprovalRouteAdminSe
     private DccPositionAssignmentMapper positionAssignmentMapper;
     @Resource
     private AdminUserApi adminUserApi;
+    @Resource
+    private DccApprovalPositionRuntimeResolver positionRuntimeResolver;
 
     private static final Map<Integer, FixedStageDefinition> FIXED_STAGE_MAP = List.of(
             new FixedStageDefinition(1, DccControlledFileStageCodeEnum.DOC_CONTROL_REVIEW.getCode(), 1, false),
@@ -140,13 +145,24 @@ public class DccApprovalRouteAdminServiceImpl implements DccApprovalRouteAdminSe
             if (!"POSITION".equalsIgnoreCase(node.getCandidateSourceType())) {
                 throw exception(ROUTE_PREVIEW_APPROVER_NOT_FOUND);
             }
-            resolvedUserIds = candidateSourceIds.stream()
-                    .flatMap(positionId -> positionAssignmentMapper.selectActiveListByPositionId(positionId).stream())
-                    .flatMap(item -> resolveAssignmentUsers(item).stream())
-                    .distinct()
-                    .toList();
+            boolean hasUploaderDerivedPosition = candidateSourceIds.stream()
+                    .anyMatch(positionRuntimeResolver::isUploaderDerivedPosition);
+            LinkedHashSet<Long> previewUserIds = new LinkedHashSet<>();
+            for (Long positionId : candidateSourceIds) {
+                if (positionRuntimeResolver.isUploaderDerivedPosition(positionId)) {
+                    previewUserIds.addAll(positionRuntimeResolver.resolveUserIds(positionId, null, true));
+                    continue;
+                }
+                positionAssignmentMapper.selectActiveListByPositionId(positionId).stream()
+                        .flatMap(item -> resolveAssignmentUsers(item).stream())
+                        .forEach(previewUserIds::add);
+            }
+            resolvedUserIds = new ArrayList<>(previewUserIds);
+            if (resolvedUserIds.isEmpty() && !hasUploaderDerivedPosition) {
+                throw exception(ROUTE_PREVIEW_APPROVER_NOT_FOUND);
+            }
         }
-        if (resolvedUserIds.isEmpty()) {
+        if (resolvedUserIds.isEmpty() && !"POSITION".equalsIgnoreCase(node.getCandidateSourceType())) {
             throw exception(ROUTE_PREVIEW_APPROVER_NOT_FOUND);
         }
         approvalMode = "ANY".equals(node.getApproveMethod()) ? DccApprovalModeEnum.ANY_ONE.getMode()

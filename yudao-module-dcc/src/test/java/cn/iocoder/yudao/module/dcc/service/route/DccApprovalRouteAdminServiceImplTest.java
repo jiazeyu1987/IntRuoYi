@@ -16,6 +16,7 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.position.DccPositionAssignmentMappe
 import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteNodeMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccApprovalModeEnum;
+import cn.iocoder.yudao.module.dcc.service.position.DccApprovalPositionRuntimeResolver;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import jakarta.annotation.Resource;
@@ -50,6 +51,8 @@ class DccApprovalRouteAdminServiceImplTest extends BaseDbUnitTest {
     private DccCategoryApprovalRouteNodeMapper routeNodeMapper;
     @MockitoBean
     private AdminUserApi adminUserApi;
+    @MockitoBean
+    private DccApprovalPositionRuntimeResolver positionRuntimeResolver;
 
     @Test
     void testPreviewRoute_categoryMissing_throwsNotExists() {
@@ -186,6 +189,32 @@ class DccApprovalRouteAdminServiceImplTest extends BaseDbUnitTest {
         assertEquals(2, preview.get(1).getStageOrder());
         assertEquals(Boolean.TRUE, preview.get(1).getRequireAllApprovals());
         assertEquals(List.of(200L, 201L), preview.get(1).getResolvedUserIds());
+    }
+
+    @Test
+    void testPreviewRoute_uploaderDerivedPositionWithoutSubmitterContext_returnsEmptyResolvedUsers() {
+        DccFileCategoryDO category = createCategory("SPEC");
+        DccApprovalPositionDO position = createPosition("INTAUTH-1", "编制人直接主管");
+        when(positionRuntimeResolver.isUploaderDerivedPosition(position.getId())).thenReturn(Boolean.TRUE);
+        when(positionRuntimeResolver.resolveUserIds(position.getId(), null, true)).thenReturn(List.of());
+
+        DccCategoryApprovalRouteDO route = createRoute(category.getId());
+        routeNodeMapper.insert(createRouteNode(route.getId(), 1, "DOC_CONTROL_REVIEW", "文控审核",
+                "POSITION", position.getId(), "ANY", false, 1));
+        routeNodeMapper.insert(createRouteNode(route.getId(), 2, "MATRIX_REVIEW", "会签审核",
+                "USER", 201L, "ALL", true, 2));
+        routeNodeMapper.insert(createRouteNode(route.getId(), 3, "MATRIX_APPROVAL", "会签批准",
+                "USER", 202L, "ALL", true, 3));
+        routeNodeMapper.insert(createRouteNode(route.getId(), 4, "DOC_CONTROL_APPROVAL", "文控批准",
+                "USER", 203L, "ANY", false, 4));
+
+        DccApprovalRoutePreviewReqVO reqVO = new DccApprovalRoutePreviewReqVO();
+        reqVO.setCategoryId(category.getId());
+
+        List<DccApprovalRoutePreviewRespVO> preview = routeAdminService.previewRoute(reqVO);
+
+        assertEquals(4, preview.size());
+        assertEquals(List.of(), preview.get(0).getResolvedUserIds());
     }
 
     private DccFileCategoryDO createCategory(String code) {
