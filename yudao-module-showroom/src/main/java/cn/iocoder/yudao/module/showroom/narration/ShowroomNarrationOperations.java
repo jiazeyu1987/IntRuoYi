@@ -18,9 +18,9 @@ public interface ShowroomNarrationOperations {
 
     ShowroomNarrationVersion publish(Long narrationVersionId);
 
-    Optional<ShowroomNarrationVersion> live(ShowroomNarrationKey key);
-
     Optional<ShowroomNarrationVersion> latest(ShowroomNarrationKey key);
+
+    Optional<ShowroomNarrationVersion> live(ShowroomNarrationKey key);
 
     ShowroomNarrationVersion version(Long narrationVersionId);
 

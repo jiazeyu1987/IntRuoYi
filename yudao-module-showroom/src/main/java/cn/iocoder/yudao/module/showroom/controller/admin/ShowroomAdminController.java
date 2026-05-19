@@ -311,6 +311,11 @@ public class ShowroomAdminController {
                                               String status, boolean live, boolean audioReady) {
     }
 
+    public record LatestNarrationRespVO(Long narrationVersionId, String language, String audienceType,
+                                        String status, boolean live, boolean audioReady, String audioUrl,
+                                        String voice) {
+    }
+
     public record ProductDetailRespVO(Long productId, String productCode, Long currentRevisionId, boolean incomplete,
                                       boolean live, Long revisionId, int revisionNo, String status, String nameCn,
                                       String nameEn, Map<String, String> fields, List<Long> relatedProductIds,
@@ -319,7 +324,8 @@ public class ShowroomAdminController {
     }
 
     public record ProductPageRespVO(Long productId, String productCode, Long currentRevisionId, boolean incomplete,
-                                    boolean live, ProductDetailRespVO revision) {
+                                    boolean live, ProductDetailRespVO revision,
+                                    LatestNarrationRespVO latestNarration) {
     }
 
     public record HallPageRespVO(Long hallId, String hallCode, String name, String description,

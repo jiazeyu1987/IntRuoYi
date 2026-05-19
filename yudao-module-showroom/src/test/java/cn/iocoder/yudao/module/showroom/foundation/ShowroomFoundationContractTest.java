@@ -55,6 +55,8 @@ class ShowroomFoundationContractTest {
         for (String table : requiredTables) {
             assertTrue(schema.contains("CREATE TABLE IF NOT EXISTS `" + table + "`"), "Missing table " + table);
         }
+        assertTrue(schema.contains("`voice` varchar(64) DEFAULT NULL"),
+                "showroom_narration_version.voice must exist in schema baseline");
         assertTrue(schema.contains("UNIQUE KEY `uk_showroom_hall_product` (`hall_id`, `product_id`)"));
         assertTrue(schema.contains("KEY `idx_showroom_change_request_process` (`process_instance_id`)"));
         assertFalse(schema.contains("CREATE TABLE IF NOT EXISTS `system_notify_"));
@@ -80,6 +82,8 @@ class ShowroomFoundationContractTest {
             assertTrue(schema.contains("CREATE TABLE IF NOT EXISTS \"" + table + "\""),
                     "Missing test table " + table);
         }
+        assertTrue(schema.contains("\"voice\" varchar(64) DEFAULT NULL"),
+                "showroom_narration_version.voice must exist in unit-test schema");
         assertTrue(schema.contains("CONSTRAINT \"uk_showroom_product_revision_relation\" UNIQUE (\"product_revision_id\", \"related_product_id\", \"relation_type\")"));
         assertTrue(schema.contains("CONSTRAINT \"uk_showroom_preview_asset_version_no\" UNIQUE (\"target_type\", \"target_id\", \"version_no\")"));
         assertTrue(schema.contains("CONSTRAINT \"uk_showroom_narration_version_no\" UNIQUE (\"target_type\", \"target_id\", \"audience_type\", \"language\", \"version_no\")"));

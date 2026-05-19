@@ -33,7 +33,7 @@ public class ShowroomNarrationService implements ShowroomNarrationOperations {
         ShowroomNarrationKey key = command.key();
         int versionNo = latestVersionNoByKey.merge(key, 1, Integer::sum);
         ShowroomNarrationVersion version = new ShowroomNarrationVersion(nextId++, key, command.sourceRevisionId(),
-                versionNo, command.scriptText(), null, null, ShowroomNarrationGenerationStatus.SCRIPT_GENERATED,
+                versionNo, command.scriptText(), null, null, null, ShowroomNarrationGenerationStatus.SCRIPT_GENERATED,
                 ShowroomNarrationStatus.DRAFT, command.generatedByAi(),
                 command.generatedByAi() ? Instant.now(clock) : null, null, false);
         versionsById.put(version.id(), version);
@@ -47,7 +47,7 @@ public class ShowroomNarrationService implements ShowroomNarrationOperations {
         }
         ShowroomNarrationVersion version = requireVersion(command.narrationVersionId());
         ShowroomNarrationVersion updated = version.withAudio(command.audioFileId(), command.audioDurationSeconds(),
-                ShowroomNarrationGenerationStatus.AUDIO_GENERATED);
+                command.voice(), ShowroomNarrationGenerationStatus.AUDIO_GENERATED);
         versionsById.put(updated.id(), updated);
         return updated;
     }
@@ -64,7 +64,7 @@ public class ShowroomNarrationService implements ShowroomNarrationOperations {
                     "audio generation adapter returned no audio metadata");
         }
         return attachAudio(new ShowroomNarrationAudioDraftCommand(version.id(), generatedAudio.audioFileId(),
-                generatedAudio.audioDurationSeconds()));
+                generatedAudio.audioDurationSeconds(), generatedAudio.voice()));
     }
 
     public synchronized ShowroomNarrationVersion submit(Long narrationVersionId) {
@@ -126,13 +126,11 @@ public class ShowroomNarrationService implements ShowroomNarrationOperations {
         return liveVersion == null || !liveVersion.live() ? Optional.empty() : Optional.of(liveVersion);
     }
 
-    @Override
     public synchronized Optional<ShowroomNarrationVersion> latest(ShowroomNarrationKey key) {
-        ShowroomNarrationVersion latest = versionsById.values().stream()
+        return versionsById.values().stream()
                 .filter(version -> version.key().equals(key))
-                .reduce((previous, current) -> current)
-                .orElse(null);
-        return Optional.ofNullable(latest);
+                .max(java.util.Comparator.comparingInt(ShowroomNarrationVersion::versionNo)
+                        .thenComparingLong(ShowroomNarrationVersion::id));
     }
 
     public synchronized ShowroomNarrationVersion version(Long narrationVersionId) {

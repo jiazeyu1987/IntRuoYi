@@ -10,6 +10,7 @@ public record ShowroomNarrationVersion(Long id,
                                        String scriptText,
                                        Long audioFileId,
                                        Integer audioDurationSeconds,
+                                       String voice,
                                        ShowroomNarrationGenerationStatus generationStatus,
                                        ShowroomNarrationStatus status,
                                        boolean generatedByAi,
@@ -27,24 +28,30 @@ public record ShowroomNarrationVersion(Long id,
 
     public ShowroomNarrationVersion withAudio(Long newAudioFileId, Integer newAudioDurationSeconds,
                                               ShowroomNarrationGenerationStatus newGenerationStatus) {
+        return withAudio(newAudioFileId, newAudioDurationSeconds, null, newGenerationStatus);
+    }
+
+    public ShowroomNarrationVersion withAudio(Long newAudioFileId, Integer newAudioDurationSeconds,
+                                              String newVoice,
+                                              ShowroomNarrationGenerationStatus newGenerationStatus) {
         return new ShowroomNarrationVersion(id, key, sourceRevisionId, versionNo, scriptText, newAudioFileId,
-                newAudioDurationSeconds, newGenerationStatus, status, generatedByAi, generatedAt, publishedAt, live);
+                newAudioDurationSeconds, newVoice, newGenerationStatus, status, generatedByAi, generatedAt, publishedAt, live);
     }
 
     public ShowroomNarrationVersion withStatus(ShowroomNarrationStatus newStatus) {
         return new ShowroomNarrationVersion(id, key, sourceRevisionId, versionNo, scriptText, audioFileId,
-                audioDurationSeconds, generationStatus, newStatus, generatedByAi, generatedAt, publishedAt, live);
+                audioDurationSeconds, voice, generationStatus, newStatus, generatedByAi, generatedAt, publishedAt, live);
     }
 
     public ShowroomNarrationVersion withPublication(Instant newPublishedAt, boolean newLive) {
         return new ShowroomNarrationVersion(id, key, sourceRevisionId, versionNo, scriptText, audioFileId,
-                audioDurationSeconds, generationStatus, ShowroomNarrationStatus.PUBLISHED, generatedByAi,
+                audioDurationSeconds, voice, generationStatus, ShowroomNarrationStatus.PUBLISHED, generatedByAi,
                 generatedAt, newPublishedAt, newLive);
     }
 
     public ShowroomNarrationVersion withLive(boolean newLive) {
         return new ShowroomNarrationVersion(id, key, sourceRevisionId, versionNo, scriptText, audioFileId,
-                audioDurationSeconds, generationStatus, status, generatedByAi, generatedAt, publishedAt, newLive);
+                audioDurationSeconds, voice, generationStatus, status, generatedByAi, generatedAt, publishedAt, newLive);
     }
 
 }
