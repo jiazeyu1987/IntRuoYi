@@ -149,7 +149,7 @@ public class MesProBatchRecordReportJsonBuilder {
                     MesProBatchRecordReportShapeRules.resolveRowHeightFloor(rowType, maxVisualLines))));
             rowsObject.put(String.valueOf(rowIndex), rowObject);
         }
-        shrinkRowsToSinglePage(rowsObject, parsedTable.getRowCount(), rowTypes);
+        shrinkRowsToSinglePage(rowsObject, parsedTable.getRowCount(), parsedTable.getColumnCount(), rowTypes);
         rowsObject.put("len", Math.max(parsedTable.getRowCount(), MesProBatchRecordReportShapeRules.DEFAULT_ROWS_LEN));
         root.put("rows", rowsObject);
 
@@ -363,15 +363,16 @@ public class MesProBatchRecordReportJsonBuilder {
         return false;
     }
 
-    private void shrinkRowsToSinglePage(JSONObject rowsObject, int rowCount,
+    private void shrinkRowsToSinglePage(JSONObject rowsObject, int rowCount, int columnCount,
                                         List<MesProBatchRecordSharedRowTypeRules.RowType> rowTypes) {
+        int targetHeight = resolveTargetSinglePageHeight(rowCount, columnCount, rowTypes);
         int totalHeight = sumRowHeights(rowsObject, rowCount);
-        while (totalHeight > MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX) {
+        while (totalHeight > targetHeight) {
             boolean changed = false;
             for (int priority = 0; priority <= 6
-                    && totalHeight > MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX; priority++) {
+                    && totalHeight > targetHeight; priority++) {
                 for (int rowIndex = 0; rowIndex < rowCount
-                        && totalHeight > MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX; rowIndex++) {
+                        && totalHeight > targetHeight; rowIndex++) {
                     JSONObject rowObject = rowsObject.getJSONObject(String.valueOf(rowIndex));
                     if (rowObject == null) {
                         continue;
@@ -393,6 +394,41 @@ public class MesProBatchRecordReportJsonBuilder {
                 return;
             }
         }
+    }
+
+    private int resolveTargetSinglePageHeight(int rowCount, int columnCount,
+                                              List<MesProBatchRecordSharedRowTypeRules.RowType> rowTypes) {
+        int targetHeight = MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX;
+        if (!isLiveLikeDenseProcessPage(rowCount, columnCount, rowTypes)) {
+            return targetHeight;
+        }
+        return 680;
+    }
+
+    private boolean isLiveLikeDenseProcessPage(int rowCount, int columnCount,
+                                               List<MesProBatchRecordSharedRowTypeRules.RowType> rowTypes) {
+        if (rowTypes == null || columnCount < 15 || rowCount < 20) {
+            return false;
+        }
+        long titleRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.TITLE);
+        long fieldRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.FIELD);
+        long longDescriptionRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.LONG_DESCRIPTION);
+        long summaryRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.SUMMARY);
+        long footerRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.FOOTER);
+        return summaryRows >= 1
+                && footerRows >= 1
+                && fieldRows >= 2
+                && (longDescriptionRows >= 1 || titleRows >= 2);
+    }
+
+    private long countRowsOfType(List<MesProBatchRecordSharedRowTypeRules.RowType> rowTypes,
+                                 MesProBatchRecordSharedRowTypeRules.RowType targetType) {
+        if (rowTypes == null || targetType == null) {
+            return 0;
+        }
+        return rowTypes.stream()
+                .filter(targetType::equals)
+                .count();
     }
 
     private int sumRowHeights(JSONObject rowsObject, int rowCount) {
