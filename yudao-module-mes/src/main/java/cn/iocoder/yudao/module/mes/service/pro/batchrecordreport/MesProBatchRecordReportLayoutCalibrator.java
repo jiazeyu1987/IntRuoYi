@@ -28,6 +28,8 @@ public class MesProBatchRecordReportLayoutCalibrator {
     private static final int ROUGH_WASH_COLUMN_COUNT = 20;
     private static final List<String> REPEATED_OPERATION_PARAMETER_LABELS = List.of(
             "清洗次数", "清洗介质", "清洗功率", "清洗温度", "清洗时间");
+    private static final List<String> REPEATED_EQUIPMENT_MATRIX_LABELS = List.of(
+            "封口热合机", "热合机", "自动热合机", "□是", "□否");
 
     public MesProBatchRecordParsedTable calibrate(MesProBatchRecordParsedTable parsedTable) {
         if (isRoughWashTemplate(parsedTable)) {
@@ -406,15 +408,26 @@ public class MesProBatchRecordReportLayoutCalibrator {
 
     private int resolveRepeatedOperationContinuationIndex(List<List<MesProBatchRecordParsedCell>> rows) {
         List<Integer> operationParameterRows = new ArrayList<>();
+        List<Integer> equipmentMatrixRows = new ArrayList<>();
         for (int index = 0; index < rows.size(); index++) {
             if (isRepeatedOperationParameterRow(rows.get(index))) {
                 operationParameterRows.add(index);
             }
+            if (isRepeatedEquipmentMatrixRow(rows.get(index))) {
+                equipmentMatrixRows.add(index);
+            }
         }
         if (operationParameterRows.size() < 6) {
-            return -1;
+            return resolveRepeatedEquipmentMatrixContinuationIndex(equipmentMatrixRows);
         }
         return operationParameterRows.get(3);
+    }
+
+    private int resolveRepeatedEquipmentMatrixContinuationIndex(List<Integer> equipmentMatrixRows) {
+        if (equipmentMatrixRows.size() < 8) {
+            return -1;
+        }
+        return equipmentMatrixRows.get(equipmentMatrixRows.size() / 2);
     }
 
     private boolean isRepeatedOperationParameterRow(List<MesProBatchRecordParsedCell> row) {
@@ -428,6 +441,24 @@ public class MesProBatchRecordReportLayoutCalibrator {
         int matchedLabelCount = 0;
         String text = combinedText.toString();
         for (String label : REPEATED_OPERATION_PARAMETER_LABELS) {
+            if (text.contains(label)) {
+                matchedLabelCount++;
+            }
+        }
+        return matchedLabelCount >= 3;
+    }
+
+    private boolean isRepeatedEquipmentMatrixRow(List<MesProBatchRecordParsedCell> row) {
+        if (row == null || row.isEmpty()) {
+            return false;
+        }
+        StringBuilder combinedText = new StringBuilder();
+        for (MesProBatchRecordParsedCell cell : row) {
+            combinedText.append(textOf(cell));
+        }
+        int matchedLabelCount = 0;
+        String text = combinedText.toString();
+        for (String label : REPEATED_EQUIPMENT_MATRIX_LABELS) {
             if (text.contains(label)) {
                 matchedLabelCount++;
             }
