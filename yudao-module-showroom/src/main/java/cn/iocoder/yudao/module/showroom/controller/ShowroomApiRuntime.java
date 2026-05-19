@@ -23,6 +23,8 @@ import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationAudioDraftCom
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationDraftCommand;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationKey;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationLanguage;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationOperations;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomPersistentNarrationService;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationService;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationTargetType;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationVersion;
@@ -48,7 +50,7 @@ public class ShowroomApiRuntime {
     private final ShowroomContentOperations contentService;
     private final ShowroomWorkflowService workflowService;
     private final ShowroomProductCommentService commentService;
-    private final ShowroomNarrationService narrationService;
+    private final ShowroomNarrationOperations narrationService;
     private final Map<Long, ShowroomChangeRequest> changeRequests = new LinkedHashMap<>();
 
     public ShowroomApiRuntime() {
@@ -56,8 +58,9 @@ public class ShowroomApiRuntime {
     }
 
     @Autowired
-    public ShowroomApiRuntime(ShowroomPersistentContentService contentService) {
-        this((ShowroomContentOperations) contentService);
+    public ShowroomApiRuntime(ShowroomPersistentContentService contentService,
+                              ShowroomPersistentNarrationService narrationService) {
+        this(contentService, new ShowroomWorkflowService(), new ShowroomProductCommentService(), narrationService);
     }
 
     private ShowroomApiRuntime(ShowroomContentOperations contentService) {
@@ -66,7 +69,7 @@ public class ShowroomApiRuntime {
     }
 
     ShowroomApiRuntime(ShowroomContentOperations contentService, ShowroomWorkflowService workflowService,
-                       ShowroomProductCommentService commentService, ShowroomNarrationService narrationService) {
+                       ShowroomProductCommentService commentService, ShowroomNarrationOperations narrationService) {
         this.contentService = contentService;
         this.workflowService = workflowService;
         this.commentService = commentService;

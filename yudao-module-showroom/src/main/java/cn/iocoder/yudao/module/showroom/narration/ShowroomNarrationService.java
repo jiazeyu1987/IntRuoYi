@@ -7,7 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 
-public class ShowroomNarrationService {
+public class ShowroomNarrationService implements ShowroomNarrationOperations {
 
     private final Clock clock;
     private final ShowroomAudioGenerationAdapter audioGenerationAdapter;

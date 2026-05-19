@@ -1,0 +1,37 @@
+package cn.iocoder.yudao.module.showroom.dal.mysql.narration;
+
+import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
+import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
+import cn.iocoder.yudao.module.showroom.dal.dataobject.narration.ShowroomNarrationVersionDO;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationStatus;
+import org.apache.ibatis.annotations.Mapper;
+
+@Mapper
+public interface ShowroomNarrationVersionMapper extends BaseMapperX<ShowroomNarrationVersionDO> {
+
+    default ShowroomNarrationVersionDO selectLatestByKey(String targetType, Long targetId,
+                                                         String audienceType, String language) {
+        return selectOne(new LambdaQueryWrapperX<ShowroomNarrationVersionDO>()
+                .eq(ShowroomNarrationVersionDO::getTargetType, targetType)
+                .eq(ShowroomNarrationVersionDO::getTargetId, targetId)
+                .eq(ShowroomNarrationVersionDO::getAudienceType, audienceType)
+                .eq(ShowroomNarrationVersionDO::getLanguage, language)
+                .orderByDesc(ShowroomNarrationVersionDO::getVersionNo)
+                .orderByDesc(ShowroomNarrationVersionDO::getId)
+                .last("LIMIT 1"));
+    }
+
+    default ShowroomNarrationVersionDO selectLatestPublishedByKey(String targetType, Long targetId,
+                                                                  String audienceType, String language) {
+        return selectOne(new LambdaQueryWrapperX<ShowroomNarrationVersionDO>()
+                .eq(ShowroomNarrationVersionDO::getTargetType, targetType)
+                .eq(ShowroomNarrationVersionDO::getTargetId, targetId)
+                .eq(ShowroomNarrationVersionDO::getAudienceType, audienceType)
+                .eq(ShowroomNarrationVersionDO::getLanguage, language)
+                .eq(ShowroomNarrationVersionDO::getStatus, ShowroomNarrationStatus.PUBLISHED.name())
+                .orderByDesc(ShowroomNarrationVersionDO::getVersionNo)
+                .orderByDesc(ShowroomNarrationVersionDO::getId)
+                .last("LIMIT 1"));
+    }
+
+}
