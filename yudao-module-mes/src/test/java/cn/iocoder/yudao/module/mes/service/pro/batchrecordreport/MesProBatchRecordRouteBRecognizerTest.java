@@ -40,7 +40,7 @@ class MesProBatchRecordRouteBRecognizerTest {
             "\u5927\u5305\u88c5\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55"
     );
     private static final List<String> FIXED_SOURCE_EXPECTED_TITLES = List.of(
-            "\u88c5\u914d\u53ca\u5305\u88c5\u4fe1\u606f",
+            "\u4ea7\u54c1\u4fe1\u606f",
             "\u7c97\u6d17\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55",
             "\u7cbe\u6d17\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55",
             "\u6e05\u6d17\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55",
@@ -97,8 +97,12 @@ class MesProBatchRecordRouteBRecognizerTest {
         assertEquals(15, tables.size());
         assertIterableEquals(FIXED_SOURCE_EXPECTED_TITLES,
                 tables.stream().map(MesProBatchRecordParsedTable::getTableTitle).toList());
-        assertEquals("\u88c5\u914d\u53ca\u5305\u88c5\u4fe1\u606f", tables.get(0).getTableTitle());
-        assertEquals(14, tables.get(0).getRowCount());
+        assertEquals("\u4ea7\u54c1\u4fe1\u606f", tables.get(0).getTableTitle());
+        assertTrue(tables.get(0).getRowCount() > 14);
+        assertContainsText(tables.get(0), "\u4ea7\u54c1\u4fe1\u606f");
+        assertContainsText(tables.get(0), "\u914d\u4ef6\u8fdb\u8d27\u6279\u53f7\u4fe1\u606f");
+        assertContainsText(tables.get(0), "\u88c5\u914d\u53ca\u5305\u88c5\u4fe1\u606f");
+        assertContainsText(tables.get(0), "\u8fc7\u7a0b\u653e\u884c\u4fe1\u606f");
         assertTrue(tables.stream().noneMatch(table -> "\u751f\u4ea7\u6279\u91cf\u6c47\u603b".equals(table.getTableTitle())));
     }
 
@@ -157,5 +161,14 @@ class MesProBatchRecordRouteBRecognizerTest {
                     .build());
         }
         return row;
+    }
+
+    private static void assertContainsText(MesProBatchRecordParsedTable table, String expectedText) {
+        boolean found = table.getRows().stream()
+                .flatMap(List::stream)
+                .map(MesProBatchRecordParsedCell::getText)
+                .filter(text -> text != null)
+                .anyMatch(text -> text.contains(expectedText));
+        assertTrue(found, "missing text: " + expectedText);
     }
 }
