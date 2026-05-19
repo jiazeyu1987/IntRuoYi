@@ -49,6 +49,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -121,6 +122,7 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
     @Mock
     private DccControlledFileCategoryPermissionSupport permissionSupport;
 
+    private DccControlledFileMessageDeliveryService messageDeliveryService;
     @InjectMocks
     private DccControlledFileFinalizationServiceImpl finalizationService;
 
@@ -132,6 +134,13 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
 
     @BeforeEach
     void setUp() {
+        messageDeliveryService = new DccControlledFileMessageDeliveryService();
+        ReflectionTestUtils.setField(messageDeliveryService, "messageJobMapper", messageJobMapper);
+        ReflectionTestUtils.setField(messageDeliveryService, "notifyMessageSendApi", notifyMessageSendApi);
+        ReflectionTestUtils.setField(messageDeliveryService, "controlledFileMapper", controlledFileMapper);
+        ReflectionTestUtils.setField(messageDeliveryService, "distributionMapper", distributionMapper);
+        ReflectionTestUtils.setField(messageDeliveryService, "trainingMapper", trainingMapper);
+        ReflectionTestUtils.setField(finalizationService, "messageDeliveryService", messageDeliveryService);
         distributionIdGenerator.set(2000L);
         trainingIdGenerator.set(3000L);
         messageJobIdGenerator.set(4000L);
