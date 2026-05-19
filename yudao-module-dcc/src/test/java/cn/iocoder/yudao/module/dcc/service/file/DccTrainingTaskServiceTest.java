@@ -228,4 +228,38 @@ class DccTrainingTaskServiceTest extends BaseMockitoUnitTest {
         assertFalse(Boolean.TRUE.equals(row.getEligibleToAcknowledge()));
         verify(trainingViewSessionMapper, never()).insert(any(DccControlledFileTrainingViewSessionDO.class));
     }
+
+    @Test
+    void getTrainingExecutionPage_usesTitleWhenFileNameIsBlank() {
+        when(trainingProgressMapper.selectList()).thenReturn(List.of(
+                DccControlledFileTrainingProgressDO.builder()
+                        .id(1004L)
+                        .controlledFileId(903L)
+                        .userId(99L)
+                        .requiredViewSeconds(600)
+                        .accumulatedViewSeconds(600)
+                        .build()));
+        when(controlledFileMapper.selectById(903L)).thenReturn(DccControlledFileDO.builder()
+                .id(903L)
+                .categoryId(10L)
+                .fileName("")
+                .title("受控文件名称A")
+                .fileNumber("FI-004")
+                .versionNo("3.0")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .build());
+        when(trainingMapper.selectListByControlledFileId(903L)).thenReturn(List.of(
+                DccControlledFileTrainingDO.builder().id(303L).controlledFileId(903L).departmentId(500L).status("PENDING").build()));
+        when(trainingAssignmentMapper.selectListByTrainingId(303L)).thenReturn(List.of(
+                DccControlledFileTrainingAssignmentDO.builder().id(403L).trainingId(303L).userId(99L).status("PENDING").build()));
+
+        DccTrainingExecutionPageReqVO reqVO = new DccTrainingExecutionPageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(10);
+
+        PageResult<DccTrainingExecutionRespVO> result = trainingTaskService.getTrainingExecutionPage(88L, reqVO);
+
+        assertEquals(1L, result.getTotal());
+        assertEquals("受控文件名称A", result.getList().get(0).getFileName());
+    }
 }
