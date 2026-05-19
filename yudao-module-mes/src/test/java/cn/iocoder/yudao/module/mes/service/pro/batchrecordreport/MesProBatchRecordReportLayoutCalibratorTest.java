@@ -157,8 +157,10 @@ class MesProBatchRecordReportLayoutCalibratorTest {
                 .max()
                 .orElse(0);
 
-        assertTrue(totalHeight <= 610, "totalHeight=" + totalHeight);
-        assertTrue(detailRowHeight < 28, "detailRowHeight=" + detailRowHeight);
+        assertTrue(totalHeight > 610, "totalHeight=" + totalHeight);
+        assertTrue(totalHeight <= MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX,
+                "totalHeight=" + totalHeight);
+        assertTrue(detailRowHeight <= 28, "detailRowHeight=" + detailRowHeight);
         assertTrue(summaryRowHeight >= 22, "summaryRowHeight=" + summaryRowHeight);
     }
 
@@ -189,6 +191,27 @@ class MesProBatchRecordReportLayoutCalibratorTest {
 
         assertTrue(denserDetailHeight <= lighterDetailHeight,
                 "denserDetailHeight=" + denserDetailHeight + ", lighterDetailHeight=" + lighterDetailHeight);
+    }
+
+    @Test
+    void calibrate_shouldReserveViewportHeightForStructuredTailAfterSummary() {
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(buildStructuredTailAfterSummaryTable());
+
+        int totalHeight = sumVisibleRowHeights(calibrated);
+        List<MesProBatchRecordParsedCell> summaryRow = calibrated.getRows().stream()
+                .filter(row -> !row.isEmpty() && "生产批量汇总".equals(textOf(row.get(0))))
+                .findFirst()
+                .orElseThrow();
+        List<MesProBatchRecordParsedCell> tailRow = calibrated.getRows().stream()
+                .filter(row -> !row.isEmpty() && textOf(row.get(0)).startsWith("1、工作场所无上批遗留"))
+                .findFirst()
+                .orElseThrow();
+
+        assertTrue(totalHeight > 610, "totalHeight=" + totalHeight);
+        assertTrue(totalHeight <= MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX,
+                "totalHeight=" + totalHeight);
+        assertTrue(summaryRow.stream().allMatch(cell -> cell.getHeightPx() >= 22));
+        assertTrue(tailRow.stream().allMatch(cell -> cell.getHeightPx() >= 32));
     }
 
     @Test
@@ -646,6 +669,36 @@ class MesProBatchRecordReportLayoutCalibratorTest {
             rows.add(row("2026-05-17", "A00" + index, "弹簧", "B-" + index, "120", "118", "2", "张三", "李四"));
         }
         rows.add(row("生产批量汇总", "合格数量", "118", "不合格数量", "2"));
+        rows.add(row("生效日期：2026年02月02日"));
+        return MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(2)
+                .tableTitle("通用工序生产记录")
+                .rowCount(rows.size())
+                .columnCount(20)
+                .rows(rows)
+                .build();
+    }
+
+    private MesProBatchRecordParsedTable buildStructuredTailAfterSummaryTable() {
+        List<List<MesProBatchRecordParsedCell>> rows = new ArrayList<>();
+        rows.add(row("通用工序生产记录"));
+        rows.add(row("生产批号", "", "产品规格", "", "生产依据", ""));
+        rows.add(row("设备编码", "超声波清洗机：T01", "是否在计量效期内", "□是", "□否"));
+        rows.add(row("检查要求", "结果", "操作人/日期", "复核人/日期"));
+        rows.add(row("备注：检查结果符合要求后进行以下生产操作"));
+        rows.add(row("物料批号", "", "清洗介质", "", "清洗时间", ""));
+        rows.add(row("清洗温度", "", "操作人员", "", "复核人员", ""));
+        rows.add(row("操作日期", "物料编码", "物料名称", "批号",
+                "生产数量/pcs", "自检合格数量/pcs", "不合格数量/pcs", "操作人", "复核人"));
+        for (int index = 0; index < 5; index++) {
+            rows.add(row("2026-05-17", "A00" + index, "弹簧", "B-" + index, "120", "118", "2", "张三", "李四"));
+        }
+        rows.add(row("生产批量汇总", "合格数量", "118", "不合格数量", "2"));
+        rows.add(row("生产后清场记录", "结果", "操作人/日期", "复核人/日期"));
+        rows.add(row("1、工作场所无上批遗留的产品、文件或与本批产品生产无关的物料、工具；",
+                "□符合要求\n□不符合要求", "", ""));
+        rows.add(row("2、墙面、地面、天花板、灯具等环境清洁应符合要求。",
+                "□符合要求\n□不符合要求", "", ""));
         rows.add(row("生效日期：2026年02月02日"));
         return MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(2)
