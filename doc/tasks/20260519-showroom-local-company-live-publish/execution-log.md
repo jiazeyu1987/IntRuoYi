@@ -20,4 +20,4 @@ BDD: 本地公司内容发布后前台主页与公司页签恢复 -> Given 本�
 - GREEN: authenticated `GET /showroom/display/company` -> PASS
 - GREEN: authenticated `GET /showroom/display/narration?targetType=COMPANY&targetId=1&audienceType=PUBLIC&language=ZH` -> PASS
 - GREEN: Playwright CLI real-browser smoke -> PASS, `/showroom/home` 与 `/showroom/company-intro` 的 `errorCount = 0`
-- M5: Completed. 任务记录已更新为完成状态，并记录公司讲解 live 数据当前依赖运行中后端进程内存的残余风险。
+- M5: Completed. 任务记录已更新为完成状态；后续任务 `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\doc\tasks\20260519-showroom-narration-live-persistence\` 已将公司讲解 live 数据切到持久化实现，并通过重启回归消除了这条残余风险。

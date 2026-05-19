@@ -60,4 +60,4 @@ Completed. 已在本地展厅运行数据中补齐主公司现行内容，并通
 ## Residual Risk
 
 - `showroom_company` / `showroom_company_revision` 的现行正文已持久化到 MySQL。
-- 公司讲解 live 数据当前由 `ShowroomNarrationService` 的进程内内存持有；若 `48081` 后端进程重启，讲解接口可能再次缺少 live narration，需要重新发布或后续补持久化实现。
+- The former narration-memory residual risk is now resolved by follow-up task `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\doc\tasks\20260519-showroom-narration-live-persistence\`; company narration live data survives backend restarts.
