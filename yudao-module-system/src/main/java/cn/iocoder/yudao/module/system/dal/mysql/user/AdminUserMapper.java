@@ -67,4 +67,9 @@ public interface AdminUserMapper extends BaseMapperX<AdminUserDO> {
         return selectList(AdminUserDO::getDeptId, deptIds);
     }
 
+    default Long selectCountByDeptIds(Collection<Long> deptIds) {
+        return selectCount(new LambdaQueryWrapperX<AdminUserDO>()
+                .inIfPresent(AdminUserDO::getDeptId, deptIds));
+    }
+
 }

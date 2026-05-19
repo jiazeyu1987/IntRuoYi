@@ -6,7 +6,9 @@ import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.system.controller.admin.dept.vo.dept.DeptListReqVO;
 import cn.iocoder.yudao.module.system.controller.admin.dept.vo.dept.DeptSaveReqVO;
 import cn.iocoder.yudao.module.system.dal.dataobject.dept.DeptDO;
+import cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO;
 import cn.iocoder.yudao.module.system.dal.mysql.dept.DeptMapper;
+import cn.iocoder.yudao.module.system.dal.mysql.user.AdminUserMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Import;
 
@@ -34,6 +36,8 @@ public class DeptServiceImplTest extends BaseDbUnitTest {
     private DeptServiceImpl deptService;
     @Resource
     private DeptMapper deptMapper;
+    @Resource
+    private AdminUserMapper userMapper;
 
     @Test
     public void testCreateDept() {
@@ -88,20 +92,53 @@ public class DeptServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
-    public void testDeleteDept_exitsChildren() {
+    public void testDeleteDept_cascadeDeleteChildren() {
         // mock 数据
         DeptDO parentDept = randomPojo(DeptDO.class);
         deptMapper.insert(parentDept);// @Sql: 先插入出一条存在的数据
-        // 准备参数
         DeptDO childrenDeptDO = randomPojo(DeptDO.class, o -> {
             o.setParentId(parentDept.getId());
             o.setStatus(randomCommonStatus());
         });
-        // 插入子部门
         deptMapper.insert(childrenDeptDO);
+        DeptDO grandChildDeptDO = randomPojo(DeptDO.class, o -> {
+            o.setParentId(childrenDeptDO.getId());
+            o.setStatus(randomCommonStatus());
+        });
+        deptMapper.insert(grandChildDeptDO);
 
-        // 调用, 并断言异常
-        assertServiceException(() -> deptService.deleteDept(parentDept.getId()), DEPT_EXITS_CHILDREN);
+        // 调用
+        deptService.deleteDept(parentDept.getId());
+
+        // 断言整棵公司树已删除
+        assertNull(deptMapper.selectById(parentDept.getId()));
+        assertNull(deptMapper.selectById(childrenDeptDO.getId()));
+        assertNull(deptMapper.selectById(grandChildDeptDO.getId()));
+    }
+
+    @Test
+    public void testDeleteDept_whenTreeHasUsers() {
+        // mock 数据
+        DeptDO parentDept = randomPojo(DeptDO.class);
+        deptMapper.insert(parentDept);
+        DeptDO childrenDeptDO = randomPojo(DeptDO.class, o -> {
+            o.setParentId(parentDept.getId());
+            o.setStatus(randomCommonStatus());
+        });
+        deptMapper.insert(childrenDeptDO);
+        AdminUserDO userDO = randomPojo(AdminUserDO.class, o -> {
+            o.setDeptId(childrenDeptDO.getId());
+            o.setSex(1);
+            o.setStatus(CommonStatusEnum.ENABLE.getStatus());
+        });
+        userMapper.insert(userDO);
+
+        // 调用，并断言异常
+        assertServiceException(() -> deptService.deleteDept(parentDept.getId()), DEPT_EXITS_USERS);
+
+        // 断言部门树仍保留
+        assertNotNull(deptMapper.selectById(parentDept.getId()));
+        assertNotNull(deptMapper.selectById(childrenDeptDO.getId()));
     }
 
     @Test
