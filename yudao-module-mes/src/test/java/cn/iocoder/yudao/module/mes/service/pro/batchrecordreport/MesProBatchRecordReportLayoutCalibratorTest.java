@@ -17,8 +17,11 @@ class MesProBatchRecordReportLayoutCalibratorTest {
 
     private static final Path PILOT_SAMPLE = Path.of(
             "C:\\Users\\BJB110\\Desktop\\2\\2\\RE-PP-ID-01（A 1）球囊扩张压力泵生产记录(1).doc");
+    private static final Path FIXED_SAMPLE = Path.of(
+            "D:\\ProjectPackage\\Int\\IntRuoyi\\resource\\批记录模板.doc");
 
     private final MesProBatchRecordDocParser parser = new MesProBatchRecordDocParser();
+    private final MesProBatchRecordRouteBRecognizer routeBRecognizer = new MesProBatchRecordRouteBRecognizer();
     private final MesProBatchRecordReportLayoutCalibrator calibrator = new MesProBatchRecordReportLayoutCalibrator();
 
     @Test
@@ -328,6 +331,29 @@ class MesProBatchRecordReportLayoutCalibratorTest {
         assertEquals(20, rows.get(repeatedHeaderRows.get(1)).stream()
                 .mapToInt(MesProBatchRecordParsedCell::getColSpan)
                 .sum());
+    }
+
+    @Test
+    void calibrate_shouldInsertContinuationHeaderBeforeLaterRepeatedOperationSegments() throws Exception {
+        assumeFixedSampleAvailable();
+        byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
+        MesProBatchRecordParsedTable parsedTable = routeBRecognizer.recognize(
+                        FIXED_SAMPLE, bytes, FIXED_SAMPLE.getFileName().toString())
+                .stream()
+                .filter(table -> "清洗工序生产记录".equals(table.getTableTitle()))
+                .findFirst()
+                .orElseThrow();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+        List<List<MesProBatchRecordParsedCell>> rows = calibrated.getRows();
+        List<Integer> documentHeaderRows = findRows(rows, "球囊扩张压力泵生产记录");
+        int rackSegmentRow = findRowsContaining(rows, "齿条").get(0);
+        int handleSegmentRow = findRowsContaining(rows, "手柄").get(0);
+
+        assertEquals(2, documentHeaderRows.size());
+        assertTrue(documentHeaderRows.get(1) > handleSegmentRow);
+        assertTrue(documentHeaderRows.get(1) < rackSegmentRow);
+        assertNoMergedCellExceedsColumnCount(calibrated);
     }
 
     @Test
@@ -713,11 +739,27 @@ class MesProBatchRecordReportLayoutCalibratorTest {
         Assumptions.assumeTrue(Files.exists(PILOT_SAMPLE), "pilot sample doc fixture is not available on this machine");
     }
 
+    private void assumeFixedSampleAvailable() {
+        Assumptions.assumeTrue(Files.exists(FIXED_SAMPLE), "fixed route-B source doc is not available on this machine");
+    }
+
     private List<Integer> findRows(List<List<MesProBatchRecordParsedCell>> rows, String firstCellText) {
         List<Integer> indexes = new ArrayList<>();
         for (int index = 0; index < rows.size(); index++) {
             List<MesProBatchRecordParsedCell> row = rows.get(index);
             if (!row.isEmpty() && firstCellText.equals(textOf(row.get(0)))) {
+                indexes.add(index);
+            }
+        }
+        return indexes;
+    }
+
+    private List<Integer> findRowsContaining(List<List<MesProBatchRecordParsedCell>> rows, String text) {
+        List<Integer> indexes = new ArrayList<>();
+        for (int index = 0; index < rows.size(); index++) {
+            boolean found = rows.get(index).stream()
+                    .anyMatch(cell -> textOf(cell).contains(text));
+            if (found) {
                 indexes.add(index);
             }
         }
