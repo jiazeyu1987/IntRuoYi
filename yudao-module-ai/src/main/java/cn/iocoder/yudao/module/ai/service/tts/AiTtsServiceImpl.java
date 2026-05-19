@@ -28,6 +28,8 @@ public class AiTtsServiceImpl implements AiTtsService {
     private DashscopeTtsSynthesizer dashscopeTtsSynthesizer;
     @Resource
     private AliyunNlsTtsSynthesizer aliyunNlsTtsSynthesizer;
+    @Resource
+    private AiTtsAliyunNlsCredentialService aliyunNlsCredentialService;
 
     @Override
     public AudioPayload generateSpeech(String text, String provider, String voice) {
@@ -44,7 +46,8 @@ public class AiTtsServiceImpl implements AiTtsService {
                 case "aliyun_nls" -> {
                     validateAliyunNlsVoice(voice);
                     contentType = resolveAliyunNlsMediaType(tts);
-                    yield aliyunNlsTtsSynthesizer.synthesize(text, tts, voice);
+                    String accessToken = aliyunNlsCredentialService.resolveAccessToken(tts);
+                    yield aliyunNlsTtsSynthesizer.synthesize(text, tts, voice, accessToken);
                 }
                 default -> throw exception(TTS_TEST_TARGET_NOT_CONFIGURED);
             };

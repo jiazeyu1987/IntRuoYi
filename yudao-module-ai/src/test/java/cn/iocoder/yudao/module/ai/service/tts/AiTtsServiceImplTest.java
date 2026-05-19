@@ -12,6 +12,7 @@ import static cn.iocoder.yudao.module.ai.enums.ErrorCodeConstants.TTS_TEST_TARGE
 import static cn.iocoder.yudao.module.ai.enums.ErrorCodeConstants.TTS_TEST_VOICE_UNSUPPORTED;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class AiTtsServiceImplTest extends BaseMockitoUnitTest {
@@ -24,6 +25,8 @@ class AiTtsServiceImplTest extends BaseMockitoUnitTest {
     private DashscopeTtsSynthesizer dashscopeTtsSynthesizer;
     @Mock
     private AliyunNlsTtsSynthesizer aliyunNlsTtsSynthesizer;
+    @Mock
+    private AiTtsAliyunNlsCredentialService aliyunNlsCredentialService;
 
     @InjectMocks
     private AiTtsServiceImpl aiTtsService;
@@ -96,12 +99,14 @@ class AiTtsServiceImplTest extends BaseMockitoUnitTest {
         tts.setEnable(true);
         tts.setProvider("windows");
         when(yudaoAiProperties.getTts()).thenReturn(tts);
-        when(aliyunNlsTtsSynthesizer.synthesize(text, tts, "xiaoyun")).thenReturn(expectedAudio);
+        when(aliyunNlsCredentialService.resolveAccessToken(tts)).thenReturn("saved-token");
+        when(aliyunNlsTtsSynthesizer.synthesize(text, tts, "xiaoyun", "saved-token")).thenReturn(expectedAudio);
 
         AiTtsService.AudioPayload payload = aiTtsService.generateSpeech(text, "aliyun_nls", "xiaoyun");
 
         assertArrayEquals(expectedAudio, payload.audioBytes());
         assertEquals("audio/wav", payload.contentType().toString());
+        verify(aliyunNlsTtsSynthesizer).synthesize(text, tts, "xiaoyun", "saved-token");
     }
 
     @Test
@@ -112,12 +117,14 @@ class AiTtsServiceImplTest extends BaseMockitoUnitTest {
         tts.setEnable(true);
         tts.setProvider("windows");
         when(yudaoAiProperties.getTts()).thenReturn(tts);
-        when(aliyunNlsTtsSynthesizer.synthesize(text, tts, "ruoxi")).thenReturn(expectedAudio);
+        when(aliyunNlsCredentialService.resolveAccessToken(tts)).thenReturn("saved-token");
+        when(aliyunNlsTtsSynthesizer.synthesize(text, tts, "ruoxi", "saved-token")).thenReturn(expectedAudio);
 
         AiTtsService.AudioPayload payload = aiTtsService.generateSpeech(text, "nls", "ruoxi");
 
         assertArrayEquals(expectedAudio, payload.audioBytes());
         assertEquals("audio/wav", payload.contentType().toString());
+        verify(aliyunNlsTtsSynthesizer).synthesize(text, tts, "ruoxi", "saved-token");
     }
 
     @Test

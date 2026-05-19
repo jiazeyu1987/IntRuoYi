@@ -22,7 +22,7 @@
 
 ## Current Status
 
-Blocked by external credential. 后端保存、读取脱敏状态、合成使用保存 token、错误脱敏均已实现并通过内部验证；真实页面保存也已通过。当前用户提供的阿里云 NLS AccessToken 已被阿里云返回过期，无法完成“生成可播放音频”的最终外部验证。
+Blocked by external credential. 后端保存、读取脱敏状态、合成使用保存 token、错误脱敏均已实现并通过内部验证；真实页面保存也已通过。新提供的阿里云 NLS AccessToken 已保存成功，但阿里云返回 `Meta:ACCESS_DENIED:The token '****' is invalid!`，无法完成“生成可播放音频”的最终外部验证。
 
 ## Verification Result
 
@@ -30,7 +30,7 @@ Blocked by external credential. 后端保存、读取脱敏状态、合成使用
 - PASS: `mvn -pl yudao-server -am "-Dmaven.test.skip=true" package`.
 - PASS: Playwright 真实页面保存 Token 后显示 `已保存` 和脱敏值。
 - PASS: 过期 Token 错误不再向前端回显明文 AccessToken。
-- BLOCKED: Playwright 真实页面生成音频被阿里云拒绝，错误原因为当前 AccessToken 已过期。
+- BLOCKED: Playwright 真实页面生成音频被阿里云拒绝；上一枚 AccessToken 过期，新提供的 AccessToken 被判定 invalid。
 
 ## Blocker And Impact
 
