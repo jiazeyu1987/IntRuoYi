@@ -82,6 +82,11 @@ Latest live verification:
 - 最新一轮共享尾段/重复明细修复 live 后，MES 聚焦回归已更新为 `86` 通过、`0` 失败、`6` 跳过；`Route B` 真实重生继续返回 `importedCount=15`, `updatedCount=15`；重新抓图后，`2.png` 的 `生产后清场记录` 更靠近首屏，`4.png` 的重复压力表明细被压得更平，`生产后清场记录` 标题和尾段也比上一轮更完整地进入首屏
 - 最新一轮 JSON 层修复后，`JsonBuilder` 不再把 `calibrator` 已经压缩好的单行短明细重新抬回默认高度；真实 fixed-source `清洁` 页重复压力表明细在 JSON 中已从 `24px` 回落到与 `calibrator` 一致的 `20px`，`build_shouldNotReinflateLiveRepeatedChecklistDetailRowsOnFixedCleanProcessPage` 也已经转绿
 - 重新运行 MES 聚焦回归后已更新为 `88` 通过、`0` 失败、`6` 跳过；`yudao-server` package 继续通过；`48082` live 重生与四图重抓保持成功，最新 compare 仍维持真实纸宽基线
+- 最新一轮继续把信息汇总页的共享纸宽预算从 `960` 提到 `1120`，并补上了 `JsonBuilder` 的“窄列共享页补足预算”路径：
+  - 低列数共享页在原始列宽总和低于共享预算时，不再直接落回 `72px` 上限压扁
+  - 而是按当前列宽占比把宽度补足到共享预算
+  - fixed-source `装配及包装信息` 概览页 builder 测试已经转成 `dataRectWidth = 1120`
+  - 清缓存后重新抓图，live `1-assembly-packaging-live.png` 也已经从 `960x720` 拉到 `1120x720`
 
 ## Review Notes
 
@@ -93,6 +98,7 @@ Latest live verification:
   - `2.png` 更像是 `SUMMARY` 后还挂着结构化尾段，但当前 preferred viewport budget 仍把它当普通 6-detail 页在压
   - `4.png` 更像是重复稀疏勾选明细被误判成 `TABLE_HEADER`，导致共享高度预算和 JSON 压缩优先级都没有把它当真正明细处理
 - 最新一轮主线程修复后，`JsonBuilder` 已开始尊重 `calibrator` 的短明细压缩结果，不再在 JSON 层把单行重复明细重新撑高；这一步主要影响 `4.png` 的重复压力表细节和 `2.png` 的尾段推进空间
+- 这轮进一步确认 `1.png` 的主矛盾确实是概览页横向预算，而不是页型、缓存或 viewer 外壳；builder 小回归、固定源概览页回归和清缓存后的 live 抓图三者已经对齐到同一结论
 
 ## Open Questions
 

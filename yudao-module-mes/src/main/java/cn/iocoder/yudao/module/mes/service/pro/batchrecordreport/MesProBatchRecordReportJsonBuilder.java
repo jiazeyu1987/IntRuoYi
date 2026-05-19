@@ -238,6 +238,14 @@ public class MesProBatchRecordReportJsonBuilder {
         int tolerance = Math.max(12, columnCount * 2);
         boolean preserveBudgetSizedWidths = rawColumnWidths.size() >= columnCount
                 && Math.abs(rawTotalWidth - sharedBudget) <= tolerance;
+        boolean stretchNarrowPageWidths = rawColumnWidths.size() >= columnCount
+                && columnCount > 1
+                && columnCount <= MesProBatchRecordReportShapeRules.SHARED_PAGE_WIDTH_NARROW_COLUMN_COUNT
+                && rawTotalWidth > 0
+                && rawTotalWidth < sharedBudget;
+        if (stretchNarrowPageWidths) {
+            return stretchWidthsToBudget(rawColumnWidths, columnCount, sharedBudget);
+        }
         for (int columnIndex = 0; columnIndex < columnCount; columnIndex++) {
             int rawWidth = rawColumnWidths.getOrDefault(columnIndex, MesProBatchRecordReportShapeRules.MIN_COLUMN_WIDTH_PX);
             renderedColumnWidths.put(columnIndex, preserveBudgetSizedWidths
@@ -245,6 +253,40 @@ public class MesProBatchRecordReportJsonBuilder {
                     : MesProBatchRecordReportShapeRules.clampColumnWidth(rawWidth));
         }
         return renderedColumnWidths;
+    }
+
+    private Map<Integer, Integer> stretchWidthsToBudget(Map<Integer, Integer> rawColumnWidths, int columnCount, int targetBudget) {
+        Map<Integer, Integer> stretchedWidths = new HashMap<>();
+        int rawTotalWidth = sumWidths(rawColumnWidths);
+        if (columnCount <= 0 || rawTotalWidth <= 0) {
+            return stretchedWidths;
+        }
+        int assignedWidth = 0;
+        for (int columnIndex = 0; columnIndex < columnCount; columnIndex++) {
+            int rawWidth = rawColumnWidths.getOrDefault(columnIndex, MesProBatchRecordReportShapeRules.MIN_COLUMN_WIDTH_PX);
+            int stretched = Math.max(MesProBatchRecordReportShapeRules.MIN_COLUMN_WIDTH_PX,
+                    Math.round(rawWidth * (targetBudget / (float) rawTotalWidth)));
+            stretchedWidths.put(columnIndex, stretched);
+            assignedWidth += stretched;
+        }
+        int remainder = targetBudget - assignedWidth;
+        int cursor = 0;
+        while (remainder != 0 && columnCount > 0) {
+            int columnIndex = cursor % columnCount;
+            int currentWidth = stretchedWidths.getOrDefault(columnIndex, MesProBatchRecordReportShapeRules.MIN_COLUMN_WIDTH_PX);
+            if (remainder > 0) {
+                stretchedWidths.put(columnIndex, currentWidth + 1);
+                remainder--;
+            } else if (currentWidth > MesProBatchRecordReportShapeRules.MIN_COLUMN_WIDTH_PX) {
+                stretchedWidths.put(columnIndex, currentWidth - 1);
+                remainder++;
+            }
+            cursor++;
+            if (cursor > columnCount * 4 && remainder < 0) {
+                break;
+            }
+        }
+        return stretchedWidths;
     }
 
     private int resolveRenderedTableWidth(Map<Integer, Integer> renderedColumnWidths, int columnCount) {
