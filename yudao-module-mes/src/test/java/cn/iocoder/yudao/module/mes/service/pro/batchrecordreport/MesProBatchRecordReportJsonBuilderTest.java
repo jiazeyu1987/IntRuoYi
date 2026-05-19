@@ -767,7 +767,7 @@ class MesProBatchRecordReportJsonBuilderTest {
         MesProBatchRecordRouteBRecognizer recognizer = new MesProBatchRecordRouteBRecognizer();
         MesProBatchRecordParsedTable parsedTable = recognizer.recognize(FIXED_SAMPLE, bytes, FIXED_SAMPLE.getFileName().toString())
                 .stream()
-                .filter(item -> "装配及包装信息".equals(item.getTableTitle()))
+                .filter(item -> "产品信息".equals(item.getTableTitle()))
                 .findFirst()
                 .orElseThrow();
         MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);

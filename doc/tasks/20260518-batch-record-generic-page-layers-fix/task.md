@@ -91,6 +91,11 @@ Latest live verification:
   - `MesProBatchRecordReportShapeRules` 的 medium band 预算从 `1040` 提到 `1044`
   - 这样 `清洁工序生产记录` 这类 10 列共享工序页在 live `json_str` 中也能对齐到 `dataRectWidth = 1044`
   - 配合抓图脚本改成以 `showMeta.dataRectWidth` 为主裁切，最新 live `4-clean-process-live.png` 已经从 `1040x723` 变成 `1044x723`
+- 当前方向已切换为 `源 doc 优先`：
+  - `Route B` 固定源第 1 个 Word 顶层表现在完整保留 `产品信息 / 配件进货批号信息 / 装配及包装信息 / 过程放行信息`
+  - `EBR_B_T01` 不再只暴露代表尾段 `装配及包装信息`，而是恢复为源表首段标题 `产品信息`
+  - live `recognize-fixed?routeKey=B` 继续保持 `importedCount=15`, `updatedCount=15`
+  - `JsonBuilder` 的固定源概览页宽度回归已同步改到 `产品信息` 锚点，并继续保持 `dataRectWidth = 1120`
 
 ## Review Notes
 
@@ -104,6 +109,7 @@ Latest live verification:
 - 最新一轮主线程修复后，`JsonBuilder` 已开始尊重 `calibrator` 的短明细压缩结果，不再在 JSON 层把单行重复明细重新撑高；这一步主要影响 `4.png` 的重复压力表细节和 `2.png` 的尾段推进空间
 - 这轮进一步确认 `1.png` 的主矛盾确实是概览页横向预算，而不是页型、缓存或 viewer 外壳；builder 小回归、固定源概览页回归和清缓存后的 live 抓图三者已经对齐到同一结论
 - 最新一轮确认 `4.png` 的宽度差距已经不再来自 viewer 裁切，而是可以直接通过共享中密度预算收敛；`2.png` 仍然是 rough fixed layout，当前宽度并不受 medium band 常量控制
+- 源 doc 优先后，`T1` 的主差异从“只保留尾段代表页”收口为“首张 live 报表完整承载源 doc 第一个 Word 表”；这会让原先截图优先的 `1.png` 对比口径发生变化，属于用户选择 `源 doc 优先` 后的预期结果
 
 ## Open Questions
 
@@ -111,3 +117,4 @@ Latest live verification:
 - 如果后续还要继续压 `2/4` 的下半页，可考虑在不改模板数的前提下继续细化共享首屏高度预算，而不是恢复按工序名特判
 - `1.png` 的主要矛盾已从“纸面太窄”收敛到“纸面占比仍可再贴近目标图”；如果后续继续追它，优先看页边距、首屏截图口径和整体缩放，而不是再回到 `432px` 级别的结构性宽度问题
 - `4.png` 的剩余问题已经从“明显窄表”收敛成“还需继续把重复明细区和最底部清场区往首屏里推”，后续应继续细化共享高度预算和重复明细区的行高/列宽协同
+- 源 doc 优先模式下，下一步最值得继续处理 `T4 / T13` 的跨页连续结构：它们当前已经生成成长页，但还需要更贴近源 doc 原分页的重复结构层次
