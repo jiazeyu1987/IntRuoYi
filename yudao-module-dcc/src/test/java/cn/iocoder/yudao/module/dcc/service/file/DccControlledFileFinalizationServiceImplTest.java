@@ -38,6 +38,8 @@ import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
+import cn.iocoder.yudao.module.system.api.notify.NotifyMessageSendApi;
+import cn.iocoder.yudao.module.system.api.notify.dto.NotifySendSingleToUserReqDTO;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
@@ -110,6 +112,8 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
     private DccPdfStampService pdfStampService;
     @Mock
     private AdminUserApi adminUserApi;
+    @Mock
+    private NotifyMessageSendApi notifyMessageSendApi;
     @Mock
     private PermissionApi permissionApi;
     @Mock
@@ -201,6 +205,8 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
         when(adminUserApi.getUserListByDeptIds(List.of(300L))).thenReturn(List.of(
                 new AdminUserRespDTO().setId(501L),
                 new AdminUserRespDTO().setId(502L)));
+        when(notifyMessageSendApi.sendSingleMessageToAdmin(any(NotifySendSingleToUserReqDTO.class)))
+                .thenReturn(8001L, 8002L);
         stubStampedArtifact(100L, 600L);
 
         finalizationService.handleProcessInstanceStatusChanged(approveEvent(900L));
@@ -211,6 +217,14 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
         verify(trainingMapper, never()).insert(any(DccControlledFileTrainingDO.class));
         verify(trainingAssignmentMapper, never()).insert(any(DccControlledFileTrainingAssignmentDO.class));
         verify(messageJobMapper, org.mockito.Mockito.times(2)).insert(any(DccControlledFileMessageJobDO.class));
+        verify(messageJobMapper, org.mockito.Mockito.times(2)).updateById(any(DccControlledFileMessageJobDO.class));
+        ArgumentCaptor<NotifySendSingleToUserReqDTO> notifyCaptor =
+                ArgumentCaptor.forClass(NotifySendSingleToUserReqDTO.class);
+        verify(notifyMessageSendApi, org.mockito.Mockito.times(2)).sendSingleMessageToAdmin(notifyCaptor.capture());
+        assertEquals(List.of(501L, 502L),
+                notifyCaptor.getAllValues().stream().map(NotifySendSingleToUserReqDTO::getUserId).toList());
+        assertTrue(notifyCaptor.getAllValues().stream()
+                .allMatch(req -> DccControlledFileFinalizationServiceImpl.MESSAGE_TEMPLATE_DISTRIBUTION.equals(req.getTemplateCode())));
 
         ArgumentCaptor<DccControlledFileDO> fileCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
         verify(controlledFileMapper).updateById(fileCaptor.capture());
@@ -319,6 +333,8 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
         when(adminUserApi.getUserListByDeptIds(List.of(400L))).thenReturn(List.of(
                 new AdminUserRespDTO().setId(502L),
                 new AdminUserRespDTO().setId(503L)));
+        when(notifyMessageSendApi.sendSingleMessageToAdmin(any(NotifySendSingleToUserReqDTO.class)))
+                .thenReturn(8101L, 8102L, 8103L, 8104L);
         stubStampedArtifact(105L, 605L);
 
         finalizationService.handleProcessInstanceStatusChanged(approveEvent(905L));
@@ -339,6 +355,14 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
         assertTrue(progressCaptor.getAllValues().stream()
                 .allMatch(progress -> Integer.valueOf(600).equals(progress.getRequiredViewSeconds())));
         verify(messageJobMapper, org.mockito.Mockito.times(4)).insert(any(DccControlledFileMessageJobDO.class));
+        verify(messageJobMapper, org.mockito.Mockito.times(4)).updateById(any(DccControlledFileMessageJobDO.class));
+        ArgumentCaptor<NotifySendSingleToUserReqDTO> trainingNotifyCaptor =
+                ArgumentCaptor.forClass(NotifySendSingleToUserReqDTO.class);
+        verify(notifyMessageSendApi, org.mockito.Mockito.times(4)).sendSingleMessageToAdmin(trainingNotifyCaptor.capture());
+        assertEquals(List.of(501L, 502L, 502L, 503L),
+                trainingNotifyCaptor.getAllValues().stream().map(NotifySendSingleToUserReqDTO::getUserId).toList());
+        assertTrue(trainingNotifyCaptor.getAllValues().stream()
+                .allMatch(req -> DccControlledFileFinalizationServiceImpl.MESSAGE_TEMPLATE_TRAINING.equals(req.getTemplateCode())));
         verify(controlledFileMasterMapper, never()).updateById(any(DccControlledFileMasterDO.class));
 
         ArgumentCaptor<DccControlledFileDO> fileCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
@@ -388,6 +412,8 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
         when(adminUserApi.getUserListByDeptIds(List.of(300L))).thenReturn(List.of(
                 new AdminUserRespDTO().setId(601L),
                 new AdminUserRespDTO().setId(602L)));
+        when(notifyMessageSendApi.sendSingleMessageToAdmin(any(NotifySendSingleToUserReqDTO.class)))
+                .thenReturn(8201L, 8202L);
 
         finalizationService.releaseManualDistribution(99L, 907L);
 
@@ -395,6 +421,9 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
         verify(distributionRecipientMapper, org.mockito.Mockito.times(2))
                 .insert(any(DccControlledFileDistributionRecipientDO.class));
         verify(messageJobMapper, org.mockito.Mockito.times(2)).insert(any(DccControlledFileMessageJobDO.class));
+        verify(messageJobMapper, org.mockito.Mockito.times(2)).updateById(any(DccControlledFileMessageJobDO.class));
+        verify(notifyMessageSendApi, org.mockito.Mockito.times(2))
+                .sendSingleMessageToAdmin(any(NotifySendSingleToUserReqDTO.class));
 
         ArgumentCaptor<DccControlledFileDO> fileCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
         verify(controlledFileMapper, org.mockito.Mockito.times(2)).updateById(fileCaptor.capture());
@@ -439,6 +468,7 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
                 distributionCaptor.getValue().getDistributionMedium());
         verify(distributionRecipientMapper, never()).insert(any(DccControlledFileDistributionRecipientDO.class));
         verify(messageJobMapper, never()).insert(any(DccControlledFileMessageJobDO.class));
+        verify(notifyMessageSendApi, never()).sendSingleMessageToAdmin(any(NotifySendSingleToUserReqDTO.class));
     }
 
     private void stubStampedArtifact(Long sourceFileId, Long stampedFileId) throws Exception {

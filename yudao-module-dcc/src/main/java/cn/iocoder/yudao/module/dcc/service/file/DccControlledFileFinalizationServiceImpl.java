@@ -36,15 +36,22 @@ import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
+import cn.iocoder.yudao.module.system.api.notify.NotifyMessageSendApi;
+import cn.iocoder.yudao.module.system.api.notify.dto.NotifySendSingleToUserReqDTO;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
@@ -104,6 +111,8 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
     private DccPdfStampService pdfStampService;
     @Resource
     private AdminUserApi adminUserApi;
+    @Resource
+    private NotifyMessageSendApi notifyMessageSendApi;
     @Resource
     private DccControlledFileQueryService queryService;
     @Resource
@@ -353,7 +362,8 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
             for (Long recipientUserId : distributionPlan.recipientUserIds()) {
                 DccControlledFileMessageJobDO messageJob = createMessageJob(
                         MESSAGE_BUSINESS_TYPE_DISTRIBUTION, distribution.getId(),
-                        MESSAGE_TEMPLATE_DISTRIBUTION, recipientUserId);
+                        MESSAGE_TEMPLATE_DISTRIBUTION, recipientUserId,
+                        buildDistributionNotifyParams(file));
                 distributionRecipientMapper.insert(DccControlledFileDistributionRecipientDO.builder()
                         .distributionId(distribution.getId())
                         .userId(recipientUserId)
@@ -389,7 +399,8 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
                 uniqueRecipientUserIds.add(assigneeUserId);
                 DccControlledFileMessageJobDO messageJob = createMessageJob(
                         MESSAGE_BUSINESS_TYPE_TRAINING, training.getId(),
-                        MESSAGE_TEMPLATE_TRAINING, assigneeUserId);
+                        MESSAGE_TEMPLATE_TRAINING, assigneeUserId,
+                        buildTrainingNotifyParams(file));
                 trainingAssignmentMapper.insert(DccControlledFileTrainingAssignmentDO.builder()
                         .trainingId(training.getId())
                         .userId(assigneeUserId)
@@ -433,7 +444,8 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
     }
 
     private DccControlledFileMessageJobDO createMessageJob(String businessType, Long businessId,
-                                                           String templateCode, Long recipientUserId) {
+                                                           String templateCode, Long recipientUserId,
+                                                           Map<String, Object> templateParams) {
         DccControlledFileMessageJobDO messageJob = DccControlledFileMessageJobDO.builder()
                 .businessType(businessType)
                 .businessId(businessId)
@@ -442,7 +454,65 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
                 .status(DccControlledFileMessageJobStatusEnum.PENDING.getCode())
                 .build();
         messageJobMapper.insert(messageJob);
+        dispatchMessageJob(messageJob, templateParams);
         return messageJob;
+    }
+
+    private void dispatchMessageJob(DccControlledFileMessageJobDO messageJob, Map<String, Object> templateParams) {
+        Runnable action = () -> sendMessageJob(messageJob, templateParams);
+        if (TransactionSynchronizationManager.isSynchronizationActive()
+                && TransactionSynchronizationManager.isActualTransactionActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
+            return;
+        }
+        action.run();
+    }
+
+    private void sendMessageJob(DccControlledFileMessageJobDO messageJob, Map<String, Object> templateParams) {
+        try {
+            NotifySendSingleToUserReqDTO reqDTO = new NotifySendSingleToUserReqDTO();
+            reqDTO.setUserId(messageJob.getRecipientUserId());
+            reqDTO.setTemplateCode(messageJob.getTemplateCode());
+            reqDTO.setTemplateParams(templateParams);
+            notifyMessageSendApi.sendSingleMessageToAdmin(reqDTO);
+            messageJobMapper.updateById(DccControlledFileMessageJobDO.builder()
+                    .id(messageJob.getId())
+                    .status(DccControlledFileMessageJobStatusEnum.SENT.getCode())
+                    .errorMessage(null)
+                    .sentAt(LocalDateTime.now())
+                    .build());
+        } catch (RuntimeException ex) {
+            messageJobMapper.updateById(DccControlledFileMessageJobDO.builder()
+                    .id(messageJob.getId())
+                    .status(DccControlledFileMessageJobStatusEnum.FAILED.getCode())
+                    .errorMessage(resolveFailureReason(ex))
+                    .sentAt(null)
+                    .build());
+            throw ex;
+        }
+    }
+
+    private Map<String, Object> buildDistributionNotifyParams(DccControlledFileDO file) {
+        return buildBaseNotifyParams(file);
+    }
+
+    private Map<String, Object> buildTrainingNotifyParams(DccControlledFileDO file) {
+        return buildBaseNotifyParams(file);
+    }
+
+    private Map<String, Object> buildBaseNotifyParams(DccControlledFileDO file) {
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("title", StrUtil.blankToDefault(file.getTitle(), file.getFileName()));
+        params.put("version", StrUtil.blankToDefault(file.getVersionNo(), "-"));
+        if (file.getEffectiveDate() != null) {
+            params.put("effectiveDate", file.getEffectiveDate().toString());
+        }
+        return params;
     }
 
     private void supersedePreviousActiveRevision(DccControlledFileMasterDO master, Long newActiveFileId) {
