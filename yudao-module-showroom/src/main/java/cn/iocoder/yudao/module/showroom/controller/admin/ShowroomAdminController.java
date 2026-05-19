@@ -174,6 +174,14 @@ public class ShowroomAdminController {
         return success(runtime.saveNarrationDraft(reqVO));
     }
 
+    @GetMapping("/narration/get")
+    public CommonResult<ShowroomNarrationVersion> getNarration(@RequestParam("targetType") String targetType,
+                                                               @RequestParam("targetId") Long targetId,
+                                                               @RequestParam("audienceType") String audienceType,
+                                                               @RequestParam("language") String language) {
+        return success(runtime.getNarration(targetType, targetId, audienceType, language));
+    }
+
     @PostMapping("/narration/generate-audio")
     public CommonResult<ShowroomNarrationVersion> generateNarrationAudio(@RequestBody NarrationAudioGenerateReqVO reqVO) {
         return success(runtime.generateNarrationAudio(reqVO));

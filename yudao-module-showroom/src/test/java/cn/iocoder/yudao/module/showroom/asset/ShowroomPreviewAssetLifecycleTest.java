@@ -1,6 +1,10 @@
 package cn.iocoder.yudao.module.showroom.asset;
 
+import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.module.showroom.dal.mysql.asset.ShowroomPreviewAssetVersionMapper;
+import jakarta.annotation.Resource;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.Import;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -8,12 +12,20 @@ import java.time.ZoneOffset;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class ShowroomPreviewAssetLifecycleTest {
+@Import(ShowroomPersistentPreviewAssetService.class)
+class ShowroomPreviewAssetLifecycleTest extends BaseDbUnitTest {
 
     private static final Clock FIXED_CLOCK = Clock.fixed(Instant.parse("2026-05-19T00:00:00Z"), ZoneOffset.UTC);
+
+    @Resource
+    private ShowroomPersistentPreviewAssetService persistentPreviewAssetService;
+
+    @Resource
+    private ShowroomPreviewAssetVersionMapper previewAssetVersionMapper;
 
     @Test
     void staticPreviewAssetBindingShouldNotInvokeRuntimeGeneration() {
@@ -69,5 +81,28 @@ class ShowroomPreviewAssetLifecycleTest {
                         new ShowroomPreviewAssetFiles(3101L, null, 3103L))));
 
         assertEquals("SHOWROOM_PREVIEW_STATIC_ASSET_MISSING", exception.code());
+    }
+
+    @Test
+    void publishedPreviewAssetShouldSurviveFreshServiceInstanceAndExposeLiveImageFileId() {
+        ShowroomPreviewAssetKey key = new ShowroomPreviewAssetKey(ShowroomPreviewAssetTargetType.PRODUCT, 188L);
+        ShowroomPreviewAssetVersion draft = persistentPreviewAssetService.bindStaticPreviewAssets(
+                new ShowroomPreviewAssetDraftCommand(key.targetType(), key.targetId(), 991L,
+                        new ShowroomPreviewAssetFiles(6101L, 6102L, 6103L)));
+        ShowroomPreviewAssetVersion published = persistentPreviewAssetService.publish(
+                persistentPreviewAssetService.gaoxinApprove(
+                        persistentPreviewAssetService.supervisorApprove(
+                                persistentPreviewAssetService.submit(draft.id()).id(), 800L).id(), 900L).id());
+
+        ShowroomPersistentPreviewAssetService restartedService = new ShowroomPersistentPreviewAssetService(
+                previewAssetVersionMapper);
+        ShowroomPreviewAssetVersion live = restartedService.live(key).orElseThrow();
+
+        assertEquals(published.id(), live.id());
+        assertEquals(6101L, restartedService.liveImageFileId(key).orElseThrow());
+        assertEquals(6101L, live.files().desktopFileId());
+        assertNull(live.files().mobileFileId());
+        assertNull(live.files().padFileId());
+        assertTrue(live.live());
     }
 }

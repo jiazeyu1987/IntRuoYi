@@ -20,6 +20,8 @@ public interface ShowroomNarrationOperations {
 
     Optional<ShowroomNarrationVersion> live(ShowroomNarrationKey key);
 
+    Optional<ShowroomNarrationVersion> latest(ShowroomNarrationKey key);
+
     ShowroomNarrationVersion version(Long narrationVersionId);
 
 }
