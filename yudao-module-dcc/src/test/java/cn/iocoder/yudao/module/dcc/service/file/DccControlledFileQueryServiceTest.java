@@ -347,6 +347,162 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void getControlledFilePage_latestVersionOnly_returnsLatestRowPerMasterForBrowserView() {
+        DccControlledFilePageReqVO reqVO = new DccControlledFilePageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(10);
+        reqVO.setDirectoryId(20L);
+        reqVO.setLatestVersionOnly(Boolean.TRUE);
+        when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(true);
+        when(controlledFileMapper.selectWorkflowList(reqVO)).thenReturn(List.of(
+                DccControlledFileDO.builder()
+                        .id(930L)
+                        .masterId(700L)
+                        .categoryId(10L)
+                        .directoryId(20L)
+                        .requesterId(11L)
+                        .publishedFileId(503L)
+                        .title("SOP-001")
+                        .fileNumber("FI-001")
+                        .versionNo("2.0")
+                        .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                        .effectiveDate(LocalDate.of(2026, 5, 14))
+                        .build(),
+                DccControlledFileDO.builder()
+                        .id(929L)
+                        .masterId(700L)
+                        .categoryId(10L)
+                        .directoryId(20L)
+                        .requesterId(11L)
+                        .publishedFileId(502L)
+                        .title("SOP-001")
+                        .fileNumber("FI-001")
+                        .versionNo("1.0")
+                        .status(DccControlledFileStatusEnum.SUPERSEDED.getStatus())
+                        .effectiveDate(LocalDate.of(2025, 5, 14))
+                        .build(),
+                DccControlledFileDO.builder()
+                        .id(931L)
+                        .masterId(701L)
+                        .categoryId(10L)
+                        .directoryId(20L)
+                        .requesterId(12L)
+                        .publishedFileId(504L)
+                        .title("SOP-002")
+                        .fileNumber("FI-002")
+                        .versionNo("1.0")
+                        .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                        .effectiveDate(LocalDate.of(2026, 5, 15))
+                        .build()));
+        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.VIEW))
+                .thenReturn(true);
+        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.DOWNLOAD))
+                .thenReturn(true);
+        when(controlledFileMapper.selectListByMasterId(700L)).thenReturn(List.of(
+                DccControlledFileDO.builder()
+                        .id(930L)
+                        .masterId(700L)
+                        .categoryId(10L)
+                        .publishedFileId(503L)
+                        .title("SOP-001")
+                        .fileNumber("FI-001")
+                        .versionNo("2.0")
+                        .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                        .effectiveDate(LocalDate.of(2026, 5, 14))
+                        .build(),
+                DccControlledFileDO.builder()
+                        .id(929L)
+                        .masterId(700L)
+                        .categoryId(10L)
+                        .publishedFileId(502L)
+                        .title("SOP-001")
+                        .fileNumber("FI-001")
+                        .versionNo("1.0")
+                        .status(DccControlledFileStatusEnum.SUPERSEDED.getStatus())
+                        .effectiveDate(LocalDate.of(2025, 5, 14))
+                        .build()));
+        when(controlledFileMapper.selectListByMasterId(701L)).thenReturn(List.of(
+                DccControlledFileDO.builder()
+                        .id(931L)
+                        .masterId(701L)
+                        .categoryId(10L)
+                        .publishedFileId(504L)
+                        .title("SOP-002")
+                        .fileNumber("FI-002")
+                        .versionNo("1.0")
+                        .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                        .effectiveDate(LocalDate.of(2026, 5, 15))
+                        .build()));
+
+        PageResult<DccControlledFileRespVO> result = queryService.getControlledFilePage(99L, reqVO);
+
+        assertEquals(2L, result.getTotal());
+        assertEquals(List.of(930L, 931L), result.getList().stream().map(DccControlledFileRespVO::getId).toList());
+        assertEquals(2, result.getList().get(0).getVersionHistory().size());
+        assertEquals("2.0", result.getList().get(0).getVersionNo());
+    }
+
+    @Test
+    void getControlledFilePage_withoutLatestVersionOnly_keepsRequesterRecordRows() {
+        DccControlledFilePageReqVO reqVO = new DccControlledFilePageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(10);
+        reqVO.setRequesterId(99L);
+        when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(false);
+        when(controlledFileMapper.selectWorkflowList(reqVO)).thenReturn(List.of(
+                DccControlledFileDO.builder()
+                        .id(940L)
+                        .masterId(710L)
+                        .categoryId(10L)
+                        .directoryId(20L)
+                        .requesterId(99L)
+                        .title("SOP-003")
+                        .fileNumber("FI-003")
+                        .versionNo("2.0")
+                        .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                        .effectiveDate(LocalDate.of(2026, 5, 16))
+                        .build(),
+                DccControlledFileDO.builder()
+                        .id(939L)
+                        .masterId(710L)
+                        .categoryId(10L)
+                        .directoryId(20L)
+                        .requesterId(99L)
+                        .title("SOP-003")
+                        .fileNumber("FI-003")
+                        .versionNo("1.0")
+                        .status(DccControlledFileStatusEnum.SUPERSEDED.getStatus())
+                        .effectiveDate(LocalDate.of(2025, 5, 16))
+                        .build()));
+        when(controlledFileMapper.selectListByMasterId(710L)).thenReturn(List.of(
+                DccControlledFileDO.builder()
+                        .id(940L)
+                        .masterId(710L)
+                        .categoryId(10L)
+                        .title("SOP-003")
+                        .fileNumber("FI-003")
+                        .versionNo("2.0")
+                        .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                        .effectiveDate(LocalDate.of(2026, 5, 16))
+                        .build(),
+                DccControlledFileDO.builder()
+                        .id(939L)
+                        .masterId(710L)
+                        .categoryId(10L)
+                        .title("SOP-003")
+                        .fileNumber("FI-003")
+                        .versionNo("1.0")
+                        .status(DccControlledFileStatusEnum.SUPERSEDED.getStatus())
+                        .effectiveDate(LocalDate.of(2025, 5, 16))
+                        .build()));
+
+        PageResult<DccControlledFileRespVO> result = queryService.getControlledFilePage(99L, reqVO);
+
+        assertEquals(2L, result.getTotal());
+        assertEquals(List.of(940L, 939L), result.getList().stream().map(DccControlledFileRespVO::getId).toList());
+    }
+
+    @Test
     void getControlledFile_includesVersionHistoryRouteSnapshotsAndDownstreamSummaries() {
         LocalDateTime signedAt = LocalDateTime.of(2026, 5, 14, 9, 0);
         when(controlledFileMapper.selectById(902L)).thenReturn(DccControlledFileDO.builder()

@@ -17,4 +17,7 @@ public class DccControlledFileVersionHistoryRespVO {
     private LocalDateTime publishedTime;
     private LocalDateTime obsoletedTime;
     private Long supersededByFileId;
+    private String remark;
+    private Boolean canPreview;
+    private Boolean canDownload;
 }
