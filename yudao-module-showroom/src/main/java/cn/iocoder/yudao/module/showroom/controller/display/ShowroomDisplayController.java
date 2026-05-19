@@ -21,10 +21,6 @@ public class ShowroomDisplayController {
 
     private final ShowroomApiRuntime runtime;
 
-    public ShowroomDisplayController() {
-        this(ShowroomApiRuntime.shared());
-    }
-
     @Autowired
     public ShowroomDisplayController(ShowroomApiRuntime runtime) {
         this.runtime = runtime;
