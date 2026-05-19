@@ -33,6 +33,9 @@ import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileTrainingStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccDistributionMediumEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum;
+import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
+import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
+import cn.iocoder.yudao.module.infra.service.file.FileService;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import jakarta.annotation.Resource;
@@ -93,6 +96,12 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
     private DccFileCategoryDistributionRuleMapper distributionRuleMapper;
     @Resource
     private DccFileCategoryTrainingRuleMapper trainingRuleMapper;
+    @Resource
+    private FileMapper fileMapper;
+    @Resource
+    private FileService fileService;
+    @Resource
+    private DccPdfStampService pdfStampService;
     @Resource
     private AdminUserApi adminUserApi;
     @Resource
@@ -164,10 +173,10 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
         if (master == null) {
             throw new IllegalStateException("Controlled file master is missing for manual release");
         }
+        List<ResolvedDistributionPlan> distributionPlans = resolveDistributionPlans(category, false);
+        PublishedArtifact publishedArtifact = resolveStampedPublishedArtifact(file);
         transactionTemplate.executeWithoutResult(status ->
-                activateRevision(file, master, category, file.getPublishedFileId() != null
-                        ? file.getPublishedFileId()
-                        : resolvePublishedFileId(file)));
+                activateRevision(file, master, category, publishedArtifact, distributionPlans));
     }
 
     @Override
@@ -195,12 +204,12 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
         if (file == null) {
             throw exception(CONTROLLED_FILE_NOT_EXISTS);
         }
-        Long publishedFileId = resolvePublishedFileId(file);
         DccControlledFileMasterDO master = controlledFileMasterMapper.selectById(file.getMasterId());
         if (master == null) {
             throw new IllegalStateException("Controlled file master is missing for finalization");
         }
         if (file.getPublishedFileId() != null
+                && file.getStampedFileId() != null
                 && (DccControlledFileStatusEnum.TRAINING_IN_PROGRESS.getStatus().equals(file.getStatus())
                 || DccControlledFileStatusEnum.PENDING_MANUAL_DISTRIBUTION.getStatus().equals(file.getStatus())
                 || (DccControlledFileStatusEnum.ACTIVE.getStatus().equals(file.getStatus())
@@ -211,27 +220,56 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
         if (category == null) {
             throw exception(FILE_CATEGORY_NOT_EXISTS);
         }
+        List<ResolvedDistributionPlan> distributionPlans = resolveDistributionPlans(category, Boolean.TRUE.equals(category.getTrainingRequired()));
+        PublishedArtifact publishedArtifact = resolveStampedPublishedArtifact(file);
         if (Boolean.TRUE.equals(category.getTrainingRequired())) {
-            prepareTrainingGatedRevision(file, category, publishedFileId);
+            prepareTrainingGatedRevision(file, category, publishedArtifact, distributionPlans);
             return;
         }
-        activateRevision(file, master, category, publishedFileId);
+        activateRevision(file, master, category, publishedArtifact, distributionPlans);
     }
 
-    private Long resolvePublishedFileId(DccControlledFileDO file) {
-        Long publishedFileId = file.getSourceFileId() != null ? file.getSourceFileId() : file.getOriginalFileId();
-        if (publishedFileId == null) {
+    private PublishedArtifact resolveStampedPublishedArtifact(DccControlledFileDO file) {
+        if (file.getPublishedFileId() != null && file.getStampedFileId() != null) {
+            return new PublishedArtifact(file.getPublishedFileId(), file.getStampedFileId());
+        }
+        Long sourceFileId = resolveSourceFileId(file);
+        FileDO sourceFile = fileMapper.selectById(sourceFileId);
+        if (sourceFile == null) {
+            throw exception(CONTROLLED_FILE_NOT_EXISTS);
+        }
+        try {
+            byte[] sourceBytes = fileService.getFileContent(sourceFile.getConfigId(), sourceFile.getPath());
+            byte[] stampedBytes = pdfStampService.stamp(sourceBytes);
+            String stampedUrl = fileService.createFile(stampedBytes, sourceFile.getName(), STAMPED_DIRECTORY, sourceFile.getType());
+            FileDO stampedFile = fileMapper.selectFirstOne(FileDO::getUrl, stampedUrl);
+            if (stampedFile == null) {
+                throw new IllegalStateException("Stamped controlled file is missing after creation");
+            }
+            LocalDateTime stampedAt = LocalDateTime.now();
+            return new PublishedArtifact(stampedFile.getId(), stampedFile.getId(), stampedAt);
+        } catch (Exception ex) {
+            throw new ServiceException(CONTROLLED_FILE_STAMP_GENERATION_FAILED.getCode(),
+                    StrUtil.blankToDefault(ex.getMessage(), "Controlled file stamp generation failed"));
+        }
+    }
+
+    private Long resolveSourceFileId(DccControlledFileDO file) {
+        Long sourceFileId = file.getSourceFileId() != null ? file.getSourceFileId() : file.getOriginalFileId();
+        if (sourceFileId == null) {
             throw new IllegalStateException("Controlled file source PDF is missing for finalization");
         }
-        return publishedFileId;
+        return sourceFileId;
     }
 
-    private void prepareTrainingGatedRevision(DccControlledFileDO file, DccFileCategoryDO category, Long publishedFileId) {
-        List<ResolvedDistributionPlan> distributionPlans = resolveDistributionPlans(category, true);
+    private void prepareTrainingGatedRevision(DccControlledFileDO file, DccFileCategoryDO category,
+                                              PublishedArtifact publishedArtifact, List<ResolvedDistributionPlan> distributionPlans) {
         createTrainingRecords(file, category, distributionPlans);
         controlledFileMapper.updateById(DccControlledFileDO.builder()
                 .id(file.getId())
-                .publishedFileId(publishedFileId)
+                .publishedFileId(publishedArtifact.publishedFileId())
+                .stampedFileId(publishedArtifact.stampedFileId())
+                .stampedTime(publishedArtifact.stampedTime())
                 .approvedTime(LocalDateTime.now())
                 .status(DccControlledFileStatusEnum.TRAINING_IN_PROGRESS.getStatus())
                 .finalizationError("")
@@ -239,14 +277,16 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
     }
 
     private void activateRevision(DccControlledFileDO file, DccControlledFileMasterDO master,
-                                  DccFileCategoryDO category, Long publishedFileId) {
-        List<ResolvedDistributionPlan> distributionPlans = resolveDistributionPlans(category, false);
+                                  DccFileCategoryDO category, PublishedArtifact publishedArtifact,
+                                  List<ResolvedDistributionPlan> distributionPlans) {
         createDistributionRecords(file, category, distributionPlans);
         supersedePreviousActiveRevision(master, file.getId());
 
         controlledFileMapper.updateById(DccControlledFileDO.builder()
                 .id(file.getId())
-                .publishedFileId(publishedFileId)
+                .publishedFileId(publishedArtifact.publishedFileId())
+                .stampedFileId(publishedArtifact.stampedFileId())
+                .stampedTime(publishedArtifact.stampedTime())
                 .approvedTime(LocalDateTime.now())
                 .publishedTime(LocalDateTime.now())
                 .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
@@ -371,6 +411,8 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
         }
     }
 
+    private static final String STAMPED_DIRECTORY = "dcc/stamped";
+
     private boolean allTrainingAcknowledged(Long controlledFileId) {
         List<DccControlledFileTrainingDO> trainings = trainingMapper.selectListByControlledFileId(controlledFileId);
         return !trainings.isEmpty() && trainings.stream()
@@ -425,6 +467,12 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
                 .status(DccControlledFileStatusEnum.FINALIZATION_FAILED.getStatus())
                 .finalizationError(reason)
                 .build());
+    }
+
+    private record PublishedArtifact(Long publishedFileId, Long stampedFileId, LocalDateTime stampedTime) {
+        PublishedArtifact(Long publishedFileId, Long stampedFileId) {
+            this(publishedFileId, stampedFileId, LocalDateTime.now());
+        }
     }
 
     private String resolveFailureReason(RuntimeException ex) {

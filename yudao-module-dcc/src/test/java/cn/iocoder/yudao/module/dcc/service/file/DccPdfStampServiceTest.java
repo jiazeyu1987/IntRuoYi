@@ -1,13 +1,17 @@
 package cn.iocoder.yudao.module.dcc.service.file;
 
+import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
+import org.apache.pdfbox.pdmodel.graphics.PDXObject;
+import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
+import java.util.Iterator;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -15,18 +19,21 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class DccPdfStampServiceTest {
 
     @Test
-    void stampPdf_appendsVisibleStampAndKeepsPdfReadable() throws Exception {
+    void stampPdf_appendsControlledStampImageAndKeepsPdfReadable() throws Exception {
         byte[] source = buildSimplePdf("original");
 
         DccPdfStampService stampService = new DccPdfStampService();
-        byte[] stamped = stampService.stamp(source, "CONTROLLED");
+        byte[] stamped = stampService.stamp(source);
 
         assertTrue(stamped.length > source.length);
         try (PDDocument document = PDDocument.load(stamped)) {
             assertEquals(1, document.getNumberOfPages());
             String text = new PDFTextStripper().getText(document);
             assertTrue(text.contains("original"));
-            assertTrue(text.contains("CONTROLLED"));
+            Iterator<COSName> xObjectNames = document.getPage(0).getResources().getXObjectNames().iterator();
+            assertTrue(xObjectNames.hasNext());
+            PDXObject xObject = document.getPage(0).getResources().getXObject(xObjectNames.next());
+            assertTrue(xObject instanceof PDImageXObject);
         }
     }
 

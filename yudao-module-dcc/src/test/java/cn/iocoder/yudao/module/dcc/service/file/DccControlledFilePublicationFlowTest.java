@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryTrainingRuleDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMasterDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTrainingDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryDistributionRuleMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryTrainingRuleMapper;
@@ -19,9 +20,11 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMessageJobMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingAssignmentMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingProgressMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileMasterStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
+import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
@@ -66,6 +69,8 @@ class DccControlledFilePublicationFlowTest extends BaseMockitoUnitTest {
     @Mock
     private DccControlledFileTrainingAssignmentMapper trainingAssignmentMapper;
     @Mock
+    private DccControlledFileTrainingProgressMapper trainingProgressMapper;
+    @Mock
     private DccControlledFileMessageJobMapper messageJobMapper;
     @Mock
     private DccFileCategoryMapper categoryMapper;
@@ -81,6 +86,8 @@ class DccControlledFilePublicationFlowTest extends BaseMockitoUnitTest {
     private FileMapper fileMapper;
     @Mock
     private FileService fileService;
+    @Mock
+    private DccPdfStampService pdfStampService;
     @Mock
     private AdminUserApi adminUserApi;
     @Mock
@@ -99,7 +106,7 @@ class DccControlledFilePublicationFlowTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void handleProcessInstanceStatusChanged_supersedesPreviousActiveRevision() {
+    void handleProcessInstanceStatusChanged_supersedesPreviousActiveRevision() throws Exception {
         DccControlledFileDO currentFile = DccControlledFileDO.builder()
                 .id(900L)
                 .masterId(700L)
@@ -138,6 +145,7 @@ class DccControlledFilePublicationFlowTest extends BaseMockitoUnitTest {
         when(controlledFileMasterMapper.selectById(700L)).thenReturn(master);
         when(categoryMapper.selectById(10L)).thenReturn(DccFileCategoryDO.builder()
                 .id(10L).active(Boolean.TRUE).distributionRequired(Boolean.FALSE).trainingRequired(Boolean.FALSE).build());
+        stubStampedArtifact(100L, 9100L);
 
         finalizationService.handleProcessInstanceStatusChanged(approveEvent(900L));
 
@@ -153,7 +161,7 @@ class DccControlledFilePublicationFlowTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void handleProcessInstanceStatusChanged_trainingRecipientResolutionFailureDoesNotPartiallyPublish() {
+    void handleProcessInstanceStatusChanged_trainingRecipientResolutionFailureDoesNotPartiallyPublish() throws Exception {
         DccControlledFileDO currentFile = DccControlledFileDO.builder()
                 .id(901L)
                 .masterId(701L)
@@ -173,10 +181,7 @@ class DccControlledFilePublicationFlowTest extends BaseMockitoUnitTest {
                 .id(701L).categoryId(11L).fileName("SOP-010").fileNumber("FI-010").currentActiveControlledFileId(801L).build());
         when(categoryMapper.selectById(11L)).thenReturn(DccFileCategoryDO.builder()
                 .id(11L).active(Boolean.TRUE).distributionRequired(Boolean.FALSE).trainingRequired(Boolean.TRUE).build());
-        when(trainingRuleMapper.selectList(
-                org.mockito.ArgumentMatchers.<SFunction<DccFileCategoryTrainingRuleDO, ?>>any(), eq(11L))).thenReturn(List.of(
-                DccFileCategoryTrainingRuleDO.builder().id(5L).categoryId(11L).departmentId(410L).active(Boolean.TRUE).build()));
-        when(adminUserApi.getUserListByDeptIds(List.of(410L))).thenReturn(List.of());
+        stubStampedArtifact(101L, 9101L);
 
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> finalizationService.handleProcessInstanceStatusChanged(approveEvent(901L)));
@@ -186,6 +191,29 @@ class DccControlledFilePublicationFlowTest extends BaseMockitoUnitTest {
         verify(controlledFileMapper).updateById(updateCaptor.capture());
         assertEquals(DccControlledFileStatusEnum.FINALIZATION_FAILED.getStatus(), updateCaptor.getValue().getStatus());
         verify(controlledFileMasterMapper, never()).updateById(any(DccControlledFileMasterDO.class));
+        verify(trainingMapper, never()).insert(any(DccControlledFileTrainingDO.class));
+    }
+
+    private void stubStampedArtifact(Long sourceFileId, Long stampedFileId) throws Exception {
+        when(fileMapper.selectById(sourceFileId)).thenReturn(FileDO.builder()
+                .id(sourceFileId)
+                .configId(1L)
+                .path("dcc/original/source.pdf")
+                .name("source.pdf")
+                .type("application/pdf")
+                .build());
+        when(fileService.getFileContent(1L, "dcc/original/source.pdf")).thenReturn("source-pdf".getBytes());
+        when(pdfStampService.stamp("source-pdf".getBytes())).thenReturn("stamped-pdf".getBytes());
+        when(fileService.createFile("stamped-pdf".getBytes(), "source.pdf", "dcc/stamped", "application/pdf"))
+                .thenReturn("https://example.com/dcc/stamped/source.pdf");
+        when(fileMapper.selectFirstOne(any(), eq("https://example.com/dcc/stamped/source.pdf"))).thenReturn(FileDO.builder()
+                .id(stampedFileId)
+                .configId(1L)
+                .path("dcc/stamped/source.pdf")
+                .name("source.pdf")
+                .type("application/pdf")
+                .url("https://example.com/dcc/stamped/source.pdf")
+                .build());
     }
 
     private static BpmProcessInstanceStatusEvent approveEvent(Long fileId) {
