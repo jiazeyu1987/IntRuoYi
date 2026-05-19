@@ -6,10 +6,10 @@
 
 ## 里程碑
 
-- [ ] 记录 BDD 与 TDD 目标
-- [ ] 实现 assignment 全链路
-- [ ] 实现 comment 全链路
-- [ ] 运行测试并提交
+- [x] 记录 BDD 与 TDD 目标
+- [x] 实现 assignment 全链路
+- [x] 实现 comment 全链路
+- [x] 运行测试并提交
 
 ## 范围
 
@@ -47,7 +47,20 @@
 
 ## 当前状态
 
-待执行。
+completed: 已在干净 worktree 中完成 assignment 与 comment collaboration 的持久化接口、真实 notify linkage，以及指定测试回归。
+
+## 验证结果
+
+- PASS: `mvn -pl yudao-module-showroom '-Dtest=ShowroomAssignmentWorkflowTest,ShowroomDiscussionContentTest,ShowroomHttpApiIntegrationTest' '-Dsurefire.failIfNoSpecifiedTests=false' test`
+
+## 执行备注
+
+- 本次执行目录：`D:\ProjectPackage\Int\IntRuoyi\worktrees\showroom-remediation-b4`
+- 前置确认：B3 已完成并提交，`approval/get`、reject 路由与共享审批契约可作为 B4 前置使用。
+- 交付摘要：
+  - assignment 新增 `create/get/page/complete-and-submit`
+  - product comment 新增 `reply/resolve`，并补齐 `status` 过滤
+  - `showroom_field_assignment.notify_message_id` 现通过真实 `system_notify_message` 持久化链路生成并可回查
 
 ## 无上下文 LLM 提示词
 

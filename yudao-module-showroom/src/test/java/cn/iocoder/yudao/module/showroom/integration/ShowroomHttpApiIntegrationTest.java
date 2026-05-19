@@ -1,26 +1,46 @@
 package cn.iocoder.yudao.module.showroom.integration;
 
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomCommentAnchorType;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomPersistentContentService;
 import cn.iocoder.yudao.module.showroom.controller.ShowroomApiRuntime;
 import cn.iocoder.yudao.module.showroom.controller.admin.ShowroomAdminController;
 import cn.iocoder.yudao.module.showroom.controller.display.ShowroomDisplayController;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomPersistentNarrationService;
+import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomChangeRequest;
+import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomAssignmentService;
+import cn.iocoder.yudao.module.showroom.content.service.ShowroomProductCommentService;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomApprovalDetail;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomPersistentWorkflowService;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomWorkflowFacade;
+import cn.iocoder.yudao.module.system.api.notify.NotifyMessageSendApiImpl;
+import cn.iocoder.yudao.module.system.service.notify.NotifyMessageServiceImpl;
+import cn.iocoder.yudao.module.system.service.notify.NotifySendServiceImpl;
+import cn.iocoder.yudao.module.system.service.notify.NotifyTemplateServiceImpl;
+import cn.iocoder.yudao.module.system.dal.mysql.user.AdminUserMapper;
+import cn.iocoder.yudao.module.system.dal.mysql.dept.DeptMapper;
+import cn.iocoder.yudao.module.system.dal.mysql.permission.RoleMapper;
+import cn.iocoder.yudao.module.system.dal.mysql.permission.UserRoleMapper;
+import cn.iocoder.yudao.module.system.dal.mysql.notify.NotifyTemplateMapper;
+import cn.iocoder.yudao.module.system.dal.mysql.notify.NotifyMessageMapper;
+import cn.iocoder.yudao.module.system.dal.dataobject.notify.NotifyTemplateDO;
+import cn.iocoder.yudao.module.system.dal.dataobject.permission.UserRoleDO;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Import;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
+import static cn.iocoder.yudao.framework.common.enums.CommonStatusEnum.ENABLE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Import({
@@ -29,15 +49,36 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
         ShowroomPersistentContentService.class,
         ShowroomPersistentNarrationService.class,
         ShowroomPersistentWorkflowService.class,
-        ShowroomWorkflowFacade.class
+        ShowroomWorkflowFacade.class,
+        ShowroomAssignmentService.class,
+        ShowroomProductCommentService.class,
+        NotifyMessageSendApiImpl.class,
+        NotifySendServiceImpl.class,
+        NotifyMessageServiceImpl.class,
+        NotifyTemplateServiceImpl.class
 })
 class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
+
+    private static final String ASSIGNMENT_TEMPLATE_CODE = "SHOWROOM_ASSIGNMENT";
 
     @Resource
     private ShowroomAdminController adminController;
 
     @Resource
     private ShowroomPersistentContentService contentService;
+
+    @Resource
+    private AdminUserMapper adminUserMapper;
+    @Resource
+    private DeptMapper deptMapper;
+    @Resource
+    private RoleMapper roleMapper;
+    @Resource
+    private UserRoleMapper userRoleMapper;
+    @Resource
+    private NotifyTemplateMapper notifyTemplateMapper;
+    @Resource
+    private NotifyMessageMapper notifyMessageMapper;
 
     @Test
     void controllersShouldExposeRealAdminAndDisplayRoutes() {
@@ -127,11 +168,142 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                 .anyMatch(audit -> "target_market".equals(audit.fieldCode())));
     }
 
+    @Test
+    void assignmentEndpointsShouldPersistNotifyLinkageAndAutoSubmit() {
+        seedAssignmentActors(true);
+        seedNotifyTemplate();
+        var liveRevision = publishBaselineProduct();
+
+        var assignment = adminController.createAssignment(new ShowroomAdminController.AssignmentCreateReqVO(
+                "PRODUCT", liveRevision.productId(), "core_selling_points", 700L, 100L))
+                .getCheckedData();
+        assertNotNull(assignment.notifyMessageId());
+        assertEquals("OPEN", assignment.status());
+        assertNotNull(notifyMessageMapper.selectById(assignment.notifyMessageId()));
+
+        var detail = adminController.getAssignment(assignment.assignmentId()).getCheckedData();
+        assertEquals("旧卖点", detail.currentDraftValue());
+        assertEquals(ASSIGNMENT_TEMPLATE_CODE, detail.notifyTemplateCode());
+
+        var page = adminController.getAssignmentPage(new ShowroomAdminController.AssignmentPageReqVO(
+                "PRODUCT", liveRevision.productId(), 700L, null, 1, 20)).getCheckedData();
+        assertEquals(1, page.size());
+
+        var result = adminController.completeAndSubmitAssignment(
+                new ShowroomAdminController.AssignmentCompleteReqVO(
+                        assignment.assignmentId(), "补充后的卖点", 700L, 300L)).getCheckedData();
+        assertEquals("AUTO_SUBMITTED", result.assignment().status());
+        assertEquals("PENDING_SUPERVISOR_REVIEW", result.changeRequest().status());
+        assertEquals(assignment.assignmentId(), result.changeRequest().sourceAssignmentId());
+
+        var updated = adminController.getAssignment(assignment.assignmentId()).getCheckedData();
+        assertEquals("AUTO_SUBMITTED", updated.status());
+        assertEquals("补充后的卖点", updated.currentDraftValue());
+        assertNotNull(updated.lastChangeRequestId());
+    }
+
+    @Test
+    void productCommentEndpointsShouldCreateReplyAndResolveThread() {
+        var liveRevision = publishBaselineProduct();
+        ShowroomChangeRequest request = adminController.submitProduct(new ShowroomAdminController.SubmitReqVO(
+                liveRevision.productId(), liveRevision.revisionId(), List.of("target_market"),
+                "product", 100L, 8L, 200L, 300L)).getCheckedData();
+
+        var thread = adminController.createProductComment(new ShowroomAdminController.ProductCommentCreateReqVO(
+                liveRevision.productId(), liveRevision.revisionId(), request.changeRequestId(),
+                ShowroomCommentAnchorType.CHANGE_REQUEST.name(), null, 701L, "审批讨论")).getCheckedData();
+        var reply = adminController.replyProductComment(new ShowroomAdminController.ProductCommentReplyReqVO(
+                thread.commentId(), 702L, "已补充")).getCheckedData();
+        var resolved = adminController.resolveProductComment(new ShowroomAdminController.ProductCommentResolveReqVO(
+                thread.commentId(), 703L)).getCheckedData();
+
+        assertEquals(thread.productId(), reply.productId());
+        assertEquals(thread.changeRequestId(), reply.changeRequestId());
+        assertEquals("RESOLVED", resolved.status());
+
+        var page = adminController.getProductCommentPage(new ShowroomAdminController.ProductCommentPageReqVO(
+                liveRevision.productId(), ShowroomCommentAnchorType.CHANGE_REQUEST.name(), null,
+                request.changeRequestId(), "RESOLVED")).getCheckedData();
+        assertEquals(2, page.size());
+    }
+
     private cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision publishBaselineProduct() {
         var baseline = contentService.saveProductDraft(new ShowroomProductDraft(
                 null, "YT-GW-001", "导管鞘组 V1", "Introducer Sheath Set",
-                Map.of("target_market", "旧市场", "registration_certificate", "注册证 V1")));
+                Map.of("target_market", "旧市场", "registration_certificate", "注册证 V1",
+                        "core_selling_points", "旧卖点")));
         return contentService.publishProductRevision(baseline.revisionId(), 901L);
+    }
+
+    private void seedNotifyTemplate() {
+        NotifyTemplateDO template = NotifyTemplateDO.builder()
+                .name("展厅指派提醒")
+                .code(ASSIGNMENT_TEMPLATE_CODE)
+                .nickname("展厅系统")
+                .content("请处理{fieldCode}")
+                .params(List.of("fieldCode"))
+                .type(1)
+                .status(ENABLE.getStatus())
+                .remark("assignment notify")
+                .build();
+        notifyTemplateMapper.insert(template);
+    }
+
+    private void seedAssignmentActors(boolean assignEditorRole) {
+        deptMapper.deleteById(10L);
+        adminUserMapper.deleteById(200L);
+        adminUserMapper.deleteById(700L);
+        roleMapper.deleteById(30L);
+        userRoleMapper.delete(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<UserRoleDO>()
+                .eq(UserRoleDO::getUserId, 700L));
+
+        var leader = new cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO();
+        leader.setId(200L);
+        leader.setUsername("leader");
+        leader.setPassword("pwd");
+        leader.setNickname("部门负责人");
+        leader.setDeptId(10L);
+        leader.setStatus(ENABLE.getStatus());
+        leader.setCreateTime(LocalDateTime.now());
+        adminUserMapper.insert(leader);
+
+        var assignee = new cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO();
+        assignee.setId(700L);
+        assignee.setUsername("editor");
+        assignee.setPassword("pwd");
+        assignee.setNickname("编辑");
+        assignee.setDeptId(10L);
+        assignee.setStatus(ENABLE.getStatus());
+        assignee.setCreateTime(LocalDateTime.now());
+        adminUserMapper.insert(assignee);
+
+        var dept = new cn.iocoder.yudao.module.system.dal.dataobject.dept.DeptDO();
+        dept.setId(10L);
+        dept.setName("展厅部");
+        dept.setParentId(0L);
+        dept.setSort(1);
+        dept.setLeaderUserId(200L);
+        dept.setStatus(ENABLE.getStatus());
+        dept.setCreateTime(LocalDateTime.now());
+        deptMapper.insert(dept);
+
+        var role = new cn.iocoder.yudao.module.system.dal.dataobject.permission.RoleDO();
+        role.setId(30L);
+        role.setName("编辑角色");
+        role.setCode("EDITOR");
+        role.setSort(1);
+        role.setStatus(ENABLE.getStatus());
+        role.setType(2);
+        role.setDataScope(1);
+        role.setCreateTime(LocalDateTime.now());
+        roleMapper.insert(role);
+
+        if (assignEditorRole) {
+            UserRoleDO userRole = new UserRoleDO();
+            userRole.setUserId(700L);
+            userRole.setRoleId(30L);
+            userRoleMapper.insert(userRole);
+        }
     }
 
 }

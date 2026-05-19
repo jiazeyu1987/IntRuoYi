@@ -104,12 +104,13 @@ public class ShowroomApiRuntime {
 
     @Autowired
     public ShowroomApiRuntime(ShowroomPersistentContentService contentService,
+                              ShowroomProductCommentService commentService,
                               ShowroomPersistentNarrationService narrationService,
                               ShowroomPreviewAssetVersionMapper previewAssetVersionMapper,
                               ShowroomProductRevisionRelationMapper productRevisionRelationMapper,
                               ShowroomChangeRequestMapper changeRequestMapper) {
         this.contentService = contentService;
-        this.commentService = new ShowroomProductCommentService();
+        this.commentService = commentService;
         this.narrationService = narrationService;
         this.previewAssetVersionMapper = previewAssetVersionMapper;
         this.productRevisionRelationMapper = productRevisionRelationMapper;
