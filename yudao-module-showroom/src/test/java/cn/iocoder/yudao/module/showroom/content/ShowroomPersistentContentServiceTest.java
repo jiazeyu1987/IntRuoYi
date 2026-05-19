@@ -65,6 +65,17 @@ class ShowroomPersistentContentServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void productDraftShouldPersistOptionalCoverImageField() {
+        var draft = contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "P-COVER-001", "封面产品", "Covered Product",
+                Map.of("cover_image", "/admin-api/infra/file/28/get/showroom/product/cover.png")));
+
+        var revision = contentService.getCurrentOrLatestProductRevision(draft.productId());
+        assertEquals("/admin-api/infra/file/28/get/showroom/product/cover.png",
+                revision.fields().get("cover_image"));
+    }
+
+    @Test
     void hallMappingsShouldPersistInDisplayOrder() {
         var productA = contentService.saveProductDraft(new ShowroomProductDraft(
                 null, "P-101", "产品A", "Product A", Map.of()));
@@ -81,6 +92,26 @@ class ShowroomPersistentContentServiceTest extends BaseDbUnitTest {
         assertEquals(List.of(productA.productId(), productB.productId()),
                 persisted.productMappings().stream().map(ShowroomHallProductMapping::productId).toList());
         assertEquals(1, contentService.listHalls().size());
+    }
+
+    @Test
+    void hallMappingsShouldAllowSavingTheSameProductSetTwice() {
+        var productA = contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "P-201", "产品C", "Product C", Map.of()));
+        var productB = contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "P-202", "产品D", "Product D", Map.of()));
+
+        var hall = contentService.createHall("hall_02", "反复保存展厅", "");
+        var mappings = List.of(
+                new ShowroomHallProductMapping(productA.productId(), 1),
+                new ShowroomHallProductMapping(productB.productId(), 2)
+        );
+
+        contentService.replaceHallProductMappings(hall.hallId(), mappings);
+        var persisted = contentService.replaceHallProductMappings(hall.hallId(), mappings);
+
+        assertEquals(List.of(productA.productId(), productB.productId()),
+                persisted.productMappings().stream().map(ShowroomHallProductMapping::productId).toList());
     }
 
 }

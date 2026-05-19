@@ -337,8 +337,9 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
             orderedMappings.add(mapping);
         }
         orderedMappings.sort(Comparator.comparing(ShowroomHallProductMapping::displayOrder));
-        hallProductMapper.delete(new LambdaQueryWrapper<ShowroomHallProductDO>()
-                .eq(ShowroomHallProductDO::getHallId, hall.getId()));
+        // hall-product relation has a unique key on (hall_id, product_id), so replace must
+        // physically clear the old rows instead of relying on BaseDO logical delete.
+        hallProductMapper.deleteByHallIdForce(hall.getId());
         for (ShowroomHallProductMapping mapping : orderedMappings) {
             hallProductMapper.insert(ShowroomHallProductDO.builder()
                     .hallId(hall.getId())
