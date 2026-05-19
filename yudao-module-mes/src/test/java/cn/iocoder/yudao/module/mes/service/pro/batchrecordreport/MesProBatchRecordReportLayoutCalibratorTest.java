@@ -380,6 +380,31 @@ class MesProBatchRecordReportLayoutCalibratorTest {
     }
 
     @Test
+    void calibrate_shouldInsertContinuationHeadersBeforeLaterOverviewSections() throws Exception {
+        assumeFixedSampleAvailable();
+        byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
+        MesProBatchRecordParsedTable parsedTable = routeBRecognizer.recognize(
+                        FIXED_SAMPLE, bytes, FIXED_SAMPLE.getFileName().toString())
+                .stream()
+                .filter(table -> "产品信息".equals(table.getTableTitle()))
+                .findFirst()
+                .orElseThrow();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+        List<List<MesProBatchRecordParsedCell>> rows = calibrated.getRows();
+        List<Integer> documentHeaderRows = findRows(rows, "球囊扩张压力泵生产记录");
+        int accessoryPurchaseRow = findRows(rows, "配件进货批号信息").get(0);
+        int assemblyRow = findRows(rows, "装配及包装信息").get(0);
+        int releaseRow = findRows(rows, "过程放行信息").get(0);
+
+        assertEquals(3, documentHeaderRows.size());
+        assertTrue(documentHeaderRows.get(1) < accessoryPurchaseRow);
+        assertTrue(documentHeaderRows.get(2) < assemblyRow);
+        assertTrue(documentHeaderRows.get(2) < releaseRow);
+        assertNoMergedCellExceedsColumnCount(calibrated);
+    }
+
+    @Test
     void calibrate_shouldClampWideTableIntoSinglePageWidthBudget() {
         List<MesProBatchRecordParsedCell> row = new ArrayList<>();
         for (int index = 0; index < 12; index++) {

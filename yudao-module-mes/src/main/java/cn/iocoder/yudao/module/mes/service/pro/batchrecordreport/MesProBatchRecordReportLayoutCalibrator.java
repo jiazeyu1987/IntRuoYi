@@ -30,6 +30,7 @@ public class MesProBatchRecordReportLayoutCalibrator {
             "清洗次数", "清洗介质", "清洗功率", "清洗温度", "清洗时间");
     private static final List<String> REPEATED_EQUIPMENT_MATRIX_LABELS = List.of(
             "封口热合机", "热合机", "自动热合机", "□是", "□否");
+    private static final int OVERVIEW_SECTION_CONTINUATION_MIN_GAP = 12;
 
     public MesProBatchRecordParsedTable calibrate(MesProBatchRecordParsedTable parsedTable) {
         if (isRoughWashTemplate(parsedTable)) {
@@ -50,6 +51,7 @@ public class MesProBatchRecordReportLayoutCalibrator {
         rows.addAll(buildDocumentHeaderRows(columnCount, renderWidth));
         rows.addAll(normalizedRows);
         insertContinuationHeadersForLongRepeatedOperationSegments(rows, columnCount, renderWidth, processTemplate);
+        insertContinuationHeadersForLongOverviewSections(rows, columnCount, renderWidth, sharedOverviewTemplate);
         for (int index = 0; index < FOOTER_SPACER_ROW_COUNT; index++) {
             rows.add(List.of());
         }
@@ -464,6 +466,42 @@ public class MesProBatchRecordReportLayoutCalibrator {
             }
         }
         return matchedLabelCount >= 3;
+    }
+
+    private void insertContinuationHeadersForLongOverviewSections(List<List<MesProBatchRecordParsedCell>> rows,
+                                                                  int columnCount,
+                                                                  int renderWidth,
+                                                                  boolean sharedOverviewTemplate) {
+        if (!sharedOverviewTemplate || countDocumentHeaderRows(rows) > 1) {
+            return;
+        }
+        List<Integer> continuationIndexes = resolveOverviewSectionContinuationIndexes(rows);
+        for (int index = continuationIndexes.size() - 1; index >= 0; index--) {
+            rows.addAll(continuationIndexes.get(index), buildDocumentHeaderRows(columnCount, renderWidth));
+        }
+    }
+
+    private List<Integer> resolveOverviewSectionContinuationIndexes(List<List<MesProBatchRecordParsedCell>> rows) {
+        List<Integer> continuationIndexes = new ArrayList<>();
+        int lastContinuationIndex = 0;
+        for (int index = 0; index < rows.size(); index++) {
+            if (!isOverviewSectionTitleRow(rows.get(index))) {
+                continue;
+            }
+            if (index - lastContinuationIndex >= OVERVIEW_SECTION_CONTINUATION_MIN_GAP) {
+                continuationIndexes.add(index);
+                lastContinuationIndex = index;
+            }
+        }
+        return continuationIndexes;
+    }
+
+    private boolean isOverviewSectionTitleRow(List<MesProBatchRecordParsedCell> row) {
+        if (row == null || row.isEmpty() || countNonEmptyCells(row) != 1) {
+            return false;
+        }
+        String text = textOf(firstMeaningfulCell(row));
+        return text.endsWith("信息") && text.length() <= 16;
     }
 
     private List<MesProBatchRecordParsedCell> normalizeProcessTemplateRow(List<List<MesProBatchRecordParsedCell>> originalRows,
