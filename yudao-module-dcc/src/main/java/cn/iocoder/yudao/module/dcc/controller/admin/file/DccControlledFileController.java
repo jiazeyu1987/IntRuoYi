@@ -5,6 +5,7 @@ import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledPreviewWatermarkRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileApproveTaskReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileMessageJobReplayReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileObsoleteReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRejectTaskReqVO;
@@ -20,6 +21,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileWit
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileFinalizationService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileObsoleteService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileQueryService;
+import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileMessageReplayService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileUploadService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileWorkflowService;
 import cn.iocoder.yudao.module.dcc.service.file.DccTrainingAssignmentAckService;
@@ -60,6 +62,8 @@ public class DccControlledFileController {
     private DccControlledFileQueryService queryService;
     @Resource
     private DccControlledFileObsoleteService obsoleteService;
+    @Resource
+    private DccControlledFileMessageReplayService messageReplayService;
     private DccTrainingAssignmentAckService trainingAssignmentAckService;
     @Resource
     private DccControlledFileUploadService uploadService;
@@ -76,7 +80,7 @@ public class DccControlledFileController {
     @Operation(summary = "Preview the resolved submit route")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:submit')")
     public CommonResult<List<DccControlledFileRoutePreviewRespVO>> previewRoute(@Valid @RequestBody DccControlledFileRoutePreviewReqVO reqVO) {
-        return success(workflowService.previewRoute(reqVO.getCategoryId()));
+        return success(workflowService.previewRoute(getLoginUserId(), reqVO.getCategoryId()));
     }
 
     @GetMapping("/upload-name-options")
@@ -147,6 +151,13 @@ public class DccControlledFileController {
     public CommonResult<Boolean> retryControlledFileStamp(@PathVariable("id") Long id) {
         finalizationService.retryStamp(id);
         return success(true);
+    }
+
+    @PostMapping("/message-jobs/replay")
+    @Operation(summary = "Replay historical DCC message jobs")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:stamp:retry')")
+    public CommonResult<Integer> replayMessageJobs(@Valid @RequestBody DccControlledFileMessageJobReplayReqVO reqVO) {
+        return success(messageReplayService.replayMessageJobs(reqVO));
     }
 
     @PostMapping("/{id}/manual-release")
