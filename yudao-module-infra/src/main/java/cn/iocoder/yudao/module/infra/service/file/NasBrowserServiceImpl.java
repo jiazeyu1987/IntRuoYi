@@ -1,0 +1,317 @@
+package cn.iocoder.yudao.module.infra.service.file;
+
+import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasListRespVO;
+import com.google.common.annotations.VisibleForTesting;
+import com.hierynomus.msfscc.FileAttributes;
+import com.hierynomus.msfscc.fileinformation.FileIdBothDirectoryInformation;
+import com.hierynomus.smbj.SMBClient;
+import com.hierynomus.smbj.auth.AuthenticationContext;
+import com.hierynomus.smbj.connection.Connection;
+import com.hierynomus.smbj.session.Session;
+import com.hierynomus.smbj.share.DiskShare;
+import com.hierynomus.smbj.share.Share;
+import org.springframework.stereotype.Service;
+
+import java.io.Closeable;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.FILE_NAS_AUTH_FAILED;
+import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.FILE_NAS_CONNECT_FAILED;
+import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.FILE_NAS_DEPENDENCY_MISSING;
+import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.FILE_NAS_PATH_NOT_DIRECTORY;
+import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.FILE_NAS_PATH_NOT_EXISTS;
+import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.FILE_NAS_READ_FAILED;
+import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.FILE_NAS_SHARE_NOT_EXISTS;
+
+@Service
+public class NasBrowserServiceImpl implements NasBrowserService {
+
+    static final String NAS_SERVER_IP = "172.30.30.4";
+    static final String NAS_SHARE_NAME = "it共享";
+    static final String NAS_USERNAME = "ceshi";
+    static final String NAS_PASSWORD = "Kdlyx123";
+
+    private final NasConfig config;
+    private final NasSessionFactory sessionFactory;
+
+    public NasBrowserServiceImpl() {
+        this(new NasConfig(), new SmbjNasSessionFactory());
+    }
+
+    @VisibleForTesting
+    NasBrowserServiceImpl(NasConfig config, NasSessionFactory sessionFactory) {
+        this.config = config;
+        this.sessionFactory = sessionFactory;
+    }
+
+    @Override
+    public FileNasListRespVO listFiles(String path) {
+        String normalized = normalizeRelativePath(path);
+        try (NasSession session = sessionFactory.create(config)) {
+            List<FileNasListRespVO.Item> items = new ArrayList<>(session.list(normalized));
+            items.sort(Comparator
+                    .comparing((FileNasListRespVO.Item item) -> !Boolean.TRUE.equals(item.getDir()))
+                    .thenComparing(item -> String.valueOf(item.getName()), String.CASE_INSENSITIVE_ORDER));
+            return new FileNasListRespVO()
+                    .setCurrentPath(normalized)
+                    .setParentPath(relativeParent(normalized))
+                    .setRootPath(config.rootUnc())
+                    .setItems(items);
+        } catch (NasBrowserException ex) {
+            throw switch (ex.reason()) {
+                case DEPENDENCY_MISSING -> exception(FILE_NAS_DEPENDENCY_MISSING, ex.getMessage());
+                case AUTH_FAILED -> exception(FILE_NAS_AUTH_FAILED);
+                case SHARE_NOT_EXISTS -> exception(FILE_NAS_SHARE_NOT_EXISTS, config.share());
+                case PATH_NOT_EXISTS -> exception(FILE_NAS_PATH_NOT_EXISTS, normalizedOrRoot(normalized));
+                case PATH_NOT_DIRECTORY -> exception(FILE_NAS_PATH_NOT_DIRECTORY, normalizedOrRoot(normalized));
+                case CONNECT_FAILED -> exception(FILE_NAS_CONNECT_FAILED, config.server());
+                case READ_FAILED -> exception(FILE_NAS_READ_FAILED, ex.getMessage());
+            };
+        } catch (Exception ex) {
+            throw exception(FILE_NAS_READ_FAILED, ex.getMessage());
+        }
+    }
+
+    @VisibleForTesting
+    static String normalizeRelativePath(String pathText) {
+        String raw = StrUtil.trimToEmpty(pathText).replace("\\", "/");
+        if (StrUtil.isBlank(raw)) {
+            return "";
+        }
+        List<String> parts = new ArrayList<>();
+        for (String part : raw.split("/")) {
+            String token = StrUtil.trimToEmpty(part);
+            if (StrUtil.isBlank(token) || ".".equals(token)) {
+                continue;
+            }
+            if ("..".equals(token)) {
+                if (!parts.isEmpty()) {
+                    parts.remove(parts.size() - 1);
+                }
+                continue;
+            }
+            parts.add(token);
+        }
+        return String.join("/", parts);
+    }
+
+    @VisibleForTesting
+    static String relativeParent(String normalizedPath) {
+        String cleanPath = normalizeRelativePath(normalizedPath);
+        if (StrUtil.isBlank(cleanPath)) {
+            return null;
+        }
+        int index = cleanPath.lastIndexOf('/');
+        if (index < 0) {
+            return "";
+        }
+        return cleanPath.substring(0, index);
+    }
+
+    private static String normalizedOrRoot(String normalizedPath) {
+        return StrUtil.isBlank(normalizedPath) ? "/" : normalizedPath;
+    }
+
+    record NasConfig(String server, String share, String username, String password) {
+        NasConfig() {
+            this(NAS_SERVER_IP, NAS_SHARE_NAME, NAS_USERNAME, NAS_PASSWORD);
+        }
+
+        String rootUnc() {
+            return "\\\\" + server + "\\" + share;
+        }
+    }
+
+    interface NasSessionFactory {
+        NasSession create(NasConfig config);
+    }
+
+    interface NasSession extends AutoCloseable {
+        List<FileNasListRespVO.Item> list(String normalizedRelativePath);
+
+        @Override
+        void close();
+    }
+
+    enum NasFailureReason {
+        DEPENDENCY_MISSING,
+        AUTH_FAILED,
+        SHARE_NOT_EXISTS,
+        PATH_NOT_EXISTS,
+        PATH_NOT_DIRECTORY,
+        CONNECT_FAILED,
+        READ_FAILED
+    }
+
+    static final class NasBrowserException extends RuntimeException {
+        private final NasFailureReason reason;
+
+        private NasBrowserException(NasFailureReason reason, String message, Throwable cause) {
+            super(message, cause);
+            this.reason = reason;
+        }
+
+        NasFailureReason reason() {
+            return reason;
+        }
+
+        static NasBrowserException dependencyMissing(String message, Throwable cause) {
+            return new NasBrowserException(NasFailureReason.DEPENDENCY_MISSING, message, cause);
+        }
+
+        static NasBrowserException authFailed(Throwable cause) {
+            return new NasBrowserException(NasFailureReason.AUTH_FAILED, "nas_auth_failed", cause);
+        }
+
+        static NasBrowserException shareNotExists(String share, Throwable cause) {
+            return new NasBrowserException(NasFailureReason.SHARE_NOT_EXISTS, share, cause);
+        }
+
+        static NasBrowserException pathNotExists(String path, Throwable cause) {
+            return new NasBrowserException(NasFailureReason.PATH_NOT_EXISTS, path, cause);
+        }
+
+        static NasBrowserException pathNotDirectory(String path, Throwable cause) {
+            return new NasBrowserException(NasFailureReason.PATH_NOT_DIRECTORY, path, cause);
+        }
+
+        static NasBrowserException connectFailed(String server, Throwable cause) {
+            return new NasBrowserException(NasFailureReason.CONNECT_FAILED, server, cause);
+        }
+
+        static NasBrowserException readFailed(String message, Throwable cause) {
+            return new NasBrowserException(NasFailureReason.READ_FAILED, message, cause);
+        }
+    }
+
+    static final class SmbjNasSessionFactory implements NasSessionFactory {
+
+        @Override
+        public NasSession create(NasConfig config) {
+            try {
+                SMBClient client = new SMBClient();
+                Connection connection = client.connect(config.server());
+                AuthenticationContext auth = new AuthenticationContext(
+                        config.username(),
+                        config.password().toCharArray(),
+                        ""
+                );
+                Session session = connection.authenticate(auth);
+                Share share = session.connectShare(config.share());
+                if (!(share instanceof DiskShare diskShare)) {
+                    closeQuietly(share);
+                    closeQuietly(session);
+                    closeQuietly(connection);
+                    closeQuietly(client);
+                    throw NasBrowserException.shareNotExists(config.share(), null);
+                }
+                return new SmbjNasSession(client, connection, session, diskShare);
+            } catch (NoClassDefFoundError | ExceptionInInitializerError ex) {
+                throw NasBrowserException.dependencyMissing("smbj dependency missing", ex);
+            } catch (Exception ex) {
+                throw mapConnectionException(config, ex);
+            }
+        }
+
+        private NasBrowserException mapConnectionException(NasConfig config, Exception ex) {
+            String message = StrUtil.nullToEmpty(ex.getMessage()).toLowerCase();
+            if (message.contains("logon failure") || message.contains("access denied") || message.contains("authentication")) {
+                return NasBrowserException.authFailed(ex);
+            }
+            if (message.contains("bad network name") || message.contains("network name cannot be found")) {
+                return NasBrowserException.shareNotExists(config.share(), ex);
+            }
+            if (message.contains("timeout") || message.contains("refused") || message.contains("host") || message.contains("unreachable")) {
+                return NasBrowserException.connectFailed(config.server(), ex);
+            }
+            return NasBrowserException.readFailed(StrUtil.blankToDefault(ex.getMessage(), ex.getClass().getSimpleName()), ex);
+        }
+    }
+
+    static final class SmbjNasSession implements NasSession {
+
+        private final SMBClient client;
+        private final Connection connection;
+        private final Session session;
+        private final DiskShare share;
+
+        SmbjNasSession(SMBClient client, Connection connection, Session session, DiskShare share) {
+            this.client = client;
+            this.connection = connection;
+            this.session = session;
+            this.share = share;
+        }
+
+        @Override
+        public List<FileNasListRespVO.Item> list(String normalizedRelativePath) {
+            String smbPath = normalizedRelativePath.replace("/", "\\");
+            try {
+                if (StrUtil.isNotBlank(smbPath)) {
+                    if (share.fileExists(smbPath)) {
+                        throw NasBrowserException.pathNotDirectory(normalizedRelativePath, null);
+                    }
+                    if (!share.folderExists(smbPath)) {
+                        throw NasBrowserException.pathNotExists(normalizedRelativePath, null);
+                    }
+                }
+                List<FileNasListRespVO.Item> items = new ArrayList<>();
+                for (FileIdBothDirectoryInformation information : share.list(smbPath)) {
+                    String name = information.getFileName();
+                    if (".".equals(name) || "..".equals(name)) {
+                        continue;
+                    }
+                    boolean isDir = (information.getFileAttributes() & FileAttributes.FILE_ATTRIBUTE_DIRECTORY.getValue()) != 0;
+                    String itemPath = StrUtil.isBlank(normalizedRelativePath) ? name : normalizedRelativePath + "/" + name;
+                    items.add(new FileNasListRespVO.Item()
+                            .setName(name)
+                            .setPath(itemPath)
+                            .setDir(isDir)
+                            .setSize(isDir ? 0L : Math.max(information.getEndOfFile(), 0L))
+                            .setModifiedAt(null));
+                }
+                return items;
+            } catch (NasBrowserException ex) {
+                throw ex;
+            } catch (Exception ex) {
+                String message = StrUtil.nullToEmpty(ex.getMessage()).toLowerCase();
+                if (message.contains("object path not found") || message.contains("name not found")) {
+                    throw NasBrowserException.pathNotExists(normalizedRelativePath, ex);
+                }
+                if (message.contains("not a directory")) {
+                    throw NasBrowserException.pathNotDirectory(normalizedRelativePath, ex);
+                }
+                throw NasBrowserException.readFailed(StrUtil.blankToDefault(ex.getMessage(), ex.getClass().getSimpleName()), ex);
+            }
+        }
+
+        @Override
+        public void close() {
+            closeQuietly(share);
+            closeQuietly(session);
+            closeQuietly(connection);
+            closeQuietly(client);
+        }
+    }
+
+    private static void closeQuietly(Object closeable) {
+        if (closeable == null) {
+            return;
+        }
+        try {
+            if (closeable instanceof Closeable item) {
+                item.close();
+                return;
+            }
+            if (closeable instanceof AutoCloseable item) {
+                item.close();
+            }
+        } catch (Exception ignored) {
+            // fail-fast applies to the main flow; close failures stay best-effort
+        }
+    }
+}

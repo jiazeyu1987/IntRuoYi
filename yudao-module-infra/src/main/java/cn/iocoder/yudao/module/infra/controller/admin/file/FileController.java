@@ -10,6 +10,7 @@ import cn.iocoder.yudao.framework.tenant.core.aop.TenantIgnore;
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.*;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
+import cn.iocoder.yudao.module.infra.service.file.NasBrowserService;
 import cn.iocoder.yudao.module.infra.service.file.NasDirectoryService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -43,6 +44,8 @@ public class FileController {
 
     @Resource
     private FileService fileService;
+    @Resource
+    private NasBrowserService nasBrowserService;
     @Resource
     private NasDirectoryService nasDirectoryService;
 
@@ -143,6 +146,14 @@ public class FileController {
     public CommonResult<FileNasDirectoryTreeRespVO> getNasDirectoryTree(
             @Valid @RequestBody FileNasDirectoryTreeReqVO reqVO) {
         return success(nasDirectoryService.getNasDirectoryTree(reqVO.getPath()));
+    }
+
+    @GetMapping("/nas-files")
+    @Operation(summary = "浏览 NAS 共享目录")
+    @PreAuthorize("@ss.hasPermission('infra:file:query')")
+    public CommonResult<FileNasListRespVO> listNasFiles(
+            @RequestParam(value = "path", defaultValue = "") String path) {
+        return success(nasBrowserService.listFiles(path));
     }
 
 }
