@@ -29,4 +29,27 @@ public interface ShowroomFieldAssignmentMapper extends BaseMapperX<ShowroomField
                 .last("LIMIT 1"));
     }
 
+    default ShowroomFieldAssignmentDO selectLatestOpenByTargetAndField(String targetType, Long targetId,
+                                                                       String fieldCode) {
+        return selectOne(new LambdaQueryWrapperX<ShowroomFieldAssignmentDO>()
+                .eq(ShowroomFieldAssignmentDO::getTargetType, targetType)
+                .eq(ShowroomFieldAssignmentDO::getTargetId, targetId)
+                .eq(ShowroomFieldAssignmentDO::getFieldCode, fieldCode)
+                .eq(ShowroomFieldAssignmentDO::getStatus, "OPEN")
+                .orderByDesc(ShowroomFieldAssignmentDO::getCreatedAt)
+                .orderByDesc(ShowroomFieldAssignmentDO::getId)
+                .last("LIMIT 1"));
+    }
+
+    default ShowroomFieldAssignmentDO selectLatestByLastChangeRequestId(String targetType, String fieldCode,
+                                                                        Long lastChangeRequestId) {
+        return selectOne(new LambdaQueryWrapperX<ShowroomFieldAssignmentDO>()
+                .eq(ShowroomFieldAssignmentDO::getTargetType, targetType)
+                .eq(ShowroomFieldAssignmentDO::getFieldCode, fieldCode)
+                .eq(ShowroomFieldAssignmentDO::getLastChangeRequestId, lastChangeRequestId)
+                .orderByDesc(ShowroomFieldAssignmentDO::getCreatedAt)
+                .orderByDesc(ShowroomFieldAssignmentDO::getId)
+                .last("LIMIT 1"));
+    }
+
 }

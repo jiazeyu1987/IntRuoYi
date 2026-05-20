@@ -17,6 +17,9 @@ public class UserSimpleRespVO {
     @Schema(description = "用户昵称", requiredMode = Schema.RequiredMode.REQUIRED, example = "瑛泰")
     private String nickname;
 
+    @Schema(description = "用户名", requiredMode = Schema.RequiredMode.REQUIRED, example = "yingtai")
+    private String username;
+
     @Schema(description = "部门ID", example = "我是一个用户")
     private Long deptId;
     @Schema(description = "部门名称", example = "IT 部")
