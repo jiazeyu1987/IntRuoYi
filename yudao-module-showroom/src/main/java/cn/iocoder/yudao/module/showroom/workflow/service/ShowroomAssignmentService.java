@@ -31,18 +31,25 @@ import cn.iocoder.yudao.module.system.dal.mysql.notify.NotifyMessageMapper;
 import cn.iocoder.yudao.module.system.dal.mysql.permission.RoleMapper;
 import cn.iocoder.yudao.module.system.dal.mysql.permission.UserRoleMapper;
 import cn.iocoder.yudao.module.system.dal.mysql.user.AdminUserMapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 @Service
 public class ShowroomAssignmentService {
 
+    public static final String PRODUCT_WHOLE_ASSIGNMENT_FIELD_CODE = "__PRODUCT_ALL_FIELDS__";
     private static final String STATUS_OPEN = "OPEN";
     private static final String STATUS_AUTO_SUBMITTED = "AUTO_SUBMITTED";
     private static final String TARGET_PRODUCT = "PRODUCT";
@@ -100,6 +107,7 @@ public class ShowroomAssignmentService {
         requireNonNull(create.assignedBy(), "SHOWROOM_ROLE_BINDING_MISSING: assignment creator is required");
         requireEditorAssignee(create.assigneeUserId());
         requireTargetExists(create.targetType(), create.targetId());
+        ensureNoOpenWholeProductAssignmentConflict(create.targetType(), create.targetId(), create.fieldCode());
 
         Long notifyMessageId = sendAssignmentNotify(create);
         LocalDateTime now = LocalDateTime.now();
@@ -117,8 +125,24 @@ public class ShowroomAssignmentService {
         return toAssignment(assignment);
     }
 
+    public ShowroomAssignmentDetail getLatestOpenWholeProductAssignmentDetail(Long productId) {
+        requireNonNull(productId, "SHOWROOM_TARGET_NOT_FOUND: product id is required");
+        ShowroomFieldAssignmentDO assignment = assignmentMapper.selectLatestOpenByTargetAndField(
+                TARGET_PRODUCT, productId, PRODUCT_WHOLE_ASSIGNMENT_FIELD_CODE);
+        return assignment == null ? null : toDetail(assignment);
+    }
+
     public ShowroomAssignmentDetail getAssignment(Long assignmentId) {
         return toDetail(requireAssignment(assignmentId));
+    }
+
+    public List<Long> listAssignedProductIdsForAssignee(Long assigneeUserId) {
+        requireNonNull(assigneeUserId, "SHOWROOM_ROLE_BINDING_MISSING: assignment assignee is required");
+        return listLatestWholeProductAssignments().stream()
+                .filter(assignment -> assigneeUserId.equals(assignment.getAssigneeUserId()))
+                .map(ShowroomFieldAssignmentDO::getTargetId)
+                .distinct()
+                .toList();
     }
 
     public List<ShowroomAssignmentDetail> pageAssignments(String targetType, Long targetId, Long assigneeUserId,
@@ -149,6 +173,105 @@ public class ShowroomAssignmentService {
                 .toList();
     }
 
+    public List<Long> listOpenProductIdsForAssignee(Long assigneeUserId) {
+        requireNonNull(assigneeUserId, "SHOWROOM_ROLE_BINDING_MISSING: assignment assignee is required");
+        return listLatestWholeProductAssignments().stream()
+                .filter(assignment -> STATUS_OPEN.equals(assignment.getStatus()))
+                .filter(assignment -> assigneeUserId.equals(assignment.getAssigneeUserId()))
+                .map(ShowroomFieldAssignmentDO::getTargetId)
+                .distinct()
+                .toList();
+    }
+
+    public List<Long> listVisibleProductIdsForUser(Long operatorUserId) {
+        requireNonNull(operatorUserId, "SHOWROOM_ROLE_BINDING_MISSING: visible product operator is required");
+        LinkedHashSet<Long> visibleProductIds = new LinkedHashSet<>(listAssignedProductIdsForAssignee(operatorUserId));
+        Map<Long, ShowroomFieldAssignmentDO> latestAssignments = latestWholeProductAssignmentsByProductId();
+        latestAssignments.values().forEach(assignment -> {
+            Long supervisorUserId = resolveDepartmentLeaderUserId(assignment.getAssigneeUserId());
+            if (Objects.equals(supervisorUserId, operatorUserId)) {
+                visibleProductIds.add(assignment.getTargetId());
+            }
+        });
+        latestProductChangeRequestsByProductId().forEach((productId, request) -> {
+            ShowroomFieldAssignmentDO latestAssignment = latestAssignments.get(productId);
+            if (!shouldCountChangeRequestVisibility(request, latestAssignment)) {
+                return;
+            }
+            if (Objects.equals(request.submittedBy(), operatorUserId)
+                    || Objects.equals(request.supervisorUserId(), operatorUserId)
+                    || Objects.equals(request.gaoxinUserId(), operatorUserId)) {
+                visibleProductIds.add(productId);
+            }
+        });
+        return List.copyOf(visibleProductIds);
+    }
+
+    public boolean hasAssignedProductHistory(Long assigneeUserId, Long productId) {
+        requireNonNull(productId, "SHOWROOM_TARGET_NOT_FOUND: product id is required");
+        return listAssignedProductIdsForAssignee(assigneeUserId).stream()
+                .anyMatch(targetId -> targetId.equals(productId));
+    }
+
+    public boolean hasVisibleProductAccess(Long operatorUserId, Long productId) {
+        requireNonNull(productId, "SHOWROOM_TARGET_NOT_FOUND: product id is required");
+        return listVisibleProductIdsForUser(operatorUserId).stream()
+                .anyMatch(targetId -> targetId.equals(productId));
+    }
+
+    public boolean hasOpenProductAssignment(Long assigneeUserId, Long productId) {
+        requireNonNull(productId, "SHOWROOM_TARGET_NOT_FOUND: product id is required");
+        return listOpenProductIdsForAssignee(assigneeUserId).stream()
+                .anyMatch(targetId -> targetId.equals(productId));
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public ShowroomFieldAssignment reopenWholeProductAssignmentForRejectedChangeRequest(Long changeRequestId) {
+        requireNonNull(changeRequestId, "SHOWROOM_TARGET_NOT_FOUND: change request id is required");
+        ShowroomFieldAssignmentDO assignment = assignmentMapper.selectLatestByLastChangeRequestId(
+                TARGET_PRODUCT, PRODUCT_WHOLE_ASSIGNMENT_FIELD_CODE, changeRequestId);
+        if (assignment == null) {
+            return null;
+        }
+        if (STATUS_OPEN.equals(assignment.getStatus())) {
+            return toAssignment(assignment);
+        }
+        if (!STATUS_AUTO_SUBMITTED.equals(assignment.getStatus())) {
+            throw new IllegalStateException(
+                    "SHOWROOM_ASSIGNED_FIELD_AUTO_SUBMIT_FAILED: whole product assignment is not reopenable");
+        }
+        assignmentMapper.update(null, new LambdaUpdateWrapper<ShowroomFieldAssignmentDO>()
+                .eq(ShowroomFieldAssignmentDO::getId, assignment.getId())
+                .set(ShowroomFieldAssignmentDO::getStatus, STATUS_OPEN)
+                .set(ShowroomFieldAssignmentDO::getClosedAt, null));
+        assignment.setStatus(STATUS_OPEN);
+        assignment.setClosedAt(null);
+        return toAssignment(assignment);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void markWholeProductAssignmentSubmitted(Long productId, Long operatorUserId, Long savedRevisionId,
+                                                    Long changeRequestId) {
+        requireNonNull(productId, "SHOWROOM_TARGET_NOT_FOUND: product id is required");
+        ShowroomFieldAssignmentDO assignment = assignmentMapper.selectLatestOpenByTargetAndField(
+                TARGET_PRODUCT, productId, PRODUCT_WHOLE_ASSIGNMENT_FIELD_CODE);
+        if (assignment == null) {
+            return;
+        }
+        if (!assignment.getAssigneeUserId().equals(operatorUserId)
+                && !approvalActorResolver.hasPublicityRole(operatorUserId)) {
+            throw new IllegalStateException("SHOWROOM_PRODUCT_ACCESS_DENIED: 当前产品已指派给其他用户填写");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        assignment.setStatus(STATUS_AUTO_SUBMITTED);
+        assignment.setLastSavedRevisionId(savedRevisionId);
+        assignment.setLastChangeRequestId(changeRequestId);
+        assignment.setLatestAutoSavedAt(now);
+        assignment.setSubmittedAt(now);
+        assignment.setClosedAt(now);
+        assignmentMapper.updateById(assignment);
+    }
+
     @Transactional(rollbackFor = Exception.class)
     public ShowroomAssignmentSubmitResult completeAndSubmit(Long assignmentId, String fieldValue, Long operatorUserId,
                                                             Long ignoredGaoxinUserId) {
@@ -158,6 +281,9 @@ public class ShowroomAssignmentService {
         }
         if (!assignment.getAssigneeUserId().equals(operatorUserId)) {
             throw new IllegalStateException("SHOWROOM_ROLE_BINDING_MISSING: assignment can only be completed by assignee");
+        }
+        if (isWholeProductAssignmentField(assignment.getFieldCode())) {
+            throw new IllegalStateException("SHOWROOM_ASSIGNED_FIELD_AUTO_SUBMIT_FAILED: 请到产品管理中完成整产品填写后再提交审批");
         }
         requireText(fieldValue, "SHOWROOM_REQUIRED_FIELD_MISSING: assigned field value is required");
         Long publicityApproverUserId = approvalActorResolver.resolvePublicityApproverUserId();
@@ -228,14 +354,17 @@ public class ShowroomAssignmentService {
             throw new IllegalStateException("SHOWROOM_ROLE_BINDING_MISSING: assignment assignee must be an enabled editor");
         }
         if (submitter.getDeptId() == null) {
-            // User-approved showroom-specific branch: assignees without a department skip supervisor review and go to publicity approval.
             return new SubmissionRoute(null, null);
         }
         DeptDO dept = deptMapper.selectById(submitter.getDeptId());
         if (dept == null || dept.getLeaderUserId() == null) {
-            throw new IllegalStateException("SHOWROOM_DEPT_SUPERVISOR_MISSING: department leader is required");
+            return new SubmissionRoute(submitter.getDeptId(), null);
         }
-        return new SubmissionRoute(submitter.getDeptId(), dept.getLeaderUserId());
+        AdminUserDO supervisor = adminUserMapper.selectById(dept.getLeaderUserId());
+        if (supervisor == null || !CommonStatusEnum.isEnable(supervisor.getStatus())) {
+            return new SubmissionRoute(submitter.getDeptId(), null);
+        }
+        return new SubmissionRoute(submitter.getDeptId(), supervisor.getId());
     }
 
     private Long saveAssignedFieldDraft(ShowroomFieldAssignmentDO assignment, String fieldValue) {
@@ -287,12 +416,17 @@ public class ShowroomAssignmentService {
         NotifySendSingleToUserReqDTO reqDTO = new NotifySendSingleToUserReqDTO();
         reqDTO.setUserId(create.assigneeUserId());
         reqDTO.setTemplateCode(ASSIGNMENT_TEMPLATE_CODE);
-        reqDTO.setTemplateParams(Map.of(
-                "fieldCode", create.fieldCode(),
-                "targetType", create.targetType(),
-                "targetId", create.targetId(),
-                "assignedBy", create.assignedBy()
-        ));
+        LinkedHashMap<String, Object> templateParams = new LinkedHashMap<>();
+        templateParams.put("fieldCode", create.fieldCode());
+        templateParams.put("targetType", create.targetType());
+        templateParams.put("targetId", create.targetId());
+        templateParams.put("assignedBy", create.assignedBy());
+        templateParams.put("notifyTargetType", create.targetType());
+        templateParams.put("notifyTargetId", create.targetId());
+        if (TARGET_PRODUCT.equals(create.targetType())) {
+            templateParams.put("notifyOpen", "list");
+        }
+        reqDTO.setTemplateParams(templateParams);
         try {
             Long notifyMessageId = notifyMessageSendApi.sendSingleMessageToAdmin(reqDTO);
             if (notifyMessageId == null) {
@@ -372,6 +506,9 @@ public class ShowroomAssignmentService {
         requireText(targetType, "SHOWROOM_TARGET_NOT_FOUND: assignment target type is required");
         requireText(fieldCode, "SHOWROOM_TARGET_NOT_FOUND: assignment field code is required");
         if (TARGET_PRODUCT.equals(targetType)) {
+            if (isWholeProductAssignmentField(fieldCode)) {
+                return;
+            }
             ShowroomFieldCatalog.productField(fieldCode);
             return;
         }
@@ -379,6 +516,78 @@ public class ShowroomAssignmentService {
             return;
         }
         throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: assignment field is not editable");
+    }
+
+    private void ensureNoOpenWholeProductAssignmentConflict(String targetType, Long targetId, String fieldCode) {
+        if (!TARGET_PRODUCT.equals(targetType) || !isWholeProductAssignmentField(fieldCode)) {
+            return;
+        }
+        ShowroomFieldAssignmentDO existing = assignmentMapper.selectLatestOpenByTargetAndField(
+                TARGET_PRODUCT, targetId, PRODUCT_WHOLE_ASSIGNMENT_FIELD_CODE);
+        if (existing != null) {
+            throw new IllegalStateException("SHOWROOM_ASSIGNED_FIELD_AUTO_SUBMIT_FAILED: 当前产品已存在进行中的整产品指派");
+        }
+    }
+
+    public static boolean isWholeProductAssignmentField(String fieldCode) {
+        return PRODUCT_WHOLE_ASSIGNMENT_FIELD_CODE.equals(fieldCode);
+    }
+
+    private static boolean isWholeProductAssignment(ShowroomFieldAssignmentDO assignment) {
+        return assignment != null && isWholeProductAssignmentField(assignment.getFieldCode());
+    }
+
+    private List<ShowroomFieldAssignmentDO> listLatestWholeProductAssignments() {
+        return List.copyOf(latestWholeProductAssignmentsByProductId().values());
+    }
+
+    private Map<Long, ShowroomFieldAssignmentDO> latestWholeProductAssignmentsByProductId() {
+        LinkedHashMap<Long, ShowroomFieldAssignmentDO> latestAssignments = new LinkedHashMap<>();
+        assignmentMapper.selectList().stream()
+                .filter(assignment -> TARGET_PRODUCT.equals(assignment.getTargetType()))
+                .filter(ShowroomAssignmentService::isWholeProductAssignment)
+                .sorted(Comparator
+                        .comparing(ShowroomFieldAssignmentDO::getCreatedAt,
+                                Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparing(ShowroomFieldAssignmentDO::getId, Comparator.reverseOrder()))
+                .forEach(assignment -> latestAssignments.putIfAbsent(assignment.getTargetId(), assignment));
+        return latestAssignments;
+    }
+
+    private Map<Long, ShowroomChangeRequest> latestProductChangeRequestsByProductId() {
+        LinkedHashMap<Long, ShowroomChangeRequest> latestRequests = new LinkedHashMap<>();
+        workflowService.listChangeRequests().stream()
+                .filter(request -> TARGET_PRODUCT.equals(request.targetType()))
+                .forEach(request -> latestRequests.putIfAbsent(request.targetId(), request));
+        return latestRequests;
+    }
+
+    private Long resolveDepartmentLeaderUserId(Long assigneeUserId) {
+        AdminUserDO assignee = adminUserMapper.selectById(assigneeUserId);
+        if (assignee == null || !CommonStatusEnum.isEnable(assignee.getStatus()) || assignee.getDeptId() == null) {
+            return null;
+        }
+        DeptDO dept = deptMapper.selectById(assignee.getDeptId());
+        if (dept == null || !CommonStatusEnum.isEnable(dept.getStatus())) {
+            return null;
+        }
+        return dept.getLeaderUserId();
+    }
+
+    private boolean shouldCountChangeRequestVisibility(ShowroomChangeRequest request,
+                                                       ShowroomFieldAssignmentDO latestAssignment) {
+        if (latestAssignment == null) {
+            return true;
+        }
+        if (Objects.equals(latestAssignment.getLastChangeRequestId(), request.changeRequestId())) {
+            return true;
+        }
+        LocalDateTime assignmentCreatedAt = latestAssignment.getCreatedAt();
+        Instant requestSubmittedAt = request.submittedAt();
+        if (assignmentCreatedAt == null || requestSubmittedAt == null) {
+            return false;
+        }
+        return !assignmentCreatedAt.isAfter(LocalDateTime.ofInstant(requestSubmittedAt, ZoneOffset.UTC));
     }
 
     private static String jsonValue(String value) {

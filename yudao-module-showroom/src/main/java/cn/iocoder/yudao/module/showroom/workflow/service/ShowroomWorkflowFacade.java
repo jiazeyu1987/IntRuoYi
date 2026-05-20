@@ -39,11 +39,20 @@ public class ShowroomWorkflowFacade {
 
     private final ShowroomPersistentContentService contentService;
     private final ShowroomPersistentWorkflowService workflowService;
+    private final ShowroomAssignmentService assignmentService;
+    private final ShowroomApprovalSignatureService approvalSignatureService;
+    private final ShowroomWorkflowNotifyService workflowNotifyService;
 
     public ShowroomWorkflowFacade(ShowroomPersistentContentService contentService,
-                                  ShowroomPersistentWorkflowService workflowService) {
+                                  ShowroomPersistentWorkflowService workflowService,
+                                  ShowroomAssignmentService assignmentService,
+                                  ShowroomApprovalSignatureService approvalSignatureService,
+                                  ShowroomWorkflowNotifyService workflowNotifyService) {
         this.contentService = contentService;
         this.workflowService = workflowService;
+        this.assignmentService = assignmentService;
+        this.approvalSignatureService = approvalSignatureService;
+        this.workflowNotifyService = workflowNotifyService;
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -62,29 +71,73 @@ public class ShowroomWorkflowFacade {
                             jsonValue(targetFields.get(fieldCode)));
                 })
                 .toList();
-        return workflowService.submit(new ShowroomWorkflowStart(targetType, targetId, targetRevisionId, moduleCode,
+        ShowroomChangeRequest changeRequest = workflowService.submit(new ShowroomWorkflowStart(targetType, targetId, targetRevisionId, moduleCode,
                 REQUEST_TYPE_CONTENT_UPDATE, SUBMISSION_SOURCE_MANUAL, null, submittedBy, submitterDeptId,
                 supervisorUserId, gaoxinUserId, null, items));
+        if (TARGET_PRODUCT.equals(targetType)) {
+            assignmentService.markWholeProductAssignmentSubmitted(targetId, submittedBy, targetRevisionId,
+                    changeRequest.changeRequestId());
+        }
+        workflowNotifyService.notifyPendingApproval(changeRequest);
+        return changeRequest;
     }
 
     public List<ShowroomChangeRequest> listApprovals() {
         return workflowService.listChangeRequests();
     }
 
+    public List<ShowroomChangeRequest> listPendingApprovalsForReviewer(Long reviewerUserId) {
+        requireNonNull(reviewerUserId, "SHOWROOM_APPROVAL_ACCESS_DENIED: 当前登录用户不存在，无法查看审批");
+        return workflowService.listChangeRequests().stream()
+                .filter(changeRequest -> isPendingForReviewer(changeRequest, reviewerUserId))
+                .toList();
+    }
+
     public ShowroomApprovalDetail getApproval(Long changeRequestId) {
         return workflowService.getApprovalDetail(changeRequestId);
     }
 
-    public ShowroomChangeRequest supervisorApprove(Long changeRequestId, Long reviewerUserId) {
-        return workflowService.supervisorApprove(changeRequestId, reviewerUserId);
-    }
-
-    public ShowroomChangeRequest supervisorReject(Long changeRequestId, Long reviewerUserId, String reason) {
-        return workflowService.supervisorReject(changeRequestId, reviewerUserId, reason);
+    public ShowroomApprovalDetail getApprovalForReviewer(Long changeRequestId, Long reviewerUserId) {
+        requireNonNull(reviewerUserId, "SHOWROOM_APPROVAL_ACCESS_DENIED: 当前登录用户不存在，无法查看审批");
+        ShowroomChangeRequest changeRequest = workflowService.getChangeRequest(changeRequestId);
+        if (!isPendingForReviewer(changeRequest, reviewerUserId)) {
+            throw new IllegalStateException("SHOWROOM_APPROVAL_ACCESS_DENIED: 当前用户只能查看分配给自己的审批");
+        }
+        return workflowService.getApprovalDetail(changeRequestId);
     }
 
     @Transactional(rollbackFor = Exception.class)
-    public ShowroomChangeRequest gaoxinApproveAndPublish(Long changeRequestId, Long reviewerUserId) {
+    public ShowroomChangeRequest supervisorApprove(Long changeRequestId, Long reviewerUserId,
+                                                   String password, String comment) {
+        approvalSignatureService.recordSignedDecision(changeRequestId,
+                ShowroomApprovalSignatureService.APPROVAL_STAGE_SUPERVISOR,
+                ShowroomApprovalSignatureService.ACTION_APPROVE,
+                reviewerUserId, password, comment);
+        ShowroomChangeRequest approved = workflowService.supervisorApprove(changeRequestId, reviewerUserId);
+        workflowNotifyService.notifyPendingApproval(approved);
+        return approved;
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public ShowroomChangeRequest supervisorReject(Long changeRequestId, Long reviewerUserId,
+                                                  String password, String reason) {
+        approvalSignatureService.recordSignedDecision(changeRequestId,
+                ShowroomApprovalSignatureService.APPROVAL_STAGE_SUPERVISOR,
+                ShowroomApprovalSignatureService.ACTION_REJECT,
+                reviewerUserId, password, reason);
+        ShowroomChangeRequest rejected = workflowService.supervisorReject(changeRequestId, reviewerUserId, reason);
+        assignmentService.reopenWholeProductAssignmentForRejectedChangeRequest(changeRequestId);
+        workflowNotifyService.notifyRejected(rejected, "主管审核");
+        return rejected;
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public ShowroomChangeRequest gaoxinApproveAndPublish(Long changeRequestId, Long reviewerUserId,
+                                                         String password, String comment) {
+        approvalSignatureService.recordSignedDecision(changeRequestId,
+                ShowroomApprovalSignatureService.APPROVAL_STAGE_PUBLICITY,
+                ShowroomApprovalSignatureService.ACTION_APPROVE,
+                reviewerUserId, password, comment);
         ShowroomChangeRequest approved = workflowService.gaoxinApprove(changeRequestId, reviewerUserId);
         if (TARGET_COMPANY.equals(approved.targetType())) {
             contentService.publishCompanyRevision(approved.targetRevisionId(), reviewerUserId);
@@ -94,11 +147,22 @@ public class ShowroomWorkflowFacade {
             throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: unsupported approval target "
                     + approved.targetType());
         }
-        return workflowService.markPublished(changeRequestId, reviewerUserId);
+        ShowroomChangeRequest published = workflowService.markPublished(changeRequestId, reviewerUserId);
+        workflowNotifyService.notifyPublished(published);
+        return published;
     }
 
-    public ShowroomChangeRequest gaoxinReject(Long changeRequestId, Long reviewerUserId, String reason) {
-        return workflowService.gaoxinReject(changeRequestId, reviewerUserId, reason);
+    @Transactional(rollbackFor = Exception.class)
+    public ShowroomChangeRequest gaoxinReject(Long changeRequestId, Long reviewerUserId,
+                                              String password, String reason) {
+        approvalSignatureService.recordSignedDecision(changeRequestId,
+                ShowroomApprovalSignatureService.APPROVAL_STAGE_PUBLICITY,
+                ShowroomApprovalSignatureService.ACTION_REJECT,
+                reviewerUserId, password, reason);
+        ShowroomChangeRequest rejected = workflowService.gaoxinReject(changeRequestId, reviewerUserId, reason);
+        assignmentService.reopenWholeProductAssignmentForRejectedChangeRequest(changeRequestId);
+        workflowNotifyService.notifyRejected(rejected, "企宣审批");
+        return rejected;
     }
 
     private Map<String, String> currentFields(String targetType, Long targetId) {
@@ -162,6 +226,16 @@ public class ShowroomWorkflowFacade {
             throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: field codes are required");
         }
         return changedFieldCodes;
+    }
+
+    private static boolean isPendingForReviewer(ShowroomChangeRequest changeRequest, Long reviewerUserId) {
+        if ("PENDING_SUPERVISOR_REVIEW".equals(changeRequest.status())) {
+            return Objects.equals(changeRequest.supervisorUserId(), reviewerUserId);
+        }
+        if ("PENDING_GAOXIN_APPROVAL".equals(changeRequest.status())) {
+            return Objects.equals(changeRequest.gaoxinUserId(), reviewerUserId);
+        }
+        return false;
     }
 
     private static String jsonValue(String value) {

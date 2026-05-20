@@ -1,10 +1,14 @@
 package cn.iocoder.yudao.module.showroom.integration;
 
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.module.ai.enums.model.AiPlatformEnum;
+import cn.iocoder.yudao.module.ai.framework.ai.core.model.AiModelFactory;
 import cn.iocoder.yudao.module.ai.service.model.AiModelService;
 import cn.iocoder.yudao.module.ai.framework.ai.config.YudaoAiProperties;
 import cn.iocoder.yudao.module.ai.service.tts.AiTtsAliyunNlsCredentialService;
 import cn.iocoder.yudao.module.ai.service.tts.AliyunNlsTtsSynthesizer;
+import cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureAuthorizationService;
+import cn.iocoder.yudao.module.infra.api.file.FileApi;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
@@ -20,7 +24,9 @@ import cn.iocoder.yudao.module.showroom.content.service.ShowroomPersistentConten
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomProductCommentService;
 import cn.iocoder.yudao.module.showroom.controller.ShowroomApiRuntime;
 import cn.iocoder.yudao.module.showroom.controller.admin.ShowroomAdminController;
+import cn.iocoder.yudao.module.showroom.cover.ShowroomProductCoverImageService;
 import cn.iocoder.yudao.module.showroom.controller.display.ShowroomDisplayController;
+import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomChangeRequestSignatureMapper;
 import cn.iocoder.yudao.module.showroom.foundation.contract.ShowroomRoleModelContract;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationAudienceType;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationAudioDraftCommand;
@@ -37,12 +43,15 @@ import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomApprovalDetail;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomChangeRequest;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomAssignmentService;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomApprovalActorResolver;
+import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomApprovalSignatureService;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomPersistentWorkflowService;
+import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomWorkflowNotifyService;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomWorkflowFacade;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.security.core.service.SecurityFrameworkService;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.module.system.api.notify.NotifyMessageSendApiImpl;
+import cn.iocoder.yudao.module.system.dal.dataobject.notify.NotifyMessageDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.notify.NotifyTemplateDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.permission.UserRoleDO;
 import cn.iocoder.yudao.module.system.dal.mysql.dept.DeptMapper;
@@ -54,13 +63,19 @@ import cn.iocoder.yudao.module.system.dal.mysql.user.AdminUserMapper;
 import cn.iocoder.yudao.module.system.service.notify.NotifyMessageServiceImpl;
 import cn.iocoder.yudao.module.system.service.notify.NotifySendServiceImpl;
 import cn.iocoder.yudao.module.system.service.notify.NotifyTemplateServiceImpl;
+import cn.iocoder.yudao.module.system.service.user.AdminUserService;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
+import org.springframework.ai.image.Image;
+import org.springframework.ai.image.ImageGeneration;
+import org.springframework.ai.image.ImageModel;
+import org.springframework.ai.image.ImageResponse;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import jakarta.annotation.security.PermitAll;
 
 import javax.sound.sampled.AudioFileFormat;
 import javax.sound.sampled.AudioFormat;
@@ -69,7 +84,11 @@ import javax.sound.sampled.AudioSystem;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
+import java.lang.reflect.Method;
+import java.util.Base64;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 
@@ -80,6 +99,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
@@ -87,13 +108,16 @@ import static org.mockito.Mockito.when;
         ShowroomAdminController.class,
         ShowroomDisplayController.class,
         ShowroomApiRuntime.class,
+        ShowroomProductCoverImageService.class,
         ShowroomPersistentContentService.class,
         ShowroomPersistentNarrationService.class,
         ShowroomAliyunNlsAudioGenerationAdapter.class,
         ShowroomCompanyNarrationTranslationService.class,
         ShowroomPersistentPreviewAssetService.class,
         ShowroomPersistentWorkflowService.class,
+        ShowroomWorkflowNotifyService.class,
         ShowroomWorkflowFacade.class,
+        ShowroomApprovalSignatureService.class,
         ShowroomAssignmentService.class,
         ShowroomApprovalActorResolver.class,
         ShowroomProductCommentService.class,
@@ -105,6 +129,9 @@ import static org.mockito.Mockito.when;
 class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
 
     private static final String ASSIGNMENT_TEMPLATE_CODE = "SHOWROOM_ASSIGNMENT";
+    private static final String PENDING_APPROVAL_TEMPLATE_CODE = "SHOWROOM_APPROVAL_PENDING";
+    private static final String PUBLISHED_APPROVAL_TEMPLATE_CODE = "SHOWROOM_APPROVAL_PUBLISHED";
+    private static final String REJECTED_APPROVAL_TEMPLATE_CODE = "SHOWROOM_APPROVAL_REJECTED";
 
     @Resource
     private ShowroomAdminController adminController;
@@ -125,11 +152,15 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
     @MockBean
     private FileService fileService;
     @MockBean
+    private FileApi fileApi;
+    @MockBean
     private AliyunNlsTtsSynthesizer aliyunNlsTtsSynthesizer;
     @MockBean
     private AiTtsAliyunNlsCredentialService aliyunNlsCredentialService;
     @MockBean
     private YudaoAiProperties yudaoAiProperties;
+    @MockBean
+    private AiModelFactory aiModelFactory;
     @MockBean
     private AiModelService aiModelService;
     @MockBean
@@ -138,6 +169,12 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
     private ShowroomCompanyNarrationTranslationService narrationTranslationService;
     @MockBean
     private ShowroomProductNarrationCodexService productNarrationCodexService;
+    @MockBean
+    private AdminUserService adminUserService;
+    @MockBean
+    private DccElectronicSignatureAuthorizationService electronicSignatureAuthorizationService;
+    @MockBean
+    private ShowroomChangeRequestSignatureMapper changeRequestSignatureMapper;
 
     @Resource
     private AdminUserMapper adminUserMapper;
@@ -159,6 +196,17 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         assertEquals("/showroom", ShowroomAdminController.class.getAnnotation(RequestMapping.class).value()[0]);
         assertEquals("/showroom/display",
                 ShowroomDisplayController.class.getAnnotation(RequestMapping.class).value()[0]);
+    }
+
+    @Test
+    void appConfigEndpointShouldBeAnnotatedPermitAllWithoutOpeningOtherDisplayRoutes() throws Exception {
+        Method appConfigMethod = ShowroomDisplayController.class.getMethod("getAppConfig");
+        Method homeMethod = ShowroomDisplayController.class.getMethod("getHome");
+        Method companyMethod = ShowroomDisplayController.class.getMethod("getCompany");
+
+        assertTrue(appConfigMethod.isAnnotationPresent(PermitAll.class));
+        assertFalse(homeMethod.isAnnotationPresent(PermitAll.class));
+        assertFalse(companyMethod.isAnnotationPresent(PermitAll.class));
     }
 
     @Test
@@ -297,54 +345,38 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
     }
 
     @Test
-    void companyPublishShouldRequirePublicityRoleAndPublishDirectly() {
+    void companyPublishShouldAllowLoggedInUserAndIncrementRevisionWithoutApproval() {
         when(securityFrameworkService.hasRole(anyString())).thenReturn(false);
-        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
-            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(1131L);
-            ServiceException denied = assertThrows(ServiceException.class, () -> adminController.publishCompany(
-                    new ShowroomAdminController.CompanyDraftReqVO(null, "MAIN", "瑛泰",
-                            Map.of("development_history", "企宣版本"))));
-            assertEquals(403, denied.getCode());
-        }
-
         var baseline = contentService.saveCompanyDraft(new ShowroomCompanyDraft(
                 null, "MAIN", "瑛泰", Map.of("development_history", "初始版本")));
-        contentService.publishCompanyRevision(baseline.revisionId(), 901L);
-
-        when(securityFrameworkService.hasRole(ShowroomAdminController.SHOWROOM_PUBLICITY_ROLE_CODE)).thenReturn(true);
+        var liveBaseline = contentService.publishCompanyRevision(baseline.revisionId(), 901L);
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(1131L);
             var published = adminController.publishCompany(new ShowroomAdminController.CompanyDraftReqVO(
-                    baseline.companyId(), "MAIN", "瑛泰医疗",
-                    Map.of("development_history", "企宣直发版本"))).getCheckedData();
+                    liveBaseline.companyId(), "MAIN", "瑛泰医疗",
+                    Map.of("development_history", "菜单可见即保存版本"))).getCheckedData();
 
             assertEquals("瑛泰医疗", published.displayName());
             assertEquals("PUBLISHED", published.status());
             assertTrue(published.live());
-            assertEquals("企宣直发版本", published.fields().get("development_history"));
+            assertEquals("菜单可见即保存版本", published.fields().get("development_history"));
+            assertEquals(liveBaseline.revisionNo() + 1, published.revisionNo());
             assertEquals(published.revisionId(),
                     contentService.requireCurrentCompanyRevision().revisionId());
-            assertFalse(contentService.versionAudits("COMPANY", baseline.companyId()).isEmpty());
+            assertTrue(adminController.getApprovalPage().getCheckedData().isEmpty());
+            assertFalse(contentService.versionAudits("COMPANY", liveBaseline.companyId()).isEmpty());
         }
     }
 
     @Test
-    void companyNarrationGenerateAndPublishShouldRequirePublicityRoleAndPersistZhEnAudio() throws Exception {
+    void companyNarrationGenerateAndPublishShouldAllowLoggedInUserWithoutChangingCompanyRevision() throws Exception {
         var baseline = contentService.saveCompanyDraft(new ShowroomCompanyDraft(
                 null, "MAIN", "瑛泰", Map.of("development_history", "公司发展介绍")));
         var liveCompany = contentService.publishCompanyRevision(baseline.revisionId(), 901L);
+        Long revisionIdBeforeNarration = liveCompany.revisionId();
+        int revisionNoBeforeNarration = liveCompany.revisionNo();
 
         when(securityFrameworkService.hasRole(anyString())).thenReturn(false);
-        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
-            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(1131L);
-            ServiceException denied = assertThrows(ServiceException.class,
-                    () -> adminController.generateCompanyNarrationAudio(
-                            new ShowroomAdminController.CompanyNarrationGenerateReqVO(
-                                    liveCompany.companyId(), liveCompany.revisionId(), "中文公司语音介绍")));
-            assertEquals(403, denied.getCode());
-        }
-
-        when(securityFrameworkService.hasRole(ShowroomAdminController.SHOWROOM_PUBLICITY_ROLE_CODE)).thenReturn(true);
         when(narrationTranslationService.translateZhToEn("中文公司语音介绍"))
                 .thenReturn("English company narration");
 
@@ -403,18 +435,6 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         assertEquals(99311L, generated.zhNarration().audioFileId());
         assertEquals(99312L, generated.enNarration().audioFileId());
 
-        when(securityFrameworkService.hasRole(anyString())).thenReturn(false);
-        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
-            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(1131L);
-            ServiceException denied = assertThrows(ServiceException.class,
-                    () -> adminController.publishCompanyNarration(
-                            new ShowroomAdminController.CompanyNarrationPublishReqVO(
-                                    generated.zhNarration().narrationVersionId(),
-                                    generated.enNarration().narrationVersionId())));
-            assertEquals(403, denied.getCode());
-        }
-
-        when(securityFrameworkService.hasRole(ShowroomAdminController.SHOWROOM_PUBLICITY_ROLE_CODE)).thenReturn(true);
         ShowroomAdminController.CompanyNarrationPublishRespVO published;
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(1131L);
@@ -436,6 +456,11 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                 zhLive.audioUrl());
         assertEquals("/admin-api/infra/file/29/get/showroom/narration/generated/company-en-ruoxi.wav",
                 enLive.audioUrl());
+
+        var companyAfterNarration = adminController.getCompanyCurrent().getCheckedData();
+        assertEquals(revisionIdBeforeNarration, companyAfterNarration.revisionId());
+        assertEquals(revisionNoBeforeNarration, companyAfterNarration.revisionNo());
+        assertTrue(withLoginUser(1131L, () -> adminController.getApprovalPage()).getCheckedData().isEmpty());
     }
 
     @Test
@@ -450,7 +475,8 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                 List.of("name_cn", "target_market", "registration_certificate"),
                 "product", 100L, 8L, 200L, null)).getCheckedData();
 
-        ShowroomApprovalDetail detail = adminController.getApproval(submitted.changeRequestId()).getCheckedData();
+        ShowroomApprovalDetail detail = withLoginUser(200L,
+                () -> adminController.getApproval(submitted.changeRequestId())).getCheckedData();
 
         assertEquals(submitted.changeRequestId(), detail.changeRequest().changeRequestId());
         assertEquals("PENDING_SUPERVISOR_REVIEW", detail.changeRequest().status());
@@ -467,22 +493,86 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
     }
 
     @Test
+    void productWorkflowShouldCreateNotifyMessagesForReviewersAndSubmitter() {
+        seedPublicityApproverRole(300L);
+        seedWorkflowNotifyTemplates();
+        var liveRevision = publishBaselineProduct();
+        var draftRevision = contentService.saveProductDraft(new ShowroomProductDraft(
+                liveRevision.productId(), "YT-GW-001", "导管鞘组 Notify", "Introducer Sheath Set",
+                Map.of("target_market", "通知市场")));
+
+        var submitted = adminController.submitProduct(new ShowroomAdminController.SubmitReqVO(
+                draftRevision.productId(), draftRevision.revisionId(), List.of("name_cn", "target_market"),
+                "product", 100L, 8L, 200L, null)).getCheckedData();
+
+        NotifyMessageDO supervisorNotify = latestNotifyMessageForUser(200L, PENDING_APPROVAL_TEMPLATE_CODE);
+        assertEquals("主管审核", String.valueOf(supervisorNotify.getTemplateParams().get("approvalStage")));
+        assertEquals("PRODUCT", String.valueOf(supervisorNotify.getTemplateParams().get("targetType")));
+        assertEquals(liveRevision.productId(), asLong(supervisorNotify.getTemplateParams().get("targetId")));
+        assertEquals(submitted.changeRequestId(),
+                asLong(supervisorNotify.getTemplateParams().get("changeRequestId")));
+        assertEquals("导管鞘组 Notify", String.valueOf(supervisorNotify.getTemplateParams().get("targetName")));
+        assertEquals("approval", String.valueOf(supervisorNotify.getTemplateParams().get("notifyOpen")));
+
+        adminController.supervisorApprove(new ShowroomAdminController.ApprovalActionReqVO(
+                submitted.changeRequestId(), 200L, "111111", "主管签名通过"));
+
+        NotifyMessageDO publicityNotify = latestNotifyMessageForUser(300L, PENDING_APPROVAL_TEMPLATE_CODE);
+        assertEquals("企宣审批", String.valueOf(publicityNotify.getTemplateParams().get("approvalStage")));
+        assertEquals(submitted.changeRequestId(),
+                asLong(publicityNotify.getTemplateParams().get("changeRequestId")));
+        assertEquals(liveRevision.productId(), asLong(publicityNotify.getTemplateParams().get("targetId")));
+        assertEquals("approval", String.valueOf(publicityNotify.getTemplateParams().get("notifyOpen")));
+
+        adminController.gaoxinApprove(new ShowroomAdminController.ApprovalActionReqVO(
+                submitted.changeRequestId(), 300L, "111111", "企宣签名通过"));
+
+        NotifyMessageDO submitterNotify = latestNotifyMessageForUser(100L, PUBLISHED_APPROVAL_TEMPLATE_CODE);
+        assertEquals("已发布", String.valueOf(submitterNotify.getTemplateParams().get("approvalStage")));
+        assertEquals(submitted.changeRequestId(),
+                asLong(submitterNotify.getTemplateParams().get("changeRequestId")));
+        assertEquals(liveRevision.productId(), asLong(submitterNotify.getTemplateParams().get("targetId")));
+        assertEquals("导管鞘组 Notify", String.valueOf(submitterNotify.getTemplateParams().get("targetName")));
+    }
+
+    @Test
+    void productSubmitWithoutDeptShouldNotifyPublicityApproverDirectly() {
+        seedPublicityApproverRole(300L);
+        seedWorkflowNotifyTemplates();
+        var liveRevision = publishBaselineProduct();
+        var draftRevision = contentService.saveProductDraft(new ShowroomProductDraft(
+                liveRevision.productId(), "YT-GW-001", "导管鞘组 Direct Notify", "Introducer Sheath Set",
+                Map.of("target_market", "直达企宣市场")));
+
+        var submitted = adminController.submitProduct(new ShowroomAdminController.SubmitReqVO(
+                draftRevision.productId(), draftRevision.revisionId(), List.of("target_market"),
+                "product", 100L, null, null, null)).getCheckedData();
+
+        NotifyMessageDO publicityNotify = latestNotifyMessageForUser(300L, PENDING_APPROVAL_TEMPLATE_CODE);
+        assertEquals("企宣审批", String.valueOf(publicityNotify.getTemplateParams().get("approvalStage")));
+        assertEquals(submitted.changeRequestId(),
+                asLong(publicityNotify.getTemplateParams().get("changeRequestId")));
+        assertEquals(liveRevision.productId(), asLong(publicityNotify.getTemplateParams().get("targetId")));
+    }
+
+    @Test
     void productAdminApisShouldReadLatestDraftRevisionWhileKeepingLiveRevisionPointer() {
         var liveRevision = publishBaselineProduct();
         var draftRevision = contentService.saveProductDraft(new ShowroomProductDraft(
                 liveRevision.productId(), "YT-GW-001", "导管鞘组 Draft", "Introducer Sheath Set",
                 Map.of("target_market", "草稿市场")));
 
-        var detail = adminController.getProduct(liveRevision.productId()).getCheckedData();
+        var detail = withLoginUser(100L, () -> adminController.getProduct(liveRevision.productId()))
+                .getCheckedData();
         assertEquals(liveRevision.revisionId(), detail.currentRevisionId());
         assertEquals(draftRevision.revisionId(), detail.revisionId());
         assertEquals("导管鞘组 Draft", detail.nameCn());
         assertEquals("DRAFT", detail.status());
 
-        var page = adminController.getProductPage(
-                new ShowroomAdminController.PageQueryReqVO(null, 1, 20, null, null, null, null, null))
+        var page = withLoginUser(100L, () -> adminController.getProductPage(
+                new ShowroomAdminController.PageQueryReqVO(null, 1, 20, null, null, null, null, null)))
                 .getCheckedData();
-        var row = page.stream()
+        var row = page.getList().stream()
                 .filter(item -> item.productId().equals(liveRevision.productId()))
                 .findFirst()
                 .orElseThrow();
@@ -513,6 +603,565 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
     }
 
     @Test
+    void productPageShouldReturnTotalAndRespectRequestedPageSlice() {
+        for (int i = 1; i <= 21; i++) {
+            var draft = contentService.saveProductDraft(new ShowroomProductDraft(
+                    null, "YT-PAGE-" + i, "分页产品 " + i, "Paged Product " + i,
+                    Map.of("target_market", "分页市场 " + i, "registration_certificate", "分页证书 " + i,
+                            "core_selling_points", "分页卖点 " + i)));
+            contentService.publishProductRevision(draft.revisionId(), 920L + i);
+        }
+
+        var firstPage = withLoginUser(100L, () -> adminController.getProductPage(
+                new ShowroomAdminController.PageQueryReqVO("YT-PAGE-", 1, 20, null, null, null, null, null)))
+                .getCheckedData();
+        var secondPage = withLoginUser(100L, () -> adminController.getProductPage(
+                new ShowroomAdminController.PageQueryReqVO("YT-PAGE-", 2, 20, null, null, null, null, null)))
+                .getCheckedData();
+
+        assertEquals(21L, firstPage.getTotal());
+        assertEquals(20, firstPage.getList().size());
+        assertEquals(21L, secondPage.getTotal());
+        assertEquals(1, secondPage.getList().size());
+    }
+
+    @Test
+    void assignedEditorShouldOnlySeeAssignedProductAndBeDeniedForOtherProductDetail() {
+        seedAssignmentActors(true);
+        seedNotifyTemplate();
+        mockShowroomRoleChecks();
+
+        var assignedProduct = publishBaselineProduct();
+        var otherDraft = contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "YT-OTHER-001", "未指派产品", "Unassigned Product",
+                Map.of("target_market", "未指派市场", "registration_certificate", "未指派证书",
+                        "core_selling_points", "未指派卖点")));
+        contentService.publishProductRevision(otherDraft.revisionId(), 901L);
+
+        adminController.createAssignment(new ShowroomAdminController.AssignmentCreateReqVO(
+                "PRODUCT", assignedProduct.productId(), "core_selling_points", 700L, 100L));
+
+        var page = withLoginUser(700L, () -> adminController.getProductPage(
+                new ShowroomAdminController.PageQueryReqVO(null, 1, 20, null, null, null, null, null)))
+                .getCheckedData();
+
+        assertEquals(1L, page.getTotal());
+        assertEquals(1, page.getList().size());
+        assertEquals(assignedProduct.productId(), page.getList().get(0).productId());
+
+        IllegalStateException denied = assertThrows(IllegalStateException.class, () ->
+                withLoginUser(700L, () -> adminController.getProduct(otherDraft.productId())));
+        assertTrue(denied.getMessage().contains("SHOWROOM_PRODUCT_ACCESS_DENIED"));
+    }
+
+    @Test
+    void wholeProductAssignmentShouldExposeFillingStatusAndAssignedEditorAccess() {
+        seedAssignmentActors(true);
+        seedNotifyTemplate();
+        mockShowroomRoleChecks();
+
+        var assignedProduct = publishBaselineProduct();
+        adminController.createAssignment(new ShowroomAdminController.AssignmentCreateReqVO(
+                "PRODUCT", assignedProduct.productId(),
+                ShowroomAssignmentService.PRODUCT_WHOLE_ASSIGNMENT_FIELD_CODE, 700L, 100L));
+
+        var adminPage = adminController.getProductPage(
+                new ShowroomAdminController.PageQueryReqVO(null, 1, 20, null, null, null, null, null))
+                .getCheckedData();
+        var adminRow = adminPage.getList().stream()
+                .filter(item -> item.productId().equals(assignedProduct.productId()))
+                .findFirst()
+                .orElseThrow();
+
+        assertEquals("IN_FILLING", adminRow.revision().status());
+        assertNotNull(adminRow.revision().activeAssignment());
+        assertEquals(700L, adminRow.revision().activeAssignment().assigneeUserId());
+        assertEquals("OPEN", adminRow.revision().activeAssignment().status());
+
+        var scopedEditorPage = withLoginUser(700L, () -> adminController.getProductPage(
+                new ShowroomAdminController.PageQueryReqVO(null, 1, 20, null, null, null, null, null)))
+                .getCheckedData();
+        assertEquals(1L, scopedEditorPage.getTotal());
+        assertEquals(assignedProduct.productId(), scopedEditorPage.getList().get(0).productId());
+        assertEquals("IN_FILLING", scopedEditorPage.getList().get(0).revision().status());
+        assertNotNull(withLoginUser(700L, () -> adminController.getProduct(assignedProduct.productId())).getCheckedData());
+    }
+
+    @Test
+    void assignedEditorShouldKeepLifecycleVisibilityForAssignedProduct() {
+        seedAssignmentActors(true);
+        seedNotifyTemplate();
+        seedPublicityApproverRole(300L);
+        mockShowroomRoleChecks();
+
+        var liveRevision = publishBaselineProduct();
+        withLoginUser(300L, () -> adminController.createAssignment(new ShowroomAdminController.AssignmentCreateReqVO(
+                "PRODUCT", liveRevision.productId(),
+                ShowroomAssignmentService.PRODUCT_WHOLE_ASSIGNMENT_FIELD_CODE, 700L, 100L)));
+
+        var draftRevision = withLoginUser(700L, () -> adminController.saveProductDraft(
+                new ShowroomAdminController.ProductDraftReqVO(
+                        liveRevision.productId(), "YT-GW-001",
+                        "生命周期可见产品", liveRevision.nameEn(),
+                        Map.of(
+                                "owner_company_id", "124",
+                                "product_owner_type", "YINGTAI",
+                                "lifecycle_stage", "REGISTERED",
+                                "target_market", "生命周期可见市场",
+                                "pipeline_layout", "",
+                                "indication_content", "",
+                                "core_selling_points", "生命周期可见卖点",
+                                "model_specification", ""
+                        )))).getCheckedData();
+
+        var submitted = withLoginUser(700L, () -> adminController.submitProduct(
+                new ShowroomAdminController.SubmitReqVO(
+                        draftRevision.productId(), draftRevision.revisionId(), List.of(),
+                        "product", 700L, 10L, 200L, null))).getCheckedData();
+
+        var pendingPage = withLoginUser(700L, () -> adminController.getProductPage(
+                new ShowroomAdminController.PageQueryReqVO(null, 1, 20, null, null, null, null, null)))
+                .getCheckedData();
+        assertEquals(1L, pendingPage.getTotal());
+        assertEquals(liveRevision.productId(), pendingPage.getList().get(0).productId());
+        assertEquals("PENDING_SUPERVISOR_APPROVAL", pendingPage.getList().get(0).revision().status());
+        assertNotNull(withLoginUser(700L, () -> adminController.getProduct(liveRevision.productId())).getCheckedData());
+        assertFalse(withLoginUser(700L, () -> adminController.getProductHistory(liveRevision.productId())).getCheckedData().isEmpty());
+
+        adminController.supervisorApprove(new ShowroomAdminController.ApprovalActionReqVO(
+                submitted.changeRequestId(), 200L, "111111", "主管签名通过"));
+        adminController.gaoxinApprove(new ShowroomAdminController.ApprovalActionReqVO(
+                submitted.changeRequestId(), 300L, "111111", "企宣签名通过"));
+
+        var publishedPage = withLoginUser(700L, () -> adminController.getProductPage(
+                new ShowroomAdminController.PageQueryReqVO(null, 1, 20, null, null, null, null, null)))
+                .getCheckedData();
+        assertEquals(1L, publishedPage.getTotal());
+        assertEquals(liveRevision.productId(), publishedPage.getList().get(0).productId());
+        assertEquals("PUBLISHED", publishedPage.getList().get(0).revision().status());
+        assertNotNull(withLoginUser(700L, () -> adminController.getProduct(liveRevision.productId())).getCheckedData());
+    }
+
+    @Test
+    void assignedEditorShouldBeReadOnlyAfterWholeAssignmentClosed() {
+        seedAssignmentActors(true);
+        seedNotifyTemplate();
+        seedPublicityApproverRole(300L);
+        mockShowroomRoleChecks();
+
+        var liveRevision = publishBaselineProduct();
+        withLoginUser(300L, () -> adminController.createAssignment(new ShowroomAdminController.AssignmentCreateReqVO(
+                "PRODUCT", liveRevision.productId(),
+                ShowroomAssignmentService.PRODUCT_WHOLE_ASSIGNMENT_FIELD_CODE, 700L, 100L)));
+
+        var draftRevision = withLoginUser(700L, () -> adminController.saveProductDraft(
+                new ShowroomAdminController.ProductDraftReqVO(
+                        liveRevision.productId(), "YT-GW-001",
+                        "只读关闭后产品", liveRevision.nameEn(),
+                        Map.of(
+                                "owner_company_id", "124",
+                                "product_owner_type", "YINGTAI",
+                                "lifecycle_stage", "REGISTERED",
+                                "target_market", "关闭后只读市场",
+                                "pipeline_layout", "",
+                                "indication_content", "",
+                                "core_selling_points", "关闭后只读卖点",
+                                "model_specification", ""
+                        )))).getCheckedData();
+
+        withLoginUser(700L, () -> adminController.submitProduct(
+                new ShowroomAdminController.SubmitReqVO(
+                        draftRevision.productId(), draftRevision.revisionId(), List.of(),
+                        "product", 700L, 10L, 200L, null))).getCheckedData();
+
+        assertNotNull(withLoginUser(700L, () -> adminController.getProduct(liveRevision.productId())).getCheckedData());
+
+        IllegalStateException saveDenied = assertThrows(IllegalStateException.class, () ->
+                withLoginUser(700L, () -> adminController.saveProductDraft(
+                        new ShowroomAdminController.ProductDraftReqVO(
+                                liveRevision.productId(), "YT-GW-001",
+                                "关闭后禁止修改", liveRevision.nameEn(),
+                                Map.of(
+                                        "owner_company_id", "124",
+                                        "product_owner_type", "YINGTAI",
+                                        "lifecycle_stage", "REGISTERED",
+                                        "target_market", "关闭后禁止修改市场",
+                                        "pipeline_layout", "",
+                                        "indication_content", "",
+                                        "core_selling_points", "关闭后禁止修改卖点",
+                                        "model_specification", ""
+                                )))));
+        assertTrue(saveDenied.getMessage().contains("SHOWROOM_PRODUCT_ACCESS_DENIED"));
+
+        IllegalStateException narrationDenied = assertThrows(IllegalStateException.class, () ->
+                withLoginUser(700L, () -> adminController.generateProductNarrationScript(
+                        new ShowroomAdminController.ProductNarrationGenerateReqVO(liveRevision.productId()))));
+        assertTrue(narrationDenied.getMessage().contains("SHOWROOM_PRODUCT_ACCESS_DENIED"));
+    }
+
+    @Test
+    void supervisorShouldSeeOnlyAssignedProductBeforeSubmissionAndStayReadOnly() {
+        seedAssignmentActors(true);
+        seedNotifyTemplate();
+        seedPublicityApproverRole(300L);
+        mockShowroomRoleChecks();
+
+        var assignedProduct = publishBaselineProduct();
+        var otherDraft = contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "YT-SUP-OTHER-001", "主管不应看到的产品", "Supervisor Hidden Product",
+                Map.of("target_market", "主管不应看到的市场", "registration_certificate", "主管不应看到的证书",
+                        "core_selling_points", "主管不应看到的卖点")));
+        contentService.publishProductRevision(otherDraft.revisionId(), 901L);
+
+        adminController.createAssignment(new ShowroomAdminController.AssignmentCreateReqVO(
+                "PRODUCT", assignedProduct.productId(),
+                ShowroomAssignmentService.PRODUCT_WHOLE_ASSIGNMENT_FIELD_CODE, 700L, 300L));
+
+        var supervisorPage = withLoginUser(200L, () -> adminController.getProductPage(
+                new ShowroomAdminController.PageQueryReqVO(null, 1, 20, null, null, null, null, null)))
+                .getCheckedData();
+        assertEquals(1L, supervisorPage.getTotal());
+        assertEquals(assignedProduct.productId(), supervisorPage.getList().get(0).productId());
+
+        assertNotNull(withLoginUser(200L, () -> adminController.getProduct(assignedProduct.productId())).getCheckedData());
+
+        IllegalStateException draftDenied = assertThrows(IllegalStateException.class, () ->
+                withLoginUser(200L, () -> adminController.saveProductDraft(
+                        new ShowroomAdminController.ProductDraftReqVO(
+                                assignedProduct.productId(), "YT-GW-001",
+                                "主管只读产品", assignedProduct.nameEn(),
+                                Map.of(
+                                        "owner_company_id", "124",
+                                        "product_owner_type", "YINGTAI",
+                                        "lifecycle_stage", "REGISTERED",
+                                        "target_market", "主管越权修改市场",
+                                        "pipeline_layout", "",
+                                        "indication_content", "",
+                                        "core_selling_points", "主管越权修改卖点",
+                                        "model_specification", ""
+                                )))));
+        assertTrue(draftDenied.getMessage().contains("SHOWROOM_PRODUCT_ACCESS_DENIED"));
+    }
+
+    @Test
+    void publicityShouldSeeAllProductsWhileUnrelatedUserShouldSeeNoneAndCannotManage() {
+        seedAssignmentActors(true);
+        seedNotifyTemplate();
+        seedPublicityApproverRole(300L);
+        mockShowroomRoleChecks();
+
+        var publicityViewer = adminUserMapper.selectById(500L);
+        if (publicityViewer == null) {
+            publicityViewer = new cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO();
+            publicityViewer.setId(500L);
+            publicityViewer.setUsername("showroom-unrelated");
+            publicityViewer.setPassword("pwd");
+            publicityViewer.setNickname("无关用户");
+            publicityViewer.setStatus(ENABLE.getStatus());
+            publicityViewer.setCreateTime(LocalDateTime.now());
+            adminUserMapper.insert(publicityViewer);
+        }
+
+        var assignedProduct = publishBaselineProduct();
+        var otherDraft = contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "YT-PUB-OTHER-001", "企宣可见第二产品", "Publicity Visible Product",
+                Map.of("target_market", "企宣可见市场", "registration_certificate", "企宣可见证书",
+                        "core_selling_points", "企宣可见卖点")));
+        var otherProduct = contentService.publishProductRevision(otherDraft.revisionId(), 902L);
+
+        adminController.createAssignment(new ShowroomAdminController.AssignmentCreateReqVO(
+                "PRODUCT", assignedProduct.productId(),
+                ShowroomAssignmentService.PRODUCT_WHOLE_ASSIGNMENT_FIELD_CODE, 700L, 300L));
+
+        var publicityPage = withLoginUser(300L, () -> adminController.getProductPage(
+                new ShowroomAdminController.PageQueryReqVO(null, 1, 20, null, null, null, null, null)))
+                .getCheckedData();
+        assertEquals(2L, publicityPage.getTotal());
+
+        var unrelatedPage = withLoginUser(500L, () -> adminController.getProductPage(
+                new ShowroomAdminController.PageQueryReqVO(null, 1, 20, null, null, null, null, null)))
+                .getCheckedData();
+        assertEquals(0L, unrelatedPage.getTotal());
+        assertTrue(unrelatedPage.getList().isEmpty());
+
+        IllegalStateException detailDenied = assertThrows(IllegalStateException.class, () ->
+                withLoginUser(500L, () -> adminController.getProduct(otherProduct.productId())));
+        assertTrue(detailDenied.getMessage().contains("SHOWROOM_PRODUCT_ACCESS_DENIED"));
+
+        IllegalStateException assignmentDenied = assertThrows(IllegalStateException.class, () ->
+                withLoginUser(500L, () -> adminController.createAssignment(
+                        new ShowroomAdminController.AssignmentCreateReqVO(
+                                "PRODUCT", assignedProduct.productId(),
+                                ShowroomAssignmentService.PRODUCT_WHOLE_ASSIGNMENT_FIELD_CODE, 700L, 500L))));
+        assertTrue(assignmentDenied.getMessage().contains("SHOWROOM_PRODUCT_ACCESS_DENIED"));
+    }
+
+    @Test
+    void showroomProductNotifyShouldUseListNavigation() {
+        seedAssignmentActors(true);
+        seedNotifyTemplate();
+        seedPublicityApproverRole(300L);
+        mockShowroomRoleChecks();
+
+        var liveRevision = publishBaselineProduct();
+        withLoginUser(300L, () -> adminController.createAssignment(new ShowroomAdminController.AssignmentCreateReqVO(
+                "PRODUCT", liveRevision.productId(),
+                ShowroomAssignmentService.PRODUCT_WHOLE_ASSIGNMENT_FIELD_CODE, 700L, 100L))).getCheckedData();
+        NotifyMessageDO assignmentNotify = latestNotifyMessageForUser(700L, ASSIGNMENT_TEMPLATE_CODE);
+        assertEquals("PRODUCT", String.valueOf(assignmentNotify.getTemplateParams().get("targetType")));
+        assertEquals(liveRevision.productId(), asLong(assignmentNotify.getTemplateParams().get("targetId")));
+        assertEquals("list", String.valueOf(assignmentNotify.getTemplateParams().get("notifyOpen")));
+
+        var draftRevision = withLoginUser(700L, () -> adminController.saveProductDraft(
+                new ShowroomAdminController.ProductDraftReqVO(
+                        liveRevision.productId(), "YT-GW-001",
+                        "列表站内信产品", liveRevision.nameEn(),
+                        Map.of(
+                                "owner_company_id", "124",
+                                "product_owner_type", "YINGTAI",
+                                "lifecycle_stage", "REGISTERED",
+                                "target_market", "列表站内信市场",
+                                "pipeline_layout", "",
+                                "indication_content", "",
+                                "core_selling_points", "列表站内信卖点",
+                                "model_specification", ""
+                        )))).getCheckedData();
+
+        var submitted = withLoginUser(700L, () -> adminController.submitProduct(
+                new ShowroomAdminController.SubmitReqVO(
+                        draftRevision.productId(), draftRevision.revisionId(), List.of(),
+                        "product", 700L, 10L, 200L, null))).getCheckedData();
+
+        NotifyMessageDO supervisorNotify = latestNotifyMessageForUser(200L, PENDING_APPROVAL_TEMPLATE_CODE);
+        assertEquals("list", String.valueOf(supervisorNotify.getTemplateParams().get("notifyOpen")));
+        assertEquals(submitted.changeRequestId(), asLong(supervisorNotify.getTemplateParams().get("changeRequestId")));
+        ShowroomApprovalDetail detail = withLoginUser(200L,
+                () -> adminController.getApproval(submitted.changeRequestId())).getCheckedData();
+        assertTrue(detail.signatureRecords().isEmpty());
+    }
+
+    @Test
+    void wholeProductAssignmentSubmitShouldCloseAssignmentAndEnterReview() {
+        seedAssignmentActors(true);
+        seedNotifyTemplate();
+        seedPublicityApproverRole(300L);
+        mockShowroomRoleChecks();
+
+        var liveRevision = publishBaselineProduct();
+        withLoginUser(300L, () -> adminController.createAssignment(new ShowroomAdminController.AssignmentCreateReqVO(
+                "PRODUCT", liveRevision.productId(),
+                ShowroomAssignmentService.PRODUCT_WHOLE_ASSIGNMENT_FIELD_CODE, 700L, 100L))).getCheckedData();
+
+        var draftRevision = withLoginUser(700L, () -> adminController.saveProductDraft(
+                new ShowroomAdminController.ProductDraftReqVO(
+                        liveRevision.productId(), "YT-GW-001",
+                        "整单指派后产品", liveRevision.nameEn(),
+                        Map.of(
+                                "owner_company_id", "124",
+                                "product_owner_type", "YINGTAI",
+                                "lifecycle_stage", "REGISTERED",
+                                "target_market", "整单指派市场",
+                                "pipeline_layout", "",
+                                "indication_content", "",
+                                "core_selling_points", "整单指派卖点",
+                                "model_specification", ""
+                        )))).getCheckedData();
+
+        var submitted = withLoginUser(700L, () -> adminController.submitProduct(
+                new ShowroomAdminController.SubmitReqVO(
+                        draftRevision.productId(), draftRevision.revisionId(), List.of(),
+                        "product", 700L, 10L, 200L, null))).getCheckedData();
+
+        var assignmentPage = adminController.getAssignmentPage(
+                new ShowroomAdminController.AssignmentPageReqVO("PRODUCT", liveRevision.productId(), 700L, null, 1, 20))
+                .getCheckedData();
+        assertEquals("AUTO_SUBMITTED", assignmentPage.get(0).status());
+        assertEquals(submitted.changeRequestId(), assignmentPage.get(0).lastChangeRequestId());
+
+        var page = adminController.getProductPage(
+                new ShowroomAdminController.PageQueryReqVO(null, 1, 20, null, null, null, null, null))
+                .getCheckedData();
+        var row = page.getList().stream()
+                .filter(item -> item.productId().equals(liveRevision.productId()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("PENDING_SUPERVISOR_APPROVAL", row.revision().status());
+        assertEquals(null, row.revision().activeAssignment());
+    }
+
+    @Test
+    void wholeProductAssignmentRejectedBySupervisorShouldReopenAssignmentAndNotifySubmitterForEdit() {
+        seedAssignmentActors(true);
+        seedNotifyTemplate();
+        seedPublicityApproverRole(300L);
+        mockShowroomRoleChecks();
+
+        var liveRevision = publishBaselineProduct();
+        withLoginUser(300L, () -> adminController.createAssignment(new ShowroomAdminController.AssignmentCreateReqVO(
+                "PRODUCT", liveRevision.productId(),
+                ShowroomAssignmentService.PRODUCT_WHOLE_ASSIGNMENT_FIELD_CODE, 700L, 100L))).getCheckedData();
+
+        var draftRevision = withLoginUser(700L, () -> adminController.saveProductDraft(
+                new ShowroomAdminController.ProductDraftReqVO(
+                        liveRevision.productId(), "YT-GW-001",
+                        "主管驳回后回改产品", liveRevision.nameEn(),
+                        Map.of(
+                                "owner_company_id", "124",
+                                "product_owner_type", "YINGTAI",
+                                "lifecycle_stage", "REGISTERED",
+                                "target_market", "主管驳回后回改市场",
+                                "pipeline_layout", "",
+                                "indication_content", "",
+                                "core_selling_points", "主管驳回后回改卖点",
+                                "model_specification", ""
+                        )))).getCheckedData();
+
+        var submitted = withLoginUser(700L, () -> adminController.submitProduct(
+                new ShowroomAdminController.SubmitReqVO(
+                        draftRevision.productId(), draftRevision.revisionId(), List.of(),
+                        "product", 700L, 10L, 200L, null))).getCheckedData();
+
+        adminController.supervisorReject(new ShowroomAdminController.ApprovalRejectReqVO(
+                submitted.changeRequestId(), 200L, "111111", "主管驳回")).getCheckedData();
+
+        NotifyMessageDO rejectedNotify = latestNotifyMessageForUser(700L, REJECTED_APPROVAL_TEMPLATE_CODE);
+        assertEquals("主管审核", String.valueOf(rejectedNotify.getTemplateParams().get("approvalStage")));
+        assertEquals("主管驳回", String.valueOf(rejectedNotify.getTemplateParams().get("rejectionReason")));
+        assertEquals("edit", String.valueOf(rejectedNotify.getTemplateParams().get("notifyOpen")));
+        assertEquals(submitted.changeRequestId(), asLong(rejectedNotify.getTemplateParams().get("changeRequestId")));
+
+        var assignmentPage = adminController.getAssignmentPage(
+                new ShowroomAdminController.AssignmentPageReqVO("PRODUCT", liveRevision.productId(), 700L, null, 1, 20))
+                .getCheckedData();
+        assertEquals("OPEN", assignmentPage.get(0).status());
+        assertEquals(submitted.changeRequestId(), assignmentPage.get(0).lastChangeRequestId());
+
+        var row = withLoginUser(700L, () -> adminController.getProductPage(
+                new ShowroomAdminController.PageQueryReqVO(null, 1, 20, null, null, null, null, null)))
+                .getCheckedData()
+                .getList().stream()
+                .filter(item -> item.productId().equals(liveRevision.productId()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("IN_FILLING", row.revision().status());
+        assertNotNull(row.revision().activeAssignment());
+        assertEquals(700L, row.revision().activeAssignment().assigneeUserId());
+    }
+
+    @Test
+    void wholeProductAssignmentRejectedByGaoxinShouldReopenAssignmentAndNotifySubmitterForEdit() {
+        seedAssignmentActors(true);
+        seedNotifyTemplate();
+        seedPublicityApproverRole(300L);
+        mockShowroomRoleChecks();
+
+        var liveRevision = publishBaselineProduct();
+        adminController.createAssignment(new ShowroomAdminController.AssignmentCreateReqVO(
+                "PRODUCT", liveRevision.productId(),
+                ShowroomAssignmentService.PRODUCT_WHOLE_ASSIGNMENT_FIELD_CODE, 700L, 100L));
+
+        var draftRevision = withLoginUser(700L, () -> adminController.saveProductDraft(
+                new ShowroomAdminController.ProductDraftReqVO(
+                        liveRevision.productId(), "YT-GW-001",
+                        "企宣驳回后回改产品", liveRevision.nameEn(),
+                        Map.of(
+                                "owner_company_id", "124",
+                                "product_owner_type", "YINGTAI",
+                                "lifecycle_stage", "REGISTERED",
+                                "target_market", "企宣驳回后回改市场",
+                                "pipeline_layout", "",
+                                "indication_content", "",
+                                "core_selling_points", "企宣驳回后回改卖点",
+                                "model_specification", ""
+                        )))).getCheckedData();
+
+        var submitted = withLoginUser(700L, () -> adminController.submitProduct(
+                new ShowroomAdminController.SubmitReqVO(
+                        draftRevision.productId(), draftRevision.revisionId(), List.of(),
+                        "product", 700L, 10L, 200L, null))).getCheckedData();
+
+        adminController.supervisorApprove(new ShowroomAdminController.ApprovalActionReqVO(
+                submitted.changeRequestId(), 200L, "111111", "主管签名通过"));
+        adminController.gaoxinReject(new ShowroomAdminController.ApprovalRejectReqVO(
+                submitted.changeRequestId(), 300L, "111111", "企宣驳回")).getCheckedData();
+
+        NotifyMessageDO rejectedNotify = latestNotifyMessageForUser(700L, REJECTED_APPROVAL_TEMPLATE_CODE);
+        assertEquals("企宣审批", String.valueOf(rejectedNotify.getTemplateParams().get("approvalStage")));
+        assertEquals("企宣驳回", String.valueOf(rejectedNotify.getTemplateParams().get("rejectionReason")));
+        assertEquals("edit", String.valueOf(rejectedNotify.getTemplateParams().get("notifyOpen")));
+        assertEquals(submitted.changeRequestId(), asLong(rejectedNotify.getTemplateParams().get("changeRequestId")));
+
+        var assignmentPage = adminController.getAssignmentPage(
+                new ShowroomAdminController.AssignmentPageReqVO("PRODUCT", liveRevision.productId(), 700L, null, 1, 20))
+                .getCheckedData();
+        assertEquals("OPEN", assignmentPage.get(0).status());
+        assertEquals(submitted.changeRequestId(), assignmentPage.get(0).lastChangeRequestId());
+
+        var row = withLoginUser(700L, () -> adminController.getProductPage(
+                new ShowroomAdminController.PageQueryReqVO(null, 1, 20, null, null, null, null, null)))
+                .getCheckedData()
+                .getList().stream()
+                .filter(item -> item.productId().equals(liveRevision.productId()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("IN_FILLING", row.revision().status());
+        assertNotNull(row.revision().activeAssignment());
+        assertEquals(700L, row.revision().activeAssignment().assigneeUserId());
+    }
+
+    @Test
+    void manualRejectedSubmissionShouldStayRejectedWithoutReopenedAssignment() {
+        seedPublicityApproverRole(300L);
+        var liveRevision = publishBaselineProduct();
+        var draftRevision = contentService.saveProductDraft(new ShowroomProductDraft(
+                liveRevision.productId(), "YT-GW-001", "手工驳回产品", "Introducer Sheath Set",
+                Map.of("target_market", "手工驳回市场")));
+
+        var submitted = withLoginUser(100L, () -> adminController.submitProduct(new ShowroomAdminController.SubmitReqVO(
+                draftRevision.productId(), draftRevision.revisionId(), List.of("target_market"),
+                "product", 100L, 8L, 200L, null))).getCheckedData();
+
+        adminController.supervisorReject(new ShowroomAdminController.ApprovalRejectReqVO(
+                submitted.changeRequestId(), 200L, "111111", "手工提交通知驳回")).getCheckedData();
+
+        NotifyMessageDO rejectedNotify = latestNotifyMessageForUser(100L, REJECTED_APPROVAL_TEMPLATE_CODE);
+        assertEquals("edit", String.valueOf(rejectedNotify.getTemplateParams().get("notifyOpen")));
+        assertEquals("手工提交通知驳回", String.valueOf(rejectedNotify.getTemplateParams().get("rejectionReason")));
+
+        var row = adminController.getProductPage(
+                new ShowroomAdminController.PageQueryReqVO(null, 1, 20, null, null, null, null, null))
+                .getCheckedData()
+                .getList().stream()
+                .filter(item -> item.productId().equals(liveRevision.productId()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("REJECTED", row.revision().status());
+        assertEquals(null, row.revision().activeAssignment());
+    }
+
+    @Test
+    void productSubmitShouldStartAtGaoxinApprovalWhenSubmitterDeptMissing() {
+        seedPublicityApproverRole(300L);
+        var liveRevision = publishBaselineProduct();
+        var draftRevision = contentService.saveProductDraft(new ShowroomProductDraft(
+                liveRevision.productId(), "YT-GW-001", "导管鞘组 No Dept", "Introducer Sheath Set",
+                Map.of("target_market", "无部门市场")));
+
+        var submitted = adminController.submitProduct(new ShowroomAdminController.SubmitReqVO(
+                draftRevision.productId(), draftRevision.revisionId(), List.of("target_market"),
+                "product", 100L, null, null, null)).getCheckedData();
+
+        ShowroomApprovalDetail detail = withLoginUser(300L,
+                () -> adminController.getApproval(submitted.changeRequestId())).getCheckedData();
+
+        assertEquals("PENDING_GAOXIN_APPROVAL", submitted.status());
+        assertEquals("PENDING_GAOXIN_APPROVAL", detail.changeRequest().status());
+        assertEquals(300L, detail.changeRequest().gaoxinUserId());
+        assertEquals(null, detail.changeRequest().supervisorUserId());
+        assertEquals(null, detail.changeRequest().submitterDeptId());
+    }
+
+    @Test
     void approvalRejectAndPublishEndpointsShouldPersistWorkflowState() {
         seedPublicityApproverRole(300L);
         var liveRevision = publishBaselineProduct();
@@ -525,7 +1174,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                 "product", 100L, 8L, 200L, null)).getCheckedData();
         var supervisorRejected = adminController.supervisorReject(
                 new ShowroomAdminController.ApprovalRejectReqVO(
-                        rejectRequest.changeRequestId(), 200L, "主管驳回")).getCheckedData();
+                        rejectRequest.changeRequestId(), 200L, "111111", "主管驳回")).getCheckedData();
         assertEquals("REJECTED", supervisorRejected.status());
         assertEquals("主管驳回", supervisorRejected.rejectionReason());
         assertEquals(liveRevision.revisionId(),
@@ -538,9 +1187,9 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                 gaoxinRejectDraft.productId(), gaoxinRejectDraft.revisionId(), List.of("target_market"),
                 "product", 100L, 8L, 200L, null)).getCheckedData();
         adminController.supervisorApprove(new ShowroomAdminController.ApprovalActionReqVO(
-                gaoxinRejectRequest.changeRequestId(), 200L));
+                gaoxinRejectRequest.changeRequestId(), 200L, "111111", "主管签名通过"));
         var gaoxinRejected = adminController.gaoxinReject(new ShowroomAdminController.ApprovalRejectReqVO(
-                gaoxinRejectRequest.changeRequestId(), 300L, "高新驳回")).getCheckedData();
+                gaoxinRejectRequest.changeRequestId(), 300L, "111111", "高新驳回")).getCheckedData();
         assertEquals("REJECTED", gaoxinRejected.status());
         assertEquals("高新驳回", gaoxinRejected.rejectionReason());
         assertEquals(liveRevision.revisionId(),
@@ -553,9 +1202,9 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                 publishDraft.productId(), publishDraft.revisionId(), List.of("name_cn", "target_market"),
                 "product", 100L, 8L, 200L, null)).getCheckedData();
         adminController.supervisorApprove(new ShowroomAdminController.ApprovalActionReqVO(
-                publishRequest.changeRequestId(), 200L));
+                publishRequest.changeRequestId(), 200L, "111111", "主管签名通过"));
         var published = adminController.gaoxinApprove(new ShowroomAdminController.ApprovalActionReqVO(
-                publishRequest.changeRequestId(), 300L)).getCheckedData();
+                publishRequest.changeRequestId(), 300L, "111111", "企宣签名通过")).getCheckedData();
 
         assertEquals("PUBLISHED", published.status());
         assertEquals(publishDraft.revisionId(),
@@ -563,6 +1212,44 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         assertFalse(contentService.versionAudits("PRODUCT", liveRevision.productId()).isEmpty());
         assertTrue(contentService.versionAudits("PRODUCT", liveRevision.productId()).stream()
                 .anyMatch(audit -> "target_market".equals(audit.fieldCode())));
+    }
+
+    @Test
+    void approvalPageShouldOnlyReturnPendingTasksForCurrentReviewer() {
+        seedPublicityApproverRole(300L);
+        mockShowroomRoleChecks();
+
+        var supervisorLive = publishBaselineProduct();
+        var supervisorDraft = contentService.saveProductDraft(new ShowroomProductDraft(
+                supervisorLive.productId(), "YT-GW-001", "主管待审产品", "Supervisor Pending Product",
+                Map.of("target_market", "主管待审市场")));
+        var supervisorPending = adminController.submitProduct(new ShowroomAdminController.SubmitReqVO(
+                supervisorDraft.productId(), supervisorDraft.revisionId(), List.of("target_market"),
+                "product", 100L, 8L, 200L, null)).getCheckedData();
+
+        var gaoxinBaseDraft = contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "YT-GX-001", "高新待审产品", "Gaoxin Pending Product",
+                Map.of("target_market", "高新待审市场", "registration_certificate", "高新待审证书",
+                        "core_selling_points", "高新待审卖点")));
+        var gaoxinLive = contentService.publishProductRevision(gaoxinBaseDraft.revisionId(), 930L);
+        var gaoxinDraft = contentService.saveProductDraft(new ShowroomProductDraft(
+                gaoxinLive.productId(), "YT-GX-001", "高新待审产品 V2", "Gaoxin Pending Product",
+                Map.of("target_market", "高新终审市场")));
+        var gaoxinPending = adminController.submitProduct(new ShowroomAdminController.SubmitReqVO(
+                gaoxinDraft.productId(), gaoxinDraft.revisionId(), List.of("target_market"),
+                "product", 100L, null, null, null)).getCheckedData();
+
+        var supervisorPage = withLoginUser(200L, () -> adminController.getApprovalPage()).getCheckedData();
+        assertEquals(1, supervisorPage.size());
+        assertEquals(supervisorPending.changeRequestId(), supervisorPage.get(0).changeRequestId());
+
+        var gaoxinPage = withLoginUser(300L, () -> adminController.getApprovalPage()).getCheckedData();
+        assertEquals(1, gaoxinPage.size());
+        assertEquals(gaoxinPending.changeRequestId(), gaoxinPage.get(0).changeRequestId());
+
+        IllegalStateException denied = assertThrows(IllegalStateException.class, () ->
+                withLoginUser(200L, () -> adminController.getApproval(gaoxinPending.changeRequestId())));
+        assertTrue(denied.getMessage().contains("SHOWROOM_APPROVAL_ACCESS_DENIED"));
     }
 
     @Test
@@ -811,6 +1498,186 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
     }
 
     @Test
+    void productCoverImageShouldRequireApprovedProductBeforeGeneration() {
+        var draft = contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "YT-COVER-DRAFT", "待审核封面产品", "Draft Cover Product",
+                Map.of("target_market", "中国", "core_selling_points", "待审卖点")));
+
+        IllegalStateException error = assertThrows(IllegalStateException.class,
+                () -> adminController.generateProductCoverImage(new ShowroomAdminController.ProductCoverGenerateReqVO(
+                        draft.productId(), "YT-COVER-DRAFT", "待审核封面产品", "Draft Cover Product",
+                        Map.of("target_market", "中国", "core_selling_points", "待审卖点"))));
+
+        assertTrue(error.getMessage().contains("需要产品基础信息经过审核之后才可以AI生成封面"));
+    }
+
+    @Test
+    void productCoverImageShouldGenerateAndUploadAiCoverForApprovedProduct() {
+        var liveRevision = publishBaselineProduct();
+        var snapshot = contentService.getProduct(liveRevision.productId());
+        ImageModel imageModel = org.mockito.Mockito.mock(ImageModel.class);
+        YudaoAiProperties.SiliconFlow siliconFlow = new YudaoAiProperties.SiliconFlow();
+        siliconFlow.setApiKey("test-siliconflow-key");
+        siliconFlow.setImageModel("test-siliconflow-image-model");
+        when(yudaoAiProperties.getSiliconflow()).thenReturn(siliconFlow);
+        when(aiModelFactory.getOrCreateImageModel(AiPlatformEnum.SILICON_FLOW, "test-siliconflow-key", null))
+                .thenReturn(imageModel);
+        String b64Json = Base64.getEncoder()
+                .encodeToString("fake-cover-bytes".getBytes(StandardCharsets.UTF_8));
+        when(imageModel.call(org.mockito.ArgumentMatchers.any())).thenReturn(
+                new ImageResponse(List.of(new ImageGeneration(new Image(null, b64Json)))));
+        when(fileApi.createFile(org.mockito.ArgumentMatchers.any(byte[].class),
+                org.mockito.ArgumentMatchers.contains("product-" + snapshot.productCode()),
+                org.mockito.ArgumentMatchers.eq("showroom/product/cover"),
+                org.mockito.ArgumentMatchers.eq("image/png")))
+                .thenReturn("/admin-api/infra/file/29/get/showroom/product/cover/generated-product-cover.png");
+
+        var generated = adminController.generateProductCoverImage(
+                new ShowroomAdminController.ProductCoverGenerateReqVO(
+                        liveRevision.productId(), snapshot.productCode(), liveRevision.nameCn(), liveRevision.nameEn(),
+                        Map.of("target_market", "旧市场", "registration_certificate", "注册证 V1",
+                                "core_selling_points", "旧卖点"))).getCheckedData();
+
+        assertEquals("/admin-api/infra/file/29/get/showroom/product/cover/generated-product-cover.png",
+                generated.coverImage());
+    }
+
+    @Test
+    void batchGenerateProductNarrationAudioShouldProcessPublishedProductsAndSummarizeFailures() throws Exception {
+        seedPublicityApproverRole(300L);
+        mockShowroomRoleChecks();
+        var successRevision = contentService.publishProductRevision(contentService.saveProductDraft(
+                new ShowroomProductDraft(null, "BATCH-AUDIO-OK", "批量语音成功产品", "Batch Audio Success Product",
+                        Map.of("target_market", "中国", "core_selling_points", "批量语音成功卖点")))
+                .revisionId(), 901L);
+        var failureRevision = contentService.publishProductRevision(contentService.saveProductDraft(
+                new ShowroomProductDraft(null, "BATCH-AUDIO-FAIL", "批量语音失败产品", "Batch Audio Failure Product",
+                        Map.of("target_market", "中国", "core_selling_points", "批量语音失败卖点")))
+                .revisionId(), 901L);
+        contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "BATCH-AUDIO-DRAFT", "批量语音草稿产品", "Batch Audio Draft Product",
+                Map.of("target_market", "中国", "core_selling_points", "未发布卖点")));
+
+        adminController.saveNarrationDraft(new ShowroomAdminController.NarrationDraftReqVO(
+                "PRODUCT", successRevision.productId(), successRevision.revisionId(), "PUBLIC", "ZH",
+                "批量语音中文讲解", null, null, true)).getCheckedData();
+
+        YudaoAiProperties.Tts tts = new YudaoAiProperties.Tts();
+        tts.getAliyunNls().setFormat("wav");
+        when(yudaoAiProperties.getTts()).thenReturn(tts);
+        when(aliyunNlsCredentialService.resolveVoice(tts, null)).thenReturn("ruoxi");
+        when(aliyunNlsCredentialService.resolveAccessToken(tts)).thenReturn("saved-token");
+        when(aliyunNlsCredentialService.resolveAppKey(tts)).thenReturn("saved-appkey");
+        when(productNarrationCodexService.translateZhToEn("批量语音中文讲解"))
+                .thenReturn("Batch audio English script");
+        when(aliyunNlsTtsSynthesizer.synthesize("批量语音中文讲解", tts, "ruoxi", "saved-token", "saved-appkey"))
+                .thenReturn(buildSilentWavBytes(2));
+        when(aliyunNlsTtsSynthesizer.synthesize("Batch audio English script", tts, "ruoxi", "saved-token",
+                "saved-appkey")).thenReturn(buildSilentWavBytes(3));
+        when(fileService.createFileAndReturnId(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.eq("showroom/narration"),
+                org.mockito.ArgumentMatchers.eq("audio/wav"))).thenReturn(99131L, 99132L);
+        mockFile(99131L, 29L, "showroom/narration/20260520/batch-audio-ok-zh.wav", "audio/wav");
+        mockFile(99132L, 29L, "showroom/narration/20260520/batch-audio-ok-en.wav", "audio/wav");
+
+        var summary = withLoginUser(300L, () -> adminController.batchGenerateProductNarrationAudio(
+                new ShowroomAdminController.ProductBatchGenerateReqVO("BATCH-AUDIO", null, null, null)))
+                .getCheckedData();
+
+        assertEquals(3, summary.matchedCount());
+        assertEquals(2, summary.publishedCount());
+        assertEquals(1, summary.skippedUnpublishedCount());
+        assertEquals(1, summary.succeededCount());
+        assertEquals(1, summary.failedCount());
+        assertEquals(1, summary.failures().size());
+        assertEquals(failureRevision.productId(), summary.failures().get(0).productId());
+        assertTrue(summary.failures().get(0).reason().contains("latest ZH narration"));
+
+        var liveZh = narrationService.live(new ShowroomNarrationKey(
+                ShowroomNarrationTargetType.PRODUCT, successRevision.productId(),
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.ZH)).orElseThrow();
+        var liveEn = narrationService.live(new ShowroomNarrationKey(
+                ShowroomNarrationTargetType.PRODUCT, successRevision.productId(),
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.EN)).orElseThrow();
+        assertEquals(successRevision.revisionId(), liveZh.sourceRevisionId());
+        assertEquals(successRevision.revisionId(), liveEn.sourceRevisionId());
+        assertEquals("ruoxi", liveZh.voice());
+        assertEquals("ruoxi", liveEn.voice());
+    }
+
+    @Test
+    void batchGenerateProductCoverImageShouldCreatePublishedRevisionAndSummarizeSkippedProducts() {
+        seedPublicityApproverRole(300L);
+        mockShowroomRoleChecks();
+        var successRevision = contentService.publishProductRevision(contentService.saveProductDraft(
+                new ShowroomProductDraft(null, "BATCH-COVER-OK", "批量封面成功产品", "Batch Cover Success Product",
+                        Map.of("target_market", "中国", "core_selling_points", "批量封面成功卖点")))
+                .revisionId(), 901L);
+        var failureRevision = contentService.publishProductRevision(contentService.saveProductDraft(
+                new ShowroomProductDraft(null, "BATCH-COVER-FAIL", "批量封面失败产品", "Batch Cover Failure Product",
+                        Map.of("target_market", "中国", "core_selling_points", "批量封面失败卖点")))
+                .revisionId(), 901L);
+        contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "BATCH-COVER-DRAFT", "批量封面草稿产品", "Batch Cover Draft Product",
+                Map.of("target_market", "中国", "core_selling_points", "未发布封面卖点")));
+
+        ImageModel imageModel = org.mockito.Mockito.mock(ImageModel.class);
+        YudaoAiProperties.SiliconFlow siliconFlow = new YudaoAiProperties.SiliconFlow();
+        siliconFlow.setApiKey("test-siliconflow-key");
+        siliconFlow.setImageModel("test-siliconflow-image-model");
+        when(yudaoAiProperties.getSiliconflow()).thenReturn(siliconFlow);
+        when(aiModelFactory.getOrCreateImageModel(AiPlatformEnum.SILICON_FLOW, "test-siliconflow-key", null))
+                .thenReturn(imageModel);
+        String b64Json = Base64.getEncoder()
+                .encodeToString("batch-cover-bytes".getBytes(StandardCharsets.UTF_8));
+        when(imageModel.call(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(new ImageResponse(List.of(new ImageGeneration(new Image(null, b64Json)))))
+                .thenThrow(new IllegalStateException("SHOWROOM_COVER_GENERATION_FAILED: mock cover generation failure"));
+        when(fileApi.createFile(org.mockito.ArgumentMatchers.any(byte[].class),
+                org.mockito.ArgumentMatchers.contains("product-BATCH-COVER-OK"),
+                org.mockito.ArgumentMatchers.eq("showroom/product/cover"),
+                org.mockito.ArgumentMatchers.eq("image/png")))
+                .thenReturn("/admin-api/infra/file/29/get/showroom/product/cover/batch-cover-ok.png");
+
+        var summary = withLoginUser(300L, () -> adminController.batchGenerateProductCoverImage(
+                new ShowroomAdminController.ProductBatchGenerateReqVO("BATCH-COVER", null, null, null)))
+                .getCheckedData();
+
+        assertEquals(3, summary.matchedCount());
+        assertEquals(2, summary.publishedCount());
+        assertEquals(1, summary.skippedUnpublishedCount());
+        assertEquals(1, summary.succeededCount());
+        assertEquals(1, summary.failedCount());
+        assertEquals(1, summary.failures().size());
+        assertEquals(failureRevision.productId(), summary.failures().get(0).productId());
+        assertTrue(summary.failures().get(0).reason().contains("mock cover generation failure"));
+
+        var currentSuccessRevision = contentService.requireCurrentProductRevision(successRevision.productId());
+        assertTrue(currentSuccessRevision.revisionNo() > successRevision.revisionNo());
+        assertEquals("/admin-api/infra/file/29/get/showroom/product/cover/batch-cover-ok.png",
+                currentSuccessRevision.fields().get("cover_image"));
+        assertEquals("/admin-api/infra/file/29/get/showroom/product/cover/batch-cover-ok.png",
+                displayController.getProduct(successRevision.productId()).getCheckedData().productCard().previewImageUrl());
+        assertEquals(failureRevision.revisionId(),
+                contentService.requireCurrentProductRevision(failureRevision.productId()).revisionId());
+    }
+
+    @Test
+    void batchGenerateProductMediaShouldRejectNonPublicityUsers() {
+        mockShowroomRoleChecks();
+
+        ServiceException audioDenied = assertThrows(ServiceException.class,
+                () -> withLoginUser(100L, () -> adminController.batchGenerateProductNarrationAudio(
+                        new ShowroomAdminController.ProductBatchGenerateReqVO("BATCH", null, null, null))));
+        assertTrue(audioDenied.getMessage().contains("当前用户无权执行批量生成产品语音"));
+
+        ServiceException coverDenied = assertThrows(ServiceException.class,
+                () -> withLoginUser(100L, () -> adminController.batchGenerateProductCoverImage(
+                        new ShowroomAdminController.ProductBatchGenerateReqVO("BATCH", null, null, null))));
+        assertTrue(coverDenied.getMessage().contains("当前用户无权执行批量生成产品封面"));
+    }
+
+    @Test
     void narrationGenerateAudioShouldUseSharedAliyunNlsDefaultsAndPersistMetadata() throws Exception {
         var liveRevision = publishBaselineProduct();
         var draft = adminController.saveNarrationDraft(new ShowroomAdminController.NarrationDraftReqVO(
@@ -850,8 +1717,9 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         narrationService.publish(narrationService.gaoxinApprove(
                 narrationService.supervisorApprove(narrationService.submit(generated.id()).id(), 200L).id(), 300L).id());
 
-        var row = adminController.getProductPage(new ShowroomAdminController.PageQueryReqVO(null, 1, 20))
-                .getCheckedData().stream()
+        var row = withLoginUser(100L,
+                () -> adminController.getProductPage(new ShowroomAdminController.PageQueryReqVO(null, 1, 20)))
+                .getCheckedData().getList().stream()
                 .filter(item -> item.productId().equals(liveRevision.productId()))
                 .findFirst()
                 .orElseThrow();
@@ -894,13 +1762,16 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
     }
 
     @Test
-    void productGenerateNarrationAudioShouldGenerateZhAndEnWithSharedDefaultVoice() throws Exception {
+    void productGenerateNarrationAudioShouldReuseRecordedEnglishNarrationAndSharedDefaultVoice() throws Exception {
         var liveRevision = publishBaselineProduct();
         ShowroomNarrationVersion zhDraft = adminController.saveNarrationDraft(new ShowroomAdminController.NarrationDraftReqVO(
                 "PRODUCT", liveRevision.productId(), liveRevision.revisionId(), "PUBLIC", "ZH",
                 "中文讲解稿", null, null, false)).getCheckedData();
+        ShowroomNarrationVersion enDraft = adminController.saveNarrationDraft(new ShowroomAdminController.NarrationDraftReqVO(
+                "PRODUCT", liveRevision.productId(), liveRevision.revisionId(), "PUBLIC", "EN",
+                "Recorded English narration script", null, null, false)).getCheckedData();
         when(productNarrationCodexService.translateZhToEn("中文讲解稿"))
-                .thenReturn("English narration script");
+                .thenReturn("Fallback generated English narration script");
 
         YudaoAiProperties.Tts tts = new YudaoAiProperties.Tts();
         tts.getAliyunNls().setFormat("wav");
@@ -910,7 +1781,8 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         when(aliyunNlsCredentialService.resolveAppKey(tts)).thenReturn("saved-appkey");
         when(aliyunNlsTtsSynthesizer.synthesize("中文讲解稿", tts, "ruoxi", "saved-token", "saved-appkey"))
                 .thenReturn(buildSilentWavBytes(2));
-        when(aliyunNlsTtsSynthesizer.synthesize("English narration script", tts, "ruoxi", "saved-token", "saved-appkey"))
+        when(aliyunNlsTtsSynthesizer.synthesize("Recorded English narration script", tts, "ruoxi",
+                "saved-token", "saved-appkey"))
                 .thenReturn(buildSilentWavBytes(3));
         when(fileService.createFileAndReturnId(org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.contains("product-" + liveRevision.productId()),
@@ -946,6 +1818,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
 
         assertEquals(liveRevision.productId(), generated.productId());
         assertEquals(zhDraft.id(), generated.zhNarrationVersionId());
+        assertEquals(enDraft.id(), generated.enNarrationVersionId());
         assertEquals("ruoxi", generated.voice());
 
         var zhNarration = adminController.getNarration("PRODUCT", liveRevision.productId(), "PUBLIC", "ZH")
@@ -955,13 +1828,14 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
 
         assertEquals(99211L, zhNarration.audioFileId());
         assertEquals(99212L, enNarration.audioFileId());
-        assertEquals("English narration script", enNarration.scriptText());
-        assertEquals(enNarration.id(), generated.enNarrationVersionId());
+        assertEquals("Recorded English narration script", enNarration.scriptText());
         assertEquals("ruoxi", zhNarration.voice());
         assertEquals("ruoxi", enNarration.voice());
+        verify(productNarrationCodexService, never()).translateZhToEn(anyString());
 
-        var row = adminController.getProductPage(new ShowroomAdminController.PageQueryReqVO(null, 1, 20))
-                .getCheckedData().stream()
+        var row = withLoginUser(100L,
+                () -> adminController.getProductPage(new ShowroomAdminController.PageQueryReqVO(null, 1, 20)))
+                .getCheckedData().getList().stream()
                 .filter(item -> item.productId().equals(liveRevision.productId()))
                 .findFirst()
                 .orElseThrow();
@@ -982,13 +1856,31 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
     }
 
     @Test
-    void productGenerateNarrationScriptShouldUseCodexCliAndPersistZhDraft() {
+    void productGenerateNarrationAudioShouldFailWhenEnglishNarrationMissing() {
+        var liveRevision = publishBaselineProduct();
+        adminController.saveNarrationDraft(new ShowroomAdminController.NarrationDraftReqVO(
+                "PRODUCT", liveRevision.productId(), liveRevision.revisionId(), "PUBLIC", "ZH",
+                "只有中文讲解稿", null, null, false)).getCheckedData();
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class,
+                () -> adminController.generateProductNarrationAudio(
+                        new ShowroomAdminController.ProductNarrationGenerateReqVO(liveRevision.productId())));
+
+        assertTrue(exception.getMessage().contains("latest EN narration"));
+    }
+
+    @Test
+    void productGenerateNarrationScriptShouldPersistZhAndEnDrafts() {
         var liveRevision = publishBaselineProduct();
         when(productNarrationCodexService.generateScript(contentService.getProduct(liveRevision.productId()), liveRevision))
                 .thenReturn("基于产品资料生成的中文讲解稿");
+        when(productNarrationCodexService.translateZhToEn("基于产品资料生成的中文讲解稿"))
+                .thenReturn("Generated English narration script");
 
         var generated = adminController.generateProductNarrationScript(
                 new ShowroomAdminController.ProductNarrationGenerateReqVO(liveRevision.productId()))
+                .getCheckedData();
+        var generatedEn = adminController.getNarration("PRODUCT", liveRevision.productId(), "PUBLIC", "EN")
                 .getCheckedData();
 
         assertEquals(ShowroomNarrationTargetType.PRODUCT, generated.key().targetType());
@@ -997,6 +1889,11 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         assertEquals(liveRevision.revisionId(), generated.sourceRevisionId());
         assertEquals("基于产品资料生成的中文讲解稿", generated.scriptText());
         assertTrue(generated.generatedByAi());
+        assertEquals(ShowroomNarrationLanguage.EN, generatedEn.key().language());
+        assertEquals(liveRevision.productId(), generatedEn.key().targetId());
+        assertEquals(liveRevision.revisionId(), generatedEn.sourceRevisionId());
+        assertEquals("Generated English narration script", generatedEn.scriptText());
+        assertTrue(generatedEn.generatedByAi());
     }
 
     @Test
@@ -1063,10 +1960,17 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                 zhKeyNoAudio.targetType(), zhKeyNoAudio.targetId(), noAudioLatestRevision.revisionId(),
                 zhKeyNoAudio.audienceType(), zhKeyNoAudio.language(), "新中文讲解无音频", false));
 
-        var page = adminController.getProductPage(new ShowroomAdminController.PageQueryReqVO(null, 1, 20))
+        var page = withLoginUser(100L,
+                () -> adminController.getProductPage(new ShowroomAdminController.PageQueryReqVO(null, 1, 20)))
                 .getCheckedData();
-        var withAudioRow = page.stream().filter(row -> row.productId().equals(withAudioRevision.productId())).findFirst().orElseThrow();
-        var noAudioRow = page.stream().filter(row -> row.productId().equals(noAudioLatestRevision.productId())).findFirst().orElseThrow();
+        var withAudioRow = page.getList().stream()
+                .filter(row -> row.productId().equals(withAudioRevision.productId()))
+                .findFirst()
+                .orElseThrow();
+        var noAudioRow = page.getList().stream()
+                .filter(row -> row.productId().equals(noAudioLatestRevision.productId()))
+                .findFirst()
+                .orElseThrow();
 
         assertNotNull(withAudioRow.latestNarration());
         assertEquals(zhWithAudio.id(), withAudioRow.latestNarration().narrationVersionId());
@@ -1141,6 +2045,50 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         notifyTemplateMapper.insert(template);
     }
 
+    private void seedWorkflowNotifyTemplates() {
+        if (notifyTemplateMapper.selectByCode(PENDING_APPROVAL_TEMPLATE_CODE) == null) {
+            NotifyTemplateDO pendingTemplate = NotifyTemplateDO.builder()
+                    .name("展厅审批待办通知")
+                    .code(PENDING_APPROVAL_TEMPLATE_CODE)
+                    .nickname("展厅系统")
+                    .content("展厅{targetTypeText}【{targetName}】待{approvalStage}，点击查看对应内容。")
+                    .params(List.of("targetTypeText", "targetName", "approvalStage"))
+                    .type(2)
+                    .status(ENABLE.getStatus())
+                    .remark("workflow pending notify")
+                    .build();
+            notifyTemplateMapper.insert(pendingTemplate);
+        }
+
+        if (notifyTemplateMapper.selectByCode(PUBLISHED_APPROVAL_TEMPLATE_CODE) == null) {
+            NotifyTemplateDO publishedTemplate = NotifyTemplateDO.builder()
+                    .name("展厅发布完成通知")
+                    .code(PUBLISHED_APPROVAL_TEMPLATE_CODE)
+                    .nickname("展厅系统")
+                    .content("展厅{targetTypeText}【{targetName}】已审批通过并发布，点击查看对应内容。")
+                    .params(List.of("targetTypeText", "targetName"))
+                    .type(2)
+                    .status(ENABLE.getStatus())
+                    .remark("workflow published notify")
+                    .build();
+            notifyTemplateMapper.insert(publishedTemplate);
+        }
+
+        if (notifyTemplateMapper.selectByCode(REJECTED_APPROVAL_TEMPLATE_CODE) == null) {
+            NotifyTemplateDO rejectedTemplate = NotifyTemplateDO.builder()
+                    .name("展厅审批驳回通知")
+                    .code(REJECTED_APPROVAL_TEMPLATE_CODE)
+                    .nickname("展厅系统")
+                    .content("展厅{targetTypeText}【{targetName}】在{approvalStage}被驳回，原因：{rejectionReason}。点击后可继续修改原提交内容。")
+                    .params(List.of("targetTypeText", "targetName", "approvalStage", "rejectionReason"))
+                    .type(2)
+                    .status(ENABLE.getStatus())
+                    .remark("workflow rejected notify")
+                    .build();
+            notifyTemplateMapper.insert(rejectedTemplate);
+        }
+    }
+
     private void seedAssignmentActors(boolean assignEditorRole) {
         deptMapper.deleteById(10L);
         adminUserMapper.deleteById(200L);
@@ -1199,6 +2147,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
     }
 
     private void seedPublicityApproverRole(Long userId) {
+        seedWorkflowNotifyTemplates();
         var user = adminUserMapper.selectById(userId);
         if (user == null) {
             user = new cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO();
@@ -1247,6 +2196,34 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
             userRole.setRoleId(publicityRoleId);
             userRoleMapper.insert(userRole);
         }
+    }
+
+    private NotifyMessageDO latestNotifyMessageForUser(Long userId, String templateCode) {
+        return notifyMessageMapper.selectList().stream()
+                .filter(message -> userId.equals(message.getUserId()))
+                .filter(message -> templateCode.equals(message.getTemplateCode()))
+                .max(Comparator.comparing(NotifyMessageDO::getId))
+                .orElseThrow();
+    }
+
+    private static Long asLong(Object value) {
+        return value instanceof Number number ? number.longValue() : Long.valueOf(String.valueOf(value));
+    }
+
+    private void mockShowroomRoleChecks() {
+        when(securityFrameworkService.hasRole(anyString())).thenAnswer(invocation -> {
+            String roleCode = invocation.getArgument(0);
+            Long loginUserId = SecurityFrameworkUtils.getLoginUserId();
+            if (loginUserId == null) {
+                return false;
+            }
+            return switch (roleCode) {
+                case "EDITOR" -> loginUserId == 700L;
+                case "DEPARTMENT_SUPERVISOR" -> loginUserId == 200L;
+                case "showroom_publicity" -> loginUserId == 300L;
+                default -> false;
+            };
+        });
     }
 
     private static byte[] buildSilentWavBytes(int durationSeconds) throws IOException {

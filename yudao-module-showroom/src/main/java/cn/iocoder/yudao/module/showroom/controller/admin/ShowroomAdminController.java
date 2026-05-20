@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.showroom.controller.admin;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.security.core.service.SecurityFrameworkService;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyRevision;
@@ -33,8 +34,10 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Instant;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -49,6 +52,10 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 public class ShowroomAdminController {
 
     public static final String SHOWROOM_PUBLICITY_ROLE_CODE = "showroom_publicity";
+    private static final String SHOWROOM_PRODUCT_ACCESS_DENIED =
+            "SHOWROOM_PRODUCT_ACCESS_DENIED: 当前用户只能访问指派给自己的产品";
+    private static final String SHOWROOM_APPROVAL_ACCESS_DENIED =
+            "SHOWROOM_APPROVAL_ACCESS_DENIED: 当前用户只能查看分配给自己的审批";
 
     private final ShowroomApiRuntime runtime;
     private final ShowroomWorkflowFacade workflowFacade;
@@ -79,20 +86,19 @@ public class ShowroomAdminController {
     @PostMapping("/company/generate-narration-audio")
     public CommonResult<CompanyNarrationGenerateRespVO> generateCompanyNarrationAudio(
             @RequestBody CompanyNarrationGenerateReqVO reqVO) {
-        requirePublicityRole();
+        requireOperatorUserId();
         return success(runtime.generateCompanyNarrationAudio(reqVO));
     }
 
     @PostMapping("/company/publish-narration")
     public CommonResult<CompanyNarrationPublishRespVO> publishCompanyNarration(
             @RequestBody CompanyNarrationPublishReqVO reqVO) {
-        requirePublicityRole();
+        requireOperatorUserId();
         return success(runtime.publishCompanyNarration(reqVO));
     }
 
     @PutMapping("/company/publish")
     public CommonResult<CompanyCurrentRespVO> publishCompany(@RequestBody CompanyDraftReqVO reqVO) {
-        requirePublicityRole();
         Long operatorUserId = requireOperatorUserId();
         return success(runtime.publishCompany(reqVO, operatorUserId));
     }
@@ -117,34 +123,92 @@ public class ShowroomAdminController {
         return success(runtime.versionHistory("COMPANY", id));
     }
 
+    private Set<Long> resolveVisibleProductScope(Long operatorUserId) {
+        return new LinkedHashSet<>(assignmentService.listVisibleProductIdsForUser(operatorUserId));
+    }
+
+    private Set<Long> resolveEditableProductScope(Long operatorUserId) {
+        return new LinkedHashSet<>(assignmentService.listOpenProductIdsForAssignee(operatorUserId));
+    }
+
+    private void requireProductVisibleAccess(Long operatorUserId, Long productId) {
+        if (isShowroomPublicity(operatorUserId)) {
+            return;
+        }
+        if (productId == null || !assignmentService.hasVisibleProductAccess(operatorUserId, productId)) {
+            throw new IllegalStateException(SHOWROOM_PRODUCT_ACCESS_DENIED);
+        }
+    }
+
+    private void requireProductEditAccess(Long operatorUserId, Long productId) {
+        if (isShowroomPublicity(operatorUserId)) {
+            return;
+        }
+        if (productId == null || !assignmentService.hasOpenProductAssignment(operatorUserId, productId)) {
+            throw new IllegalStateException(
+                    SHOWROOM_PRODUCT_ACCESS_DENIED + "，当前用户无权编辑该产品");
+        }
+    }
+
+    private void requireProductManageAccess(Long operatorUserId, String actionLabel) {
+        if (!isShowroomPublicity(operatorUserId)) {
+            throw new IllegalStateException(
+                    SHOWROOM_PRODUCT_ACCESS_DENIED + "，当前用户无权执行" + actionLabel);
+        }
+    }
+
+    private boolean isShowroomPublicity(Long operatorUserId) {
+        return operatorUserId != null && securityFrameworkService.hasRole(SHOWROOM_PUBLICITY_ROLE_CODE);
+    }
+
     @GetMapping("/product/page")
-    public CommonResult<List<ProductPageRespVO>> getProductPage(PageQueryReqVO reqVO) {
-        return success(runtime.listProducts(reqVO));
+    public CommonResult<PageResult<ProductPageRespVO>> getProductPage(PageQueryReqVO reqVO) {
+        Long operatorUserId = requireOperatorUserId();
+        if (isShowroomPublicity(operatorUserId)) {
+            return success(runtime.listProducts(reqVO));
+        }
+        return success(runtime.listProducts(reqVO, resolveVisibleProductScope(operatorUserId),
+                resolveEditableProductScope(operatorUserId)));
     }
 
     @PostMapping("/product/create")
     public CommonResult<ShowroomProductRevision> createProduct(@RequestBody ProductDraftReqVO reqVO) {
+        Long operatorUserId = requireOperatorUserId();
+        requireProductManageAccess(operatorUserId, "新建产品");
         return success(runtime.saveProductDraft(reqVO));
     }
 
     @GetMapping("/product/get")
     public CommonResult<ProductDetailRespVO> getProduct(@RequestParam("id") Long id) {
-        return success(runtime.getProductDetail(id));
+        Long operatorUserId = requireOperatorUserId();
+        requireProductVisibleAccess(operatorUserId, id);
+        return success(runtime.getProductDetail(id, isShowroomPublicity(operatorUserId)
+                || assignmentService.hasOpenProductAssignment(operatorUserId, id)));
     }
 
     @PutMapping("/product/draft")
     public CommonResult<ShowroomProductRevision> saveProductDraft(@RequestBody ProductDraftReqVO reqVO) {
+        Long operatorUserId = requireOperatorUserId();
+        if (reqVO.productId() == null) {
+            requireProductManageAccess(operatorUserId, "新建产品草稿");
+        } else {
+            requireProductEditAccess(operatorUserId, reqVO.productId());
+        }
         return success(runtime.saveProductDraft(reqVO));
     }
 
     @DeleteMapping("/product/delete")
     public CommonResult<Boolean> deleteProduct(@RequestParam("id") Long id) {
+        Long operatorUserId = requireOperatorUserId();
+        requireProductManageAccess(operatorUserId, "删除产品");
         runtime.deleteProduct(id);
         return success(true);
     }
 
     @PostMapping("/product/submit")
     public CommonResult<ShowroomChangeRequest> submitProduct(@RequestBody SubmitReqVO reqVO) {
+        Long operatorUserId = requireOperatorUserId();
+        requireProductEditAccess(operatorUserId, reqVO.targetId());
         Long publicityApproverUserId = approvalActorResolver.resolvePublicityApproverUserId();
         return success(workflowFacade.submit("PRODUCT", reqVO.targetId(), reqVO.targetRevisionId(),
                 reqVO.fieldCodes(), reqVO.moduleCode(), reqVO.submittedBy(), reqVO.submitterDeptId(),
@@ -153,19 +217,49 @@ public class ShowroomAdminController {
 
     @GetMapping("/product/history")
     public CommonResult<List<VersionHistoryRespVO>> getProductHistory(@RequestParam("id") Long id) {
+        Long operatorUserId = requireOperatorUserId();
+        requireProductVisibleAccess(operatorUserId, id);
         return success(runtime.versionHistory("PRODUCT", id));
     }
 
     @PostMapping("/product/generate-narration-script")
     public CommonResult<ShowroomNarrationVersion> generateProductNarrationScript(
             @RequestBody ProductNarrationGenerateReqVO reqVO) {
+        Long operatorUserId = requireOperatorUserId();
+        requireProductManageAccess(operatorUserId, "生成讲解稿");
         return success(runtime.generateProductNarrationScript(reqVO.productId()));
     }
 
     @PostMapping("/product/generate-narration-audio")
     public CommonResult<ProductNarrationGenerateRespVO> generateProductNarrationAudio(
             @RequestBody ProductNarrationGenerateReqVO reqVO) {
+        Long operatorUserId = requireOperatorUserId();
+        requireProductManageAccess(operatorUserId, "生成语音");
         return success(runtime.generateProductNarrationAudio(reqVO.productId()));
+    }
+
+    @PostMapping("/product/generate-cover-image")
+    public CommonResult<ProductCoverGenerateRespVO> generateProductCoverImage(
+            @RequestBody ProductCoverGenerateReqVO reqVO) {
+        Long operatorUserId = requireOperatorUserId();
+        requireProductManageAccess(operatorUserId, "生成AI封面");
+        return success(runtime.generateProductCoverImage(reqVO));
+    }
+
+    @PostMapping("/product/batch-generate-narration-audio")
+    public CommonResult<ProductBatchGenerateRespVO> batchGenerateProductNarrationAudio(
+            @RequestBody ProductBatchGenerateReqVO reqVO) {
+        requireOperatorUserId();
+        requirePublicityRole("批量生成产品语音");
+        return success(runtime.batchGenerateProductNarrationAudio(reqVO));
+    }
+
+    @PostMapping("/product/batch-generate-cover-image")
+    public CommonResult<ProductBatchGenerateRespVO> batchGenerateProductCoverImage(
+            @RequestBody ProductBatchGenerateReqVO reqVO) {
+        Long operatorUserId = requireOperatorUserId();
+        requirePublicityRole("批量生成产品封面");
+        return success(runtime.batchGenerateProductCoverImage(reqVO, operatorUserId));
     }
 
     @GetMapping("/hall/page")
@@ -196,38 +290,46 @@ public class ShowroomAdminController {
 
     @GetMapping("/approval/page")
     public CommonResult<List<ShowroomChangeRequest>> getApprovalPage() {
-        return success(workflowFacade.listApprovals());
+        Long reviewerUserId = requireOperatorUserId();
+        return success(workflowFacade.listPendingApprovalsForReviewer(reviewerUserId));
     }
 
     @GetMapping("/approval/get")
     public CommonResult<ShowroomApprovalDetail> getApproval(@RequestParam("id") Long id) {
-        return success(workflowFacade.getApproval(id));
+        Long reviewerUserId = requireOperatorUserId();
+        return success(workflowFacade.getApprovalForReviewer(id, reviewerUserId));
     }
 
     @PostMapping("/approval/supervisor-approve")
     public CommonResult<ShowroomChangeRequest> supervisorApprove(@RequestBody ApprovalActionReqVO reqVO) {
-        return success(workflowFacade.supervisorApprove(reqVO.id(), reqVO.reviewerUserId()));
+        return success(workflowFacade.supervisorApprove(
+                reqVO.id(), reqVO.reviewerUserId(), reqVO.password(), reqVO.comment()));
     }
 
     @PostMapping("/approval/supervisor-reject")
     public CommonResult<ShowroomChangeRequest> supervisorReject(@RequestBody ApprovalRejectReqVO reqVO) {
-        return success(workflowFacade.supervisorReject(reqVO.id(), reqVO.reviewerUserId(), reqVO.reason()));
+        return success(workflowFacade.supervisorReject(
+                reqVO.id(), reqVO.reviewerUserId(), reqVO.password(), reqVO.reason()));
     }
 
     @PostMapping("/approval/gaoxin-approve")
     public CommonResult<ShowroomChangeRequest> gaoxinApprove(@RequestBody ApprovalActionReqVO reqVO) {
-        return success(workflowFacade.gaoxinApproveAndPublish(reqVO.id(), reqVO.reviewerUserId()));
+        return success(workflowFacade.gaoxinApproveAndPublish(
+                reqVO.id(), reqVO.reviewerUserId(), reqVO.password(), reqVO.comment()));
     }
 
     @PostMapping("/approval/gaoxin-reject")
     public CommonResult<ShowroomChangeRequest> gaoxinReject(@RequestBody ApprovalRejectReqVO reqVO) {
-        return success(workflowFacade.gaoxinReject(reqVO.id(), reqVO.reviewerUserId(), reqVO.reason()));
+        return success(workflowFacade.gaoxinReject(
+                reqVO.id(), reqVO.reviewerUserId(), reqVO.password(), reqVO.reason()));
     }
 
     @PostMapping("/assignment/create")
     public CommonResult<ShowroomFieldAssignment> createAssignment(@RequestBody AssignmentCreateReqVO reqVO) {
+        Long operatorUserId = requireOperatorUserId();
+        requireProductManageAccess(operatorUserId, "创建产品指派");
         return success(assignmentService.createAssignment(new ShowroomAssignmentCreate(reqVO.targetType(),
-                reqVO.targetId(), reqVO.fieldCode(), reqVO.assigneeUserId(), reqVO.assignedBy(), null)));
+                reqVO.targetId(), reqVO.fieldCode(), reqVO.assigneeUserId(), operatorUserId, null)));
     }
 
     @GetMapping("/assignment/get")
@@ -372,10 +474,17 @@ public class ShowroomAdminController {
 
     public record PageQueryReqVO(String keyword, Integer pageNo, Integer pageSize, String ownerCompanyId,
                                  String ownerType, String lifecycleStage, String incompleteStatus,
-                                 String approvalStatus) {
+                                 String approvalStatus, Long productId) {
 
         public PageQueryReqVO(String keyword, Integer pageNo, Integer pageSize) {
-            this(keyword, pageNo, pageSize, null, null, null, null, null);
+            this(keyword, pageNo, pageSize, null, null, null, null, null, null);
+        }
+
+        public PageQueryReqVO(String keyword, Integer pageNo, Integer pageSize, String ownerCompanyId,
+                              String ownerType, String lifecycleStage, String incompleteStatus,
+                              String approvalStatus) {
+            this(keyword, pageNo, pageSize, ownerCompanyId, ownerType, lifecycleStage, incompleteStatus,
+                    approvalStatus, null);
         }
     }
 
@@ -388,6 +497,25 @@ public class ShowroomAdminController {
 
     public record ProductNarrationGenerateRespVO(Long productId, Long zhNarrationVersionId,
                                                  Long enNarrationVersionId, String voice) {
+    }
+
+    public record ProductBatchGenerateReqVO(String keyword, String lifecycleStage, String incompleteStatus,
+                                            String approvalStatus) {
+    }
+
+    public record ProductBatchGenerateFailureRespVO(Long productId, String productCode, String nameCn, String reason) {
+    }
+
+    public record ProductBatchGenerateRespVO(int matchedCount, int publishedCount, int skippedUnpublishedCount,
+                                             int succeededCount, int failedCount,
+                                             List<ProductBatchGenerateFailureRespVO> failures) {
+    }
+
+    public record ProductCoverGenerateReqVO(Long productId, String productCode, String nameCn, String nameEn,
+                                            Map<String, String> fields) {
+    }
+
+    public record ProductCoverGenerateRespVO(String coverImage) {
     }
 
     public record SubmitReqVO(Long targetId, Long targetRevisionId, List<String> fieldCodes, String moduleCode,
@@ -406,10 +534,17 @@ public class ShowroomAdminController {
     public record HallProductMappingReqVO(Long productId, Integer displayOrder) {
     }
 
-    public record ApprovalActionReqVO(Long id, Long reviewerUserId) {
+    public record ApprovalActionReqVO(Long id, Long reviewerUserId,
+                                      @NotBlank(message = "签名密码不能为空")
+                                      String password,
+                                      String comment) {
     }
 
-    public record ApprovalRejectReqVO(Long id, Long reviewerUserId, String reason) {
+    public record ApprovalRejectReqVO(Long id, Long reviewerUserId,
+                                      @NotBlank(message = "签名密码不能为空")
+                                      String password,
+                                      @NotBlank(message = "驳回原因不能为空")
+                                      String reason) {
     }
 
     public record AssignmentCreateReqVO(String targetType, Long targetId, String fieldCode, Long assigneeUserId,
@@ -436,16 +571,22 @@ public class ShowroomAdminController {
                                         String voice) {
     }
 
+    public record ProductAssignmentRespVO(Long assignmentId, Long assigneeUserId, String status) {
+    }
+
     public record ProductDetailRespVO(Long productId, String productCode, Long currentRevisionId, boolean incomplete,
                                       boolean live, Long revisionId, int revisionNo, String status, String nameCn,
                                       String nameEn, Map<String, String> fields, List<Long> relatedProductIds,
                                       DiscussionSummaryRespVO discussionSummary,
-                                      List<NarrationAvailabilityRespVO> narrations) {
+                                      List<NarrationAvailabilityRespVO> narrations,
+                                      ProductAssignmentRespVO activeAssignment,
+                                      boolean editable) {
     }
 
     public record ProductPageRespVO(Long productId, String productCode, Long currentRevisionId, boolean incomplete,
                                     boolean live, ProductDetailRespVO revision,
-                                    LatestNarrationRespVO latestNarration) {
+                                    LatestNarrationRespVO latestNarration,
+                                    boolean editable) {
     }
 
     public record HallPageRespVO(Long hallId, String hallCode, String name, String description,
@@ -515,14 +656,20 @@ public class ShowroomAdminController {
 
     private void requirePublicityRole() {
         if (!securityFrameworkService.hasRole(SHOWROOM_PUBLICITY_ROLE_CODE)) {
-            throw exception0(FORBIDDEN.getCode(), "只有企宣角色可以编辑公司信息");
+            throw exception0(FORBIDDEN.getCode(), "当前用户无权编辑公司信息");
+        }
+    }
+
+    private void requirePublicityRole(String actionLabel) {
+        if (!securityFrameworkService.hasRole(SHOWROOM_PUBLICITY_ROLE_CODE)) {
+            throw exception0(FORBIDDEN.getCode(), "当前用户无权执行" + actionLabel);
         }
     }
 
     private Long requireOperatorUserId() {
         Long operatorUserId = SecurityFrameworkUtils.getLoginUserId();
         if (operatorUserId == null) {
-            throw exception0(FORBIDDEN.getCode(), "只有企宣角色可以编辑公司信息");
+            throw exception0(FORBIDDEN.getCode(), "当前登录用户不存在，无法执行当前操作");
         }
         return operatorUserId;
     }

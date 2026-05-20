@@ -123,7 +123,8 @@ public class MesMdWorkshopController {
             throw exception(ErrorCodeConstants.MD_WORKSHOP_CHARGE_USER_EMPTY, WORKSHOP_DIRECTOR_POST_CODE);
         }
         return success(convertList(users,
-                user -> new UserSimpleRespVO(user.getId(), user.getNickname(), user.getDeptId(), null)));
+                user -> new UserSimpleRespVO(user.getId(), user.getNickname(), null,
+                        user.getDeptId(), null)));
     }
 
     @GetMapping("/simple-list")

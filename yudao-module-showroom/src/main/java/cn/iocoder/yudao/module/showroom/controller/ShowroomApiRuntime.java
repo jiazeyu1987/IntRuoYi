@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.showroom.controller;
 
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.ai.framework.ai.config.YudaoAiProperties;
 import cn.iocoder.yudao.module.ai.service.tts.AiTtsAliyunNlsCredentialService;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCommentAnchorType;
@@ -14,6 +15,7 @@ import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductSnapshot;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomPersistentContentService;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomProductCommentService;
+import cn.iocoder.yudao.module.showroom.cover.ShowroomProductCoverImageService;
 import cn.iocoder.yudao.module.showroom.controller.admin.ShowroomAdminController;
 import cn.iocoder.yudao.module.showroom.controller.display.ShowroomDisplayController;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
@@ -37,6 +39,8 @@ import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationVersion;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomPersistentNarrationService;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomProductNarrationCodexService;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomVersionAudit;
+import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomAssignmentDetail;
+import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomAssignmentService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,6 +50,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Component
 public class ShowroomApiRuntime {
@@ -53,6 +58,9 @@ public class ShowroomApiRuntime {
     private static final String TARGET_COMPANY = "COMPANY";
     private static final String TARGET_PRODUCT = "PRODUCT";
     private static final String TARGET_HALL = "HALL";
+    private static final String STATUS_APPROVED = "APPROVED";
+    private static final String STATUS_PUBLISHED = "PUBLISHED";
+    private static final String STATUS_IN_FILLING = "IN_FILLING";
     private static final String STATUS_PENDING_SUPERVISOR_REVIEW = "PENDING_SUPERVISOR_REVIEW";
     private static final String STATUS_PENDING_SUPERVISOR_APPROVAL = "PENDING_SUPERVISOR_APPROVAL";
     private static final String STATUS_OPEN = "OPEN";
@@ -105,6 +113,7 @@ public class ShowroomApiRuntime {
 
     private final ShowroomPersistentContentService contentService;
     private final ShowroomProductCommentService commentService;
+    private final ShowroomProductCoverImageService productCoverImageService;
     private final ShowroomNarrationOperations narrationService;
     private final ShowroomCompanyNarrationTranslationService narrationTranslationService;
     private final ShowroomProductNarrationCodexService productNarrationCodexService;
@@ -114,10 +123,12 @@ public class ShowroomApiRuntime {
     private final YudaoAiProperties yudaoAiProperties;
     private final ShowroomProductRevisionRelationMapper productRevisionRelationMapper;
     private final ShowroomChangeRequestMapper changeRequestMapper;
+    private final ShowroomAssignmentService assignmentService;
 
     @Autowired
     public ShowroomApiRuntime(ShowroomPersistentContentService contentService,
                               ShowroomProductCommentService commentService,
+                              ShowroomProductCoverImageService productCoverImageService,
                               ShowroomPersistentNarrationService narrationService,
                               ShowroomCompanyNarrationTranslationService narrationTranslationService,
                               ShowroomProductNarrationCodexService productNarrationCodexService,
@@ -126,9 +137,11 @@ public class ShowroomApiRuntime {
                               AiTtsAliyunNlsCredentialService aliyunNlsCredentialService,
                               YudaoAiProperties yudaoAiProperties,
                               ShowroomProductRevisionRelationMapper productRevisionRelationMapper,
-                              ShowroomChangeRequestMapper changeRequestMapper) {
+                              ShowroomChangeRequestMapper changeRequestMapper,
+                              ShowroomAssignmentService assignmentService) {
         this.contentService = contentService;
         this.commentService = commentService;
+        this.productCoverImageService = productCoverImageService;
         this.narrationService = narrationService;
         this.narrationTranslationService = narrationTranslationService;
         this.productNarrationCodexService = productNarrationCodexService;
@@ -138,6 +151,7 @@ public class ShowroomApiRuntime {
         this.yudaoAiProperties = yudaoAiProperties;
         this.productRevisionRelationMapper = productRevisionRelationMapper;
         this.changeRequestMapper = changeRequestMapper;
+        this.assignmentService = assignmentService;
     }
 
     public ShowroomCompanyRevision saveCompanyDraft(ShowroomAdminController.CompanyDraftReqVO req) {
@@ -220,12 +234,7 @@ public class ShowroomApiRuntime {
     public ShowroomAdminController.ProductNarrationGenerateRespVO generateProductNarrationAudio(Long productId) {
         Long resolvedProductId = requireId(productId, "SHOWROOM_TARGET_NOT_FOUND: product id is required");
         ShowroomNarrationVersion latestZh = requireLatestNarrationForAudio(resolvedProductId, ShowroomNarrationLanguage.ZH);
-        Long sourceRevisionId = requireId(latestZh.sourceRevisionId(),
-                "SHOWROOM_TARGET_NOT_FOUND: latest ZH narration source revision is required");
-        String translatedScript = productNarrationCodexService.translateZhToEn(latestZh.scriptText());
-        ShowroomNarrationVersion latestEn = narrationService.draftScript(new ShowroomNarrationDraftCommand(
-                ShowroomNarrationTargetType.PRODUCT, resolvedProductId, sourceRevisionId,
-                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.EN, translatedScript, true));
+        ShowroomNarrationVersion latestEn = requireLatestNarrationForAudio(resolvedProductId, ShowroomNarrationLanguage.EN);
 
         ShowroomNarrationVersion generatedZh = narrationService.generateAudio(latestZh.id());
         ShowroomNarrationVersion generatedEn = narrationService.generateAudio(latestEn.id());
@@ -239,31 +248,104 @@ public class ShowroomApiRuntime {
         ShowroomProductSnapshot snapshot = contentService.getProduct(resolvedProductId);
         ShowroomProductRevision revision = contentService.getCurrentOrLatestProductRevision(resolvedProductId);
         String generatedScript = productNarrationCodexService.generateScript(snapshot, revision);
-        return narrationService.draftScript(new ShowroomNarrationDraftCommand(
+        ShowroomNarrationVersion generatedZh = narrationService.draftScript(new ShowroomNarrationDraftCommand(
                 ShowroomNarrationTargetType.PRODUCT, resolvedProductId, revision.revisionId(),
                 ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.ZH, generatedScript, true));
+        String translatedScript = productNarrationCodexService.translateZhToEn(generatedZh.scriptText());
+        narrationService.draftScript(new ShowroomNarrationDraftCommand(
+                ShowroomNarrationTargetType.PRODUCT, resolvedProductId, revision.revisionId(),
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.EN, translatedScript, true));
+        return generatedZh;
+    }
+
+    public ShowroomAdminController.ProductCoverGenerateRespVO generateProductCoverImage(
+            ShowroomAdminController.ProductCoverGenerateReqVO req) {
+        Long productId = requireId(req.productId(), "SHOWROOM_TARGET_NOT_FOUND: product id is required");
+        ShowroomProductRevision revision = contentService.getLatestProductRevision(productId);
+        String approvalStatus = resolveProductStatus(productId, revision);
+        if (!isApprovedProductStatus(approvalStatus)) {
+            throw new IllegalStateException(
+                    "SHOWROOM_COVER_GENERATION_NOT_APPROVED: 需要产品基础信息经过审核之后才可以AI生成封面");
+        }
+        String coverImage = productCoverImageService.generateCoverImage(
+                requireText(req.productCode(), "SHOWROOM_COVER_GENERATION_FAILED: product code is required"),
+                requireText(req.nameCn(), "SHOWROOM_COVER_GENERATION_FAILED: product chinese name is required"),
+                requireText(req.nameEn(), "SHOWROOM_COVER_GENERATION_FAILED: product english name is required"),
+                requireMap(req.fields(), "SHOWROOM_COVER_GENERATION_FAILED: product fields are required"));
+        return new ShowroomAdminController.ProductCoverGenerateRespVO(coverImage);
+    }
+
+    public ShowroomAdminController.ProductBatchGenerateRespVO batchGenerateProductNarrationAudio(
+            ShowroomAdminController.ProductBatchGenerateReqVO req) {
+        List<ShowroomAdminController.ProductPageRespVO> matchedRows = listProductsForBatch(req);
+        List<ShowroomAdminController.ProductPageRespVO> publishedRows = matchedRows.stream()
+                .filter(row -> STATUS_PUBLISHED.equalsIgnoreCase(row.revision().status()))
+                .toList();
+        List<ShowroomAdminController.ProductBatchGenerateFailureRespVO> failures = new ArrayList<>();
+        int succeededCount = 0;
+        for (ShowroomAdminController.ProductPageRespVO row : publishedRows) {
+            try {
+                generateAndPublishProductNarrationAudio(row.productId());
+                succeededCount++;
+            } catch (RuntimeException exception) {
+                failures.add(toBatchFailure(row, exception));
+            }
+        }
+        return new ShowroomAdminController.ProductBatchGenerateRespVO(matchedRows.size(), publishedRows.size(),
+                matchedRows.size() - publishedRows.size(), succeededCount, failures.size(), List.copyOf(failures));
+    }
+
+    public ShowroomAdminController.ProductBatchGenerateRespVO batchGenerateProductCoverImage(
+            ShowroomAdminController.ProductBatchGenerateReqVO req, Long operatorUserId) {
+        List<ShowroomAdminController.ProductPageRespVO> matchedRows = listProductsForBatch(req);
+        List<ShowroomAdminController.ProductPageRespVO> publishedRows = matchedRows.stream()
+                .filter(row -> STATUS_PUBLISHED.equalsIgnoreCase(row.revision().status()))
+                .toList();
+        List<ShowroomAdminController.ProductBatchGenerateFailureRespVO> failures = new ArrayList<>();
+        int succeededCount = 0;
+        for (ShowroomAdminController.ProductPageRespVO row : publishedRows) {
+            try {
+                generateAndPublishProductCoverImage(row.productId(), operatorUserId);
+                succeededCount++;
+            } catch (RuntimeException exception) {
+                failures.add(toBatchFailure(row, exception));
+            }
+        }
+        return new ShowroomAdminController.ProductBatchGenerateRespVO(matchedRows.size(), publishedRows.size(),
+                matchedRows.size() - publishedRows.size(), succeededCount, failures.size(), List.copyOf(failures));
     }
 
     public List<ShowroomAdminController.ProductPageRespVO> listProducts() {
         return contentService.listProducts().stream()
-                .map(this::toProductPageRow)
+                .map(snapshot -> toProductPageRow(snapshot, true))
                 .toList();
     }
 
-    public List<ShowroomAdminController.ProductPageRespVO> listProducts(ShowroomAdminController.PageQueryReqVO req) {
+    public PageResult<ShowroomAdminController.ProductPageRespVO> listProducts(ShowroomAdminController.PageQueryReqVO req) {
         List<ShowroomAdminController.ProductPageRespVO> rows = contentService.listProducts().stream()
-                .map(this::toProductPageRow)
+                .map(snapshot -> toProductPageRow(snapshot, true))
                 .filter(row -> matchesProduct(row, req))
                 .toList();
-        return page(rows, req.pageNo(), req.pageSize());
+        return pageResult(rows, req.pageNo(), req.pageSize());
+    }
+
+    public PageResult<ShowroomAdminController.ProductPageRespVO> listProducts(ShowroomAdminController.PageQueryReqVO req,
+                                                                               Set<Long> visibleProductIds,
+                                                                               Set<Long> editableProductIds) {
+        List<ShowroomAdminController.ProductPageRespVO> rows = contentService.listProducts().stream()
+                .filter(snapshot -> visibleProductIds.contains(snapshot.productId()))
+                .map(snapshot -> toProductPageRow(snapshot, editableProductIds.contains(snapshot.productId())))
+                .filter(row -> matchesProduct(row, req))
+                .toList();
+        return pageResult(rows, req.pageNo(), req.pageSize());
     }
 
     public void deleteProduct(Long productId) {
         contentService.deleteProduct(productId);
     }
 
-    public ShowroomAdminController.ProductDetailRespVO getProductDetail(Long productId) {
-        return buildProductDetail(contentService.getProduct(productId));
+    public ShowroomAdminController.ProductDetailRespVO getProductDetail(Long productId, boolean editable) {
+        return buildProductDetail(contentService.getProduct(productId), editable);
     }
 
     public ShowroomHall createHall(ShowroomAdminController.HallSaveReqVO req) {
@@ -490,14 +572,16 @@ public class ShowroomApiRuntime {
                 fileUrl(narrations.zh().audioFileId()), fileUrl(narrations.en().audioFileId()));
     }
 
-    private ShowroomAdminController.ProductPageRespVO toProductPageRow(ShowroomProductSnapshot snapshot) {
-        ShowroomAdminController.ProductDetailRespVO detail = buildProductDetail(snapshot);
+    private ShowroomAdminController.ProductPageRespVO toProductPageRow(ShowroomProductSnapshot snapshot,
+                                                                       boolean editable) {
+        ShowroomAdminController.ProductDetailRespVO detail = buildProductDetail(snapshot, editable);
         return new ShowroomAdminController.ProductPageRespVO(snapshot.productId(), snapshot.productCode(),
                 detail.currentRevisionId(), detail.incomplete(), detail.live(), detail,
-                latestNarrationSummary(snapshot.productId()));
+                latestNarrationSummary(snapshot.productId()), editable);
     }
 
-    private ShowroomAdminController.ProductDetailRespVO buildProductDetail(ShowroomProductSnapshot snapshot) {
+    private ShowroomAdminController.ProductDetailRespVO buildProductDetail(ShowroomProductSnapshot snapshot,
+                                                                          boolean editable) {
         ShowroomProductRevision revision = contentService.getLatestProductRevision(snapshot.productId());
         List<ShowroomProductComment> comments = commentService.pageByProduct(snapshot.productId(), null, null, null);
         return new ShowroomAdminController.ProductDetailRespVO(snapshot.productId(), snapshot.productCode(),
@@ -505,7 +589,7 @@ public class ShowroomApiRuntime {
                 revision.revisionId(), revision.revisionNo(), resolveProductStatus(snapshot.productId(), revision),
                 revision.nameCn(), revision.nameEn(), revision.fields(), relatedProductIds(revision.revisionId()),
                 discussionSummary(comments), narrationAvailabilities(ShowroomNarrationTargetType.PRODUCT,
-                snapshot.productId()));
+                snapshot.productId()), activeProductAssignment(snapshot.productId()), editable);
     }
 
     private ShowroomAdminController.HallPageRespVO toHallPageRow(ShowroomHall hall) {
@@ -562,6 +646,50 @@ public class ShowroomApiRuntime {
                 .orElse(null);
     }
 
+    private List<ShowroomAdminController.ProductPageRespVO> listProductsForBatch(
+            ShowroomAdminController.ProductBatchGenerateReqVO req) {
+        ShowroomAdminController.PageQueryReqVO pageQuery = new ShowroomAdminController.PageQueryReqVO(
+                req.keyword(), null, null, null, null, req.lifecycleStage(), req.incompleteStatus(),
+                req.approvalStatus(), null);
+        return contentService.listProducts().stream()
+                .map(snapshot -> {
+                    ShowroomAdminController.ProductDetailRespVO detail = buildProductDetail(snapshot, true);
+                    return new ShowroomAdminController.ProductPageRespVO(snapshot.productId(), snapshot.productCode(),
+                            detail.currentRevisionId(), detail.incomplete(), detail.live(), detail, null, true);
+                })
+                .filter(row -> matchesProduct(row, pageQuery))
+                .toList();
+    }
+
+    private void generateAndPublishProductNarrationAudio(Long productId) {
+        ShowroomProductRevision currentRevision = contentService.requireCurrentProductRevision(productId);
+        ShowroomNarrationVersion latestZh = requireLatestNarrationForRevision(productId, currentRevision.revisionId(),
+                ShowroomNarrationLanguage.ZH);
+        String translatedScript = productNarrationCodexService.translateZhToEn(latestZh.scriptText());
+        ShowroomNarrationVersion generatedEnDraft = narrationService.draftScript(new ShowroomNarrationDraftCommand(
+                ShowroomNarrationTargetType.PRODUCT, productId, currentRevision.revisionId(),
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.EN, translatedScript, true));
+        ShowroomNarrationVersion generatedZh = narrationService.generateAudio(latestZh.id());
+        ShowroomNarrationVersion generatedEn = narrationService.generateAudio(generatedEnDraft.id());
+        narrationService.publishDirectly(generatedZh.id());
+        narrationService.publishDirectly(generatedEn.id());
+    }
+
+    private void generateAndPublishProductCoverImage(Long productId, Long operatorUserId) {
+        ShowroomProductSnapshot snapshot = contentService.getProduct(productId);
+        ShowroomProductRevision currentRevision = contentService.requireCurrentProductRevision(productId);
+        Map<String, String> nextFields = new LinkedHashMap<>(currentRevision.fields());
+        String coverImage = productCoverImageService.generateCoverImage(
+                requireText(snapshot.productCode(), "SHOWROOM_COVER_GENERATION_FAILED: product code is required"),
+                requireText(currentRevision.nameCn(), "SHOWROOM_COVER_GENERATION_FAILED: product chinese name is required"),
+                requireText(currentRevision.nameEn(), "SHOWROOM_COVER_GENERATION_FAILED: product english name is required"),
+                nextFields);
+        nextFields.put("cover_image", coverImage);
+        ShowroomProductRevision savedDraft = contentService.saveProductDraft(new ShowroomProductDraft(productId,
+                snapshot.productCode(), currentRevision.nameCn(), currentRevision.nameEn(), nextFields));
+        contentService.publishProductRevision(savedDraft.revisionId(), operatorUserId);
+    }
+
     private ShowroomNarrationVersion requireLatestNarrationForAudio(Long productId,
                                                                     ShowroomNarrationLanguage language) {
         ShowroomNarrationKey key = new ShowroomNarrationKey(ShowroomNarrationTargetType.PRODUCT, productId,
@@ -574,6 +702,37 @@ public class ShowroomApiRuntime {
                     "SHOWROOM_SCRIPT_MISSING: latest " + language.name() + " narration script is required");
         }
         return version;
+    }
+
+    private ShowroomNarrationVersion requireLatestNarrationForRevision(Long productId, Long sourceRevisionId,
+                                                                       ShowroomNarrationLanguage language) {
+        ShowroomNarrationKey key = new ShowroomNarrationKey(ShowroomNarrationTargetType.PRODUCT, productId,
+                ShowroomNarrationAudienceType.PUBLIC, language);
+        ShowroomNarrationVersion version = narrationService.latest(key, sourceRevisionId)
+                .orElseThrow(() -> new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: latest "
+                        + language.name() + " narration not found for current published product revision"));
+        if (!hasText(version.scriptText())) {
+            throw new IllegalStateException(
+                    "SHOWROOM_SCRIPT_MISSING: latest " + language.name() + " narration script is required");
+        }
+        return version;
+    }
+
+    private ShowroomAdminController.ProductBatchGenerateFailureRespVO toBatchFailure(
+            ShowroomAdminController.ProductPageRespVO row, RuntimeException exception) {
+        return new ShowroomAdminController.ProductBatchGenerateFailureRespVO(row.productId(), row.productCode(),
+                nullToEmpty(row.revision().nameCn()), batchFailureReason(exception));
+    }
+
+    private static String batchFailureReason(RuntimeException exception) {
+        if (exception.getMessage() != null && !exception.getMessage().trim().isEmpty()) {
+            return exception.getMessage().trim();
+        }
+        Throwable cause = exception.getCause();
+        if (cause != null && cause.getMessage() != null && !cause.getMessage().trim().isEmpty()) {
+            return cause.getMessage().trim();
+        }
+        return exception.getClass().getSimpleName();
     }
 
     private void validateCompanyNarrationPublishPair(ShowroomNarrationVersion zhNarration,
@@ -625,11 +784,28 @@ public class ShowroomApiRuntime {
     }
 
     private String resolveProductStatus(Long productId, ShowroomProductRevision revision) {
+        ShowroomAssignmentDetail activeAssignment = assignmentService.getLatestOpenWholeProductAssignmentDetail(productId);
+        if (activeAssignment != null && STATUS_OPEN.equals(activeAssignment.status())) {
+            return STATUS_IN_FILLING;
+        }
         ShowroomChangeRequestDO changeRequest = latestChangeRequest(TARGET_PRODUCT, productId);
         if (changeRequest != null && revision.revisionId().equals(changeRequest.getTargetRevisionId())) {
             return normalizeApprovalStatus(changeRequest.getStatus());
         }
         return normalizeApprovalStatus(revision.status());
+    }
+
+    private ShowroomAdminController.ProductAssignmentRespVO activeProductAssignment(Long productId) {
+        ShowroomAssignmentDetail assignment = assignmentService.getLatestOpenWholeProductAssignmentDetail(productId);
+        if (assignment == null) {
+            return null;
+        }
+        return new ShowroomAdminController.ProductAssignmentRespVO(assignment.assignmentId(),
+                assignment.assigneeUserId(), assignment.status());
+    }
+
+    private boolean isApprovedProductStatus(String status) {
+        return STATUS_APPROVED.equals(status) || STATUS_PUBLISHED.equals(status);
     }
 
     private ShowroomChangeRequestDO latestChangeRequest(String targetType, Long targetId) {
@@ -639,6 +815,9 @@ public class ShowroomApiRuntime {
 
     private boolean matchesProduct(ShowroomAdminController.ProductPageRespVO row,
                                    ShowroomAdminController.PageQueryReqVO req) {
+        if (req.productId() != null && !req.productId().equals(row.productId())) {
+            return false;
+        }
         String keyword = normalizeKeyword(req.keyword());
         if (hasText(keyword) && !containsIgnoreCase(row.productCode(), keyword)
                 && !containsIgnoreCase(row.revision().nameCn(), keyword)
@@ -855,6 +1034,10 @@ public class ShowroomApiRuntime {
         int fromIndex = Math.min((resolvedPageNo - 1) * resolvedPageSize, values.size());
         int toIndex = Math.min(fromIndex + resolvedPageSize, values.size());
         return values.subList(fromIndex, toIndex);
+    }
+
+    private static <T> PageResult<T> pageResult(List<T> values, Integer pageNo, Integer pageSize) {
+        return new PageResult<>(page(values, pageNo, pageSize), (long) values.size());
     }
 
     private static Map<String, String> requireMap(Map<String, String> value, String message) {
