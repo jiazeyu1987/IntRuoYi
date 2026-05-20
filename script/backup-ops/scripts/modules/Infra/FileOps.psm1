@@ -1,0 +1,615 @@
+﻿Set-StrictMode -Version Latest
+
+function Import-BackupOpsSshDependency {
+    if (Get-Command -Name 'Invoke-BackupSshCommand' -ErrorAction SilentlyContinue) {
+        return
+    }
+
+    $sshModulePath = Join-Path $PSScriptRoot 'SshOps.psm1'
+    if (-not (Test-Path -LiteralPath $sshModulePath)) {
+        throw "SSH module not found: $sshModulePath"
+    }
+
+    Import-Module $sshModulePath -Force -DisableNameChecking -ErrorAction Stop | Out-Null
+}
+
+function New-BackupOpsOperatorBlockedMessage {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Reason,
+        [Parameter(Mandatory)]
+        [string]$Action
+    )
+
+    return "原因：$Reason`n建议动作：$Action"
+}
+
+function Assert-BackupOpsTarExecutable {
+    if (-not (Get-Command -Name 'tar' -ErrorAction SilentlyContinue)) {
+        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-2002' -Message (New-BackupOpsOperatorBlockedMessage -Reason '当前操作机缺少 tar 命令，无法打包对象目录。' -Action '请先在操作机安装或启用 tar 后再执行备份同步。'))
+    }
+}
+
+function ConvertTo-BackupBashSingleQuotedString {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Value
+    )
+
+    return "'" + ($Value -replace "'", "'""'""'") + "'"
+}
+
+function Get-BackupOpsFileConfigValueSafe {
+    param(
+        [Parameter(Mandatory)]
+        [object]$InputObject,
+        [Parameter(Mandatory)]
+        [string[]]$Path
+    )
+
+    $current = $InputObject
+    foreach ($segment in $Path) {
+        if ($null -eq $current) {
+            return $null
+        }
+        if ($current -is [System.Collections.IDictionary]) {
+            if (-not $current.Contains($segment)) {
+                return $null
+            }
+            $current = $current[$segment]
+            continue
+        }
+        $property = $current.PSObject.Properties[$segment]
+        if ($null -eq $property) {
+            return $null
+        }
+        $current = $property.Value
+    }
+    return $current
+}
+
+function Get-BackupOpsRequiredFileConfigValue {
+    param(
+        [Parameter(Mandatory)]
+        [object]$Config,
+        [Parameter(Mandatory)]
+        [string[]]$Path,
+        [Parameter(Mandatory)]
+        [string]$Code,
+        [Parameter(Mandatory)]
+        [string]$Reason,
+        [Parameter(Mandatory)]
+        [string]$Action
+    )
+
+    $value = Get-BackupOpsFileConfigValueSafe -InputObject $Config -Path $Path
+    if ($null -eq $value -or ($value -is [string] -and [string]::IsNullOrWhiteSpace($value))) {
+        throw (New-BackupOpsInfraBlockedException -Code $Code -Message (New-BackupOpsOperatorBlockedMessage -Reason $Reason -Action $Action))
+    }
+
+    return $value
+}
+
+function Get-BackupOpsFileSshRequest {
+    param(
+        [Parameter(Mandatory)]
+        [object]$Config,
+        [Parameter(Mandatory)]
+        [ValidateSet('production', 'test')]
+        [string]$Environment,
+        [Parameter(Mandatory)]
+        [string]$Code
+    )
+
+    return @{
+        Host = [string](Get-BackupOpsRequiredFileConfigValue -Config $Config -Path @('servers', $Environment, 'host') -Code $Code -Reason "缺少${Environment}服务器地址配置。" -Action '请先补齐服务器地址配置后再重试。')
+        User = [string](Get-BackupOpsRequiredFileConfigValue -Config $Config -Path @('ssh', 'user') -Code $Code -Reason '缺少 SSH 操作用户配置。' -Action '请先补齐 ssh.user 后再重试。')
+        KeyPath = [string](Get-BackupOpsRequiredFileConfigValue -Config $Config -Path @('auth', 'sshKeyPath') -Code $Code -Reason '缺少 SSH 私钥路径配置。' -Action '请先补齐 auth.sshKeyPath 并确保文件存在。')
+        Port = if ($Config.ssh.PSObject.Properties['port']) { [int]$Config.ssh.port } else { 22 }
+        KnownHostsPath = if ($Config.auth.PSObject.Properties['knownHostsPath']) { [string]$Config.auth.knownHostsPath } else { '' }
+    }
+}
+
+function New-BackupOpsInfraBlockedException {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Code,
+        [Parameter(Mandatory)]
+        [string]$Message
+    )
+
+    $exception = [System.InvalidOperationException]::new($Message)
+    $exception.Data['BackupOpsCode'] = $Code
+    $exception.Data['BackupOpsStatus'] = 'blocked'
+    return $exception
+}
+
+function Get-BackupFileFieldValue {
+    param(
+        [Parameter(Mandatory)]
+        [hashtable]$Request,
+        [Parameter(Mandatory)]
+        [string]$Name
+    )
+
+    if (-not $Request.ContainsKey($Name)) {
+        throw [System.ArgumentException]::new("INTBK-6002: missing file request field '$Name'.")
+    }
+
+    $value = $Request[$Name]
+    if ($null -eq $value -or [string]::IsNullOrWhiteSpace([string]$value)) {
+        throw [System.ArgumentException]::new("INTBK-6002: file request field '$Name' cannot be empty.")
+    }
+
+    return [string]$value
+}
+
+function New-BackupDirectoryLayout {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [hashtable]$Request
+    )
+
+    $backupId = Get-BackupFileFieldValue -Request $Request -Name 'BackupId'
+
+    return [pscustomobject]([ordered]@{
+            backupId = $backupId
+            mysql    = "mysql"
+            objects  = "objects"
+            deploy   = "deploy"
+            manifest = "manifest"
+        })
+}
+
+function New-BackupWorkingDirectory {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [hashtable]$Request,
+        [switch]$CreateOnDisk
+    )
+
+    $backupId = Get-BackupFileFieldValue -Request $Request -Name 'BackupId'
+    $rootPath = Get-BackupFileFieldValue -Request $Request -Name 'RootPath'
+    $layout = New-BackupDirectoryLayout -Request @{ BackupId = $backupId }
+    $backupRoot = Join-Path -Path $rootPath -ChildPath $backupId
+
+    $result = [ordered]@{
+        backupRoot = $backupRoot
+        mysql      = Join-Path -Path $backupRoot -ChildPath $layout.mysql
+        objects    = Join-Path -Path $backupRoot -ChildPath $layout.objects
+        deploy     = Join-Path -Path $backupRoot -ChildPath $layout.deploy
+        manifest   = Join-Path -Path $backupRoot -ChildPath $layout.manifest
+    }
+
+    if ($CreateOnDisk) {
+        foreach ($path in $result.Values) {
+            [void][System.IO.Directory]::CreateDirectory($path)
+        }
+    }
+
+    return [pscustomobject]$result
+}
+
+function New-BackupChecksumsText {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [object[]]$Entries
+    )
+
+    $lines = foreach ($entry in $Entries) {
+        $sha256Property = $entry.PSObject.Properties['Sha256']
+        $relativePathProperty = $entry.PSObject.Properties['RelativePath']
+        $sha256 = if ($sha256Property) { $sha256Property.Value } else { $null }
+        $relativePath = if ($relativePathProperty) { $relativePathProperty.Value } else { $null }
+        if ([string]::IsNullOrWhiteSpace([string]$sha256) -or [string]::IsNullOrWhiteSpace([string]$relativePath)) {
+            throw [System.ArgumentException]::new('INTBK-6002: checksum entries require Sha256 and RelativePath.')
+        }
+
+        "{0}  {1}" -f $sha256, $relativePath
+    }
+
+    return ($lines -join [Environment]::NewLine)
+}
+
+function New-BackupChecksumsFile {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [hashtable]$Request
+    )
+
+    $path = Get-BackupFileFieldValue -Request $Request -Name 'Path'
+    if (-not $Request.ContainsKey('Entries') -or @($Request['Entries']).Count -eq 0) {
+        throw [System.ArgumentException]::new('INTBK-6002: Entries is required to build checksums.txt.')
+    }
+
+    $content = New-BackupChecksumsText -Entries @($Request['Entries'])
+    $encoding = [System.Text.UTF8Encoding]::new($false)
+    [System.IO.File]::WriteAllText($path, $content + [Environment]::NewLine, $encoding)
+
+    return [pscustomobject]([ordered]@{
+            path       = $path
+            lineCount  = @($Request['Entries']).Count
+            fileName   = 'checksums.txt'
+            characters = $content.Length
+        })
+}
+
+function Remove-ExpiredBackupDirectories {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [hashtable]$Request,
+        [switch]$AllowDelete
+    )
+
+    $rootPath = Get-BackupFileFieldValue -Request $Request -Name 'RootPath'
+    if (-not $Request.ContainsKey('KeepDays')) {
+        throw [System.ArgumentException]::new('INTBK-6002: KeepDays is required for backup cleanup planning.')
+    }
+
+    $keepDays = [int]$Request['KeepDays']
+    $cutoff = (Get-Date).AddDays(-1 * $keepDays)
+    $directories = @(Get-ChildItem -LiteralPath $rootPath -Directory -ErrorAction SilentlyContinue)
+    $candidates = @(
+        $directories | Where-Object {
+            $_.LastWriteTime -lt $cutoff -and $_.Name -match '^\d{8}_\d{6}$'
+        }
+    )
+
+    if (-not $AllowDelete) {
+        return [pscustomobject]([ordered]@{
+                operation = 'cleanup-backups'
+                status    = 'planned'
+                code      = 'INTBK-0000'
+                rootPath  = $rootPath
+                keepDays  = $keepDays
+                count     = $candidates.Count
+                targets   = @($candidates | ForEach-Object { $_.FullName })
+            })
+    }
+
+    foreach ($directory in $candidates) {
+        Remove-Item -LiteralPath $directory.FullName -Recurse -Force
+    }
+
+    return [pscustomobject]([ordered]@{
+            operation = 'cleanup-backups'
+            status    = 'success'
+            code      = 'INTBK-0000'
+            rootPath  = $rootPath
+            keepDays  = $keepDays
+            count     = $candidates.Count
+        })
+}
+
+function Get-BackupOpsWorkspaceRoot {
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$Config
+    )
+
+    $configFile = [string]$Config.paths.configPath
+    $configDir = Split-Path -Parent $configFile
+    $rootDir = Split-Path -Parent $configDir
+    return Join-Path $rootDir 'tmp'
+}
+
+function New-BackupOpsBackupWorkspace {
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$Config,
+        [Parameter(Mandatory = $true)]
+        [string]$Action,
+        [Parameter(Mandatory = $true)]
+        [string]$BackupType
+    )
+
+    $backupId = Get-Date -Format 'yyyyMMdd_HHmmss'
+    $layout = New-BackupWorkingDirectory -Request @{
+        BackupId = $backupId
+        RootPath = (Get-BackupOpsWorkspaceRoot -Config $Config)
+    } -CreateOnDisk
+
+    return [pscustomobject]@{
+        BackupId     = $backupId
+        BackupType   = $BackupType
+        Action       = $Action
+        ImageTag     = 'unknown'
+        BackupRoot   = $layout.backupRoot
+        MySqlPath    = $layout.mysql
+        ObjectsPath  = $layout.objects
+        DeployPath   = $layout.deploy
+        ManifestPath = $layout.manifest
+    }
+}
+
+function Save-BackupOpsDeployMetadata {
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$Config,
+        [Parameter(Mandatory = $true)]
+        [object]$Workspace,
+        [Parameter(Mandatory = $true)]
+        [object]$LogSession
+    )
+
+    Import-BackupOpsSshDependency
+    $prodRequest = Get-BackupOpsFileSshRequest -Config $Config -Environment 'production' -Code 'INTBK-2003'
+    $appDir = [string](Get-BackupOpsRequiredFileConfigValue -Config $Config -Path @('servers', 'production', 'appDir') -Code 'INTBK-2003' -Reason '缺少正式运行目录配置。' -Action '请先补齐 servers.production.appDir 后再执行备份。')
+    $composePath = ($appDir.TrimEnd('/')) + '/docker-compose.yml'
+    $envPath = ($appDir.TrimEnd('/')) + '/.env'
+
+    Receive-BackupFileOverSsh -Request ($prodRequest + @{
+        RemotePath = $composePath
+        LocalPath = (Join-Path $Workspace.DeployPath 'docker-compose.yml')
+    }) | Out-Null
+    Receive-BackupFileOverSsh -Request ($prodRequest + @{
+        RemotePath = $envPath
+        LocalPath = (Join-Path $Workspace.DeployPath 'runtime.env')
+    }) | Out-Null
+
+    [System.IO.File]::WriteAllText((Join-Path $Workspace.DeployPath 'image-tag.txt'), $Workspace.ImageTag + [Environment]::NewLine, [System.Text.UTF8Encoding]::new($false))
+    Write-BackupOpsLog -Session $LogSession -Message "Fetched deploy metadata from production runtime into $($Workspace.DeployPath)."
+}
+
+function New-BackupOpsManifest {
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$Config,
+        [Parameter(Mandatory = $true)]
+        [object]$Workspace,
+        [Parameter(Mandatory = $true)]
+        [string]$BackupType,
+        [string]$Status = 'success',
+        [hashtable]$Validation = $null,
+        [string]$OperatorName = '',
+        [Parameter(Mandatory = $true)]
+        [object]$LogSession
+    )
+
+    if ($null -eq $Validation) {
+        $Validation = if ($Status -eq 'success') {
+            @{
+                mysqlDumpCreated = $true
+                objectBackupCreated = $true
+                checksumsGenerated = $true
+                syncedToTestServer = $false
+            }
+        } else {
+            @{
+                mysqlDumpCreated = $false
+                objectBackupCreated = $false
+                checksumsGenerated = $false
+                syncedToTestServer = $false
+            }
+        }
+    }
+
+    $model = New-BackupManifestModel -Request @{
+        BackupId      = $Workspace.BackupId
+        BackupType    = $BackupType
+        Environment   = [string]$Config.environment
+        Status        = $Status
+        StartedAt     = ([System.DateTimeOffset]$LogSession.startedAt).ToString('o')
+        CompletedAt   = ([System.DateTimeOffset]::Now).ToString('o')
+        Source        = [pscustomobject]@{
+            serverHost = $Config.servers.production.host
+            appDir     = $Config.servers.production.appDir
+            minioBucket = $Config.backup.objectBucket
+        }
+        Deploy        = [pscustomobject]@{
+            imageTag     = $Workspace.ImageTag
+            backendPort  = 48081
+            frontendPort = 8081
+        }
+        Validation    = $Validation
+        OperatorMode  = 'system'
+        OperatorName  = $(if ([string]::IsNullOrWhiteSpace($OperatorName)) { 'operator' } else { $OperatorName })
+    }
+    $manifestPath = Join-Path $Workspace.ManifestPath 'manifest.json'
+    $encoding = [System.Text.UTF8Encoding]::new($false)
+    [System.IO.File]::WriteAllText($manifestPath, ($model | ConvertTo-Json -Depth 8), $encoding)
+    Write-BackupOpsLog -Session $LogSession -Message "Generated manifest.json at $manifestPath with status $Status."
+    return $manifestPath
+}
+
+function New-BackupOpsChecksums {
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$Config,
+        [Parameter(Mandatory = $true)]
+        [object]$Workspace,
+        [Parameter(Mandatory = $true)]
+        [object]$LogSession
+    )
+
+    $entries = @()
+    foreach ($relativePath in @(
+        'deploy/docker-compose.yml',
+        'deploy/runtime.env',
+        'deploy/image-tag.txt'
+    )) {
+        $fullPath = Join-Path $Workspace.BackupRoot $relativePath
+        if (Test-Path -LiteralPath $fullPath) {
+            $entries += [pscustomobject]@{
+                Sha256 = (Get-FileHash -LiteralPath $fullPath -Algorithm SHA256).Hash.ToLowerInvariant()
+                RelativePath = $relativePath.Replace('/', '\')
+            }
+        }
+    }
+    if ($entries.Count -eq 0) {
+        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-6002' -Message 'No checksum entries were available for phase-1 backup metadata.')
+    }
+    $file = New-BackupChecksumsFile -Request @{
+        Path = (Join-Path $Workspace.ManifestPath 'checksums.txt')
+        Entries = $entries
+    }
+    Write-BackupOpsLog -Session $LogSession -Message "Generated checksums.txt at $($file.path)."
+    return $file
+}
+
+function Sync-BackupOpsBackupToTestServer {
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$Config,
+        [Parameter(Mandatory = $true)]
+        [object]$Workspace,
+        [Parameter(Mandatory = $true)]
+        [object]$LogSession
+    )
+
+    Import-BackupOpsSshDependency
+    $testRequest = Get-BackupOpsFileSshRequest -Config $Config -Environment 'test' -Code 'INTBK-2003'
+    $backupPointsRoot = [string](Get-BackupOpsRequiredFileConfigValue -Config $Config -Path @('servers', 'test', 'backupPointsRoot') -Code 'INTBK-2003' -Reason '缺少测试服务器备份根目录配置。' -Action '请先补齐 servers.test.backupPointsRoot 后再执行备份。')
+    $remoteTargetRoot = $backupPointsRoot.TrimEnd('/')
+    $remoteBackupRoot = $remoteTargetRoot + '/' + $Workspace.BackupId
+
+    Invoke-BackupSshCommand -Request ($testRequest + @{
+        Command = "mkdir -p {0}" -f (ConvertTo-BackupBashSingleQuotedString -Value $remoteTargetRoot)
+    }) | Out-Null
+    Invoke-BackupSshCommand -Request ($testRequest + @{
+        Command = "mkdir -p {0}" -f (ConvertTo-BackupBashSingleQuotedString -Value $remoteBackupRoot)
+    }) | Out-Null
+    foreach ($childName in @('deploy', 'manifest', 'mysql', 'objects')) {
+        Invoke-BackupSshCommand -Request ($testRequest + @{
+            Command = "mkdir -p {0}" -f (ConvertTo-BackupBashSingleQuotedString -Value ($remoteBackupRoot + '/' + $childName))
+        }) | Out-Null
+    }
+
+    foreach ($file in @(Get-ChildItem -LiteralPath $Workspace.DeployPath -File -ErrorAction SilentlyContinue)) {
+        Send-BackupFileOverSsh -Request ($testRequest + @{
+            LocalPath = $file.FullName
+            RemotePath = $remoteBackupRoot + '/deploy/'
+        }) | Out-Null
+    }
+
+    foreach ($file in @(Get-ChildItem -LiteralPath $Workspace.ManifestPath -File -ErrorAction SilentlyContinue)) {
+        Send-BackupFileOverSsh -Request ($testRequest + @{
+            LocalPath = $file.FullName
+            RemotePath = $remoteBackupRoot + '/manifest/'
+        }) | Out-Null
+    }
+
+    foreach ($file in @(Get-ChildItem -LiteralPath $Workspace.MySqlPath -File -ErrorAction SilentlyContinue)) {
+        Send-BackupFileOverSsh -Request ($testRequest + @{
+            LocalPath = $file.FullName
+            RemotePath = $remoteBackupRoot + '/mysql/'
+        }) | Out-Null
+    }
+
+    $bucketDir = Join-Path $Workspace.ObjectsPath 'yudao'
+    if (Test-Path -LiteralPath $bucketDir) {
+        Assert-BackupOpsTarExecutable
+        $objectsArchive = Join-Path $Workspace.BackupRoot 'objects-yudao.tar'
+        $tarResult = Start-Process -FilePath 'tar' -ArgumentList @('-cf', $objectsArchive, '-C', $Workspace.ObjectsPath, 'yudao') -NoNewWindow -Wait -PassThru
+        if ($tarResult.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $objectsArchive)) {
+            throw (New-BackupOpsInfraBlockedException -Code 'INTBK-2002' -Message (New-BackupOpsOperatorBlockedMessage -Reason '本地对象目录打包失败。' -Action '请先确认操作机 tar 可用且对象目录可读后再执行备份同步。'))
+        }
+
+        $remoteArchive = $remoteBackupRoot + '/objects/yudao.tar'
+        Send-BackupFileOverSsh -Request ($testRequest + @{
+            LocalPath = $objectsArchive
+            RemotePath = $remoteArchive
+        }) | Out-Null
+        Invoke-BackupSshCommand -Request ($testRequest + @{
+            Command = "cd {0} && tar -xf {1} && rm -f {1}" -f (ConvertTo-BackupBashSingleQuotedString -Value ($remoteBackupRoot + '/objects')), (ConvertTo-BackupBashSingleQuotedString -Value 'yudao.tar')
+        }) | Out-Null
+    }
+    Write-BackupOpsLog -Session $LogSession -Message "Synced backup point $($Workspace.BackupId) to test server path $remoteBackupRoot."
+    return [pscustomobject]@{
+        operation = 'sync-backup'
+        status = 'success'
+        code = 'INTBK-0000'
+        remoteRoot = $remoteBackupRoot
+        backupId = $Workspace.BackupId
+    }
+}
+
+function Sync-BackupOpsManifestToTestServer {
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$Config,
+        [Parameter(Mandatory = $true)]
+        [object]$Workspace,
+        [Parameter(Mandatory = $true)]
+        [object]$LogSession
+    )
+
+    Import-BackupOpsSshDependency
+    $testRequest = Get-BackupOpsFileSshRequest -Config $Config -Environment 'test' -Code 'INTBK-2003'
+    $backupPointsRoot = [string](Get-BackupOpsRequiredFileConfigValue -Config $Config -Path @('servers', 'test', 'backupPointsRoot') -Code 'INTBK-2003' -Reason '缺少测试服务器备份根目录配置。' -Action '请先补齐 servers.test.backupPointsRoot 后再同步 manifest。')
+    $remoteManifestRoot = $backupPointsRoot.TrimEnd('/') + '/' + $Workspace.BackupId + '/manifest/'
+    $manifestPath = Join-Path $Workspace.ManifestPath 'manifest.json'
+
+    if (-not (Test-Path -LiteralPath $manifestPath)) {
+        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-6001' -Message 'manifest.json 不存在，无法同步到测试服务器。')
+    }
+
+    Send-BackupFileOverSsh -Request ($testRequest + @{
+        LocalPath = $manifestPath
+        RemotePath = $remoteManifestRoot
+    }) | Out-Null
+    Write-BackupOpsLog -Session $LogSession -Message "Synced manifest.json to $remoteManifestRoot."
+    return [pscustomobject]@{
+        operation = 'sync-manifest'
+        status = 'success'
+        code = 'INTBK-0000'
+        remoteRoot = $remoteManifestRoot
+        backupId = $Workspace.BackupId
+    }
+}
+
+function Invoke-BackupOpsLocalRetention {
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$Config,
+        [Parameter(Mandatory = $true)]
+        [object]$LogSession
+    )
+
+    $rootPath = Get-BackupOpsWorkspaceRoot -Config $Config
+    $keepDays = [int](Get-BackupOpsRequiredFileConfigValue -Config $Config -Path @('backup', 'keepDaysLocal') -Code 'INTBK-6002' -Reason '缺少本地保留天数配置。' -Action '请先补齐 backup.keepDaysLocal 后再执行清理。')
+    $result = Remove-ExpiredBackupDirectories -Request @{
+        RootPath = $rootPath
+        KeepDays = $keepDays
+    } -AllowDelete
+    Write-BackupOpsLog -Session $LogSession -Message "Local retention cleanup removed $($result.count) directories from $rootPath."
+    return $result
+}
+
+function Invoke-BackupOpsRemoteRetention {
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$Config,
+        [Parameter(Mandatory = $true)]
+        [object]$LogSession
+    )
+
+    Import-BackupOpsSshDependency
+    $testRequest = Get-BackupOpsFileSshRequest -Config $Config -Environment 'test' -Code 'INTBK-2003'
+    $backupPointsRoot = [string](Get-BackupOpsRequiredFileConfigValue -Config $Config -Path @('servers', 'test', 'backupPointsRoot') -Code 'INTBK-2003' -Reason '缺少测试服务器备份根目录配置。' -Action '请先补齐 servers.test.backupPointsRoot 后再执行远端清理。')
+    $keepDays = [int](Get-BackupOpsRequiredFileConfigValue -Config $Config -Path @('backup', 'keepDaysRemote') -Code 'INTBK-2003' -Reason '缺少远端保留天数配置。' -Action '请先补齐 backup.keepDaysRemote 后再执行远端清理。')
+    $escapedRoot = ConvertTo-BackupBashSingleQuotedString -Value $backupPointsRoot
+    $listCommand = "find $escapedRoot -mindepth 1 -maxdepth 1 -type d -mtime +$keepDays -print"
+    $listResult = Invoke-BackupSshCommand -Request ($testRequest + @{ Command = $listCommand })
+    $targets = @($listResult.output -split "`r?`n" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    foreach ($target in $targets) {
+        Invoke-BackupSshCommand -Request ($testRequest + @{
+            Command = "rm -rf {0}" -f (ConvertTo-BackupBashSingleQuotedString -Value $target)
+        }) | Out-Null
+    }
+    Write-BackupOpsLog -Session $LogSession -Message "Remote retention cleanup removed $($targets.Count) directories from $backupPointsRoot on test server."
+    return [pscustomobject]@{
+        operation = 'remote-cleanup'
+        status = 'success'
+        code = 'INTBK-0000'
+        count = $targets.Count
+        rootPath = $backupPointsRoot
+    }
+}
+
+Export-ModuleMember -Function New-BackupDirectoryLayout, New-BackupWorkingDirectory, New-BackupChecksumsText, New-BackupChecksumsFile, Remove-ExpiredBackupDirectories, New-BackupOpsBackupWorkspace, Save-BackupOpsDeployMetadata, New-BackupOpsManifest, New-BackupOpsChecksums, Sync-BackupOpsBackupToTestServer, Sync-BackupOpsManifestToTestServer, Invoke-BackupOpsLocalRetention, Invoke-BackupOpsRemoteRetention

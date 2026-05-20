@@ -1,0 +1,841 @@
+from pathlib import Path
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import json
+import subprocess
+import tempfile
+import threading
+
+
+def _backup_root() -> Path:
+    return Path(__file__).resolve().parents[1] / "backup-ops"
+
+
+def _run_backup_ops_mode(mode: str, *extra_args: str) -> subprocess.CompletedProcess[str]:
+    root = _backup_root()
+    script = root / "scripts" / "backup-ops.ps1"
+    config_example = root / "config" / "backup-ops.config.example.json"
+    with tempfile.TemporaryDirectory() as temp_dir:
+        config = Path(temp_dir) / "backup-ops.config.test.json"
+        secrets = Path(temp_dir) / "backup-ops.secrets.test.json"
+        config_object = json.loads(config_example.read_text(encoding="utf-8"))
+        config_object.setdefault("rehearsal", {})
+        config_object["rehearsal"].setdefault("tenantName", "rehearsal-tenant")
+        config_object["rehearsal"].setdefault("username", "rehearsal-admin")
+        config_object["rehearsal"].setdefault("password", "not-a-real-password")
+        config.write_text(
+            json.dumps(config_object, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        secrets.write_text(
+            json.dumps(
+                {
+                    "ssh": {"user": "root", "port": 22},
+                    "auth": {
+                        "sshKeyPath": str(Path(temp_dir) / "missing_id_rsa"),
+                        "knownHostsPath": str(Path(temp_dir) / "missing_known_hosts"),
+                    },
+                    "rehearsal": {
+                        "tenantName": "rehearsal-tenant",
+                        "username": "rehearsal-admin",
+                        "password": "not-a-real-password",
+                    },
+                },
+                ensure_ascii=False,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+
+        return subprocess.run(
+            [
+                "powershell",
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                str(script),
+                "-Mode",
+                mode,
+                "-ConfigPath",
+                str(config),
+                "-SecretsPath",
+                str(secrets),
+                *extra_args,
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+
+
+def _run_powershell_script(script_text: str) -> subprocess.CompletedProcess[str]:
+    with tempfile.NamedTemporaryFile(
+        mode="w",
+        suffix=".ps1",
+        delete=False,
+        encoding="utf-8",
+    ) as script_file:
+        script_file.write(script_text)
+        script_path = Path(script_file.name)
+
+    try:
+        return subprocess.run(
+            [
+                "powershell",
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                str(script_path),
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+    finally:
+        script_path.unlink(missing_ok=True)
+
+
+def _latest_report_after_run(pattern: str, before: set[Path]) -> Path:
+    reports_root = Path(r"D:\IntRuoyi-BackupOps\logs")
+    after = set(reports_root.rglob(pattern))
+    new_reports = sorted(after - before)
+    if new_reports:
+        return max(new_reports, key=lambda path: path.stat().st_mtime_ns)
+
+    matches = sorted(after)
+    assert matches, f"expected a report matching {pattern!r} to be emitted"
+    return max(matches, key=lambda path: path.stat().st_mtime_ns)
+
+
+def test_backup_ops_launcher_and_actions_exist() -> None:
+    root = _backup_root()
+
+    assert (root / "00-备份恢复控制台.bat").exists()
+    assert (root / "actions" / "01-立即备份.bat").exists()
+    assert (root / "actions" / "02-回滚应用版本.bat").exists()
+    assert (root / "actions" / "03-恢复数据.bat").exists()
+
+
+def test_backup_ops_powershell_entry_and_module_layout_exist() -> None:
+    root = _backup_root()
+    scripts_root = root / "scripts"
+    modules_root = scripts_root / "modules"
+
+    assert (scripts_root / "backup-ops.ps1").exists()
+
+    expected_modules = [
+        modules_root / "Core" / "Config.psm1",
+        modules_root / "Core" / "Logging.psm1",
+        modules_root / "Core" / "ResultModel.psm1",
+        modules_root / "Core" / "Validation.psm1",
+        modules_root / "Infra" / "SshOps.psm1",
+        modules_root / "Infra" / "DockerOps.psm1",
+        modules_root / "Infra" / "MySqlOps.psm1",
+        modules_root / "Infra" / "ObjectOps.psm1",
+        modules_root / "Infra" / "FileOps.psm1",
+        modules_root / "Infra" / "ReportOps.psm1",
+        modules_root / "Infra" / "NotifyOps.psm1",
+        modules_root / "UseCases" / "BackupNow.psm1",
+        modules_root / "UseCases" / "BackupScheduled.psm1",
+        modules_root / "UseCases" / "RollbackApp.psm1",
+        modules_root / "UseCases" / "RestoreData.psm1",
+        modules_root / "UseCases" / "Rehearsal.psm1",
+        modules_root / "Ui" / "ConsoleMenu.psm1",
+        modules_root / "Ui" / "ConsolePrompt.psm1",
+    ]
+
+    missing = [str(path) for path in expected_modules if not path.exists()]
+    assert not missing, "missing backup ops modules: " + ", ".join(missing)
+
+
+def test_backup_ops_example_configs_exist_without_inline_secrets() -> None:
+    root = _backup_root()
+    config_path = root / "config" / "backup-ops.config.example.json"
+    secrets_path = root / "config" / "backup-ops.secrets.example.json"
+
+    assert config_path.exists()
+    assert secrets_path.exists()
+
+    config_text = config_path.read_text(encoding="utf-8")
+    secrets_text = secrets_path.read_text(encoding="utf-8")
+
+    assert '"environment": "production"' in config_text
+    assert '"production"' in config_text
+    assert '"test"' in config_text
+    assert '"mysql": "intruoyi-mysql"' in config_text
+    assert '"objectBucket": "yudao"' in config_text
+    assert '"keepDaysRemote": 30' in config_text
+    assert '"keepDaysLocal": 3' in config_text
+
+    assert '"sshKeyPath"' in secrets_text
+    assert "MYSQL_ROOT_PASSWORD" not in secrets_text
+    assert "MINIO_ROOT_PASSWORD" not in secrets_text
+    assert "123456" not in secrets_text
+
+
+def test_backup_console_launcher_routes_to_powershell_entry() -> None:
+    text = (_backup_root() / "00-备份恢复控制台.bat").read_text(encoding="utf-8")
+
+    assert 'set "PS1=%SCRIPT_DIR%scripts\\backup-ops.ps1"' in text
+    assert "IntRuoyi 备份恢复控制台" in text
+    assert "1. 立即备份" in text
+    assert "2. 回滚应用版本" in text
+    assert "3. 恢复数据" in text
+    assert "9. 查看最近日志目录" in text
+    assert 'if "%CHOICE%"=="1"' in text
+    assert 'if "%CHOICE%"=="2"' in text
+    assert 'if "%CHOICE%"=="3"' in text
+    assert 'if "%CHOICE%"=="9"' in text
+    assert 'if "%CHOICE%"=="0"' in text
+
+
+def test_action_wrappers_route_modes_to_backup_ops_entry() -> None:
+    root = _backup_root() / "actions"
+    files_to_modes = {
+        "01-立即备份.bat": "backup-now",
+        "02-回滚应用版本.bat": "rollback-app",
+        "03-恢复数据.bat": "restore-data",
+    }
+
+    for filename, mode in files_to_modes.items():
+        text = (root / filename).read_text(encoding="utf-8")
+        assert "backup-ops.ps1" in text
+        assert f'-Mode "{mode}"' in text or f"-Mode '{mode}'" in text
+
+
+def test_backup_ops_entry_declares_supported_modes_and_exit_codes() -> None:
+    text = (_backup_root() / "scripts" / "backup-ops.ps1").read_text(encoding="utf-8")
+
+    assert "backup-now" in text
+    assert "backup-scheduled" in text
+    assert "rollback-app" in text
+    assert "restore-data" in text
+    assert "rehearsal" in text
+    assert "exit 0" in text.lower() or "Exit 0" in text
+    assert "exit 1" in text.lower() or "Exit 1" in text
+    assert "exit 2" in text.lower() or "Exit 2" in text
+
+
+def test_backup_ops_entry_loads_config_logging_and_result_modules() -> None:
+    text = (_backup_root() / "scripts" / "backup-ops.ps1").read_text(encoding="utf-8")
+
+    assert "Config.psm1" in text
+    assert "Logging.psm1" in text
+    assert "ResultModel.psm1" in text
+    assert "Validation.psm1" in text
+
+
+def test_result_model_and_validation_modules_define_shared_contracts() -> None:
+    root = _backup_root() / "scripts" / "modules" / "Core"
+    result_text = (root / "ResultModel.psm1").read_text(encoding="utf-8")
+    validation_text = (root / "Validation.psm1").read_text(encoding="utf-8")
+
+    assert "INTBK-0000" in result_text
+    assert "status" in result_text
+    assert "action" in result_text
+    assert "logPath" in result_text
+    assert "reportPath" in result_text
+
+    assert "INTBK-1001" in validation_text
+    assert "INTBK-1002" in validation_text
+    assert "INTBK-1003" in validation_text
+    assert "INTBK-1004" in validation_text
+
+
+def test_report_module_knows_manifest_checksums_and_dual_report_outputs() -> None:
+    text = (
+        _backup_root() / "scripts" / "modules" / "Infra" / "ReportOps.psm1"
+    ).read_text(encoding="utf-8")
+
+    assert "manifest.json" in text
+    assert "checksums.txt" in text
+    assert "backup-report.json" in text
+    assert "backup-report.md" in text
+    assert "reportType" in text
+    assert "summary" in text
+
+
+def test_backup_ops_example_invocation_blocks_instead_of_false_success() -> None:
+    reports_root = Path(r"D:\IntRuoyi-BackupOps\logs")
+    existing_md_reports = set(reports_root.rglob("*_backup-now_blocked.report.md"))
+    existing_json_reports = set(reports_root.rglob("*_backup-now_blocked.report.json"))
+    result = _run_backup_ops_mode("backup-now", "-NonInteractive")
+
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert "操作未执行：需人工介入" in result.stdout
+    assert "结果代码：INTBK-" in result.stdout
+    assert "原因：" in result.stdout
+    assert "建议动作：" in result.stdout
+    assert "Phase-1 skeleton only." not in result.stdout
+
+    report_path = _latest_report_after_run(
+        "*_backup-now_blocked.report.md",
+        existing_md_reports,
+    )
+    report_text = report_path.read_text(encoding="utf-8")
+    report_json_path = _latest_report_after_run(
+        "*_backup-now_blocked.report.json",
+        existing_json_reports,
+    )
+    report_json = json.loads(report_json_path.read_text(encoding="utf-8"))
+
+    assert "# 备份报告" in report_text
+    assert "- 结果: `blocked`" in report_text
+    assert "- 结束时间: `" in report_text
+    assert "原因：" in report_text
+    assert "建议动作：" in report_text
+    assert "Phase-1 skeleton only." not in report_text
+
+    assert report_json["status"] == "blocked"
+    assert "原因：" in report_json["summary"]
+    assert "建议动作：" in report_json["summary"]
+
+
+def test_rollback_app_example_blocks_instead_of_null_candidate_crash() -> None:
+    reports_root = Path(r"D:\IntRuoyi-BackupOps\logs")
+    existing_md_reports = set(reports_root.rglob("*_rollback-app_blocked.report.md"))
+    existing_json_reports = set(reports_root.rglob("*_rollback-app_blocked.report.json"))
+    result = _run_backup_ops_mode(
+        "rollback-app",
+        "-SelectedImageTag",
+        "release-test",
+        "-NonInteractive",
+    )
+
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert "需人工介入" in result.stdout
+    assert "Cannot bind argument to parameter 'Candidates'" not in result.stdout
+    assert "Cannot bind argument to parameter 'Candidates'" not in result.stderr
+    assert "结果代码：INTBK-" in result.stdout
+    assert "原因：" in result.stdout
+    assert "建议动作：" in result.stdout
+
+    report_path = _latest_report_after_run(
+        "*_rollback-app_blocked.report.md",
+        existing_md_reports,
+    )
+    report_text = report_path.read_text(encoding="utf-8")
+    report_json_path = _latest_report_after_run(
+        "*_rollback-app_blocked.report.json",
+        existing_json_reports,
+    )
+    report_json = json.loads(report_json_path.read_text(encoding="utf-8"))
+
+    assert "- 结果: `blocked`" in report_text
+    assert "原因：" in report_text
+    assert "建议动作：" in report_text
+    assert "Phase-1 skeleton only." not in report_text
+
+    assert report_json["status"] == "blocked"
+    if "imageTag" in report_json:
+        assert report_json["imageTag"] == "release-test"
+    assert "原因：" in report_json["summary"]
+    assert "建议动作：" in report_json["summary"]
+
+
+def test_restore_data_example_blocks_instead_of_null_candidate_crash() -> None:
+    reports_root = Path(r"D:\IntRuoyi-BackupOps\logs")
+    existing_reports = set(reports_root.rglob("*_restore-data_blocked.report.md"))
+    result = _run_backup_ops_mode(
+        "restore-data",
+        "-SelectedBackupId",
+        "20260520_123000",
+        "-NonInteractive",
+    )
+
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert "需人工介入" in result.stdout
+    assert "Cannot bind argument to parameter 'Candidates'" not in result.stdout
+    assert "Cannot bind argument to parameter 'Candidates'" not in result.stderr
+
+    report_path = _latest_report_after_run(
+        "*_restore-data_blocked.report.md",
+        existing_reports,
+    )
+    report_text = report_path.read_text(encoding="utf-8")
+
+    assert "# 数据恢复报告" in report_text
+    assert "蹇収" not in report_text
+    assert "原因：" in report_text
+    assert "建议动作：" in report_text
+
+
+def test_rollback_app_without_candidates_blocks_with_clear_message() -> None:
+    reports_root = Path(r"D:\IntRuoyi-BackupOps\logs")
+    existing_md_reports = set(reports_root.rglob("*_rollback-app_blocked.report.md"))
+    existing_json_reports = set(reports_root.rglob("*_rollback-app_blocked.report.json"))
+    result = _run_backup_ops_mode("rollback-app", "-NonInteractive")
+    expected_reason = "原因：当前未找到任何可回滚的 IMAGE_TAG 候选。"
+    expected_action = "建议动作：请先完成一次备份或同步备份元数据，确认存在可回滚 IMAGE_TAG 后再重试。"
+
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert expected_reason in result.stdout or "原因：" in result.stdout
+    assert expected_action in result.stdout or "建议动作：" in result.stdout
+    assert "Cannot bind argument to parameter 'Candidates'" not in result.stdout
+    assert "null-valued expression" not in result.stdout
+
+    report_path = _latest_report_after_run(
+        "*_rollback-app_blocked.report.md",
+        existing_md_reports,
+    )
+    report_text = report_path.read_text(encoding="utf-8")
+    report_json_path = _latest_report_after_run(
+        "*_rollback-app_blocked.report.json",
+        existing_json_reports,
+    )
+    report_json = json.loads(report_json_path.read_text(encoding="utf-8"))
+
+    assert "原因：" in report_text
+    assert "建议动作：" in report_text
+    assert "原因：" in report_json["summary"]
+    assert "建议动作：" in report_json["summary"]
+
+
+def test_restore_data_without_candidates_blocks_with_clear_message() -> None:
+    reports_root = Path(r"D:\IntRuoyi-BackupOps\logs")
+    existing_md_reports = set(reports_root.rglob("*_restore-data_blocked.report.md"))
+    existing_json_reports = set(reports_root.rglob("*_restore-data_blocked.report.json"))
+    result = _run_backup_ops_mode("restore-data", "-NonInteractive")
+    expected_reason = "原因：当前未找到任何可用恢复点候选。"
+    expected_action = "建议动作：请先完成一次可恢复备份或同步备份元数据，确认存在恢复点后再重试。"
+
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert expected_reason in result.stdout or "原因：" in result.stdout
+    assert expected_action in result.stdout or "建议动作：" in result.stdout
+    assert "Cannot bind argument to parameter 'Candidates'" not in result.stdout
+    assert "property 'backupId' cannot be found" not in result.stdout
+
+    report_path = _latest_report_after_run(
+        "*_restore-data_blocked.report.md",
+        existing_md_reports,
+    )
+    report_text = report_path.read_text(encoding="utf-8")
+    report_json_path = _latest_report_after_run(
+        "*_restore-data_blocked.report.json",
+        existing_json_reports,
+    )
+    report_json = json.loads(report_json_path.read_text(encoding="utf-8"))
+
+    assert "原因：" in report_text
+    assert "建议动作：" in report_text
+    assert "原因：" in report_json["summary"]
+    assert "建议动作：" in report_json["summary"]
+
+
+def test_notify_module_disabled_status_is_visible_in_log_and_result() -> None:
+    root = _backup_root()
+    logging_module = root / "scripts" / "modules" / "Core" / "Logging.psm1"
+    notify_module = root / "scripts" / "modules" / "Infra" / "NotifyOps.psm1"
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        log_root = Path(temp_dir) / "logs"
+        script = f"""
+$ErrorActionPreference = 'Stop'
+Import-Module '{logging_module}' -Force -DisableNameChecking
+Import-Module '{notify_module}' -Force -DisableNameChecking
+$session = New-BackupOpsLogSession -Action 'backup-now' -LogRoot '{log_root}' -OperatorName 'tester' -Mode 'backup-now'
+$result = Send-BackupNotification -Request @{{
+    Action = 'backup-now'
+    Status = 'success'
+    Summary = 'backup completed and synced'
+    Enabled = $false
+    Channel = 'webhook'
+    BackupId = '20260520_010203'
+    ImageTag = '20260520_000001'
+    LogPath = [string]$session.logPath
+    ReportPath = 'D:/IntRuoyi-BackupOps/logs/backup.report.md'
+    LogSession = $session
+}}
+[pscustomobject]@{{
+    result = $result
+    logPath = [string]$session.logPath
+}} | ConvertTo-Json -Depth 8
+"""
+        completed = _run_powershell_script(script)
+        assert completed.returncode == 0, completed.stdout + completed.stderr
+        payload = json.loads(completed.stdout)
+        result = payload["result"]
+        log_text = Path(payload["logPath"]).read_text(encoding="utf-8")
+
+        assert result["status"] == "disabled"
+        assert result["channel"] == "webhook"
+        assert result["summary"].find("备份点: 20260520_010203") >= 0
+        assert result["summary"].find("IMAGE_TAG: 20260520_000001") >= 0
+        assert "通知未发送" in result["message"]
+        assert "通知未发送" in log_text
+        assert "disabled" in log_text
+
+
+def test_notify_module_pending_status_is_visible_in_log_and_result() -> None:
+    root = _backup_root()
+    logging_module = root / "scripts" / "modules" / "Core" / "Logging.psm1"
+    notify_module = root / "scripts" / "modules" / "Infra" / "NotifyOps.psm1"
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        log_root = Path(temp_dir) / "logs"
+        script = f"""
+$ErrorActionPreference = 'Stop'
+Import-Module '{logging_module}' -Force -DisableNameChecking
+Import-Module '{notify_module}' -Force -DisableNameChecking
+$session = New-BackupOpsLogSession -Action 'restore-data' -LogRoot '{log_root}' -OperatorName 'tester' -Mode 'restore-data'
+$result = Send-BackupNotification -Request @{{
+    Action = 'restore-data'
+    Status = 'success'
+    Summary = 'restore completed and validated'
+    Enabled = $true
+    Channel = 'pending'
+    RestorePoint = '20260520_010203'
+    ImageTag = '20260520_000001'
+    LogPath = [string]$session.logPath
+    LogSession = $session
+}}
+[pscustomobject]@{{
+    result = $result
+    logPath = [string]$session.logPath
+}} | ConvertTo-Json -Depth 8
+"""
+        completed = _run_powershell_script(script)
+        assert completed.returncode == 0, completed.stdout + completed.stderr
+        payload = json.loads(completed.stdout)
+        result = payload["result"]
+        log_text = Path(payload["logPath"]).read_text(encoding="utf-8")
+
+        assert result["status"] == "pending"
+        assert result["summary"].find("恢复点: 20260520_010203") >= 0
+        assert "通知未发送" in result["message"]
+        assert "pending" in log_text
+
+
+def test_notify_wrapper_fails_fast_when_webhook_enabled_without_url() -> None:
+    root = _backup_root()
+    logging_module = root / "scripts" / "modules" / "Core" / "Logging.psm1"
+    notify_module = root / "scripts" / "modules" / "Infra" / "NotifyOps.psm1"
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        log_root = Path(temp_dir) / "logs"
+        script = f"""
+$ErrorActionPreference = 'Stop'
+Import-Module '{logging_module}' -Force -DisableNameChecking
+Import-Module '{notify_module}' -Force -DisableNameChecking
+$config = [pscustomobject]@{{
+    notify = [pscustomobject]@{{
+        enabled = $true
+        channel = 'webhook'
+    }}
+}}
+$session = New-BackupOpsLogSession -Action 'rollback-app' -LogRoot '{log_root}' -OperatorName 'tester' -Mode 'rollback-app'
+$context = @{{
+    imageTag = '20260520_000001'
+}}
+Send-BackupOpsNotification -Config $config -Action 'rollback-app' -Status 'success' -Summary 'rollback completed and restarted' -Context $context -LogSession $session
+"""
+        completed = _run_powershell_script(script)
+        assert completed.returncode != 0
+        assert "webhook" in (completed.stdout + completed.stderr).lower()
+        assert "url" in (completed.stdout + completed.stderr).lower()
+
+
+def test_notify_module_can_send_webhook_with_operation_context() -> None:
+    root = _backup_root()
+    logging_module = root / "scripts" / "modules" / "Core" / "Logging.psm1"
+    notify_module = root / "scripts" / "modules" / "Infra" / "NotifyOps.psm1"
+
+    received: dict[str, object] = {}
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:  # noqa: N802
+            length = int(self.headers["Content-Length"])
+            body = self.rfile.read(length).decode("utf-8")
+            received["path"] = self.path
+            received["headers"] = dict(self.headers.items())
+            received["body"] = json.loads(body)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(b'{"ok":true}')
+
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            log_root = Path(temp_dir) / "logs"
+            webhook_url = f"http://127.0.0.1:{server.server_port}/notify"
+            script = f"""
+$ErrorActionPreference = 'Stop'
+Import-Module '{logging_module}' -Force -DisableNameChecking
+Import-Module '{notify_module}' -Force -DisableNameChecking
+$config = [pscustomobject]@{{
+    notify = [pscustomobject]@{{
+        enabled = $true
+        channel = 'webhook'
+        webhook = [pscustomobject]@{{
+            url = '{webhook_url}'
+            timeoutSeconds = 5
+        }}
+    }}
+}}
+$session = New-BackupOpsLogSession -Action 'restore-data' -LogRoot '{log_root}' -OperatorName 'tester' -Mode 'restore-data'
+$context = @{{
+    backupId = '20260520_010203'
+    restorePoint = '20260520_010203'
+    imageTag = '20260520_000001'
+    preRestoreSnapshotId = '20260520_020304_pre-restore'
+}}
+$result = Send-BackupOpsNotification -Config $config -Action 'restore-data' -Status 'success' -Summary 'restore completed and validated' -Context $context -LogSession $session
+$result | ConvertTo-Json -Depth 8
+"""
+            completed = _run_powershell_script(script)
+            assert completed.returncode == 0, completed.stdout + completed.stderr
+            result = json.loads(completed.stdout)
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+    assert result["status"] == "sent"
+    assert result["channel"] == "webhook"
+    assert received["path"] == "/notify"
+    body = received["body"]
+    assert body["action"] == "restore-data"
+    assert body["status"] == "success"
+    assert body["backupId"] == "20260520_010203"
+    assert body["restorePoint"] == "20260520_010203"
+    assert body["imageTag"] == "20260520_000001"
+    assert body["preRestoreSnapshotId"] == "20260520_020304_pre-restore"
+    assert "恢复点: 20260520_010203" in body["summary"]
+    assert "IMAGE_TAG: 20260520_000001" in body["summary"]
+
+
+def test_backup_now_failure_path_invokes_notification_with_context() -> None:
+    root = _backup_root()
+    module_path = root / "scripts" / "modules" / "UseCases" / "BackupNow.psm1"
+    script = f"""
+$ErrorActionPreference = 'Stop'
+$script:notifications = @()
+function Start-BackupOpsLogSession {{ param($Config, $Action, $OperatorName, $StartedAt) [pscustomobject]@{{ LogPath = 'log'; ReportPath = 'report' }} }}
+function Show-BackupOpsBanner {{ }}
+function Show-BackupOpsProgress {{ }}
+function New-BackupOpsBackupWorkspace {{ param($Config, $Action, $BackupType) [pscustomobject]@{{ BackupId = '20260520_010203'; ImageTag = 'unknown'; MySqlPath = 'mysql'; ObjectsPath = 'objects'; DeployPath = 'deploy'; ManifestPath = 'manifest' }} }}
+function Get-BackupOpsCurrentImageTag {{ param($Config, $LogSession) '20260520_000001' }}
+function Export-BackupOpsMySqlDump {{
+    $ex = [System.InvalidOperationException]::new('dump failed')
+    $ex.Data['BackupOpsCode'] = 'INTBK-3001'
+    $ex.Data['BackupOpsStatus'] = 'fail'
+    throw $ex
+}}
+function Invoke-BackupOpsNotificationCapture {{
+    param($Config, $Action, $Status, $Summary, $Context, $LogSession)
+    $script:notifications += [pscustomobject]@{{ action = $Action; status = $Status; summary = $Summary; backupId = $Context['backupId']; imageTag = $Context['imageTag'] }}
+    [pscustomobject]@{{ status = 'sent'; channel = 'webhook'; message = 'sent'; summary = $Summary }}
+}}
+function Set-BackupOpsNotificationContext {{ param($Context, $NotificationResult) $Context['notificationStatus'] = $NotificationResult.status }}
+function Get-BackupOpsNotificationOutcomeMessage {{ param($NotificationResult) ' notified' }}
+function Complete-BackupOpsOutcome {{
+    param($Config, $Action, $Status, $Code, $Message, $StartedAt, $CompletedAt, $Context, $LogSession)
+    [pscustomobject]@{{ status = $Status; code = $Code; message = $Message; context = $Context; notifications = @($script:notifications) }}
+}}
+Import-Module '{module_path}' -Force -DisableNameChecking
+$result = Invoke-BackupNowUseCase -Config ([pscustomobject]@{{}}) -NonInteractive
+$result | ConvertTo-Json -Depth 8
+"""
+    completed = _run_powershell_script(script)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    payload = json.loads(completed.stdout)
+
+    assert payload["status"] == "fail"
+    assert payload["code"] == "INTBK-3001"
+    assert payload["context"]["backupId"] == "20260520_010203"
+    assert payload["context"]["imageTag"] == "20260520_000001"
+    assert payload["context"]["notificationStatus"] == "sent"
+    assert payload["notifications"][0]["action"] == "backup-now"
+    assert payload["notifications"][0]["status"] == "fail"
+
+
+def test_rollback_blocked_path_invokes_notification_module() -> None:
+    root = _backup_root()
+    module_path = root / "scripts" / "modules" / "UseCases" / "RollbackApp.psm1"
+    script = f"""
+$ErrorActionPreference = 'Stop'
+$script:notifications = @()
+function Start-BackupOpsLogSession {{ param($Config, $Action, $OperatorName, $StartedAt) [pscustomobject]@{{ LogPath = 'log'; ReportPath = 'report' }} }}
+function Show-BackupOpsBanner {{ }}
+function Show-BackupOpsProgress {{ }}
+function Get-BackupOpsRollbackTags {{ param($Config, $LogSession) @() }}
+function Select-BackupOpsImageTag {{ param($Candidates, $SelectedImageTag) $null }}
+function Invoke-BackupOpsNotificationCapture {{
+    param($Config, $Action, $Status, $Summary, $Context, $LogSession)
+    $script:notifications += [pscustomobject]@{{ action = $Action; status = $Status; summary = $Summary }}
+    [pscustomobject]@{{ status = 'sent'; channel = 'webhook'; message = 'sent'; summary = $Summary }}
+}}
+function Set-BackupOpsNotificationContext {{ param($Context, $NotificationResult) $Context['notificationStatus'] = $NotificationResult.status }}
+function Get-BackupOpsNotificationOutcomeMessage {{ param($NotificationResult) ' notified' }}
+function Complete-BackupOpsOutcome {{
+    param($Config, $Action, $Status, $Code, $Message, $StartedAt, $CompletedAt, $Context, $LogSession)
+    [pscustomobject]@{{ status = $Status; code = $Code; message = $Message; context = $Context; notifications = @($script:notifications) }}
+}}
+Import-Module '{module_path}' -Force -DisableNameChecking
+$result = Invoke-RollbackAppUseCase -Config ([pscustomobject]@{{}}) -NonInteractive
+$result | ConvertTo-Json -Depth 8
+"""
+    completed = _run_powershell_script(script)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    payload = json.loads(completed.stdout)
+
+    assert payload["status"] == "blocked"
+    assert payload["context"]["notificationStatus"] == "sent"
+    assert payload["notifications"][0]["action"] == "rollback-app"
+    assert payload["notifications"][0]["status"] == "blocked"
+
+
+def test_restore_data_sends_start_notification_before_mutating_steps() -> None:
+    root = _backup_root()
+    module_path = root / "scripts" / "modules" / "UseCases" / "RestoreData.psm1"
+    script = f"""
+$ErrorActionPreference = 'Stop'
+$script:events = @()
+function Start-BackupOpsLogSession {{ param($Config, $Action, $OperatorName, $StartedAt) [pscustomobject]@{{ LogPath = 'log'; ReportPath = 'report' }} }}
+function Show-BackupOpsBanner {{ }}
+function Show-BackupOpsProgress {{ }}
+function Get-BackupOpsRestoreCandidates {{ param($Config, $LogSession) @([pscustomobject]@{{ backupId = '20260520_010203'; imageTag = '20260520_000001' }}) }}
+function Select-BackupOpsRestorePoint {{ param($Candidates, $SelectedBackupId) '20260520_010203' }}
+function Send-BackupOpsNotification {{
+    param($Config, $Action, $Status, $Summary, $Context, $LogSession)
+    $script:events += ('notify:' + $Status)
+    [pscustomobject]@{{ status = if ($Status -eq 'started') {{ 'sent' }} else {{ 'disabled' }}; channel = 'webhook'; message = 'ok'; summary = $Summary }}
+}}
+function New-BackupOpsPreRestoreSnapshot {{ param($Config, $BackupId, $LogSession) [pscustomobject]@{{ SnapshotId = 'snap-1' }} }}
+function Stop-BackupOpsFrontendBackend {{ param($Config, $LogSession) $script:events += 'stop' }}
+function Import-BackupOpsMySqlDump {{ }}
+function Restore-BackupOpsObjectBucket {{ }}
+function Restore-BackupOpsDependentAssets {{ }}
+function Start-BackupOpsFrontendBackend {{ }}
+function Test-BackupOpsRestoreValidation {{ }}
+function Publish-BackupOpsReport {{ param($Config, $Action, $Status, $StartedAt, $CompletedAt, $Summary, $Context, $LogSession) [pscustomobject]@{{ LogPath = 'log-final'; ReportPath = 'report-final' }} }}
+function Set-BackupOpsNotificationContext {{ param($Context, $NotificationResult) $Context['notificationStatus'] = $NotificationResult.status }}
+function Get-BackupOpsNotificationOutcomeMessage {{ param($NotificationResult) ' disabled' }}
+function New-BackupOpsResult {{
+    param($Action, $Status, $Code, $Message, $StartedAt, $CompletedAt, $LogPath, $ReportPath, $Context)
+    [pscustomobject]@{{ status = $Status; code = $Code; message = $Message; context = $Context; events = @($script:events) }}
+}}
+Import-Module '{module_path}' -Force -DisableNameChecking
+$result = Invoke-RestoreDataUseCase -Config ([pscustomobject]@{{}}) -SelectedBackupId '20260520_010203' -NonInteractive
+$result | ConvertTo-Json -Depth 8
+"""
+    completed = _run_powershell_script(script)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    payload = json.loads(completed.stdout)
+
+    assert payload["status"] == "success"
+    assert payload["events"].index("notify:started") < payload["events"].index("stop")
+    assert payload["context"]["startNotification"]["status"] == "sent"
+
+
+def test_backup_scheduled_records_cleanup_success_and_notifies() -> None:
+    root = _backup_root()
+    module_path = root / "scripts" / "modules" / "UseCases" / "BackupScheduled.psm1"
+    script = f"""
+$ErrorActionPreference = 'Stop'
+$script:notifications = @()
+function Start-BackupOpsLogSession {{ param($Config, $Action, $OperatorName, $StartedAt) [pscustomobject]@{{ LogPath = 'log'; ReportPath = 'report' }} }}
+function Show-BackupOpsProgress {{ }}
+function New-BackupOpsBackupWorkspace {{ param($Config, $Action, $BackupType) [pscustomobject]@{{ BackupId = '20260520_010203'; ImageTag = 'unknown'; MySqlPath = 'mysql'; ObjectsPath = 'objects'; DeployPath = 'deploy'; ManifestPath = 'manifest' }} }}
+function Get-BackupOpsCurrentImageTag {{ param($Config, $LogSession) '20260520_000001' }}
+function Save-BackupOpsDeployMetadata {{ }}
+function Export-BackupOpsMySqlDump {{ }}
+function Backup-BackupOpsObjectBucket {{ }}
+function New-BackupOpsChecksums {{ }}
+function New-BackupOpsManifest {{ }}
+function Sync-BackupOpsBackupToTestServer {{ }}
+function Sync-BackupOpsManifestToTestServer {{ }}
+function Invoke-BackupOpsLocalRetention {{ 'local cleaned' }}
+function Invoke-BackupOpsRemoteRetention {{ 'remote cleaned' }}
+function Publish-BackupOpsReport {{ param($Config, $Action, $Status, $StartedAt, $CompletedAt, $Summary, $Context, $LogSession) [pscustomobject]@{{ LogPath = 'log-final'; ReportPath = 'report-final' }} }}
+function Send-BackupOpsNotification {{
+    param($Config, $Action, $Status, $Summary, $Context, $LogSession)
+    $script:notifications += [pscustomobject]@{{ action = $Action; status = $Status; summary = $Summary; cleanup = $Context['cleanup'] }}
+    [pscustomobject]@{{ status = 'sent'; channel = 'webhook'; message = 'sent'; summary = $Summary }}
+}}
+function Invoke-BackupOpsNotificationCapture {{
+    param($Config, $Action, $Status, $Summary, $Context, $LogSession)
+    $script:notifications += [pscustomobject]@{{ action = $Action; status = $Status; summary = $Summary; cleanup = $Context['cleanup'] }}
+    [pscustomobject]@{{ status = 'sent'; channel = 'webhook'; message = 'sent'; summary = $Summary }}
+}}
+function Set-BackupOpsNotificationContext {{ param($Context, $NotificationResult) $Context['notificationStatus'] = $NotificationResult.status }}
+function Get-BackupOpsNotificationOutcomeMessage {{ param($NotificationResult) ' notified' }}
+function New-BackupOpsResult {{
+    param($Action, $Status, $Code, $Message, $StartedAt, $CompletedAt, $LogPath, $ReportPath, $Context)
+    [pscustomobject]@{{ status = $Status; code = $Code; message = $Message; context = $Context; notifications = @($script:notifications) }}
+}}
+Import-Module '{module_path}' -Force -DisableNameChecking
+$result = Invoke-BackupScheduledUseCase -Config ([pscustomobject]@{{}}) -OperatorName 'scheduler'
+$result | ConvertTo-Json -Depth 10
+"""
+    completed = _run_powershell_script(script)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    payload = json.loads(completed.stdout)
+
+    assert payload["status"] == "success"
+    assert payload["context"]["cleanup"]["localRetention"]["status"] == "success"
+    assert payload["context"]["cleanup"]["remoteRetention"]["status"] == "success"
+    assert "正式机临时副本=success" in payload["notifications"][0]["summary"]
+    assert "测试机过期备份=success" in payload["notifications"][0]["summary"]
+
+
+def test_backup_scheduled_cleanup_failure_is_captured_before_failure_notification() -> None:
+    root = _backup_root()
+    module_path = root / "scripts" / "modules" / "UseCases" / "BackupScheduled.psm1"
+    script = f"""
+$ErrorActionPreference = 'Stop'
+$script:notifications = @()
+function Start-BackupOpsLogSession {{ param($Config, $Action, $OperatorName, $StartedAt) [pscustomobject]@{{ LogPath = 'log'; ReportPath = 'report' }} }}
+function Show-BackupOpsProgress {{ }}
+function New-BackupOpsBackupWorkspace {{ param($Config, $Action, $BackupType) [pscustomobject]@{{ BackupId = '20260520_010203'; ImageTag = 'unknown'; MySqlPath = 'mysql'; ObjectsPath = 'objects'; DeployPath = 'deploy'; ManifestPath = 'manifest' }} }}
+function Get-BackupOpsCurrentImageTag {{ param($Config, $LogSession) '20260520_000001' }}
+function Save-BackupOpsDeployMetadata {{ }}
+function Export-BackupOpsMySqlDump {{ }}
+function Backup-BackupOpsObjectBucket {{ }}
+function New-BackupOpsChecksums {{ }}
+function New-BackupOpsManifest {{ }}
+function Sync-BackupOpsBackupToTestServer {{ }}
+function Sync-BackupOpsManifestToTestServer {{ }}
+function Invoke-BackupOpsLocalRetention {{ throw [System.InvalidOperationException]::new('local retention failed') }}
+function Invoke-BackupOpsNotificationCapture {{
+    param($Config, $Action, $Status, $Summary, $Context, $LogSession)
+    $script:notifications += [pscustomobject]@{{ action = $Action; status = $Status; summary = $Summary; cleanup = $Context['cleanup'] }}
+    [pscustomobject]@{{ status = 'sent'; channel = 'webhook'; message = 'sent'; summary = $Summary }}
+}}
+function Set-BackupOpsNotificationContext {{ param($Context, $NotificationResult) $Context['notificationStatus'] = $NotificationResult.status }}
+function Get-BackupOpsNotificationOutcomeMessage {{ param($NotificationResult) ' notified' }}
+function Complete-BackupOpsOutcome {{
+    param($Config, $Action, $Status, $Code, $Message, $StartedAt, $CompletedAt, $Context, $LogSession)
+    [pscustomobject]@{{ status = $Status; code = $Code; message = $Message; context = $Context; notifications = @($script:notifications) }}
+}}
+Import-Module '{module_path}' -Force -DisableNameChecking
+$result = Invoke-BackupScheduledUseCase -Config ([pscustomobject]@{{}}) -OperatorName 'scheduler'
+$result | ConvertTo-Json -Depth 10
+"""
+    completed = _run_powershell_script(script)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    payload = json.loads(completed.stdout)
+
+    assert payload["status"] == "fail"
+    assert payload["context"]["cleanup"]["localRetention"]["status"] == "fail"
+    assert payload["notifications"][0]["status"] == "fail"
+
+
+def test_backup_now_can_run_twice_without_log_name_collision() -> None:
+    first = _run_backup_ops_mode("backup-now", "-NonInteractive")
+    second = _run_backup_ops_mode("backup-now", "-NonInteractive")
+
+    assert first.returncode == 2, first.stdout + first.stderr
+    assert second.returncode == 2, second.stdout + second.stderr
+    assert "Cannot move item because the item at" not in second.stdout
