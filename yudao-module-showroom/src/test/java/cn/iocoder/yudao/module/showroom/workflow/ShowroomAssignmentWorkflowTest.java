@@ -131,6 +131,28 @@ class ShowroomAssignmentWorkflowTest extends BaseDbUnitTest {
                 .size());
     }
 
+    @Test
+    void completedAssignmentShouldAutoSubmitToGaoxinWhenAssigneeDeptMissing() {
+        seedActors(true, false);
+        seedNotifyTemplate();
+        ShowroomProductRevision productRevision = publishProduct();
+
+        ShowroomFieldAssignment assignment = assignmentService.createAssignment(new ShowroomAssignmentCreate(
+                "PRODUCT", productRevision.productId(), "core_selling_points", 700L, 100L, null));
+
+        ShowroomAssignmentSubmitResult result = assignmentService.completeAndSubmit(
+                assignment.assignmentId(), "补充后的卖点", 700L, null);
+
+        assertEquals("AUTO_SUBMITTED", result.assignment().status());
+        assertEquals("PENDING_GAOXIN_APPROVAL", result.changeRequest().status());
+        assertEquals(300L, result.changeRequest().gaoxinUserId());
+        assertEquals(assignment.assignmentId(), result.changeRequest().sourceAssignmentId());
+        assertEquals("补充后的卖点",
+                contentService.getProductRevision(result.assignment().lastSavedRevisionId()).fields()
+                        .get("core_selling_points"));
+        assertEquals("AUTO_SUBMITTED", assignmentService.getAssignment(assignment.assignmentId()).status());
+    }
+
     private ShowroomProductRevision publishProduct() {
         ShowroomProductRevision draft = contentService.saveProductDraft(new ShowroomProductDraft(null, "YT-GW-001",
                 "导管鞘组 V1", "Introducer Sheath Set", Map.of(
@@ -156,6 +178,10 @@ class ShowroomAssignmentWorkflowTest extends BaseDbUnitTest {
     }
 
     private void seedActors(boolean assignEditorRole) {
+        seedActors(assignEditorRole, true);
+    }
+
+    private void seedActors(boolean assignEditorRole, boolean assignAssigneeDept) {
         DeptMapper deptMapper = this.deptMapper;
         deptMapper.deleteById(10L);
         deptMapper.deleteById(20L);
@@ -192,7 +218,7 @@ class ShowroomAssignmentWorkflowTest extends BaseDbUnitTest {
         assignee.setUsername("editor");
         assignee.setPassword("pwd");
         assignee.setNickname("编辑");
-        assignee.setDeptId(10L);
+        assignee.setDeptId(assignAssigneeDept ? 10L : null);
         assignee.setStatus(ENABLE.getStatus());
         assignee.setCreateTime(LocalDateTime.now());
         adminUserMapper.insert(assignee);

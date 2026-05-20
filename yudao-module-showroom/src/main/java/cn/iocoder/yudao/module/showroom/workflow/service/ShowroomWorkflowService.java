@@ -26,22 +26,25 @@ public class ShowroomWorkflowService {
 
     public ShowroomChangeRequest submit(ShowroomWorkflowStart start) {
         requireNonNull(start, "SHOWROOM_REQUIRED_FIELD_MISSING: workflow start is required");
-        ShowroomApprovalRouteContract.validatePrerequisites(start.submittedBy(), start.supervisorUserId(),
-                start.gaoxinUserId());
+        ShowroomApprovalRouteContract.validatePrerequisites(start.submittedBy(), start.submitterDeptId(),
+                start.supervisorUserId(), start.gaoxinUserId());
         requireText(start.targetType(), "SHOWROOM_TARGET_NOT_FOUND: target type is required");
         requireNonNull(start.targetId(), "SHOWROOM_TARGET_NOT_FOUND: target id is required");
         requireNonNull(start.targetRevisionId(), "SHOWROOM_TARGET_NOT_FOUND: target revision id is required");
-        requireNonNull(start.submitterDeptId(), "SHOWROOM_DEPT_SUPERVISOR_MISSING: submitter department is required");
         requireText(start.moduleCode(), "SHOWROOM_REQUIRED_FIELD_MISSING: module code is required");
         requireText(start.submissionSource(), "SHOWROOM_REQUIRED_FIELD_MISSING: submission source is required");
         if (start.items() == null || start.items().isEmpty()) {
             throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: change request item is required");
         }
+        boolean skipSupervisorStep = ShowroomApprovalRouteContract.shouldSkipSupervisorStep(start.submitterDeptId());
         ShowroomChangeRequest changeRequest = new ShowroomChangeRequest(changeRequestIdSequence++, start.targetType(),
-                start.targetId(), start.targetRevisionId(), start.moduleCode(), start.submissionSource(),
-                STATUS_PENDING_SUPERVISOR_REVIEW, start.submittedBy(), start.submitterDeptId(),
-                start.supervisorUserId(), start.gaoxinUserId(), start.sourceAssignmentId(),
-                List.copyOf(start.items()));
+                start.targetId(), start.targetRevisionId(), start.moduleCode(), start.requestType(),
+                start.submissionSource(),
+                skipSupervisorStep ? STATUS_PENDING_GAOXIN_APPROVAL : STATUS_PENDING_SUPERVISOR_REVIEW,
+                start.processInstanceId(), start.submittedBy(), start.submitterDeptId(), null,
+                skipSupervisorStep ? null : start.supervisorUserId(),
+                skipSupervisorStep ? null : start.submitterDeptId(), null, start.gaoxinUserId(),
+                null, null, start.sourceAssignmentId(), List.copyOf(start.items()));
         changeRequests.put(changeRequest.changeRequestId(), changeRequest);
         return changeRequest;
     }

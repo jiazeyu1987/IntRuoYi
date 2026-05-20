@@ -58,8 +58,8 @@ public class ShowroomPersistentWorkflowService {
     @Transactional(rollbackFor = Exception.class)
     public ShowroomChangeRequest submit(ShowroomWorkflowStart start) {
         requireNonNull(start, "SHOWROOM_REQUIRED_FIELD_MISSING: workflow start is required");
-        ShowroomApprovalRouteContract.validatePrerequisites(start.submittedBy(), start.supervisorUserId(),
-                start.gaoxinUserId());
+        ShowroomApprovalRouteContract.validatePrerequisites(start.submittedBy(), start.submitterDeptId(),
+                start.supervisorUserId(), start.gaoxinUserId());
         requireText(start.targetType(), "SHOWROOM_TARGET_NOT_FOUND: target type is required");
         requireNonNull(start.targetId(), "SHOWROOM_TARGET_NOT_FOUND: target id is required");
         requireNonNull(start.targetRevisionId(), "SHOWROOM_TARGET_NOT_FOUND: target revision id is required");
@@ -67,8 +67,8 @@ public class ShowroomPersistentWorkflowService {
         requireText(start.requestType(), "SHOWROOM_REQUIRED_FIELD_MISSING: request type is required");
         requireText(start.submissionSource(), "SHOWROOM_REQUIRED_FIELD_MISSING: submission source is required");
         requireNonNull(start.submittedBy(), "SHOWROOM_ROLE_BINDING_MISSING: submitter is required");
-        requireNonNull(start.submitterDeptId(), "SHOWROOM_DEPT_SUPERVISOR_MISSING: submitter department is required");
         List<ShowroomChangeRequestItem> items = requireItems(start.items());
+        boolean skipSupervisorStep = ShowroomApprovalRouteContract.shouldSkipSupervisorStep(start.submitterDeptId());
 
         LocalDateTime now = LocalDateTime.now();
         ShowroomChangeRequestDO request = ShowroomChangeRequestDO.builder()
@@ -78,13 +78,14 @@ public class ShowroomPersistentWorkflowService {
                 .moduleCode(start.moduleCode())
                 .requestType(start.requestType())
                 .submissionSource(start.submissionSource())
-                .status(STATUS_PENDING_SUPERVISOR_REVIEW)
+                .status(skipSupervisorStep ? STATUS_PENDING_GAOXIN_APPROVAL : STATUS_PENDING_SUPERVISOR_REVIEW)
                 .processInstanceId(nullableText(start.processInstanceId()))
                 .submittedBy(start.submittedBy())
                 .submitterDeptId(start.submitterDeptId())
                 .submittedAt(now)
-                .supervisorUserId(start.supervisorUserId())
-                .supervisorDeptId(start.submitterDeptId())
+                // User-approved showroom-specific branch: no department means skip supervisor and submit directly to publicity approval.
+                .supervisorUserId(skipSupervisorStep ? null : start.supervisorUserId())
+                .supervisorDeptId(skipSupervisorStep ? null : start.submitterDeptId())
                 .gaoxinUserId(start.gaoxinUserId())
                 .sourceAssignmentId(start.sourceAssignmentId())
                 .build();
