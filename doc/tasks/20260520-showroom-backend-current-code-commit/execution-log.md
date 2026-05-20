@@ -7,3 +7,5 @@ RED: `git commit -m "任务: 提交展厅后端当前代码"` -> FAIL，提交�
 GREEN: `mvn -pl yudao-module-showroom "-Dtest=ShowroomFoundationContractTest,ShowroomAssignmentWorkflowTest,ShowroomHttpApiIntegrationTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS，当前 showroom 后端代码快照通过 32 项目标测试。
 
 GREEN: showroom-only staging -> PASS，已将 `yudao-module-showroom` 与对应任务证据暂存，`yudao-module-dcc` 改动保持未暂存。
+
+GREEN: `git commit -m "任务: 提交展厅后端当前代码"` -> PASS，生成 commit `32ba5d8d03`，showroom 后端当前代码快照已提交，DCC 改动继续保留在工作区。

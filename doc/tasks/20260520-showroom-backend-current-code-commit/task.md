@@ -28,7 +28,7 @@
 
 - [x] M1：识别 showroom 后端可提交边界并排除 DCC/临时产物。
 - [x] M2：运行当前 showroom 后端快照回归验证。
-- [ ] M3：完成 Git 提交并复核剩余未提交改动。
+- [x] M3：完成 Git 提交并复核剩余未提交改动。
 
 ## 预期验证
 
@@ -37,4 +37,10 @@
 
 ## 当前状态
 
-In progress.
+Completed on 2026-05-20.
+
+## 最终验证结果
+
+- PASS：`mvn -pl yudao-module-showroom "-Dtest=ShowroomFoundationContractTest,ShowroomAssignmentWorkflowTest,ShowroomHttpApiIntegrationTest" "-Dsurefire.failIfNoSpecifiedTests=false" test`
+- PASS：`git commit -m "任务: 提交展厅后端当前代码"` -> commit `32ba5d8d03`
+- PASS：提交后复核 `git status --short`，确认本次 showroom 后端代码快照已出工作区，仅剩 DCC 与历史未跟踪残留
