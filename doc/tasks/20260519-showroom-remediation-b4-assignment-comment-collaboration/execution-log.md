@@ -21,3 +21,17 @@
 - assignment `complete-and-submit` 已从真实用户部门解析 `submitter_dept_id` 与 `leader_user_id`，保存单字段草稿 revision 并创建 change request。
 - product comment 已切换为持久化 service，支持 `create/page/reply/resolve`，并校验 change request 锚点属于同一 product。
 - controller 已补齐 assignment/comment 路由；测试 schema 已补齐所需的 system notify/user-role 基础表。
+
+## Reopen RED
+
+- RED: `mvn -pl yudao-module-showroom '-Dtest=ShowroomAssignmentWorkflowTest,ShowroomDiscussionContentTest,ShowroomHttpApiIntegrationTest' '-Dsurefire.failIfNoSpecifiedTests=false' test` -> FAIL, 当前主工作区先在编译阶段被 narration/TTS 改动阻断：`ShowroomApiRuntime.java` 与 `ShowroomAliyunNlsAudioGenerationAdapter.java` 引用了不存在的 `cn.iocoder.yudao.module.ai.service.tts.*`。
+
+## Final GREEN
+
+- GREEN: 先安装当前工作区的 `yudao-module-ai` / `yudao-module-infra` 到本地 Maven 仓库，再重新运行 `mvn -pl yudao-module-showroom '-Dtest=ShowroomAssignmentWorkflowTest,ShowroomDiscussionContentTest,ShowroomHttpApiIntegrationTest' '-Dsurefire.failIfNoSpecifiedTests=false' test` -> PASS
+
+## 结果
+
+- `assignment` 的真实 notify linkage 通过 `system_notify_message` 落表并在回查接口中可见。
+- `product comment` 的 create/page/reply/resolve 回归通过，且 change-request 锚点参与者限制已生效。
+- 当前 B4 指定命令最终通过，未保留阻塞项。

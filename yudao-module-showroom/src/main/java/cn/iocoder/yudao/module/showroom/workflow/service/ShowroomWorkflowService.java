@@ -59,7 +59,7 @@ public class ShowroomWorkflowService {
         ShowroomChangeRequest changeRequest = requireChangeRequest(changeRequestId);
         requireStatus(changeRequest, STATUS_PENDING_GAOXIN_APPROVAL);
         if (!changeRequest.gaoxinUserId().equals(reviewerUserId)) {
-            throw new IllegalStateException("SHOWROOM_ROLE_BINDING_MISSING: reviewer is not Gaoxin approver");
+            throw new IllegalStateException("SHOWROOM_ROLE_BINDING_MISSING: reviewer is not publicity approver");
         }
         return updateStatus(changeRequest, STATUS_APPROVED);
     }

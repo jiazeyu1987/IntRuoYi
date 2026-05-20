@@ -47,7 +47,7 @@
 
 ## 当前状态
 
-completed: 已在干净 worktree 中完成 assignment 与 comment collaboration 的持久化接口、真实 notify linkage，以及指定测试回归。
+completed: 已在当前主工作区完成 assignment/comment 协作链路的最终回归，且 B4 指定命令已重新通过。
 
 ## 验证结果
 
@@ -61,6 +61,10 @@ completed: 已在干净 worktree 中完成 assignment 与 comment collaboration 
   - assignment 新增 `create/get/page/complete-and-submit`
   - product comment 新增 `reply/resolve`，并补齐 `status` 过滤
   - `showroom_field_assignment.notify_message_id` 现通过真实 `system_notify_message` 持久化链路生成并可回查
+- 运行时修复：
+  - 先同步安装了当前工作区的 `yudao-module-ai` 与 `yudao-module-infra`，清掉了 TTS 编译 blocker
+  - 补齐了 `ShowroomHttpApiIntegrationTest` 的上下文依赖与旧断言
+  - 最终再次通过了 B4 指定测试
 
 ## 无上下文 LLM 提示词
 

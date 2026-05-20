@@ -33,6 +33,8 @@ public interface ShowroomContentOperations {
 
     ShowroomProductRevision getProductRevision(Long revisionId);
 
+    ShowroomProductRevision getLatestProductRevision(Long productId);
+
     ShowroomProductRevision getCurrentOrLatestProductRevision(Long productId);
 
     ShowroomProductRevision requireCurrentProductRevision(Long productId);
