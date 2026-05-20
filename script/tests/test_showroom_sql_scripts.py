@@ -82,4 +82,90 @@ def test_showroom_menu_seed_declares_manageable_backoffice_tabs() -> None:
         assert snippet in text
 
     assert "INSERT INTO system_role_menu" not in text
-    assert "'display/screen/home'" not in text
+
+
+def test_showroom_menu_seed_declares_manageable_frontstage_screen_tabs() -> None:
+    seed_path = REPO_ROOT / "sql" / "showroom" / "20260519_showroom_menu_seed.sql"
+    text = seed_path.read_text(encoding="utf-8")
+
+    required_snippets = [
+        "'前台大屏'",
+        "'display/screen/home'",
+        "'ShowroomDisplayScreenHome'",
+        "'大屏公司'",
+        "'display/screen/company'",
+        "'ShowroomDisplayScreenCompany'",
+        "'大屏展柜'",
+        "'display/screen/hall/:hallId(\\\\d+)'",
+        "'ShowroomDisplayScreenHall'",
+        "'大屏产品详情'",
+        "'display/screen/product/:productId(\\\\d+)'",
+        "'ShowroomDisplayScreenProduct'",
+        "'大屏设置'",
+        "'display/screen/settings'",
+        "'ShowroomDisplayScreenSettings'",
+        "'大屏讲解播放'",
+        "'display/screen/narration'",
+        "'ShowroomDisplayScreenNarration'",
+    ]
+
+    for snippet in required_snippets:
+        assert snippet in text
+
+    assert "INSERT INTO system_role_menu" not in text
+    assert "'display/pad/home'" not in text
+    assert "'display/mobile/home'" not in text
+
+
+def test_showroom_notify_template_seed_declares_pending_published_and_rejected_templates() -> None:
+    seed_path = REPO_ROOT / "sql" / "showroom" / "20260520_showroom_notify_template_seed.sql"
+    text = seed_path.read_text(encoding="utf-8")
+
+    required_snippets = [
+        "SHOWROOM_APPROVAL_PENDING",
+        "SHOWROOM_APPROVAL_PUBLISHED",
+        "SHOWROOM_APPROVAL_REJECTED",
+        "SHOWROOM_ASSIGNMENT",
+        "展厅审批待办通知",
+        "展厅发布完成通知",
+        "展厅审批驳回通知",
+        "展厅补充指派通知",
+        "{targetTypeText}",
+        "{targetName}",
+        "{approvalStage}",
+        "{rejectionReason}",
+        "{fieldCode}",
+        "{targetType}",
+        "{targetId}",
+        "{assignedBy}",
+        "showroom approval pending notify seed",
+        "showroom approval published notify seed",
+        "showroom approval rejected notify seed",
+        "showroom assignment notify seed",
+    ]
+
+    for snippet in required_snippets:
+        assert snippet in text
+
+    assert "INSERT INTO `system_role_menu`" not in text
+
+
+def test_showroom_whole_assignment_test_tenant_seed_declares_editor_user_and_role_binding() -> None:
+    seed_path = REPO_ROOT / "sql" / "showroom" / "20260520_showroom_assignment_test_tenant_seed.sql"
+    text = seed_path.read_text(encoding="utf-8")
+
+    required_snippets = [
+        "展厅编辑",
+        "'EDITOR'",
+        "'showroomeditor'",
+        "'showroom whole assignment verification seed'",
+        "'tenant_admin'",
+        "INSERT INTO `system_user_role`",
+        "system_role",
+        "system_users",
+        "system_user_role",
+        "$2a$10$0acJOIk2D25/oC87nyclE..0lzeu9DtQ/n3geP4fkun/zIVRhHJIO",
+    ]
+
+    for snippet in required_snippets:
+        assert snippet in text
