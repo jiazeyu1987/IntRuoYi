@@ -1,0 +1,33 @@
+{
+  "company": {
+    "companyId": 1,
+    "name": "盈泰医疗",
+    "homeImageUrl": "/admin-api/infra/file/28/get/showroom/preview/company-home.png",
+    "subtitleZh": "公司中文讲解",
+    "subtitleEn": "English company narration",
+    "audioZhUrl": "/admin-api/infra/file/29/get/showroom/narration/company-zh.wav",
+    "audioEnUrl": "/admin-api/infra/file/29/get/showroom/narration/company-en.wav"
+  },
+  "showrooms": [
+    {
+      "hallId": 11,
+      "hallCode": "CARDIOLOGY",
+      "name": "心内介入展厅",
+      "description": "心内展厅说明",
+      "previewImageUrl": "/admin-api/infra/file/28/get/showroom/preview/hall-cardiology.png",
+      "products": [
+        {
+          "productId": 101,
+          "productCode": "P-101",
+          "nameCn": "导丝系统",
+          "nameEn": "Guidewire System",
+          "previewImageUrl": "/admin-api/infra/file/28/get/showroom/preview/product-101.png",
+          "subtitleZh": "产品一中文讲解",
+          "subtitleEn": "English product narration one",
+          "audioZhUrl": "/admin-api/infra/file/29/get/showroom/narration/product-101-zh.wav",
+          "audioEnUrl": "/admin-api/infra/file/29/get/showroom/narration/product-101-en.wav"
+        }
+      ]
+    }
+  ]
+}

@@ -162,6 +162,141 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
     }
 
     @Test
+    void appConfigShouldAggregateCompanyHallProductAndBilingualMedia() {
+        var liveCompany = contentService.publishCompanyRevision(contentService.saveCompanyDraft(
+                new ShowroomCompanyDraft(null, "MAIN", "盈泰医疗",
+                        Map.of("development_history", "盈泰医疗发展历程")))
+                .revisionId(), 901L);
+        mockFile(501L, 28L, "showroom/preview/company-home.png", "image/png");
+        mockFile(511L, 29L, "showroom/narration/company-zh.wav", "audio/wav");
+        mockFile(512L, 29L, "showroom/narration/company-en.wav", "audio/wav");
+        publishPreviewAsset(ShowroomPreviewAssetTargetType.COMPANY, liveCompany.companyId(),
+                liveCompany.revisionId(), 501L);
+        publishNarration(ShowroomNarrationTargetType.COMPANY, liveCompany.companyId(), liveCompany.revisionId(),
+                ShowroomNarrationLanguage.ZH, "公司中文讲解", 511L, "ruoxi");
+        publishNarration(ShowroomNarrationTargetType.COMPANY, liveCompany.companyId(), liveCompany.revisionId(),
+                ShowroomNarrationLanguage.EN, "English company narration", 512L, "ruoxi");
+
+        var firstProduct = contentService.publishProductRevision(contentService.saveProductDraft(
+                new ShowroomProductDraft(null, "P-101", "导丝系统", "Guidewire System",
+                        Map.of("target_market", "冠脉市场", "core_selling_points", "更顺滑",
+                                "registration_certificate", "注册证 A")))
+                .revisionId(), 902L);
+        var secondProduct = contentService.publishProductRevision(contentService.saveProductDraft(
+                new ShowroomProductDraft(null, "P-102", "导管系统", "Catheter System",
+                        Map.of("target_market", "外周市场", "core_selling_points", "更稳定",
+                                "registration_certificate", "注册证 B")))
+                .revisionId(), 903L);
+
+        mockFile(601L, 28L, "showroom/preview/hall-cardiology.png", "image/png");
+        mockFile(611L, 28L, "showroom/preview/product-101.png", "image/png");
+        mockFile(612L, 28L, "showroom/preview/product-102.png", "image/png");
+        mockFile(621L, 29L, "showroom/narration/product-101-zh.wav", "audio/wav");
+        mockFile(622L, 29L, "showroom/narration/product-101-en.wav", "audio/wav");
+        mockFile(623L, 29L, "showroom/narration/product-102-zh.wav", "audio/wav");
+        mockFile(624L, 29L, "showroom/narration/product-102-en.wav", "audio/wav");
+
+        publishPreviewAsset(ShowroomPreviewAssetTargetType.PRODUCT, firstProduct.productId(),
+                firstProduct.revisionId(), 611L);
+        publishPreviewAsset(ShowroomPreviewAssetTargetType.PRODUCT, secondProduct.productId(),
+                secondProduct.revisionId(), 612L);
+        publishNarration(ShowroomNarrationTargetType.PRODUCT, firstProduct.productId(), firstProduct.revisionId(),
+                ShowroomNarrationLanguage.ZH, "产品一中文讲解", 621L, "ruoxi");
+        publishNarration(ShowroomNarrationTargetType.PRODUCT, firstProduct.productId(), firstProduct.revisionId(),
+                ShowroomNarrationLanguage.EN, "English product narration one", 622L, "ruoxi");
+        publishNarration(ShowroomNarrationTargetType.PRODUCT, secondProduct.productId(), secondProduct.revisionId(),
+                ShowroomNarrationLanguage.ZH, "产品二中文讲解", 623L, "ruoxi");
+        publishNarration(ShowroomNarrationTargetType.PRODUCT, secondProduct.productId(), secondProduct.revisionId(),
+                ShowroomNarrationLanguage.EN, "English product narration two", 624L, "ruoxi");
+
+        var hall = adminController.createHall(new ShowroomAdminController.HallSaveReqVO(
+                "CARDIOLOGY", "心内介入展厅", "心内展厅说明")).getCheckedData();
+        publishPreviewAsset(ShowroomPreviewAssetTargetType.HALL, hall.hallId(), hall.hallId(), 601L);
+        adminController.updateHallProductMapping(new ShowroomAdminController.HallMappingReqVO(
+                hall.hallId(), List.of(
+                new ShowroomAdminController.HallProductMappingReqVO(secondProduct.productId(), 2),
+                new ShowroomAdminController.HallProductMappingReqVO(firstProduct.productId(), 1))));
+
+        ShowroomDisplayController.AppConfigPayload payload = displayController.getAppConfig().getCheckedData();
+
+        assertEquals("盈泰医疗", payload.company().name());
+        assertEquals("/admin-api/infra/file/28/get/showroom/preview/company-home.png",
+                payload.company().homeImageUrl());
+        assertEquals("公司中文讲解", payload.company().subtitleZh());
+        assertEquals("English company narration", payload.company().subtitleEn());
+        assertEquals("/admin-api/infra/file/29/get/showroom/narration/company-zh.wav",
+                payload.company().audioZhUrl());
+        assertEquals("/admin-api/infra/file/29/get/showroom/narration/company-en.wav",
+                payload.company().audioEnUrl());
+
+        assertEquals(1, payload.showrooms().size());
+        var showroom = payload.showrooms().get(0);
+        assertEquals("CARDIOLOGY", showroom.hallCode());
+        assertEquals("心内介入展厅", showroom.name());
+        assertEquals("心内展厅说明", showroom.description());
+        assertEquals("/admin-api/infra/file/28/get/showroom/preview/hall-cardiology.png",
+                showroom.previewImageUrl());
+
+        assertEquals(2, showroom.products().size());
+        assertEquals(firstProduct.productId(), showroom.products().get(0).productId());
+        assertEquals(secondProduct.productId(), showroom.products().get(1).productId());
+        assertEquals("导丝系统", showroom.products().get(0).nameCn());
+        assertEquals("Guidewire System", showroom.products().get(0).nameEn());
+        assertEquals("/admin-api/infra/file/28/get/showroom/preview/product-101.png",
+                showroom.products().get(0).previewImageUrl());
+        assertEquals("产品一中文讲解", showroom.products().get(0).subtitleZh());
+        assertEquals("English product narration one", showroom.products().get(0).subtitleEn());
+        assertEquals("/admin-api/infra/file/29/get/showroom/narration/product-101-zh.wav",
+                showroom.products().get(0).audioZhUrl());
+        assertEquals("/admin-api/infra/file/29/get/showroom/narration/product-101-en.wav",
+                showroom.products().get(0).audioEnUrl());
+    }
+
+    @Test
+    void appConfigShouldFailFastWhenLiveProductPreviewAssetIsMissingInsteadOfFallingBackToCoverImage() {
+        var liveCompany = contentService.publishCompanyRevision(contentService.saveCompanyDraft(
+                new ShowroomCompanyDraft(null, "MAIN", "盈泰医疗",
+                        Map.of("development_history", "盈泰医疗发展历程")))
+                .revisionId(), 901L);
+        mockFile(701L, 28L, "showroom/preview/company-home.png", "image/png");
+        mockFile(711L, 29L, "showroom/narration/company-zh.wav", "audio/wav");
+        mockFile(712L, 29L, "showroom/narration/company-en.wav", "audio/wav");
+        publishPreviewAsset(ShowroomPreviewAssetTargetType.COMPANY, liveCompany.companyId(),
+                liveCompany.revisionId(), 701L);
+        publishNarration(ShowroomNarrationTargetType.COMPANY, liveCompany.companyId(), liveCompany.revisionId(),
+                ShowroomNarrationLanguage.ZH, "公司中文讲解", 711L, "ruoxi");
+        publishNarration(ShowroomNarrationTargetType.COMPANY, liveCompany.companyId(), liveCompany.revisionId(),
+                ShowroomNarrationLanguage.EN, "English company narration", 712L, "ruoxi");
+
+        var product = contentService.publishProductRevision(contentService.saveProductDraft(
+                new ShowroomProductDraft(null, "P-201", "仅封面产品", "Cover Only Product",
+                        Map.of("target_market", "冠脉市场",
+                                "cover_image", "https://cdn.example.com/products/cover-only.png",
+                                "core_selling_points", "只有封面，没有预览图",
+                                "registration_certificate", "注册证 C")))
+                .revisionId(), 904L);
+        mockFile(721L, 28L, "showroom/preview/hall-cover-only.png", "image/png");
+        mockFile(731L, 29L, "showroom/narration/product-201-zh.wav", "audio/wav");
+        mockFile(732L, 29L, "showroom/narration/product-201-en.wav", "audio/wav");
+        publishNarration(ShowroomNarrationTargetType.PRODUCT, product.productId(), product.revisionId(),
+                ShowroomNarrationLanguage.ZH, "产品中文讲解", 731L, "ruoxi");
+        publishNarration(ShowroomNarrationTargetType.PRODUCT, product.productId(), product.revisionId(),
+                ShowroomNarrationLanguage.EN, "English product narration", 732L, "ruoxi");
+
+        var hall = adminController.createHall(new ShowroomAdminController.HallSaveReqVO(
+                "COVER_ONLY", "仅封面展厅", "用于验证不允许回退")).getCheckedData();
+        publishPreviewAsset(ShowroomPreviewAssetTargetType.HALL, hall.hallId(), hall.hallId(), 721L);
+        adminController.updateHallProductMapping(new ShowroomAdminController.HallMappingReqVO(
+                hall.hallId(), List.of(new ShowroomAdminController.HallProductMappingReqVO(product.productId(), 1))));
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class,
+                () -> displayController.getAppConfig().getCheckedData());
+
+        assertTrue(exception.getMessage().contains("preview asset"));
+        assertFalse(exception.getMessage().contains("cover-only.png"));
+    }
+
+    @Test
     void companyPublishShouldRequirePublicityRoleAndPublishDirectly() {
         when(securityFrameworkService.hasRole(anyString())).thenReturn(false);
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
@@ -956,6 +1091,40 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                 Map.of("target_market", "旧市场", "registration_certificate", "注册证 V1",
                         "core_selling_points", "旧卖点")));
         return contentService.publishProductRevision(baseline.revisionId(), 901L);
+    }
+
+    private void mockFile(Long fileId, Long configId, String path, String type) {
+        FileDO file = FileDO.builder()
+                .id(fileId)
+                .configId(configId)
+                .name(path.substring(path.lastIndexOf('/') + 1))
+                .path(path)
+                .url("http://127.0.0.1:9000/yudao/" + path)
+                .type(type)
+                .size(128L)
+                .build();
+        when(fileMapper.selectById(fileId)).thenReturn(file);
+    }
+
+    private void publishPreviewAsset(ShowroomPreviewAssetTargetType targetType, Long targetId,
+                                     Long sourceRevisionId, Long imageFileId) {
+        var draft = previewAssetService.bindStaticPreviewAssets(new ShowroomPreviewAssetDraftCommand(
+                targetType, targetId, sourceRevisionId,
+                new ShowroomPreviewAssetFiles(imageFileId, imageFileId, imageFileId)));
+        previewAssetService.publish(previewAssetService.gaoxinApprove(
+                previewAssetService.supervisorApprove(previewAssetService.submit(draft.id()).id(), 200L).id(),
+                300L).id());
+    }
+
+    private void publishNarration(ShowroomNarrationTargetType targetType, Long targetId, Long sourceRevisionId,
+                                  ShowroomNarrationLanguage language, String scriptText, Long audioFileId,
+                                  String voice) {
+        ShowroomNarrationVersion draft = narrationService.draftScript(new ShowroomNarrationDraftCommand(
+                targetType, targetId, sourceRevisionId, ShowroomNarrationAudienceType.PUBLIC, language,
+                scriptText, false));
+        draft = narrationService.attachAudio(new ShowroomNarrationAudioDraftCommand(
+                draft.id(), audioFileId, 60, voice));
+        narrationService.publishDirectly(draft.id());
     }
 
     private void seedNotifyTemplate() {

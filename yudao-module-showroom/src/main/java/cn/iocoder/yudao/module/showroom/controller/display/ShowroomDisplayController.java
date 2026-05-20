@@ -54,6 +54,11 @@ public class ShowroomDisplayController {
         return success(runtime.displayNarration(targetType, targetId, audienceType, language));
     }
 
+    @GetMapping("/app-config")
+    public CommonResult<AppConfigPayload> getAppConfig() {
+        return success(runtime.displayAppConfig());
+    }
+
     public record CompanySummary(Long id, String displayName, String description) {
     }
 
@@ -87,6 +92,22 @@ public class ShowroomDisplayController {
     }
 
     public record NarrationPayload(String text, String audioUrl) {
+    }
+
+    public record AppConfigPayload(AppConfigCompany company, List<AppConfigShowroom> showrooms) {
+    }
+
+    public record AppConfigCompany(Long companyId, String name, String homeImageUrl, String subtitleZh,
+                                   String subtitleEn, String audioZhUrl, String audioEnUrl) {
+    }
+
+    public record AppConfigShowroom(Long hallId, String hallCode, String name, String description,
+                                    String previewImageUrl, List<AppConfigProduct> products) {
+    }
+
+    public record AppConfigProduct(Long productId, String productCode, String nameCn, String nameEn,
+                                   String previewImageUrl, String subtitleZh, String subtitleEn,
+                                   String audioZhUrl, String audioEnUrl) {
     }
 
 }
