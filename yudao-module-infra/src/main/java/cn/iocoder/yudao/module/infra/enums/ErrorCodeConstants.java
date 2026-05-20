@@ -33,6 +33,11 @@ public interface ErrorCodeConstants {
     ErrorCode FILE_PATH_EXISTS = new ErrorCode(1_001_003_000, "文件路径已存在");
     ErrorCode FILE_NOT_EXISTS = new ErrorCode(1_001_003_001, "文件不存在");
     ErrorCode FILE_IS_EMPTY = new ErrorCode(1_001_003_002, "文件为空");
+    ErrorCode FILE_NAS_DIRECTORY_PATH_BLANK = new ErrorCode(1_001_003_003, "NAS 目录路径不能为空");
+    ErrorCode FILE_NAS_DIRECTORY_NOT_EXISTS = new ErrorCode(1_001_003_004, "NAS 目录不存在");
+    ErrorCode FILE_NAS_DIRECTORY_NOT_DIRECTORY = new ErrorCode(1_001_003_005, "NAS 路径不是目录");
+    ErrorCode FILE_NAS_DIRECTORY_READ_FAILED = new ErrorCode(1_001_003_006, "NAS 目录读取失败：{}");
+    ErrorCode FILE_NAS_DIRECTORY_PATH_INVALID = new ErrorCode(1_001_003_007, "NAS 目录路径不合法");
 
     // ========== 代码生成器 1-001-004-000 ==========
     ErrorCode CODEGEN_TABLE_EXISTS = new ErrorCode(1_001_004_002, "表定义已经存在");
