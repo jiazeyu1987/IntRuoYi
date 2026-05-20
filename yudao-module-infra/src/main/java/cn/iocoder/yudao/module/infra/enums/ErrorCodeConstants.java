@@ -38,6 +38,13 @@ public interface ErrorCodeConstants {
     ErrorCode FILE_NAS_DIRECTORY_NOT_DIRECTORY = new ErrorCode(1_001_003_005, "NAS 路径不是目录");
     ErrorCode FILE_NAS_DIRECTORY_READ_FAILED = new ErrorCode(1_001_003_006, "NAS 目录读取失败：{}");
     ErrorCode FILE_NAS_DIRECTORY_PATH_INVALID = new ErrorCode(1_001_003_007, "NAS 目录路径不合法");
+    ErrorCode FILE_NAS_DEPENDENCY_MISSING = new ErrorCode(1_001_003_008, "NAS 依赖缺失：{}");
+    ErrorCode FILE_NAS_AUTH_FAILED = new ErrorCode(1_001_003_009, "NAS 认证失败");
+    ErrorCode FILE_NAS_SHARE_NOT_EXISTS = new ErrorCode(1_001_003_010, "NAS 共享不存在：{}");
+    ErrorCode FILE_NAS_CONNECT_FAILED = new ErrorCode(1_001_003_011, "NAS 连接失败：{}");
+    ErrorCode FILE_NAS_PATH_NOT_EXISTS = new ErrorCode(1_001_003_012, "NAS 路径不存在：{}");
+    ErrorCode FILE_NAS_PATH_NOT_DIRECTORY = new ErrorCode(1_001_003_013, "NAS 路径不是目录：{}");
+    ErrorCode FILE_NAS_READ_FAILED = new ErrorCode(1_001_003_014, "NAS 读取失败：{}");
 
     // ========== 代码生成器 1-001-004-000 ==========
     ErrorCode CODEGEN_TABLE_EXISTS = new ErrorCode(1_001_004_002, "表定义已经存在");

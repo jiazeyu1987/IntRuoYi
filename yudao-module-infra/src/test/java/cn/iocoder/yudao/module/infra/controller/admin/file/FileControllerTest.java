@@ -2,9 +2,11 @@ package cn.iocoder.yudao.module.infra.controller.admin.file;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
+import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasListRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasDirectoryTreeReqVO;
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasDirectoryTreeRespVO;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
+import cn.iocoder.yudao.module.infra.service.file.NasBrowserService;
 import cn.iocoder.yudao.module.infra.service.file.NasDirectoryService;
 import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
@@ -23,6 +25,8 @@ class FileControllerTest extends BaseMockitoUnitTest {
 
     @Mock
     private FileService fileService;
+    @Mock
+    private NasBrowserService nasBrowserService;
     @Mock
     private NasDirectoryService nasDirectoryService;
 
@@ -43,6 +47,28 @@ class FileControllerTest extends BaseMockitoUnitTest {
         when(nasDirectoryService.getNasDirectoryTree(eq(reqVO.getPath()))).thenReturn(respVO);
 
         CommonResult<FileNasDirectoryTreeRespVO> result = fileController.getNasDirectoryTree(reqVO);
+
+        assertEquals(0, result.getCode());
+        assertEquals(respVO, result.getData());
+    }
+
+    @Test
+    void testListNasFiles() {
+        FileNasListRespVO respVO = new FileNasListRespVO()
+                .setCurrentPath("QMS")
+                .setParentPath("")
+                .setRootPath("\\\\172.30.30.4\\it共享")
+                .setItems(List.of(
+                        new FileNasListRespVO.Item()
+                                .setName("1.QMS documents")
+                                .setPath("QMS/1.QMS documents")
+                                .setDir(true)
+                                .setSize(0L)
+                                .setModifiedAt(1L)
+                ));
+        when(nasBrowserService.listFiles(eq("QMS"))).thenReturn(respVO);
+
+        CommonResult<FileNasListRespVO> result = fileController.listNasFiles("QMS");
 
         assertEquals(0, result.getCode());
         assertEquals(respVO, result.getData());
