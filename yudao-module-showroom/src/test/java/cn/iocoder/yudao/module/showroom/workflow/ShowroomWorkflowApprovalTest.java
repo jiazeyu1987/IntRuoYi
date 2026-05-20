@@ -130,6 +130,30 @@ class ShowroomWorkflowApprovalTest extends BaseDbUnitTest {
                 contentService.requireCurrentProductRevision(liveRevision.productId()).revisionId());
     }
 
+    @Test
+    void workflowShouldStartAtGaoxinApprovalWhenSubmitterDeptMissing() {
+        var liveRevision = publishBaselineProduct();
+        var draftRevision = contentService.saveProductDraft(new ShowroomProductDraft(
+                liveRevision.productId(), "YT-GW-001", "导管鞘组 V2", "Introducer Sheath Set",
+                Map.of("target_market", "新市场")));
+
+        ShowroomChangeRequest submitted = workflowService.submit(new ShowroomWorkflowStart(
+                "PRODUCT", draftRevision.productId(), draftRevision.revisionId(), "product",
+                "CONTENT_UPDATE", "MANUAL", null, 100L, null, null, 300L, null,
+                List.of(new ShowroomChangeRequestItem("target_market",
+                        jsonValue("旧市场"), jsonValue("新市场")))));
+
+        ShowroomApprovalDetail detail = workflowService.getApprovalDetail(submitted.changeRequestId());
+
+        assertEquals("PENDING_GAOXIN_APPROVAL", submitted.status());
+        assertEquals("PENDING_GAOXIN_APPROVAL", detail.changeRequest().status());
+        assertNull(detail.changeRequest().submitterDeptId());
+        assertNull(detail.changeRequest().supervisorUserId());
+        assertNull(detail.changeRequest().supervisorDeptId());
+        assertEquals(300L, detail.changeRequest().gaoxinUserId());
+        assertEquals("PENDING", detail.fieldDiffs().get(0).approvalStatus());
+    }
+
     private cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision publishBaselineProduct() {
         var baseline = contentService.saveProductDraft(new ShowroomProductDraft(
                 null, "YT-GW-001", "导管鞘组 V1", "Introducer Sheath Set",

@@ -228,7 +228,8 @@ public class ShowroomAssignmentService {
             throw new IllegalStateException("SHOWROOM_ROLE_BINDING_MISSING: assignment assignee must be an enabled editor");
         }
         if (submitter.getDeptId() == null) {
-            throw new IllegalStateException("SHOWROOM_DEPT_SUPERVISOR_MISSING: submitter department is required");
+            // User-approved showroom-specific branch: assignees without a department skip supervisor review and go to publicity approval.
+            return new SubmissionRoute(null, null);
         }
         DeptDO dept = deptMapper.selectById(submitter.getDeptId());
         if (dept == null || dept.getLeaderUserId() == null) {

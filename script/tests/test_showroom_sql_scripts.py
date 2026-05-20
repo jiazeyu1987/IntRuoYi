@@ -48,6 +48,7 @@ def test_showroom_v1_schema_keeps_foundation_constraints() -> None:
     assert "`clinical_effect` text DEFAULT NULL" in text
     assert "`fim_status` varchar(64) DEFAULT NULL" in text
     assert "`voice` varchar(64) DEFAULT NULL" in text
+    assert "`submitter_dept_id` bigint DEFAULT NULL" in text
 
 
 def test_showroom_menu_seed_declares_manageable_backoffice_tabs() -> None:

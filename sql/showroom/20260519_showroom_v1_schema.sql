@@ -155,7 +155,7 @@ CREATE TABLE IF NOT EXISTS `showroom_change_request` (
     `status` varchar(64) NOT NULL,
     `process_instance_id` varchar(64) DEFAULT NULL,
     `submitted_by` bigint NOT NULL,
-    `submitter_dept_id` bigint NOT NULL,
+    `submitter_dept_id` bigint DEFAULT NULL,
     `submitted_at` datetime NOT NULL,
     `supervisor_user_id` bigint DEFAULT NULL,
     `supervisor_dept_id` bigint DEFAULT NULL,

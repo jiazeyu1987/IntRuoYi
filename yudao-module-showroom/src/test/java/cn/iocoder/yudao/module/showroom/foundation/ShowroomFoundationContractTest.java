@@ -159,10 +159,11 @@ class ShowroomFoundationContractTest {
                 ShowroomRoleModelContract.fixedRoleModel());
         assertEquals(List.of("EDITOR", "DEPARTMENT_SUPERVISOR", "showroom_publicity"),
                 ShowroomApprovalRouteContract.fixedRoute());
+        ShowroomApprovalRouteContract.validatePrerequisites(10L, null, null, 30L);
         assertThrows(IllegalStateException.class,
-                () -> ShowroomApprovalRouteContract.validatePrerequisites(10L, null, 30L));
+                () -> ShowroomApprovalRouteContract.validatePrerequisites(10L, 8L, null, 30L));
         assertThrows(IllegalStateException.class,
-                () -> ShowroomApprovalRouteContract.validatePrerequisites(10L, 20L, null));
+                () -> ShowroomApprovalRouteContract.validatePrerequisites(10L, 8L, 20L, null));
     }
 
     @Test
