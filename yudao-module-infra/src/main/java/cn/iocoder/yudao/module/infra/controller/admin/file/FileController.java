@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
 import cn.iocoder.yudao.module.infra.service.file.NasBrowserService;
 import cn.iocoder.yudao.module.infra.service.file.NasDirectoryService;
+import cn.iocoder.yudao.module.infra.service.file.NasSettingsService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.Parameters;
@@ -48,6 +49,8 @@ public class FileController {
     private NasBrowserService nasBrowserService;
     @Resource
     private NasDirectoryService nasDirectoryService;
+    @Resource
+    private NasSettingsService nasSettingsService;
 
     @PostMapping("/upload")
     @Operation(summary = "上传文件", description = "模式一：后端上传文件")
@@ -150,10 +153,33 @@ public class FileController {
 
     @GetMapping("/nas-files")
     @Operation(summary = "浏览 NAS 共享目录")
-    @PreAuthorize("@ss.hasPermission('infra:file:query')")
+    @PreAuthorize("@ss.hasPermission('infra:nas:query')")
     public CommonResult<FileNasListRespVO> listNasFiles(
             @RequestParam(value = "path", defaultValue = "") String path) {
         return success(nasBrowserService.listFiles(path));
+    }
+
+    @GetMapping("/nas-config")
+    @Operation(summary = "获得 NAS 连接参数")
+    @PreAuthorize("@ss.hasPermission('infra:nas:query')")
+    public CommonResult<FileNasConfigRespVO> getNasConfig() {
+        return success(nasSettingsService.getNasConfig());
+    }
+
+    @PutMapping("/nas-config")
+    @Operation(summary = "保存 NAS 连接参数")
+    @PreAuthorize("@ss.hasPermission('infra:nas:update')")
+    public CommonResult<Boolean> saveNasConfig(@Valid @RequestBody FileNasConfigSaveReqVO reqVO) {
+        nasSettingsService.saveNasConfig(reqVO);
+        return success(true);
+    }
+
+    @PostMapping("/nas-config/test")
+    @Operation(summary = "测试 NAS 连接")
+    @PreAuthorize("@ss.hasPermission('infra:nas:test')")
+    public CommonResult<FileNasConfigTestRespVO> testNasConfig(
+            @Valid @RequestBody FileNasConfigSaveReqVO reqVO) {
+        return success(nasBrowserService.testConnection(nasSettingsService.toConnectionConfig(reqVO)));
     }
 
 }

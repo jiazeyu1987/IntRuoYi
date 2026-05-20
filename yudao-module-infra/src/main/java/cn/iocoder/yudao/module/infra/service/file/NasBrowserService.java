@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.infra.service.file;
 
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasListRespVO;
+import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasConfigTestRespVO;
 
 /**
  * NAS 浏览 Service
@@ -14,4 +15,12 @@ public interface NasBrowserService {
      * @return 目录列表
      */
     FileNasListRespVO listFiles(String path);
+
+    /**
+     * 使用指定配置测试 NAS 连接
+     *
+     * @param config NAS 连接配置
+     * @return 测试结果
+     */
+    FileNasConfigTestRespVO testConnection(NasConnectionConfig config);
 }
