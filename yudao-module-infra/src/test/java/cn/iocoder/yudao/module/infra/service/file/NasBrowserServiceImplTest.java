@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.infra.service.file;
 
 import cn.iocoder.yudao.framework.test.core.util.AssertUtils;
+import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasConfigTestRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasListRespVO;
 import org.junit.jupiter.api.Test;
 
@@ -14,8 +15,9 @@ class NasBrowserServiceImplTest {
 
     @Test
     void testListFiles_rootSuccess() {
+        NasSettingsService nasSettingsService = savedConfigService();
         NasBrowserServiceImpl service = new NasBrowserServiceImpl(
-                new NasBrowserServiceImpl.NasConfig("172.30.30.4", "it共享", "ceshi", "Kdlyx123"),
+                nasSettingsService,
                 config -> new FakeNasSession(List.of(
                         new FileNasListRespVO.Item().setName("b.txt").setPath("b.txt").setDir(false).setSize(8L).setModifiedAt(2L),
                         new FileNasListRespVO.Item().setName("A").setPath("A").setDir(true).setSize(0L).setModifiedAt(1L)
@@ -34,8 +36,9 @@ class NasBrowserServiceImplTest {
     @Test
     void testListFiles_subDirectoryNormalizesPath() {
         final String[] captured = new String[1];
+        NasSettingsService nasSettingsService = savedConfigService();
         NasBrowserServiceImpl service = new NasBrowserServiceImpl(
-                new NasBrowserServiceImpl.NasConfig("172.30.30.4", "it共享", "ceshi", "Kdlyx123"),
+                nasSettingsService,
                 config -> new NasBrowserServiceImpl.NasSession() {
                     @Override
                     public List<FileNasListRespVO.Item> list(String normalizedRelativePath) {
@@ -58,8 +61,9 @@ class NasBrowserServiceImplTest {
 
     @Test
     void testListFiles_authFailed() {
+        NasSettingsService nasSettingsService = savedConfigService();
         NasBrowserServiceImpl service = new NasBrowserServiceImpl(
-                new NasBrowserServiceImpl.NasConfig("172.30.30.4", "it共享", "ceshi", "Kdlyx123"),
+                nasSettingsService,
                 config -> {
                     throw NasBrowserServiceImpl.NasBrowserException.authFailed(new RuntimeException("auth"));
                 }
@@ -70,14 +74,59 @@ class NasBrowserServiceImplTest {
 
     @Test
     void testListFiles_pathNotExists() {
+        NasSettingsService nasSettingsService = savedConfigService();
         NasBrowserServiceImpl service = new NasBrowserServiceImpl(
-                new NasBrowserServiceImpl.NasConfig("172.30.30.4", "it共享", "ceshi", "Kdlyx123"),
+                nasSettingsService,
                 config -> {
                     throw NasBrowserServiceImpl.NasBrowserException.pathNotExists("missing", new RuntimeException("missing"));
                 }
         );
 
         AssertUtils.assertServiceException(() -> service.listFiles("missing"), FILE_NAS_PATH_NOT_EXISTS, "missing");
+    }
+
+    @Test
+    void testTestConnection() {
+        NasSettingsService nasSettingsService = savedConfigService();
+        NasBrowserServiceImpl service = new NasBrowserServiceImpl(
+                nasSettingsService,
+                config -> new FakeNasSession(List.of(
+                        new FileNasListRespVO.Item().setName("1.QMS documents").setPath("1.QMS documents").setDir(true).setSize(0L).setModifiedAt(1L)
+                ))
+        );
+
+        FileNasConfigTestRespVO result = service.testConnection(new NasConnectionConfig("172.30.30.4", "it共享", "ceshi", "Kdlyx123"));
+
+        assertEquals("\\\\172.30.30.4\\it共享", result.getRootPath());
+        assertEquals(1, result.getItemCount());
+        assertEquals("NAS 连接成功", result.getMessage());
+    }
+
+    private static NasSettingsService savedConfigService() {
+        return new NasSettingsService() {
+            @Override
+            public cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasConfigRespVO getNasConfig() {
+                return new cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasConfigRespVO()
+                        .setServer("172.30.30.4")
+                        .setShare("it共享")
+                        .setUsername("ceshi")
+                        .setPassword("Kdlyx123");
+            }
+
+            @Override
+            public void saveNasConfig(cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasConfigSaveReqVO reqVO) {
+            }
+
+            @Override
+            public NasConnectionConfig toConnectionConfig(cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasConfigSaveReqVO reqVO) {
+                return new NasConnectionConfig(reqVO.getServer(), reqVO.getShare(), reqVO.getUsername(), reqVO.getPassword());
+            }
+
+            @Override
+            public NasConnectionConfig getRequiredNasConfig() {
+                return new NasConnectionConfig("172.30.30.4", "it共享", "ceshi", "Kdlyx123");
+            }
+        };
     }
 
     private record FakeNasSession(List<FileNasListRespVO.Item> items) implements NasBrowserServiceImpl.NasSession {

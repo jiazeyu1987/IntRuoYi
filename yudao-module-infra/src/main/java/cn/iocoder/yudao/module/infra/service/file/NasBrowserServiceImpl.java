@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.infra.service.file;
 
 import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasConfigTestRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasListRespVO;
 import com.google.common.annotations.VisibleForTesting;
 import com.hierynomus.msfscc.FileAttributes;
@@ -11,6 +12,7 @@ import com.hierynomus.smbj.connection.Connection;
 import com.hierynomus.smbj.session.Session;
 import com.hierynomus.smbj.share.DiskShare;
 import com.hierynomus.smbj.share.Share;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.io.Closeable;
@@ -31,26 +33,35 @@ import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.FILE_NAS_SH
 @Service
 public class NasBrowserServiceImpl implements NasBrowserService {
 
-    static final String NAS_SERVER_IP = "172.30.30.4";
-    static final String NAS_SHARE_NAME = "it共享";
-    static final String NAS_USERNAME = "ceshi";
-    static final String NAS_PASSWORD = "Kdlyx123";
-
-    private final NasConfig config;
+    private final NasSettingsService nasSettingsService;
     private final NasSessionFactory sessionFactory;
 
-    public NasBrowserServiceImpl() {
-        this(new NasConfig(), new SmbjNasSessionFactory());
+    @Autowired
+    public NasBrowserServiceImpl(NasSettingsService nasSettingsService) {
+        this(nasSettingsService, new SmbjNasSessionFactory());
     }
 
     @VisibleForTesting
-    NasBrowserServiceImpl(NasConfig config, NasSessionFactory sessionFactory) {
-        this.config = config;
+    NasBrowserServiceImpl(NasSettingsService nasSettingsService, NasSessionFactory sessionFactory) {
+        this.nasSettingsService = nasSettingsService;
         this.sessionFactory = sessionFactory;
     }
 
     @Override
     public FileNasListRespVO listFiles(String path) {
+        return listFiles(nasSettingsService.getRequiredNasConfig(), path);
+    }
+
+    @Override
+    public FileNasConfigTestRespVO testConnection(NasConnectionConfig config) {
+        FileNasListRespVO response = listFiles(config, "");
+        return new FileNasConfigTestRespVO()
+                .setRootPath(response.getRootPath())
+                .setItemCount(response.getItems().size())
+                .setMessage("NAS 连接成功");
+    }
+
+    private FileNasListRespVO listFiles(NasConnectionConfig config, String path) {
         String normalized = normalizeRelativePath(path);
         try (NasSession session = sessionFactory.create(config)) {
             List<FileNasListRespVO.Item> items = new ArrayList<>(session.list(normalized));
@@ -117,18 +128,8 @@ public class NasBrowserServiceImpl implements NasBrowserService {
         return StrUtil.isBlank(normalizedPath) ? "/" : normalizedPath;
     }
 
-    record NasConfig(String server, String share, String username, String password) {
-        NasConfig() {
-            this(NAS_SERVER_IP, NAS_SHARE_NAME, NAS_USERNAME, NAS_PASSWORD);
-        }
-
-        String rootUnc() {
-            return "\\\\" + server + "\\" + share;
-        }
-    }
-
     interface NasSessionFactory {
-        NasSession create(NasConfig config);
+        NasSession create(NasConnectionConfig config);
     }
 
     interface NasSession extends AutoCloseable {
@@ -192,7 +193,7 @@ public class NasBrowserServiceImpl implements NasBrowserService {
     static final class SmbjNasSessionFactory implements NasSessionFactory {
 
         @Override
-        public NasSession create(NasConfig config) {
+        public NasSession create(NasConnectionConfig config) {
             try {
                 SMBClient client = new SMBClient();
                 Connection connection = client.connect(config.server());
@@ -218,7 +219,7 @@ public class NasBrowserServiceImpl implements NasBrowserService {
             }
         }
 
-        private NasBrowserException mapConnectionException(NasConfig config, Exception ex) {
+        private NasBrowserException mapConnectionException(NasConnectionConfig config, Exception ex) {
             String message = StrUtil.nullToEmpty(ex.getMessage()).toLowerCase();
             if (message.contains("logon failure") || message.contains("access denied") || message.contains("authentication")) {
                 return NasBrowserException.authFailed(ex);
