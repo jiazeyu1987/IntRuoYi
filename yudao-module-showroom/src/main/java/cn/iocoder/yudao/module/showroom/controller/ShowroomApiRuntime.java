@@ -417,6 +417,16 @@ public class ShowroomApiRuntime {
                 companyFields(company.fields()), narrationSummary(TARGET_COMPANY, company.companyId()));
     }
 
+    public ShowroomDisplayController.AppConfigPayload displayAppConfig() {
+        ShowroomCompanyRevision companyRevision = contentService.requireCurrentCompanyRevision();
+        ShowroomCompanySnapshot companySnapshot = contentService.getCompany(companyRevision.companyId());
+        return new ShowroomDisplayController.AppConfigPayload(
+                toAppConfigCompany(companySnapshot, companyRevision),
+                contentService.listHalls().stream()
+                        .map(this::toAppConfigShowroom)
+                        .toList());
+    }
+
     public ShowroomDisplayController.HallPayload displayHall(Long hallId) {
         ShowroomHall hall = contentService.getHall(hallId);
         List<ShowroomDisplayController.DisplayCard> productCards = hall.productMappings().stream()
@@ -439,6 +449,45 @@ public class ShowroomApiRuntime {
                 ShowroomNarrationAudienceType.valueOf(audienceType), ShowroomNarrationLanguage.valueOf(language)))
                 .orElseThrow(() -> new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: live narration not found"));
         return new ShowroomDisplayController.NarrationPayload(version.scriptText(), fileUrl(version.audioFileId()));
+    }
+
+    private ShowroomDisplayController.AppConfigCompany toAppConfigCompany(ShowroomCompanySnapshot snapshot,
+                                                                          ShowroomCompanyRevision revision) {
+        AppConfigNarrationPair narrations = requireLiveNarrationPair(ShowroomNarrationTargetType.COMPANY,
+                revision.companyId(), revision.revisionId(), "company");
+        return new ShowroomDisplayController.AppConfigCompany(revision.companyId(),
+                requireText(snapshot.displayName(), "SHOWROOM_REQUIRED_FIELD_MISSING: company display name is required"),
+                requirePreviewImageUrl(TARGET_COMPANY, revision.companyId(), revision.revisionId(), "company"),
+                narrations.zh().scriptText(), narrations.en().scriptText(),
+                fileUrl(narrations.zh().audioFileId()), fileUrl(narrations.en().audioFileId()));
+    }
+
+    private ShowroomDisplayController.AppConfigShowroom toAppConfigShowroom(ShowroomHall hall) {
+        List<ShowroomDisplayController.AppConfigProduct> products = requireList(hall.productMappings(),
+                "SHOWROOM_TARGET_NOT_FOUND: hall product mappings are required for app config")
+                .stream()
+                .map(mapping -> toAppConfigProduct(mapping.productId()))
+                .toList();
+        return new ShowroomDisplayController.AppConfigShowroom(hall.hallId(),
+                requireText(hall.hallCode(), "SHOWROOM_REQUIRED_FIELD_MISSING: hall code is required"),
+                requireText(hall.name(), "SHOWROOM_REQUIRED_FIELD_MISSING: hall name is required"),
+                nullToEmpty(hall.description()),
+                requirePreviewImageUrl(TARGET_HALL, hall.hallId(), null, "hall"),
+                products);
+    }
+
+    private ShowroomDisplayController.AppConfigProduct toAppConfigProduct(Long productId) {
+        ShowroomProductSnapshot snapshot = contentService.getProduct(productId);
+        ShowroomProductRevision revision = contentService.requireCurrentProductRevision(productId);
+        AppConfigNarrationPair narrations = requireLiveNarrationPair(ShowroomNarrationTargetType.PRODUCT,
+                productId, revision.revisionId(), "product");
+        return new ShowroomDisplayController.AppConfigProduct(productId,
+                requireText(snapshot.productCode(), "SHOWROOM_REQUIRED_FIELD_MISSING: product code is required"),
+                requireText(revision.nameCn(), "SHOWROOM_REQUIRED_FIELD_MISSING: product name_cn is required"),
+                requireText(revision.nameEn(), "SHOWROOM_REQUIRED_FIELD_MISSING: product name_en is required"),
+                requirePreviewImageUrl(TARGET_PRODUCT, productId, revision.revisionId(), "product"),
+                narrations.zh().scriptText(), narrations.en().scriptText(),
+                fileUrl(narrations.zh().audioFileId()), fileUrl(narrations.en().audioFileId()));
     }
 
     private ShowroomAdminController.ProductPageRespVO toProductPageRow(ShowroomProductSnapshot snapshot) {
@@ -680,6 +729,46 @@ public class ShowroomApiRuntime {
         return new ShowroomDisplayController.NarrationSummary(targetType, targetId);
     }
 
+    private AppConfigNarrationPair requireLiveNarrationPair(ShowroomNarrationTargetType targetType, Long targetId,
+                                                            Long sourceRevisionId, String targetLabel) {
+        return new AppConfigNarrationPair(
+                requireLiveNarration(targetType, targetId, sourceRevisionId, ShowroomNarrationLanguage.ZH, targetLabel),
+                requireLiveNarration(targetType, targetId, sourceRevisionId, ShowroomNarrationLanguage.EN, targetLabel));
+    }
+
+    private ShowroomNarrationVersion requireLiveNarration(ShowroomNarrationTargetType targetType, Long targetId,
+                                                          Long sourceRevisionId, ShowroomNarrationLanguage language,
+                                                          String targetLabel) {
+        ShowroomNarrationVersion version = narrationService.live(new ShowroomNarrationKey(targetType, targetId,
+                        ShowroomNarrationAudienceType.PUBLIC, language))
+                .orElseThrow(() -> new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: live "
+                        + targetLabel + " " + language.name() + " narration not found"));
+        if (!sourceRevisionId.equals(version.sourceRevisionId())) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: live " + targetLabel + " "
+                    + language.name() + " narration source revision mismatch");
+        }
+        requireText(version.scriptText(), "SHOWROOM_SCRIPT_MISSING: live " + targetLabel + " "
+                + language.name() + " narration text is required");
+        if (version.audioFileId() == null) {
+            throw new IllegalStateException("SHOWROOM_AUDIO_GENERATION_FAILED: live " + targetLabel + " "
+                    + language.name() + " narration audio is required");
+        }
+        return version;
+    }
+
+    private String requirePreviewImageUrl(String targetType, Long targetId, Long sourceRevisionId, String targetLabel) {
+        ShowroomPreviewAssetVersionDO version = previewAssetVersionMapper.selectLatestPublishedByKey(targetType, targetId);
+        if (version == null || version.getImageFileId() == null) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: live " + targetLabel
+                    + " preview asset is required");
+        }
+        if (sourceRevisionId != null && !sourceRevisionId.equals(version.getSourceRevisionId())) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: live " + targetLabel
+                    + " preview asset source revision mismatch");
+        }
+        return fileUrl(version.getImageFileId());
+    }
+
     private String previewImageUrl(String targetType, Long targetId) {
         ShowroomPreviewAssetVersionDO version = previewAssetVersionMapper.selectLatestPublishedByKey(targetType,
                 targetId);
@@ -690,7 +779,7 @@ public class ShowroomApiRuntime {
     private String fileUrl(Long fileId) {
         FileDO file = fileMapper.selectById(fileId);
         if (file == null) {
-            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: preview file not found: " + fileId);
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: file not found: " + fileId);
         }
         return "/admin-api/infra/file/" + file.getConfigId() + "/get/" + file.getPath();
     }
@@ -755,6 +844,9 @@ public class ShowroomApiRuntime {
             return STATUS_PENDING_SUPERVISOR_APPROVAL;
         }
         return status;
+    }
+
+    private record AppConfigNarrationPair(ShowroomNarrationVersion zh, ShowroomNarrationVersion en) {
     }
 
     private static <T> List<T> page(List<T> values, Integer pageNo, Integer pageSize) {
