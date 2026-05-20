@@ -10,6 +10,7 @@ import cn.iocoder.yudao.framework.tenant.core.aop.TenantIgnore;
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.*;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
+import cn.iocoder.yudao.module.infra.service.file.NasDirectoryService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.Parameters;
@@ -42,6 +43,8 @@ public class FileController {
 
     @Resource
     private FileService fileService;
+    @Resource
+    private NasDirectoryService nasDirectoryService;
 
     @PostMapping("/upload")
     @Operation(summary = "上传文件", description = "模式一：后端上传文件")
@@ -132,6 +135,14 @@ public class FileController {
     public CommonResult<PageResult<FileRespVO>> getFilePage(@Valid FilePageReqVO pageVO) {
         PageResult<FileDO> pageResult = fileService.getFilePage(pageVO);
         return success(BeanUtils.toBean(pageResult, FileRespVO.class));
+    }
+
+    @PostMapping("/nas-directory-tree")
+    @Operation(summary = "读取 NAS 目录树")
+    @PreAuthorize("@ss.hasPermission('infra:file:query')")
+    public CommonResult<FileNasDirectoryTreeRespVO> getNasDirectoryTree(
+            @Valid @RequestBody FileNasDirectoryTreeReqVO reqVO) {
+        return success(nasDirectoryService.getNasDirectoryTree(reqVO.getPath()));
     }
 
 }
