@@ -223,16 +223,22 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
     }
 
     @Override
-    public ShowroomProductRevision getCurrentOrLatestProductRevision(Long productId) {
+    public ShowroomProductRevision getLatestProductRevision(Long productId) {
         ShowroomProductDO product = requireProduct(productId);
-        if (product.getCurrentRevisionId() != null) {
-            return getProductRevision(product.getCurrentRevisionId());
-        }
         ShowroomProductRevisionDO latest = productRevisionMapper.selectLatestByProductId(product.getId());
         if (latest == null) {
             throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: product revision not found");
         }
         return toProductRevision(latest);
+    }
+
+    @Override
+    public ShowroomProductRevision getCurrentOrLatestProductRevision(Long productId) {
+        ShowroomProductDO product = requireProduct(productId);
+        if (product.getCurrentRevisionId() != null) {
+            return getProductRevision(product.getCurrentRevisionId());
+        }
+        return getLatestProductRevision(productId);
     }
 
     @Override

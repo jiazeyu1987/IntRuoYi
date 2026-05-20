@@ -10,6 +10,7 @@ import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomAssignmentCreate;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomAssignmentSubmitResult;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomFieldAssignment;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomAssignmentService;
+import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomApprovalActorResolver;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomPersistentWorkflowService;
 import cn.iocoder.yudao.module.system.api.notify.NotifyMessageSendApiImpl;
 import cn.iocoder.yudao.module.system.dal.dataobject.notify.NotifyMessageDO;
@@ -42,6 +43,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
         ShowroomPersistentContentService.class,
         ShowroomPersistentWorkflowService.class,
         ShowroomAssignmentService.class,
+        ShowroomApprovalActorResolver.class,
         NotifyMessageSendApiImpl.class,
         NotifySendServiceImpl.class,
         NotifyMessageServiceImpl.class,
@@ -113,12 +115,13 @@ class ShowroomAssignmentWorkflowTest extends BaseDbUnitTest {
                 "PRODUCT", productRevision.productId(), "core_selling_points", 700L, 100L, null));
 
         ShowroomAssignmentSubmitResult result = assignmentService.completeAndSubmit(
-                assignment.assignmentId(), "补充后的卖点", 700L, 300L);
+                assignment.assignmentId(), "补充后的卖点", 700L, null);
 
         assertEquals("AUTO_SUBMITTED", result.assignment().status());
         assertNotNull(result.assignment().lastSavedRevisionId());
         assertEquals(result.changeRequest().changeRequestId(), result.assignment().lastChangeRequestId());
         assertEquals("PENDING_SUPERVISOR_REVIEW", result.changeRequest().status());
+        assertEquals(300L, result.changeRequest().gaoxinUserId());
         assertEquals(assignment.assignmentId(), result.changeRequest().sourceAssignmentId());
         assertEquals("补充后的卖点",
                 contentService.getProductRevision(result.assignment().lastSavedRevisionId()).fields()
@@ -157,10 +160,12 @@ class ShowroomAssignmentWorkflowTest extends BaseDbUnitTest {
         deptMapper.deleteById(10L);
         deptMapper.deleteById(20L);
         adminUserMapper.deleteById(200L);
+        adminUserMapper.deleteById(300L);
         adminUserMapper.deleteById(700L);
         roleMapper.deleteById(30L);
+        roleMapper.deleteById(31L);
         userRoleMapper.delete(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<UserRoleDO>()
-                .in(UserRoleDO::getUserId, 700L, 200L));
+                .in(UserRoleDO::getUserId, 700L, 300L, 200L));
 
         var leader = new cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO();
         leader.setId(200L);
@@ -171,6 +176,16 @@ class ShowroomAssignmentWorkflowTest extends BaseDbUnitTest {
         leader.setStatus(ENABLE.getStatus());
         leader.setCreateTime(LocalDateTime.now());
         adminUserMapper.insert(leader);
+
+        var publicityApprover = new cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO();
+        publicityApprover.setId(300L);
+        publicityApprover.setUsername("publicity");
+        publicityApprover.setPassword("pwd");
+        publicityApprover.setNickname("企宣审批人");
+        publicityApprover.setDeptId(20L);
+        publicityApprover.setStatus(ENABLE.getStatus());
+        publicityApprover.setCreateTime(LocalDateTime.now());
+        adminUserMapper.insert(publicityApprover);
 
         var assignee = new cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO();
         assignee.setId(700L);
@@ -192,6 +207,16 @@ class ShowroomAssignmentWorkflowTest extends BaseDbUnitTest {
         dept.setCreateTime(LocalDateTime.now());
         deptMapper.insert(dept);
 
+        var publicityDept = new cn.iocoder.yudao.module.system.dal.dataobject.dept.DeptDO();
+        publicityDept.setId(20L);
+        publicityDept.setName("企宣部");
+        publicityDept.setParentId(0L);
+        publicityDept.setSort(2);
+        publicityDept.setLeaderUserId(300L);
+        publicityDept.setStatus(ENABLE.getStatus());
+        publicityDept.setCreateTime(LocalDateTime.now());
+        deptMapper.insert(publicityDept);
+
         var role = new cn.iocoder.yudao.module.system.dal.dataobject.permission.RoleDO();
         role.setId(30L);
         role.setName("编辑角色");
@@ -202,6 +227,22 @@ class ShowroomAssignmentWorkflowTest extends BaseDbUnitTest {
         role.setDataScope(1);
         role.setCreateTime(LocalDateTime.now());
         roleMapper.insert(role);
+
+        var publicityRole = new cn.iocoder.yudao.module.system.dal.dataobject.permission.RoleDO();
+        publicityRole.setId(31L);
+        publicityRole.setName("企宣角色");
+        publicityRole.setCode("showroom_publicity");
+        publicityRole.setSort(2);
+        publicityRole.setStatus(ENABLE.getStatus());
+        publicityRole.setType(2);
+        publicityRole.setDataScope(1);
+        publicityRole.setCreateTime(LocalDateTime.now());
+        roleMapper.insert(publicityRole);
+
+        UserRoleDO publicityUserRole = new UserRoleDO();
+        publicityUserRole.setUserId(300L);
+        publicityUserRole.setRoleId(31L);
+        userRoleMapper.insert(publicityUserRole);
 
         if (assignEditorRole) {
             UserRoleDO userRole = new UserRoleDO();

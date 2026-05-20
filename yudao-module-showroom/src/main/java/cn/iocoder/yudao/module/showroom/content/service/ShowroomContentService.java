@@ -137,6 +137,15 @@ public class ShowroomContentService implements ShowroomContentOperations {
         return revision;
     }
 
+    @Override
+    public ShowroomProductRevision getLatestProductRevision(Long productId) {
+        ProductAggregate product = requireProduct(productId);
+        return product.revisions.values().stream()
+                .max(Comparator.comparingInt(ShowroomProductRevision::revisionNo)
+                        .thenComparingLong(ShowroomProductRevision::revisionId))
+                .orElseThrow(() -> new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: product revision not found"));
+    }
+
     public ShowroomProductRevision requireCurrentProductRevision(Long productId) {
         ProductAggregate product = requireProduct(productId);
         if (product.currentRevisionId == null) {

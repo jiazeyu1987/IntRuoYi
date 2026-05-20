@@ -3,11 +3,11 @@ package cn.iocoder.yudao.module.showroom.foundation.contract;
 import java.util.List;
 
 /**
- * Frozen V1 approval route: editor -> department supervisor -> Gaoxin approver.
+ * Frozen V1 approval route: editor -> department supervisor -> publicity approver.
  */
 public final class ShowroomApprovalRouteContract {
 
-    private static final List<String> FIXED_ROUTE = List.of("EDITOR", "DEPARTMENT_SUPERVISOR", "GAOXIN_APPROVER");
+    private static final List<String> FIXED_ROUTE = ShowroomRoleModelContract.fixedApprovalRoute();
 
     private ShowroomApprovalRouteContract() {
     }
@@ -25,7 +25,7 @@ public final class ShowroomApprovalRouteContract {
             throw new IllegalStateException("SHOWROOM_DEPT_SUPERVISOR_MISSING: department supervisor is required");
         }
         if (gaoxinApproverUserId == null) {
-            throw new IllegalStateException("SHOWROOM_ROLE_BINDING_MISSING: Gaoxin approver is required");
+            throw new IllegalStateException("SHOWROOM_ROLE_BINDING_MISSING: publicity approver is required");
         }
     }
 

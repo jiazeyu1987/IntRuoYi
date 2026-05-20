@@ -10,6 +10,7 @@ import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductSnapshot;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomPersistentContentService;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.workflow.ShowroomFieldAssignmentDO;
 import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomFieldAssignmentMapper;
+import cn.iocoder.yudao.module.showroom.foundation.contract.ShowroomRoleModelContract;
 import cn.iocoder.yudao.module.showroom.foundation.meta.ShowroomFieldCatalog;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomAssignmentCreate;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomAssignmentDetail;
@@ -46,7 +47,6 @@ public class ShowroomAssignmentService {
     private static final String STATUS_AUTO_SUBMITTED = "AUTO_SUBMITTED";
     private static final String TARGET_PRODUCT = "PRODUCT";
     private static final String TARGET_COMPANY = "COMPANY";
-    private static final String EDITOR_ROLE_CODE = "EDITOR";
     private static final String ASSIGNMENT_TEMPLATE_CODE = "SHOWROOM_ASSIGNMENT";
     private static final Set<String> COMPANY_EDITABLE_FIELDS = Set.of(
             "development_history",
@@ -60,6 +60,7 @@ public class ShowroomAssignmentService {
 
     private final ShowroomFieldAssignmentMapper assignmentMapper;
     private final ShowroomPersistentWorkflowService workflowService;
+    private final ShowroomApprovalActorResolver approvalActorResolver;
     private final ShowroomPersistentContentService contentService;
     private final AdminUserMapper adminUserMapper;
     private final DeptMapper deptMapper;
@@ -70,6 +71,7 @@ public class ShowroomAssignmentService {
 
     public ShowroomAssignmentService(ShowroomFieldAssignmentMapper assignmentMapper,
                                      ShowroomPersistentWorkflowService workflowService,
+                                     ShowroomApprovalActorResolver approvalActorResolver,
                                      ShowroomPersistentContentService contentService,
                                      AdminUserMapper adminUserMapper,
                                      DeptMapper deptMapper,
@@ -79,6 +81,7 @@ public class ShowroomAssignmentService {
                                      NotifyMessageSendApi notifyMessageSendApi) {
         this.assignmentMapper = assignmentMapper;
         this.workflowService = workflowService;
+        this.approvalActorResolver = approvalActorResolver;
         this.contentService = contentService;
         this.adminUserMapper = adminUserMapper;
         this.deptMapper = deptMapper;
@@ -148,7 +151,7 @@ public class ShowroomAssignmentService {
 
     @Transactional(rollbackFor = Exception.class)
     public ShowroomAssignmentSubmitResult completeAndSubmit(Long assignmentId, String fieldValue, Long operatorUserId,
-                                                            Long gaoxinUserId) {
+                                                            Long ignoredGaoxinUserId) {
         ShowroomFieldAssignmentDO assignment = requireAssignment(assignmentId);
         if (!STATUS_OPEN.equals(assignment.getStatus())) {
             throw new IllegalStateException("SHOWROOM_ASSIGNED_FIELD_AUTO_SUBMIT_FAILED: assignment is not open");
@@ -157,7 +160,7 @@ public class ShowroomAssignmentService {
             throw new IllegalStateException("SHOWROOM_ROLE_BINDING_MISSING: assignment can only be completed by assignee");
         }
         requireText(fieldValue, "SHOWROOM_REQUIRED_FIELD_MISSING: assigned field value is required");
-        requireNonNull(gaoxinUserId, "SHOWROOM_ROLE_BINDING_MISSING: Gaoxin approver is required");
+        Long publicityApproverUserId = approvalActorResolver.resolvePublicityApproverUserId();
 
         SubmissionRoute route = resolveSubmissionRoute(operatorUserId);
         String oldFieldValue = resolveFieldValue(assignment.getTargetType(), assignment.getFieldCode(),
@@ -172,7 +175,7 @@ public class ShowroomAssignmentService {
                 operatorUserId,
                 route.submitterDeptId(),
                 route.supervisorUserId(),
-                gaoxinUserId,
+                publicityApproverUserId,
                 assignment.getId(),
                 List.of(new ShowroomChangeRequestItem(assignment.getFieldCode(), jsonValue(oldFieldValue),
                         jsonValue(fieldValue)))
@@ -213,7 +216,7 @@ public class ShowroomAssignmentService {
         }
         boolean editorRoleMatched = roleMapper.selectList(RoleDO::getId, roleIds).stream()
                 .filter(role -> CommonStatusEnum.isEnable(role.getStatus()))
-                .anyMatch(role -> EDITOR_ROLE_CODE.equals(role.getCode()));
+                .anyMatch(role -> ShowroomRoleModelContract.editorRoleCode().equals(role.getCode()));
         if (!editorRoleMatched) {
             throw new IllegalStateException("SHOWROOM_ROLE_BINDING_MISSING: assignment assignee must have editor role");
         }

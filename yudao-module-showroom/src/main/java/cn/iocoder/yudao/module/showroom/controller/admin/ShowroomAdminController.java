@@ -19,6 +19,7 @@ import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomChangeRequest;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomFieldAssignment;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomVersionAudit;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomAssignmentService;
+import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomApprovalActorResolver;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomWorkflowFacade;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -52,17 +53,20 @@ public class ShowroomAdminController {
     private final ShowroomApiRuntime runtime;
     private final ShowroomWorkflowFacade workflowFacade;
     private final ShowroomAssignmentService assignmentService;
+    private final ShowroomApprovalActorResolver approvalActorResolver;
     private final ShowroomProductCommentService commentService;
     private final SecurityFrameworkService securityFrameworkService;
 
     @Autowired
     public ShowroomAdminController(ShowroomApiRuntime runtime, ShowroomWorkflowFacade workflowFacade,
                                    ShowroomAssignmentService assignmentService,
+                                   ShowroomApprovalActorResolver approvalActorResolver,
                                    ShowroomProductCommentService commentService,
                                    SecurityFrameworkService securityFrameworkService) {
         this.runtime = runtime;
         this.workflowFacade = workflowFacade;
         this.assignmentService = assignmentService;
+        this.approvalActorResolver = approvalActorResolver;
         this.commentService = commentService;
         this.securityFrameworkService = securityFrameworkService;
     }
@@ -102,9 +106,10 @@ public class ShowroomAdminController {
     @PostMapping("/company/submit")
     public CommonResult<ShowroomChangeRequest> submitCompany(@RequestBody SubmitReqVO reqVO) {
         requirePublicityRole();
+        Long publicityApproverUserId = approvalActorResolver.resolvePublicityApproverUserId();
         return success(workflowFacade.submit("COMPANY", reqVO.targetId(), reqVO.targetRevisionId(),
                 reqVO.fieldCodes(), reqVO.moduleCode(), reqVO.submittedBy(), reqVO.submitterDeptId(),
-                reqVO.supervisorUserId(), reqVO.gaoxinUserId()));
+                reqVO.supervisorUserId(), publicityApproverUserId));
     }
 
     @GetMapping("/company/history")
@@ -140,14 +145,21 @@ public class ShowroomAdminController {
 
     @PostMapping("/product/submit")
     public CommonResult<ShowroomChangeRequest> submitProduct(@RequestBody SubmitReqVO reqVO) {
+        Long publicityApproverUserId = approvalActorResolver.resolvePublicityApproverUserId();
         return success(workflowFacade.submit("PRODUCT", reqVO.targetId(), reqVO.targetRevisionId(),
                 reqVO.fieldCodes(), reqVO.moduleCode(), reqVO.submittedBy(), reqVO.submitterDeptId(),
-                reqVO.supervisorUserId(), reqVO.gaoxinUserId()));
+                reqVO.supervisorUserId(), publicityApproverUserId));
     }
 
     @GetMapping("/product/history")
     public CommonResult<List<VersionHistoryRespVO>> getProductHistory(@RequestParam("id") Long id) {
         return success(runtime.versionHistory("PRODUCT", id));
+    }
+
+    @PostMapping("/product/generate-narration-script")
+    public CommonResult<ShowroomNarrationVersion> generateProductNarrationScript(
+            @RequestBody ProductNarrationGenerateReqVO reqVO) {
+        return success(runtime.generateProductNarrationScript(reqVO.productId()));
     }
 
     @PostMapping("/product/generate-narration-audio")
@@ -238,27 +250,31 @@ public class ShowroomAdminController {
 
     @PostMapping("/product-comment/create")
     public CommonResult<ShowroomProductComment> createProductComment(@RequestBody ProductCommentCreateReqVO reqVO) {
-        return success(commentService.createThread(reqVO.productId(), reqVO.targetRevisionId(), reqVO.changeRequestId(),
-                ShowroomCommentAnchorType.valueOf(reqVO.anchorType()), reqVO.anchorKey(), reqVO.createdBy(),
-                reqVO.content()));
+        Long operatorUserId = requireOperatorUserId();
+        return success(commentService.createThreadVisible(reqVO.productId(), reqVO.targetRevisionId(),
+                reqVO.changeRequestId(), ShowroomCommentAnchorType.valueOf(reqVO.anchorType()),
+                reqVO.anchorKey(), operatorUserId, reqVO.content()));
     }
 
     @GetMapping("/product-comment/page")
     public CommonResult<List<ShowroomProductComment>> getProductCommentPage(ProductCommentPageReqVO reqVO) {
+        Long operatorUserId = requireOperatorUserId();
         ShowroomCommentAnchorType anchorType = reqVO.anchorType() == null ? null
                 : ShowroomCommentAnchorType.valueOf(reqVO.anchorType());
-        return success(commentService.pageByProduct(reqVO.productId(), anchorType, reqVO.anchorKey(),
-                reqVO.changeRequestId(), reqVO.status()));
+        return success(commentService.pageByProductVisible(reqVO.productId(), anchorType, reqVO.anchorKey(),
+                reqVO.changeRequestId(), reqVO.status(), operatorUserId));
     }
 
     @PostMapping("/product-comment/reply")
     public CommonResult<ShowroomProductComment> replyProductComment(@RequestBody ProductCommentReplyReqVO reqVO) {
-        return success(commentService.reply(reqVO.commentId(), reqVO.createdBy(), reqVO.content()));
+        Long operatorUserId = requireOperatorUserId();
+        return success(commentService.replyVisible(reqVO.commentId(), operatorUserId, reqVO.content()));
     }
 
     @PostMapping("/product-comment/resolve")
     public CommonResult<ShowroomProductComment> resolveProductComment(@RequestBody ProductCommentResolveReqVO reqVO) {
-        return success(commentService.resolve(reqVO.commentId(), reqVO.resolvedBy()));
+        Long operatorUserId = requireOperatorUserId();
+        return success(commentService.resolveVisible(reqVO.commentId(), operatorUserId));
     }
 
     @PostMapping("/narration/generate-script")
@@ -487,7 +503,8 @@ public class ShowroomAdminController {
                                                  String appKey) {
     }
 
-    public record NarrationSubmitReqVO(Long narrationVersionId, Long supervisorUserId, Long gaoxinUserId) {
+    public record NarrationSubmitReqVO(Long narrationVersionId, Long supervisorUserId, Long gaoxinUserId,
+                                       boolean manualConfirmed) {
     }
 
     public record NarrationApprovalReqVO(Long narrationVersionId, Long reviewerUserId) {

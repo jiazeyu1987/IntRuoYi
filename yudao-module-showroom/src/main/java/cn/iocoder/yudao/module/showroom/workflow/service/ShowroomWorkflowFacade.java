@@ -14,8 +14,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 @Service
@@ -53,7 +55,7 @@ public class ShowroomWorkflowFacade {
         requireNonNull(targetRevisionId, "SHOWROOM_TARGET_NOT_FOUND: target revision id is required");
         Map<String, String> liveFields = currentFields(targetType, targetId);
         Map<String, String> targetFields = revisionFields(targetType, targetId, targetRevisionId);
-        List<ShowroomChangeRequestItem> items = requireFieldCodes(fieldCodes).stream()
+        List<ShowroomChangeRequestItem> items = resolveFieldCodes(fieldCodes, liveFields, targetFields).stream()
                 .map(fieldCode -> {
                     validateFieldCode(targetType, fieldCode);
                     return new ShowroomChangeRequestItem(fieldCode, jsonValue(liveFields.get(fieldCode)),
@@ -145,11 +147,21 @@ public class ShowroomWorkflowFacade {
         throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: unsupported approval field " + fieldCode);
     }
 
-    private static List<String> requireFieldCodes(List<String> fieldCodes) {
-        if (fieldCodes == null || fieldCodes.isEmpty()) {
+    private static List<String> resolveFieldCodes(List<String> fieldCodes, Map<String, String> liveFields,
+                                                  Map<String, String> targetFields) {
+        if (fieldCodes != null && !fieldCodes.isEmpty()) {
+            return List.copyOf(fieldCodes);
+        }
+        LinkedHashSet<String> candidateFields = new LinkedHashSet<>();
+        candidateFields.addAll(targetFields.keySet());
+        candidateFields.addAll(liveFields.keySet());
+        List<String> changedFieldCodes = candidateFields.stream()
+                .filter(fieldCode -> !Objects.equals(liveFields.get(fieldCode), targetFields.get(fieldCode)))
+                .toList();
+        if (changedFieldCodes.isEmpty()) {
             throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: field codes are required");
         }
-        return List.copyOf(fieldCodes);
+        return changedFieldCodes;
     }
 
     private static String jsonValue(String value) {

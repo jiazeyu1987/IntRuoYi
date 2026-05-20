@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.showroom.foundation.contract.ShowroomApprovalRout
 import cn.iocoder.yudao.module.showroom.foundation.contract.ShowroomBackendRootContract;
 import cn.iocoder.yudao.module.showroom.foundation.contract.ShowroomNotifyPrerequisiteChecker;
 import cn.iocoder.yudao.module.showroom.foundation.contract.ShowroomPublishContract;
+import cn.iocoder.yudao.module.showroom.foundation.contract.ShowroomRoleModelContract;
 import cn.iocoder.yudao.module.showroom.foundation.contract.ShowroomV1ScopeContract;
 import cn.iocoder.yudao.module.showroom.foundation.enums.ShowroomFieldTierEnum;
 import cn.iocoder.yudao.module.showroom.foundation.meta.ShowroomFieldCatalog;
@@ -154,7 +155,9 @@ class ShowroomFoundationContractTest {
 
     @Test
     void approvalRouteShouldBeFixedAndFailWhenRequiredActorsAreMissing() {
-        assertEquals(List.of("EDITOR", "DEPARTMENT_SUPERVISOR", "GAOXIN_APPROVER"),
+        assertEquals(List.of("EDITOR", "DEPARTMENT_SUPERVISOR", "showroom_publicity", "FRONTSTAGE_VIEWER"),
+                ShowroomRoleModelContract.fixedRoleModel());
+        assertEquals(List.of("EDITOR", "DEPARTMENT_SUPERVISOR", "showroom_publicity"),
                 ShowroomApprovalRouteContract.fixedRoute());
         assertThrows(IllegalStateException.class,
                 () -> ShowroomApprovalRouteContract.validatePrerequisites(10L, null, 30L));

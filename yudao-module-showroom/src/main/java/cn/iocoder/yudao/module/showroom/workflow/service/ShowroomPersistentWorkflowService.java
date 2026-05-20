@@ -159,7 +159,7 @@ public class ShowroomPersistentWorkflowService {
         ShowroomChangeRequestDO request = requireChangeRequestDO(changeRequestId);
         requireStatus(request.getStatus(), STATUS_PENDING_GAOXIN_APPROVAL);
         requireReviewer(request.getGaoxinUserId(), reviewerUserId,
-                "SHOWROOM_ROLE_BINDING_MISSING: reviewer is not Gaoxin approver");
+                "SHOWROOM_ROLE_BINDING_MISSING: reviewer is not publicity approver");
         LocalDateTime now = LocalDateTime.now();
         request.setStatus(STATUS_APPROVED);
         request.setGaoxinActionAt(now);
@@ -173,7 +173,7 @@ public class ShowroomPersistentWorkflowService {
         ShowroomChangeRequestDO request = requireChangeRequestDO(changeRequestId);
         requireStatus(request.getStatus(), STATUS_PENDING_GAOXIN_APPROVAL);
         requireReviewer(request.getGaoxinUserId(), reviewerUserId,
-                "SHOWROOM_ROLE_BINDING_MISSING: reviewer is not Gaoxin approver");
+                "SHOWROOM_ROLE_BINDING_MISSING: reviewer is not publicity approver");
         updateRejectedRequest(request, reviewerUserId, reason, false);
         return getChangeRequest(changeRequestId);
     }

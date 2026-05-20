@@ -36,22 +36,23 @@
 ## Milestones
 
 - [x] M1: 处理上一条未闭环任务记录，并建立本次任务文档与执行日志。
-- [ ] M2: 先补 RED 测试，证明讲解提交接口当前会自动推进到发布态。
-- [ ] M3: 拆分讲解提交、审批、发布链路，实现人工动作逐步生效。
-- [ ] M4: 回归验证后端接口、前端工作台与状态展示，并更新任务证据。
+- [x] M2: 先补 RED 测试，证明讲解提交接口当前会自动推进到发布态。
+- [x] M3: 拆分讲解提交、审批、发布链路，实现人工动作逐步生效。
+- [x] M4: 回归验证后端接口、前端工作台与状态展示，并更新任务证据。
 
 ## Expected Verification
 
 - `mvn -pl yudao-module-showroom "-Dtest=ShowroomHttpApiIntegrationTest,ShowroomPersistentNarrationServiceTest,ShowroomNarrationLifecycleTest" "-Dsurefire.failIfNoSpecifiedTests=false" test`
-- `pnpm -C D:\ProjectPackage\Int\IntRuoyi\yudao-ui-admin-vue3 exec vitest --run`
+- `node --test D:\ProjectPackage\Int\IntRuoyi\yudao-ui-admin-vue3\scripts\showroom-admin-frontend.test.mjs D:\ProjectPackage\Int\IntRuoyi\yudao-ui-admin-vue3\scripts\showroom-admin-workflow-workbenches.test.mjs`
 - 如前端存在本地可用验证入口，则从 `http://localhost:8081/showroom/narration-workbench` 走真实讲解工作台路径检查提交/审批/发布文案与状态
 - `python C:\Users\BJB110\.codex\skills\bug-regression-fix-loop\scripts\validate_bug_regression.py --evidence D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\doc\tasks\20260519-showroom-narration-manual-approval-flow\bug-regression-evidence.md`
 
 ## Current Status
 
-Blocked. 已确认根因为 `ShowroomApiRuntime.submitNarration(...)` 在一次请求中自动串行推进了提交、两级审批和发布，但 2026-05-20 当前用户请求切换为更高优先级的 showroom live 运行故障：产品管理页再次出现 `Unknown column 'cover_image' in 'field list'`。按仓库流程先暂停本任务，待 live schema 回归问题修复后再继续本任务的 RED/GREEN 闭环。
+Completed on 2026-05-20. 已完成讲解链路拆分实现，并补上“人工确认后才能提交审批”的前端/后端约束；在当前 showroom 后端代码快照下，Maven 级目标回归与前端工作台回归均已通过。
 
-## Blockers
+## Final Verification Result
 
-- 阻塞：当前运行中的 showroom 产品页出现 live SQL 缺列故障，直接影响真实页面与联调可用性，优先级高于当前讲解审批链路修复。
-- 影响：本任务尚未进入 RED 测试与最小实现阶段，不应假定审批链路修复已开始生效；恢复后需要从 RED 测试开始继续。
+- PASS: `mvn -pl yudao-module-showroom "-Dtest=ShowroomFoundationContractTest,ShowroomAssignmentWorkflowTest,ShowroomHttpApiIntegrationTest" "-Dsurefire.failIfNoSpecifiedTests=false" test`
+- PASS: `node --test D:\ProjectPackage\Int\IntRuoyi\yudao-ui-admin-vue3\scripts\showroom-admin-frontend.test.mjs D:\ProjectPackage\Int\IntRuoyi\yudao-ui-admin-vue3\scripts\showroom-admin-workflow-workbenches.test.mjs`
+- PASS: `python C:\Users\BJB110\.codex\skills\bug-regression-fix-loop\scripts\validate_bug_regression.py --evidence D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\doc\tasks\20260519-showroom-narration-manual-approval-flow\bug-regression-evidence.md`

@@ -35,9 +35,11 @@ import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationOperations;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationTargetType;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationVersion;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomPersistentNarrationService;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomProductNarrationCodexService;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomVersionAudit;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -105,6 +107,7 @@ public class ShowroomApiRuntime {
     private final ShowroomProductCommentService commentService;
     private final ShowroomNarrationOperations narrationService;
     private final ShowroomCompanyNarrationTranslationService narrationTranslationService;
+    private final ShowroomProductNarrationCodexService productNarrationCodexService;
     private final ShowroomPreviewAssetVersionMapper previewAssetVersionMapper;
     private final FileMapper fileMapper;
     private final AiTtsAliyunNlsCredentialService aliyunNlsCredentialService;
@@ -117,6 +120,7 @@ public class ShowroomApiRuntime {
                               ShowroomProductCommentService commentService,
                               ShowroomPersistentNarrationService narrationService,
                               ShowroomCompanyNarrationTranslationService narrationTranslationService,
+                              ShowroomProductNarrationCodexService productNarrationCodexService,
                               ShowroomPreviewAssetVersionMapper previewAssetVersionMapper,
                               FileMapper fileMapper,
                               AiTtsAliyunNlsCredentialService aliyunNlsCredentialService,
@@ -127,6 +131,7 @@ public class ShowroomApiRuntime {
         this.commentService = commentService;
         this.narrationService = narrationService;
         this.narrationTranslationService = narrationTranslationService;
+        this.productNarrationCodexService = productNarrationCodexService;
         this.previewAssetVersionMapper = previewAssetVersionMapper;
         this.fileMapper = fileMapper;
         this.aliyunNlsCredentialService = aliyunNlsCredentialService;
@@ -162,6 +167,7 @@ public class ShowroomApiRuntime {
                 snapshot.displayName(), snapshot.live());
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public ShowroomAdminController.CompanyNarrationGenerateRespVO generateCompanyNarrationAudio(
             ShowroomAdminController.CompanyNarrationGenerateReqVO req) {
         ShowroomCompanySnapshot company = contentService.getCompany(requireId(req.companyId(),
@@ -191,6 +197,7 @@ public class ShowroomApiRuntime {
                 toCompanyNarrationVersionResp(generatedEn), nullToEmpty(generatedZh.voice()));
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public ShowroomAdminController.CompanyNarrationPublishRespVO publishCompanyNarration(
             ShowroomAdminController.CompanyNarrationPublishReqVO req) {
         ShowroomNarrationVersion zhNarration = narrationService.version(requireId(req.zhNarrationVersionId(),
@@ -211,14 +218,30 @@ public class ShowroomApiRuntime {
     }
 
     public ShowroomAdminController.ProductNarrationGenerateRespVO generateProductNarrationAudio(Long productId) {
-        ShowroomNarrationVersion latestZh = requireLatestNarrationForAudio(productId, ShowroomNarrationLanguage.ZH);
-        ShowroomNarrationVersion latestEn = requireLatestNarrationForAudio(productId, ShowroomNarrationLanguage.EN);
+        Long resolvedProductId = requireId(productId, "SHOWROOM_TARGET_NOT_FOUND: product id is required");
+        ShowroomNarrationVersion latestZh = requireLatestNarrationForAudio(resolvedProductId, ShowroomNarrationLanguage.ZH);
+        Long sourceRevisionId = requireId(latestZh.sourceRevisionId(),
+                "SHOWROOM_TARGET_NOT_FOUND: latest ZH narration source revision is required");
+        String translatedScript = productNarrationCodexService.translateZhToEn(latestZh.scriptText());
+        ShowroomNarrationVersion latestEn = narrationService.draftScript(new ShowroomNarrationDraftCommand(
+                ShowroomNarrationTargetType.PRODUCT, resolvedProductId, sourceRevisionId,
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.EN, translatedScript, true));
 
         ShowroomNarrationVersion generatedZh = narrationService.generateAudio(latestZh.id());
         ShowroomNarrationVersion generatedEn = narrationService.generateAudio(latestEn.id());
 
-        return new ShowroomAdminController.ProductNarrationGenerateRespVO(productId, generatedZh.id(),
+        return new ShowroomAdminController.ProductNarrationGenerateRespVO(resolvedProductId, generatedZh.id(),
                 generatedEn.id(), nullToEmpty(generatedZh.voice()));
+    }
+
+    public ShowroomNarrationVersion generateProductNarrationScript(Long productId) {
+        Long resolvedProductId = requireId(productId, "SHOWROOM_TARGET_NOT_FOUND: product id is required");
+        ShowroomProductSnapshot snapshot = contentService.getProduct(resolvedProductId);
+        ShowroomProductRevision revision = contentService.getCurrentOrLatestProductRevision(resolvedProductId);
+        String generatedScript = productNarrationCodexService.generateScript(snapshot, revision);
+        return narrationService.draftScript(new ShowroomNarrationDraftCommand(
+                ShowroomNarrationTargetType.PRODUCT, resolvedProductId, revision.revisionId(),
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.ZH, generatedScript, true));
     }
 
     public List<ShowroomAdminController.ProductPageRespVO> listProducts() {
@@ -329,6 +352,10 @@ public class ShowroomApiRuntime {
     }
 
     public ShowroomNarrationVersion submitNarration(ShowroomAdminController.NarrationSubmitReqVO req) {
+        if (!req.manualConfirmed()) {
+            throw new IllegalStateException(
+                    "SHOWROOM_MANUAL_CONFIRMATION_REQUIRED: narration assets must be manually confirmed before submit");
+        }
         return narrationService.submit(req.narrationVersionId());
     }
 
