@@ -24,6 +24,9 @@ public class FileNasDirectoryTreeRespVO {
     @Schema(description = "根目录下的子目录节点")
     private List<Node> children = new ArrayList<>();
 
+    @Schema(description = "被跳过的目录列表")
+    private List<SkippedNode> skipped = new ArrayList<>();
+
     @Schema(description = "管理后台 - NAS 目录节点")
     @Data
     @Accessors(chain = true)
@@ -37,5 +40,17 @@ public class FileNasDirectoryTreeRespVO {
 
         @Schema(description = "子目录节点")
         private List<Node> children = new ArrayList<>();
+    }
+
+    @Schema(description = "管理后台 - NAS 被跳过目录")
+    @Data
+    @Accessors(chain = true)
+    public static class SkippedNode {
+
+        @Schema(description = "被跳过目录路径", requiredMode = Schema.RequiredMode.REQUIRED, example = "#recycle")
+        private String path;
+
+        @Schema(description = "跳过原因", requiredMode = Schema.RequiredMode.REQUIRED, example = "access_denied")
+        private String reason;
     }
 }
