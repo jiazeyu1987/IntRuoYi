@@ -38,12 +38,13 @@
 
 ## Current Status
 
-- Status: In Progress
+- Status: Completed
 - Completed work:
   - 已确认真实 `/showroom/product/page` 返回里，`product_001` 的 `revisionCover/displayRevisionCover` 仍为 `null`。
   - 已定位根因：单个 `generateProductCoverImage(...)` 仅返回 URL，不像批量生成那样保存并发布新 revision。
+  - 已完成 runtime 持久化修复并通过真实接口复验。
 - Remaining blockers:
-  - RED/修复/GREEN 尚未完成。
+  - None.
 
 ## Milestone Status
 
@@ -86,13 +87,27 @@
 
 ### Milestone 4
 
-- Status: In Progress
+- Status: Completed
 - Completed work:
   - 已通过主源码编译。
   - 已通过 focused runtime test。
   - 已确认真实 `/showroom/product/page` 现在能返回 `cover_image`。
+  - 已通过 backend evidence 校验与 closeout preview。
 - Verification evidence:
   - `mvn --% -pl yudao-module-showroom -DskipTests -Dmaven.compiler.useIncrementalCompilation=false compile`
   - `mvn --% -pl yudao-module-showroom -Dtest=ShowroomApiRuntimeProductCoverPersistenceTest -Dsurefire.failIfNoSpecifiedTests=false surefire:test`
+  - `python C:\Users\BJB110\.codex\skills\backend-api-delivery\scripts\validate_backend_api.py --evidence D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\doc\tasks\20260521-showroom-single-cover-persist\backend-api-evidence.md`
+  - `python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --workspace D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro --task-id 20260521-showroom-single-cover-persist --mode preview`
 - Remaining blockers:
-  - 待完成 backend evidence 校验、closeout preview 与提交。
+  - 待完成任务范围提交。
+
+### Milestone 5
+
+- Status: Completed
+- Completed work:
+  - 已将变更范围收敛到 runtime、controller、小型回归测试与当前任务目录。
+  - 已创建本任务独立 commit `ddfb60ca8c`。
+- Verification evidence:
+  - `git commit -m "任务: 修复单个封面生成持久化"`
+- Remaining blockers:
+  - None.
