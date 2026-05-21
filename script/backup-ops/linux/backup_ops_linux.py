@@ -14,7 +14,7 @@ from datetime import datetime
 from pathlib import Path
 
 
-SUPPORTED_MODES = {"backup-now", "backup-scheduled", "restore-data"}
+SUPPORTED_MODES = {"backup-now", "backup-scheduled", "restore-data", "rollback-app"}
 
 
 class BackupOpsError(RuntimeError):
@@ -252,6 +252,24 @@ def pick_latest_backup(backup_root: Path) -> str:
     return candidates[0]
 
 
+def get_rollback_candidates(config: dict) -> list:
+    runtime = get_runtime_paths(config)
+    current_image_tag = get_env_value(read_env_lines(runtime["env"]), "IMAGE_TAG")
+    backup_root = Path(get_required(config, ["servers", "test", "backupPointsRoot"], "servers.test.backupPointsRoot"))
+    candidates = []
+    seen = set()
+    for child in sorted(backup_root.iterdir(), reverse=True):
+        image_tag_path = child / "deploy" / "image-tag.txt"
+        if not image_tag_path.exists():
+            continue
+        tag = image_tag_path.read_text(encoding="utf-8").strip()
+        if not tag or tag == current_image_tag or tag in seen:
+            continue
+        seen.add(tag)
+        candidates.append(tag)
+    return candidates
+
+
 def wait_http_ok(url: str, timeout: int = 180) -> None:
     deadline = time.time() + timeout
     last_error = "unknown"
@@ -409,6 +427,35 @@ def restore_data(config: dict, runner: Runner, selected_backup_id: str) -> dict:
     return {"restorePoint": backup_id}
 
 
+def rollback_app(config: dict, runner: Runner, selected_image_tag: str) -> dict:
+    runtime = get_runtime_paths(config)
+    env_path = runtime["env"]
+    env_lines = read_env_lines(env_path)
+    backend_port = int(get_env_value(env_lines, "BACKEND_HOST_PORT") or "48081")
+    frontend_port = int(get_env_value(env_lines, "FRONTEND_HOST_PORT") or "8081")
+    candidates = get_rollback_candidates(config)
+    image_tag = selected_image_tag or (candidates[0] if candidates else "")
+    if not image_tag:
+        raise BackupOpsError("INTBK-5001", "blocked", "No rollback IMAGE_TAG candidate exists.")
+
+    tmp_root = Path(get_required(config, ["servers", "production", "tmpRoot"], "servers.production.tmpRoot"))
+    backup_dir = tmp_root / "rollback-app" / now_sequence()
+    ensure_dir(backup_dir)
+    shutil.copy2(str(env_path), str(backup_dir / "runtime.env"))
+
+    updated_lines = set_env_value(env_lines, "IMAGE_TAG", image_tag)
+    env_path.write_text("\n".join(updated_lines) + "\n", encoding="utf-8")
+
+    runner.run(
+        "cd {0} && docker compose up -d backend frontend".format(shlex.quote(str(runtime["app_dir"]))),
+        "INTBK-5002",
+        "Failed to restart backend/frontend for rollback-app.",
+    )
+    wait_http_ok(f"http://127.0.0.1:{backend_port}/actuator/health")
+    wait_http_ok(f"http://127.0.0.1:{frontend_port}/")
+    return {"imageTag": image_tag}
+
+
 def validate_linux_local_config(config: dict) -> None:
     mode = get_required(config, ["execution", "mode"], "execution.mode")
     if mode != "linux-local":
@@ -421,6 +468,7 @@ def main() -> int:
     parser.add_argument("--config", required=True)
     parser.add_argument("--secrets", required=False, default="")
     parser.add_argument("--selected-backup-id", default="")
+    parser.add_argument("--selected-image-tag", default="")
     parser.add_argument("--non-interactive", action="store_true")
     args = parser.parse_args()
 
@@ -435,6 +483,9 @@ def main() -> int:
         if args.mode in {"backup-now", "backup-scheduled"}:
             context = backup_now(config, runner)
             return runner.finalize("success", "INTBK-0000", "Linux local backup completed successfully.", context)
+        if args.mode == "rollback-app":
+            context = rollback_app(config, runner, args.selected_image_tag)
+            return runner.finalize("success", "INTBK-0000", "Linux local rollback completed successfully.", context)
         context = restore_data(config, runner, args.selected_backup_id)
         return runner.finalize("success", "INTBK-0000", "Linux local restore completed successfully.", context)
     except BackupOpsError as exc:

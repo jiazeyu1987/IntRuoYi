@@ -28,6 +28,15 @@ def test_publish_script_reads_runtime_credentials_instead_of_hardcoding() -> Non
     )
     assert "DROP DATABASE IF EXISTS `ruoyi-vue-pro`;" in text
     assert "CREATE DATABASE `ruoyi-vue-pro` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;" in text
+    assert "http://${ServerHost}:9000" in text, (
+        "publish script should use ${ServerHost} interpolation when composing post-import URLs"
+    )
+    assert "http://${ServerHost}:9000/yudao" in text, (
+        "publish script should preserve the server host in the post-import file-domain rewrite"
+    )
+    assert "http://$ServerHost:9000" not in text, (
+        "publish script must not use the ambiguous $ServerHost: form because PowerShell drops the host"
+    )
     assert "docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword -D ruoyi-vue-pro" in text, (
         "post-import SQL should target the intended database explicitly instead of relying on a generated USE statement"
     )
@@ -111,6 +120,23 @@ def test_publish_prod_bat_wrapper_targets_production_and_requires_confirmation()
     assert "Target production server: 172.30.30.57" in text
 
 
+def test_direct_prod_bat_wrapper_targets_production_and_requires_confirmation() -> None:
+    bat_path = Path(__file__).resolve().parents[1] / "deploy" / "publish-int-ruoyi-direct-to-prod.bat"
+    text = bat_path.read_text(encoding="utf-8")
+
+    assert 'set "PS1=%SCRIPT_DIR%publish-int-ruoyi-to-test.ps1"' in text
+    assert 'set "SERVER_HOST=172.30.30.57"' in text
+    assert 'set "REMOTE_APP_DIR=/opt/intruoyi/runtime"' in text
+    assert 'if /i "%~1"=="cancel"' in text
+    assert 'set /p PROD_CONFIRM=Type PROD to continue:' in text
+    assert 'if /i not "%PROD_CONFIRM%"=="PROD"' in text
+    assert 'powershell -NoProfile -ExecutionPolicy Bypass -File "%PS1%"' in text
+    assert '-ServerHost "%SERVER_HOST%"' in text
+    assert '-RemoteAppDir "%REMOTE_APP_DIR%"' in text
+    assert "Current local workspace" in text
+    assert "production server: 172.30.30.57" in text
+
+
 def test_promote_test_to_prod_script_reads_test_release_and_targets_prod() -> None:
     script_path = Path(__file__).resolve().parents[1] / "deploy" / "promote-int-ruoyi-test-to-prod.ps1"
     text = script_path.read_text(encoding="utf-8")
@@ -134,8 +160,10 @@ def test_unified_ops_bat_routes_to_test_and_prod_wrappers() -> None:
 
     assert 'set "TEST_BAT=%ROOT%script\\deploy\\publish-int-ruoyi-to-test.bat"' in text
     assert 'set "PROD_BAT=%ROOT%script\\deploy\\publish-int-ruoyi-to-prod.bat"' in text
+    assert 'set "DIRECT_PROD_BAT=%ROOT%script\\deploy\\publish-int-ruoyi-direct-to-prod.bat"' in text
     assert 'if /i "%~1"=="test"' in text
     assert 'if /i "%~1"=="prod"' in text
+    assert 'if /i "%~1"=="prod-direct"' in text
     assert 'if /i "%~1"=="help"' in text
     assert 'if /i "%~1"=="/?"' in text
     assert 'if /i "%~1"=="cancel"' in text
@@ -149,7 +177,8 @@ def test_unified_ops_bat_routes_to_test_and_prod_wrappers() -> None:
     assert "Choose status target:" in text
     assert "1. Test publish" in text
     assert "2. Promote test release to production" in text
-    assert "3. Cancel" in text
+    assert "3. Direct publish current local workspace to production" in text
+    assert "4. Cancel" in text
 
 
 def test_restart_remote_script_waits_for_live_runtime() -> None:
@@ -224,6 +253,7 @@ def test_unified_ops_bat_exposes_command_quick_reference() -> None:
     assert "Direct commands:" in text
     assert "%~nx0 test" in text
     assert "%~nx0 prod" in text
+    assert "%~nx0 prod-direct" in text
     assert "%~nx0 test-restart" in text
     assert "%~nx0 prod-restart" in text
     assert "%~nx0 test-status" in text
