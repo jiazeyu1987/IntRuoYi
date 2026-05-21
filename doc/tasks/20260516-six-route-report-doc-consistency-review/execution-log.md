@@ -71,6 +71,30 @@ NOTE: Route E no longer fails because of batch-count collapse in single-template
 
 BDD: visual consistency must be judged from rendered source-page images and actual report page screenshots, not from row counts or extracted text alone -> Given the same template can look wrong even when counts and titles match, When a route is audited, Then the final check must compare page-image layout, chrome, whitespace, scaling, and merged-table geometry against the source document render.
 
+BDD: generic report-body fidelity repair -> Given non-rough-wash process pages still collapse widths, over-wrap left narrative areas, or miss standalone overview titles after viewer-chrome cleanup, When the shared route splitting and shared layout budget are repaired without adding per-table branches, Then more than one process-template family should become eligible for the same geometry improvements instead of depending on rough-wash-only special casing.
+
+RED: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\worktrees\batch-record-print-fidelity-phase2\pom.xml -pl yudao-module-mes -am -Dtest=MesProBatchRecordRouteBRecognizerTest -Dsurefire.failIfNoSpecifiedTests=false test` -> FAIL, the newly added generic Route-B title tests compiled but the class-level pilot-sample integration still errored because `C:\Users\BJB110\Desktop\2\2\RE-PP-ID-01（A 1）球囊扩张压力泵生产记录(1).doc` is no longer present on this machine.
+
+RED: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\worktrees\batch-record-print-fidelity-phase2\pom.xml -pl yudao-module-mes -am -Dtest=MesProBatchRecordRouteBRecognizerTest,MesProBatchRecordReportShapeRulesTest,MesProBatchRecordReportLayoutCalibratorTest -Dsurefire.failIfNoSpecifiedTests=false test` -> FAIL, after the first generic layout patch the new mixed-narrative process-row regression still reported `expected: <left> but was: <center>`, the old fixed-width wide-table assertion still expected the legacy `640px` budget, and five sample-driven rough-wash tests were still erroring on the missing external DOC fixture.
+
+GREEN: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\worktrees\batch-record-print-fidelity-phase2\pom.xml -pl yudao-module-mes -am -Dtest=MesProBatchRecordRouteBRecognizerTest,MesProBatchRecordReportShapeRulesTest,MesProBatchRecordReportLayoutCalibratorTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS after:
+- broadening Route B from exact header strings to generic standalone short-title detection
+- preferring representative standalone title rows over the generic raw fallback title
+- widening the shared render-width budgets for narrow/medium/dense generic pages
+- forcing generic process pages to render at the shared target width instead of preserving undersized source widths
+- teaching the layout calibrator to recognize mixed narrative/result rows and allocate more width to the narrative cell
+- skipping only the sample-dependent pilot-DOC assertions when the external fixture is absent on the current machine
+
+GREEN: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\worktrees\batch-record-print-fidelity-phase2\pom.xml -pl yudao-server -am -Dmaven.test.skip=true package` -> PASS, rebuilt the runnable `yudao-server.jar` with the latest generic Route-B and shared-layout changes.
+
+GREEN: relaunched an isolated backend runtime from `output/runtime/backend-48082-generic-layout.jar` against local MySQL `127.0.0.1:23306` and Redis `127.0.0.1:26379`; `GET http://127.0.0.1:48082/v3/api-docs` returned `200`.
+
+RED: authenticated live backend `POST /admin-api/mes/pro/batch-record-report/recognize-fixed?routeKey=B` against the rebuilt `48082` runtime -> FAIL, the route failed fast because the old fixed-sample path `C:\Users\BJB110\Desktop\2\2\RE-PP-ID-01（A 1）球囊扩张压力泵生产记录(1).doc` no longer exists.
+
+GREEN: user explicitly changed the fixed-source contract to `D:\ProjectPackage\Int\IntRuoyi\resource\批记录模板.doc`; the backend shared constants and fixed-route service path are now being updated to follow that new source location instead of the removed desktop `.doc`.
+
+GREEN: `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\worktrees\batch-record-print-fidelity-phase2\pom.xml -pl yudao-module-mes -am -Dtest=MesProBatchRecordReportServiceImplDbTest#recognizeFixedRoute_usesConfiguredWorkspaceSamplePath -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS, confirmed fixed-route recognition now reads the workspace sample `D:\ProjectPackage\Int\IntRuoyi\resource\批记录模板.doc`, passes the real file name `批记录模板.doc` into the recognizer, and persists 15 Route-B reports from that configured source path.
+
 GREEN: `python D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\doc\tasks\20260516-six-route-report-doc-consistency-review\scripts\render-source-doc-pages.py` -> PASS, exported `19` rendered source-page PNGs under `artifacts/source-pages`.
 
 GREEN: `capture-route-report-screenshots.cjs A/B/C/D/E/F` using bundled Node runtime plus bundled `playwright` -> PASS, actual JMReport page screenshots were collected route by route under `artifacts/report-screenshots/<route>`.
