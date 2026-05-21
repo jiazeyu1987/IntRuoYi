@@ -3,7 +3,7 @@
 -- Hall count: 8
 -- Product count: 166
 -- Non-empty company count: 15
--- Empty description products: manual_product_9a40e30a6c464c9f9a84ea6d24847272:一次性使用射频房间隔穿刺针, product_049:经导管主动脉瓣膜输送系统
+-- Empty description products: product_166:一次性使用射频房间隔穿刺针, product_049:经导管主动脉瓣膜输送系统
 
 DROP PROCEDURE IF EXISTS init_showroom_excel_seed;
 DELIMITER //
@@ -92,7 +92,7 @@ VALUES
   (23, 'product_023', NULL, 1, b'0', 'DRAFT_ONLY', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0),
   (24, 'product_024', NULL, 1, b'0', 'DRAFT_ONLY', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0),
   (25, 'product_025', NULL, 1, b'0', 'DRAFT_ONLY', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0),
-  (26, 'manual_product_9a40e30a6c464c9f9a84ea6d24847272', NULL, 1, b'1', 'DRAFT_ONLY', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0),
+  (26, 'product_166', NULL, 1, b'1', 'DRAFT_ONLY', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0),
   (27, 'product_026', NULL, 1, b'0', 'DRAFT_ONLY', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0),
   (28, 'product_027', NULL, 1, b'0', 'DRAFT_ONLY', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0),
   (29, 'product_028', NULL, 1, b'0', 'DRAFT_ONLY', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0),
