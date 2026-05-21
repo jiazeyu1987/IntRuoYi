@@ -115,10 +115,31 @@
 
 ### Milestone 5
 
-- Status: In Progress
+- Status: Completed
 - Completed work:
   - 已将变更范围收敛到封面服务、独立回归测试和当前任务目录。
+  - 已创建本任务独立 commit `c6a1af416d`。
 - Verification evidence:
   - `git status --short -- yudao-module-showroom/src/main/java/cn/iocoder/yudao/module/showroom/cover/ShowroomProductCoverImageService.java yudao-module-showroom/src/test/java/cn/iocoder/yudao/module/showroom/cover/ShowroomProductCoverImageServiceTest.java doc/tasks/20260521-showroom-product-cover-default-codex-command`
+  - `git commit -m "任务: 修复封面生成默认Codex命令"`
 - Remaining blockers:
-  - 尚未创建本任务 commit。
+  - None.
+
+## Final Verification Result
+
+- PASS: `mvn --% -pl yudao-module-showroom -DskipTests -Dmaven.compiler.useIncrementalCompilation=false compile`
+- PASS: `mvn --% -pl yudao-module-showroom -Dtest=ShowroomProductCoverImageServiceTest -Dsurefire.failIfNoSpecifiedTests=false surefire:test`
+- PASS: `codex --version` -> `codex-cli 0.128.0`
+- PASS: `python C:\Users\BJB110\.codex\skills\bug-regression-fix-loop\scripts\validate_bug_regression.py --evidence D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\doc\tasks\20260521-showroom-product-cover-default-codex-command\bug-regression-evidence.md`
+- PASS: `python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --workspace D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro --task-id 20260521-showroom-product-cover-default-codex-command --mode preview`
+- PASS: `git commit -m "任务: 修复封面生成默认Codex命令"` -> `c6a1af416d`
+
+## Current Status
+
+- Status: Completed
+- Completed work:
+  - 已移除“必须显式配置 `yudao.ai.codex-cli.command`”这一错误前提，默认改为本机 `codex.cmd` / `codex`。
+  - 已将封面生成提示词改写为更贴近 `generate-ai-scene-image` 的 prompt shape。
+  - 已完成独立回归测试、bug evidence 校验、closeout preview 与任务范围提交。
+- Remaining blockers:
+  - None within this follow-up scope.
