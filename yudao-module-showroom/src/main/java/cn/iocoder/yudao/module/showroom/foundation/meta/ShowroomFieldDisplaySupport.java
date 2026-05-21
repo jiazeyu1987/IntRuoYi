@@ -19,9 +19,9 @@ public final class ShowroomFieldDisplaySupport {
             Map.entry("park_introduction", "园区介绍"),
             Map.entry("incubation_platform", "孵化平台"),
             Map.entry("subsidiary_overview", "子公司概览"),
-            Map.entry("stock_info", "股权信息"),
+            Map.entry("stock_info", "上市信息"),
             Map.entry("core_manufacturing_capability", "核心制造能力"),
-            Map.entry("honors_awards", "荣誉奖项")
+            Map.entry("honors_awards", "荣誉资质")
     );
 
     private static final Map<String, String> PRODUCT_FIELD_LABELS = Map.ofEntries(
