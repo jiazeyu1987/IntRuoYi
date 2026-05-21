@@ -63,6 +63,7 @@ Completed on 2026-05-21.
 - Impact:
   - 不能在没有复现证据的情况下盲目修改后端代码。
   - 当前可确认的是：本机 `ruoyi-vue-pro` 工作区的后端编译链路已处于绿色状态。
+  - 由于仓库内已存在大量与本任务无关的既有 staged 改动，当前未执行自动提交；本任务文档保留在工作区，等待用户后续统一处理 Git 索引。
 
 ## Final Verification Result
 
@@ -72,4 +73,5 @@ Completed on 2026-05-21.
 - PASS: `mvn -DskipTests package`
 - PASS: `python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --workspace D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro --task-id 20260521-backend-compile-blocker-fix --mode preview`
 - PASS: `python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --workspace D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro --task-id 20260521-backend-compile-blocker-fix --mode apply`
+- BLOCKED: 仅提交本任务文档时，仓库已存在大量无关 staged 改动；为避免夹带提交，未继续修改用户现有索引。
 - 结论：截至 `2026-05-21 08:20:00 +08:00`，当前本地 `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro` 后端工作区未复现编译阻塞。
