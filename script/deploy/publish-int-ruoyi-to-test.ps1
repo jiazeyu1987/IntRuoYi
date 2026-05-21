@@ -4,6 +4,7 @@ param(
     [string]$RemoteAppDir = '/opt/intruoyi/runtime',
     [int]$FrontendPort = 8081,
     [int]$BackendPort = 48081,
+    [int]$WebsiteHostPort = 8083,
     [string]$LocalMySqlContainer = 'int-ruoyi-mysql',
     [string]$LocalMinioContainer = 'docker-minio-1',
     [string]$RemoteMinioContainer = 'ragflow_compose-minio-1',
@@ -346,15 +347,19 @@ $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $backendRepo = (Resolve-Path (Join-Path $scriptDir '..\..')).Path
 $workspaceRoot = (Resolve-Path (Join-Path $backendRepo '..')).Path
 $frontendDir = Join-Path $workspaceRoot 'yudao-ui-admin-vue3'
+$websiteRepo = (Resolve-Path (Join-Path $workspaceRoot '..\Website')).Path
 $backendDockerfile = Join-Path $backendRepo 'script\deploy\int-ruoyi-test\Dockerfile.backend'
 $frontendDockerfile = Join-Path $backendRepo 'script\deploy\int-ruoyi-test\Dockerfile.frontend'
 $composeTemplate = Join-Path $backendRepo 'script\deploy\int-ruoyi-test\docker-compose.yml'
+$websiteNginxTemplate = Join-Path $backendRepo 'script\deploy\int-ruoyi-test\website.nginx.conf'
 $localTempRoot = Join-Path $backendRepo 'tmp\publish-int-ruoyi-to-test'
 $releaseDir = Join-Path $localTempRoot $Tag
 $imageTar = Join-Path $releaseDir "intruoyi-images_$Tag.tar"
 $dbDump = Join-Path $releaseDir 'ruoyi-vue-pro-current.sql'
 $resetDbSqlLocal = Join-Path $releaseDir 'reset-db.sql'
 $postImportSqlLocal = Join-Path $releaseDir 'post-import.sql'
+$websiteRuntimeLocal = Join-Path $releaseDir 'website'
+$websiteNginxLocal = Join-Path $websiteRuntimeLocal 'nginx.conf'
 $remoteReleaseDir = "/opt/intruoyi/releases/$Tag"
 $remoteImageTar = "$remoteReleaseDir/intruoyi-images_$Tag.tar"
 $remoteDbDump = "$remoteReleaseDir/ruoyi-vue-pro-current.sql"
@@ -362,11 +367,13 @@ $remoteResetDbSql = "$remoteReleaseDir/reset-db.sql"
 $remotePostImportSql = "$remoteReleaseDir/post-import.sql"
 $remoteCompose = "$RemoteAppDir/docker-compose.yml"
 $remoteEnv = "$RemoteAppDir/.env"
+$remoteWebsiteDir = "$RemoteAppDir/website"
 
 Require-Command 'docker'
 Require-Command 'ssh'
 Require-Command 'scp'
 Require-Command 'mvn'
+Require-Command 'npm'
 Require-Command 'pnpm'
 
 $mySqlRootPassword = Get-LocalContainerEnvValue -ContainerName $LocalMySqlContainer -Key 'MYSQL_ROOT_PASSWORD'
@@ -444,6 +451,20 @@ try {
     $env:VITE_OUT_DIR = $oldOutDir
 }
 
+Info 'Building Website static assets'
+Invoke-CheckedCommand -FilePath 'npm' -ArgumentList @('run', 'build') -WorkingDirectory $websiteRepo
+$websiteDistSource = Join-Path $websiteRepo 'dist'
+if (-not (Test-Path -LiteralPath $websiteDistSource)) {
+    Fail "Website build output missing: $websiteDistSource"
+}
+
+New-Item -ItemType Directory -Force -Path $websiteRuntimeLocal | Out-Null
+Copy-Item -LiteralPath $websiteDistSource -Destination $websiteRuntimeLocal -Recurse -Force
+
+$websiteNginxTemplateText = [System.IO.File]::ReadAllText($websiteNginxTemplate, [System.Text.UTF8Encoding]::new($false))
+$websiteNginxText = $websiteNginxTemplateText.Replace('__BACKEND_ORIGIN__', "${ServerHost}:$BackendPort")
+[System.IO.File]::WriteAllText($websiteNginxLocal, $websiteNginxText, [System.Text.UTF8Encoding]::new($false))
+
 Info 'Building backend image'
 Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @(
     'build',
@@ -494,14 +515,14 @@ if (-not $SkipDatabaseSync) {
 DROP DATABASE IF EXISTS `ruoyi-vue-pro`;
 CREATE DATABASE `ruoyi-vue-pro` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
 '@
-    $postImportSql = @"
+$postImportSql = @"
 UPDATE infra_file
-SET url = REPLACE(url, 'http://127.0.0.1:9000', 'http://$ServerHost:9000')
+SET url = REPLACE(url, 'http://127.0.0.1:9000', 'http://${ServerHost}:9000')
 WHERE config_id = 28;
 
 UPDATE infra_file_config
 SET config = REPLACE(
-    REPLACE(config, 'http://127.0.0.1:9000/yudao', 'http://$ServerHost:9000/yudao'),
+    REPLACE(config, 'http://127.0.0.1:9000/yudao', 'http://${ServerHost}:9000/yudao'),
     'http://127.0.0.1:9000',
     'http://host.docker.internal:9000'
 )
@@ -513,6 +534,7 @@ WHERE id = 28;
 
 Info 'Preparing remote release directories'
 Invoke-SshCommand "mkdir -p '$RemoteAppDir' '$remoteReleaseDir' '$RemoteAppDir/data/mysql' '$RemoteAppDir/data/redis' '$RemoteAppDir/data/backend-logs'"
+Invoke-SshCommand "rm -rf '$remoteWebsiteDir'"
 
 Info 'Writing remote compose environment file locally'
 $remoteEnvContent = @"
@@ -520,6 +542,7 @@ IMAGE_TAG=$Tag
 SERVER_HOST=$ServerHost
 FRONTEND_HOST_PORT=$FrontendPort
 BACKEND_HOST_PORT=$BackendPort
+WEBSITE_HOST_PORT=$WebsiteHostPort
 MYSQL_DATABASE=ruoyi-vue-pro
 MYSQL_ROOT_PASSWORD=$mySqlRootPassword
 JAVA_OPTS=-Xms512m -Xmx512m -Djava.security.egd=file:/dev/./urandom
@@ -531,6 +554,7 @@ Info 'Copying compose and environment files to the test server'
 Copy-ToServer -LocalPath $composeTemplate -RemotePath $remoteCompose
 Copy-ToServer -LocalPath $remoteEnvLocal -RemotePath $remoteEnv
 Copy-ToServer -LocalPath $imageTar -RemotePath $remoteImageTar
+Copy-ToServer -LocalPath $websiteRuntimeLocal -RemotePath $RemoteAppDir -Recursive
 
 if (-not $SkipDatabaseSync) {
     Copy-ToServer -LocalPath $dbDump -RemotePath $remoteDbDump
@@ -567,20 +591,25 @@ if (-not $SkipDatabaseSync) {
     Invoke-SshCommand "cat '$remotePostImportSql' | docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword -D ruoyi-vue-pro"
 }
 
-Info 'Starting backend and frontend on the test server'
-Invoke-SshCommand "cd '$RemoteAppDir' && docker compose up -d backend frontend"
+Info 'Starting backend, frontend, and Website on the test server'
+Invoke-SshCommand "cd '$RemoteAppDir' && docker compose up -d backend frontend website"
 
 Info 'Waiting for remote HTTP readiness'
 Wait-RemoteHttpOk -Url "http://127.0.0.1:$BackendPort/actuator/health" -TimeoutSeconds 180
 Wait-RemoteHttpOk -Url "http://127.0.0.1:$FrontendPort/" -TimeoutSeconds 180
+Wait-RemoteHttpOk -Url "http://127.0.0.1:$WebsiteHostPort/showroom" -TimeoutSeconds 180
 
 Wait-HttpOk -Url "http://${ServerHost}:$BackendPort/actuator/health" -TimeoutSeconds 180
 Wait-HttpOk -Url "http://${ServerHost}:$FrontendPort/" -TimeoutSeconds 180
+Wait-HttpOk -Url "http://${ServerHost}:$WebsiteHostPort/" -TimeoutSeconds 180
+Wait-HttpOk -Url "http://${ServerHost}:$WebsiteHostPort/showroom" -TimeoutSeconds 180
 
 Info 'Cleaning remote release temp files'
 Invoke-SshCommand "rm -f '$remoteImageTar' '$remoteDbDump' '$remoteResetDbSql' '$remotePostImportSql'"
 
 Write-Host ''
 Write-Host 'Publish completed.'
-Write-Host "Frontend: http://${ServerHost}:$FrontendPort"
+Write-Host "IntRuoyi frontend: http://${ServerHost}:$FrontendPort"
 Write-Host "Backend health: http://${ServerHost}:$BackendPort/actuator/health"
+Write-Host "Website root: http://${ServerHost}:$WebsiteHostPort/"
+Write-Host "Website showroom: http://${ServerHost}:$WebsiteHostPort/showroom"
