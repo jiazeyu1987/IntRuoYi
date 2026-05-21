@@ -8,7 +8,7 @@
 | Item | Entry |
 |---|---|
 | Ops guide | [OPS.md](./OPS.md) |
-| Unified launcher | [运维工具.bat](./运维工具.bat) - test publish and test-to-production promotion |
+| Unified launcher | [运维工具.bat](./运维工具.bat) - test publish, test-to-production promotion, and direct production publish |
 
 **严肃声明：现在、未来都不会有商业版本，所有代码全部开源!！**
 
