@@ -30,6 +30,7 @@ import cn.iocoder.yudao.module.showroom.foundation.meta.ShowroomFieldDisplaySupp
 import cn.iocoder.yudao.module.showroom.foundation.meta.ShowroomFieldCatalog;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationAudienceType;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationAudioDraftCommand;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomCompanyNarrationCodexService;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomCompanyNarrationTranslationService;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationDraftCommand;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationKey;
@@ -91,6 +92,7 @@ public class ShowroomApiRuntime {
     private final ShowroomProductCommentService commentService;
     private final ShowroomProductCoverImageService productCoverImageService;
     private final ShowroomNarrationOperations narrationService;
+    private final ShowroomCompanyNarrationCodexService narrationCodexService;
     private final ShowroomCompanyNarrationTranslationService narrationTranslationService;
     private final ShowroomProductNarrationCodexService productNarrationCodexService;
     private final ShowroomPreviewAssetVersionMapper previewAssetVersionMapper;
@@ -106,6 +108,7 @@ public class ShowroomApiRuntime {
                               ShowroomProductCommentService commentService,
                               ShowroomProductCoverImageService productCoverImageService,
                               ShowroomPersistentNarrationService narrationService,
+                              ShowroomCompanyNarrationCodexService narrationCodexService,
                               ShowroomCompanyNarrationTranslationService narrationTranslationService,
                               ShowroomProductNarrationCodexService productNarrationCodexService,
                               ShowroomPreviewAssetVersionMapper previewAssetVersionMapper,
@@ -119,6 +122,7 @@ public class ShowroomApiRuntime {
         this.commentService = commentService;
         this.productCoverImageService = productCoverImageService;
         this.narrationService = narrationService;
+        this.narrationCodexService = narrationCodexService;
         this.narrationTranslationService = narrationTranslationService;
         this.productNarrationCodexService = productNarrationCodexService;
         this.previewAssetVersionMapper = previewAssetVersionMapper;
@@ -156,6 +160,30 @@ public class ShowroomApiRuntime {
         return new ShowroomAdminController.CompanyCurrentRespVO(revision.companyId(), revision.revisionId(),
                 revision.revisionNo(), revision.status(), revision.fields(), snapshot.companyType(),
                 snapshot.displayName(), snapshot.displayNameEn(), snapshot.live());
+    }
+
+    public ShowroomAdminController.CompanyNarrationScriptGenerateRespVO generateCompanyNarrationScript(
+            ShowroomAdminController.CompanyNarrationScriptGenerateReqVO req) {
+        ShowroomCompanySnapshot company = contentService.getCompany(requireId(req.companyId(),
+                "SHOWROOM_TARGET_NOT_FOUND: company id is required"));
+        Long sourceRevisionId = requireId(req.sourceRevisionId(),
+                "SHOWROOM_TARGET_NOT_FOUND: company source revision id is required");
+        ShowroomCompanyRevision sourceRevision = contentService.getCompanyRevision(sourceRevisionId);
+        if (!sourceRevision.companyId().equals(company.companyId())) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: company narration source revision mismatch");
+        }
+        String companyType = requireText(req.companyType(),
+                "SHOWROOM_SCRIPT_GENERATION_FAILED: company type is required");
+        String displayName = requireText(req.displayName(),
+                "SHOWROOM_SCRIPT_GENERATION_FAILED: company display name is required");
+        Map<String, String> fields = requireMap(req.fields(),
+                "SHOWROOM_SCRIPT_GENERATION_FAILED: company fields are required");
+        int targetLength = requirePositiveInt(req.targetLength(),
+                "SHOWROOM_SCRIPT_GENERATION_FAILED: company narration target length is required");
+        String introTextZh = narrationCodexService.generateScript(companyType, displayName, fields, targetLength);
+        String introTextEn = narrationTranslationService.translateZhToEn(introTextZh);
+        return new ShowroomAdminController.CompanyNarrationScriptGenerateRespVO(company.companyId(), sourceRevisionId,
+                introTextZh, introTextEn);
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -206,6 +234,20 @@ public class ShowroomApiRuntime {
         return contentService.saveProductDraft(new ShowroomProductDraft(req.productId(), req.productCode(),
                 req.nameCn(), req.nameEn(), requireMap(req.fields(),
                 "SHOWROOM_REQUIRED_FIELD_MISSING: product fields are required")));
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public ShowroomAdminController.ProductDetailRespVO publishProduct(ShowroomAdminController.ProductPublishReqVO req,
+                                                                     Long operatorUserId) {
+        ShowroomProductRevision savedDraft = saveProductDraft(new ShowroomAdminController.ProductDraftReqVO(
+                req.productId(), req.productCode(), req.nameCn(), req.nameEn(), req.fields()));
+        publishProductNarrationIfNeeded(savedDraft.productId(), savedDraft.revisionId(),
+                req.narrationScriptText(), req.narrationGeneratedByAi());
+        ShowroomProductRevision published = contentService.publishProductRevision(savedDraft.revisionId(),
+                operatorUserId);
+        assignmentService.markWholeProductAssignmentDirectPublished(published.productId(), operatorUserId,
+                published.revisionId());
+        return buildProductDetail(contentService.getProduct(published.productId()), true);
     }
 
     public ShowroomAdminController.ProductNarrationGenerateRespVO generateProductNarrationAudio(Long productId) {
@@ -522,7 +564,8 @@ public class ShowroomApiRuntime {
                         "SHOWROOM_REQUIRED_FIELD_MISSING: company display name_en is required"),
                 requirePreviewImageUrl(TARGET_COMPANY, revision.companyId(), revision.revisionId(), "company"),
                 narrations.zh().scriptText(), narrations.en().scriptText(),
-                fileUrl(narrations.zh().audioFileId()), fileUrl(narrations.en().audioFileId()));
+                fileUrl(narrations.zh().audioFileId()), fileUrl(narrations.en().audioFileId()),
+                companyFields(revision.fields()));
     }
 
     private ShowroomDisplayController.AppConfigShowroom toAppConfigShowroom(ShowroomHall hall) {
@@ -573,6 +616,44 @@ public class ShowroomApiRuntime {
                 revision.nameCn(), revision.nameEn(), revision.fields(), relatedProductIds(revision.revisionId()),
                 discussionSummary(comments), narrationAvailabilities(ShowroomNarrationTargetType.PRODUCT,
                 snapshot.productId()), activeProductAssignment(snapshot.productId()), editable);
+    }
+
+    private void publishProductNarrationIfNeeded(Long productId, Long sourceRevisionId,
+                                                 String requestedNarrationScriptText,
+                                                 boolean narrationGeneratedByAi) {
+        String narrationScriptText = hasText(requestedNarrationScriptText)
+                ? requireText(requestedNarrationScriptText,
+                "SHOWROOM_SCRIPT_MISSING: product narration text is required")
+                : liveProductZhNarration(productId)
+                .map(ShowroomNarrationVersion::scriptText)
+                .filter(ShowroomApiRuntime::hasText)
+                .orElse(null);
+        if (!hasText(narrationScriptText)) {
+            return;
+        }
+        boolean generatedByAi = hasText(requestedNarrationScriptText) && narrationGeneratedByAi;
+        if (!hasText(requestedNarrationScriptText)) {
+            generatedByAi = liveProductZhNarration(productId)
+                    .map(ShowroomNarrationVersion::generatedByAi)
+                    .orElse(false);
+        }
+        ShowroomNarrationVersion zhDraft = narrationService.draftScript(new ShowroomNarrationDraftCommand(
+                ShowroomNarrationTargetType.PRODUCT, productId, sourceRevisionId,
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.ZH, narrationScriptText, generatedByAi));
+        String translatedScript = requireText(productNarrationCodexService.translateZhToEn(zhDraft.scriptText()),
+                "SHOWROOM_SCRIPT_MISSING: translated EN narration script is required");
+        ShowroomNarrationVersion enDraft = narrationService.draftScript(new ShowroomNarrationDraftCommand(
+                ShowroomNarrationTargetType.PRODUCT, productId, sourceRevisionId,
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.EN, translatedScript, generatedByAi));
+        ShowroomNarrationVersion generatedZh = narrationService.generateAudio(zhDraft.id());
+        ShowroomNarrationVersion generatedEn = narrationService.generateAudio(enDraft.id());
+        narrationService.publishDirectly(generatedZh.id());
+        narrationService.publishDirectly(generatedEn.id());
+    }
+
+    private java.util.Optional<ShowroomNarrationVersion> liveProductZhNarration(Long productId) {
+        return narrationService.live(new ShowroomNarrationKey(ShowroomNarrationTargetType.PRODUCT, productId,
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.ZH));
     }
 
     private ShowroomAdminController.HallPageRespVO toHallPageRow(ShowroomHall hall) {
@@ -1028,6 +1109,13 @@ public class ShowroomApiRuntime {
 
     private static Long requireId(Long value, String message) {
         if (value == null || value <= 0L) {
+            throw new IllegalStateException(message);
+        }
+        return value;
+    }
+
+    private static int requirePositiveInt(Integer value, String message) {
+        if (value == null || value <= 0) {
             throw new IllegalStateException(message);
         }
         return value;

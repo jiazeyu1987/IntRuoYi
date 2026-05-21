@@ -262,6 +262,16 @@ public class ShowroomAssignmentService {
     @Transactional(rollbackFor = Exception.class)
     public void markWholeProductAssignmentSubmitted(Long productId, Long operatorUserId, Long savedRevisionId,
                                                     Long changeRequestId) {
+        closeWholeProductAssignment(productId, operatorUserId, savedRevisionId, changeRequestId);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void markWholeProductAssignmentDirectPublished(Long productId, Long operatorUserId, Long savedRevisionId) {
+        closeWholeProductAssignment(productId, operatorUserId, savedRevisionId, null);
+    }
+
+    private void closeWholeProductAssignment(Long productId, Long operatorUserId, Long savedRevisionId,
+                                             Long changeRequestId) {
         requireNonNull(productId, "SHOWROOM_TARGET_NOT_FOUND: product id is required");
         ShowroomFieldAssignmentDO assignment = assignmentMapper.selectLatestOpenByTargetAndField(
                 TARGET_PRODUCT, productId, PRODUCT_WHOLE_ASSIGNMENT_FIELD_CODE);
