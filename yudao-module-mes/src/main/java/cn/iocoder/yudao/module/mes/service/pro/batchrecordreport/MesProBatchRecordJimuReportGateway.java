@@ -4,11 +4,15 @@ public interface MesProBatchRecordJimuReportGateway {
 
     String ensureElectronicBatchRecordCategoryId();
 
+    String findElectronicBatchRecordCategoryId();
+
     MesProBatchRecordGeneratedReport saveOrUpdateReport(MesProBatchRecordJimuReportSaveReq saveReq);
 
     MesProBatchRecordReportInfo getReportInfo(String reportId);
 
     void deleteReport(String reportId);
+
+    int deleteReportsByCategoryId(String categoryId);
 
     String buildDesignerPath(String reportId);
 }

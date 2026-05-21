@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportDeleteAllRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportDesignerPathRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportImportRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportPageReqVO;
@@ -77,6 +78,12 @@ public class MesProBatchRecordReportController {
     public CommonResult<Boolean> deleteGeneratedReport(@RequestParam("reportId") String reportId) {
         batchRecordReportService.deleteGeneratedReport(reportId);
         return success(true);
+    }
+
+    @DeleteMapping("/delete-all")
+    @Operation(summary = "删除电子批记录目录下全部生成报表")
+    public CommonResult<BatchRecordReportDeleteAllRespVO> deleteAllGeneratedReports() {
+        return success(batchRecordReportService.deleteAllGeneratedReports());
     }
 
     private BatchRecordReportImportRespVO toImportRespVO(MesProBatchRecordImportResult result) {

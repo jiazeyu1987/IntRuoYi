@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportDeleteAllRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportPageReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
@@ -15,11 +16,13 @@ import org.springframework.context.annotation.Import;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import javax.sql.DataSource;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.List;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_CATEGORY_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_FILE_EXTENSION_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_FILE_NAME_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_IMAGE_FILE_EXTENSION_INVALID;
@@ -41,6 +44,8 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     private MesProBatchRecordReportService reportService;
     @Resource
     private MesProBatchRecordReportMapper reportMapper;
+    @Resource
+    private DataSource dataSource;
 
     @MockitoBean
     private MesProBatchRecordDocParser parser;
@@ -216,7 +221,42 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         reportService.deleteGeneratedReport(report.getReportId());
 
         assertEquals(0L, reportMapper.selectCount());
+        assertEquals(0, rawCount(
+                "SELECT COUNT(*) FROM mes_pro_batch_record_report WHERE report_id = ?",
+                "delete-report-1"));
         verify(jimuReportGateway).deleteReport("delete-report-1");
+    }
+
+    @Test
+    void deleteAllGeneratedReports_deletesCategoryReportsAndMetadataTogether() {
+        MesProBatchRecordReportDO first = TestBatchRecordFixtures.metadataReport(
+                1L, "sample-a", 1, "delete-all-report-1", "EBR_A_T01", "表1", "pilot.doc");
+        first.setReportCategoryId("category-ebrr");
+        MesProBatchRecordReportDO second = TestBatchRecordFixtures.metadataReport(
+                2L, "sample-b", 2, "delete-all-report-2", "EBR_A_T02", "表2", "pilot.doc");
+        second.setReportCategoryId("category-ebrr");
+        reportMapper.insert(first);
+        reportMapper.insert(second);
+        when(jimuReportGateway.findElectronicBatchRecordCategoryId()).thenReturn("category-ebrr");
+        when(jimuReportGateway.deleteReportsByCategoryId("category-ebrr")).thenReturn(4);
+
+        BatchRecordReportDeleteAllRespVO result = reportService.deleteAllGeneratedReports();
+
+        assertEquals(4, result.getDeletedReportCount());
+        assertEquals(2, result.getDeletedMetadataCount());
+        assertEquals(0L, reportMapper.selectCount());
+        assertEquals(0, rawCount(
+                "SELECT COUNT(*) FROM mes_pro_batch_record_report WHERE report_category_id = ?",
+                "category-ebrr"));
+        verify(jimuReportGateway).deleteReportsByCategoryId("category-ebrr");
+    }
+
+    @Test
+    void deleteAllGeneratedReports_whenCategoryMissing_failsFast() {
+        when(jimuReportGateway.findElectronicBatchRecordCategoryId()).thenReturn(null);
+
+        assertServiceException(() -> reportService.deleteAllGeneratedReports(),
+                PRO_BATCH_RECORD_REPORT_CATEGORY_NOT_EXISTS);
     }
 
     @Test
@@ -240,6 +280,11 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         assertEquals(1L, pageResult.getTotal());
         assertEquals(MesProBatchRecordRecognitionRouteKeys.A, pageResult.getList().get(0).routeKey());
         assertEquals("route-a-report-1", pageResult.getList().get(0).reportId());
+    }
+
+    private int rawCount(String sql, Object value) {
+        return new org.springframework.jdbc.core.JdbcTemplate(dataSource)
+                .queryForObject(sql, Integer.class, value);
     }
 
 }

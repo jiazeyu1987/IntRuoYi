@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
 
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportDeleteAllRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportPageReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
@@ -145,7 +146,22 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     public void deleteGeneratedReport(String reportId) {
         MesProBatchRecordReportDO report = requireMetadata(reportId);
         jimuReportGateway.deleteReport(report.getReportId());
-        reportMapper.deleteById(report.getId());
+        reportMapper.deleteHardByReportId(report.getReportId());
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public BatchRecordReportDeleteAllRespVO deleteAllGeneratedReports() {
+        String categoryId = jimuReportGateway.findElectronicBatchRecordCategoryId();
+        if (StrUtil.isBlank(categoryId)) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_CATEGORY_NOT_EXISTS);
+        }
+
+        int deletedMetadataCount = reportMapper.deleteHardByReportCategoryId(categoryId);
+        int deletedReportCount = jimuReportGateway.deleteReportsByCategoryId(categoryId);
+        return new BatchRecordReportDeleteAllRespVO()
+                .setDeletedMetadataCount(deletedMetadataCount)
+                .setDeletedReportCount(deletedReportCount);
     }
 
     private MesProBatchRecordImportResult saveGeneratedReports(List<MesProBatchRecordParsedTable> parsedTables,
