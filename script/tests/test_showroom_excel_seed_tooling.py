@@ -6,15 +6,17 @@ from pathlib import Path
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+WORKBOOK_NAME = "展厅产品与描述清单.xlsx"
+OLD_MANUAL_PRODUCT_CODE = "manual_product_9a40e30a6c464c9f9a84ea6d24847272"
+NORMALIZED_PRODUCT_CODE = "product_166"
 
 
 def find_showroom_workbook() -> Path:
     resource_dir = REPO_ROOT.parent / "resource"
-    candidates = [path for path in resource_dir.iterdir() if path.suffix.lower() == ".xlsx"]
-    for candidate in candidates:
-        if candidate.stat().st_size == 35013:
-            return candidate
-    raise FileNotFoundError("showroom workbook not found")
+    workbook = resource_dir / WORKBOOK_NAME
+    if workbook.exists():
+        return workbook
+    raise FileNotFoundError(f"showroom workbook not found: {workbook}")
 
 
 def test_showroom_excel_seed_script_matches_committed_sql() -> None:
@@ -29,8 +31,12 @@ def test_showroom_excel_seed_script_matches_committed_sql() -> None:
             check=True,
             cwd=REPO_ROOT,
         )
-        assert temp_sql.read_text(encoding="utf-8") == committed_sql.read_text(encoding="utf-8")
+        generated_text = temp_sql.read_text(encoding="utf-8")
+        committed_text = committed_sql.read_text(encoding="utf-8")
+        assert generated_text == committed_text
+        assert OLD_MANUAL_PRODUCT_CODE not in generated_text
+        assert f"-- Empty description products: {NORMALIZED_PRODUCT_CODE}:一次性使用射频房间隔穿刺针" in generated_text
+        assert f"(26, '{NORMALIZED_PRODUCT_CODE}'" in generated_text
     finally:
         if temp_sql.exists():
             temp_sql.unlink()
-
