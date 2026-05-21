@@ -47,6 +47,7 @@ class ShowroomFoundationContractTest {
                 "showroom_hall_product",
                 "showroom_change_request",
                 "showroom_change_request_item",
+                "showroom_change_request_signature",
                 "showroom_version_audit",
                 "showroom_field_assignment",
                 "showroom_product_comment",
@@ -58,6 +59,12 @@ class ShowroomFoundationContractTest {
         }
         assertTrue(schema.contains("`voice` varchar(64) DEFAULT NULL"),
                 "showroom_narration_version.voice must exist in schema baseline");
+        assertTrue(schema.contains("`display_name_en` varchar(255) DEFAULT NULL"),
+                "showroom_company.display_name_en must exist in schema baseline");
+        assertTrue(schema.contains("`name_en` varchar(255) DEFAULT NULL"),
+                "showroom_hall.name_en must exist in schema baseline");
+        assertTrue(schema.contains("`description_en` text DEFAULT NULL"),
+                "showroom_hall.description_en must exist in schema baseline");
         assertTrue(schema.contains("UNIQUE KEY `uk_showroom_hall_product` (`hall_id`, `product_id`)"));
         assertTrue(schema.contains("KEY `idx_showroom_change_request_process` (`process_instance_id`)"));
         assertFalse(schema.contains("CREATE TABLE IF NOT EXISTS `system_notify_"));
@@ -74,6 +81,7 @@ class ShowroomFoundationContractTest {
                 "showroom_product_revision_relation",
                 "showroom_change_request",
                 "showroom_change_request_item",
+                "showroom_change_request_signature",
                 "showroom_field_assignment",
                 "showroom_product_comment",
                 "showroom_narration_version",
@@ -85,6 +93,12 @@ class ShowroomFoundationContractTest {
         }
         assertTrue(schema.contains("\"voice\" varchar(64) DEFAULT NULL"),
                 "showroom_narration_version.voice must exist in unit-test schema");
+        assertTrue(schema.contains("\"display_name_en\" varchar(255) DEFAULT NULL"),
+                "showroom_company.display_name_en must exist in unit-test schema");
+        assertTrue(schema.contains("\"name_en\" varchar(255) DEFAULT NULL"),
+                "showroom_hall.name_en must exist in unit-test schema");
+        assertTrue(schema.contains("\"description_en\" clob DEFAULT NULL"),
+                "showroom_hall.description_en must exist in unit-test schema");
         assertTrue(schema.contains("CONSTRAINT \"uk_showroom_product_revision_relation\" UNIQUE (\"product_revision_id\", \"related_product_id\", \"relation_type\")"));
         assertTrue(schema.contains("CONSTRAINT \"uk_showroom_preview_asset_version_no\" UNIQUE (\"target_type\", \"target_id\", \"version_no\")"));
         assertTrue(schema.contains("CONSTRAINT \"uk_showroom_narration_version_no\" UNIQUE (\"target_type\", \"target_id\", \"audience_type\", \"language\", \"version_no\")"));
@@ -107,6 +121,11 @@ class ShowroomFoundationContractTest {
                         "showroom_change_request_item",
                         "cn.iocoder.yudao.module.showroom.dal.dataobject.workflow.ShowroomChangeRequestItemDO",
                         "cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomChangeRequestItemMapper"
+                ),
+                new PersistenceContract(
+                        "showroom_change_request_signature",
+                        "cn.iocoder.yudao.module.showroom.dal.dataobject.workflow.ShowroomChangeRequestSignatureDO",
+                        "cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomChangeRequestSignatureMapper"
                 ),
                 new PersistenceContract(
                         "showroom_field_assignment",
@@ -160,8 +179,7 @@ class ShowroomFoundationContractTest {
         assertEquals(List.of("EDITOR", "DEPARTMENT_SUPERVISOR", "showroom_publicity"),
                 ShowroomApprovalRouteContract.fixedRoute());
         ShowroomApprovalRouteContract.validatePrerequisites(10L, null, null, 30L);
-        assertThrows(IllegalStateException.class,
-                () -> ShowroomApprovalRouteContract.validatePrerequisites(10L, 8L, null, 30L));
+        ShowroomApprovalRouteContract.validatePrerequisites(10L, 8L, null, 30L);
         assertThrows(IllegalStateException.class,
                 () -> ShowroomApprovalRouteContract.validatePrerequisites(10L, 8L, 20L, null));
     }

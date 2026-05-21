@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.showroom.workflow.service;
 
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanySnapshot;
@@ -31,6 +32,7 @@ import cn.iocoder.yudao.module.system.dal.mysql.notify.NotifyMessageMapper;
 import cn.iocoder.yudao.module.system.dal.mysql.permission.RoleMapper;
 import cn.iocoder.yudao.module.system.dal.mysql.permission.UserRoleMapper;
 import cn.iocoder.yudao.module.system.dal.mysql.user.AdminUserMapper;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -132,6 +134,13 @@ public class ShowroomAssignmentService {
         return assignment == null ? null : toDetail(assignment);
     }
 
+    public ShowroomFieldAssignment getLatestOpenWholeProductAssignment(Long productId) {
+        requireNonNull(productId, "SHOWROOM_TARGET_NOT_FOUND: product id is required");
+        ShowroomFieldAssignmentDO assignment = assignmentMapper.selectLatestOpenByTargetAndField(
+                TARGET_PRODUCT, productId, PRODUCT_WHOLE_ASSIGNMENT_FIELD_CODE);
+        return assignment == null ? null : toAssignment(assignment);
+    }
+
     public ShowroomAssignmentDetail getAssignment(Long assignmentId) {
         return toDetail(requireAssignment(assignmentId));
     }
@@ -148,6 +157,7 @@ public class ShowroomAssignmentService {
     public List<ShowroomAssignmentDetail> pageAssignments(String targetType, Long targetId, Long assigneeUserId,
                                                           String status, Integer pageNo, Integer pageSize) {
         List<ShowroomFieldAssignmentDO> assignments = assignmentMapper.selectList().stream()
+                .filter(this::matchesCurrentTenant)
                 .filter(assignment -> targetType == null || targetType.equals(assignment.getTargetType()))
                 .filter(assignment -> targetId == null || targetId.equals(assignment.getTargetId()))
                 .filter(assignment -> assigneeUserId == null || assigneeUserId.equals(assignment.getAssigneeUserId()))
@@ -404,6 +414,7 @@ public class ShowroomAssignmentService {
                     assignment.getTargetId(),
                     snapshot.companyType(),
                     snapshot.displayName(),
+                    snapshot.displayNameEn(),
                     fields
             ));
             return saved.revisionId();
@@ -447,6 +458,9 @@ public class ShowroomAssignmentService {
         requireNonNull(assignmentId, "SHOWROOM_TARGET_NOT_FOUND: assignment id is required");
         ShowroomFieldAssignmentDO assignment = assignmentMapper.selectById(assignmentId);
         if (assignment == null) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: assignment not found");
+        }
+        if (!matchesCurrentTenant(assignment)) {
             throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: assignment not found");
         }
         return assignment;
@@ -544,6 +558,7 @@ public class ShowroomAssignmentService {
     private Map<Long, ShowroomFieldAssignmentDO> latestWholeProductAssignmentsByProductId() {
         LinkedHashMap<Long, ShowroomFieldAssignmentDO> latestAssignments = new LinkedHashMap<>();
         assignmentMapper.selectList().stream()
+                .filter(this::matchesCurrentTenant)
                 .filter(assignment -> TARGET_PRODUCT.equals(assignment.getTargetType()))
                 .filter(ShowroomAssignmentService::isWholeProductAssignment)
                 .sorted(Comparator
@@ -590,8 +605,18 @@ public class ShowroomAssignmentService {
         return !assignmentCreatedAt.isAfter(LocalDateTime.ofInstant(requestSubmittedAt, ZoneOffset.UTC));
     }
 
+    private boolean matchesCurrentTenant(ShowroomFieldAssignmentDO assignment) {
+        Long tenantId = TenantContextHolder.getTenantId();
+        return tenantId == null || Objects.equals(tenantId, assignment.getTenantId());
+    }
+
     private static String jsonValue(String value) {
-        return value == null ? null : "\"" + value.replace("\"", "\\\"") + "\"";
+        if (value == null) {
+            return null;
+        }
+        LinkedHashMap<String, String> payload = new LinkedHashMap<>();
+        payload.put("value", value);
+        return JsonUtils.toJsonString(payload);
     }
 
     private static <T> List<T> page(List<T> values, Integer pageNo, Integer pageSize) {

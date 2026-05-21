@@ -45,10 +45,12 @@ public class ShowroomContentService implements ShowroomContentOperations {
         requireNonNull(draft, "SHOWROOM_REQUIRED_FIELD_MISSING: company draft is required");
         Map<String, String> fields = copyFields(draft.fields());
         CompanyAggregate company = draft.companyId() == null
-                ? createCompany(draft.companyType(), draft.displayName())
+                ? createCompany(draft.companyType(), draft.displayName(), draft.displayNameEn())
                 : requireCompany(draft.companyId());
         company.companyType = requireText(draft.companyType(), "SHOWROOM_REQUIRED_FIELD_MISSING: company type is required");
         company.displayName = requireText(draft.displayName(), "SHOWROOM_REQUIRED_FIELD_MISSING: company display name is required");
+        company.displayNameEn = requireText(draft.displayNameEn(),
+                "SHOWROOM_REQUIRED_FIELD_MISSING: company display name_en is required");
         ShowroomCompanyRevision revision = new ShowroomCompanyRevision(company.companyId,
                 companyRevisionIdSequence++, ++company.revisionNo, STATUS_DRAFT, fields);
         company.revisions.put(revision.revisionId(), revision);
@@ -58,7 +60,7 @@ public class ShowroomContentService implements ShowroomContentOperations {
 
     public ShowroomCompanySnapshot getCompany(Long companyId) {
         CompanyAggregate company = requireCompany(companyId);
-        return new ShowroomCompanySnapshot(company.companyId, company.companyType, company.displayName,
+        return new ShowroomCompanySnapshot(company.companyId, company.companyType, company.displayName, company.displayNameEn,
                 Optional.ofNullable(company.currentRevisionId), company.currentRevisionId != null);
     }
 
@@ -188,7 +190,10 @@ public class ShowroomContentService implements ShowroomContentOperations {
         products.remove(product.productId);
         product.revisions.keySet().forEach(productRevisionOwners::remove);
         halls.replaceAll((hallId, hall) -> new ShowroomHall(hall.hallId(), hall.hallCode(), hall.name(),
-                hall.description(), hall.productMappings().stream()
+                hall.nameEn(),
+                hall.description(),
+                hall.descriptionEn(),
+                hall.productMappings().stream()
                 .filter(mapping -> !product.productId.equals(mapping.productId()))
                 .toList()));
     }
@@ -210,19 +215,22 @@ public class ShowroomContentService implements ShowroomContentOperations {
         return published;
     }
 
-    public ShowroomHall createHall(String hallCode, String name, String description) {
+    public ShowroomHall createHall(String hallCode, String name, String nameEn, String description, String descriptionEn) {
         ShowroomHall hall = new ShowroomHall(hallIdSequence++,
                 requireText(hallCode, "SHOWROOM_REQUIRED_FIELD_MISSING: hall code is required"),
                 requireText(name, "SHOWROOM_REQUIRED_FIELD_MISSING: hall name is required"),
-                description, List.of());
+                requireText(nameEn, "SHOWROOM_REQUIRED_FIELD_MISSING: hall name_en is required"),
+                description, descriptionEn, List.of());
         halls.put(hall.hallId(), hall);
         return hall;
     }
 
-    public ShowroomHall updateHall(Long hallId, String name, String description) {
+    public ShowroomHall updateHall(Long hallId, String name, String nameEn, String description, String descriptionEn) {
         ShowroomHall hall = requireHall(hallId);
         ShowroomHall updated = new ShowroomHall(hall.hallId(), hall.hallCode(),
-                requireText(name, "SHOWROOM_REQUIRED_FIELD_MISSING: hall name is required"), description,
+                requireText(name, "SHOWROOM_REQUIRED_FIELD_MISSING: hall name is required"),
+                requireText(nameEn, "SHOWROOM_REQUIRED_FIELD_MISSING: hall name_en is required"),
+                description, descriptionEn,
                 hall.productMappings());
         halls.put(hallId, updated);
         return updated;
@@ -242,7 +250,8 @@ public class ShowroomContentService implements ShowroomContentOperations {
             ordered.add(mapping);
         }
         ordered.sort(Comparator.comparing(ShowroomHallProductMapping::displayOrder));
-        ShowroomHall updated = new ShowroomHall(hall.hallId(), hall.hallCode(), hall.name(), hall.description(), ordered);
+        ShowroomHall updated = new ShowroomHall(hall.hallId(), hall.hallCode(), hall.name(), hall.nameEn(),
+                hall.description(), hall.descriptionEn(), ordered);
         halls.put(hallId, updated);
         return updated;
     }
@@ -273,10 +282,11 @@ public class ShowroomContentService implements ShowroomContentOperations {
         return List.copyOf(versionAudits.getOrDefault(targetKey(targetType, targetId), List.of()));
     }
 
-    private CompanyAggregate createCompany(String companyType, String displayName) {
+    private CompanyAggregate createCompany(String companyType, String displayName, String displayNameEn) {
         CompanyAggregate company = new CompanyAggregate(companyIdSequence++,
                 requireText(companyType, "SHOWROOM_REQUIRED_FIELD_MISSING: company type is required"),
-                requireText(displayName, "SHOWROOM_REQUIRED_FIELD_MISSING: company display name is required"));
+                requireText(displayName, "SHOWROOM_REQUIRED_FIELD_MISSING: company display name is required"),
+                requireText(displayNameEn, "SHOWROOM_REQUIRED_FIELD_MISSING: company display name_en is required"));
         companies.put(company.companyId, company);
         return company;
     }
@@ -348,7 +358,9 @@ public class ShowroomContentService implements ShowroomContentOperations {
         return !hasText(keyword)
                 || containsIgnoreCase(hall.hallCode(), keyword)
                 || containsIgnoreCase(hall.name(), keyword)
-                || containsIgnoreCase(hall.description(), keyword);
+                || containsIgnoreCase(hall.nameEn(), keyword)
+                || containsIgnoreCase(hall.description(), keyword)
+                || containsIgnoreCase(hall.descriptionEn(), keyword);
     }
 
     private static <T> List<T> page(List<T> values, Integer pageNo, Integer pageSize) {
@@ -425,14 +437,16 @@ public class ShowroomContentService implements ShowroomContentOperations {
         private final Long companyId;
         private String companyType;
         private String displayName;
+        private String displayNameEn;
         private Long currentRevisionId;
         private int revisionNo;
         private final Map<Long, ShowroomCompanyRevision> revisions = new LinkedHashMap<>();
 
-        private CompanyAggregate(Long companyId, String companyType, String displayName) {
+        private CompanyAggregate(Long companyId, String companyType, String displayName, String displayNameEn) {
             this.companyId = companyId;
             this.companyType = companyType;
             this.displayName = displayName;
+            this.displayNameEn = displayNameEn;
         }
     }
 

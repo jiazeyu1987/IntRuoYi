@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.system.service.dept;
 
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.util.object.ObjectUtils;
+import cn.iocoder.yudao.framework.datapermission.core.annotation.DataPermission;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.system.controller.admin.dept.vo.dept.DeptListReqVO;
 import cn.iocoder.yudao.module.system.controller.admin.dept.vo.dept.DeptSaveReqVO;
@@ -13,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Import;
 
 import jakarta.annotation.Resource;
+import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
@@ -277,6 +279,29 @@ public class DeptServiceImplTest extends BaseDbUnitTest {
         // 断言
         assertEquals(1, sysDeptDOS.size());
         assertPojoEquals(dept, sysDeptDOS.get(0));
+    }
+
+    @Test
+    public void testGetSimpleDeptList() throws Exception {
+        DeptDO enabledDept = randomPojo(DeptDO.class, o -> {
+            o.setName("启用部门");
+            o.setStatus(CommonStatusEnum.ENABLE.getStatus());
+        });
+        deptMapper.insert(enabledDept);
+        deptMapper.insert(randomPojo(DeptDO.class, o -> {
+            o.setName("停用部门");
+            o.setStatus(CommonStatusEnum.DISABLE.getStatus());
+        }));
+
+        List<DeptDO> result = deptService.getSimpleDeptList();
+
+        assertEquals(1, result.size());
+        assertPojoEquals(enabledDept, result.get(0));
+
+        Method method = DeptServiceImpl.class.getMethod("getSimpleDeptList");
+        DataPermission dataPermission = method.getAnnotation(DataPermission.class);
+        assertNotNull(dataPermission);
+        assertFalse(dataPermission.enable());
     }
 
     @Test

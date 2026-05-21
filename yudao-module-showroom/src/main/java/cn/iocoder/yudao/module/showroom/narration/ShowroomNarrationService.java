@@ -126,6 +126,7 @@ public class ShowroomNarrationService implements ShowroomNarrationOperations {
         return published;
     }
 
+    @Override
     public synchronized Optional<ShowroomNarrationVersion> live(ShowroomNarrationKey key) {
         Long liveVersionId = liveVersionIdByKey.get(key);
         if (liveVersionId == null) {
@@ -135,6 +136,7 @@ public class ShowroomNarrationService implements ShowroomNarrationOperations {
         return liveVersion == null || !liveVersion.live() ? Optional.empty() : Optional.of(liveVersion);
     }
 
+    @Override
     public synchronized Optional<ShowroomNarrationVersion> latest(ShowroomNarrationKey key) {
         return versionsById.values().stream()
                 .filter(version -> version.key().equals(key))
@@ -142,6 +144,16 @@ public class ShowroomNarrationService implements ShowroomNarrationOperations {
                         .thenComparingLong(ShowroomNarrationVersion::id));
     }
 
+    @Override
+    public synchronized Optional<ShowroomNarrationVersion> latest(ShowroomNarrationKey key, Long sourceRevisionId) {
+        return versionsById.values().stream()
+                .filter(version -> version.key().equals(key))
+                .filter(version -> java.util.Objects.equals(version.sourceRevisionId(), sourceRevisionId))
+                .max(java.util.Comparator.comparingInt(ShowroomNarrationVersion::versionNo)
+                        .thenComparingLong(ShowroomNarrationVersion::id));
+    }
+
+    @Override
     public synchronized ShowroomNarrationVersion version(Long narrationVersionId) {
         return requireVersion(narrationVersionId);
     }

@@ -77,6 +77,7 @@ public class YudaoAiProperties {
         private String enable;
         private String apiKey;
         private String model;
+        private String imageModel;
         private Double temperature;
         private Integer maxTokens;
         private Double topP;

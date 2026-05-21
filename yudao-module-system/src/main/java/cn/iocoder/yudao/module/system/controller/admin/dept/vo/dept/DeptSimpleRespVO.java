@@ -20,4 +20,7 @@ public class DeptSimpleRespVO {
     @Schema(description = "父部门 ID", requiredMode = Schema.RequiredMode.REQUIRED, example = "1024")
     private Long parentId;
 
+    @Schema(description = "部门负责人用户编号", example = "562")
+    private Long leaderUserId;
+
 }

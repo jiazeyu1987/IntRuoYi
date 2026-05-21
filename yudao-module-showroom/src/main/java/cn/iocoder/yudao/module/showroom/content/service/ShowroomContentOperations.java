@@ -47,9 +47,9 @@ public interface ShowroomContentOperations {
 
     ShowroomProductRevision publishProductRevision(Long revisionId, Long operatorId);
 
-    ShowroomHall createHall(String hallCode, String name, String description);
+    ShowroomHall createHall(String hallCode, String name, String nameEn, String description, String descriptionEn);
 
-    ShowroomHall updateHall(Long hallId, String name, String description);
+    ShowroomHall updateHall(Long hallId, String name, String nameEn, String description, String descriptionEn);
 
     ShowroomHall replaceHallProductMappings(Long hallId, List<ShowroomHallProductMapping> mappings);
 

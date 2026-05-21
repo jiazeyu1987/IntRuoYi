@@ -416,9 +416,10 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         when(positionRuntimeResolver.resolveUserIds(900334L, 99L, false))
                 .thenThrow(new cn.iocoder.yudao.framework.common.exception.ServiceException(
                         APPROVAL_POSITION_UPLOADER_MAPPING_INVALID.getCode(),
-                        APPROVAL_POSITION_UPLOADER_MAPPING_INVALID.getMsg()));
+                        "Approval position runtime mapping failed: 部门授权代表 has no confirmed runtime source in IntAuth"));
 
-        assertServiceException(() -> workflowService.previewRoute(99L, 10L), APPROVAL_POSITION_UPLOADER_MAPPING_INVALID);
+        assertServiceException(() -> workflowService.previewRoute(99L, 10L), APPROVAL_POSITION_UPLOADER_MAPPING_INVALID,
+                "部门授权代表 has no confirmed runtime source in IntAuth");
     }
 
     @Test

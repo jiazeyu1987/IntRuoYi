@@ -68,6 +68,13 @@ public interface DeptService {
     List<DeptDO> getDeptList(DeptListReqVO reqVO);
 
     /**
+     * 获得启用状态的部门精简列表，不受数据权限过滤影响。
+     *
+     * @return 部门列表
+     */
+    List<DeptDO> getSimpleDeptList();
+
+    /**
      * 获得指定编号的部门 Map
      *
      * @param ids 部门编号数组

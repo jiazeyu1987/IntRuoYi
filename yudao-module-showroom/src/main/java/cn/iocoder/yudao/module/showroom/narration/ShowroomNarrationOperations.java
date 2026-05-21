@@ -26,4 +26,6 @@ public interface ShowroomNarrationOperations {
 
     ShowroomNarrationVersion version(Long narrationVersionId);
 
+    Optional<ShowroomNarrationVersion> latest(ShowroomNarrationKey key, Long sourceRevisionId);
+
 }

@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.showroom.workflow;
 
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
@@ -30,12 +31,14 @@ import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Import;
 
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 import static cn.iocoder.yudao.framework.common.enums.CommonStatusEnum.ENABLE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -123,6 +126,8 @@ class ShowroomAssignmentWorkflowTest extends BaseDbUnitTest {
         assertEquals("PENDING_SUPERVISOR_REVIEW", result.changeRequest().status());
         assertEquals(300L, result.changeRequest().gaoxinUserId());
         assertEquals(assignment.assignmentId(), result.changeRequest().sourceAssignmentId());
+        assertEquals(jsonValue("旧卖点"), result.changeRequest().items().get(0).oldValueJson());
+        assertEquals(jsonValue("补充后的卖点"), result.changeRequest().items().get(0).newValueJson());
         assertEquals("补充后的卖点",
                 contentService.getProductRevision(result.assignment().lastSavedRevisionId()).fields()
                         .get("core_selling_points"));
@@ -151,6 +156,50 @@ class ShowroomAssignmentWorkflowTest extends BaseDbUnitTest {
                 contentService.getProductRevision(result.assignment().lastSavedRevisionId()).fields()
                         .get("core_selling_points"));
         assertEquals("AUTO_SUBMITTED", assignmentService.getAssignment(assignment.assignmentId()).status());
+    }
+
+    @Test
+    void completedAssignmentShouldAutoSubmitToGaoxinWhenAssigneeDeptLeaderMissing() {
+        seedActors(true, true, false);
+        seedNotifyTemplate();
+        ShowroomProductRevision productRevision = publishProduct();
+
+        ShowroomFieldAssignment assignment = assignmentService.createAssignment(new ShowroomAssignmentCreate(
+                "PRODUCT", productRevision.productId(), "core_selling_points", 700L, 100L, null));
+
+        ShowroomAssignmentSubmitResult result = assignmentService.completeAndSubmit(
+                assignment.assignmentId(), "缺主管后的卖点", 700L, null);
+
+        assertEquals("AUTO_SUBMITTED", result.assignment().status());
+        assertEquals("PENDING_GAOXIN_APPROVAL", result.changeRequest().status());
+        assertEquals(300L, result.changeRequest().gaoxinUserId());
+        assertEquals(assignment.assignmentId(), result.changeRequest().sourceAssignmentId());
+    }
+
+    @Test
+    void wholeProductAssignmentShouldReopenAfterRejectedChangeRequest() {
+        seedActors(true);
+        seedNotifyTemplate();
+        ShowroomProductRevision productRevision = publishProduct();
+
+        ShowroomFieldAssignment assignment = assignmentService.createAssignment(new ShowroomAssignmentCreate(
+                "PRODUCT", productRevision.productId(),
+                ShowroomAssignmentService.PRODUCT_WHOLE_ASSIGNMENT_FIELD_CODE, 700L, 100L, null));
+
+        assignmentService.markWholeProductAssignmentSubmitted(
+                productRevision.productId(), 700L, productRevision.revisionId(), 9100L);
+
+        ShowroomFieldAssignment reopened = assignmentService.reopenWholeProductAssignmentForRejectedChangeRequest(9100L);
+
+        assertEquals("OPEN", reopened.status());
+        assertEquals(700L, reopened.assigneeUserId());
+        assertEquals(productRevision.revisionId(), reopened.lastSavedRevisionId());
+        assertEquals(9100L, reopened.lastChangeRequestId());
+
+        ShowroomFieldAssignmentDO assignmentDO = assignmentMapper.selectById(assignment.assignmentId());
+        assertEquals("OPEN", assignmentDO.getStatus());
+        assertEquals(9100L, assignmentDO.getLastChangeRequestId());
+        assertNull(assignmentDO.getClosedAt());
     }
 
     private ShowroomProductRevision publishProduct() {
@@ -182,6 +231,10 @@ class ShowroomAssignmentWorkflowTest extends BaseDbUnitTest {
     }
 
     private void seedActors(boolean assignEditorRole, boolean assignAssigneeDept) {
+        seedActors(assignEditorRole, assignAssigneeDept, true);
+    }
+
+    private void seedActors(boolean assignEditorRole, boolean assignAssigneeDept, boolean assignDeptLeader) {
         DeptMapper deptMapper = this.deptMapper;
         deptMapper.deleteById(10L);
         deptMapper.deleteById(20L);
@@ -228,7 +281,7 @@ class ShowroomAssignmentWorkflowTest extends BaseDbUnitTest {
         dept.setName("展厅部");
         dept.setParentId(0L);
         dept.setSort(1);
-        dept.setLeaderUserId(200L);
+        dept.setLeaderUserId(assignDeptLeader ? 200L : null);
         dept.setStatus(ENABLE.getStatus());
         dept.setCreateTime(LocalDateTime.now());
         deptMapper.insert(dept);
@@ -276,6 +329,12 @@ class ShowroomAssignmentWorkflowTest extends BaseDbUnitTest {
             userRole.setRoleId(30L);
             userRoleMapper.insert(userRole);
         }
+    }
+
+    private static String jsonValue(String value) {
+        LinkedHashMap<String, String> payload = new LinkedHashMap<>();
+        payload.put("value", value);
+        return JsonUtils.toJsonString(payload);
     }
 
 }

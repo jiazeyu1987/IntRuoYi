@@ -73,10 +73,11 @@ class ShowroomWorkflowApprovalTest extends BaseDbUnitTest {
         assertEquals("导管鞘组 V1", detail.targetPreview().liveFields().get("name_cn"));
         assertEquals("导管鞘组 V2", detail.targetPreview().targetFields().get("name_cn"));
         assertTrue(detail.versionDiffs().stream().anyMatch(audit -> "name_cn".equals(audit.fieldCode())));
+        assertTrue(detail.signatureRecords().isEmpty());
 
         workflowService.attachProcessInstance(submitted.changeRequestId(), "pi-showroom-001");
         ShowroomPersistentWorkflowService restartedService = new ShowroomPersistentWorkflowService(
-                changeRequestMapper, changeRequestItemMapper, versionAuditMapper, contentService);
+                changeRequestMapper, changeRequestItemMapper, null, versionAuditMapper, contentService);
         ShowroomChangeRequest reloaded = restartedService.getChangeRequest(submitted.changeRequestId());
 
         assertEquals("pi-showroom-001", reloaded.processInstanceId());
@@ -152,6 +153,28 @@ class ShowroomWorkflowApprovalTest extends BaseDbUnitTest {
         assertNull(detail.changeRequest().supervisorDeptId());
         assertEquals(300L, detail.changeRequest().gaoxinUserId());
         assertEquals("PENDING", detail.fieldDiffs().get(0).approvalStatus());
+    }
+
+    @Test
+    void workflowShouldStartAtGaoxinApprovalWhenSubmitterDeptExistsButSupervisorMissing() {
+        var liveRevision = publishBaselineProduct();
+        var draftRevision = contentService.saveProductDraft(new ShowroomProductDraft(
+                liveRevision.productId(), "YT-GW-001", "导管鞘组 V3", "Introducer Sheath Set",
+                Map.of("target_market", "缺主管市场")));
+
+        ShowroomChangeRequest submitted = workflowService.submit(new ShowroomWorkflowStart(
+                "PRODUCT", draftRevision.productId(), draftRevision.revisionId(), "product",
+                "CONTENT_UPDATE", "MANUAL", null, 100L, 8L, null, 300L, null,
+                List.of(new ShowroomChangeRequestItem("target_market",
+                        jsonValue("旧市场"), jsonValue("缺主管市场")))));
+
+        ShowroomApprovalDetail detail = workflowService.getApprovalDetail(submitted.changeRequestId());
+
+        assertEquals("PENDING_GAOXIN_APPROVAL", submitted.status());
+        assertEquals("PENDING_GAOXIN_APPROVAL", detail.changeRequest().status());
+        assertEquals(8L, detail.changeRequest().submitterDeptId());
+        assertNull(detail.changeRequest().supervisorUserId());
+        assertNull(detail.changeRequest().supervisorDeptId());
     }
 
     private cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision publishBaselineProduct() {

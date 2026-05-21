@@ -28,6 +28,8 @@ public class ShowroomCompanyDO extends BaseDO {
 
     private String displayName;
 
+    private String displayNameEn;
+
     private String companyType;
 
     private Long currentRevisionId;

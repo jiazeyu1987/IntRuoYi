@@ -21,16 +21,13 @@ public final class ShowroomApprovalRouteContract {
         if (editorUserId == null) {
             throw new IllegalStateException("SHOWROOM_ROLE_BINDING_MISSING: editor user is required");
         }
-        if (submitterDeptId != null && departmentSupervisorUserId == null) {
-            throw new IllegalStateException("SHOWROOM_DEPT_SUPERVISOR_MISSING: department supervisor is required");
-        }
         if (gaoxinApproverUserId == null) {
             throw new IllegalStateException("SHOWROOM_ROLE_BINDING_MISSING: publicity approver is required");
         }
     }
 
-    public static boolean shouldSkipSupervisorStep(Long submitterDeptId) {
-        return submitterDeptId == null;
+    public static boolean shouldSkipSupervisorStep(Long submitterDeptId, Long departmentSupervisorUserId) {
+        return submitterDeptId == null || departmentSupervisorUserId == null;
     }
 
 }

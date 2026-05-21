@@ -36,7 +36,8 @@ public class ShowroomWorkflowService {
         if (start.items() == null || start.items().isEmpty()) {
             throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: change request item is required");
         }
-        boolean skipSupervisorStep = ShowroomApprovalRouteContract.shouldSkipSupervisorStep(start.submitterDeptId());
+        boolean skipSupervisorStep = ShowroomApprovalRouteContract.shouldSkipSupervisorStep(
+                start.submitterDeptId(), start.supervisorUserId());
         ShowroomChangeRequest changeRequest = new ShowroomChangeRequest(changeRequestIdSequence++, start.targetType(),
                 start.targetId(), start.targetRevisionId(), start.moduleCode(), start.requestType(),
                 start.submissionSource(),

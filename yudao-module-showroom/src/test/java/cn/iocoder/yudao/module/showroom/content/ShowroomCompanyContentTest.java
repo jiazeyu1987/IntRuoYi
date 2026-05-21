@@ -18,7 +18,7 @@ class ShowroomCompanyContentTest {
     @Test
     void companyDraftShouldPublishApprovedRevisionAndAuditChangedFields() {
         ShowroomCompanyRevision draft = contentService.saveCompanyDraft(new ShowroomCompanyDraft(
-                null, "MAIN", "Yingtai", Map.of("development_history", "first draft")));
+                null, "MAIN", "Yingtai", "Yingtai Medical", Map.of("development_history", "first draft")));
 
         assertEquals(1, draft.revisionNo());
         assertFalse(contentService.getCompany(draft.companyId()).currentRevisionId().isPresent());
