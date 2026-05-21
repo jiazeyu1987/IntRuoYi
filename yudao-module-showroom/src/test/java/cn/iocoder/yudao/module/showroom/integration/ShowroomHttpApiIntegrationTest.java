@@ -597,6 +597,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
 
         assertEquals("PUBLISHED", published.status());
         assertTrue(published.live());
+        assertTrue(published.editable());
         assertEquals(liveRevision.revisionNo() + 1, published.revisionNo());
         assertEquals(published.revisionId(), published.currentRevisionId());
         assertEquals(published.revisionId(),
