@@ -9,6 +9,7 @@ def test_system_nas_management_menu_sql_declares_page_and_permissions() -> None:
     text = sql_path.read_text(encoding="utf-8")
 
     required_snippets = [
+        "SET NAMES utf8mb4;",
         "NAS管理",
         "system/nas/index",
         "SystemNasManagement",
