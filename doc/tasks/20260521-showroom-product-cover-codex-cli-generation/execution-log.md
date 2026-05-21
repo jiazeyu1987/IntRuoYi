@@ -18,4 +18,6 @@ GREEN: `python C:\Users\BJB110\.codex\skills\backend-api-delivery\scripts\valida
 
 GREEN: `python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --workspace D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro --task-id 20260521-showroom-product-cover-codex-cli-generation --mode preview` -> PASS，preview 状态 `ready`，默认保留 `task.md` / `execution-log.md`，若 apply 会删除 `backend-api-evidence.md`。
 
+GREEN: `git commit -m "任务: 展厅封面改为Codex生成"` with `TDD_TASK_DIR=D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\doc\tasks\20260521-showroom-product-cover-codex-cli-generation` -> PASS，创建 commit `4b2c21cd71`。
+
 BLOCKER: `mvn -pl yudao-module-showroom "-Dtest=ShowroomHttpApiIntegrationTest#productCoverImageShouldRequireApprovedProductBeforeGeneration+productCoverImageShouldGenerateAndUploadAiCoverForApprovedProduct+batchGenerateProductCoverImageShouldCreatePublishedRevisionAndSummarizeSkippedProducts" "-Dsurefire.failIfNoSpecifiedTests=false" test` 仍被当前工作树内既有的 `ShowroomHttpApiIntegrationTest` 编译错误阻塞，报错集中在 `displayRevision()` 与 `adminController.getProduct(..., ...)` 契约漂移；该阻塞先于本次切换已存在，不是本次 Codex CLI 封面改造引入。

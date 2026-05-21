@@ -108,22 +108,34 @@
 
 ### Milestone 5
 
-- Status: In Progress
+- Status: Completed
 - Completed work:
   - 已将提交范围收敛到封面服务、独立回归测试与本任务文档。
+  - 已创建本任务独立 commit `4b2c21cd71`。
 - Verification evidence:
   - `git status --short -- doc/tasks/20260521-showroom-product-cover-codex-cli-generation yudao-module-showroom/src/main/java/cn/iocoder/yudao/module/showroom/cover/ShowroomProductCoverImageService.java yudao-module-showroom/src/test/java/cn/iocoder/yudao/module/showroom/cover/ShowroomProductCoverImageServiceTest.java`
+  - `git commit -m "任务: 展厅封面改为Codex生成"`
 - Remaining blockers:
-  - 尚未创建本任务 commit。
+  - None.
 
 ## Current Status
 
-- Status: In Progress
+- Status: Completed
 - Completed work:
   - 已确认现有封面生成服务已切换为 Codex CLI 直接生成本地 PNG，再上传文件中心。
   - 已通过本机 probe 验证 `codex exec` 可生成真实本地 PNG 路径。
   - 已通过独立单元回归测试验证成功与 fail-fast 路径。
   - 已完成后端证据校验与 closeout preview。
+  - 已完成本任务范围提交：`4b2c21cd71`。
 - Remaining blockers:
   - 模块既有 `ShowroomHttpApiIntegrationTest` 当前受工作树内历史契约漂移阻塞，尚不能作为本次最终集成 GREEN。
-  - 本任务提交尚未创建。
+  - None within the committed Codex CLI cover-generation scope.
+
+## Final Verification Result
+
+- PASS: `mvn --% -pl yudao-module-showroom -DskipTests -Dmaven.compiler.useIncrementalCompilation=false compile`
+- PASS: `mvn --% -pl yudao-module-showroom -Dtest=ShowroomProductCoverImageServiceTest -Dsurefire.failIfNoSpecifiedTests=false surefire:test`
+- PASS: `python C:\Users\BJB110\.codex\skills\backend-api-delivery\scripts\validate_backend_api.py --evidence D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\doc\tasks\20260521-showroom-product-cover-codex-cli-generation\backend-api-evidence.md`
+- PASS: `python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --workspace D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro --task-id 20260521-showroom-product-cover-codex-cli-generation --mode preview`
+- PASS: `git commit -m "任务: 展厅封面改为Codex生成"` -> `4b2c21cd71`
+- BLOCKED: `mvn -pl yudao-module-showroom "-Dtest=ShowroomHttpApiIntegrationTest#productCoverImageShouldRequireApprovedProductBeforeGeneration+productCoverImageShouldGenerateAndUploadAiCoverForApprovedProduct+batchGenerateProductCoverImageShouldCreatePublishedRevisionAndSummarizeSkippedProducts" "-Dsurefire.failIfNoSpecifiedTests=false" test`，当前工作树仍受既有 `ShowroomHttpApiIntegrationTest` 编译错误阻塞，不构成本次已提交 Codex CLI 切换的新增缺陷。
