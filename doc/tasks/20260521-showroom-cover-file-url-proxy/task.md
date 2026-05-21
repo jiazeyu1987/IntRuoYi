@@ -98,16 +98,52 @@
 
 ### Milestone 4
 
-- Status: In Progress
+- Status: Completed
 - Completed work:
   - 已确认主源码编译通过。
   - 已确认独立回归测试 4/4 通过。
   - 已重新打包 `yudao-server` 并重启本地运行实例。
   - 已复跑真实 Playwright，确认页面图片真实加载成功。
+  - 已通过 backend evidence 校验与 closeout preview。
 - Verification evidence:
   - `mvn --% -pl yudao-module-showroom -DskipTests -Dmaven.compiler.useIncrementalCompilation=false compile`
   - `mvn --% -pl yudao-module-showroom -Dtest=ShowroomProductCoverImageServiceTest -Dsurefire.failIfNoSpecifiedTests=false surefire:test`
   - `mvn --% -pl yudao-server -am -DskipTests package`
   - `D:\ProjectPackage\Int\IntRuoyi\restart-ruoyi.bat`
+  - `python C:\Users\BJB110\.codex\skills\backend-api-delivery\scripts\validate_backend_api.py --evidence D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\doc\tasks\20260521-showroom-cover-file-url-proxy\backend-api-evidence.md`
+  - `python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --workspace D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro --task-id 20260521-showroom-cover-file-url-proxy --mode preview`
 - Remaining blockers:
-  - 待完成 backend evidence 校验、closeout preview 和提交。
+  - 待完成任务范围提交。
+
+### Milestone 5
+
+- Status: Completed
+- Completed work:
+  - 已将变更范围收敛到封面服务、独立回归测试和当前任务目录。
+  - 已创建本任务独立 commit `5640297192`。
+- Verification evidence:
+  - `git status --short -- yudao-module-showroom/src/main/java/cn/iocoder/yudao/module/showroom/cover/ShowroomProductCoverImageService.java yudao-module-showroom/src/test/java/cn/iocoder/yudao/module/showroom/cover/ShowroomProductCoverImageServiceTest.java doc/tasks/20260521-showroom-cover-file-url-proxy`
+  - `git commit -m "任务: 修复封面文件代理地址"`
+- Remaining blockers:
+  - None.
+
+## Final Verification Result
+
+- PASS: `mvn --% -pl yudao-module-showroom -DskipTests -Dmaven.compiler.useIncrementalCompilation=false compile`
+- PASS: `mvn --% -pl yudao-module-showroom -Dtest=ShowroomProductCoverImageServiceTest -Dsurefire.failIfNoSpecifiedTests=false surefire:test`
+- PASS: `mvn --% -pl yudao-server -am -DskipTests package`
+- PASS: `D:\ProjectPackage\Int\IntRuoyi\restart-ruoyi.bat`
+- PASS: `python C:\Users\BJB110\.codex\skills\backend-api-delivery\scripts\validate_backend_api.py --evidence D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\doc\tasks\20260521-showroom-cover-file-url-proxy\backend-api-evidence.md`
+- PASS: `python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --workspace D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro --task-id 20260521-showroom-cover-file-url-proxy --mode preview`
+- PASS: 真实 Playwright 复验，`coverImage` 返回 `/admin-api/infra/file/28/get/showroom/product/cover/20260521/product-product_001-cover.png`，图片真实加载成功。
+- PASS: `git commit -m "任务: 修复封面文件代理地址"` -> `5640297192`
+
+## Current Status
+
+- Status: Completed
+- Completed work:
+  - 已将封面回填从对象存储直链切换为 `/admin-api/infra/file/{configId}/get/{path}` 代理地址。
+  - 已确认真实页面点击 `AI生成` 后图片可正常加载。
+  - 已完成独立回归、后端校验、closeout preview 与任务范围提交。
+- Remaining blockers:
+  - None within this scope.
