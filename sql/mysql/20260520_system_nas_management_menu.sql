@@ -1,3 +1,5 @@
+SET NAMES utf8mb4;
+
 INSERT INTO `system_menu` (
   `id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`,
   `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`,
