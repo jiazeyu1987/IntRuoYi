@@ -1,4 +1,4 @@
--- Showroom back-office menu seed.
+-- Showroom menu seed.
 -- This script only seeds system_menu rows so operators can manage showroom tabs
 -- from 菜单管理. It intentionally does not grant any role bindings.
 
@@ -13,7 +13,13 @@ VALUES
     (980105, '版本历史', '', 2, 5, 980100, 'history', 'ep:clock', 'showroom-admin/index', 'ShowroomAdminHistory', 0, b'1', b'1', b'1', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0'),
     (980106, '补充指派', '', 2, 6, 980100, 'assignment', 'ep:message', 'showroom-admin/index', 'ShowroomAdminAssignment', 0, b'1', b'1', b'1', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0'),
     (980107, '产品讨论', '', 2, 7, 980100, 'discussion', 'ep:chat-line-round', 'showroom-admin/index', 'ShowroomAdminDiscussion', 0, b'1', b'1', b'1', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0'),
-    (980108, '讲解工作台', '', 2, 8, 980100, 'narration-workbench', 'ep:headset', 'showroom-admin/index', 'ShowroomAdminNarration', 0, b'1', b'1', b'1', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0')
+    (980108, '讲解工作台', '', 2, 8, 980100, 'narration-workbench', 'ep:headset', 'showroom-admin/index', 'ShowroomAdminNarration', 0, b'1', b'1', b'1', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0'),
+    (980109, '前台大屏', '', 2, 9, 980100, 'display/screen/home', 'ep:monitor', 'showroom-frontstage/screen/views/ScreenHomeView', 'ShowroomDisplayScreenHome', 0, b'1', b'1', b'1', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0'),
+    (980110, '大屏公司', '', 2, 1, 980109, 'display/screen/company', '', 'showroom-frontstage/screen/views/ScreenCompanyView', 'ShowroomDisplayScreenCompany', 0, b'0', b'1', b'0', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0'),
+    (980111, '大屏展柜', '', 2, 2, 980109, 'display/screen/hall/:hallId(\\d+)', '', 'showroom-frontstage/screen/views/ScreenHallView', 'ShowroomDisplayScreenHall', 0, b'0', b'1', b'0', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0'),
+    (980112, '大屏产品详情', '', 2, 3, 980109, 'display/screen/product/:productId(\\d+)', '', 'showroom-frontstage/screen/views/ScreenProductView', 'ShowroomDisplayScreenProduct', 0, b'0', b'1', b'0', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0'),
+    (980113, '大屏设置', '', 2, 4, 980109, 'display/screen/settings', '', 'showroom-frontstage/screen/views/ScreenSettingsView', 'ShowroomDisplayScreenSettings', 0, b'0', b'1', b'0', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0'),
+    (980114, '大屏讲解播放', '', 2, 5, 980109, 'display/screen/narration', '', 'showroom-frontstage/screen/views/ScreenNarrationView', 'ShowroomDisplayScreenNarration', 0, b'0', b'1', b'0', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0')
 ON DUPLICATE KEY UPDATE
     `name` = VALUES(`name`),
     `permission` = VALUES(`permission`),

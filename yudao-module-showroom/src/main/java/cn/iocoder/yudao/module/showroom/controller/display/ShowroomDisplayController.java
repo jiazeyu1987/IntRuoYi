@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.showroom.controller.display;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.module.showroom.controller.ShowroomApiRuntime;
+import jakarta.annotation.security.PermitAll;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -55,6 +56,7 @@ public class ShowroomDisplayController {
     }
 
     @GetMapping("/app-config")
+    @PermitAll
     public CommonResult<AppConfigPayload> getAppConfig() {
         return success(runtime.displayAppConfig());
     }
@@ -97,11 +99,12 @@ public class ShowroomDisplayController {
     public record AppConfigPayload(AppConfigCompany company, List<AppConfigShowroom> showrooms) {
     }
 
-    public record AppConfigCompany(Long companyId, String name, String homeImageUrl, String subtitleZh,
+    public record AppConfigCompany(Long companyId, String name, String nameEn, String homeImageUrl, String subtitleZh,
                                    String subtitleEn, String audioZhUrl, String audioEnUrl) {
     }
 
-    public record AppConfigShowroom(Long hallId, String hallCode, String name, String description,
+    public record AppConfigShowroom(Long hallId, String hallCode, String name, String nameEn, String description,
+                                    String descriptionEn,
                                     String previewImageUrl, List<AppConfigProduct> products) {
     }
 

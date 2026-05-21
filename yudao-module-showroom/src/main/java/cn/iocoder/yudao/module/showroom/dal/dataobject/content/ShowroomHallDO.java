@@ -28,7 +28,11 @@ public class ShowroomHallDO extends BaseDO {
 
     private String name;
 
+    private String nameEn;
+
     private String description;
+
+    private String descriptionEn;
 
     private Integer displayOrder;
 

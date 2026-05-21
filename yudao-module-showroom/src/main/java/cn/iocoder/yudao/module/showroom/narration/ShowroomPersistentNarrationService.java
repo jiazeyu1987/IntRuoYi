@@ -184,6 +184,14 @@ public class ShowroomPersistentNarrationService implements ShowroomNarrationOper
         return toDomain(version, isLiveVersion(version));
     }
 
+    @Override
+    public Optional<ShowroomNarrationVersion> latest(ShowroomNarrationKey key, Long sourceRevisionId) {
+        ShowroomNarrationVersionDO version = narrationVersionMapper.selectLatestByKeyAndSourceRevision(
+                key.targetType().name(), key.targetId(), key.audienceType().name(), key.language().name(),
+                sourceRevisionId);
+        return version == null ? Optional.empty() : Optional.of(toDomain(version, isLiveVersion(version)));
+    }
+
     private ShowroomNarrationVersionDO requireVersionDO(Long narrationVersionId) {
         ShowroomNarrationVersionDO version = narrationVersionMapper.selectById(narrationVersionId);
         if (version == null) {

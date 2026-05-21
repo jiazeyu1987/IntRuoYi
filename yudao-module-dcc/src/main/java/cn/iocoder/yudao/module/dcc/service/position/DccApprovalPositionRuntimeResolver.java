@@ -60,8 +60,7 @@ public class DccApprovalPositionRuntimeResolver {
             return resolveDirectManagerUserIds(position.getName(), submitterUserId);
         }
         if (DccUploaderDerivedPositionSupport.isAuthorizedRepresentativePositionName(position.getName())) {
-            throw exception(APPROVAL_POSITION_UPLOADER_MAPPING_INVALID,
-                    position.getName() + ":authorized_representative_source_missing");
+            throw mappingInvalid(position.getName(), "authorized_representative_source_missing");
         }
         if (DccUploaderDerivedPositionSupport.isDepartmentScopedPositionName(position.getName())) {
             return resolveDepartmentScopedUserIds(position.getName(), submitterUserId);
@@ -76,7 +75,7 @@ public class DccApprovalPositionRuntimeResolver {
                 "intauth_submitter_missing");
         String managerUserId = StrUtil.trimToNull(submitter.managerUserId());
         if (managerUserId == null) {
-            throw exception(APPROVAL_POSITION_UPLOADER_MAPPING_INVALID, positionName + ":direct_manager_missing");
+            throw mappingInvalid(positionName, "direct_manager_missing");
         }
         IntAuthUser manager = requireIntAuthUserByUserId(managerUserId, positionName, "intauth_manager_missing");
         AdminUserDO localManager = requireLocalEnabledUserByUsername(manager.username(), positionName,
@@ -91,12 +90,11 @@ public class DccApprovalPositionRuntimeResolver {
                 "intauth_submitter_missing");
         Long departmentId = submitter.departmentId();
         if (departmentId == null || departmentId <= 0) {
-            throw exception(APPROVAL_POSITION_UPLOADER_MAPPING_INVALID, positionName + ":department_missing");
+            throw mappingInvalid(positionName, "department_missing");
         }
         List<String> managerEmployeeUserIds = loadDepartmentManagerEmployeeUserIds(positionName, departmentId);
         if (managerEmployeeUserIds.isEmpty()) {
-            throw exception(APPROVAL_POSITION_UPLOADER_MAPPING_INVALID,
-                    positionName + ":department_manager_missing");
+            throw mappingInvalid(positionName, "department_manager_missing");
         }
         Set<Long> resolvedUserIds = new LinkedHashSet<>();
         for (String employeeUserId : managerEmployeeUserIds) {
@@ -113,25 +111,25 @@ public class DccApprovalPositionRuntimeResolver {
         AdminUserDO user = adminUserService.getUser(userId);
         if (user == null || StrUtil.isBlank(user.getUsername())
                 || !Objects.equals(user.getStatus(), CommonStatusEnum.ENABLE.getStatus())) {
-            throw exception(APPROVAL_POSITION_UPLOADER_MAPPING_INVALID, positionName + ":" + reason);
+            throw mappingInvalid(positionName, reason);
         }
         return user;
     }
 
     private AdminUserDO requireLocalEnabledUserByUsername(String username, String positionName, String reason) {
         if (StrUtil.isBlank(username)) {
-            throw exception(APPROVAL_POSITION_UPLOADER_MAPPING_INVALID, positionName + ":" + reason);
+            throw mappingInvalid(positionName, reason);
         }
         AdminUserDO user = adminUserService.getUserByUsername(username.trim());
         if (user == null || !Objects.equals(user.getStatus(), CommonStatusEnum.ENABLE.getStatus())) {
-            throw exception(APPROVAL_POSITION_UPLOADER_MAPPING_INVALID, positionName + ":" + reason);
+            throw mappingInvalid(positionName, reason);
         }
         return user;
     }
 
     private IntAuthUser requireIntAuthUserByUsername(String username, String positionName, String reason) {
         if (StrUtil.isBlank(username)) {
-            throw exception(APPROVAL_POSITION_UPLOADER_MAPPING_INVALID, positionName + ":" + reason);
+            throw mappingInvalid(positionName, reason);
         }
         try (Connection connection = openIntAuthConnection();
              PreparedStatement statement = connection.prepareStatement("""
@@ -142,12 +140,12 @@ public class DccApprovalPositionRuntimeResolver {
             statement.setString(1, username.trim());
             try (ResultSet resultSet = statement.executeQuery()) {
                 if (!resultSet.next()) {
-                    throw exception(APPROVAL_POSITION_UPLOADER_MAPPING_INVALID, positionName + ":" + reason);
+                    throw mappingInvalid(positionName, reason);
                 }
                 return toActiveIntAuthUser(positionName, reason, resultSet);
             }
         } catch (SQLException ex) {
-            throw exception(INTAUTH_ORG_SOURCE_INVALID, ex.getMessage());
+            throw intAuthOrgSourceInvalid(ex.getMessage());
         }
     }
 
@@ -161,12 +159,12 @@ public class DccApprovalPositionRuntimeResolver {
             statement.setString(1, userId);
             try (ResultSet resultSet = statement.executeQuery()) {
                 if (!resultSet.next()) {
-                    throw exception(APPROVAL_POSITION_UPLOADER_MAPPING_INVALID, positionName + ":" + reason);
+                    throw mappingInvalid(positionName, reason);
                 }
                 return toActiveIntAuthUser(positionName, reason, resultSet);
             }
         } catch (SQLException ex) {
-            throw exception(INTAUTH_ORG_SOURCE_INVALID, ex.getMessage());
+            throw intAuthOrgSourceInvalid(ex.getMessage());
         }
     }
 
@@ -180,12 +178,12 @@ public class DccApprovalPositionRuntimeResolver {
             statement.setString(1, employeeUserId);
             try (ResultSet resultSet = statement.executeQuery()) {
                 if (!resultSet.next()) {
-                    throw exception(APPROVAL_POSITION_UPLOADER_MAPPING_INVALID, positionName + ":" + reason);
+                    throw mappingInvalid(positionName, reason);
                 }
                 return toActiveIntAuthUser(positionName, reason, resultSet);
             }
         } catch (SQLException ex) {
-            throw exception(INTAUTH_ORG_SOURCE_INVALID, ex.getMessage());
+            throw intAuthOrgSourceInvalid(ex.getMessage());
         }
     }
 
@@ -210,7 +208,7 @@ public class DccApprovalPositionRuntimeResolver {
                 return employeeUserIds;
             }
         } catch (SQLException ex) {
-            throw exception(INTAUTH_ORG_SOURCE_INVALID, positionName + ":" + ex.getMessage());
+            throw intAuthOrgSourceInvalid(positionName + ":" + ex.getMessage());
         }
     }
 
@@ -218,7 +216,7 @@ public class DccApprovalPositionRuntimeResolver {
         String username = StrUtil.trimToNull(resultSet.getString("username"));
         String status = StrUtil.trimToEmpty(resultSet.getString("status"));
         if (username == null || !"active".equalsIgnoreCase(status)) {
-            throw exception(APPROVAL_POSITION_UPLOADER_MAPPING_INVALID, positionName + ":" + reason);
+            throw mappingInvalid(positionName, reason);
         }
         Long departmentId = null;
         long rawDepartmentId = resultSet.getLong("department_id");
@@ -242,9 +240,48 @@ public class DccApprovalPositionRuntimeResolver {
         }
         Path path = Path.of(dbPath);
         if (!Files.isRegularFile(path)) {
-            throw exception(INTAUTH_ORG_SOURCE_INVALID, dbPath);
+            throw intAuthOrgSourceInvalid(dbPath);
         }
         return DriverManager.getConnection("jdbc:sqlite:" + path);
+    }
+
+    private RuntimeException mappingInvalid(String positionName, String reason) {
+        return exception(APPROVAL_POSITION_UPLOADER_MAPPING_INVALID, describeMappingInvalid(positionName, reason));
+    }
+
+    private RuntimeException intAuthOrgSourceInvalid(String detail) {
+        return exception(INTAUTH_ORG_SOURCE_INVALID, detail);
+    }
+
+    private String describeMappingInvalid(String positionName, String reason) {
+        return switch (reason) {
+            case "authorized_representative_source_missing" ->
+                    StrUtil.format("{} has no confirmed runtime source in IntAuth", positionName);
+            case "direct_manager_missing" ->
+                    StrUtil.format("{} requires the submitter to have a direct manager in IntAuth", positionName);
+            case "department_missing" ->
+                    StrUtil.format("{} requires the submitter to belong to an IntAuth department", positionName);
+            case "department_manager_missing" ->
+                    StrUtil.format("{} requires at least one department manager in IntAuth", positionName);
+            case "local_submitter_missing" ->
+                    StrUtil.format("{} cannot resolve because the submitter is missing or disabled in the local user directory",
+                            positionName);
+            case "intauth_submitter_missing" ->
+                    StrUtil.format("{} cannot resolve because the submitter is missing or inactive in IntAuth", positionName);
+            case "intauth_manager_missing" ->
+                    StrUtil.format("{} cannot resolve because the submitter's direct manager is missing or inactive in IntAuth",
+                            positionName);
+            case "local_manager_missing" ->
+                    StrUtil.format("{} cannot resolve because the submitter's direct manager is not mapped to an enabled local user",
+                            positionName);
+            case "intauth_department_manager_missing" ->
+                    StrUtil.format("{} cannot resolve because a department manager is missing or inactive in IntAuth",
+                            positionName);
+            case "local_department_manager_missing" ->
+                    StrUtil.format("{} cannot resolve because a department manager is not mapped to an enabled local user",
+                            positionName);
+            default -> StrUtil.format("{} cannot resolve because {}", positionName, reason);
+        };
     }
 
     private record IntAuthUser(String userId, String username, String status,

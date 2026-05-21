@@ -5,11 +5,13 @@ import java.util.List;
 public record ShowroomApprovalDetail(ShowroomChangeRequest changeRequest,
                                      List<ShowroomChangeRequestItem> fieldDiffs,
                                      ShowroomApprovalTargetPreview targetPreview,
-                                     List<ShowroomVersionAudit> versionDiffs) {
+                                     List<ShowroomVersionAudit> versionDiffs,
+                                     List<ShowroomApprovalSignatureRecord> signatureRecords) {
 
     public ShowroomApprovalDetail {
         fieldDiffs = List.copyOf(fieldDiffs);
         versionDiffs = List.copyOf(versionDiffs);
+        signatureRecords = List.copyOf(signatureRecords);
     }
 
 }

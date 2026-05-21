@@ -6,11 +6,15 @@ import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomPersistentContentService;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.workflow.ShowroomChangeRequestDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.workflow.ShowroomChangeRequestItemDO;
+import cn.iocoder.yudao.module.showroom.dal.dataobject.workflow.ShowroomChangeRequestSignatureDO;
 import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomChangeRequestItemMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomChangeRequestMapper;
+import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomChangeRequestSignatureMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomVersionAuditMapper;
 import cn.iocoder.yudao.module.showroom.foundation.contract.ShowroomApprovalRouteContract;
+import cn.iocoder.yudao.module.showroom.foundation.meta.ShowroomFieldDisplaySupport;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomApprovalDetail;
+import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomApprovalSignatureRecord;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomApprovalTargetPreview;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomChangeRequest;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomChangeRequestItem;
@@ -42,15 +46,18 @@ public class ShowroomPersistentWorkflowService {
 
     private final ShowroomChangeRequestMapper changeRequestMapper;
     private final ShowroomChangeRequestItemMapper changeRequestItemMapper;
+    private final ShowroomChangeRequestSignatureMapper changeRequestSignatureMapper;
     private final ShowroomVersionAuditMapper versionAuditMapper;
     private final ShowroomPersistentContentService contentService;
 
     public ShowroomPersistentWorkflowService(ShowroomChangeRequestMapper changeRequestMapper,
                                              ShowroomChangeRequestItemMapper changeRequestItemMapper,
+                                             ShowroomChangeRequestSignatureMapper changeRequestSignatureMapper,
                                              ShowroomVersionAuditMapper versionAuditMapper,
                                              ShowroomPersistentContentService contentService) {
         this.changeRequestMapper = changeRequestMapper;
         this.changeRequestItemMapper = changeRequestItemMapper;
+        this.changeRequestSignatureMapper = changeRequestSignatureMapper;
         this.versionAuditMapper = versionAuditMapper;
         this.contentService = contentService;
     }
@@ -68,7 +75,8 @@ public class ShowroomPersistentWorkflowService {
         requireText(start.submissionSource(), "SHOWROOM_REQUIRED_FIELD_MISSING: submission source is required");
         requireNonNull(start.submittedBy(), "SHOWROOM_ROLE_BINDING_MISSING: submitter is required");
         List<ShowroomChangeRequestItem> items = requireItems(start.items());
-        boolean skipSupervisorStep = ShowroomApprovalRouteContract.shouldSkipSupervisorStep(start.submitterDeptId());
+        boolean skipSupervisorStep = ShowroomApprovalRouteContract.shouldSkipSupervisorStep(
+                start.submitterDeptId(), start.supervisorUserId());
 
         LocalDateTime now = LocalDateTime.now();
         ShowroomChangeRequestDO request = ShowroomChangeRequestDO.builder()
@@ -121,7 +129,12 @@ public class ShowroomPersistentWorkflowService {
         ShowroomChangeRequest request = getChangeRequest(changeRequestId);
         return new ShowroomApprovalDetail(request, request.items(),
                 buildTargetPreview(request.targetType(), request.targetId(), request.targetRevisionId()),
-                contentService.versionAudits(request.targetType(), request.targetId()));
+                contentService.versionAudits(request.targetType(), request.targetId()),
+                changeRequestSignatureMapper == null
+                        ? List.of()
+                        : changeRequestSignatureMapper.selectListByChangeRequestId(changeRequestId).stream()
+                        .map(this::toSignatureRecord)
+                        .toList());
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -221,7 +234,8 @@ public class ShowroomPersistentWorkflowService {
                     : contentService.getCompanyRevision(liveRevisionId).fields();
             Map<String, String> targetFields = contentService.getCompanyRevision(targetRevisionId).fields();
             return new ShowroomApprovalTargetPreview(targetType, targetId, liveRevisionId, targetRevisionId,
-                    liveFields, targetFields);
+                    liveFields, targetFields,
+                    ShowroomFieldDisplaySupport.buildPreviewRows(targetType, liveFields, targetFields, contentService));
         }
         if (TARGET_PRODUCT.equals(targetType)) {
             ShowroomProductSnapshot snapshot = contentService.getProduct(targetId);
@@ -230,7 +244,8 @@ public class ShowroomPersistentWorkflowService {
                     : toProductFields(contentService.getProductRevision(liveRevisionId));
             Map<String, String> targetFields = toProductFields(contentService.getProductRevision(targetRevisionId));
             return new ShowroomApprovalTargetPreview(targetType, targetId, liveRevisionId, targetRevisionId,
-                    liveFields, targetFields);
+                    liveFields, targetFields,
+                    ShowroomFieldDisplaySupport.buildPreviewRows(targetType, liveFields, targetFields, contentService));
         }
         throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: unsupported approval target " + targetType);
     }
@@ -246,7 +261,7 @@ public class ShowroomPersistentWorkflowService {
 
     private ShowroomChangeRequest toChangeRequest(ShowroomChangeRequestDO request) {
         List<ShowroomChangeRequestItem> items = changeRequestItemMapper.selectListByChangeRequestId(request.getId()).stream()
-                .map(this::toChangeRequestItem)
+                .map(item -> toChangeRequestItem(request.getTargetType(), item))
                 .toList();
         return new ShowroomChangeRequest(request.getId(), request.getTargetType(), request.getTargetId(),
                 request.getTargetRevisionId(), request.getModuleCode(), request.getRequestType(),
@@ -258,9 +273,23 @@ public class ShowroomPersistentWorkflowService {
                 request.getSourceAssignmentId(), items);
     }
 
-    private ShowroomChangeRequestItem toChangeRequestItem(ShowroomChangeRequestItemDO item) {
+    private ShowroomChangeRequestItem toChangeRequestItem(String targetType, ShowroomChangeRequestItemDO item) {
         return new ShowroomChangeRequestItem(item.getFieldCode(), item.getOldValueJson(), item.getNewValueJson(),
-                item.getApprovalStatus(), item.getApprovedBy(), toInstant(item.getApprovedAt()), item.getComment());
+                item.getApprovalStatus(), item.getApprovedBy(), toInstant(item.getApprovedAt()), item.getComment())
+                .withDisplay(
+                        ShowroomFieldDisplaySupport.fieldLabel(targetType, item.getFieldCode()),
+                        ShowroomFieldDisplaySupport.formatJsonWrappedFieldValue(
+                                targetType, item.getFieldCode(), item.getOldValueJson(), contentService),
+                        ShowroomFieldDisplaySupport.formatJsonWrappedFieldValue(
+                                targetType, item.getFieldCode(), item.getNewValueJson(), contentService)
+                );
+    }
+
+    private ShowroomApprovalSignatureRecord toSignatureRecord(ShowroomChangeRequestSignatureDO record) {
+        return new ShowroomApprovalSignatureRecord(record.getId(), record.getChangeRequestId(),
+                record.getApprovalStage(), record.getActionType(), record.getActorId(),
+                record.getSignatureMode(), record.getPasswordVerified(), record.getComment(),
+                toInstant(record.getSignedAt()));
     }
 
     private static Map<String, String> toProductFields(ShowroomProductRevision revision) {

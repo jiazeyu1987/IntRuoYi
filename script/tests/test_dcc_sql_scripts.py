@@ -23,3 +23,13 @@ def test_dcc_base_schema_seeds_controlled_file_menu_entries() -> None:
     assert "controlled-file/approval-tasks" in text
     assert "controlled-file/training-mine" in text
     assert "dcc/controlled-file/mine/index" in text
+
+
+def test_dcc_signature_menu_restore_script_keeps_signature_management_entry() -> None:
+    schema_path = REPO_ROOT / "sql" / "mysql" / "20260520_dcc_signature_menu_restore.sql"
+    text = schema_path.read_text(encoding="utf-8")
+
+    assert "DCC电子签名管理" in text
+    assert "controlled-file/signatures" in text
+    assert "dcc:controlled-file:signature:manage" in text
+    assert "DccControlledFileSignatures" in text

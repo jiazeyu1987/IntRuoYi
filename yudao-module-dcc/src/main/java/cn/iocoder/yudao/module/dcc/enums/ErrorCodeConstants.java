@@ -42,9 +42,9 @@ public interface ErrorCodeConstants {
     ErrorCode CONTROLLED_FILE_MESSAGE_JOB_REPLAY_NOT_ALLOWED = new ErrorCode(1_080_000_057, "Current controlled file message job cannot be replayed");
     ErrorCode CONTROLLED_FILE_MESSAGE_JOB_CONTEXT_INVALID = new ErrorCode(1_080_000_058, "Controlled file message job context is invalid");
     ErrorCode APPROVAL_POSITION_UPLOADER_DERIVED_ASSIGNMENT_NOT_ALLOWED = new ErrorCode(1_080_000_059, "Uploader-derived approval position cannot use manual assignments");
-    ErrorCode APPROVAL_POSITION_UPLOADER_CONTEXT_REQUIRED = new ErrorCode(1_080_000_060, "Uploader-derived approval position requires submitter context");
-    ErrorCode APPROVAL_POSITION_UPLOADER_MAPPING_INVALID = new ErrorCode(1_080_000_061, "Uploader-derived approval position mapping is invalid");
-    ErrorCode INTAUTH_ORG_SOURCE_INVALID = new ErrorCode(1_080_000_062, "IntAuth org source is invalid");
+    ErrorCode APPROVAL_POSITION_UPLOADER_CONTEXT_REQUIRED = new ErrorCode(1_080_000_060, "Approval position runtime context is required: {}");
+    ErrorCode APPROVAL_POSITION_UPLOADER_MAPPING_INVALID = new ErrorCode(1_080_000_061, "Approval position runtime mapping failed: {}");
+    ErrorCode INTAUTH_ORG_SOURCE_INVALID = new ErrorCode(1_080_000_062, "IntAuth org source is invalid: {}");
     ErrorCode CONTROLLED_FILE_DISTRIBUTION_ACK_NOT_ALLOWED = new ErrorCode(1_080_000_049, "Current user cannot acknowledge this paper distribution");
     ErrorCode CONTROLLED_FILE_TRAINING_VIEW_SECONDS_NOT_ENOUGH = new ErrorCode(1_080_000_047, "Current user has not completed the required training view time");
     ErrorCode CONTROLLED_FILE_DISTRIBUTION_MEDIUM_INVALID = new ErrorCode(1_080_000_048, "Controlled file distribution medium is invalid");

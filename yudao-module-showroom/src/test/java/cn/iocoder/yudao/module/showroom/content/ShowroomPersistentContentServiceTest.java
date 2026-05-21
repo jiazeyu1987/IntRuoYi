@@ -29,7 +29,7 @@ class ShowroomPersistentContentServiceTest extends BaseDbUnitTest {
         assertTrue(contentService.findCurrentOrLatestCompanyRevision().isEmpty());
 
         var draft = contentService.saveCompanyDraft(new ShowroomCompanyDraft(
-                null, "MAIN", "瑛泰展厅", Map.of("development_history", "草稿发展史")));
+                null, "MAIN", "瑛泰展厅", "Yingtai Showroom", Map.of("development_history", "草稿发展史")));
 
         var latestDraft = contentService.findCurrentOrLatestCompanyRevision().orElseThrow();
         assertEquals(draft.revisionId(), latestDraft.revisionId());
@@ -86,7 +86,7 @@ class ShowroomPersistentContentServiceTest extends BaseDbUnitTest {
         var productB = contentService.saveProductDraft(new ShowroomProductDraft(
                 null, "P-102", "产品B", "Product B", Map.of()));
 
-        var hall = contentService.createHall("hall_01", "心内介植入展厅", "");
+        var hall = contentService.createHall("hall_01", "心内介植入展厅", "Cardiology Implant Hall", "", "");
         contentService.replaceHallProductMappings(hall.hallId(), List.of(
                 new ShowroomHallProductMapping(productB.productId(), 2),
                 new ShowroomHallProductMapping(productA.productId(), 1)
@@ -105,7 +105,7 @@ class ShowroomPersistentContentServiceTest extends BaseDbUnitTest {
         var productB = contentService.saveProductDraft(new ShowroomProductDraft(
                 null, "P-202", "产品D", "Product D", Map.of()));
 
-        var hall = contentService.createHall("hall_02", "反复保存展厅", "");
+        var hall = contentService.createHall("hall_02", "反复保存展厅", "Repeat Save Hall", "", "");
         var mappings = List.of(
                 new ShowroomHallProductMapping(productA.productId(), 1),
                 new ShowroomHallProductMapping(productB.productId(), 2)

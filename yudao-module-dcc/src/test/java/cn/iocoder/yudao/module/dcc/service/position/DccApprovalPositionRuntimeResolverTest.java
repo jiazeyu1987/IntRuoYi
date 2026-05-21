@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.dcc.service.position;
 
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.position.DccApprovalPositionDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.position.DccApprovalPositionMapper;
@@ -22,6 +23,7 @@ import java.util.List;
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.APPROVAL_POSITION_UPLOADER_MAPPING_INVALID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -113,6 +115,21 @@ class DccApprovalPositionRuntimeResolverTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void resolveUserIds_directManagerPosition_withoutManager_returnsPreciseBlocker() throws Exception {
+        insertIntAuthUser("uploader-auth", "uploader", null, null, 10L);
+        when(positionMapper.selectById(900302L)).thenReturn(position(900302L, "编制人直接主管"));
+        when(adminUserService.getUser(99L)).thenReturn(localUser(99L, "uploader"));
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> resolver.resolveUserIds(900302L, 99L, false));
+
+        assertEquals(APPROVAL_POSITION_UPLOADER_MAPPING_INVALID.getCode(), exception.getCode());
+        assertEquals(
+                "Approval position runtime mapping failed: 编制人直接主管 requires the submitter to have a direct manager in IntAuth",
+                exception.getMessage());
+    }
+
+    @Test
     void resolveUserIds_departmentScopedPosition_mapsDepartmentManagersBackToLocalUsers() throws Exception {
         insertIntAuthUser("uploader-auth", "uploader", "manager-auth", null, 10L);
         insertIntAuthUser("dept-manager-auth", "deptmanager", null, "emp-10-1", 10L);
@@ -141,7 +158,8 @@ class DccApprovalPositionRuntimeResolverTest extends BaseMockitoUnitTest {
         when(positionMapper.selectById(900334L)).thenReturn(position(900334L, "部门授权代表"));
 
         assertServiceException(() -> resolver.resolveUserIds(900334L, 99L, false),
-                APPROVAL_POSITION_UPLOADER_MAPPING_INVALID);
+                APPROVAL_POSITION_UPLOADER_MAPPING_INVALID,
+                "部门授权代表 has no confirmed runtime source in IntAuth");
     }
 
     private void insertIntAuthUser(String userId, String username, String managerUserId,

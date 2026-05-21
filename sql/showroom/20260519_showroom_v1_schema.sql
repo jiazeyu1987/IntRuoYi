@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS `showroom_company` (
     `id` bigint NOT NULL AUTO_INCREMENT,
     `company_code` varchar(64) NOT NULL,
     `display_name` varchar(255) NOT NULL,
+    `display_name_en` varchar(255) DEFAULT NULL,
     `company_type` varchar(32) NOT NULL,
     `current_revision_id` bigint DEFAULT NULL,
     `current_revision_no` int DEFAULT NULL,
@@ -116,6 +117,8 @@ CREATE TABLE IF NOT EXISTS `showroom_hall` (
     `hall_code` varchar(64) NOT NULL,
     `name` varchar(255) NOT NULL,
     `description` text DEFAULT NULL,
+    `name_en` varchar(255) DEFAULT NULL,
+    `description_en` text DEFAULT NULL,
     `display_order` int NOT NULL,
     `status` varchar(32) NOT NULL,
     `creator` varchar(64) DEFAULT '',
@@ -195,6 +198,26 @@ CREATE TABLE IF NOT EXISTS `showroom_change_request_item` (
     PRIMARY KEY (`id`),
     KEY `idx_showroom_change_request_item_request` (`change_request_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Showroom change request item';
+
+CREATE TABLE IF NOT EXISTS `showroom_change_request_signature` (
+    `id` bigint NOT NULL AUTO_INCREMENT,
+    `change_request_id` bigint NOT NULL,
+    `approval_stage` varchar(32) NOT NULL,
+    `action_type` varchar(32) NOT NULL,
+    `actor_id` bigint NOT NULL,
+    `signature_mode` varchar(32) NOT NULL,
+    `password_verified` bit(1) NOT NULL DEFAULT b'0',
+    `comment` varchar(1024) DEFAULT NULL,
+    `signed_at` datetime NOT NULL,
+    `creator` varchar(64) DEFAULT '',
+    `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updater` varchar(64) DEFAULT '',
+    `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    `deleted` bit(1) NOT NULL DEFAULT b'0',
+    `tenant_id` bigint NOT NULL DEFAULT 0,
+    PRIMARY KEY (`id`),
+    KEY `idx_showroom_change_request_signature_request` (`change_request_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Showroom change request signature';
 
 CREATE TABLE IF NOT EXISTS `showroom_version_audit` (
     `id` bigint NOT NULL AUTO_INCREMENT,

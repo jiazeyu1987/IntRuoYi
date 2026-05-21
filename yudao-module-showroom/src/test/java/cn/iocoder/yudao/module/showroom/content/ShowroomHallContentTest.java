@@ -17,7 +17,8 @@ class ShowroomHallContentTest {
 
     @Test
     void hallProductMappingsShouldRequireExplicitDisplayOrderAndReadInOrder() {
-        Long hallId = contentService.createHall("main", "主展厅", "主展厅").hallId();
+        Long hallId = contentService.createHall("main", "主展厅", "Main Hall", "主展厅描述", "Main Hall Description")
+                .hallId();
 
         IllegalStateException missingOrder = assertThrows(IllegalStateException.class,
                 () -> contentService.replaceHallProductMappings(hallId, List.of(
@@ -36,7 +37,12 @@ class ShowroomHallContentTest {
     @Test
     void hallListShouldSupportSearchDeleteAndMaximumPageSize() {
         IntStream.rangeClosed(1, 25).forEach(index ->
-                contentService.createHall("hall-" + index, "展厅" + index, "描述" + index));
+                contentService.createHall(
+                        "hall-" + index,
+                        "展厅" + index,
+                        "Hall " + index,
+                        "描述" + index,
+                        "Description " + index));
 
         assertEquals(20, contentService.listHalls("", 1, 99).size());
         assertEquals(7, contentService.listHalls("hall-2", 1, 20).size());

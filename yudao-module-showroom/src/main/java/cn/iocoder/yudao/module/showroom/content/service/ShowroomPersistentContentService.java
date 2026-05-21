@@ -83,12 +83,14 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         requireNonNull(draft, "SHOWROOM_REQUIRED_FIELD_MISSING: company draft is required");
         Map<String, String> fields = copyFields(draft.fields());
         ShowroomCompanyDO company = draft.companyId() == null
-                ? resolveOrCreateCompany(draft.companyType(), draft.displayName())
+                ? resolveOrCreateCompany(draft.companyType(), draft.displayName(), draft.displayNameEn())
                 : requireCompany(draft.companyId());
         company.setCompanyType(requireText(draft.companyType(),
                 "SHOWROOM_REQUIRED_FIELD_MISSING: company type is required"));
         company.setDisplayName(requireText(draft.displayName(),
                 "SHOWROOM_REQUIRED_FIELD_MISSING: company display name is required"));
+        company.setDisplayNameEn(requireText(draft.displayNameEn(),
+                "SHOWROOM_REQUIRED_FIELD_MISSING: company display name_en is required"));
         ShowroomCompanyRevisionDO latestRevision = companyRevisionMapper.selectLatestByCompanyId(company.getId());
         int nextRevisionNo = latestRevision == null ? 1 : latestRevision.getRevisionNo() + 1;
         ShowroomCompanyRevisionDO revision = ShowroomCompanyRevisionDO.builder()
@@ -302,11 +304,13 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public ShowroomHall createHall(String hallCode, String name, String description) {
+    public ShowroomHall createHall(String hallCode, String name, String nameEn, String description, String descriptionEn) {
         ShowroomHallDO hall = ShowroomHallDO.builder()
                 .hallCode(requireText(hallCode, "SHOWROOM_REQUIRED_FIELD_MISSING: hall code is required"))
                 .name(requireText(name, "SHOWROOM_REQUIRED_FIELD_MISSING: hall name is required"))
+                .nameEn(requireText(nameEn, "SHOWROOM_REQUIRED_FIELD_MISSING: hall name_en is required"))
                 .description(description)
+                .descriptionEn(descriptionEn)
                 .displayOrder(nextHallDisplayOrder())
                 .status(HALL_STATUS_ACTIVE)
                 .build();
@@ -316,10 +320,12 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public ShowroomHall updateHall(Long hallId, String name, String description) {
+    public ShowroomHall updateHall(Long hallId, String name, String nameEn, String description, String descriptionEn) {
         ShowroomHallDO hall = requireHallDO(hallId);
         hall.setName(requireText(name, "SHOWROOM_REQUIRED_FIELD_MISSING: hall name is required"));
+        hall.setNameEn(requireText(nameEn, "SHOWROOM_REQUIRED_FIELD_MISSING: hall name_en is required"));
         hall.setDescription(description);
+        hall.setDescriptionEn(descriptionEn);
         hallMapper.updateById(hall);
         return toHall(hall, loadMappings(List.of(hall.getId())).getOrDefault(hall.getId(), List.of()));
     }
@@ -402,11 +408,13 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
                 .toList();
     }
 
-    private ShowroomCompanyDO resolveOrCreateCompany(String companyType, String displayName) {
+    private ShowroomCompanyDO resolveOrCreateCompany(String companyType, String displayName, String displayNameEn) {
         String normalizedCompanyType = requireText(companyType,
                 "SHOWROOM_REQUIRED_FIELD_MISSING: company type is required");
         String normalizedDisplayName = requireText(displayName,
                 "SHOWROOM_REQUIRED_FIELD_MISSING: company display name is required");
+        String normalizedDisplayNameEn = requireText(displayNameEn,
+                "SHOWROOM_REQUIRED_FIELD_MISSING: company display name_en is required");
         if ("MAIN".equals(normalizedCompanyType)) {
             ShowroomCompanyDO mainCompany = companyMapper.selectMainCompany();
             if (mainCompany != null) {
@@ -423,6 +431,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         ShowroomCompanyDO company = ShowroomCompanyDO.builder()
                 .companyCode(companyCode)
                 .displayName(normalizedDisplayName)
+                .displayNameEn(normalizedDisplayNameEn)
                 .companyType(normalizedCompanyType)
                 .currentRevisionNo(0)
                 .currentRevisionId(null)
@@ -531,6 +540,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
 
     private ShowroomCompanySnapshot toCompanySnapshot(ShowroomCompanyDO company) {
         return new ShowroomCompanySnapshot(company.getId(), company.getCompanyType(), company.getDisplayName(),
+                company.getDisplayNameEn(),
                 Optional.ofNullable(company.getCurrentRevisionId()), company.getCurrentRevisionId() != null);
     }
 
@@ -560,7 +570,9 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         return !hasText(keyword)
                 || containsIgnoreCase(hall.hallCode(), keyword)
                 || containsIgnoreCase(hall.name(), keyword)
-                || containsIgnoreCase(hall.description(), keyword);
+                || containsIgnoreCase(hall.nameEn(), keyword)
+                || containsIgnoreCase(hall.description(), keyword)
+                || containsIgnoreCase(hall.descriptionEn(), keyword);
     }
 
     private static <T> List<T> page(List<T> values, Integer pageNo, Integer pageSize) {
@@ -586,7 +598,8 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
     }
 
     private ShowroomHall toHall(ShowroomHallDO hall, List<ShowroomHallProductMapping> mappings) {
-        return new ShowroomHall(hall.getId(), hall.getHallCode(), hall.getName(), hall.getDescription(),
+        return new ShowroomHall(hall.getId(), hall.getHallCode(), hall.getName(), hall.getNameEn(),
+                hall.getDescription(), hall.getDescriptionEn(),
                 mappings == null ? List.of() : List.copyOf(mappings));
     }
 

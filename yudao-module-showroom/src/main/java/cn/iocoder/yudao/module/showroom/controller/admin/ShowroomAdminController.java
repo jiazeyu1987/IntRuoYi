@@ -37,6 +37,7 @@ import java.time.Instant;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 import jakarta.validation.constraints.NotBlank;
@@ -124,7 +125,13 @@ public class ShowroomAdminController {
     }
 
     private Set<Long> resolveVisibleProductScope(Long operatorUserId) {
-        return new LinkedHashSet<>(assignmentService.listVisibleProductIdsForUser(operatorUserId));
+        LinkedHashSet<Long> visibleProductIds = new LinkedHashSet<>(assignmentService.listVisibleProductIdsForUser(operatorUserId));
+        workflowFacade.listPendingApprovalsForReviewer(operatorUserId).forEach(request -> {
+            if (Objects.equals("PRODUCT", request.targetType()) && request.targetId() != null) {
+                visibleProductIds.add(request.targetId());
+            }
+        });
+        return visibleProductIds;
     }
 
     private Set<Long> resolveEditableProductScope(Long operatorUserId) {
@@ -135,7 +142,16 @@ public class ShowroomAdminController {
         if (isShowroomPublicity(operatorUserId)) {
             return;
         }
-        if (productId == null || !assignmentService.hasVisibleProductAccess(operatorUserId, productId)) {
+        if (productId == null) {
+            throw new IllegalStateException(SHOWROOM_PRODUCT_ACCESS_DENIED);
+        }
+        if (assignmentService.hasVisibleProductAccess(operatorUserId, productId)) {
+            return;
+        }
+        boolean pendingApprovalAccess = workflowFacade.listPendingApprovalsForReviewer(operatorUserId).stream()
+                .anyMatch(request -> Objects.equals("PRODUCT", request.targetType())
+                        && Objects.equals(productId, request.targetId()));
+        if (!pendingApprovalAccess) {
             throw new IllegalStateException(SHOWROOM_PRODUCT_ACCESS_DENIED);
         }
     }
@@ -444,12 +460,13 @@ public class ShowroomAdminController {
         return success(runtime.publishNarration(reqVO));
     }
 
-    public record CompanyDraftReqVO(Long companyId, String companyType, String displayName,
+    public record CompanyDraftReqVO(Long companyId, String companyType, String displayName, String displayNameEn,
                                     Map<String, String> fields) {
     }
 
     public record CompanyCurrentRespVO(Long companyId, Long revisionId, int revisionNo, String status,
                                        Map<String, String> fields, String companyType, String displayName,
+                                       String displayNameEn,
                                        boolean live) {
     }
 
@@ -522,10 +539,12 @@ public class ShowroomAdminController {
                               Long submittedBy, Long submitterDeptId, Long supervisorUserId, Long gaoxinUserId) {
     }
 
-    public record HallSaveReqVO(String hallCode, String name, String description) {
+    public record HallSaveReqVO(String hallCode, String name, String nameEn, String description,
+                                String descriptionEn) {
     }
 
-    public record HallUpdateReqVO(Long hallId, String name, String description) {
+    public record HallUpdateReqVO(Long hallId, String name, String nameEn, String description,
+                                  String descriptionEn) {
     }
 
     public record HallMappingReqVO(Long hallId, List<HallProductMappingReqVO> products) {
@@ -589,7 +608,8 @@ public class ShowroomAdminController {
                                     boolean editable) {
     }
 
-    public record HallPageRespVO(Long hallId, String hallCode, String name, String description,
+    public record HallPageRespVO(Long hallId, String hallCode, String name, String nameEn, String description,
+                                 String descriptionEn,
                                  List<HallProductMappingReqVO> productMappings, int productCount) {
     }
 
