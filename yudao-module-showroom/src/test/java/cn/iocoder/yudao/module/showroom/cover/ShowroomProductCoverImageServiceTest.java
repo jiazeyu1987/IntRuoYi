@@ -81,17 +81,35 @@ class ShowroomProductCoverImageServiceTest {
     }
 
     @Test
-    void generateCoverImageShouldFailFastWhenCodexCliConfigMissing() {
-        FileApi fileApi = mock(FileApi.class);
-        YudaoAiProperties properties = mock(YudaoAiProperties.class);
-        ShowroomProductCoverImageService service = new ShowroomProductCoverImageService(fileApi, properties);
-        when(properties.getCodexCli()).thenReturn(null);
+    void resolveCodexCommandShouldDefaultToLocalExecutableWhenConfigMissing() throws Exception {
+        var method = ShowroomProductCoverImageService.class
+                .getDeclaredMethod("resolveCodexCommand", YudaoAiProperties.CodexCli.class);
+        method.setAccessible(true);
 
-        IllegalStateException error = assertThrows(IllegalStateException.class,
-                () -> service.generateCoverImage("PRODUCT-001", "中文封面产品", "Cover Product", Map.of()));
+        String command = (String) method.invoke(null, new Object[]{null});
 
-        assertTrue(error.getMessage().contains("SHOWROOM_COVER_GENERATION_FAILED"));
-        assertTrue(error.getMessage().contains("codex cli command is required"));
+        String osName = System.getProperty("os.name", "").toLowerCase();
+        assertEquals(osName.contains("win") ? "codex.cmd" : "codex", command);
+    }
+
+    @Test
+    void buildPromptShouldFollowGenerateAiSceneImagePromptShape() throws Exception {
+        var method = ShowroomProductCoverImageService.class.getDeclaredMethod("buildPrompt",
+                String.class, String.class, String.class, Map.class);
+        method.setAccessible(true);
+
+        @SuppressWarnings("unchecked")
+        String prompt = (String) method.invoke(null, "PRODUCT-001", "中文封面产品", "Cover Product",
+                Map.of("target_market", "中国", "core_selling_points", "术中监测"));
+
+        assertTrue(prompt.contains("Create a square image of"));
+        assertTrue(prompt.contains("Scene:"));
+        assertTrue(prompt.contains("Style:"));
+        assertTrue(prompt.contains("Composition:"));
+        assertTrue(prompt.contains("Lighting and mood:"));
+        assertTrue(prompt.contains("Details:"));
+        assertTrue(prompt.contains("Constraints:"));
+        assertTrue(prompt.contains("Avoid: watermark, random logos, distorted text, extra fingers, unintended branding."));
     }
 
     @Test

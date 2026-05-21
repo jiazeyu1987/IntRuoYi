@@ -176,7 +176,8 @@ public class ShowroomProductCoverImageService {
         if (codexCli != null && StrUtil.isNotBlank(codexCli.getCommand())) {
             return codexCli.getCommand().trim();
         }
-        throw new IllegalStateException(ERROR_CODE + ": codex cli command is required");
+        String osName = System.getProperty("os.name", "").toLowerCase();
+        return osName.contains("win") ? "codex.cmd" : "codex";
     }
 
     private static long resolveTimeoutMs(YudaoAiProperties.CodexCli codexCli) {
@@ -208,49 +209,45 @@ public class ShowroomProductCoverImageService {
     private static String buildPrompt(String productCode, String nameCn, String nameEn, Map<String, String> fields) {
         StringBuilder builder = new StringBuilder();
         builder.append("""
-                你是一名医疗器械展厅封面图生成助手。
-                任务：根据用户提供的真实产品资料，生成一张用于企业展厅后台的产品封面图。
-                约束：
-                1. 只能依据给定资料抽取视觉主题，不得编造注册证编号、疗效参数、具体尺寸或未提供的技术细节
-                2. 画面不包含任何文字、字母、Logo、水印、商标、UI控件或说明块
-                3. 画面风格为专业、干净、医疗器械展厅封面，高级感，突出单一产品主题
-                4. 如果资料不足以确定真实器械外观，则生成概念化医疗器械封面主视觉，不要伪造可识别的精密结构
-                5. 必须使用原生图片生成能力，且只生成一次
-                6. 不得使用代码、SVG、shell 绘图、Python 绘图或外部网页服务代替图片生成
-                7. 最终回复只能是一行绝对本地文件路径，指向实际存在的 PNG 图片文件，不能输出解释文字
-                产品资料：
+                Create a square image of a single premium medical-device showroom cover based only on the provided product facts.
+                Scene: a clean medical showroom or concept product-visual environment that supports one clear hero product, with uncluttered background and strong depth.
+                Style: polished cinematic product illustration for an enterprise medical showroom cover, premium, clean, trustworthy, and visually specific.
+                Composition: centered or slightly dynamic hero shot, readable silhouette, no collage, no infographic layout, no UI blocks.
+                Lighting and mood: bright, clinical, refined, high-end, with controlled contrast and realistic materials.
                 """);
-        appendLine(builder, "产品编码", productCode);
-        appendLine(builder, "中文名称", nameCn);
-        appendLine(builder, "英文名称", nameEn);
-        appendLine(builder, "所属公司", normalizeCompany(fields.get("owner_company_id")));
-        appendLine(builder, "产品归属/类型", normalizeProductOwnerType(fields.get("product_owner_type")));
-        appendLine(builder, "生命周期", normalizeLifecycleStage(fields.get("lifecycle_stage")));
-        appendLine(builder, "目标市场", fields.get("target_market"));
-        appendLine(builder, "管线布局", fields.get("pipeline_layout"));
-        appendLine(builder, "适应症", fields.get("indication_content"));
-        appendLine(builder, "核心卖点", fields.get("core_selling_points"));
-        appendLine(builder, "型号规格", fields.get("model_specification"));
-        appendLine(builder, "注册证", fields.get("registration_certificate"));
-        appendLine(builder, "临床效果", fields.get("clinical_effect"));
-        appendLine(builder, "FIM状态", fields.get("fim_status"));
+        builder.append("Details:\n");
+        appendPromptLine(builder, "Product code", productCode);
+        appendPromptLine(builder, "Chinese name", nameCn);
+        appendPromptLine(builder, "English name", nameEn);
+        appendPromptLine(builder, "Owner company", normalizeCompany(fields.get("owner_company_id")));
+        appendPromptLine(builder, "Product owner type", normalizeProductOwnerType(fields.get("product_owner_type")));
+        appendPromptLine(builder, "Lifecycle stage", normalizeLifecycleStage(fields.get("lifecycle_stage")));
+        appendPromptLine(builder, "Target market", fields.get("target_market"));
+        appendPromptLine(builder, "Pipeline layout", fields.get("pipeline_layout"));
+        appendPromptLine(builder, "Indication content", fields.get("indication_content"));
+        appendPromptLine(builder, "Core selling points", fields.get("core_selling_points"));
+        appendPromptLine(builder, "Model specification", fields.get("model_specification"));
+        appendPromptLine(builder, "Registration certificate", fields.get("registration_certificate"));
+        appendPromptLine(builder, "Clinical effect", fields.get("clinical_effect"));
+        appendPromptLine(builder, "FIM status", fields.get("fim_status"));
         builder.append("""
-                
-                输出要求：
-                - 只生成封面主视觉，不要附加标题文字
-                - 不要拼贴多图，不要信息图，不要说明性排版
-                - 画面适合展厅产品详情封面使用
+                Constraints:
+                - Use only the provided facts as visual inspiration. Do not invent registration numbers, efficacy claims, dimensions, components, or unseen technical structures.
+                - If the real device appearance is still unclear, create a concept medical-device hero visual instead of fabricating a precise device structure.
+                - No text in the image unless it is part of unavoidable abstract texture, and no readable letters, logos, watermarks, brands, badges, or UI overlays.
+                - The result must be suitable as a showroom product cover image.
                 - Use native image generation exactly once.
                 - Reply with exactly one absolute local filesystem path to the generated PNG file and nothing else.
+                Avoid: watermark, random logos, distorted text, extra fingers, unintended branding.
                 """);
         return builder.toString().trim();
     }
 
-    private static void appendLine(StringBuilder builder, String label, String value) {
+    private static void appendPromptLine(StringBuilder builder, String label, String value) {
         if (StrUtil.isBlank(value)) {
             return;
         }
-        builder.append(label).append('：').append(value.trim()).append('\n');
+        builder.append("- ").append(label).append(": ").append(value.trim()).append('\n');
     }
 
     private static String normalizeCompany(String value) {
