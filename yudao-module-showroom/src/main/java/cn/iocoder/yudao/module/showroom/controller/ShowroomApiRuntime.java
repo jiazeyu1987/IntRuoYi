@@ -813,7 +813,7 @@ public class ShowroomApiRuntime {
         requireExcelText(row.getProductCode(), "产品编码", rowNo);
         requireExcelText(row.getNameCn(), "中文名称", rowNo);
         requireExcelText(row.getNameEn(), "英文名称", rowNo);
-        requireExcelText(row.getProductOwnerType(), "产品归属/类型", rowNo);
+        requireExcelText(row.getProductOwnerType(), "持证人", rowNo);
         requireExcelText(row.getLifecycleStage(), "生命周期", rowNo);
     }
 
@@ -839,7 +839,7 @@ public class ShowroomApiRuntime {
                 || OWNER_TYPE_SUBSIDIARY_TEXT.equals(normalized)) {
             return OWNER_TYPE_SUBSIDIARY_CODE;
         }
-        throw new IllegalStateException("产品归属/类型不支持：" + value);
+        throw new IllegalStateException("持证人不支持：" + value);
     }
 
     private String parseLifecycleStageExcelText(String value) {
