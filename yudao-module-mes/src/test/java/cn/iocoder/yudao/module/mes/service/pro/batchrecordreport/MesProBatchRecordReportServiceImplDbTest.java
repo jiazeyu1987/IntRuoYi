@@ -15,9 +15,12 @@ import org.springframework.context.annotation.Import;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import java.nio.file.Path;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.IntStream;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_FILE_EXTENSION_INVALID;
@@ -48,10 +51,13 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     private MesProBatchRecordImageParser imageParser;
     @MockitoBean
     private MesProBatchRecordJimuReportGateway jimuReportGateway;
+    @MockitoBean
+    private MesProBatchRecordRouteRecognizer routeRecognizer;
 
     @BeforeEach
     void setUp() {
         reportMapper.delete(new QueryWrapper<>());
+        when(routeRecognizer.routeKey()).thenReturn(MesProBatchRecordRecognitionRouteKeys.B);
     }
 
     @Test
@@ -202,6 +208,37 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         String reportName = saveReqCaptor.getValue().reportName();
         assertEquals(MesProBatchRecordReportServiceImpl.JIMU_REPORT_NAME_MAX_LENGTH, reportName.length());
         assertTrue(reportName.length() <= MesProBatchRecordReportServiceImpl.JIMU_REPORT_NAME_MAX_LENGTH);
+    }
+
+    @Test
+    void recognizeFixedRoute_usesConfiguredWorkspaceSamplePath() {
+        List<MesProBatchRecordParsedTable> parsedTables = IntStream.rangeClosed(1, 15)
+                .mapToObj(index -> TestBatchRecordFixtures.parsedTable(index, "Route B Table " + index))
+                .toList();
+        when(routeRecognizer.recognize(any(), any(), any())).thenReturn(parsedTables);
+        when(jimuReportGateway.ensureElectronicBatchRecordCategoryId()).thenReturn("category-ebrr");
+        AtomicInteger counter = new AtomicInteger();
+        when(jimuReportGateway.saveOrUpdateReport(any())).thenAnswer(invocation -> {
+            MesProBatchRecordJimuReportSaveReq saveReq = invocation.getArgument(0);
+            int index = counter.incrementAndGet();
+            return TestBatchRecordFixtures.generatedReport(
+                    "route-b-report-" + index,
+                    saveReq.reportCode(),
+                    saveReq.reportName());
+        });
+
+        MesProBatchRecordImportResult result = reportService.recognizeFixedRoute(
+                MesProBatchRecordRecognitionRouteKeys.B);
+
+        ArgumentCaptor<Path> pathCaptor = ArgumentCaptor.forClass(Path.class);
+        ArgumentCaptor<String> fileNameCaptor = ArgumentCaptor.forClass(String.class);
+        verify(routeRecognizer).recognize(pathCaptor.capture(), any(), fileNameCaptor.capture());
+        assertEquals(Path.of(MesProBatchRecordReportConstants.FIXED_SAMPLE_PATH), pathCaptor.getValue());
+        assertEquals("批记录模板.doc", fileNameCaptor.getValue());
+        assertEquals(15, result.importedCount());
+        assertEquals(15L, reportMapper.selectCount());
+        assertEquals("批记录模板.doc", result.reports().get(0).sourceFileName());
+        assertEquals(MesProBatchRecordRecognitionRouteKeys.B, result.reports().get(0).routeKey());
     }
 
     @Test
