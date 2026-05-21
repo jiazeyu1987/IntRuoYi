@@ -55,3 +55,14 @@ application-my.yaml
 .worktrees/
 .playwright-cli/
 /output/
+
+######################################################################
+# Local task noise
+
+.review-fix-loop/
+**/tmp/
+**/__pycache__/
+**/.pytest_cache/
+doc/tasks/*/*
+!doc/tasks/*/task.md
+!doc/tasks/*/execution-log.md
