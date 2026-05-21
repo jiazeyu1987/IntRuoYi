@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.infra.service.file;
 
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasConfigTestRespVO;
+import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasDirectoryTreeRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasListRespVO;
 import com.google.common.annotations.VisibleForTesting;
 import com.hierynomus.msfscc.FileAttributes;
@@ -59,6 +60,47 @@ public class NasBrowserServiceImpl implements NasBrowserService {
                 .setRootPath(response.getRootPath())
                 .setItemCount(response.getItems().size())
                 .setMessage("NAS 连接成功");
+    }
+
+    @Override
+    public FileNasDirectoryTreeRespVO getDirectoryTree() {
+        NasConnectionConfig config = nasSettingsService.getRequiredNasConfig();
+        try (NasSession session = sessionFactory.create(config)) {
+            int[] count = {1};
+            List<FileNasDirectoryTreeRespVO.Node> children = readTreeChildren(session, "", count);
+            return new FileNasDirectoryTreeRespVO()
+                    .setRootName(config.share())
+                    .setRootPath(config.rootUnc())
+                    .setDirectoryCount(count[0])
+                    .setChildren(children);
+        } catch (NasBrowserException ex) {
+            throw switch (ex.reason()) {
+                case DEPENDENCY_MISSING -> exception(FILE_NAS_DEPENDENCY_MISSING, ex.getMessage());
+                case AUTH_FAILED -> exception(FILE_NAS_AUTH_FAILED);
+                case SHARE_NOT_EXISTS -> exception(FILE_NAS_SHARE_NOT_EXISTS, config.share());
+                case PATH_NOT_EXISTS -> exception(FILE_NAS_PATH_NOT_EXISTS, "/");
+                case PATH_NOT_DIRECTORY -> exception(FILE_NAS_PATH_NOT_DIRECTORY, "/");
+                case CONNECT_FAILED -> exception(FILE_NAS_CONNECT_FAILED, config.server());
+                case READ_FAILED -> exception(FILE_NAS_READ_FAILED, ex.getMessage());
+            };
+        } catch (Exception ex) {
+            throw exception(FILE_NAS_READ_FAILED, ex.getMessage());
+        }
+    }
+
+    private List<FileNasDirectoryTreeRespVO.Node> readTreeChildren(NasSession session, String normalizedRelativePath, int[] count) {
+        List<FileNasDirectoryTreeRespVO.Node> children = new ArrayList<>();
+        for (FileNasListRespVO.Item item : session.list(normalizedRelativePath)) {
+            if (!Boolean.TRUE.equals(item.getDir())) {
+                continue;
+            }
+            count[0] += 1;
+            children.add(new FileNasDirectoryTreeRespVO.Node()
+                    .setName(item.getName())
+                    .setPath(item.getPath())
+                    .setChildren(readTreeChildren(session, item.getPath(), count)));
+        }
+        return children;
     }
 
     private FileNasListRespVO listFiles(NasConnectionConfig config, String path) {
