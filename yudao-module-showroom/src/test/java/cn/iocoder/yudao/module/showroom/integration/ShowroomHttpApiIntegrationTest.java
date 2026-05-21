@@ -29,6 +29,7 @@ import cn.iocoder.yudao.module.showroom.cover.ShowroomProductCoverImageService;
 import cn.iocoder.yudao.module.showroom.controller.display.ShowroomDisplayController;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.workflow.ShowroomFieldAssignmentDO;
 import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomFieldAssignmentMapper;
+import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomChangeRequestMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomChangeRequestSignatureMapper;
 import cn.iocoder.yudao.module.showroom.foundation.contract.ShowroomRoleModelContract;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationAudienceType;
@@ -39,11 +40,13 @@ import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationLanguage;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationTargetType;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationVersion;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomAliyunNlsAudioGenerationAdapter;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomCompanyNarrationCodexService;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomCompanyNarrationTranslationService;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomProductNarrationCodexService;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomPersistentNarrationService;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomApprovalDetail;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomChangeRequest;
+import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomFieldAssignment;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomAssignmentService;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomApprovalActorResolver;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomApprovalSignatureService;
@@ -120,6 +123,7 @@ import static org.mockito.Mockito.when;
         ShowroomPersistentContentService.class,
         ShowroomPersistentNarrationService.class,
         ShowroomAliyunNlsAudioGenerationAdapter.class,
+        ShowroomCompanyNarrationCodexService.class,
         ShowroomCompanyNarrationTranslationService.class,
         ShowroomPersistentPreviewAssetService.class,
         ShowroomPersistentWorkflowService.class,
@@ -174,6 +178,8 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
     @MockBean
     private SecurityFrameworkService securityFrameworkService;
     @MockBean
+    private ShowroomCompanyNarrationCodexService narrationCodexService;
+    @MockBean
     private ShowroomCompanyNarrationTranslationService narrationTranslationService;
     @MockBean
     private ShowroomProductNarrationCodexService productNarrationCodexService;
@@ -222,6 +228,8 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
     private NotifyMessageMapper notifyMessageMapper;
     @Resource
     private ShowroomFieldAssignmentMapper assignmentMapper;
+    @Resource
+    private ShowroomChangeRequestMapper changeRequestMapper;
 
     @Test
     void controllersShouldExposeRealAdminAndDisplayRoutes() {
@@ -237,17 +245,25 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         Method appConfigMethod = ShowroomDisplayController.class.getMethod("getAppConfig");
         Method homeMethod = ShowroomDisplayController.class.getMethod("getHome");
         Method companyMethod = ShowroomDisplayController.class.getMethod("getCompany");
+        Method hallMethod = ShowroomDisplayController.class.getMethod("getHall", Long.class);
+        Method productMethod = ShowroomDisplayController.class.getMethod("getProduct", Long.class);
+        Method narrationMethod = ShowroomDisplayController.class.getMethod("getNarration",
+                String.class, Long.class, String.class, String.class);
 
         assertTrue(appConfigMethod.isAnnotationPresent(PermitAll.class));
         assertFalse(homeMethod.isAnnotationPresent(PermitAll.class));
         assertFalse(companyMethod.isAnnotationPresent(PermitAll.class));
+        assertFalse(hallMethod.isAnnotationPresent(PermitAll.class));
+        assertFalse(productMethod.isAnnotationPresent(PermitAll.class));
+        assertFalse(narrationMethod.isAnnotationPresent(PermitAll.class));
     }
 
     @Test
     void appConfigShouldAggregateCompanyHallProductAndBilingualMedia() {
         var liveCompany = contentService.publishCompanyRevision(contentService.saveCompanyDraft(
                 new ShowroomCompanyDraft(null, "MAIN", "盈泰医疗", "Yingtai Medical",
-                        Map.of("development_history", "盈泰医疗发展历程")))
+                        Map.of("development_history", "盈泰医疗发展历程",
+                                "honors_awards", "国家高新技术企业")))
                 .revisionId(), 901L);
         mockFile(501L, 28L, "showroom/preview/company-home.png", "image/png");
         mockFile(511L, 29L, "showroom/narration/company-zh.wav", "audio/wav");
@@ -311,6 +327,11 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                 payload.company().audioZhUrl());
         assertEquals("/admin-api/infra/file/29/get/showroom/narration/company-en.wav",
                 payload.company().audioEnUrl());
+        assertEquals(2, payload.company().publicFields().size());
+        assertEquals("发展历程", payload.company().publicFields().get(0).label());
+        assertEquals("盈泰医疗发展历程", payload.company().publicFields().get(0).value());
+        assertEquals("荣誉资质", payload.company().publicFields().get(1).label());
+        assertEquals("国家高新技术企业", payload.company().publicFields().get(1).value());
 
         assertEquals(1, payload.showrooms().size());
         var showroom = payload.showrooms().get(0);
@@ -335,6 +356,27 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                 showroom.products().get(0).audioZhUrl());
         assertEquals("/admin-api/infra/file/29/get/showroom/narration/product-101-en.wav",
                 showroom.products().get(0).audioEnUrl());
+    }
+
+    @Test
+    void appConfigShouldReturnExplicitEmptyCompanyPublicFieldsWhenNoCompanyDisplayFieldHasValue() {
+        var liveCompany = contentService.publishCompanyRevision(contentService.saveCompanyDraft(
+                new ShowroomCompanyDraft(null, "MAIN", "盈泰医疗", "Yingtai Medical", Map.of()))
+                .revisionId(), 901L);
+        mockFile(801L, 28L, "showroom/preview/company-home.png", "image/png");
+        mockFile(811L, 29L, "showroom/narration/company-zh.wav", "audio/wav");
+        mockFile(812L, 29L, "showroom/narration/company-en.wav", "audio/wav");
+        publishPreviewAsset(ShowroomPreviewAssetTargetType.COMPANY, liveCompany.companyId(),
+                liveCompany.revisionId(), 801L);
+        publishNarration(ShowroomNarrationTargetType.COMPANY, liveCompany.companyId(), liveCompany.revisionId(),
+                ShowroomNarrationLanguage.ZH, "公司中文讲解", 811L, "ruoxi");
+        publishNarration(ShowroomNarrationTargetType.COMPANY, liveCompany.companyId(), liveCompany.revisionId(),
+                ShowroomNarrationLanguage.EN, "English company narration", 812L, "ruoxi");
+
+        ShowroomDisplayController.AppConfigPayload payload = displayController.getAppConfig().getCheckedData();
+
+        assertNotNull(payload.company().publicFields());
+        assertTrue(payload.company().publicFields().isEmpty());
     }
 
     @Test
@@ -414,6 +456,8 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         int revisionNoBeforeNarration = liveCompany.revisionNo();
 
         when(securityFrameworkService.hasRole(anyString())).thenReturn(false);
+        when(narrationCodexService.generateScript("MAIN", "瑛泰", Map.of("development_history", "公司发展介绍"), 180))
+                .thenReturn("中文公司语音介绍");
         when(narrationTranslationService.translateZhToEn("中文公司语音介绍"))
                 .thenReturn("English company narration");
 
@@ -454,6 +498,20 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                 .build();
         when(fileMapper.selectById(99311L)).thenReturn(zhAudioFile);
         when(fileMapper.selectById(99312L)).thenReturn(enAudioFile);
+
+        ShowroomAdminController.CompanyNarrationScriptGenerateRespVO generatedScript;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(1131L);
+            generatedScript = adminController.generateCompanyNarrationScript(
+                    new ShowroomAdminController.CompanyNarrationScriptGenerateReqVO(
+                            liveCompany.companyId(), liveCompany.revisionId(), "MAIN", "瑛泰",
+                            Map.of("development_history", "公司发展介绍"), 180))
+                    .getCheckedData();
+        }
+
+        assertEquals(liveCompany.companyId(), generatedScript.companyId());
+        assertEquals("中文公司语音介绍", generatedScript.introTextZh());
+        assertEquals("English company narration", generatedScript.introTextEn());
 
         ShowroomAdminController.CompanyNarrationGenerateRespVO generated;
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
@@ -498,6 +556,189 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         assertEquals(revisionIdBeforeNarration, companyAfterNarration.revisionId());
         assertEquals(revisionNoBeforeNarration, companyAfterNarration.revisionNo());
         assertTrue(withLoginUser(1131L, () -> adminController.getApprovalPage()).getCheckedData().isEmpty());
+    }
+
+    @Test
+    void publicityPublishProductShouldReuseLiveNarrationCloseWholeAssignmentAndSkipApproval() throws Exception {
+        seedAssignmentActors(true);
+        seedNotifyTemplate();
+        seedPublicityApproverRole(300L);
+        mockShowroomRoleChecks();
+        var liveRevision = publishBaselineProduct();
+        mockFile(98101L, 29L, "showroom/narration/live/product-zh.wav", "audio/wav");
+        mockFile(98102L, 29L, "showroom/narration/live/product-en.wav", "audio/wav");
+        publishNarration(ShowroomNarrationTargetType.PRODUCT, liveRevision.productId(), liveRevision.revisionId(),
+                ShowroomNarrationLanguage.ZH, "当前 live 中文讲解", 98101L, "ruoxi");
+        publishNarration(ShowroomNarrationTargetType.PRODUCT, liveRevision.productId(), liveRevision.revisionId(),
+                ShowroomNarrationLanguage.EN, "Current live English narration", 98102L, "ruoxi");
+
+        ShowroomFieldAssignment assignment = withLoginUser(300L, () -> adminController.createAssignment(
+                new ShowroomAdminController.AssignmentCreateReqVO(
+                        "PRODUCT", liveRevision.productId(),
+                        ShowroomAssignmentService.PRODUCT_WHOLE_ASSIGNMENT_FIELD_CODE, 700L, 300L)))
+                .getCheckedData();
+
+        when(productNarrationCodexService.translateZhToEn("当前 live 中文讲解"))
+                .thenReturn("Copied English narration");
+        mockProductNarrationAudioGeneration(liveRevision.productId(), "当前 live 中文讲解",
+                "Copied English narration", 98211L, 98212L);
+
+        var published = withLoginUser(300L, () -> adminController.publishProduct(
+                new ShowroomAdminController.ProductPublishReqVO(
+                        liveRevision.productId(), "YT-GW-001", "企宣直发产品 V2", "Introducer Sheath Set",
+                        Map.of(
+                                "target_market", "企宣直发市场",
+                                "registration_certificate", "注册证 V1",
+                                "core_selling_points", "企宣直发卖点"
+                        ),
+                        null,
+                        false)))
+                .getCheckedData();
+
+        assertEquals("PUBLISHED", published.status());
+        assertTrue(published.live());
+        assertEquals(liveRevision.revisionNo() + 1, published.revisionNo());
+        assertEquals(published.revisionId(), published.currentRevisionId());
+        assertEquals(published.revisionId(),
+                contentService.requireCurrentProductRevision(liveRevision.productId()).revisionId());
+        assertTrue(changeRequestMapper.selectListByTarget("PRODUCT", liveRevision.productId()).isEmpty());
+
+        ShowroomFieldAssignmentDO assignmentDO = assignmentMapper.selectById(assignment.assignmentId());
+        assertEquals("AUTO_SUBMITTED", assignmentDO.getStatus());
+        assertEquals(published.revisionId(), assignmentDO.getLastSavedRevisionId());
+        assertEquals(null, assignmentDO.getLastChangeRequestId());
+        assertNotNull(assignmentDO.getSubmittedAt());
+        assertNotNull(assignmentDO.getClosedAt());
+
+        var row = withLoginUser(300L, () -> adminController.getProductPage(
+                new ShowroomAdminController.PageQueryReqVO(null, 1, 20, null, null, null, null, null)))
+                .getCheckedData()
+                .getList().stream()
+                .filter(item -> item.productId().equals(liveRevision.productId()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("PUBLISHED", row.revision().status());
+        assertEquals(null, row.revision().activeAssignment());
+
+        var zhNarration = adminController.getNarration("PRODUCT", liveRevision.productId(), "PUBLIC", "ZH")
+                .getCheckedData();
+        var enNarration = adminController.getNarration("PRODUCT", liveRevision.productId(), "PUBLIC", "EN")
+                .getCheckedData();
+        assertEquals(published.revisionId(), zhNarration.sourceRevisionId());
+        assertEquals(published.revisionId(), enNarration.sourceRevisionId());
+        assertEquals("当前 live 中文讲解", zhNarration.scriptText());
+        assertEquals("Copied English narration", enNarration.scriptText());
+        assertEquals(98211L, zhNarration.audioFileId());
+        assertEquals(98212L, enNarration.audioFileId());
+    }
+
+    @Test
+    void publicityPublishProductShouldUseRequestNarrationTextAndAutoPublishBilingualAudio() throws Exception {
+        seedPublicityApproverRole(300L);
+        mockShowroomRoleChecks();
+        var liveRevision = publishBaselineProduct();
+
+        when(productNarrationCodexService.translateZhToEn("企宣新的中文讲解稿"))
+                .thenReturn("Publicity English narration");
+        mockProductNarrationAudioGeneration(liveRevision.productId(), "企宣新的中文讲解稿",
+                "Publicity English narration", 98311L, 98312L);
+
+        var published = withLoginUser(300L, () -> adminController.publishProduct(
+                new ShowroomAdminController.ProductPublishReqVO(
+                        liveRevision.productId(), "YT-GW-001", "企宣直发产品 V3", "Introducer Sheath Set",
+                        Map.of(
+                                "target_market", "企宣带讲解稿直发市场",
+                                "registration_certificate", "注册证 V1",
+                                "core_selling_points", "企宣带讲解稿直发卖点"
+                        ),
+                        "企宣新的中文讲解稿",
+                        true)))
+                .getCheckedData();
+
+        assertEquals("PUBLISHED", published.status());
+        assertEquals(published.revisionId(),
+                contentService.requireCurrentProductRevision(liveRevision.productId()).revisionId());
+
+        var zhNarration = adminController.getNarration("PRODUCT", liveRevision.productId(), "PUBLIC", "ZH")
+                .getCheckedData();
+        var enNarration = adminController.getNarration("PRODUCT", liveRevision.productId(), "PUBLIC", "EN")
+                .getCheckedData();
+        assertEquals(published.revisionId(), zhNarration.sourceRevisionId());
+        assertEquals(published.revisionId(), enNarration.sourceRevisionId());
+        assertEquals("企宣新的中文讲解稿", zhNarration.scriptText());
+        assertEquals("Publicity English narration", enNarration.scriptText());
+        assertTrue(zhNarration.generatedByAi());
+        assertTrue(enNarration.generatedByAi());
+        assertEquals(98311L, zhNarration.audioFileId());
+        assertEquals(98312L, enNarration.audioFileId());
+    }
+
+    @Test
+    void publicityPublishProductShouldRejectNonPublicityUser() {
+        mockShowroomRoleChecks();
+        var liveRevision = publishBaselineProduct();
+
+        IllegalStateException denied = assertThrows(IllegalStateException.class,
+                () -> withLoginUser(100L, () -> adminController.publishProduct(
+                        new ShowroomAdminController.ProductPublishReqVO(
+                                liveRevision.productId(), "YT-GW-001", "越权直发产品", "Introducer Sheath Set",
+                                Map.of(
+                                        "target_market", "越权市场",
+                                        "registration_certificate", "注册证 V1",
+                                        "core_selling_points", "越权卖点"
+                                ),
+                                null,
+                                false))));
+
+        assertTrue(denied.getMessage().contains("SHOWROOM_PRODUCT_ACCESS_DENIED"));
+    }
+
+    @Test
+    void publicityPublishProductShouldRollbackWhenNarrationAudioGenerationFails() {
+        seedAssignmentActors(true);
+        seedNotifyTemplate();
+        seedPublicityApproverRole(300L);
+        mockShowroomRoleChecks();
+        var liveRevision = publishBaselineProduct();
+        ShowroomFieldAssignment assignment = withLoginUser(300L, () -> adminController.createAssignment(
+                new ShowroomAdminController.AssignmentCreateReqVO(
+                        "PRODUCT", liveRevision.productId(),
+                        ShowroomAssignmentService.PRODUCT_WHOLE_ASSIGNMENT_FIELD_CODE, 700L, 300L)))
+                .getCheckedData();
+
+        when(productNarrationCodexService.translateZhToEn("企宣失败中文讲解稿"))
+                .thenReturn("Failure English narration");
+        YudaoAiProperties.Tts tts = new YudaoAiProperties.Tts();
+        tts.getAliyunNls().setFormat("wav");
+        when(yudaoAiProperties.getTts()).thenReturn(tts);
+        when(aliyunNlsCredentialService.resolveVoice(tts, null)).thenReturn("ruoxi");
+        when(aliyunNlsCredentialService.resolveAccessToken(tts)).thenReturn("saved-token");
+        when(aliyunNlsCredentialService.resolveAppKey(tts)).thenReturn("saved-appkey");
+        when(aliyunNlsTtsSynthesizer.synthesize("企宣失败中文讲解稿", tts, "ruoxi",
+                "saved-token", "saved-appkey"))
+                .thenThrow(new RuntimeException("tts broken"));
+
+        RuntimeException exception = assertThrows(RuntimeException.class,
+                () -> withLoginUser(300L, () -> adminController.publishProduct(
+                        new ShowroomAdminController.ProductPublishReqVO(
+                                liveRevision.productId(), "YT-GW-001", "企宣直发失败产品", "Introducer Sheath Set",
+                                Map.of(
+                                        "target_market", "失败市场",
+                                        "registration_certificate", "注册证 V1",
+                                        "core_selling_points", "失败卖点"
+                                ),
+                                "企宣失败中文讲解稿",
+                                true))));
+
+        assertTrue(exception.getMessage().contains("SHOWROOM_AUDIO_GENERATION_FAILED")
+                || exception.getMessage().contains("tts broken"));
+        assertEquals(liveRevision.revisionId(),
+                contentService.requireCurrentProductRevision(liveRevision.productId()).revisionId());
+        assertTrue(changeRequestMapper.selectListByTarget("PRODUCT", liveRevision.productId()).isEmpty());
+
+        ShowroomFieldAssignmentDO assignmentDO = assignmentMapper.selectById(assignment.assignmentId());
+        assertEquals("OPEN", assignmentDO.getStatus());
+        assertEquals(null, assignmentDO.getClosedAt());
     }
 
     @Test
@@ -792,6 +1033,21 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         assertEquals(assignedProduct.productId(), scopedEditorPage.getList().get(0).productId());
         assertEquals("IN_FILLING", scopedEditorPage.getList().get(0).revision().status());
         assertNotNull(withLoginUser(700L, () -> adminController.getProduct(assignedProduct.productId())).getCheckedData());
+    }
+
+    @Test
+    void superAdminShouldBypassScopedVisibilityForProductPage() {
+        mockShowroomRoleChecks();
+
+        var liveRevision = publishBaselineProduct();
+
+        var page = withLoginUser(1L, () -> adminController.getProductPage(
+                new ShowroomAdminController.PageQueryReqVO(null, 1, 20, null, null, null, null, null)))
+                .getCheckedData();
+
+        assertEquals(1L, page.getTotal());
+        assertEquals(liveRevision.productId(), page.getList().get(0).productId());
+        assertNotNull(withLoginUser(1L, () -> adminController.getProduct(liveRevision.productId())).getCheckedData());
     }
 
     @Test
@@ -2324,6 +2580,29 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         narrationService.publishDirectly(draft.id());
     }
 
+    private void mockProductNarrationAudioGeneration(Long productId, String zhScriptText, String enScriptText,
+                                                     Long zhAudioFileId, Long enAudioFileId) throws IOException {
+        YudaoAiProperties.Tts tts = new YudaoAiProperties.Tts();
+        tts.getAliyunNls().setFormat("wav");
+        when(yudaoAiProperties.getTts()).thenReturn(tts);
+        when(aliyunNlsCredentialService.resolveVoice(tts, null)).thenReturn("ruoxi");
+        when(aliyunNlsCredentialService.resolveAccessToken(tts)).thenReturn("saved-token");
+        when(aliyunNlsCredentialService.resolveAppKey(tts)).thenReturn("saved-appkey");
+        when(aliyunNlsTtsSynthesizer.synthesize(zhScriptText, tts, "ruoxi", "saved-token", "saved-appkey"))
+                .thenReturn(buildSilentWavBytes(2));
+        when(aliyunNlsTtsSynthesizer.synthesize(enScriptText, tts, "ruoxi", "saved-token", "saved-appkey"))
+                .thenReturn(buildSilentWavBytes(3));
+        when(fileService.createFileAndReturnId(any(), org.mockito.ArgumentMatchers.contains("product-" + productId),
+                org.mockito.ArgumentMatchers.eq("showroom/narration"),
+                org.mockito.ArgumentMatchers.eq("audio/wav")))
+                .thenReturn(zhAudioFileId)
+                .thenReturn(enAudioFileId);
+        mockFile(zhAudioFileId, 29L, "showroom/narration/generated/product-" + productId + "-zh-ruoxi.wav",
+                "audio/wav");
+        mockFile(enAudioFileId, 29L, "showroom/narration/generated/product-" + productId + "-en-ruoxi.wav",
+                "audio/wav");
+    }
+
     private void seedNotifyTemplate() {
         NotifyTemplateDO template = NotifyTemplateDO.builder()
                 .name("展厅指派提醒")
@@ -2514,6 +2793,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                 case "EDITOR" -> loginUserId == 700L;
                 case "DEPARTMENT_SUPERVISOR" -> loginUserId == 200L;
                 case "showroom_publicity" -> loginUserId == 300L;
+                case "super_admin" -> loginUserId == 1L;
                 default -> false;
             };
         });
