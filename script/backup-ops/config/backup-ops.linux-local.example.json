@@ -1,0 +1,44 @@
+{
+  "schemaVersion": "v1",
+  "environment": "test-server-local",
+  "execution": {
+    "mode": "linux-local"
+  },
+  "servers": {
+    "production": {
+      "host": "127.0.0.1",
+      "appDir": "/opt/intruoyi/runtime",
+      "opsRoot": "/opt/intruoyi/ops",
+      "tmpRoot": "/opt/intruoyi/ops/backup/tmp"
+    },
+    "test": {
+      "host": "127.0.0.1",
+      "runtimeDir": "/opt/intruoyi/runtime",
+      "backupRoot": "/backup/int-ruoyi",
+      "backupPointsRoot": "/backup/int-ruoyi/backups",
+      "rehearsalRoot": "/backup/int-ruoyi/rehearsal/runtime"
+    }
+  },
+  "containers": {
+    "mysql": "intruoyi-mysql",
+    "minio": "ragflow_compose-minio-1",
+    "redis": "intruoyi-redis",
+    "backend": "intruoyi-backend",
+    "frontend": "intruoyi-frontend"
+  },
+  "backup": {
+    "schedule": "01:30",
+    "keepDaysRemote": 30,
+    "keepDaysLocal": 3,
+    "mysqlDatabase": "ruoyi-vue-pro",
+    "objectBucket": "yudao"
+  },
+  "console": {
+    "title": "IntRuoyi Backup Console - LINUX LOCAL",
+    "logRoot": "/opt/intruoyi/ops/backup/logs"
+  },
+  "notify": {
+    "enabled": false,
+    "channel": "pending"
+  }
+}

@@ -1,0 +1,445 @@
+#!/usr/bin/env python3
+import argparse
+import hashlib
+import json
+import os
+import shlex
+import shutil
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime
+from pathlib import Path
+
+
+SUPPORTED_MODES = {"backup-now", "backup-scheduled", "restore-data"}
+
+
+class BackupOpsError(RuntimeError):
+    def __init__(self, code: str, status: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.status = status
+        self.message = message
+
+
+def now_sequence() -> str:
+    return datetime.now().strftime("%Y%m%d_%H%M%S")
+
+
+def ensure_dir(path: Path) -> None:
+    path.mkdir(parents=True, exist_ok=True)
+
+
+def read_json(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def get_required(obj: dict, path: list, field_name: str) -> str:
+    current = obj
+    for segment in path:
+        if not isinstance(current, dict) or segment not in current:
+            raise BackupOpsError("INTBK-1003", "blocked", f"Required configuration is missing: {field_name}")
+        current = current[segment]
+    if current is None or (isinstance(current, str) and not current.strip()):
+        raise BackupOpsError("INTBK-1003", "blocked", f"Required configuration is missing: {field_name}")
+    return current
+
+
+def read_env_lines(env_path: Path) -> list:
+    return env_path.read_text(encoding="utf-8").splitlines()
+
+
+def get_env_value(lines: list, key: str) -> str:
+    prefix = key + "="
+    for line in lines:
+        if line.startswith(prefix):
+            return line[len(prefix):]
+    return ""
+
+
+def set_env_value(lines: list, key: str, value: str) -> list:
+    prefix = key + "="
+    updated = []
+    replaced = False
+    for line in lines:
+        if line.startswith(prefix):
+            updated.append(prefix + value)
+            replaced = True
+        else:
+            updated.append(line)
+    if not replaced:
+        updated.append(prefix + value)
+    return updated
+
+
+class Runner:
+    def __init__(self, config: dict, mode: str) -> None:
+        self.config = config
+        self.mode = mode
+        self.started_at = datetime.now()
+        log_root = Path(get_required(config, ["console", "logRoot"], "console.logRoot"))
+        ensure_dir(log_root / self.started_at.strftime("%Y%m"))
+        self.sequence = now_sequence()
+        self.log_path = log_root / self.started_at.strftime("%Y%m") / f"{self.sequence}_{mode}_running.log"
+        self.report_path = log_root / self.started_at.strftime("%Y%m") / f"{self.sequence}_{mode}_running.report.md"
+        self.report_json_path = log_root / self.started_at.strftime("%Y%m") / f"{self.sequence}_{mode}_running.report.json"
+        self.log_path.write_text(
+            "mode={0}\nstartedAt={1}\n".format(mode, self.started_at.isoformat()),
+            encoding="utf-8",
+        )
+
+    def log(self, message: str) -> None:
+        with self.log_path.open("a", encoding="utf-8") as fh:
+            fh.write(f"[{datetime.now().isoformat()}] {message}\n")
+
+    def run(self, command: str, code: str, failure: str) -> str:
+        self.log("RUN " + command)
+        result = subprocess.run(
+            command,
+            shell=True,
+            executable="/bin/bash",
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            encoding="utf-8",
+            universal_newlines=True,
+        )
+        output = result.stdout or ""
+        if output:
+            self.log(output.rstrip())
+        if result.returncode != 0:
+            raise BackupOpsError(code, "fail", f"{failure}\n{output.strip()}".strip())
+        return output
+
+    def finalize(self, status: str, code: str, message: str, context: dict) -> int:
+        completed_at = datetime.now()
+        final_log_path = self.log_path.with_name(self.log_path.name.replace("_running.", f"_{status}."))
+        final_report_md = self.report_path.with_name(self.report_path.name.replace("_running.", f"_{status}."))
+        final_report_json = self.report_json_path.with_name(self.report_json_path.name.replace("_running.", f"_{status}."))
+
+        report = {
+            "action": self.mode,
+            "status": status,
+            "code": code,
+            "message": message,
+            "startedAt": self.started_at.isoformat(),
+            "completedAt": completed_at.isoformat(),
+            "context": context,
+            "logPath": str(final_log_path),
+            "reportPath": str(final_report_md),
+        }
+        shutil.move(str(self.log_path), str(final_log_path))
+        final_report_json.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        final_report_md.write_text(
+            "# Linux Backup Ops Report\n\n"
+            f"- action: `{self.mode}`\n"
+            f"- status: `{status}`\n"
+            f"- code: `{code}`\n"
+            f"- message: {message}\n",
+            encoding="utf-8",
+        )
+        print(f"操作完成：{'成功' if status == 'success' else '失败'}")
+        print(f"动作类型：{self.mode}")
+        print(f"结果代码：{code}")
+        print(f"结果说明：{message}")
+        if context.get("backupId"):
+            print(f"备份点：{context['backupId']}")
+        if context.get("restorePoint"):
+            print(f"恢复点：{context['restorePoint']}")
+        print(f"日志路径：{final_log_path}")
+        print(f"报告路径：{final_report_md}")
+        return 0 if status == "success" else 1
+
+
+def get_runtime_paths(config: dict) -> dict:
+    app_dir = Path(get_required(config, ["servers", "production", "appDir"], "servers.production.appDir"))
+    return {
+        "app_dir": app_dir,
+        "env": app_dir / ".env",
+        "compose": app_dir / "docker-compose.yml",
+    }
+
+
+def get_minio_creds(container_name: str) -> tuple:
+    output = subprocess.check_output(
+        f"docker inspect --format '{{{{range .Config.Env}}}}{{{{println .}}}}{{{{end}}}}' {container_name}",
+        shell=True,
+        executable="/bin/bash",
+        encoding="utf-8",
+        universal_newlines=True,
+    )
+    access = ""
+    secret = ""
+    for line in output.splitlines():
+        if line.startswith("MINIO_ROOT_USER="):
+            access = line.split("=", 1)[1]
+        elif line.startswith("MINIO_ROOT_PASSWORD="):
+            secret = line.split("=", 1)[1]
+    if not access or not secret:
+        raise BackupOpsError("INTBK-4001", "blocked", "Unable to resolve local MinIO credentials from container environment.")
+    return access, secret
+
+
+def write_checksums(workspace: Path) -> None:
+    lines = []
+    for relative in [
+        Path("mysql/ruoyi-vue-pro.sql.gz"),
+        Path("deploy/docker-compose.yml"),
+        Path("deploy/runtime.env"),
+        Path("deploy/image-tag.txt"),
+    ]:
+        target = workspace / relative
+        digest = hashlib.sha256(target.read_bytes()).hexdigest()
+        lines.append(f"{digest}  {relative.as_posix()}")
+    ensure_dir(workspace / "manifest")
+    (workspace / "manifest" / "checksums.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def write_manifest(workspace: Path, backup_id: str, backup_type: str, config: dict, image_tag: str, backend_port: int, frontend_port: int) -> None:
+    manifest = {
+        "schemaVersion": "v1",
+        "backupId": backup_id,
+        "backupType": backup_type,
+        "environment": config.get("environment", "linux-local"),
+        "status": "success",
+        "source": {
+            "serverHost": get_required(config, ["servers", "production", "host"], "servers.production.host"),
+            "appDir": get_required(config, ["servers", "production", "appDir"], "servers.production.appDir"),
+            "minioBucket": get_required(config, ["backup", "objectBucket"], "backup.objectBucket"),
+        },
+        "operator": {"mode": "linux-local", "name": os.environ.get("USER", "linux-local")},
+        "time": {"startedAt": datetime.now().isoformat(), "completedAt": datetime.now().isoformat()},
+        "artifacts": {
+            "mysqlDump": "mysql/ruoyi-vue-pro.sql.gz",
+            "objectSnapshot": "objects/yudao/",
+            "composeFile": "deploy/docker-compose.yml",
+            "runtimeEnv": "deploy/runtime.env",
+            "imageTagFile": "deploy/image-tag.txt",
+            "checksumsFile": "manifest/checksums.txt",
+        },
+        "deploy": {"imageTag": image_tag, "backendPort": backend_port, "frontendPort": frontend_port},
+        "validation": {
+            "mysqlDumpCreated": True,
+            "objectBackupCreated": True,
+            "checksumsGenerated": True,
+            "syncedToTestServer": True,
+            "rehearsalStatus": "unverified",
+            "lastRehearsedAt": None,
+        },
+        "notes": [],
+    }
+    ensure_dir(workspace / "manifest")
+    (workspace / "manifest" / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def pick_latest_backup(backup_root: Path) -> str:
+    candidates = []
+    for child in sorted(backup_root.iterdir(), reverse=True):
+        manifest_path = child / "manifest" / "manifest.json"
+        if not manifest_path.exists():
+            continue
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        validation = manifest.get("validation", {})
+        if manifest.get("status") != "success":
+            continue
+        if not validation.get("mysqlDumpCreated") or not validation.get("objectBackupCreated") or not validation.get("checksumsGenerated"):
+            continue
+        candidates.append(child.name)
+    if not candidates:
+        raise BackupOpsError("INTBK-1004", "blocked", "No valid backup point exists for restore-data.")
+    return candidates[0]
+
+
+def wait_http_ok(url: str, timeout: int = 180) -> None:
+    deadline = time.time() + timeout
+    last_error = "unknown"
+    while time.time() < deadline:
+        try:
+            with urllib.request.urlopen(url, timeout=5) as response:
+                if 200 <= response.getcode() < 400:
+                    return
+                last_error = f"HTTP {response.getcode()}"
+        except Exception as exc:  # noqa: BLE001
+            last_error = str(exc)
+        time.sleep(3)
+    raise BackupOpsError("INTBK-5003", "fail", f"Health check timed out for {url}. Last error: {last_error}")
+
+
+def backup_now(config: dict, runner: Runner) -> dict:
+    runtime = get_runtime_paths(config)
+    env_lines = read_env_lines(runtime["env"])
+    image_tag = get_env_value(env_lines, "IMAGE_TAG")
+    backend_port = int(get_env_value(env_lines, "BACKEND_HOST_PORT") or "48081")
+    frontend_port = int(get_env_value(env_lines, "FRONTEND_HOST_PORT") or "8081")
+    mysql_password = get_env_value(env_lines, "MYSQL_ROOT_PASSWORD")
+    if not mysql_password:
+        raise BackupOpsError("INTBK-3001", "blocked", "Missing MYSQL_ROOT_PASSWORD in runtime .env")
+
+    backup_id = now_sequence()
+    backup_root = Path(get_required(config, ["servers", "test", "backupPointsRoot"], "servers.test.backupPointsRoot")) / backup_id
+    ensure_dir(backup_root / "deploy")
+    ensure_dir(backup_root / "mysql")
+    ensure_dir(backup_root / "objects")
+
+    shutil.copy2(str(runtime["compose"]), str(backup_root / "deploy" / "docker-compose.yml"))
+    shutil.copy2(str(runtime["env"]), str(backup_root / "deploy" / "runtime.env"))
+    (backup_root / "deploy" / "image-tag.txt").write_text(image_tag + "\n", encoding="utf-8")
+
+    db_name = get_required(config, ["backup", "mysqlDatabase"], "backup.mysqlDatabase")
+    mysql_container = get_required(config, ["containers", "mysql"], "containers.mysql")
+    dump_path = backup_root / "mysql" / f"{db_name}.sql.gz"
+    dump_command = "mysqldump --single-transaction --routines --triggers --hex-blob -uroot -p{0} {1} | gzip -c".format(
+        shlex.quote(mysql_password),
+        shlex.quote(db_name),
+    )
+    runner.run(
+        "docker exec {0} sh -lc {1} > {2}".format(
+            shlex.quote(mysql_container),
+            shlex.quote(dump_command),
+            shlex.quote(str(dump_path)),
+        ),
+        "INTBK-3001",
+        "MySQL dump export failed.",
+    )
+
+    bucket = get_required(config, ["backup", "objectBucket"], "backup.objectBucket")
+    minio_container = get_required(config, ["containers", "minio"], "containers.minio")
+    access_key, secret_key = get_minio_creds(minio_container)
+    objects_path = backup_root / "objects"
+    ensure_dir(objects_path / bucket)
+    object_command = "mc alias set src http://127.0.0.1:9000 {0} {1} && mc mirror --overwrite src/{2} /backup/{2}".format(
+        shlex.quote(access_key),
+        shlex.quote(secret_key),
+        shlex.quote(bucket),
+    )
+    runner.run(
+        "docker run --rm --network host --entrypoint /bin/sh -v {0}:/backup minio/mc -c {1}".format(
+            shlex.quote(str(objects_path)),
+            shlex.quote(object_command),
+        ),
+        "INTBK-4001",
+        "Object bucket backup failed.",
+    )
+
+    write_checksums(backup_root)
+    write_manifest(backup_root, backup_id, "manual", config, image_tag, backend_port, frontend_port)
+    return {"backupId": backup_id, "imageTag": image_tag}
+
+
+def restore_data(config: dict, runner: Runner, selected_backup_id: str) -> dict:
+    runtime = get_runtime_paths(config)
+    env_lines = read_env_lines(runtime["env"])
+    mysql_password = get_env_value(env_lines, "MYSQL_ROOT_PASSWORD")
+    if not mysql_password:
+        raise BackupOpsError("INTBK-3002", "blocked", "Missing MYSQL_ROOT_PASSWORD in runtime .env")
+    backend_port = int(get_env_value(env_lines, "BACKEND_HOST_PORT") or "48081")
+    frontend_port = int(get_env_value(env_lines, "FRONTEND_HOST_PORT") or "8081")
+    backup_points_root = Path(get_required(config, ["servers", "test", "backupPointsRoot"], "servers.test.backupPointsRoot"))
+    backup_id = selected_backup_id or pick_latest_backup(backup_points_root)
+    backup_root = backup_points_root / backup_id
+    db_name = get_required(config, ["backup", "mysqlDatabase"], "backup.mysqlDatabase")
+    mysql_container = get_required(config, ["containers", "mysql"], "containers.mysql")
+    dump_path = backup_root / "mysql" / f"{db_name}.sql.gz"
+    if not dump_path.exists():
+        raise BackupOpsError("INTBK-3002", "blocked", f"Restore dump is missing: {dump_path}")
+
+    pre_restore_root = Path(get_required(config, ["servers", "production", "tmpRoot"], "servers.production.tmpRoot")) / backup_id / "pre-restore" / f"{now_sequence()}_pre-restore"
+    ensure_dir(pre_restore_root)
+    shutil.copy2(str(runtime["compose"]), str(pre_restore_root / "docker-compose.yml"))
+    shutil.copy2(str(runtime["env"]), str(pre_restore_root / "runtime.env"))
+
+    runner.run(
+        "cd {0} && docker compose stop backend frontend".format(shlex.quote(str(runtime["app_dir"]))),
+        "INTBK-5002",
+        "Failed to stop backend/frontend before restore.",
+    )
+
+    reset_sql = pre_restore_root / "reset-db.sql"
+    reset_sql.write_text(
+        "DROP DATABASE IF EXISTS `{0}`;\nCREATE DATABASE `{0}` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;\n".format(db_name),
+        encoding="utf-8",
+    )
+    runner.run(
+        "docker exec -i {0} mysql -uroot -p{1} < {2}".format(
+            shlex.quote(mysql_container),
+            shlex.quote(mysql_password),
+            shlex.quote(str(reset_sql)),
+        ),
+        "INTBK-3002",
+        "Failed to reset target database before import.",
+    )
+    runner.run(
+        "gunzip -c {0} | docker exec -i {1} mysql -uroot -p{2} {3}".format(
+            shlex.quote(str(dump_path)),
+            shlex.quote(mysql_container),
+            shlex.quote(mysql_password),
+            shlex.quote(db_name),
+        ),
+        "INTBK-3002",
+        "MySQL restore failed.",
+    )
+
+    bucket = get_required(config, ["backup", "objectBucket"], "backup.objectBucket")
+    minio_container = get_required(config, ["containers", "minio"], "containers.minio")
+    access_key, secret_key = get_minio_creds(minio_container)
+    objects_source = backup_root / "objects" / bucket
+    restore_command = "mc alias set dst http://127.0.0.1:9000 {0} {1} && mc mb --ignore-existing dst/{2} && mc mirror --overwrite /restore dst/{2}".format(
+        shlex.quote(access_key),
+        shlex.quote(secret_key),
+        shlex.quote(bucket),
+    )
+    runner.run(
+        "docker run --rm --network host --entrypoint /bin/sh -v {0}:/restore minio/mc -c {1}".format(
+            shlex.quote(str(objects_source)),
+            shlex.quote(restore_command),
+        ),
+        "INTBK-4002",
+        "Object restore failed.",
+    )
+
+    runner.run(
+        "cd {0} && docker compose up -d backend frontend".format(shlex.quote(str(runtime["app_dir"]))),
+        "INTBK-5002",
+        "Failed to start backend/frontend after restore.",
+    )
+    wait_http_ok(f"http://127.0.0.1:{backend_port}/actuator/health")
+    wait_http_ok(f"http://127.0.0.1:{frontend_port}/")
+    return {"restorePoint": backup_id}
+
+
+def validate_linux_local_config(config: dict) -> None:
+    mode = get_required(config, ["execution", "mode"], "execution.mode")
+    if mode != "linux-local":
+        raise BackupOpsError("INTBK-1003", "blocked", f"Unsupported execution.mode for linux runtime: {mode}")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--mode", required=True)
+    parser.add_argument("--config", required=True)
+    parser.add_argument("--secrets", required=False, default="")
+    parser.add_argument("--selected-backup-id", default="")
+    parser.add_argument("--non-interactive", action="store_true")
+    args = parser.parse_args()
+
+    if args.mode not in SUPPORTED_MODES:
+        print(f"Unsupported linux-local mode: {args.mode}")
+        return 2
+
+    config = read_json(Path(args.config))
+    validate_linux_local_config(config)
+    runner = Runner(config, args.mode)
+    try:
+        if args.mode in {"backup-now", "backup-scheduled"}:
+            context = backup_now(config, runner)
+            return runner.finalize("success", "INTBK-0000", "Linux local backup completed successfully.", context)
+        context = restore_data(config, runner, args.selected_backup_id)
+        return runner.finalize("success", "INTBK-0000", "Linux local restore completed successfully.", context)
+    except BackupOpsError as exc:
+        return runner.finalize(exc.status, exc.code, exc.message, {})
+
+
+if __name__ == "__main__":
+    sys.exit(main())
