@@ -38,10 +38,10 @@ This guide summarizes the currently verified operations toolkit for IntRuoyi.
 
 ## Environment Targets
 
-| Environment | Host | Runtime Dir | Frontend | Backend Health |
-|---|---|---|---|---|
-| Test | `172.30.30.58` | `/opt/intruoyi/runtime` | `http://172.30.30.58:8081` | `http://172.30.30.58:48081/actuator/health` |
-| Production | `172.30.30.57` | `/opt/intruoyi/runtime` | `http://172.30.30.57:8081` | `http://172.30.30.57:48081/actuator/health` |
+| Environment | Host | Runtime Dir | IntRuoyi Frontend | Backend Health | Website Root | Website Showroom |
+|---|---|---|---|---|---|---|
+| Test | `172.30.30.58` | `/opt/intruoyi/runtime` | `http://172.30.30.58:8081` | `http://172.30.30.58:48081/actuator/health` | `http://172.30.30.58:8083/` | `http://172.30.30.58:8083/showroom` |
+| Production | `172.30.30.57` | `/opt/intruoyi/runtime` | `http://172.30.30.57:8081` | `http://172.30.30.57:48081/actuator/health` | `http://172.30.30.57:8083/` | `http://172.30.30.57:8083/showroom` |
 
 ## Publish Toolkit
 
@@ -50,8 +50,8 @@ This guide summarizes the currently verified operations toolkit for IntRuoyi.
 | `script\deploy\publish-int-ruoyi-to-test.bat` | Test publish wrapper | `default`, `skip-db`, `skip-minio`, `skip-data`, `cancel` |
 | `script\deploy\publish-int-ruoyi-to-prod.bat` | Production promotion wrapper | Promotes the current tested runtime from `172.30.30.58` to `172.30.30.57`, requires `PROD` confirmation unless `default --yes` is used |
 | `script\deploy\publish-int-ruoyi-direct-to-prod.bat` | Direct production publish wrapper | Publishes the current local workspace directly to `172.30.30.57`, requires explicit `PROD` confirmation |
-| `script\deploy\publish-int-ruoyi-to-test.ps1` | Test publish implementation | Builds backend/frontend from the local workspace, exports images, syncs MinIO, resets/imports MySQL, starts backend/frontend, verifies readiness |
-| `script\deploy\promote-int-ruoyi-test-to-prod.ps1` | Test-to-production promotion implementation | Reads the current tested release from `172.30.30.58`, exports that tested image/database bundle, mirrors MinIO, and deploys the exact tested runtime to `172.30.30.57` |
+| `script\deploy\publish-int-ruoyi-to-test.ps1` | Test publish implementation | Builds backend/frontend from the local workspace, builds `D:\ProjectPackage\Website`, exports images, syncs MinIO, resets/imports MySQL, deploys `backend/frontend/website`, and prints both IntRuoyi + Website URLs |
+| `script\deploy\promote-int-ruoyi-test-to-prod.ps1` | Test-to-production promotion implementation | Reads the current tested release from `172.30.30.58`, exports that tested image/database bundle, copies the tested Website runtime, mirrors MinIO, deploys the exact tested runtime to `172.30.30.57`, and prints both IntRuoyi + Website URLs |
 
 ## Restart Toolkit
 

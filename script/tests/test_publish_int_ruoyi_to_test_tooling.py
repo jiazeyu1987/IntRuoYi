@@ -61,13 +61,26 @@ def test_publish_compose_uses_isolated_test_runtime_names_and_ports() -> None:
     assert "name: intruoyi-runtime" in text
     assert "container_name: intruoyi-backend" in text
     assert "container_name: intruoyi-frontend" in text
+    assert "container_name: intruoyi-website" in text
     assert "container_name: intruoyi-mysql" in text
     assert "container_name: intruoyi-redis" in text
     assert "${BACKEND_HOST_PORT}:48080" in text
     assert "${FRONTEND_HOST_PORT}:80" in text
+    assert "${WEBSITE_HOST_PORT}:80" in text
+    assert "./website/dist:/usr/share/nginx/html:ro" in text
+    assert "./website/nginx.conf:/etc/nginx/conf.d/default.conf:ro" in text
     assert "host.docker.internal:host-gateway" in text, (
         "backend container should expose the host gateway alias for remote MinIO access"
     )
+
+
+def test_publish_website_nginx_config_supports_spa_showroom_route() -> None:
+    nginx_path = Path(__file__).resolve().parents[1] / "deploy" / "int-ruoyi-test" / "website.nginx.conf"
+    text = nginx_path.read_text(encoding="utf-8")
+
+    assert "listen 80;" in text
+    assert "root /usr/share/nginx/html;" in text
+    assert "try_files $uri $uri/ /index.html;" in text
 
 
 def test_publish_dockerfiles_point_at_current_workspace_artifacts() -> None:
@@ -79,6 +92,22 @@ def test_publish_dockerfiles_point_at_current_workspace_artifacts() -> None:
     assert "FROM maven:3.9.9-eclipse-temurin-21" in backend_dockerfile
     assert "COPY yudao-ui-admin-vue3/dist-intruoyi-test/ /usr/share/nginx/html/" in frontend_dockerfile
     assert "COPY ruoyi-vue-pro/script/deploy/int-ruoyi-test/nginx.conf" in frontend_dockerfile
+
+
+def test_publish_script_builds_and_deploys_website_runtime_and_reports_urls() -> None:
+    script_path = Path(__file__).resolve().parents[1] / "deploy" / "publish-int-ruoyi-to-test.ps1"
+    text = script_path.read_text(encoding="utf-8")
+
+    assert "D:\\ProjectPackage\\Website" in text or "Join-Path $workspaceRoot '..\\Website'" in text
+    assert "Building Website static assets" in text
+    assert "npm" in text
+    assert "run', 'build" in text or '"run", "build"' in text or "'run', 'build'" in text
+    assert "WEBSITE_HOST_PORT=$WebsiteHostPort" in text
+    assert "Join-Path $websiteRepo 'dist'" in text or "website/dist" in text
+    assert "website.nginx.conf" in text or "Join-Path $websiteRuntimeLocal 'nginx.conf'" in text
+    assert "docker compose up -d backend frontend website" in text
+    assert "http://${ServerHost}:$WebsiteHostPort/" in text
+    assert "http://${ServerHost}:$WebsiteHostPort/showroom" in text
 
 
 def test_publish_bat_wrapper_delegates_to_verified_powershell_script() -> None:
@@ -152,6 +181,17 @@ def test_promote_test_to_prod_script_reads_test_release_and_targets_prod() -> No
     assert "http://${TargetServerHost}:9000" in text
     assert "Copy-FromServer -ServerHost $SourceServerHost" in text
     assert "Copy-ToServer -ServerHost $TargetServerHost" in text
+
+
+def test_promote_script_copies_website_runtime_and_reports_urls() -> None:
+    script_path = Path(__file__).resolve().parents[1] / "deploy" / "promote-int-ruoyi-test-to-prod.ps1"
+    text = script_path.read_text(encoding="utf-8")
+
+    assert "WEBSITE_HOST_PORT" in text
+    assert "website" in text
+    assert "docker compose up -d backend frontend website" in text
+    assert "http://${TargetServerHost}:$TargetWebsitePort/" in text
+    assert "http://${TargetServerHost}:$TargetWebsitePort/showroom" in text
 
 
 def test_unified_ops_bat_routes_to_test_and_prod_wrappers() -> None:

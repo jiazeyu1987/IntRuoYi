@@ -4,11 +4,13 @@ param(
     [string]$SourceRemoteAppDir = '/opt/intruoyi/runtime',
     [int]$SourceFrontendPort = 8081,
     [int]$SourceBackendPort = 48081,
+    [int]$SourceWebsitePort = 8083,
     [string]$TargetServerHost = '172.30.30.57',
     [string]$TargetServerUser = 'root',
     [string]$TargetRemoteAppDir = '/opt/intruoyi/runtime',
     [int]$TargetFrontendPort = 8081,
     [int]$TargetBackendPort = 48081,
+    [int]$TargetWebsitePort = 8083,
     [string]$SourceMySqlContainer = 'intruoyi-mysql',
     [string]$SourceMinioContainer = 'ragflow_compose-minio-1',
     [string]$TargetMinioContainer = 'ragflow_compose-minio-1'
@@ -213,15 +215,19 @@ function Copy-ToServer {
         [Parameter(Mandatory = $true)]
         [string]$LocalPath,
         [Parameter(Mandatory = $true)]
-        [string]$RemotePath
+        [string]$RemotePath,
+        [switch]$Recursive
     )
 
-    Invoke-CheckedCommand -FilePath 'scp' -ArgumentList @(
+    $args = @(
         '-o', 'BatchMode=yes',
         '-o', 'StrictHostKeyChecking=no',
-        $LocalPath,
-        "${ServerUser}@${ServerHost}:${RemotePath}"
     )
+    if ($Recursive) {
+        $args += '-r'
+    }
+    $args += @($LocalPath, "${ServerUser}@${ServerHost}:${RemotePath}")
+    Invoke-CheckedCommand -FilePath 'scp' -ArgumentList $args
 }
 
 function Copy-FromServer {
@@ -233,19 +239,23 @@ function Copy-FromServer {
         [Parameter(Mandatory = $true)]
         [string]$RemotePath,
         [Parameter(Mandatory = $true)]
-        [string]$LocalPath
+        [string]$LocalPath,
+        [switch]$Recursive
     )
 
     $localParent = Split-Path -Parent $LocalPath
     if (-not [string]::IsNullOrWhiteSpace($localParent)) {
         New-Item -ItemType Directory -Force -Path $localParent | Out-Null
     }
-    Invoke-CheckedCommand -FilePath 'scp' -ArgumentList @(
+    $args = @(
         '-o', 'BatchMode=yes',
         '-o', 'StrictHostKeyChecking=no',
-        "${ServerUser}@${ServerHost}:${RemotePath}",
-        $LocalPath
     )
+    if ($Recursive) {
+        $args += '-r'
+    }
+    $args += @("${ServerUser}@${ServerHost}:${RemotePath}", $LocalPath)
+    Invoke-CheckedCommand -FilePath 'scp' -ArgumentList $args
 }
 
 function Wait-HttpOk {
@@ -416,6 +426,21 @@ function Set-DotEnvValue {
     return $updated.ToArray()
 }
 
+function New-WebsiteNginxConfig {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$TemplatePath,
+        [Parameter(Mandatory = $true)]
+        [string]$BackendOrigin,
+        [Parameter(Mandatory = $true)]
+        [string]$OutputPath
+    )
+
+    $template = [System.IO.File]::ReadAllText($TemplatePath, [System.Text.UTF8Encoding]::new($false))
+    $content = $template.Replace('__BACKEND_ORIGIN__', $BackendOrigin)
+    [System.IO.File]::WriteAllText($OutputPath, $content, [System.Text.UTF8Encoding]::new($false))
+}
+
 if ($SourceServerHost -eq $TargetServerHost) {
     Fail 'SourceServerHost and TargetServerHost must be different'
 }
@@ -431,6 +456,10 @@ $promotionRunId = Get-Date -Format 'yyyyMMdd_HHmmss'
 $releaseDir = Join-Path $localTempRoot $promotionRunId
 $sourceComposeLocal = Join-Path $releaseDir 'source-docker-compose.yml'
 $sourceEnvLocal = Join-Path $releaseDir 'source.env'
+$websiteRuntimeLocal = Join-Path $releaseDir 'website'
+$websiteDistLocal = Join-Path $websiteRuntimeLocal 'dist'
+$websiteNginxLocal = Join-Path $websiteRuntimeLocal 'nginx.conf'
+$websiteNginxTemplate = Join-Path $backendRepo 'script\deploy\int-ruoyi-test\website.nginx.conf'
 
 New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
 
@@ -478,6 +507,11 @@ if (-not [string]::IsNullOrWhiteSpace($sourceFrontendPortValue)) {
     $SourceFrontendPort = [int]$sourceFrontendPortValue
 }
 
+$sourceWebsitePortValue = Get-DotEnvValue -Lines $sourceEnvLines -Key 'WEBSITE_HOST_PORT'
+if (-not [string]::IsNullOrWhiteSpace($sourceWebsitePortValue)) {
+    $SourceWebsitePort = [int]$sourceWebsitePortValue
+}
+
 $sourceBackendPortValue = Get-DotEnvValue -Lines $sourceEnvLines -Key 'BACKEND_HOST_PORT'
 if (-not [string]::IsNullOrWhiteSpace($sourceBackendPortValue)) {
     $SourceBackendPort = [int]$sourceBackendPortValue
@@ -489,12 +523,14 @@ Invoke-SshCommand -ServerHost $TargetServerHost -ServerUser $TargetServerUser -C
 Info "Checking that the tested release is live on $SourceServerHost"
 Wait-RemoteHttpOk -ServerHost $SourceServerHost -ServerUser $SourceServerUser -Url "http://127.0.0.1:$SourceBackendPort/actuator/health" -TimeoutSeconds 180
 Wait-RemoteHttpOk -ServerHost $SourceServerHost -ServerUser $SourceServerUser -Url "http://127.0.0.1:$SourceFrontendPort/" -TimeoutSeconds 180
+Wait-RemoteHttpOk -ServerHost $SourceServerHost -ServerUser $SourceServerUser -Url "http://127.0.0.1:$SourceWebsitePort/showroom" -TimeoutSeconds 180
 
 $sourceReleaseDir = "/opt/intruoyi/releases/$imageTag"
 $sourceImageTarRemote = "$sourceReleaseDir/intruoyi-images_$imageTag.tar"
 $sourceDbDumpRemote = "$sourceReleaseDir/$mySqlDatabase-current.sql"
 $sourceImageTarLocal = Join-Path $releaseDir "intruoyi-images_$imageTag.tar"
 $sourceDbDumpLocal = Join-Path $releaseDir "$mySqlDatabase-current.sql"
+$sourceWebsiteRemote = "$SourceRemoteAppDir/website/dist"
 $targetReleaseDir = "/opt/intruoyi/releases/$imageTag"
 $targetImageTarRemote = "$targetReleaseDir/intruoyi-images_$imageTag.tar"
 $targetDbDumpRemote = "$targetReleaseDir/$mySqlDatabase-current.sql"
@@ -505,6 +541,7 @@ $targetEnvRemote = "$TargetRemoteAppDir/.env"
 $targetEnvLocal = Join-Path $releaseDir '.env'
 $targetResetDbSqlLocal = Join-Path $releaseDir 'reset-db.sql'
 $targetPostImportSqlLocal = Join-Path $releaseDir 'post-import.sql'
+$targetWebsiteRemote = "$TargetRemoteAppDir/website"
 
 Info "Exporting tested images on $SourceServerHost"
 Invoke-SshCommand -ServerHost $SourceServerHost -ServerUser $SourceServerUser -Command "mkdir -p '$sourceReleaseDir'"
@@ -517,12 +554,17 @@ Invoke-SshCommand -ServerHost $SourceServerHost -ServerUser $SourceServerUser -C
 Info 'Copying tested release bundle from the test server to the operator machine'
 Copy-FromServer -ServerHost $SourceServerHost -ServerUser $SourceServerUser -RemotePath $sourceImageTarRemote -LocalPath $sourceImageTarLocal
 Copy-FromServer -ServerHost $SourceServerHost -ServerUser $SourceServerUser -RemotePath $sourceDbDumpRemote -LocalPath $sourceDbDumpLocal
+Copy-FromServer -ServerHost $SourceServerHost -ServerUser $SourceServerUser -RemotePath $sourceWebsiteRemote -LocalPath $websiteDistLocal -Recursive
+
+New-Item -ItemType Directory -Force -Path $websiteRuntimeLocal | Out-Null
+New-WebsiteNginxConfig -TemplatePath $websiteNginxTemplate -BackendOrigin "${TargetServerHost}:$TargetBackendPort" -OutputPath $websiteNginxLocal
 
 $targetEnvLines = $sourceEnvLines
 $targetEnvLines = Set-DotEnvValue -Lines $targetEnvLines -Key 'IMAGE_TAG' -Value $imageTag
 $targetEnvLines = Set-DotEnvValue -Lines $targetEnvLines -Key 'SERVER_HOST' -Value $TargetServerHost
 $targetEnvLines = Set-DotEnvValue -Lines $targetEnvLines -Key 'FRONTEND_HOST_PORT' -Value $TargetFrontendPort
 $targetEnvLines = Set-DotEnvValue -Lines $targetEnvLines -Key 'BACKEND_HOST_PORT' -Value $TargetBackendPort
+$targetEnvLines = Set-DotEnvValue -Lines $targetEnvLines -Key 'WEBSITE_HOST_PORT' -Value $TargetWebsitePort
 [System.IO.File]::WriteAllText($targetEnvLocal, (($targetEnvLines -join "`n") + "`n"), [System.Text.UTF8Encoding]::new($false))
 
 $resetDbSql = @'
@@ -573,6 +615,7 @@ if (
 
 Info "Preparing target runtime directories on $TargetServerHost"
 Invoke-SshCommand -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Command "mkdir -p '$TargetRemoteAppDir' '$targetReleaseDir' '$TargetRemoteAppDir/data/mysql' '$TargetRemoteAppDir/data/redis' '$TargetRemoteAppDir/data/backend-logs'"
+Invoke-SshCommand -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Command "rm -rf '$targetWebsiteRemote'"
 
 Info 'Copying tested release bundle to the production server'
 Copy-ToServer -ServerHost $TargetServerHost -ServerUser $TargetServerUser -LocalPath $sourceComposeLocal -RemotePath $targetComposeRemote
@@ -581,6 +624,7 @@ Copy-ToServer -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Local
 Copy-ToServer -ServerHost $TargetServerHost -ServerUser $TargetServerUser -LocalPath $sourceDbDumpLocal -RemotePath $targetDbDumpRemote
 Copy-ToServer -ServerHost $TargetServerHost -ServerUser $TargetServerUser -LocalPath $targetResetDbSqlLocal -RemotePath $targetResetDbSqlRemote
 Copy-ToServer -ServerHost $TargetServerHost -ServerUser $TargetServerUser -LocalPath $targetPostImportSqlLocal -RemotePath $targetPostImportSqlRemote
+Copy-ToServer -ServerHost $TargetServerHost -ServerUser $TargetServerUser -LocalPath $websiteRuntimeLocal -RemotePath $TargetRemoteAppDir -Recursive
 
 Info "Loading tested release images on $TargetServerHost"
 Invoke-SshCommand -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Command "docker load -i '$targetImageTarRemote'"
@@ -603,12 +647,15 @@ Invoke-SshCommand -ServerHost $TargetServerHost -ServerUser $TargetServerUser -C
 Invoke-SshCommand -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Command "cat '$targetDbDumpRemote' | docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword"
 Invoke-SshCommand -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Command "cat '$targetPostImportSqlRemote' | docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword -D $mySqlDatabase"
 
-Info "Starting backend and frontend on $TargetServerHost"
-Invoke-SshCommand -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Command "cd '$TargetRemoteAppDir' && docker compose up -d backend frontend"
+Info "Starting backend, frontend, and Website on $TargetServerHost"
+Invoke-SshCommand -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Command "cd '$TargetRemoteAppDir' && docker compose up -d backend frontend website"
 Wait-RemoteHttpOk -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Url "http://127.0.0.1:$TargetBackendPort/actuator/health" -TimeoutSeconds 180
 Wait-RemoteHttpOk -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Url "http://127.0.0.1:$TargetFrontendPort/" -TimeoutSeconds 180
+Wait-RemoteHttpOk -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Url "http://127.0.0.1:$TargetWebsitePort/showroom" -TimeoutSeconds 180
 Wait-HttpOk -Url "http://${TargetServerHost}:$TargetBackendPort/actuator/health" -TimeoutSeconds 180
 Wait-HttpOk -Url "http://${TargetServerHost}:$TargetFrontendPort/" -TimeoutSeconds 180
+Wait-HttpOk -Url "http://${TargetServerHost}:$TargetWebsitePort/" -TimeoutSeconds 180
+Wait-HttpOk -Url "http://${TargetServerHost}:$TargetWebsitePort/showroom" -TimeoutSeconds 180
 
 Info 'Cleaning remote promotion bundle files'
 Invoke-SshCommand -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Command "rm -f '$targetImageTarRemote' '$targetDbDumpRemote' '$targetResetDbSqlRemote' '$targetPostImportSqlRemote'"
@@ -617,5 +664,9 @@ Invoke-SshCommand -ServerHost $SourceServerHost -ServerUser $SourceServerUser -C
 Write-Host ''
 Write-Host 'Promotion completed.'
 Write-Host "Test source frontend: http://${SourceServerHost}:$SourceFrontendPort"
+Write-Host "Test source website: http://${SourceServerHost}:$SourceWebsitePort/"
+Write-Host "Test source website showroom: http://${SourceServerHost}:$SourceWebsitePort/showroom"
 Write-Host "Production frontend: http://${TargetServerHost}:$TargetFrontendPort"
+Write-Host "Production website: http://${TargetServerHost}:$TargetWebsitePort/"
+Write-Host "Production website showroom: http://${TargetServerHost}:$TargetWebsitePort/showroom"
 Write-Host "Production backend health: http://${TargetServerHost}:$TargetBackendPort/actuator/health"
