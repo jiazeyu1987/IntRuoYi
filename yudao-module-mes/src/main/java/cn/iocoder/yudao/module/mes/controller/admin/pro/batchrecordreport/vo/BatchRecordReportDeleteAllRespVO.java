@@ -1,0 +1,17 @@
+package cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo;
+
+import io.swagger.v3.oas.annotations.media.Schema;
+import lombok.Data;
+import lombok.experimental.Accessors;
+
+@Schema(description = "管理后台 - 电子批记录批量删除报表 Response VO")
+@Data
+@Accessors(chain = true)
+public class BatchRecordReportDeleteAllRespVO {
+
+    @Schema(description = "删除的积木报表数量", example = "106")
+    private Integer deletedReportCount;
+
+    @Schema(description = "删除的元数据数量", example = "106")
+    private Integer deletedMetadataCount;
+}

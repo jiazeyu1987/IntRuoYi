@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportDeleteAllRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportImportRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportRespVO;
@@ -67,12 +68,15 @@ class MesProBatchRecordReportControllerTest {
                         .reportName("Report 1")
                         .sourceFileName("pilot.doc")
                         .build()), 1L));
+        when(reportService.deleteAllGeneratedReports())
+                .thenReturn(new BatchRecordReportDeleteAllRespVO().setDeletedReportCount(3).setDeletedMetadataCount(2));
 
         CommonResult<BatchRecordReportImportRespVO> docResult = controller.importPilotDoc(docFile);
         CommonResult<BatchRecordReportImportRespVO> imageResult = controller.importImage(docFile);
         CommonResult<PageResult<BatchRecordReportRespVO>> pageResult =
                 controller.getGeneratedReportPage(new BatchRecordReportPageReqVO());
         CommonResult<Boolean> deleteResult = controller.deleteGeneratedReport("report-1");
+        CommonResult<BatchRecordReportDeleteAllRespVO> deleteAllResult = controller.deleteAllGeneratedReports();
 
         assertTrue(docResult.isSuccess());
         assertTrue(imageResult.isSuccess());
@@ -80,10 +84,13 @@ class MesProBatchRecordReportControllerTest {
         assertEquals(1, imageResult.getData().getCreatedCount());
         assertEquals(1L, pageResult.getData().getTotal());
         assertTrue(deleteResult.getData());
+        assertEquals(3, deleteAllResult.getData().getDeletedReportCount());
+        assertEquals(2, deleteAllResult.getData().getDeletedMetadataCount());
         verify(reportService).importPilotDoc(docFile);
         verify(reportService).importImage(docFile);
         verify(reportService).getGeneratedReportPage(any());
         verify(reportService).deleteGeneratedReport("report-1");
+        verify(reportService).deleteAllGeneratedReports();
     }
 
     @Test
@@ -105,6 +112,9 @@ class MesProBatchRecordReportControllerTest {
         Method deleteMethod = MesProBatchRecordReportController.class.getDeclaredMethod("deleteGeneratedReport",
                 String.class);
         assertArrayEquals(new String[]{"/delete"}, deleteMethod.getAnnotation(DeleteMapping.class).value());
+
+        Method deleteAllMethod = MesProBatchRecordReportController.class.getDeclaredMethod("deleteAllGeneratedReports");
+        assertArrayEquals(new String[]{"/delete-all"}, deleteAllMethod.getAnnotation(DeleteMapping.class).value());
     }
 
     @Test

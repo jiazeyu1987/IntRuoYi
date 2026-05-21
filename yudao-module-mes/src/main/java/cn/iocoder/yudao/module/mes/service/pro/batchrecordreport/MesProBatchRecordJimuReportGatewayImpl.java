@@ -4,6 +4,7 @@ import cn.hutool.core.util.IdUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import org.jeecgframework.minidao.pojo.MiniDaoPage;
 import org.jeecg.modules.jmreport.desreport.dao.JimuReportDao;
 import org.jeecg.modules.jmreport.desreport.entity.JimuReport;
 import org.jeecg.modules.jmreport.desreport.entity.JimuReportCategory;
@@ -36,13 +37,9 @@ public class MesProBatchRecordJimuReportGatewayImpl implements MesProBatchRecord
 
     @Override
     public String ensureElectronicBatchRecordCategoryId() {
-        JimuReportCategory query = new JimuReportCategory();
-        query.setSourceType("report");
-        List<TreeModel> categories = reportCategoryService.queryList(query);
-        for (TreeModel category : categories) {
-            if (MesProBatchRecordReportConstants.CATEGORY_NAME.equals(category.getTitle())) {
-                return category.getId();
-            }
+        String existingCategoryId = findElectronicBatchRecordCategoryId();
+        if (StrUtil.isNotBlank(existingCategoryId)) {
+            return existingCategoryId;
         }
 
         String categoryId = IdUtil.fastSimpleUUID();
@@ -61,6 +58,19 @@ public class MesProBatchRecordJimuReportGatewayImpl implements MesProBatchRecord
         category.setSortNo(resolveNextSortNo());
         reportCategoryService.save(category);
         return categoryId;
+    }
+
+    @Override
+    public String findElectronicBatchRecordCategoryId() {
+        JimuReportCategory query = new JimuReportCategory();
+        query.setSourceType("report");
+        List<TreeModel> categories = reportCategoryService.queryList(query);
+        for (TreeModel category : categories) {
+            if (MesProBatchRecordReportConstants.CATEGORY_NAME.equals(category.getTitle())) {
+                return category.getId();
+            }
+        }
+        return null;
     }
 
     @Override
@@ -124,6 +134,28 @@ public class MesProBatchRecordJimuReportGatewayImpl implements MesProBatchRecord
     @Override
     public void deleteReport(String reportId) {
         jimuReportDao.deleteById(reportId);
+    }
+
+    @Override
+    public int deleteReportsByCategoryId(String categoryId) {
+        Long reportCount = jimuReportDao.selectCountByCategoryId(categoryId);
+        if (reportCount == null || reportCount <= 0) {
+            return 0;
+        }
+
+        JimuReport query = new JimuReport();
+        query.setType(categoryId);
+        query.setTenantId(resolveTenantId());
+        MiniDaoPage<JimuReport> page = jimuReportDao.getAll(query, 1, Math.toIntExact(Math.max(reportCount, 1L)));
+        List<String> reportIds = page.getResults().stream()
+                .map(JimuReport::getId)
+                .filter(StrUtil::isNotBlank)
+                .toList();
+        if (reportIds.isEmpty()) {
+            return 0;
+        }
+        jimuReportDao.deleteByReportIds(reportIds);
+        return reportIds.size();
     }
 
     @Override

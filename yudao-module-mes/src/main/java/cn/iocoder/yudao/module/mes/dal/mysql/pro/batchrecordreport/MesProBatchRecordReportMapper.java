@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport;
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
+import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Mapper;
 
 import java.util.List;
@@ -29,4 +30,10 @@ public interface MesProBatchRecordReportMapper extends BaseMapperX<MesProBatchRe
                 .eq(MesProBatchRecordReportDO::getRouteKey, routeKey)
                 .orderByAsc(MesProBatchRecordReportDO::getSourceTableIndex));
     }
+
+    @Delete("DELETE FROM mes_pro_batch_record_report WHERE report_id = #{reportId}")
+    int deleteHardByReportId(String reportId);
+
+    @Delete("DELETE FROM mes_pro_batch_record_report WHERE report_category_id = #{reportCategoryId}")
+    int deleteHardByReportCategoryId(String reportCategoryId);
 }
