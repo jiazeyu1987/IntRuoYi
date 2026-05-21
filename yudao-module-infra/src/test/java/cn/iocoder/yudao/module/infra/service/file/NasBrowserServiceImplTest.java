@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.infra.service.file;
 
 import cn.iocoder.yudao.framework.test.core.util.AssertUtils;
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasConfigTestRespVO;
+import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasDirectoryTreeRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasListRespVO;
 import org.junit.jupiter.api.Test;
 
@@ -102,6 +103,34 @@ class NasBrowserServiceImplTest {
         assertEquals("NAS 连接成功", result.getMessage());
     }
 
+    @Test
+    void testGetDirectoryTree_filtersFilesAndBuildsHierarchy() {
+        NasSettingsService nasSettingsService = savedConfigService();
+        NasBrowserServiceImpl service = new NasBrowserServiceImpl(
+                nasSettingsService,
+                config -> new MapNasSession(java.util.Map.of(
+                        "", List.of(
+                                new FileNasListRespVO.Item().setName("1.QMS documents").setPath("1.QMS documents").setDir(true).setSize(0L).setModifiedAt(1L),
+                                new FileNasListRespVO.Item().setName("readme.txt").setPath("readme.txt").setDir(false).setSize(8L).setModifiedAt(2L)
+                        ),
+                        "1.QMS documents", List.of(
+                                new FileNasListRespVO.Item().setName("2.DHF").setPath("1.QMS documents/2.DHF").setDir(true).setSize(0L).setModifiedAt(3L)
+                        ),
+                        "1.QMS documents/2.DHF", List.of()
+                ))
+        );
+
+        FileNasDirectoryTreeRespVO result = service.getDirectoryTree();
+
+        assertEquals("it共享", result.getRootName());
+        assertEquals("\\\\172.30.30.4\\it共享", result.getRootPath());
+        assertEquals(3, result.getDirectoryCount());
+        assertEquals(List.of("1.QMS documents"),
+                result.getChildren().stream().map(FileNasDirectoryTreeRespVO.Node::getName).toList());
+        assertEquals(List.of("2.DHF"),
+                result.getChildren().get(0).getChildren().stream().map(FileNasDirectoryTreeRespVO.Node::getName).toList());
+    }
+
     private static NasSettingsService savedConfigService() {
         return new NasSettingsService() {
             @Override
@@ -133,6 +162,18 @@ class NasBrowserServiceImplTest {
         @Override
         public List<FileNasListRespVO.Item> list(String normalizedRelativePath) {
             return items;
+        }
+
+        @Override
+        public void close() {
+        }
+    }
+
+    private record MapNasSession(java.util.Map<String, List<FileNasListRespVO.Item>> itemsByPath)
+            implements NasBrowserServiceImpl.NasSession {
+        @Override
+        public List<FileNasListRespVO.Item> list(String normalizedRelativePath) {
+            return itemsByPath.getOrDefault(normalizedRelativePath, List.of());
         }
 
         @Override

@@ -83,6 +83,31 @@ class FileControllerTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void testGetNasTree() {
+        FileNasDirectoryTreeRespVO respVO = new FileNasDirectoryTreeRespVO()
+                .setRootName("it共享")
+                .setRootPath("\\\\172.30.30.4\\it共享")
+                .setDirectoryCount(3)
+                .setChildren(List.of(
+                        new FileNasDirectoryTreeRespVO.Node()
+                                .setName("1.QMS documents")
+                                .setPath("1.QMS documents")
+                                .setChildren(List.of(
+                                        new FileNasDirectoryTreeRespVO.Node()
+                                                .setName("child")
+                                                .setPath("1.QMS documents/child")
+                                                .setChildren(List.of())
+                                ))
+                ));
+        when(nasBrowserService.getDirectoryTree()).thenReturn(respVO);
+
+        CommonResult<FileNasDirectoryTreeRespVO> result = fileController.getNasTree();
+
+        assertEquals(0, result.getCode());
+        assertEquals(respVO, result.getData());
+    }
+
+    @Test
     void testGetNasConfig() {
         FileNasConfigRespVO respVO = new FileNasConfigRespVO()
                 .setServer("172.30.30.4")

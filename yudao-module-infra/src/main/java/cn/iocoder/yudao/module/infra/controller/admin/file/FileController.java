@@ -159,6 +159,13 @@ public class FileController {
         return success(nasBrowserService.listFiles(path));
     }
 
+    @GetMapping("/nas-tree")
+    @Operation(summary = "读取 NAS 目录树")
+    @PreAuthorize("@ss.hasPermission('infra:nas:query')")
+    public CommonResult<FileNasDirectoryTreeRespVO> getNasTree() {
+        return success(nasBrowserService.getDirectoryTree());
+    }
+
     @GetMapping("/nas-config")
     @Operation(summary = "获得 NAS 连接参数")
     @PreAuthorize("@ss.hasPermission('infra:nas:query')")
