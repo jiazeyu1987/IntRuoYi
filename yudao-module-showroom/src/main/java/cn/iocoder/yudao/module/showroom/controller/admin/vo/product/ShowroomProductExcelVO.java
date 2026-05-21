@@ -24,7 +24,7 @@ public class ShowroomProductExcelVO {
     @ExcelProperty("所属公司")
     private String ownerCompanyName;
 
-    @ExcelProperty("产品归属/类型")
+    @ExcelProperty("持证人")
     private String productOwnerType;
 
     @ExcelProperty("生命周期")

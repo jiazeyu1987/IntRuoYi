@@ -152,13 +152,16 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                 new ByteArrayInputStream(response.getContentAsByteArray()),
                 ShowroomProductExcelVO.class
         );
+        List<String> header = readHeader(response.getContentAsByteArray());
 
         assertEquals(2, rows.size());
         assertTrue(rows.stream().anyMatch(row -> "EXCEL-001".equals(row.getProductCode())));
         assertTrue(rows.stream().anyMatch(row -> "EXCEL-002".equals(row.getProductCode())));
-        assertFalse(readHeader(response.getContentAsByteArray()).contains("音频"));
-        assertFalse(readHeader(response.getContentAsByteArray()).contains("封面"));
-        assertFalse(readHeader(response.getContentAsByteArray()).contains("讲解稿"));
+        assertTrue(header.contains("持证人"));
+        assertFalse(header.contains("产品归属/类型"));
+        assertFalse(header.contains("音频"));
+        assertFalse(header.contains("封面"));
+        assertFalse(header.contains("讲解稿"));
         assertEquals(first.productId(), contentService.getCurrentOrLatestProductRevision(first.productId()).productId());
         assertEquals(second.productId(), contentService.getCurrentOrLatestProductRevision(second.productId()).productId());
     }
@@ -175,6 +178,8 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         List<String> header = readHeader(response.getContentAsByteArray());
         assertTrue(header.contains("产品编码"));
         assertTrue(header.contains("中文名称"));
+        assertTrue(header.contains("持证人"));
+        assertFalse(header.contains("产品归属/类型"));
         assertTrue(header.contains("注册证"));
         assertTrue(header.contains("临床效果"));
         assertTrue(header.contains("FIM状态"));
