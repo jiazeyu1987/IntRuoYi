@@ -308,7 +308,7 @@ public class ShowroomAdminController {
             @RequestBody ProductCoverGenerateReqVO reqVO) {
         Long operatorUserId = requireOperatorUserId();
         requireProductManageAccess(operatorUserId, "生成AI封面");
-        return success(runtime.generateProductCoverImage(reqVO));
+        return success(runtime.generateProductCoverImage(reqVO, operatorUserId));
     }
 
     @PostMapping("/product/batch-generate-narration-audio")
@@ -528,7 +528,8 @@ public class ShowroomAdminController {
                                                        String introTextEn) {
     }
 
-    public record CompanyNarrationGenerateReqVO(Long companyId, Long sourceRevisionId, String introTextZh) {
+    public record CompanyNarrationGenerateReqVO(Long companyId, Long sourceRevisionId, String introTextZh,
+                                                String introTextEn) {
     }
 
     public record CompanyNarrationVersionRespVO(Long narrationVersionId, String language, String scriptText,
