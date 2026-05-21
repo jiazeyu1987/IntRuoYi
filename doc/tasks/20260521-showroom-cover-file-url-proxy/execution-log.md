@@ -17,3 +17,9 @@ GREEN: `mvn --% -pl yudao-module-showroom -Dtest=ShowroomProductCoverImageServic
 GREEN: 真实后端重启后复跑 Playwright -> PASS，`product_001` 点击 `AI生成` 返回：
 - `coverImage=/admin-api/infra/file/28/get/showroom/product/cover/20260521/product-product_001-cover.png`
 - 浏览器图片状态：`complete=true`, `naturalWidth=1254`, `naturalHeight=1254`
+
+GREEN: `python C:\Users\BJB110\.codex\skills\backend-api-delivery\scripts\validate_backend_api.py --evidence D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\doc\tasks\20260521-showroom-cover-file-url-proxy\backend-api-evidence.md` -> PASS。
+
+GREEN: `python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --workspace D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro --task-id 20260521-showroom-cover-file-url-proxy --mode preview` -> PASS，preview 状态 `ready`。
+
+GREEN: `git commit -m "任务: 修复封面文件代理地址"` with `TDD_TASK_DIR=D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\doc\tasks\20260521-showroom-cover-file-url-proxy` -> PASS，创建 commit `5640297192`。
