@@ -19,11 +19,11 @@ Generate one square PNG showroom cover image for `product_001` using only the pr
 
 ## Current Status
 
-Completed on 2026-05-21. One square PNG showroom cover image was generated at `C:\Users\BJB110\.codex\generated_images\019e4964-e6ad-7962-89a3-1eba8d034188\ig_0b33434d6d5cfbb8016a0eb1c805ac81978a1490f8a618f522.png`.
+Completed on 2026-05-21. One fresh square PNG showroom cover image was generated with the native image generator and saved as the project artifact `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\output\imagegen\showroom-cover-product_001-20260521.png`.
 
 ## Final Verification Result
 
-- PASS: Generated file exists at `C:\Users\BJB110\.codex\generated_images\019e4964-e6ad-7962-89a3-1eba8d034188\ig_0b33434d6d5cfbb8016a0eb1c805ac81978a1490f8a618f522.png`.
+- PASS: Final project PNG exists at `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\output\imagegen\showroom-cover-product_001-20260521.png`.
 - PASS: Image dimension check returned `1254x1254`.
 - PASS: Visual inspection confirms a single premium medical-device hero visual with no readable text, logo, watermark, badge, or UI overlay.
-- PASS: `python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --workspace D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro --task-id 20260521-showroom-cover-product-001-image --mode preview`
+- PASS: `python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --workspace D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro --task-id 20260521-showroom-cover-product-001-image --mode preview` returned `status: ready`.
