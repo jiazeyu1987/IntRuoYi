@@ -1,7 +1,8 @@
 package cn.iocoder.yudao.module.showroom.cover;
 
 import cn.iocoder.yudao.module.ai.framework.ai.config.YudaoAiProperties;
-import cn.iocoder.yudao.module.infra.api.file.FileApi;
+import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
+import cn.iocoder.yudao.module.infra.service.file.FileService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -29,10 +30,10 @@ class ShowroomProductCoverImageServiceTest {
     Path tempDir;
 
     @Test
-    void generateCoverImageShouldUseCodexCliPathAndUploadGeneratedPng() throws Exception {
-        FileApi fileApi = mock(FileApi.class);
+    void generateCoverImageShouldReturnProxyFileUrlAfterUpload() throws Exception {
+        FileService fileService = mock(FileService.class);
         YudaoAiProperties properties = mock(YudaoAiProperties.class);
-        ShowroomProductCoverImageService service = new ShowroomProductCoverImageService(fileApi, properties);
+        ShowroomProductCoverImageService service = new ShowroomProductCoverImageService(fileService, properties);
 
         Path generatedImage = tempDir.resolve("generated-cover.png");
         Files.write(generatedImage, ONE_PIXEL_PNG_BYTES);
@@ -64,9 +65,16 @@ class ShowroomProductCoverImageServiceTest {
         codexCli.setTimeoutMs(5000L);
         codexCli.setWorkingDirectory("D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro");
         when(properties.getCodexCli()).thenReturn(codexCli);
-        when(fileApi.createFile(eq(ONE_PIXEL_PNG_BYTES), contains("product-PRODUCT-001-cover"),
+        when(fileService.createFileAndReturnId(eq(ONE_PIXEL_PNG_BYTES), contains("product-PRODUCT-001-cover"),
                 eq("showroom/product/cover"), eq("image/png")))
-                .thenReturn("/admin-api/infra/file/29/get/showroom/product/cover/generated-cover.png");
+                .thenReturn(99129L);
+        when(fileService.getFile(99129L)).thenReturn(FileDO.builder()
+                .id(99129L)
+                .configId(29L)
+                .path("showroom/product/cover/generated-cover.png")
+                .url("http://127.0.0.1:9000/yudao/showroom/product/cover/generated-cover.png")
+                .type("image/png")
+                .build());
 
         String result = service.generateCoverImage("PRODUCT-001", "中文封面产品", "Cover Product",
                 Map.of("target_market", "中国", "core_selling_points", "术中监测"));
@@ -114,9 +122,9 @@ class ShowroomProductCoverImageServiceTest {
 
     @Test
     void generateCoverImageShouldFailFastWhenCodexCliReturnsMissingFile() throws Exception {
-        FileApi fileApi = mock(FileApi.class);
+        FileService fileService = mock(FileService.class);
         YudaoAiProperties properties = mock(YudaoAiProperties.class);
-        ShowroomProductCoverImageService service = new ShowroomProductCoverImageService(fileApi, properties);
+        ShowroomProductCoverImageService service = new ShowroomProductCoverImageService(fileService, properties);
 
         Path command = writeFakeCodexCommand("fake-codex-missing.cmd", """
                 @echo off

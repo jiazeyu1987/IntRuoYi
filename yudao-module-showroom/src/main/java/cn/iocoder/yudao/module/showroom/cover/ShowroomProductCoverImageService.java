@@ -2,7 +2,8 @@ package cn.iocoder.yudao.module.showroom.cover;
 
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.module.ai.framework.ai.config.YudaoAiProperties;
-import cn.iocoder.yudao.module.infra.api.file.FileApi;
+import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
+import cn.iocoder.yudao.module.infra.service.file.FileService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
@@ -30,11 +31,11 @@ public class ShowroomProductCoverImageService {
     private static final String IMAGE_TYPE = "image/png";
     private static final long CODEX_TIMEOUT_DEFAULT_MS = 240000L;
 
-    private final FileApi fileApi;
+    private final FileService fileService;
     private final YudaoAiProperties yudaoAiProperties;
 
-    public ShowroomProductCoverImageService(FileApi fileApi, YudaoAiProperties yudaoAiProperties) {
-        this.fileApi = fileApi;
+    public ShowroomProductCoverImageService(FileService fileService, YudaoAiProperties yudaoAiProperties) {
+        this.fileService = fileService;
         this.yudaoAiProperties = yudaoAiProperties;
     }
 
@@ -54,11 +55,12 @@ public class ShowroomProductCoverImageService {
 
         Path generatedFile = generateImageWithCodex(buildPrompt(productCode.trim(), nameCn.trim(), nameEn.trim(), fields));
         byte[] content = readGeneratedImageBytes(generatedFile);
-        String filePath = fileApi.createFile(content, buildFileName(productCode), IMAGE_DIRECTORY, IMAGE_TYPE);
-        if (StrUtil.isBlank(filePath)) {
-            throw new IllegalStateException(ERROR_CODE + ": uploaded product cover path is empty");
+        Long fileId = fileService.createFileAndReturnId(content, buildFileName(productCode), IMAGE_DIRECTORY, IMAGE_TYPE);
+        if (fileId == null) {
+            throw new IllegalStateException(ERROR_CODE + ": uploaded product cover file id is empty");
         }
-        return filePath;
+        FileDO file = fileService.getFile(fileId);
+        return buildProxyFileUrl(file);
     }
 
     private Path generateImageWithCodex(String promptText) {
@@ -149,6 +151,19 @@ public class ShowroomProductCoverImageService {
 
     private static String buildFileName(String productCode) {
         return "product-" + productCode + "-cover.png";
+    }
+
+    private static String buildProxyFileUrl(FileDO file) {
+        if (file == null) {
+            throw new IllegalStateException(ERROR_CODE + ": uploaded product cover file record not found");
+        }
+        if (file.getConfigId() == null) {
+            throw new IllegalStateException(ERROR_CODE + ": uploaded product cover file config id is empty");
+        }
+        if (StrUtil.isBlank(file.getPath())) {
+            throw new IllegalStateException(ERROR_CODE + ": uploaded product cover file path is empty");
+        }
+        return "/admin-api/infra/file/" + file.getConfigId() + "/get/" + file.getPath();
     }
 
     private static List<String> buildCommand(String command, YudaoAiProperties.CodexCli codexCli, Path outputFile) {
