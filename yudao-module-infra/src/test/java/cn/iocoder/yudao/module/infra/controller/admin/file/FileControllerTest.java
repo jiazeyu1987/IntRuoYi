@@ -98,6 +98,11 @@ class FileControllerTest extends BaseMockitoUnitTest {
                                                 .setPath("1.QMS documents/child")
                                                 .setChildren(List.of())
                                 ))
+                ))
+                .setSkipped(List.of(
+                        new FileNasDirectoryTreeRespVO.SkippedNode()
+                                .setPath("#recycle")
+                                .setReason("access_denied")
                 ));
         when(nasBrowserService.getDirectoryTree()).thenReturn(respVO);
 

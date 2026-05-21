@@ -108,16 +108,28 @@ class NasBrowserServiceImplTest {
         NasSettingsService nasSettingsService = savedConfigService();
         NasBrowserServiceImpl service = new NasBrowserServiceImpl(
                 nasSettingsService,
-                config -> new MapNasSession(java.util.Map.of(
-                        "", List.of(
-                                new FileNasListRespVO.Item().setName("1.QMS documents").setPath("1.QMS documents").setDir(true).setSize(0L).setModifiedAt(1L),
-                                new FileNasListRespVO.Item().setName("readme.txt").setPath("readme.txt").setDir(false).setSize(8L).setModifiedAt(2L)
-                        ),
-                        "1.QMS documents", List.of(
-                                new FileNasListRespVO.Item().setName("2.DHF").setPath("1.QMS documents/2.DHF").setDir(true).setSize(0L).setModifiedAt(3L)
-                        ),
-                        "1.QMS documents/2.DHF", List.of()
-                ))
+                config -> new NasBrowserServiceImpl.NasSession() {
+                    @Override
+                    public List<FileNasListRespVO.Item> list(String normalizedRelativePath) {
+                        return switch (normalizedRelativePath) {
+                            case "" -> List.of(
+                                    new FileNasListRespVO.Item().setName("1.QMS documents").setPath("1.QMS documents").setDir(true).setSize(0L).setModifiedAt(1L),
+                                    new FileNasListRespVO.Item().setName("#recycle").setPath("#recycle").setDir(true).setSize(0L).setModifiedAt(2L),
+                                    new FileNasListRespVO.Item().setName("readme.txt").setPath("readme.txt").setDir(false).setSize(8L).setModifiedAt(3L)
+                            );
+                            case "1.QMS documents" -> List.of(
+                                    new FileNasListRespVO.Item().setName("2.DHF").setPath("1.QMS documents/2.DHF").setDir(true).setSize(0L).setModifiedAt(4L)
+                            );
+                            case "1.QMS documents/2.DHF" -> List.of();
+                            case "#recycle" -> throw NasBrowserServiceImpl.NasBrowserException.accessDenied("#recycle", new RuntimeException("STATUS_ACCESS_DENIED"));
+                            default -> List.of();
+                        };
+                    }
+
+                    @Override
+                    public void close() {
+                    }
+                }
         );
 
         FileNasDirectoryTreeRespVO result = service.getDirectoryTree();
@@ -129,6 +141,10 @@ class NasBrowserServiceImplTest {
                 result.getChildren().stream().map(FileNasDirectoryTreeRespVO.Node::getName).toList());
         assertEquals(List.of("2.DHF"),
                 result.getChildren().get(0).getChildren().stream().map(FileNasDirectoryTreeRespVO.Node::getName).toList());
+        assertEquals(List.of("#recycle"),
+                result.getSkipped().stream().map(FileNasDirectoryTreeRespVO.SkippedNode::getPath).toList());
+        assertEquals(List.of("access_denied"),
+                result.getSkipped().stream().map(FileNasDirectoryTreeRespVO.SkippedNode::getReason).toList());
     }
 
     private static NasSettingsService savedConfigService() {
@@ -162,18 +178,6 @@ class NasBrowserServiceImplTest {
         @Override
         public List<FileNasListRespVO.Item> list(String normalizedRelativePath) {
             return items;
-        }
-
-        @Override
-        public void close() {
-        }
-    }
-
-    private record MapNasSession(java.util.Map<String, List<FileNasListRespVO.Item>> itemsByPath)
-            implements NasBrowserServiceImpl.NasSession {
-        @Override
-        public List<FileNasListRespVO.Item> list(String normalizedRelativePath) {
-            return itemsByPath.getOrDefault(normalizedRelativePath, List.of());
         }
 
         @Override

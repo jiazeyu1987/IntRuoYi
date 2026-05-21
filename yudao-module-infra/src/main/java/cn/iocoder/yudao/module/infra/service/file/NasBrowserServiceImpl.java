@@ -67,12 +67,14 @@ public class NasBrowserServiceImpl implements NasBrowserService {
         NasConnectionConfig config = nasSettingsService.getRequiredNasConfig();
         try (NasSession session = sessionFactory.create(config)) {
             int[] count = {1};
-            List<FileNasDirectoryTreeRespVO.Node> children = readTreeChildren(session, "", count);
+            List<FileNasDirectoryTreeRespVO.SkippedNode> skipped = new ArrayList<>();
+            List<FileNasDirectoryTreeRespVO.Node> children = readTreeChildren(session, "", count, skipped);
             return new FileNasDirectoryTreeRespVO()
                     .setRootName(config.share())
                     .setRootPath(config.rootUnc())
                     .setDirectoryCount(count[0])
-                    .setChildren(children);
+                    .setChildren(children)
+                    .setSkipped(skipped);
         } catch (NasBrowserException ex) {
             throw switch (ex.reason()) {
                 case DEPENDENCY_MISSING -> exception(FILE_NAS_DEPENDENCY_MISSING, ex.getMessage());
@@ -80,6 +82,7 @@ public class NasBrowserServiceImpl implements NasBrowserService {
                 case SHARE_NOT_EXISTS -> exception(FILE_NAS_SHARE_NOT_EXISTS, config.share());
                 case PATH_NOT_EXISTS -> exception(FILE_NAS_PATH_NOT_EXISTS, "/");
                 case PATH_NOT_DIRECTORY -> exception(FILE_NAS_PATH_NOT_DIRECTORY, "/");
+                case ACCESS_DENIED -> exception(FILE_NAS_READ_FAILED, "access denied: " + ex.getMessage());
                 case CONNECT_FAILED -> exception(FILE_NAS_CONNECT_FAILED, config.server());
                 case READ_FAILED -> exception(FILE_NAS_READ_FAILED, ex.getMessage());
             };
@@ -88,17 +91,32 @@ public class NasBrowserServiceImpl implements NasBrowserService {
         }
     }
 
-    private List<FileNasDirectoryTreeRespVO.Node> readTreeChildren(NasSession session, String normalizedRelativePath, int[] count) {
+    private List<FileNasDirectoryTreeRespVO.Node> readTreeChildren(
+            NasSession session,
+            String normalizedRelativePath,
+            int[] count,
+            List<FileNasDirectoryTreeRespVO.SkippedNode> skipped
+    ) {
         List<FileNasDirectoryTreeRespVO.Node> children = new ArrayList<>();
         for (FileNasListRespVO.Item item : session.list(normalizedRelativePath)) {
             if (!Boolean.TRUE.equals(item.getDir())) {
                 continue;
             }
-            count[0] += 1;
-            children.add(new FileNasDirectoryTreeRespVO.Node()
-                    .setName(item.getName())
-                    .setPath(item.getPath())
-                    .setChildren(readTreeChildren(session, item.getPath(), count)));
+            try {
+                List<FileNasDirectoryTreeRespVO.Node> nextChildren = readTreeChildren(session, item.getPath(), count, skipped);
+                count[0] += 1;
+                children.add(new FileNasDirectoryTreeRespVO.Node()
+                        .setName(item.getName())
+                        .setPath(item.getPath())
+                        .setChildren(nextChildren));
+            } catch (NasBrowserException ex) {
+                if (ex.reason() != NasFailureReason.ACCESS_DENIED) {
+                    throw ex;
+                }
+                skipped.add(new FileNasDirectoryTreeRespVO.SkippedNode()
+                        .setPath(item.getPath())
+                        .setReason("access_denied"));
+            }
         }
         return children;
     }
@@ -122,6 +140,7 @@ public class NasBrowserServiceImpl implements NasBrowserService {
                 case SHARE_NOT_EXISTS -> exception(FILE_NAS_SHARE_NOT_EXISTS, config.share());
                 case PATH_NOT_EXISTS -> exception(FILE_NAS_PATH_NOT_EXISTS, normalizedOrRoot(normalized));
                 case PATH_NOT_DIRECTORY -> exception(FILE_NAS_PATH_NOT_DIRECTORY, normalizedOrRoot(normalized));
+                case ACCESS_DENIED -> exception(FILE_NAS_READ_FAILED, "access denied: " + ex.getMessage());
                 case CONNECT_FAILED -> exception(FILE_NAS_CONNECT_FAILED, config.server());
                 case READ_FAILED -> exception(FILE_NAS_READ_FAILED, ex.getMessage());
             };
@@ -187,6 +206,7 @@ public class NasBrowserServiceImpl implements NasBrowserService {
         SHARE_NOT_EXISTS,
         PATH_NOT_EXISTS,
         PATH_NOT_DIRECTORY,
+        ACCESS_DENIED,
         CONNECT_FAILED,
         READ_FAILED
     }
@@ -221,6 +241,10 @@ public class NasBrowserServiceImpl implements NasBrowserService {
 
         static NasBrowserException pathNotDirectory(String path, Throwable cause) {
             return new NasBrowserException(NasFailureReason.PATH_NOT_DIRECTORY, path, cause);
+        }
+
+        static NasBrowserException accessDenied(String path, Throwable cause) {
+            return new NasBrowserException(NasFailureReason.ACCESS_DENIED, path, cause);
         }
 
         static NasBrowserException connectFailed(String server, Throwable cause) {
@@ -324,6 +348,9 @@ public class NasBrowserServiceImpl implements NasBrowserService {
                 String message = StrUtil.nullToEmpty(ex.getMessage()).toLowerCase();
                 if (message.contains("object path not found") || message.contains("name not found")) {
                     throw NasBrowserException.pathNotExists(normalizedRelativePath, ex);
+                }
+                if (message.contains("access denied") || message.contains("status_access_denied")) {
+                    throw NasBrowserException.accessDenied(normalizedRelativePath, ex);
                 }
                 if (message.contains("not a directory")) {
                     throw NasBrowserException.pathNotDirectory(normalizedRelativePath, ex);
