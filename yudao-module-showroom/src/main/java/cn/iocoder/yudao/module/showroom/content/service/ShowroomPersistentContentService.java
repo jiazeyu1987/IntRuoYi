@@ -102,6 +102,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
                 .incubationPlatform(fields.get("incubation_platform"))
                 .subsidiaryOverview(fields.get("subsidiary_overview"))
                 .stockInfo(fields.get("stock_info"))
+                .coverImage(nullableText(fields.get("cover_image")))
                 .coreManufacturingCapability(fields.get("core_manufacturing_capability"))
                 .honorsAwards(fields.get("honors_awards"))
                 .build();
@@ -616,6 +617,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         putIfNonNull(fields, "incubation_platform", revision.getIncubationPlatform());
         putIfNonNull(fields, "subsidiary_overview", revision.getSubsidiaryOverview());
         putIfNonNull(fields, "stock_info", revision.getStockInfo());
+        putIfNonNull(fields, "cover_image", revision.getCoverImage());
         putIfNonNull(fields, "core_manufacturing_capability", revision.getCoreManufacturingCapability());
         putIfNonNull(fields, "honors_awards", revision.getHonorsAwards());
         return Collections.unmodifiableMap(fields);

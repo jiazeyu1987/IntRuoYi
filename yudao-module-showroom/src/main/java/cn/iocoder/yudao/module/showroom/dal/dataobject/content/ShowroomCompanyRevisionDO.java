@@ -42,6 +42,8 @@ public class ShowroomCompanyRevisionDO extends BaseDO {
 
     private String stockInfo;
 
+    private String coverImage;
+
     private String coreManufacturingCapability;
 
     private String honorsAwards;

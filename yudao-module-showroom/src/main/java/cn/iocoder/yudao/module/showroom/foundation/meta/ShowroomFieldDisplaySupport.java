@@ -20,6 +20,7 @@ public final class ShowroomFieldDisplaySupport {
             Map.entry("incubation_platform", "孵化平台"),
             Map.entry("subsidiary_overview", "子公司概览"),
             Map.entry("stock_info", "上市信息"),
+            Map.entry("cover_image", "公司封面"),
             Map.entry("core_manufacturing_capability", "核心制造能力"),
             Map.entry("honors_awards", "荣誉资质")
     );

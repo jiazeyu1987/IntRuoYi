@@ -141,6 +141,7 @@ CREATE TABLE IF NOT EXISTS "showroom_company_revision" (
     "incubation_platform" clob DEFAULT NULL,
     "subsidiary_overview" clob DEFAULT NULL,
     "stock_info" clob DEFAULT NULL,
+    "cover_image" clob DEFAULT NULL,
     "core_manufacturing_capability" clob DEFAULT NULL,
     "honors_awards" clob DEFAULT NULL,
     "submitted_by" bigint DEFAULT NULL,

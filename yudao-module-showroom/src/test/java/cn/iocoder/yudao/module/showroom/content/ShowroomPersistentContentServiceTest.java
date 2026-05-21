@@ -44,6 +44,18 @@ class ShowroomPersistentContentServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void companyDraftShouldPersistOptionalCoverImageField() {
+        var draft = contentService.saveCompanyDraft(new ShowroomCompanyDraft(
+                null, "MAIN", "盈泰展厅", "Yingtai Showroom",
+                Map.of("cover_image", "/admin-api/infra/file/28/get/showroom/company/cover.png")));
+
+        var revision = contentService.findCurrentOrLatestCompanyRevision().orElseThrow();
+        assertEquals(draft.revisionId(), revision.revisionId());
+        assertEquals("/admin-api/infra/file/28/get/showroom/company/cover.png",
+                revision.fields().get("cover_image"));
+    }
+
+    @Test
     void productDraftShouldPersistLatestRevisionAndRequireNamesBeforePublish() {
         var incomplete = contentService.saveProductDraft(new ShowroomProductDraft(
                 null, "P-001", "", null, Map.of("target_market", "public")));

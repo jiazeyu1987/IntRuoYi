@@ -185,6 +185,33 @@ class ShowroomAppConfigCompanyFieldsContractTest extends BaseDbUnitTest {
         assertTrue(payload.company().publicFields().isEmpty());
     }
 
+    @Test
+    void appConfigShouldNotExposeCompanyCoverImageAsPublicTextField() {
+        var liveCompany = contentService.publishCompanyRevision(contentService.saveCompanyDraft(
+                new ShowroomCompanyDraft(null, "MAIN", "盈泰医疗", "Yingtai Medical",
+                        Map.of(
+                                "development_history", "盈泰医疗发展历程",
+                                "cover_image", "/admin-api/infra/file/28/get/showroom/company/cover.png"
+                        )))
+                .revisionId(), 901L);
+        mockFile(901L, 28L, "showroom/preview/company-home.png", "image/png");
+        mockFile(911L, 29L, "showroom/narration/company-zh.wav", "audio/wav");
+        mockFile(912L, 29L, "showroom/narration/company-en.wav", "audio/wav");
+
+        publishPreviewAsset(ShowroomPreviewAssetTargetType.COMPANY, liveCompany.companyId(),
+                liveCompany.revisionId(), 901L);
+        publishNarration(ShowroomNarrationTargetType.COMPANY, liveCompany.companyId(), liveCompany.revisionId(),
+                ShowroomNarrationLanguage.ZH, "公司中文讲解", 911L, "ruoxi");
+        publishNarration(ShowroomNarrationTargetType.COMPANY, liveCompany.companyId(), liveCompany.revisionId(),
+                ShowroomNarrationLanguage.EN, "English company narration", 912L, "ruoxi");
+
+        ShowroomDisplayController.AppConfigPayload payload = displayController.getAppConfig().getCheckedData();
+
+        assertEquals(1, payload.company().publicFields().size());
+        assertEquals("发展历程", payload.company().publicFields().get(0).label());
+        assertEquals("盈泰医疗发展历程", payload.company().publicFields().get(0).value());
+    }
+
     private void mockFile(Long fileId, Long configId, String path, String type) {
         FileDO file = FileDO.builder()
                 .id(fileId)
