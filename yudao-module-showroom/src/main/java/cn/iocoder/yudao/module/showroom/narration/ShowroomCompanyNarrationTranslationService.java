@@ -22,6 +22,9 @@ public class ShowroomCompanyNarrationTranslationService {
             3. 只返回英文正文
             """;
 
+    private static final String TRANSLATION_SYSTEM_MESSAGE_WITH_GLOSSARY =
+            ShowroomTranslationPromptSupport.withIntMedicalGlossaryRule(TRANSLATION_SYSTEM_MESSAGE);
+
     private final CodexCliChatModel codexCliChatModel;
 
     public ShowroomCompanyNarrationTranslationService(CodexCliChatModel codexCliChatModel) {
@@ -34,7 +37,7 @@ public class ShowroomCompanyNarrationTranslationService {
                     "company narration introduction text is required");
         }
         Prompt prompt = new Prompt(List.of(
-                new SystemMessage(TRANSLATION_SYSTEM_MESSAGE),
+                new SystemMessage(TRANSLATION_SYSTEM_MESSAGE_WITH_GLOSSARY),
                 new UserMessage(introTextZh.trim())
         ));
         String translated = AiUtils.getChatResponseContent(codexCliChatModel.call(prompt));

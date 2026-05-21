@@ -35,6 +35,9 @@ public class ShowroomProductNarrationCodexService {
             3. 只返回英文正文
             """;
 
+    private static final String TRANSLATION_SYSTEM_MESSAGE_WITH_GLOSSARY =
+            ShowroomTranslationPromptSupport.withIntMedicalGlossaryRule(TRANSLATION_SYSTEM_MESSAGE);
+
     private final CodexCliChatModel codexCliChatModel;
 
     public ShowroomProductNarrationCodexService(CodexCliChatModel codexCliChatModel) {
@@ -55,7 +58,7 @@ public class ShowroomProductNarrationCodexService {
             throw new ShowroomNarrationException("SHOWROOM_TRANSLATION_FAILED",
                     "product narration script text is required");
         }
-        return callCodex(TRANSLATION_SYSTEM_MESSAGE, scriptTextZh.trim(),
+        return callCodex(TRANSLATION_SYSTEM_MESSAGE_WITH_GLOSSARY, scriptTextZh.trim(),
                 "SHOWROOM_TRANSLATION_FAILED", "translated product narration text is empty");
     }
 
