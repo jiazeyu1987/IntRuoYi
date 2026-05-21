@@ -221,7 +221,8 @@ public class ShowroomApiRuntime {
         }
         String introTextZh = requireText(req.introTextZh(),
                 "SHOWROOM_SCRIPT_MISSING: company narration introduction text is required");
-        String introTextEn = narrationTranslationService.translateZhToEn(introTextZh);
+        String introTextEn = requireText(req.introTextEn(),
+                "SHOWROOM_SCRIPT_MISSING: company narration English introduction text is required");
 
         ShowroomNarrationVersion zhDraft = narrationService.draftScript(new ShowroomNarrationDraftCommand(
                 ShowroomNarrationTargetType.COMPANY, company.companyId(), sourceRevisionId,
@@ -300,7 +301,7 @@ public class ShowroomApiRuntime {
     }
 
     public ShowroomAdminController.ProductCoverGenerateRespVO generateProductCoverImage(
-            ShowroomAdminController.ProductCoverGenerateReqVO req) {
+            ShowroomAdminController.ProductCoverGenerateReqVO req, Long operatorUserId) {
         Long productId = requireId(req.productId(), "SHOWROOM_TARGET_NOT_FOUND: product id is required");
         ShowroomProductRevision revision = contentService.getLatestProductRevision(productId);
         String approvalStatus = resolveProductStatus(productId, revision);
@@ -308,7 +309,9 @@ public class ShowroomApiRuntime {
             throw new IllegalStateException(
                     "SHOWROOM_COVER_GENERATION_NOT_APPROVED: 需要产品基础信息经过审核之后才可以AI生成封面");
         }
-        String coverImage = productCoverImageService.generateCoverImage(
+        String coverImage = generateAndPublishSingleProductCoverImage(
+                productId,
+                operatorUserId,
                 requireText(req.productCode(), "SHOWROOM_COVER_GENERATION_FAILED: product code is required"),
                 requireText(req.nameCn(), "SHOWROOM_COVER_GENERATION_FAILED: product chinese name is required"),
                 requireText(req.nameEn(), "SHOWROOM_COVER_GENERATION_FAILED: product english name is required"),
@@ -639,8 +642,13 @@ public class ShowroomApiRuntime {
     public ShowroomDisplayController.CompanyPayload displayCompany() {
         ShowroomCompanyRevision company = contentService.requireCurrentCompanyRevision();
         ShowroomCompanySnapshot snapshot = contentService.getCompany(company.companyId());
+        AppConfigNarrationPair narrations = requireLiveNarrationPair(ShowroomNarrationTargetType.COMPANY,
+                company.companyId(), company.revisionId(), "company");
         return new ShowroomDisplayController.CompanyPayload(snapshot.displayName(),
-                firstNonBlank(company.fields().get("park_introduction"), company.fields().get("development_history")),
+                snapshot.displayNameEn(),
+                narrations.zh().scriptText(),
+                narrations.en().scriptText(),
+                requirePreviewImageUrl(TARGET_COMPANY, company.companyId(), company.revisionId(), "company"),
                 companyFields(company.fields()), narrationSummary(TARGET_COMPANY, company.companyId()));
     }
 
@@ -1003,19 +1011,28 @@ public class ShowroomApiRuntime {
         narrationService.publishDirectly(generatedEn.id());
     }
 
-    private void generateAndPublishProductCoverImage(Long productId, Long operatorUserId) {
+    private String generateAndPublishSingleProductCoverImage(Long productId, Long operatorUserId, String productCode,
+                                                             String nameCn, String nameEn,
+                                                             Map<String, String> promptFields) {
         ShowroomProductSnapshot snapshot = contentService.getProduct(productId);
         ShowroomProductRevision currentRevision = contentService.requireCurrentProductRevision(productId);
         Map<String, String> nextFields = new LinkedHashMap<>(currentRevision.fields());
-        String coverImage = productCoverImageService.generateCoverImage(
-                requireText(snapshot.productCode(), "SHOWROOM_COVER_GENERATION_FAILED: product code is required"),
-                requireText(currentRevision.nameCn(), "SHOWROOM_COVER_GENERATION_FAILED: product chinese name is required"),
-                requireText(currentRevision.nameEn(), "SHOWROOM_COVER_GENERATION_FAILED: product english name is required"),
-                nextFields);
+        String coverImage = productCoverImageService.generateCoverImage(productCode, nameCn, nameEn, promptFields);
         nextFields.put("cover_image", coverImage);
         ShowroomProductRevision savedDraft = contentService.saveProductDraft(new ShowroomProductDraft(productId,
                 snapshot.productCode(), currentRevision.nameCn(), currentRevision.nameEn(), nextFields));
         contentService.publishProductRevision(savedDraft.revisionId(), operatorUserId);
+        return coverImage;
+    }
+
+    private void generateAndPublishProductCoverImage(Long productId, Long operatorUserId) {
+        ShowroomProductSnapshot snapshot = contentService.getProduct(productId);
+        ShowroomProductRevision currentRevision = contentService.requireCurrentProductRevision(productId);
+        generateAndPublishSingleProductCoverImage(productId, operatorUserId,
+                requireText(snapshot.productCode(), "SHOWROOM_COVER_GENERATION_FAILED: product code is required"),
+                requireText(currentRevision.nameCn(), "SHOWROOM_COVER_GENERATION_FAILED: product chinese name is required"),
+                requireText(currentRevision.nameEn(), "SHOWROOM_COVER_GENERATION_FAILED: product english name is required"),
+                new LinkedHashMap<>(currentRevision.fields()));
     }
 
     private ShowroomNarrationVersion requireLatestNarrationForAudio(Long productId,
