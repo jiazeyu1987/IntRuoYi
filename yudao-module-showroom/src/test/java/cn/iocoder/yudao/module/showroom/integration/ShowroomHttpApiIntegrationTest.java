@@ -619,6 +619,9 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                 .findFirst()
                 .orElseThrow();
         assertEquals("PUBLISHED", row.revision().status());
+        assertEquals(published.revisionId(), row.displayRevision().revisionId());
+        assertEquals("企宣直发产品 V2", row.displayRevision().nameCn());
+        assertEquals("PUBLISHED", row.displayRevision().status());
         assertEquals(null, row.revision().activeAssignment());
 
         var zhNarration = adminController.getNarration("PRODUCT", liveRevision.productId(), "PUBLIC", "ZH")
@@ -902,18 +905,27 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
     }
 
     @Test
-    void productAdminApisShouldReadLatestDraftRevisionWhileKeepingLiveRevisionPointer() {
+    void productPageShouldExposePublishedDisplayRevisionWhileDetailCanReadHistoricalRevision() {
         var liveRevision = publishBaselineProduct();
         var draftRevision = contentService.saveProductDraft(new ShowroomProductDraft(
                 liveRevision.productId(), "YT-GW-001", "导管鞘组 Draft", "Introducer Sheath Set",
                 Map.of("target_market", "草稿市场")));
 
-        var detail = withLoginUser(300L, () -> adminController.getProduct(liveRevision.productId()))
+        var latestDetail = withLoginUser(300L, () -> adminController.getProduct(liveRevision.productId(), null))
                 .getCheckedData();
-        assertEquals(liveRevision.revisionId(), detail.currentRevisionId());
-        assertEquals(draftRevision.revisionId(), detail.revisionId());
-        assertEquals("导管鞘组 Draft", detail.nameCn());
-        assertEquals("DRAFT", detail.status());
+        assertEquals(liveRevision.revisionId(), latestDetail.currentRevisionId());
+        assertEquals(draftRevision.revisionId(), latestDetail.revisionId());
+        assertEquals("导管鞘组 Draft", latestDetail.nameCn());
+        assertEquals("DRAFT", latestDetail.status());
+
+        var publishedDetail = withLoginUser(300L,
+                () -> adminController.getProduct(liveRevision.productId(), liveRevision.revisionId()))
+                .getCheckedData();
+        assertEquals(liveRevision.revisionId(), publishedDetail.currentRevisionId());
+        assertEquals(liveRevision.revisionId(), publishedDetail.revisionId());
+        assertEquals("导管鞘组 V1", publishedDetail.nameCn());
+        assertEquals("PUBLISHED", publishedDetail.status());
+        assertFalse(publishedDetail.editable());
 
         var page = withLoginUser(300L, () -> adminController.getProductPage(
                 new ShowroomAdminController.PageQueryReqVO(null, 1, 20, null, null, null, null, null)))
@@ -924,8 +936,10 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                 .orElseThrow();
         assertEquals(liveRevision.revisionId(), row.currentRevisionId());
         assertEquals(draftRevision.revisionId(), row.revision().revisionId());
-        assertEquals("导管鞘组 Draft", row.revision().nameCn());
         assertEquals("DRAFT", row.revision().status());
+        assertEquals(liveRevision.revisionId(), row.displayRevision().revisionId());
+        assertEquals("导管鞘组 V1", row.displayRevision().nameCn());
+        assertEquals("PUBLISHED", row.displayRevision().status());
     }
 
     @Test
@@ -998,7 +1012,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         assertEquals(assignedProduct.productId(), page.getList().get(0).productId());
 
         IllegalStateException denied = assertThrows(IllegalStateException.class, () ->
-                withLoginUser(700L, () -> adminController.getProduct(otherDraft.productId())));
+                withLoginUser(700L, () -> adminController.getProduct(otherDraft.productId(), null)));
         assertTrue(denied.getMessage().contains("SHOWROOM_PRODUCT_ACCESS_DENIED"));
     }
 
@@ -1033,7 +1047,8 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         assertEquals(1L, scopedEditorPage.getTotal());
         assertEquals(assignedProduct.productId(), scopedEditorPage.getList().get(0).productId());
         assertEquals("IN_FILLING", scopedEditorPage.getList().get(0).revision().status());
-        assertNotNull(withLoginUser(700L, () -> adminController.getProduct(assignedProduct.productId())).getCheckedData());
+        assertNotNull(withLoginUser(700L, () -> adminController.getProduct(assignedProduct.productId(), null))
+                .getCheckedData());
     }
 
     @Test
@@ -1048,7 +1063,8 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
 
         assertEquals(1L, page.getTotal());
         assertEquals(liveRevision.productId(), page.getList().get(0).productId());
-        assertNotNull(withLoginUser(1L, () -> adminController.getProduct(liveRevision.productId())).getCheckedData());
+        assertNotNull(withLoginUser(1L, () -> adminController.getProduct(liveRevision.productId(), null))
+                .getCheckedData());
     }
 
     @Test
@@ -1089,7 +1105,8 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         assertEquals(1L, pendingPage.getTotal());
         assertEquals(liveRevision.productId(), pendingPage.getList().get(0).productId());
         assertEquals("PENDING_SUPERVISOR_APPROVAL", pendingPage.getList().get(0).revision().status());
-        assertNotNull(withLoginUser(700L, () -> adminController.getProduct(liveRevision.productId())).getCheckedData());
+        assertNotNull(withLoginUser(700L, () -> adminController.getProduct(liveRevision.productId(), null))
+                .getCheckedData());
         assertFalse(withLoginUser(700L, () -> adminController.getProductHistory(liveRevision.productId())).getCheckedData().isEmpty());
 
         AdminUserDO supervisor = new AdminUserDO();
@@ -1118,7 +1135,8 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         assertEquals(1L, publishedPage.getTotal());
         assertEquals(liveRevision.productId(), publishedPage.getList().get(0).productId());
         assertEquals("PUBLISHED", publishedPage.getList().get(0).revision().status());
-        assertNotNull(withLoginUser(700L, () -> adminController.getProduct(liveRevision.productId())).getCheckedData());
+        assertNotNull(withLoginUser(700L, () -> adminController.getProduct(liveRevision.productId(), null))
+                .getCheckedData());
     }
 
     @Test
@@ -1153,7 +1171,8 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                         draftRevision.productId(), draftRevision.revisionId(), List.of(),
                         "product", 700L, 10L, 200L, null))).getCheckedData();
 
-        assertNotNull(withLoginUser(700L, () -> adminController.getProduct(liveRevision.productId())).getCheckedData());
+        assertNotNull(withLoginUser(700L, () -> adminController.getProduct(liveRevision.productId(), null))
+                .getCheckedData());
 
         IllegalStateException saveDenied = assertThrows(IllegalStateException.class, () ->
                 withLoginUser(700L, () -> adminController.saveProductDraft(
@@ -1202,7 +1221,8 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         assertEquals(1L, supervisorPage.getTotal());
         assertEquals(assignedProduct.productId(), supervisorPage.getList().get(0).productId());
 
-        assertNotNull(withLoginUser(200L, () -> adminController.getProduct(assignedProduct.productId())).getCheckedData());
+        assertNotNull(withLoginUser(200L, () -> adminController.getProduct(assignedProduct.productId(), null))
+                .getCheckedData());
 
         IllegalStateException draftDenied = assertThrows(IllegalStateException.class, () ->
                 withLoginUser(200L, () -> adminController.saveProductDraft(
@@ -1264,7 +1284,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         assertTrue(unrelatedPage.getList().isEmpty());
 
         IllegalStateException detailDenied = assertThrows(IllegalStateException.class, () ->
-                withLoginUser(500L, () -> adminController.getProduct(otherProduct.productId())));
+                withLoginUser(500L, () -> adminController.getProduct(otherProduct.productId(), null)));
         assertTrue(detailDenied.getMessage().contains("SHOWROOM_PRODUCT_ACCESS_DENIED"));
 
         IllegalStateException assignmentDenied = assertThrows(IllegalStateException.class, () ->
@@ -1747,7 +1767,8 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         assertEquals(1L, supervisorPage.getTotal());
         assertEquals(liveRevision.productId(), supervisorPage.getList().get(0).productId());
 
-        var detail = withLoginUser(200L, () -> adminController.getProduct(liveRevision.productId())).getCheckedData();
+        var detail = withLoginUser(200L, () -> adminController.getProduct(liveRevision.productId(), null))
+                .getCheckedData();
         assertEquals(liveRevision.productId(), detail.productId());
         assertFalse(detail.editable());
 
