@@ -33,21 +33,25 @@ public class ShowroomDisplayController {
     }
 
     @GetMapping("/company")
+    @PermitAll
     public CommonResult<CompanyPayload> getCompany() {
         return success(runtime.displayCompany());
     }
 
     @GetMapping("/hall/{hallId}")
+    @PermitAll
     public CommonResult<HallPayload> getHall(@PathVariable("hallId") Long hallId) {
         return success(runtime.displayHall(hallId));
     }
 
     @GetMapping("/product/{productId}")
+    @PermitAll
     public CommonResult<ProductPayload> getProduct(@PathVariable("productId") Long productId) {
         return success(runtime.displayProduct(productId));
     }
 
     @GetMapping("/narration")
+    @PermitAll
     public CommonResult<NarrationPayload> getNarration(@RequestParam("targetType") String targetType,
                                                        @RequestParam("targetId") Long targetId,
                                                        @RequestParam("audienceType") String audienceType,
@@ -78,7 +82,8 @@ public class ShowroomDisplayController {
                               NarrationSummary narrationSummary) {
     }
 
-    public record CompanyPayload(String title, String subtitle, List<PublicField> publicProductFields,
+    public record CompanyPayload(String title, String titleEn, String subtitleZh, String subtitleEn,
+                                 String imageUrl, List<PublicField> publicProductFields,
                                  NarrationSummary narrationSummary) {
     }
 
@@ -100,7 +105,8 @@ public class ShowroomDisplayController {
     }
 
     public record AppConfigCompany(Long companyId, String name, String nameEn, String homeImageUrl, String subtitleZh,
-                                   String subtitleEn, String audioZhUrl, String audioEnUrl) {
+                                   String subtitleEn, String audioZhUrl, String audioEnUrl,
+                                   List<PublicField> publicFields) {
     }
 
     public record AppConfigShowroom(Long hallId, String hallCode, String name, String nameEn, String description,
