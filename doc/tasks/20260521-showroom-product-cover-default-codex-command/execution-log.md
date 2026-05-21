@@ -17,3 +17,5 @@ GREEN: `codex --version` -> PASS，当前机器默认命令可执行，返回 `c
 GREEN: `python C:\Users\BJB110\.codex\skills\bug-regression-fix-loop\scripts\validate_bug_regression.py --evidence D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\doc\tasks\20260521-showroom-product-cover-default-codex-command\bug-regression-evidence.md` -> PASS。
 
 GREEN: `python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --workspace D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro --task-id 20260521-showroom-product-cover-default-codex-command --mode preview` -> PASS，preview 状态 `ready`，默认保留 `task.md` / `execution-log.md`，若 apply 会删除 `bug-regression-evidence.md`。
+
+GREEN: `git commit -m "任务: 修复封面生成默认Codex命令"` with `TDD_TASK_DIR=D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\doc\tasks\20260521-showroom-product-cover-default-codex-command` -> PASS，创建 commit `c6a1af416d`。
