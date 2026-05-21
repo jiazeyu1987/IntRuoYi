@@ -16,7 +16,9 @@
       "runtimeDir": "/opt/intruoyi/runtime",
       "backupRoot": "/backup/int-ruoyi",
       "backupPointsRoot": "/backup/int-ruoyi/backups",
-      "rehearsalRoot": "/backup/int-ruoyi/rehearsal/runtime"
+      "rehearsalRoot": "/backup/int-ruoyi/rehearsal/runtime",
+      "rehearsalBackendPort": 48082,
+      "rehearsalFrontendPort": 18081
     }
   },
   "containers": {
@@ -32,6 +34,19 @@
     "keepDaysLocal": 3,
     "mysqlDatabase": "ruoyi-vue-pro",
     "objectBucket": "yudao"
+  },
+  "rehearsal": {
+    "schedule": "SUN 02:00",
+    "runtimeNamePrefix": "intruoyi-rehearsal",
+    "bucket": "yudao-rehearsal",
+    "validation": {
+      "tenantId": 1,
+      "tenantName": "芋道源码",
+      "username": "admin",
+      "password": "admin123",
+      "fileConfigId": 28,
+      "sampleFilePath": "dcc/stamped/20260513/dcc-sample_controlled.pdf"
+    }
   },
   "console": {
     "title": "IntRuoyi Backup Console - LINUX LOCAL",

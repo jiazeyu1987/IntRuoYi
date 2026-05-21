@@ -14,7 +14,7 @@ from datetime import datetime
 from pathlib import Path
 
 
-SUPPORTED_MODES = {"backup-now", "backup-scheduled", "restore-data", "rollback-app"}
+SUPPORTED_MODES = {"backup-now", "backup-scheduled", "restore-data", "rollback-app", "rehearsal"}
 
 
 class BackupOpsError(RuntimeError):
@@ -252,6 +252,14 @@ def pick_latest_backup(backup_root: Path) -> str:
     return candidates[0]
 
 
+def get_rehearsal_config(config: dict) -> dict:
+    return get_required(config, ["rehearsal"], "rehearsal")
+
+
+def get_rehearsal_validation(config: dict) -> dict:
+    return get_required(config, ["rehearsal", "validation"], "rehearsal.validation")
+
+
 def get_rollback_candidates(config: dict) -> list:
     runtime = get_runtime_paths(config)
     current_image_tag = get_env_value(read_env_lines(runtime["env"]), "IMAGE_TAG")
@@ -456,6 +464,192 @@ def rollback_app(config: dict, runner: Runner, selected_image_tag: str) -> dict:
     return {"imageTag": image_tag}
 
 
+def rehearsal(config: dict, runner: Runner, selected_backup_id: str) -> dict:
+    runtime = get_runtime_paths(config)
+    env_lines = read_env_lines(runtime["env"])
+    mysql_password = get_env_value(env_lines, "MYSQL_ROOT_PASSWORD")
+    if not mysql_password:
+        raise BackupOpsError("INTBK-7001", "blocked", "Missing MYSQL_ROOT_PASSWORD in runtime .env")
+
+    rehearsal_cfg = get_rehearsal_config(config)
+    validation = get_rehearsal_validation(config)
+    backup_points_root = Path(get_required(config, ["servers", "test", "backupPointsRoot"], "servers.test.backupPointsRoot"))
+    backup_id = selected_backup_id or pick_latest_backup(backup_points_root)
+    backup_root = backup_points_root / backup_id
+    rehearsal_root = Path(get_required(config, ["servers", "test", "rehearsalRoot"], "servers.test.rehearsalRoot"))
+    backend_port = int(get_required(config, ["servers", "test", "rehearsalBackendPort"], "servers.test.rehearsalBackendPort"))
+    frontend_port = int(get_required(config, ["servers", "test", "rehearsalFrontendPort"], "servers.test.rehearsalFrontendPort"))
+    db_name = get_required(config, ["backup", "mysqlDatabase"], "backup.mysqlDatabase")
+    bucket = get_required(config, ["backup", "objectBucket"], "backup.objectBucket")
+    target_bucket = get_required(config, ["rehearsal", "bucket"], "rehearsal.bucket")
+    runtime_name = get_required(config, ["rehearsal", "runtimeNamePrefix"], "rehearsal.runtimeNamePrefix")
+    mysql_container = get_required(config, ["containers", "mysql"], "containers.mysql")
+    minio_container = get_required(config, ["containers", "minio"], "containers.minio")
+
+    if rehearsal_root.exists():
+        shutil.rmtree(rehearsal_root)
+    ensure_dir(rehearsal_root / "tmp")
+
+    source_compose = backup_root / "deploy" / "docker-compose.yml"
+    source_env = backup_root / "deploy" / "runtime.env"
+    image_tag = (backup_root / "deploy" / "image-tag.txt").read_text(encoding="utf-8").strip()
+    local_compose = rehearsal_root / "docker-compose.yml"
+    local_env = rehearsal_root / ".env"
+    shutil.copy2(str(source_compose), str(local_compose))
+    shutil.copy2(str(source_env), str(local_env))
+
+    env_lines = read_env_lines(local_env)
+    env_lines = set_env_value(env_lines, "IMAGE_TAG", image_tag)
+    env_lines = set_env_value(env_lines, "SERVER_HOST", get_required(config, ["servers", "test", "host"], "servers.test.host"))
+    env_lines = set_env_value(env_lines, "BACKEND_HOST_PORT", str(backend_port))
+    env_lines = set_env_value(env_lines, "FRONTEND_HOST_PORT", str(frontend_port))
+    local_env.write_text("\n".join(env_lines) + "\n", encoding="utf-8")
+
+    compose_text = local_compose.read_text(encoding="utf-8")
+    compose_text = compose_text.replace("name: intruoyi-runtime", f"name: {runtime_name}")
+    compose_text = compose_text.replace("container_name: intruoyi-mysql", f"container_name: {runtime_name}-mysql")
+    compose_text = compose_text.replace("container_name: intruoyi-redis", f"container_name: {runtime_name}-redis")
+    compose_text = compose_text.replace("container_name: intruoyi-backend", f"container_name: {runtime_name}-backend")
+    compose_text = compose_text.replace("container_name: intruoyi-frontend", f"container_name: {runtime_name}-frontend")
+    local_compose.write_text(compose_text, encoding="utf-8")
+
+    runner.run(
+        "cd {0} && docker compose down -v --remove-orphans || true".format(shlex.quote(str(rehearsal_root))),
+        "INTBK-7001",
+        "Failed to reset rehearsal runtime.",
+    )
+    runner.run(
+        "cd {0} && docker compose up -d mysql redis".format(shlex.quote(str(rehearsal_root))),
+        "INTBK-7001",
+        "Failed to start rehearsal mysql/redis.",
+    )
+    wait_container = "{0}-mysql".format(runtime_name)
+    deadline = time.time() + 180
+    while time.time() < deadline:
+        status = subprocess.run(
+            "docker exec {0} mysqladmin -uroot -p{1} ping --silent".format(shlex.quote(wait_container), shlex.quote(mysql_password)),
+            shell=True,
+            executable="/bin/bash",
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            encoding="utf-8",
+            universal_newlines=True,
+        )
+        if status.returncode == 0:
+            break
+        time.sleep(3)
+    else:
+        raise BackupOpsError("INTBK-7001", "fail", "Rehearsal MySQL did not become ready in time.")
+
+    dump_path = backup_root / "mysql" / "{0}.sql.gz".format(db_name)
+    reset_sql = rehearsal_root / "tmp" / "reset-db.sql"
+    reset_sql.write_text(
+        "DROP DATABASE IF EXISTS `{0}`;\nCREATE DATABASE `{0}` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;\n".format(db_name),
+        encoding="utf-8",
+    )
+    rehearsal_mysql = "{0}-mysql".format(runtime_name)
+    runner.run(
+        "docker exec -i {0} mysql -uroot -p{1} < {2}".format(
+            shlex.quote(rehearsal_mysql),
+            shlex.quote(mysql_password),
+            shlex.quote(str(reset_sql)),
+        ),
+        "INTBK-7001",
+        "Failed to reset rehearsal database.",
+    )
+    runner.run(
+        "gunzip -c {0} | docker exec -i {1} mysql -uroot -p{2} {3}".format(
+            shlex.quote(str(dump_path)),
+            shlex.quote(rehearsal_mysql),
+            shlex.quote(mysql_password),
+            shlex.quote(db_name),
+        ),
+        "INTBK-7001",
+        "Failed to import rehearsal database.",
+    )
+
+    access_key, secret_key = get_minio_creds(minio_container)
+    objects_source = backup_root / "objects" / bucket
+    restore_command = "mc alias set dst http://127.0.0.1:9000 {0} {1} && mc mb --ignore-existing dst/{2} && mc mirror --overwrite /restore dst/{2}".format(
+        shlex.quote(access_key),
+        shlex.quote(secret_key),
+        shlex.quote(target_bucket),
+    )
+    runner.run(
+        "docker run --rm --network host --entrypoint /bin/sh -v {0}:/restore minio/mc -c {1}".format(
+            shlex.quote(str(objects_source)),
+            shlex.quote(restore_command),
+        ),
+        "INTBK-7001",
+        "Failed to restore rehearsal object bucket.",
+    )
+
+    patch_sql = rehearsal_root / "tmp" / "rehearsal-post-import.sql"
+    domain = "http://127.0.0.1:9000/{0}".format(target_bucket)
+    patch_sql.write_text(
+        (
+            "UPDATE infra_file_config\n"
+            "SET config = REPLACE(REPLACE(config, '\"bucket\":\"yudao\"', '\"bucket\":\"{bucket}\"'), '\"domain\":\"http:///yudao\"', '\"domain\":\"{domain}\"')\n"
+            "WHERE id = {config_id};\n"
+            "UPDATE infra_file SET url = CONCAT('{domain}/', path) WHERE config_id = {config_id};\n"
+        ).format(bucket=target_bucket, domain=domain, config_id=validation["fileConfigId"]),
+        encoding="utf-8",
+    )
+    runner.run(
+        "docker exec -i {0} mysql -uroot -p{1} {2} < {3}".format(
+            shlex.quote(rehearsal_mysql),
+            shlex.quote(mysql_password),
+            shlex.quote(db_name),
+            shlex.quote(str(patch_sql)),
+        ),
+        "INTBK-7001",
+        "Failed to patch rehearsal file metadata.",
+    )
+
+    runner.run(
+        "cd {0} && docker compose up -d backend frontend".format(shlex.quote(str(rehearsal_root))),
+        "INTBK-7001",
+        "Failed to start rehearsal backend/frontend.",
+    )
+    wait_http_ok(f"http://127.0.0.1:{backend_port}/actuator/health")
+    wait_http_ok(f"http://127.0.0.1:{frontend_port}/")
+
+    login_body = json.dumps({"username": validation["username"], "password": validation["password"]}).encode("utf-8")
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{backend_port}/admin-api/system/auth/login",
+        data=login_body,
+        headers={"Content-Type": "application/json", "tenant-id": str(validation["tenantId"])},
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=10) as response:
+        payload = json.loads(response.read().decode("utf-8"))
+    if payload.get("code") != 0 or not payload.get("data", {}).get("accessToken"):
+        raise BackupOpsError("INTBK-7002", "fail", "Rehearsal login validation failed.")
+
+    sample_request = urllib.request.Request(
+        "http://127.0.0.1:{0}/admin-api/infra/file/{1}/get/{2}".format(
+            backend_port,
+            validation["fileConfigId"],
+            validation["sampleFilePath"],
+        ),
+        headers={"Authorization": "Bearer " + payload["data"]["accessToken"]},
+        method="HEAD",
+    )
+    with urllib.request.urlopen(sample_request, timeout=10) as response:
+        if response.getcode() < 200 or response.getcode() >= 400:
+            raise BackupOpsError("INTBK-7002", "fail", "Rehearsal sample file validation failed.")
+
+    return {
+        "backupId": backup_id,
+        "checks": {
+            "backendHealth": "pass",
+            "frontendHttp200": "pass",
+            "loginReachable": "pass",
+            "fileDownloadSample": "pass",
+        },
+    }
+
+
 def validate_linux_local_config(config: dict) -> None:
     mode = get_required(config, ["execution", "mode"], "execution.mode")
     if mode != "linux-local":
@@ -486,6 +680,9 @@ def main() -> int:
         if args.mode == "rollback-app":
             context = rollback_app(config, runner, args.selected_image_tag)
             return runner.finalize("success", "INTBK-0000", "Linux local rollback completed successfully.", context)
+        if args.mode == "rehearsal":
+            context = rehearsal(config, runner, args.selected_backup_id)
+            return runner.finalize("success", "INTBK-0000", "Linux local rehearsal completed successfully.", context)
         context = restore_data(config, runner, args.selected_backup_id)
         return runner.finalize("success", "INTBK-0000", "Linux local restore completed successfully.", context)
     except BackupOpsError as exc:
