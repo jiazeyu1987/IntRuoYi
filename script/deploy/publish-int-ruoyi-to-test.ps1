@@ -347,7 +347,7 @@ $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $backendRepo = (Resolve-Path (Join-Path $scriptDir '..\..')).Path
 $workspaceRoot = (Resolve-Path (Join-Path $backendRepo '..')).Path
 $frontendDir = Join-Path $workspaceRoot 'yudao-ui-admin-vue3'
-$websiteRepo = (Resolve-Path (Join-Path $workspaceRoot '..\Website')).Path
+$websiteRepo = (Resolve-Path (Join-Path $workspaceRoot '..\..\Website')).Path
 $backendDockerfile = Join-Path $backendRepo 'script\deploy\int-ruoyi-test\Dockerfile.backend'
 $frontendDockerfile = Join-Path $backendRepo 'script\deploy\int-ruoyi-test\Dockerfile.frontend'
 $composeTemplate = Join-Path $backendRepo 'script\deploy\int-ruoyi-test\docker-compose.yml'
@@ -535,6 +535,7 @@ WHERE id = 28;
 Info 'Preparing remote release directories'
 Invoke-SshCommand "mkdir -p '$RemoteAppDir' '$remoteReleaseDir' '$RemoteAppDir/data/mysql' '$RemoteAppDir/data/redis' '$RemoteAppDir/data/backend-logs'"
 Invoke-SshCommand "rm -rf '$remoteWebsiteDir'"
+Invoke-SshCommand "mkdir -p '$remoteWebsiteDir'"
 
 Info 'Writing remote compose environment file locally'
 $remoteEnvContent = @"

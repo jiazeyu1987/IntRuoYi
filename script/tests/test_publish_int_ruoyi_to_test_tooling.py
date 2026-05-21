@@ -98,13 +98,16 @@ def test_publish_script_builds_and_deploys_website_runtime_and_reports_urls() ->
     script_path = Path(__file__).resolve().parents[1] / "deploy" / "publish-int-ruoyi-to-test.ps1"
     text = script_path.read_text(encoding="utf-8")
 
-    assert "D:\\ProjectPackage\\Website" in text or "Join-Path $workspaceRoot '..\\Website'" in text
+    assert "Join-Path $workspaceRoot '..\\..\\Website'" in text or "D:\\ProjectPackage\\Website" in text
     assert "Building Website static assets" in text
     assert "npm" in text
     assert "run', 'build" in text or '"run", "build"' in text or "'run', 'build'" in text
     assert "WEBSITE_HOST_PORT=$WebsiteHostPort" in text
     assert "Join-Path $websiteRepo 'dist'" in text or "website/dist" in text
     assert "website.nginx.conf" in text or "Join-Path $websiteRuntimeLocal 'nginx.conf'" in text
+    assert "mkdir -p '$remoteWebsiteDir'" in text, (
+        "publish script should recreate the remote website runtime directory before copying website assets"
+    )
     assert "docker compose up -d backend frontend website" in text
     assert "http://${ServerHost}:$WebsiteHostPort/" in text
     assert "http://${ServerHost}:$WebsiteHostPort/showroom" in text
