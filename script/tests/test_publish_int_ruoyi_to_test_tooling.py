@@ -261,6 +261,7 @@ def test_unified_ops_bat_exposes_command_quick_reference() -> None:
     assert "%~nx0 cancel" in text
     assert " test" in text
     assert " prod" in text
+    assert " prod-direct" in text
     assert " test-restart" in text
     assert " prod-restart" in text
     assert " test-status" in text
