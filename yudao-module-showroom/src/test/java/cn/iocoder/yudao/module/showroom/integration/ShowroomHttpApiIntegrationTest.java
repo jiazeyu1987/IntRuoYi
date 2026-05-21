@@ -241,7 +241,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
     }
 
     @Test
-    void appConfigEndpointShouldBeAnnotatedPermitAllWithoutOpeningOtherDisplayRoutes() throws Exception {
+    void publicFrontstageDisplayEndpointsShouldBeAnnotatedPermitAllExceptHome() throws Exception {
         Method appConfigMethod = ShowroomDisplayController.class.getMethod("getAppConfig");
         Method homeMethod = ShowroomDisplayController.class.getMethod("getHome");
         Method companyMethod = ShowroomDisplayController.class.getMethod("getCompany");
@@ -251,11 +251,11 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                 String.class, Long.class, String.class, String.class);
 
         assertTrue(appConfigMethod.isAnnotationPresent(PermitAll.class));
+        assertTrue(companyMethod.isAnnotationPresent(PermitAll.class));
+        assertTrue(hallMethod.isAnnotationPresent(PermitAll.class));
+        assertTrue(productMethod.isAnnotationPresent(PermitAll.class));
+        assertTrue(narrationMethod.isAnnotationPresent(PermitAll.class));
         assertFalse(homeMethod.isAnnotationPresent(PermitAll.class));
-        assertFalse(companyMethod.isAnnotationPresent(PermitAll.class));
-        assertFalse(hallMethod.isAnnotationPresent(PermitAll.class));
-        assertFalse(productMethod.isAnnotationPresent(PermitAll.class));
-        assertFalse(narrationMethod.isAnnotationPresent(PermitAll.class));
     }
 
     @Test
@@ -454,6 +454,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         var liveCompany = contentService.publishCompanyRevision(baseline.revisionId(), 901L);
         Long revisionIdBeforeNarration = liveCompany.revisionId();
         int revisionNoBeforeNarration = liveCompany.revisionNo();
+        String manualEnglishNarration = "Manually edited English narration";
 
         when(securityFrameworkService.hasRole(anyString())).thenReturn(false);
         when(narrationCodexService.generateScript("MAIN", "瑛泰", Map.of("development_history", "公司发展介绍"), 180))
@@ -469,7 +470,8 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         when(aliyunNlsCredentialService.resolveAppKey(tts)).thenReturn("saved-appkey");
         when(aliyunNlsTtsSynthesizer.synthesize("中文公司语音介绍", tts, "ruoxi", "saved-token", "saved-appkey"))
                 .thenReturn(buildSilentWavBytes(2));
-        when(aliyunNlsTtsSynthesizer.synthesize("English company narration", tts, "ruoxi", "saved-token", "saved-appkey"))
+        when(aliyunNlsTtsSynthesizer.synthesize(manualEnglishNarration, tts, "ruoxi", "saved-token",
+                "saved-appkey"))
                 .thenReturn(buildSilentWavBytes(3));
         when(fileService.createFileAndReturnId(org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.contains("company-" + liveCompany.companyId()),
@@ -518,17 +520,19 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(1131L);
             generated = adminController.generateCompanyNarrationAudio(
                     new ShowroomAdminController.CompanyNarrationGenerateReqVO(
-                            liveCompany.companyId(), liveCompany.revisionId(), "中文公司语音介绍"))
+                            liveCompany.companyId(), liveCompany.revisionId(), "中文公司语音介绍",
+                            manualEnglishNarration))
                     .getCheckedData();
         }
 
         assertEquals(liveCompany.companyId(), generated.companyId());
-        assertEquals("English company narration", generated.introTextEn());
+        assertEquals(manualEnglishNarration, generated.introTextEn());
         assertEquals("ruoxi", generated.voice());
         assertEquals("ZH", generated.zhNarration().language());
         assertEquals("EN", generated.enNarration().language());
         assertEquals(99311L, generated.zhNarration().audioFileId());
         assertEquals(99312L, generated.enNarration().audioFileId());
+        verify(narrationTranslationService).translateZhToEn("中文公司语音介绍");
 
         ShowroomAdminController.CompanyNarrationPublishRespVO published;
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
@@ -546,7 +550,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         var enLive = displayController.getNarration("COMPANY", liveCompany.companyId(), "PUBLIC", "EN")
                 .getCheckedData();
         assertEquals("中文公司语音介绍", zhLive.text());
-        assertEquals("English company narration", enLive.text());
+        assertEquals(manualEnglishNarration, enLive.text());
         assertEquals("/admin-api/infra/file/29/get/showroom/narration/generated/company-zh-ruoxi.wav",
                 zhLive.audioUrl());
         assertEquals("/admin-api/infra/file/29/get/showroom/narration/generated/company-en-ruoxi.wav",
