@@ -14,9 +14,7 @@ import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.openai.OpenAiChatOptions;
 import reactor.core.publisher.Flux;
 
-import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -84,10 +82,13 @@ public class CodexCliChatModel implements ChatModel {
 
     private String executePrompt(String promptText) {
         Path outputFile = null;
+        Path stdoutFile = null;
         try {
             outputFile = Files.createTempFile("codex-cli-output-", ".txt");
+            stdoutFile = Files.createTempFile("codex-cli-stdout-", ".log");
             ProcessBuilder processBuilder = new ProcessBuilder(buildCommand(outputFile));
             processBuilder.redirectErrorStream(true);
+            processBuilder.redirectOutput(stdoutFile.toFile());
             if (StrUtil.isNotBlank(workingDirectory)) {
                 processBuilder.directory(Path.of(workingDirectory).toFile());
             }
@@ -96,21 +97,14 @@ public class CodexCliChatModel implements ChatModel {
                 writer.write(promptText);
             }
 
-            String stdout;
-            try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
-                StringBuilder stdoutBuilder = new StringBuilder();
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    stdoutBuilder.append(line).append(System.lineSeparator());
-                }
-                stdout = stdoutBuilder.toString();
-            }
-
             boolean finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS);
             if (!finished) {
                 process.destroyForcibly();
-                throw new IllegalStateException("Local codex cli timed out after " + timeoutMs + " ms");
+                process.waitFor(5, TimeUnit.SECONDS);
+                throw new IllegalStateException("Local codex cli timed out after " + timeoutMs + " ms, stdout: "
+                        + trimForError(readTextSafely(stdoutFile)));
             }
+            String stdout = readTextSafely(stdoutFile);
             if (process.exitValue() != 0) {
                 throw new IllegalStateException("Local codex cli failed with exit code " + process.exitValue()
                         + ", stdout: " + trimForError(stdout));
@@ -134,6 +128,13 @@ public class CodexCliChatModel implements ChatModel {
                     Files.deleteIfExists(outputFile);
                 } catch (IOException e) {
                     log.warn("Failed to delete temporary codex cli output file {}", outputFile, e);
+                }
+            }
+            if (stdoutFile != null) {
+                try {
+                    Files.deleteIfExists(stdoutFile);
+                } catch (IOException e) {
+                    log.warn("Failed to delete temporary codex cli stdout file {}", stdoutFile, e);
                 }
             }
         }
@@ -174,6 +175,17 @@ public class CodexCliChatModel implements ChatModel {
 
     private static String trimForError(String stdout) {
         return StrUtil.maxLength(StrUtil.blankToDefault(stdout, ""), 4000);
+    }
+
+    private static String readTextSafely(Path path) {
+        if (path == null || !Files.exists(path)) {
+            return "";
+        }
+        try {
+            return Files.readString(path, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            return "";
+        }
     }
 
 }
