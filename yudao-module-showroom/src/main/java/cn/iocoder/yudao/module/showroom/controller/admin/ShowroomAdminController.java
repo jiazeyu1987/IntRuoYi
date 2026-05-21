@@ -22,6 +22,7 @@ import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomVersionAudit;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomAssignmentService;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomApprovalActorResolver;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomWorkflowFacade;
+import cn.iocoder.yudao.module.system.enums.permission.RoleCodeEnum;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.validation.annotation.Validated;
@@ -82,6 +83,13 @@ public class ShowroomAdminController {
     @GetMapping("/company/current")
     public CommonResult<CompanyCurrentRespVO> getCompanyCurrent() {
         return success(runtime.getCompanyCurrent());
+    }
+
+    @PostMapping("/company/generate-narration-script")
+    public CommonResult<CompanyNarrationScriptGenerateRespVO> generateCompanyNarrationScript(
+            @RequestBody CompanyNarrationScriptGenerateReqVO reqVO) {
+        requireOperatorUserId();
+        return success(runtime.generateCompanyNarrationScript(reqVO));
     }
 
     @PostMapping("/company/generate-narration-audio")
@@ -174,7 +182,8 @@ public class ShowroomAdminController {
     }
 
     private boolean isShowroomPublicity(Long operatorUserId) {
-        return operatorUserId != null && securityFrameworkService.hasRole(SHOWROOM_PUBLICITY_ROLE_CODE);
+        return operatorUserId != null && (securityFrameworkService.hasRole(SHOWROOM_PUBLICITY_ROLE_CODE)
+                || securityFrameworkService.hasRole(RoleCodeEnum.SUPER_ADMIN.getCode()));
     }
 
     @GetMapping("/product/page")
@@ -211,6 +220,13 @@ public class ShowroomAdminController {
             requireProductEditAccess(operatorUserId, reqVO.productId());
         }
         return success(runtime.saveProductDraft(reqVO));
+    }
+
+    @PutMapping("/product/publish")
+    public CommonResult<ProductDetailRespVO> publishProduct(@RequestBody ProductPublishReqVO reqVO) {
+        Long operatorUserId = requireOperatorUserId();
+        requireProductManageAccess(operatorUserId, "保存并发布产品");
+        return success(runtime.publishProduct(reqVO, operatorUserId));
     }
 
     @DeleteMapping("/product/delete")
@@ -470,6 +486,15 @@ public class ShowroomAdminController {
                                        boolean live) {
     }
 
+    public record CompanyNarrationScriptGenerateReqVO(Long companyId, Long sourceRevisionId, String companyType,
+                                                      String displayName, Map<String, String> fields,
+                                                      Integer targetLength) {
+    }
+
+    public record CompanyNarrationScriptGenerateRespVO(Long companyId, Long sourceRevisionId, String introTextZh,
+                                                       String introTextEn) {
+    }
+
     public record CompanyNarrationGenerateReqVO(Long companyId, Long sourceRevisionId, String introTextZh) {
     }
 
@@ -507,6 +532,11 @@ public class ShowroomAdminController {
 
     public record ProductDraftReqVO(Long productId, String productCode, String nameCn, String nameEn,
                                     Map<String, String> fields) {
+    }
+
+    public record ProductPublishReqVO(Long productId, String productCode, String nameCn, String nameEn,
+                                      Map<String, String> fields, String narrationScriptText,
+                                      boolean narrationGeneratedByAi) {
     }
 
     public record ProductNarrationGenerateReqVO(Long productId) {
@@ -675,13 +705,15 @@ public class ShowroomAdminController {
     }
 
     private void requirePublicityRole() {
-        if (!securityFrameworkService.hasRole(SHOWROOM_PUBLICITY_ROLE_CODE)) {
+        Long operatorUserId = requireOperatorUserId();
+        if (!isShowroomPublicity(operatorUserId)) {
             throw exception0(FORBIDDEN.getCode(), "当前用户无权编辑公司信息");
         }
     }
 
     private void requirePublicityRole(String actionLabel) {
-        if (!securityFrameworkService.hasRole(SHOWROOM_PUBLICITY_ROLE_CODE)) {
+        Long operatorUserId = requireOperatorUserId();
+        if (!isShowroomPublicity(operatorUserId)) {
             throw exception0(FORBIDDEN.getCode(), "当前用户无权执行" + actionLabel);
         }
     }
