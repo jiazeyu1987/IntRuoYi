@@ -29,6 +29,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.util.UriUtils;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -59,8 +60,9 @@ public class FileController {
     public CommonResult<String> uploadFile(@Valid FileUploadReqVO uploadReqVO) throws Exception {
         MultipartFile file = uploadReqVO.getFile();
         byte[] content = IoUtil.readBytes(file.getInputStream());
-        return success(fileService.createFile(content, file.getOriginalFilename(),
-                uploadReqVO.getDirectory(), file.getContentType()));
+        Long fileId = fileService.createFileAndReturnId(content, file.getOriginalFilename(),
+                uploadReqVO.getDirectory(), file.getContentType());
+        return success(buildAdminFileAccessUrl(fileService.getFile(fileId)));
     }
 
     @GetMapping("/presigned-url")
@@ -187,6 +189,11 @@ public class FileController {
     public CommonResult<FileNasConfigTestRespVO> testNasConfig(
             @Valid @RequestBody FileNasConfigSaveReqVO reqVO) {
         return success(nasBrowserService.testConnection(nasSettingsService.toConnectionConfig(reqVO)));
+    }
+
+    static String buildAdminFileAccessUrl(FileDO file) {
+        return "/admin-api/infra/file/" + file.getConfigId() + "/get/"
+                + UriUtils.encodePath(file.getPath(), StandardCharsets.UTF_8);
     }
 
 }

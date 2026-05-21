@@ -2,12 +2,14 @@ package cn.iocoder.yudao.module.infra.controller.admin.file;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
+import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileUploadReqVO;
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasConfigRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasConfigSaveReqVO;
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasConfigTestRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasListRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasDirectoryTreeReqVO;
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasDirectoryTreeRespVO;
+import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
 import cn.iocoder.yudao.module.infra.service.file.NasConnectionConfig;
 import cn.iocoder.yudao.module.infra.service.file.NasBrowserService;
@@ -16,10 +18,12 @@ import cn.iocoder.yudao.module.infra.service.file.NasSettingsService;
 import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.springframework.mock.web.MockMultipartFile;
 
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -160,5 +164,28 @@ class FileControllerTest extends BaseMockitoUnitTest {
 
         assertEquals(0, result.getCode());
         assertEquals(respVO, result.getData());
+    }
+
+    @Test
+    void uploadFileShouldReturnAdminProxyUrlInsteadOfStorageDirectUrl() throws Exception {
+        FileUploadReqVO reqVO = new FileUploadReqVO();
+        reqVO.setFile(new MockMultipartFile("file", "company cover.png", "image/png", "png".getBytes()));
+        reqVO.setDirectory("showroom/company");
+        when(fileService.createFileAndReturnId(eq("png".getBytes()), eq("company cover.png"),
+                eq("showroom/company"), eq("image/png"))).thenReturn(88L);
+        when(fileService.getFile(eq(88L))).thenReturn(FileDO.builder()
+                .id(88L)
+                .configId(28L)
+                .path("showroom/company/20260521/company cover.png")
+                .url("http://127.0.0.1:9000/yudao/showroom/company/20260521/company cover.png")
+                .type("image/png")
+                .build());
+
+        CommonResult<String> result = fileController.uploadFile(reqVO);
+
+        assertEquals(0, result.getCode());
+        assertEquals("/admin-api/infra/file/28/get/showroom/company/20260521/company%20cover.png",
+                result.getData());
+        assertTrue(result.getData().startsWith("/admin-api/infra/file/28/get/"));
     }
 }
