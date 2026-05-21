@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS `showroom_company_revision` (
     `incubation_platform` text DEFAULT NULL,
     `subsidiary_overview` text DEFAULT NULL,
     `stock_info` text DEFAULT NULL,
+    `cover_image` text DEFAULT NULL,
     `core_manufacturing_capability` text DEFAULT NULL,
     `honors_awards` text DEFAULT NULL,
     `submitted_by` bigint DEFAULT NULL,
