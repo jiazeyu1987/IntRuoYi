@@ -17,6 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MesProBatchRecordRouteDRecognizerTest {
 
+    private static final String GENERIC_PROCESS_TITLE = "灭菌工序生产记录";
     private static final List<String> EXPECTED_TITLES = List.of(
             "产品信息",
             "粗洗工序生产记录",
@@ -61,6 +62,38 @@ class MesProBatchRecordRouteDRecognizerTest {
             assertEquals(1, tables.get(0).getSourceTableIndex());
             assertEquals(15, tables.get(14).getSourceTableIndex());
             assertTrue(tables.stream().allMatch(table -> table.getRowCount() >= 3));
+        } finally {
+            deleteRecursively(tempDir);
+        }
+    }
+
+    @Test
+    void recognize_splitsGenericProcessHeaderNotInFixedTitleList() throws Exception {
+        Path tempDir = Files.createTempDirectory("route-d-recognizer-generic-title-");
+        Path fakePython = tempDir.resolve("fake-python-generic-title.cmd");
+        try {
+            Files.writeString(fakePython, """
+                    @echo off
+                    setlocal
+                    set "PDF_TARGET=%4"
+                    > "%PDF_TARGET%" echo fake-pdf
+                    echo route-d-test-generic-title
+                    """, StandardCharsets.UTF_8);
+
+            List<String> expectedTitles = new ArrayList<>(EXPECTED_TITLES);
+            expectedTitles.set(5, GENERIC_PROCESS_TITLE);
+
+            MesProBatchRecordRouteDRecognizer recognizer = new RouteDPdfTableStub(createPdfTableFixture(expectedTitles));
+            setField(recognizer, "pythonCommand", fakePython.toString());
+            setField(recognizer, "pythonWorkingDirectory", tempDir.toString());
+            setField(recognizer, "timeoutMs", 5000L);
+            setField(recognizer, "pdfExportScript", "fake-script");
+
+            List<MesProBatchRecordParsedTable> tables = recognizer.recognize("pilot.doc", loadPilotFixtureBytes());
+
+            assertEquals(15, tables.size());
+            assertEquals(expectedTitles, tables.stream().map(MesProBatchRecordParsedTable::getTableTitle).toList());
+            assertEquals(GENERIC_PROCESS_TITLE, tables.get(5).getTableTitle());
         } finally {
             deleteRecursively(tempDir);
         }
@@ -144,16 +177,20 @@ class MesProBatchRecordRouteDRecognizerTest {
     }
 
     private static List<MesProBatchRecordRouteDRecognizer.RawPdfTable> createPdfTableFixture() {
+        return createPdfTableFixture(EXPECTED_TITLES);
+    }
+
+    private static List<MesProBatchRecordRouteDRecognizer.RawPdfTable> createPdfTableFixture(List<String> titles) {
         List<MesProBatchRecordRouteDRecognizer.RawPdfTable> tables = new ArrayList<>();
         tables.add(table(row("球囊扩张压力泵生产记录", "记录编号", "RE-PP-ID-01"), row("", "版本", "A/1")));
         tables.add(table(
-                row(span("产品信息", 8)),
+                row(span(titles.get(0), 8)),
                 row("产品名称", "", "球囊扩张压力泵", "", "型号规格", "", "", ""),
                 row("配件进货批号信息", "", "", "", "", "", "", ""),
                 row("装配及包装信息", "", "", "", "", "", "", "")
         ));
-        for (int index = 1; index < EXPECTED_TITLES.size(); index++) {
-            String title = EXPECTED_TITLES.get(index);
+        for (int index = 1; index < titles.size(); index++) {
+            String title = titles.get(index);
             tables.add(table(
                     row(span(title + " □关键/特殊工序 ☑非关键/特殊工序", 6)),
                     row("列A", "列B", "列C", "", "", ""),

@@ -3,10 +3,13 @@ package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -15,8 +18,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class MesProBatchRecordReportJsonBuilderTest {
 
     private static final String REPORT_CODE = "EBR_TEST_T01";
+    private static final Path FIXED_SAMPLE = Path.of(
+            "D:\\ProjectPackage\\Int\\IntRuoyi\\resource\\批记录模板.doc");
 
     private final MesProBatchRecordReportJsonBuilder builder = new MesProBatchRecordReportJsonBuilder();
+    private final MesProBatchRecordReportLayoutCalibrator calibrator = new MesProBatchRecordReportLayoutCalibrator();
 
     @Test
     void build_shouldProvideJimuHiddenCollectionsAndPreserveCellText() {
@@ -51,6 +57,8 @@ class MesProBatchRecordReportJsonBuilderTest {
         assertEquals(100, root.getJSONObject("rows").getIntValue("len"));
         assertEquals(100, root.getJSONObject("cols").getIntValue("len"));
         assertEquals(9, root.getJSONArray("styles").getJSONObject(0).getJSONObject("font").getIntValue("size"));
+        assertEquals(false, root.getJSONObject("rpbar").getBoolean("show"));
+        assertEquals(false, root.getJSONObject("fillFormToolbar").getBoolean("show"));
 
         JSONObject rows = root.getJSONObject("rows");
         assertEquals("物料编码", rows.getJSONObject("0")
@@ -130,6 +138,39 @@ class MesProBatchRecordReportJsonBuilderTest {
     }
 
     @Test
+    void build_shouldPreserveBudgetSizedWideColumnsForGenericOverviewPages() {
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(2)
+                .tableTitle("overview")
+                .rowCount(2)
+                .columnCount(6)
+                .rows(List.of(
+                        List.of(MesProBatchRecordParsedCell.builder()
+                                .text("装配及包装信息")
+                                .colSpan(6)
+                                .widthPx(960)
+                                .bold(true)
+                                .build()),
+                        List.of(
+                                MesProBatchRecordParsedCell.builder().text("工序名称").widthPx(160).bold(true).build(),
+                                MesProBatchRecordParsedCell.builder().text("操作人员").widthPx(160).bold(true).build(),
+                                MesProBatchRecordParsedCell.builder().text("装配日期").widthPx(160).bold(true).build(),
+                                MesProBatchRecordParsedCell.builder().text("工序名称").widthPx(160).bold(true).build(),
+                                MesProBatchRecordParsedCell.builder().text("操作人员").widthPx(160).bold(true).build(),
+                                MesProBatchRecordParsedCell.builder().text("装配日期").widthPx(160).bold(true).build()
+                        )
+                ))
+                .build();
+
+        JSONObject root = JSON.parseObject(builder.build(table, REPORT_CODE));
+
+        assertEquals(1120, root.getIntValue("dataRectWidth"));
+        assertEquals(1120, root.getJSONObject("area").getIntValue("width"));
+        assertTrue(root.getJSONObject("cols").getJSONObject("0").getIntValue("width") >= 186);
+        assertTrue(root.getJSONObject("cols").getJSONObject("5").getIntValue("width") >= 186);
+    }
+
+    @Test
     void build_shouldGenerateInputFillFormForRecognizedBlankCells() {
         MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(1)
@@ -160,10 +201,10 @@ class MesProBatchRecordReportJsonBuilderTest {
         assertEquals("middle", blankStyle.getString("valign"));
         assertEquals("left", narrativeStyle.getString("align"));
         assertEquals("middle", narrativeStyle.getString("valign"));
-        assertEquals("请填写", blankCell.getString("text"));
+        assertEquals("", blankCell.getString("text"));
         assertEquals("Input", fillForm.getString("component"));
         assertEquals("input-text", fillForm.getString("componentFlag"));
-        assertEquals("请填写", fillForm.getString("placeholder"));
+        assertEquals("\u8bf7\u586b\u5199", fillForm.getString("placeholder"));
         assertEquals("ebr_" + REPORT_CODE + "_r0_c1", fillForm.getString("field"));
         assertEquals(false, fillForm.getBoolean("required"));
     }
@@ -199,7 +240,7 @@ class MesProBatchRecordReportJsonBuilderTest {
     }
 
     @Test
-    void build_shouldGenerateFillFormForMissingCellsInsidePopulatedRows() {
+    void build_shouldReducePlaceholderDensityForAutoFilledStructuralBlankCells() {
         MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(1)
                 .tableTitle("placeholder")
@@ -214,10 +255,40 @@ class MesProBatchRecordReportJsonBuilderTest {
         String json = builder.build(table, REPORT_CODE);
         JSONObject row0 = JSON.parseObject(json).getJSONObject("rows").getJSONObject("0").getJSONObject("cells");
 
-        assertEquals("请填写", row0.getJSONObject("1").getString("text"));
-        assertEquals("请填写", row0.getJSONObject("2").getString("text"));
+        assertEquals("", row0.getJSONObject("1").getString("text"));
+        assertEquals("", row0.getJSONObject("2").getString("text"));
+        assertEquals("\u8bf7\u586b\u5199", row0.getJSONObject("1").getJSONObject("fillForm").getString("placeholder"));
+        assertEquals("", row0.getJSONObject("2").getJSONObject("fillForm").getString("placeholder"));
         assertEquals("ebr_" + REPORT_CODE + "_r0_c2",
                 row0.getJSONObject("2").getJSONObject("fillForm").getString("field"));
+    }
+
+    @Test
+    void build_shouldPromoteWideBlankNarrativeAreasToTextareaWithMoreWhitespace() {
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("narrative-area")
+                .rowCount(1)
+                .columnCount(4)
+                .rows(List.of(List.of(
+                        MesProBatchRecordParsedCell.builder().text("\u8bf4\u660e").widthPx(80).build(),
+                        MesProBatchRecordParsedCell.builder()
+                                .text("")
+                                .colSpan(3)
+                                .widthPx(360)
+                                .heightPx(36)
+                                .build()
+                )))
+                .build();
+
+        JSONObject root = JSON.parseObject(builder.build(table, REPORT_CODE));
+        JSONObject narrativeCell = root.getJSONObject("rows")
+                .getJSONObject("0")
+                .getJSONObject("cells")
+                .getJSONObject("1");
+
+        assertEquals("input-textarea", narrativeCell.getJSONObject("fillForm").getString("componentFlag"));
+        assertEquals(40, root.getJSONObject("rows").getJSONObject("0").getIntValue("height"));
     }
 
     @Test
@@ -245,9 +316,10 @@ class MesProBatchRecordReportJsonBuilderTest {
                 .getJSONObject("cells")
                 .getJSONObject("0");
 
-        assertEquals("请填写", cell.getString("text"));
+        assertEquals("", cell.getString("text"));
         assertEquals("Input", cell.getJSONObject("fillForm").getString("component"));
         assertEquals("input-textarea", cell.getJSONObject("fillForm").getString("componentFlag"));
+        assertEquals("\u8bf7\u586b\u5199", cell.getJSONObject("fillForm").getString("placeholder"));
     }
 
     @Test
@@ -326,7 +398,7 @@ class MesProBatchRecordReportJsonBuilderTest {
         String json = builder.build(table, REPORT_CODE);
         JSONObject root = JSON.parseObject(json);
 
-        assertTrue(root.getJSONObject("fillFormToolbar").getBooleanValue("show"));
+        assertEquals(false, root.getJSONObject("fillFormToolbar").getBooleanValue("show"));
         assertNotNull(root.getJSONObject("fillFormInfo"));
         assertTrue(root.getJSONArray("submitHandlers").isEmpty());
         assertTrue(root.getJSONObject("rows").getJSONObject("0").getJSONObject("cells")
@@ -517,6 +589,195 @@ class MesProBatchRecordReportJsonBuilderTest {
         assertEquals("□关键/特殊工序   □非关键/特殊工序", text);
     }
 
+    @Test
+    void build_shouldPreserveMoreHeightForSummaryRowsThanDetailRowsWhenFittingSinglePage() {
+        List<List<MesProBatchRecordParsedCell>> rows = new ArrayList<>();
+        rows.add(List.of(MesProBatchRecordParsedCell.builder()
+                .text("\u901a\u7528\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55")
+                .colSpan(20)
+                .widthPx(1040)
+                .heightPx(30)
+                .bold(true)
+                .build()));
+        rows.add(List.of(
+                MesProBatchRecordParsedCell.builder().text("\u751f\u4ea7\u6279\u53f7").widthPx(120).heightPx(26).build(),
+                MesProBatchRecordParsedCell.builder().text("").widthPx(120).heightPx(26).build(),
+                MesProBatchRecordParsedCell.builder().text("\u4ea7\u54c1\u89c4\u683c").widthPx(120).heightPx(26).build(),
+                MesProBatchRecordParsedCell.builder().text("").widthPx(120).heightPx(26).build(),
+                MesProBatchRecordParsedCell.builder().text("\u751f\u4ea7\u4f9d\u636e").widthPx(120).heightPx(26).build(),
+                MesProBatchRecordParsedCell.builder().text("").widthPx(120).heightPx(26).build()
+        ));
+        rows.add(List.of(
+                MesProBatchRecordParsedCell.builder().text("\u64cd\u4f5c\u65e5\u671f").widthPx(120).heightPx(26).bold(true).build(),
+                MesProBatchRecordParsedCell.builder().text("\u7269\u6599\u7f16\u7801").widthPx(120).heightPx(26).bold(true).build(),
+                MesProBatchRecordParsedCell.builder().text("\u7269\u6599\u540d\u79f0").widthPx(120).heightPx(26).bold(true).build(),
+                MesProBatchRecordParsedCell.builder().text("\u6279\u53f7").widthPx(120).heightPx(26).bold(true).build(),
+                MesProBatchRecordParsedCell.builder().text("\u751f\u4ea7\u6570\u91cf/pcs").widthPx(120).heightPx(26).bold(true).build(),
+                MesProBatchRecordParsedCell.builder().text("\u81ea\u68c0\u5408\u683c\u6570\u91cf/pcs").widthPx(120).heightPx(26).bold(true).build(),
+                MesProBatchRecordParsedCell.builder().text("\u4e0d\u5408\u683c\u6570\u91cf/pcs").widthPx(120).heightPx(26).bold(true).build(),
+                MesProBatchRecordParsedCell.builder().text("\u64cd\u4f5c\u4eba").widthPx(120).heightPx(26).bold(true).build(),
+                MesProBatchRecordParsedCell.builder().text("\u590d\u6838\u4eba").widthPx(120).heightPx(26).bold(true).build()
+        ));
+        for (int index = 0; index < 30; index++) {
+            rows.add(List.of(
+                    MesProBatchRecordParsedCell.builder().text("2026-05-17").widthPx(120).heightPx(26).build(),
+                    MesProBatchRecordParsedCell.builder().text("A00" + index).widthPx(120).heightPx(26).build(),
+                    MesProBatchRecordParsedCell.builder().text("\u5f39\u7c27").widthPx(120).heightPx(26).build(),
+                    MesProBatchRecordParsedCell.builder().text("B-" + index).widthPx(120).heightPx(26).build(),
+                    MesProBatchRecordParsedCell.builder().text("120").widthPx(120).heightPx(26).build(),
+                    MesProBatchRecordParsedCell.builder().text("118").widthPx(120).heightPx(26).build(),
+                    MesProBatchRecordParsedCell.builder().text("2").widthPx(120).heightPx(26).build(),
+                    MesProBatchRecordParsedCell.builder().text("\u5f20\u4e09").widthPx(120).heightPx(26).build(),
+                    MesProBatchRecordParsedCell.builder().text("\u674e\u56db").widthPx(120).heightPx(26).build()
+            ));
+        }
+        rows.add(List.of(
+                MesProBatchRecordParsedCell.builder().text("\u751f\u4ea7\u6279\u91cf\u6c47\u603b").widthPx(180).heightPx(26).bold(true).build(),
+                MesProBatchRecordParsedCell.builder().text("\u5408\u683c\u6570\u91cf").widthPx(120).heightPx(26).bold(true).build(),
+                MesProBatchRecordParsedCell.builder().text("118").widthPx(120).heightPx(26).build(),
+                MesProBatchRecordParsedCell.builder().text("\u4e0d\u5408\u683c\u6570\u91cf").widthPx(120).heightPx(26).bold(true).build(),
+                MesProBatchRecordParsedCell.builder().text("2").widthPx(120).heightPx(26).build()
+        ));
+        rows.add(List.of(MesProBatchRecordParsedCell.builder()
+                .text("\u751f\u6548\u65e5\u671f\uff1a2026\u5e7402\u670802\u65e5")
+                .colSpan(20)
+                .widthPx(1040)
+                .heightPx(22)
+                .horizontalAlign("left")
+                .borderless(true)
+                .build()));
+
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(2)
+                .tableTitle("\u901a\u7528\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55")
+                .rowCount(rows.size())
+                .columnCount(20)
+                .rows(rows)
+                .build();
+
+        JSONObject root = JSON.parseObject(builder.build(table, REPORT_CODE));
+        int detailHeight = root.getJSONObject("rows").getJSONObject("3").getIntValue("height");
+        int summaryHeight = root.getJSONObject("rows")
+                .getJSONObject(String.valueOf(rows.size() - 2))
+                .getIntValue("height");
+
+        assertTrue(detailHeight <= 18);
+        assertTrue(summaryHeight >= 22);
+        assertTrue(summaryHeight > detailHeight);
+    }
+
+    @Test
+    void build_shouldAllowLiveLikeDenseProcessPagesToExceedTheGeneric650pxJsonCap() throws Exception {
+        Assumptions.assumeTrue(Files.exists(FIXED_SAMPLE), "fixed route-B source doc is not available on this machine");
+        byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
+        MesProBatchRecordRouteBRecognizer recognizer = new MesProBatchRecordRouteBRecognizer();
+        MesProBatchRecordParsedTable parsedTable = recognizer.recognize(FIXED_SAMPLE, bytes, FIXED_SAMPLE.getFileName().toString())
+                .stream()
+                .filter(item -> "精洗工序生产记录".equals(item.getTableTitle()))
+                .findFirst()
+                .orElseThrow();
+        MesProBatchRecordParsedTable table = calibrator.calibrate(parsedTable);
+
+        JSONObject root = JSON.parseObject(builder.build(table, REPORT_CODE));
+        int totalHeight = root.getJSONObject("rows").keySet().stream()
+                .filter(key -> !"len".equals(key))
+                .map(root.getJSONObject("rows")::getJSONObject)
+                .mapToInt(row -> row.getIntValue("height"))
+                .sum();
+
+        assertTrue(totalHeight >= 610, "totalHeight=" + totalHeight);
+        assertTrue(totalHeight <= 670, "totalHeight=" + totalHeight);
+    }
+
+    @Test
+    void build_shouldAllowLiveLikeMediumProcessPagesToExceedTheGeneric650pxJsonCap() throws Exception {
+        Assumptions.assumeTrue(Files.exists(FIXED_SAMPLE), "fixed route-B source doc is not available on this machine");
+        byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
+        MesProBatchRecordRouteBRecognizer recognizer = new MesProBatchRecordRouteBRecognizer();
+        MesProBatchRecordParsedTable parsedTable = recognizer.recognize(FIXED_SAMPLE, bytes, FIXED_SAMPLE.getFileName().toString())
+                .stream()
+                .filter(item -> "清洁工序生产记录".equals(item.getTableTitle()))
+                .findFirst()
+                .orElseThrow();
+        MesProBatchRecordParsedTable table = calibrator.calibrate(parsedTable);
+
+        JSONObject root = JSON.parseObject(builder.build(table, REPORT_CODE));
+        int totalHeight = root.getJSONObject("rows").keySet().stream()
+                .filter(key -> !"len".equals(key))
+                .map(root.getJSONObject("rows")::getJSONObject)
+                .mapToInt(row -> row.getIntValue("height"))
+                .sum();
+
+        assertTrue(totalHeight >= 610, "totalHeight=" + totalHeight);
+        assertTrue(totalHeight <= 670, "totalHeight=" + totalHeight);
+    }
+
+    @Test
+    void build_shouldPreserveCompactedOneLineDetailHeightsOnStructuredTailPages() {
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(buildStructuredTailAfterSummaryTable());
+        int detailRowIndex = findRowIndex(calibrated.getRows(), "2026-05-17");
+        int tailRowIndex = findRowIndex(calibrated.getRows(), "1、工作场所无上批遗留的产品、文件或与本批产品生产无关的物料、工具；");
+        int calibratedDetailHeight = rowHeightAt(calibrated, detailRowIndex);
+        int calibratedTailHeight = rowHeightAt(calibrated, tailRowIndex);
+
+        JSONObject root = JSON.parseObject(builder.build(calibrated, REPORT_CODE));
+        int builtDetailHeight = root.getJSONObject("rows")
+                .getJSONObject(String.valueOf(detailRowIndex))
+                .getIntValue("height");
+        int builtTailHeight = root.getJSONObject("rows")
+                .getJSONObject(String.valueOf(tailRowIndex))
+                .getIntValue("height");
+
+        assertTrue(calibratedDetailHeight <= 18, "calibratedDetailHeight=" + calibratedDetailHeight);
+        assertTrue(builtDetailHeight <= calibratedDetailHeight,
+                "builtDetailHeight=" + builtDetailHeight + ", calibratedDetailHeight=" + calibratedDetailHeight);
+        assertTrue(builtTailHeight >= calibratedTailHeight,
+                "builtTailHeight=" + builtTailHeight + ", calibratedTailHeight=" + calibratedTailHeight);
+    }
+
+    @Test
+    void build_shouldNotReinflateLiveRepeatedChecklistDetailRowsOnFixedCleanProcessPage() throws Exception {
+        Assumptions.assumeTrue(Files.exists(FIXED_SAMPLE), "fixed route-B source doc is not available on this machine");
+        byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
+        MesProBatchRecordRouteBRecognizer recognizer = new MesProBatchRecordRouteBRecognizer();
+        MesProBatchRecordParsedTable parsedTable = recognizer.recognize(FIXED_SAMPLE, bytes, FIXED_SAMPLE.getFileName().toString())
+                .stream()
+                .filter(item -> "清洁工序生产记录".equals(item.getTableTitle()))
+                .findFirst()
+                .orElseThrow();
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+        int detailRowIndex = findRowIndexContaining(calibrated.getRows(), "□30atm压力表");
+        int calibratedDetailHeight = rowHeightAt(calibrated, detailRowIndex);
+
+        JSONObject root = JSON.parseObject(builder.build(calibrated, REPORT_CODE));
+        int builtDetailHeight = root.getJSONObject("rows")
+                .getJSONObject(String.valueOf(detailRowIndex))
+                .getIntValue("height");
+
+        assertTrue(calibratedDetailHeight < MesProBatchRecordReportShapeRules.DEFAULT_ROW_HEIGHT,
+                "calibratedDetailHeight=" + calibratedDetailHeight);
+        assertTrue(builtDetailHeight <= calibratedDetailHeight,
+                "builtDetailHeight=" + builtDetailHeight + ", calibratedDetailHeight=" + calibratedDetailHeight);
+    }
+
+    @Test
+    void build_shouldUse1120WidthForFixedOverviewPage() throws Exception {
+        Assumptions.assumeTrue(Files.exists(FIXED_SAMPLE), "fixed route-B source doc is not available on this machine");
+        byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
+        MesProBatchRecordRouteBRecognizer recognizer = new MesProBatchRecordRouteBRecognizer();
+        MesProBatchRecordParsedTable parsedTable = recognizer.recognize(FIXED_SAMPLE, bytes, FIXED_SAMPLE.getFileName().toString())
+                .stream()
+                .filter(item -> "产品信息".equals(item.getTableTitle()))
+                .findFirst()
+                .orElseThrow();
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+
+        JSONObject root = JSON.parseObject(builder.build(calibrated, REPORT_CODE));
+
+        assertEquals(1120, root.getIntValue("dataRectWidth"));
+        assertEquals(1120, root.getJSONObject("area").getIntValue("width"));
+    }
+
     private static MesProBatchRecordParsedTable parsedTable(int index, String title) {
         return MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(index)
@@ -542,5 +803,82 @@ class MesProBatchRecordReportJsonBuilderTest {
 
     private static String borderWeight(JSONObject style, String side) {
         return style.getJSONObject("border").getJSONArray(side).getString(0);
+    }
+
+    private static MesProBatchRecordParsedTable buildStructuredTailAfterSummaryTable() {
+        List<List<MesProBatchRecordParsedCell>> rows = new ArrayList<>();
+        rows.add(row("通用工序生产记录"));
+        rows.add(row("生产批号", "", "产品规格", "", "生产依据", ""));
+        rows.add(row("设备编码", "超声波清洗机：T01", "是否在计量效期内", "□是", "□否"));
+        rows.add(row("检查要求", "结果", "操作人/日期", "复核人/日期"));
+        rows.add(row("备注：检查结果符合要求后进行以下生产操作"));
+        rows.add(row("物料批号", "", "清洗介质", "", "清洗时间", ""));
+        rows.add(row("清洗温度", "", "操作人员", "", "复核人员", ""));
+        rows.add(row("操作日期", "物料编码", "物料名称", "批号",
+                "生产数量/pcs", "自检合格数量/pcs", "不合格数量/pcs", "操作人", "复核人"));
+        for (int index = 0; index < 30; index++) {
+            rows.add(row("2026-05-17", "A00" + index, "弹簧", "B-" + index, "120", "118", "2", "张三", "李四"));
+        }
+        rows.add(row("生产批量汇总", "合格数量", "118", "不合格数量", "2"));
+        rows.add(row("生产后清场记录", "结果", "操作人/日期", "复核人/日期"));
+        rows.add(row("1、工作场所无上批遗留的产品、文件或与本批产品生产无关的物料、工具；",
+                "□符合要求\n□不符合要求", "", ""));
+        rows.add(row("2、墙面、地面、天花板、灯具等环境清洁应符合要求。",
+                "□符合要求\n□不符合要求", "", ""));
+        rows.add(row("生效日期：2026年02月02日"));
+        return MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(2)
+                .tableTitle("通用工序生产记录")
+                .rowCount(rows.size())
+                .columnCount(20)
+                .rows(rows)
+                .build();
+    }
+
+    private static int findRowIndex(List<List<MesProBatchRecordParsedCell>> rows, String firstCellText) {
+        for (int index = 0; index < rows.size(); index++) {
+            List<MesProBatchRecordParsedCell> row = rows.get(index);
+            if (!row.isEmpty() && firstCellText.equals(textOf(row.get(0)))) {
+                return index;
+            }
+        }
+        throw new IllegalStateException("row not found: " + firstCellText);
+    }
+
+    private static int findRowIndexContaining(List<List<MesProBatchRecordParsedCell>> rows, String text) {
+        for (int index = 0; index < rows.size(); index++) {
+            List<MesProBatchRecordParsedCell> row = rows.get(index);
+            boolean found = row.stream().anyMatch(cell -> text.equals(textOf(cell)));
+            if (found) {
+                return index;
+            }
+        }
+        throw new IllegalStateException("row not found: " + text);
+    }
+
+    private static int rowHeightAt(MesProBatchRecordParsedTable table, int rowIndex) {
+        return table.getRows().get(rowIndex).stream().mapToInt(MesProBatchRecordParsedCell::getHeightPx).max().orElse(0);
+    }
+
+    private static String textOf(MesProBatchRecordParsedCell cell) {
+        return cell == null || cell.getText() == null ? "" : cell.getText().trim();
+    }
+
+    private static List<MesProBatchRecordParsedCell> row(String... texts) {
+        List<MesProBatchRecordParsedCell> row = new ArrayList<>();
+        for (String text : texts) {
+            row.add(MesProBatchRecordParsedCell.builder()
+                    .text(text)
+                    .rowSpan(1)
+                    .colSpan(1)
+                    .bold(false)
+                    .fontSize(10)
+                    .horizontalAlign("center")
+                    .verticalAlign("middle")
+                    .widthPx(120)
+                    .heightPx(24)
+                    .build());
+        }
+        return row;
     }
 }

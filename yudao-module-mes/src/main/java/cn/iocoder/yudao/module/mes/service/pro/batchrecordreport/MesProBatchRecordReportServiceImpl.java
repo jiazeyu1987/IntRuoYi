@@ -32,8 +32,6 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 @Validated
 public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordReportService {
 
-    static final String FIXED_SAMPLE_PATH =
-            "C:\\Users\\BJB110\\Desktop\\2\\2\\RE-PP-ID-01（A 1）球囊扩张压力泵生产记录(1).doc";
     static final String FIXED_SAMPLE_KEY = "FIXED_DOC";
     static final int EXPECTED_ROUTE_REPORT_COUNT = 15;
     static final int JIMU_REPORT_NAME_MAX_LENGTH = 50;
@@ -89,10 +87,10 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         if (!MesProBatchRecordRecognitionRouteKeys.isFixedRoute(normalizedRouteKey)) {
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_INVALID, routeKey);
         }
-        Path samplePath = Path.of(FIXED_SAMPLE_PATH);
+        Path samplePath = Path.of(MesProBatchRecordReportConstants.FIXED_SAMPLE_PATH);
         if (!Files.exists(samplePath) || !Files.isRegularFile(samplePath)) {
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_FIXED_SAMPLE_MISSING,
-                    FIXED_SAMPLE_PATH);
+                    MesProBatchRecordReportConstants.FIXED_SAMPLE_PATH);
         }
         byte[] bytes;
         try {
@@ -138,7 +136,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     @Override
     public String getDesignerPath(String reportId) {
         requireMetadata(reportId);
-        return jimuReportGateway.buildDesignerPath(reportId);
+        return jimuReportGateway.buildPreviewPath(reportId);
     }
 
     @Override

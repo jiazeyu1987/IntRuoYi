@@ -15,4 +15,6 @@ public interface MesProBatchRecordJimuReportGateway {
     int deleteReportsByCategoryId(String categoryId);
 
     String buildDesignerPath(String reportId);
+
+    String buildPreviewPath(String reportId);
 }
