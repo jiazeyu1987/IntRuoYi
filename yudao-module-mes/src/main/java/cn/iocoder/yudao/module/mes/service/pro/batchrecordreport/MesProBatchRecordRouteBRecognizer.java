@@ -281,7 +281,8 @@ public class MesProBatchRecordRouteBRecognizer implements MesProBatchRecordRoute
             rows.add(row);
             maxColumnCount = Math.max(maxColumnCount, rowColumnCount);
         }
-        String tableTitle = extractTemplateTitle(StrUtil.blankToDefault(rawTable.getTitle(), ""));
+        String tableTitle = resolveRepresentativeTitle(
+                extractTemplateTitle(StrUtil.blankToDefault(rawTable.getTitle(), "")), rows);
         if (tableTitle.isBlank()) {
             tableTitle = "Table";
         }
@@ -296,8 +297,16 @@ public class MesProBatchRecordRouteBRecognizer implements MesProBatchRecordRoute
     private List<MesProBatchRecordParsedTable> splitTemplates(MesProBatchRecordParsedTable parsedTable) {
         List<Integer> headerIndexes = findTemplateHeaderIndexes(parsedTable.getRows());
         if (headerIndexes.isEmpty() || (headerIndexes.size() == 1 && headerIndexes.get(0) == 0)) {
-            parsedTable.setTableTitle(extractTemplateTitle(parsedTable.getTableTitle()));
-            return List.of(parsedTable);
+            if (shouldPreserveFullLeadingShortTitleTable(parsedTable.getRows())) {
+                String leadingTitle = resolveLeadingSharedTitle(parsedTable.getTableTitle(), parsedTable.getRows());
+                return List.of(buildParsedTable(leadingTitle,
+                        copyRows(parsedTable.getRows(), 0, parsedTable.getRows().size())));
+            }
+            List<List<MesProBatchRecordParsedCell>> representativeRows =
+                    MesProBatchRecordSharedPageTitleRules.resolveRepresentativeRows(parsedTable.getRows());
+            String representativeTitle = MesProBatchRecordSharedPageTitleRules.resolveRepresentativeTitle(
+                    parsedTable.getTableTitle(), representativeRows);
+            return List.of(buildParsedTable(representativeTitle, representativeRows));
         }
         List<MesProBatchRecordParsedTable> templates = new ArrayList<>();
         for (int index = 0; index < headerIndexes.size(); index++) {
@@ -305,7 +314,8 @@ public class MesProBatchRecordRouteBRecognizer implements MesProBatchRecordRoute
             int segmentStart = index == 0 ? 0 : titleRowIndex;
             int segmentEnd = index + 1 < headerIndexes.size() ? headerIndexes.get(index + 1) : parsedTable.getRows().size();
             List<List<MesProBatchRecordParsedCell>> segmentRows = copyRows(parsedTable.getRows(), segmentStart, segmentEnd);
-            String title = extractTemplateTitle(firstNonBlankRowText(parsedTable.getRows().get(titleRowIndex)));
+            String title = MesProBatchRecordSharedPageTitleRules.normalizeSharedTitle(
+                    firstNonBlankRowText(parsedTable.getRows().get(titleRowIndex)));
             templates.add(buildParsedTable(title, segmentRows));
         }
         return templates;
@@ -314,21 +324,58 @@ public class MesProBatchRecordRouteBRecognizer implements MesProBatchRecordRoute
     private List<Integer> findTemplateHeaderIndexes(List<List<MesProBatchRecordParsedCell>> rows) {
         List<Integer> headerIndexes = new ArrayList<>();
         for (int index = 0; index < rows.size(); index++) {
-            String rowText = extractTemplateTitle(firstNonBlankRowText(rows.get(index)));
-            if (isTemplateHeader(rowText)) {
+            MesProBatchRecordSharedPageTitleRules.SharedPageTitleType titleType =
+                    MesProBatchRecordSharedPageTitleRules.detectTitleType(rows.get(index));
+            if (MesProBatchRecordSharedPageTitleRules.shouldStartNewTemplate(titleType, !headerIndexes.isEmpty())) {
                 headerIndexes.add(index);
             }
         }
         return headerIndexes;
     }
 
-    private boolean isTemplateHeader(String rowText) {
-        if (rowText == null || rowText.isBlank()) {
+    boolean isGenericTemplateHeaderRow(List<MesProBatchRecordParsedCell> row) {
+        return MesProBatchRecordSharedPageTitleRules.isSharedPageTitleRow(row);
+    }
+
+    private boolean shouldPreserveFullLeadingShortTitleTable(List<List<MesProBatchRecordParsedCell>> rows) {
+        if (rows == null || rows.isEmpty()) {
             return false;
         }
-        String normalized = rowText.replaceAll("\\s+", " ").trim();
-        return "\u4ea7\u54c1\u4fe1\u606f".equals(normalized)
-                || normalized.contains("\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55");
+        MesProBatchRecordSharedPageTitleRules.SharedPageTitleType firstType =
+                MesProBatchRecordSharedPageTitleRules.detectTitleType(rows.get(0));
+        if (firstType != MesProBatchRecordSharedPageTitleRules.SharedPageTitleType.OTHER_SHORT_TITLE
+                && firstType != MesProBatchRecordSharedPageTitleRules.SharedPageTitleType.INFORMATION_SUMMARY) {
+            return false;
+        }
+        int laterShortTitleCount = 0;
+        for (int index = 1; index < rows.size(); index++) {
+            List<MesProBatchRecordParsedCell> row = rows.get(index);
+            MesProBatchRecordSharedPageTitleRules.SharedPageTitleType titleType =
+                    MesProBatchRecordSharedPageTitleRules.detectTitleType(row);
+            if (titleType == MesProBatchRecordSharedPageTitleRules.SharedPageTitleType.PROCESS_RECORD) {
+                return false;
+            }
+            if (titleType == MesProBatchRecordSharedPageTitleRules.SharedPageTitleType.INFORMATION_SUMMARY
+                    || titleType == MesProBatchRecordSharedPageTitleRules.SharedPageTitleType.OTHER_SHORT_TITLE) {
+                laterShortTitleCount++;
+            }
+        }
+        return laterShortTitleCount >= 1;
+    }
+
+    private String resolveLeadingSharedTitle(String fallbackTitle, List<List<MesProBatchRecordParsedCell>> rows) {
+        for (List<MesProBatchRecordParsedCell> row : rows) {
+            MesProBatchRecordSharedPageTitleRules.SharedPageTitleType titleType =
+                    MesProBatchRecordSharedPageTitleRules.detectTitleType(row);
+            if (titleType == MesProBatchRecordSharedPageTitleRules.SharedPageTitleType.INFORMATION_SUMMARY
+                    || titleType == MesProBatchRecordSharedPageTitleRules.SharedPageTitleType.OTHER_SHORT_TITLE) {
+                String title = MesProBatchRecordSharedPageTitleRules.normalizeSharedTitle(firstNonBlankRowText(row));
+                if (!title.isBlank()) {
+                    return title;
+                }
+            }
+        }
+        return fallbackTitle;
     }
 
     private String firstNonBlankRowText(List<MesProBatchRecordParsedCell> row) {
@@ -376,7 +423,13 @@ public class MesProBatchRecordRouteBRecognizer implements MesProBatchRecordRoute
                 .filter(line -> !line.isBlank())
                 .findFirst()
                 .orElse(normalized);
-        return firstLine.replaceAll("\\s+", " ").trim();
+        return MesProBatchRecordSharedPageTitleRules.normalizeSharedTitle(
+                firstLine.replaceAll("\\s+", " ").trim());
+    }
+
+    String resolveRepresentativeTitle(String fallbackTitle, List<List<MesProBatchRecordParsedCell>> rows) {
+        return MesProBatchRecordSharedPageTitleRules.resolveRepresentativeTitle(
+                extractTemplateTitle(fallbackTitle), rows);
     }
 
     private String normalizeFileName(String originalFileName) {

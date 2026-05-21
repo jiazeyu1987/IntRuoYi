@@ -3,13 +3,17 @@ package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
 final class MesProBatchRecordReportShapeRules {
 
     static final int TARGET_RENDER_WIDTH_PX = resolveTargetRenderWidth(12);
-    static final int SINGLE_PAGE_MAX_HEIGHT_PX = 820;
+    static final int SINGLE_PAGE_MAX_HEIGHT_PX = 650;
     static final int DEFAULT_FONT_SIZE = 9;
     static final int MAX_RENDER_FONT_SIZE = 10;
     static final int MIN_RENDER_FONT_SIZE = 8;
     static final int DEFAULT_ROW_HEIGHT = 28;
-    static final int MIN_ROW_HEIGHT_PX = 20;
+    static final int MIN_ROW_HEIGHT_PX = 18;
     static final int MAX_ROW_HEIGHT_PX = 44;
+    static final int TITLE_ROW_HEIGHT_FLOOR_PX = 22;
+    static final int HEADER_ROW_HEIGHT_FLOOR_PX = 20;
+    static final int SUMMARY_ROW_HEIGHT_FLOOR_PX = 22;
+    static final int FOOTER_ROW_HEIGHT_FLOOR_PX = 20;
     static final int MIN_COLUMN_WIDTH_PX = 18;
     static final int MAX_COLUMN_WIDTH_PX = 72;
     static final int ESTIMATED_CELL_HORIZONTAL_PADDING = 8;
@@ -21,9 +25,15 @@ final class MesProBatchRecordReportShapeRules {
     static final int NARRATIVE_MAX_CHAR_PER_LINE = 24;
     static final int SHARED_PAGE_WIDTH_NARROW_COLUMN_COUNT = 8;
     static final int SHARED_PAGE_WIDTH_MEDIUM_COLUMN_COUNT = 14;
-    static final int SHARED_PAGE_WIDTH_NARROW_BUDGET_PX = 720;
-    static final int SHARED_PAGE_WIDTH_MEDIUM_BUDGET_PX = 640;
-    static final int SHARED_PAGE_WIDTH_DENSE_BUDGET_PX = 620;
+    static final int SHARED_PAGE_WIDTH_NARROW_BUDGET_PX = 1120;
+    static final int SHARED_PAGE_WIDTH_MEDIUM_BUDGET_PX = 1044;
+    static final int SHARED_PAGE_WIDTH_DENSE_BUDGET_PX = 1044;
+    static final int DENSE_TAIL_MIN_COLUMN_COUNT = 10;
+    static final int DENSE_SEMANTIC_TAIL_MIN_COLUMN_COUNT = 9;
+    static final int DENSE_TAIL_COLUMN_WIDTH_FLOOR_PX = 40;
+    static final int DENSE_TAIL_UNIT_COLUMN_WIDTH_FLOOR_PX = 44;
+    static final int DENSE_TAIL_COMPACT_LABEL_WIDTH_FLOOR_PX = 38;
+    static final int CHECKLIST_CHOICE_COLUMN_WIDTH_FLOOR_PX = 36;
     static final int DEFAULT_ROWS_LEN = 100;
     static final int DEFAULT_COLS_LEN = 100;
     static final String DEFAULT_HORIZONTAL_ALIGN = "center";
@@ -64,6 +74,45 @@ final class MesProBatchRecordReportShapeRules {
             return SHARED_PAGE_WIDTH_MEDIUM_BUDGET_PX;
         }
         return SHARED_PAGE_WIDTH_DENSE_BUDGET_PX;
+    }
+
+    static int resolveDenseTailColumnWidthFloor(String text, int columnIndex, int columnCount) {
+        String normalized = normalizeRecognizedText(text).replace('\n', ' ');
+        if (normalized.isBlank()) {
+            return 0;
+        }
+        String lowerCase = normalized.toLowerCase();
+        boolean denseTailColumn = isDenseTailColumn(columnIndex, columnCount);
+        boolean semanticTailColumn = isDenseSemanticTailColumn(columnIndex, columnCount);
+        if (looksLikeChecklistChoiceText(normalized)) {
+            if (!semanticTailColumn) {
+                return 0;
+            }
+            return CHECKLIST_CHOICE_COLUMN_WIDTH_FLOOR_PX;
+        }
+        if (isNarrativeText(normalized)) {
+            return 0;
+        }
+        if (normalized.contains("/") || lowerCase.contains("pcs")
+                || normalized.contains("\u6570\u91cf") || lowerCase.contains("qty")
+                || lowerCase.contains("quantity")) {
+            if (!semanticTailColumn) {
+                return 0;
+            }
+            return DENSE_TAIL_UNIT_COLUMN_WIDTH_FLOOR_PX;
+        }
+        if (normalized.contains("\u65e5\u671f") || lowerCase.contains("date")
+                || normalized.endsWith("\u4eba") || lowerCase.contains("operator")
+                || lowerCase.contains("reviewer")) {
+            if (!semanticTailColumn) {
+                return 0;
+            }
+            return DENSE_TAIL_COLUMN_WIDTH_FLOOR_PX;
+        }
+        if (denseTailColumn && normalized.length() <= 4) {
+            return DENSE_TAIL_COMPACT_LABEL_WIDTH_FLOOR_PX;
+        }
+        return 0;
     }
 
     static int clampColumnWidth(int width) {
@@ -117,6 +166,20 @@ final class MesProBatchRecordReportShapeRules {
             throw new IllegalArgumentException("visualLines must be positive");
         }
         return NARRATIVE_MIN_ROW_HEIGHT_PX + Math.max(0, visualLines - 1) * NARRATIVE_EXTRA_LINE_HEIGHT_PX;
+    }
+
+    static int resolveRowHeightFloor(MesProBatchRecordSharedRowTypeRules.RowType rowType, int visualLines) {
+        if (rowType == null) {
+            return MIN_ROW_HEIGHT_PX;
+        }
+        return switch (rowType) {
+            case TITLE -> TITLE_ROW_HEIGHT_FLOOR_PX;
+            case FIELD, DETAIL_DATA -> MIN_ROW_HEIGHT_PX;
+            case TABLE_HEADER -> HEADER_ROW_HEIGHT_FLOOR_PX;
+            case SUMMARY -> SUMMARY_ROW_HEIGHT_FLOOR_PX;
+            case FOOTER -> FOOTER_ROW_HEIGHT_FLOOR_PX;
+            case LONG_DESCRIPTION -> Math.max(32, resolveNarrativeRowHeightFloor(Math.max(visualLines, 1)));
+        };
     }
 
     static String resolveHorizontalAlign(MesProBatchRecordParsedCell cell) {
@@ -175,6 +238,9 @@ final class MesProBatchRecordReportShapeRules {
             return false;
         }
         String normalized = text.trim();
+        if (looksLikeChecklistChoiceText(normalized)) {
+            return false;
+        }
         int lineCount = normalized.split("\\R", -1).length;
         if (lineCount >= 2) {
             return true;
@@ -191,7 +257,7 @@ final class MesProBatchRecordReportShapeRules {
     private static boolean containsNarrativeDelimiter(String text) {
         for (int index = 0; index < text.length(); index++) {
             char current = text.charAt(index);
-            if ("，。；：、,.!?;:()（）《》".indexOf(current) >= 0) {
+            if ("\uFF0C\u3002\uFF1B\uFF1A\u3001,.!?;:()\uFF08\uFF09\u300A\u300B".indexOf(current) >= 0) {
                 return true;
             }
         }
@@ -200,6 +266,21 @@ final class MesProBatchRecordReportShapeRules {
 
     private static boolean isBulletNarrative(String text) {
         return text.matches("^(?:\\d+|[\\u4e00-\\u5341]+)[\\u3001.\\uff0e].+");
+    }
+
+    private static boolean looksLikeChecklistChoiceText(String text) {
+        if (text == null || text.isBlank()) {
+            return false;
+        }
+        String normalized = text.replace('\r', ' ')
+                .replace('\n', ' ')
+                .replace("  ", " ")
+                .trim();
+        if (normalized.contains("□")) {
+            return true;
+        }
+        return (normalized.contains("是") && normalized.contains("否"))
+                || (normalized.contains("符合要求") && normalized.contains("不符合要求"));
     }
 
     private static int resolveHorizontalPadding(boolean narrative) {
@@ -212,5 +293,21 @@ final class MesProBatchRecordReportShapeRules {
 
     private static int resolveNarrativeMaxCharsPerLine() {
         return NARRATIVE_MAX_CHAR_PER_LINE;
+    }
+
+    private static boolean isDenseTailColumn(int columnIndex, int columnCount) {
+        if (columnCount < DENSE_TAIL_MIN_COLUMN_COUNT || columnIndex < 0) {
+            return false;
+        }
+        int tailStart = columnCount - Math.max(5, (int) Math.ceil(columnCount * 0.35d));
+        return columnIndex >= tailStart;
+    }
+
+    private static boolean isDenseSemanticTailColumn(int columnIndex, int columnCount) {
+        if (columnCount < DENSE_SEMANTIC_TAIL_MIN_COLUMN_COUNT || columnIndex < 0) {
+            return false;
+        }
+        int tailStart = Math.max(6, (int) Math.floor(columnCount / 3d));
+        return columnIndex >= tailStart;
     }
 }

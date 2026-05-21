@@ -83,6 +83,7 @@ public class MesProBatchRecordDocParser {
                     .sum());
             parsedRows.add(parsedCells);
         }
+        tableTitle = MesProBatchRecordSharedPageTitleRules.resolveRepresentativeTitle(tableTitle, parsedRows);
         if (tableTitle.isBlank()) {
             tableTitle = "\u8868";
         }
@@ -97,8 +98,11 @@ public class MesProBatchRecordDocParser {
     private List<MesProBatchRecordParsedTable> splitTemplates(MesProBatchRecordParsedTable parsedTable) {
         List<Integer> headerIndexes = findTemplateHeaderIndexes(parsedTable.getRows());
         if (headerIndexes.isEmpty() || headerIndexes.size() == 1 && headerIndexes.get(0) == 0) {
-            parsedTable.setTableTitle(extractTemplateTitle(parsedTable.getTableTitle()));
-            return List.of(parsedTable);
+            List<List<MesProBatchRecordParsedCell>> representativeRows =
+                    MesProBatchRecordSharedPageTitleRules.resolveRepresentativeRows(parsedTable.getRows());
+            String representativeTitle = MesProBatchRecordSharedPageTitleRules.resolveRepresentativeTitle(
+                    parsedTable.getTableTitle(), representativeRows);
+            return List.of(buildParsedTable(representativeTitle, representativeRows));
         }
 
         List<MesProBatchRecordParsedTable> templates = new ArrayList<>();
@@ -116,16 +120,13 @@ public class MesProBatchRecordDocParser {
     private List<Integer> findTemplateHeaderIndexes(List<List<MesProBatchRecordParsedCell>> rows) {
         List<Integer> headerIndexes = new ArrayList<>();
         for (int index = 0; index < rows.size(); index++) {
-            String rowText = extractTemplateTitle(firstNonBlankRowText(rows.get(index)));
-            if (isTemplateHeader(rowText)) {
+            MesProBatchRecordSharedPageTitleRules.SharedPageTitleType titleType =
+                    MesProBatchRecordSharedPageTitleRules.detectTitleType(rows.get(index));
+            if (MesProBatchRecordSharedPageTitleRules.shouldStartNewTemplate(titleType, !headerIndexes.isEmpty())) {
                 headerIndexes.add(index);
             }
         }
         return headerIndexes;
-    }
-
-    private boolean isTemplateHeader(String rowText) {
-        return "产品信息".equals(rowText) || rowText.contains("工序生产记录");
     }
 
     private String firstNonBlankRowText(List<MesProBatchRecordParsedCell> row) {
@@ -137,8 +138,8 @@ public class MesProBatchRecordDocParser {
         return "";
     }
 
-    private List<List<MesProBatchRecordParsedCell>> copyRows(List<List<MesProBatchRecordParsedCell>> rows, int startInclusive,
-                                                             int endExclusive) {
+    private List<List<MesProBatchRecordParsedCell>> copyRows(List<List<MesProBatchRecordParsedCell>> rows,
+                                                             int startInclusive, int endExclusive) {
         List<List<MesProBatchRecordParsedCell>> copies = new ArrayList<>();
         for (int index = startInclusive; index < endExclusive; index++) {
             copies.add(new ArrayList<>(rows.get(index)));
@@ -173,7 +174,8 @@ public class MesProBatchRecordDocParser {
                 .filter(line -> !line.isBlank())
                 .findFirst()
                 .orElse(normalized);
-        return firstLine.replaceAll("\\s+", " ").trim();
+        return MesProBatchRecordSharedPageTitleRules.normalizeSharedTitle(
+                firstLine.replaceAll("\\s+", " ").trim());
     }
 
     private boolean isMergedFollower(TableCell cell) {

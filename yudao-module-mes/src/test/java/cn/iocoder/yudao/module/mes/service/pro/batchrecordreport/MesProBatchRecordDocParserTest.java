@@ -1,9 +1,12 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
 
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -17,10 +20,96 @@ class MesProBatchRecordDocParserTest {
     private static final Path PILOT_SAMPLE = Path.of(
             "C:\\Users\\BJB110\\Desktop\\2\\2\\RE-PP-ID-01\uFF08A 1\uFF09\u7403\u56CA\u6269\u5F20\u538B\u529B\u6CF5\u751F\u4EA7\u8BB0\u5F55(1).doc");
 
+    private static final List<String> EXPECTED_TITLES = List.of(
+            "\u4ea7\u54c1\u4fe1\u606f",
+            "\u7c97\u6d17\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55",
+            "\u7cbe\u6d17\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55",
+            "\u6e05\u6d17\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55",
+            "\u6e05\u6d01\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55",
+            "\u7ec4\u88c5\u2160\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55",
+            "\u5149\u56fa\u2160\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55",
+            "\u7845\u5316\u2160\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55",
+            "\u7845\u5316\u2161\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55",
+            "\u7ec4\u88c5\u2161\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55",
+            "\u68c0\u6d4b\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55",
+            "\u5149\u56fa\u2161\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55",
+            "\u5355\u5305\u88c5\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55",
+            "\u4e2d\u5305\u88c5\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55",
+            "\u5927\u5305\u88c5\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55"
+    );
+
+    private static final List<Integer> EXPECTED_ROW_COUNTS = List.of(
+            46, 19, 19, 37, 21, 17, 17, 19, 18, 19, 19, 19, 23, 17, 17
+    );
+
     private final MesProBatchRecordDocParser parser = new MesProBatchRecordDocParser();
 
     @Test
+    void splitTemplates_usesGenericInfoHeaderRuleFromSharedPageTypeTitles() throws Exception {
+        List<MesProBatchRecordParsedTable> templates = invokeSplitTemplates(MesProBatchRecordParsedTable.builder()
+                .tableTitle("\u7403\u56ca\u6269\u5f20\u538b\u529b\u6cf5\u751f\u4ea7\u8bb0\u5f55")
+                .rowCount(3)
+                .columnCount(3)
+                .rows(List.of(
+                        row("\u7403\u56ca\u6269\u5f20\u538b\u529b\u6cf5\u751f\u4ea7\u8bb0\u5f55", "\u8bb0\u5f55\u7f16\u53f7", "RE-PP-ID-01"),
+                        row("\u88c5\u914d\u53ca\u5305\u88c5\u4fe1\u606f"),
+                        row("\u5de5\u5e8f\u540d\u79f0", "\u64cd\u4f5c\u4eba\u5458", "\u88c5\u914d\u65e5\u671f")
+                ))
+                .build());
+
+        assertEquals(1, templates.size());
+        assertEquals("\u88c5\u914d\u53ca\u5305\u88c5\u4fe1\u606f", templates.get(0).getTableTitle());
+        assertEquals(3, templates.get(0).getRowCount());
+    }
+
+    @Test
+    void splitTemplates_usesSharedSummaryHeaderRule() throws Exception {
+        List<MesProBatchRecordParsedTable> templates = invokeSplitTemplates(MesProBatchRecordParsedTable.builder()
+                .tableTitle("\u7403\u56ca\u6269\u5f20\u538b\u529b\u6cf5\u751f\u4ea7\u8bb0\u5f55")
+                .rowCount(3)
+                .columnCount(3)
+                .rows(List.of(
+                        row("\u7403\u56ca\u6269\u5f20\u538b\u529b\u6cf5\u751f\u4ea7\u8bb0\u5f55", "\u8bb0\u5f55\u7f16\u53f7", "RE-PP-ID-01"),
+                        row("\u751f\u4ea7\u8bb0\u5f55\u6c47\u603b\u8868"),
+                        row("\u9879\u76ee", "\u7ed3\u679c", "\u5907\u6ce8")
+                ))
+                .build());
+
+        assertEquals(1, templates.size());
+        assertEquals("\u751f\u4ea7\u8bb0\u5f55\u6c47\u603b\u8868", templates.get(0).getTableTitle());
+        assertEquals(3, templates.get(0).getRowCount());
+    }
+
+    @Test
+    void splitTemplates_trimsLeadingInfoBlocksWhenLaterSharedSectionIsTheRepresentativeSummaryAnchor() throws Exception {
+        List<MesProBatchRecordParsedTable> templates = invokeSplitTemplates(MesProBatchRecordParsedTable.builder()
+                .tableTitle("\u4ea7\u54c1\u4fe1\u606f")
+                .rowCount(9)
+                .columnCount(3)
+                .rows(List.of(
+                        row("\u4ea7\u54c1\u4fe1\u606f"),
+                        row("\u4ea7\u54c1\u540d\u79f0", "\u7403\u56ca\u6269\u5f20\u538b\u529b\u6cf5", "\u578b\u53f7\u89c4\u683c"),
+                        row("\u914d\u4ef6\u8fdb\u8d27\u6279\u53f7\u4fe1\u606f"),
+                        row("\u7269\u6599\u7f16\u7801", "\u7269\u6599\u540d\u79f0", "\u7269\u6599\u6279\u53f7"),
+                        row("\u88c5\u914d\u53ca\u5305\u88c5\u4fe1\u606f"),
+                        row("\u5de5\u5e8f\u540d\u79f0", "\u64cd\u4f5c\u4eba\u5458", "\u88c5\u914d\u65e5\u671f"),
+                        row("\u7c97\u6d17", "", ""),
+                        row("\u8fc7\u7a0b\u653e\u884c\u4fe1\u606f"),
+                        row("\u8fc7\u7a0b\u653e\u884c\u4eba/\u653e\u884c\u65e5\u671f\uff1a")
+                ))
+                .build());
+
+        assertEquals(1, templates.size());
+        assertEquals("\u88c5\u914d\u53ca\u5305\u88c5\u4fe1\u606f", templates.get(0).getTableTitle());
+        assertEquals(5, templates.get(0).getRowCount());
+        assertEquals("\u88c5\u914d\u53ca\u5305\u88c5\u4fe1\u606f", templates.get(0).getRows().get(0).get(0).getText());
+        assertEquals("\u8fc7\u7a0b\u653e\u884c\u4eba/\u653e\u884c\u65e5\u671f\uff1a",
+                templates.get(0).getRows().get(4).get(0).getText());
+    }
+
+    @Test
     void parsePilotSample_returnsTemplatesFromPilotDoc() throws Exception {
+        Assumptions.assumeTrue(Files.exists(PILOT_SAMPLE), "pilot sample doc fixture is not available on this machine");
         byte[] bytes = Files.readAllBytes(PILOT_SAMPLE);
 
         List<MesProBatchRecordParsedTable> tables = parser.parse(bytes);
@@ -30,25 +119,37 @@ class MesProBatchRecordDocParserTest {
         assertEquals(15, tables.get(14).getSourceTableIndex());
         assertFalse(tables.get(0).getTableTitle().isBlank());
         assertTrue(tables.stream().allMatch(table -> !table.getRows().isEmpty()));
-        assertTrue(tables.stream().noneMatch(table -> "物料编码".equals(table.getTableTitle())));
-        assertIterableEquals(List.of(
-                "产品信息",
-                "粗洗工序生产记录",
-                "精洗工序生产记录",
-                "清洗工序生产记录",
-                "清洁工序生产记录",
-                "组装Ⅰ工序生产记录",
-                "光固Ⅰ工序生产记录",
-                "硅化Ⅰ工序生产记录",
-                "硅化Ⅱ工序生产记录",
-                "组装Ⅱ工序生产记录",
-                "检测工序生产记录",
-                "光固Ⅱ工序生产记录",
-                "单包装工序生产记录",
-                "中包装工序生产记录",
-                "大包装工序生产记录"
-        ), tables.stream().map(MesProBatchRecordParsedTable::getTableTitle).collect(Collectors.toList()));
-        assertIterableEquals(List.of(46, 19, 19, 37, 21, 17, 17, 19, 18, 19, 19, 19, 23, 17, 17),
+        assertTrue(tables.stream().noneMatch(table -> "\u7269\u6599\u7f16\u7801".equals(table.getTableTitle())));
+        assertIterableEquals(EXPECTED_TITLES,
+                tables.stream().map(MesProBatchRecordParsedTable::getTableTitle).collect(Collectors.toList()));
+        assertIterableEquals(EXPECTED_ROW_COUNTS,
                 tables.stream().map(MesProBatchRecordParsedTable::getRowCount).collect(Collectors.toList()));
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<MesProBatchRecordParsedTable> invokeSplitTemplates(MesProBatchRecordParsedTable parsedTable)
+            throws Exception {
+        Method method = MesProBatchRecordDocParser.class.getDeclaredMethod(
+                "splitTemplates", MesProBatchRecordParsedTable.class);
+        method.setAccessible(true);
+        return (List<MesProBatchRecordParsedTable>) method.invoke(parser, parsedTable);
+    }
+
+    private static List<MesProBatchRecordParsedCell> row(String... texts) {
+        List<MesProBatchRecordParsedCell> row = new ArrayList<>();
+        for (String text : texts) {
+            row.add(MesProBatchRecordParsedCell.builder()
+                    .text(text)
+                    .rowSpan(1)
+                    .colSpan(1)
+                    .bold(false)
+                    .fontSize(10)
+                    .horizontalAlign("center")
+                    .verticalAlign("middle")
+                    .widthPx(120)
+                    .heightPx(24)
+                    .build());
+        }
+        return row;
     }
 }

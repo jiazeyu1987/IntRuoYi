@@ -25,19 +25,19 @@ class MesProBatchRecordJimuReportGatewayImplTest {
     }
 
     @Test
-    void buildDesignerPath_returnsDirectReportEditorPathWithTenantId() {
+    void buildPreviewPath_returnsPureReportPreviewPathWithTenantId() {
         TenantContextHolder.setTenantId(1L);
 
-        String path = gateway.buildDesignerPath("report-123");
+        String path = gateway.buildPreviewPath("report-123");
 
-        assertEquals("/jmreport/index/report-123?tenantId=1", path);
+        assertEquals("/jmreport/view/report-123?tenantId=1", path);
     }
 
     @Test
-    void buildDesignerPath_withoutTenant_returnsDirectReportEditorPath() {
-        String path = gateway.buildDesignerPath("report-123");
+    void buildPreviewPath_withoutTenant_returnsPureReportPreviewPath() {
+        String path = gateway.buildPreviewPath("report-123");
 
-        assertEquals("/jmreport/index/report-123", path);
+        assertEquals("/jmreport/view/report-123", path);
     }
 
     @Test

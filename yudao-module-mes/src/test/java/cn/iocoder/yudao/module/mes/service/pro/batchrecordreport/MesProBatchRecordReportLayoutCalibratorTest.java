@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Assumptions;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -16,12 +17,16 @@ class MesProBatchRecordReportLayoutCalibratorTest {
 
     private static final Path PILOT_SAMPLE = Path.of(
             "C:\\Users\\BJB110\\Desktop\\2\\2\\RE-PP-ID-01（A 1）球囊扩张压力泵生产记录(1).doc");
+    private static final Path FIXED_SAMPLE = Path.of(
+            "D:\\ProjectPackage\\Int\\IntRuoyi\\resource\\批记录模板.doc");
 
     private final MesProBatchRecordDocParser parser = new MesProBatchRecordDocParser();
+    private final MesProBatchRecordRouteBRecognizer routeBRecognizer = new MesProBatchRecordRouteBRecognizer();
     private final MesProBatchRecordReportLayoutCalibrator calibrator = new MesProBatchRecordReportLayoutCalibrator();
 
     @Test
     void calibrate_shouldAddDocHeaderAndFooterForProductInfoTemplate() throws Exception {
+        assumePilotSampleAvailable();
         byte[] bytes = Files.readAllBytes(PILOT_SAMPLE);
         MesProBatchRecordParsedTable parsedTable = parser.parse(bytes).get(0);
 
@@ -40,6 +45,7 @@ class MesProBatchRecordReportLayoutCalibratorTest {
 
     @Test
     void calibrate_shouldRestoreDocumentHeaderForRoughWashTargetImage() throws Exception {
+        assumePilotSampleAvailable();
         byte[] bytes = Files.readAllBytes(PILOT_SAMPLE);
         MesProBatchRecordParsedTable parsedTable = parser.parse(bytes).get(1);
 
@@ -60,6 +66,7 @@ class MesProBatchRecordReportLayoutCalibratorTest {
 
     @Test
     void calibrate_shouldUseDocLikeHeaderProportionsForRoughWash() throws Exception {
+        assumePilotSampleAvailable();
         byte[] bytes = Files.readAllBytes(PILOT_SAMPLE);
         MesProBatchRecordParsedTable parsedTable = parser.parse(bytes).get(1);
 
@@ -76,6 +83,7 @@ class MesProBatchRecordReportLayoutCalibratorTest {
 
     @Test
     void calibrate_shouldKeepRoughWashMergedSectionsAndFixedTableTree() throws Exception {
+        assumePilotSampleAvailable();
         byte[] bytes = Files.readAllBytes(PILOT_SAMPLE);
         MesProBatchRecordParsedTable parsedTable = parser.parse(bytes).get(1);
 
@@ -108,6 +116,7 @@ class MesProBatchRecordReportLayoutCalibratorTest {
 
     @Test
     void calibrate_shouldKeepProductionBatchSummaryBehindRoughWashSideColumn() throws Exception {
+        assumePilotSampleAvailable();
         byte[] bytes = Files.readAllBytes(PILOT_SAMPLE);
         MesProBatchRecordParsedTable parsedTable = parser.parse(bytes).get(1);
 
@@ -124,6 +133,88 @@ class MesProBatchRecordReportLayoutCalibratorTest {
                 .filter(MesProBatchRecordParsedCell::isVisualBlank)
                 .count());
         assertEquals(20, summaryRow.stream().mapToInt(MesProBatchRecordParsedCell::getColSpan).sum());
+    }
+
+    @Test
+    void calibrate_shouldApplySharedViewportBudgetToRoughWashFixedLayout() {
+        MesProBatchRecordParsedTable parsedTable = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("粗洗工序生产记录")
+                .rowCount(0)
+                .columnCount(20)
+                .rows(List.of())
+                .build();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+
+        int totalHeight = calibrated.getRows().stream()
+                .filter(row -> !row.isEmpty())
+                .map(row -> row.stream().mapToInt(MesProBatchRecordParsedCell::getHeightPx).max().orElse(0))
+                .reduce(0, Integer::sum);
+        int detailRowHeight = calibrated.getRows().get(10).stream()
+                .mapToInt(MesProBatchRecordParsedCell::getHeightPx)
+                .max()
+                .orElse(0);
+        int summaryRowHeight = calibrated.getRows().get(17).stream()
+                .mapToInt(MesProBatchRecordParsedCell::getHeightPx)
+                .max()
+                .orElse(0);
+
+        assertTrue(totalHeight > 610, "totalHeight=" + totalHeight);
+        assertTrue(totalHeight <= MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX,
+                "totalHeight=" + totalHeight);
+        assertTrue(detailRowHeight <= 28, "detailRowHeight=" + detailRowHeight);
+        assertTrue(summaryRowHeight >= 22, "summaryRowHeight=" + summaryRowHeight);
+    }
+
+    @Test
+    void calibrate_shouldTightenPreferredViewportBudgetWhenDetailRowsIncrease() {
+        MesProBatchRecordParsedTable lighterTable = buildDetailHeavyStructuredTable(5);
+        MesProBatchRecordParsedTable denserTable = buildDetailHeavyStructuredTable(8);
+
+        MesProBatchRecordParsedTable lighterCalibrated = calibrator.calibrate(lighterTable);
+        MesProBatchRecordParsedTable denserCalibrated = calibrator.calibrate(denserTable);
+
+        int lighterDetailHeight = lighterCalibrated.getRows().stream()
+                .filter(row -> !row.isEmpty() && "2026-05-17".equals(textOf(row.get(0))))
+                .findFirst()
+                .orElseThrow()
+                .stream()
+                .mapToInt(MesProBatchRecordParsedCell::getHeightPx)
+                .max()
+                .orElse(0);
+        int denserDetailHeight = denserCalibrated.getRows().stream()
+                .filter(row -> !row.isEmpty() && "2026-05-17".equals(textOf(row.get(0))))
+                .findFirst()
+                .orElseThrow()
+                .stream()
+                .mapToInt(MesProBatchRecordParsedCell::getHeightPx)
+                .max()
+                .orElse(0);
+
+        assertTrue(denserDetailHeight <= lighterDetailHeight,
+                "denserDetailHeight=" + denserDetailHeight + ", lighterDetailHeight=" + lighterDetailHeight);
+    }
+
+    @Test
+    void calibrate_shouldReserveViewportHeightForStructuredTailAfterSummary() {
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(buildStructuredTailAfterSummaryTable());
+
+        int totalHeight = sumVisibleRowHeights(calibrated);
+        List<MesProBatchRecordParsedCell> summaryRow = calibrated.getRows().stream()
+                .filter(row -> !row.isEmpty() && "生产批量汇总".equals(textOf(row.get(0))))
+                .findFirst()
+                .orElseThrow();
+        List<MesProBatchRecordParsedCell> tailRow = calibrated.getRows().stream()
+                .filter(row -> !row.isEmpty() && textOf(row.get(0)).startsWith("1、工作场所无上批遗留"))
+                .findFirst()
+                .orElseThrow();
+
+        assertTrue(totalHeight > 610, "totalHeight=" + totalHeight);
+        assertTrue(totalHeight <= MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX,
+                "totalHeight=" + totalHeight);
+        assertTrue(summaryRow.stream().allMatch(cell -> cell.getHeightPx() >= 22));
+        assertTrue(tailRow.stream().allMatch(cell -> cell.getHeightPx() >= 32));
     }
 
     @Test
@@ -243,6 +334,104 @@ class MesProBatchRecordReportLayoutCalibratorTest {
     }
 
     @Test
+    void calibrate_shouldInsertContinuationHeaderBeforeLaterRepeatedOperationSegments() throws Exception {
+        assumeFixedSampleAvailable();
+        byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
+        MesProBatchRecordParsedTable parsedTable = routeBRecognizer.recognize(
+                        FIXED_SAMPLE, bytes, FIXED_SAMPLE.getFileName().toString())
+                .stream()
+                .filter(table -> "清洗工序生产记录".equals(table.getTableTitle()))
+                .findFirst()
+                .orElseThrow();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+        List<List<MesProBatchRecordParsedCell>> rows = calibrated.getRows();
+        List<Integer> documentHeaderRows = findRows(rows, "球囊扩张压力泵生产记录");
+        int rackSegmentRow = findRowsContaining(rows, "齿条").get(0);
+        int handleSegmentRow = findRowsContaining(rows, "手柄").get(0);
+
+        assertEquals(2, documentHeaderRows.size());
+        assertTrue(documentHeaderRows.get(1) > handleSegmentRow);
+        assertTrue(documentHeaderRows.get(1) < rackSegmentRow);
+        assertNoMergedCellExceedsColumnCount(calibrated);
+    }
+
+    @Test
+    void calibrate_shouldInsertContinuationHeaderInsideLongRepeatedEquipmentMatrix() throws Exception {
+        assumeFixedSampleAvailable();
+        byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
+        MesProBatchRecordParsedTable parsedTable = routeBRecognizer.recognize(
+                        FIXED_SAMPLE, bytes, FIXED_SAMPLE.getFileName().toString())
+                .stream()
+                .filter(table -> "单包装工序生产记录".equals(table.getTableTitle()))
+                .findFirst()
+                .orElseThrow();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+        List<List<MesProBatchRecordParsedCell>> rows = calibrated.getRows();
+        List<Integer> documentHeaderRows = findRows(rows, "球囊扩张压力泵生产记录");
+        List<Integer> heatSealRows = findRowsContaining(rows, "封口热合机");
+        int selfInspectionRow = findRows(rows, "生产自检").get(0);
+
+        assertEquals(2, documentHeaderRows.size());
+        assertTrue(documentHeaderRows.get(1) > heatSealRows.get(0));
+        assertTrue(documentHeaderRows.get(1) < selfInspectionRow);
+        assertNoMergedCellExceedsColumnCount(calibrated);
+    }
+
+    @Test
+    void calibrate_shouldInsertContinuationHeadersBeforeLaterOverviewSections() throws Exception {
+        assumeFixedSampleAvailable();
+        byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
+        MesProBatchRecordParsedTable parsedTable = routeBRecognizer.recognize(
+                        FIXED_SAMPLE, bytes, FIXED_SAMPLE.getFileName().toString())
+                .stream()
+                .filter(table -> "产品信息".equals(table.getTableTitle()))
+                .findFirst()
+                .orElseThrow();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+        List<List<MesProBatchRecordParsedCell>> rows = calibrated.getRows();
+        List<Integer> documentHeaderRows = findRows(rows, "球囊扩张压力泵生产记录");
+        int accessoryPurchaseRow = findRows(rows, "配件进货批号信息").get(0);
+        int assemblyRow = findRows(rows, "装配及包装信息").get(0);
+        int releaseRow = findRows(rows, "过程放行信息").get(0);
+
+        assertEquals(3, documentHeaderRows.size());
+        assertTrue(documentHeaderRows.get(1) < accessoryPurchaseRow);
+        assertTrue(documentHeaderRows.get(2) < assemblyRow);
+        assertTrue(documentHeaderRows.get(2) < releaseRow);
+        assertNoMergedCellExceedsColumnCount(calibrated);
+    }
+
+    @Test
+    void calibrate_shouldMergeTrailingBlankResultColumnsAcrossRepeatedOperationBlocks() throws Exception {
+        assumeFixedSampleAvailable();
+        byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
+        MesProBatchRecordParsedTable parsedTable = routeBRecognizer.recognize(
+                        FIXED_SAMPLE, bytes, FIXED_SAMPLE.getFileName().toString())
+                .stream()
+                .filter(table -> "清洗工序生产记录".equals(table.getTableTitle()))
+                .findFirst()
+                .orElseThrow();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+        List<List<MesProBatchRecordParsedCell>> rows = calibrated.getRows();
+
+        MesProBatchRecordParsedCell firstBlockTailCell = cellOccupying(rows, 10, 18);
+        MesProBatchRecordParsedCell firstBlockLowerTailCell = cellOccupying(rows, 11, 18);
+        MesProBatchRecordParsedCell secondBlockTailCell = cellOccupying(rows, 13, 18);
+        MesProBatchRecordParsedCell secondBlockLowerTailCell = cellOccupying(rows, 16, 18);
+
+        assertTrue(isBlankCell(firstBlockTailCell));
+        assertEquals(3, firstBlockTailCell.getRowSpan());
+        assertTrue(firstBlockTailCell == firstBlockLowerTailCell);
+        assertTrue(isBlankCell(secondBlockTailCell));
+        assertEquals(4, secondBlockTailCell.getRowSpan());
+        assertTrue(secondBlockTailCell == secondBlockLowerTailCell);
+    }
+
+    @Test
     void calibrate_shouldClampWideTableIntoSinglePageWidthBudget() {
         List<MesProBatchRecordParsedCell> row = new ArrayList<>();
         for (int index = 0; index < 12; index++) {
@@ -268,10 +457,224 @@ class MesProBatchRecordReportLayoutCalibratorTest {
                 .max()
                 .orElse(0);
 
-        assertTrue(maxRowWidth <= 640);
+        assertTrue(maxRowWidth <= MesProBatchRecordReportShapeRules.resolveTargetRenderWidth(12));
         assertTrue(calibrated.getRows().stream()
                 .flatMap(List::stream)
-                .allMatch(cell -> cell.getWidthPx() <= 640));
+                .allMatch(cell -> cell.getWidthPx() <= MesProBatchRecordReportShapeRules.resolveTargetRenderWidth(12)));
+    }
+
+    @Test
+    void calibrate_shouldReserveMoreWidthForDenseTailColumns() {
+        MesProBatchRecordParsedTable parsedTable = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(2)
+                .tableTitle("通用工序生产记录")
+                .rowCount(7)
+                .columnCount(20)
+                .rows(List.of(
+                        row("通用工序生产记录"),
+                        row("生产批号", "", "产品规格", "", "生产依据", ""),
+                        row("检查要求", "结果", "操作人/日期", "复核人/日期"),
+                        row("备注：确认环境、工具与物料满足进入工序前要求"),
+                        row("操作日期", "物料编码", "物料名称", "批号", "清洗次数", "清洗介质", "清洗功率",
+                                "清洗温度", "清洗时间", "生产数量/pcs", "自检合格数量/pcs", "不合格数量/pcs",
+                                "操作人", "复核人"),
+                        row("参考值", "实际", "参考值", "实际", "参考值", "实际", "参考值", "实际", "参考值", "实际"),
+                        row("2026-05-17", "A001", "弹簧", "B-01", "2", "纯化水", "100%", "室温", "30min",
+                                "120", "118", "2", "张三", "李四")
+                ))
+                .build();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+        List<MesProBatchRecordParsedCell> headerRow = calibrated.getRows().stream()
+                .filter(row -> !row.isEmpty() && "操作日期".equals(textOf(row.get(0))))
+                .findFirst()
+                .orElseThrow();
+
+        MesProBatchRecordParsedCell batchCell = cellByText(headerRow, "批号");
+        MesProBatchRecordParsedCell quantityCell = cellByText(headerRow, "生产数量/pcs");
+        MesProBatchRecordParsedCell operatorCell = cellByText(headerRow, "操作人");
+        MesProBatchRecordParsedCell reviewerCell = cellByText(headerRow, "复核人");
+
+        assertTrue(quantityCell.getWidthPx() >= 44);
+        assertTrue(operatorCell.getWidthPx() >= 40);
+        assertTrue(reviewerCell.getWidthPx() >= 40);
+        assertTrue(headerRow.stream().mapToInt(MesProBatchRecordParsedCell::getWidthPx).sum()
+                <= MesProBatchRecordReportShapeRules.resolveTargetRenderWidth(20));
+    }
+
+    @Test
+    void calibrate_shouldUseDensePageWidthBudgetForHighColumnCountTables() {
+        List<MesProBatchRecordParsedCell> row = new ArrayList<>();
+        for (int index = 0; index < 20; index++) {
+            row.add(MesProBatchRecordParsedCell.builder()
+                    .text("C" + index)
+                    .widthPx(160)
+                    .heightPx(40)
+                    .fontSize(14)
+                    .build());
+        }
+        MesProBatchRecordParsedTable parsedTable = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(2)
+                .tableTitle("dense")
+                .rowCount(1)
+                .columnCount(20)
+                .rows(List.of(row))
+                .build();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+
+        int maxRowWidth = calibrated.getRows().stream()
+                .mapToInt(cells -> cells.stream().mapToInt(MesProBatchRecordParsedCell::getWidthPx).sum())
+                .max()
+                .orElse(0);
+
+        assertTrue(maxRowWidth <= MesProBatchRecordReportShapeRules.resolveTargetRenderWidth(20));
+        assertTrue(maxRowWidth >= MesProBatchRecordReportShapeRules.TARGET_RENDER_WIDTH_PX);
+    }
+
+    @Test
+    void calibrate_shouldExpandMixedNarrativeProcessRowsInsteadOfCollapsingThemIntoNarrowColumns() {
+        MesProBatchRecordParsedTable parsedTable = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(3)
+                .tableTitle("通用工序生产记录")
+                .rowCount(6)
+                .columnCount(20)
+                .rows(List.of(
+                        row("通用工序生产记录"),
+                        row("生产批号", "", "产品规格", "", "生产依据", ""),
+                        row("检查要求", "结果", "操作人/日期", "复核人/日期"),
+                        row("1、工作场所无上批遗留的产品、文件或与本批产品生产无关的物料、工具；"
+                                        + "2、墙面、地面、天花板、灯具等环境清洁应符合要求。",
+                                "□符合要求\n□不符合要求", "", ""),
+                        row("操作日期", "物料编码", "物料名称", "批号", "生产数量/pcs", "自检合格数量/pcs", "不合格数量/pcs", "操作人", "复核人"),
+                        row("2026-05-17", "/", "弹簧", "B-01", "120", "118", "2", "张三", "李四")
+                ))
+                .build();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+
+        List<MesProBatchRecordParsedCell> narrativeRow = calibrated.getRows().stream()
+                .filter(row -> !row.isEmpty() && row.get(0).getText() != null
+                        && row.get(0).getText().startsWith("1、工作场所无上批遗留"))
+                .findFirst()
+                .orElseThrow();
+
+        MesProBatchRecordParsedCell narrativeCell = narrativeRow.get(0);
+        MesProBatchRecordParsedCell resultCell = narrativeRow.get(1);
+
+        assertEquals("left", narrativeCell.getHorizontalAlign());
+        assertTrue(narrativeCell.getWidthPx() >= resultCell.getWidthPx() * 2);
+        assertTrue(narrativeRow.stream().mapToInt(MesProBatchRecordParsedCell::getWidthPx).sum()
+                >= MesProBatchRecordReportShapeRules.resolveTargetRenderWidth(20));
+    }
+
+    @Test
+    void calibrate_shouldStretchSummaryRowsAfterDetailBlocksUsingSharedRowTypeRecognition() {
+        MesProBatchRecordParsedTable parsedTable = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(3)
+                .tableTitle("通用工序生产记录")
+                .rowCount(7)
+                .columnCount(20)
+                .rows(List.of(
+                        row("通用工序生产记录"),
+                        row("生产批号", "", "产品规格", "", "生产依据", ""),
+                        row("操作日期", "物料编码", "物料名称", "批号", "生产数量/pcs", "自检合格数量/pcs", "不合格数量/pcs", "操作人", "复核人"),
+                        row("2026-05-17", "A001", "弹簧", "B-01", "120", "118", "2", "张三", "李四"),
+                        row("生产批量汇总", "合格数量", "118", "不合格数量", "2"),
+                        row("备注：汇总数量需与批记录明细一致"),
+                        row("生效日期：2026年02月02日")
+                ))
+                .build();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+
+        List<MesProBatchRecordParsedCell> summaryRow = calibrated.getRows().stream()
+                .filter(row -> !row.isEmpty() && "生产批量汇总".equals(textOf(row.get(0))))
+                .findFirst()
+                .orElseThrow();
+
+        assertEquals(20, summaryRow.stream().mapToInt(MesProBatchRecordParsedCell::getColSpan).sum());
+        assertTrue(summaryRow.stream().mapToInt(MesProBatchRecordParsedCell::getWidthPx).sum()
+                >= MesProBatchRecordReportShapeRules.resolveTargetRenderWidth(20));
+        assertTrue(summaryRow.stream().allMatch(MesProBatchRecordParsedCell::isBold));
+        assertTrue(summaryRow.stream().allMatch(cell -> cell.getHeightPx() >= 28));
+    }
+
+    @Test
+    void calibrate_shouldUseSharedTargetWidthForOverviewPagesWithStandaloneInfoTitles() {
+        MesProBatchRecordParsedTable parsedTable = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("\u88c5\u914d\u53ca\u5305\u88c5\u4fe1\u606f")
+                .rowCount(3)
+                .columnCount(6)
+                .rows(List.of(
+                        row("\u88c5\u914d\u53ca\u5305\u88c5\u4fe1\u606f"),
+                        row("\u5de5\u5e8f\u540d\u79f0", "\u64cd\u4f5c\u4eba\u5458", "\u88c5\u914d\u65e5\u671f",
+                                "\u5de5\u5e8f\u540d\u79f0", "\u64cd\u4f5c\u4eba\u5458", "\u88c5\u914d\u65e5\u671f"),
+                        row("\u7c97\u6d17", "", "", "\u7845\u5316\u2161", "", "")
+                ))
+                .build();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+
+        int maxRowWidth = calibrated.getRows().stream()
+                .filter(row -> !row.isEmpty())
+                .mapToInt(row -> row.stream().mapToInt(MesProBatchRecordParsedCell::getWidthPx).sum())
+                .max()
+                .orElse(0);
+
+        assertTrue(maxRowWidth >= MesProBatchRecordReportShapeRules.resolveTargetRenderWidth(6));
+    }
+
+    @Test
+    void calibrate_shouldUseProcessWidthBudgetWhenTableTitleMarksAProcessPageWithoutStandaloneTitleRow() {
+        MesProBatchRecordParsedTable parsedTable = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(5)
+                .tableTitle("\u6e05\u6d01\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55")
+                .rowCount(6)
+                .columnCount(10)
+                .rows(List.of(
+                        row("\u751f\u4ea7\u6279\u53f7", "", "\u4ea7\u54c1\u89c4\u683c", "", "\u751f\u4ea7\u4f9d\u636e", ""),
+                        row("\u68c0\u67e5\u8981\u6c42", "\u7ed3\u679c", "\u64cd\u4f5c\u4eba/\u65e5\u671f", "\u590d\u6838\u4eba/\u65e5\u671f"),
+                        row("1\u3001\u5de5\u4f5c\u573a\u6240\u65e0\u4e0a\u6279\u9057\u7559\u7684\u4ea7\u54c1\u3001\u6587\u4ef6\u6216\u4e0e\u672c\u6279\u4ea7\u54c1\u751f\u4ea7\u65e0\u5173\u7684\u7269\u6599\u3001\u5de5\u5177\uff1b"
+                                        + "2\u3001\u5899\u9762\u3001\u5730\u9762\u3001\u5929\u82b1\u677f\u3001\u706f\u5177\u7b49\u73af\u5883\u6e05\u6d01\u5e94\u7b26\u5408\u8981\u6c42\u3002",
+                                "\u25a1\u7b26\u5408\u8981\u6c42\\n\u25a1\u4e0d\u7b26\u5408\u8981\u6c42", "", ""),
+                        row("\u64cd\u4f5c\u65e5\u671f", "\u7269\u6599\u7f16\u7801", "\u7269\u6599\u540d\u79f0", "\u6279\u53f7",
+                                "\u751f\u4ea7\u6570\u91cf/pcs", "\u81ea\u68c0\u5408\u683c\u6570\u91cf/pcs", "\u4e0d\u5408\u683c\u6570\u91cf/pcs",
+                                "\u64cd\u4f5c\u4eba", "\u590d\u6838\u4eba"),
+                        row("2026-05-17", "/", "\u538b\u529b\u8868", "B-01", "120", "118", "2", "\u5f20\u4e09", "\u674e\u56db"),
+                        row("\u751f\u4ea7\u6279\u91cf\u6c47\u603b", "\u5408\u683c\u6570\u91cf", "118", "\u4e0d\u5408\u683c\u6570\u91cf", "2")
+                ))
+                .build();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+
+        int maxRowWidth = calibrated.getRows().stream()
+                .filter(row -> !row.isEmpty())
+                .mapToInt(row -> row.stream().mapToInt(MesProBatchRecordParsedCell::getWidthPx).sum())
+                .max()
+                .orElse(0);
+
+        assertTrue(maxRowWidth >= MesProBatchRecordReportShapeRules.resolveTargetRenderWidth(10),
+                "maxRowWidth=" + maxRowWidth);
+    }
+
+    @Test
+    void calibrate_shouldStretchSharedProcessColumnsToTargetWidthEvenWhenOnlyDetailRowsStayNarrow() {
+        MesProBatchRecordParsedTable parsedTable = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(5)
+                .tableTitle("\u6e05\u6d01\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55")
+                .rowCount(2)
+                .columnCount(10)
+                .rows(List.of(
+                        row("2026-05-17", "/", "\u538b\u529b\u8868", "B-01", "120", "118", "2", "\u5f20\u4e09", "\u674e\u56db"),
+                        row("2026-05-18", "/", "\u538b\u529b\u8868", "B-02", "120", "118", "2", "\u738b\u4e94", "\u8d75\u516d")
+                ))
+                .build();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+
+        assertEquals(MesProBatchRecordReportShapeRules.resolveTargetRenderWidth(10), sum(calibrated.getColumnWidths()));
     }
 
     @Test
@@ -300,17 +703,119 @@ class MesProBatchRecordReportLayoutCalibratorTest {
                 .map(row -> row.stream().mapToInt(MesProBatchRecordParsedCell::getHeightPx).max().orElse(0))
                 .reduce(0, Integer::sum);
 
-        assertTrue(totalHeight <= 820);
+        assertTrue(totalHeight <= MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX);
         assertTrue(calibrated.getRows().stream()
                 .flatMap(List::stream)
                 .allMatch(cell -> cell.getFontSize() <= 10 && cell.getFontSize() >= 8));
         assertTrue(calibrated.getRows().stream()
                 .flatMap(List::stream)
-                .allMatch(cell -> cell.getHeightPx() <= 36 && cell.getHeightPx() >= 20));
+                .allMatch(cell -> cell.getHeightPx() <= 36 && cell.getHeightPx() >= 18));
+    }
+
+    @Test
+    void calibrate_shouldShrinkFieldAndDetailRowsMoreAggressivelyThanSummaryRowsToKeepLowerBlocksVisible() {
+        List<List<MesProBatchRecordParsedCell>> rows = new ArrayList<>();
+        rows.add(row("\u901a\u7528\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55"));
+        rows.add(row("\u751f\u4ea7\u6279\u53f7", "", "\u4ea7\u54c1\u89c4\u683c", "", "\u751f\u4ea7\u4f9d\u636e", ""));
+        rows.add(row("\u64cd\u4f5c\u65e5\u671f", "\u7269\u6599\u7f16\u7801", "\u7269\u6599\u540d\u79f0", "\u6279\u53f7",
+                "\u751f\u4ea7\u6570\u91cf/pcs", "\u81ea\u68c0\u5408\u683c\u6570\u91cf/pcs", "\u4e0d\u5408\u683c\u6570\u91cf/pcs",
+                "\u64cd\u4f5c\u4eba", "\u590d\u6838\u4eba"));
+        for (int index = 0; index < 30; index++) {
+            rows.add(row("2026-05-17", "A00" + index, "\u5f39\u7c27", "B-" + index, "120", "118", "2", "\u5f20\u4e09", "\u674e\u56db"));
+        }
+        rows.add(row("\u751f\u4ea7\u6279\u91cf\u6c47\u603b", "\u5408\u683c\u6570\u91cf", "118", "\u4e0d\u5408\u683c\u6570\u91cf", "2"));
+        rows.add(row("\u751f\u6548\u65e5\u671f\uff1a2026\u5e7402\u670802\u65e5"));
+        MesProBatchRecordParsedTable parsedTable = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(2)
+                .tableTitle("\u901a\u7528\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55")
+                .rowCount(rows.size())
+                .columnCount(20)
+                .rows(rows)
+                .build();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+
+        List<MesProBatchRecordParsedCell> summaryRow = calibrated.getRows().stream()
+                .filter(row -> !row.isEmpty() && "\u751f\u4ea7\u6279\u91cf\u6c47\u603b".equals(textOf(row.get(0))))
+                .findFirst()
+                .orElseThrow();
+        List<MesProBatchRecordParsedCell> detailRow = calibrated.getRows().stream()
+                .filter(row -> !row.isEmpty() && "2026-05-17".equals(textOf(row.get(0))))
+                .findFirst()
+                .orElseThrow();
+
+        assertTrue(summaryRow.stream().allMatch(cell -> cell.getHeightPx() >= 22));
+        assertTrue(detailRow.stream().allMatch(cell -> cell.getHeightPx() <= 18));
+        assertTrue(summaryRow.get(0).getHeightPx() > detailRow.get(0).getHeightPx());
     }
 
     private int sum(List<Integer> values) {
         return values.stream().reduce(0, Integer::sum);
+    }
+
+    private int sumVisibleRowHeights(MesProBatchRecordParsedTable table) {
+        return table.getRows().stream()
+                .filter(row -> !row.isEmpty())
+                .map(row -> row.stream().mapToInt(MesProBatchRecordParsedCell::getHeightPx).max().orElse(0))
+                .reduce(0, Integer::sum);
+    }
+
+    private MesProBatchRecordParsedTable buildDetailHeavyStructuredTable(int detailRowCount) {
+        List<List<MesProBatchRecordParsedCell>> rows = new ArrayList<>();
+        rows.add(row("通用工序生产记录"));
+        rows.add(row("生产批号", "", "产品规格", "", "生产依据", ""));
+        rows.add(row("操作日期", "物料编码", "物料名称", "批号",
+                "生产数量/pcs", "自检合格数量/pcs", "不合格数量/pcs", "操作人", "复核人"));
+        for (int index = 0; index < detailRowCount; index++) {
+            rows.add(row("2026-05-17", "A00" + index, "弹簧", "B-" + index, "120", "118", "2", "张三", "李四"));
+        }
+        rows.add(row("生产批量汇总", "合格数量", "118", "不合格数量", "2"));
+        rows.add(row("生效日期：2026年02月02日"));
+        return MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(2)
+                .tableTitle("通用工序生产记录")
+                .rowCount(rows.size())
+                .columnCount(20)
+                .rows(rows)
+                .build();
+    }
+
+    private MesProBatchRecordParsedTable buildStructuredTailAfterSummaryTable() {
+        List<List<MesProBatchRecordParsedCell>> rows = new ArrayList<>();
+        rows.add(row("通用工序生产记录"));
+        rows.add(row("生产批号", "", "产品规格", "", "生产依据", ""));
+        rows.add(row("设备编码", "超声波清洗机：T01", "是否在计量效期内", "□是", "□否"));
+        rows.add(row("检查要求", "结果", "操作人/日期", "复核人/日期"));
+        rows.add(row("备注：检查结果符合要求后进行以下生产操作"));
+        rows.add(row("物料批号", "", "清洗介质", "", "清洗时间", ""));
+        rows.add(row("清洗温度", "", "操作人员", "", "复核人员", ""));
+        rows.add(row("操作日期", "物料编码", "物料名称", "批号",
+                "生产数量/pcs", "自检合格数量/pcs", "不合格数量/pcs", "操作人", "复核人"));
+        for (int index = 0; index < 5; index++) {
+            rows.add(row("2026-05-17", "A00" + index, "弹簧", "B-" + index, "120", "118", "2", "张三", "李四"));
+        }
+        rows.add(row("生产批量汇总", "合格数量", "118", "不合格数量", "2"));
+        rows.add(row("生产后清场记录", "结果", "操作人/日期", "复核人/日期"));
+        rows.add(row("1、工作场所无上批遗留的产品、文件或与本批产品生产无关的物料、工具；",
+                "□符合要求\n□不符合要求", "", ""));
+        rows.add(row("2、墙面、地面、天花板、灯具等环境清洁应符合要求。",
+                "□符合要求\n□不符合要求", "", ""));
+        rows.add(row("生效日期：2026年02月02日"));
+        return MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(2)
+                .tableTitle("通用工序生产记录")
+                .rowCount(rows.size())
+                .columnCount(20)
+                .rows(rows)
+                .build();
+    }
+
+    private void assumePilotSampleAvailable() {
+        Assumptions.assumeTrue(Files.exists(PILOT_SAMPLE), "pilot sample doc fixture is not available on this machine");
+    }
+
+    private void assumeFixedSampleAvailable() {
+        Assumptions.assumeTrue(Files.exists(FIXED_SAMPLE), "fixed route-B source doc is not available on this machine");
     }
 
     private List<Integer> findRows(List<List<MesProBatchRecordParsedCell>> rows, String firstCellText) {
@@ -322,6 +827,48 @@ class MesProBatchRecordReportLayoutCalibratorTest {
             }
         }
         return indexes;
+    }
+
+    private List<Integer> findRowsContaining(List<List<MesProBatchRecordParsedCell>> rows, String text) {
+        List<Integer> indexes = new ArrayList<>();
+        for (int index = 0; index < rows.size(); index++) {
+            boolean found = rows.get(index).stream()
+                    .anyMatch(cell -> textOf(cell).contains(text));
+            if (found) {
+                indexes.add(index);
+            }
+        }
+        return indexes;
+    }
+
+    private MesProBatchRecordParsedCell cellOccupying(List<List<MesProBatchRecordParsedCell>> rows,
+                                                      int targetRowIndex,
+                                                      int targetColumnIndex) {
+        Map<Integer, OccupiedCell> occupiedByColumn = new HashMap<>();
+        for (int rowIndex = 0; rowIndex <= targetRowIndex; rowIndex++) {
+            int columnIndex = 0;
+            for (MesProBatchRecordParsedCell cell : rows.get(rowIndex)) {
+                while (occupiedByColumn.containsKey(columnIndex)
+                        && occupiedByColumn.get(columnIndex).untilRow >= rowIndex) {
+                    columnIndex++;
+                }
+                int rowSpan = Math.max(cell.getRowSpan(), 1);
+                int colSpan = Math.max(cell.getColSpan(), 1);
+                for (int offset = 0; offset < colSpan; offset++) {
+                    occupiedByColumn.put(columnIndex + offset, new OccupiedCell(cell, rowIndex + rowSpan - 1));
+                }
+                columnIndex += colSpan;
+            }
+        }
+        OccupiedCell occupiedCell = occupiedByColumn.get(targetColumnIndex);
+        if (occupiedCell == null || occupiedCell.untilRow < targetRowIndex) {
+            throw new AssertionError("No cell occupies row " + targetRowIndex + ", column " + targetColumnIndex);
+        }
+        return occupiedCell.cell;
+    }
+
+    private boolean isBlankCell(MesProBatchRecordParsedCell cell) {
+        return textOf(cell).isBlank() || cell.isVisualBlank();
     }
 
     private void assertRowShapeEquals(List<MesProBatchRecordParsedCell> expected, List<MesProBatchRecordParsedCell> actual) {
@@ -372,7 +919,17 @@ class MesProBatchRecordReportLayoutCalibratorTest {
         return row;
     }
 
+    private MesProBatchRecordParsedCell cellByText(List<MesProBatchRecordParsedCell> row, String text) {
+        return row.stream()
+                .filter(cell -> text.equals(textOf(cell)))
+                .findFirst()
+                .orElseThrow();
+    }
+
     private String textOf(MesProBatchRecordParsedCell cell) {
         return cell == null || cell.getText() == null ? "" : cell.getText().trim();
+    }
+
+    private record OccupiedCell(MesProBatchRecordParsedCell cell, int untilRow) {
     }
 }

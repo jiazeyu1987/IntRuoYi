@@ -9,7 +9,7 @@ import fitz
 import win32com.client
 
 
-SOURCE_DOC = Path(r"C:\Users\BJB110\Desktop\2\2\RE-PP-ID-01（A 1）球囊扩张压力泵生产记录(1).doc")
+SOURCE_DOC = Path(r"D:\ProjectPackage\Int\IntRuoyi\resource\批记录模板.doc")
 TASK_DIR = Path(r"D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\doc\tasks\20260516-six-route-report-doc-consistency-review")
 OUTPUT_DIR = TASK_DIR / "artifacts" / "source-pages"
 
