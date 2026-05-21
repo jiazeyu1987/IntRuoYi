@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.showroom.controller.admin;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.excel.core.util.ExcelUtils;
 import cn.iocoder.yudao.framework.security.core.service.SecurityFrameworkService;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyRevision;
@@ -11,6 +12,7 @@ import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductComment;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomProductCommentService;
 import cn.iocoder.yudao.module.showroom.controller.ShowroomApiRuntime;
+import cn.iocoder.yudao.module.showroom.controller.admin.vo.product.ShowroomProductExcelVO;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationVersion;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomAssignmentDetail;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomAssignmentSubmitResult;
@@ -33,7 +35,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import java.time.Instant;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -196,6 +201,24 @@ public class ShowroomAdminController {
                 resolveEditableProductScope(operatorUserId)));
     }
 
+    @GetMapping("/product/export-excel")
+    public void exportProductExcel(PageQueryReqVO reqVO, HttpServletResponse response) throws IOException {
+        Long operatorUserId = requireOperatorUserId();
+        List<ShowroomProductExcelVO> rows = isShowroomPublicity(operatorUserId)
+                ? runtime.listProductExcelRows(reqVO)
+                : runtime.listProductExcelRows(reqVO, resolveVisibleProductScope(operatorUserId),
+                resolveEditableProductScope(operatorUserId));
+        ExcelUtils.write(response, "展厅产品文字资料.xls", "产品列表", ShowroomProductExcelVO.class, rows);
+    }
+
+    @GetMapping("/product/get-import-template")
+    public void getProductImportTemplate(HttpServletResponse response) throws IOException {
+        Long operatorUserId = requireOperatorUserId();
+        requireProductManageAccess(operatorUserId, "下载产品导入模板");
+        ExcelUtils.write(response, "展厅产品导入模板.xls", "产品列表", ShowroomProductExcelVO.class,
+                runtime.buildProductImportTemplateRows());
+    }
+
     @PostMapping("/product/create")
     public CommonResult<ShowroomProductRevision> createProduct(@RequestBody ProductDraftReqVO reqVO) {
         Long operatorUserId = requireOperatorUserId();
@@ -204,10 +227,11 @@ public class ShowroomAdminController {
     }
 
     @GetMapping("/product/get")
-    public CommonResult<ProductDetailRespVO> getProduct(@RequestParam("id") Long id) {
+    public CommonResult<ProductDetailRespVO> getProduct(@RequestParam("id") Long id,
+                                                       @RequestParam(value = "revisionId", required = false) Long revisionId) {
         Long operatorUserId = requireOperatorUserId();
         requireProductVisibleAccess(operatorUserId, id);
-        return success(runtime.getProductDetail(id, isShowroomPublicity(operatorUserId)
+        return success(runtime.getProductDetail(id, revisionId, isShowroomPublicity(operatorUserId)
                 || assignmentService.hasOpenProductAssignment(operatorUserId, id)));
     }
 
@@ -220,6 +244,15 @@ public class ShowroomAdminController {
             requireProductEditAccess(operatorUserId, reqVO.productId());
         }
         return success(runtime.saveProductDraft(reqVO));
+    }
+
+    @PostMapping("/product/import-excel")
+    public CommonResult<ShowroomProductImportRespVO> importProductExcel(@RequestParam("file") MultipartFile file)
+            throws Exception {
+        Long operatorUserId = requireOperatorUserId();
+        requireProductManageAccess(operatorUserId, "导入产品 Excel");
+        List<ShowroomProductExcelVO> rows = ExcelUtils.read(file, ShowroomProductExcelVO.class);
+        return success(runtime.importProductExcel(rows, operatorUserId));
     }
 
     @PutMapping("/product/publish")
@@ -565,6 +598,14 @@ public class ShowroomAdminController {
     public record ProductCoverGenerateRespVO(String coverImage) {
     }
 
+    public record ShowroomProductImportFailureRespVO(Integer rowNo, String productCode, String reason) {
+    }
+
+    public record ShowroomProductImportRespVO(int totalRows, int successCount, int skippedCount, int failureCount,
+                                              List<String> successProductCodes, List<String> skippedProductCodes,
+                                              List<ShowroomProductImportFailureRespVO> failures) {
+    }
+
     public record SubmitReqVO(Long targetId, Long targetRevisionId, List<String> fieldCodes, String moduleCode,
                               Long submittedBy, Long submitterDeptId, Long supervisorUserId, Long gaoxinUserId) {
     }
@@ -633,7 +674,7 @@ public class ShowroomAdminController {
     }
 
     public record ProductPageRespVO(Long productId, String productCode, Long currentRevisionId, boolean incomplete,
-                                    boolean live, ProductDetailRespVO revision,
+                                    boolean live, ProductDetailRespVO revision, ProductDetailRespVO displayRevision,
                                     LatestNarrationRespVO latestNarration,
                                     boolean editable) {
     }

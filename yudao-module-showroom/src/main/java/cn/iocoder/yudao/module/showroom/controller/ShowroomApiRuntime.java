@@ -17,6 +17,7 @@ import cn.iocoder.yudao.module.showroom.content.service.ShowroomPersistentConten
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomProductCommentService;
 import cn.iocoder.yudao.module.showroom.cover.ShowroomProductCoverImageService;
 import cn.iocoder.yudao.module.showroom.controller.admin.ShowroomAdminController;
+import cn.iocoder.yudao.module.showroom.controller.admin.vo.product.ShowroomProductExcelVO;
 import cn.iocoder.yudao.module.showroom.controller.display.ShowroomDisplayController;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
@@ -86,6 +87,27 @@ public class ShowroomApiRuntime {
             "indication_content",
             "core_selling_points",
             "model_specification"
+    );
+    private static final String OWNER_COMPANY_LABEL = "瑛泰医疗";
+    private static final String OWNER_TYPE_YINGTAI_CODE = "YINGTAI";
+    private static final String OWNER_TYPE_SUBSIDIARY_CODE = "SUBSIDIARY";
+    private static final String OWNER_TYPE_YINGTAI_TEXT = "盈泰产品";
+    private static final String OWNER_TYPE_SUBSIDIARY_TEXT = "子公司产品";
+    private static final String LIFECYCLE_REGISTERED_CODE = "REGISTERED";
+    private static final String LIFECYCLE_REGISTERED_TEXT = "已注册";
+    private static final String LIFECYCLE_R_AND_D_CODE = "R_AND_D";
+    private static final String LIFECYCLE_R_AND_D_TEXT = "研发中";
+    private static final List<String> PRODUCT_IMPORT_FIELD_KEYS = List.of(
+            "product_owner_type",
+            "lifecycle_stage",
+            "target_market",
+            "pipeline_layout",
+            "indication_content",
+            "core_selling_points",
+            "model_specification",
+            "registration_certificate",
+            "clinical_effect",
+            "fim_status"
     );
 
     private final ShowroomPersistentContentService contentService;
@@ -247,7 +269,7 @@ public class ShowroomApiRuntime {
                 operatorUserId);
         assignmentService.markWholeProductAssignmentDirectPublished(published.productId(), operatorUserId,
                 published.revisionId());
-        return buildProductDetail(contentService.getProduct(published.productId()), true);
+        return buildProductDetail(contentService.getProduct(published.productId()), published, true);
     }
 
     public ShowroomAdminController.ProductNarrationGenerateRespVO generateProductNarrationAudio(Long productId) {
@@ -359,12 +381,114 @@ public class ShowroomApiRuntime {
         return pageResult(rows, req.pageNo(), req.pageSize());
     }
 
+    public List<ShowroomProductExcelVO> listProductExcelRows(ShowroomAdminController.PageQueryReqVO req) {
+        return contentService.listProducts().stream()
+                .map(snapshot -> toProductPageRow(snapshot, true))
+                .filter(row -> matchesProduct(row, req))
+                .map(this::toProductExcelRow)
+                .toList();
+    }
+
+    public List<ShowroomProductExcelVO> listProductExcelRows(ShowroomAdminController.PageQueryReqVO req,
+                                                             Set<Long> visibleProductIds,
+                                                             Set<Long> editableProductIds) {
+        return contentService.listProducts().stream()
+                .filter(snapshot -> visibleProductIds.contains(snapshot.productId()))
+                .map(snapshot -> toProductPageRow(snapshot, editableProductIds.contains(snapshot.productId())))
+                .filter(row -> matchesProduct(row, req))
+                .map(this::toProductExcelRow)
+                .toList();
+    }
+
+    public List<ShowroomProductExcelVO> buildProductImportTemplateRows() {
+        return List.of(ShowroomProductExcelVO.builder()
+                .productCode("YT-EXCEL-001")
+                .nameCn("示例产品")
+                .nameEn("Sample Product")
+                .ownerCompanyName(OWNER_COMPANY_LABEL)
+                .productOwnerType(OWNER_TYPE_YINGTAI_TEXT)
+                .lifecycleStage(LIFECYCLE_REGISTERED_TEXT)
+                .targetMarket("示例目标市场")
+                .pipelineLayout("示例管线布局")
+                .indicationContent("示例适应症")
+                .coreSellingPoints("示例核心卖点")
+                .modelSpecification("示例型号规格")
+                .registrationCertificate("示例注册证")
+                .clinicalEffect("示例临床效果")
+                .fimStatus("示例FIM状态")
+                .build());
+    }
+
     public void deleteProduct(Long productId) {
         contentService.deleteProduct(productId);
     }
 
-    public ShowroomAdminController.ProductDetailRespVO getProductDetail(Long productId, boolean editable) {
-        return buildProductDetail(contentService.getProduct(productId), editable);
+    public ShowroomAdminController.ProductDetailRespVO getProductDetail(Long productId, Long revisionId,
+                                                                        boolean editable) {
+        ShowroomProductSnapshot snapshot = contentService.getProduct(productId);
+        ShowroomProductRevision latestRevision = contentService.getLatestProductRevision(productId);
+        ShowroomProductRevision targetRevision = resolveTargetProductRevision(productId, revisionId, latestRevision);
+        boolean revisionEditable = editable && latestRevision.revisionId().equals(targetRevision.revisionId());
+        return buildProductDetail(snapshot, targetRevision, revisionEditable);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public ShowroomAdminController.ShowroomProductImportRespVO importProductExcel(List<ShowroomProductExcelVO> rows,
+                                                                                  Long operatorUserId) {
+        if (rows == null || rows.isEmpty()) {
+            throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: 产品导入文件不能为空");
+        }
+        Map<String, ShowroomProductSnapshot> productsByCode = new LinkedHashMap<>();
+        for (ShowroomProductSnapshot snapshot : contentService.listProducts()) {
+            productsByCode.put(snapshot.productCode(), snapshot);
+        }
+
+        List<String> successProductCodes = new ArrayList<>();
+        List<String> skippedProductCodes = new ArrayList<>();
+        List<ShowroomAdminController.ShowroomProductImportFailureRespVO> failures = new ArrayList<>();
+
+        for (int index = 0; index < rows.size(); index++) {
+            ShowroomProductExcelVO row = rows.get(index);
+            int rowNo = index + 2;
+            String productCode = normalizeExcelCell(row == null ? null : row.getProductCode());
+            try {
+                validateImportRow(row, rowNo);
+                ShowroomProductSnapshot snapshot = productsByCode.get(productCode);
+                if (snapshot == null) {
+                    throw new IllegalStateException("产品编码不存在，无法导入发布");
+                }
+                ShowroomProductRevision latestRevision = contentService.getLatestProductRevision(snapshot.productId());
+                ShowroomProductRevision displayRevision = resolveDisplayProductRevision(snapshot, latestRevision);
+                ShowroomAdminController.ProductDetailRespVO currentDetail = buildProductDetail(snapshot,
+                        displayRevision, latestRevision.revisionId().equals(displayRevision.revisionId()));
+                ShowroomAdminController.ProductDraftReqVO importDraft = buildImportDraft(row, currentDetail);
+                if (!hasImportChanges(currentDetail, importDraft)) {
+                    skippedProductCodes.add(productCode);
+                    continue;
+                }
+                ShowroomProductRevision savedDraft = contentService.saveProductDraft(new ShowroomProductDraft(
+                        importDraft.productId(), importDraft.productCode(), importDraft.nameCn(),
+                        importDraft.nameEn(), importDraft.fields()));
+                ShowroomProductRevision published = contentService.publishProductRevision(savedDraft.revisionId(),
+                        operatorUserId);
+                assignmentService.markWholeProductAssignmentDirectPublished(published.productId(), operatorUserId,
+                        published.revisionId());
+                successProductCodes.add(productCode);
+            } catch (RuntimeException exception) {
+                failures.add(new ShowroomAdminController.ShowroomProductImportFailureRespVO(
+                        rowNo, productCode, exception.getMessage()));
+            }
+        }
+
+        return new ShowroomAdminController.ShowroomProductImportRespVO(
+                rows.size(),
+                successProductCodes.size(),
+                skippedProductCodes.size(),
+                failures.size(),
+                List.copyOf(successProductCodes),
+                List.copyOf(skippedProductCodes),
+                List.copyOf(failures)
+        );
     }
 
     public ShowroomHall createHall(ShowroomAdminController.HallSaveReqVO req) {
@@ -600,15 +724,19 @@ public class ShowroomApiRuntime {
 
     private ShowroomAdminController.ProductPageRespVO toProductPageRow(ShowroomProductSnapshot snapshot,
                                                                        boolean editable) {
-        ShowroomAdminController.ProductDetailRespVO detail = buildProductDetail(snapshot, editable);
+        ShowroomProductRevision latestRevision = contentService.getLatestProductRevision(snapshot.productId());
+        ShowroomProductRevision displayRevision = resolveDisplayProductRevision(snapshot, latestRevision);
+        ShowroomAdminController.ProductDetailRespVO detail = buildProductDetail(snapshot, latestRevision, editable);
+        ShowroomAdminController.ProductDetailRespVO displayDetail = buildProductDetail(snapshot, displayRevision,
+                editable && latestRevision.revisionId().equals(displayRevision.revisionId()));
         return new ShowroomAdminController.ProductPageRespVO(snapshot.productId(), snapshot.productCode(),
-                detail.currentRevisionId(), detail.incomplete(), detail.live(), detail,
-                latestNarrationSummary(snapshot.productId()), editable);
+                displayDetail.currentRevisionId(), displayDetail.incomplete(), displayDetail.live(), detail,
+                displayDetail, latestNarrationSummary(snapshot.productId(), displayRevision.revisionId()), editable);
     }
 
     private ShowroomAdminController.ProductDetailRespVO buildProductDetail(ShowroomProductSnapshot snapshot,
+                                                                          ShowroomProductRevision revision,
                                                                           boolean editable) {
-        ShowroomProductRevision revision = contentService.getLatestProductRevision(snapshot.productId());
         List<ShowroomProductComment> comments = commentService.pageByProduct(snapshot.productId(), null, null, null);
         return new ShowroomAdminController.ProductDetailRespVO(snapshot.productId(), snapshot.productCode(),
                 snapshot.currentRevisionId().orElse(revision.revisionId()), revision.incomplete(), snapshot.live(),
@@ -616,6 +744,140 @@ public class ShowroomApiRuntime {
                 revision.nameCn(), revision.nameEn(), revision.fields(), relatedProductIds(revision.revisionId()),
                 discussionSummary(comments), narrationAvailabilities(ShowroomNarrationTargetType.PRODUCT,
                 snapshot.productId()), activeProductAssignment(snapshot.productId()), editable);
+    }
+
+    private ShowroomProductExcelVO toProductExcelRow(ShowroomAdminController.ProductPageRespVO row) {
+        Map<String, String> fields = row.displayRevision().fields();
+        return ShowroomProductExcelVO.builder()
+                .productCode(row.productCode())
+                .nameCn(row.displayRevision().nameCn())
+                .nameEn(row.displayRevision().nameEn())
+                .ownerCompanyName(OWNER_COMPANY_LABEL)
+                .productOwnerType(resolveProductOwnerTypeExcelText(fields.get("product_owner_type")))
+                .lifecycleStage(resolveLifecycleStageExcelText(fields.get("lifecycle_stage")))
+                .targetMarket(nullToEmpty(fields.get("target_market")))
+                .pipelineLayout(nullToEmpty(fields.get("pipeline_layout")))
+                .indicationContent(nullToEmpty(fields.get("indication_content")))
+                .coreSellingPoints(nullToEmpty(fields.get("core_selling_points")))
+                .modelSpecification(nullToEmpty(fields.get("model_specification")))
+                .registrationCertificate(nullToEmpty(fields.get("registration_certificate")))
+                .clinicalEffect(nullToEmpty(fields.get("clinical_effect")))
+                .fimStatus(nullToEmpty(fields.get("fim_status")))
+                .build();
+    }
+
+    private ShowroomAdminController.ProductDraftReqVO buildImportDraft(ShowroomProductExcelVO row,
+                                                                       ShowroomAdminController.ProductDetailRespVO currentDetail) {
+        String ownerCompanyId = normalizeExcelCell(currentDetail.fields().get("owner_company_id"));
+        if (!hasText(ownerCompanyId)) {
+            throw new IllegalStateException("当前产品缺少所属公司，无法导入发布");
+        }
+        LinkedHashMap<String, String> fields = new LinkedHashMap<>();
+        fields.put("owner_company_id", ownerCompanyId);
+        fields.put("product_owner_type", parseProductOwnerTypeExcelText(row.getProductOwnerType()));
+        fields.put("lifecycle_stage", parseLifecycleStageExcelText(row.getLifecycleStage()));
+        fields.put("target_market", normalizeExcelCell(row.getTargetMarket()));
+        fields.put("pipeline_layout", normalizeExcelCell(row.getPipelineLayout()));
+        fields.put("indication_content", normalizeExcelCell(row.getIndicationContent()));
+        fields.put("core_selling_points", normalizeExcelCell(row.getCoreSellingPoints()));
+        fields.put("model_specification", normalizeExcelCell(row.getModelSpecification()));
+        fields.put("registration_certificate", normalizeExcelCell(row.getRegistrationCertificate()));
+        fields.put("clinical_effect", normalizeExcelCell(row.getClinicalEffect()));
+        fields.put("fim_status", normalizeExcelCell(row.getFimStatus()));
+        fields.put("cover_image", normalizeExcelCell(currentDetail.fields().get("cover_image")));
+        return new ShowroomAdminController.ProductDraftReqVO(currentDetail.productId(), currentDetail.productCode(),
+                normalizeExcelCell(row.getNameCn()), normalizeExcelCell(row.getNameEn()), fields);
+    }
+
+    private boolean hasImportChanges(ShowroomAdminController.ProductDetailRespVO currentDetail,
+                                     ShowroomAdminController.ProductDraftReqVO importDraft) {
+        if (!nullToEmpty(currentDetail.nameCn()).equals(importDraft.nameCn())) {
+            return true;
+        }
+        if (!nullToEmpty(currentDetail.nameEn()).equals(importDraft.nameEn())) {
+            return true;
+        }
+        for (String fieldKey : PRODUCT_IMPORT_FIELD_KEYS) {
+            if (!nullToEmpty(currentDetail.fields().get(fieldKey))
+                    .equals(nullToEmpty(importDraft.fields().get(fieldKey)))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void validateImportRow(ShowroomProductExcelVO row, int rowNo) {
+        if (row == null) {
+            throw new IllegalStateException("第 " + rowNo + " 行为空，无法导入");
+        }
+        requireExcelText(row.getProductCode(), "产品编码", rowNo);
+        requireExcelText(row.getNameCn(), "中文名称", rowNo);
+        requireExcelText(row.getNameEn(), "英文名称", rowNo);
+        requireExcelText(row.getProductOwnerType(), "产品归属/类型", rowNo);
+        requireExcelText(row.getLifecycleStage(), "生命周期", rowNo);
+    }
+
+    private String requireExcelText(String value, String fieldLabel, int rowNo) {
+        if (!hasText(value)) {
+            throw new IllegalStateException("第 " + rowNo + " 行" + fieldLabel + "不能为空");
+        }
+        return value.trim();
+    }
+
+    private String parseProductOwnerTypeExcelText(String value) {
+        String normalized = normalizeExcelCell(value);
+        if (!hasText(normalized)) {
+            return normalized;
+        }
+        if (OWNER_TYPE_YINGTAI_CODE.equalsIgnoreCase(normalized)
+                || OWNER_TYPE_YINGTAI_TEXT.equals(normalized)
+                || "瑛泰产品".equals(normalized)
+                || OWNER_COMPANY_LABEL.equals(normalized)) {
+            return OWNER_TYPE_YINGTAI_CODE;
+        }
+        if (OWNER_TYPE_SUBSIDIARY_CODE.equalsIgnoreCase(normalized)
+                || OWNER_TYPE_SUBSIDIARY_TEXT.equals(normalized)) {
+            return OWNER_TYPE_SUBSIDIARY_CODE;
+        }
+        throw new IllegalStateException("产品归属/类型不支持：" + value);
+    }
+
+    private String parseLifecycleStageExcelText(String value) {
+        String normalized = normalizeExcelCell(value);
+        if (!hasText(normalized)) {
+            return normalized;
+        }
+        if (LIFECYCLE_REGISTERED_CODE.equalsIgnoreCase(normalized) || LIFECYCLE_REGISTERED_TEXT.equals(normalized)) {
+            return LIFECYCLE_REGISTERED_CODE;
+        }
+        if (LIFECYCLE_R_AND_D_CODE.equalsIgnoreCase(normalized) || LIFECYCLE_R_AND_D_TEXT.equals(normalized)) {
+            return LIFECYCLE_R_AND_D_CODE;
+        }
+        throw new IllegalStateException("生命周期不支持：" + value);
+    }
+
+    private String resolveProductOwnerTypeExcelText(String value) {
+        if (OWNER_TYPE_SUBSIDIARY_CODE.equalsIgnoreCase(nullToEmpty(value))) {
+            return OWNER_TYPE_SUBSIDIARY_TEXT;
+        }
+        if (OWNER_TYPE_YINGTAI_CODE.equalsIgnoreCase(nullToEmpty(value))) {
+            return OWNER_TYPE_YINGTAI_TEXT;
+        }
+        return nullToEmpty(value);
+    }
+
+    private String resolveLifecycleStageExcelText(String value) {
+        if (LIFECYCLE_R_AND_D_CODE.equalsIgnoreCase(nullToEmpty(value))) {
+            return LIFECYCLE_R_AND_D_TEXT;
+        }
+        if (LIFECYCLE_REGISTERED_CODE.equalsIgnoreCase(nullToEmpty(value))) {
+            return LIFECYCLE_REGISTERED_TEXT;
+        }
+        return nullToEmpty(value);
+    }
+
+    private String normalizeExcelCell(String value) {
+        return value == null ? "" : value.trim();
     }
 
     private void publishProductNarrationIfNeeded(Long productId, Long sourceRevisionId,
@@ -696,10 +958,10 @@ public class ShowroomApiRuntime {
         return new ShowroomAdminController.DiscussionSummaryRespVO(total, open, resolved);
     }
 
-    private ShowroomAdminController.LatestNarrationRespVO latestNarrationSummary(Long productId) {
+    private ShowroomAdminController.LatestNarrationRespVO latestNarrationSummary(Long productId, Long sourceRevisionId) {
         ShowroomNarrationKey key = new ShowroomNarrationKey(ShowroomNarrationTargetType.PRODUCT, productId,
                 ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.ZH);
-        return narrationService.latest(key)
+        return narrationService.latest(key, sourceRevisionId)
                 .map(version -> {
                     boolean audioReady = version.audioFileId() != null;
                     return new ShowroomAdminController.LatestNarrationRespVO(version.id(),
@@ -718,9 +980,14 @@ public class ShowroomApiRuntime {
                 req.approvalStatus(), null);
         return contentService.listProducts().stream()
                 .map(snapshot -> {
-                    ShowroomAdminController.ProductDetailRespVO detail = buildProductDetail(snapshot, true);
+                    ShowroomProductRevision latestRevision = contentService.getLatestProductRevision(snapshot.productId());
+                    ShowroomProductRevision displayRevision = resolveDisplayProductRevision(snapshot, latestRevision);
+                    ShowroomAdminController.ProductDetailRespVO detail = buildProductDetail(snapshot, latestRevision, true);
+                    ShowroomAdminController.ProductDetailRespVO displayDetail = buildProductDetail(snapshot,
+                            displayRevision, latestRevision.revisionId().equals(displayRevision.revisionId()));
                     return new ShowroomAdminController.ProductPageRespVO(snapshot.productId(), snapshot.productCode(),
-                            detail.currentRevisionId(), detail.incomplete(), detail.live(), detail, null, true);
+                            displayDetail.currentRevisionId(), displayDetail.incomplete(), displayDetail.live(),
+                            detail, displayDetail, null, true);
                 })
                 .filter(row -> matchesProduct(row, pageQuery))
                 .toList();
@@ -913,16 +1180,17 @@ public class ShowroomApiRuntime {
 
     private boolean matchesProduct(ShowroomAdminController.ProductPageRespVO row,
                                    ShowroomAdminController.PageQueryReqVO req) {
+        ShowroomAdminController.ProductDetailRespVO displayRevision = row.displayRevision();
         if (req.productId() != null && !req.productId().equals(row.productId())) {
             return false;
         }
         String keyword = normalizeKeyword(req.keyword());
         if (hasText(keyword) && !containsIgnoreCase(row.productCode(), keyword)
-                && !containsIgnoreCase(row.revision().nameCn(), keyword)
-                && !containsIgnoreCase(row.revision().nameEn(), keyword)) {
+                && !containsIgnoreCase(displayRevision.nameCn(), keyword)
+                && !containsIgnoreCase(displayRevision.nameEn(), keyword)) {
             return false;
         }
-        Map<String, String> fields = row.revision().fields();
+        Map<String, String> fields = displayRevision.fields();
         if (hasText(req.ownerCompanyId()) && !req.ownerCompanyId().trim().equals(fields.get("owner_company_id"))) {
             return false;
         }
@@ -941,6 +1209,25 @@ public class ShowroomApiRuntime {
         }
         return !hasText(req.approvalStatus())
                 || req.approvalStatus().trim().equalsIgnoreCase(row.revision().status());
+    }
+
+    private ShowroomProductRevision resolveTargetProductRevision(Long productId, Long revisionId,
+                                                                 ShowroomProductRevision latestRevision) {
+        if (revisionId == null) {
+            return latestRevision;
+        }
+        ShowroomProductRevision targetRevision = contentService.getProductRevision(revisionId);
+        if (!productId.equals(targetRevision.productId())) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: product revision does not belong to product");
+        }
+        return targetRevision;
+    }
+
+    private ShowroomProductRevision resolveDisplayProductRevision(ShowroomProductSnapshot snapshot,
+                                                                  ShowroomProductRevision latestRevision) {
+        return snapshot.currentRevisionId()
+                .map(contentService::getProductRevision)
+                .orElse(latestRevision);
     }
 
     private static boolean matchesHall(ShowroomHall hall, String keyword) {
