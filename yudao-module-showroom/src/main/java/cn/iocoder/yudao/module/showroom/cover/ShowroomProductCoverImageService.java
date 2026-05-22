@@ -13,6 +13,7 @@ import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -105,10 +106,7 @@ public class ShowroomProductCoverImageService {
             }
 
             String generatedPathText = readGeneratedPath(outputFile);
-            Path generatedFile = Path.of(generatedPathText);
-            if (!generatedFile.isAbsolute()) {
-                throw new IllegalStateException(ERROR_CODE + ": generated product cover path must be absolute");
-            }
+            Path generatedFile = resolveGeneratedPath(generatedPathText);
             if (!Files.isRegularFile(generatedFile)) {
                 throw new IllegalStateException(ERROR_CODE + ": generated product cover file does not exist: "
                         + generatedFile);
@@ -160,6 +158,18 @@ public class ShowroomProductCoverImageService {
             }
         }
         throw new IllegalStateException(ERROR_CODE + ": codex cli returned blank generated path");
+    }
+
+    private static Path resolveGeneratedPath(String generatedPathText) {
+        try {
+            Path generatedFile = Path.of(generatedPathText);
+            if (!generatedFile.isAbsolute()) {
+                throw new IllegalStateException(ERROR_CODE + ": generated product cover path must be absolute");
+            }
+            return generatedFile;
+        } catch (InvalidPathException exception) {
+            throw new IllegalStateException(ERROR_CODE + ": " + generatedPathText, exception);
+        }
     }
 
     private static String buildFileName(String productCode) {
