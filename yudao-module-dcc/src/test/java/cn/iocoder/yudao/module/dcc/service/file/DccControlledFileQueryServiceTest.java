@@ -1,10 +1,12 @@
 package cn.iocoder.yudao.module.dcc.service.file;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledPreviewWatermarkOverlayRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledPreviewWatermarkRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePreviewMetadataRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadDirectoryTreeRespVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccCategoryDirectoryBindingDO;
@@ -42,6 +44,7 @@ import cn.iocoder.yudao.module.infra.service.file.FileService;
 import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -50,6 +53,7 @@ import java.util.Set;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ACCESS_DENIED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ONLYOFFICE_PREVIEW_CONFIG_MISSING;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -95,6 +99,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     private FileService fileService;
     @Mock
     private DccControlledPreviewWatermarkService watermarkService;
+    @Mock
+    private DccOnlyOfficePreviewTokenService onlyOfficePreviewTokenService;
 
     @InjectMocks
     private DccControlledFileQueryServiceImpl queryService;
@@ -123,6 +129,88 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         assertEquals(21L, result.getChildren().get(0).getId());
         assertEquals(1, result.getChildren().get(0).getChildren().size());
         assertEquals(22L, result.getChildren().get(0).getChildren().get(0).getId());
+    }
+
+    @Test
+    void getPreviewMetadata_officeFileReturnsOnlyOfficeLink() {
+        DccOnlyOfficePreviewProperties properties = new DccOnlyOfficePreviewProperties();
+        properties.setBaseUrl("http://onlyoffice.local");
+        properties.setJwtSecret("secret-demo");
+        properties.setPublicFileBaseUrl("http://127.0.0.1:48081");
+        ReflectionTestUtils.setField(queryService, "onlyOfficePreviewProperties", properties);
+
+        when(controlledFileMapper.selectById(990L)).thenReturn(DccControlledFileDO.builder()
+                .id(990L)
+                .categoryId(10L)
+                .publishedFileId(7001L)
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .build());
+        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.VIEW))
+                .thenReturn(true);
+        when(fileMapper.selectById(7001L)).thenReturn(FileDO.builder()
+                .id(7001L)
+                .configId(1L)
+                .path("dcc/original/spec.docx")
+                .name("Spec.docx")
+                .type("application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+                .build());
+        when(onlyOfficePreviewTokenService.issue(DccOnlyOfficePreviewTokenService.RESOURCE_CONTROLLED_FILE, 990L))
+                .thenReturn("office-token");
+        when(watermarkService.build(99L, "preview", "Spec.docx"))
+                .thenReturn(DccControlledPreviewWatermarkRespVO.builder()
+                        .label("受控预览")
+                        .text("受控预览 | Spec.docx")
+                        .actorName("Quality User")
+                        .actorAccount("quality.user")
+                        .timestamp("2026-05-22 10:00:00")
+                        .purpose("preview")
+                        .overlay(DccControlledPreviewWatermarkOverlayRespVO.builder()
+                                .textColor("#6b7280")
+                                .opacity(0.18D)
+                                .rotationDeg(-24)
+                                .gapX(260)
+                                .gapY(180)
+                                .fontSize(18)
+                                .build())
+                        .build());
+
+        DccControlledFilePreviewMetadataRespVO result = queryService.getPreviewMetadata(99L, 990L);
+
+        assertEquals("OFFICE", result.getPreviewKind());
+        assertEquals("Spec.docx", result.getFileName());
+        assertEquals("http://onlyoffice.local", result.getOnlyofficeBaseUrl());
+        assertEquals("http://127.0.0.1:48081/admin-api/dcc/controlled-files/990/onlyoffice-file?token=office-token",
+                result.getOnlyofficeDocumentUrl());
+        assertEquals("preview", result.getWatermark().getPurpose());
+    }
+
+    @Test
+    void getPreviewMetadata_officeFileWithoutOnlyOfficeConfig_throws() {
+        ReflectionTestUtils.setField(queryService, "onlyOfficePreviewProperties", new DccOnlyOfficePreviewProperties());
+
+        when(controlledFileMapper.selectById(990L)).thenReturn(DccControlledFileDO.builder()
+                .id(990L)
+                .categoryId(10L)
+                .publishedFileId(7001L)
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .build());
+        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.VIEW))
+                .thenReturn(true);
+        when(fileMapper.selectById(7001L)).thenReturn(FileDO.builder()
+                .id(7001L)
+                .configId(1L)
+                .path("dcc/original/spec.docx")
+                .name("Spec.docx")
+                .type("application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+                .build());
+        when(watermarkService.build(99L, "preview", "Spec.docx"))
+                .thenReturn(DccControlledPreviewWatermarkRespVO.builder().purpose("preview").build());
+
+        ServiceException exception = org.junit.jupiter.api.Assertions.assertThrows(ServiceException.class,
+                () -> queryService.getPreviewMetadata(99L, 990L));
+        assertEquals(CONTROLLED_FILE_ONLYOFFICE_PREVIEW_CONFIG_MISSING.getCode(), exception.getCode());
+        assertEquals("OnlyOffice preview config is missing: yudao.dcc.preview.onlyoffice.base-url is missing",
+                exception.getMessage());
     }
 
     @Test

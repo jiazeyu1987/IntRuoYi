@@ -10,6 +10,8 @@ public interface DccControlledFileFinalizationService {
 
     void releaseManualDistribution(Long userId, Long id);
 
+    void activateWithoutApproval(Long id);
+
     DccControlledFileBinary readPreviewFile(Long userId, Long id);
 
     DccControlledFileBinary readDownloadFile(Long userId, Long id);

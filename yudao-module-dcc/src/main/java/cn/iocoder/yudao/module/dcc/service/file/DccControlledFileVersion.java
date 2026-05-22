@@ -6,7 +6,7 @@ import java.util.regex.Pattern;
 
 final class DccControlledFileVersion implements Comparable<DccControlledFileVersion> {
 
-    private static final Pattern PATTERN = Pattern.compile("\\d+(?:\\.\\d+)*");
+    private static final Pattern PATTERN = Pattern.compile("[Vv]?\\d+(?:\\.\\d+)*");
 
     private final List<Integer> segments;
 
@@ -18,7 +18,11 @@ final class DccControlledFileVersion implements Comparable<DccControlledFileVers
         if (rawVersion == null || !PATTERN.matcher(rawVersion).matches()) {
             return null;
         }
-        String[] rawSegments = rawVersion.split("\\.");
+        String normalizedVersion = rawVersion;
+        if (normalizedVersion.startsWith("V") || normalizedVersion.startsWith("v")) {
+            normalizedVersion = normalizedVersion.substring(1);
+        }
+        String[] rawSegments = normalizedVersion.split("\\.");
         List<Integer> parsedSegments = new ArrayList<>(rawSegments.length);
         try {
             for (String rawSegment : rawSegments) {

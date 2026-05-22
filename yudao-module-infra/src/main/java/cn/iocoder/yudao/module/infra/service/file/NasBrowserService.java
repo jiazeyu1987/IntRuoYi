@@ -31,4 +31,12 @@ public interface NasBrowserService {
      * @return 目录树
      */
     FileNasDirectoryTreeRespVO getDirectoryTree();
+
+    /**
+     * 读取 NAS 文件字节和元信息
+     *
+     * @param path 相对共享根目录的文件路径
+     * @return 文件内容与类型
+     */
+    NasFileReadResult readFile(String path);
 }

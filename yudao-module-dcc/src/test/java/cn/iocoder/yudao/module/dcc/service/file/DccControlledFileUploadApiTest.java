@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.dcc.service.file;
 
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledPreviewWatermarkOverlayRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledPreviewWatermarkRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadPreviewReqVO;
@@ -13,9 +14,10 @@ import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
-import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_UPLOAD_PREVIEW_PDF_ONLY;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ONLYOFFICE_PREVIEW_CONFIG_MISSING;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_UPLOAD_PREVIEW_SINGLE_FILE_REQUIRED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -31,6 +33,8 @@ class DccControlledFileUploadApiTest extends BaseMockitoUnitTest {
     private FileMapper fileMapper;
     @Mock
     private DccControlledPreviewWatermarkService watermarkService;
+    @Mock
+    private DccOnlyOfficePreviewTokenService onlyOfficePreviewTokenService;
 
     @InjectMocks
     private DccControlledFileUploadServiceImpl uploadService;
@@ -87,16 +91,90 @@ class DccControlledFileUploadApiTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void uploadPreviewFile_nonPdf_throws() {
+    void uploadPreviewFile_missingOriginalFilename_throws() {
+        DccControlledFileUploadPreviewReqVO reqVO = new DccControlledFileUploadPreviewReqVO();
+        reqVO.setFiles(new MockMultipartFile[]{
+                new MockMultipartFile("files", "",
+                        "application/octet-stream",
+                        "docx".getBytes())
+        });
+
+        assertServiceException(() -> uploadService.uploadPreviewFile(99L, reqVO),
+                CONTROLLED_FILE_UPLOAD_PREVIEW_SINGLE_FILE_REQUIRED);
+    }
+
+    @Test
+    void uploadPreviewFile_docx_success() throws Exception {
+        DccOnlyOfficePreviewProperties properties = new DccOnlyOfficePreviewProperties();
+        properties.setBaseUrl("http://onlyoffice.local");
+        properties.setJwtSecret("secret-demo");
+        properties.setPublicFileBaseUrl("http://127.0.0.1:48081");
+        ReflectionTestUtils.setField(uploadService, "onlyOfficePreviewProperties", properties);
         DccControlledFileUploadPreviewReqVO reqVO = new DccControlledFileUploadPreviewReqVO();
         reqVO.setFiles(new MockMultipartFile[]{
                 new MockMultipartFile("files", "sample.docx",
                         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                         "docx".getBytes())
         });
+        when(fileService.createFile(eq("docx".getBytes()), eq("sample.docx"), eq("dcc/original"),
+                eq("application/vnd.openxmlformats-officedocument.wordprocessingml.document")))
+                .thenReturn("http://test.yudao.iocoder.cn/dcc/original/sample.docx");
+        doReturn(FileDO.builder().id(101L).name("sample.docx").url("http://test.yudao.iocoder.cn/dcc/original/sample.docx").build())
+                .when(fileMapper).selectFirstOne(org.mockito.ArgumentMatchers.<SFunction<FileDO, ?>>any(),
+                        eq("http://test.yudao.iocoder.cn/dcc/original/sample.docx"));
+        when(watermarkService.build(99L, "preview", "sample.docx"))
+                .thenReturn(DccControlledPreviewWatermarkRespVO.builder()
+                        .label("受控预览")
+                        .text("受控预览 | sample.docx")
+                        .actorName("Quality User")
+                        .actorAccount("quality.user")
+                        .timestamp("2026-05-22 09:00:00")
+                        .purpose("preview")
+                        .overlay(DccControlledPreviewWatermarkOverlayRespVO.builder()
+                                .textColor("#6b7280")
+                                .opacity(0.18D)
+                                .rotationDeg(-24)
+                                .gapX(260)
+                                .gapY(180)
+                                .fontSize(18)
+                                .build())
+                        .build());
+        when(onlyOfficePreviewTokenService.issue(DccOnlyOfficePreviewTokenService.RESOURCE_UPLOAD_PREVIEW, 101L))
+                .thenReturn("office-token");
 
-        assertServiceException(() -> uploadService.uploadPreviewFile(99L, reqVO),
-                CONTROLLED_FILE_UPLOAD_PREVIEW_PDF_ONLY);
+        DccControlledFileUploadRespVO respVO = uploadService.uploadPreviewFile(99L, reqVO);
+
+        assertEquals(101L, respVO.getFileId());
+        assertEquals("sample.docx", respVO.getFileName());
+        assertEquals("application/vnd.openxmlformats-officedocument.wordprocessingml.document", respVO.getContentType());
+        assertEquals(4L, respVO.getFileSize());
+        assertEquals("http://onlyoffice.local", respVO.getOnlyofficeBaseUrl());
+        assertEquals("http://127.0.0.1:48081/admin-api/dcc/controlled-files/upload-preview/101/onlyoffice-file?token=office-token",
+                respVO.getOnlyofficeDocumentUrl());
+        assertEquals("preview", respVO.getWatermark().getPurpose());
+    }
+
+    @Test
+    void uploadPreviewFile_docx_missingOnlyOfficeConfig_throws() {
+        ReflectionTestUtils.setField(uploadService, "onlyOfficePreviewProperties", new DccOnlyOfficePreviewProperties());
+        DccControlledFileUploadPreviewReqVO reqVO = new DccControlledFileUploadPreviewReqVO();
+        reqVO.setFiles(new MockMultipartFile[]{
+                new MockMultipartFile("files", "sample.docx",
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        "docx".getBytes())
+        });
+        when(fileService.createFile(eq("docx".getBytes()), eq("sample.docx"), eq("dcc/original"),
+                eq("application/vnd.openxmlformats-officedocument.wordprocessingml.document")))
+                .thenReturn("http://test.yudao.iocoder.cn/dcc/original/sample.docx");
+        doReturn(FileDO.builder().id(101L).name("sample.docx").url("http://test.yudao.iocoder.cn/dcc/original/sample.docx").build())
+                .when(fileMapper).selectFirstOne(org.mockito.ArgumentMatchers.<SFunction<FileDO, ?>>any(),
+                        eq("http://test.yudao.iocoder.cn/dcc/original/sample.docx"));
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> uploadService.uploadPreviewFile(99L, reqVO));
+        assertEquals(CONTROLLED_FILE_ONLYOFFICE_PREVIEW_CONFIG_MISSING.getCode(), exception.getCode());
+        assertEquals("OnlyOffice preview config is missing: yudao.dcc.preview.onlyoffice.base-url is missing",
+                exception.getMessage());
     }
 
     @Test

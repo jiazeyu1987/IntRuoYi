@@ -1,7 +1,9 @@
 package cn.iocoder.yudao.module.dcc.service.file;
 
 import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePreviewMetadataRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadNameOptionRespVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileDistributionStatusRespVO;
@@ -39,6 +41,7 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingProgr
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccAccessResultEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccAccessTypeEnum;
+import cn.iocoder.yudao.module.dcc.enums.DccControlledFilePreviewKindEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileTrainingStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum;
@@ -66,6 +69,7 @@ import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ACCESS_DENIED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_CATEGORY_DISABLED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_NOT_EXISTS;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ONLYOFFICE_PREVIEW_CONFIG_MISSING;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_DIRECTORY_BINDING_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_DIRECTORY_NOT_EXISTS;
@@ -110,6 +114,10 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     private FileService fileService;
     @Resource
     private DccControlledPreviewWatermarkService watermarkService;
+    @Resource
+    private DccOnlyOfficePreviewProperties onlyOfficePreviewProperties;
+    @Resource
+    private DccOnlyOfficePreviewTokenService onlyOfficePreviewTokenService;
 
     @Override
     public PageResult<DccControlledFileRespVO> getControlledFilePage(Long userId, DccControlledFilePageReqVO reqVO) {
@@ -227,6 +235,30 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     }
 
     @Override
+    public DccControlledFilePreviewMetadataRespVO getPreviewMetadata(Long userId, Long id) {
+        DccControlledFileDO file = controlledFileMapper.selectById(id);
+        if (file == null) {
+            throw exception(CONTROLLED_FILE_NOT_EXISTS);
+        }
+        if (!canReadBinary(userId, file, DccAccessTypeEnum.PREVIEW)) {
+            throw exception(CONTROLLED_FILE_ACCESS_DENIED);
+        }
+        FileDO binaryFile = resolveBinaryFileRecord(file, DccAccessTypeEnum.PREVIEW);
+        DccControlledFilePreviewMetadataRespVO respVO = new DccControlledFilePreviewMetadataRespVO();
+        DccControlledFilePreviewKindEnum previewKind =
+                DccControlledFilePreviewKindEnum.resolve(binaryFile.getName(), binaryFile.getType());
+        respVO.setPreviewKind(previewKind.getCode());
+        respVO.setFileName(binaryFile.getName());
+        respVO.setContentType(binaryFile.getType());
+        respVO.setWatermark(watermarkService.build(userId, "preview", binaryFile.getName()));
+        if (previewKind == DccControlledFilePreviewKindEnum.OFFICE) {
+            applyOnlyOfficePreview(respVO,
+                    DccOnlyOfficePreviewTokenService.RESOURCE_CONTROLLED_FILE, id);
+        }
+        return respVO;
+    }
+
+    @Override
     public DccControlledFileBinary readPreviewFile(Long userId, Long id) {
         return readBinary(userId, id, DccAccessTypeEnum.PREVIEW);
     }
@@ -234,6 +266,20 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     @Override
     public DccControlledFileBinary readDownloadFile(Long userId, Long id) {
         return readBinary(userId, id, DccAccessTypeEnum.DOWNLOAD);
+    }
+
+    @Override
+    public DccControlledFileBinary readOnlyOfficePreviewFile(Long id, String token) throws Exception {
+        requireOnlyOfficeConfigured();
+        onlyOfficePreviewTokenService.verify(token,
+                DccOnlyOfficePreviewTokenService.RESOURCE_CONTROLLED_FILE, id);
+        DccControlledFileDO file = controlledFileMapper.selectById(id);
+        if (file == null) {
+            throw exception(CONTROLLED_FILE_NOT_EXISTS);
+        }
+        FileDO binaryFile = resolveBinaryFileRecord(file, DccAccessTypeEnum.PREVIEW);
+        byte[] content = fileService.getFileContent(binaryFile.getConfigId(), binaryFile.getPath());
+        return new DccControlledFileBinary(binaryFile.getName(), binaryFile.getType(), content, null);
     }
 
     private DccControlledFileBinary readBinary(Long userId, Long id, DccAccessTypeEnum accessType) {
@@ -245,11 +291,12 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
             recordAccess(file.getId(), userId, accessType, false, "ACCESS_DENIED");
             throw exception(CONTROLLED_FILE_ACCESS_DENIED);
         }
-        Long binaryFileId = resolveBinaryFileId(file, accessType);
-        FileDO binaryFile = binaryFileId != null ? fileMapper.selectById(binaryFileId) : null;
-        if (binaryFile == null) {
+        FileDO binaryFile;
+        try {
+            binaryFile = resolveBinaryFileRecord(file, accessType);
+        } catch (ServiceException ex) {
             recordAccess(file.getId(), userId, accessType, false, "PUBLISHED_FILE_MISSING");
-            throw exception(CONTROLLED_FILE_ACCESS_DENIED);
+            throw ex;
         }
         try {
             byte[] content = fileService.getFileContent(binaryFile.getConfigId(), binaryFile.getPath());
@@ -325,6 +372,15 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
             return file.getOriginalFileId();
         }
         return file.getPublishedFileId();
+    }
+
+    private FileDO resolveBinaryFileRecord(DccControlledFileDO file, DccAccessTypeEnum accessType) {
+        Long binaryFileId = resolveBinaryFileId(file, accessType);
+        FileDO binaryFile = binaryFileId != null ? fileMapper.selectById(binaryFileId) : null;
+        if (binaryFile == null) {
+            throw exception(CONTROLLED_FILE_ACCESS_DENIED);
+        }
+        return binaryFile;
     }
 
     private boolean isPendingPreviewStatus(String status) {
@@ -458,6 +514,10 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         respVO.setStampedFileId(file.getStampedFileId());
         respVO.setTitle(file.getTitle());
         respVO.setFileName(file.getFileName());
+        FileDO previewFile = resolvePreviewFileForSummary(file);
+        respVO.setContentType(previewFile == null ? null : previewFile.getType());
+        respVO.setPreviewKind(previewFile == null ? null
+                : DccControlledFilePreviewKindEnum.resolve(previewFile.getName(), previewFile.getType()).getCode());
         respVO.setFileNumber(file.getFileNumber());
         respVO.setVersionNo(file.getVersionNo());
         respVO.setEffectiveDate(file.getEffectiveDate());
@@ -610,6 +670,35 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
             }
         }
         return respVO;
+    }
+
+    private FileDO resolvePreviewFileForSummary(DccControlledFileDO file) {
+        Long previewFileId = resolveBinaryFileId(file, DccAccessTypeEnum.PREVIEW);
+        return previewFileId == null ? null : fileMapper.selectById(previewFileId);
+    }
+
+    private void applyOnlyOfficePreview(DccControlledFilePreviewMetadataRespVO respVO,
+                                        String resourceType, Long resourceId) {
+        requireOnlyOfficeConfigured();
+        respVO.setOnlyofficeBaseUrl(trimTrailingSlash(onlyOfficePreviewProperties.getBaseUrl()));
+        String token = onlyOfficePreviewTokenService.issue(resourceType, resourceId);
+        respVO.setOnlyofficeDocumentUrl(trimTrailingSlash(onlyOfficePreviewProperties.getPublicFileBaseUrl())
+                + "/admin-api/dcc/controlled-files/" + resourceId + "/onlyoffice-file?token=" + token);
+    }
+
+    private void requireOnlyOfficeConfigured() {
+        if (!onlyOfficePreviewProperties.isConfigured()) {
+            throw exception(CONTROLLED_FILE_ONLYOFFICE_PREVIEW_CONFIG_MISSING,
+                    onlyOfficePreviewProperties.missingReason());
+        }
+    }
+
+    private String trimTrailingSlash(String value) {
+        String normalized = StrUtil.trimToEmpty(value);
+        while (normalized.endsWith("/")) {
+            normalized = normalized.substring(0, normalized.length() - 1);
+        }
+        return normalized;
     }
 
     private DccControlledFileRouteSnapshotRespVO toSnapshotRespVO(DccControlledFileRouteSnapshotDO snapshot) {

@@ -18,6 +18,8 @@ public class DccControlledFileRespVO {
     private Long stampedFileId;
     private String title;
     private String fileName;
+    private String contentType;
+    private String previewKind;
     private String fileNumber;
     private String versionNo;
     private LocalDate effectiveDate;

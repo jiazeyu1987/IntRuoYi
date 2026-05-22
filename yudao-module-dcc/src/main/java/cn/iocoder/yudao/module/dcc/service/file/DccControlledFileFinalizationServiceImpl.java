@@ -29,6 +29,7 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingMappe
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileDistributionStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileMasterStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileMessageJobStatusEnum;
+import cn.iocoder.yudao.module.dcc.enums.DccControlledFilePreviewKindEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileTrainingStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccDistributionMediumEnum;
@@ -184,6 +185,15 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
     }
 
     @Override
+    public void activateWithoutApproval(Long id) {
+        DccControlledFileDO file = controlledFileMapper.selectById(id);
+        if (file == null) {
+            throw exception(CONTROLLED_FILE_NOT_EXISTS);
+        }
+        runFinalizationWithFailureHandling(id);
+    }
+
+    @Override
     public DccControlledFileBinary readPreviewFile(Long userId, Long id) {
         return queryService.readPreviewFile(userId, id);
     }
@@ -241,6 +251,10 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
         FileDO sourceFile = fileMapper.selectById(sourceFileId);
         if (sourceFile == null) {
             throw exception(CONTROLLED_FILE_NOT_EXISTS);
+        }
+        if (DccControlledFilePreviewKindEnum.resolve(sourceFile.getName(), sourceFile.getType())
+                != DccControlledFilePreviewKindEnum.PDF) {
+            return new PublishedArtifact(sourceFile.getId(), null, null);
         }
         try {
             byte[] sourceBytes = fileService.getFileContent(sourceFile.getConfigId(), sourceFile.getPath());

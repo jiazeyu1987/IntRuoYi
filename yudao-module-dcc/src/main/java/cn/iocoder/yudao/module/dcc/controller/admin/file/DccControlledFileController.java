@@ -3,11 +3,15 @@ package cn.iocoder.yudao.module.dcc.controller.admin.file;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.tenant.core.aop.TenantIgnore;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledPreviewWatermarkRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileApproveTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileMessageJobReplayReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileNasTransferReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileNasTransferRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileObsoleteReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePreviewMetadataRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRejectTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRoutePreviewReqVO;
@@ -22,12 +26,14 @@ import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileFinalizationSer
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileObsoleteService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileQueryService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileMessageReplayService;
+import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileNasTransferService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileUploadService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileWorkflowService;
 import cn.iocoder.yudao.module.dcc.service.file.DccTrainingAssignmentAckService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
+import jakarta.annotation.security.PermitAll;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -37,6 +43,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.nio.charset.StandardCharsets;
@@ -67,6 +74,8 @@ public class DccControlledFileController {
     private DccTrainingAssignmentAckService trainingAssignmentAckService;
     @Resource
     private DccControlledFileUploadService uploadService;
+    @Resource
+    private DccControlledFileNasTransferService nasTransferService;
 
     @PostMapping("/upload-preview")
     @Operation(summary = "Upload one preview PDF before submit")
@@ -74,6 +83,20 @@ public class DccControlledFileController {
     public CommonResult<DccControlledFileUploadRespVO> uploadPreviewFile(@Valid DccControlledFileUploadPreviewReqVO reqVO)
             throws Exception {
         return success(uploadService.uploadPreviewFile(getLoginUserId(), reqVO));
+    }
+
+    @GetMapping("/upload-preview/{fileId}/onlyoffice-file")
+    @TenantIgnore
+    @PermitAll
+    @Operation(summary = "Read one temporary upload preview file for OnlyOffice")
+    public ResponseEntity<byte[]> getUploadPreviewOnlyOfficeFile(@PathVariable("fileId") Long fileId,
+                                                                 @RequestParam("token") String token) throws Exception {
+        var binary = uploadService.readUploadPreviewOnlyOfficeFile(fileId, token);
+        return ResponseEntity.ok()
+                .contentType(org.springframework.http.MediaType.parseMediaType(binary.contentType()))
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
+                        org.springframework.http.ContentDisposition.inline().filename(binary.fileName()).build().toString())
+                .body(binary.bytes());
     }
 
     @PostMapping("/route-preview")
@@ -102,6 +125,14 @@ public class DccControlledFileController {
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:submit')")
     public CommonResult<Long> submitControlledFile(@Valid @RequestBody DccControlledFileSubmitReqVO reqVO) {
         return success(workflowService.submitControlledFile(getLoginUserId(), reqVO));
+    }
+
+    @PostMapping("/nas-transfer")
+    @Operation(summary = "Transfer selected NAS directories into DCC controlled directories/files")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:submit') and @ss.hasPermission('dcc:controlled-file:directory:manage') and @ss.hasPermission('dcc:controlled-file:category:manage')")
+    public CommonResult<DccControlledFileNasTransferRespVO> transferNasDirectories(
+            @Valid @RequestBody DccControlledFileNasTransferReqVO reqVO) {
+        return success(nasTransferService.transfer(getLoginUserId(), reqVO));
     }
 
     @GetMapping("/page")
@@ -179,6 +210,27 @@ public class DccControlledFileController {
                         org.springframework.http.ContentDisposition.inline().filename(binary.fileName()).build().toString())
                 .header(org.springframework.http.HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, PREVIEW_WATERMARK_HEADER)
                 .header(PREVIEW_WATERMARK_HEADER, encodePreviewWatermark(binary.watermark()))
+                .body(binary.bytes());
+    }
+
+    @GetMapping("/{id}/preview-metadata")
+    @Operation(summary = "Get controlled file preview metadata")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:preview')")
+    public CommonResult<DccControlledFilePreviewMetadataRespVO> getPreviewMetadata(@PathVariable("id") Long id) {
+        return success(queryService.getPreviewMetadata(getLoginUserId(), id));
+    }
+
+    @GetMapping("/{id}/onlyoffice-file")
+    @TenantIgnore
+    @PermitAll
+    @Operation(summary = "Read one controlled file for OnlyOffice")
+    public ResponseEntity<byte[]> getOnlyOfficePreviewFile(@PathVariable("id") Long id,
+                                                           @RequestParam("token") String token) throws Exception {
+        var binary = queryService.readOnlyOfficePreviewFile(id, token);
+        return ResponseEntity.ok()
+                .contentType(org.springframework.http.MediaType.parseMediaType(binary.contentType()))
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
+                        org.springframework.http.ContentDisposition.inline().filename(binary.fileName()).build().toString())
                 .body(binary.bytes());
     }
 

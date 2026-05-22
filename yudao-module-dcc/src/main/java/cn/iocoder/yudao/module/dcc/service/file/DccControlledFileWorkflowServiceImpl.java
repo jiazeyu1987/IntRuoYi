@@ -134,6 +134,8 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     private DccSignatureVerificationService signatureVerificationService;
     @Resource
     private DccApprovalPositionRuntimeResolver positionRuntimeResolver;
+    @Resource
+    private DccControlledFileFinalizationService finalizationService;
 
     @Override
     public List<DccControlledFileRoutePreviewRespVO> previewRoute(Long userId, Long categoryId) {
@@ -144,37 +146,10 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Long submitControlledFile(Long userId, DccControlledFileSubmitReqVO reqVO) {
-        validateSubmitRequest(reqVO);
-        DccControlledFileVersion requestedVersion = parseVersion(reqVO.getVersionNo());
-        DccFileCategoryDO category = validateCategory(reqVO.getCategoryId());
-        DccCategoryDirectoryBindingDO binding = categoryDirectoryBindingMapper.selectActiveByCategoryId(category.getId());
-        if (binding == null) {
-            throw exception(FILE_CATEGORY_DIRECTORY_BINDING_NOT_EXISTS);
-        }
-        Long selectedDirectoryId = validateSelectedDirectory(binding.getDirectoryId(), reqVO.getDirectoryId());
-        ResolvedRoute resolvedRoute = resolveRoute(category.getId(), userId);
-        DccControlledFileMasterDO master = loadOrCreateMaster(reqVO);
-        validateVersionChain(master.getId(), requestedVersion);
-
-        DccControlledFileDO file = DccControlledFileDO.builder()
-                .masterId(master.getId())
-                .categoryId(category.getId())
-                .directoryId(selectedDirectoryId)
-                .sourceFileId(reqVO.getOriginalFileId())
-                .originalFileId(reqVO.getOriginalFileId())
-                .fileName(reqVO.getFileName())
-                .title(reqVO.getFileName())
-                .fileNumber(reqVO.getFileNumber())
-                .versionNo(reqVO.getVersionNo())
-                .effectiveDate(reqVO.getEffectiveDate())
-                .remark(reqVO.getRemark())
-                .status(toPendingStatus(resolvedRoute.nodes().get(0).stageNo()))
-                .submitterId(userId)
-                .requesterId(userId)
-                .processDefinitionKey(BPM_PROCESS_DEFINITION_KEY)
-                .submittedTime(LocalDateTime.now())
-                .build();
-        controlledFileMapper.insert(file);
+        PreparedSubmitContext context = prepareSubmitContext(reqVO, true);
+        ResolvedRoute resolvedRoute = resolveRoute(context.category().getId(), userId);
+        DccControlledFileDO file = insertControlledFile(context, userId,
+                toPendingStatus(resolvedRoute.nodes().get(0).stageNo()), BPM_PROCESS_DEFINITION_KEY);
 
         for (ResolvedRouteNode routeNode : resolvedRoute.nodes()) {
             routeSnapshotMapper.insert(DccControlledFileRouteSnapshotDO.builder()
@@ -212,6 +187,16 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 .id(file.getId())
                 .processInstanceId(processInstanceId)
                 .build());
+        return file.getId();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Long submitControlledFileWithoutApproval(Long userId, DccControlledFileSubmitReqVO reqVO) {
+        PreparedSubmitContext context = prepareSubmitContext(reqVO, false);
+        DccControlledFileDO file = insertControlledFile(context, userId,
+                DccControlledFileStatusEnum.FINALIZING.getStatus(), null);
+        finalizationService.activateWithoutApproval(file.getId());
         return file.getId();
     }
 
@@ -334,7 +319,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         }
     }
 
-    private Long validateSelectedDirectory(Long bindingDirectoryId, Long selectedDirectoryId) {
+    private Long validateSelectedDirectory(Long bindingDirectoryId, Long selectedDirectoryId, boolean requireLeaf) {
         List<DccFileDirectoryDO> directories = directoryMapper.selectEnabledList();
         boolean bindingExists = directories.stream().anyMatch(item -> Objects.equals(item.getId(), bindingDirectoryId));
         if (!bindingExists) {
@@ -346,10 +331,48 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         if (subtreeIds.isEmpty() || !subtreeIds.contains(selectedDirectoryId)) {
             throw exception(CONTROLLED_FILE_SUBMIT_DIRECTORY_INVALID);
         }
-        if (childrenByParentId.containsKey(selectedDirectoryId)) {
+        if (requireLeaf && childrenByParentId.containsKey(selectedDirectoryId)) {
             throw exception(CONTROLLED_FILE_SUBMIT_DIRECTORY_NOT_LEAF);
         }
         return selectedDirectoryId;
+    }
+
+    private PreparedSubmitContext prepareSubmitContext(DccControlledFileSubmitReqVO reqVO, boolean requireLeafDirectory) {
+        validateSubmitRequest(reqVO);
+        DccControlledFileVersion requestedVersion = parseVersion(reqVO.getVersionNo());
+        DccFileCategoryDO category = validateCategory(reqVO.getCategoryId());
+        DccCategoryDirectoryBindingDO binding = categoryDirectoryBindingMapper.selectActiveByCategoryId(category.getId());
+        if (binding == null) {
+            throw exception(FILE_CATEGORY_DIRECTORY_BINDING_NOT_EXISTS);
+        }
+        Long selectedDirectoryId = validateSelectedDirectory(binding.getDirectoryId(), reqVO.getDirectoryId(), requireLeafDirectory);
+        DccControlledFileMasterDO master = loadOrCreateMaster(reqVO);
+        validateVersionChain(master.getId(), requestedVersion);
+        return new PreparedSubmitContext(category, master, selectedDirectoryId, reqVO);
+    }
+
+    private DccControlledFileDO insertControlledFile(PreparedSubmitContext context, Long userId,
+                                                     String status, String processDefinitionKey) {
+        DccControlledFileDO file = DccControlledFileDO.builder()
+                .masterId(context.master().getId())
+                .categoryId(context.category().getId())
+                .directoryId(context.selectedDirectoryId())
+                .sourceFileId(context.reqVO().getOriginalFileId())
+                .originalFileId(context.reqVO().getOriginalFileId())
+                .fileName(context.reqVO().getFileName())
+                .title(context.reqVO().getFileName())
+                .fileNumber(context.reqVO().getFileNumber())
+                .versionNo(context.reqVO().getVersionNo())
+                .effectiveDate(context.reqVO().getEffectiveDate())
+                .remark(context.reqVO().getRemark())
+                .status(status)
+                .submitterId(userId)
+                .requesterId(userId)
+                .processDefinitionKey(processDefinitionKey)
+                .submittedTime(LocalDateTime.now())
+                .build();
+        controlledFileMapper.insert(file);
+        return file;
     }
 
     private DccControlledFileMasterDO loadOrCreateMaster(DccControlledFileSubmitReqVO reqVO) {
@@ -390,6 +413,12 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
             throw exception(CONTROLLED_FILE_VERSION_INVALID);
         }
         return version;
+    }
+
+    private record PreparedSubmitContext(DccFileCategoryDO category,
+                                         DccControlledFileMasterDO master,
+                                         Long selectedDirectoryId,
+                                         DccControlledFileSubmitReqVO reqVO) {
     }
 
     private DccFileCategoryDO validateCategory(Long categoryId) {

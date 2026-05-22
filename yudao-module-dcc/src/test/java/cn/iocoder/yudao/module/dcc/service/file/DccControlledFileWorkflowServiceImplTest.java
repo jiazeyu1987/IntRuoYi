@@ -121,13 +121,15 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
     private DccSignatureVerificationService signatureVerificationService;
     @Mock
     private DccApprovalPositionRuntimeResolver positionRuntimeResolver;
+    @Mock
+    private DccControlledFileFinalizationService finalizationService;
 
     @InjectMocks
     private DccControlledFileWorkflowServiceImpl workflowService;
 
     @Test
     void submitControlledFile_success() {
-        DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("1.0");
+        DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("V1.0");
         mockCommonSubmitDependencies();
         when(routeNodeMapper.selectListByRouteId(30L)).thenReturn(List.of(
                 routeNode(1, DccControlledFileStageCodeEnum.DOC_CONTROL_REVIEW.getCode(), "Doc Control Review", "POSITION", 50L),
@@ -203,6 +205,66 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(List.of(203L, 204L), nextAssignees.get(DccControlledFileStageCodeEnum.MATRIX_APPROVAL.getCode()));
         assertEquals(List.of(205L), nextAssignees.get(DccControlledFileStageCodeEnum.DOC_CONTROL_APPROVAL.getCode()));
         verify(controlledFileMapper).updateById(any(DccControlledFileDO.class));
+    }
+
+    @Test
+    void submitControlledFileWithoutApproval_success() {
+        DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("V1.0");
+        mockCommonSubmitDependencies();
+        when(directoryMapper.selectEnabledList()).thenReturn(List.of(
+                directory(20L, null, "01.图纸"),
+                directory(21L, 20L, "二级目录")));
+        doAnswer(invocation -> {
+            DccControlledFileMasterDO master = invocation.getArgument(0);
+            master.setId(700L);
+            return 1;
+        }).when(controlledFileMasterMapper).insert(any(DccControlledFileMasterDO.class));
+        doAnswer(invocation -> {
+            DccControlledFileDO file = invocation.getArgument(0);
+            file.setId(901L);
+            return 1;
+        }).when(controlledFileMapper).insert(any(DccControlledFileDO.class));
+
+        Long fileId = workflowService.submitControlledFileWithoutApproval(99L, reqVO);
+
+        assertEquals(901L, fileId);
+        ArgumentCaptor<DccControlledFileDO> fileCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
+        verify(controlledFileMapper).insert(fileCaptor.capture());
+        assertEquals(DccControlledFileStatusEnum.FINALIZING.getStatus(), fileCaptor.getValue().getStatus());
+        assertEquals(21L, fileCaptor.getValue().getDirectoryId());
+        assertEquals("V1.0", fileCaptor.getValue().getVersionNo());
+        assertEquals(null, fileCaptor.getValue().getProcessDefinitionKey());
+        verify(finalizationService).activateWithoutApproval(901L);
+        verify(bpmProcessInstanceApi, never()).createProcessInstance(any(Long.class), any());
+        verify(routeSnapshotMapper, never()).insert(any(DccControlledFileRouteSnapshotDO.class));
+    }
+
+    @Test
+    void submitControlledFileWithoutApproval_allowsNonLeafDirectorySelection() {
+        DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("V1.0");
+        reqVO.setDirectoryId(20L);
+        mockCommonSubmitDependencies();
+        when(directoryMapper.selectEnabledList()).thenReturn(List.of(
+                directory(20L, null, "01.图纸"),
+                directory(21L, 20L, "二级目录")));
+        doAnswer(invocation -> {
+            DccControlledFileMasterDO master = invocation.getArgument(0);
+            master.setId(700L);
+            return 1;
+        }).when(controlledFileMasterMapper).insert(any(DccControlledFileMasterDO.class));
+        doAnswer(invocation -> {
+            DccControlledFileDO file = invocation.getArgument(0);
+            file.setId(902L);
+            return 1;
+        }).when(controlledFileMapper).insert(any(DccControlledFileDO.class));
+
+        Long fileId = workflowService.submitControlledFileWithoutApproval(99L, reqVO);
+
+        assertEquals(902L, fileId);
+        ArgumentCaptor<DccControlledFileDO> fileCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
+        verify(controlledFileMapper).insert(fileCaptor.capture());
+        assertEquals(20L, fileCaptor.getValue().getDirectoryId());
+        verify(finalizationService).activateWithoutApproval(902L);
     }
 
     @Test
@@ -317,7 +379,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
 
     @Test
     void submitControlledFile_invalidVersion_throws() {
-        DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("V1.0");
+        DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("V1.A");
 
         assertServiceException(() -> workflowService.submitControlledFile(99L, reqVO),
                 CONTROLLED_FILE_VERSION_INVALID);
