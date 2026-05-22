@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.Bat
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportDesignerPathRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportImportRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportRenameReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportRespVO;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordImportResult;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportService;
@@ -20,6 +21,8 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -79,6 +82,13 @@ public class MesProBatchRecordReportController {
         BatchRecordReportDesignerPathRespVO response = new BatchRecordReportDesignerPathRespVO();
         response.setPath(batchRecordReportService.getEditPath(reportId));
         return success(response);
+    }
+
+    @PutMapping("/rename")
+    @Operation(summary = "重命名电子批记录报表")
+    public CommonResult<Boolean> renameGeneratedReport(@Valid @RequestBody BatchRecordReportRenameReqVO reqVO) {
+        batchRecordReportService.renameGeneratedReport(reqVO.getReportId(), reqVO.getReportName());
+        return success(true);
     }
 
     @DeleteMapping("/delete")

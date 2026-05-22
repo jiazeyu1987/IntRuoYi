@@ -151,6 +151,16 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    public void renameGeneratedReport(String reportId, String reportName) {
+        MesProBatchRecordReportDO report = requireMetadata(reportId);
+        String normalizedName = normalizeReportName(reportName);
+        jimuReportGateway.renameReportName(report.getReportId(), normalizedName);
+        report.setReportName(normalizedName);
+        reportMapper.updateById(report);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
     public void deleteGeneratedReport(String reportId) {
         MesProBatchRecordReportDO report = requireMetadata(reportId);
         validateReportNotBound(report.getReportId());
@@ -399,6 +409,17 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
             return reportName;
         }
         return reportName.substring(0, JIMU_REPORT_NAME_MAX_LENGTH);
+    }
+
+    private String normalizeReportName(String reportName) {
+        String normalized = StrUtil.trim(reportName);
+        if (StrUtil.isBlank(normalized)) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_NAME_EMPTY);
+        }
+        if (normalized.length() > JIMU_REPORT_NAME_MAX_LENGTH) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_NAME_TOO_LONG);
+        }
+        return normalized;
     }
 
     private MesProBatchRecordReportDO requireMetadata(String reportId) {

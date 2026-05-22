@@ -5,6 +5,7 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportDeleteAllRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportImportRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportRenameReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportRespVO;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordImportResult;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportService;
@@ -19,6 +20,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -81,6 +83,10 @@ class MesProBatchRecordReportControllerTest {
                 designerPathResult = controller.getDesignerPath("report-1");
         CommonResult<cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportDesignerPathRespVO>
                 editPathResult = controller.getEditPath("report-1");
+        CommonResult<Boolean> renameResult = controller.renameGeneratedReport(new BatchRecordReportRenameReqVO() {{
+            setReportId("report-1");
+            setReportName("新名称");
+        }});
         CommonResult<Boolean> deleteResult = controller.deleteGeneratedReport("report-1");
         CommonResult<BatchRecordReportDeleteAllRespVO> deleteAllResult = controller.deleteAllGeneratedReports();
 
@@ -91,6 +97,7 @@ class MesProBatchRecordReportControllerTest {
         assertEquals(1L, pageResult.getData().getTotal());
         assertEquals("/jmreport/view/report-1?tenantId=1", designerPathResult.getData().getPath());
         assertEquals("/jmreport/index/report-1?tenantId=1", editPathResult.getData().getPath());
+        assertTrue(renameResult.getData());
         assertTrue(deleteResult.getData());
         assertEquals(3, deleteAllResult.getData().getDeletedReportCount());
         assertEquals(2, deleteAllResult.getData().getDeletedMetadataCount());
@@ -99,6 +106,7 @@ class MesProBatchRecordReportControllerTest {
         verify(reportService).getGeneratedReportPage(any());
         verify(reportService).getDesignerPath("report-1");
         verify(reportService).getEditPath("report-1");
+        verify(reportService).renameGeneratedReport("report-1", "新名称");
         verify(reportService).deleteGeneratedReport("report-1");
         verify(reportService).deleteAllGeneratedReports();
     }
@@ -126,6 +134,10 @@ class MesProBatchRecordReportControllerTest {
         Method editPathMethod = MesProBatchRecordReportController.class.getDeclaredMethod("getEditPath",
                 String.class);
         assertArrayEquals(new String[]{"/edit-path"}, editPathMethod.getAnnotation(GetMapping.class).value());
+
+        Method renameMethod = MesProBatchRecordReportController.class.getDeclaredMethod("renameGeneratedReport",
+                BatchRecordReportRenameReqVO.class);
+        assertArrayEquals(new String[]{"/rename"}, renameMethod.getAnnotation(PutMapping.class).value());
 
         Method deleteAllMethod = MesProBatchRecordReportController.class.getDeclaredMethod("deleteAllGeneratedReports");
         assertArrayEquals(new String[]{"/delete-all"}, deleteAllMethod.getAnnotation(DeleteMapping.class).value());
