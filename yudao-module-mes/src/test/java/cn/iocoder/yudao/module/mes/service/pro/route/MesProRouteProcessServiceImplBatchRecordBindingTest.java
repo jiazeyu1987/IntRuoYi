@@ -1,0 +1,59 @@
+package cn.iocoder.yudao.module.mes.service.pro.route;
+
+import cn.iocoder.yudao.framework.test.core.util.AssertUtils;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.process.MesProRouteProcessSaveReqVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants;
+import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+
+@ExtendWith(MockitoExtension.class)
+class MesProRouteProcessServiceImplBatchRecordBindingTest {
+
+    @InjectMocks
+    private MesProRouteProcessServiceImpl routeProcessService;
+
+    @Mock
+    private MesProRouteProcessMapper routeProcessMapper;
+    @Mock
+    private MesProRouteProductService routeProductService;
+    @Mock
+    private MesProProcessService processService;
+    @Mock
+    private MesProRouteService routeService;
+    @Mock
+    private MesProBatchRecordReportMapper batchRecordReportMapper;
+
+    @Test
+    void createRouteProcess_rejectsMissingBatchRecordReport() {
+        MesProRouteProcessSaveReqVO reqVO = new MesProRouteProcessSaveReqVO();
+        reqVO.setRouteId(10L);
+        reqVO.setProcessId(20L);
+        reqVO.setSort(1);
+        reqVO.setBatchRecordReportId("missing-report");
+
+        when(routeService.getRoute(10L)).thenReturn(MesProRouteDO.builder().id(10L).build());
+        when(processService.getProcess(20L)).thenReturn(MesProProcessDO.builder().id(20L).build());
+        when(batchRecordReportMapper.selectByReportId("missing-report")).thenReturn(null);
+
+        AssertUtils.assertServiceException(
+                () -> routeProcessService.createRouteProcess(reqVO),
+                MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_NOT_EXISTS
+        );
+
+        verify(routeProcessMapper, never()).insert(any(MesProRouteProcessDO.class));
+    }
+}

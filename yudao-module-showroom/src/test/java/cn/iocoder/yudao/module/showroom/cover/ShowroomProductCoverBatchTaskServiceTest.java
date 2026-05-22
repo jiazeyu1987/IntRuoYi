@@ -47,6 +47,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -195,6 +196,46 @@ class ShowroomProductCoverBatchTaskServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void processWaitingTasksShouldRecoverStaleRunningItemsBeforeDeclaringTaskComplete() {
+        Long taskId = insertWaitingTask();
+        itemMapper.insert(ShowroomProductCoverBatchTaskItemDO.builder()
+                .taskId(taskId)
+                .productId(2L)
+                .sourceRevisionId(2001L)
+                .productCode("BATCH-COVER-STALE-RUNNING")
+                .nameCn("遗留运行中产品")
+                .nameEn("Stale Running Product")
+                .promptFieldsJson("{\"target_market\":\"中国\",\"core_selling_points\":\"待恢复卖点\"}")
+                .status("RUNNING")
+                .attemptCount(1)
+                .lastError("SHOWROOM_COVER_GENERATION_FAILED: previous interrupted round")
+                .build());
+
+        mockContentPersistence(Map.of(2L, createSnapshot(2L, "BATCH-COVER-STALE-RUNNING")),
+                Map.of(2L, createRevision(2L, 2001L, 6, "遗留运行中产品", "Stale Running Product")));
+        when(productCoverImageService.generateCoverImage(eq("BATCH-COVER-STALE-RUNNING"), eq("遗留运行中产品"),
+                eq("Stale Running Product"), any()))
+                .thenReturn("/admin-api/infra/file/29/get/showroom/product/cover/stale-running-recovered.png");
+
+        service.processWaitingTasks();
+
+        ShowroomProductCoverBatchTaskDO task = taskMapper.selectById(taskId);
+        assertEquals("COMPLETED", task.getStatus());
+        assertEquals(1, task.getSucceededCount());
+        assertEquals(0, task.getFailedCount());
+        assertEquals(0, task.getRemainingPendingCount());
+
+        ShowroomProductCoverBatchTaskItemDO item = itemMapper.selectListByTaskId(taskId).stream()
+                .filter(current -> "BATCH-COVER-STALE-RUNNING".equals(current.getProductCode()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("COMPLETED", item.getStatus());
+        assertEquals(2, item.getAttemptCount());
+        assertEquals("/admin-api/infra/file/29/get/showroom/product/cover/stale-running-recovered.png",
+                item.getGeneratedCoverImage());
+    }
+
+    @Test
     void resolveExecutionParallelismShouldUseAtMostConfiguredMaximumAndNoMoreThanWaitingItemCount() {
         assertEquals(8, ShowroomProductCoverBatchTaskService.resolveExecutionParallelism(8, 12));
         assertEquals(3, ShowroomProductCoverBatchTaskService.resolveExecutionParallelism(8, 3));
@@ -213,12 +254,70 @@ class ShowroomProductCoverBatchTaskServiceTest extends BaseDbUnitTest {
                 .skippedExistingCount(0)
                 .build();
         taskMapper.insert(runningTask);
+        itemMapper.insert(ShowroomProductCoverBatchTaskItemDO.builder()
+                .taskId(runningTask.getId())
+                .productId(1L)
+                .sourceRevisionId(1001L)
+                .productCode("BATCH-COVER-RECOVER")
+                .nameCn("待恢复产品")
+                .nameEn("Recover Product")
+                .promptFieldsJson("{\"target_market\":\"中国\"}")
+                .status("RUNNING")
+                .attemptCount(1)
+                .lastError("SHOWROOM_COVER_GENERATION_FAILED: interrupted during previous round")
+                .build());
 
         service.recoverInterruptedTasksOnStartup();
 
         ShowroomProductCoverBatchTaskDO recoveredTask = taskMapper.selectById(runningTask.getId());
         assertEquals("WAITING", recoveredTask.getStatus());
         assertNotNull(recoveredTask.getNextCheckAt());
+
+        ShowroomProductCoverBatchTaskItemDO recoveredItem = itemMapper.selectListByTaskId(runningTask.getId()).stream()
+                .findFirst()
+                .orElseThrow();
+        assertEquals("WAITING", recoveredItem.getStatus());
+    }
+
+    @Test
+    void processWaitingTasksShouldCompleteTaskWhenOnlyNonRetryableFailuresRemain() {
+        Long taskId = insertWaitingTask();
+        itemMapper.insert(ShowroomProductCoverBatchTaskItemDO.builder()
+                .taskId(taskId)
+                .productId(2L)
+                .sourceRevisionId(2001L)
+                .productCode("BATCH-COVER-MISSING-PREVIEW")
+                .nameCn("缺预览图产品")
+                .nameEn("Missing Preview Product")
+                .promptFieldsJson("{\"target_market\":\"中国\",\"core_selling_points\":\"缺预览图卖点\"}")
+                .status("WAITING")
+                .attemptCount(0)
+                .build());
+
+        mockContentPersistence(Map.of(2L, createSnapshot(2L, "BATCH-COVER-MISSING-PREVIEW")),
+                Map.of(2L, createRevision(2L, 2001L, 6, "缺预览图产品", "Missing Preview Product")));
+        when(productCoverImageService.generateCoverImage(eq("BATCH-COVER-MISSING-PREVIEW"), eq("缺预览图产品"),
+                eq("Missing Preview Product"), any()))
+                .thenReturn("/admin-api/infra/file/29/get/showroom/product/cover/missing-preview.png");
+        doReturn(Optional.empty()).when(previewAssetService).live(any());
+
+        service.processWaitingTasks();
+
+        ShowroomProductCoverBatchTaskDO task = taskMapper.selectById(taskId);
+        assertEquals("COMPLETED", task.getStatus());
+        assertEquals(0, task.getSucceededCount());
+        assertEquals(1, task.getFailedCount());
+        assertEquals(0, task.getRemainingPendingCount());
+        assertNotNull(task.getCompletedAt());
+
+        ShowroomProductCoverBatchTaskItemDO item = itemMapper.selectListByTaskId(taskId).stream()
+                .filter(current -> "BATCH-COVER-MISSING-PREVIEW".equals(current.getProductCode()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("FAILED", item.getStatus());
+        assertEquals(1, item.getAttemptCount());
+        assertNotNull(item.getCompletedAt());
+        assertTrue(item.getLastError().contains("live product preview asset is required"));
     }
 
     @Test

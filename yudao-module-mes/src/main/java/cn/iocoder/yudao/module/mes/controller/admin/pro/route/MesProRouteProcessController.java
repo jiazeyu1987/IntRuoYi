@@ -2,12 +2,15 @@ package cn.iocoder.yudao.module.mes.controller.admin.pro.route;
 
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.collection.ListUtil;
+import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.util.collection.MapUtils;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.process.MesProRouteProcessRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.process.MesProRouteProcessSaveReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationService;
@@ -31,6 +34,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -51,6 +55,8 @@ public class MesProRouteProcessController {
     private MesProProcessService processService;
     @Resource
     private MesMdWorkstationService workstationService;
+    @Resource
+    private MesProBatchRecordReportMapper batchRecordReportMapper;
 
     @PostMapping("/create")
     @Operation(summary = "创建工艺路线工序")
@@ -132,6 +138,14 @@ public class MesProRouteProcessController {
                 MesMdWorkstationDO::getProcessId,
                 workstation -> workstation,
                 (existing, current) -> existing.getId() <= current.getId() ? existing : current);
+        Set<String> batchRecordReportIds = new LinkedHashSet<>();
+        list.stream()
+                .map(MesProRouteProcessDO::getBatchRecordReportId)
+                .filter(StrUtil::isNotBlank)
+                .forEach(batchRecordReportIds::add);
+        Map<String, MesProBatchRecordReportDO> batchRecordReportMap = convertMap(
+                batchRecordReportMapper.selectListByReportIds(batchRecordReportIds),
+                MesProBatchRecordReportDO::getReportId);
         return BeanUtils.toBean(list, MesProRouteProcessRespVO.class, vo -> {
             MapUtils.findAndThen(processMap, vo.getProcessId(),
                     process -> vo.setProcessCode(process.getCode()).setProcessName(process.getName()));
@@ -141,6 +155,9 @@ public class MesProRouteProcessController {
                     workstation -> vo.setWorkstationId(workstation.getId())
                             .setWorkstationCode(workstation.getCode())
                             .setWorkstationName(workstation.getName()));
+            MapUtils.findAndThen(batchRecordReportMap, vo.getBatchRecordReportId(),
+                    report -> vo.setBatchRecordReportCode(report.getReportCode())
+                            .setBatchRecordReportName(report.getReportName()));
         });
     }
 

@@ -60,6 +60,15 @@ public class MesProRouteProcessRespVO {
     @Schema(description = "是否质检工序", example = "false")
     private Boolean checkFlag;
 
+    @Schema(description = "默认批记录报表 ID", example = "jimu-report-001")
+    private String batchRecordReportId;
+
+    @Schema(description = "默认批记录报表编码", example = "EBR_A_T01")
+    private String batchRecordReportCode;
+
+    @Schema(description = "默认批记录报表名称", example = "电子批记录[A]-表1")
+    private String batchRecordReportName;
+
     @Schema(description = "备注")
     private String remark;
 

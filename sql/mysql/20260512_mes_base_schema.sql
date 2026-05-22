@@ -1008,6 +1008,7 @@ CREATE TABLE IF NOT EXISTS `mes_pro_route_process` (
   `color_code` varchar(64) DEFAULT NULL,
   `key_flag` bit(1) DEFAULT NULL,
   `check_flag` bit(1) DEFAULT NULL,
+  `batch_record_report_id` varchar(64) DEFAULT NULL,
   `remark` varchar(512) DEFAULT NULL,
   `creator` varchar(64) DEFAULT '',
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,

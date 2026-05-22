@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.Bat
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import jakarta.annotation.Resource;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -44,6 +45,8 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     private MesProBatchRecordReportMapper reportMapper;
     @Resource
     private MesProBatchRecordJimuReportGateway jimuReportGateway;
+    private MesProRouteProcessMapper routeProcessMapper;
+    @Resource
     @Autowired(required = false)
     private List<MesProBatchRecordRouteRecognizer> routeRecognizers = List.of();
 
@@ -144,6 +147,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     public void deleteGeneratedReport(String reportId) {
         MesProBatchRecordReportDO report = requireMetadata(reportId);
         jimuReportGateway.deleteReport(report.getReportId());
+        validateReportNotBound(report.getReportId());
         reportMapper.deleteHardByReportId(report.getReportId());
     }
 
@@ -155,6 +159,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_CATEGORY_NOT_EXISTS);
         }
 
+        validateCategoryReportsNotBound(categoryId);
         int deletedMetadataCount = reportMapper.deleteHardByReportCategoryId(categoryId);
         int deletedReportCount = jimuReportGateway.deleteReportsByCategoryId(categoryId);
         return new BatchRecordReportDeleteAllRespVO()
@@ -392,3 +397,20 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         return map;
     }
 }
+    private void validateReportNotBound(String reportId) {
+        if (routeProcessMapper.countByBatchRecordReportId(reportId) > 0) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_BOUND_BY_ROUTE_PROCESS,
+                    reportId);
+        }
+    }
+
+    private void validateCategoryReportsNotBound(String categoryId) {
+        List<String> reportIds = reportMapper.selectListByReportCategoryId(categoryId).stream()
+                .map(MesProBatchRecordReportDO::getReportId)
+                .filter(StrUtil::isNotBlank)
+                .toList();
+        if (!reportIds.isEmpty() && routeProcessMapper.countByBatchRecordReportIds(reportIds) > 0) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_CATEGORY_BOUND_EXISTS);
+        }
+    }
+

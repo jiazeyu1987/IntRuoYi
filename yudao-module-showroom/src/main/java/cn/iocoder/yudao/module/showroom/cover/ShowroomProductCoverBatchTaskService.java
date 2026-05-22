@@ -52,6 +52,7 @@ public class ShowroomProductCoverBatchTaskService {
     public static final String ITEM_STATUS_WAITING = "WAITING";
     public static final String ITEM_STATUS_RUNNING = "RUNNING";
     public static final String ITEM_STATUS_COMPLETED = "COMPLETED";
+    public static final String ITEM_STATUS_FAILED = "FAILED";
 
     public record TaskItemSnapshot(Long productId, Long sourceRevisionId, String productCode, String nameCn,
                                    String nameEn, Map<String, String> promptFields) {
@@ -65,6 +66,9 @@ public class ShowroomProductCoverBatchTaskService {
 
     private record ItemExecutionResult(boolean succeeded,
                                        ShowroomAdminController.ProductBatchGenerateFailureRespVO failure) {
+    }
+
+    private record TaskCounters(int succeededCount, int failedCount, int remainingPendingCount) {
     }
 
     private final ShowroomProductCoverBatchTaskMapper taskMapper;
@@ -123,9 +127,16 @@ public class ShowroomProductCoverBatchTaskService {
     public void recoverInterruptedTasksOnStartup() {
         LocalDateTime nextCheckAt = nextScheduledCheckTime();
         int recoveredCount = taskMapper.recoverRunningTasksToWaiting(nextCheckAt);
+        int recoveredItemCount = 0;
+        for (ShowroomProductCoverBatchTaskDO task : taskMapper.selectUnfinishedTasks()) {
+            recoveredItemCount += recoverStaleRunningItems(task.getId());
+        }
         if (recoveredCount > 0) {
             log.info("[recoverInterruptedTasksOnStartup][recoveredCount({})][nextCheckAt({})]",
                     recoveredCount, nextCheckAt);
+        }
+        if (recoveredItemCount > 0) {
+            log.info("[recoverInterruptedTasksOnStartup][recoveredItemCount({})]", recoveredItemCount);
         }
     }
 
@@ -194,16 +205,23 @@ public class ShowroomProductCoverBatchTaskService {
         }
 
         try {
+            recoverStaleRunningItems(taskId);
             return executeClaimedTask(taskId);
-        } catch (RuntimeException exception) {
+        } catch (Throwable throwable) {
             ShowroomProductCoverBatchTaskDO current = taskMapper.selectById(taskId);
             if (current != null && !TASK_STATUS_COMPLETED.equals(current.getStatus())) {
                 current.setStatus(TASK_STATUS_WAITING);
                 current.setNextCheckAt(nextScheduledCheckTime());
-                current.setLastFailureMessage(batchFailureReason(exception));
+                current.setLastFailureMessage(batchFailureReason(throwable));
                 taskMapper.updateById(current);
             }
-            throw exception;
+            if (throwable instanceof RuntimeException runtimeException) {
+                throw runtimeException;
+            }
+            if (throwable instanceof Error error) {
+                throw error;
+            }
+            throw new IllegalStateException("SHOWROOM_COVER_GENERATION_FAILED: unexpected task execution error", throwable);
         }
     }
 
@@ -267,14 +285,17 @@ public class ShowroomProductCoverBatchTaskService {
             itemMapper.updateById(item);
             return new ItemExecutionResult(true, null);
         } catch (RuntimeException exception) {
-            item.setStatus(ITEM_STATUS_WAITING);
+            String failureReason = batchFailureReason(exception);
+            boolean retryable = isRetryableFailure(failureReason);
+            item.setStatus(retryable ? ITEM_STATUS_WAITING : ITEM_STATUS_FAILED);
             item.setAttemptCount(nullSafeInt(item.getAttemptCount()) + 1);
-            item.setLastError(batchFailureReason(exception));
+            item.setLastError(failureReason);
             item.setLastAttemptAt(now);
+            item.setCompletedAt(retryable ? null : now);
             itemMapper.updateById(item);
             return new ItemExecutionResult(false, new ShowroomAdminController.ProductBatchGenerateFailureRespVO(
                     item.getProductId(), item.getProductCode(), nullToEmpty(item.getNameCn()),
-                    batchFailureReason(exception)
+                    failureReason
             ));
         }
     }
@@ -375,32 +396,30 @@ public class ShowroomProductCoverBatchTaskService {
     }
 
     private void markTaskCompleted(ShowroomProductCoverBatchTaskDO task, int roundFailureCount, String lastFailureMessage) {
-        int succeededCount = itemMapper.selectListByTaskId(task.getId()).stream()
-                .mapToInt(item -> ITEM_STATUS_COMPLETED.equals(item.getStatus()) ? 1 : 0)
-                .sum();
+        TaskCounters counters = summarizeTask(task.getId());
         task.setStatus(TASK_STATUS_COMPLETED);
-        task.setSucceededCount(succeededCount);
-        task.setFailedCount(0);
+        task.setSucceededCount(counters.succeededCount());
+        task.setFailedCount(counters.failedCount());
         task.setRemainingPendingCount(0);
         task.setNextCheckAt(null);
         task.setLastRunAt(LocalDateTime.now());
         task.setCompletedAt(LocalDateTime.now());
-        task.setLastFailureMessage(roundFailureCount > 0 ? lastFailureMessage : null);
+        task.setLastFailureMessage(resolveFailureMessage(task.getLastFailureMessage(),
+                roundFailureCount > 0 || counters.failedCount() > 0 ? lastFailureMessage : null));
         taskMapper.updateById(task);
     }
 
     private void markTaskWaiting(ShowroomProductCoverBatchTaskDO task, int remainingPendingCount,
                                  int roundFailureCount, String lastFailureMessage) {
-        int succeededCount = itemMapper.selectListByTaskId(task.getId()).stream()
-                .mapToInt(item -> ITEM_STATUS_COMPLETED.equals(item.getStatus()) ? 1 : 0)
-                .sum();
+        TaskCounters counters = summarizeTask(task.getId());
         task.setStatus(TASK_STATUS_WAITING);
-        task.setSucceededCount(succeededCount);
-        task.setFailedCount(remainingPendingCount);
+        task.setSucceededCount(counters.succeededCount());
+        task.setFailedCount(counters.failedCount());
         task.setRemainingPendingCount(remainingPendingCount);
         task.setNextCheckAt(nextScheduledCheckTime());
         task.setLastRunAt(LocalDateTime.now());
-        task.setLastFailureMessage(roundFailureCount > 0 ? lastFailureMessage : null);
+        task.setLastFailureMessage(resolveFailureMessage(task.getLastFailureMessage(),
+                roundFailureCount > 0 || counters.failedCount() > 0 ? lastFailureMessage : null));
         taskMapper.updateById(task);
     }
 
@@ -469,6 +488,37 @@ public class ShowroomProductCoverBatchTaskService {
         return failures.isEmpty() ? null : failures.get(0).reason();
     }
 
+    private int recoverStaleRunningItems(Long taskId) {
+        int recoveredItemCount = itemMapper.recoverRunningItemsToWaiting(taskId);
+        if (recoveredItemCount > 0) {
+            log.info("[recoverStaleRunningItems][taskId({})][recoveredItemCount({})]", taskId, recoveredItemCount);
+        }
+        return recoveredItemCount;
+    }
+
+    private TaskCounters summarizeTask(Long taskId) {
+        int succeededCount = 0;
+        int failedCount = 0;
+        int remainingPendingCount = 0;
+        for (ShowroomProductCoverBatchTaskItemDO item : itemMapper.selectListByTaskId(taskId)) {
+            if (ITEM_STATUS_COMPLETED.equals(item.getStatus())) {
+                succeededCount++;
+                continue;
+            }
+            if (ITEM_STATUS_FAILED.equals(item.getStatus())) {
+                failedCount++;
+                continue;
+            }
+            if (ITEM_STATUS_WAITING.equals(item.getStatus())) {
+                remainingPendingCount++;
+                if (hasText(item.getLastError())) {
+                    failedCount++;
+                }
+            }
+        }
+        return new TaskCounters(succeededCount, failedCount, remainingPendingCount);
+    }
+
     private static int nullSafeInt(Integer value) {
         return value == null ? 0 : value;
     }
@@ -502,6 +552,43 @@ public class ShowroomProductCoverBatchTaskService {
             return cause.getMessage().trim();
         }
         return exception.getClass().getSimpleName();
+    }
+
+    private static String batchFailureReason(Throwable throwable) {
+        if (throwable instanceof RuntimeException runtimeException) {
+            return batchFailureReason(runtimeException);
+        }
+        if (throwable.getMessage() != null && !throwable.getMessage().trim().isEmpty()) {
+            return throwable.getMessage().trim();
+        }
+        Throwable cause = throwable.getCause();
+        if (cause != null && cause.getMessage() != null && !cause.getMessage().trim().isEmpty()) {
+            return cause.getMessage().trim();
+        }
+        return throwable.getClass().getSimpleName();
+    }
+
+    private static boolean isRetryableFailure(String failureReason) {
+        if (!hasText(failureReason)) {
+            return true;
+        }
+        return !(failureReason.startsWith("SHOWROOM_TARGET_NOT_FOUND:")
+                || failureReason.startsWith("SHOWROOM_SCRIPT_MISSING:")
+                || failureReason.startsWith("SHOWROOM_AUDIO_GENERATION_FAILED:"));
+    }
+
+    private static boolean hasText(String value) {
+        return value != null && !value.trim().isEmpty();
+    }
+
+    private static String resolveFailureMessage(String existingFailureMessage, String latestFailureMessage) {
+        if (hasText(latestFailureMessage)) {
+            return latestFailureMessage.trim();
+        }
+        if (hasText(existingFailureMessage)) {
+            return existingFailureMessage.trim();
+        }
+        return null;
     }
 
     private static LocalDateTime nextScheduledCheckTime() {
