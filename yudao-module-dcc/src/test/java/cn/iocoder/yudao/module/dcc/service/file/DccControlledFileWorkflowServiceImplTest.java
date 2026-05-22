@@ -268,6 +268,47 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void submitControlledFileWithoutApproval_existingSingleV1_replacesOldVersion() {
+        DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("V1.0");
+        mockCommonSubmitDependencies();
+        DccControlledFileMasterDO master = DccControlledFileMasterDO.builder()
+                .id(700L)
+                .categoryId(10L)
+                .fileName("SOP-001")
+                .fileNumber("SOP-001")
+                .currentActiveControlledFileId(800L)
+                .build();
+        DccControlledFileDO existingFile = DccControlledFileDO.builder()
+                .id(800L)
+                .masterId(700L)
+                .categoryId(10L)
+                .directoryId(21L)
+                .fileName("SOP-001")
+                .fileNumber("SOP-001")
+                .versionNo("V1.0")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .build();
+        when(controlledFileMasterMapper.selectOne(
+                org.mockito.ArgumentMatchers.<SFunction<DccControlledFileMasterDO, ?>>any(), eq(10L),
+                org.mockito.ArgumentMatchers.<SFunction<DccControlledFileMasterDO, ?>>any(), eq("SOP-001")))
+                .thenReturn(master);
+        when(controlledFileMapper.selectListByMasterId(700L))
+                .thenReturn(List.of(existingFile), List.of());
+        doAnswer(invocation -> {
+            DccControlledFileDO file = invocation.getArgument(0);
+            file.setId(903L);
+            return 1;
+        }).when(controlledFileMapper).insert(any(DccControlledFileDO.class));
+
+        Long fileId = workflowService.submitControlledFileWithoutApproval(99L, reqVO);
+
+        assertEquals(903L, fileId);
+        verify(controlledFileMapper).deleteById(800L);
+        verify(controlledFileMasterMapper).update(eq(null), any());
+        verify(finalizationService).activateWithoutApproval(903L, true);
+    }
+
+    @Test
     void submitControlledFile_bindingDirectoryWithChildren_requiresLeafDirectorySelection() {
         DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("1.0");
         reqVO.setDirectoryId(20L);
