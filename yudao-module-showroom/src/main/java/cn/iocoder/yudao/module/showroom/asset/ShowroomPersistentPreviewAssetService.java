@@ -97,6 +97,17 @@ public class ShowroomPersistentPreviewAssetService implements ShowroomPreviewAss
             throw new ShowroomPreviewAssetException("SHOWROOM_PREVIEW_ASSET_NOT_APPROVED",
                     "preview asset must be approved before publish");
         }
+        return publishPreparedVersion(version);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ShowroomPreviewAssetVersion publishDirectly(Long previewAssetVersionId) {
+        ShowroomPreviewAssetVersionDO version = requireVersionDO(previewAssetVersionId);
+        return publishPreparedVersion(version);
+    }
+
+    private ShowroomPreviewAssetVersion publishPreparedVersion(ShowroomPreviewAssetVersionDO version) {
         version.setStatus(ShowroomPreviewAssetStatus.PUBLISHED.name());
         version.setPublishedAt(LocalDateTime.ofInstant(Instant.now(clock), ZoneOffset.UTC));
         previewAssetVersionMapper.updateById(version);

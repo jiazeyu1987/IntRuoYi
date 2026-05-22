@@ -1,6 +1,13 @@
 package cn.iocoder.yudao.module.showroom.cover;
 
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetDraftCommand;
+import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetFiles;
+import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetKey;
+import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetOperations;
+import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetStatus;
+import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetTargetType;
+import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetVersion;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductSnapshot;
@@ -10,12 +17,24 @@ import cn.iocoder.yudao.module.showroom.dal.dataobject.cover.ShowroomProductCove
 import cn.iocoder.yudao.module.showroom.dal.dataobject.cover.ShowroomProductCoverBatchTaskItemDO;
 import cn.iocoder.yudao.module.showroom.dal.mysql.cover.ShowroomProductCoverBatchTaskItemMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.cover.ShowroomProductCoverBatchTaskMapper;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationAudioDraftCommand;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationAudienceType;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationDraftCommand;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationGenerationStatus;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationKey;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationLanguage;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationOperations;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationStatus;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationTargetType;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationVersion;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 
 import jakarta.annotation.Resource;
+import java.time.Instant;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -49,6 +68,12 @@ class ShowroomProductCoverBatchTaskServiceTest extends BaseDbUnitTest {
 
     @MockBean
     private ShowroomProductCoverImageService productCoverImageService;
+
+    @MockBean
+    private ShowroomPreviewAssetOperations previewAssetService;
+
+    @MockBean
+    private ShowroomNarrationOperations narrationService;
 
     @BeforeEach
     void setUp() {
@@ -192,9 +217,118 @@ class ShowroomProductCoverBatchTaskServiceTest extends BaseDbUnitTest {
     private void mockContentPersistence(Map<Long, ShowroomProductSnapshot> snapshots,
                                         Map<Long, ShowroomProductRevision> currentRevisions) {
         AtomicLong generatedRevisionId = new AtomicLong(9000L);
+        AtomicLong generatedPreviewVersionId = new AtomicLong(12000L);
+        AtomicLong generatedNarrationVersionId = new AtomicLong(24000L);
+        Map<Long, ShowroomPreviewAssetVersion> previewDrafts = new HashMap<>();
+        Map<Long, ShowroomNarrationVersion> narrationDrafts = new HashMap<>();
         when(contentService.getProduct(any())).thenAnswer(invocation -> snapshots.get(invocation.getArgument(0)));
         when(contentService.requireCurrentProductRevision(any())).thenAnswer(invocation ->
                 currentRevisions.get(invocation.getArgument(0)));
+        when(previewAssetService.live(any())).thenAnswer(invocation -> {
+            ShowroomPreviewAssetKey key = invocation.getArgument(0);
+            ShowroomProductRevision currentRevision = currentRevisions.get(key.targetId());
+            if (currentRevision == null) {
+                return Optional.empty();
+            }
+            return Optional.of(new ShowroomPreviewAssetVersion(
+                    key.targetId() * 10 + 1,
+                    key,
+                    currentRevision.revisionId(),
+                    1,
+                    new ShowroomPreviewAssetFiles(88001L, 88001L, 88001L),
+                    ShowroomPreviewAssetStatus.PUBLISHED,
+                    false,
+                    false,
+                    null,
+                    Instant.now(),
+                    true
+            ));
+        });
+        when(previewAssetService.bindStaticPreviewAssets(any(ShowroomPreviewAssetDraftCommand.class))).thenAnswer(invocation -> {
+            ShowroomPreviewAssetDraftCommand command = invocation.getArgument(0);
+            ShowroomPreviewAssetVersion draft = new ShowroomPreviewAssetVersion(
+                    generatedPreviewVersionId.incrementAndGet(),
+                    command.key(),
+                    command.sourceRevisionId(),
+                    1,
+                    command.files(),
+                    ShowroomPreviewAssetStatus.DRAFT,
+                    false,
+                    false,
+                    null,
+                    null,
+                    false
+            );
+            previewDrafts.put(draft.id(), draft);
+            return draft;
+        });
+        when(previewAssetService.publishDirectly(any())).thenAnswer(invocation -> {
+            Long versionId = invocation.getArgument(0);
+            ShowroomPreviewAssetVersion draft = previewDrafts.get(versionId);
+            return draft.withPublication(Instant.now(), true);
+        });
+        when(narrationService.live(any())).thenAnswer(invocation -> {
+            ShowroomNarrationKey key = invocation.getArgument(0);
+            ShowroomProductRevision currentRevision = currentRevisions.get(key.targetId());
+            if (currentRevision == null) {
+                return Optional.empty();
+            }
+            String scriptText = key.language() == ShowroomNarrationLanguage.ZH ? "中文讲解" : "English narration";
+            return Optional.of(new ShowroomNarrationVersion(
+                    key.targetId() * 100 + (key.language() == ShowroomNarrationLanguage.ZH ? 1 : 2),
+                    key,
+                    currentRevision.revisionId(),
+                    1,
+                    scriptText,
+                    key.targetId() * 1000 + (key.language() == ShowroomNarrationLanguage.ZH ? 1 : 2),
+                    60,
+                    "ruoxi",
+                    ShowroomNarrationGenerationStatus.AUDIO_GENERATED,
+                    ShowroomNarrationStatus.PUBLISHED,
+                    false,
+                    null,
+                    Instant.now(),
+                    true
+            ));
+        });
+        when(narrationService.draftScript(any(ShowroomNarrationDraftCommand.class))).thenAnswer(invocation -> {
+            ShowroomNarrationDraftCommand command = invocation.getArgument(0);
+            ShowroomNarrationVersion draft = new ShowroomNarrationVersion(
+                    generatedNarrationVersionId.incrementAndGet(),
+                    new ShowroomNarrationKey(command.targetType(), command.targetId(),
+                            command.audienceType(), command.language()),
+                    command.sourceRevisionId(),
+                    1,
+                    command.scriptText(),
+                    null,
+                    null,
+                    null,
+                    ShowroomNarrationGenerationStatus.SCRIPT_GENERATED,
+                    ShowroomNarrationStatus.DRAFT,
+                    command.generatedByAi(),
+                    null,
+                    null,
+                    false
+            );
+            narrationDrafts.put(draft.id(), draft);
+            return draft;
+        });
+        when(narrationService.attachAudio(any(ShowroomNarrationAudioDraftCommand.class))).thenAnswer(invocation -> {
+            ShowroomNarrationAudioDraftCommand command = invocation.getArgument(0);
+            ShowroomNarrationVersion draft = narrationDrafts.get(command.narrationVersionId());
+            ShowroomNarrationVersion updated = draft.withAudio(command.audioFileId(),
+                    command.audioDurationSeconds(), command.voice(),
+                    ShowroomNarrationGenerationStatus.AUDIO_GENERATED);
+            narrationDrafts.put(updated.id(), updated);
+            return updated;
+        });
+        when(narrationService.publishDirectly(any())).thenAnswer(invocation -> {
+            Long narrationVersionId = invocation.getArgument(0);
+            ShowroomNarrationVersion draft = narrationDrafts.get(narrationVersionId);
+            ShowroomNarrationVersion published = draft.withPublication(Instant.now(), true);
+            narrationDrafts.put(published.id(), published);
+            return published;
+        });
         when(contentService.saveProductDraft(any(ShowroomProductDraft.class))).thenAnswer(invocation -> {
             ShowroomProductDraft draft = invocation.getArgument(0);
             ShowroomProductRevision currentRevision = currentRevisions.get(draft.productId());
