@@ -17,6 +17,7 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
@@ -247,69 +248,42 @@ public class ShowroomProductCoverImageService {
     private static String buildPrompt(String productCode, String nameCn, String nameEn, Map<String, String> fields) {
         StringBuilder builder = new StringBuilder();
         builder.append("""
-                Create a square image of a single premium medical-device showroom cover based only on the provided product facts.
-                Scene: a clean medical showroom or concept product-visual environment that supports one clear hero product, with uncluttered background and strong depth.
-                Style: polished cinematic product illustration for an enterprise medical showroom cover, premium, clean, trustworthy, and visually specific.
-                Composition: centered or slightly dynamic hero shot, readable silhouette, no collage, no infographic layout, no UI blocks.
-                Lighting and mood: bright, clinical, refined, high-end, with controlled contrast and realistic materials.
+                生成一张横向医疗器械产品展示图，用于产品列表卡片缩略图。
+                背景：
+                极简圆角卡片风格背景，整体为很浅的冰蓝色到白色渐变，四周有轻微柔和蓝色光晕，背景干净、通透、明亮，带高级医疗科技感。不要真实展台，不要桌面，不要道具，不要复杂场景，不要文字。
+                主体：
                 """);
-        builder.append("Details:\n");
-        appendPromptLine(builder, "Product code", productCode);
-        appendPromptLine(builder, "Chinese name", nameCn);
-        appendPromptLine(builder, "English name", nameEn);
-        appendPromptLine(builder, "Owner company", normalizeCompany(fields.get("owner_company_id")));
-        appendPromptLine(builder, "Product owner type", normalizeProductOwnerType(fields.get("product_owner_type")));
-        appendPromptLine(builder, "Lifecycle stage", normalizeLifecycleStage(fields.get("lifecycle_stage")));
-        appendPromptLine(builder, "Target market", fields.get("target_market"));
-        appendPromptLine(builder, "Pipeline layout", fields.get("pipeline_layout"));
-        appendPromptLine(builder, "Indication content", fields.get("indication_content"));
-        appendPromptLine(builder, "Core selling points", fields.get("core_selling_points"));
-        appendPromptLine(builder, "Model specification", fields.get("model_specification"));
-        appendPromptLine(builder, "Registration certificate", fields.get("registration_certificate"));
-        appendPromptLine(builder, "Clinical effect", fields.get("clinical_effect"));
-        appendPromptLine(builder, "FIM status", fields.get("fim_status"));
+        builder.append("主体是“").append(nameCn).append("”。\n");
+        if (isGuidewireProduct(nameCn, nameEn)) {
+            builder.append("""
+                    画面中只有一根指引导丝，完整展示，造型自然弯曲，居中偏上放置，轮廓清晰，质感精致，具有医疗器械产品图风格。若有参考产品图，则以前景产品的真实外形、颜色和结构为准，不要随意改造。
+                    """);
+        } else {
+            builder.append("""
+                    画面中只有一个对应的医疗器械产品主体，完整展示，居中偏上放置，轮廓清晰，质感精致，具有医疗器械产品图风格。若有参考产品图，则以前景产品的真实外形、颜色和结构为准，不要随意改造。
+                    """);
+        }
         builder.append("""
-                Constraints:
-                - Use only the provided facts as visual inspiration. Do not invent registration numbers, efficacy claims, dimensions, components, or unseen technical structures.
-                - If the real device appearance is still unclear, create a concept medical-device hero visual instead of fabricating a precise device structure.
-                - No text in the image unless it is part of unavoidable abstract texture, and no readable letters, logos, watermarks, brands, badges, or UI overlays.
-                - The result must be suitable as a showroom product cover image.
-                - Use native image generation exactly once.
-                - Reply with exactly one absolute local filesystem path to the generated PNG file and nothing else.
-                Avoid: watermark, random logos, distorted text, extra fingers, unintended branding.
+                构图与大小：
+                产品大小控制在画面宽度的45%到55%，高度约占画面30%到40%，不要太大，不要贴边，四周保留充足留白，视觉比例接近医疗展厅产品卡片中的缩略图效果。
+                风格：
+                简洁、克制、现代、专业、柔和打光、轻微悬浮感，高端医疗器械目录图风格。
+                避免：
+                人物、多个物体、复杂背景、重阴影、夸张反光、文字、logo、水印、产品过大、产品贴边、背景过花。
+                约束：
+                仅根据“""");
+        builder.append(nameCn);
+        builder.append("""
+                ”对应产品生成单个主体，不要替换为其他产品，不要生成方图，不要输出任何说明文字。
+                只进行一次原生图片生成。
+                最终只返回一个本地 PNG 绝对路径，不要输出其他内容。
                 """);
         return builder.toString().trim();
     }
 
-    private static void appendPromptLine(StringBuilder builder, String label, String value) {
-        if (StrUtil.isBlank(value)) {
-            return;
-        }
-        builder.append("- ").append(label).append(": ").append(value.trim()).append('\n');
-    }
-
-    private static String normalizeCompany(String value) {
-        return StrUtil.blankToDefault(value, "");
-    }
-
-    private static String normalizeProductOwnerType(String value) {
-        if ("YINGTAI".equalsIgnoreCase(value)) {
-            return "瑛泰医疗";
-        }
-        if ("SUBSIDIARY".equalsIgnoreCase(value)) {
-            return "瑛泰医疗子公司";
-        }
-        return StrUtil.blankToDefault(value, "");
-    }
-
-    private static String normalizeLifecycleStage(String value) {
-        if ("REGISTERED".equalsIgnoreCase(value)) {
-            return "已注册";
-        }
-        if ("R_AND_D".equalsIgnoreCase(value)) {
-            return "研发中";
-        }
-        return StrUtil.blankToDefault(value, "");
+    private static boolean isGuidewireProduct(String nameCn, String nameEn) {
+        return StrUtil.blankToDefault(nameCn, "").contains("导丝")
+                || StrUtil.blankToDefault(nameEn, "").toLowerCase(Locale.ROOT).contains("guidewire");
     }
 
     private static String trimForError(String stdout) {
