@@ -38,6 +38,9 @@ import cn.iocoder.yudao.module.mes.service.cal.holiday.MesCalHolidayService;
 import cn.iocoder.yudao.module.mes.service.cal.plan.MesCalPlanService;
 import cn.iocoder.yudao.module.mes.service.cal.plan.MesCalPlanShiftService;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
+import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationCapacityMetrics;
+import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationCapacityService;
+import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationMachineService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdProductionLineService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkshopService;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
@@ -106,6 +109,10 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
     private MesCalPlanService planService;
     @Resource
     private MesCalPlanShiftService planShiftService;
+    @Resource
+    private MesMdWorkstationCapacityService workstationCapacityService;
+    @Resource
+    private MesMdWorkstationMachineService workstationMachineService;
 
     @Override
     public MesProScheduleCalendarRulesRespVO getRules() {
@@ -287,6 +294,123 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 .items(materialIssues)
                 .build());
         return response;
+    }
+
+    @Override
+    public MesProScheduleCalendarWorkOrderAnalysisRespVO getWorkOrderAnalysis(Long workOrderId) {
+        MesProWorkOrderDO workOrder = workOrderService.getWorkOrder(workOrderId);
+        if (workOrder == null) {
+            throw exception(PRO_WORK_ORDER_NOT_EXISTS);
+        }
+        List<MesProTaskDO> tasks = ObjUtil.defaultIfNull(
+                        taskMapper.selectListByWorkOrderIds(Collections.singleton(workOrderId)),
+                        Collections.<MesProTaskDO>emptyList())
+                .stream()
+                .filter(task -> !ObjUtil.equal(task.getStatus(), cn.iocoder.yudao.module.mes.enums.pro.MesProTaskStatusEnum.CANCELED.getStatus()))
+                .sorted(Comparator.comparing(MesProTaskDO::getStartTime, Comparator.nullsLast(LocalDateTime::compareTo))
+                        .thenComparing(MesProTaskDO::getId, Comparator.nullsLast(Long::compareTo)))
+                .toList();
+        if (tasks.isEmpty()) {
+            throw exception(PRO_TASK_NOT_EXISTS);
+        }
+
+        MesMdItemDO product = itemService.getItemMap(Collections.singleton(workOrder.getProductId())).get(workOrder.getProductId());
+        Set<Long> workstationIds = tasks.stream().map(MesProTaskDO::getWorkstationId).filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        Map<Long, MesMdWorkstationDO> workstationMap = workstationMapper.selectByIds(workstationIds).stream()
+                .collect(Collectors.toMap(MesMdWorkstationDO::getId, Function.identity()));
+        validateIdsFound(workstationIds, workstationMap, MD_WORKSTATION_NOT_EXISTS);
+
+        Set<Long> lineIds = workstationMap.values().stream().map(MesMdWorkstationDO::getProductionLineId).filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        Map<Long, MesMdProductionLineDO> lineMap = productionLineService.getProductionLineMap(lineIds);
+        validateIdsFound(lineIds, lineMap, MD_PRODUCTION_LINE_NOT_EXISTS);
+        if (lineIds.size() > 1) {
+            return MesProScheduleCalendarWorkOrderAnalysisRespVO.builder()
+                    .workOrderId(workOrder.getId())
+                    .workOrderCode(workOrder.getCode())
+                    .productId(workOrder.getProductId())
+                    .productCode(product != null ? product.getCode() : null)
+                    .productName(product != null ? product.getName() : null)
+                    .quantity(workOrder.getQuantity())
+                    .conflict(Boolean.TRUE)
+                    .conflictMessage("正式排程中的同一工单跨多条产线，无法生成唯一产线分析："
+                            + lineMap.values().stream()
+                            .sorted(Comparator.comparing(MesMdProductionLineDO::getId))
+                            .map(lineItem -> buildCalendarLineLabel(lineItem.getCode(), lineItem.getName()))
+                            .collect(Collectors.joining(" / ")))
+                    .processes(Collections.emptyList())
+                    .build();
+        }
+
+        Long lineId = lineIds.stream().findFirst().orElse(null);
+        MesMdProductionLineDO line = lineId == null ? null : lineMap.get(lineId);
+        Map<Long, MesProProcessDO> processMap = processService.getProcessMap(tasks.stream()
+                .map(MesProTaskDO::getProcessId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new)));
+        List<MesMdWorkstationDO> lineWorkstations = workstationMapper.selectListByProcessIds(
+                        processMap.keySet(), cn.iocoder.yudao.framework.common.enums.CommonStatusEnum.ENABLE.getStatus())
+                .stream()
+                .filter(workstation -> ObjUtil.equal(workstation.getProductionLineId(), lineId))
+                .toList();
+        Map<String, CalendarProcessResourcePool> resourcePoolMap = buildCalendarProcessResourcePools(lineWorkstations, processMap);
+        Map<Long, List<MesProTaskDO>> tasksByProcess = tasks.stream()
+                .collect(Collectors.groupingBy(MesProTaskDO::getProcessId, LinkedHashMap::new, Collectors.toList()));
+
+        List<MesProScheduleCalendarWorkOrderAnalysisRespVO.ProcessAnalysisItem> processItems = new ArrayList<>();
+        int processSort = 1;
+        for (Map.Entry<Long, List<MesProTaskDO>> entry : tasksByProcess.entrySet()) {
+            Long processId = entry.getKey();
+            MesProProcessDO process = processMap.get(processId);
+            CalendarProcessResourcePool pool = resourcePoolMap.get(calendarLineProcessKey(lineId, processId));
+            List<MesProTaskDO> processTasks = entry.getValue();
+            LocalDateTime startTime = processTasks.stream().map(MesProTaskDO::getStartTime).filter(Objects::nonNull).min(LocalDateTime::compareTo).orElse(null);
+            LocalDateTime endTime = processTasks.stream().map(MesProTaskDO::getEndTime).filter(Objects::nonNull).max(LocalDateTime::compareTo).orElse(null);
+            processItems.add(MesProScheduleCalendarWorkOrderAnalysisRespVO.ProcessAnalysisItem.builder()
+                    .processId(processId)
+                    .processName(process != null ? process.getName() : "")
+                    .processSort(processSort++)
+                    .scheduledQuantity(processTasks.stream().map(MesProTaskDO::getQuantity).filter(Objects::nonNull)
+                            .max(BigDecimal::compareTo).orElse(workOrder.getQuantity()))
+                    .capacitySource(pool != null ? pool.capacitySource : "WORKER")
+                    .workstationCount(pool != null ? pool.workstationCount : 0)
+                    .workstationNames(pool != null ? pool.workstationNames : Collections.emptyList())
+                    .machineCount(pool != null ? pool.machineCount : 0)
+                    .configuredWorkerCount(pool != null ? pool.configuredWorkerCount : 0)
+                    .currentWorkerCount(pool != null ? pool.currentWorkerCount : 0)
+                    .effectiveHourlyCapacity(pool != null ? pool.effectiveHourlyCapacity : BigDecimal.ZERO)
+                    .plannedDurationMinutes(pool != null
+                            ? calculateCalendarProcessMinutes(workOrder.getQuantity(), pool.effectiveHourlyCapacity)
+                            : null)
+                    .startTime(startTime)
+                    .endTime(endTime)
+                    .bottleneck(Boolean.FALSE)
+                    .build());
+        }
+        markCalendarBottleneck(processItems);
+        MesProScheduleCalendarWorkOrderAnalysisRespVO.ProcessAnalysisItem bottleneck = processItems.stream()
+                .filter(item -> Boolean.TRUE.equals(item.getBottleneck()))
+                .findFirst()
+                .orElse(null);
+        return MesProScheduleCalendarWorkOrderAnalysisRespVO.builder()
+                .workOrderId(workOrder.getId())
+                .workOrderCode(workOrder.getCode())
+                .productId(workOrder.getProductId())
+                .productCode(product != null ? product.getCode() : null)
+                .productName(product != null ? product.getName() : null)
+                .quantity(workOrder.getQuantity())
+                .conflict(Boolean.FALSE)
+                .lineId(line != null ? line.getId() : null)
+                .lineCode(line != null ? line.getCode() : null)
+                .lineName(line != null ? line.getName() : null)
+                .startTime(tasks.stream().map(MesProTaskDO::getStartTime).filter(Objects::nonNull).min(LocalDateTime::compareTo).orElse(null))
+                .endTime(tasks.stream().map(MesProTaskDO::getEndTime).filter(Objects::nonNull).max(LocalDateTime::compareTo).orElse(null))
+                .bottleneckProcessId(bottleneck != null ? bottleneck.getProcessId() : null)
+                .bottleneckProcessName(bottleneck != null ? bottleneck.getProcessName() : null)
+                .bottleneckHourlyCapacity(bottleneck != null ? bottleneck.getEffectiveHourlyCapacity() : null)
+                .processes(processItems)
+                .build();
     }
 
     private CalendarContext buildContext(LocalDate startDate, LocalDate endDate) {
@@ -780,6 +904,73 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         return row.endTime.minusNanos(1).toLocalDate();
     }
 
+    private Map<String, CalendarProcessResourcePool> buildCalendarProcessResourcePools(List<MesMdWorkstationDO> workstations,
+                                                                                       Map<Long, MesProProcessDO> processMap) {
+        if (CollUtil.isEmpty(workstations)) {
+            return Collections.emptyMap();
+        }
+        List<Long> workstationIds = workstations.stream().map(MesMdWorkstationDO::getId).toList();
+        Map<Long, MesMdWorkstationCapacityMetrics> capacityMetrics = workstationCapacityService.getCapacityMetrics(workstations, BigDecimal.ONE);
+        Map<Long, List<cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationMachineDO>> machinesByWorkstationId = ObjUtil.defaultIfNull(
+                        workstationMachineService.getWorkstationMachineListByWorkstationIds(workstationIds),
+                        Collections.<cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationMachineDO>emptyList())
+                .stream()
+                .collect(Collectors.groupingBy(cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationMachineDO::getWorkstationId,
+                        LinkedHashMap::new, Collectors.toList()));
+        Map<String, CalendarProcessResourcePool> poolMap = new LinkedHashMap<>();
+        for (MesMdWorkstationDO workstation : workstations) {
+            String key = calendarLineProcessKey(workstation.getProductionLineId(), workstation.getProcessId());
+            CalendarProcessResourcePool pool = poolMap.computeIfAbsent(key, ignored ->
+                    new CalendarProcessResourcePool(workstation.getProductionLineId(), workstation.getProcessId(),
+                            processMap.get(workstation.getProcessId()) != null ? processMap.get(workstation.getProcessId()).getName() : ""));
+            MesMdWorkstationCapacityMetrics metrics = capacityMetrics.getOrDefault(workstation.getId(),
+                    MesMdWorkstationCapacityMetrics.builder()
+                            .configuredWorkerCount(0)
+                            .currentWorkerCount(0)
+                            .machineryStandardHourlyCapacity(BigDecimal.ZERO)
+                            .todayCapacity(BigDecimal.ZERO)
+                            .build());
+            pool.addWorkstation(workstation, metrics, machinesByWorkstationId.getOrDefault(workstation.getId(), Collections.emptyList()));
+        }
+        return poolMap;
+    }
+
+    private Integer calculateCalendarProcessMinutes(BigDecimal workOrderQuantity, BigDecimal effectiveHourlyCapacity) {
+        if (workOrderQuantity == null || effectiveHourlyCapacity == null || effectiveHourlyCapacity.compareTo(BigDecimal.ZERO) <= 0) {
+            return null;
+        }
+        return workOrderQuantity.divide(effectiveHourlyCapacity, 8, java.math.RoundingMode.UP)
+                .multiply(BigDecimal.valueOf(60))
+                .setScale(0, java.math.RoundingMode.UP)
+                .intValue();
+    }
+
+    private void markCalendarBottleneck(List<MesProScheduleCalendarWorkOrderAnalysisRespVO.ProcessAnalysisItem> processItems) {
+        MesProScheduleCalendarWorkOrderAnalysisRespVO.ProcessAnalysisItem bottleneck = processItems.stream()
+                .filter(item -> item.getEffectiveHourlyCapacity() != null)
+                .min(Comparator.comparing(MesProScheduleCalendarWorkOrderAnalysisRespVO.ProcessAnalysisItem::getEffectiveHourlyCapacity)
+                        .thenComparing(item -> ObjUtil.defaultIfNull(item.getProcessSort(), Integer.MAX_VALUE)))
+                .orElse(null);
+        if (bottleneck != null) {
+            bottleneck.setBottleneck(Boolean.TRUE);
+        }
+    }
+
+    private String buildCalendarLineLabel(String lineCode, String lineName) {
+        List<String> parts = new ArrayList<>();
+        if (lineCode != null && !lineCode.isBlank()) {
+            parts.add(lineCode);
+        }
+        if (lineName != null && !lineName.isBlank()) {
+            parts.add(lineName);
+        }
+        return parts.isEmpty() ? "--" : String.join(" / ", parts);
+    }
+
+    private String calendarLineProcessKey(Long lineId, Long processId) {
+        return lineId + "_" + processId;
+    }
+
     private String buildLineDateKey(Long lineId, LocalDate date) {
         return lineId + "@" + date;
     }
@@ -892,6 +1083,45 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         private String scheduleSource;
         private Boolean locked;
         private String riskStatus;
+    }
+
+    private static class CalendarProcessResourcePool {
+        private static final String CAPACITY_SOURCE_MACHINE = "MACHINE";
+        private static final String CAPACITY_SOURCE_WORKER = "WORKER";
+
+        private final Long lineId;
+        private final Long processId;
+        private final String processName;
+        private int workstationCount;
+        private int machineCount;
+        private int configuredWorkerCount;
+        private int currentWorkerCount;
+        private BigDecimal effectiveHourlyCapacity = BigDecimal.ZERO;
+        private String capacitySource = CAPACITY_SOURCE_WORKER;
+        private final List<String> workstationNames = new ArrayList<>();
+
+        private CalendarProcessResourcePool(Long lineId, Long processId, String processName) {
+            this.lineId = lineId;
+            this.processId = processId;
+            this.processName = processName;
+        }
+
+        private void addWorkstation(MesMdWorkstationDO workstation,
+                                    MesMdWorkstationCapacityMetrics metrics,
+                                    List<cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationMachineDO> machines) {
+            this.workstationCount += 1;
+            this.workstationNames.add(workstation.getName());
+            this.machineCount += machines.stream()
+                    .map(cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationMachineDO::getQuantity)
+                    .filter(Objects::nonNull)
+                    .reduce(0, Integer::sum);
+            this.configuredWorkerCount += ObjUtil.defaultIfNull(metrics.getConfiguredWorkerCount(), 0);
+            this.currentWorkerCount += ObjUtil.defaultIfNull(metrics.getCurrentWorkerCount(), 0);
+            this.effectiveHourlyCapacity = this.effectiveHourlyCapacity.add(ObjUtil.defaultIfNull(metrics.getTodayCapacity(), BigDecimal.ZERO));
+            if (this.machineCount > 0) {
+                this.capacitySource = CAPACITY_SOURCE_MACHINE;
+            }
+        }
     }
 
 }

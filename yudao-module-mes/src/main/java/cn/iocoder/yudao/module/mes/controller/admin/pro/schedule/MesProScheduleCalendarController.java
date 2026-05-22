@@ -77,4 +77,13 @@ public class MesProScheduleCalendarController {
         return success(scheduleCalendarService.getDayDetail(date));
     }
 
+    @GetMapping("/work-order-analysis")
+    @Operation(summary = "获取正式排程工单产线分析")
+    @PreAuthorize("@ss.hasPermission('mes:pro-task:query')")
+    public CommonResult<MesProScheduleCalendarWorkOrderAnalysisRespVO> getWorkOrderAnalysis(
+            @Parameter(name = "workOrderId", description = "工单编号", required = true)
+            @RequestParam("workOrderId") Long workOrderId) {
+        return success(scheduleCalendarService.getWorkOrderAnalysis(workOrderId));
+    }
+
 }

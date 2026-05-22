@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo;
 
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.calendar.MesProScheduleCalendarRulesRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.calendar.MesProScheduleCalendarWorkOrderAnalysisRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.task.vo.GanttDataRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.task.vo.GanttLinkRespVO;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -25,5 +26,7 @@ public class MesProAutoSchedulePreviewRespVO {
     private List<GanttLinkRespVO> links;
 
     private List<MesProAutoScheduleIssueRespVO> issues;
+
+    private List<MesProScheduleCalendarWorkOrderAnalysisRespVO> workOrderAnalyses;
 
 }
