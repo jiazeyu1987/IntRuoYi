@@ -23,6 +23,12 @@ import cn.iocoder.yudao.module.showroom.cover.ShowroomProductCoverImageService;
 import cn.iocoder.yudao.module.showroom.controller.admin.ShowroomAdminController;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.product.ShowroomProductExcelVO;
 import cn.iocoder.yudao.module.showroom.controller.display.ShowroomDisplayController;
+import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetDraftCommand;
+import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetFiles;
+import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetKey;
+import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetOperations;
+import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetTargetType;
+import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetVersion;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.config.ConfigService;
@@ -49,6 +55,8 @@ import cn.iocoder.yudao.module.showroom.narration.ShowroomProductNarrationCodexS
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomVersionAudit;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomAssignmentDetail;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomAssignmentService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -70,6 +78,8 @@ import java.util.concurrent.locks.ReentrantLock;
 
 @Component
 public class ShowroomApiRuntime {
+
+    private static final Logger log = LoggerFactory.getLogger(ShowroomApiRuntime.class);
 
     private static final String TARGET_COMPANY = "COMPANY";
     private static final String TARGET_PRODUCT = "PRODUCT";
@@ -244,6 +254,7 @@ public class ShowroomApiRuntime {
     private final ShowroomCompanyNarrationCodexService narrationCodexService;
     private final ShowroomCompanyNarrationTranslationService narrationTranslationService;
     private final ShowroomProductNarrationCodexService productNarrationCodexService;
+    private final ShowroomPreviewAssetOperations previewAssetService;
     private final ShowroomPreviewAssetVersionMapper previewAssetVersionMapper;
     private final FileMapper fileMapper;
     private final ConfigService configService;
@@ -264,6 +275,7 @@ public class ShowroomApiRuntime {
                               ShowroomCompanyNarrationCodexService narrationCodexService,
                               ShowroomCompanyNarrationTranslationService narrationTranslationService,
                               ShowroomProductNarrationCodexService productNarrationCodexService,
+                              ShowroomPreviewAssetOperations previewAssetService,
                               ShowroomPreviewAssetVersionMapper previewAssetVersionMapper,
                               FileMapper fileMapper,
                               ConfigService configService,
@@ -280,6 +292,7 @@ public class ShowroomApiRuntime {
         this.narrationCodexService = narrationCodexService;
         this.narrationTranslationService = narrationTranslationService;
         this.productNarrationCodexService = productNarrationCodexService;
+        this.previewAssetService = previewAssetService;
         this.previewAssetVersionMapper = previewAssetVersionMapper;
         this.fileMapper = fileMapper;
         this.configService = configService;
@@ -476,6 +489,9 @@ public class ShowroomApiRuntime {
                 ? sourcePair
                 : draftProductNarrationPair(savedDraft.productId(), savedDraft.revisionId(), sourcePair);
         publishProductNarrationPair(generateProductNarrationAudioPair(draftPair));
+        contentService.getProduct(savedDraft.productId()).currentRevisionId()
+                .ifPresent(currentRevisionId -> carryForwardLiveProductPreviewIfPresent(
+                        savedDraft.productId(), currentRevisionId, savedDraft.revisionId()));
         ShowroomProductRevision published = contentService.publishProductRevision(savedDraft.revisionId(),
                 operatorUserId);
         assignmentService.markWholeProductAssignmentDirectPublished(published.productId(), operatorUserId,
@@ -1000,11 +1016,21 @@ public class ShowroomApiRuntime {
     }
 
     private ShowroomDisplayController.WebsiteConfigShowroom toWebsiteConfigShowroom(ShowroomHall hall) {
-        List<ShowroomDisplayController.WebsiteConfigProduct> products = requireList(hall.productMappings(),
-                "SHOWROOM_TARGET_NOT_FOUND: hall product mappings are required for website config")
-                .stream()
-                .map(mapping -> toWebsiteConfigProduct(mapping.productId()))
-                .toList();
+        List<ShowroomDisplayController.WebsiteConfigProduct> products = new ArrayList<>();
+        for (ShowroomHallProductMapping mapping : requireList(hall.productMappings(),
+                "SHOWROOM_TARGET_NOT_FOUND: hall product mappings are required for website config")) {
+            try {
+                products.add(toWebsiteConfigProduct(mapping.productId()));
+            } catch (IllegalStateException exception) {
+                // User-approved aggregate fallback: skip only products whose live PRODUCT preview is missing.
+                if (shouldSkipWebsiteConfigProductBecausePreviewMissing(exception)) {
+                    log.warn("Skipping website-config product because live preview is missing: hallId={}, productId={}, displayOrder={}",
+                            hall.hallId(), mapping.productId(), mapping.displayOrder());
+                    continue;
+                }
+                throw exception;
+            }
+        }
         return new ShowroomDisplayController.WebsiteConfigShowroom(hall.hallId(),
                 requireText(hall.hallCode(), "SHOWROOM_REQUIRED_FIELD_MISSING: hall code is required"),
                 requireText(hall.name(), "SHOWROOM_REQUIRED_FIELD_MISSING: hall name is required"),
@@ -1013,6 +1039,11 @@ public class ShowroomApiRuntime {
                 nullToEmpty(hall.descriptionEn()),
                 requirePreviewImageUrl(TARGET_HALL, hall.hallId(), null, "hall"),
                 products);
+    }
+
+    private boolean shouldSkipWebsiteConfigProductBecausePreviewMissing(IllegalStateException exception) {
+        return exception.getMessage() != null
+                && exception.getMessage().contains("SHOWROOM_TARGET_NOT_FOUND: live product preview asset is required");
     }
 
     private ShowroomDisplayController.WebsiteConfigProduct toWebsiteConfigProduct(Long productId) {
@@ -2010,6 +2041,29 @@ public class ShowroomApiRuntime {
     private void publishProductNarrationPair(ProductNarrationPair narrationPair) {
         narrationService.publishDirectly(narrationPair.zh().id());
         narrationService.publishDirectly(narrationPair.en().id());
+    }
+
+    private void carryForwardLiveProductPreviewIfPresent(Long productId, Long currentRevisionId, Long nextRevisionId) {
+        ShowroomPreviewAssetVersion livePreview = previewAssetService.live(
+                new ShowroomPreviewAssetKey(ShowroomPreviewAssetTargetType.PRODUCT, productId)).orElse(null);
+        if (livePreview == null) {
+            return;
+        }
+        if (!currentRevisionId.equals(livePreview.sourceRevisionId())) {
+            throw new IllegalStateException(
+                    "SHOWROOM_TARGET_NOT_FOUND: live product preview asset source revision mismatch");
+        }
+        Long imageFileId = livePreview.files().desktopFileId();
+        if (imageFileId == null) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: live product preview asset is required");
+        }
+        ShowroomPreviewAssetVersion draft = previewAssetService.bindStaticPreviewAssets(
+                new ShowroomPreviewAssetDraftCommand(
+                        ShowroomPreviewAssetTargetType.PRODUCT,
+                        productId,
+                        nextRevisionId,
+                        new ShowroomPreviewAssetFiles(imageFileId, imageFileId, imageFileId)));
+        previewAssetService.publishDirectly(draft.id());
     }
 
     private Long resolveRequestedProductRevisionId(Long productId, Long sourceRevisionId) {

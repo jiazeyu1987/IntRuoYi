@@ -13,6 +13,7 @@ import cn.iocoder.yudao.module.infra.dal.dataobject.config.ConfigDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.config.ConfigService;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
+import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetOperations;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomPersistentContentService;
@@ -57,6 +58,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Predicate;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -434,6 +436,40 @@ class ShowroomProductNarrationRegressionTest extends BaseDbUnitTest {
     }
 
     @Test
+    void getProductBatchGenerateNarrationScriptStatusShouldExposeCurrentProductWhileRunningThenClearAfterCompletion() {
+        when(securityFrameworkService.hasRole(anyString())).thenReturn(true);
+        var liveRevision = publishProduct("BATCH-SCRIPT-CURRENT", "当前执行产品");
+        AtomicReference<ShowroomAdminController.ProductNarrationScriptBatchTaskRespVO> runningStateRef =
+                new AtomicReference<>();
+        when(productNarrationCodexService.generateScript(contentService.getProduct(liveRevision.productId()), liveRevision))
+                .thenAnswer(invocation -> {
+                    var runningState = withLoginUser(300L,
+                            () -> adminController.getProductBatchGenerateNarrationScriptStatus())
+                            .getCheckedData();
+                    runningStateRef.set(runningState);
+                    return "运行中中文讲解稿";
+                });
+        when(productNarrationCodexService.translateZhToEn("运行中中文讲解稿"))
+                .thenReturn("Running english narration script");
+
+        withLoginUser(300L, () -> adminController.startBatchGenerateNarrationScript(
+                new ShowroomAdminController.ProductBatchGenerateReqVO("BATCH-SCRIPT-CURRENT", null, null, null)))
+                .getCheckedData();
+        runtime.runScheduledProductBatchNarrationScriptAutoCheck();
+
+        var completedState = waitForNarrationScriptTaskState(task -> !task.active() && task.completedAt() != null);
+        var runningState = runningStateRef.get();
+
+        assertNotNull(runningState);
+        assertTrue(runningState.running());
+        assertNotNull(runningState.currentProduct());
+        assertEquals(liveRevision.productId(), runningState.currentProduct().productId());
+        assertEquals("BATCH-SCRIPT-CURRENT", runningState.currentProduct().productCode());
+        assertEquals("当前执行产品", runningState.currentProduct().nameCn());
+        assertNull(completedState.currentProduct());
+    }
+
+    @Test
     void startBatchGenerateNarrationScriptShouldResumeAfterRuntimeRestartUntilAllScriptsExist() {
         when(securityFrameworkService.hasRole(anyString())).thenReturn(true);
         var liveRevision = publishProduct("BATCH-SCRIPT-RETRY", "讲解定时续跑产品");
@@ -466,6 +502,7 @@ class ShowroomProductNarrationRegressionTest extends BaseDbUnitTest {
                 narrationCodexService,
                 narrationTranslationService,
                 productNarrationCodexService,
+                org.mockito.Mockito.mock(ShowroomPreviewAssetOperations.class),
                 previewAssetVersionMapper,
                 fileMapper,
                 configService,

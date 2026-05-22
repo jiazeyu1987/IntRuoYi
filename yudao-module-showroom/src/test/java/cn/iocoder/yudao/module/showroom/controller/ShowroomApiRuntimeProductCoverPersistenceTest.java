@@ -4,6 +4,7 @@ import cn.iocoder.yudao.module.ai.framework.ai.config.YudaoAiProperties;
 import cn.iocoder.yudao.module.ai.service.tts.AiTtsAliyunNlsCredentialService;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.config.ConfigService;
+import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetOperations;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductSnapshot;
@@ -46,6 +47,7 @@ class ShowroomApiRuntimeProductCoverPersistenceTest {
         ShowroomCompanyNarrationTranslationService companyNarrationTranslationService =
                 mock(ShowroomCompanyNarrationTranslationService.class);
         ShowroomProductNarrationCodexService productNarrationCodexService = mock(ShowroomProductNarrationCodexService.class);
+        ShowroomPreviewAssetOperations previewAssetService = mock(ShowroomPreviewAssetOperations.class);
         ShowroomPreviewAssetVersionMapper previewAssetVersionMapper = mock(ShowroomPreviewAssetVersionMapper.class);
         FileMapper fileMapper = mock(FileMapper.class);
         ConfigService configService = mock(ConfigService.class);
@@ -57,7 +59,7 @@ class ShowroomApiRuntimeProductCoverPersistenceTest {
 
         ShowroomApiRuntime runtime = new ShowroomApiRuntime(contentService, commentService, batchTaskService, productCoverImageService,
                 narrationService, companyNarrationCodexService, companyNarrationTranslationService,
-                productNarrationCodexService, previewAssetVersionMapper, fileMapper, configService,
+                productNarrationCodexService, previewAssetService, previewAssetVersionMapper, fileMapper, configService,
                 aliyunNlsCredentialService, yudaoAiProperties, relationMapper, changeRequestMapper, assignmentService);
 
         LinkedHashMap<String, String> currentFields = new LinkedHashMap<>();

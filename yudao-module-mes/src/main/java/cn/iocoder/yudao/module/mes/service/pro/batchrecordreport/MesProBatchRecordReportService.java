@@ -17,6 +17,8 @@ public interface MesProBatchRecordReportService {
 
     String getDesignerPath(String reportId);
 
+    String getEditPath(String reportId);
+
     void deleteGeneratedReport(String reportId);
 
     BatchRecordReportDeleteAllRespVO deleteAllGeneratedReports();
