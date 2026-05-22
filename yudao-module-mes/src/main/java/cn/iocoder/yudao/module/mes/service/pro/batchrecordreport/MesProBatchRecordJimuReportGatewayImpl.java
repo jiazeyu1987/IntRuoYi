@@ -158,6 +158,20 @@ public class MesProBatchRecordJimuReportGatewayImpl implements MesProBatchRecord
     }
 
     @Override
+    public void renameReportName(String reportId, String reportName) {
+        JimuReport report = jimuReportDao.get(reportId);
+        if (report == null) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_LINKED_REPORT_MISSING,
+                    reportId);
+        }
+        report.setName(reportName);
+        report.setUpdateBy(resolveActor());
+        report.setUpdateTime(new Date());
+        report.setTenantId(resolveTenantId());
+        jimuReportDao.update(report);
+    }
+
+    @Override
     public void deleteReport(String reportId) {
         jimuReportDao.deleteById(reportId);
     }

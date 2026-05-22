@@ -9,6 +9,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.Mockito.never;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
@@ -127,6 +128,24 @@ class MesProBatchRecordJimuReportGatewayImplTest {
         assertEquals(Integer.valueOf(1), persisted.getUpdateCount());
         assertEquals("1", persisted.getTenantId());
         assertEquals(MesProBatchRecordJimuReportGatewayImpl.FILL_FORM_PREVIEW_CSS, persisted.getCssStr());
+    }
+
+    @Test
+    void renameReportName_updatesExistingJimuReportName() {
+        JimuReportDao jimuReportDao = mock(JimuReportDao.class);
+        ReflectionTestUtils.setField(gateway, "jimuReportDao", jimuReportDao);
+        JimuReport existing = new JimuReport();
+        existing.setId("report-123");
+        existing.setName("旧名称");
+        when(jimuReportDao.get("report-123")).thenReturn(existing);
+        TenantContextHolder.setTenantId(1L);
+
+        gateway.renameReportName("report-123", "新名称");
+
+        ArgumentCaptor<JimuReport> reportCaptor = ArgumentCaptor.forClass(JimuReport.class);
+        verify(jimuReportDao).update(reportCaptor.capture());
+        assertEquals("新名称", reportCaptor.getValue().getName());
+        assertEquals("1", reportCaptor.getValue().getTenantId());
     }
 
     private static MesProBatchRecordParsedTable parsedTable(int index, String title) {

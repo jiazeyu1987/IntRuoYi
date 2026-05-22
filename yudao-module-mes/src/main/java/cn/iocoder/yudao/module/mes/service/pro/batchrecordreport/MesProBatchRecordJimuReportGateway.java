@@ -10,6 +10,8 @@ public interface MesProBatchRecordJimuReportGateway {
 
     MesProBatchRecordReportInfo getReportInfo(String reportId);
 
+    void renameReportName(String reportId, String reportName);
+
     void deleteReport(String reportId);
 
     int deleteReportsByCategoryId(String categoryId);

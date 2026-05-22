@@ -24,4 +24,6 @@ public interface MesProBatchRecordReportErrorCodeConstants {
     ErrorCode PRO_BATCH_RECORD_REPORT_CATEGORY_NOT_EXISTS = new ErrorCode(1_040_509_017, "电子批记录报表目录不存在");
     ErrorCode PRO_BATCH_RECORD_REPORT_BOUND_BY_ROUTE_PROCESS = new ErrorCode(1_040_509_018, "电子批记录报表已被工艺路线工序绑定，不能删除：{}");
     ErrorCode PRO_BATCH_RECORD_REPORT_CATEGORY_BOUND_EXISTS = new ErrorCode(1_040_509_019, "电子批记录目录下仍有已绑定到工艺路线工序的报表，不能全部删除");
+    ErrorCode PRO_BATCH_RECORD_REPORT_NAME_EMPTY = new ErrorCode(1_040_509_020, "电子批记录报表名称不能为空");
+    ErrorCode PRO_BATCH_RECORD_REPORT_NAME_TOO_LONG = new ErrorCode(1_040_509_021, "电子批记录报表名称长度不能超过 50 个字符");
 }
