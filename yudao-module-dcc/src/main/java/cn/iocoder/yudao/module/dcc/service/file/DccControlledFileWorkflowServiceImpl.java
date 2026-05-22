@@ -49,6 +49,7 @@ import cn.iocoder.yudao.module.dcc.service.position.DccApprovalPositionRuntimeRe
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import jakarta.annotation.Resource;
 import org.flowable.task.api.Task;
 import org.springframework.stereotype.Service;
@@ -193,6 +194,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Long submitControlledFileWithoutApproval(Long userId, DccControlledFileSubmitReqVO reqVO) {
+        replaceExistingVersionOneForNasTransfer(reqVO);
         PreparedSubmitContext context = prepareSubmitContext(reqVO, false);
         DccControlledFileDO file = insertControlledFile(context, userId,
                 DccControlledFileStatusEnum.FINALIZING.getStatus(), null);
@@ -393,6 +395,33 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
             throw exception(CONTROLLED_FILE_FILE_NUMBER_CONFLICT);
         }
         return master;
+    }
+
+    private void replaceExistingVersionOneForNasTransfer(DccControlledFileSubmitReqVO reqVO) {
+        if (!StrUtil.equalsIgnoreCase(reqVO.getVersionNo(), "V1.0")) {
+            return;
+        }
+        DccControlledFileMasterDO master = controlledFileMasterMapper.selectOne(
+                DccControlledFileMasterDO::getCategoryId, reqVO.getCategoryId(),
+                DccControlledFileMasterDO::getFileName, reqVO.getFileName());
+        if (master == null || !StrUtil.equals(master.getFileNumber(), reqVO.getFileNumber())) {
+            return;
+        }
+        List<DccControlledFileDO> chainFiles = controlledFileMapper.selectListByMasterId(master.getId());
+        if (chainFiles.size() != 1) {
+            return;
+        }
+        DccControlledFileDO existing = chainFiles.get(0);
+        DccControlledFileVersion existingVersion = DccControlledFileVersion.parse(existing.getVersionNo());
+        DccControlledFileVersion targetVersion = DccControlledFileVersion.parse("V1.0");
+        if (existingVersion == null || targetVersion == null || existingVersion.compareTo(targetVersion) != 0) {
+            return;
+        }
+        routeSnapshotMapper.delete(DccControlledFileRouteSnapshotDO::getControlledFileId, existing.getId());
+        controlledFileMapper.deleteById(existing.getId());
+        controlledFileMasterMapper.update(null, new UpdateWrapper<DccControlledFileMasterDO>()
+                .eq("id", master.getId())
+                .set("current_active_controlled_file_id", null));
     }
 
     private void validateVersionChain(Long masterId, DccControlledFileVersion requestedVersion) {
