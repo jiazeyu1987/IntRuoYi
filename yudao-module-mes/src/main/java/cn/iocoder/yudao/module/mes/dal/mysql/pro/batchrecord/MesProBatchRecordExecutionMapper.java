@@ -7,6 +7,8 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBat
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionDO;
 import org.apache.ibatis.annotations.Mapper;
 
+import java.util.Collection;
+
 @Mapper
 public interface MesProBatchRecordExecutionMapper extends BaseMapperX<MesProBatchRecordExecutionDO> {
 
@@ -14,8 +16,27 @@ public interface MesProBatchRecordExecutionMapper extends BaseMapperX<MesProBatc
         return selectPage(reqVO, new LambdaQueryWrapperX<MesProBatchRecordExecutionDO>()
                 .eqIfPresent(MesProBatchRecordExecutionDO::getTemplateId, reqVO.getTemplateId())
                 .eqIfPresent(MesProBatchRecordExecutionDO::getWorkOrderId, reqVO.getWorkOrderId())
+                .eqIfPresent(MesProBatchRecordExecutionDO::getRouteProcessId, reqVO.getRouteProcessId())
+                .eqIfPresent(MesProBatchRecordExecutionDO::getTaskId, reqVO.getTaskId())
+                .eqIfPresent(MesProBatchRecordExecutionDO::getWorkstationId, reqVO.getWorkstationId())
+                .eqIfPresent(MesProBatchRecordExecutionDO::getBatchRecordReportId, reqVO.getBatchRecordReportId())
                 .likeIfPresent(MesProBatchRecordExecutionDO::getBatchCode, reqVO.getBatchCode())
                 .eqIfPresent(MesProBatchRecordExecutionDO::getStatus, reqVO.getStatus())
+                .orderByDesc(MesProBatchRecordExecutionDO::getId));
+    }
+
+    default MesProBatchRecordExecutionDO selectActiveByContext(Long workOrderId, Long taskId, Long routeProcessId,
+                                                               Long workstationId, String batchCode,
+                                                               Collection<Integer> activeStatuses) {
+        return selectOne(new LambdaQueryWrapperX<MesProBatchRecordExecutionDO>()
+                .eq(MesProBatchRecordExecutionDO::getWorkOrderId, workOrderId)
+                .eq(MesProBatchRecordExecutionDO::getRouteProcessId, routeProcessId)
+                .eq(MesProBatchRecordExecutionDO::getBatchCode, batchCode)
+                .in(MesProBatchRecordExecutionDO::getStatus, activeStatuses)
+                .eq(taskId != null, MesProBatchRecordExecutionDO::getTaskId, taskId)
+                .isNull(taskId == null, MesProBatchRecordExecutionDO::getTaskId)
+                .eq(workstationId != null, MesProBatchRecordExecutionDO::getWorkstationId, workstationId)
+                .isNull(workstationId == null, MesProBatchRecordExecutionDO::getWorkstationId)
                 .orderByDesc(MesProBatchRecordExecutionDO::getId));
     }
 }

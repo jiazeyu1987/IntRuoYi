@@ -921,15 +921,20 @@ CREATE TABLE IF NOT EXISTS `mes_pro_batch_record_template` (
 CREATE TABLE IF NOT EXISTS `mes_pro_batch_record_execution` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `execution_code` varchar(64) NOT NULL,
-  `template_id` bigint NOT NULL,
-  `template_code` varchar(64) NOT NULL,
-  `template_name` varchar(255) NOT NULL,
+  `template_id` bigint DEFAULT NULL,
+  `template_code` varchar(64) DEFAULT NULL,
+  `template_name` varchar(255) DEFAULT NULL,
   `work_order_id` bigint NOT NULL,
   `work_order_code` varchar(64) NOT NULL,
+  `route_process_id` bigint DEFAULT NULL,
+  `task_id` bigint DEFAULT NULL,
+  `workstation_id` bigint DEFAULT NULL,
+  `batch_record_report_id` varchar(64) DEFAULT NULL,
   `batch_code` varchar(128) NOT NULL,
   `status` tinyint NOT NULL DEFAULT 0,
   `sheet_layout_json` longtext,
   `meta_json` longtext,
+  `execution_snapshot_json` longtext,
   `cell_values_json` longtext,
   `remark` varchar(500) DEFAULT NULL,
   `creator` varchar(64) DEFAULT '',
@@ -942,6 +947,26 @@ CREATE TABLE IF NOT EXISTS `mes_pro_batch_record_execution` (
   UNIQUE KEY `uk_mes_pro_batch_record_execution_code` (`execution_code`),
   KEY `idx_mes_pro_batch_record_execution_tenant_id` (`tenant_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='MesProBatchRecordExecutionDO';
+
+CREATE TABLE IF NOT EXISTS `mes_pro_batch_record_execution_signature` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `execution_id` bigint NOT NULL,
+  `actor_id` bigint NOT NULL,
+  `action_type` varchar(32) NOT NULL,
+  `signature_mode` varchar(32) NOT NULL,
+  `password_verified` bit(1) NOT NULL DEFAULT b'0',
+  `comment` varchar(500) DEFAULT NULL,
+  `signed_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `creator` varchar(64) DEFAULT '',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updater` varchar(64) DEFAULT '',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `deleted` bit(1) NOT NULL DEFAULT b'0',
+  `tenant_id` bigint NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  KEY `idx_mes_pro_batch_record_execution_signature_execution_id` (`execution_id`),
+  KEY `idx_mes_pro_batch_record_execution_signature_tenant_id` (`tenant_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='MesProBatchRecordExecutionSignatureDO';
 
 CREATE TABLE IF NOT EXISTS `mes_pro_process` (
   `id` bigint NOT NULL AUTO_INCREMENT,

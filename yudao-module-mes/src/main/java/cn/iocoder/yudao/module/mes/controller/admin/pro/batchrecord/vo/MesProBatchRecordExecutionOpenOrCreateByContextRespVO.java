@@ -1,0 +1,31 @@
+package cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo;
+
+import lombok.Data;
+import lombok.experimental.Accessors;
+
+@Data
+@Accessors(chain = true)
+public class MesProBatchRecordExecutionOpenOrCreateByContextRespVO {
+
+    private Long id;
+
+    private String executionCode;
+
+    private Long templateId;
+
+    private Long routeProcessId;
+
+    private Long taskId;
+
+    private Long workstationId;
+
+    private String batchRecordReportId;
+
+    private String batchCode;
+
+    private Integer status;
+
+    private String activeContextKey;
+
+    private Boolean created;
+}

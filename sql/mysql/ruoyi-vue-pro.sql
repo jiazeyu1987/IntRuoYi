@@ -5321,15 +5321,20 @@ DROP TABLE IF EXISTS `mes_pro_batch_record_execution`;
 CREATE TABLE `mes_pro_batch_record_execution`  (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键',
   `execution_code` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '执行编码',
-  `template_id` bigint NOT NULL COMMENT '模板ID',
-  `template_code` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '模板编码快照',
-  `template_name` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '模板名称快照',
+  `template_id` bigint NULL DEFAULT NULL COMMENT '模板ID',
+  `template_code` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT '模板编码快照',
+  `template_name` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT '模板名称快照',
   `work_order_id` bigint NOT NULL COMMENT '工单ID',
   `work_order_code` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '工单编码',
+  `route_process_id` bigint NULL DEFAULT NULL COMMENT '工艺路线工序ID',
+  `task_id` bigint NULL DEFAULT NULL COMMENT '生产任务ID',
+  `workstation_id` bigint NULL DEFAULT NULL COMMENT '工作站ID',
+  `batch_record_report_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT '默认批记录报表ID',
   `batch_code` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '批次号',
   `status` tinyint NOT NULL DEFAULT 0 COMMENT '执行状态',
   `sheet_layout_json` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '模板布局快照',
   `meta_json` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL COMMENT '模板元数据快照',
+  `execution_snapshot_json` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL COMMENT '执行运行态快照JSON',
   `cell_values_json` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL COMMENT '执行单元格值JSON',
   `remark` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT '备注',
   `creator` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '' COMMENT '创建者',
@@ -5341,5 +5346,28 @@ CREATE TABLE `mes_pro_batch_record_execution`  (
   PRIMARY KEY (`id`) USING BTREE,
   UNIQUE INDEX `uk_mes_pro_batch_record_execution_code`(`execution_code` ASC) USING BTREE
 ) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = 'MES 批记录执行实例';
+
+-- ----------------------------
+-- Table structure for mes_pro_batch_record_execution_signature
+-- ----------------------------
+DROP TABLE IF EXISTS `mes_pro_batch_record_execution_signature`;
+CREATE TABLE `mes_pro_batch_record_execution_signature`  (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `execution_id` bigint NOT NULL COMMENT '执行实例ID',
+  `actor_id` bigint NOT NULL COMMENT '签名人用户ID',
+  `action_type` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '签名动作',
+  `signature_mode` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '签名方式',
+  `password_verified` bit(1) NOT NULL DEFAULT b'0' COMMENT '密码是否校验通过',
+  `comment` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT '签名意见',
+  `signed_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '签名时间',
+  `creator` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '' COMMENT '创建者',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updater` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '' COMMENT '更新者',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  `deleted` bit(1) NOT NULL DEFAULT b'0' COMMENT '是否删除',
+  `tenant_id` bigint NOT NULL DEFAULT 0 COMMENT '租户编号',
+  PRIMARY KEY (`id`) USING BTREE,
+  INDEX `idx_mes_pro_batch_record_execution_signature_execution_id`(`execution_id` ASC) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = 'MES 执行电子签名记录';
 
 SET FOREIGN_KEY_CHECKS = 1;

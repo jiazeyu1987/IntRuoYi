@@ -2,8 +2,10 @@ package cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
-import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionCreateReqVO;
-import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionCreateRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionEntryContextReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionEntryContextRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionOpenOrCreateByContextReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionOpenOrCreateByContextRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionSaveDraftReqVO;
@@ -33,11 +35,18 @@ public class MesProBatchRecordExecutionController {
     @Resource
     private MesProBatchRecordExecutionService executionService;
 
-    @PostMapping("/create")
+    @GetMapping("/entry-context")
     @PreAuthorize("@ss.hasPermission('mes:pro-batch-record-execution:create')")
-    public CommonResult<MesProBatchRecordExecutionCreateRespVO> createExecution(
-            @Valid @RequestBody MesProBatchRecordExecutionCreateReqVO reqVO) {
-        return success(executionService.createBatchRecordExecution(reqVO));
+    public CommonResult<MesProBatchRecordExecutionEntryContextRespVO> getEntryContext(
+            @Valid MesProBatchRecordExecutionEntryContextReqVO reqVO) {
+        return success(executionService.getEntryContext(reqVO));
+    }
+
+    @PostMapping("/open-or-create-by-context")
+    @PreAuthorize("@ss.hasPermission('mes:pro-batch-record-execution:create')")
+    public CommonResult<MesProBatchRecordExecutionOpenOrCreateByContextRespVO> openOrCreateByContext(
+            @Valid @RequestBody MesProBatchRecordExecutionOpenOrCreateByContextReqVO reqVO) {
+        return success(executionService.openOrCreateByContext(reqVO));
     }
 
     @GetMapping("/page")
@@ -63,7 +72,7 @@ public class MesProBatchRecordExecutionController {
     @PutMapping("/submit")
     @PreAuthorize("@ss.hasPermission('mes:pro-batch-record-execution:update')")
     public CommonResult<Boolean> submit(@Valid @RequestBody MesProBatchRecordExecutionSubmitReqVO reqVO) {
-        executionService.submitBatchRecordExecution(reqVO.getId());
+        executionService.submitBatchRecordExecution(reqVO);
         return success(true);
     }
 }
