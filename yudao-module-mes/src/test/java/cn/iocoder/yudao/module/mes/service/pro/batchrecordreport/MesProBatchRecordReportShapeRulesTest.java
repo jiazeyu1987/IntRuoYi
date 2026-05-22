@@ -2,6 +2,8 @@ package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -100,5 +102,30 @@ class MesProBatchRecordReportShapeRulesTest {
                 .build();
 
         assertEquals("left", MesProBatchRecordReportShapeRules.resolveHorizontalAlign(cell));
+    }
+
+    @Test
+    void compactFillRules_shouldShrinkDenseControlChromeAndHideCompactPlaceholders() {
+        MesProBatchRecordParsedCell compactBlank = MesProBatchRecordParsedCell.builder()
+                .text("")
+                .widthPx(176)
+                .heightPx(24)
+                .build();
+        MesProBatchRecordParsedCell wideBlank = MesProBatchRecordParsedCell.builder()
+                .text("")
+                .colSpan(3)
+                .widthPx(360)
+                .heightPx(36)
+                .inputType(MesProBatchRecordReportShapeRules.INPUT_TYPE_TEXTAREA)
+                .build();
+
+        assertTrue(MesProBatchRecordReportShapeRules.isCompactFillableCell(compactBlank, 176));
+        assertTrue(MesProBatchRecordReportShapeRules.shouldHideCompactFillPlaceholder(compactBlank, 176));
+        assertTrue(!MesProBatchRecordReportShapeRules.isCompactFillableCell(wideBlank, 360));
+        assertTrue(!MesProBatchRecordReportShapeRules.shouldHideCompactFillPlaceholder(wideBlank, 360));
+        assertEquals(96, MesProBatchRecordReportShapeRules.resolveCompactFillLayoutWidth(List.of(176, 176, 176, 176)));
+        assertEquals(20, MesProBatchRecordReportShapeRules.resolveCompactFillLayoutHeight(List.of(24, 24, 24, 24)));
+        assertEquals(20, MesProBatchRecordReportShapeRules.resolveCompactFillRowHeightFloor(20));
+        assertTrue(MesProBatchRecordReportShapeRules.shouldUseCompactFillLayout(8, 8));
     }
 }
