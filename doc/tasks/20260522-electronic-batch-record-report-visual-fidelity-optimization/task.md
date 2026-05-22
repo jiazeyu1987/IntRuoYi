@@ -47,7 +47,7 @@
 
 ## Current Status
 
-In progress on 2026-05-23.
+Blocked on 2026-05-23 after the accepted shared pagination/layout slice was committed.
 
 ## Current Progress
 
@@ -128,3 +128,13 @@ In progress on 2026-05-23.
 
 - 2026-05-22 用户已明确恢复继续处理本电子批记录报表视觉保真优化任务。
 - 影响：本任务从临时挂起恢复为进行中；后续改动继续限定在电子批记录报表共享规则、相关定向测试与本任务文档范围内。
+
+## Blocker And Impact
+
+- Blocker:
+  - 当前打印态仍确认存在 Route A `T13` synthetic continuation header 与源 Word 不一致的分页差异。
+  - live `/jmreport/exportPdfStream` 仍会命中 `Font.getSize()` 空指针，限制了最终打印态对比口径。
+  - 整包 `yudao-server` 重新构建仍被无关 DCC 编译错误阻塞，只能继续使用受控 nested-jar 替换方式验证。
+- Impact:
+  - 共享分页与版式收敛修改已按独立后端提交落盘，但本任务还不能标记为最终完成。
+  - 后续若继续追求与源 Word 的最终打印态一致性，必须基于当前打印态证据另起后续 slice，继续处理 continuation header 适用边界与页级留白规则。
