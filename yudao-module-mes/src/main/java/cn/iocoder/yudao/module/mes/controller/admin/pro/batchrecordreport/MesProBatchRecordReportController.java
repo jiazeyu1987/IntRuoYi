@@ -72,6 +72,15 @@ public class MesProBatchRecordReportController {
         return success(response);
     }
 
+    @GetMapping("/edit-path")
+    @Operation(summary = "获取电子批记录报表编辑路径")
+    @Parameter(name = "reportId", description = "积木报表 ID", required = true)
+    public CommonResult<BatchRecordReportDesignerPathRespVO> getEditPath(@RequestParam("reportId") String reportId) {
+        BatchRecordReportDesignerPathRespVO response = new BatchRecordReportDesignerPathRespVO();
+        response.setPath(batchRecordReportService.getEditPath(reportId));
+        return success(response);
+    }
+
     @DeleteMapping("/delete")
     @Operation(summary = "删除电子批记录生成报表")
     @Parameter(name = "reportId", description = "积木报表 ID", required = true)

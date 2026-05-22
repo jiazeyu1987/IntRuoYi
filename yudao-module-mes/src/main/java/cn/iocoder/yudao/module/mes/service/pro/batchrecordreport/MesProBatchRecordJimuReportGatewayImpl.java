@@ -24,6 +24,30 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 @Component
 public class MesProBatchRecordJimuReportGatewayImpl implements MesProBatchRecordJimuReportGateway {
 
+    static final String FILL_FORM_PREVIEW_CSS = """
+            .fillForm-box,
+            .fillForm-box .ivu-form-item,
+            .fillForm-box .ivu-form-item-content {
+              background: transparent !important;
+            }
+            .fillForm-box .inputText,
+            .fillForm-box textarea,
+            .fillForm-box .ivu-input {
+              border: 0 !important;
+              background: transparent !important;
+              box-shadow: none !important;
+              border-radius: 0 !important;
+              padding: 0 2px !important;
+            }
+            .fillForm-box .ivu-input-wrapper,
+            .fillForm-box .ivu-input-type-text,
+            .fillForm-box .ivu-input-type-textarea {
+              border: 0 !important;
+              background: transparent !important;
+              box-shadow: none !important;
+            }
+            """;
+
     @Resource
     private IJimuReportCategoryService reportCategoryService;
     @Resource
@@ -96,6 +120,7 @@ public class MesProBatchRecordJimuReportGatewayImpl implements MesProBatchRecord
             report.setUpdateCount(0);
             report.setSubmitForm(1);
             report.setIsMultiSheet(0);
+            report.setCssStr(FILL_FORM_PREVIEW_CSS);
             jimuReportDao.insert(report);
             return new MesProBatchRecordGeneratedReport(report.getId(), report.getCode(), report.getName());
         }
@@ -115,6 +140,7 @@ public class MesProBatchRecordJimuReportGatewayImpl implements MesProBatchRecord
         report.setUpdateTime(now);
         report.setTenantId(resolveTenantId());
         report.setUpdateCount(report.getUpdateCount() == null ? 1 : report.getUpdateCount() + 1);
+        report.setCssStr(FILL_FORM_PREVIEW_CSS);
         jimuReportDao.update(report);
         return new MesProBatchRecordGeneratedReport(report.getId(), report.getCode(), report.getName());
     }
@@ -160,7 +186,10 @@ public class MesProBatchRecordJimuReportGatewayImpl implements MesProBatchRecord
 
     @Override
     public String buildDesignerPath(String reportId) {
-        return buildPreviewPath(reportId);
+        String tenantId = resolveTenantId();
+        return StrUtil.isBlank(tenantId)
+                ? "/jmreport/index/" + reportId
+                : "/jmreport/index/" + reportId + "?tenantId=" + tenantId;
     }
 
     @Override

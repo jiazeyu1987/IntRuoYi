@@ -2,12 +2,13 @@ package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
 
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportDeleteAllRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportPageReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
-import jakarta.annotation.Resource;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
+import jakarta.annotation.Resource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -44,9 +45,9 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     @Resource
     private MesProBatchRecordReportMapper reportMapper;
     @Resource
-    private MesProBatchRecordJimuReportGateway jimuReportGateway;
     private MesProRouteProcessMapper routeProcessMapper;
     @Resource
+    private MesProBatchRecordJimuReportGateway jimuReportGateway;
     @Autowired(required = false)
     private List<MesProBatchRecordRouteRecognizer> routeRecognizers = List.of();
 
@@ -61,7 +62,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                     parsedTables.size());
         }
         return saveGeneratedReports(parsedTables, normalizeFileName(file.getOriginalFilename()), sha256(bytes),
-                MesProBatchRecordReportConstants.PILOT_SAMPLE_KEY,
+                scopeSampleKeyByTenant(MesProBatchRecordReportConstants.PILOT_SAMPLE_KEY),
                 MesProBatchRecordRecognitionRouteKeys.LEGACY, false);
     }
 
@@ -79,7 +80,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         if (parsedTables.isEmpty()) {
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_IMAGE_OUTPUT_INVALID);
         }
-        return saveGeneratedReports(parsedTables, sourceFileName, sha256, buildImageSampleKey(sha256),
+        return saveGeneratedReports(parsedTables, sourceFileName, sha256, scopeSampleKeyByTenant(buildImageSampleKey(sha256)),
                 MesProBatchRecordRecognitionRouteKeys.LEGACY, true);
     }
 
@@ -114,7 +115,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                     normalizedRouteKey, parsedTables.size());
         }
         return saveGeneratedReports(parsedTables, samplePath.getFileName().toString(), sha256(bytes),
-                FIXED_SAMPLE_KEY, normalizedRouteKey, false);
+                scopeSampleKeyByTenant(FIXED_SAMPLE_KEY), normalizedRouteKey, false);
     }
 
     @Override
@@ -143,11 +144,17 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     }
 
     @Override
+    public String getEditPath(String reportId) {
+        requireMetadata(reportId);
+        return jimuReportGateway.buildDesignerPath(reportId);
+    }
+
+    @Override
     @Transactional(rollbackFor = Exception.class)
     public void deleteGeneratedReport(String reportId) {
         MesProBatchRecordReportDO report = requireMetadata(reportId);
-        jimuReportGateway.deleteReport(report.getReportId());
         validateReportNotBound(report.getReportId());
+        jimuReportGateway.deleteReport(report.getReportId());
         reportMapper.deleteHardByReportId(report.getReportId());
     }
 
@@ -158,8 +165,8 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         if (StrUtil.isBlank(categoryId)) {
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_CATEGORY_NOT_EXISTS);
         }
-
         validateCategoryReportsNotBound(categoryId);
+
         int deletedMetadataCount = reportMapper.deleteHardByReportCategoryId(categoryId);
         int deletedReportCount = jimuReportGateway.deleteReportsByCategoryId(categoryId);
         return new BatchRecordReportDeleteAllRespVO()
@@ -338,20 +345,33 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         return "IMG_" + sha256.substring(0, Math.min(32, sha256.length()));
     }
 
+    private String scopeSampleKeyByTenant(String baseSampleKey) {
+        Long tenantId = TenantContextHolder.getTenantId();
+        return tenantId == null ? baseSampleKey : baseSampleKey + "_TN" + tenantId;
+    }
+
     private String buildPilotReportCode(String routeKey, Integer sourceTableIndex) {
+        String tenantCodeSegment = buildTenantCodeSegment();
         if (Objects.equals(routeKey, MesProBatchRecordRecognitionRouteKeys.LEGACY)) {
-            return String.format("EBR_RE_PP_ID_01_T%02d", sourceTableIndex);
+            return String.format("EBR_%sRE_PP_ID_01_T%02d", tenantCodeSegment, sourceTableIndex);
         }
-        return String.format("EBR_%s_T%02d", routeKey, sourceTableIndex);
+        return String.format("EBR_%s%s_T%02d", tenantCodeSegment, routeKey, sourceTableIndex);
     }
 
     private String buildImageReportCode(String sha256, String routeKey, Integer sourceTableIndex) {
+        String tenantCodeSegment = buildTenantCodeSegment();
         if (Objects.equals(routeKey, MesProBatchRecordRecognitionRouteKeys.LEGACY)) {
-            return String.format("EBR_IMG_%s_T%02d", sha256.substring(0, Math.min(12, sha256.length())),
+            return String.format("EBR_%sIMG_%s_T%02d", tenantCodeSegment,
+                    sha256.substring(0, Math.min(8, sha256.length())),
                     sourceTableIndex);
         }
-        return String.format("EBR_%s_IMG_%s_T%02d", routeKey,
+        return String.format("EBR_%s%s_IMG_%s_T%02d", tenantCodeSegment, routeKey,
                 sha256.substring(0, Math.min(8, sha256.length())), sourceTableIndex);
+    }
+
+    private String buildTenantCodeSegment() {
+        Long tenantId = TenantContextHolder.getTenantId();
+        return tenantId == null ? "" : "TN" + tenantId + "_";
     }
 
     private String buildPilotReportName(String routeKey, MesProBatchRecordParsedTable parsedTable) {
@@ -389,14 +409,6 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         return report;
     }
 
-    private Map<String, MesProBatchRecordRouteRecognizer> routeRecognizerMap() {
-        Map<String, MesProBatchRecordRouteRecognizer> map = new LinkedHashMap<>();
-        for (MesProBatchRecordRouteRecognizer recognizer : routeRecognizers) {
-            map.put(MesProBatchRecordRecognitionRouteKeys.normalize(recognizer.routeKey()), recognizer);
-        }
-        return map;
-    }
-}
     private void validateReportNotBound(String reportId) {
         if (routeProcessMapper.countByBatchRecordReportId(reportId) > 0) {
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_BOUND_BY_ROUTE_PROCESS,
@@ -414,3 +426,11 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         }
     }
 
+    private Map<String, MesProBatchRecordRouteRecognizer> routeRecognizerMap() {
+        Map<String, MesProBatchRecordRouteRecognizer> map = new LinkedHashMap<>();
+        for (MesProBatchRecordRouteRecognizer recognizer : routeRecognizers) {
+            map.put(MesProBatchRecordRecognitionRouteKeys.normalize(recognizer.routeKey()), recognizer);
+        }
+        return map;
+    }
+}

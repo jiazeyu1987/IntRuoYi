@@ -41,6 +41,22 @@ class MesProBatchRecordJimuReportGatewayImplTest {
     }
 
     @Test
+    void buildDesignerPath_returnsEditableReportPathWithTenantId() {
+        TenantContextHolder.setTenantId(1L);
+
+        String path = gateway.buildDesignerPath("report-123");
+
+        assertEquals("/jmreport/index/report-123?tenantId=1", path);
+    }
+
+    @Test
+    void buildDesignerPath_withoutTenant_returnsEditableReportPath() {
+        String path = gateway.buildDesignerPath("report-123");
+
+        assertEquals("/jmreport/index/report-123", path);
+    }
+
+    @Test
     void saveOrUpdateReport_persistsTemplateZeroAndSubmitFormForNewReport() {
         JimuReportDao jimuReportDao = mock(JimuReportDao.class);
         MesProBatchRecordReportJsonBuilder reportJsonBuilder = mock(MesProBatchRecordReportJsonBuilder.class);
@@ -70,6 +86,7 @@ class MesProBatchRecordJimuReportGatewayImplTest {
         assertEquals(Integer.valueOf(0), persisted.getTemplate());
         assertEquals(Integer.valueOf(1), persisted.getSubmitForm());
         assertEquals("1", persisted.getTenantId());
+        assertEquals(MesProBatchRecordJimuReportGatewayImpl.FILL_FORM_PREVIEW_CSS, persisted.getCssStr());
     }
 
     @Test
@@ -109,6 +126,7 @@ class MesProBatchRecordJimuReportGatewayImplTest {
         assertEquals(Integer.valueOf(1), persisted.getSubmitForm());
         assertEquals(Integer.valueOf(1), persisted.getUpdateCount());
         assertEquals("1", persisted.getTenantId());
+        assertEquals(MesProBatchRecordJimuReportGatewayImpl.FILL_FORM_PREVIEW_CSS, persisted.getCssStr());
     }
 
     private static MesProBatchRecordParsedTable parsedTable(int index, String title) {
