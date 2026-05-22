@@ -46,6 +46,15 @@ public class MesProBatchRecordReportLayoutCalibrator {
         int renderWidth = resolveRenderWidth(sourceWidth, columnCount, processTemplate || sharedOverviewTemplate);
         List<List<MesProBatchRecordParsedCell>> normalizedRows = normalizeImplicitMergedRows(
                 parsedTable.getRows(), columnCount, sourceWidth, renderWidth, processTemplate);
+        if (processTemplate) {
+            int effectiveColumnCount = Math.max(columnCount, resolveLogicalMaxColumnCount(normalizedRows));
+            if (effectiveColumnCount != columnCount) {
+                columnCount = effectiveColumnCount;
+                renderWidth = resolveRenderWidth(sourceWidth, columnCount, true);
+                normalizedRows = normalizeImplicitMergedRows(
+                        parsedTable.getRows(), columnCount, sourceWidth, renderWidth, true);
+            }
+        }
 
         List<List<MesProBatchRecordParsedCell>> rows = new ArrayList<>();
         rows.addAll(buildDocumentHeaderRows(columnCount, renderWidth));
@@ -53,6 +62,7 @@ public class MesProBatchRecordReportLayoutCalibrator {
         insertContinuationHeadersForLongRepeatedOperationSegments(rows, columnCount, renderWidth, processTemplate);
         insertContinuationHeadersForLongOverviewSections(rows, columnCount, renderWidth, sharedOverviewTemplate);
         mergeTrailingBlankColumnsAcrossRepeatedOperationBlocks(rows, columnCount, processTemplate);
+        enforceDeclaredColumnBudget(rows, columnCount, renderWidth);
         for (int index = 0; index < FOOTER_SPACER_ROW_COUNT; index++) {
             rows.add(List.of());
         }
@@ -1174,16 +1184,20 @@ public class MesProBatchRecordReportLayoutCalibrator {
         normalizeCellWidths(rows);
         rebalanceDenseTailColumns(rows);
         List<MesProBatchRecordSharedRowTypeRules.RowType> rowTypes = classifyRowTypes(rows);
+        int targetHeight = MesProBatchRecordReportShapeRules.shouldUseRelaxedCalibratorViewport(
+                rows.size(), resolveMaxColumnCount(rows), rowTypes)
+                ? MesProBatchRecordReportShapeRules.RELAXED_SINGLE_PAGE_MAX_HEIGHT_PX
+                : MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX;
         List<Integer> rowHeights = resolveRowHeights(rows, rowTypes);
-        while (sumHeights(rowHeights) > MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX
+        while (sumHeights(rowHeights) > targetHeight
                 && shrinkFonts(rows)) {
             rowHeights = resolveRowHeights(rows, rowTypes);
         }
-        if (sumHeights(rowHeights) > MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX) {
-            rowHeights = shrinkRowHeights(rowHeights, rowTypes);
+        if (sumHeights(rowHeights) > targetHeight) {
+            rowHeights = shrinkRowHeights(rowHeights, rowTypes, targetHeight);
         }
-        int preferredViewportBudget = resolvePreferredViewportHeightBudget(rowTypes);
-        if (preferredViewportBudget < MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX
+        int preferredViewportBudget = resolvePreferredViewportHeightBudget(rowTypes, targetHeight);
+        if (preferredViewportBudget < targetHeight
                 && sumHeights(rowHeights) > preferredViewportBudget) {
             rowHeights = shrinkRowHeights(rowHeights, rowTypes, preferredViewportBudget);
         }
@@ -1302,7 +1316,10 @@ public class MesProBatchRecordReportLayoutCalibrator {
     }
 
     private int resolvePreferredViewportHeightBudget(
-            List<MesProBatchRecordSharedRowTypeRules.RowType> rowTypes) {
+            List<MesProBatchRecordSharedRowTypeRules.RowType> rowTypes, int targetHeight) {
+        if (targetHeight > MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX) {
+            return targetHeight;
+        }
         long headerRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.TABLE_HEADER);
         long fieldRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.FIELD);
         long longDescriptionRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.LONG_DESCRIPTION);
@@ -1313,7 +1330,7 @@ public class MesProBatchRecordReportLayoutCalibrator {
         boolean structuredTailAfterSummary = hasStructuredTailAfterSummary(rowTypes);
         if (rowTypes == null || rowTypes.size() < 18 || structuredRows < 8
                 || summaryRows == 0 || footerRows == 0) {
-            return MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX;
+            return targetHeight;
         }
         int budget = MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX
                 - MesProBatchRecordReportShapeRules.HEADER_ROW_HEIGHT_FLOOR_PX
@@ -1448,6 +1465,28 @@ public class MesProBatchRecordReportLayoutCalibrator {
             columnCount = Math.max(columnCount, rowColSpan);
         }
         return columnCount;
+    }
+
+    private int resolveLogicalMaxColumnCount(List<List<MesProBatchRecordParsedCell>> rows) {
+        Map<Integer, Integer> blockedUntilRowByColumn = new HashMap<>();
+        int logicalMaxColumnCount = 0;
+        for (int rowIndex = 0; rowIndex < rows.size(); rowIndex++) {
+            int columnIndex = 0;
+            for (MesProBatchRecordParsedCell cell : rows.get(rowIndex)) {
+                while (blockedUntilRowByColumn.getOrDefault(columnIndex, -1) >= rowIndex) {
+                    columnIndex++;
+                }
+                int colSpan = Math.max(1, cell.getColSpan());
+                logicalMaxColumnCount = Math.max(logicalMaxColumnCount, columnIndex + colSpan);
+                if (cell.getRowSpan() > 1) {
+                    for (int offset = 0; offset < colSpan; offset++) {
+                        blockedUntilRowByColumn.put(columnIndex + offset, rowIndex + cell.getRowSpan() - 1);
+                    }
+                }
+                columnIndex += colSpan;
+            }
+        }
+        return Math.max(logicalMaxColumnCount, resolveMaxColumnCount(rows));
     }
 
     private int[] resolveColumnWidths(List<List<MesProBatchRecordParsedCell>> rows, int columnCount) {
@@ -1698,6 +1737,129 @@ public class MesProBatchRecordReportLayoutCalibrator {
                 CellPosition position = positions.get(index);
                 rows.get(startRowIndex + index).remove(position.cellIndex());
             }
+        }
+    }
+
+    private void enforceDeclaredColumnBudget(List<List<MesProBatchRecordParsedCell>> rows,
+                                             int columnCount,
+                                             int renderWidth) {
+        Map<Integer, Integer> blockedUntilRowByColumn = new HashMap<>();
+        for (int rowIndex = resolveLeadingDocumentHeaderRowCount(rows); rowIndex < rows.size(); rowIndex++) {
+            List<MesProBatchRecordParsedCell> row = rows.get(rowIndex);
+            if (row == null || row.isEmpty()) {
+                continue;
+            }
+            if (rowExceedsDeclaredColumnBudget(row, rowIndex, columnCount, blockedUntilRowByColumn)) {
+                row = normalizeRowToAvailableColumns(row, rowIndex, columnCount, renderWidth, blockedUntilRowByColumn);
+                rows.set(rowIndex, row);
+            }
+            markBlockedColumns(row, rowIndex, blockedUntilRowByColumn);
+        }
+    }
+
+    private int resolveLeadingDocumentHeaderRowCount(List<List<MesProBatchRecordParsedCell>> rows) {
+        if (rows.size() >= 2
+                && !rows.get(0).isEmpty()
+                && DOCUMENT_TITLE.equals(textOf(rows.get(0).get(0)))) {
+            return 2;
+        }
+        return 0;
+    }
+
+    private boolean rowExceedsDeclaredColumnBudget(List<MesProBatchRecordParsedCell> row,
+                                                   int rowIndex,
+                                                   int columnCount,
+                                                   Map<Integer, Integer> blockedUntilRowByColumn) {
+        int columnIndex = 0;
+        for (MesProBatchRecordParsedCell cell : row) {
+            while (blockedUntilRowByColumn.getOrDefault(columnIndex, -1) >= rowIndex) {
+                columnIndex++;
+            }
+            int colSpan = Math.max(1, cell.getColSpan());
+            if (columnIndex + colSpan > columnCount) {
+                return true;
+            }
+            columnIndex += colSpan;
+        }
+        return false;
+    }
+
+    private List<MesProBatchRecordParsedCell> normalizeRowToAvailableColumns(List<MesProBatchRecordParsedCell> row,
+                                                                             int rowIndex,
+                                                                             int columnCount,
+                                                                             int renderWidth,
+                                                                             Map<Integer, Integer> blockedUntilRowByColumn) {
+        int availableColumns = Math.max(1, columnCount - countBlockedColumns(rowIndex, columnCount, blockedUntilRowByColumn));
+        List<MesProBatchRecordParsedCell> trimmedRow = trimTrailingBlankCellsToFit(row, availableColumns);
+        if (trimmedRow.size() > availableColumns) {
+            throw new IllegalStateException("row_shape_exceeds_available_columns rowIndex=" + rowIndex
+                    + " size=" + trimmedRow.size() + " availableColumns=" + availableColumns
+                    + " texts=" + trimmedRow.stream().map(this::textOf).toList());
+        }
+        int[] rowSpans = trimmedRow.stream()
+                .mapToInt(cell -> Math.max(1, cell.getRowSpan()))
+                .toArray();
+        int[] colSpans = distributeAdaptiveColSpans(trimmedRow, Math.max(availableColumns, trimmedRow.size()));
+        int normalizedWidth = Math.max(MesProBatchRecordReportShapeRules.MIN_COLUMN_WIDTH_PX * availableColumns,
+                Math.round(renderWidth * (availableColumns / (float) Math.max(columnCount, 1))));
+        return cloneRowWithDistributedSpans(trimmedRow, 1.0f, normalizedWidth,
+                Math.max(availableColumns, trimmedRow.size()), colSpans, rowSpans);
+    }
+
+    private List<MesProBatchRecordParsedCell> trimTrailingBlankCellsToFit(List<MesProBatchRecordParsedCell> row,
+                                                                          int availableColumns) {
+        List<MesProBatchRecordParsedCell> trimmed = new ArrayList<>(row);
+        while (trimmed.size() > availableColumns) {
+            int removableIndex = findTrailingBlankCellIndex(trimmed);
+            if (removableIndex < 0) {
+                break;
+            }
+            trimmed.remove(removableIndex);
+        }
+        return trimmed;
+    }
+
+    private int findTrailingBlankCellIndex(List<MesProBatchRecordParsedCell> row) {
+        for (int index = row.size() - 1; index >= 0; index--) {
+            MesProBatchRecordParsedCell cell = row.get(index);
+            if (cell == null) {
+                return index;
+            }
+            if (textOf(cell).isBlank() || cell.isVisualBlank()) {
+                return index;
+            }
+        }
+        return -1;
+    }
+
+    private int countBlockedColumns(int rowIndex,
+                                    int columnCount,
+                                    Map<Integer, Integer> blockedUntilRowByColumn) {
+        int blocked = 0;
+        for (int columnIndex = 0; columnIndex < columnCount; columnIndex++) {
+            if (blockedUntilRowByColumn.getOrDefault(columnIndex, -1) >= rowIndex) {
+                blocked++;
+            }
+        }
+        return blocked;
+    }
+
+    private void markBlockedColumns(List<MesProBatchRecordParsedCell> row,
+                                    int rowIndex,
+                                    Map<Integer, Integer> blockedUntilRowByColumn) {
+        int columnIndex = 0;
+        for (MesProBatchRecordParsedCell cell : row) {
+            while (blockedUntilRowByColumn.getOrDefault(columnIndex, -1) >= rowIndex) {
+                columnIndex++;
+            }
+            int colSpan = Math.max(1, cell.getColSpan());
+            int rowSpan = Math.max(1, cell.getRowSpan());
+            if (rowSpan > 1) {
+                for (int offset = 0; offset < colSpan; offset++) {
+                    blockedUntilRowByColumn.put(columnIndex + offset, rowIndex + rowSpan - 1);
+                }
+            }
+            columnIndex += colSpan;
         }
     }
 

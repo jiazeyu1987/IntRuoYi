@@ -1,9 +1,13 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
 
+import java.util.ArrayList;
+import java.util.List;
+
 final class MesProBatchRecordReportShapeRules {
 
     static final int TARGET_RENDER_WIDTH_PX = resolveTargetRenderWidth(12);
     static final int SINGLE_PAGE_MAX_HEIGHT_PX = 650;
+    static final int RELAXED_SINGLE_PAGE_MAX_HEIGHT_PX = 670;
     static final int DEFAULT_FONT_SIZE = 9;
     static final int MAX_RENDER_FONT_SIZE = 10;
     static final int MIN_RENDER_FONT_SIZE = 8;
@@ -36,6 +40,19 @@ final class MesProBatchRecordReportShapeRules {
     static final int CHECKLIST_CHOICE_COLUMN_WIDTH_FLOOR_PX = 36;
     static final int DEFAULT_ROWS_LEN = 100;
     static final int DEFAULT_COLS_LEN = 100;
+    static final int DEFAULT_FILL_FORM_LAYOUT_WIDTH_PX = 120;
+    static final int DEFAULT_FILL_FORM_LAYOUT_HEIGHT_PX = DEFAULT_ROW_HEIGHT;
+    static final int DOC_HEADER_TOP_SPACER_HEIGHT_PX = 20;
+    static final int CONTINUATION_PAGE_BREAK_SPACER_HEIGHT_PX = 56;
+    static final int DOC_HEADER_PRINT_MARGIN_Y = 10;
+    static final int COMPACT_FILL_FORM_MAX_WIDTH_PX = 96;
+    static final int COMPACT_FILL_FORM_MIN_WIDTH_PX = 48;
+    static final int COMPACT_FILL_FORM_MAX_HEIGHT_PX = 24;
+    static final int COMPACT_FILL_FORM_MIN_HEIGHT_PX = 18;
+    static final int COMPACT_FILL_CONTROL_ROW_BUFFER_PX = 0;
+    static final int COMPACT_FILLABLE_MAX_WIDTH_PX = 200;
+    static final int COMPACT_FILLABLE_MAX_HEIGHT_PX = 32;
+    static final int DENSE_COMPACT_FILL_GRID_MIN_COUNT = 4;
     static final String DEFAULT_HORIZONTAL_ALIGN = "center";
     static final String DEFAULT_VERTICAL_ALIGN = "middle";
     static final String DEFAULT_SHEET_NAME = "\u9ed8\u8ba4Sheet";
@@ -233,6 +250,72 @@ final class MesProBatchRecordReportShapeRules {
         return INPUT_TYPE_INPUT;
     }
 
+    static boolean isCompactFillableCell(MesProBatchRecordParsedCell cell, int effectiveWidth) {
+        if (!isFillable(cell) || effectiveWidth <= 0) {
+            return false;
+        }
+        if (INPUT_TYPE_TEXTAREA.equals(resolveInputType(cell))) {
+            return false;
+        }
+        if (cell.getColSpan() > 1 && effectiveWidth >= 180) {
+            return false;
+        }
+        return effectiveWidth <= COMPACT_FILLABLE_MAX_WIDTH_PX
+                || cell.getWidthPx() <= COMPACT_FILLABLE_MAX_WIDTH_PX
+                || cell.getHeightPx() <= COMPACT_FILLABLE_MAX_HEIGHT_PX;
+    }
+
+    static boolean shouldHideCompactFillPlaceholder(MesProBatchRecordParsedCell cell, int effectiveWidth) {
+        return isCompactFillableCell(cell, effectiveWidth)
+                && normalizeRecognizedText(cell == null ? null : cell.getText()).isBlank();
+    }
+
+    static boolean shouldUseCompactFillLayout(int fillableCount, int compactCount) {
+        return fillableCount > 0
+                && compactCount >= DENSE_COMPACT_FILL_GRID_MIN_COUNT
+                && compactCount * 2 >= fillableCount;
+    }
+
+    static int resolveCompactFillLayoutWidth(List<Integer> effectiveWidths) {
+        if (effectiveWidths == null || effectiveWidths.isEmpty()) {
+            return DEFAULT_FILL_FORM_LAYOUT_WIDTH_PX;
+        }
+        List<Integer> sortedWidths = new ArrayList<>(effectiveWidths);
+        sortedWidths.sort(Integer::compareTo);
+        int quartileIndex = Math.max(0, (sortedWidths.size() - 1) / 4);
+        int referenceWidth = sortedWidths.get(quartileIndex) - 8;
+        return Math.max(COMPACT_FILL_FORM_MIN_WIDTH_PX,
+                Math.min(COMPACT_FILL_FORM_MAX_WIDTH_PX, referenceWidth));
+    }
+
+    static int resolveCompactFillLayoutHeight(List<Integer> rowHeights) {
+        if (rowHeights == null || rowHeights.isEmpty()) {
+            return DEFAULT_FILL_FORM_LAYOUT_HEIGHT_PX;
+        }
+        int referenceHeight = rowHeights.stream().min(Integer::compareTo).orElse(DEFAULT_ROW_HEIGHT) - 4;
+        return Math.max(COMPACT_FILL_FORM_MIN_HEIGHT_PX,
+                Math.min(COMPACT_FILL_FORM_MAX_HEIGHT_PX, referenceHeight));
+    }
+
+    static int resolveCompactFillRowHeightFloor(int fillFormLayoutHeight) {
+        return clampRowHeight(fillFormLayoutHeight + COMPACT_FILL_CONTROL_ROW_BUFFER_PX);
+    }
+
+    static int resolveSinglePageTargetHeight(int rowCount, int columnCount,
+                                             List<MesProBatchRecordSharedRowTypeRules.RowType> rowTypes) {
+        if (isNarrativeHeavyStructuredProcessPage(rowCount, columnCount, rowTypes)
+                || isLiveLikeDenseProcessPage(rowCount, columnCount, rowTypes)
+                || isLiveLikeMediumProcessPage(rowCount, columnCount, rowTypes)) {
+            return RELAXED_SINGLE_PAGE_MAX_HEIGHT_PX;
+        }
+        return SINGLE_PAGE_MAX_HEIGHT_PX;
+    }
+
+    static boolean shouldUseRelaxedCalibratorViewport(int rowCount, int columnCount,
+                                                      List<MesProBatchRecordSharedRowTypeRules.RowType> rowTypes) {
+        return isNarrativeHeavyStructuredProcessPage(rowCount, columnCount, rowTypes);
+    }
+
     static boolean isNarrativeText(String text) {
         if (text == null || text.isBlank()) {
             return false;
@@ -293,6 +376,68 @@ final class MesProBatchRecordReportShapeRules {
 
     private static int resolveNarrativeMaxCharsPerLine() {
         return NARRATIVE_MAX_CHAR_PER_LINE;
+    }
+
+    private static boolean isNarrativeHeavyStructuredProcessPage(
+            int rowCount, int columnCount, List<MesProBatchRecordSharedRowTypeRules.RowType> rowTypes) {
+        if (rowTypes == null || columnCount < 9 || rowCount < 16) {
+            return false;
+        }
+        long fieldRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.FIELD);
+        long longDescriptionRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.LONG_DESCRIPTION);
+        long detailRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.DETAIL_DATA);
+        long summaryRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.SUMMARY);
+        long footerRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.FOOTER);
+        long headerRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.TABLE_HEADER);
+        long structuredRows = headerRows + fieldRows + longDescriptionRows;
+        return summaryRows >= 1
+                && footerRows >= 1
+                && fieldRows >= 4
+                && longDescriptionRows >= 2
+                && detailRows <= 3
+                && structuredRows >= 10;
+    }
+
+    private static boolean isLiveLikeDenseProcessPage(
+            int rowCount, int columnCount, List<MesProBatchRecordSharedRowTypeRules.RowType> rowTypes) {
+        if (rowTypes == null || columnCount < 15 || rowCount < 20) {
+            return false;
+        }
+        long titleRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.TITLE);
+        long fieldRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.FIELD);
+        long longDescriptionRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.LONG_DESCRIPTION);
+        long summaryRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.SUMMARY);
+        long footerRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.FOOTER);
+        return summaryRows >= 1
+                && footerRows >= 1
+                && fieldRows >= 2
+                && (longDescriptionRows >= 1 || titleRows >= 2);
+    }
+
+    private static boolean isLiveLikeMediumProcessPage(
+            int rowCount, int columnCount, List<MesProBatchRecordSharedRowTypeRules.RowType> rowTypes) {
+        if (rowTypes == null || columnCount < 9 || columnCount > 14 || rowCount < 22) {
+            return false;
+        }
+        long titleRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.TITLE);
+        long fieldRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.FIELD);
+        long longDescriptionRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.LONG_DESCRIPTION);
+        long summaryRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.SUMMARY);
+        long footerRows = countRowsOfType(rowTypes, MesProBatchRecordSharedRowTypeRules.RowType.FOOTER);
+        return summaryRows >= 1
+                && footerRows >= 1
+                && fieldRows >= 2
+                && (longDescriptionRows >= 1 || titleRows >= 1);
+    }
+
+    private static long countRowsOfType(List<MesProBatchRecordSharedRowTypeRules.RowType> rowTypes,
+                                        MesProBatchRecordSharedRowTypeRules.RowType targetType) {
+        if (rowTypes == null || targetType == null) {
+            return 0;
+        }
+        return rowTypes.stream()
+                .filter(targetType::equals)
+                .count();
     }
 
     private static boolean isDenseTailColumn(int columnIndex, int columnCount) {

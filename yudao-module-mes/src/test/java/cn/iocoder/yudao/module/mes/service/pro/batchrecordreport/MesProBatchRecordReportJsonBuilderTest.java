@@ -23,6 +23,7 @@ class MesProBatchRecordReportJsonBuilderTest {
 
     private final MesProBatchRecordReportJsonBuilder builder = new MesProBatchRecordReportJsonBuilder();
     private final MesProBatchRecordReportLayoutCalibrator calibrator = new MesProBatchRecordReportLayoutCalibrator();
+    private final MesProBatchRecordDocParser parser = new MesProBatchRecordDocParser();
 
     @Test
     void build_shouldProvideJimuHiddenCollectionsAndPreserveCellText() {
@@ -135,6 +136,125 @@ class MesProBatchRecordReportJsonBuilderTest {
         assertEquals(34, root.getJSONObject("cols").getJSONObject("0").getIntValue("width"));
         assertEquals(72, root.getJSONObject("cols").getJSONObject("2").getIntValue("width"));
         assertEquals(65, root.getJSONObject("cols").getJSONObject("19").getIntValue("width"));
+    }
+
+    @Test
+    void build_shouldReserveTopWhitespaceAndFixedPrintHeaderForDocLikeHeaderBlocks() {
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("doc-header")
+                .rowCount(3)
+                .columnCount(10)
+                .rows(List.of(
+                        List.of(
+                                docHeaderCell("文档标题", 2, 5, true),
+                                docHeaderCell("记录编号", 1, 2, true),
+                                docHeaderCell("RE-01", 1, 3, true)
+                        ),
+                        List.of(
+                                docHeaderCell("版本", 1, 2, true),
+                                docHeaderCell("A/1", 1, 3, true)
+                        ),
+                        List.of(docHeaderCell("主体内容", 1, 10, false))
+                ))
+                .build();
+
+        JSONObject root = JSON.parseObject(builder.build(table, REPORT_CODE));
+
+        assertEquals(MesProBatchRecordReportShapeRules.DOC_HEADER_PRINT_MARGIN_Y,
+                root.getJSONObject("printConfig").getIntValue("marginY"));
+        JSONObject fixedHeadRange = root.getJSONArray("fixedPrintHeadRows").getJSONObject(0);
+        assertEquals(1, fixedHeadRange.getIntValue("sri"));
+        assertEquals(0, fixedHeadRange.getIntValue("sci"));
+        assertEquals(2, fixedHeadRange.getIntValue("eri"));
+        assertEquals(9, fixedHeadRange.getIntValue("eci"));
+        assertEquals(" ", root.getJSONObject("rows").getJSONObject("0")
+                .getJSONObject("cells").getJSONObject("0").getString("text"));
+        assertEquals("文档标题", root.getJSONObject("rows").getJSONObject("1")
+                .getJSONObject("cells").getJSONObject("0").getString("text"));
+    }
+
+    @Test
+    void build_shouldInsertVisiblePageGapBeforeRepeatedDocLikeHeaderBlocks() {
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("doc-header-repeat")
+                .rowCount(6)
+                .columnCount(10)
+                .rows(List.of(
+                        List.of(
+                                docHeaderCell("球囊扩张压力泵生产记录", 2, 5, true),
+                                docHeaderCell("记录编号", 1, 2, true),
+                                docHeaderCell("RE-PP-ID-01", 1, 3, true)
+                        ),
+                        List.of(
+                                docHeaderCell("版本", 1, 2, true),
+                                docHeaderCell("A/1", 1, 3, true)
+                        ),
+                        List.of(docHeaderCell("主体内容", 1, 10, false)),
+                        List.of(
+                                docHeaderCell("球囊扩张压力泵生产记录", 2, 5, true),
+                                docHeaderCell("记录编号", 1, 2, true),
+                                docHeaderCell("RE-PP-ID-01", 1, 3, true)
+                        ),
+                        List.of(
+                                docHeaderCell("版本", 1, 2, true),
+                                docHeaderCell("A/1", 1, 3, true)
+                        ),
+                        List.of(docHeaderCell("续页主体", 1, 10, false))
+                ))
+                .build();
+
+        JSONObject root = JSON.parseObject(builder.build(table, REPORT_CODE));
+        int pagingRowIndex = findPagingRowIndex(root);
+        assertEquals(" ", root.getJSONObject("rows").getJSONObject(String.valueOf(pagingRowIndex))
+                .getJSONObject("cells").getJSONObject("0").getString("text"));
+        assertEquals(true, root.getJSONObject("rows").getJSONObject(String.valueOf(pagingRowIndex)).getBoolean("pagingRow"));
+        assertEquals("球囊扩张压力泵生产记录", root.getJSONObject("rows").getJSONObject(String.valueOf(pagingRowIndex + 1))
+                .getJSONObject("cells").getJSONObject("0").getString("text"));
+        assertTrue(root.getJSONObject("rows").getJSONObject(String.valueOf(pagingRowIndex)).getIntValue("height")
+                        >= MesProBatchRecordReportShapeRules.CONTINUATION_PAGE_BREAK_SPACER_HEIGHT_PX,
+                "continuation gap should belong to the new page top before repeated document header");
+    }
+
+    @Test
+    void build_shouldMarkPagingRowForShiftedRepeatedDocHeaderBlocks() {
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("doc-header-shifted-repeat")
+                .rowCount(6)
+                .columnCount(19)
+                .rows(List.of(
+                        List.of(
+                                docHeaderCell("球囊扩张压力泵生产记录", 2, 10, true),
+                                docHeaderCell("记录编号", 1, 4, true),
+                                docHeaderCell("RE-PP-ID-01", 1, 5, true)
+                        ),
+                        List.of(
+                                docHeaderCell("版本", 1, 4, true),
+                                docHeaderCell("A/1", 1, 5, true)
+                        ),
+                        List.of(docHeaderCell("主体内容", 1, 19, false)),
+                        List.of(
+                                docHeaderCell("球囊扩张压力泵生产记录", 2, 10, true),
+                                docHeaderCell("记录编号", 1, 1, true),
+                                docHeaderCell("RE-PP-ID-01", 1, 8, true)
+                        ),
+                        List.of(
+                                docHeaderCell("版本", 1, 1, true),
+                                docHeaderCell("A/1", 1, 5, true)
+                        ),
+                        List.of(docHeaderCell("续页主体", 1, 19, false))
+                ))
+                .build();
+
+        JSONObject root = JSON.parseObject(builder.build(table, REPORT_CODE));
+
+        assertEquals(true, root.getJSONObject("rows").getJSONObject("4").getBoolean("pagingRow"));
+        assertEquals(" ", root.getJSONObject("rows").getJSONObject("4")
+                .getJSONObject("cells").getJSONObject("0").getString("text"));
+        assertEquals("球囊扩张压力泵生产记录", root.getJSONObject("rows").getJSONObject("5")
+                .getJSONObject("cells").getJSONObject("0").getString("text"));
     }
 
     @Test
@@ -258,9 +378,142 @@ class MesProBatchRecordReportJsonBuilderTest {
         assertEquals("", row0.getJSONObject("1").getString("text"));
         assertEquals("", row0.getJSONObject("2").getString("text"));
         assertEquals("\u8bf7\u586b\u5199", row0.getJSONObject("1").getJSONObject("fillForm").getString("placeholder"));
-        assertEquals("", row0.getJSONObject("2").getJSONObject("fillForm").getString("placeholder"));
-        assertEquals("ebr_" + REPORT_CODE + "_r0_c2",
-                row0.getJSONObject("2").getJSONObject("fillForm").getString("field"));
+        assertTrue(!row0.getJSONObject("2").containsKey("fillForm"));
+    }
+
+    @Test
+    void build_shouldCompactDenseFillGridControlsAndHideCompactPlaceholders() {
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("overview-fill-grid")
+                .rowCount(4)
+                .columnCount(6)
+                .rows(List.of(
+                        List.of(
+                                MesProBatchRecordParsedCell.builder().text("工序名称").widthPx(176).bold(true).build(),
+                                MesProBatchRecordParsedCell.builder().text("操作人员").widthPx(176).bold(true).build(),
+                                MesProBatchRecordParsedCell.builder().text("装配日期").widthPx(176).bold(true).build(),
+                                MesProBatchRecordParsedCell.builder().text("工序名称").widthPx(176).bold(true).build(),
+                                MesProBatchRecordParsedCell.builder().text("操作人员").widthPx(176).bold(true).build(),
+                                MesProBatchRecordParsedCell.builder().text("装配日期").widthPx(176).bold(true).build()
+                        ),
+                        List.of(
+                                MesProBatchRecordParsedCell.builder().text("粗洗").widthPx(176).build(),
+                                MesProBatchRecordParsedCell.builder().text("").widthPx(176).heightPx(24).build(),
+                                MesProBatchRecordParsedCell.builder().text("").widthPx(176).heightPx(24).build(),
+                                MesProBatchRecordParsedCell.builder().text("硅化II").widthPx(176).build(),
+                                MesProBatchRecordParsedCell.builder().text("").widthPx(176).heightPx(24).build(),
+                                MesProBatchRecordParsedCell.builder().text("").widthPx(176).heightPx(24).build()
+                        ),
+                        List.of(
+                                MesProBatchRecordParsedCell.builder().text("精洗").widthPx(176).build(),
+                                MesProBatchRecordParsedCell.builder().text("").widthPx(176).heightPx(24).build(),
+                                MesProBatchRecordParsedCell.builder().text("").widthPx(176).heightPx(24).build(),
+                                MesProBatchRecordParsedCell.builder().text("检测").widthPx(176).build(),
+                                MesProBatchRecordParsedCell.builder().text("").widthPx(176).heightPx(24).build(),
+                                MesProBatchRecordParsedCell.builder().text("").widthPx(176).heightPx(24).build()
+                        ),
+                        List.of(
+                                MesProBatchRecordParsedCell.builder().text("记录人/日期").widthPx(176).build(),
+                                MesProBatchRecordParsedCell.builder().text("").widthPx(176).heightPx(24).build(),
+                                MesProBatchRecordParsedCell.builder().text("").widthPx(176).heightPx(24).build(),
+                                MesProBatchRecordParsedCell.builder().text("复核人/日期").widthPx(176).build(),
+                                MesProBatchRecordParsedCell.builder().text("").widthPx(176).heightPx(24).build(),
+                                MesProBatchRecordParsedCell.builder().text("").widthPx(176).heightPx(24).build()
+                        )
+                ))
+                .build();
+
+        JSONObject root = JSON.parseObject(builder.build(table, REPORT_CODE));
+        JSONObject fillFormLayout = root.getJSONObject("fillFormInfo").getJSONObject("layout");
+        JSONObject row1 = root.getJSONObject("rows").getJSONObject("1").getJSONObject("cells");
+        JSONObject row3 = root.getJSONObject("rows").getJSONObject("3").getJSONObject("cells");
+
+        assertTrue(fillFormLayout.getIntValue("width") <= 96,
+                "layout width should compact for dense fill grids");
+        assertTrue(fillFormLayout.getIntValue("height") <= 24,
+                "layout height should compact for dense fill grids");
+        assertEquals("", row1.getJSONObject("1").getJSONObject("fillForm").getString("placeholder"));
+        assertEquals("", row1.getJSONObject("2").getJSONObject("fillForm").getString("placeholder"));
+        assertEquals("", row3.getJSONObject("1").getJSONObject("fillForm").getString("placeholder"));
+        assertEquals("", row3.getJSONObject("2").getJSONObject("fillForm").getString("placeholder"));
+        assertEquals(false, row1.getJSONObject("1").getJSONObject("fillForm")
+                .getJSONObject("props").getBooleanValue("border"));
+        assertEquals("small", row1.getJSONObject("1").getJSONObject("fillForm")
+                .getJSONObject("props").getString("size"));
+        assertTrue(root.getJSONObject("rows").getJSONObject("1").getIntValue("height")
+                        >= fillFormLayout.getIntValue("height"),
+                "row height should not be shorter than dense fill control height");
+    }
+
+    @Test
+    void build_shouldNotCreateFillFormControlsForTrailingPaddingColumns() {
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("rectangular-padding")
+                .rowCount(3)
+                .columnCount(6)
+                .rows(List.of(
+                        List.of(
+                                MesProBatchRecordParsedCell.builder().text("列1").widthPx(120).bold(true).build(),
+                                MesProBatchRecordParsedCell.builder().text("列2").widthPx(120).bold(true).build(),
+                                MesProBatchRecordParsedCell.builder().text("列3").widthPx(120).bold(true).build(),
+                                MesProBatchRecordParsedCell.builder().text("列4").widthPx(120).bold(true).build(),
+                                MesProBatchRecordParsedCell.builder().text("列5").widthPx(120).bold(true).build(),
+                                MesProBatchRecordParsedCell.builder().text("列6").widthPx(120).bold(true).build()
+                        ),
+                        List.of(
+                                MesProBatchRecordParsedCell.builder().text("项目").widthPx(120).build(),
+                                MesProBatchRecordParsedCell.builder().text("").widthPx(120).heightPx(24).build(),
+                                MesProBatchRecordParsedCell.builder().text("结果").widthPx(120).build(),
+                                MesProBatchRecordParsedCell.builder().text("").widthPx(120).heightPx(24).build()
+                        ),
+                        List.of(
+                                MesProBatchRecordParsedCell.builder().text("备注").widthPx(120).build(),
+                                MesProBatchRecordParsedCell.builder().text("").widthPx(120).heightPx(24).build(),
+                                MesProBatchRecordParsedCell.builder().text("").widthPx(120).heightPx(24).build(),
+                                MesProBatchRecordParsedCell.builder().text("").widthPx(120).heightPx(24).build()
+                        )
+                ))
+                .build();
+
+        JSONObject root = JSON.parseObject(builder.build(table, REPORT_CODE));
+        JSONObject row1 = root.getJSONObject("rows").getJSONObject("1").getJSONObject("cells");
+
+        assertTrue(row1.getJSONObject("1").containsKey("fillForm"));
+        assertTrue(row1.getJSONObject("3").containsKey("fillForm"));
+        assertTrue(!row1.getJSONObject("4").containsKey("fillForm"),
+                "trailing padding column 4 should not render an input control");
+        assertTrue(!row1.getJSONObject("5").containsKey("fillForm"),
+                "trailing padding column 5 should not render an input control");
+    }
+
+    @Test
+    void build_shouldNotAutoFillSummaryPaddingCells() {
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("summary-row")
+                .rowCount(2)
+                .columnCount(6)
+                .rows(List.of(
+                        List.of(
+                                MesProBatchRecordParsedCell.builder().text("操作日期").widthPx(120).bold(true).build(),
+                                MesProBatchRecordParsedCell.builder().text("数量").widthPx(120).bold(true).build(),
+                                MesProBatchRecordParsedCell.builder().text("结果").widthPx(120).bold(true).build()
+                        ),
+                        List.of(
+                                MesProBatchRecordParsedCell.builder().text("生产批量汇总").widthPx(120).colSpan(2).bold(true).build(),
+                                MesProBatchRecordParsedCell.builder().text("").widthPx(120).heightPx(24).build(),
+                                MesProBatchRecordParsedCell.builder().text("").widthPx(120).heightPx(24).build()
+                        )
+                ))
+                .build();
+
+        JSONObject root = JSON.parseObject(builder.build(table, REPORT_CODE));
+        JSONObject row1 = root.getJSONObject("rows").getJSONObject("1").getJSONObject("cells");
+
+        assertTrue(!row1.getJSONObject("2").containsKey("fillForm"));
+        assertTrue(!row1.getJSONObject("3").containsKey("fillForm"));
     }
 
     @Test
@@ -686,7 +939,9 @@ class MesProBatchRecordReportJsonBuilderTest {
                 .sum();
 
         assertTrue(totalHeight >= 610, "totalHeight=" + totalHeight);
-        assertTrue(totalHeight <= 670, "totalHeight=" + totalHeight);
+        assertTrue(totalHeight <= MesProBatchRecordReportShapeRules.RELAXED_SINGLE_PAGE_MAX_HEIGHT_PX
+                        + MesProBatchRecordReportShapeRules.DOC_HEADER_TOP_SPACER_HEIGHT_PX,
+                "totalHeight=" + totalHeight);
     }
 
     @Test
@@ -713,6 +968,27 @@ class MesProBatchRecordReportJsonBuilderTest {
     }
 
     @Test
+    void build_shouldNotOverCompressFixedRouteADetectionPageIntoLargeBottomWhitespace() throws Exception {
+        Assumptions.assumeTrue(Files.exists(FIXED_SAMPLE), "fixed route-A source doc is not available on this machine");
+        byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
+        MesProBatchRecordParsedTable parsedTable = parser.parse(bytes).stream()
+                .filter(item -> "检测工序生产记录".equals(item.getTableTitle()))
+                .findFirst()
+                .orElseThrow();
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+
+        JSONObject root = JSON.parseObject(builder.build(calibrated, REPORT_CODE));
+        int totalHeight = root.getJSONObject("rows").keySet().stream()
+                .filter(key -> !"len".equals(key))
+                .map(root.getJSONObject("rows")::getJSONObject)
+                .mapToInt(row -> row.getIntValue("height"))
+                .sum();
+
+        assertTrue(totalHeight >= 660, "totalHeight=" + totalHeight);
+        assertTrue(totalHeight <= 700, "totalHeight=" + totalHeight);
+    }
+
+    @Test
     void build_shouldPreserveCompactedOneLineDetailHeightsOnStructuredTailPages() {
         MesProBatchRecordParsedTable calibrated = calibrator.calibrate(buildStructuredTailAfterSummaryTable());
         int detailRowIndex = findRowIndex(calibrated.getRows(), "2026-05-17");
@@ -721,11 +997,13 @@ class MesProBatchRecordReportJsonBuilderTest {
         int calibratedTailHeight = rowHeightAt(calibrated, tailRowIndex);
 
         JSONObject root = JSON.parseObject(builder.build(calibrated, REPORT_CODE));
+        int builtDetailRowIndex = findRenderedRowIndexByText(root, "2026-05-17");
+        int builtTailRowIndex = findRenderedRowIndexByText(root, "1、工作场所无上批遗留的产品、文件或与本批产品生产无关的物料、工具；");
         int builtDetailHeight = root.getJSONObject("rows")
-                .getJSONObject(String.valueOf(detailRowIndex))
+                .getJSONObject(String.valueOf(builtDetailRowIndex))
                 .getIntValue("height");
         int builtTailHeight = root.getJSONObject("rows")
-                .getJSONObject(String.valueOf(tailRowIndex))
+                .getJSONObject(String.valueOf(builtTailRowIndex))
                 .getIntValue("height");
 
         assertTrue(calibratedDetailHeight <= 18, "calibratedDetailHeight=" + calibratedDetailHeight);
@@ -860,6 +1138,44 @@ class MesProBatchRecordReportJsonBuilderTest {
         return table.getRows().get(rowIndex).stream().mapToInt(MesProBatchRecordParsedCell::getHeightPx).max().orElse(0);
     }
 
+    private static int findRenderedRowIndexByText(JSONObject root, String text) {
+        JSONObject rows = root.getJSONObject("rows");
+        for (String key : rows.keySet()) {
+            if (!key.chars().allMatch(Character::isDigit)) {
+                continue;
+            }
+            JSONObject row = rows.getJSONObject(key);
+            if (row == null) {
+                continue;
+            }
+            JSONObject cells = row.getJSONObject("cells");
+            if (cells == null) {
+                continue;
+            }
+            for (String cellKey : cells.keySet()) {
+                JSONObject cell = cells.getJSONObject(cellKey);
+                if (cell != null && text.equals(cell.getString("text"))) {
+                    return Integer.parseInt(key);
+                }
+            }
+        }
+        throw new IllegalStateException("rendered row not found: " + text);
+    }
+
+    private static int findPagingRowIndex(JSONObject root) {
+        JSONObject rows = root.getJSONObject("rows");
+        for (String key : rows.keySet()) {
+            if (!key.chars().allMatch(Character::isDigit)) {
+                continue;
+            }
+            JSONObject row = rows.getJSONObject(key);
+            if (row != null && row.getBooleanValue("pagingRow")) {
+                return Integer.parseInt(key);
+            }
+        }
+        throw new IllegalStateException("paging row not found");
+    }
+
     private static String textOf(MesProBatchRecordParsedCell cell) {
         return cell == null || cell.getText() == null ? "" : cell.getText().trim();
     }
@@ -880,5 +1196,20 @@ class MesProBatchRecordReportJsonBuilderTest {
                     .build());
         }
         return row;
+    }
+
+    private static MesProBatchRecordParsedCell docHeaderCell(String text, int rowSpan, int colSpan, boolean bold) {
+        return MesProBatchRecordParsedCell.builder()
+                .text(text)
+                .rowSpan(rowSpan)
+                .colSpan(colSpan)
+                .bold(bold)
+                .fontSize(bold ? 10 : 9)
+                .horizontalAlign("center")
+                .verticalAlign("middle")
+                .widthPx(colSpan * 80)
+                .heightPx(26)
+                .borderless(false)
+                .build();
     }
 }

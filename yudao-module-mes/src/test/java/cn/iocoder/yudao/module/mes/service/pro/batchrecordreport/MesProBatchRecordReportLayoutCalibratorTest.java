@@ -161,7 +161,7 @@ class MesProBatchRecordReportLayoutCalibratorTest {
                 .orElse(0);
 
         assertTrue(totalHeight > 610, "totalHeight=" + totalHeight);
-        assertTrue(totalHeight <= MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX,
+        assertTrue(totalHeight <= MesProBatchRecordReportShapeRules.RELAXED_SINGLE_PAGE_MAX_HEIGHT_PX,
                 "totalHeight=" + totalHeight);
         assertTrue(detailRowHeight <= 28, "detailRowHeight=" + detailRowHeight);
         assertTrue(summaryRowHeight >= 22, "summaryRowHeight=" + summaryRowHeight);
@@ -211,7 +211,7 @@ class MesProBatchRecordReportLayoutCalibratorTest {
                 .orElseThrow();
 
         assertTrue(totalHeight > 610, "totalHeight=" + totalHeight);
-        assertTrue(totalHeight <= MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX,
+        assertTrue(totalHeight <= MesProBatchRecordReportShapeRules.RELAXED_SINGLE_PAGE_MAX_HEIGHT_PX,
                 "totalHeight=" + totalHeight);
         assertTrue(summaryRow.stream().allMatch(cell -> cell.getHeightPx() >= 22));
         assertTrue(tailRow.stream().allMatch(cell -> cell.getHeightPx() >= 32));
@@ -294,6 +294,18 @@ class MesProBatchRecordReportLayoutCalibratorTest {
                 .sum());
         assertTrue(rows.get(repeatedHeaderRows.get(0)).stream().allMatch(cell -> cell.getHeightPx() >= 24));
         assertTrue(rows.get(repeatedHeaderRows.get(1)).stream().allMatch(cell -> cell.getHeightPx() >= 24));
+    }
+
+    @Test
+    void calibrate_routeAFixedTables_shouldKeepCellsWithinDeclaredColumnBudget() throws Exception {
+        assumeFixedSampleAvailable();
+        byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
+        List<MesProBatchRecordParsedTable> parsedTables = parser.parse(bytes);
+
+        for (MesProBatchRecordParsedTable parsedTable : parsedTables) {
+            MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+            assertNoMergedCellExceedsColumnCount(calibrated);
+        }
     }
 
     @Test

@@ -19,6 +19,8 @@ class MesProBatchRecordDocParserTest {
 
     private static final Path PILOT_SAMPLE = Path.of(
             "C:\\Users\\BJB110\\Desktop\\2\\2\\RE-PP-ID-01\uFF08A 1\uFF09\u7403\u56CA\u6269\u5F20\u538B\u529B\u6CF5\u751F\u4EA7\u8BB0\u5F55(1).doc");
+    private static final Path FIXED_SAMPLE = Path.of(
+            "D:\\ProjectPackage\\Int\\IntRuoyi\\resource\\\u6279\u8bb0\u5f55\u6a21\u677f.doc");
 
     private static final List<String> EXPECTED_TITLES = List.of(
             "\u4ea7\u54c1\u4fe1\u606f",
@@ -81,7 +83,7 @@ class MesProBatchRecordDocParserTest {
     }
 
     @Test
-    void splitTemplates_trimsLeadingInfoBlocksWhenLaterSharedSectionIsTheRepresentativeSummaryAnchor() throws Exception {
+    void splitTemplates_preservesLeadingInfoBlocksWhenLaterSharedSectionsStayOnTheSameSourcePage() throws Exception {
         List<MesProBatchRecordParsedTable> templates = invokeSplitTemplates(MesProBatchRecordParsedTable.builder()
                 .tableTitle("\u4ea7\u54c1\u4fe1\u606f")
                 .rowCount(9)
@@ -100,11 +102,27 @@ class MesProBatchRecordDocParserTest {
                 .build());
 
         assertEquals(1, templates.size());
-        assertEquals("\u88c5\u914d\u53ca\u5305\u88c5\u4fe1\u606f", templates.get(0).getTableTitle());
-        assertEquals(5, templates.get(0).getRowCount());
-        assertEquals("\u88c5\u914d\u53ca\u5305\u88c5\u4fe1\u606f", templates.get(0).getRows().get(0).get(0).getText());
+        assertEquals("\u4ea7\u54c1\u4fe1\u606f", templates.get(0).getTableTitle());
+        assertEquals(9, templates.get(0).getRowCount());
+        assertEquals("\u4ea7\u54c1\u4fe1\u606f", templates.get(0).getRows().get(0).get(0).getText());
         assertEquals("\u8fc7\u7a0b\u653e\u884c\u4eba/\u653e\u884c\u65e5\u671f\uff1a",
-                templates.get(0).getRows().get(4).get(0).getText());
+                templates.get(0).getRows().get(8).get(0).getText());
+    }
+
+    @Test
+    void parseFixedSourceDoc_preservesLeadingSummaryAndProductInfoBlocks() throws Exception {
+        Assumptions.assumeTrue(Files.exists(FIXED_SAMPLE), "fixed sample doc fixture is not available on this machine");
+        byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
+
+        List<MesProBatchRecordParsedTable> tables = parser.parse(bytes);
+
+        assertEquals(15, tables.size());
+        assertEquals("\u4ea7\u54c1\u4fe1\u606f", tables.get(0).getTableTitle());
+        assertTrue(tables.get(0).getRowCount() > 14);
+        assertContainsText(tables.get(0), "\u4ea7\u54c1\u4fe1\u606f");
+        assertContainsText(tables.get(0), "\u914d\u4ef6\u8fdb\u8d27\u6279\u53f7\u4fe1\u606f");
+        assertContainsText(tables.get(0), "\u88c5\u914d\u53ca\u5305\u88c5\u4fe1\u606f");
+        assertContainsText(tables.get(0), "\u8fc7\u7a0b\u653e\u884c\u4fe1\u606f");
     }
 
     @Test
@@ -151,5 +169,14 @@ class MesProBatchRecordDocParserTest {
                     .build());
         }
         return row;
+    }
+
+    private static void assertContainsText(MesProBatchRecordParsedTable table, String expectedText) {
+        boolean found = table.getRows().stream()
+                .flatMap(List::stream)
+                .map(MesProBatchRecordParsedCell::getText)
+                .filter(text -> text != null)
+                .anyMatch(text -> text.contains(expectedText));
+        assertTrue(found, "missing text: " + expectedText);
     }
 }
