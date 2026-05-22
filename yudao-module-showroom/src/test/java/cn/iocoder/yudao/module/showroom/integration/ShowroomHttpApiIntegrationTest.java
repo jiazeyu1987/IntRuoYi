@@ -2520,13 +2520,68 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         Object product = recordListAccessor(recordListAccessor(payload, "showrooms").get(0), "products").get(0);
         List<?> bilingualPublicFields = recordListAccessor(product, "bilingualPublicFields");
 
-        assertEquals("/admin-api/infra/file/28/get/showroom/preview/product-bilingual-display.png",
+        assertEquals("https://cdn.example.com/showroom/product-cover.png",
                 recordAccessor(product, "previewImageUrl"));
         assertEquals("Coronary market", recordAccessor(findBilingualField(product, "target_market"), "valueEn"));
         assertEquals("Yingtai Medical", recordAccessor(findBilingualField(product, "owner_company_id"), "valueEn"));
         assertEquals("Yingtai Product", recordAccessor(findBilingualField(product, "product_owner_type"), "valueEn"));
         assertTrue(bilingualPublicFields.stream()
                 .noneMatch(field -> "registration_certificate".equals(recordAccessor(field, "fieldCode"))));
+    }
+
+    @Test
+    void websiteConfigAndHallDisplayShouldPreferAdminProductCoverImageOverPreviewAsset() {
+        var company = contentService.publishCompanyRevision(contentService.saveCompanyDraft(
+                new ShowroomCompanyDraft(null, "MAIN", "盈泰医疗", "Yingtai Medical",
+                        Map.of("cover_image", "/admin-api/infra/file/28/get/showroom/company/company-cover.png")))
+                .revisionId(), 901L);
+        mockFile(881L, 28L, "showroom/preview/company-cover-priority.png", "image/png");
+        mockFile(882L, 29L, "showroom/narration/company-cover-priority-zh.wav", "audio/wav");
+        mockFile(883L, 29L, "showroom/narration/company-cover-priority-en.wav", "audio/wav");
+        publishPreviewAsset(ShowroomPreviewAssetTargetType.COMPANY, company.companyId(), company.revisionId(), 881L);
+        publishNarration(ShowroomNarrationTargetType.COMPANY, company.companyId(), company.revisionId(),
+                ShowroomNarrationLanguage.ZH, "公司中文讲解", 882L, "ruoxi");
+        publishNarration(ShowroomNarrationTargetType.COMPANY, company.companyId(), company.revisionId(),
+                ShowroomNarrationLanguage.EN, "English company narration", 883L, "ruoxi");
+
+        var liveRevision = contentService.publishProductRevision(contentService.saveProductDraft(
+                new ShowroomProductDraft(null, "YT-COVER-FIRST-001", "封面优先产品", "Cover First Product",
+                        Map.ofEntries(
+                                Map.entry("owner_company_id", String.valueOf(company.companyId())),
+                                Map.entry("product_owner_type", "YINGTAI"),
+                                Map.entry("lifecycle_stage", "REGISTERED"),
+                                Map.entry("target_market", "冠脉市场"),
+                                Map.entry("target_market_en", "Coronary market"),
+                                Map.entry("cover_image", "https://cdn.example.com/showroom/product-cover.png"))))
+                .revisionId(), 901L);
+
+        mockFile(891L, 28L, "showroom/preview/product-cover-priority-preview.png", "image/png");
+        mockFile(892L, 29L, "showroom/narration/product-cover-priority-zh.wav", "audio/wav");
+        mockFile(893L, 29L, "showroom/narration/product-cover-priority-en.wav", "audio/wav");
+        publishPreviewAsset(ShowroomPreviewAssetTargetType.PRODUCT, liveRevision.productId(),
+                liveRevision.revisionId(), 891L);
+        publishNarration(ShowroomNarrationTargetType.PRODUCT, liveRevision.productId(), liveRevision.revisionId(),
+                ShowroomNarrationLanguage.ZH, "产品中文讲解", 892L, "ruoxi");
+        publishNarration(ShowroomNarrationTargetType.PRODUCT, liveRevision.productId(), liveRevision.revisionId(),
+                ShowroomNarrationLanguage.EN, "English product narration", 893L, "ruoxi");
+
+        var hall = adminController.createHall(new ShowroomAdminController.HallSaveReqVO(
+                "COVER_PRIORITY", "封面优先展厅", "Cover Priority Hall",
+                "封面优先展厅说明", "Cover priority hall overview")).getCheckedData();
+        mockFile(894L, 28L, "showroom/preview/hall-cover-priority.png", "image/png");
+        publishPreviewAsset(ShowroomPreviewAssetTargetType.HALL, hall.hallId(), hall.hallId(), 894L);
+        adminController.updateHallProductMapping(new ShowroomAdminController.HallMappingReqVO(
+                hall.hallId(), List.of(new ShowroomAdminController.HallProductMappingReqVO(
+                liveRevision.productId(), 1))));
+
+        Object payload = getWebsiteConfigPayload();
+        Object product = recordListAccessor(recordListAccessor(payload, "showrooms").get(0), "products").get(0);
+        assertEquals("https://cdn.example.com/showroom/product-cover.png",
+                recordAccessor(product, "previewImageUrl"));
+
+        var displayHall = displayController.getHall(hall.hallId()).getCheckedData();
+        assertEquals("https://cdn.example.com/showroom/product-cover.png",
+                displayHall.productCards().get(0).previewImageUrl());
     }
 
     @Test
