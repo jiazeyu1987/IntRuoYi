@@ -10,6 +10,16 @@ public class MesProBatchRecordExecutionPageReqVO extends PageParam {
 
     private Long workOrderId;
 
+    private Long routeProcessId;
+
+    private Long taskId;
+
+    private Long workstationId;
+
+    private String batchRecordReportId;
+
+    private String activeContextKey;
+
     private String batchCode;
 
     private Integer status;

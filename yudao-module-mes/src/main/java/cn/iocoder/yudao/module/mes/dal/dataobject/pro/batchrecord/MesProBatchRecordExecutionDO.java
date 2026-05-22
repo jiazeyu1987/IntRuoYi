@@ -38,6 +38,14 @@ public class MesProBatchRecordExecutionDO extends BaseDO {
 
     private String workOrderCode;
 
+    private Long routeProcessId;
+
+    private Long taskId;
+
+    private Long workstationId;
+
+    private String batchRecordReportId;
+
     private String batchCode;
 
     private Integer status;
@@ -45,6 +53,8 @@ public class MesProBatchRecordExecutionDO extends BaseDO {
     private String sheetLayoutJson;
 
     private String metaJson;
+
+    private String executionSnapshotJson;
 
     private String cellValuesJson;
 

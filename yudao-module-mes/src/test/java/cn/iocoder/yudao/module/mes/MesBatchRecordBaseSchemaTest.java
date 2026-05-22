@@ -57,6 +57,8 @@ class MesBatchRecordBaseSchemaTest {
                 projectDir.resolve(
                         "yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/dal/dataobject/pro/batchrecord/MesProBatchRecordExecutionDO.java"),
                 projectDir.resolve(
+                        "yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/dal/dataobject/pro/batchrecord/MesProBatchRecordExecutionSignatureDO.java"),
+                projectDir.resolve(
                         "yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/dal/dataobject/pro/batchrecordreport/MesProBatchRecordReportDO.java"));
     }
 

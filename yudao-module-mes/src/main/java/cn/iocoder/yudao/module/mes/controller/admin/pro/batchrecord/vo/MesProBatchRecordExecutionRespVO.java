@@ -22,13 +22,49 @@ public class MesProBatchRecordExecutionRespVO {
 
     private String workOrderCode;
 
+    private Long routeProcessId;
+
+    private Long routeId;
+
+    private String routeCode;
+
+    private String routeName;
+
+    private Long processId;
+
+    private String processCode;
+
+    private String processName;
+
+    private Long taskId;
+
+    private Long workstationId;
+
+    private String workstationCode;
+
+    private String workstationName;
+
+    private String batchRecordReportId;
+
+    private String batchRecordReportCode;
+
+    private String batchRecordReportName;
+
     private String batchCode;
 
     private Integer status;
 
+    private String activeContextKey;
+
+    private Boolean bindingResolved;
+
+    private Boolean canOpen;
+
     private String sheetLayoutJson;
 
     private String metaJson;
+
+    private String executionSnapshotJson;
 
     private List<MesProBatchRecordExecutionCellValueVO> cellValues;
 

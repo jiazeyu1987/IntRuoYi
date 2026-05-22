@@ -158,6 +158,12 @@ public class MesProBatchRecordJimuReportGatewayImpl implements MesProBatchRecord
     }
 
     @Override
+    public String getReportJson(String reportId) {
+        JimuReport report = jimuReportDao.get(reportId);
+        return report == null ? null : report.getJsonStr();
+    }
+
+    @Override
     public void renameReportName(String reportId, String reportName) {
         JimuReport report = jimuReportDao.get(reportId);
         if (report == null) {
