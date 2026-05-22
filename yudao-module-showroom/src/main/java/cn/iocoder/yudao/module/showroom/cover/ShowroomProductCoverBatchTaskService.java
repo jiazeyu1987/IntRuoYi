@@ -573,6 +573,7 @@ public class ShowroomProductCoverBatchTaskService {
             return true;
         }
         return !(failureReason.startsWith("SHOWROOM_TARGET_NOT_FOUND:")
+                || failureReason.contains("503 Service temporarily unavailable")
                 || failureReason.startsWith("SHOWROOM_SCRIPT_MISSING:")
                 || failureReason.startsWith("SHOWROOM_AUDIO_GENERATION_FAILED:"));
     }
