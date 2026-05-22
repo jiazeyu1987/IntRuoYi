@@ -5,6 +5,7 @@ import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanySnapshot;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHall;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductOption;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductSnapshot;
@@ -182,6 +183,29 @@ public class ShowroomContentService implements ShowroomContentOperations {
         return page(listProducts().stream()
                 .filter(snapshot -> matchesProduct(snapshot, normalizedKeyword))
                 .toList(), pageNo, pageSize);
+    }
+
+    @Override
+    public List<ShowroomHallProductOption> listHallProductOptions() {
+        Map<Long, List<Long>> hallIdsByProductId = new LinkedHashMap<>();
+        for (ShowroomHall hall : halls.values()) {
+            for (ShowroomHallProductMapping mapping : hall.productMappings()) {
+                hallIdsByProductId.computeIfAbsent(mapping.productId(), ignored -> new ArrayList<>())
+                        .add(hall.hallId());
+            }
+        }
+        return listProducts().stream()
+                .map(snapshot -> {
+                    ShowroomProductRevision revision = getCurrentOrLatestProductRevision(snapshot.productId());
+                    return new ShowroomHallProductOption(snapshot.productId(),
+                            requireText(snapshot.productCode(),
+                                    "SHOWROOM_REQUIRED_FIELD_MISSING: hall product option code is required"),
+                            requireText(revision.nameCn(),
+                                    "SHOWROOM_REQUIRED_FIELD_MISSING: hall product option name_cn is required"),
+                            revision.revisionNo(), snapshot.incomplete(),
+                            hallIdsByProductId.getOrDefault(snapshot.productId(), List.of()));
+                })
+                .toList();
     }
 
     @Override

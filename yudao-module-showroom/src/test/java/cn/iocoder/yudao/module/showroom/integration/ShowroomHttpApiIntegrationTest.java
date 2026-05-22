@@ -313,8 +313,22 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
     void websiteConfigShouldAggregateCompanyHallProductDetailAndBilingualMedia() {
         var liveCompany = contentService.publishCompanyRevision(contentService.saveCompanyDraft(
                 new ShowroomCompanyDraft(null, "MAIN", "盈泰医疗", "Yingtai Medical",
-                        Map.of("development_history", "盈泰医疗发展历程",
-                                "honors_awards", "国家高新技术企业")))
+                        Map.ofEntries(
+                                Map.entry("development_history", "盈泰医疗发展历程"),
+                                Map.entry("development_history_en", "Yingtai medical development history"),
+                                Map.entry("park_introduction", "园区介绍中文"),
+                                Map.entry("park_introduction_en", "Park introduction in English"),
+                                Map.entry("incubation_platform", "孵化平台中文"),
+                                Map.entry("incubation_platform_en", ""),
+                                Map.entry("subsidiary_overview", "子公司概览中文"),
+                                Map.entry("subsidiary_overview_en", ""),
+                                Map.entry("stock_info", "上市信息中文"),
+                                Map.entry("stock_info_en", ""),
+                                Map.entry("core_manufacturing_capability", "核心制造能力中文"),
+                                Map.entry("core_manufacturing_capability_en", ""),
+                                Map.entry("honors_awards", "国家高新技术企业"),
+                                Map.entry("honors_awards_en", "National high-tech enterprise"),
+                                Map.entry("cover_image", "/admin-api/infra/file/28/get/showroom/company/company-cover.png"))))
                 .revisionId(), 901L);
         mockFile(501L, 28L, "showroom/preview/company-home.png", "image/png");
         mockFile(511L, 29L, "showroom/narration/company-zh.wav", "audio/wav");
@@ -372,7 +386,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
 
         assertEquals("盈泰医疗", recordAccessor(company, "name"));
         assertEquals("Yingtai Medical", recordAccessor(company, "nameEn"));
-        assertEquals("/admin-api/infra/file/28/get/showroom/preview/company-home.png",
+        assertEquals("/admin-api/infra/file/28/get/showroom/company/company-cover.png",
                 recordAccessor(company, "homeImageUrl"));
         assertEquals("公司中文讲解", recordAccessor(company, "subtitleZh"));
         assertEquals("English company narration", recordAccessor(company, "subtitleEn"));
@@ -380,11 +394,14 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                 recordAccessor(company, "audioZhUrl"));
         assertEquals("/admin-api/infra/file/29/get/showroom/narration/company-en.wav",
                 recordAccessor(company, "audioEnUrl"));
-        assertEquals(2, recordListAccessor(company, "publicFields").size());
+        assertEquals(5, recordListAccessor(company, "publicFields").size());
         assertEquals("发展历程", recordAccessor(recordListAccessor(company, "publicFields").get(0), "label"));
         assertEquals("盈泰医疗发展历程", recordAccessor(recordListAccessor(company, "publicFields").get(0), "value"));
-        assertEquals("荣誉资质", recordAccessor(recordListAccessor(company, "publicFields").get(1), "label"));
-        assertEquals("国家高新技术企业", recordAccessor(recordListAccessor(company, "publicFields").get(1), "value"));
+        assertEquals("园区介绍", recordAccessor(recordListAccessor(company, "publicFields").get(1), "label"));
+        assertEquals("园区介绍中文", recordAccessor(recordListAccessor(company, "publicFields").get(1), "value"));
+        assertEquals("孵化平台", recordAccessor(recordListAccessor(company, "publicFields").get(2), "label"));
+        assertEquals("子公司概览", recordAccessor(recordListAccessor(company, "publicFields").get(3), "label"));
+        assertEquals("上市信息", recordAccessor(recordListAccessor(company, "publicFields").get(4), "label"));
 
         assertEquals(1, showrooms.size());
         Object showroom = showrooms.get(0);
@@ -419,7 +436,8 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
     @Test
     void websiteConfigShouldReturnExplicitEmptyCompanyPublicFieldsWhenNoCompanyDisplayFieldHasValue() {
         var liveCompany = contentService.publishCompanyRevision(contentService.saveCompanyDraft(
-                new ShowroomCompanyDraft(null, "MAIN", "盈泰医疗", "Yingtai Medical", Map.of()))
+                new ShowroomCompanyDraft(null, "MAIN", "盈泰医疗", "Yingtai Medical",
+                        Map.of("cover_image", "/admin-api/infra/file/28/get/showroom/company/company-cover.png")))
                 .revisionId(), 901L);
         mockFile(801L, 28L, "showroom/preview/company-home.png", "image/png");
         mockFile(811L, 29L, "showroom/narration/company-zh.wav", "audio/wav");
@@ -444,7 +462,11 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                         Map.of(
                                 "development_history", "盈泰医疗发展历程",
                                 "development_history_en", "Yingtai medical development history",
-                                "park_introduction", "园区介绍中文"
+                                "park_introduction", "园区介绍中文",
+                                "incubation_platform", "孵化平台中文",
+                                "subsidiary_overview", "子公司概览中文",
+                                "stock_info", "上市信息中文",
+                                "cover_image", "/admin-api/infra/file/28/get/showroom/company/company-cover.png"
                         )))
                 .revisionId(), 901L);
         mockFile(821L, 28L, "showroom/preview/company-home.png", "image/png");
@@ -460,7 +482,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         Object company = recordAccessor(getWebsiteConfigPayload(), "company");
         List<?> bilingualPublicFields = recordListAccessor(company, "bilingualPublicFields");
 
-        assertEquals(2, bilingualPublicFields.size());
+        assertEquals(5, bilingualPublicFields.size());
         assertEquals("development_history", recordAccessor(bilingualPublicFields.get(0), "fieldCode"));
         assertEquals("发展历程", recordAccessor(bilingualPublicFields.get(0), "labelZh"));
         assertEquals("Development History", recordAccessor(bilingualPublicFields.get(0), "labelEn"));
@@ -469,13 +491,17 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         assertEquals("park_introduction", recordAccessor(bilingualPublicFields.get(1), "fieldCode"));
         assertEquals("园区介绍中文", recordAccessor(bilingualPublicFields.get(1), "valueZh"));
         assertEquals("", recordAccessor(bilingualPublicFields.get(1), "valueEn"));
+        assertEquals("incubation_platform", recordAccessor(bilingualPublicFields.get(2), "fieldCode"));
+        assertEquals("subsidiary_overview", recordAccessor(bilingualPublicFields.get(3), "fieldCode"));
+        assertEquals("stock_info", recordAccessor(bilingualPublicFields.get(4), "fieldCode"));
     }
 
     @Test
     void websiteConfigShouldFailFastWhenLiveProductPreviewAssetIsMissingInsteadOfFallingBackToCoverImage() {
         var liveCompany = contentService.publishCompanyRevision(contentService.saveCompanyDraft(
                 new ShowroomCompanyDraft(null, "MAIN", "盈泰医疗", "Yingtai Medical",
-                        Map.of("development_history", "盈泰医疗发展历程")))
+                        Map.of("development_history", "盈泰医疗发展历程",
+                                "cover_image", "/admin-api/infra/file/28/get/showroom/company/company-cover.png")))
                 .revisionId(), 901L);
         mockFile(701L, 28L, "showroom/preview/company-home.png", "image/png");
         mockFile(711L, 29L, "showroom/narration/company-zh.wav", "audio/wav");
@@ -1300,6 +1326,46 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         assertEquals(20, firstPage.getList().size());
         assertEquals(21L, secondPage.getTotal());
         assertEquals(1, secondPage.getList().size());
+    }
+
+    @Test
+    void hallProductOptionsShouldReturnCandidateRowsWithHallIdsInSingleCall() {
+        var productA = contentService.publishProductRevision(contentService.saveProductDraft(
+                new ShowroomProductDraft(null, "YT-HALL-OPT-001", "展柜候选产品 A", "Hall Option Product A",
+                        Map.of("target_market", "候选市场 A", "registration_certificate", "候选证书 A",
+                                "core_selling_points", "候选卖点 A"))).revisionId(), 901L);
+        var productB = contentService.publishProductRevision(contentService.saveProductDraft(
+                new ShowroomProductDraft(null, "YT-HALL-OPT-002", "展柜候选产品 B", "Hall Option Product B",
+                        Map.of("target_market", "候选市场 B", "registration_certificate", "候选证书 B",
+                                "core_selling_points", "候选卖点 B"))).revisionId(), 902L);
+        var hallOne = adminController.createHall(new ShowroomAdminController.HallSaveReqVO(
+                "HALL_OPT_A", "候选展柜 A", "Hall Option A", "候选展柜 A 说明", "Hall Option A description")).getCheckedData();
+        var hallTwo = adminController.createHall(new ShowroomAdminController.HallSaveReqVO(
+                "HALL_OPT_B", "候选展柜 B", "Hall Option B", "候选展柜 B 说明", "Hall Option B description")).getCheckedData();
+
+        adminController.updateHallProductMapping(new ShowroomAdminController.HallMappingReqVO(
+                hallOne.hallId(), List.of(new ShowroomAdminController.HallProductMappingReqVO(productA.productId(), 1))));
+        adminController.updateHallProductMapping(new ShowroomAdminController.HallMappingReqVO(
+                hallTwo.hallId(), List.of(new ShowroomAdminController.HallProductMappingReqVO(productA.productId(), 1))));
+
+        var rows = withLoginUser(300L, () -> adminController.getHallProductOptions()).getCheckedData();
+        var productARow = rows.stream()
+                .filter(item -> item.productId().equals(productA.productId()))
+                .findFirst()
+                .orElseThrow();
+        var productBRow = rows.stream()
+                .filter(item -> item.productId().equals(productB.productId()))
+                .findFirst()
+                .orElseThrow();
+
+        assertEquals("YT-HALL-OPT-001", productARow.productCode());
+        assertEquals("展柜候选产品 A", productARow.nameCn());
+        assertEquals(productA.revisionNo(), productARow.revisionNo());
+        assertEquals(List.of(hallOne.hallId(), hallTwo.hallId()), productARow.hallIds());
+
+        assertEquals("YT-HALL-OPT-002", productBRow.productCode());
+        assertEquals("展柜候选产品 B", productBRow.nameCn());
+        assertEquals(List.of(), productBRow.hallIds());
     }
 
     @Test
@@ -2337,7 +2403,8 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
 
         var liveCompany = contentService.publishCompanyRevision(contentService.saveCompanyDraft(
                 new ShowroomCompanyDraft(null, "MAIN", "盈泰医疗", "Yingtai Medical",
-                        Map.of("development_history", "盈泰医疗发展历程")))
+                        Map.of("development_history", "盈泰医疗发展历程",
+                                "cover_image", "/admin-api/infra/file/28/get/showroom/company/company-cover.png")))
                 .revisionId(), 901L);
         mockFile(99011L, 28L, "showroom/preview/company-runtime-test.png", "image/png");
         mockFile(99012L, 29L, "showroom/narration/company-runtime-test-zh.wav", "audio/wav");
@@ -2370,7 +2437,8 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
     @Test
     void websiteConfigProductShouldExposeBilingualBasicFieldsAndKeepAdvancedFieldsExcluded() {
         var company = contentService.publishCompanyRevision(contentService.saveCompanyDraft(
-                new ShowroomCompanyDraft(null, "MAIN", "盈泰医疗", "Yingtai Medical", Map.of()))
+                new ShowroomCompanyDraft(null, "MAIN", "盈泰医疗", "Yingtai Medical",
+                        Map.of("cover_image", "/admin-api/infra/file/28/get/showroom/company/company-cover.png")))
                 .revisionId(), 901L);
         mockFile(771L, 28L, "showroom/preview/company-bilingual-product.png", "image/png");
         mockFile(772L, 29L, "showroom/narration/company-bilingual-product-zh.wav", "audio/wav");
