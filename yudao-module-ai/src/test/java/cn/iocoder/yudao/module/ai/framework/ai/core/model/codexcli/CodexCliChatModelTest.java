@@ -15,6 +15,7 @@ import java.time.Duration;
 import java.util.Comparator;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -54,6 +55,25 @@ class CodexCliChatModelTest {
                     assertThrows(IllegalStateException.class, () -> model.call(prompt)));
 
             assertTrue(error.getMessage().contains("timed out after 200 ms"));
+        } finally {
+            deleteDirectoryQuietly(tempDir);
+        }
+    }
+
+    @Test
+    void callShouldInvokeCliWithEphemeralFlag() throws Exception {
+        Path tempDir = Files.createTempDirectory("codex-cli-ephemeral-");
+        try {
+            YudaoAiProperties.CodexCli properties = new YudaoAiProperties.CodexCli();
+            properties.setCommand(writeEphemeralRequiredFakeCodexCommand(tempDir).toString());
+            properties.setTimeoutMs(1000L);
+            properties.setWorkingDirectory(tempDir.toString());
+            CodexCliChatModel model = new CodexCliChatModel(properties);
+            Prompt prompt = new Prompt(List.of(new UserMessage("latest user request")));
+
+            String content = model.call(prompt).getResult().getOutput().getText();
+
+            assertEquals("ephemeral-ok", content);
         } finally {
             deleteDirectoryQuietly(tempDir);
         }
@@ -100,6 +120,66 @@ class CodexCliChatModelTest {
                 echo slow-cli-start
                 sleep 3
                 printf 'finished-too-late' > "$OUT"
+                exit 0
+                """;
+        Files.writeString(command, scriptBody, StandardCharsets.UTF_8);
+        if (!windows) {
+            command.toFile().setExecutable(true);
+        }
+        return command;
+    }
+
+    private Path writeEphemeralRequiredFakeCodexCommand(Path tempDir) throws IOException {
+        boolean windows = System.getProperty("os.name", "").toLowerCase().contains("win");
+        Path command = tempDir.resolve(windows ? "fake-codex-ephemeral.cmd" : "fake-codex-ephemeral.sh");
+        String scriptBody = windows
+                ? """
+                @echo off
+                setlocal EnableDelayedExpansion
+                set "OUT="
+                set "HAS_EPHEMERAL=0"
+                :parse
+                if "%~1"=="" goto afterArgs
+                if "%~1"=="--ephemeral" set "HAS_EPHEMERAL=1"
+                if "%~1"=="--output-last-message" (
+                  set "OUT=%~2"
+                  shift
+                )
+                shift
+                goto parse
+                :afterArgs
+                if "%HAS_EPHEMERAL%"=="0" (
+                  echo missing-ephemeral
+                  exit /b 17
+                )
+                if "%OUT%"=="" exit /b 9
+                > "%OUT%" echo ephemeral-ok
+                exit /b 0
+                """
+                : """
+                #!/usr/bin/env bash
+                set -euo pipefail
+                OUT=""
+                HAS_EPHEMERAL=0
+                while [[ $# -gt 0 ]]; do
+                  if [[ "$1" == "--ephemeral" ]]; then
+                    HAS_EPHEMERAL=1
+                  fi
+                  if [[ "$1" == "--output-last-message" ]]; then
+                    OUT="$2"
+                    shift 2
+                    continue
+                  fi
+                  shift
+                done
+                if [[ "$HAS_EPHEMERAL" != "1" ]]; then
+                  echo missing-ephemeral
+                  exit 17
+                fi
+                if [[ -z "$OUT" ]]; then
+                  exit 9
+                fi
+                printf 'ephemeral-ok' > "$OUT"
                 exit 0
                 """;
         Files.writeString(command, scriptBody, StandardCharsets.UTF_8);

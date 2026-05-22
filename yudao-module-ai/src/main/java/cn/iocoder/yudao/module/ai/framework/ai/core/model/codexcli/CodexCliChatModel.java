@@ -147,6 +147,7 @@ public class CodexCliChatModel implements ChatModel {
         commandLine.add("-");
         commandLine.add("--skip-git-repo-check");
         commandLine.add("--dangerously-bypass-approvals-and-sandbox");
+        commandLine.add("--ephemeral");
         commandLine.add("--output-last-message");
         commandLine.add(outputFile.toString());
         if (StrUtil.isNotBlank(model)) {
