@@ -186,11 +186,16 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
 
     @Override
     public void activateWithoutApproval(Long id) {
+        activateWithoutApproval(id, false);
+    }
+
+    @Override
+    public void activateWithoutApproval(Long id, boolean skipGovernance) {
         DccControlledFileDO file = controlledFileMapper.selectById(id);
         if (file == null) {
             throw exception(CONTROLLED_FILE_NOT_EXISTS);
         }
-        runFinalizationWithFailureHandling(id);
+        runFinalizationWithFailureHandling(id, skipGovernance);
     }
 
     @Override
@@ -204,8 +209,12 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
     }
 
     private void runFinalizationWithFailureHandling(Long fileId) {
+        runFinalizationWithFailureHandling(fileId, false);
+    }
+
+    private void runFinalizationWithFailureHandling(Long fileId, boolean skipGovernance) {
         try {
-            transactionTemplate.executeWithoutResult(status -> finalizeRevision(fileId));
+            transactionTemplate.executeWithoutResult(status -> finalizeRevision(fileId, skipGovernance));
         } catch (RuntimeException ex) {
             String failureReason = resolveFailureReason(ex);
             transactionTemplate.executeWithoutResult(status -> markFinalizationFailed(fileId, failureReason));
@@ -214,6 +223,10 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
     }
 
     private void finalizeRevision(Long fileId) {
+        finalizeRevision(fileId, false);
+    }
+
+    private void finalizeRevision(Long fileId, boolean skipGovernance) {
         DccControlledFileDO file = controlledFileMapper.selectById(fileId);
         if (file == null) {
             throw exception(CONTROLLED_FILE_NOT_EXISTS);
@@ -234,8 +247,12 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
         if (category == null) {
             throw exception(FILE_CATEGORY_NOT_EXISTS);
         }
-        List<ResolvedDistributionPlan> distributionPlans = resolveDistributionPlans(category, Boolean.TRUE.equals(category.getTrainingRequired()));
         PublishedArtifact publishedArtifact = resolveStampedPublishedArtifact(file);
+        if (skipGovernance) {
+            activateRevisionWithoutGovernance(file, master, publishedArtifact);
+            return;
+        }
+        List<ResolvedDistributionPlan> distributionPlans = resolveDistributionPlans(category, Boolean.TRUE.equals(category.getTrainingRequired()));
         if (Boolean.TRUE.equals(category.getTrainingRequired())) {
             prepareTrainingGatedRevision(file, category, publishedArtifact, distributionPlans);
             return;
@@ -300,6 +317,27 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
         createDistributionRecords(file, category, distributionPlans);
         supersedePreviousActiveRevision(master, file.getId());
 
+        controlledFileMapper.updateById(DccControlledFileDO.builder()
+                .id(file.getId())
+                .publishedFileId(publishedArtifact.publishedFileId())
+                .stampedFileId(publishedArtifact.stampedFileId())
+                .stampedTime(publishedArtifact.stampedTime())
+                .approvedTime(LocalDateTime.now())
+                .publishedTime(LocalDateTime.now())
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .finalizationError("")
+                .build());
+        controlledFileMasterMapper.updateById(DccControlledFileMasterDO.builder()
+                .id(master.getId())
+                .currentActiveControlledFileId(file.getId())
+                .status(DccControlledFileMasterStatusEnum.ACTIVE_CHAIN.getCode())
+                .build());
+    }
+
+    private void activateRevisionWithoutGovernance(DccControlledFileDO file,
+                                                   DccControlledFileMasterDO master,
+                                                   PublishedArtifact publishedArtifact) {
+        supersedePreviousActiveRevision(master, file.getId());
         controlledFileMapper.updateById(DccControlledFileDO.builder()
                 .id(file.getId())
                 .publishedFileId(publishedArtifact.publishedFileId())

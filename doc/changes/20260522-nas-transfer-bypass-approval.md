@@ -55,8 +55,8 @@
 ## Blockers And Next Action
 
 - Blocker:
-  - none for implementation
+  - local OnlyOffice service is still unavailable for browser-side Office preview verification
 - Next action:
-  - implement a NAS-transfer-only direct activation path
-  - preserve manual upload approval path
-  - verify real transfer on `PD可编辑`
+  - accepted change has been implemented
+  - NAS transfer now bypasses approval and skips post-release distribution/training governance
+  - real transfer on `1. QMS documents/PD可编辑` verified with `createdFileCount=4` and `failedFileCount=0`

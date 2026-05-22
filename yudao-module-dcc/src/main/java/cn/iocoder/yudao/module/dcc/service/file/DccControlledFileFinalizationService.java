@@ -10,7 +10,11 @@ public interface DccControlledFileFinalizationService {
 
     void releaseManualDistribution(Long userId, Long id);
 
-    void activateWithoutApproval(Long id);
+    default void activateWithoutApproval(Long id) {
+        activateWithoutApproval(id, false);
+    }
+
+    void activateWithoutApproval(Long id, boolean skipGovernance);
 
     DccControlledFileBinary readPreviewFile(Long userId, Long id);
 

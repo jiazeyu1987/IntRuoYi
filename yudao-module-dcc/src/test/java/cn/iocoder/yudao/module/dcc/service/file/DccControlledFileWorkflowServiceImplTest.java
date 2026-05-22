@@ -234,7 +234,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(21L, fileCaptor.getValue().getDirectoryId());
         assertEquals("V1.0", fileCaptor.getValue().getVersionNo());
         assertEquals(null, fileCaptor.getValue().getProcessDefinitionKey());
-        verify(finalizationService).activateWithoutApproval(901L);
+        verify(finalizationService).activateWithoutApproval(901L, true);
         verify(bpmProcessInstanceApi, never()).createProcessInstance(any(Long.class), any());
         verify(routeSnapshotMapper, never()).insert(any(DccControlledFileRouteSnapshotDO.class));
     }
@@ -264,7 +264,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         ArgumentCaptor<DccControlledFileDO> fileCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
         verify(controlledFileMapper).insert(fileCaptor.capture());
         assertEquals(20L, fileCaptor.getValue().getDirectoryId());
-        verify(finalizationService).activateWithoutApproval(902L);
+        verify(finalizationService).activateWithoutApproval(902L, true);
     }
 
     @Test

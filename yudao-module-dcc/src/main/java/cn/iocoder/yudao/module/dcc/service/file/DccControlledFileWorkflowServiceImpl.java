@@ -196,7 +196,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         PreparedSubmitContext context = prepareSubmitContext(reqVO, false);
         DccControlledFileDO file = insertControlledFile(context, userId,
                 DccControlledFileStatusEnum.FINALIZING.getStatus(), null);
-        finalizationService.activateWithoutApproval(file.getId());
+        finalizationService.activateWithoutApproval(file.getId(), true);
         return file.getId();
     }
 
