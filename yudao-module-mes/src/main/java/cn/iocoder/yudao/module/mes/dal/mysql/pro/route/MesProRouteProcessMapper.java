@@ -56,6 +56,18 @@ public interface MesProRouteProcessMapper extends BaseMapperX<MesProRouteProcess
                 .in(MesProRouteProcessDO::getRouteId, routeIds));
     }
 
+    default Long countByBatchRecordReportId(String batchRecordReportId) {
+        return selectCount(MesProRouteProcessDO::getBatchRecordReportId, batchRecordReportId);
+    }
+
+    default Long countByBatchRecordReportIds(Collection<String> batchRecordReportIds) {
+        if (batchRecordReportIds == null || batchRecordReportIds.isEmpty()) {
+            return 0L;
+        }
+        return selectCount(new LambdaQueryWrapperX<MesProRouteProcessDO>()
+                .in(MesProRouteProcessDO::getBatchRecordReportId, batchRecordReportIds));
+    }
+
     @Select({
             "<script>",
             "SELECT * FROM mes_pro_route_process ",

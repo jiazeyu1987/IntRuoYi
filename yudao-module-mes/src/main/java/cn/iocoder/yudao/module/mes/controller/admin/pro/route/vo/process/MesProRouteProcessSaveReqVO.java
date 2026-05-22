@@ -41,6 +41,9 @@ public class MesProRouteProcessSaveReqVO {
     @Schema(description = "是否质检工序", example = "false")
     private Boolean checkFlag;
 
+    @Schema(description = "默认批记录报表 ID", example = "jimu-report-001")
+    private String batchRecordReportId;
+
     @Schema(description = "备注")
     private String remark;
 

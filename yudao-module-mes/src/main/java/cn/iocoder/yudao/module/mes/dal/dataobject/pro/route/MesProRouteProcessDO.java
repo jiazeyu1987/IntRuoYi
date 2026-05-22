@@ -78,6 +78,10 @@ public class MesProRouteProcessDO extends BaseDO {
      */
     private Boolean checkFlag;
     /**
+     * 默认批记录报表 ID
+     */
+    private String batchRecordReportId;
+    /**
      * 备注
      */
     private String remark;

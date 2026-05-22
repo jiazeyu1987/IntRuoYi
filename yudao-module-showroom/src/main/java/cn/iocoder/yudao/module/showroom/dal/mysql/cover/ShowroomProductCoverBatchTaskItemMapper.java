@@ -22,4 +22,19 @@ public interface ShowroomProductCoverBatchTaskItemMapper extends BaseMapperX<Sho
                 .eq(ShowroomProductCoverBatchTaskItemDO::getStatus, "WAITING")
                 .orderByAsc(ShowroomProductCoverBatchTaskItemDO::getId));
     }
+
+    default List<ShowroomProductCoverBatchTaskItemDO> selectRunningItemsByTaskId(Long taskId) {
+        return selectList(new LambdaQueryWrapperX<ShowroomProductCoverBatchTaskItemDO>()
+                .eq(ShowroomProductCoverBatchTaskItemDO::getTaskId, taskId)
+                .eq(ShowroomProductCoverBatchTaskItemDO::getStatus, "RUNNING")
+                .orderByAsc(ShowroomProductCoverBatchTaskItemDO::getId));
+    }
+
+    default int recoverRunningItemsToWaiting(Long taskId) {
+        return update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<ShowroomProductCoverBatchTaskItemDO>()
+                .eq(ShowroomProductCoverBatchTaskItemDO::getTaskId, taskId)
+                .eq(ShowroomProductCoverBatchTaskItemDO::getStatus, "RUNNING")
+                .set(ShowroomProductCoverBatchTaskItemDO::getStatus, "WAITING")
+                .set(ShowroomProductCoverBatchTaskItemDO::getCompletedAt, null));
+    }
 }

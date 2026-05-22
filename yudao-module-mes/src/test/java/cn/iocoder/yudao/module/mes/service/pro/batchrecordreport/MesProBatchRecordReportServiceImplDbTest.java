@@ -27,6 +27,8 @@ import java.util.stream.IntStream;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_CATEGORY_NOT_EXISTS;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_BOUND_BY_ROUTE_PROCESS;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_CATEGORY_BOUND_EXISTS;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_FILE_EXTENSION_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_FILE_NAME_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_IMAGE_FILE_EXTENSION_INVALID;
@@ -324,5 +326,47 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         return new org.springframework.jdbc.core.JdbcTemplate(dataSource)
                 .queryForObject(sql, Integer.class, value);
     }
+    @Test
+    void deleteGeneratedReport_whenBoundByRouteProcess_failsFast() {
+        MesProBatchRecordReportDO report = TestBatchRecordFixtures.metadataReport(
+                11L, "sample-bind", 1, "bound-report-1", "EBR_A_T11", "绑定报表", "pilot.doc");
+        reportMapper.insert(report);
+        new org.springframework.jdbc.core.JdbcTemplate(dataSource).update("""
+                INSERT INTO mes_pro_route_process
+                (id, route_id, process_id, sort, next_process_id, link_type, prepare_time, wait_time, color_code,
+                 key_flag, check_flag, remark, batch_record_report_id, creator, updater, deleted, tenant_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                910001L, 910010L, 910020L, 1, null, 3, 0, 0, "#00AEF3",
+                false, false, "bound", "bound-report-1", "tester", "tester", false, 1L);
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> reportService.deleteGeneratedReport("bound-report-1"));
+        assertEquals(PRO_BATCH_RECORD_REPORT_BOUND_BY_ROUTE_PROCESS.getCode(), exception.getCode());
+        assertTrue(exception.getMessage().contains("bound-report-1"));
+    }
+
 
 }
+    @Test
+    void deleteAllGeneratedReports_whenCategoryContainsBoundReport_failsFast() {
+        MesProBatchRecordReportDO report = TestBatchRecordFixtures.metadataReport(
+                21L, "sample-bind-all", 1, "bound-all-report-1", "EBR_A_T21", "目录绑定报表", "pilot.doc");
+        report.setReportCategoryId("category-ebrr");
+        reportMapper.insert(report);
+        new org.springframework.jdbc.core.JdbcTemplate(dataSource).update("""
+                INSERT INTO mes_pro_route_process
+                (id, route_id, process_id, sort, next_process_id, link_type, prepare_time, wait_time, color_code,
+                 key_flag, check_flag, remark, batch_record_report_id, creator, updater, deleted, tenant_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                910101L, 910110L, 910120L, 1, null, 3, 0, 0, "#00AEF3",
+                false, false, "bound-all", "bound-all-report-1", "tester", "tester", false, 1L);
+        when(jimuReportGateway.findElectronicBatchRecordCategoryId()).thenReturn("category-ebrr");
+
+        assertServiceException(
+                () -> reportService.deleteAllGeneratedReports(),
+                PRO_BATCH_RECORD_REPORT_CATEGORY_BOUND_EXISTS
+        );
+    }
+

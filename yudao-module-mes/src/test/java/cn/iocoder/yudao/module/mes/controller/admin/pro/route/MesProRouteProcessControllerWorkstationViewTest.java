@@ -1,10 +1,12 @@
 package cn.iocoder.yudao.module.mes.controller.admin.pro.route;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.process.MesProRouteProcessRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationService;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
@@ -30,6 +32,8 @@ class MesProRouteProcessControllerWorkstationViewTest {
     private MesProProcessService processService;
     @Mock
     private MesMdWorkstationService workstationService;
+    @Mock
+    private MesProBatchRecordReportMapper batchRecordReportMapper;
     @InjectMocks
     private MesProRouteProcessController controller;
 
@@ -67,5 +71,34 @@ class MesProRouteProcessControllerWorkstationViewTest {
         assertNull(vo.getWorkstationId());
         assertNull(vo.getWorkstationCode());
         assertNull(vo.getWorkstationName());
+    }
+
+    @Test
+    void getRouteProcessListByRoute_returnsBatchRecordFieldsWhenBound() {
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
+                .id(3L).routeId(12L).processId(103L).sort(1)
+                .batchRecordReportId("ebr-report-1")
+                .build();
+        when(routeProcessService.getRouteProcessListByRouteId(12L)).thenReturn(List.of(routeProcess));
+        when(processService.getProcessList(any()))
+                .thenReturn(List.of(MesProProcessDO.builder().id(103L).code("P103").name("焊接").build()));
+        when(workstationService.getWorkstationListByProcessIds(any())).thenReturn(List.of());
+        when(batchRecordReportMapper.selectListByReportIds(any()))
+                .thenReturn(List.of(report("ebr-report-1", "EBR_A_T01", "电子批记录[A]-表1")));
+
+        CommonResult<List<MesProRouteProcessRespVO>> response = controller.getRouteProcessListByRoute(12L);
+
+        MesProRouteProcessRespVO vo = response.getData().get(0);
+        assertEquals("ebr-report-1", vo.getBatchRecordReportId());
+        assertEquals("EBR_A_T01", vo.getBatchRecordReportCode());
+        assertEquals("电子批记录[A]-表1", vo.getBatchRecordReportName());
+    }
+
+    private MesProBatchRecordReportDO report(String reportId, String reportCode, String reportName) {
+        MesProBatchRecordReportDO report = new MesProBatchRecordReportDO();
+        report.setReportId(reportId);
+        report.setReportCode(reportCode);
+        report.setReportName(reportName);
+        return report;
     }
 }

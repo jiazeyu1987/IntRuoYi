@@ -19,9 +19,21 @@ public interface ShowroomProductCoverBatchTaskMapper extends BaseMapperX<Showroo
                 .last("LIMIT 1"));
     }
 
+    default ShowroomProductCoverBatchTaskDO selectLatestTask() {
+        return selectOne(new LambdaQueryWrapperX<ShowroomProductCoverBatchTaskDO>()
+                .orderByDesc(ShowroomProductCoverBatchTaskDO::getId)
+                .last("LIMIT 1"));
+    }
+
     default List<ShowroomProductCoverBatchTaskDO> selectWaitingTasks() {
         return selectList(new LambdaQueryWrapperX<ShowroomProductCoverBatchTaskDO>()
                 .eq(ShowroomProductCoverBatchTaskDO::getStatus, "WAITING")
+                .orderByAsc(ShowroomProductCoverBatchTaskDO::getId));
+    }
+
+    default List<ShowroomProductCoverBatchTaskDO> selectUnfinishedTasks() {
+        return selectList(new LambdaQueryWrapperX<ShowroomProductCoverBatchTaskDO>()
+                .in(ShowroomProductCoverBatchTaskDO::getStatus, "WAITING", "RUNNING")
                 .orderByAsc(ShowroomProductCoverBatchTaskDO::getId));
     }
 

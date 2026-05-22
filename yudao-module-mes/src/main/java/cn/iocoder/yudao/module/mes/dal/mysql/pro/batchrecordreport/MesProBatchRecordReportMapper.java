@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBa
 import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Mapper;
 
+import java.util.Collection;
 import java.util.List;
 
 @Mapper
@@ -29,6 +30,18 @@ public interface MesProBatchRecordReportMapper extends BaseMapperX<MesProBatchRe
                 .eq(MesProBatchRecordReportDO::getSampleKey, sampleKey)
                 .eq(MesProBatchRecordReportDO::getRouteKey, routeKey)
                 .orderByAsc(MesProBatchRecordReportDO::getSourceTableIndex));
+    }
+
+    default List<MesProBatchRecordReportDO> selectListByReportIds(Collection<String> reportIds) {
+        if (reportIds == null || reportIds.isEmpty()) {
+            return List.of();
+        }
+        return selectList(new LambdaQueryWrapperX<MesProBatchRecordReportDO>()
+                .in(MesProBatchRecordReportDO::getReportId, reportIds));
+    }
+
+    default List<MesProBatchRecordReportDO> selectListByReportCategoryId(String reportCategoryId) {
+        return selectList(MesProBatchRecordReportDO::getReportCategoryId, reportCategoryId);
     }
 
     @Delete("DELETE FROM mes_pro_batch_record_report WHERE report_id = #{reportId}")

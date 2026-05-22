@@ -22,4 +22,6 @@ public interface MesProBatchRecordReportErrorCodeConstants {
     ErrorCode PRO_BATCH_RECORD_REPORT_ROUTE_RECOGNIZER_MISSING = new ErrorCode(1_040_509_015, "电子批记录识别路线未配置实现：{}");
     ErrorCode PRO_BATCH_RECORD_REPORT_ROUTE_RESULT_COUNT_INVALID = new ErrorCode(1_040_509_016, "电子批记录识别路线 {} 未能生成 15 份报表，当前为：{}");
     ErrorCode PRO_BATCH_RECORD_REPORT_CATEGORY_NOT_EXISTS = new ErrorCode(1_040_509_017, "电子批记录报表目录不存在");
+    ErrorCode PRO_BATCH_RECORD_REPORT_BOUND_BY_ROUTE_PROCESS = new ErrorCode(1_040_509_018, "电子批记录报表已被工艺路线工序绑定，不能删除：{}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_CATEGORY_BOUND_EXISTS = new ErrorCode(1_040_509_019, "电子批记录目录下仍有已绑定到工艺路线工序的报表，不能全部删除");
 }
