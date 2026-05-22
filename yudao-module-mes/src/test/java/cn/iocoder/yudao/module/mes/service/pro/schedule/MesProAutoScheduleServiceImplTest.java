@@ -16,15 +16,12 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProCapacityPlanDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleIssueDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProTaskScheduleExtDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProTaskScheduleExtDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderBomDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.wm.materialstock.MesWmMaterialStockDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.*;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderBomMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.wm.materialstock.MesWmMaterialStockMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesTimeUnitTypeEnum;
@@ -37,8 +34,8 @@ import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdProductionLineSer
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProductService;
+import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderBomService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
-import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -68,7 +65,7 @@ class MesProAutoScheduleServiceImplTest {
     @Mock
     private MesProWorkOrderMapper workOrderMapper;
     @Mock
-    private MesProWorkOrderBomMapper workOrderBomMapper;
+    private MesProWorkOrderBomService workOrderBomService;
     @Mock
     private MesProTaskMapper taskMapper;
     @Mock
@@ -109,7 +106,6 @@ class MesProAutoScheduleServiceImplTest {
     private MesProWorkOrderDO workOrder;
     private MesProRouteProductDO routeProduct;
     private MesProRouteProcessDO routeProcess;
-    private MesProWorkOrderBomDO workOrderBom;
     private MesMdItemDO productItem;
     private MesMdItemDO materialItem;
     private MesMdWorkstationDO workstation;
@@ -144,12 +140,6 @@ class MesProAutoScheduleServiceImplTest {
                 .prepareTime(0)
                 .waitTime(0)
                 .colorCode("#1677ff")
-                .build();
-        workOrderBom = MesProWorkOrderBomDO.builder()
-                .id(4L)
-                .workOrderId(1L)
-                .itemId(200L)
-                .quantity(BigDecimal.ONE)
                 .build();
         productItem = new MesMdItemDO();
         productItem.setId(100L);
@@ -222,6 +212,7 @@ class MesProAutoScheduleServiceImplTest {
         lenient().when(holidayService.getHolidayByDay(any())).thenReturn(null);
         lenient().when(holidayService.getHolidayList(any(), any())).thenReturn(Collections.emptyList());
         lenient().when(scheduleCalendarService.getRules()).thenReturn(buildCalendarRules("2026-05-14", Collections.emptyMap()));
+        lenient().when(workOrderBomService.getWorkOrderMaterialDemandMapByWorkOrderIds(any())).thenReturn(buildMaterialDemand(BigDecimal.ONE));
     }
 
     @Test
@@ -232,7 +223,6 @@ class MesProAutoScheduleServiceImplTest {
                 .quantity(new BigDecimal("0.5"))
                 .frozen(Boolean.FALSE)
                 .build();
-        when(workOrderBomMapper.selectListByWorkOrderIds(any())).thenReturn(List.of(workOrderBom));
         when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(shortageStock));
         when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
         when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
@@ -253,6 +243,53 @@ class MesProAutoScheduleServiceImplTest {
         verify(taskMapper, never()).insert(any(MesProTaskDO.class));
         verify(taskScheduleExtMapper, never()).insert(any(MesProTaskScheduleExtDO.class));
         verify(workOrderMapper, never()).updateQuantityScheduled(anyLong(), any());
+    }
+
+    @Test
+    void preview_shouldUseExpandedMaterialDemandInsteadOfRawBomRows() {
+        MesWmMaterialStockDO shortageStock = MesWmMaterialStockDO.builder()
+                .id(82L)
+                .itemId(200L)
+                .quantity(new BigDecimal("2"))
+                .frozen(Boolean.FALSE)
+                .build();
+        when(workOrderBomService.getWorkOrderMaterialDemandMapByWorkOrderIds(any()))
+                .thenReturn(buildMaterialDemand(new BigDecimal("3")));
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(shortageStock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
+
+        MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(buildReq());
+
+        assertEquals(1, preview.getSummary().getShortageCount());
+        assertEquals("MATERIAL", preview.getIssues().get(0).getIssueType());
+        assertEquals(0, BigDecimal.ONE.compareTo(preview.getIssues().get(0).getShortageQty()));
+    }
+
+    @Test
+    void preview_shouldWarnWhenMaterialDemandMissingButKeepGeneratedTasks() {
+        when(workOrderBomService.getWorkOrderMaterialDemandMapByWorkOrderIds(any()))
+                .thenReturn(Map.of(1L, Collections.emptyMap()));
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(Collections.emptyList());
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
+
+        MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(buildReq());
+
+        assertEquals(0, preview.getSummary().getBlockingIssueCount());
+        assertEquals(0, preview.getSummary().getShortageCount());
+        assertEquals(1, preview.getSummary().getGeneratedTaskCount());
+        assertEquals("MATERIAL_DEMAND", preview.getIssues().get(0).getIssueType());
+        assertEquals("WARNING", preview.getIssues().get(0).getSeverity());
+        assertEquals("工单缺少物料需求", preview.getIssues().get(0).getMessage());
     }
 
     @Test
@@ -293,7 +330,6 @@ class MesProAutoScheduleServiceImplTest {
                 .capacityMinutes(480)
                 .enabled(Boolean.TRUE)
                 .build();
-        when(workOrderBomMapper.selectListByWorkOrderIds(any())).thenReturn(List.of(workOrderBom));
         when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
         when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
         when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
@@ -323,7 +359,6 @@ class MesProAutoScheduleServiceImplTest {
                 .capacityMinutes(480)
                 .enabled(Boolean.TRUE)
                 .build();
-        when(workOrderBomMapper.selectListByWorkOrderIds(any())).thenReturn(List.of(workOrderBom));
         when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
         when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
         when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
@@ -346,7 +381,6 @@ class MesProAutoScheduleServiceImplTest {
     @Test
     void apply_shouldCreateTaskAndSyncQuantityScheduled() {
         List<MesProTaskDO> storedTasks = new ArrayList<>();
-        when(workOrderBomMapper.selectListByWorkOrderIds(any())).thenReturn(List.of(workOrderBom));
         when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
         when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
         when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
@@ -391,7 +425,6 @@ class MesProAutoScheduleServiceImplTest {
                 .quantity(new BigDecimal("0.5"))
                 .frozen(Boolean.FALSE)
                 .build();
-        when(workOrderBomMapper.selectListByWorkOrderIds(any())).thenReturn(List.of(workOrderBom));
         when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(shortageStock));
         when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
         when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
@@ -450,7 +483,6 @@ class MesProAutoScheduleServiceImplTest {
                 .lockedReason("browser-lock")
                 .riskStatus("NONE")
                 .build();
-        when(workOrderBomMapper.selectListByWorkOrderIds(any())).thenReturn(List.of(workOrderBom));
         when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
         when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
         when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
@@ -493,7 +525,6 @@ class MesProAutoScheduleServiceImplTest {
                 .lockedReason("browser-lock")
                 .riskStatus("NONE")
                 .build();
-        when(workOrderBomMapper.selectListByWorkOrderIds(any())).thenReturn(List.of(workOrderBom));
         when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
         when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
         when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
@@ -518,7 +549,6 @@ class MesProAutoScheduleServiceImplTest {
     @Test
     void apply_shouldRejectWhenCalendarContextChangesAfterPreview() {
         List<MesProTaskDO> storedTasks = new ArrayList<>();
-        when(workOrderBomMapper.selectListByWorkOrderIds(any())).thenReturn(List.of(workOrderBom));
         when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
         when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
         when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
@@ -540,6 +570,45 @@ class MesProAutoScheduleServiceImplTest {
         ServiceException ex = assertThrows(ServiceException.class, () -> autoScheduleService.apply(applyReq));
         assertEquals(PRO_AUTO_SCHEDULE_CALENDAR_CONTEXT_CHANGED.getCode(), ex.getCode());
         assertTrue(storedTasks.isEmpty());
+    }
+
+    @Test
+    void apply_shouldAllowWhenMaterialDemandMissing() {
+        List<MesProTaskDO> storedTasks = new ArrayList<>();
+        when(workOrderBomService.getWorkOrderMaterialDemandMapByWorkOrderIds(any()))
+                .thenReturn(Map.of(1L, Collections.emptyMap()));
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(Collections.emptyList());
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenAnswer(invocation -> new ArrayList<>(storedTasks));
+        when(autoCodeRecordService.generateAutoCode(anyString())).thenReturn("PT-002");
+        doAnswer(invocation -> {
+            MesProTaskDO task = invocation.getArgument(0);
+            task.setId(900L + storedTasks.size());
+            storedTasks.add(task);
+            return 1;
+        }).when(taskMapper).insert(any(MesProTaskDO.class));
+
+        MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(buildReq());
+        MesProAutoSchedulePreviewReqVO applyReq = buildReq();
+        writeRequiredStringField(applyReq, "calendarContextToken", readRequiredStringField(preview, "calendarContextToken"));
+
+        var response = autoScheduleService.apply(applyReq);
+
+        assertTrue(response.getApplied());
+        assertEquals(1, response.getCreatedTaskIds().size());
+        assertEquals(1, storedTasks.size());
+        assertEquals(0, response.getSummary().getBlockingIssueCount());
+        assertEquals(0, response.getSummary().getShortageCount());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<MesProScheduleIssueDO>> issueCaptor = (ArgumentCaptor<List<MesProScheduleIssueDO>>) (ArgumentCaptor<?>) ArgumentCaptor.forClass(List.class);
+        verify(scheduleIssueMapper).insertBatch(issueCaptor.capture());
+        assertEquals(1, issueCaptor.getValue().size());
+        assertEquals("MATERIAL_DEMAND", issueCaptor.getValue().get(0).getIssueType());
+        assertEquals("WARNING", issueCaptor.getValue().get(0).getSeverity());
     }
 
     private MesProAutoSchedulePreviewReqVO buildReq() {
@@ -568,6 +637,10 @@ class MesProAutoScheduleServiceImplTest {
         rulesRespVO.setDateShiftModeByDate(new LinkedHashMap<>(dateShiftModeByDate));
         rulesRespVO.setSimulationCurrentDate(simulationCurrentDate);
         return rulesRespVO;
+    }
+
+    private Map<Long, Map<Long, BigDecimal>> buildMaterialDemand(BigDecimal quantity) {
+        return Map.of(1L, Map.of(200L, quantity));
     }
 
     private String readRequiredStringField(Object target, String fieldName) {

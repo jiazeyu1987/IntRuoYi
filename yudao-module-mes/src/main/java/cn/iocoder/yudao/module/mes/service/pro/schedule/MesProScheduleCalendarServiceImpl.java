@@ -23,7 +23,6 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProCapacityPla
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleIssueDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProTaskScheduleExtDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderBomDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.wm.materialstock.MesWmMaterialStockDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
@@ -33,7 +32,6 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendar
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleIssueMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProTaskScheduleExtMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderBomMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.wm.materialstock.MesWmMaterialStockMapper;
 import cn.iocoder.yudao.module.mes.enums.cal.MesCalHolidayTypeEnum;
 import cn.iocoder.yudao.module.mes.service.cal.holiday.MesCalHolidayService;
@@ -44,6 +42,7 @@ import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdProductionLineSer
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkshopService;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteService;
+import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderBomService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
 import jakarta.annotation.Resource;
 import lombok.Builder;
@@ -88,7 +87,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
     @Resource
     private MesProWorkOrderService workOrderService;
     @Resource
-    private MesProWorkOrderBomMapper workOrderBomMapper;
+    private MesProWorkOrderBomService workOrderBomService;
     @Resource
     private MesMdWorkstationMapper workstationMapper;
     @Resource
@@ -322,13 +321,9 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 workOrderIds);
         validateIdsFound(workOrderIds, workOrderMap, PRO_WORK_ORDER_NOT_EXISTS);
 
-        List<MesProWorkOrderBomDO> bomList = ObjUtil.defaultIfNull(
-                workOrderBomMapper.selectListByWorkOrderIds(workOrderMap.keySet()),
-                Collections.emptyList());
-        Map<Long, List<MesProWorkOrderBomDO>> bomByWorkOrderId = bomList.stream()
-                .collect(Collectors.groupingBy(MesProWorkOrderBomDO::getWorkOrderId, LinkedHashMap::new, Collectors.toList()));
-        Set<Long> materialIds = bomList.stream()
-                .map(MesProWorkOrderBomDO::getItemId)
+        Map<Long, Map<Long, BigDecimal>> materialDemandByWorkOrderId = workOrderBomService.getWorkOrderMaterialDemandMapByWorkOrderIds(workOrderMap.keySet());
+        Set<Long> materialIds = materialDemandByWorkOrderId.values().stream()
+                .flatMap(materialDemand -> materialDemand.keySet().stream())
                 .filter(Objects::nonNull)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
         Map<Long, BigDecimal> availableStockByItemId = ObjUtil.defaultIfNull(
@@ -339,7 +334,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                         LinkedHashMap::new,
                         Collectors.reducing(BigDecimal.ZERO, MesWmMaterialStockDO::getQuantity, BigDecimal::add)));
         Map<String, List<DailyMaterialSummaryRow>> materialRowsByDate = buildMaterialRowsByDate(
-                startDate, endDate, tasksBeforeEnd, workOrderMap, bomByWorkOrderId, availableStockByItemId);
+                startDate, endDate, tasksBeforeEnd, workOrderMap, materialDemandByWorkOrderId, availableStockByItemId);
 
         if (visibleTasks.isEmpty()) {
             Map<Long, MesMdItemDO> itemMap = materialIds.isEmpty()
@@ -648,9 +643,9 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                                                                                LocalDate rangeEnd,
                                                                                List<MesProTaskDO> tasksBeforeEnd,
                                                                                Map<Long, MesProWorkOrderDO> workOrderMap,
-                                                                               Map<Long, List<MesProWorkOrderBomDO>> bomByWorkOrderId,
+                                                                               Map<Long, Map<Long, BigDecimal>> materialDemandByWorkOrderId,
                                                                                Map<Long, BigDecimal> availableStockByItemId) {
-        if (CollUtil.isEmpty(tasksBeforeEnd) || CollUtil.isEmpty(bomByWorkOrderId)) {
+        if (CollUtil.isEmpty(tasksBeforeEnd) || CollUtil.isEmpty(materialDemandByWorkOrderId)) {
             return Collections.emptyMap();
         }
 
@@ -669,18 +664,18 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
 
         Map<LocalDate, Map<Long, DailyMaterialAccumulator>> accumulatorsByDate = new TreeMap<>();
         for (Map.Entry<Long, LocalDate> entry : firstStartDateByWorkOrder.entrySet()) {
-            List<MesProWorkOrderBomDO> bomList = bomByWorkOrderId.get(entry.getKey());
-            if (CollUtil.isEmpty(bomList)) {
+            Map<Long, BigDecimal> materialDemandByItemId = materialDemandByWorkOrderId.get(entry.getKey());
+            if (materialDemandByItemId == null || materialDemandByItemId.isEmpty()) {
                 continue;
             }
             Map<Long, DailyMaterialAccumulator> dayAccumulators = accumulatorsByDate.computeIfAbsent(entry.getValue(), key -> new LinkedHashMap<>());
-            for (MesProWorkOrderBomDO bom : bomList) {
-                if (bom.getItemId() == null || bom.getQuantity() == null) {
+            for (Map.Entry<Long, BigDecimal> demandEntry : materialDemandByItemId.entrySet()) {
+                if (demandEntry.getKey() == null || demandEntry.getValue() == null) {
                     continue;
                 }
-                DailyMaterialAccumulator accumulator = dayAccumulators.computeIfAbsent(bom.getItemId(),
-                        key -> new DailyMaterialAccumulator(bom.getItemId()));
-                accumulator.scheduledUsageQty = accumulator.scheduledUsageQty.add(bom.getQuantity());
+                DailyMaterialAccumulator accumulator = dayAccumulators.computeIfAbsent(demandEntry.getKey(),
+                        key -> new DailyMaterialAccumulator(demandEntry.getKey()));
+                accumulator.scheduledUsageQty = accumulator.scheduledUsageQty.add(demandEntry.getValue());
                 accumulator.workOrderIds.add(entry.getKey());
             }
         }

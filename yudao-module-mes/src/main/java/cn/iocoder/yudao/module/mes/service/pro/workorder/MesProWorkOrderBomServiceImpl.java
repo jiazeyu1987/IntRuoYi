@@ -18,7 +18,11 @@ import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.validation.annotation.Validated;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -116,6 +120,39 @@ public class MesProWorkOrderBomServiceImpl implements MesProWorkOrderBomService 
     }
 
     @Override
+    public Map<Long, BigDecimal> getWorkOrderMaterialDemandByWorkOrderId(Long workOrderId) {
+        List<MesProWorkOrderBomDO> bomList = getWorkOrderBomListByWorkOrderId(workOrderId);
+        if (CollUtil.isEmpty(bomList)) {
+            return Collections.emptyMap();
+        }
+        return buildWorkOrderMaterialDemand(bomList);
+    }
+
+    @Override
+    public Map<Long, Map<Long, BigDecimal>> getWorkOrderMaterialDemandMapByWorkOrderIds(Collection<Long> workOrderIds) {
+        if (CollUtil.isEmpty(workOrderIds)) {
+            return Collections.emptyMap();
+        }
+        Map<Long, Map<Long, BigDecimal>> result = new LinkedHashMap<>();
+        for (Long workOrderId : workOrderIds) {
+            result.put(workOrderId, Collections.emptyMap());
+        }
+        List<MesProWorkOrderBomDO> bomList = workOrderBomMapper.selectListByWorkOrderIds(workOrderIds);
+        if (CollUtil.isEmpty(bomList)) {
+            return result;
+        }
+        Map<Long, List<MesProWorkOrderBomDO>> bomByWorkOrderId = new LinkedHashMap<>();
+        for (MesProWorkOrderBomDO bom : bomList) {
+            if (bom.getWorkOrderId() == null) {
+                continue;
+            }
+            bomByWorkOrderId.computeIfAbsent(bom.getWorkOrderId(), ignored -> new ArrayList<>()).add(bom);
+        }
+        bomByWorkOrderId.forEach((workOrderId, rows) -> result.put(workOrderId, buildWorkOrderMaterialDemand(rows)));
+        return result;
+    }
+
+    @Override
     public void deleteWorkOrderBomByWorkOrderId(Long workOrderId) {
         workOrderBomMapper.deleteByWorkOrderId(workOrderId);
     }
@@ -148,6 +185,50 @@ public class MesProWorkOrderBomServiceImpl implements MesProWorkOrderBomService 
                     .setQuantity(reqVO.getQuantity().multiply(productBom.getQuantity())));
         }
         workOrderBomMapper.insertBatch(bomList);
+    }
+
+    private Map<Long, BigDecimal> buildWorkOrderMaterialDemand(List<MesProWorkOrderBomDO> bomList) {
+        Map<Long, BigDecimal> currentLayer = new LinkedHashMap<>();
+        for (MesProWorkOrderBomDO bom : bomList) {
+            if (bom.getItemId() == null || bom.getQuantity() == null) {
+                continue;
+            }
+            currentLayer.merge(bom.getItemId(), bom.getQuantity(), BigDecimal::add);
+        }
+        if (currentLayer.isEmpty()) {
+            return Collections.emptyMap();
+        }
+
+        Map<Long, BigDecimal> leafItems = new LinkedHashMap<>();
+        for (int i = 0; i < Byte.MAX_VALUE && CollUtil.isNotEmpty(currentLayer); i++) {
+            List<MesMdProductBomDO> subBomList = productBomService.getProductBomListByItemIds(currentLayer.keySet());
+            Map<Long, List<MesMdProductBomDO>> subBomMap = new LinkedHashMap<>();
+            for (MesMdProductBomDO subBom : subBomList) {
+                if (subBom.getItemId() == null) {
+                    continue;
+                }
+                subBomMap.computeIfAbsent(subBom.getItemId(), ignored -> new ArrayList<>()).add(subBom);
+            }
+
+            Map<Long, BigDecimal> nextLayer = new LinkedHashMap<>();
+            for (Map.Entry<Long, BigDecimal> entry : currentLayer.entrySet()) {
+                Long itemId = entry.getKey();
+                BigDecimal quantity = entry.getValue();
+                List<MesMdProductBomDO> children = subBomMap.get(itemId);
+                if (CollUtil.isEmpty(children)) {
+                    leafItems.merge(itemId, quantity, BigDecimal::add);
+                    continue;
+                }
+                for (MesMdProductBomDO child : children) {
+                    if (child.getBomItemId() == null || child.getQuantity() == null) {
+                        continue;
+                    }
+                    nextLayer.merge(child.getBomItemId(), quantity.multiply(child.getQuantity()), BigDecimal::add);
+                }
+            }
+            currentLayer = nextLayer;
+        }
+        return leafItems;
     }
 
 }

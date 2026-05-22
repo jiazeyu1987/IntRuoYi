@@ -12,12 +12,10 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.bom.MesProW
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.bom.MesProWorkOrderBomSaveReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemTypeDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdProductBomDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.unitmeasure.MesMdUnitMeasureDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderBomDO;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemTypeService;
-import cn.iocoder.yudao.module.mes.service.md.item.MesMdProductBomService;
 import cn.iocoder.yudao.module.mes.service.md.unitmeasure.MesMdUnitMeasureService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderBomService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -32,7 +30,6 @@ import org.springframework.web.bind.annotation.*;
 import java.math.BigDecimal;
 import java.util.*;
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
-import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertMultiMap;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertSet;
 
 @Tag(name = "管理后台 - MES 生产工单 BOM")
@@ -49,8 +46,6 @@ public class MesProWorkOrderBomController {
     private MesMdUnitMeasureService unitMeasureService;
     @Resource
     private MesMdItemTypeService itemTypeService;
-    @Resource
-    private MesMdProductBomService productBomService;
 
     @PostMapping("/create")
     @Operation(summary = "创建工单 BOM")
@@ -102,14 +97,7 @@ public class MesProWorkOrderBomController {
     @PreAuthorize("@ss.hasPermission('mes:pro-work-order:query')")
     public CommonResult<List<MesProWorkOrderItemRespVO>> getWorkOrderBomItemListByWorkOrderId(
             @RequestParam("workOrderId") Long workOrderId) {
-        // 1. 获取工单 BOM 行
-        List<MesProWorkOrderBomDO> bomList = workOrderBomService.getWorkOrderBomListByWorkOrderId(workOrderId);
-        if (CollUtil.isEmpty(bomList)) {
-            return success(Collections.emptyList());
-        }
-
-        // 2. 逐层展开，得到叶子物料 itemId → quantity
-        Map<Long, BigDecimal> leafItems = buildWorkOrderItems(bomList);
+        Map<Long, BigDecimal> leafItems = workOrderBomService.getWorkOrderMaterialDemandByWorkOrderId(workOrderId);
         if (CollUtil.isEmpty(leafItems)) {
             return success(Collections.emptyList());
         }
@@ -162,49 +150,6 @@ public class MesProWorkOrderBomController {
                         unitMeasure -> vo.setUnitMeasureName(unitMeasure.getName()));
             });
         });
-    }
-
-    // ==================== 物料需求逐层展开 ====================
-
-    /**
-     * 逐层 IN 查询展开工单 BOM 到叶子物料，合并同物料的需求数量
-     *
-     * @param bomList 工单 BOM 列表
-     * @return 叶子物料 Map：itemId → 合并后的需求数量
-     */
-    private Map<Long, BigDecimal> buildWorkOrderItems(List<MesProWorkOrderBomDO> bomList) {
-        // 1. 初始化：收集第一层物料 ID 和对应数量
-        Map<Long, BigDecimal> currentLayer = new LinkedHashMap<>();
-        for (MesProWorkOrderBomDO bom : bomList) {
-            currentLayer.merge(bom.getItemId(), bom.getQuantity(), BigDecimal::add);
-        }
-
-        // 2. 逐层 IN 查询展开 BOM
-        Map<Long, BigDecimal> leafItems = new LinkedHashMap<>();
-        for (int i = 0; i < Byte.MAX_VALUE && CollUtil.isNotEmpty(currentLayer); i++) {
-            // 2.1 批量查询当前层所有物料的子 BOM
-            List<MesMdProductBomDO> subBomList = productBomService.getProductBomListByItemIds(currentLayer.keySet());
-            // 2.2 按 itemId 分组
-            Map<Long, List<MesMdProductBomDO>> subBomMap = convertMultiMap(subBomList, MesMdProductBomDO::getItemId);
-            // 2.3 区分叶子节点和非叶子节点
-            Map<Long, BigDecimal> nextLayer = new LinkedHashMap<>();
-            for (Map.Entry<Long, BigDecimal> entry : currentLayer.entrySet()) {
-                Long itemId = entry.getKey();
-                BigDecimal quantity = entry.getValue();
-                List<MesMdProductBomDO> children = subBomMap.get(itemId);
-                // 情况一：叶子节点，累加到结果
-                if (CollUtil.isEmpty(children)) {
-                    leafItems.merge(itemId, quantity, BigDecimal::add);
-                    continue;
-                }
-                // 情况二：非叶子，子物料进入下一层
-                for (MesMdProductBomDO child : children) {
-                    nextLayer.merge(child.getBomItemId(), quantity.multiply(child.getQuantity()), BigDecimal::add);
-                }
-            }
-            currentLayer = nextLayer;
-        }
-        return leafItems;
     }
 
 }

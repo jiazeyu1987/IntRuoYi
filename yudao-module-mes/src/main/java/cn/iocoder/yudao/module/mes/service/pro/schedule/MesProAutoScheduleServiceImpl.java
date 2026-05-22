@@ -19,13 +19,11 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.*;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderBomDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.wm.materialstock.MesWmMaterialStockDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.*;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderBomMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.wm.materialstock.MesWmMaterialStockMapper;
 import cn.iocoder.yudao.module.mes.enums.MesBizTypeConstants;
@@ -41,6 +39,7 @@ import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdProductionLineSer
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProductService;
+import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderBomService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
@@ -69,8 +68,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     private static final String CAPACITY_MODE_ACTUAL = "ACTUAL";
     private static final String ISSUE_TYPE_ROUTE = "ROUTE";
     private static final String ISSUE_TYPE_ROUTE_PROCESS = "ROUTE_PROCESS";
-    private static final String ISSUE_TYPE_BOM = "BOM";
     private static final String ISSUE_TYPE_MATERIAL = "MATERIAL";
+    private static final String ISSUE_TYPE_MATERIAL_DEMAND = "MATERIAL_DEMAND";
     private static final String ISSUE_TYPE_WORKSTATION = "WORKSTATION";
     private static final String ISSUE_TYPE_LINE = "LINE";
     private static final String ISSUE_TYPE_CALENDAR = "CALENDAR";
@@ -90,7 +89,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     @Resource
     private MesProWorkOrderMapper workOrderMapper;
     @Resource
-    private MesProWorkOrderBomMapper workOrderBomMapper;
+    private MesProWorkOrderBomService workOrderBomService;
     @Resource
     private MesProTaskMapper taskMapper;
     @Resource
@@ -381,10 +380,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         }
 
         Set<Long> itemIds = new LinkedHashSet<>();
-        List<MesProWorkOrderBomDO> bomList = workOrderBomMapper.selectListByWorkOrderIds(computation.workOrderMap.keySet());
-        computation.bomByWorkOrderId = bomList.stream()
-                .collect(Collectors.groupingBy(MesProWorkOrderBomDO::getWorkOrderId, LinkedHashMap::new, Collectors.toList()));
-        bomList.forEach(bom -> itemIds.add(bom.getItemId()));
+        computation.materialDemandByWorkOrderId = workOrderBomService.getWorkOrderMaterialDemandMapByWorkOrderIds(computation.workOrderMap.keySet());
+        computation.materialDemandByWorkOrderId.values().forEach(demandByItemId -> itemIds.addAll(demandByItemId.keySet()));
         if (!itemIds.isEmpty()) {
             computation.itemMap.putAll(itemService.getItemMap(itemIds));
         }
@@ -519,32 +516,26 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             if (!computation.routeProcessesByWorkOrderId.containsKey(workOrder.getId())) {
                 continue;
             }
-            List<MesProWorkOrderBomDO> bomList = computation.bomByWorkOrderId.get(workOrder.getId());
-            if (CollUtil.isEmpty(bomList)) {
-                computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_BOM, workOrder.getId(), null, null, null,
-                        "工单未生成BOM"));
+            Map<Long, BigDecimal> materialDemandByItemId = computation.materialDemandByWorkOrderId.get(workOrder.getId());
+            if (materialDemandByItemId == null || materialDemandByItemId.isEmpty()) {
+                computation.issues.add(ScheduleIssueDraft.warning(ISSUE_TYPE_MATERIAL_DEMAND, workOrder.getId(), null, null, null,
+                        "工单缺少物料需求"));
             }
-        }
-        if (hasBlockingIssues(computation.issues)) {
-            return;
         }
 
         Map<Long, BigDecimal> requiredByItem = new LinkedHashMap<>();
-        for (List<MesProWorkOrderBomDO> bomList : computation.bomByWorkOrderId.values()) {
-            for (MesProWorkOrderBomDO bom : bomList) {
-                requiredByItem.merge(bom.getItemId(), bom.getQuantity(), BigDecimal::add);
-            }
-        }
+        computation.materialDemandByWorkOrderId.values().forEach(demandByItemId ->
+                demandByItemId.forEach((itemId, quantity) -> requiredByItem.merge(itemId, quantity, BigDecimal::add)));
         for (Map.Entry<Long, BigDecimal> entry : requiredByItem.entrySet()) {
             BigDecimal available = computation.availableStockByItemId.getOrDefault(entry.getKey(), BigDecimal.ZERO);
             if (available.compareTo(entry.getValue()) < 0) {
                 BigDecimal shortage = entry.getValue().subtract(available);
                 for (MesProWorkOrderDO workOrder : computation.workOrders) {
-                    if (!computation.bomByWorkOrderId.containsKey(workOrder.getId())) {
+                    Map<Long, BigDecimal> materialDemandByItemId = computation.materialDemandByWorkOrderId.get(workOrder.getId());
+                    if (materialDemandByItemId == null || materialDemandByItemId.isEmpty()) {
                         continue;
                     }
-                    boolean currentWorkOrderUsesItem = computation.bomByWorkOrderId.get(workOrder.getId()).stream()
-                            .anyMatch(bom -> ObjUtil.equal(bom.getItemId(), entry.getKey()));
+                    boolean currentWorkOrderUsesItem = materialDemandByItemId.containsKey(entry.getKey());
                     if (!currentWorkOrderUsesItem) {
                         continue;
                     }
@@ -1144,7 +1135,6 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             case ISSUE_TYPE_WORKSTATION -> exception(PRO_AUTO_SCHEDULE_WORKSTATION_REQUIRED);
             case ISSUE_TYPE_LINE -> exception(PRO_AUTO_SCHEDULE_PRODUCTION_LINE_REQUIRED);
             case ISSUE_TYPE_CALENDAR -> exception(PRO_AUTO_SCHEDULE_CALENDAR_REQUIRED);
-            case ISSUE_TYPE_BOM -> exception(PRO_AUTO_SCHEDULE_BOM_REQUIRED);
             case ISSUE_TYPE_MATERIAL -> exception(PRO_AUTO_SCHEDULE_MATERIAL_SHORTAGE_BLOCKED);
             case ISSUE_TYPE_CAPACITY -> CAPACITY_MODE_ACTUAL.equals(normalizeCapacityMode(capacityMode))
                     ? exception(PRO_AUTO_SCHEDULE_ACTUAL_CAPACITY_REQUIRED)
@@ -1252,7 +1242,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         private Map<Long, MesProWorkOrderDO> workOrderMap = new LinkedHashMap<>();
         private Map<Long, MesProRouteProductDO> routeProductByWorkOrderId = new LinkedHashMap<>();
         private Map<Long, List<MesProRouteProcessDO>> routeProcessesByWorkOrderId = new LinkedHashMap<>();
-        private Map<Long, List<MesProWorkOrderBomDO>> bomByWorkOrderId = new LinkedHashMap<>();
+        private Map<Long, Map<Long, BigDecimal>> materialDemandByWorkOrderId = new LinkedHashMap<>();
         private Map<Long, MesMdItemDO> itemMap = new LinkedHashMap<>();
         private Map<Long, cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO> processMap = new LinkedHashMap<>();
         private Map<Long, List<MesMdWorkstationDO>> workstationsByProcessId = new LinkedHashMap<>();
