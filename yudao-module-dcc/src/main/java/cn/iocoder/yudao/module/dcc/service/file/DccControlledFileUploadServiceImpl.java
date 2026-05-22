@@ -4,6 +4,7 @@ import cn.hutool.core.io.IoUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadPreviewReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadRespVO;
+import cn.iocoder.yudao.module.dcc.enums.DccControlledFilePreviewKindEnum;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
@@ -13,7 +14,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_NOT_EXISTS;
-import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_UPLOAD_PREVIEW_PDF_ONLY;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ONLYOFFICE_PREVIEW_CONFIG_MISSING;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_UPLOAD_PREVIEW_SINGLE_FILE_REQUIRED;
 
 @Service
@@ -27,6 +28,10 @@ public class DccControlledFileUploadServiceImpl implements DccControlledFileUplo
     private FileMapper fileMapper;
     @Resource
     private DccControlledPreviewWatermarkService watermarkService;
+    @Resource
+    private DccOnlyOfficePreviewProperties onlyOfficePreviewProperties;
+    @Resource
+    private DccOnlyOfficePreviewTokenService onlyOfficePreviewTokenService;
 
     @Override
     public DccControlledFileUploadRespVO uploadPreviewFile(Long userId, DccControlledFileUploadPreviewReqVO reqVO) throws Exception {
@@ -41,9 +46,26 @@ public class DccControlledFileUploadServiceImpl implements DccControlledFileUplo
         respVO.setFileId(storedFile.getId());
         respVO.setFileName(storedFile.getName());
         respVO.setContentType(file.getContentType());
+        DccControlledFilePreviewKindEnum previewKind =
+                DccControlledFilePreviewKindEnum.resolve(storedFile.getName(), file.getContentType());
+        respVO.setPreviewKind(previewKind.getCode());
+        applyOfficePreview(storedFile, previewKind, respVO);
         respVO.setFileSize(file.getSize());
         respVO.setWatermark(watermarkService.build(userId, "preview", storedFile.getName()));
         return respVO;
+    }
+
+    @Override
+    public DccControlledFileBinary readUploadPreviewOnlyOfficeFile(Long fileId, String token) throws Exception {
+        requireOnlyOfficeConfigured();
+        onlyOfficePreviewTokenService.verify(token,
+                DccOnlyOfficePreviewTokenService.RESOURCE_UPLOAD_PREVIEW, fileId);
+        FileDO storedFile = fileMapper.selectById(fileId);
+        if (storedFile == null) {
+            throw exception(CONTROLLED_FILE_NOT_EXISTS);
+        }
+        byte[] content = fileService.getFileContent(storedFile.getConfigId(), storedFile.getPath());
+        return new DccControlledFileBinary(storedFile.getName(), storedFile.getType(), content, null);
     }
 
     private MultipartFile validatePreviewFile(DccControlledFileUploadPreviewReqVO reqVO) {
@@ -52,11 +74,39 @@ public class DccControlledFileUploadServiceImpl implements DccControlledFileUplo
             throw exception(CONTROLLED_FILE_UPLOAD_PREVIEW_SINGLE_FILE_REQUIRED);
         }
         MultipartFile file = reqVO.getFiles()[0];
-        if (!"application/pdf".equalsIgnoreCase(file.getContentType())
-                || StrUtil.isBlank(file.getOriginalFilename())
-                || !StrUtil.endWithIgnoreCase(file.getOriginalFilename(), ".pdf")) {
-            throw exception(CONTROLLED_FILE_UPLOAD_PREVIEW_PDF_ONLY);
+        if (StrUtil.isBlank(file.getOriginalFilename())) {
+            throw exception(CONTROLLED_FILE_UPLOAD_PREVIEW_SINGLE_FILE_REQUIRED);
         }
         return file;
+    }
+
+    private void applyOfficePreview(FileDO storedFile,
+                                    DccControlledFilePreviewKindEnum previewKind,
+                                    DccControlledFileUploadRespVO respVO) {
+        if (previewKind != DccControlledFilePreviewKindEnum.OFFICE) {
+            return;
+        }
+        requireOnlyOfficeConfigured();
+        String token = onlyOfficePreviewTokenService.issue(
+                DccOnlyOfficePreviewTokenService.RESOURCE_UPLOAD_PREVIEW, storedFile.getId());
+        respVO.setOnlyofficeBaseUrl(trimTrailingSlash(onlyOfficePreviewProperties.getBaseUrl()));
+        respVO.setOnlyofficeDocumentUrl(trimTrailingSlash(onlyOfficePreviewProperties.getPublicFileBaseUrl())
+                + "/admin-api/dcc/controlled-files/upload-preview/" + storedFile.getId()
+                + "/onlyoffice-file?token=" + token);
+    }
+
+    private void requireOnlyOfficeConfigured() {
+        if (!onlyOfficePreviewProperties.isConfigured()) {
+            throw exception(CONTROLLED_FILE_ONLYOFFICE_PREVIEW_CONFIG_MISSING,
+                    onlyOfficePreviewProperties.missingReason());
+        }
+    }
+
+    private String trimTrailingSlash(String value) {
+        String normalized = StrUtil.trimToEmpty(value);
+        while (normalized.endsWith("/")) {
+            normalized = normalized.substring(0, normalized.length() - 1);
+        }
+        return normalized;
     }
 }

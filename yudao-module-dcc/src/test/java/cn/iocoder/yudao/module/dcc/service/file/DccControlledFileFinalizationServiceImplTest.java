@@ -254,6 +254,32 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void activateWithoutApproval_finalizingFileCreatesActiveRevisionAndDownstreamRecords() throws Exception {
+        DccControlledFileDO file = buildFinalizingFile(991L, 791L, 20L, 191L);
+        DccControlledFileMasterDO master = DccControlledFileMasterDO.builder()
+                .id(791L)
+                .categoryId(20L)
+                .fileName("NAS-001")
+                .fileNumber("NAS-001")
+                .status(DccControlledFileMasterStatusEnum.ACTIVE_CHAIN.getCode())
+                .build();
+        when(controlledFileMapper.selectById(991L)).thenReturn(file, file);
+        when(controlledFileMasterMapper.selectById(791L)).thenReturn(master);
+        when(categoryMapper.selectById(20L)).thenReturn(category(20L, false, false));
+        stubStampedArtifact(191L, 691L);
+
+        finalizationService.activateWithoutApproval(991L);
+
+        ArgumentCaptor<DccControlledFileDO> fileCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
+        verify(controlledFileMapper).updateById(fileCaptor.capture());
+        assertEquals(DccControlledFileStatusEnum.ACTIVE.getStatus(), fileCaptor.getValue().getStatus());
+        assertEquals(691L, fileCaptor.getValue().getPublishedFileId());
+        ArgumentCaptor<DccControlledFileMasterDO> masterCaptor = ArgumentCaptor.forClass(DccControlledFileMasterDO.class);
+        verify(controlledFileMasterMapper).updateById(masterCaptor.capture());
+        assertEquals(991L, masterCaptor.getValue().getCurrentActiveControlledFileId());
+    }
+
+    @Test
     void handleProcessInstanceStatusChanged_missingDistributionRuleMarksFailureAndThrows() {
         DccControlledFileDO file = buildFinalizingFile(901L, 701L, 11L, 101L);
         when(controlledFileMapper.selectById(901L)).thenReturn(file, file);
@@ -292,6 +318,37 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(DccControlledFileStatusEnum.ACTIVE.getStatus(), fileCaptor.getValue().getStatus());
         assertEquals(602L, fileCaptor.getValue().getPublishedFileId());
         assertEquals(602L, fileCaptor.getValue().getStampedFileId());
+    }
+
+    @Test
+    void handleProcessInstanceStatusChanged_nonPdfSourcePublishesOriginalWithoutStamp() throws Exception {
+        DccControlledFileDO file = buildFinalizingFile(990L, 790L, 19L, 190L);
+        when(controlledFileMapper.selectById(990L)).thenReturn(file, file);
+        when(controlledFileMasterMapper.selectById(790L)).thenReturn(DccControlledFileMasterDO.builder()
+                .id(790L)
+                .categoryId(19L)
+                .fileName("Spec.docx")
+                .fileNumber("Spec")
+                .status(DccControlledFileMasterStatusEnum.ACTIVE_CHAIN.getCode())
+                .build());
+        when(categoryMapper.selectById(19L)).thenReturn(category(19L, false, false));
+        when(fileMapper.selectById(190L)).thenReturn(FileDO.builder()
+                .id(190L)
+                .configId(1L)
+                .path("dcc/original/spec.docx")
+                .name("Spec.docx")
+                .type("application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+                .build());
+
+        finalizationService.handleProcessInstanceStatusChanged(approveEvent(990L));
+
+        ArgumentCaptor<DccControlledFileDO> fileCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
+        verify(controlledFileMapper).updateById(fileCaptor.capture());
+        assertEquals(DccControlledFileStatusEnum.ACTIVE.getStatus(), fileCaptor.getValue().getStatus());
+        assertEquals(190L, fileCaptor.getValue().getPublishedFileId());
+        assertEquals(null, fileCaptor.getValue().getStampedFileId());
+        verify(pdfStampService, never()).stamp(any());
+        verify(fileService, never()).createFile(any(), any(), any(), any());
     }
 
     @Test

@@ -1,9 +1,11 @@
 package cn.iocoder.yudao.module.infra.service.file;
 
 import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.module.infra.framework.file.core.utils.FileTypeUtils;
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasConfigTestRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasDirectoryTreeRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasListRespVO;
+import com.hierynomus.msdtyp.AccessMask;
 import com.google.common.annotations.VisibleForTesting;
 import com.hierynomus.msfscc.FileAttributes;
 import com.hierynomus.msfscc.fileinformation.FileIdBothDirectoryInformation;
@@ -11,6 +13,8 @@ import com.hierynomus.smbj.SMBClient;
 import com.hierynomus.smbj.auth.AuthenticationContext;
 import com.hierynomus.smbj.connection.Connection;
 import com.hierynomus.smbj.session.Session;
+import com.hierynomus.mssmb2.SMB2CreateDisposition;
+import com.hierynomus.mssmb2.SMB2ShareAccess;
 import com.hierynomus.smbj.share.DiskShare;
 import com.hierynomus.smbj.share.Share;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,9 +22,11 @@ import org.springframework.stereotype.Service;
 
 import java.io.Closeable;
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.FILE_NAS_AUTH_FAILED;
@@ -84,6 +90,27 @@ public class NasBrowserServiceImpl implements NasBrowserService {
                 case PATH_NOT_DIRECTORY -> exception(FILE_NAS_PATH_NOT_DIRECTORY, "/");
                 case ACCESS_DENIED -> exception(FILE_NAS_READ_FAILED, "access denied: " + ex.getMessage());
                 case CONNECT_FAILED -> exception(FILE_NAS_CONNECT_FAILED, config.server());
+                case READ_FAILED -> exception(FILE_NAS_READ_FAILED, ex.getMessage());
+            };
+        } catch (Exception ex) {
+            throw exception(FILE_NAS_READ_FAILED, ex.getMessage());
+        }
+    }
+
+    @Override
+    public NasFileReadResult readFile(String path) {
+        String normalized = normalizeRelativePath(path);
+        try (NasSession session = sessionFactory.create(nasSettingsService.getRequiredNasConfig())) {
+            return session.readFile(normalized);
+        } catch (NasBrowserException ex) {
+            throw switch (ex.reason()) {
+                case DEPENDENCY_MISSING -> exception(FILE_NAS_DEPENDENCY_MISSING, ex.getMessage());
+                case AUTH_FAILED -> exception(FILE_NAS_AUTH_FAILED);
+                case SHARE_NOT_EXISTS -> exception(FILE_NAS_SHARE_NOT_EXISTS, nasSettingsService.getRequiredNasConfig().share());
+                case PATH_NOT_EXISTS -> exception(FILE_NAS_PATH_NOT_EXISTS, normalizedOrRoot(normalized));
+                case PATH_NOT_DIRECTORY -> exception(FILE_NAS_PATH_NOT_DIRECTORY, normalizedOrRoot(normalized));
+                case ACCESS_DENIED -> exception(FILE_NAS_READ_FAILED, "access denied: " + ex.getMessage());
+                case CONNECT_FAILED -> exception(FILE_NAS_CONNECT_FAILED, nasSettingsService.getRequiredNasConfig().server());
                 case READ_FAILED -> exception(FILE_NAS_READ_FAILED, ex.getMessage());
             };
         } catch (Exception ex) {
@@ -195,6 +222,8 @@ public class NasBrowserServiceImpl implements NasBrowserService {
 
     interface NasSession extends AutoCloseable {
         List<FileNasListRespVO.Item> list(String normalizedRelativePath);
+
+        NasFileReadResult readFile(String normalizedRelativePath);
 
         @Override
         void close();
@@ -353,6 +382,59 @@ public class NasBrowserServiceImpl implements NasBrowserService {
                     throw NasBrowserException.accessDenied(normalizedRelativePath, ex);
                 }
                 if (message.contains("not a directory")) {
+                    throw NasBrowserException.pathNotDirectory(normalizedRelativePath, ex);
+                }
+                throw NasBrowserException.readFailed(StrUtil.blankToDefault(ex.getMessage(), ex.getClass().getSimpleName()), ex);
+            }
+        }
+
+        @Override
+        public NasFileReadResult readFile(String normalizedRelativePath) {
+            String smbPath = normalizedRelativePath.replace("/", "\\");
+            try {
+                if (StrUtil.isBlank(smbPath)) {
+                    throw NasBrowserException.pathNotDirectory(normalizedRelativePath, null);
+                }
+                if (share.folderExists(smbPath)) {
+                    throw NasBrowserException.pathNotDirectory(normalizedRelativePath, null);
+                }
+                if (!share.fileExists(smbPath)) {
+                    throw NasBrowserException.pathNotExists(normalizedRelativePath, null);
+                }
+                try (com.hierynomus.smbj.share.File file = share.openFile(
+                        smbPath,
+                        Set.of(AccessMask.GENERIC_READ),
+                        null,
+                        Set.of(
+                                SMB2ShareAccess.FILE_SHARE_READ,
+                                SMB2ShareAccess.FILE_SHARE_WRITE,
+                                SMB2ShareAccess.FILE_SHARE_DELETE
+                        ),
+                        SMB2CreateDisposition.FILE_OPEN,
+                        null);
+                     InputStream inputStream = file.getInputStream()) {
+                    byte[] bytes = cn.hutool.core.io.IoUtil.readBytes(inputStream);
+                    String name = normalizedRelativePath.contains("/")
+                            ? normalizedRelativePath.substring(normalizedRelativePath.lastIndexOf('/') + 1)
+                            : normalizedRelativePath;
+                    return new NasFileReadResult(
+                            name,
+                            normalizedRelativePath,
+                            FileTypeUtils.getMineType(bytes, name),
+                            bytes
+                    );
+                }
+            } catch (NasBrowserException ex) {
+                throw ex;
+            } catch (Exception ex) {
+                String message = StrUtil.nullToEmpty(ex.getMessage()).toLowerCase();
+                if (message.contains("object path not found") || message.contains("name not found")) {
+                    throw NasBrowserException.pathNotExists(normalizedRelativePath, ex);
+                }
+                if (message.contains("access denied") || message.contains("status_access_denied")) {
+                    throw NasBrowserException.accessDenied(normalizedRelativePath, ex);
+                }
+                if (message.contains("is a directory") || message.contains("not a regular file")) {
                     throw NasBrowserException.pathNotDirectory(normalizedRelativePath, ex);
                 }
                 throw NasBrowserException.readFailed(StrUtil.blankToDefault(ex.getMessage(), ex.getClass().getSimpleName()), ex);

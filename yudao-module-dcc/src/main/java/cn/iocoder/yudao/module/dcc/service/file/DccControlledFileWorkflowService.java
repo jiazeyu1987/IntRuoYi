@@ -17,6 +17,8 @@ public interface DccControlledFileWorkflowService {
 
     Long submitControlledFile(Long userId, DccControlledFileSubmitReqVO reqVO);
 
+    Long submitControlledFileWithoutApproval(Long userId, DccControlledFileSubmitReqVO reqVO);
+
     PageResult<DccControlledFileRespVO> getControlledFilePage(Long userId, DccControlledFilePageReqVO reqVO);
 
     DccControlledFileRespVO getControlledFile(Long id);

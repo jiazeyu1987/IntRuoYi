@@ -6,4 +6,6 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUpl
 public interface DccControlledFileUploadService {
 
     DccControlledFileUploadRespVO uploadPreviewFile(Long userId, DccControlledFileUploadPreviewReqVO reqVO) throws Exception;
+
+    DccControlledFileBinary readUploadPreviewOnlyOfficeFile(Long fileId, String token) throws Exception;
 }

@@ -48,6 +48,11 @@ class NasBrowserServiceImplTest {
                     }
 
                     @Override
+                    public NasFileReadResult readFile(String normalizedRelativePath) {
+                        throw new UnsupportedOperationException();
+                    }
+
+                    @Override
                     public void close() {
                     }
                 }
@@ -127,6 +132,11 @@ class NasBrowserServiceImplTest {
                     }
 
                     @Override
+                    public NasFileReadResult readFile(String normalizedRelativePath) {
+                        throw new UnsupportedOperationException();
+                    }
+
+                    @Override
                     public void close() {
                     }
                 }
@@ -145,6 +155,42 @@ class NasBrowserServiceImplTest {
                 result.getSkipped().stream().map(FileNasDirectoryTreeRespVO.SkippedNode::getPath).toList());
         assertEquals(List.of("access_denied"),
                 result.getSkipped().stream().map(FileNasDirectoryTreeRespVO.SkippedNode::getReason).toList());
+    }
+
+    @Test
+    void testReadFile_readsBytesAndMetadata() {
+        NasSettingsService nasSettingsService = savedConfigService();
+        NasBrowserServiceImpl service = new NasBrowserServiceImpl(
+                nasSettingsService,
+                config -> new NasBrowserServiceImpl.NasSession() {
+                    @Override
+                    public List<FileNasListRespVO.Item> list(String normalizedRelativePath) {
+                        return List.of();
+                    }
+
+                    @Override
+                    public NasFileReadResult readFile(String normalizedRelativePath) {
+                        assertEquals("3.DMR/设计转移方案和报告/spec.docx", normalizedRelativePath);
+                        return new NasFileReadResult(
+                                "spec.docx",
+                                normalizedRelativePath,
+                                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                "docx-content".getBytes()
+                        );
+                    }
+
+                    @Override
+                    public void close() {
+                    }
+                }
+        );
+
+        NasFileReadResult result = service.readFile("3.DMR/设计转移方案和报告/spec.docx");
+
+        assertEquals("spec.docx", result.name());
+        assertEquals("3.DMR/设计转移方案和报告/spec.docx", result.path());
+        assertEquals("application/vnd.openxmlformats-officedocument.wordprocessingml.document", result.contentType());
+        assertEquals("docx-content", new String(result.bytes()));
     }
 
     private static NasSettingsService savedConfigService() {
@@ -178,6 +224,11 @@ class NasBrowserServiceImplTest {
         @Override
         public List<FileNasListRespVO.Item> list(String normalizedRelativePath) {
             return items;
+        }
+
+        @Override
+        public NasFileReadResult readFile(String normalizedRelativePath) {
+            throw new UnsupportedOperationException();
         }
 
         @Override
