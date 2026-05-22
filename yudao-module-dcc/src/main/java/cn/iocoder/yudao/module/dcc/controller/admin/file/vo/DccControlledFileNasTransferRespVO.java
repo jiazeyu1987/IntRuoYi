@@ -15,6 +15,9 @@ public class DccControlledFileNasTransferRespVO {
     private Integer createdFileCount = 0;
     private Integer failedFileCount = 0;
     private Integer skippedPreviewOnlyCount = 0;
+    private String failureReportPath;
+    private String failureReportGeneratedAt;
+    private String failureReportError;
     private List<FailureItem> failures = new ArrayList<>();
 
     @Data

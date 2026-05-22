@@ -71,6 +71,8 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
     private DccCategoryApprovalRouteMapper routeMapper;
     @Mock
     private DccCategoryApprovalRouteNodeMapper routeNodeMapper;
+    @Mock
+    private DccControlledFileNasTransferFailureReportService failureReportService;
 
     @InjectMocks
     private DccControlledFileNasTransferServiceImpl transferService;
@@ -208,6 +210,67 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
         assertEquals(1, result.getFailures().size());
         assertEquals("3.DMR/01.图纸/Spec.docx", result.getFailures().get(0).getNasPath());
         assertEquals("submit", result.getFailures().get(0).getStage());
+    }
+
+    @Test
+    void transferNasDirectories_partialFailureContinuesAndWritesFailureReport() throws Exception {
+        mockTemplateCategory();
+        when(directoryMapper.selectList()).thenReturn(List.of(directory(1L, null, "3.DMR", 1)));
+        when(categoryMapper.selectList()).thenReturn(List.of(templateCategory()));
+        when(categoryDirectoryBindingMapper.selectList()).thenReturn(List.of(
+                DccCategoryDirectoryBindingDO.builder().id(301L).categoryId(900250L).directoryId(902634L).active(Boolean.TRUE).build()
+        ));
+        when(permissionRuleMapper.selectList()).thenReturn(List.of());
+        when(distributionRuleMapper.selectList()).thenReturn(List.of());
+        when(trainingRuleMapper.selectList()).thenReturn(List.of());
+        when(routeMapper.selectList()).thenReturn(List.of());
+        when(routeNodeMapper.selectList()).thenReturn(List.of());
+        when(directoryAccessRuleMapper.selectList()).thenReturn(List.of());
+        when(nasBrowserService.listFiles("3.DMR/01.图纸")).thenReturn(new FileNasListRespVO().setItems(List.of(
+                new FileNasListRespVO.Item().setName("Spec.docx").setPath("3.DMR/01.图纸/Spec.docx").setDir(false).setSize(10L),
+                new FileNasListRespVO.Item().setName("Check.pdf").setPath("3.DMR/01.图纸/Check.pdf").setDir(false).setSize(12L)
+        )));
+        when(nasBrowserService.readFile("3.DMR/01.图纸/Spec.docx"))
+                .thenReturn(new NasFileReadResult("Spec.docx", "3.DMR/01.图纸/Spec.docx",
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx".getBytes()));
+        when(nasBrowserService.readFile("3.DMR/01.图纸/Check.pdf"))
+                .thenReturn(new NasFileReadResult("Check.pdf", "3.DMR/01.图纸/Check.pdf",
+                        "application/pdf", "pdf".getBytes()));
+        when(fileService.createFileAndReturnId(eq("docx".getBytes()), eq("Spec.docx"), eq("dcc/original"),
+                eq("application/vnd.openxmlformats-officedocument.wordprocessingml.document"))).thenReturn(5001L);
+        when(fileService.createFileAndReturnId(eq("pdf".getBytes()), eq("Check.pdf"), eq("dcc/original"),
+                eq("application/pdf"))).thenReturn(5002L);
+        when(workflowService.submitControlledFileWithoutApproval(eq(99L), any(DccControlledFileSubmitReqVO.class)))
+                .thenThrow(new ServiceException(new ErrorCode(1080000012, "file number conflict")))
+                .thenReturn(6002L);
+        when(failureReportService.write(any(DccControlledFileNasTransferReqVO.class),
+                any(DccControlledFileNasTransferRespVO.class)))
+                .thenReturn(new DccControlledFileNasTransferFailureReportService.FailureReport(
+                        "D:/ProjectPackage/Int/IntRuoyi/output/runtime/doc/nas-transfer-failure-reports/test.md",
+                        "2026-05-23 10:00:00"));
+        doAnswer(invocation -> {
+            DccFileDirectoryDO entity = invocation.getArgument(0);
+            entity.setId(100L);
+            return 1;
+        }).when(directoryMapper).insert(any(DccFileDirectoryDO.class));
+        doAnswer(invocation -> {
+            DccFileCategoryDO entity = invocation.getArgument(0);
+            entity.setId(200L);
+            return 1;
+        }).when(categoryMapper).insert(any(DccFileCategoryDO.class));
+
+        DccControlledFileNasTransferRespVO result = transferService.transfer(99L, buildReq());
+
+        assertEquals(1, result.getCreatedFileCount());
+        assertEquals(1, result.getFailedFileCount());
+        assertEquals(1, result.getFailures().size());
+        assertEquals("D:/ProjectPackage/Int/IntRuoyi/output/runtime/doc/nas-transfer-failure-reports/test.md",
+                result.getFailureReportPath());
+        assertEquals("2026-05-23 10:00:00", result.getFailureReportGeneratedAt());
+        verify(failureReportService).write(any(DccControlledFileNasTransferReqVO.class),
+                any(DccControlledFileNasTransferRespVO.class));
+        verify(workflowService, org.mockito.Mockito.times(2))
+                .submitControlledFileWithoutApproval(eq(99L), any(DccControlledFileSubmitReqVO.class));
     }
 
     private static DccControlledFileNasTransferReqVO buildReq() {

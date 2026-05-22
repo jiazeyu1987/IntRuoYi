@@ -82,6 +82,8 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
     private DccCategoryApprovalRouteMapper routeMapper;
     @Resource
     private DccCategoryApprovalRouteNodeMapper routeNodeMapper;
+    @Resource
+    private DccControlledFileNasTransferFailureReportService failureReportService;
 
     @Override
     public DccControlledFileNasTransferRespVO transfer(Long userId, DccControlledFileNasTransferReqVO reqVO) {
@@ -102,7 +104,29 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
         for (String rootPath : collapseSelectedRoots(reqVO.getSelectedNasPaths())) {
             transferDirectory(userId, normalizePath(rootPath), templateCategory, reqVO, snapshot, runtime, result);
         }
+        attachFailureReport(reqVO, result);
         return result;
+    }
+
+    private void attachFailureReport(DccControlledFileNasTransferReqVO reqVO,
+                                     DccControlledFileNasTransferRespVO result) {
+        if (result.getFailures().isEmpty()) {
+            result.setFailureReportPath(null);
+            result.setFailureReportGeneratedAt(null);
+            result.setFailureReportError(null);
+            return;
+        }
+        try {
+            DccControlledFileNasTransferFailureReportService.FailureReport report =
+                    failureReportService.write(reqVO, result);
+            result.setFailureReportPath(report.path());
+            result.setFailureReportGeneratedAt(report.generatedAt());
+            result.setFailureReportError(null);
+        } catch (Exception ex) {
+            result.setFailureReportPath(null);
+            result.setFailureReportGeneratedAt(null);
+            result.setFailureReportError(resolveMessage(ex));
+        }
     }
 
     private void transferDirectory(Long userId,
