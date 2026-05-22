@@ -101,13 +101,24 @@ class ShowroomProductCoverImageServiceTest {
     }
 
     @Test
-    void resolveBatchParallelismShouldDefaultToThreeAndFailFastOnNonPositiveValue() {
+    void resolveBatchParallelismShouldDefaultToEightCapLargerValuesAndFailFastOnNonPositiveValue() {
         FileService fileService = mock(FileService.class);
         YudaoAiProperties properties = mock(YudaoAiProperties.class);
         ShowroomProductCoverImageService service = new ShowroomProductCoverImageService(fileService, properties);
 
         when(properties.getCodexCli()).thenReturn(null);
-        assertEquals(3, service.resolveBatchParallelism());
+        assertEquals(8, service.resolveBatchParallelism());
+
+        YudaoAiProperties.CodexCli largerParallelism = new YudaoAiProperties.CodexCli();
+        try {
+            var field = YudaoAiProperties.CodexCli.class.getDeclaredField("parallelism");
+            field.setAccessible(true);
+            field.set(largerParallelism, 16);
+        } catch (ReflectiveOperationException exception) {
+            throw new RuntimeException(exception);
+        }
+        when(properties.getCodexCli()).thenReturn(largerParallelism);
+        assertEquals(8, service.resolveBatchParallelism());
 
         YudaoAiProperties.CodexCli codexCli = new YudaoAiProperties.CodexCli();
         try {

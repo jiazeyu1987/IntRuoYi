@@ -50,6 +50,7 @@ public class ShowroomProductCoverBatchTaskService {
     public static final String TASK_STATUS_RUNNING = "RUNNING";
     public static final String TASK_STATUS_COMPLETED = "COMPLETED";
     public static final String ITEM_STATUS_WAITING = "WAITING";
+    public static final String ITEM_STATUS_RUNNING = "RUNNING";
     public static final String ITEM_STATUS_COMPLETED = "COMPLETED";
 
     public record TaskItemSnapshot(Long productId, Long sourceRevisionId, String productCode, String nameCn,
@@ -145,6 +146,40 @@ public class ShowroomProductCoverBatchTaskService {
         }
     }
 
+    public ShowroomAdminController.ProductCoverBatchTaskStateRespVO getTaskState() {
+        ShowroomProductCoverBatchTaskDO activeTask = taskMapper.selectActiveTask();
+        if (activeTask != null) {
+            return toStateResponse(activeTask, false);
+        }
+        ShowroomProductCoverBatchTaskDO latestTask = taskMapper.selectLatestTask();
+        if (latestTask != null) {
+            return toStateResponse(latestTask, true);
+        }
+        return new ShowroomAdminController.ProductCoverBatchTaskStateRespVO(
+                true,
+                false,
+                false,
+                "",
+                "",
+                "",
+                "",
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                null,
+                "",
+                null,
+                null,
+                null,
+                "",
+                null
+        );
+    }
+
     public ShowroomAdminController.ProductBatchGenerateRespVO executeTaskRound(Long taskId) {
         ShowroomProductCoverBatchTaskDO task = taskMapper.selectById(taskId);
         if (task == null) {
@@ -180,7 +215,9 @@ public class ShowroomProductCoverBatchTaskService {
             return toResponse(taskMapper.selectById(taskId), List.of());
         }
 
-        int parallelism = Math.min(productCoverImageService.resolveBatchParallelism(), waitingItems.size());
+        int parallelism = resolveExecutionParallelism(
+                productCoverImageService.resolveBatchParallelism(),
+                waitingItems.size());
         ExecutorService executorService = Executors.newFixedThreadPool(parallelism);
         List<ShowroomAdminController.ProductBatchGenerateFailureRespVO> failures = new ArrayList<>();
         try {
@@ -210,9 +247,16 @@ public class ShowroomProductCoverBatchTaskService {
         return toResponse(taskMapper.selectById(taskId), failures);
     }
 
+    static int resolveExecutionParallelism(int configuredMaximumParallelism, int waitingItemCount) {
+        return Math.min(configuredMaximumParallelism, waitingItemCount);
+    }
+
     private ItemExecutionResult processSingleItem(ShowroomProductCoverBatchTaskItemDO item, Long operatorUserId) {
         LocalDateTime now = LocalDateTime.now();
         try {
+            item.setStatus(ITEM_STATUS_RUNNING);
+            item.setLastAttemptAt(now);
+            itemMapper.updateById(item);
             String coverImage = generateAndPublishSingleProductCoverImage(item, operatorUserId);
             item.setStatus(ITEM_STATUS_COMPLETED);
             item.setAttemptCount(nullSafeInt(item.getAttemptCount()) + 1);
@@ -381,6 +425,46 @@ public class ShowroomProductCoverBatchTaskService {
         );
     }
 
+    private ShowroomAdminController.ProductCoverBatchTaskStateRespVO toStateResponse(
+            ShowroomProductCoverBatchTaskDO task,
+            boolean startAllowed) {
+        ShowroomProductCoverBatchTaskItemDO currentRunningItem = itemMapper.selectRunningItemsByTaskId(task.getId()).stream()
+                .findFirst()
+                .orElse(null);
+        boolean active = TASK_STATUS_WAITING.equals(task.getStatus()) || TASK_STATUS_RUNNING.equals(task.getStatus());
+        boolean running = TASK_STATUS_RUNNING.equals(task.getStatus()) || currentRunningItem != null;
+        ShowroomAdminController.ProductBatchTaskCurrentProductRespVO currentProduct = currentRunningItem == null
+                ? null
+                : new ShowroomAdminController.ProductBatchTaskCurrentProductRespVO(
+                currentRunningItem.getProductId(),
+                nullToEmpty(currentRunningItem.getProductCode()),
+                nullToEmpty(currentRunningItem.getNameCn())
+        );
+        return new ShowroomAdminController.ProductCoverBatchTaskStateRespVO(
+                startAllowed,
+                active,
+                running,
+                nullToEmpty(task.getKeyword()),
+                nullToEmpty(task.getLifecycleStage()),
+                nullToEmpty(task.getIncompleteStatus()),
+                nullToEmpty(task.getApprovalStatus()),
+                nullSafeInt(task.getMatchedCount()),
+                nullSafeInt(task.getPublishedCount()),
+                nullSafeInt(task.getSkippedUnpublishedCount()),
+                nullSafeInt(task.getSkippedExistingCount()),
+                nullSafeInt(task.getSucceededCount()),
+                nullSafeInt(task.getFailedCount()),
+                nullSafeInt(task.getRemainingPendingCount()),
+                task.getId(),
+                nullToEmpty(task.getStatus()),
+                formatTime(task.getNextCheckAt()),
+                toEpochMilli(task.getLastRunAt()),
+                toEpochMilli(task.getCompletedAt()),
+                nullToEmpty(task.getLastFailureMessage()),
+                currentProduct
+        );
+    }
+
     private static String firstFailureMessage(List<ShowroomAdminController.ProductBatchGenerateFailureRespVO> failures) {
         return failures.isEmpty() ? null : failures.get(0).reason();
     }
@@ -403,6 +487,10 @@ public class ShowroomProductCoverBatchTaskService {
 
     private static String formatTime(LocalDateTime value) {
         return value == null ? null : value.truncatedTo(ChronoUnit.SECONDS).toString().replace('T', ' ');
+    }
+
+    private static Long toEpochMilli(LocalDateTime value) {
+        return value == null ? null : value.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
     }
 
     private static String batchFailureReason(RuntimeException exception) {

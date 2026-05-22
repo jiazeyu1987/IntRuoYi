@@ -30,7 +30,7 @@ public class ShowroomProductCoverImageService {
     private static final String IMAGE_DIRECTORY = "showroom/product/cover";
     private static final String IMAGE_TYPE = "image/png";
     private static final long CODEX_TIMEOUT_DEFAULT_MS = 240000L;
-    private static final int CODEX_BATCH_PARALLELISM_DEFAULT = 3;
+    private static final int CODEX_BATCH_PARALLELISM_MAX = 8;
 
     private final FileService fileService;
     private final YudaoAiProperties yudaoAiProperties;
@@ -68,12 +68,12 @@ public class ShowroomProductCoverImageService {
         YudaoAiProperties.CodexCli codexCli = yudaoAiProperties.getCodexCli();
         Integer parallelism = resolveCodexCliParallelism(codexCli);
         if (parallelism == null) {
-            return CODEX_BATCH_PARALLELISM_DEFAULT;
+            return CODEX_BATCH_PARALLELISM_MAX;
         }
         if (parallelism <= 0) {
             throw new IllegalStateException(ERROR_CODE + ": codex cli parallelism must be greater than 0");
         }
-        return parallelism;
+        return Math.min(parallelism, CODEX_BATCH_PARALLELISM_MAX);
     }
 
     private Path generateImageWithCodex(String promptText) {
@@ -308,7 +308,7 @@ public class ShowroomProductCoverImageService {
 
     private static Integer resolveCodexCliParallelism(YudaoAiProperties.CodexCli codexCli) {
         if (codexCli == null) {
-            return CODEX_BATCH_PARALLELISM_DEFAULT;
+            return CODEX_BATCH_PARALLELISM_MAX;
         }
         try {
             Object value = codexCli.getClass().getMethod("getParallelism").invoke(codexCli);
@@ -318,9 +318,9 @@ public class ShowroomProductCoverImageService {
             if (value instanceof String text && StrUtil.isNotBlank(text)) {
                 return Integer.parseInt(text.trim());
             }
-            return CODEX_BATCH_PARALLELISM_DEFAULT;
+            return CODEX_BATCH_PARALLELISM_MAX;
         } catch (ReflectiveOperationException ignored) {
-            return CODEX_BATCH_PARALLELISM_DEFAULT;
+            return CODEX_BATCH_PARALLELISM_MAX;
         }
     }
 }
