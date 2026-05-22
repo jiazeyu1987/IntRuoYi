@@ -5,6 +5,9 @@ import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomProductRevisionDO;
 import org.apache.ibatis.annotations.Mapper;
 
+import java.util.Collection;
+import java.util.List;
+
 @Mapper
 public interface ShowroomProductRevisionMapper extends BaseMapperX<ShowroomProductRevisionDO> {
 
@@ -14,6 +17,17 @@ public interface ShowroomProductRevisionMapper extends BaseMapperX<ShowroomProdu
                 .orderByDesc(ShowroomProductRevisionDO::getRevisionNo)
                 .orderByDesc(ShowroomProductRevisionDO::getId)
                 .last("LIMIT 1"));
+    }
+
+    default List<ShowroomProductRevisionDO> selectListByProductIds(Collection<Long> productIds) {
+        if (productIds == null || productIds.isEmpty()) {
+            return List.of();
+        }
+        return selectList(new LambdaQueryWrapperX<ShowroomProductRevisionDO>()
+                .in(ShowroomProductRevisionDO::getProductId, productIds)
+                .orderByAsc(ShowroomProductRevisionDO::getProductId)
+                .orderByDesc(ShowroomProductRevisionDO::getRevisionNo)
+                .orderByDesc(ShowroomProductRevisionDO::getId));
     }
 
 }

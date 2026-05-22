@@ -5,6 +5,7 @@ import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanySnapshot;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHall;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductOption;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductSnapshot;
@@ -42,6 +43,8 @@ public interface ShowroomContentOperations {
     List<ShowroomProductSnapshot> listProducts();
 
     List<ShowroomProductSnapshot> listProducts(String keyword, Integer pageNo, Integer pageSize);
+
+    List<ShowroomHallProductOption> listHallProductOptions();
 
     void deleteProduct(Long productId);
 

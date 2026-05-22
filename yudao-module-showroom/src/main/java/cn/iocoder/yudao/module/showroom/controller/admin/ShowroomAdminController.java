@@ -269,6 +269,14 @@ public class ShowroomAdminController {
         return success(runtime.publishProduct(reqVO, operatorUserId));
     }
 
+    @PostMapping("/product/batch-publish")
+    public CommonResult<ProductBatchGenerateRespVO> batchPublishProducts(
+            @RequestBody ProductBatchGenerateReqVO reqVO) {
+        Long operatorUserId = requireOperatorUserId();
+        requirePublicityRole("批量发布产品");
+        return success(runtime.batchPublishProducts(reqVO, operatorUserId));
+    }
+
     @DeleteMapping("/product/delete")
     public CommonResult<Boolean> deleteProduct(@RequestParam("id") Long id) {
         Long operatorUserId = requireOperatorUserId();
@@ -363,6 +371,13 @@ public class ShowroomAdminController {
         return success(runtime.batchGenerateProductCoverImage(reqVO, operatorUserId));
     }
 
+    @GetMapping("/product/batch-generate-cover-image-state")
+    public CommonResult<ProductCoverBatchTaskStateRespVO> getProductBatchGenerateCoverImageState() {
+        requireOperatorUserId();
+        requirePublicityRole("查看产品封面任务状态");
+        return success(runtime.getProductBatchGenerateCoverImageState());
+    }
+
     @GetMapping("/hall/page")
     public CommonResult<List<HallPageRespVO>> getHallPage(PageQueryReqVO reqVO) {
         return success(runtime.listHalls(reqVO));
@@ -387,6 +402,11 @@ public class ShowroomAdminController {
     @PutMapping("/hall/update-product-mapping")
     public CommonResult<ShowroomHall> updateHallProductMapping(@RequestBody HallMappingReqVO reqVO) {
         return success(runtime.updateHallProductMapping(reqVO));
+    }
+
+    @GetMapping("/hall/product-options")
+    public CommonResult<List<HallProductOptionRespVO>> getHallProductOptions() {
+        return success(runtime.listHallProductOptions());
     }
 
     @GetMapping("/approval/page")
@@ -683,14 +703,45 @@ public class ShowroomAdminController {
                                                   String lastFailureMessage, Long lastFailureAt) {
     }
 
+    public record ProductNarrationScriptTaskCurrentProductRespVO(Long productId, String productCode,
+                                                                 String nameCn) {
+    }
+
+    public record ProductBatchTaskCurrentProductRespVO(Long productId, String productCode, String nameCn) {
+    }
+
     public record ProductNarrationScriptBatchTaskRespVO(boolean active, boolean running, String keyword,
                                                         String lifecycleStage, String incompleteStatus,
                                                         String approvalStatus, int matchedCount,
                                                         int skippedCompletedCount, int generatedLanguageCount,
                                                         int failedCount, int remainingCount, Long startedAt,
                                                         Long lastRunAt, Long completedAt,
+                                                        ProductNarrationScriptTaskCurrentProductRespVO currentProduct,
                                                         ProductBatchGenerateFailureRespVO lastFailure,
                                                         Long lastFailureAt) {
+    }
+
+    public record ProductCoverBatchTaskStateRespVO(boolean startAllowed,
+                                                   boolean active,
+                                                   boolean running,
+                                                   String keyword,
+                                                   String lifecycleStage,
+                                                   String incompleteStatus,
+                                                   String approvalStatus,
+                                                   int matchedCount,
+                                                   int publishedCount,
+                                                   int skippedUnpublishedCount,
+                                                   int skippedExistingCount,
+                                                   int succeededCount,
+                                                   int failedCount,
+                                                   int remainingPendingCount,
+                                                   Long taskId,
+                                                   String taskStatus,
+                                                   String nextCheckAt,
+                                                   Long lastRunAt,
+                                                   Long completedAt,
+                                                   String lastFailureMessage,
+                                                   ProductBatchTaskCurrentProductRespVO currentProduct) {
     }
 
     public record ProductCoverGenerateReqVO(Long productId, String productCode, String nameCn, String nameEn,
@@ -784,6 +835,10 @@ public class ShowroomAdminController {
     public record HallPageRespVO(Long hallId, String hallCode, String name, String nameEn, String description,
                                  String descriptionEn,
                                  List<HallProductMappingReqVO> productMappings, int productCount) {
+    }
+
+    public record HallProductOptionRespVO(Long productId, String productCode, String nameCn, Integer revisionNo,
+                                          boolean incomplete, List<Long> hallIds) {
     }
 
     public record VersionDiffItemRespVO(String fieldCode, String label, String oldValue, String newValue,

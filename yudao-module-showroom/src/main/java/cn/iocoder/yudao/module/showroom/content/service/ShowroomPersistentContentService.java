@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanySnapshot;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHall;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductOption;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductSnapshot;
@@ -284,6 +285,34 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
     }
 
     @Override
+    public List<ShowroomHallProductOption> listHallProductOptions() {
+        List<ShowroomProductDO> products = productMapper.selectListOrdered();
+        if (products.isEmpty()) {
+            return List.of();
+        }
+        List<Long> productIds = products.stream()
+                .map(ShowroomProductDO::getId)
+                .toList();
+        Map<Long, ShowroomProductRevisionDO> revisionsByProductId = resolveHallProductOptionRevisions(products, productIds);
+        Map<Long, List<Long>> hallIdsByProductId = loadHallIdsByProductId(productIds);
+        return products.stream()
+                .map(product -> {
+                    ShowroomProductRevisionDO revision = revisionsByProductId.get(product.getId());
+                    if (revision == null) {
+                        throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: product revision not found");
+                    }
+                    return new ShowroomHallProductOption(product.getId(),
+                            requireText(product.getProductCode(),
+                                    "SHOWROOM_REQUIRED_FIELD_MISSING: hall product option code is required"),
+                            requireText(revision.getNameCn(),
+                                    "SHOWROOM_REQUIRED_FIELD_MISSING: hall product option name_cn is required"),
+                            revision.getRevisionNo(), Boolean.TRUE.equals(product.getIncompleteFlag()),
+                            hallIdsByProductId.getOrDefault(product.getId(), List.of()));
+                })
+                .toList();
+    }
+
+    @Override
     @Transactional(rollbackFor = Exception.class)
     public void deleteProduct(Long productId) {
         ShowroomProductDO product = requireProduct(productId);
@@ -522,6 +551,38 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
                     .add(new ShowroomHallProductMapping(row.getProductId(), row.getDisplayOrder()));
         }
         result.values().forEach(list -> list.sort(Comparator.comparing(ShowroomHallProductMapping::displayOrder)));
+        return result;
+    }
+
+    private Map<Long, ShowroomProductRevisionDO> resolveHallProductOptionRevisions(List<ShowroomProductDO> products,
+                                                                                   Collection<Long> productIds) {
+        Map<Long, ShowroomProductRevisionDO> result = new LinkedHashMap<>();
+        Map<Long, ShowroomProductRevisionDO> revisionsById = new LinkedHashMap<>();
+        for (ShowroomProductRevisionDO revision : productRevisionMapper.selectListByProductIds(productIds)) {
+            revisionsById.put(revision.getId(), revision);
+        }
+        for (ShowroomProductDO product : products) {
+            if (product.getCurrentRevisionId() != null) {
+                ShowroomProductRevisionDO currentRevision = revisionsById.get(product.getCurrentRevisionId());
+                if (currentRevision == null) {
+                    throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: current product revision not found");
+                }
+                result.put(product.getId(), currentRevision);
+            }
+        }
+        for (ShowroomProductRevisionDO revision : revisionsById.values()) {
+            result.putIfAbsent(revision.getProductId(), revision);
+        }
+        return result;
+    }
+
+    private Map<Long, List<Long>> loadHallIdsByProductId(Collection<Long> productIds) {
+        Map<Long, List<Long>> result = new LinkedHashMap<>();
+        for (ShowroomHallProductDO row : hallProductMapper.selectListByProductIds(productIds)) {
+            result.computeIfAbsent(row.getProductId(), ignored -> new ArrayList<>())
+                    .add(requireId(row.getHallId(),
+                            "SHOWROOM_REQUIRED_FIELD_MISSING: hall product option hall id is required"));
+        }
         return result;
     }
 

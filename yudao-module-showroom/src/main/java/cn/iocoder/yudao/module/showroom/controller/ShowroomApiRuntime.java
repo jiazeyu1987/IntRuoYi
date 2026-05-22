@@ -74,8 +74,10 @@ public class ShowroomApiRuntime {
     private static final String TARGET_COMPANY = "COMPANY";
     private static final String TARGET_PRODUCT = "PRODUCT";
     private static final String TARGET_HALL = "HALL";
+    private static final String STATUS_DRAFT = "DRAFT";
     private static final String STATUS_APPROVED = "APPROVED";
     private static final String STATUS_PUBLISHED = "PUBLISHED";
+    private static final String STATUS_REJECTED = "REJECTED";
     private static final String STATUS_IN_FILLING = "IN_FILLING";
     private static final String STATUS_PENDING_SUPERVISOR_REVIEW = "PENDING_SUPERVISOR_REVIEW";
     private static final String STATUS_PENDING_SUPERVISOR_APPROVAL = "PENDING_SUPERVISOR_APPROVAL";
@@ -123,6 +125,13 @@ public class ShowroomApiRuntime {
             "core_manufacturing_capability",
             "honors_awards"
     );
+    private static final List<String> COMPANY_WEBSITE_FIELD_ORDER = List.of(
+            "development_history",
+            "park_introduction",
+            "incubation_platform",
+            "subsidiary_overview",
+            "stock_info"
+    );
     private static final List<String> PRODUCT_FIELD_ORDER = List.of(
             "owner_company_id",
             "product_owner_type",
@@ -168,10 +177,14 @@ public class ShowroomApiRuntime {
     public record ProductNarrationScriptBatchTaskCriteria(String keyword, String lifecycleStage,
                                                           String incompleteStatus, String approvalStatus) {
     }
+    public record ProductNarrationScriptBatchTaskCurrentProductData(Long productId, String productCode,
+                                                                    String nameCn) {
+    }
     public record ProductNarrationScriptBatchTaskSummaryData(int matchedCount, int skippedCompletedCount,
                                                              int generatedLanguageCount, int failedCount,
                                                              int remainingCount, Long startedAt,
-                                                             Long lastRunAt, Long completedAt) {
+                                                             Long lastRunAt, Long completedAt,
+                                                             ProductNarrationScriptBatchTaskCurrentProductData currentProduct) {
     }
     public record ProductNarrationScriptBatchTaskFailureData(Long productId, String productCode, String nameCn,
                                                              String reason, Long lastFailureAt) {
@@ -470,6 +483,36 @@ public class ShowroomApiRuntime {
         return buildProductDetail(contentService.getProduct(published.productId()), published, true);
     }
 
+    public ShowroomAdminController.ProductBatchGenerateRespVO batchPublishProducts(
+            ShowroomAdminController.ProductBatchGenerateReqVO req, Long operatorUserId) {
+        List<ShowroomAdminController.ProductPageRespVO> matchedRows = listProductsForBatch(req);
+        List<ShowroomAdminController.ProductBatchGenerateFailureRespVO> failures = new ArrayList<>();
+        int publishableCount = 0;
+        int skippedStatusCount = 0;
+        int succeededCount = 0;
+        for (ShowroomAdminController.ProductPageRespVO row : matchedRows) {
+            if (!isDirectPublishableProductStatus(row.revision().status())) {
+                skippedStatusCount++;
+                continue;
+            }
+            publishableCount++;
+            try {
+                publishProduct(toBatchPublishReq(row), operatorUserId);
+                succeededCount++;
+            } catch (RuntimeException exception) {
+                failures.add(toBatchFailure(row, exception));
+            }
+        }
+        return new ShowroomAdminController.ProductBatchGenerateRespVO(
+                matchedRows.size(),
+                publishableCount,
+                skippedStatusCount,
+                succeededCount,
+                failures.size(),
+                List.copyOf(failures)
+        );
+    }
+
     public ShowroomAdminController.ProductNarrationGenerateRespVO generateProductNarrationAudio(Long productId,
                                                                                                  Long sourceRevisionId) {
         Long resolvedProductId = requireId(productId, "SHOWROOM_TARGET_NOT_FOUND: product id is required");
@@ -558,7 +601,7 @@ public class ShowroomApiRuntime {
                 normalizeProductNarrationScriptBatchTaskCriteria(criteria),
                 new ProductNarrationScriptBatchTaskSummaryData(initialSummary.matchedCount(),
                         initialSummary.skippedCompletedCount(), 0, 0, initialSummary.remainingCount(),
-                        startedAt, null, active ? null : startedAt),
+                        startedAt, null, active ? null : startedAt, null),
                 emptyProductNarrationScriptBatchTaskFailure());
         saveProductNarrationScriptBatchTaskState(initialState);
         if (active) {
@@ -618,6 +661,10 @@ public class ShowroomApiRuntime {
                                 .toList()
                 )
         );
+    }
+
+    public ShowroomAdminController.ProductCoverBatchTaskStateRespVO getProductBatchGenerateCoverImageState() {
+        return productCoverBatchTaskService.getTaskState();
     }
 
     public List<ShowroomAdminController.ProductPageRespVO> listProducts() {
@@ -772,6 +819,14 @@ public class ShowroomApiRuntime {
                 .map(item -> new ShowroomHallProductMapping(item.productId(), item.displayOrder()))
                 .toList();
         return contentService.replaceHallProductMappings(req.hallId(), mappings);
+    }
+
+    public List<ShowroomAdminController.HallProductOptionRespVO> listHallProductOptions() {
+        return contentService.listHallProductOptions().stream()
+                .map(option -> new ShowroomAdminController.HallProductOptionRespVO(option.productId(),
+                        option.productCode(), option.nameCn(), option.revisionNo(), option.incomplete(),
+                        option.hallIds()))
+                .toList();
     }
 
     public List<ShowroomAdminController.HallPageRespVO> listHalls() {
@@ -936,7 +991,8 @@ public class ShowroomApiRuntime {
                 requireText(snapshot.displayName(), "SHOWROOM_REQUIRED_FIELD_MISSING: company display name is required"),
                 requireText(snapshot.displayNameEn(),
                         "SHOWROOM_REQUIRED_FIELD_MISSING: company display name_en is required"),
-                requirePreviewImageUrl(TARGET_COMPANY, revision.companyId(), revision.revisionId(), "company"),
+                requireText(revision.fields().get("cover_image"),
+                        "SHOWROOM_REQUIRED_FIELD_MISSING: company cover_image is required"),
                 narrations.zh().scriptText(), narrations.en().scriptText(),
                 fileUrl(narrations.zh().audioFileId()), fileUrl(narrations.en().audioFileId()),
                 companyFields(revision.fields()),
@@ -1526,25 +1582,29 @@ public class ShowroomApiRuntime {
                 normalizeProductNarrationScriptBatchTaskCriteria(initialState.criteria()),
                 new ProductNarrationScriptBatchTaskSummaryData(currentSummary.matchedCount(),
                         currentSummary.skippedCompletedCount(), currentSummary.generatedLanguageCount(),
-                        currentSummary.failedCount(), currentSummary.remainingCount(), startedAt,
-                        currentSummary.lastRunAt(), null),
-                initialState.failure() == null ? emptyProductNarrationScriptBatchTaskFailure() : initialState.failure());
+                        0, currentSummary.remainingCount(), startedAt,
+                        currentSummary.lastRunAt(), null, null),
+                emptyProductNarrationScriptBatchTaskFailure());
         saveProductNarrationScriptBatchTaskState(runningState);
         try {
             ProductNarrationScriptBatchExecutionSummary summary =
-                    runProductNarrationScriptBatch(runningState.criteria());
+                    runProductNarrationScriptBatch(runningState);
             saveProductNarrationScriptBatchTaskState(buildProductNarrationScriptBatchTaskState(
                     runningState.criteria(), summary, startedAt));
         } catch (RuntimeException exception) {
             long failedAt = Instant.now().toEpochMilli();
+            ProductNarrationScriptBatchTaskState persistedState = loadProductNarrationScriptBatchTaskState();
+            ProductNarrationScriptBatchTaskSummaryData persistedSummary =
+                    persistedState.summary() == null ? emptyProductNarrationScriptBatchTaskSummary()
+                            : persistedState.summary();
             ProductNarrationScriptBatchTaskState failedState = new ProductNarrationScriptBatchTaskState(
                     true,
                     false,
                     runningState.criteria(),
-                    new ProductNarrationScriptBatchTaskSummaryData(currentSummary.matchedCount(),
-                            currentSummary.skippedCompletedCount(), currentSummary.generatedLanguageCount(),
-                            currentSummary.failedCount(), currentSummary.remainingCount(), startedAt,
-                            failedAt, null),
+                    new ProductNarrationScriptBatchTaskSummaryData(persistedSummary.matchedCount(),
+                            persistedSummary.skippedCompletedCount(), persistedSummary.generatedLanguageCount(),
+                            persistedSummary.failedCount(), persistedSummary.remainingCount(), startedAt,
+                            failedAt, null, null),
                     new ProductNarrationScriptBatchTaskFailureData(null, "", "",
                             truncate(batchFailureReason(exception), 160), failedAt));
             saveProductNarrationScriptBatchTaskState(failedState);
@@ -1553,33 +1613,51 @@ public class ShowroomApiRuntime {
     }
 
     private ProductNarrationScriptBatchExecutionSummary runProductNarrationScriptBatch(
-            ProductNarrationScriptBatchTaskCriteria criteria) {
+            ProductNarrationScriptBatchTaskState runningState) {
+        ProductNarrationScriptBatchTaskCriteria criteria = runningState.criteria();
+        ProductNarrationScriptBatchTaskSummaryData currentSummary =
+                runningState.summary() == null ? emptyProductNarrationScriptBatchTaskSummary() : runningState.summary();
+        ProductNarrationScriptBatchTaskFailureData currentFailure =
+                runningState.failure() == null ? emptyProductNarrationScriptBatchTaskFailure() : runningState.failure();
         List<ShowroomAdminController.ProductPageRespVO> matchedRows = listProductsForBatch(new ShowroomAdminController.PageQueryReqVO(
                 criteria.keyword(), null, null, null, null, criteria.lifecycleStage(),
                 criteria.incompleteStatus(), criteria.approvalStatus(), null));
         List<ShowroomAdminController.ProductBatchGenerateFailureRespVO> failures = new ArrayList<>();
-        int skippedCompletedCount = 0;
-        int generatedLanguageCount = 0;
+        int generatedLanguageCount = currentSummary.generatedLanguageCount();
+        int failedCount = 0;
+        int remainingCount = currentSummary.remainingCount();
         for (ShowroomAdminController.ProductPageRespVO row : matchedRows) {
+            ProductNarrationScriptBatchTaskCurrentProductData currentProduct =
+                    toProductNarrationScriptBatchTaskCurrentProductData(row);
+            saveProductNarrationScriptBatchTaskState(buildRunningProductNarrationScriptBatchTaskState(
+                    criteria, currentSummary, currentFailure, currentProduct,
+                    generatedLanguageCount, failedCount, remainingCount));
             try {
                 ProductNarrationScriptBatchEvaluation evaluation = evaluateProductNarrationScriptBatch(
                         row.productId(), row.revision().revisionId());
                 if (evaluation.zhReady() && evaluation.enReady()) {
-                    skippedCompletedCount++;
+                    saveProductNarrationScriptBatchTaskState(buildRunningProductNarrationScriptBatchTaskState(
+                            criteria, currentSummary, currentFailure, currentProduct,
+                            generatedLanguageCount, failedCount, remainingCount));
                     continue;
                 }
                 generatedLanguageCount += generateMissingProductNarrationScripts(evaluation);
+                remainingCount = Math.max(0, remainingCount - 1);
             } catch (RuntimeException exception) {
                 failures.add(toBatchFailure(row, exception));
+                failedCount++;
             }
+            saveProductNarrationScriptBatchTaskState(buildRunningProductNarrationScriptBatchTaskState(
+                    criteria, currentSummary, currentFailure, currentProduct,
+                    generatedLanguageCount, failedCount, remainingCount));
         }
-        int remainingCount = countRemainingProductNarrationScriptBatch(criteria);
+        int finalRemainingCount = countRemainingProductNarrationScriptBatch(criteria);
         return new ProductNarrationScriptBatchExecutionSummary(
                 matchedRows.size(),
-                skippedCompletedCount,
+                currentSummary.skippedCompletedCount(),
                 generatedLanguageCount,
-                failures.size(),
-                remainingCount,
+                failedCount,
+                finalRemainingCount,
                 List.copyOf(failures)
         );
     }
@@ -1720,8 +1798,37 @@ public class ShowroomApiRuntime {
                 new ProductNarrationScriptBatchTaskSummaryData(summary.matchedCount(),
                         summary.skippedCompletedCount(), summary.generatedLanguageCount(),
                         summary.failedCount(), summary.remainingCount(), startedAt, executedAt,
-                        active ? null : executedAt),
+                        active ? null : executedAt, null),
                 failure
+        );
+    }
+
+    private ProductNarrationScriptBatchTaskState buildRunningProductNarrationScriptBatchTaskState(
+            ProductNarrationScriptBatchTaskCriteria criteria,
+            ProductNarrationScriptBatchTaskSummaryData baseSummary,
+            ProductNarrationScriptBatchTaskFailureData failure,
+            ProductNarrationScriptBatchTaskCurrentProductData currentProduct,
+            int generatedLanguageCount,
+            int failedCount,
+            int remainingCount) {
+        long touchedAt = Instant.now().toEpochMilli();
+        return new ProductNarrationScriptBatchTaskState(
+                true,
+                true,
+                normalizeProductNarrationScriptBatchTaskCriteria(criteria),
+                new ProductNarrationScriptBatchTaskSummaryData(baseSummary.matchedCount(),
+                        baseSummary.skippedCompletedCount(), generatedLanguageCount, failedCount,
+                        Math.max(remainingCount, 0), baseSummary.startedAt(), touchedAt, null, currentProduct),
+                failure == null ? emptyProductNarrationScriptBatchTaskFailure() : failure
+        );
+    }
+
+    private ProductNarrationScriptBatchTaskCurrentProductData toProductNarrationScriptBatchTaskCurrentProductData(
+            ShowroomAdminController.ProductPageRespVO row) {
+        return new ProductNarrationScriptBatchTaskCurrentProductData(
+                row.productId(),
+                truncate(row.productCode(), 64),
+                truncate(row.revision() == null ? "" : row.revision().nameCn(), 64)
         );
     }
 
@@ -1733,6 +1840,13 @@ public class ShowroomApiRuntime {
                 state.summary() == null ? emptyProductNarrationScriptBatchTaskSummary() : state.summary();
         ProductNarrationScriptBatchTaskFailureData failure =
                 state.failure() == null ? emptyProductNarrationScriptBatchTaskFailure() : state.failure();
+        ProductNarrationScriptBatchTaskCurrentProductData currentProduct = summary.currentProduct();
+        ShowroomAdminController.ProductNarrationScriptTaskCurrentProductRespVO currentProductResp =
+                currentProduct == null || currentProduct.productId() == null ? null
+                        : new ShowroomAdminController.ProductNarrationScriptTaskCurrentProductRespVO(
+                        currentProduct.productId(),
+                        nullToEmpty(currentProduct.productCode()),
+                        nullToEmpty(currentProduct.nameCn()));
         ShowroomAdminController.ProductBatchGenerateFailureRespVO lastFailure =
                 failure.productId() == null && !hasText(failure.reason()) ? null
                         : new ShowroomAdminController.ProductBatchGenerateFailureRespVO(
@@ -1753,13 +1867,14 @@ public class ShowroomApiRuntime {
                 summary.startedAt(),
                 summary.lastRunAt(),
                 summary.completedAt(),
+                currentProductResp,
                 lastFailure,
                 failure.lastFailureAt()
         );
     }
 
     private ProductNarrationScriptBatchTaskSummaryData emptyProductNarrationScriptBatchTaskSummary() {
-        return new ProductNarrationScriptBatchTaskSummaryData(0, 0, 0, 0, 0, null, null, null);
+        return new ProductNarrationScriptBatchTaskSummaryData(0, 0, 0, 0, 0, null, null, null, null);
     }
 
     private ProductNarrationScriptBatchTaskFailureData emptyProductNarrationScriptBatchTaskFailure() {
@@ -1926,6 +2041,21 @@ public class ShowroomApiRuntime {
                 nullToEmpty(row.revision().nameCn()), batchFailureReason(exception));
     }
 
+    private ShowroomAdminController.ProductPublishReqVO toBatchPublishReq(
+            ShowroomAdminController.ProductPageRespVO row) {
+        ShowroomAdminController.ProductDetailRespVO revision = row.revision();
+        return new ShowroomAdminController.ProductPublishReqVO(
+                row.productId(),
+                row.productCode(),
+                revision.nameCn(),
+                revision.nameEn(),
+                new LinkedHashMap<>(revision.fields()),
+                revision.revisionId(),
+                null,
+                false
+        );
+    }
+
     private static String batchFailureReason(RuntimeException exception) {
         if (exception.getMessage() != null && !exception.getMessage().trim().isEmpty()) {
             return exception.getMessage().trim();
@@ -2030,6 +2160,10 @@ public class ShowroomApiRuntime {
         return STATUS_APPROVED.equals(status) || STATUS_PUBLISHED.equals(status);
     }
 
+    private boolean isDirectPublishableProductStatus(String status) {
+        return STATUS_DRAFT.equals(status) || STATUS_REJECTED.equals(status);
+    }
+
     private ShowroomChangeRequestDO latestChangeRequest(String targetType, Long targetId) {
         List<ShowroomChangeRequestDO> requests = changeRequestMapper.selectListByTarget(targetType, targetId);
         return requests.isEmpty() ? null : requests.get(0);
@@ -2119,7 +2253,7 @@ public class ShowroomApiRuntime {
 
     private List<ShowroomDisplayController.PublicField> companyFields(Map<String, String> fields) {
         List<ShowroomDisplayController.PublicField> publicFields = new ArrayList<>();
-        for (String fieldCode : COMPANY_FIELD_ORDER) {
+        for (String fieldCode : COMPANY_WEBSITE_FIELD_ORDER) {
             String value = fields.get(fieldCode);
             if (hasText(value)) {
                 publicFields.add(new ShowroomDisplayController.PublicField(companyFieldLabel(fieldCode), value));
@@ -2130,7 +2264,7 @@ public class ShowroomApiRuntime {
 
     private List<ShowroomDisplayController.BilingualPublicField> companyBilingualFields(Map<String, String> fields) {
         List<ShowroomDisplayController.BilingualPublicField> bilingualFields = new ArrayList<>();
-        for (String fieldCode : COMPANY_FIELD_ORDER) {
+        for (String fieldCode : COMPANY_WEBSITE_FIELD_ORDER) {
             String valueZh = nullToEmpty(fields.get(fieldCode));
             String valueEn = nullToEmpty(fields.get(companyEnglishFieldKey(fieldCode)));
             if (hasText(valueZh) || hasText(valueEn)) {

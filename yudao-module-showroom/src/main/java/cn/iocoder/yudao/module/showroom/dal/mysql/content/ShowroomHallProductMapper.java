@@ -27,4 +27,16 @@ public interface ShowroomHallProductMapper extends BaseMapperX<ShowroomHallProdu
                 .orderByAsc(ShowroomHallProductDO::getId));
     }
 
+    default List<ShowroomHallProductDO> selectListByProductIds(Collection<Long> productIds) {
+        if (productIds == null || productIds.isEmpty()) {
+            return List.of();
+        }
+        return selectList(new LambdaQueryWrapperX<ShowroomHallProductDO>()
+                .in(ShowroomHallProductDO::getProductId, productIds)
+                .orderByAsc(ShowroomHallProductDO::getProductId)
+                .orderByAsc(ShowroomHallProductDO::getHallId)
+                .orderByAsc(ShowroomHallProductDO::getDisplayOrder)
+                .orderByAsc(ShowroomHallProductDO::getId));
+    }
+
 }
