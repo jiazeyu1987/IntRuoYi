@@ -53,6 +53,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -300,6 +301,44 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
         verify(controlledFileMapper).updateById(fileCaptor.capture());
         assertEquals(DccControlledFileStatusEnum.ACTIVE.getStatus(), fileCaptor.getValue().getStatus());
         assertEquals(692L, fileCaptor.getValue().getPublishedFileId());
+        verify(distributionMapper, never()).insert(any(DccControlledFileDistributionDO.class));
+        verify(trainingMapper, never()).insert(any(DccControlledFileTrainingDO.class));
+        verify(trainingAssignmentMapper, never()).insert(any(DccControlledFileTrainingAssignmentDO.class));
+        verify(messageJobMapper, never()).insert(any(DccControlledFileMessageJobDO.class));
+    }
+
+    @Test
+    void activateWithoutApproval_skipGovernance_pdfStampFailurePublishesOriginalPdf() throws Exception {
+        DccControlledFileDO file = buildFinalizingFile(993L, 793L, 22L, 193L);
+        DccControlledFileMasterDO master = DccControlledFileMasterDO.builder()
+                .id(793L)
+                .categoryId(22L)
+                .fileName("NAS-003")
+                .fileNumber("NAS-003")
+                .status(DccControlledFileMasterStatusEnum.ACTIVE_CHAIN.getCode())
+                .build();
+        when(controlledFileMapper.selectById(993L)).thenReturn(file, file);
+        when(controlledFileMasterMapper.selectById(793L)).thenReturn(master);
+        when(categoryMapper.selectById(22L)).thenReturn(category(22L, true, true));
+        when(fileMapper.selectById(193L)).thenReturn(FileDO.builder()
+                .id(193L)
+                .configId(1L)
+                .path("dcc/original/broken.pdf")
+                .name("broken.pdf")
+                .type("application/pdf")
+                .build());
+        when(fileService.getFileContent(1L, "dcc/original/broken.pdf")).thenReturn("broken-pdf".getBytes());
+        when(pdfStampService.stamp("broken-pdf".getBytes()))
+                .thenThrow(new IOException("Missing root object specification in trailer."));
+
+        finalizationService.activateWithoutApproval(993L, true);
+
+        ArgumentCaptor<DccControlledFileDO> fileCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
+        verify(controlledFileMapper).updateById(fileCaptor.capture());
+        assertEquals(DccControlledFileStatusEnum.ACTIVE.getStatus(), fileCaptor.getValue().getStatus());
+        assertEquals(193L, fileCaptor.getValue().getPublishedFileId());
+        assertEquals(null, fileCaptor.getValue().getStampedFileId());
+        verify(fileService, never()).createFile(any(), any(), any(), any());
         verify(distributionMapper, never()).insert(any(DccControlledFileDistributionDO.class));
         verify(trainingMapper, never()).insert(any(DccControlledFileTrainingDO.class));
         verify(trainingAssignmentMapper, never()).insert(any(DccControlledFileTrainingAssignmentDO.class));

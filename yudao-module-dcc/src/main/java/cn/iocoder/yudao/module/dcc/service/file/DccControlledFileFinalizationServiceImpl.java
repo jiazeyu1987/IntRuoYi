@@ -40,6 +40,7 @@ import cn.iocoder.yudao.module.infra.service.file.FileService;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import jakarta.annotation.Resource;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -60,6 +61,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_NOT_EXISTS;
 
 @Service
+@Slf4j
 public class DccControlledFileFinalizationServiceImpl implements DccControlledFileFinalizationService {
 
     static final String MESSAGE_BUSINESS_TYPE_DISTRIBUTION = "DISTRIBUTION";
@@ -179,7 +181,7 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
             throw new IllegalStateException("Controlled file master is missing for manual release");
         }
         List<ResolvedDistributionPlan> distributionPlans = resolveDistributionPlans(category, false);
-        PublishedArtifact publishedArtifact = resolveStampedPublishedArtifact(file);
+        PublishedArtifact publishedArtifact = resolveStampedPublishedArtifact(file, false);
         transactionTemplate.executeWithoutResult(status ->
                 activateRevision(file, master, category, publishedArtifact, distributionPlans));
     }
@@ -247,7 +249,7 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
         if (category == null) {
             throw exception(FILE_CATEGORY_NOT_EXISTS);
         }
-        PublishedArtifact publishedArtifact = resolveStampedPublishedArtifact(file);
+        PublishedArtifact publishedArtifact = resolveStampedPublishedArtifact(file, skipGovernance);
         if (skipGovernance) {
             activateRevisionWithoutGovernance(file, master, publishedArtifact);
             return;
@@ -260,7 +262,8 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
         activateRevision(file, master, category, publishedArtifact, distributionPlans);
     }
 
-    private PublishedArtifact resolveStampedPublishedArtifact(DccControlledFileDO file) {
+    private PublishedArtifact resolveStampedPublishedArtifact(DccControlledFileDO file,
+                                                              boolean allowPdfStampFailurePassThrough) {
         if (file.getPublishedFileId() != null && file.getStampedFileId() != null) {
             return new PublishedArtifact(file.getPublishedFileId(), file.getStampedFileId());
         }
@@ -284,6 +287,16 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
             LocalDateTime stampedAt = LocalDateTime.now();
             return new PublishedArtifact(stampedFile.getId(), stampedFile.getId(), stampedAt);
         } catch (Exception ex) {
+            if (allowPdfStampFailurePassThrough) {
+                // NAS no-approval transfer imports historical PDFs that may be browser-readable
+                // while still being unstampable by PDFBox. Keep the original PDF active only in
+                // this explicit NAS transfer path instead of failing the whole directory import.
+                log.warn("[resolveStampedPublishedArtifact][fileId({}) sourceFileId({})] "
+                                + "NAS transfer stamp failed, publish original PDF instead. reason={}",
+                        file.getId(), sourceFile.getId(),
+                        StrUtil.blankToDefault(ex.getMessage(), ex.getClass().getSimpleName()));
+                return new PublishedArtifact(sourceFile.getId(), null, null);
+            }
             throw new ServiceException(CONTROLLED_FILE_STAMP_GENERATION_FAILED.getCode(),
                     StrUtil.blankToDefault(ex.getMessage(), "Controlled file stamp generation failed"));
         }
