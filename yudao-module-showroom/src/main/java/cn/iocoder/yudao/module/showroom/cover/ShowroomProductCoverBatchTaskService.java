@@ -1,5 +1,11 @@
 package cn.iocoder.yudao.module.showroom.cover;
 
+import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetDraftCommand;
+import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetFiles;
+import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetKey;
+import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetOperations;
+import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetTargetType;
+import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetVersion;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
@@ -10,6 +16,14 @@ import cn.iocoder.yudao.module.showroom.dal.dataobject.cover.ShowroomProductCove
 import cn.iocoder.yudao.module.showroom.dal.dataobject.cover.ShowroomProductCoverBatchTaskItemDO;
 import cn.iocoder.yudao.module.showroom.dal.mysql.cover.ShowroomProductCoverBatchTaskItemMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.cover.ShowroomProductCoverBatchTaskMapper;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationAudioDraftCommand;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationAudienceType;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationDraftCommand;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationKey;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationLanguage;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationOperations;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationTargetType;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationVersion;
 import com.fasterxml.jackson.core.type.TypeReference;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -56,6 +70,8 @@ public class ShowroomProductCoverBatchTaskService {
     private final ShowroomProductCoverBatchTaskItemMapper itemMapper;
     private final ShowroomPersistentContentService contentService;
     private final ShowroomProductCoverImageService productCoverImageService;
+    private final ShowroomPreviewAssetOperations previewAssetService;
+    private final ShowroomNarrationOperations narrationService;
     private final TransactionTemplate transactionTemplate;
     private final ReentrantLock schedulerLock = new ReentrantLock();
 
@@ -63,11 +79,15 @@ public class ShowroomProductCoverBatchTaskService {
                                                 ShowroomProductCoverBatchTaskItemMapper itemMapper,
                                                 ShowroomPersistentContentService contentService,
                                                 ShowroomProductCoverImageService productCoverImageService,
+                                                ShowroomPreviewAssetOperations previewAssetService,
+                                                ShowroomNarrationOperations narrationService,
                                                 PlatformTransactionManager transactionManager) {
         this.taskMapper = taskMapper;
         this.itemMapper = itemMapper;
         this.contentService = contentService;
         this.productCoverImageService = productCoverImageService;
+        this.previewAssetService = previewAssetService;
+        this.narrationService = narrationService;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
@@ -224,11 +244,81 @@ public class ShowroomProductCoverBatchTaskService {
         String coverImage = productCoverImageService.generateCoverImage(item.getProductCode(),
                 item.getNameCn(), item.getNameEn(), promptFields);
         nextFields.put("cover_image", coverImage);
-        ShowroomProductRevision savedDraft = contentService.saveProductDraft(new ShowroomProductDraft(
-                item.getProductId(), snapshot.productCode(), currentRevision.nameCn(), currentRevision.nameEn(), nextFields
-        ));
-        contentService.publishProductRevision(savedDraft.revisionId(), operatorUserId);
+        transactionTemplate.executeWithoutResult(status -> {
+            ShowroomProductRevision savedDraft = contentService.saveProductDraft(new ShowroomProductDraft(
+                    item.getProductId(), snapshot.productCode(), currentRevision.nameCn(), currentRevision.nameEn(),
+                    nextFields
+            ));
+            carryForwardLivePublicAssets(item.getProductId(), currentRevision.revisionId(), savedDraft.revisionId());
+            contentService.publishProductRevision(savedDraft.revisionId(), operatorUserId);
+        });
         return coverImage;
+    }
+
+    private void carryForwardLivePublicAssets(Long productId, Long currentRevisionId, Long nextRevisionId) {
+        carryForwardPreviewAsset(productId, currentRevisionId, nextRevisionId);
+        carryForwardNarration(productId, currentRevisionId, nextRevisionId, ShowroomNarrationLanguage.ZH);
+        carryForwardNarration(productId, currentRevisionId, nextRevisionId, ShowroomNarrationLanguage.EN);
+    }
+
+    private void carryForwardPreviewAsset(Long productId, Long currentRevisionId, Long nextRevisionId) {
+        ShowroomPreviewAssetVersion livePreview = previewAssetService.live(
+                        new ShowroomPreviewAssetKey(ShowroomPreviewAssetTargetType.PRODUCT, productId))
+                .orElseThrow(() -> new IllegalStateException(
+                        "SHOWROOM_TARGET_NOT_FOUND: live product preview asset is required"));
+        if (!currentRevisionId.equals(livePreview.sourceRevisionId())) {
+            throw new IllegalStateException(
+                    "SHOWROOM_TARGET_NOT_FOUND: live product preview asset source revision mismatch");
+        }
+        Long imageFileId = livePreview.files().desktopFileId();
+        if (imageFileId == null) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: live product preview asset is required");
+        }
+        var draft = previewAssetService.bindStaticPreviewAssets(new ShowroomPreviewAssetDraftCommand(
+                ShowroomPreviewAssetTargetType.PRODUCT,
+                productId,
+                nextRevisionId,
+                new ShowroomPreviewAssetFiles(imageFileId, imageFileId, imageFileId)
+        ));
+        previewAssetService.publishDirectly(draft.id());
+    }
+
+    private void carryForwardNarration(Long productId, Long currentRevisionId, Long nextRevisionId,
+                                       ShowroomNarrationLanguage language) {
+        ShowroomNarrationVersion liveNarration = narrationService.live(new ShowroomNarrationKey(
+                        ShowroomNarrationTargetType.PRODUCT, productId,
+                        ShowroomNarrationAudienceType.PUBLIC, language))
+                .orElseThrow(() -> new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: live product "
+                        + language.name() + " narration not found"));
+        if (!currentRevisionId.equals(liveNarration.sourceRevisionId())) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: live product "
+                    + language.name() + " narration source revision mismatch");
+        }
+        if (liveNarration.scriptText() == null || liveNarration.scriptText().isBlank()) {
+            throw new IllegalStateException("SHOWROOM_SCRIPT_MISSING: live product "
+                    + language.name() + " narration text is required");
+        }
+        if (liveNarration.audioFileId() == null || liveNarration.audioDurationSeconds() == null
+                || liveNarration.audioDurationSeconds() <= 0) {
+            throw new IllegalStateException("SHOWROOM_AUDIO_GENERATION_FAILED: live product "
+                    + language.name() + " narration audio is required");
+        }
+        ShowroomNarrationVersion draft = narrationService.draftScript(new ShowroomNarrationDraftCommand(
+                ShowroomNarrationTargetType.PRODUCT,
+                productId,
+                nextRevisionId,
+                ShowroomNarrationAudienceType.PUBLIC,
+                language,
+                liveNarration.scriptText(),
+                liveNarration.generatedByAi()
+        ));
+        draft = narrationService.attachAudio(new ShowroomNarrationAudioDraftCommand(
+                draft.id(),
+                liveNarration.audioFileId(),
+                liveNarration.audioDurationSeconds(),
+                liveNarration.voice()
+        ));
+        narrationService.publishDirectly(draft.id());
     }
 
     private static Map<String, String> parsePromptFields(String promptFieldsJson) {

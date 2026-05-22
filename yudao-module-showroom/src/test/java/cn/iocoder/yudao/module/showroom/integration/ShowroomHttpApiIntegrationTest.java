@@ -17,6 +17,7 @@ import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.config.ConfigService;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
 import cn.iocoder.yudao.module.showroom.asset.ShowroomPersistentPreviewAssetService;
+import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetKey;
 import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetDraftCommand;
 import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetFiles;
 import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetTargetType;
@@ -2583,6 +2584,16 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                 null, "BATCH-COVER-DRAFT", "批量封面草稿产品", "Batch Cover Draft Product",
                 Map.of("target_market", "中国", "core_selling_points", "未发布封面卖点")));
 
+        mockFile(99261L, 28L, "showroom/preview/batch-cover-success.png", "image/png");
+        mockFile(99262L, 29L, "showroom/narration/batch-cover-success-zh.wav", "audio/wav");
+        mockFile(99263L, 29L, "showroom/narration/batch-cover-success-en.wav", "audio/wav");
+        publishPreviewAsset(ShowroomPreviewAssetTargetType.PRODUCT, successRevision.productId(),
+                successRevision.revisionId(), 99261L);
+        publishNarration(ShowroomNarrationTargetType.PRODUCT, successRevision.productId(), successRevision.revisionId(),
+                ShowroomNarrationLanguage.ZH, "批量封面成功产品中文讲解", 99262L, "ruoxi");
+        publishNarration(ShowroomNarrationTargetType.PRODUCT, successRevision.productId(), successRevision.revisionId(),
+                ShowroomNarrationLanguage.EN, "Batch cover success product narration", 99263L, "ruoxi");
+
         mockCoverCodexCli();
         when(fileService.createFileAndReturnId(org.mockito.ArgumentMatchers.any(byte[].class),
                 org.mockito.ArgumentMatchers.contains("product-BATCH-COVER-OK"),
@@ -2612,6 +2623,14 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         assertTrue(currentSuccessRevision.revisionNo() > successRevision.revisionNo());
         assertEquals("/admin-api/infra/file/29/get/showroom/product/cover/batch-cover-ok.png",
                 currentSuccessRevision.fields().get("cover_image"));
+        assertEquals(currentSuccessRevision.revisionId(), narrationService.live(new ShowroomNarrationKey(
+                ShowroomNarrationTargetType.PRODUCT, successRevision.productId(),
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.ZH)).orElseThrow().sourceRevisionId());
+        assertEquals(currentSuccessRevision.revisionId(), narrationService.live(new ShowroomNarrationKey(
+                ShowroomNarrationTargetType.PRODUCT, successRevision.productId(),
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.EN)).orElseThrow().sourceRevisionId());
+        assertEquals(currentSuccessRevision.revisionId(), previewAssetService.live(new ShowroomPreviewAssetKey(
+                ShowroomPreviewAssetTargetType.PRODUCT, successRevision.productId())).orElseThrow().sourceRevisionId());
         assertEquals(failureRevision.revisionId(),
                 contentService.requireCurrentProductRevision(failureRevision.productId()).revisionId());
     }

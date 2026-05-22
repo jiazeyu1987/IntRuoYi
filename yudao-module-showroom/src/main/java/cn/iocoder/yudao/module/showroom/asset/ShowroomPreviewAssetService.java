@@ -72,6 +72,16 @@ public class ShowroomPreviewAssetService implements ShowroomPreviewAssetOperatio
             throw new ShowroomPreviewAssetException("SHOWROOM_PREVIEW_ASSET_NOT_APPROVED",
                     "preview asset must be approved before publish");
         }
+        return publishPreparedVersion(version);
+    }
+
+    @Override
+    public synchronized ShowroomPreviewAssetVersion publishDirectly(Long previewAssetVersionId) {
+        ShowroomPreviewAssetVersion version = requireVersion(previewAssetVersionId);
+        return publishPreparedVersion(version);
+    }
+
+    private ShowroomPreviewAssetVersion publishPreparedVersion(ShowroomPreviewAssetVersion version) {
         Long currentLiveVersionId = liveVersionIdByKey.get(version.key());
         if (currentLiveVersionId != null && !currentLiveVersionId.equals(version.id())) {
             ShowroomPreviewAssetVersion currentLive = requireVersion(currentLiveVersionId);

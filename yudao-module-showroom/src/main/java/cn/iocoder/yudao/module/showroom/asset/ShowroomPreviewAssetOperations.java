@@ -14,6 +14,8 @@ public interface ShowroomPreviewAssetOperations {
 
     ShowroomPreviewAssetVersion publish(Long previewAssetVersionId);
 
+    ShowroomPreviewAssetVersion publishDirectly(Long previewAssetVersionId);
+
     Optional<ShowroomPreviewAssetVersion> live(ShowroomPreviewAssetKey key);
 
     Optional<Long> liveImageFileId(ShowroomPreviewAssetKey key);
