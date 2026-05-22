@@ -55,6 +55,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Predicate;
 import java.util.concurrent.atomic.AtomicLong;
@@ -110,6 +111,8 @@ class ShowroomProductNarrationRegressionTest extends BaseDbUnitTest {
     private ShowroomProductCoverImageService productCoverImageService;
     @MockBean
     private ShowroomProductCoverBatchTaskService productCoverBatchTaskService;
+    @MockBean
+    private ShowroomPreviewAssetOperations previewAssetService;
     @MockBean
     private ShowroomCompanyNarrationCodexService narrationCodexService;
     @MockBean
@@ -559,6 +562,76 @@ class ShowroomProductNarrationRegressionTest extends BaseDbUnitTest {
         assertEquals(1, reusedState.remainingCount());
     }
 
+    @Test
+    void batchGenerateProductSellingPointsShouldSkipCompletedAndFillMissingLanguages() {
+        when(securityFrameworkService.hasRole(anyString())).thenReturn(true);
+        var completedRevision = publishProductWithFields("BATCH-SELLING-COMPLETE", "卖点已齐全产品",
+                Map.of("target_market", "中国", "registration_certificate", "注册证",
+                        "core_selling_points", "现成中文卖点",
+                        "core_selling_points_en", "Existing english selling points"));
+        var zhOnlyRevision = publishProduct("BATCH-SELLING-ZH", "只有中文卖点产品");
+        var missingBothRevision = publishProductWithFields("BATCH-SELLING-MISS", "缺双语卖点产品",
+                Map.of("target_market", "中国", "registration_certificate", "注册证"));
+
+        when(productNarrationCodexService.translateZhToEn("只有中文卖点产品卖点"))
+                .thenReturn("English selling points from existing zh");
+        when(productNarrationCodexService.generateCoreSellingPoints(
+                contentService.getProduct(missingBothRevision.productId()), missingBothRevision))
+                .thenReturn("AI生成中文卖点");
+        when(productNarrationCodexService.translateZhToEn("AI生成中文卖点"))
+                .thenReturn("AI generated english selling points");
+
+        var summary = withLoginUser(300L, () -> adminController.batchGenerateProductSellingPoints(
+                new ShowroomAdminController.ProductBatchGenerateReqVO("BATCH-SELLING-", null, null, null)))
+                .getCheckedData();
+
+        var completedLatestRevision = contentService.getLatestProductRevision(completedRevision.productId());
+        var zhOnlyLatestRevision = contentService.getLatestProductRevision(zhOnlyRevision.productId());
+        var missingBothLatestRevision = contentService.getLatestProductRevision(missingBothRevision.productId());
+
+        assertEquals(3, summary.matchedCount());
+        assertEquals(1, summary.skippedCompletedCount());
+        assertEquals(2, summary.updatedProductCount());
+        assertEquals(3, summary.generatedLanguageCount());
+        assertEquals(0, summary.failedCount());
+        assertTrue(summary.failures().isEmpty());
+
+        assertEquals(completedRevision.revisionId(), completedLatestRevision.revisionId());
+        assertEquals("English selling points from existing zh",
+                zhOnlyLatestRevision.fields().get("core_selling_points_en"));
+        assertEquals("AI生成中文卖点", missingBothLatestRevision.fields().get("core_selling_points"));
+        assertEquals("AI generated english selling points",
+                missingBothLatestRevision.fields().get("core_selling_points_en"));
+    }
+
+    @Test
+    void batchGenerateProductSellingPointsShouldExposeFailuresWithoutFallbackContent() {
+        when(securityFrameworkService.hasRole(anyString())).thenReturn(true);
+        var failedRevision = publishProductWithFields("BATCH-SELLING-FAIL", "卖点失败产品",
+                Map.of("target_market", "中国", "registration_certificate", "注册证"));
+
+        when(productNarrationCodexService.generateCoreSellingPoints(
+                contentService.getProduct(failedRevision.productId()), failedRevision))
+                .thenThrow(new IllegalStateException("SHOWROOM_SELLING_POINTS_GENERATION_FAILED: codex timeout"));
+
+        var summary = withLoginUser(300L, () -> adminController.batchGenerateProductSellingPoints(
+                new ShowroomAdminController.ProductBatchGenerateReqVO("BATCH-SELLING-FAIL", null, null, null)))
+                .getCheckedData();
+
+        var latestRevision = contentService.getLatestProductRevision(failedRevision.productId());
+
+        assertEquals(1, summary.matchedCount());
+        assertEquals(0, summary.skippedCompletedCount());
+        assertEquals(0, summary.updatedProductCount());
+        assertEquals(0, summary.generatedLanguageCount());
+        assertEquals(1, summary.failedCount());
+        assertEquals(1, summary.failures().size());
+        assertTrue(summary.failures().get(0).reason().contains("codex timeout"));
+        assertEquals(failedRevision.revisionId(), latestRevision.revisionId());
+        assertNull(latestRevision.fields().get("core_selling_points"));
+        assertNull(latestRevision.fields().get("core_selling_points_en"));
+    }
+
     private ShowroomProductRevision publishBaselineProduct() {
         var baseline = contentService.saveProductDraft(new ShowroomProductDraft(
                 null, "YT-GW-001", "导管鞘组 V1", "Introducer Sheath Set",
@@ -572,6 +645,14 @@ class ShowroomProductNarrationRegressionTest extends BaseDbUnitTest {
                 null, productCode, nameCn, productCode + "-EN",
                 Map.of("target_market", "中国", "registration_certificate", "注册证",
                         "core_selling_points", nameCn + "卖点")));
+        return contentService.publishProductRevision(draft.revisionId(), 901L);
+    }
+
+    private ShowroomProductRevision publishProductWithFields(String productCode, String nameCn,
+                                                             Map<String, String> fields) {
+        LinkedHashMap<String, String> revisionFields = new LinkedHashMap<>(fields);
+        var draft = contentService.saveProductDraft(new ShowroomProductDraft(
+                null, productCode, nameCn, productCode + "-EN", revisionFields));
         return contentService.publishProductRevision(draft.revisionId(), 901L);
     }
 

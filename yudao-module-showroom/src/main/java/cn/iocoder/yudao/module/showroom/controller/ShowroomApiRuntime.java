@@ -529,6 +529,36 @@ public class ShowroomApiRuntime {
         );
     }
 
+    public ShowroomAdminController.ProductSellingPointBatchGenerateRespVO batchGenerateProductSellingPoints(
+            ShowroomAdminController.ProductBatchGenerateReqVO req) {
+        List<ShowroomAdminController.ProductPageRespVO> matchedRows = listProductsForBatch(req);
+        List<ShowroomAdminController.ProductBatchGenerateFailureRespVO> failures = new ArrayList<>();
+        int skippedCompletedCount = 0;
+        int updatedProductCount = 0;
+        int generatedLanguageCount = 0;
+        for (ShowroomAdminController.ProductPageRespVO row : matchedRows) {
+            try {
+                int generatedCount = generateMissingProductSellingPoints(row);
+                if (generatedCount == 0) {
+                    skippedCompletedCount++;
+                    continue;
+                }
+                updatedProductCount++;
+                generatedLanguageCount += generatedCount;
+            } catch (RuntimeException exception) {
+                failures.add(toBatchFailure(row, exception));
+            }
+        }
+        return new ShowroomAdminController.ProductSellingPointBatchGenerateRespVO(
+                matchedRows.size(),
+                skippedCompletedCount,
+                updatedProductCount,
+                generatedLanguageCount,
+                failures.size(),
+                List.copyOf(failures)
+        );
+    }
+
     public ShowroomAdminController.ProductNarrationGenerateRespVO generateProductNarrationAudio(Long productId,
                                                                                                  Long sourceRevisionId) {
         Long resolvedProductId = requireId(productId, "SHOWROOM_TARGET_NOT_FOUND: product id is required");
@@ -1727,6 +1757,40 @@ public class ShowroomApiRuntime {
                     ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.EN, translatedScript, true));
             generatedLanguageCount++;
         }
+        return generatedLanguageCount;
+    }
+
+    private int generateMissingProductSellingPoints(ShowroomAdminController.ProductPageRespVO row) {
+        ShowroomAdminController.ProductDetailRespVO latestRevision = row.revision();
+        ShowroomProductRevision revision = contentService.getProductRevision(latestRevision.revisionId());
+        LinkedHashMap<String, String> fields = new LinkedHashMap<>(revision.fields());
+        String zhSellingPoints = nullToEmpty(fields.get("core_selling_points")).trim();
+        String enSellingPoints = nullToEmpty(fields.get("core_selling_points_en")).trim();
+        if (hasText(zhSellingPoints) && hasText(enSellingPoints)) {
+            return 0;
+        }
+        ShowroomProductSnapshot snapshot = contentService.getProduct(row.productId());
+        int generatedLanguageCount = 0;
+        if (!hasText(zhSellingPoints)) {
+            zhSellingPoints = requireText(
+                    productNarrationCodexService.generateCoreSellingPoints(snapshot, revision),
+                    "SHOWROOM_SELLING_POINTS_GENERATION_FAILED: generated zh core selling points is required");
+            fields.put("core_selling_points", zhSellingPoints);
+            generatedLanguageCount++;
+        }
+        if (!hasText(enSellingPoints)) {
+            enSellingPoints = requireText(
+                    productNarrationCodexService.translateZhToEn(zhSellingPoints),
+                    "SHOWROOM_TRANSLATION_FAILED: generated en core selling points is required");
+            fields.put("core_selling_points_en", enSellingPoints);
+            generatedLanguageCount++;
+        }
+        contentService.saveProductDraft(new ShowroomProductDraft(
+                revision.productId(),
+                row.productCode(),
+                revision.nameCn(),
+                revision.nameEn(),
+                fields));
         return generatedLanguageCount;
     }
 
