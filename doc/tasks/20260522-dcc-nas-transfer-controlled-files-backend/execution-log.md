@@ -31,3 +31,13 @@ RED: `mvn --% -pl yudao-module-dcc -am -Dtest=DccControlledFileWorkflowServiceIm
 GREEN: `mvn --% -pl yudao-module-dcc -am -Dtest=DccControlledFileWorkflowServiceImplTest,DccControlledFileUploadApiTest,DccControlledFileNasTransferServiceTest,DccControlledFileFinalizationServiceImplTest,DccControlledFileQueryServiceTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS after adding `submitControlledFileWithoutApproval(...)` and `activateWithoutApproval(...)`
 
 GREEN: real transfer on current runtime with `selectedNasPaths=["1. QMS documents/PD可编辑"]` -> PASS for no-approval routing, failure advanced from `Approval position runtime mapping failed` to `Unable to resolve distribution recipients for department 121`
+
+RED: real transfer on no-approval runtime with `selectedNasPaths=["1. QMS documents/PD可编辑"]` -> FAIL, direct activation path still inherited template category distribution/training governance and returned `Unable to resolve distribution recipients for department 121`
+
+GREEN: `mvn --% -pl yudao-module-dcc -am -Dtest=DccControlledFileWorkflowServiceImplTest,DccControlledFileFinalizationServiceImplTest,DccControlledFileNasTransferServiceTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS after introducing skip-governance direct activation for NAS transfer
+
+GREEN: `Invoke-RestMethod POST http://127.0.0.1:48081/admin-api/dcc/controlled-files/nas-transfer` with `selectedNasPaths=["1. QMS documents/PD可编辑"]`, `templateCategoryId=900250`, `effectiveDate=2026-05-22` on latest runtime -> PASS, response `createdFileCount=4`, `failedFileCount=0`, `failures=[]`
+
+GREEN: `Invoke-RestMethod GET http://127.0.0.1:48081/admin-api/dcc/controlled-files/page?pageNo=1&pageSize=20&categoryId=900298&latestVersionOnly=true` -> PASS, category `PD可编辑` 下已存在 4 条 `ACTIVE` 受控文件，均为 `V1.0`
+
+INFO: after the successful import above, rerunning the same NAS transfer on `PD可编辑` returns `Controlled file version must be greater than the current chain version`, which is expected duplicate-import behavior rather than a new transfer-path failure

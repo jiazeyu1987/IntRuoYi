@@ -55,15 +55,10 @@
 
 ## Current Status
 
-Blocked on 2026-05-22. 后端实现、变更记录、定向验证、证据校验和 closeout preview 已完成；`NAS 转移不走审批` 已实现并通过真实联调验证，运行态错误已从审批映射缺失推进为类别分发配置缺失。当前阻塞是模板类别分发规则/分发部门用户前置与本机 OnlyOffice 缺失。
+Completed on 2026-05-22. 后端实现、变更记录、定向验证、证据校验和 closeout preview 已完成；`NAS 转移不走审批，且跳过分发/培训` 已实现并完成真实联调。当前本地运行态对 `1. QMS documents/PD可编辑` 的真实转移结果为 `createdFileCount=4`、`failedFileCount=0`。
 
 ## Blockers And Impact
 
-- Blocker: 当前模板类别分发规则不完整
-- Impact:
-  - 实现 `NAS 转移不走审批` 后，真实请求已不再命中审批映射错误，而是进入直发后的分发校验
-  - 当前 live 模板类别中，`47` 个 active 类别没有任何分发规则，另外 `2` 个类别指向部门 `121`，但该部门无法解析出分发接收人
-  - 因此前台当前仍无法在本地完成真实文件导入成功态
 - Blocker: 本地 `http://127.0.0.1:8082` 没有可访问的 OnlyOffice 服务
 - Impact:
-  - Office 预览代码与 fail-fast 校验已完成，但本机无法完成真实 OnlyOffice 预览联调
+  - Office 预览代码与 fail-fast 校验已完成，但本机无法完成真实 OnlyOffice 预览联调；这不阻塞 NAS 转移成功

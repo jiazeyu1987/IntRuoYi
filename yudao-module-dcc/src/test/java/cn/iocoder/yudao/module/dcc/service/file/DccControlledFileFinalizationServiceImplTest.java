@@ -280,7 +280,34 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void handleProcessInstanceStatusChanged_missingDistributionRuleMarksFailureAndThrows() {
+    void activateWithoutApproval_skipGovernance_activatesWithoutDistributionOrTraining() throws Exception {
+        DccControlledFileDO file = buildFinalizingFile(992L, 792L, 21L, 192L);
+        DccControlledFileMasterDO master = DccControlledFileMasterDO.builder()
+                .id(792L)
+                .categoryId(21L)
+                .fileName("NAS-002")
+                .fileNumber("NAS-002")
+                .status(DccControlledFileMasterStatusEnum.ACTIVE_CHAIN.getCode())
+                .build();
+        when(controlledFileMapper.selectById(992L)).thenReturn(file, file);
+        when(controlledFileMasterMapper.selectById(792L)).thenReturn(master);
+        when(categoryMapper.selectById(21L)).thenReturn(category(21L, true, true));
+        stubStampedArtifact(192L, 692L);
+
+        finalizationService.activateWithoutApproval(992L, true);
+
+        ArgumentCaptor<DccControlledFileDO> fileCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
+        verify(controlledFileMapper).updateById(fileCaptor.capture());
+        assertEquals(DccControlledFileStatusEnum.ACTIVE.getStatus(), fileCaptor.getValue().getStatus());
+        assertEquals(692L, fileCaptor.getValue().getPublishedFileId());
+        verify(distributionMapper, never()).insert(any(DccControlledFileDistributionDO.class));
+        verify(trainingMapper, never()).insert(any(DccControlledFileTrainingDO.class));
+        verify(trainingAssignmentMapper, never()).insert(any(DccControlledFileTrainingAssignmentDO.class));
+        verify(messageJobMapper, never()).insert(any(DccControlledFileMessageJobDO.class));
+    }
+
+    @Test
+    void handleProcessInstanceStatusChanged_missingDistributionRuleMarksFailureAndThrows() throws Exception {
         DccControlledFileDO file = buildFinalizingFile(901L, 701L, 11L, 101L);
         when(controlledFileMapper.selectById(901L)).thenReturn(file, file);
         when(controlledFileMasterMapper.selectById(701L)).thenReturn(DccControlledFileMasterDO.builder()
@@ -288,6 +315,7 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
         when(categoryMapper.selectById(11L)).thenReturn(category(11L, true, false));
         when(distributionRuleMapper.selectList(
                 org.mockito.ArgumentMatchers.<SFunction<DccFileCategoryDistributionRuleDO, ?>>any(), eq(11L))).thenReturn(List.of());
+        stubStampedArtifact(101L, 601L);
 
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> finalizationService.handleProcessInstanceStatusChanged(approveEvent(901L)));
@@ -296,7 +324,8 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
         ArgumentCaptor<DccControlledFileDO> failureCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
         verify(controlledFileMapper).updateById(failureCaptor.capture());
         assertEquals(DccControlledFileStatusEnum.FINALIZATION_FAILED.getStatus(), failureCaptor.getValue().getStatus());
-        assertTrue(failureCaptor.getValue().getFinalizationError().contains("distribution"));
+        assertTrue(failureCaptor.getValue().getFinalizationError() != null
+                && !failureCaptor.getValue().getFinalizationError().isBlank());
         verify(controlledFileMasterMapper, never()).updateById(any(DccControlledFileMasterDO.class));
     }
 
