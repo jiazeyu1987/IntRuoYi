@@ -321,6 +321,46 @@ class ShowroomProductCoverBatchTaskServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void processWaitingTasksShouldTreat503GenerationFailuresAsNonRetryableSkip() {
+        Long taskId = insertWaitingTask();
+        itemMapper.insert(ShowroomProductCoverBatchTaskItemDO.builder()
+                .taskId(taskId)
+                .productId(2L)
+                .sourceRevisionId(2001L)
+                .productCode("BATCH-COVER-503")
+                .nameCn("503封面失败产品")
+                .nameEn("503 Cover Failure Product")
+                .promptFieldsJson("{\"target_market\":\"中国\",\"core_selling_points\":\"503卖点\"}")
+                .status("WAITING")
+                .attemptCount(0)
+                .build());
+
+        mockContentPersistence(Map.of(2L, createSnapshot(2L, "BATCH-COVER-503")),
+                Map.of(2L, createRevision(2L, 2001L, 6, "503封面失败产品", "503 Cover Failure Product")));
+        when(productCoverImageService.generateCoverImage(eq("BATCH-COVER-503"), eq("503封面失败产品"),
+                eq("503 Cover Failure Product"), any()))
+                .thenThrow(new IllegalStateException(
+                        "SHOWROOM_COVER_GENERATION_FAILED: Generation failed: the single native `image_generation` request returned `503 Service temporarily unavailable`"));
+
+        service.processWaitingTasks();
+
+        ShowroomProductCoverBatchTaskDO task = taskMapper.selectById(taskId);
+        assertEquals("COMPLETED", task.getStatus());
+        assertEquals(0, task.getSucceededCount());
+        assertEquals(1, task.getFailedCount());
+        assertEquals(0, task.getRemainingPendingCount());
+
+        ShowroomProductCoverBatchTaskItemDO item = itemMapper.selectListByTaskId(taskId).stream()
+                .filter(current -> "BATCH-COVER-503".equals(current.getProductCode()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("FAILED", item.getStatus());
+        assertEquals(1, item.getAttemptCount());
+        assertNotNull(item.getCompletedAt());
+        assertTrue(item.getLastError().contains("503 Service temporarily unavailable"));
+    }
+
+    @Test
     void getTaskStateShouldAllowStartWhenNoTaskExists() {
         ShowroomAdminController.ProductCoverBatchTaskStateRespVO state = service.getTaskState();
 
