@@ -137,12 +137,22 @@ class ShowroomAppConfigCompanyFieldsContractTest extends BaseDbUnitTest {
     void websiteConfigShouldAggregateCompanyPublicFieldsInDisplayOrder() {
         var liveCompany = contentService.publishCompanyRevision(contentService.saveCompanyDraft(
                 new ShowroomCompanyDraft(null, "MAIN", "盈泰医疗", "Yingtai Medical",
-                        Map.of(
-                                "development_history", "盈泰医疗发展历程",
-                                "development_history_en", "Yingtai medical development history",
-                                "honors_awards", "国家高新技术企业"
-                                ,
-                                "honors_awards_en", "National high-tech enterprise"
+                        Map.ofEntries(
+                                Map.entry("development_history", "盈泰医疗发展历程"),
+                                Map.entry("development_history_en", "Yingtai medical development history"),
+                                Map.entry("park_introduction", "园区介绍中文"),
+                                Map.entry("park_introduction_en", ""),
+                                Map.entry("incubation_platform", "孵化平台中文"),
+                                Map.entry("incubation_platform_en", ""),
+                                Map.entry("subsidiary_overview", "子公司概览中文"),
+                                Map.entry("subsidiary_overview_en", ""),
+                                Map.entry("stock_info", "上市信息中文"),
+                                Map.entry("stock_info_en", ""),
+                                Map.entry("core_manufacturing_capability", "核心制造能力中文"),
+                                Map.entry("core_manufacturing_capability_en", ""),
+                                Map.entry("honors_awards", "国家高新技术企业"),
+                                Map.entry("honors_awards_en", "National high-tech enterprise"),
+                                Map.entry("cover_image", "/admin-api/infra/file/28/get/showroom/company/company-cover.png")
                         )))
                 .revisionId(), 901L);
         mockFile(501L, 28L, "showroom/preview/company-home.png", "image/png");
@@ -163,7 +173,7 @@ class ShowroomAppConfigCompanyFieldsContractTest extends BaseDbUnitTest {
 
         assertEquals("盈泰医疗", accessor(company, "name"));
         assertEquals("Yingtai Medical", accessor(company, "nameEn"));
-        assertEquals("/admin-api/infra/file/28/get/showroom/preview/company-home.png",
+        assertEquals("/admin-api/infra/file/28/get/showroom/company/company-cover.png",
                 accessor(company, "homeImageUrl"));
         assertEquals("公司中文讲解", accessor(company, "subtitleZh"));
         assertEquals("English company narration", accessor(company, "subtitleEn"));
@@ -171,26 +181,40 @@ class ShowroomAppConfigCompanyFieldsContractTest extends BaseDbUnitTest {
                 accessor(company, "audioZhUrl"));
         assertEquals("/admin-api/infra/file/29/get/showroom/narration/company-en.wav",
                 accessor(company, "audioEnUrl"));
-        assertEquals(2, publicFields.size());
+        assertEquals(5, publicFields.size());
         assertEquals("发展历程", accessor(publicFields.get(0), "label"));
         assertEquals("盈泰医疗发展历程", accessor(publicFields.get(0), "value"));
-        assertEquals("荣誉资质", accessor(publicFields.get(1), "label"));
-        assertEquals("国家高新技术企业", accessor(publicFields.get(1), "value"));
-        assertEquals(2, bilingualPublicFields.size());
+        assertEquals("园区介绍", accessor(publicFields.get(1), "label"));
+        assertEquals("园区介绍中文", accessor(publicFields.get(1), "value"));
+        assertEquals("孵化平台", accessor(publicFields.get(2), "label"));
+        assertEquals("子公司概览", accessor(publicFields.get(3), "label"));
+        assertEquals("上市信息", accessor(publicFields.get(4), "label"));
+        assertEquals(5, bilingualPublicFields.size());
         assertEquals("development_history", accessor(bilingualPublicFields.get(0), "fieldCode"));
         assertEquals("发展历程", accessor(bilingualPublicFields.get(0), "labelZh"));
         assertEquals("Development History", accessor(bilingualPublicFields.get(0), "labelEn"));
         assertEquals("盈泰医疗发展历程", accessor(bilingualPublicFields.get(0), "valueZh"));
         assertEquals("Yingtai medical development history",
                 accessor(bilingualPublicFields.get(0), "valueEn"));
-        assertEquals("National high-tech enterprise",
+        assertEquals("park_introduction",
+                accessor(bilingualPublicFields.get(1), "fieldCode"));
+        assertEquals("园区介绍中文",
+                accessor(bilingualPublicFields.get(1), "valueZh"));
+        assertEquals("",
                 accessor(bilingualPublicFields.get(1), "valueEn"));
+        assertEquals("incubation_platform",
+                accessor(bilingualPublicFields.get(2), "fieldCode"));
+        assertEquals("subsidiary_overview",
+                accessor(bilingualPublicFields.get(3), "fieldCode"));
+        assertEquals("stock_info",
+                accessor(bilingualPublicFields.get(4), "fieldCode"));
     }
 
     @Test
     void websiteConfigShouldReturnExplicitEmptyCompanyPublicFieldsWhenNoFieldHasValue() {
         var liveCompany = contentService.publishCompanyRevision(contentService.saveCompanyDraft(
-                new ShowroomCompanyDraft(null, "MAIN", "盈泰医疗", "Yingtai Medical", Map.of()))
+                new ShowroomCompanyDraft(null, "MAIN", "盈泰医疗", "Yingtai Medical",
+                        Map.of("cover_image", "/admin-api/infra/file/28/get/showroom/company/company-cover.png")))
                 .revisionId(), 901L);
         mockFile(801L, 28L, "showroom/preview/company-home.png", "image/png");
         mockFile(811L, 29L, "showroom/narration/company-zh.wav", "audio/wav");
