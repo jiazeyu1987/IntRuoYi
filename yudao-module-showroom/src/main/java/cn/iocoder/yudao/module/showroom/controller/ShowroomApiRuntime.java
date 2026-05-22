@@ -1056,7 +1056,7 @@ public class ShowroomApiRuntime {
                 requireText(revision.nameCn(), "SHOWROOM_REQUIRED_FIELD_MISSING: product name_cn is required"),
                 requireText(revision.nameEn(), "SHOWROOM_REQUIRED_FIELD_MISSING: product name_en is required"),
                 revision.incomplete(),
-                requirePreviewImageUrl(TARGET_PRODUCT, productId, revision.revisionId(), "product"),
+                resolveProductDisplayImageUrl(productId, revision),
                 narrations.zh().scriptText(), narrations.en().scriptText(),
                 fileUrl(narrations.zh().audioFileId()), fileUrl(narrations.en().audioFileId()),
                 productFields(revision), productBilingualFields(revision));
@@ -2293,8 +2293,7 @@ public class ShowroomApiRuntime {
         ShowroomProductSnapshot snapshot = contentService.getProduct(productId);
         try {
             ShowroomProductRevision revision = contentService.getCurrentOrLatestProductRevision(productId);
-            String previewImageUrl = firstNonBlank(previewImageUrl(TARGET_PRODUCT, productId),
-                    revision.fields().get("cover_image"));
+            String previewImageUrl = resolveProductDisplayImageUrl(productId, revision);
             String nameCn = hasText(revision.nameCn()) ? revision.nameCn() : snapshot.productCode();
             return new ShowroomDisplayController.DisplayCard(productId, nameCn, nullToEmpty(revision.nameEn()),
                     revision.incomplete(), previewImageUrl);
@@ -2303,6 +2302,14 @@ public class ShowroomApiRuntime {
             return new ShowroomDisplayController.DisplayCard(productId, snapshot.productCode(), "",
                     snapshot.incomplete(), previewImageUrl);
         }
+    }
+
+    private String resolveProductDisplayImageUrl(Long productId, ShowroomProductRevision revision) {
+        String coverImage = nullToEmpty(revision.fields().get("cover_image"));
+        if (hasText(coverImage)) {
+            return coverImage;
+        }
+        return requirePreviewImageUrl(TARGET_PRODUCT, productId, revision.revisionId(), "product");
     }
 
     private List<ShowroomDisplayController.PublicField> companyFields(Map<String, String> fields) {
