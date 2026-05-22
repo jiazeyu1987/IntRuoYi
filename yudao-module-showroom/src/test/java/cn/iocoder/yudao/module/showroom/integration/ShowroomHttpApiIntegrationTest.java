@@ -497,7 +497,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
     }
 
     @Test
-    void websiteConfigShouldSkipProductsWhoseLivePreviewAssetIsMissingInsteadOfFailingWholeAggregate() {
+    void websiteConfigShouldSkipProductsWhoseDisplayImageIsMissingInsteadOfFailingWholeAggregate() {
         var liveCompany = contentService.publishCompanyRevision(contentService.saveCompanyDraft(
                 new ShowroomCompanyDraft(null, "MAIN", "盈泰医疗", "Yingtai Medical",
                         Map.of("development_history", "盈泰医疗发展历程",
@@ -516,8 +516,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         var missingPreviewProduct = contentService.publishProductRevision(contentService.saveProductDraft(
                 new ShowroomProductDraft(null, "P-201", "缺预览产品", "Missing Preview Product",
                         Map.of("target_market", "冠脉市场",
-                                "cover_image", "https://cdn.example.com/products/cover-only.png",
-                                "core_selling_points", "只有封面，没有预览图",
+                                "core_selling_points", "既没有封面，也没有预览图",
                                 "registration_certificate", "注册证 C")))
                 .revisionId(), 904L);
         var validProduct = contentService.publishProductRevision(contentService.saveProductDraft(
