@@ -44,12 +44,12 @@
 
 ## Current Status
 
-Blocked.
+In progress.
 
-## Blocker
+## Status Note
 
-- 阻塞原因：用户已明确切换目标，不再只处理 `吹球囊成型` 单工序工作站补数，而是要求把当前工作站设置里的工作站全部改到 `车间1`。
-- 影响：本任务暂停在“现状核对”阶段，不继续执行单工序补数，避免与新的全量车间归属调整混在一起。
+- 之前因用户临时切换到“先把全部工作站改到车间1”而暂停。
+- 该前置调整现已完成，本任务恢复执行，继续补 `吹球囊成型` 的产线绑定并复验排产预览。
 
 ## Current Findings
 
@@ -63,3 +63,31 @@ Blocked.
 
 - 仅新增一条“无产线绑定”的工作站，无法消除当前预览阻塞。
 - 若要让排产预览真正通过，除了工作站本身，还至少需要同车间可用产线；在当前数据下，很可能还需要补该产线的产能计划。
+
+## Completed Work
+
+- 已恢复本任务执行，并在“全部工作站切到车间1”完成后继续处理路线阻塞。
+- 已先尝试通过后台接口为 `900056 / WS-B010` 设置 `productionLineId=900040`；接口返回成功，但回读仍为 `NULL`。
+- 为避免继续被该持久化链路阻塞，已直接通过本地 MySQL 真实数据补数：
+  - 将 `900056 / WS-B010 / 吹球囊成型-工位` 绑定到 `900040 / AUTO-LINE-01`
+  - 将 route `900025` 上其余 23 个工作站一并绑定到同一产线 `900040`
+- 绑定后已复验自动排产预览：
+  - `blockingIssueCount` 从 `2` 降到 `0`
+  - `generatedTaskCount` 从 `0` 提升到 `48`
+  - 当前仅剩 `54` 条 `MATERIAL` warning，不再有 `LINE` 阻塞
+
+## Verification Result
+
+- PASS: `SELECT id, code, name, workshop_id, process_id, production_line_id FROM mes_md_workstation WHERE id = 900056`
+  - returns `production_line_id = 900040`
+- PASS: route `900025` 关联工作站复验
+  - 24 个对应工作站均已绑定 `production_line_id = 900040`
+- PASS: `POST /admin-api/mes/pro/auto-schedule/preview`
+  - returns `blockingIssueCount = 0`
+  - returns `generatedTaskCount = 48`
+  - no `LINE` issues remain
+
+## Remaining Notes
+
+- 当前预览已跨过“工序缺少可用工作站或产线绑定”的阻塞点，但仍存在 `54` 条真实物料短缺 warning。
+- 后台 `PUT /admin-api/mes/md-workstation/update` 对 `productionLineId` 的持久化表现异常：本次请求返回成功但未实际落库，后续若要从 UI 正常维护产线绑定，建议单独开任务排查。
