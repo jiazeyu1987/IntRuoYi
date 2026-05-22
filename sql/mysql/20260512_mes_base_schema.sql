@@ -866,29 +866,6 @@ CREATE TABLE IF NOT EXISTS `mes_pro_feedback_import_record` (
   KEY `idx_mes_pro_feedback_import_record_tenant_id` (`tenant_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='MesProFeedbackImportRecordDO';
 
-CREATE TABLE IF NOT EXISTS `mes_pro_batch_record_import` (
-  `id` bigint NOT NULL AUTO_INCREMENT,
-  `import_no` varchar(64) NOT NULL,
-  `source_file_name` varchar(255) NOT NULL,
-  `source_extension` varchar(16) NOT NULL,
-  `source_file_id` bigint DEFAULT NULL,
-  `parse_status` tinyint NOT NULL DEFAULT 0,
-  `table_count` int NOT NULL DEFAULT 0,
-  `selected_count` int NOT NULL DEFAULT 0,
-  `committed` bit(1) NOT NULL DEFAULT b'0',
-  `raw_parse_json` longtext,
-  `error_message` varchar(1000) DEFAULT NULL,
-  `remark` varchar(500) DEFAULT NULL,
-  `creator` varchar(64) DEFAULT '',
-  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `updater` varchar(64) DEFAULT '',
-  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  `deleted` bit(1) NOT NULL DEFAULT b'0',
-  `tenant_id` bigint NOT NULL DEFAULT 0,
-  PRIMARY KEY (`id`),
-  KEY `idx_mes_pro_batch_record_import_tenant_id` (`tenant_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='MesProBatchRecordImportDO';
-
 CREATE TABLE IF NOT EXISTS `mes_pro_batch_record_report` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `sample_key` varchar(64) NOT NULL,

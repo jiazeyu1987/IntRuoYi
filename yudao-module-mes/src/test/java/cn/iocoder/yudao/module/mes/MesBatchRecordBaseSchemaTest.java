@@ -53,8 +53,6 @@ class MesBatchRecordBaseSchemaTest {
     private static List<Path> batchRecordDoFiles(Path projectDir) {
         return List.of(
                 projectDir.resolve(
-                        "yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/dal/dataobject/pro/batchrecord/MesProBatchRecordImportDO.java"),
-                projectDir.resolve(
                         "yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/dal/dataobject/pro/batchrecord/MesProBatchRecordTemplateDO.java"),
                 projectDir.resolve(
                         "yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/dal/dataobject/pro/batchrecord/MesProBatchRecordExecutionDO.java"),
