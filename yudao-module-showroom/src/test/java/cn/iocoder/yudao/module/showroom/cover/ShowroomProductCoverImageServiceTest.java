@@ -14,6 +14,7 @@ import java.util.Base64;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.contains;
@@ -192,6 +193,47 @@ class ShowroomProductCoverImageServiceTest {
 
         assertTrue(error.getMessage().contains("SHOWROOM_COVER_GENERATION_FAILED"));
         assertTrue(error.getMessage().contains("generated product cover file does not exist"));
+    }
+
+    @Test
+    void generateCoverImageShouldExposeReadableUpstreamErrorWhenOutputMessageIsNotAPath() throws Exception {
+        FileService fileService = mock(FileService.class);
+        YudaoAiProperties properties = mock(YudaoAiProperties.class);
+        ShowroomProductCoverImageService service = new ShowroomProductCoverImageService(fileService, properties);
+
+        Path command = writeFakeCodexCommand("fake-codex-error-text.cmd", """
+                @echo off
+                setlocal EnableDelayedExpansion
+                set "OUT="
+                :parse
+                if "%~1"=="" goto afterArgs
+                if "%~1"=="-o" (
+                  set "OUT=%~2"
+                  shift
+                )
+                if "%~1"=="--output-last-message" (
+                  set "OUT=%~2"
+                  shift
+                )
+                shift
+                goto parse
+                :afterArgs
+                more > nul
+                if "%OUT%"=="" exit /b 9
+                > "%OUT%" echo Generation failed: the single native `image_generation` request returned `503 Service temporarily unavailable`
+                exit /b 0
+                """);
+        YudaoAiProperties.CodexCli codexCli = new YudaoAiProperties.CodexCli();
+        codexCli.setCommand(command.toString());
+        codexCli.setTimeoutMs(5000L);
+        when(properties.getCodexCli()).thenReturn(codexCli);
+
+        IllegalStateException error = assertThrows(IllegalStateException.class,
+                () -> service.generateCoverImage("PRODUCT-503", "503封面产品", "Cover Error Product", Map.of()));
+
+        assertTrue(error.getMessage().contains(
+                "Generation failed: the single native `image_generation` request returned `503 Service temporarily unavailable`"));
+        assertFalse(error.getMessage().contains("Illegal char"));
     }
 
     private Path writeFakeCodexCommand(String fileName, String scriptBody) throws IOException {
