@@ -34,19 +34,33 @@ public class ShowroomCompanyRevisionDO extends BaseDO {
 
     private String developmentHistory;
 
+    private String developmentHistoryEn;
+
     private String parkIntroduction;
+
+    private String parkIntroductionEn;
 
     private String incubationPlatform;
 
+    private String incubationPlatformEn;
+
     private String subsidiaryOverview;
 
+    private String subsidiaryOverviewEn;
+
     private String stockInfo;
+
+    private String stockInfoEn;
 
     private String coverImage;
 
     private String coreManufacturingCapability;
 
+    private String coreManufacturingCapabilityEn;
+
     private String honorsAwards;
+
+    private String honorsAwardsEn;
 
     private Long submittedBy;
 

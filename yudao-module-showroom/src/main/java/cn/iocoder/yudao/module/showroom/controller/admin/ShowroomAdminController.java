@@ -97,6 +97,13 @@ public class ShowroomAdminController {
         return success(runtime.generateCompanyNarrationScript(reqVO));
     }
 
+    @PostMapping("/company/translate-fields-to-en")
+    public CommonResult<CompanyFieldTranslateRespVO> translateCompanyFieldsToEn(
+            @RequestBody CompanyFieldTranslateReqVO reqVO) {
+        requireOperatorUserId();
+        return success(runtime.translateCompanyFieldsToEn(reqVO));
+    }
+
     @PostMapping("/company/generate-narration-audio")
     public CommonResult<CompanyNarrationGenerateRespVO> generateCompanyNarrationAudio(
             @RequestBody CompanyNarrationGenerateReqVO reqVO) {
@@ -287,6 +294,13 @@ public class ShowroomAdminController {
         return success(runtime.versionHistory("PRODUCT", id));
     }
 
+    @PostMapping("/product/translate-fields-to-en")
+    public CommonResult<ProductFieldTranslateRespVO> translateProductFieldsToEn(
+            @RequestBody ProductFieldTranslateReqVO reqVO) {
+        requireOperatorUserId();
+        return success(runtime.translateProductFieldsToEn(reqVO));
+    }
+
     @PostMapping("/product/generate-narration-script")
     public CommonResult<ShowroomNarrationVersion> generateProductNarrationScript(
             @RequestBody ProductNarrationGenerateReqVO reqVO) {
@@ -300,7 +314,7 @@ public class ShowroomAdminController {
             @RequestBody ProductNarrationGenerateReqVO reqVO) {
         Long operatorUserId = requireOperatorUserId();
         requireProductManageAccess(operatorUserId, "生成语音");
-        return success(runtime.generateProductNarrationAudio(reqVO.productId()));
+        return success(runtime.generateProductNarrationAudio(reqVO.productId(), reqVO.sourceRevisionId()));
     }
 
     @PostMapping("/product/generate-cover-image")
@@ -317,6 +331,28 @@ public class ShowroomAdminController {
         requireOperatorUserId();
         requirePublicityRole("批量生成产品语音");
         return success(runtime.batchGenerateProductNarrationAudio(reqVO));
+    }
+
+    @GetMapping("/product/batch-generate-narration-audio-state")
+    public CommonResult<ProductBatchGenerateStateRespVO> getProductBatchGenerateNarrationAudioState() {
+        requireOperatorUserId();
+        requirePublicityRole("查看产品语音自动检查状态");
+        return success(runtime.getProductBatchGenerateNarrationAudioState());
+    }
+
+    @PostMapping("/product/batch-generate-narration-script/start")
+    public CommonResult<ProductNarrationScriptBatchTaskRespVO> startBatchGenerateNarrationScript(
+            @RequestBody ProductBatchGenerateReqVO reqVO) {
+        requireOperatorUserId();
+        requirePublicityRole("批量生成产品讲解稿");
+        return success(runtime.startBatchGenerateNarrationScript(reqVO));
+    }
+
+    @GetMapping("/product/batch-generate-narration-script/status")
+    public CommonResult<ProductNarrationScriptBatchTaskRespVO> getProductBatchGenerateNarrationScriptStatus() {
+        requireOperatorUserId();
+        requirePublicityRole("查看产品讲解任务状态");
+        return success(runtime.getProductBatchGenerateNarrationScriptStatus());
     }
 
     @PostMapping("/product/batch-generate-cover-image")
@@ -524,12 +560,19 @@ public class ShowroomAdminController {
                                                       Integer targetLength) {
     }
 
-    public record CompanyNarrationScriptGenerateRespVO(Long companyId, Long sourceRevisionId, String introTextZh,
-                                                       String introTextEn) {
+    public record CompanyNarrationScriptGenerateRespVO(Long companyId, Long sourceRevisionId, String introTextZh) {
     }
 
-    public record CompanyNarrationGenerateReqVO(Long companyId, Long sourceRevisionId, String introTextZh,
-                                                String introTextEn) {
+    public record CompanyFieldTranslateReqVO(Long companyId, List<String> fieldCodes, Map<String, String> fields,
+                                             String introTextZh) {
+    }
+
+    public record CompanyFieldTranslateRespVO(Long companyId, Map<String, String> translatedFields,
+                                              String introTextEn) {
+    }
+
+    public record CompanyNarrationGenerateReqVO(Long companyId, Long sourceRevisionId, String language,
+                                                String scriptText) {
     }
 
     public record CompanyNarrationVersionRespVO(Long narrationVersionId, String language, String scriptText,
@@ -537,9 +580,8 @@ public class ShowroomAdminController {
                                                 String voice) {
     }
 
-    public record CompanyNarrationGenerateRespVO(Long companyId, Long sourceRevisionId, String introTextZh,
-                                                 String introTextEn, CompanyNarrationVersionRespVO zhNarration,
-                                                 CompanyNarrationVersionRespVO enNarration, String voice) {
+    public record CompanyNarrationGenerateRespVO(Long companyId, Long sourceRevisionId, String scriptText,
+                                                 CompanyNarrationVersionRespVO narration, String voice) {
     }
 
     public record CompanyNarrationPublishReqVO(Long zhNarrationVersionId, Long enNarrationVersionId) {
@@ -569,11 +611,20 @@ public class ShowroomAdminController {
     }
 
     public record ProductPublishReqVO(Long productId, String productCode, String nameCn, String nameEn,
-                                      Map<String, String> fields, String narrationScriptText,
+                                      Map<String, String> fields, Long sourceRevisionId, String narrationScriptText,
                                       boolean narrationGeneratedByAi) {
     }
 
-    public record ProductNarrationGenerateReqVO(Long productId) {
+    public record ProductFieldTranslateReqVO(Long productId, String nameCn, Map<String, String> fields,
+                                             String narrationScriptZh) {
+    }
+
+    public record ProductFieldTranslateRespVO(Long productId, String nameEn,
+                                              Map<String, String> translatedFields,
+                                              String narrationScriptEn) {
+    }
+
+    public record ProductNarrationGenerateReqVO(Long productId, Long sourceRevisionId) {
     }
 
     public record ProductNarrationGenerateRespVO(Long productId, Long zhNarrationVersionId,
@@ -581,15 +632,65 @@ public class ShowroomAdminController {
     }
 
     public record ProductBatchGenerateReqVO(String keyword, String lifecycleStage, String incompleteStatus,
-                                            String approvalStatus) {
+                                            String approvalStatus, String coverGenerationMode) {
+        public ProductBatchGenerateReqVO(String keyword, String lifecycleStage, String incompleteStatus,
+                                         String approvalStatus) {
+            this(keyword, lifecycleStage, incompleteStatus, approvalStatus, null);
+        }
     }
 
     public record ProductBatchGenerateFailureRespVO(Long productId, String productCode, String nameCn, String reason) {
     }
 
     public record ProductBatchGenerateRespVO(int matchedCount, int publishedCount, int skippedUnpublishedCount,
-                                             int succeededCount, int failedCount,
+                                             int skippedExistingCount, int skippedMissingScriptCount,
+                                             int succeededCount, int failedCount, boolean autoCheckEnabled,
+                                             int remainingActionableCount, Long taskId, String taskStatus,
+                                             int remainingPendingCount, String nextCheckAt,
                                              List<ProductBatchGenerateFailureRespVO> failures) {
+        public ProductBatchGenerateRespVO(int matchedCount, int publishedCount, int skippedUnpublishedCount,
+                                          int skippedExistingCount, int skippedMissingScriptCount,
+                                          int succeededCount, boolean autoCheckEnabled,
+                                          int remainingActionableCount, Long taskId, String taskStatus,
+                                          int remainingPendingCount, String nextCheckAt,
+                                          List<ProductBatchGenerateFailureRespVO> failures) {
+            this(matchedCount, publishedCount, skippedUnpublishedCount, skippedExistingCount,
+                    skippedMissingScriptCount, succeededCount, 0, autoCheckEnabled, remainingActionableCount,
+                    taskId, taskStatus, remainingPendingCount, nextCheckAt, failures);
+        }
+
+        public ProductBatchGenerateRespVO(int matchedCount, int publishedCount, int skippedUnpublishedCount,
+                                          int skippedExistingCount, int succeededCount, int failedCount,
+                                          List<ProductBatchGenerateFailureRespVO> failures) {
+            this(matchedCount, publishedCount, skippedUnpublishedCount, skippedExistingCount, 0,
+                    succeededCount, failedCount, false, 0, null, "", 0, null, failures);
+        }
+
+        public ProductBatchGenerateRespVO(int matchedCount, int publishedCount, int skippedUnpublishedCount,
+                                          int succeededCount, int failedCount,
+                                          List<ProductBatchGenerateFailureRespVO> failures) {
+            this(matchedCount, publishedCount, skippedUnpublishedCount, 0, 0,
+                    succeededCount, failedCount, false, 0, null, "", 0, null, failures);
+        }
+    }
+
+    public record ProductBatchGenerateStateRespVO(boolean enabled, String keyword, String lifecycleStage,
+                                                  String incompleteStatus, String approvalStatus, int matchedCount,
+                                                  int publishedCount, int skippedUnpublishedCount,
+                                                  int skippedExistingCount, int skippedMissingScriptCount,
+                                                  int succeededCount, int failedCount,
+                                                  int remainingActionableCount, Long lastRunAt,
+                                                  String lastFailureMessage, Long lastFailureAt) {
+    }
+
+    public record ProductNarrationScriptBatchTaskRespVO(boolean active, boolean running, String keyword,
+                                                        String lifecycleStage, String incompleteStatus,
+                                                        String approvalStatus, int matchedCount,
+                                                        int skippedCompletedCount, int generatedLanguageCount,
+                                                        int failedCount, int remainingCount, Long startedAt,
+                                                        Long lastRunAt, Long completedAt,
+                                                        ProductBatchGenerateFailureRespVO lastFailure,
+                                                        Long lastFailureAt) {
     }
 
     public record ProductCoverGenerateReqVO(Long productId, String productCode, String nameCn, String nameEn,

@@ -1,0 +1,251 @@
+package cn.iocoder.yudao.module.showroom.cover;
+
+import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductSnapshot;
+import cn.iocoder.yudao.module.showroom.content.service.ShowroomPersistentContentService;
+import cn.iocoder.yudao.module.showroom.controller.admin.ShowroomAdminController;
+import cn.iocoder.yudao.module.showroom.dal.dataobject.cover.ShowroomProductCoverBatchTaskDO;
+import cn.iocoder.yudao.module.showroom.dal.dataobject.cover.ShowroomProductCoverBatchTaskItemDO;
+import cn.iocoder.yudao.module.showroom.dal.mysql.cover.ShowroomProductCoverBatchTaskItemMapper;
+import cn.iocoder.yudao.module.showroom.dal.mysql.cover.ShowroomProductCoverBatchTaskMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.context.annotation.Import;
+
+import jakarta.annotation.Resource;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@Import(ShowroomProductCoverBatchTaskService.class)
+class ShowroomProductCoverBatchTaskServiceTest extends BaseDbUnitTest {
+
+    @Resource
+    private ShowroomProductCoverBatchTaskService service;
+
+    @Resource
+    private ShowroomProductCoverBatchTaskMapper taskMapper;
+
+    @Resource
+    private ShowroomProductCoverBatchTaskItemMapper itemMapper;
+
+    @MockBean
+    private ShowroomPersistentContentService contentService;
+
+    @MockBean
+    private ShowroomProductCoverImageService productCoverImageService;
+
+    @BeforeEach
+    void setUp() {
+        when(productCoverImageService.resolveBatchParallelism()).thenReturn(1);
+    }
+
+    @Test
+    void startTaskShouldReturnWaitingTaskMetadataWhenFailuresRemain() {
+        mockContentPersistence(Map.of(
+                1L, createSnapshot(1L, "BATCH-COVER-OK"),
+                2L, createSnapshot(2L, "BATCH-COVER-FAIL")
+        ), Map.of(
+                1L, createRevision(1L, 1001L, 5, "批量封面成功产品", "Batch Cover Success Product"),
+                2L, createRevision(2L, 2001L, 6, "批量封面失败产品", "Batch Cover Failed Product")
+        ));
+        when(productCoverImageService.generateCoverImage(eq("BATCH-COVER-OK"), eq("批量封面成功产品"),
+                eq("Batch Cover Success Product"), any()))
+                .thenReturn("/admin-api/infra/file/29/get/showroom/product/cover/batch-cover-ok.png");
+        when(productCoverImageService.generateCoverImage(eq("BATCH-COVER-FAIL"), eq("批量封面失败产品"),
+                eq("Batch Cover Failed Product"), any()))
+                .thenThrow(new IllegalStateException("SHOWROOM_COVER_GENERATION_FAILED: mock cover generation failure"));
+
+        ShowroomAdminController.ProductBatchGenerateRespVO summary = service.startTask(
+                new ShowroomProductCoverBatchTaskService.StartTaskCommand(
+                        300L,
+                        "BATCH-COVER",
+                        null,
+                        null,
+                        null,
+                        "ALL",
+                        2,
+                        2,
+                        0,
+                        0,
+                        List.of(
+                                new ShowroomProductCoverBatchTaskService.TaskItemSnapshot(
+                                        1L, 1001L, "BATCH-COVER-OK", "批量封面成功产品", "Batch Cover Success Product",
+                                        Map.of("target_market", "中国", "core_selling_points", "成功卖点")
+                                ),
+                                new ShowroomProductCoverBatchTaskService.TaskItemSnapshot(
+                                        2L, 2001L, "BATCH-COVER-FAIL", "批量封面失败产品", "Batch Cover Failed Product",
+                                        Map.of("target_market", "中国", "core_selling_points", "失败卖点")
+                                )
+                        )
+                )
+        );
+
+        assertNotNull(summary.taskId());
+        assertEquals("WAITING", summary.taskStatus());
+        assertEquals(1, summary.remainingPendingCount());
+        assertNotNull(summary.nextCheckAt());
+        assertEquals(1, summary.succeededCount());
+        assertEquals(1, summary.failedCount());
+
+        ShowroomProductCoverBatchTaskDO task = taskMapper.selectById(summary.taskId());
+        assertEquals("WAITING", task.getStatus());
+        assertEquals("ALL", task.getCoverGenerationMode());
+
+        List<ShowroomProductCoverBatchTaskItemDO> items = itemMapper.selectListByTaskId(summary.taskId());
+        assertEquals(2, items.size());
+        assertEquals(1, items.stream().filter(item -> "COMPLETED".equals(item.getStatus())).count());
+        ShowroomProductCoverBatchTaskItemDO failedItem = items.stream()
+                .filter(item -> "WAITING".equals(item.getStatus()))
+                .findFirst()
+                .orElseThrow();
+        assertTrue(failedItem.getLastError().contains("mock cover generation failure"));
+    }
+
+    @Test
+    void processWaitingTasksShouldRetryOnlyWaitingItemsAndCompleteTaskWhenAllSucceeded() {
+        Long taskId = insertWaitingTask();
+        itemMapper.insert(ShowroomProductCoverBatchTaskItemDO.builder()
+                .taskId(taskId)
+                .productId(1L)
+                .sourceRevisionId(1001L)
+                .productCode("BATCH-COVER-DONE")
+                .nameCn("已完成产品")
+                .nameEn("Completed Product")
+                .promptFieldsJson("{\"target_market\":\"中国\"}")
+                .status("COMPLETED")
+                .attemptCount(1)
+                .generatedCoverImage("/admin-api/infra/file/29/get/showroom/product/cover/already-done.png")
+                .build());
+        itemMapper.insert(ShowroomProductCoverBatchTaskItemDO.builder()
+                .taskId(taskId)
+                .productId(2L)
+                .sourceRevisionId(2001L)
+                .productCode("BATCH-COVER-RETRY")
+                .nameCn("待重试产品")
+                .nameEn("Retry Product")
+                .promptFieldsJson("{\"target_market\":\"中国\",\"core_selling_points\":\"待重试卖点\"}")
+                .status("WAITING")
+                .attemptCount(1)
+                .lastError("SHOWROOM_COVER_GENERATION_FAILED: previous failure")
+                .build());
+
+        mockContentPersistence(Map.of(2L, createSnapshot(2L, "BATCH-COVER-RETRY")),
+                Map.of(2L, createRevision(2L, 2001L, 6, "待重试产品", "Retry Product")));
+        when(productCoverImageService.generateCoverImage(eq("BATCH-COVER-RETRY"), eq("待重试产品"),
+                eq("Retry Product"), any()))
+                .thenReturn("/admin-api/infra/file/29/get/showroom/product/cover/retry-success.png");
+
+        service.processWaitingTasks();
+
+        ShowroomProductCoverBatchTaskDO task = taskMapper.selectById(taskId);
+        assertEquals("COMPLETED", task.getStatus());
+        assertNull(task.getNextCheckAt());
+
+        List<ShowroomProductCoverBatchTaskItemDO> items = itemMapper.selectListByTaskId(taskId);
+        assertEquals(2, items.stream().filter(item -> "COMPLETED".equals(item.getStatus())).count());
+        ShowroomProductCoverBatchTaskItemDO retriedItem = items.stream()
+                .filter(item -> "BATCH-COVER-RETRY".equals(item.getProductCode()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(2, retriedItem.getAttemptCount());
+        assertEquals("/admin-api/infra/file/29/get/showroom/product/cover/retry-success.png",
+                retriedItem.getGeneratedCoverImage());
+        verify(productCoverImageService, never()).generateCoverImage(eq("BATCH-COVER-DONE"), any(), any(), any());
+    }
+
+    @Test
+    void recoverInterruptedTasksOnStartupShouldMoveRunningTasksBackToWaiting() {
+        ShowroomProductCoverBatchTaskDO runningTask = ShowroomProductCoverBatchTaskDO.builder()
+                .operatorUserId(300L)
+                .status("RUNNING")
+                .coverGenerationMode("ALL")
+                .matchedCount(1)
+                .publishedCount(1)
+                .skippedUnpublishedCount(0)
+                .skippedExistingCount(0)
+                .build();
+        taskMapper.insert(runningTask);
+
+        service.recoverInterruptedTasksOnStartup();
+
+        ShowroomProductCoverBatchTaskDO recoveredTask = taskMapper.selectById(runningTask.getId());
+        assertEquals("WAITING", recoveredTask.getStatus());
+        assertNotNull(recoveredTask.getNextCheckAt());
+    }
+
+    private void mockContentPersistence(Map<Long, ShowroomProductSnapshot> snapshots,
+                                        Map<Long, ShowroomProductRevision> currentRevisions) {
+        AtomicLong generatedRevisionId = new AtomicLong(9000L);
+        when(contentService.getProduct(any())).thenAnswer(invocation -> snapshots.get(invocation.getArgument(0)));
+        when(contentService.requireCurrentProductRevision(any())).thenAnswer(invocation ->
+                currentRevisions.get(invocation.getArgument(0)));
+        when(contentService.saveProductDraft(any(ShowroomProductDraft.class))).thenAnswer(invocation -> {
+            ShowroomProductDraft draft = invocation.getArgument(0);
+            ShowroomProductRevision currentRevision = currentRevisions.get(draft.productId());
+            return new ShowroomProductRevision(
+                    draft.productId(),
+                    generatedRevisionId.incrementAndGet(),
+                    currentRevision.revisionNo() + 1,
+                    "DRAFT",
+                    currentRevision.nameCn(),
+                    currentRevision.nameEn(),
+                    false,
+                    new LinkedHashMap<>(draft.fields())
+            );
+        });
+        when(contentService.publishProductRevision(any(), any())).thenAnswer(invocation -> {
+            Long revisionId = invocation.getArgument(0);
+            Long operatorUserId = invocation.getArgument(1);
+            assertNotNull(operatorUserId);
+            return new ShowroomProductRevision(0L, revisionId, 0, "PUBLISHED", "", "", false, Map.of());
+        });
+    }
+
+    private static ShowroomProductSnapshot createSnapshot(Long productId, String productCode) {
+        return new ShowroomProductSnapshot(productId, productCode, Optional.of(productId * 1000 + 1), false, true);
+    }
+
+    private static ShowroomProductRevision createRevision(Long productId, Long revisionId, int revisionNo,
+                                                          String nameCn, String nameEn) {
+        return new ShowroomProductRevision(
+                productId,
+                revisionId,
+                revisionNo,
+                "PUBLISHED",
+                nameCn,
+                nameEn,
+                false,
+                new LinkedHashMap<>(Map.of("target_market", "中国", "core_selling_points", "卖点"))
+        );
+    }
+
+    private Long insertWaitingTask() {
+        ShowroomProductCoverBatchTaskDO task = ShowroomProductCoverBatchTaskDO.builder()
+                .operatorUserId(300L)
+                .status("WAITING")
+                .coverGenerationMode("ALL")
+                .matchedCount(2)
+                .publishedCount(2)
+                .skippedUnpublishedCount(0)
+                .skippedExistingCount(0)
+                .build();
+        taskMapper.insert(task);
+        return task.getId();
+    }
+}

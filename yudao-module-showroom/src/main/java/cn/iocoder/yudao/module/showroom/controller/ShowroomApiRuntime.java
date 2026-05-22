@@ -1,8 +1,11 @@
 package cn.iocoder.yudao.module.showroom.controller;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.ai.framework.ai.config.YudaoAiProperties;
 import cn.iocoder.yudao.module.ai.service.tts.AiTtsAliyunNlsCredentialService;
+import cn.iocoder.yudao.module.infra.controller.admin.config.vo.ConfigSaveReqVO;
+import cn.iocoder.yudao.module.infra.dal.dataobject.config.ConfigDO;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCommentAnchorType;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyRevision;
@@ -15,12 +18,14 @@ import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductSnapshot;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomPersistentContentService;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomProductCommentService;
+import cn.iocoder.yudao.module.showroom.cover.ShowroomProductCoverBatchTaskService;
 import cn.iocoder.yudao.module.showroom.cover.ShowroomProductCoverImageService;
 import cn.iocoder.yudao.module.showroom.controller.admin.ShowroomAdminController;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.product.ShowroomProductExcelVO;
 import cn.iocoder.yudao.module.showroom.controller.display.ShowroomDisplayController;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
+import cn.iocoder.yudao.module.infra.service.config.ConfigService;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.asset.ShowroomPreviewAssetVersionDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.workflow.ShowroomChangeRequestDO;
 import cn.iocoder.yudao.module.showroom.dal.mysql.asset.ShowroomPreviewAssetVersionMapper;
@@ -48,12 +53,20 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.locks.ReentrantLock;
 
 @Component
 public class ShowroomApiRuntime {
@@ -68,6 +81,38 @@ public class ShowroomApiRuntime {
     private static final String STATUS_PENDING_SUPERVISOR_APPROVAL = "PENDING_SUPERVISOR_APPROVAL";
     private static final String STATUS_OPEN = "OPEN";
     private static final String STATUS_RESOLVED = "RESOLVED";
+    private static final String PRODUCT_COVER_GENERATION_MODE_ALL = "ALL";
+    private static final String PRODUCT_COVER_GENERATION_MODE_MISSING_ONLY = "MISSING_ONLY";
+    private static final String PRODUCT_BATCH_AUDIO_AUTO_CHECK_CATEGORY = "showroom";
+    private static final String PRODUCT_BATCH_AUDIO_AUTO_CHECK_ENABLED_KEY =
+            "showroom.product.batch-audio-auto-check.enabled";
+    private static final String PRODUCT_BATCH_AUDIO_AUTO_CHECK_FILTERS_KEY =
+            "showroom.product.batch-audio-auto-check.filters";
+    private static final String PRODUCT_BATCH_AUDIO_AUTO_CHECK_SUMMARY_KEY =
+            "showroom.product.batch-audio-auto-check.summary";
+    private static final String PRODUCT_BATCH_AUDIO_AUTO_CHECK_FAILURE_KEY =
+            "showroom.product.batch-audio-auto-check.failure";
+    private static final String PRODUCT_BATCH_AUDIO_AUTO_CHECK_ENABLED_NAME = "展厅产品批量语音自动检查开关";
+    private static final String PRODUCT_BATCH_AUDIO_AUTO_CHECK_FILTERS_NAME = "展厅产品批量语音自动检查筛选";
+    private static final String PRODUCT_BATCH_AUDIO_AUTO_CHECK_SUMMARY_NAME = "展厅产品批量语音自动检查汇总";
+    private static final String PRODUCT_BATCH_AUDIO_AUTO_CHECK_FAILURE_NAME = "展厅产品批量语音自动检查失败";
+    private static final String PRODUCT_BATCH_AUDIO_AUTO_CHECK_RUNNING_MESSAGE =
+            "SHOWROOM_AUDIO_BATCH_RUNNING: 批量语音自动检查正在执行，请稍后重试";
+    private static final String PRODUCT_BATCH_NARRATION_SCRIPT_ACTIVE_KEY =
+            "showroom.product.batch-narration-script.active";
+    private static final String PRODUCT_BATCH_NARRATION_SCRIPT_RUNNING_KEY =
+            "showroom.product.batch-narration-script.running";
+    private static final String PRODUCT_BATCH_NARRATION_SCRIPT_FILTERS_KEY =
+            "showroom.product.batch-narration-script.filters";
+    private static final String PRODUCT_BATCH_NARRATION_SCRIPT_SUMMARY_KEY =
+            "showroom.product.batch-narration-script.summary";
+    private static final String PRODUCT_BATCH_NARRATION_SCRIPT_FAILURE_KEY =
+            "showroom.product.batch-narration-script.failure";
+    private static final String PRODUCT_BATCH_NARRATION_SCRIPT_ACTIVE_NAME = "展厅产品批量讲解任务活动状态";
+    private static final String PRODUCT_BATCH_NARRATION_SCRIPT_RUNNING_NAME = "展厅产品批量讲解任务运行状态";
+    private static final String PRODUCT_BATCH_NARRATION_SCRIPT_FILTERS_NAME = "展厅产品批量讲解任务筛选";
+    private static final String PRODUCT_BATCH_NARRATION_SCRIPT_SUMMARY_NAME = "展厅产品批量讲解任务汇总";
+    private static final String PRODUCT_BATCH_NARRATION_SCRIPT_FAILURE_NAME = "展厅产品批量讲解任务失败";
 
     private static final List<String> COMPANY_FIELD_ORDER = List.of(
             "development_history",
@@ -88,6 +133,74 @@ public class ShowroomApiRuntime {
             "core_selling_points",
             "model_specification"
     );
+    private static final List<String> PRODUCT_TRANSLATABLE_FIELD_KEYS = List.of(
+            "target_market",
+            "pipeline_layout",
+            "indication_content",
+            "core_selling_points",
+            "model_specification",
+            "registration_certificate",
+            "clinical_effect",
+            "fim_status"
+    );
+
+    private record ProductBatchCoverTaskResult(boolean succeeded,
+                                               ShowroomAdminController.ProductBatchGenerateFailureRespVO failure) {
+    }
+    private record ProductNarrationPair(ShowroomNarrationVersion zh, ShowroomNarrationVersion en) {
+    }
+    public record ProductBatchNarrationAutoCheckCriteria(String keyword, String lifecycleStage,
+                                                         String incompleteStatus, String approvalStatus) {
+    }
+    public record ProductBatchNarrationAutoCheckSummaryData(int matchedCount, int publishedCount,
+                                                            int skippedUnpublishedCount, int skippedExistingCount,
+                                                            int skippedMissingScriptCount, int succeededCount,
+                                                            int failedCount, int remainingActionableCount,
+                                                            Long lastRunAt) {
+    }
+    public record ProductBatchNarrationAutoCheckFailureData(String message, Long lastFailureAt) {
+    }
+    private record ProductBatchNarrationAutoCheckState(boolean enabled,
+                                                       ProductBatchNarrationAutoCheckCriteria criteria,
+                                                       ProductBatchNarrationAutoCheckSummaryData summary,
+                                                       ProductBatchNarrationAutoCheckFailureData failure) {
+    }
+    public record ProductNarrationScriptBatchTaskCriteria(String keyword, String lifecycleStage,
+                                                          String incompleteStatus, String approvalStatus) {
+    }
+    public record ProductNarrationScriptBatchTaskSummaryData(int matchedCount, int skippedCompletedCount,
+                                                             int generatedLanguageCount, int failedCount,
+                                                             int remainingCount, Long startedAt,
+                                                             Long lastRunAt, Long completedAt) {
+    }
+    public record ProductNarrationScriptBatchTaskFailureData(Long productId, String productCode, String nameCn,
+                                                             String reason, Long lastFailureAt) {
+    }
+    private record ProductNarrationScriptBatchTaskState(boolean active, boolean running,
+                                                        ProductNarrationScriptBatchTaskCriteria criteria,
+                                                        ProductNarrationScriptBatchTaskSummaryData summary,
+                                                        ProductNarrationScriptBatchTaskFailureData failure) {
+    }
+    private record ProductBatchNarrationExecutionSummary(int matchedCount, int publishedCount,
+                                                         int skippedUnpublishedCount, int skippedExistingCount,
+                                                         int skippedMissingScriptCount, int succeededCount,
+                                                         int failedCount, int remainingActionableCount,
+                                                         List<ShowroomAdminController.ProductBatchGenerateFailureRespVO> failures) {
+    }
+    private record ProductNarrationScriptBatchExecutionSummary(int matchedCount, int skippedCompletedCount,
+                                                               int generatedLanguageCount, int failedCount,
+                                                               int remainingCount,
+                                                               List<ShowroomAdminController.ProductBatchGenerateFailureRespVO> failures) {
+    }
+    private record ProductNarrationBatchEvaluation(Long productId, Long sourceRevisionId, boolean existingReady,
+                                                   boolean missingScript, boolean zhReady, boolean enReady,
+                                                   ShowroomNarrationVersion zhLatest,
+                                                   ShowroomNarrationVersion enLatest) {
+    }
+    private record ProductNarrationScriptBatchEvaluation(Long productId, Long sourceRevisionId, boolean zhReady,
+                                                         boolean enReady, ShowroomNarrationVersion zhLatest,
+                                                         ShowroomNarrationVersion enLatest) {
+    }
     private static final String OWNER_COMPANY_LABEL = "瑛泰医疗";
     private static final String OWNER_TYPE_YINGTAI_CODE = "YINGTAI";
     private static final String OWNER_TYPE_SUBSIDIARY_CODE = "SUBSIDIARY";
@@ -112,6 +225,7 @@ public class ShowroomApiRuntime {
 
     private final ShowroomPersistentContentService contentService;
     private final ShowroomProductCommentService commentService;
+    private final ShowroomProductCoverBatchTaskService productCoverBatchTaskService;
     private final ShowroomProductCoverImageService productCoverImageService;
     private final ShowroomNarrationOperations narrationService;
     private final ShowroomCompanyNarrationCodexService narrationCodexService;
@@ -119,15 +233,19 @@ public class ShowroomApiRuntime {
     private final ShowroomProductNarrationCodexService productNarrationCodexService;
     private final ShowroomPreviewAssetVersionMapper previewAssetVersionMapper;
     private final FileMapper fileMapper;
+    private final ConfigService configService;
     private final AiTtsAliyunNlsCredentialService aliyunNlsCredentialService;
     private final YudaoAiProperties yudaoAiProperties;
     private final ShowroomProductRevisionRelationMapper productRevisionRelationMapper;
     private final ShowroomChangeRequestMapper changeRequestMapper;
     private final ShowroomAssignmentService assignmentService;
+    private final ReentrantLock productBatchNarrationAutoCheckLock = new ReentrantLock();
+    private final ReentrantLock productBatchNarrationScriptTaskLock = new ReentrantLock();
 
     @Autowired
     public ShowroomApiRuntime(ShowroomPersistentContentService contentService,
                               ShowroomProductCommentService commentService,
+                              ShowroomProductCoverBatchTaskService productCoverBatchTaskService,
                               ShowroomProductCoverImageService productCoverImageService,
                               ShowroomPersistentNarrationService narrationService,
                               ShowroomCompanyNarrationCodexService narrationCodexService,
@@ -135,6 +253,7 @@ public class ShowroomApiRuntime {
                               ShowroomProductNarrationCodexService productNarrationCodexService,
                               ShowroomPreviewAssetVersionMapper previewAssetVersionMapper,
                               FileMapper fileMapper,
+                              ConfigService configService,
                               AiTtsAliyunNlsCredentialService aliyunNlsCredentialService,
                               YudaoAiProperties yudaoAiProperties,
                               ShowroomProductRevisionRelationMapper productRevisionRelationMapper,
@@ -142,6 +261,7 @@ public class ShowroomApiRuntime {
                               ShowroomAssignmentService assignmentService) {
         this.contentService = contentService;
         this.commentService = commentService;
+        this.productCoverBatchTaskService = productCoverBatchTaskService;
         this.productCoverImageService = productCoverImageService;
         this.narrationService = narrationService;
         this.narrationCodexService = narrationCodexService;
@@ -149,6 +269,7 @@ public class ShowroomApiRuntime {
         this.productNarrationCodexService = productNarrationCodexService;
         this.previewAssetVersionMapper = previewAssetVersionMapper;
         this.fileMapper = fileMapper;
+        this.configService = configService;
         this.aliyunNlsCredentialService = aliyunNlsCredentialService;
         this.yudaoAiProperties = yudaoAiProperties;
         this.productRevisionRelationMapper = productRevisionRelationMapper;
@@ -203,9 +324,38 @@ public class ShowroomApiRuntime {
         int targetLength = requirePositiveInt(req.targetLength(),
                 "SHOWROOM_SCRIPT_GENERATION_FAILED: company narration target length is required");
         String introTextZh = narrationCodexService.generateScript(companyType, displayName, fields, targetLength);
-        String introTextEn = narrationTranslationService.translateZhToEn(introTextZh);
         return new ShowroomAdminController.CompanyNarrationScriptGenerateRespVO(company.companyId(), sourceRevisionId,
-                introTextZh, introTextEn);
+                introTextZh);
+    }
+
+    public ShowroomAdminController.CompanyFieldTranslateRespVO translateCompanyFieldsToEn(
+            ShowroomAdminController.CompanyFieldTranslateReqVO req) {
+        ShowroomCompanySnapshot company = contentService.getCompany(requireId(req.companyId(),
+                "SHOWROOM_TARGET_NOT_FOUND: company id is required"));
+        List<String> fieldCodes = requireList(req.fieldCodes(),
+                "SHOWROOM_TRANSLATION_FAILED: company field codes are required");
+        Map<String, String> fields = requireMap(req.fields(),
+                "SHOWROOM_TRANSLATION_FAILED: company fields are required");
+
+        LinkedHashMap<String, String> translatedFields = new LinkedHashMap<>();
+        for (String fieldCode : fieldCodes) {
+            String normalizedFieldCode = requireText(fieldCode,
+                    "SHOWROOM_TRANSLATION_FAILED: company field code is required");
+            String sourceText = nullToEmpty(fields.get(normalizedFieldCode)).trim();
+            if (!hasText(sourceText)) {
+                continue;
+            }
+            translatedFields.put(companyEnglishFieldKey(normalizedFieldCode),
+                    narrationTranslationService.translateZhToEn(sourceText));
+        }
+        String introTextEn = hasText(req.introTextZh())
+                ? narrationTranslationService.translateZhToEn(req.introTextZh().trim())
+                : "";
+        if (translatedFields.isEmpty() && !hasText(introTextEn)) {
+            throw new IllegalStateException("SHOWROOM_TRANSLATION_FAILED: at least one company field text is required");
+        }
+        return new ShowroomAdminController.CompanyFieldTranslateRespVO(company.companyId(), Map.copyOf(translatedFields),
+                introTextEn);
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -219,38 +369,39 @@ public class ShowroomApiRuntime {
         if (!sourceRevision.companyId().equals(company.companyId())) {
             throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: company narration source revision mismatch");
         }
-        String introTextZh = requireText(req.introTextZh(),
-                "SHOWROOM_SCRIPT_MISSING: company narration introduction text is required");
-        String introTextEn = requireText(req.introTextEn(),
-                "SHOWROOM_SCRIPT_MISSING: company narration English introduction text is required");
+        ShowroomNarrationLanguage language = ShowroomNarrationLanguage.valueOf(requireText(req.language(),
+                "SHOWROOM_SCRIPT_MISSING: company narration language is required"));
+        String scriptText = requireText(req.scriptText(),
+                "SHOWROOM_SCRIPT_MISSING: company narration text is required");
 
-        ShowroomNarrationVersion zhDraft = narrationService.draftScript(new ShowroomNarrationDraftCommand(
+        ShowroomNarrationVersion draft = narrationService.draftScript(new ShowroomNarrationDraftCommand(
                 ShowroomNarrationTargetType.COMPANY, company.companyId(), sourceRevisionId,
-                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.ZH, introTextZh, false));
-        ShowroomNarrationVersion enDraft = narrationService.draftScript(new ShowroomNarrationDraftCommand(
-                ShowroomNarrationTargetType.COMPANY, company.companyId(), sourceRevisionId,
-                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.EN, introTextEn, true));
-
-        ShowroomNarrationVersion generatedZh = narrationService.generateAudio(zhDraft.id());
-        ShowroomNarrationVersion generatedEn = narrationService.generateAudio(enDraft.id());
+                ShowroomNarrationAudienceType.PUBLIC, language, scriptText, false));
+        ShowroomNarrationVersion generated = narrationService.generateAudio(draft.id());
 
         return new ShowroomAdminController.CompanyNarrationGenerateRespVO(company.companyId(), sourceRevisionId,
-                introTextZh, introTextEn, toCompanyNarrationVersionResp(generatedZh),
-                toCompanyNarrationVersionResp(generatedEn), nullToEmpty(generatedZh.voice()));
+                scriptText, toCompanyNarrationVersionResp(generated), nullToEmpty(generated.voice()));
     }
 
     @Transactional(rollbackFor = Exception.class)
     public ShowroomAdminController.CompanyNarrationPublishRespVO publishCompanyNarration(
             ShowroomAdminController.CompanyNarrationPublishReqVO req) {
-        ShowroomNarrationVersion zhNarration = narrationService.version(requireId(req.zhNarrationVersionId(),
+        if (req.zhNarrationVersionId() == null && req.enNarrationVersionId() == null) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: at least one company narration version id is required");
+        }
+        ShowroomNarrationVersion zhNarration = req.zhNarrationVersionId() == null ? null
+                : narrationService.version(requireId(req.zhNarrationVersionId(),
                 "SHOWROOM_TARGET_NOT_FOUND: zh narration version id is required"));
-        ShowroomNarrationVersion enNarration = narrationService.version(requireId(req.enNarrationVersionId(),
+        ShowroomNarrationVersion enNarration = req.enNarrationVersionId() == null ? null
+                : narrationService.version(requireId(req.enNarrationVersionId(),
                 "SHOWROOM_TARGET_NOT_FOUND: en narration version id is required"));
-        validateCompanyNarrationPublishPair(zhNarration, enNarration);
-        ShowroomNarrationVersion publishedZh = narrationService.publishDirectly(zhNarration.id());
-        ShowroomNarrationVersion publishedEn = narrationService.publishDirectly(enNarration.id());
-        return new ShowroomAdminController.CompanyNarrationPublishRespVO(publishedZh.key().targetId(),
-                publishedZh.id(), publishedEn.id());
+        validateCompanyNarrationPublishRequest(zhNarration, enNarration);
+        ShowroomNarrationVersion publishedZh = zhNarration == null ? null : narrationService.publishDirectly(zhNarration.id());
+        ShowroomNarrationVersion publishedEn = enNarration == null ? null : narrationService.publishDirectly(enNarration.id());
+        Long companyId = publishedZh != null ? publishedZh.key().targetId() : publishedEn.key().targetId();
+        return new ShowroomAdminController.CompanyNarrationPublishRespVO(companyId,
+                publishedZh == null ? null : publishedZh.id(),
+                publishedEn == null ? null : publishedEn.id());
     }
 
     public ShowroomProductRevision saveProductDraft(ShowroomAdminController.ProductDraftReqVO req) {
@@ -259,13 +410,59 @@ public class ShowroomApiRuntime {
                 "SHOWROOM_REQUIRED_FIELD_MISSING: product fields are required")));
     }
 
+    public ShowroomAdminController.ProductFieldTranslateRespVO translateProductFieldsToEn(
+            ShowroomAdminController.ProductFieldTranslateReqVO req) {
+        Long productId = requireId(req.productId(), "SHOWROOM_TARGET_NOT_FOUND: product id is required");
+        contentService.getProduct(productId);
+        Map<String, String> fields = requireMap(req.fields(),
+                "SHOWROOM_TRANSLATION_FAILED: product fields are required");
+
+        boolean hasTranslatableContent = false;
+        String nameEn = null;
+        String nameCn = nullToEmpty(req.nameCn()).trim();
+        if (hasText(nameCn)) {
+            hasTranslatableContent = true;
+            nameEn = productNarrationCodexService.translateZhToEn(nameCn);
+        }
+
+        LinkedHashMap<String, String> translatedFields = new LinkedHashMap<>();
+        for (String fieldCode : PRODUCT_TRANSLATABLE_FIELD_KEYS) {
+            String sourceText = nullToEmpty(fields.get(fieldCode)).trim();
+            if (!hasText(sourceText)) {
+                continue;
+            }
+            hasTranslatableContent = true;
+            translatedFields.put(productEnglishFieldKey(fieldCode),
+                    productNarrationCodexService.translateZhToEn(sourceText));
+        }
+
+        String narrationScriptZh = nullToEmpty(req.narrationScriptZh()).trim();
+        String narrationScriptEn = null;
+        if (hasText(narrationScriptZh)) {
+            hasTranslatableContent = true;
+            narrationScriptEn = productNarrationCodexService.translateZhToEn(narrationScriptZh);
+        }
+
+        if (!hasTranslatableContent) {
+            throw new IllegalStateException("SHOWROOM_TRANSLATION_FAILED: at least one product chinese text is required");
+        }
+        return new ShowroomAdminController.ProductFieldTranslateRespVO(productId, nullToEmpty(nameEn),
+                Map.copyOf(translatedFields), narrationScriptEn);
+    }
+
     @Transactional(rollbackFor = Exception.class)
     public ShowroomAdminController.ProductDetailRespVO publishProduct(ShowroomAdminController.ProductPublishReqVO req,
                                                                      Long operatorUserId) {
         ShowroomProductRevision savedDraft = saveProductDraft(new ShowroomAdminController.ProductDraftReqVO(
                 req.productId(), req.productCode(), req.nameCn(), req.nameEn(), req.fields()));
-        publishProductNarrationIfNeeded(savedDraft.productId(), savedDraft.revisionId(),
-                req.narrationScriptText(), req.narrationGeneratedByAi());
+        Long sourceRevisionId = resolveProductNarrationSourceRevisionId(savedDraft.productId(),
+                req.sourceRevisionId(), savedDraft.revisionId());
+        ProductNarrationPair sourcePair = requireProductNarrationPairForRevision(savedDraft.productId(),
+                sourceRevisionId);
+        ProductNarrationPair draftPair = sourceRevisionId.equals(savedDraft.revisionId())
+                ? sourcePair
+                : draftProductNarrationPair(savedDraft.productId(), savedDraft.revisionId(), sourcePair);
+        publishProductNarrationPair(generateProductNarrationAudioPair(draftPair));
         ShowroomProductRevision published = contentService.publishProductRevision(savedDraft.revisionId(),
                 operatorUserId);
         assignmentService.markWholeProductAssignmentDirectPublished(published.productId(), operatorUserId,
@@ -273,16 +470,16 @@ public class ShowroomApiRuntime {
         return buildProductDetail(contentService.getProduct(published.productId()), published, true);
     }
 
-    public ShowroomAdminController.ProductNarrationGenerateRespVO generateProductNarrationAudio(Long productId) {
+    public ShowroomAdminController.ProductNarrationGenerateRespVO generateProductNarrationAudio(Long productId,
+                                                                                                 Long sourceRevisionId) {
         Long resolvedProductId = requireId(productId, "SHOWROOM_TARGET_NOT_FOUND: product id is required");
-        ShowroomNarrationVersion latestZh = requireLatestNarrationForAudio(resolvedProductId, ShowroomNarrationLanguage.ZH);
-        ShowroomNarrationVersion latestEn = requireLatestNarrationForAudio(resolvedProductId, ShowroomNarrationLanguage.EN);
+        Long resolvedSourceRevisionId = resolveRequestedProductRevisionId(resolvedProductId, sourceRevisionId);
+        ProductNarrationPair narrationPair = requireProductNarrationPairForRevision(resolvedProductId,
+                resolvedSourceRevisionId);
+        ProductNarrationPair generatedPair = generateProductNarrationAudioPair(narrationPair);
 
-        ShowroomNarrationVersion generatedZh = narrationService.generateAudio(latestZh.id());
-        ShowroomNarrationVersion generatedEn = narrationService.generateAudio(latestEn.id());
-
-        return new ShowroomAdminController.ProductNarrationGenerateRespVO(resolvedProductId, generatedZh.id(),
-                generatedEn.id(), nullToEmpty(generatedZh.voice()));
+        return new ShowroomAdminController.ProductNarrationGenerateRespVO(resolvedProductId,
+                generatedPair.zh().id(), generatedPair.en().id(), nullToEmpty(generatedPair.zh().voice()));
     }
 
     public ShowroomNarrationVersion generateProductNarrationScript(Long productId) {
@@ -321,22 +518,72 @@ public class ShowroomApiRuntime {
 
     public ShowroomAdminController.ProductBatchGenerateRespVO batchGenerateProductNarrationAudio(
             ShowroomAdminController.ProductBatchGenerateReqVO req) {
-        List<ShowroomAdminController.ProductPageRespVO> matchedRows = listProductsForBatch(req);
-        List<ShowroomAdminController.ProductPageRespVO> publishedRows = matchedRows.stream()
-                .filter(row -> STATUS_PUBLISHED.equalsIgnoreCase(row.revision().status()))
-                .toList();
-        List<ShowroomAdminController.ProductBatchGenerateFailureRespVO> failures = new ArrayList<>();
-        int succeededCount = 0;
-        for (ShowroomAdminController.ProductPageRespVO row : publishedRows) {
-            try {
-                generateAndPublishProductNarrationAudio(row.productId());
-                succeededCount++;
-            } catch (RuntimeException exception) {
-                failures.add(toBatchFailure(row, exception));
-            }
+        ProductBatchNarrationAutoCheckCriteria criteria = toProductBatchNarrationAutoCheckCriteria(req);
+        return executeManualProductBatchNarrationAudio(criteria);
+    }
+
+    public ShowroomAdminController.ProductBatchGenerateStateRespVO getProductBatchGenerateNarrationAudioState() {
+        return toProductBatchGenerateStateResp(loadProductBatchNarrationAutoCheckState());
+    }
+
+    public void runScheduledProductBatchNarrationAudioAutoCheck() {
+        ProductBatchNarrationAutoCheckState currentState = loadProductBatchNarrationAutoCheckState();
+        if (!currentState.enabled()) {
+            return;
         }
-        return new ShowroomAdminController.ProductBatchGenerateRespVO(matchedRows.size(), publishedRows.size(),
-                matchedRows.size() - publishedRows.size(), succeededCount, failures.size(), List.copyOf(failures));
+        if (!productBatchNarrationAutoCheckLock.tryLock()) {
+            return;
+        }
+        try {
+            executeProductBatchNarrationAudioLocked(currentState);
+        } finally {
+            productBatchNarrationAutoCheckLock.unlock();
+        }
+    }
+
+    public ShowroomAdminController.ProductNarrationScriptBatchTaskRespVO startBatchGenerateNarrationScript(
+            ShowroomAdminController.ProductBatchGenerateReqVO req) {
+        ProductNarrationScriptBatchTaskState currentState = loadProductNarrationScriptBatchTaskState();
+        if (currentState.active()) {
+            return toProductNarrationScriptBatchTaskResp(currentState);
+        }
+        ProductNarrationScriptBatchTaskCriteria criteria = toProductNarrationScriptBatchTaskCriteria(req);
+        ProductNarrationScriptBatchExecutionSummary initialSummary =
+                summarizeProductNarrationScriptBatch(criteria);
+        long startedAt = Instant.now().toEpochMilli();
+        boolean active = initialSummary.remainingCount() > 0;
+        ProductNarrationScriptBatchTaskState initialState = new ProductNarrationScriptBatchTaskState(
+                active,
+                false,
+                normalizeProductNarrationScriptBatchTaskCriteria(criteria),
+                new ProductNarrationScriptBatchTaskSummaryData(initialSummary.matchedCount(),
+                        initialSummary.skippedCompletedCount(), 0, 0, initialSummary.remainingCount(),
+                        startedAt, null, active ? null : startedAt),
+                emptyProductNarrationScriptBatchTaskFailure());
+        saveProductNarrationScriptBatchTaskState(initialState);
+        if (active) {
+            triggerProductBatchNarrationScriptTaskAsync();
+        }
+        return toProductNarrationScriptBatchTaskResp(loadProductNarrationScriptBatchTaskState());
+    }
+
+    public ShowroomAdminController.ProductNarrationScriptBatchTaskRespVO getProductBatchGenerateNarrationScriptStatus() {
+        return toProductNarrationScriptBatchTaskResp(loadProductNarrationScriptBatchTaskState());
+    }
+
+    public void runScheduledProductBatchNarrationScriptAutoCheck() {
+        ProductNarrationScriptBatchTaskState currentState = loadProductNarrationScriptBatchTaskState();
+        if (!currentState.active()) {
+            return;
+        }
+        if (!productBatchNarrationScriptTaskLock.tryLock()) {
+            return;
+        }
+        try {
+            executeProductNarrationScriptBatchTaskLocked(currentState);
+        } finally {
+            productBatchNarrationScriptTaskLock.unlock();
+        }
     }
 
     public ShowroomAdminController.ProductBatchGenerateRespVO batchGenerateProductCoverImage(
@@ -345,18 +592,32 @@ public class ShowroomApiRuntime {
         List<ShowroomAdminController.ProductPageRespVO> publishedRows = matchedRows.stream()
                 .filter(row -> STATUS_PUBLISHED.equalsIgnoreCase(row.revision().status()))
                 .toList();
-        List<ShowroomAdminController.ProductBatchGenerateFailureRespVO> failures = new ArrayList<>();
-        int succeededCount = 0;
-        for (ShowroomAdminController.ProductPageRespVO row : publishedRows) {
-            try {
-                generateAndPublishProductCoverImage(row.productId(), operatorUserId);
-                succeededCount++;
-            } catch (RuntimeException exception) {
-                failures.add(toBatchFailure(row, exception));
-            }
+        String coverGenerationMode = resolveProductCoverGenerationMode(req.coverGenerationMode());
+        List<ShowroomAdminController.ProductPageRespVO> candidateRows = publishedRows;
+        int skippedExistingCount = 0;
+        if (PRODUCT_COVER_GENERATION_MODE_MISSING_ONLY.equals(coverGenerationMode)) {
+            candidateRows = publishedRows.stream()
+                    .filter(row -> !hasText(row.revision().fields().get("cover_image")))
+                    .toList();
+            skippedExistingCount = publishedRows.size() - candidateRows.size();
         }
-        return new ShowroomAdminController.ProductBatchGenerateRespVO(matchedRows.size(), publishedRows.size(),
-                matchedRows.size() - publishedRows.size(), succeededCount, failures.size(), List.copyOf(failures));
+        return productCoverBatchTaskService.startTask(
+                new ShowroomProductCoverBatchTaskService.StartTaskCommand(
+                        operatorUserId,
+                        normalizeKeyword(req.keyword()),
+                        req.lifecycleStage(),
+                        req.incompleteStatus(),
+                        req.approvalStatus(),
+                        coverGenerationMode,
+                        matchedRows.size(),
+                        publishedRows.size(),
+                        matchedRows.size() - publishedRows.size(),
+                        skippedExistingCount,
+                        candidateRows.stream()
+                                .map(this::toProductCoverTaskItemSnapshot)
+                                .toList()
+                )
+        );
     }
 
     public List<ShowroomAdminController.ProductPageRespVO> listProducts() {
@@ -639,26 +900,13 @@ public class ShowroomApiRuntime {
                 narrationSummary(TARGET_COMPANY, company.companyId()));
     }
 
-    public ShowroomDisplayController.CompanyPayload displayCompany() {
-        ShowroomCompanyRevision company = contentService.requireCurrentCompanyRevision();
-        ShowroomCompanySnapshot snapshot = contentService.getCompany(company.companyId());
-        AppConfigNarrationPair narrations = requireLiveNarrationPair(ShowroomNarrationTargetType.COMPANY,
-                company.companyId(), company.revisionId(), "company");
-        return new ShowroomDisplayController.CompanyPayload(snapshot.displayName(),
-                snapshot.displayNameEn(),
-                narrations.zh().scriptText(),
-                narrations.en().scriptText(),
-                requirePreviewImageUrl(TARGET_COMPANY, company.companyId(), company.revisionId(), "company"),
-                companyFields(company.fields()), narrationSummary(TARGET_COMPANY, company.companyId()));
-    }
-
-    public ShowroomDisplayController.AppConfigPayload displayAppConfig() {
+    public ShowroomDisplayController.WebsiteConfigPayload displayWebsiteConfig() {
         ShowroomCompanyRevision companyRevision = contentService.requireCurrentCompanyRevision();
         ShowroomCompanySnapshot companySnapshot = contentService.getCompany(companyRevision.companyId());
-        return new ShowroomDisplayController.AppConfigPayload(
-                toAppConfigCompany(companySnapshot, companyRevision),
+        return new ShowroomDisplayController.WebsiteConfigPayload(
+                toWebsiteConfigCompany(companySnapshot, companyRevision),
                 contentService.listHalls().stream()
-                        .map(this::toAppConfigShowroom)
+                        .map(this::toWebsiteConfigShowroom)
                         .toList());
     }
 
@@ -671,12 +919,6 @@ public class ShowroomApiRuntime {
                 hall.name(), hall.description()), productCards, List.of(), narrationSummary(TARGET_HALL, hall.hallId()));
     }
 
-    public ShowroomDisplayController.ProductPayload displayProduct(Long productId) {
-        ShowroomProductRevision revision = contentService.getCurrentOrLatestProductRevision(productId);
-        return new ShowroomDisplayController.ProductPayload(productCard(productId), productFields(revision),
-                narrationSummary(TARGET_PRODUCT, productId));
-    }
-
     public ShowroomDisplayController.NarrationPayload displayNarration(String targetType, Long targetId,
                                                                        String audienceType, String language) {
         ShowroomNarrationVersion version = narrationService.live(new ShowroomNarrationKey(
@@ -686,27 +928,28 @@ public class ShowroomApiRuntime {
         return new ShowroomDisplayController.NarrationPayload(version.scriptText(), fileUrl(version.audioFileId()));
     }
 
-    private ShowroomDisplayController.AppConfigCompany toAppConfigCompany(ShowroomCompanySnapshot snapshot,
-                                                                          ShowroomCompanyRevision revision) {
+    private ShowroomDisplayController.WebsiteConfigCompany toWebsiteConfigCompany(ShowroomCompanySnapshot snapshot,
+                                                                                  ShowroomCompanyRevision revision) {
         AppConfigNarrationPair narrations = requireLiveNarrationPair(ShowroomNarrationTargetType.COMPANY,
                 revision.companyId(), revision.revisionId(), "company");
-        return new ShowroomDisplayController.AppConfigCompany(revision.companyId(),
+        return new ShowroomDisplayController.WebsiteConfigCompany(revision.companyId(),
                 requireText(snapshot.displayName(), "SHOWROOM_REQUIRED_FIELD_MISSING: company display name is required"),
                 requireText(snapshot.displayNameEn(),
                         "SHOWROOM_REQUIRED_FIELD_MISSING: company display name_en is required"),
                 requirePreviewImageUrl(TARGET_COMPANY, revision.companyId(), revision.revisionId(), "company"),
                 narrations.zh().scriptText(), narrations.en().scriptText(),
                 fileUrl(narrations.zh().audioFileId()), fileUrl(narrations.en().audioFileId()),
-                companyFields(revision.fields()));
+                companyFields(revision.fields()),
+                companyBilingualFields(revision.fields()));
     }
 
-    private ShowroomDisplayController.AppConfigShowroom toAppConfigShowroom(ShowroomHall hall) {
-        List<ShowroomDisplayController.AppConfigProduct> products = requireList(hall.productMappings(),
-                "SHOWROOM_TARGET_NOT_FOUND: hall product mappings are required for app config")
+    private ShowroomDisplayController.WebsiteConfigShowroom toWebsiteConfigShowroom(ShowroomHall hall) {
+        List<ShowroomDisplayController.WebsiteConfigProduct> products = requireList(hall.productMappings(),
+                "SHOWROOM_TARGET_NOT_FOUND: hall product mappings are required for website config")
                 .stream()
-                .map(mapping -> toAppConfigProduct(mapping.productId()))
+                .map(mapping -> toWebsiteConfigProduct(mapping.productId()))
                 .toList();
-        return new ShowroomDisplayController.AppConfigShowroom(hall.hallId(),
+        return new ShowroomDisplayController.WebsiteConfigShowroom(hall.hallId(),
                 requireText(hall.hallCode(), "SHOWROOM_REQUIRED_FIELD_MISSING: hall code is required"),
                 requireText(hall.name(), "SHOWROOM_REQUIRED_FIELD_MISSING: hall name is required"),
                 requireText(hall.nameEn(), "SHOWROOM_REQUIRED_FIELD_MISSING: hall name_en is required"),
@@ -716,18 +959,20 @@ public class ShowroomApiRuntime {
                 products);
     }
 
-    private ShowroomDisplayController.AppConfigProduct toAppConfigProduct(Long productId) {
+    private ShowroomDisplayController.WebsiteConfigProduct toWebsiteConfigProduct(Long productId) {
         ShowroomProductSnapshot snapshot = contentService.getProduct(productId);
         ShowroomProductRevision revision = contentService.requireCurrentProductRevision(productId);
         AppConfigNarrationPair narrations = requireLiveNarrationPair(ShowroomNarrationTargetType.PRODUCT,
                 productId, revision.revisionId(), "product");
-        return new ShowroomDisplayController.AppConfigProduct(productId,
+        return new ShowroomDisplayController.WebsiteConfigProduct(productId,
                 requireText(snapshot.productCode(), "SHOWROOM_REQUIRED_FIELD_MISSING: product code is required"),
                 requireText(revision.nameCn(), "SHOWROOM_REQUIRED_FIELD_MISSING: product name_cn is required"),
                 requireText(revision.nameEn(), "SHOWROOM_REQUIRED_FIELD_MISSING: product name_en is required"),
+                revision.incomplete(),
                 requirePreviewImageUrl(TARGET_PRODUCT, productId, revision.revisionId(), "product"),
                 narrations.zh().scriptText(), narrations.en().scriptText(),
-                fileUrl(narrations.zh().audioFileId()), fileUrl(narrations.en().audioFileId()));
+                fileUrl(narrations.zh().audioFileId()), fileUrl(narrations.en().audioFileId()),
+                productFields(revision), productBilingualFields(revision));
     }
 
     private ShowroomAdminController.ProductPageRespVO toProductPageRow(ShowroomProductSnapshot snapshot,
@@ -792,6 +1037,12 @@ public class ShowroomApiRuntime {
         fields.put("registration_certificate", normalizeExcelCell(row.getRegistrationCertificate()));
         fields.put("clinical_effect", normalizeExcelCell(row.getClinicalEffect()));
         fields.put("fim_status", normalizeExcelCell(row.getFimStatus()));
+        for (String fieldKey : PRODUCT_TRANSLATABLE_FIELD_KEYS) {
+            String englishFieldKey = productEnglishFieldKey(fieldKey);
+            if (currentDetail.fields().containsKey(englishFieldKey)) {
+                fields.put(englishFieldKey, normalizeExcelCell(currentDetail.fields().get(englishFieldKey)));
+            }
+        }
         fields.put("cover_image", normalizeExcelCell(currentDetail.fields().get("cover_image")));
         return new ShowroomAdminController.ProductDraftReqVO(currentDetail.productId(), currentDetail.productCode(),
                 normalizeExcelCell(row.getNameCn()), normalizeExcelCell(row.getNameEn()), fields);
@@ -888,44 +1139,6 @@ public class ShowroomApiRuntime {
         return value == null ? "" : value.trim();
     }
 
-    private void publishProductNarrationIfNeeded(Long productId, Long sourceRevisionId,
-                                                 String requestedNarrationScriptText,
-                                                 boolean narrationGeneratedByAi) {
-        String narrationScriptText = hasText(requestedNarrationScriptText)
-                ? requireText(requestedNarrationScriptText,
-                "SHOWROOM_SCRIPT_MISSING: product narration text is required")
-                : liveProductZhNarration(productId)
-                .map(ShowroomNarrationVersion::scriptText)
-                .filter(ShowroomApiRuntime::hasText)
-                .orElse(null);
-        if (!hasText(narrationScriptText)) {
-            return;
-        }
-        boolean generatedByAi = hasText(requestedNarrationScriptText) && narrationGeneratedByAi;
-        if (!hasText(requestedNarrationScriptText)) {
-            generatedByAi = liveProductZhNarration(productId)
-                    .map(ShowroomNarrationVersion::generatedByAi)
-                    .orElse(false);
-        }
-        ShowroomNarrationVersion zhDraft = narrationService.draftScript(new ShowroomNarrationDraftCommand(
-                ShowroomNarrationTargetType.PRODUCT, productId, sourceRevisionId,
-                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.ZH, narrationScriptText, generatedByAi));
-        String translatedScript = requireText(productNarrationCodexService.translateZhToEn(zhDraft.scriptText()),
-                "SHOWROOM_SCRIPT_MISSING: translated EN narration script is required");
-        ShowroomNarrationVersion enDraft = narrationService.draftScript(new ShowroomNarrationDraftCommand(
-                ShowroomNarrationTargetType.PRODUCT, productId, sourceRevisionId,
-                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.EN, translatedScript, generatedByAi));
-        ShowroomNarrationVersion generatedZh = narrationService.generateAudio(zhDraft.id());
-        ShowroomNarrationVersion generatedEn = narrationService.generateAudio(enDraft.id());
-        narrationService.publishDirectly(generatedZh.id());
-        narrationService.publishDirectly(generatedEn.id());
-    }
-
-    private java.util.Optional<ShowroomNarrationVersion> liveProductZhNarration(Long productId) {
-        return narrationService.live(new ShowroomNarrationKey(ShowroomNarrationTargetType.PRODUCT, productId,
-                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.ZH));
-    }
-
     private ShowroomAdminController.HallPageRespVO toHallPageRow(ShowroomHall hall) {
         List<ShowroomAdminController.HallProductMappingReqVO> productMappings = hall.productMappings().stream()
                 .map(mapping -> new ShowroomAdminController.HallProductMappingReqVO(mapping.productId(),
@@ -986,6 +1199,18 @@ public class ShowroomApiRuntime {
         ShowroomAdminController.PageQueryReqVO pageQuery = new ShowroomAdminController.PageQueryReqVO(
                 req.keyword(), null, null, null, null, req.lifecycleStage(), req.incompleteStatus(),
                 req.approvalStatus(), null);
+        return listProductsForBatch(pageQuery);
+    }
+
+    private List<ShowroomAdminController.ProductPageRespVO> listProductsForBatch(
+            ProductBatchNarrationAutoCheckCriteria criteria) {
+        return listProductsForBatch(new ShowroomAdminController.PageQueryReqVO(
+                criteria.keyword(), null, null, null, null, criteria.lifecycleStage(),
+                criteria.incompleteStatus(), criteria.approvalStatus(), null));
+    }
+
+    private List<ShowroomAdminController.ProductPageRespVO> listProductsForBatch(
+            ShowroomAdminController.PageQueryReqVO pageQuery) {
         return contentService.listProducts().stream()
                 .map(snapshot -> {
                     ShowroomProductRevision latestRevision = contentService.getLatestProductRevision(snapshot.productId());
@@ -1001,14 +1226,578 @@ public class ShowroomApiRuntime {
                 .toList();
     }
 
-    private void generateAndPublishProductNarrationAudio(Long productId) {
+    private ShowroomAdminController.ProductBatchGenerateRespVO executeManualProductBatchNarrationAudio(
+            ProductBatchNarrationAutoCheckCriteria criteria) {
+        if (!productBatchNarrationAutoCheckLock.tryLock()) {
+            throw new IllegalStateException(PRODUCT_BATCH_AUDIO_AUTO_CHECK_RUNNING_MESSAGE);
+        }
+        try {
+            ProductBatchNarrationAutoCheckState initialState = new ProductBatchNarrationAutoCheckState(
+                    true,
+                    normalizeProductBatchNarrationAutoCheckCriteria(criteria),
+                    emptyProductBatchNarrationAutoCheckSummary(),
+                    emptyProductBatchNarrationAutoCheckFailure());
+            return executeProductBatchNarrationAudioLocked(initialState);
+        } finally {
+            productBatchNarrationAutoCheckLock.unlock();
+        }
+    }
+
+    private ShowroomAdminController.ProductBatchGenerateRespVO executeProductBatchNarrationAudioLocked(
+            ProductBatchNarrationAutoCheckState initialState) {
+        ProductBatchNarrationAutoCheckState preparedState = new ProductBatchNarrationAutoCheckState(
+                true,
+                normalizeProductBatchNarrationAutoCheckCriteria(initialState.criteria()),
+                emptyProductBatchNarrationAutoCheckSummary(),
+                emptyProductBatchNarrationAutoCheckFailure());
+        saveProductBatchNarrationAutoCheckState(preparedState);
+        try {
+            ProductBatchNarrationExecutionSummary summary = runProductBatchNarrationAudioBatch(preparedState.criteria());
+            ProductBatchNarrationAutoCheckState nextState = buildProductBatchNarrationAutoCheckState(
+                    preparedState.criteria(), summary);
+            saveProductBatchNarrationAutoCheckState(nextState);
+            return toProductBatchGenerateResp(summary, nextState.enabled());
+        } catch (RuntimeException exception) {
+            ProductBatchNarrationAutoCheckState failedState = new ProductBatchNarrationAutoCheckState(
+                    true,
+                    preparedState.criteria(),
+                    preparedState.summary(),
+                    new ProductBatchNarrationAutoCheckFailureData(
+                            truncate(batchFailureReason(exception), 160),
+                            Instant.now().toEpochMilli()));
+            saveProductBatchNarrationAutoCheckState(failedState);
+            throw exception;
+        }
+    }
+
+    private ProductBatchNarrationExecutionSummary runProductBatchNarrationAudioBatch(
+            ProductBatchNarrationAutoCheckCriteria criteria) {
+        List<ShowroomAdminController.ProductPageRespVO> matchedRows = listProductsForBatch(criteria);
+        List<ShowroomAdminController.ProductBatchGenerateFailureRespVO> failures = new ArrayList<>();
+        int publishedCount = 0;
+        int skippedUnpublishedCount = 0;
+        int skippedExistingCount = 0;
+        int skippedMissingScriptCount = 0;
+        int succeededCount = 0;
+        for (ShowroomAdminController.ProductPageRespVO row : matchedRows) {
+            if (!STATUS_PUBLISHED.equalsIgnoreCase(row.revision().status())) {
+                skippedUnpublishedCount++;
+                continue;
+            }
+            publishedCount++;
+            try {
+                ProductNarrationBatchEvaluation evaluation = evaluateCurrentProductNarrationBatch(row.productId());
+                if (evaluation.existingReady()) {
+                    skippedExistingCount++;
+                    continue;
+                }
+                if (evaluation.missingScript()) {
+                    skippedMissingScriptCount++;
+                    continue;
+                }
+                generateAndPublishMissingProductNarrationAudio(evaluation);
+                succeededCount++;
+            } catch (RuntimeException exception) {
+                failures.add(toBatchFailure(row, exception));
+            }
+        }
+        int remainingActionableCount = countRemainingActionableProducts(criteria);
+        return new ProductBatchNarrationExecutionSummary(
+                matchedRows.size(),
+                publishedCount,
+                skippedUnpublishedCount,
+                skippedExistingCount,
+                skippedMissingScriptCount,
+                succeededCount,
+                failures.size(),
+                remainingActionableCount,
+                List.copyOf(failures));
+    }
+
+    private ProductNarrationBatchEvaluation evaluateCurrentProductNarrationBatch(Long productId) {
         ShowroomProductRevision currentRevision = contentService.requireCurrentProductRevision(productId);
-        ShowroomNarrationVersion latestZh = ensureCurrentRevisionZhNarration(productId, currentRevision);
-        ShowroomNarrationVersion generatedEnDraft = ensureCurrentRevisionEnNarration(productId, currentRevision, latestZh);
-        ShowroomNarrationVersion generatedZh = narrationService.generateAudio(latestZh.id());
-        ShowroomNarrationVersion generatedEn = narrationService.generateAudio(generatedEnDraft.id());
-        narrationService.publishDirectly(generatedZh.id());
-        narrationService.publishDirectly(generatedEn.id());
+        Long sourceRevisionId = currentRevision.revisionId();
+        ShowroomNarrationVersion zhLive = findLiveNarrationForRevision(productId, sourceRevisionId,
+                ShowroomNarrationLanguage.ZH).orElse(null);
+        ShowroomNarrationVersion enLive = findLiveNarrationForRevision(productId, sourceRevisionId,
+                ShowroomNarrationLanguage.EN).orElse(null);
+        boolean zhReady = zhLive != null && zhLive.audioFileId() != null;
+        boolean enReady = enLive != null && enLive.audioFileId() != null;
+        ShowroomNarrationVersion zhLatest = findLatestNarrationForRevision(productId, sourceRevisionId,
+                ShowroomNarrationLanguage.ZH).orElse(null);
+        ShowroomNarrationVersion enLatest = findLatestNarrationForRevision(productId, sourceRevisionId,
+                ShowroomNarrationLanguage.EN).orElse(null);
+        boolean missingScript = zhLatest == null || !hasText(zhLatest.scriptText())
+                || enLatest == null || !hasText(enLatest.scriptText());
+        return new ProductNarrationBatchEvaluation(productId, sourceRevisionId, zhReady && enReady,
+                missingScript, zhReady, enReady, zhLatest, enLatest);
+    }
+
+    private void generateAndPublishMissingProductNarrationAudio(ProductNarrationBatchEvaluation evaluation) {
+        if (!evaluation.zhReady()) {
+            generateAndPublishPreparedNarration(evaluation.zhLatest());
+        }
+        if (!evaluation.enReady()) {
+            generateAndPublishPreparedNarration(evaluation.enLatest());
+        }
+    }
+
+    private void generateAndPublishPreparedNarration(ShowroomNarrationVersion narration) {
+        if (narration == null) {
+            throw new IllegalStateException("SHOWROOM_SCRIPT_MISSING: narration draft is required");
+        }
+        ShowroomNarrationVersion current = narration;
+        if (current.audioFileId() == null) {
+            current = narrationService.generateAudio(current.id());
+        }
+        narrationService.publishDirectly(current.id());
+    }
+
+    private Optional<ShowroomNarrationVersion> findLatestNarrationForRevision(Long productId, Long sourceRevisionId,
+                                                                              ShowroomNarrationLanguage language) {
+        ShowroomNarrationKey key = new ShowroomNarrationKey(ShowroomNarrationTargetType.PRODUCT, productId,
+                ShowroomNarrationAudienceType.PUBLIC, language);
+        return narrationService.latest(key, sourceRevisionId);
+    }
+
+    private Optional<ShowroomNarrationVersion> findLiveNarrationForRevision(Long productId, Long sourceRevisionId,
+                                                                            ShowroomNarrationLanguage language) {
+        ShowroomNarrationKey key = new ShowroomNarrationKey(ShowroomNarrationTargetType.PRODUCT, productId,
+                ShowroomNarrationAudienceType.PUBLIC, language);
+        return narrationService.live(key)
+                .filter(version -> sourceRevisionId.equals(version.sourceRevisionId()));
+    }
+
+    private int countRemainingActionableProducts(ProductBatchNarrationAutoCheckCriteria criteria) {
+        return (int) listProductsForBatch(criteria).stream()
+                .filter(row -> STATUS_PUBLISHED.equalsIgnoreCase(row.revision().status()))
+                .filter(row -> {
+                    ProductNarrationBatchEvaluation evaluation = evaluateCurrentProductNarrationBatch(row.productId());
+                    return !evaluation.existingReady() && !evaluation.missingScript();
+                })
+                .count();
+    }
+
+    private ProductBatchNarrationAutoCheckCriteria toProductBatchNarrationAutoCheckCriteria(
+            ShowroomAdminController.ProductBatchGenerateReqVO req) {
+        return normalizeProductBatchNarrationAutoCheckCriteria(new ProductBatchNarrationAutoCheckCriteria(
+                req.keyword(), req.lifecycleStage(), req.incompleteStatus(), req.approvalStatus()));
+    }
+
+    private ProductBatchNarrationAutoCheckCriteria normalizeProductBatchNarrationAutoCheckCriteria(
+            ProductBatchNarrationAutoCheckCriteria criteria) {
+        if (criteria == null) {
+            return new ProductBatchNarrationAutoCheckCriteria("", "", "", "");
+        }
+        return new ProductBatchNarrationAutoCheckCriteria(
+                nullToEmpty(criteria.keyword()).trim(),
+                nullToEmpty(criteria.lifecycleStage()).trim(),
+                nullToEmpty(criteria.incompleteStatus()).trim(),
+                nullToEmpty(criteria.approvalStatus()).trim());
+    }
+
+    private ProductBatchNarrationAutoCheckState loadProductBatchNarrationAutoCheckState() {
+        boolean enabled = Boolean.parseBoolean(getConfigValue(
+                PRODUCT_BATCH_AUDIO_AUTO_CHECK_ENABLED_KEY, "false"));
+        ProductBatchNarrationAutoCheckCriteria criteria = JsonUtils.parseObjectQuietly(
+                getConfigValue(PRODUCT_BATCH_AUDIO_AUTO_CHECK_FILTERS_KEY, null),
+                ProductBatchNarrationAutoCheckCriteria.class);
+        ProductBatchNarrationAutoCheckSummaryData summary = JsonUtils.parseObjectQuietly(
+                getConfigValue(PRODUCT_BATCH_AUDIO_AUTO_CHECK_SUMMARY_KEY, null),
+                ProductBatchNarrationAutoCheckSummaryData.class);
+        ProductBatchNarrationAutoCheckFailureData failure = JsonUtils.parseObjectQuietly(
+                getConfigValue(PRODUCT_BATCH_AUDIO_AUTO_CHECK_FAILURE_KEY, null),
+                ProductBatchNarrationAutoCheckFailureData.class);
+        return new ProductBatchNarrationAutoCheckState(enabled,
+                normalizeProductBatchNarrationAutoCheckCriteria(criteria),
+                summary == null ? emptyProductBatchNarrationAutoCheckSummary() : summary,
+                failure == null ? emptyProductBatchNarrationAutoCheckFailure() : failure);
+    }
+
+    private void saveProductBatchNarrationAutoCheckState(ProductBatchNarrationAutoCheckState state) {
+        ProductBatchNarrationAutoCheckCriteria criteria =
+                normalizeProductBatchNarrationAutoCheckCriteria(state.criteria());
+        ProductBatchNarrationAutoCheckSummaryData summary =
+                state.summary() == null ? emptyProductBatchNarrationAutoCheckSummary() : state.summary();
+        ProductBatchNarrationAutoCheckFailureData failure =
+                state.failure() == null ? emptyProductBatchNarrationAutoCheckFailure() : state.failure();
+        upsertHiddenConfig(PRODUCT_BATCH_AUDIO_AUTO_CHECK_ENABLED_KEY,
+                PRODUCT_BATCH_AUDIO_AUTO_CHECK_ENABLED_NAME, String.valueOf(state.enabled()),
+                "展厅产品批量语音自动检查开关");
+        upsertHiddenConfig(PRODUCT_BATCH_AUDIO_AUTO_CHECK_FILTERS_KEY,
+                PRODUCT_BATCH_AUDIO_AUTO_CHECK_FILTERS_NAME, JsonUtils.toJsonString(criteria),
+                "展厅产品批量语音自动检查筛选快照");
+        upsertHiddenConfig(PRODUCT_BATCH_AUDIO_AUTO_CHECK_SUMMARY_KEY,
+                PRODUCT_BATCH_AUDIO_AUTO_CHECK_SUMMARY_NAME, JsonUtils.toJsonString(summary),
+                "展厅产品批量语音自动检查最近一次汇总");
+        upsertHiddenConfig(PRODUCT_BATCH_AUDIO_AUTO_CHECK_FAILURE_KEY,
+                PRODUCT_BATCH_AUDIO_AUTO_CHECK_FAILURE_NAME, JsonUtils.toJsonString(failure),
+                "展厅产品批量语音自动检查最近一次失败");
+    }
+
+    private ProductBatchNarrationAutoCheckState buildProductBatchNarrationAutoCheckState(
+            ProductBatchNarrationAutoCheckCriteria criteria,
+            ProductBatchNarrationExecutionSummary summary) {
+        ProductBatchNarrationAutoCheckFailureData failure = summary.failedCount() > 0 && !summary.failures().isEmpty()
+                ? new ProductBatchNarrationAutoCheckFailureData(
+                truncate(summary.failures().get(0).reason(), 160), Instant.now().toEpochMilli())
+                : emptyProductBatchNarrationAutoCheckFailure();
+        return new ProductBatchNarrationAutoCheckState(summary.remainingActionableCount() > 0,
+                normalizeProductBatchNarrationAutoCheckCriteria(criteria),
+                new ProductBatchNarrationAutoCheckSummaryData(summary.matchedCount(), summary.publishedCount(),
+                        summary.skippedUnpublishedCount(), summary.skippedExistingCount(),
+                        summary.skippedMissingScriptCount(), summary.succeededCount(), summary.failedCount(),
+                        summary.remainingActionableCount(), Instant.now().toEpochMilli()),
+                failure);
+    }
+
+    private ShowroomAdminController.ProductBatchGenerateRespVO toProductBatchGenerateResp(
+            ProductBatchNarrationExecutionSummary summary, boolean autoCheckEnabled) {
+        return new ShowroomAdminController.ProductBatchGenerateRespVO(summary.matchedCount(),
+                summary.publishedCount(), summary.skippedUnpublishedCount(), summary.skippedExistingCount(),
+                summary.skippedMissingScriptCount(), summary.succeededCount(), summary.failedCount(),
+                autoCheckEnabled, summary.remainingActionableCount(), null, "", 0, null, summary.failures());
+    }
+
+    private ShowroomAdminController.ProductBatchGenerateStateRespVO toProductBatchGenerateStateResp(
+            ProductBatchNarrationAutoCheckState state) {
+        ProductBatchNarrationAutoCheckCriteria criteria = normalizeProductBatchNarrationAutoCheckCriteria(
+                state.criteria());
+        ProductBatchNarrationAutoCheckSummaryData summary =
+                state.summary() == null ? emptyProductBatchNarrationAutoCheckSummary() : state.summary();
+        ProductBatchNarrationAutoCheckFailureData failure =
+                state.failure() == null ? emptyProductBatchNarrationAutoCheckFailure() : state.failure();
+        return new ShowroomAdminController.ProductBatchGenerateStateRespVO(state.enabled(), criteria.keyword(),
+                criteria.lifecycleStage(), criteria.incompleteStatus(), criteria.approvalStatus(),
+                summary.matchedCount(), summary.publishedCount(), summary.skippedUnpublishedCount(),
+                summary.skippedExistingCount(), summary.skippedMissingScriptCount(), summary.succeededCount(),
+                summary.failedCount(), summary.remainingActionableCount(), summary.lastRunAt(),
+                nullToEmpty(failure.message()), failure.lastFailureAt());
+    }
+
+    private ProductBatchNarrationAutoCheckSummaryData emptyProductBatchNarrationAutoCheckSummary() {
+        return new ProductBatchNarrationAutoCheckSummaryData(0, 0, 0, 0, 0, 0, 0, 0, null);
+    }
+
+    private ProductBatchNarrationAutoCheckFailureData emptyProductBatchNarrationAutoCheckFailure() {
+        return new ProductBatchNarrationAutoCheckFailureData("", null);
+    }
+
+    private void triggerProductBatchNarrationScriptTaskAsync() {
+        CompletableFuture.runAsync(() -> {
+            try {
+                runScheduledProductBatchNarrationScriptAutoCheck();
+            } catch (RuntimeException ignored) {
+                // State is persisted by the locked executor path; callers re-read status from storage.
+            }
+        });
+    }
+
+    private ProductNarrationScriptBatchExecutionSummary summarizeProductNarrationScriptBatch(
+            ProductNarrationScriptBatchTaskCriteria criteria) {
+        List<ShowroomAdminController.ProductPageRespVO> matchedRows = listProductsForBatch(new ShowroomAdminController.PageQueryReqVO(
+                criteria.keyword(), null, null, null, null, criteria.lifecycleStage(),
+                criteria.incompleteStatus(), criteria.approvalStatus(), null));
+        int skippedCompletedCount = 0;
+        for (ShowroomAdminController.ProductPageRespVO row : matchedRows) {
+            ProductNarrationScriptBatchEvaluation evaluation = evaluateProductNarrationScriptBatch(
+                    row.productId(), row.revision().revisionId());
+            if (evaluation.zhReady() && evaluation.enReady()) {
+                skippedCompletedCount++;
+            }
+        }
+        return new ProductNarrationScriptBatchExecutionSummary(
+                matchedRows.size(),
+                skippedCompletedCount,
+                0,
+                0,
+                matchedRows.size() - skippedCompletedCount,
+                List.of()
+        );
+    }
+
+    private void executeProductNarrationScriptBatchTaskLocked(ProductNarrationScriptBatchTaskState initialState) {
+        ProductNarrationScriptBatchTaskSummaryData currentSummary =
+                initialState.summary() == null ? emptyProductNarrationScriptBatchTaskSummary() : initialState.summary();
+        long startedAt = currentSummary.startedAt() == null ? Instant.now().toEpochMilli() : currentSummary.startedAt();
+        ProductNarrationScriptBatchTaskState runningState = new ProductNarrationScriptBatchTaskState(
+                true,
+                true,
+                normalizeProductNarrationScriptBatchTaskCriteria(initialState.criteria()),
+                new ProductNarrationScriptBatchTaskSummaryData(currentSummary.matchedCount(),
+                        currentSummary.skippedCompletedCount(), currentSummary.generatedLanguageCount(),
+                        currentSummary.failedCount(), currentSummary.remainingCount(), startedAt,
+                        currentSummary.lastRunAt(), null),
+                initialState.failure() == null ? emptyProductNarrationScriptBatchTaskFailure() : initialState.failure());
+        saveProductNarrationScriptBatchTaskState(runningState);
+        try {
+            ProductNarrationScriptBatchExecutionSummary summary =
+                    runProductNarrationScriptBatch(runningState.criteria());
+            saveProductNarrationScriptBatchTaskState(buildProductNarrationScriptBatchTaskState(
+                    runningState.criteria(), summary, startedAt));
+        } catch (RuntimeException exception) {
+            long failedAt = Instant.now().toEpochMilli();
+            ProductNarrationScriptBatchTaskState failedState = new ProductNarrationScriptBatchTaskState(
+                    true,
+                    false,
+                    runningState.criteria(),
+                    new ProductNarrationScriptBatchTaskSummaryData(currentSummary.matchedCount(),
+                            currentSummary.skippedCompletedCount(), currentSummary.generatedLanguageCount(),
+                            currentSummary.failedCount(), currentSummary.remainingCount(), startedAt,
+                            failedAt, null),
+                    new ProductNarrationScriptBatchTaskFailureData(null, "", "",
+                            truncate(batchFailureReason(exception), 160), failedAt));
+            saveProductNarrationScriptBatchTaskState(failedState);
+            throw exception;
+        }
+    }
+
+    private ProductNarrationScriptBatchExecutionSummary runProductNarrationScriptBatch(
+            ProductNarrationScriptBatchTaskCriteria criteria) {
+        List<ShowroomAdminController.ProductPageRespVO> matchedRows = listProductsForBatch(new ShowroomAdminController.PageQueryReqVO(
+                criteria.keyword(), null, null, null, null, criteria.lifecycleStage(),
+                criteria.incompleteStatus(), criteria.approvalStatus(), null));
+        List<ShowroomAdminController.ProductBatchGenerateFailureRespVO> failures = new ArrayList<>();
+        int skippedCompletedCount = 0;
+        int generatedLanguageCount = 0;
+        for (ShowroomAdminController.ProductPageRespVO row : matchedRows) {
+            try {
+                ProductNarrationScriptBatchEvaluation evaluation = evaluateProductNarrationScriptBatch(
+                        row.productId(), row.revision().revisionId());
+                if (evaluation.zhReady() && evaluation.enReady()) {
+                    skippedCompletedCount++;
+                    continue;
+                }
+                generatedLanguageCount += generateMissingProductNarrationScripts(evaluation);
+            } catch (RuntimeException exception) {
+                failures.add(toBatchFailure(row, exception));
+            }
+        }
+        int remainingCount = countRemainingProductNarrationScriptBatch(criteria);
+        return new ProductNarrationScriptBatchExecutionSummary(
+                matchedRows.size(),
+                skippedCompletedCount,
+                generatedLanguageCount,
+                failures.size(),
+                remainingCount,
+                List.copyOf(failures)
+        );
+    }
+
+    private ProductNarrationScriptBatchEvaluation evaluateProductNarrationScriptBatch(Long productId, Long sourceRevisionId) {
+        ShowroomNarrationVersion zhLatest = findLatestNarrationForRevision(productId, sourceRevisionId,
+                ShowroomNarrationLanguage.ZH)
+                .filter(version -> hasText(version.scriptText()))
+                .orElse(null);
+        ShowroomNarrationVersion enLatest = findLatestNarrationForRevision(productId, sourceRevisionId,
+                ShowroomNarrationLanguage.EN)
+                .filter(version -> hasText(version.scriptText()))
+                .orElse(null);
+        return new ProductNarrationScriptBatchEvaluation(productId, sourceRevisionId,
+                zhLatest != null, enLatest != null, zhLatest, enLatest);
+    }
+
+    private int generateMissingProductNarrationScripts(ProductNarrationScriptBatchEvaluation evaluation) {
+        ShowroomProductSnapshot snapshot = contentService.getProduct(evaluation.productId());
+        ShowroomProductRevision revision = contentService.getProductRevision(evaluation.sourceRevisionId());
+        String zhScriptText = evaluation.zhLatest() == null ? "" : nullToEmpty(evaluation.zhLatest().scriptText()).trim();
+        int generatedLanguageCount = 0;
+        if (!hasText(zhScriptText)) {
+            zhScriptText = requireText(productNarrationCodexService.generateScript(snapshot, revision),
+                    "SHOWROOM_SCRIPT_GENERATION_FAILED: generated zh narration script is required");
+            narrationService.draftScript(new ShowroomNarrationDraftCommand(
+                    ShowroomNarrationTargetType.PRODUCT, evaluation.productId(), evaluation.sourceRevisionId(),
+                    ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.ZH, zhScriptText, true));
+            generatedLanguageCount++;
+        }
+        if (!evaluation.enReady()) {
+            String translatedScript = requireText(productNarrationCodexService.translateZhToEn(zhScriptText),
+                    "SHOWROOM_TRANSLATION_FAILED: generated en narration script is required");
+            narrationService.draftScript(new ShowroomNarrationDraftCommand(
+                    ShowroomNarrationTargetType.PRODUCT, evaluation.productId(), evaluation.sourceRevisionId(),
+                    ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.EN, translatedScript, true));
+            generatedLanguageCount++;
+        }
+        return generatedLanguageCount;
+    }
+
+    private int countRemainingProductNarrationScriptBatch(ProductNarrationScriptBatchTaskCriteria criteria) {
+        return (int) listProductsForBatch(new ShowroomAdminController.PageQueryReqVO(
+                criteria.keyword(), null, null, null, null, criteria.lifecycleStage(),
+                criteria.incompleteStatus(), criteria.approvalStatus(), null))
+                .stream()
+                .filter(row -> {
+                    ProductNarrationScriptBatchEvaluation evaluation = evaluateProductNarrationScriptBatch(
+                            row.productId(), row.revision().revisionId());
+                    return !evaluation.zhReady() || !evaluation.enReady();
+                })
+                .count();
+    }
+
+    private ProductNarrationScriptBatchTaskCriteria toProductNarrationScriptBatchTaskCriteria(
+            ShowroomAdminController.ProductBatchGenerateReqVO req) {
+        return normalizeProductNarrationScriptBatchTaskCriteria(new ProductNarrationScriptBatchTaskCriteria(
+                req.keyword(), req.lifecycleStage(), req.incompleteStatus(), req.approvalStatus()));
+    }
+
+    private ProductNarrationScriptBatchTaskCriteria normalizeProductNarrationScriptBatchTaskCriteria(
+            ProductNarrationScriptBatchTaskCriteria criteria) {
+        if (criteria == null) {
+            return new ProductNarrationScriptBatchTaskCriteria("", "", "", "");
+        }
+        return new ProductNarrationScriptBatchTaskCriteria(
+                nullToEmpty(criteria.keyword()).trim(),
+                nullToEmpty(criteria.lifecycleStage()).trim(),
+                nullToEmpty(criteria.incompleteStatus()).trim(),
+                nullToEmpty(criteria.approvalStatus()).trim());
+    }
+
+    private ProductNarrationScriptBatchTaskState loadProductNarrationScriptBatchTaskState() {
+        boolean active = Boolean.parseBoolean(getConfigValue(PRODUCT_BATCH_NARRATION_SCRIPT_ACTIVE_KEY, "false"));
+        boolean running = Boolean.parseBoolean(getConfigValue(PRODUCT_BATCH_NARRATION_SCRIPT_RUNNING_KEY, "false"));
+        ProductNarrationScriptBatchTaskCriteria criteria = JsonUtils.parseObjectQuietly(
+                getConfigValue(PRODUCT_BATCH_NARRATION_SCRIPT_FILTERS_KEY, null),
+                ProductNarrationScriptBatchTaskCriteria.class);
+        ProductNarrationScriptBatchTaskSummaryData summary = JsonUtils.parseObjectQuietly(
+                getConfigValue(PRODUCT_BATCH_NARRATION_SCRIPT_SUMMARY_KEY, null),
+                ProductNarrationScriptBatchTaskSummaryData.class);
+        ProductNarrationScriptBatchTaskFailureData failure = JsonUtils.parseObjectQuietly(
+                getConfigValue(PRODUCT_BATCH_NARRATION_SCRIPT_FAILURE_KEY, null),
+                ProductNarrationScriptBatchTaskFailureData.class);
+        boolean normalizedRunning = active && running && productBatchNarrationScriptTaskLock.isLocked();
+        return new ProductNarrationScriptBatchTaskState(
+                active,
+                normalizedRunning,
+                normalizeProductNarrationScriptBatchTaskCriteria(criteria),
+                summary == null ? emptyProductNarrationScriptBatchTaskSummary() : summary,
+                failure == null ? emptyProductNarrationScriptBatchTaskFailure() : failure
+        );
+    }
+
+    private void saveProductNarrationScriptBatchTaskState(ProductNarrationScriptBatchTaskState state) {
+        ProductNarrationScriptBatchTaskCriteria criteria =
+                normalizeProductNarrationScriptBatchTaskCriteria(state.criteria());
+        ProductNarrationScriptBatchTaskSummaryData summary =
+                state.summary() == null ? emptyProductNarrationScriptBatchTaskSummary() : state.summary();
+        ProductNarrationScriptBatchTaskFailureData failure =
+                state.failure() == null ? emptyProductNarrationScriptBatchTaskFailure() : state.failure();
+        upsertHiddenConfig(PRODUCT_BATCH_NARRATION_SCRIPT_ACTIVE_KEY,
+                PRODUCT_BATCH_NARRATION_SCRIPT_ACTIVE_NAME, String.valueOf(state.active()),
+                "展厅产品批量讲解任务活动状态");
+        upsertHiddenConfig(PRODUCT_BATCH_NARRATION_SCRIPT_RUNNING_KEY,
+                PRODUCT_BATCH_NARRATION_SCRIPT_RUNNING_NAME, String.valueOf(state.running()),
+                "展厅产品批量讲解任务运行状态");
+        upsertHiddenConfig(PRODUCT_BATCH_NARRATION_SCRIPT_FILTERS_KEY,
+                PRODUCT_BATCH_NARRATION_SCRIPT_FILTERS_NAME, JsonUtils.toJsonString(criteria),
+                "展厅产品批量讲解任务筛选快照");
+        upsertHiddenConfig(PRODUCT_BATCH_NARRATION_SCRIPT_SUMMARY_KEY,
+                PRODUCT_BATCH_NARRATION_SCRIPT_SUMMARY_NAME, JsonUtils.toJsonString(summary),
+                "展厅产品批量讲解任务最近一次汇总");
+        upsertHiddenConfig(PRODUCT_BATCH_NARRATION_SCRIPT_FAILURE_KEY,
+                PRODUCT_BATCH_NARRATION_SCRIPT_FAILURE_NAME, JsonUtils.toJsonString(failure),
+                "展厅产品批量讲解任务最近一次失败");
+    }
+
+    private ProductNarrationScriptBatchTaskState buildProductNarrationScriptBatchTaskState(
+            ProductNarrationScriptBatchTaskCriteria criteria,
+            ProductNarrationScriptBatchExecutionSummary summary,
+            long startedAt) {
+        long executedAt = Instant.now().toEpochMilli();
+        ShowroomAdminController.ProductBatchGenerateFailureRespVO firstFailure =
+                summary.failures().isEmpty() ? null : summary.failures().get(0);
+        ProductNarrationScriptBatchTaskFailureData failure = firstFailure == null
+                ? emptyProductNarrationScriptBatchTaskFailure()
+                : new ProductNarrationScriptBatchTaskFailureData(firstFailure.productId(),
+                truncate(firstFailure.productCode(), 64),
+                truncate(firstFailure.nameCn(), 64),
+                truncate(firstFailure.reason(), 160),
+                executedAt);
+        boolean active = summary.remainingCount() > 0;
+        return new ProductNarrationScriptBatchTaskState(
+                active,
+                false,
+                normalizeProductNarrationScriptBatchTaskCriteria(criteria),
+                new ProductNarrationScriptBatchTaskSummaryData(summary.matchedCount(),
+                        summary.skippedCompletedCount(), summary.generatedLanguageCount(),
+                        summary.failedCount(), summary.remainingCount(), startedAt, executedAt,
+                        active ? null : executedAt),
+                failure
+        );
+    }
+
+    private ShowroomAdminController.ProductNarrationScriptBatchTaskRespVO toProductNarrationScriptBatchTaskResp(
+            ProductNarrationScriptBatchTaskState state) {
+        ProductNarrationScriptBatchTaskCriteria criteria =
+                normalizeProductNarrationScriptBatchTaskCriteria(state.criteria());
+        ProductNarrationScriptBatchTaskSummaryData summary =
+                state.summary() == null ? emptyProductNarrationScriptBatchTaskSummary() : state.summary();
+        ProductNarrationScriptBatchTaskFailureData failure =
+                state.failure() == null ? emptyProductNarrationScriptBatchTaskFailure() : state.failure();
+        ShowroomAdminController.ProductBatchGenerateFailureRespVO lastFailure =
+                failure.productId() == null && !hasText(failure.reason()) ? null
+                        : new ShowroomAdminController.ProductBatchGenerateFailureRespVO(
+                        failure.productId(), nullToEmpty(failure.productCode()),
+                        nullToEmpty(failure.nameCn()), nullToEmpty(failure.reason()));
+        return new ShowroomAdminController.ProductNarrationScriptBatchTaskRespVO(
+                state.active(),
+                state.running(),
+                criteria.keyword(),
+                criteria.lifecycleStage(),
+                criteria.incompleteStatus(),
+                criteria.approvalStatus(),
+                summary.matchedCount(),
+                summary.skippedCompletedCount(),
+                summary.generatedLanguageCount(),
+                summary.failedCount(),
+                summary.remainingCount(),
+                summary.startedAt(),
+                summary.lastRunAt(),
+                summary.completedAt(),
+                lastFailure,
+                failure.lastFailureAt()
+        );
+    }
+
+    private ProductNarrationScriptBatchTaskSummaryData emptyProductNarrationScriptBatchTaskSummary() {
+        return new ProductNarrationScriptBatchTaskSummaryData(0, 0, 0, 0, 0, null, null, null);
+    }
+
+    private ProductNarrationScriptBatchTaskFailureData emptyProductNarrationScriptBatchTaskFailure() {
+        return new ProductNarrationScriptBatchTaskFailureData(null, "", "", "", null);
+    }
+
+    private String getConfigValue(String key, String defaultValue) {
+        ConfigDO config = configService.getConfigByKey(key);
+        if (config == null || config.getValue() == null) {
+            return defaultValue;
+        }
+        return config.getValue();
+    }
+
+    private void upsertHiddenConfig(String key, String name, String value, String remark) {
+        ConfigDO existing = configService.getConfigByKey(key);
+        ConfigSaveReqVO reqVO = new ConfigSaveReqVO();
+        if (existing != null) {
+            reqVO.setId(existing.getId());
+        }
+        reqVO.setCategory(PRODUCT_BATCH_AUDIO_AUTO_CHECK_CATEGORY);
+        reqVO.setName(name);
+        reqVO.setKey(key);
+        reqVO.setValue(value);
+        reqVO.setVisible(false);
+        reqVO.setRemark(remark);
+        if (existing == null) {
+            configService.createConfig(reqVO);
+            return;
+        }
+        configService.updateConfig(reqVO);
+    }
+
+    private static String truncate(String value, int maxLength) {
+        if (value == null || value.length() <= maxLength) {
+            return nullToEmpty(value);
+        }
+        return value.substring(0, maxLength);
     }
 
     private String generateAndPublishSingleProductCoverImage(Long productId, Long operatorUserId, String productCode,
@@ -1035,18 +1824,27 @@ public class ShowroomApiRuntime {
                 new LinkedHashMap<>(currentRevision.fields()));
     }
 
-    private ShowroomNarrationVersion requireLatestNarrationForAudio(Long productId,
-                                                                    ShowroomNarrationLanguage language) {
-        ShowroomNarrationKey key = new ShowroomNarrationKey(ShowroomNarrationTargetType.PRODUCT, productId,
-                ShowroomNarrationAudienceType.PUBLIC, language);
-        ShowroomNarrationVersion version = narrationService.latest(key)
-                .orElseThrow(() -> new IllegalStateException(
-                        "SHOWROOM_TARGET_NOT_FOUND: latest " + language.name() + " narration not found"));
-        if (!hasText(version.scriptText())) {
-            throw new IllegalStateException(
-                    "SHOWROOM_SCRIPT_MISSING: latest " + language.name() + " narration script is required");
+    private ProductBatchCoverTaskResult generateProductCoverInBatch(
+            ShowroomAdminController.ProductPageRespVO row, Long operatorUserId) {
+        try {
+            generateAndPublishProductCoverImage(row.productId(), operatorUserId);
+            return new ProductBatchCoverTaskResult(true, null);
+        } catch (RuntimeException exception) {
+            return new ProductBatchCoverTaskResult(false, toBatchFailure(row, exception));
         }
-        return version;
+    }
+
+    private ShowroomProductCoverBatchTaskService.TaskItemSnapshot toProductCoverTaskItemSnapshot(
+            ShowroomAdminController.ProductPageRespVO row) {
+        ShowroomAdminController.ProductDetailRespVO revision = row.revision();
+        return new ShowroomProductCoverBatchTaskService.TaskItemSnapshot(
+                row.productId(),
+                revision.revisionId(),
+                requireText(row.productCode(), "SHOWROOM_COVER_GENERATION_FAILED: product code is required"),
+                requireText(revision.nameCn(), "SHOWROOM_COVER_GENERATION_FAILED: product chinese name is required"),
+                requireText(revision.nameEn(), "SHOWROOM_COVER_GENERATION_FAILED: product english name is required"),
+                new LinkedHashMap<>(revision.fields())
+        );
     }
 
     private ShowroomNarrationVersion requireLatestNarrationForRevision(Long productId, Long sourceRevisionId,
@@ -1063,41 +1861,63 @@ public class ShowroomApiRuntime {
         return version;
     }
 
-    private ShowroomNarrationVersion ensureCurrentRevisionZhNarration(Long productId,
-                                                                      ShowroomProductRevision currentRevision) {
-        ShowroomNarrationKey key = new ShowroomNarrationKey(ShowroomNarrationTargetType.PRODUCT, productId,
-                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.ZH);
-        return narrationService.latest(key, currentRevision.revisionId())
-                .filter(version -> hasText(version.scriptText()))
-                .orElseGet(() -> generateCurrentRevisionZhNarration(productId, currentRevision));
+    private ProductNarrationPair requireProductNarrationPairForRevision(Long productId, Long sourceRevisionId) {
+        ShowroomNarrationVersion zhNarration = requireLatestNarrationForRevision(productId, sourceRevisionId,
+                ShowroomNarrationLanguage.ZH);
+        ShowroomNarrationVersion enNarration = requireLatestNarrationForRevision(productId, sourceRevisionId,
+                ShowroomNarrationLanguage.EN);
+        if (!hasText(enNarration.scriptText())) {
+            throw new IllegalStateException(
+                    "SHOWROOM_SCRIPT_MISSING: latest EN narration script is required for current product revision");
+        }
+        return new ProductNarrationPair(zhNarration, enNarration);
     }
 
-    private ShowroomNarrationVersion ensureCurrentRevisionEnNarration(Long productId,
-                                                                      ShowroomProductRevision currentRevision,
-                                                                      ShowroomNarrationVersion zhNarration) {
-        ShowroomNarrationKey key = new ShowroomNarrationKey(ShowroomNarrationTargetType.PRODUCT, productId,
-                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.EN);
-        return narrationService.latest(key, currentRevision.revisionId())
-                .filter(version -> hasText(version.scriptText()))
-                .orElseGet(() -> draftCurrentRevisionEnNarration(productId, currentRevision, zhNarration.scriptText()));
+    private ProductNarrationPair draftProductNarrationPair(Long productId, Long sourceRevisionId,
+                                                           ProductNarrationPair sourcePair) {
+        ShowroomNarrationVersion zhDraft = narrationService.draftScript(new ShowroomNarrationDraftCommand(
+                ShowroomNarrationTargetType.PRODUCT, productId, sourceRevisionId,
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.ZH,
+                sourcePair.zh().scriptText(), sourcePair.zh().generatedByAi()));
+        ShowroomNarrationVersion enDraft = narrationService.draftScript(new ShowroomNarrationDraftCommand(
+                ShowroomNarrationTargetType.PRODUCT, productId, sourceRevisionId,
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.EN,
+                sourcePair.en().scriptText(), sourcePair.en().generatedByAi()));
+        return new ProductNarrationPair(zhDraft, enDraft);
     }
 
-    private ShowroomNarrationVersion generateCurrentRevisionZhNarration(Long productId,
-                                                                        ShowroomProductRevision currentRevision) {
-        ShowroomProductSnapshot snapshot = contentService.getProduct(productId);
-        String generatedScript = productNarrationCodexService.generateScript(snapshot, currentRevision);
-        return narrationService.draftScript(new ShowroomNarrationDraftCommand(
-                ShowroomNarrationTargetType.PRODUCT, productId, currentRevision.revisionId(),
-                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.ZH, generatedScript, true));
+    private ProductNarrationPair generateProductNarrationAudioPair(ProductNarrationPair draftPair) {
+        ShowroomNarrationVersion generatedZh = narrationService.generateAudio(draftPair.zh().id());
+        ShowroomNarrationVersion generatedEn = narrationService.generateAudio(draftPair.en().id());
+        return new ProductNarrationPair(generatedZh, generatedEn);
     }
 
-    private ShowroomNarrationVersion draftCurrentRevisionEnNarration(Long productId,
-                                                                     ShowroomProductRevision currentRevision,
-                                                                     String zhScriptText) {
-        String translatedScript = productNarrationCodexService.translateZhToEn(zhScriptText);
-        return narrationService.draftScript(new ShowroomNarrationDraftCommand(
-                ShowroomNarrationTargetType.PRODUCT, productId, currentRevision.revisionId(),
-                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.EN, translatedScript, true));
+    private void publishProductNarrationPair(ProductNarrationPair narrationPair) {
+        narrationService.publishDirectly(narrationPair.zh().id());
+        narrationService.publishDirectly(narrationPair.en().id());
+    }
+
+    private Long resolveRequestedProductRevisionId(Long productId, Long sourceRevisionId) {
+        if (sourceRevisionId == null) {
+            return contentService.getCurrentOrLatestProductRevision(productId).revisionId();
+        }
+        ShowroomProductRevision revision = contentService.getProductRevision(sourceRevisionId);
+        if (!revision.productId().equals(productId)) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: product narration source revision mismatch");
+        }
+        return revision.revisionId();
+    }
+
+    private Long resolveProductNarrationSourceRevisionId(Long productId, Long sourceRevisionId,
+                                                         Long fallbackRevisionId) {
+        if (sourceRevisionId == null) {
+            return fallbackRevisionId;
+        }
+        ShowroomProductRevision revision = contentService.getProductRevision(sourceRevisionId);
+        if (!revision.productId().equals(productId)) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: product narration source revision mismatch");
+        }
+        return revision.revisionId();
     }
 
     private ShowroomAdminController.ProductBatchGenerateFailureRespVO toBatchFailure(
@@ -1117,25 +1937,32 @@ public class ShowroomApiRuntime {
         return exception.getClass().getSimpleName();
     }
 
-    private void validateCompanyNarrationPublishPair(ShowroomNarrationVersion zhNarration,
-                                                     ShowroomNarrationVersion enNarration) {
-        if (zhNarration.key().targetType() != ShowroomNarrationTargetType.COMPANY
-                || enNarration.key().targetType() != ShowroomNarrationTargetType.COMPANY) {
-            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: company narration versions are required");
+    private void validateCompanyNarrationPublishRequest(ShowroomNarrationVersion zhNarration,
+                                                        ShowroomNarrationVersion enNarration) {
+        if (zhNarration != null) {
+            validateSingleCompanyNarrationVersion(zhNarration, ShowroomNarrationLanguage.ZH);
         }
-        if (!zhNarration.key().targetId().equals(enNarration.key().targetId())) {
+        if (enNarration != null) {
+            validateSingleCompanyNarrationVersion(enNarration, ShowroomNarrationLanguage.EN);
+        }
+        if (zhNarration != null && enNarration != null && !zhNarration.key().targetId().equals(enNarration.key().targetId())) {
             throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: company narration target mismatch");
         }
-        if (zhNarration.key().audienceType() != ShowroomNarrationAudienceType.PUBLIC
-                || enNarration.key().audienceType() != ShowroomNarrationAudienceType.PUBLIC) {
+    }
+
+    private void validateSingleCompanyNarrationVersion(ShowroomNarrationVersion narration,
+                                                       ShowroomNarrationLanguage expectedLanguage) {
+        if (narration.key().targetType() != ShowroomNarrationTargetType.COMPANY) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: company narration versions are required");
+        }
+        if (narration.key().audienceType() != ShowroomNarrationAudienceType.PUBLIC) {
             throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: company narration audience mismatch");
         }
-        if (zhNarration.key().language() != ShowroomNarrationLanguage.ZH
-                || enNarration.key().language() != ShowroomNarrationLanguage.EN) {
+        if (narration.key().language() != expectedLanguage) {
             throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: company narration language mismatch");
         }
-        if (zhNarration.audioFileId() == null || enNarration.audioFileId() == null) {
-            throw new IllegalStateException("SHOWROOM_AUDIO_GENERATION_FAILED: both company narration audios are required");
+        if (narration.audioFileId() == null) {
+            throw new IllegalStateException("SHOWROOM_AUDIO_GENERATION_FAILED: company narration audio is required");
         }
     }
 
@@ -1175,6 +2002,19 @@ public class ShowroomApiRuntime {
             return normalizeApprovalStatus(changeRequest.getStatus());
         }
         return normalizeApprovalStatus(revision.status());
+    }
+
+    private static String resolveProductCoverGenerationMode(String rawMode) {
+        if (!hasText(rawMode)) {
+            return PRODUCT_COVER_GENERATION_MODE_ALL;
+        }
+        String normalized = rawMode.trim().toUpperCase();
+        if (PRODUCT_COVER_GENERATION_MODE_ALL.equals(normalized)
+                || PRODUCT_COVER_GENERATION_MODE_MISSING_ONLY.equals(normalized)) {
+            return normalized;
+        }
+        throw new IllegalStateException(
+                "SHOWROOM_COVER_GENERATION_FAILED: unsupported product cover generation mode: " + rawMode);
     }
 
     private ShowroomAdminController.ProductAssignmentRespVO activeProductAssignment(Long productId) {
@@ -1288,6 +2128,24 @@ public class ShowroomApiRuntime {
         return List.copyOf(publicFields);
     }
 
+    private List<ShowroomDisplayController.BilingualPublicField> companyBilingualFields(Map<String, String> fields) {
+        List<ShowroomDisplayController.BilingualPublicField> bilingualFields = new ArrayList<>();
+        for (String fieldCode : COMPANY_FIELD_ORDER) {
+            String valueZh = nullToEmpty(fields.get(fieldCode));
+            String valueEn = nullToEmpty(fields.get(companyEnglishFieldKey(fieldCode)));
+            if (hasText(valueZh) || hasText(valueEn)) {
+                bilingualFields.add(new ShowroomDisplayController.BilingualPublicField(
+                        fieldCode,
+                        companyFieldLabel(fieldCode),
+                        companyFieldLabelEn(fieldCode),
+                        valueZh,
+                        valueEn
+                ));
+            }
+        }
+        return List.copyOf(bilingualFields);
+    }
+
     private List<ShowroomDisplayController.PublicField> productFields(ShowroomProductRevision revision) {
         List<ShowroomDisplayController.PublicField> fields = new ArrayList<>();
         if (hasText(revision.nameCn())) {
@@ -1301,6 +2159,39 @@ public class ShowroomApiRuntime {
             if (hasText(value) && ShowroomFieldCatalog.productField(fieldCode).tier() == ShowroomFieldTierEnum.BASIC) {
                 fields.add(new ShowroomDisplayController.PublicField(productFieldLabel(fieldCode),
                         formatProductFieldValue(fieldCode, value)));
+            }
+        }
+        return List.copyOf(fields);
+    }
+
+    private List<ShowroomDisplayController.BilingualPublicField> productBilingualFields(
+            ShowroomProductRevision revision) {
+        List<ShowroomDisplayController.BilingualPublicField> fields = new ArrayList<>();
+        if (hasText(revision.nameCn()) || hasText(revision.nameEn())) {
+            fields.add(new ShowroomDisplayController.BilingualPublicField(
+                    "name",
+                    "产品名称",
+                    "Product Name",
+                    nullToEmpty(revision.nameCn()),
+                    nullToEmpty(revision.nameEn())
+            ));
+        }
+        for (String fieldCode : PRODUCT_FIELD_ORDER) {
+            if (ShowroomFieldCatalog.productField(fieldCode).tier() != ShowroomFieldTierEnum.BASIC) {
+                continue;
+            }
+            String valueZhRaw = revision.fields().get(fieldCode);
+            String valueEnRaw = productBilingualEnglishRawValue(revision, fieldCode, valueZhRaw);
+            String valueZh = hasText(valueZhRaw) ? formatProductFieldValue(fieldCode, valueZhRaw) : "";
+            String valueEn = hasText(valueEnRaw) ? formatProductFieldValue(fieldCode, valueEnRaw, true) : "";
+            if (hasText(valueZh) || hasText(valueEn)) {
+                fields.add(new ShowroomDisplayController.BilingualPublicField(
+                        fieldCode,
+                        productFieldLabel(fieldCode),
+                        productFieldLabelEn(fieldCode),
+                        valueZh,
+                        valueEn
+                ));
             }
         }
         return List.copyOf(fields);
@@ -1373,13 +2264,45 @@ public class ShowroomApiRuntime {
         return ShowroomFieldDisplaySupport.fieldLabel(TARGET_COMPANY, fieldCode);
     }
 
+    private static String companyFieldLabelEn(String fieldCode) {
+        return ShowroomFieldDisplaySupport.fieldLabelEn(TARGET_COMPANY, fieldCode);
+    }
+
     private static String productFieldLabel(String fieldCode) {
         return ShowroomFieldDisplaySupport.fieldLabel(TARGET_PRODUCT, fieldCode);
+    }
+
+    private static String productFieldLabelEn(String fieldCode) {
+        return ShowroomFieldDisplaySupport.fieldLabelEn(TARGET_PRODUCT, fieldCode);
+    }
+
+    private static String companyEnglishFieldKey(String fieldCode) {
+        return fieldCode + "_en";
+    }
+
+    private static String productEnglishFieldKey(String fieldCode) {
+        return fieldCode + "_en";
     }
 
     private String formatProductFieldValue(String fieldCode, String rawValue) {
         return ShowroomFieldDisplaySupport.formatStoredFieldValue(
                 TARGET_PRODUCT, fieldCode, rawValue, contentService);
+    }
+
+    private String formatProductFieldValue(String fieldCode, String rawValue, boolean english) {
+        return ShowroomFieldDisplaySupport.formatStoredFieldValue(
+                TARGET_PRODUCT, fieldCode, rawValue, contentService, english);
+    }
+
+    private static String productBilingualEnglishRawValue(ShowroomProductRevision revision, String fieldCode,
+                                                          String valueZhRaw) {
+        if (!hasText(valueZhRaw)) {
+            return "";
+        }
+        if (PRODUCT_TRANSLATABLE_FIELD_KEYS.contains(fieldCode)) {
+            return nullToEmpty(revision.fields().get(productEnglishFieldKey(fieldCode)));
+        }
+        return valueZhRaw;
     }
 
     private static String normalizeApprovalStatus(String status) {

@@ -44,21 +44,37 @@ public class ShowroomProductRevisionDO extends BaseDO {
 
     private String targetMarket;
 
+    private String targetMarketEn;
+
     private String pipelineLayout;
+
+    private String pipelineLayoutEn;
 
     private String registrationCertificate;
 
+    private String registrationCertificateEn;
+
     private String indicationContent;
+
+    private String indicationContentEn;
 
     private String coreSellingPoints;
 
+    private String coreSellingPointsEn;
+
     private String modelSpecification;
+
+    private String modelSpecificationEn;
 
     private String coverImage;
 
     private String clinicalEffect;
 
+    private String clinicalEffectEn;
+
     private String fimStatus;
+
+    private String fimStatusEn;
 
     private Long submittedBy;
 

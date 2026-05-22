@@ -49,6 +49,26 @@ def test_showroom_v1_schema_keeps_foundation_constraints() -> None:
     assert "`fim_status` varchar(64) DEFAULT NULL" in text
     assert "`voice` varchar(64) DEFAULT NULL" in text
     assert "`submitter_dept_id` bigint DEFAULT NULL" in text
+    assert "CREATE TABLE IF NOT EXISTS `showroom_product_cover_batch_task`" in text
+    assert "CREATE TABLE IF NOT EXISTS `showroom_product_cover_batch_task_item`" in text
+
+
+def test_showroom_cover_batch_task_mysql_script_declares_required_tables_and_indexes() -> None:
+    script_path = REPO_ROOT / "sql" / "mysql" / "20260522_showroom_product_cover_batch_task.sql"
+    text = script_path.read_text(encoding="utf-8")
+
+    required_snippets = [
+        "CREATE TABLE IF NOT EXISTS `showroom_product_cover_batch_task`",
+        "CREATE TABLE IF NOT EXISTS `showroom_product_cover_batch_task_item`",
+        "KEY `idx_showroom_cover_batch_task_status` (`status`, `next_check_at`)",
+        "KEY `idx_showroom_cover_batch_task_item_status` (`task_id`, `status`)",
+        "UNIQUE KEY `uk_showroom_cover_batch_task_item` (`task_id`, `product_id`)",
+        "`cover_generation_mode` varchar(32) NOT NULL",
+        "`remaining_pending_count` int NOT NULL DEFAULT 0",
+    ]
+
+    for snippet in required_snippets:
+        assert snippet in text
 
 
 def test_showroom_menu_seed_declares_manageable_backoffice_tabs() -> None:

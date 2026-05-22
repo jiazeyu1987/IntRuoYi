@@ -3,11 +3,13 @@ package cn.iocoder.yudao.module.showroom.controller;
 import cn.iocoder.yudao.module.ai.framework.ai.config.YudaoAiProperties;
 import cn.iocoder.yudao.module.ai.service.tts.AiTtsAliyunNlsCredentialService;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
+import cn.iocoder.yudao.module.infra.service.config.ConfigService;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductSnapshot;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomPersistentContentService;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomProductCommentService;
+import cn.iocoder.yudao.module.showroom.cover.ShowroomProductCoverBatchTaskService;
 import cn.iocoder.yudao.module.showroom.cover.ShowroomProductCoverImageService;
 import cn.iocoder.yudao.module.showroom.controller.admin.ShowroomAdminController;
 import cn.iocoder.yudao.module.showroom.dal.mysql.asset.ShowroomPreviewAssetVersionMapper;
@@ -37,6 +39,7 @@ class ShowroomApiRuntimeProductCoverPersistenceTest {
     void generateProductCoverImageShouldPersistCoverAndPublishRevision() {
         ShowroomPersistentContentService contentService = mock(ShowroomPersistentContentService.class);
         ShowroomProductCommentService commentService = mock(ShowroomProductCommentService.class);
+        ShowroomProductCoverBatchTaskService batchTaskService = mock(ShowroomProductCoverBatchTaskService.class);
         ShowroomProductCoverImageService productCoverImageService = mock(ShowroomProductCoverImageService.class);
         ShowroomPersistentNarrationService narrationService = mock(ShowroomPersistentNarrationService.class);
         ShowroomCompanyNarrationCodexService companyNarrationCodexService = mock(ShowroomCompanyNarrationCodexService.class);
@@ -45,15 +48,16 @@ class ShowroomApiRuntimeProductCoverPersistenceTest {
         ShowroomProductNarrationCodexService productNarrationCodexService = mock(ShowroomProductNarrationCodexService.class);
         ShowroomPreviewAssetVersionMapper previewAssetVersionMapper = mock(ShowroomPreviewAssetVersionMapper.class);
         FileMapper fileMapper = mock(FileMapper.class);
+        ConfigService configService = mock(ConfigService.class);
         AiTtsAliyunNlsCredentialService aliyunNlsCredentialService = mock(AiTtsAliyunNlsCredentialService.class);
         YudaoAiProperties yudaoAiProperties = mock(YudaoAiProperties.class);
         ShowroomProductRevisionRelationMapper relationMapper = mock(ShowroomProductRevisionRelationMapper.class);
         ShowroomChangeRequestMapper changeRequestMapper = mock(ShowroomChangeRequestMapper.class);
         ShowroomAssignmentService assignmentService = mock(ShowroomAssignmentService.class);
 
-        ShowroomApiRuntime runtime = new ShowroomApiRuntime(contentService, commentService, productCoverImageService,
+        ShowroomApiRuntime runtime = new ShowroomApiRuntime(contentService, commentService, batchTaskService, productCoverImageService,
                 narrationService, companyNarrationCodexService, companyNarrationTranslationService,
-                productNarrationCodexService, previewAssetVersionMapper, fileMapper,
+                productNarrationCodexService, previewAssetVersionMapper, fileMapper, configService,
                 aliyunNlsCredentialService, yudaoAiProperties, relationMapper, changeRequestMapper, assignmentService);
 
         LinkedHashMap<String, String> currentFields = new LinkedHashMap<>();

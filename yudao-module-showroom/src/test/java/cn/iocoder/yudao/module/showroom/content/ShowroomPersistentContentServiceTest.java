@@ -56,6 +56,38 @@ class ShowroomPersistentContentServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void companyDraftShouldPersistEnglishFieldVariants() {
+        var draft = contentService.saveCompanyDraft(new ShowroomCompanyDraft(
+                null, "MAIN", "盈泰展厅", "Yingtai Showroom",
+                Map.ofEntries(
+                        Map.entry("development_history", "公司发展历程"),
+                        Map.entry("development_history_en", "Company development history"),
+                        Map.entry("park_introduction", "园区介绍中文"),
+                        Map.entry("park_introduction_en", "Park introduction in English"),
+                        Map.entry("incubation_platform", "孵化平台中文"),
+                        Map.entry("incubation_platform_en", "Incubation platform in English"),
+                        Map.entry("subsidiary_overview", "子公司概览中文"),
+                        Map.entry("subsidiary_overview_en", "Subsidiary overview in English"),
+                        Map.entry("stock_info", "上市信息中文"),
+                        Map.entry("stock_info_en", "Listing information in English"),
+                        Map.entry("core_manufacturing_capability", "核心制造能力中文"),
+                        Map.entry("core_manufacturing_capability_en", "Core manufacturing capability in English"),
+                        Map.entry("honors_awards", "荣誉资质中文"),
+                        Map.entry("honors_awards_en", "Honors and awards in English"))));
+
+        var revision = contentService.findCurrentOrLatestCompanyRevision().orElseThrow();
+        assertEquals(draft.revisionId(), revision.revisionId());
+        assertEquals("Company development history", revision.fields().get("development_history_en"));
+        assertEquals("Park introduction in English", revision.fields().get("park_introduction_en"));
+        assertEquals("Incubation platform in English", revision.fields().get("incubation_platform_en"));
+        assertEquals("Subsidiary overview in English", revision.fields().get("subsidiary_overview_en"));
+        assertEquals("Listing information in English", revision.fields().get("stock_info_en"));
+        assertEquals("Core manufacturing capability in English",
+                revision.fields().get("core_manufacturing_capability_en"));
+        assertEquals("Honors and awards in English", revision.fields().get("honors_awards_en"));
+    }
+
+    @Test
     void productDraftShouldPersistLatestRevisionAndRequireNamesBeforePublish() {
         var incomplete = contentService.saveProductDraft(new ShowroomProductDraft(
                 null, "P-001", "", null, Map.of("target_market", "public")));
@@ -89,6 +121,39 @@ class ShowroomPersistentContentServiceTest extends BaseDbUnitTest {
         var revision = contentService.getCurrentOrLatestProductRevision(draft.productId());
         assertEquals("/admin-api/infra/file/28/get/showroom/product/cover.png",
                 revision.fields().get("cover_image"));
+    }
+
+    @Test
+    void productDraftShouldPersistEnglishFieldVariants() {
+        var draft = contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "P-BI-001", "双语产品", "Bilingual Product",
+                Map.ofEntries(
+                        Map.entry("target_market", "冠脉市场"),
+                        Map.entry("target_market_en", "Coronary market"),
+                        Map.entry("pipeline_layout", "结构布局中文"),
+                        Map.entry("pipeline_layout_en", "Pipeline layout in English"),
+                        Map.entry("indication_content", "适应症中文"),
+                        Map.entry("indication_content_en", "Indication in English"),
+                        Map.entry("core_selling_points", "卖点中文"),
+                        Map.entry("core_selling_points_en", "Selling points in English"),
+                        Map.entry("model_specification", "型号中文"),
+                        Map.entry("model_specification_en", "Model specification in English"),
+                        Map.entry("registration_certificate", "注册证中文"),
+                        Map.entry("registration_certificate_en", "Registration certificate in English"),
+                        Map.entry("clinical_effect", "临床效果中文"),
+                        Map.entry("clinical_effect_en", "Clinical effect in English"),
+                        Map.entry("fim_status", "FIM中文"),
+                        Map.entry("fim_status_en", "FIM in English"))));
+
+        var revision = contentService.getCurrentOrLatestProductRevision(draft.productId());
+        assertEquals("Coronary market", revision.fields().get("target_market_en"));
+        assertEquals("Pipeline layout in English", revision.fields().get("pipeline_layout_en"));
+        assertEquals("Indication in English", revision.fields().get("indication_content_en"));
+        assertEquals("Selling points in English", revision.fields().get("core_selling_points_en"));
+        assertEquals("Model specification in English", revision.fields().get("model_specification_en"));
+        assertEquals("Registration certificate in English", revision.fields().get("registration_certificate_en"));
+        assertEquals("Clinical effect in English", revision.fields().get("clinical_effect_en"));
+        assertEquals("FIM in English", revision.fields().get("fim_status_en"));
     }
 
     @Test

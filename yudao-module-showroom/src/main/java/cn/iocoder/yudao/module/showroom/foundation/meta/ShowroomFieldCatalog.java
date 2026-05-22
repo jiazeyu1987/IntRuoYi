@@ -13,14 +13,22 @@ public final class ShowroomFieldCatalog {
             basic("product_owner_type", false),
             basic("lifecycle_stage", false),
             basic("target_market", false),
+            basic("target_market_en", false),
             basic("pipeline_layout", false),
+            basic("pipeline_layout_en", false),
             basic("indication_content", false),
+            basic("indication_content_en", false),
             basic("core_selling_points", false),
+            basic("core_selling_points_en", false),
             basic("model_specification", false),
+            basic("model_specification_en", false),
             basic("cover_image", false),
             advanced("registration_certificate"),
+            advanced("registration_certificate_en"),
             advanced("clinical_effect"),
-            advanced("fim_status")
+            advanced("clinical_effect_en"),
+            advanced("fim_status"),
+            advanced("fim_status_en")
     );
 
     private ShowroomFieldCatalog() {

@@ -98,13 +98,20 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
                 .revisionNo(nextRevisionNo)
                 .status(STATUS_DRAFT)
                 .developmentHistory(fields.get("development_history"))
+                .developmentHistoryEn(fields.get("development_history_en"))
                 .parkIntroduction(fields.get("park_introduction"))
+                .parkIntroductionEn(fields.get("park_introduction_en"))
                 .incubationPlatform(fields.get("incubation_platform"))
+                .incubationPlatformEn(fields.get("incubation_platform_en"))
                 .subsidiaryOverview(fields.get("subsidiary_overview"))
+                .subsidiaryOverviewEn(fields.get("subsidiary_overview_en"))
                 .stockInfo(fields.get("stock_info"))
+                .stockInfoEn(fields.get("stock_info_en"))
                 .coverImage(nullableText(fields.get("cover_image")))
                 .coreManufacturingCapability(fields.get("core_manufacturing_capability"))
+                .coreManufacturingCapabilityEn(fields.get("core_manufacturing_capability_en"))
                 .honorsAwards(fields.get("honors_awards"))
+                .honorsAwardsEn(fields.get("honors_awards_en"))
                 .build();
         companyRevisionMapper.insert(revision);
 
@@ -197,14 +204,22 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
                 .productOwnerType(nullableText(fields.get("product_owner_type")))
                 .lifecycleStage(nullableText(fields.get("lifecycle_stage")))
                 .targetMarket(nullableText(fields.get("target_market")))
+                .targetMarketEn(nullableText(fields.get("target_market_en")))
                 .pipelineLayout(nullableText(fields.get("pipeline_layout")))
+                .pipelineLayoutEn(nullableText(fields.get("pipeline_layout_en")))
                 .registrationCertificate(nullableText(fields.get("registration_certificate")))
+                .registrationCertificateEn(nullableText(fields.get("registration_certificate_en")))
                 .indicationContent(nullableText(fields.get("indication_content")))
+                .indicationContentEn(nullableText(fields.get("indication_content_en")))
                 .coreSellingPoints(nullableText(fields.get("core_selling_points")))
+                .coreSellingPointsEn(nullableText(fields.get("core_selling_points_en")))
                 .modelSpecification(nullableText(fields.get("model_specification")))
+                .modelSpecificationEn(nullableText(fields.get("model_specification_en")))
                 .coverImage(nullableText(fields.get("cover_image")))
                 .clinicalEffect(nullableText(fields.get("clinical_effect")))
+                .clinicalEffectEn(nullableText(fields.get("clinical_effect_en")))
                 .fimStatus(nullableText(fields.get("fim_status")))
+                .fimStatusEn(nullableText(fields.get("fim_status_en")))
                 .build();
         productRevisionMapper.insert(revision);
 
@@ -613,13 +628,20 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
     private static Map<String, String> toCompanyFieldMap(ShowroomCompanyRevisionDO revision) {
         LinkedHashMap<String, String> fields = new LinkedHashMap<>();
         putIfNonNull(fields, "development_history", revision.getDevelopmentHistory());
+        putIfNonNull(fields, "development_history_en", revision.getDevelopmentHistoryEn());
         putIfNonNull(fields, "park_introduction", revision.getParkIntroduction());
+        putIfNonNull(fields, "park_introduction_en", revision.getParkIntroductionEn());
         putIfNonNull(fields, "incubation_platform", revision.getIncubationPlatform());
+        putIfNonNull(fields, "incubation_platform_en", revision.getIncubationPlatformEn());
         putIfNonNull(fields, "subsidiary_overview", revision.getSubsidiaryOverview());
+        putIfNonNull(fields, "subsidiary_overview_en", revision.getSubsidiaryOverviewEn());
         putIfNonNull(fields, "stock_info", revision.getStockInfo());
+        putIfNonNull(fields, "stock_info_en", revision.getStockInfoEn());
         putIfNonNull(fields, "cover_image", revision.getCoverImage());
         putIfNonNull(fields, "core_manufacturing_capability", revision.getCoreManufacturingCapability());
+        putIfNonNull(fields, "core_manufacturing_capability_en", revision.getCoreManufacturingCapabilityEn());
         putIfNonNull(fields, "honors_awards", revision.getHonorsAwards());
+        putIfNonNull(fields, "honors_awards_en", revision.getHonorsAwardsEn());
         return Collections.unmodifiableMap(fields);
     }
 
@@ -630,14 +652,22 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         putIfNonNull(fields, "product_owner_type", revision.getProductOwnerType());
         putIfNonNull(fields, "lifecycle_stage", revision.getLifecycleStage());
         putIfNonNull(fields, "target_market", revision.getTargetMarket());
+        putIfNonNull(fields, "target_market_en", revision.getTargetMarketEn());
         putIfNonNull(fields, "pipeline_layout", revision.getPipelineLayout());
+        putIfNonNull(fields, "pipeline_layout_en", revision.getPipelineLayoutEn());
         putIfNonNull(fields, "registration_certificate", revision.getRegistrationCertificate());
+        putIfNonNull(fields, "registration_certificate_en", revision.getRegistrationCertificateEn());
         putIfNonNull(fields, "indication_content", revision.getIndicationContent());
+        putIfNonNull(fields, "indication_content_en", revision.getIndicationContentEn());
         putIfNonNull(fields, "core_selling_points", revision.getCoreSellingPoints());
+        putIfNonNull(fields, "core_selling_points_en", revision.getCoreSellingPointsEn());
         putIfNonNull(fields, "model_specification", revision.getModelSpecification());
+        putIfNonNull(fields, "model_specification_en", revision.getModelSpecificationEn());
         putIfNonNull(fields, "cover_image", revision.getCoverImage());
         putIfNonNull(fields, "clinical_effect", revision.getClinicalEffect());
+        putIfNonNull(fields, "clinical_effect_en", revision.getClinicalEffectEn());
         putIfNonNull(fields, "fim_status", revision.getFimStatus());
+        putIfNonNull(fields, "fim_status_en", revision.getFimStatusEn());
         return Collections.unmodifiableMap(fields);
     }
 
