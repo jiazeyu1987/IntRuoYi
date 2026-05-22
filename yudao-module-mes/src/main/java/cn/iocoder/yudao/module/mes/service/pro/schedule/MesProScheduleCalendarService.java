@@ -19,4 +19,6 @@ public interface MesProScheduleCalendarService {
 
     MesProScheduleCalendarDayDetailRespVO getDayDetail(String dateText);
 
+    MesProScheduleCalendarWorkOrderAnalysisRespVO getWorkOrderAnalysis(Long workOrderId);
+
 }

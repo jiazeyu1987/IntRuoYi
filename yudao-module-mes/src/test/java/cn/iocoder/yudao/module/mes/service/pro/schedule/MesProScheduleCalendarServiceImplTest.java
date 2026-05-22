@@ -28,6 +28,9 @@ import cn.iocoder.yudao.module.mes.service.cal.holiday.MesCalHolidayService;
 import cn.iocoder.yudao.module.mes.service.cal.plan.MesCalPlanService;
 import cn.iocoder.yudao.module.mes.service.cal.plan.MesCalPlanShiftService;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
+import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationCapacityMetrics;
+import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationCapacityService;
+import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationMachineService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdProductionLineService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkshopService;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
@@ -86,6 +89,10 @@ class MesProScheduleCalendarServiceImplTest {
     @Mock
     private MesMdProductionLineService productionLineService;
     @Mock
+    private MesMdWorkstationCapacityService workstationCapacityService;
+    @Mock
+    private MesMdWorkstationMachineService workstationMachineService;
+    @Mock
     private MesMdWorkshopService workshopService;
     @Mock
     private MesProProcessService processService;
@@ -103,6 +110,9 @@ class MesProScheduleCalendarServiceImplTest {
         TenantContextHolder.setTenantId(1L);
         lenient().when(routeService.getRouteMapIgnoreDeleted(anyCollection())).thenReturn(Collections.emptyMap());
         lenient().when(workOrderBomService.getWorkOrderMaterialDemandMapByWorkOrderIds(anyCollection())).thenReturn(Collections.emptyMap());
+        lenient().when(workstationMachineService.getWorkstationMachineListByWorkstationIds(anyCollection())).thenReturn(Collections.emptyList());
+        lenient().when(workstationCapacityService.getCapacityMetrics(anyCollection(), any()))
+                .thenReturn(Collections.emptyMap());
     }
 
     @AfterEach
@@ -323,6 +333,159 @@ class MesProScheduleCalendarServiceImplTest {
         assertEquals(0, new BigDecimal("5").compareTo(resp.getMaterialShortageSummary().getItems().get(0).getScheduledUsageQty()));
         assertEquals(0, new BigDecimal("3").compareTo(resp.getMaterialShortageSummary().getItems().get(0).getRemainingAvailableQty()));
         assertEquals(1, resp.getMaterialShortageSummary().getItems().get(0).getAffectedWorkOrderCount());
+    }
+
+    @Test
+    void getWorkOrderAnalysis_shouldBuildSingleLineAnalysis() {
+        MesProWorkOrderDO workOrder = MesProWorkOrderDO.builder()
+                .id(200L)
+                .code("WO-001")
+                .productId(500L)
+                .quantity(new BigDecimal("99"))
+                .build();
+        MesProTaskDO process1Task = MesProTaskDO.builder()
+                .id(100L)
+                .code("PT-1")
+                .workOrderId(200L)
+                .workstationId(300L)
+                .processId(400L)
+                .itemId(500L)
+                .quantity(new BigDecimal("99"))
+                .startTime(LocalDateTime.of(2026, 5, 13, 8, 0))
+                .endTime(LocalDateTime.of(2026, 5, 13, 9, 0))
+                .build();
+        MesProTaskDO process2Task = MesProTaskDO.builder()
+                .id(101L)
+                .code("PT-2")
+                .workOrderId(200L)
+                .workstationId(301L)
+                .processId(401L)
+                .itemId(500L)
+                .quantity(new BigDecimal("99"))
+                .startTime(LocalDateTime.of(2026, 5, 13, 9, 0))
+                .endTime(LocalDateTime.of(2026, 5, 13, 12, 0))
+                .build();
+        MesMdWorkstationDO machineDriven = MesMdWorkstationDO.builder()
+                .id(300L).name("WS-M").processId(400L).productionLineId(600L).workshopId(700L).status(0).build();
+        MesMdWorkstationDO workerDriven = MesMdWorkstationDO.builder()
+                .id(301L).name("WS-W").processId(401L).productionLineId(600L).workshopId(700L).status(0)
+                .singleStandardHourlyCapacity(new BigDecimal("20"))
+                .build();
+        MesMdProductionLineDO line = MesMdProductionLineDO.builder()
+                .id(600L).code("LINE-01").name("Line 01").calendarPlanId(800L).workshopId(700L).status(0).build();
+        MesProProcessDO process1 = MesProProcessDO.builder().id(400L).name("设备工序").build();
+        MesProProcessDO process2 = MesProProcessDO.builder().id(401L).name("人工工序").build();
+        MesMdItemDO product = new MesMdItemDO();
+        product.setId(500L);
+        product.setCode("ITEM-01");
+        product.setName("成品A");
+        when(workOrderService.getWorkOrder(200L)).thenReturn(workOrder);
+        when(taskMapper.selectListByWorkOrderIds(anyCollection())).thenReturn(List.of(process1Task, process2Task));
+        when(workstationMapper.selectByIds(anyCollection())).thenReturn(List.of(machineDriven, workerDriven));
+        when(workstationMapper.selectListByProcessIds(anyCollection(), any())).thenReturn(List.of(machineDriven, workerDriven));
+        when(productionLineService.getProductionLineMap(anyCollection())).thenReturn(Map.of(600L, line));
+        when(processService.getProcessMap(anyCollection())).thenReturn(Map.of(400L, process1, 401L, process2));
+        when(itemService.getItemMap(anyCollection())).thenReturn(Map.of(500L, product));
+        when(workstationCapacityService.getCapacityMetrics(anyCollection(), any())).thenReturn(Map.of(
+                300L, buildCapacityMetrics(1, 1, new BigDecimal("120"), new BigDecimal("120")),
+                301L, buildCapacityMetrics(2, 2, BigDecimal.ZERO, new BigDecimal("40"))
+        ));
+
+        var analysis = service.getWorkOrderAnalysis(200L);
+
+        assertFalse(readBooleanField(analysis, "conflict"));
+        assertEquals(600L, readLongField(analysis, "lineId"));
+        assertEquals(401L, readLongField(analysis, "bottleneckProcessId"));
+        @SuppressWarnings("unchecked")
+        List<Object> processes = readRequiredField(analysis, "processes", List.class);
+        assertEquals(2, processes.size());
+    }
+
+    @Test
+    void getWorkOrderAnalysis_shouldReturnExplicitConflictWhenTasksCrossLines() {
+        MesProWorkOrderDO workOrder = MesProWorkOrderDO.builder()
+                .id(200L)
+                .code("WO-001")
+                .productId(500L)
+                .quantity(new BigDecimal("99"))
+                .build();
+        MesProTaskDO process1Task = MesProTaskDO.builder()
+                .id(100L)
+                .code("PT-1")
+                .workOrderId(200L)
+                .workstationId(300L)
+                .processId(400L)
+                .itemId(500L)
+                .quantity(new BigDecimal("99"))
+                .startTime(LocalDateTime.of(2026, 5, 13, 8, 0))
+                .endTime(LocalDateTime.of(2026, 5, 13, 9, 0))
+                .build();
+        MesProTaskDO process2Task = MesProTaskDO.builder()
+                .id(101L)
+                .code("PT-2")
+                .workOrderId(200L)
+                .workstationId(301L)
+                .processId(401L)
+                .itemId(500L)
+                .quantity(new BigDecimal("99"))
+                .startTime(LocalDateTime.of(2026, 5, 13, 9, 0))
+                .endTime(LocalDateTime.of(2026, 5, 13, 12, 0))
+                .build();
+        MesMdWorkstationDO line1Process = MesMdWorkstationDO.builder()
+                .id(300L).name("WS-1").processId(400L).productionLineId(600L).workshopId(700L).status(0).build();
+        MesMdWorkstationDO line2Process = MesMdWorkstationDO.builder()
+                .id(301L).name("WS-2").processId(401L).productionLineId(601L).workshopId(700L).status(0).build();
+        MesMdProductionLineDO line1 = MesMdProductionLineDO.builder().id(600L).code("LINE-01").name("Line 01").calendarPlanId(800L).workshopId(700L).status(0).build();
+        MesMdProductionLineDO line2 = MesMdProductionLineDO.builder().id(601L).code("LINE-02").name("Line 02").calendarPlanId(801L).workshopId(700L).status(0).build();
+        MesMdItemDO product = new MesMdItemDO();
+        product.setId(500L);
+        product.setCode("ITEM-01");
+        product.setName("成品A");
+        when(workOrderService.getWorkOrder(200L)).thenReturn(workOrder);
+        when(taskMapper.selectListByWorkOrderIds(anyCollection())).thenReturn(List.of(process1Task, process2Task));
+        when(workstationMapper.selectByIds(anyCollection())).thenReturn(List.of(line1Process, line2Process));
+        when(productionLineService.getProductionLineMap(anyCollection())).thenReturn(Map.of(600L, line1, 601L, line2));
+        when(itemService.getItemMap(anyCollection())).thenReturn(Map.of(500L, product));
+
+        var analysis = service.getWorkOrderAnalysis(200L);
+
+        assertTrue(readBooleanField(analysis, "conflict"));
+        assertTrue(readRequiredField(analysis, "conflictMessage", String.class).contains("跨多条产线"));
+    }
+
+    private MesMdWorkstationCapacityMetrics buildCapacityMetrics(int configuredWorkerCount,
+                                                                 int currentWorkerCount,
+                                                                 BigDecimal machineryStandardHourlyCapacity,
+                                                                 BigDecimal effectiveHourlyCapacity) {
+        return MesMdWorkstationCapacityMetrics.builder()
+                .configuredWorkerCount(configuredWorkerCount)
+                .currentWorkerCount(currentWorkerCount)
+                .machineryStandardHourlyCapacity(machineryStandardHourlyCapacity)
+                .todayCapacity(effectiveHourlyCapacity)
+                .build();
+    }
+
+    private boolean readBooleanField(Object target, String fieldName) {
+        return readRequiredField(target, fieldName, Boolean.class);
+    }
+
+    private long readLongField(Object target, String fieldName) {
+        return readRequiredField(target, fieldName, Long.class);
+    }
+
+    private <T> T readRequiredField(Object target, String fieldName, Class<T> type) {
+        try {
+            var field = target.getClass().getDeclaredField(fieldName);
+            field.setAccessible(true);
+            Object value = field.get(target);
+            assertNotNull(value, "Expected field '" + fieldName + "' to be populated");
+            return type.cast(value);
+        } catch (NoSuchFieldException e) {
+            fail("Expected field '" + fieldName + "' on " + target.getClass().getSimpleName());
+            return null;
+        } catch (IllegalAccessException e) {
+            throw new AssertionError(e);
+        }
     }
 
     @Test
