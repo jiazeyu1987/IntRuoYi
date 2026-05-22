@@ -195,6 +195,13 @@ class ShowroomProductCoverBatchTaskServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void resolveExecutionParallelismShouldUseAtMostConfiguredMaximumAndNoMoreThanWaitingItemCount() {
+        assertEquals(8, ShowroomProductCoverBatchTaskService.resolveExecutionParallelism(8, 12));
+        assertEquals(3, ShowroomProductCoverBatchTaskService.resolveExecutionParallelism(8, 3));
+        assertEquals(5, ShowroomProductCoverBatchTaskService.resolveExecutionParallelism(5, 9));
+    }
+
+    @Test
     void recoverInterruptedTasksOnStartupShouldMoveRunningTasksBackToWaiting() {
         ShowroomProductCoverBatchTaskDO runningTask = ShowroomProductCoverBatchTaskDO.builder()
                 .operatorUserId(300L)
@@ -212,6 +219,57 @@ class ShowroomProductCoverBatchTaskServiceTest extends BaseDbUnitTest {
         ShowroomProductCoverBatchTaskDO recoveredTask = taskMapper.selectById(runningTask.getId());
         assertEquals("WAITING", recoveredTask.getStatus());
         assertNotNull(recoveredTask.getNextCheckAt());
+    }
+
+    @Test
+    void getTaskStateShouldAllowStartWhenNoTaskExists() {
+        ShowroomAdminController.ProductCoverBatchTaskStateRespVO state = service.getTaskState();
+
+        assertTrue(state.startAllowed());
+        assertEquals(false, state.active());
+        assertEquals(false, state.running());
+        assertEquals("", state.taskStatus());
+        assertEquals(null, state.currentProduct());
+    }
+
+    @Test
+    void getTaskStateShouldExposeRunningCurrentProduct() {
+        ShowroomProductCoverBatchTaskDO runningTask = ShowroomProductCoverBatchTaskDO.builder()
+                .operatorUserId(300L)
+                .status("RUNNING")
+                .keyword("BATCH-COVER")
+                .coverGenerationMode("ALL")
+                .matchedCount(3)
+                .publishedCount(3)
+                .skippedUnpublishedCount(0)
+                .skippedExistingCount(1)
+                .succeededCount(1)
+                .failedCount(0)
+                .remainingPendingCount(2)
+                .build();
+        taskMapper.insert(runningTask);
+        itemMapper.insert(ShowroomProductCoverBatchTaskItemDO.builder()
+                .taskId(runningTask.getId())
+                .productId(11L)
+                .sourceRevisionId(1011L)
+                .productCode("BATCH-COVER-RUNNING")
+                .nameCn("正在生成封面的产品")
+                .nameEn("Running Cover Product")
+                .promptFieldsJson("{\"target_market\":\"中国\"}")
+                .status("RUNNING")
+                .attemptCount(1)
+                .build());
+
+        ShowroomAdminController.ProductCoverBatchTaskStateRespVO state = service.getTaskState();
+
+        assertEquals(false, state.startAllowed());
+        assertTrue(state.active());
+        assertTrue(state.running());
+        assertEquals("RUNNING", state.taskStatus());
+        assertNotNull(state.currentProduct());
+        assertEquals(11L, state.currentProduct().productId());
+        assertEquals("BATCH-COVER-RUNNING", state.currentProduct().productCode());
+        assertEquals("正在生成封面的产品", state.currentProduct().nameCn());
     }
 
     private void mockContentPersistence(Map<Long, ShowroomProductSnapshot> snapshots,

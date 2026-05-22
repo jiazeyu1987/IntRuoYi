@@ -29,7 +29,7 @@ public class YudaoAiProperties {
         private boolean enable = true;
         private String command;
         private Long timeoutMs = 240000L;
-        private Integer parallelism = 3;
+        private Integer parallelism = 8;
         private String workingDirectory;
         private String model;
 
