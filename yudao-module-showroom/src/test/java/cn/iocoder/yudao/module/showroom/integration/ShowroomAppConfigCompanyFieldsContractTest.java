@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.showroom.integration;
 
+import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.security.core.service.SecurityFrameworkService;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.ai.framework.ai.config.YudaoAiProperties;
@@ -8,6 +9,7 @@ import cn.iocoder.yudao.module.ai.service.model.AiModelService;
 import cn.iocoder.yudao.module.ai.service.tts.AiTtsAliyunNlsCredentialService;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
+import cn.iocoder.yudao.module.infra.service.config.ConfigService;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
 import cn.iocoder.yudao.module.showroom.asset.ShowroomPersistentPreviewAssetService;
 import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetDraftCommand;
@@ -18,6 +20,7 @@ import cn.iocoder.yudao.module.showroom.content.service.ShowroomPersistentConten
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomProductCommentService;
 import cn.iocoder.yudao.module.showroom.controller.ShowroomApiRuntime;
 import cn.iocoder.yudao.module.showroom.controller.display.ShowroomDisplayController;
+import cn.iocoder.yudao.module.showroom.cover.ShowroomProductCoverBatchTaskService;
 import cn.iocoder.yudao.module.showroom.cover.ShowroomProductCoverImageService;
 import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomProductRevisionRelationMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomChangeRequestMapper;
@@ -42,6 +45,8 @@ import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 
 import java.lang.reflect.Method;
+import java.lang.reflect.Method;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -84,6 +89,8 @@ class ShowroomAppConfigCompanyFieldsContractTest extends BaseDbUnitTest {
     @MockBean
     private ShowroomProductCoverImageService productCoverImageService;
     @MockBean
+    private ShowroomProductCoverBatchTaskService productCoverBatchTaskService;
+    @MockBean
     private ShowroomCompanyNarrationCodexService narrationCodexService;
     @MockBean
     private ShowroomCompanyNarrationTranslationService narrationTranslationService;
@@ -91,6 +98,8 @@ class ShowroomAppConfigCompanyFieldsContractTest extends BaseDbUnitTest {
     private ShowroomProductNarrationCodexService productNarrationCodexService;
     @MockBean
     private FileMapper fileMapper;
+    @MockBean
+    private ConfigService configService;
     @MockBean
     private FileService fileService;
     @MockBean
@@ -107,30 +116,33 @@ class ShowroomAppConfigCompanyFieldsContractTest extends BaseDbUnitTest {
     private ShowroomChangeRequestMapper changeRequestMapper;
 
     @Test
-    void appConfigEndpointShouldRemainPublicWithinCurrentDisplaySurface() throws Exception {
-        Method appConfigMethod = ShowroomDisplayController.class.getMethod("getAppConfig");
+    void websiteConfigEndpointShouldRemainPublicWhileLegacyWebsiteDetailEndpointsAreRetired()
+            throws Exception {
+        Method websiteConfigMethod = ShowroomDisplayController.class.getMethod("getWebsiteConfig");
         Method homeMethod = ShowroomDisplayController.class.getMethod("getHome");
-        Method companyMethod = ShowroomDisplayController.class.getMethod("getCompany");
         Method hallMethod = ShowroomDisplayController.class.getMethod("getHall", Long.class);
-        Method productMethod = ShowroomDisplayController.class.getMethod("getProduct", Long.class);
         Method narrationMethod = ShowroomDisplayController.class.getMethod(
                 "getNarration", String.class, Long.class, String.class, String.class);
 
-        assertTrue(appConfigMethod.isAnnotationPresent(PermitAll.class));
-        assertTrue(companyMethod.isAnnotationPresent(PermitAll.class));
+        assertTrue(websiteConfigMethod.isAnnotationPresent(PermitAll.class));
         assertTrue(hallMethod.isAnnotationPresent(PermitAll.class));
-        assertTrue(productMethod.isAnnotationPresent(PermitAll.class));
         assertTrue(narrationMethod.isAnnotationPresent(PermitAll.class));
         assertFalse(homeMethod.isAnnotationPresent(PermitAll.class));
+        assertFalse(hasMethod("getAppConfig"));
+        assertFalse(hasMethod("getCompany"));
+        assertFalse(hasMethod("getProduct", Long.class));
     }
 
     @Test
-    void appConfigShouldAggregateCompanyPublicFieldsInDisplayOrder() {
+    void websiteConfigShouldAggregateCompanyPublicFieldsInDisplayOrder() {
         var liveCompany = contentService.publishCompanyRevision(contentService.saveCompanyDraft(
                 new ShowroomCompanyDraft(null, "MAIN", "盈泰医疗", "Yingtai Medical",
                         Map.of(
                                 "development_history", "盈泰医疗发展历程",
+                                "development_history_en", "Yingtai medical development history",
                                 "honors_awards", "国家高新技术企业"
+                                ,
+                                "honors_awards_en", "National high-tech enterprise"
                         )))
                 .revisionId(), 901L);
         mockFile(501L, 28L, "showroom/preview/company-home.png", "image/png");
@@ -144,27 +156,39 @@ class ShowroomAppConfigCompanyFieldsContractTest extends BaseDbUnitTest {
         publishNarration(ShowroomNarrationTargetType.COMPANY, liveCompany.companyId(), liveCompany.revisionId(),
                 ShowroomNarrationLanguage.EN, "English company narration", 512L, "ruoxi");
 
-        ShowroomDisplayController.AppConfigPayload payload = displayController.getAppConfig().getCheckedData();
+        Object payload = getWebsiteConfigPayload();
+        Object company = accessor(payload, "company");
+        List<?> publicFields = listAccessor(company, "publicFields");
+        List<?> bilingualPublicFields = listAccessor(company, "bilingualPublicFields");
 
-        assertEquals("盈泰医疗", payload.company().name());
-        assertEquals("Yingtai Medical", payload.company().nameEn());
+        assertEquals("盈泰医疗", accessor(company, "name"));
+        assertEquals("Yingtai Medical", accessor(company, "nameEn"));
         assertEquals("/admin-api/infra/file/28/get/showroom/preview/company-home.png",
-                payload.company().homeImageUrl());
-        assertEquals("公司中文讲解", payload.company().subtitleZh());
-        assertEquals("English company narration", payload.company().subtitleEn());
+                accessor(company, "homeImageUrl"));
+        assertEquals("公司中文讲解", accessor(company, "subtitleZh"));
+        assertEquals("English company narration", accessor(company, "subtitleEn"));
         assertEquals("/admin-api/infra/file/29/get/showroom/narration/company-zh.wav",
-                payload.company().audioZhUrl());
+                accessor(company, "audioZhUrl"));
         assertEquals("/admin-api/infra/file/29/get/showroom/narration/company-en.wav",
-                payload.company().audioEnUrl());
-        assertEquals(2, payload.company().publicFields().size());
-        assertEquals("发展历程", payload.company().publicFields().get(0).label());
-        assertEquals("盈泰医疗发展历程", payload.company().publicFields().get(0).value());
-        assertEquals("荣誉资质", payload.company().publicFields().get(1).label());
-        assertEquals("国家高新技术企业", payload.company().publicFields().get(1).value());
+                accessor(company, "audioEnUrl"));
+        assertEquals(2, publicFields.size());
+        assertEquals("发展历程", accessor(publicFields.get(0), "label"));
+        assertEquals("盈泰医疗发展历程", accessor(publicFields.get(0), "value"));
+        assertEquals("荣誉资质", accessor(publicFields.get(1), "label"));
+        assertEquals("国家高新技术企业", accessor(publicFields.get(1), "value"));
+        assertEquals(2, bilingualPublicFields.size());
+        assertEquals("development_history", accessor(bilingualPublicFields.get(0), "fieldCode"));
+        assertEquals("发展历程", accessor(bilingualPublicFields.get(0), "labelZh"));
+        assertEquals("Development History", accessor(bilingualPublicFields.get(0), "labelEn"));
+        assertEquals("盈泰医疗发展历程", accessor(bilingualPublicFields.get(0), "valueZh"));
+        assertEquals("Yingtai medical development history",
+                accessor(bilingualPublicFields.get(0), "valueEn"));
+        assertEquals("National high-tech enterprise",
+                accessor(bilingualPublicFields.get(1), "valueEn"));
     }
 
     @Test
-    void appConfigShouldReturnExplicitEmptyCompanyPublicFieldsWhenNoFieldHasValue() {
+    void websiteConfigShouldReturnExplicitEmptyCompanyPublicFieldsWhenNoFieldHasValue() {
         var liveCompany = contentService.publishCompanyRevision(contentService.saveCompanyDraft(
                 new ShowroomCompanyDraft(null, "MAIN", "盈泰医疗", "Yingtai Medical", Map.of()))
                 .revisionId(), 901L);
@@ -179,14 +203,16 @@ class ShowroomAppConfigCompanyFieldsContractTest extends BaseDbUnitTest {
         publishNarration(ShowroomNarrationTargetType.COMPANY, liveCompany.companyId(), liveCompany.revisionId(),
                 ShowroomNarrationLanguage.EN, "English company narration", 812L, "ruoxi");
 
-        ShowroomDisplayController.AppConfigPayload payload = displayController.getAppConfig().getCheckedData();
+        Object company = accessor(getWebsiteConfigPayload(), "company");
 
-        assertNotNull(payload.company().publicFields());
-        assertTrue(payload.company().publicFields().isEmpty());
+        assertNotNull(listAccessor(company, "publicFields"));
+        assertTrue(listAccessor(company, "publicFields").isEmpty());
+        assertNotNull(listAccessor(company, "bilingualPublicFields"));
+        assertTrue(listAccessor(company, "bilingualPublicFields").isEmpty());
     }
 
     @Test
-    void appConfigShouldNotExposeCompanyCoverImageAsPublicTextField() {
+    void websiteConfigShouldNotExposeCompanyCoverImageAsPublicTextField() {
         var liveCompany = contentService.publishCompanyRevision(contentService.saveCompanyDraft(
                 new ShowroomCompanyDraft(null, "MAIN", "盈泰医疗", "Yingtai Medical",
                         Map.of(
@@ -205,11 +231,16 @@ class ShowroomAppConfigCompanyFieldsContractTest extends BaseDbUnitTest {
         publishNarration(ShowroomNarrationTargetType.COMPANY, liveCompany.companyId(), liveCompany.revisionId(),
                 ShowroomNarrationLanguage.EN, "English company narration", 912L, "ruoxi");
 
-        ShowroomDisplayController.AppConfigPayload payload = displayController.getAppConfig().getCheckedData();
+        Object company = accessor(getWebsiteConfigPayload(), "company");
+        List<?> publicFields = listAccessor(company, "publicFields");
+        List<?> bilingualPublicFields = listAccessor(company, "bilingualPublicFields");
 
-        assertEquals(1, payload.company().publicFields().size());
-        assertEquals("发展历程", payload.company().publicFields().get(0).label());
-        assertEquals("盈泰医疗发展历程", payload.company().publicFields().get(0).value());
+        assertEquals(1, publicFields.size());
+        assertEquals("发展历程", accessor(publicFields.get(0), "label"));
+        assertEquals("盈泰医疗发展历程", accessor(publicFields.get(0), "value"));
+        assertEquals(1, bilingualPublicFields.size());
+        assertEquals("盈泰医疗发展历程", accessor(bilingualPublicFields.get(0), "valueZh"));
+        assertEquals("", accessor(bilingualPublicFields.get(0), "valueEn"));
     }
 
     private void mockFile(Long fileId, Long configId, String path, String type) {
@@ -244,5 +275,40 @@ class ShowroomAppConfigCompanyFieldsContractTest extends BaseDbUnitTest {
         draft = narrationService.attachAudio(new ShowroomNarrationAudioDraftCommand(
                 draft.id(), audioFileId, 60, voice));
         narrationService.publishDirectly(draft.id());
+    }
+
+    private Object getWebsiteConfigPayload() {
+        try {
+            Method method = ShowroomDisplayController.class.getMethod("getWebsiteConfig");
+            CommonResult<?> result = (CommonResult<?>) method.invoke(displayController);
+            return result.getCheckedData();
+        } catch (Exception exception) {
+            throw new RuntimeException(exception);
+        }
+    }
+
+    private static boolean hasMethod(String name, Class<?>... parameterTypes) {
+        return findMethod(name, parameterTypes) != null;
+    }
+
+    private static Method findMethod(String name, Class<?>... parameterTypes) {
+        try {
+            return ShowroomDisplayController.class.getMethod(name, parameterTypes);
+        } catch (NoSuchMethodException ignored) {
+            return null;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T> T accessor(Object target, String methodName) {
+        try {
+            return (T) target.getClass().getMethod(methodName).invoke(target);
+        } catch (Exception exception) {
+            throw new RuntimeException(exception);
+        }
+    }
+
+    private static List<?> listAccessor(Object target, String methodName) {
+        return accessor(target, methodName);
     }
 }

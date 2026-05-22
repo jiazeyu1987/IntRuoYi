@@ -8,7 +8,10 @@ import cn.iocoder.yudao.module.ai.framework.ai.core.model.AiModelFactory;
 import cn.iocoder.yudao.module.ai.service.model.AiModelService;
 import cn.iocoder.yudao.module.ai.service.tts.AiTtsAliyunNlsCredentialService;
 import cn.iocoder.yudao.module.ai.service.tts.AliyunNlsTtsSynthesizer;
+import cn.iocoder.yudao.module.infra.controller.admin.config.vo.ConfigSaveReqVO;
+import cn.iocoder.yudao.module.infra.dal.dataobject.config.ConfigDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
+import cn.iocoder.yudao.module.infra.service.config.ConfigService;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
@@ -16,12 +19,18 @@ import cn.iocoder.yudao.module.showroom.content.service.ShowroomPersistentConten
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomProductCommentService;
 import cn.iocoder.yudao.module.showroom.controller.ShowroomApiRuntime;
 import cn.iocoder.yudao.module.showroom.controller.admin.ShowroomAdminController;
+import cn.iocoder.yudao.module.showroom.cover.ShowroomProductCoverBatchTaskService;
 import cn.iocoder.yudao.module.showroom.cover.ShowroomProductCoverImageService;
 import cn.iocoder.yudao.module.showroom.dal.mysql.asset.ShowroomPreviewAssetVersionMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomProductRevisionRelationMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomChangeRequestMapper;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomAliyunNlsAudioGenerationAdapter;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomCompanyNarrationCodexService;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomCompanyNarrationTranslationService;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationAudienceType;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationAudioDraftCommand;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationDraftCommand;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationKey;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationLanguage;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationTargetType;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationVersion;
@@ -31,6 +40,7 @@ import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomApprovalActorRe
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomAssignmentService;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomWorkflowFacade;
 import jakarta.annotation.Resource;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 import org.springframework.boot.test.mock.mockito.MockBean;
@@ -43,12 +53,19 @@ import javax.sound.sampled.AudioSystem;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.util.HashMap;
 import java.util.Map;
+import java.util.function.Predicate;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -68,6 +85,15 @@ class ShowroomProductNarrationRegressionTest extends BaseDbUnitTest {
     @Resource
     private ShowroomPersistentContentService contentService;
 
+    @Resource
+    private ShowroomApiRuntime runtime;
+
+    @Resource
+    private ShowroomPersistentNarrationService narrationService;
+
+    private final Map<String, ConfigDO> configStore = new HashMap<>();
+    private final AtomicLong configIdSequence = new AtomicLong(1L);
+
     @MockBean
     private ShowroomWorkflowFacade workflowFacade;
     @MockBean
@@ -81,6 +107,10 @@ class ShowroomProductNarrationRegressionTest extends BaseDbUnitTest {
     @MockBean
     private ShowroomProductCoverImageService productCoverImageService;
     @MockBean
+    private ShowroomProductCoverBatchTaskService productCoverBatchTaskService;
+    @MockBean
+    private ShowroomCompanyNarrationCodexService narrationCodexService;
+    @MockBean
     private ShowroomCompanyNarrationTranslationService narrationTranslationService;
     @MockBean
     private ShowroomProductNarrationCodexService productNarrationCodexService;
@@ -90,6 +120,8 @@ class ShowroomProductNarrationRegressionTest extends BaseDbUnitTest {
     private FileMapper fileMapper;
     @MockBean
     private FileService fileService;
+    @MockBean
+    private ConfigService configService;
     @MockBean
     private AiTtsAliyunNlsCredentialService aliyunNlsCredentialService;
     @MockBean
@@ -105,6 +137,43 @@ class ShowroomProductNarrationRegressionTest extends BaseDbUnitTest {
     @MockBean
     private AliyunNlsTtsSynthesizer aliyunNlsTtsSynthesizer;
 
+    @BeforeEach
+    void setUpConfigStore() {
+        configStore.clear();
+        configIdSequence.set(1L);
+        when(configService.getConfigByKey(anyString())).thenAnswer(invocation -> configStore.get(invocation.getArgument(0)));
+        when(configService.createConfig(org.mockito.ArgumentMatchers.any(ConfigSaveReqVO.class)))
+                .thenAnswer(invocation -> {
+                    ConfigSaveReqVO reqVO = invocation.getArgument(0);
+                    ConfigDO config = new ConfigDO();
+                    config.setId(configIdSequence.getAndIncrement());
+                    config.setCategory(reqVO.getCategory());
+                    config.setName(reqVO.getName());
+                    config.setConfigKey(reqVO.getKey());
+                    config.setValue(reqVO.getValue());
+                    config.setVisible(reqVO.getVisible());
+                    config.setRemark(reqVO.getRemark());
+                    configStore.put(reqVO.getKey(), config);
+                    return config.getId();
+                });
+        doAnswer(invocation -> {
+            ConfigSaveReqVO reqVO = invocation.getArgument(0);
+            ConfigDO config = configStore.get(reqVO.getKey());
+            if (config == null) {
+                config = new ConfigDO();
+                config.setId(reqVO.getId() == null ? configIdSequence.getAndIncrement() : reqVO.getId());
+            }
+            config.setCategory(reqVO.getCategory());
+            config.setName(reqVO.getName());
+            config.setConfigKey(reqVO.getKey());
+            config.setValue(reqVO.getValue());
+            config.setVisible(reqVO.getVisible());
+            config.setRemark(reqVO.getRemark());
+            configStore.put(reqVO.getKey(), config);
+            return null;
+        }).when(configService).updateConfig(org.mockito.ArgumentMatchers.any(ConfigSaveReqVO.class));
+    }
+
     @Test
     void productGenerateNarrationScriptShouldPersistZhAndEnDrafts() {
         var liveRevision = publishBaselineProduct();
@@ -115,7 +184,7 @@ class ShowroomProductNarrationRegressionTest extends BaseDbUnitTest {
                 .thenReturn("Generated English narration script");
 
         var generated = withLoginUser(1131L, () -> adminController.generateProductNarrationScript(
-                new ShowroomAdminController.ProductNarrationGenerateReqVO(liveRevision.productId())))
+                new ShowroomAdminController.ProductNarrationGenerateReqVO(liveRevision.productId(), liveRevision.revisionId())))
                 .getCheckedData();
         var generatedEn = adminController.getNarration("PRODUCT", liveRevision.productId(), "PUBLIC", "EN")
                 .getCheckedData();
@@ -165,7 +234,7 @@ class ShowroomProductNarrationRegressionTest extends BaseDbUnitTest {
                 .thenReturn(99212L);
 
         var generated = withLoginUser(1131L, () -> adminController.generateProductNarrationAudio(
-                new ShowroomAdminController.ProductNarrationGenerateReqVO(liveRevision.productId())))
+                new ShowroomAdminController.ProductNarrationGenerateReqVO(liveRevision.productId(), liveRevision.revisionId())))
                 .getCheckedData();
         var zhNarration = adminController.getNarration("PRODUCT", liveRevision.productId(), "PUBLIC", "ZH")
                 .getCheckedData();
@@ -194,10 +263,263 @@ class ShowroomProductNarrationRegressionTest extends BaseDbUnitTest {
 
         IllegalStateException exception = assertThrows(IllegalStateException.class,
                 () -> withLoginUser(1131L, () -> adminController.generateProductNarrationAudio(
-                        new ShowroomAdminController.ProductNarrationGenerateReqVO(liveRevision.productId())))
+                        new ShowroomAdminController.ProductNarrationGenerateReqVO(liveRevision.productId(), liveRevision.revisionId())))
                         .getCheckedData());
 
         assertTrue(exception.getMessage().contains("latest EN narration"));
+    }
+
+    @Test
+    void batchGenerateNarrationAudioShouldSkipExistingAudioAndMissingScriptsThenStopAutoCheck() {
+        when(securityFrameworkService.hasRole(anyString())).thenReturn(true);
+        var existingRevision = publishProduct("BATCH-SKIP-EXISTING", "已有双语音频产品");
+        var missingScriptRevision = publishProduct("BATCH-SKIP-SCRIPT", "缺讲解稿产品");
+
+        publishNarrationWithAudio(existingRevision, ShowroomNarrationLanguage.ZH, "已有中文讲解", 88101L, "ruoxi");
+        publishNarrationWithAudio(existingRevision, ShowroomNarrationLanguage.EN, "Existing English narration", 88102L, "ruoxi");
+        narrationService.draftScript(new ShowroomNarrationDraftCommand(
+                ShowroomNarrationTargetType.PRODUCT, missingScriptRevision.productId(), missingScriptRevision.revisionId(),
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.ZH, "只有中文讲解稿", false));
+
+        var summary = withLoginUser(300L, () -> adminController.batchGenerateProductNarrationAudio(
+                new ShowroomAdminController.ProductBatchGenerateReqVO("BATCH-SKIP", null, null, null)))
+                .getCheckedData();
+        var state = withLoginUser(300L, () -> adminController.getProductBatchGenerateNarrationAudioState())
+                .getCheckedData();
+
+        assertEquals(2, summary.matchedCount());
+        assertEquals(2, summary.publishedCount());
+        assertEquals(0, summary.skippedUnpublishedCount());
+        assertEquals(1, summary.skippedExistingCount());
+        assertEquals(1, summary.skippedMissingScriptCount());
+        assertEquals(0, summary.succeededCount());
+        assertEquals(0, summary.failedCount());
+        assertFalse(summary.autoCheckEnabled());
+        assertEquals(0, summary.remainingActionableCount());
+        assertTrue(summary.failures().isEmpty());
+        assertFalse(state.enabled());
+        assertEquals(1, state.skippedExistingCount());
+        assertEquals(1, state.skippedMissingScriptCount());
+        assertEquals(0, state.remainingActionableCount());
+    }
+
+    @Test
+    void batchGenerateNarrationAudioShouldKeepAutoCheckEnabledAfterFailureAndResumeOnSchedulerRetry() throws Exception {
+        when(securityFrameworkService.hasRole(anyString())).thenReturn(true);
+        var liveRevision = publishProduct("BATCH-RETRY-001", "定时续跑产品");
+        adminController.saveNarrationDraft(new ShowroomAdminController.NarrationDraftReqVO(
+                "PRODUCT", liveRevision.productId(), liveRevision.revisionId(), "PUBLIC", "ZH",
+                "定时续跑中文讲解", null, null, false)).getCheckedData();
+        adminController.saveNarrationDraft(new ShowroomAdminController.NarrationDraftReqVO(
+                "PRODUCT", liveRevision.productId(), liveRevision.revisionId(), "PUBLIC", "EN",
+                "Scheduled retry english narration", null, null, false)).getCheckedData();
+
+        YudaoAiProperties.Tts tts = new YudaoAiProperties.Tts();
+        tts.getAliyunNls().setFormat("wav");
+        when(yudaoAiProperties.getTts()).thenReturn(tts);
+        when(aliyunNlsCredentialService.resolveVoice(tts, null)).thenReturn("ruoxi");
+        when(aliyunNlsCredentialService.resolveAccessToken(tts)).thenReturn("saved-token");
+        when(aliyunNlsCredentialService.resolveAppKey(tts)).thenReturn("saved-appkey");
+        when(aliyunNlsTtsSynthesizer.synthesize("定时续跑中文讲解", tts, "ruoxi", "saved-token", "saved-appkey"))
+                .thenThrow(new IllegalStateException("SHOWROOM_AUDIO_GENERATION_FAILED: first run failed"))
+                .thenReturn(buildSilentWavBytes(2));
+        when(aliyunNlsTtsSynthesizer.synthesize("Scheduled retry english narration", tts, "ruoxi",
+                "saved-token", "saved-appkey"))
+                .thenReturn(buildSilentWavBytes(3));
+        when(fileService.createFileAndReturnId(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.contains("product-" + liveRevision.productId()),
+                org.mockito.ArgumentMatchers.eq("showroom/narration"),
+                org.mockito.ArgumentMatchers.eq("audio/wav")))
+                .thenReturn(99221L)
+                .thenReturn(99222L);
+
+        var firstSummary = withLoginUser(300L, () -> adminController.batchGenerateProductNarrationAudio(
+                new ShowroomAdminController.ProductBatchGenerateReqVO("BATCH-RETRY", null, null, null)))
+                .getCheckedData();
+        var firstState = withLoginUser(300L, () -> adminController.getProductBatchGenerateNarrationAudioState())
+                .getCheckedData();
+
+        assertEquals(1, firstSummary.matchedCount());
+        assertEquals(1, firstSummary.failedCount());
+        assertTrue(firstSummary.autoCheckEnabled());
+        assertEquals(1, firstSummary.remainingActionableCount());
+        assertTrue(firstSummary.failures().get(0).reason().contains("first run failed"));
+        assertTrue(firstState.enabled());
+        assertEquals(1, firstState.failedCount());
+        assertEquals(1, firstState.remainingActionableCount());
+        assertTrue(firstState.lastFailureMessage().contains("first run failed"));
+
+        runtime.runScheduledProductBatchNarrationAudioAutoCheck();
+
+        var retryState = withLoginUser(300L, () -> adminController.getProductBatchGenerateNarrationAudioState())
+                .getCheckedData();
+        var zhLive = narrationService.live(new ShowroomNarrationKey(
+                ShowroomNarrationTargetType.PRODUCT, liveRevision.productId(),
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.ZH)).orElseThrow();
+        var enLive = narrationService.live(new ShowroomNarrationKey(
+                ShowroomNarrationTargetType.PRODUCT, liveRevision.productId(),
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.EN)).orElseThrow();
+
+        assertFalse(retryState.enabled());
+        assertEquals(1, retryState.succeededCount());
+        assertEquals(0, retryState.failedCount());
+        assertEquals(0, retryState.remainingActionableCount());
+        assertEquals(99221L, zhLive.audioFileId());
+        assertEquals(99222L, enLive.audioFileId());
+    }
+
+    @Test
+    void startBatchGenerateNarrationScriptShouldSkipCompletedAndFillMissingLanguagesThenStopTask() {
+        when(securityFrameworkService.hasRole(anyString())).thenReturn(true);
+        var completedRevision = publishProduct("BATCH-SCRIPT-COMPLETE", "已有双语讲解产品");
+        var zhOnlyRevision = publishProduct("BATCH-SCRIPT-ZH", "只有中文讲解产品");
+        var enOnlyRevision = publishProduct("BATCH-SCRIPT-EN", "只有英文讲解产品");
+
+        narrationService.draftScript(new ShowroomNarrationDraftCommand(
+                ShowroomNarrationTargetType.PRODUCT, completedRevision.productId(), completedRevision.revisionId(),
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.ZH, "现成中文讲解稿", false));
+        narrationService.draftScript(new ShowroomNarrationDraftCommand(
+                ShowroomNarrationTargetType.PRODUCT, completedRevision.productId(), completedRevision.revisionId(),
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.EN, "Existing English narration", false));
+        narrationService.draftScript(new ShowroomNarrationDraftCommand(
+                ShowroomNarrationTargetType.PRODUCT, zhOnlyRevision.productId(), zhOnlyRevision.revisionId(),
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.ZH, "已有中文讲解稿", false));
+        narrationService.draftScript(new ShowroomNarrationDraftCommand(
+                ShowroomNarrationTargetType.PRODUCT, enOnlyRevision.productId(), enOnlyRevision.revisionId(),
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.EN, "Existing EN only script", false));
+
+        when(productNarrationCodexService.translateZhToEn("已有中文讲解稿"))
+                .thenReturn("Generated English from existing zh script");
+        when(productNarrationCodexService.generateScript(contentService.getProduct(enOnlyRevision.productId()), enOnlyRevision))
+                .thenReturn("补齐中文讲解稿");
+
+        var started = withLoginUser(300L, () -> adminController.startBatchGenerateNarrationScript(
+                new ShowroomAdminController.ProductBatchGenerateReqVO("BATCH-SCRIPT-", null, null, null)))
+                .getCheckedData();
+
+        runtime.runScheduledProductBatchNarrationScriptAutoCheck();
+
+        var state = waitForNarrationScriptTaskState(task -> !task.active() && task.completedAt() != null);
+        var zhOnlyEn = adminController.getNarration("PRODUCT", zhOnlyRevision.productId(), "PUBLIC", "EN")
+                .getCheckedData();
+        var enOnlyZh = adminController.getNarration("PRODUCT", enOnlyRevision.productId(), "PUBLIC", "ZH")
+                .getCheckedData();
+        var completedZh = adminController.getNarration("PRODUCT", completedRevision.productId(), "PUBLIC", "ZH")
+                .getCheckedData();
+        var completedEn = adminController.getNarration("PRODUCT", completedRevision.productId(), "PUBLIC", "EN")
+                .getCheckedData();
+
+        assertTrue(started.active());
+        assertFalse(started.running());
+        assertEquals("BATCH-SCRIPT-", started.keyword());
+
+        assertFalse(state.active());
+        assertFalse(state.running());
+        assertEquals(3, state.matchedCount());
+        assertEquals(1, state.skippedCompletedCount());
+        assertEquals(2, state.generatedLanguageCount());
+        assertEquals(0, state.failedCount());
+        assertEquals(0, state.remainingCount());
+        assertNotNull(state.startedAt());
+        assertNotNull(state.lastRunAt());
+        assertNotNull(state.completedAt());
+        assertNull(state.lastFailure());
+
+        assertEquals("Generated English from existing zh script", zhOnlyEn.scriptText());
+        assertEquals("补齐中文讲解稿", enOnlyZh.scriptText());
+        assertEquals("现成中文讲解稿", completedZh.scriptText());
+        assertEquals("Existing English narration", completedEn.scriptText());
+        verify(productNarrationCodexService).translateZhToEn("已有中文讲解稿");
+        verify(productNarrationCodexService).generateScript(contentService.getProduct(enOnlyRevision.productId()), enOnlyRevision);
+    }
+
+    @Test
+    void startBatchGenerateNarrationScriptShouldResumeAfterRuntimeRestartUntilAllScriptsExist() {
+        when(securityFrameworkService.hasRole(anyString())).thenReturn(true);
+        var liveRevision = publishProduct("BATCH-SCRIPT-RETRY", "讲解定时续跑产品");
+        when(productNarrationCodexService.generateScript(contentService.getProduct(liveRevision.productId()), liveRevision))
+                .thenThrow(new IllegalStateException("SHOWROOM_SCRIPT_GENERATION_FAILED: first script run failed"))
+                .thenReturn("定时续跑中文讲解稿");
+        when(productNarrationCodexService.translateZhToEn("定时续跑中文讲解稿"))
+                .thenReturn("Scheduled retry english narration script");
+
+        withLoginUser(300L, () -> adminController.startBatchGenerateNarrationScript(
+                new ShowroomAdminController.ProductBatchGenerateReqVO("BATCH-SCRIPT-RETRY", null, null, null)))
+                .getCheckedData();
+        runtime.runScheduledProductBatchNarrationScriptAutoCheck();
+
+        var failedState = waitForNarrationScriptTaskState(task -> task.active() && task.lastFailure() != null);
+
+        assertTrue(failedState.active());
+        assertFalse(failedState.running());
+        assertEquals(1, failedState.failedCount());
+        assertEquals(1, failedState.remainingCount());
+        assertNotNull(failedState.lastFailure());
+        assertTrue(failedState.lastFailure().reason().contains("first script run failed"));
+
+        ShowroomApiRuntime restartedRuntime = new ShowroomApiRuntime(
+                contentService,
+                commentService,
+                productCoverBatchTaskService,
+                productCoverImageService,
+                narrationService,
+                narrationCodexService,
+                narrationTranslationService,
+                productNarrationCodexService,
+                previewAssetVersionMapper,
+                fileMapper,
+                configService,
+                aliyunNlsCredentialService,
+                yudaoAiProperties,
+                productRevisionRelationMapper,
+                changeRequestMapper,
+                assignmentService
+        );
+        restartedRuntime.runScheduledProductBatchNarrationScriptAutoCheck();
+
+        var recoveredState = waitForNarrationScriptTaskState(task -> !task.active() && task.completedAt() != null);
+        var zhNarration = adminController.getNarration("PRODUCT", liveRevision.productId(), "PUBLIC", "ZH")
+                .getCheckedData();
+        var enNarration = adminController.getNarration("PRODUCT", liveRevision.productId(), "PUBLIC", "EN")
+                .getCheckedData();
+
+        assertFalse(recoveredState.active());
+        assertFalse(recoveredState.running());
+        assertEquals(2, recoveredState.generatedLanguageCount());
+        assertEquals(0, recoveredState.failedCount());
+        assertEquals(0, recoveredState.remainingCount());
+        assertEquals("定时续跑中文讲解稿", zhNarration.scriptText());
+        assertEquals("Scheduled retry english narration script", enNarration.scriptText());
+    }
+
+    @Test
+    void startBatchGenerateNarrationScriptShouldReturnExistingActiveTaskWithoutReplacingFilters() {
+        when(securityFrameworkService.hasRole(anyString())).thenReturn(true);
+        var firstRevision = publishProduct("SCRIPT-SCOPE-A-001", "脚本范围A");
+        publishProduct("SCRIPT-SCOPE-B-001", "脚本范围B");
+        when(productNarrationCodexService.generateScript(contentService.getProduct(firstRevision.productId()), firstRevision))
+                .thenThrow(new IllegalStateException("SHOWROOM_SCRIPT_GENERATION_FAILED: scope keep failure"));
+
+        withLoginUser(300L, () -> adminController.startBatchGenerateNarrationScript(
+                new ShowroomAdminController.ProductBatchGenerateReqVO("SCRIPT-SCOPE-A", null, null, null)))
+                .getCheckedData();
+        runtime.runScheduledProductBatchNarrationScriptAutoCheck();
+
+        var activeState = waitForNarrationScriptTaskState(task -> task.active() && task.lastFailure() != null);
+        var reusedState = withLoginUser(300L, () -> adminController.startBatchGenerateNarrationScript(
+                new ShowroomAdminController.ProductBatchGenerateReqVO("SCRIPT-SCOPE-B", null, null, null)))
+                .getCheckedData();
+
+        assertTrue(activeState.active());
+        assertEquals("SCRIPT-SCOPE-A", activeState.keyword());
+        assertEquals(1, activeState.remainingCount());
+        assertNotNull(activeState.lastFailure());
+        assertTrue(activeState.lastFailure().reason().contains("scope keep failure"));
+
+        assertTrue(reusedState.active());
+        assertEquals("SCRIPT-SCOPE-A", reusedState.keyword());
+        assertEquals(1, reusedState.matchedCount());
+        assertEquals(1, reusedState.remainingCount());
     }
 
     private ShowroomProductRevision publishBaselineProduct() {
@@ -206,6 +528,24 @@ class ShowroomProductNarrationRegressionTest extends BaseDbUnitTest {
                 Map.of("target_market", "旧市场", "registration_certificate", "注册证 V1",
                         "core_selling_points", "旧卖点")));
         return contentService.publishProductRevision(baseline.revisionId(), 901L);
+    }
+
+    private ShowroomProductRevision publishProduct(String productCode, String nameCn) {
+        var draft = contentService.saveProductDraft(new ShowroomProductDraft(
+                null, productCode, nameCn, productCode + "-EN",
+                Map.of("target_market", "中国", "registration_certificate", "注册证",
+                        "core_selling_points", nameCn + "卖点")));
+        return contentService.publishProductRevision(draft.revisionId(), 901L);
+    }
+
+    private void publishNarrationWithAudio(ShowroomProductRevision revision, ShowroomNarrationLanguage language,
+                                           String scriptText, Long audioFileId, String voice) {
+        ShowroomNarrationVersion draft = narrationService.draftScript(new ShowroomNarrationDraftCommand(
+                ShowroomNarrationTargetType.PRODUCT, revision.productId(), revision.revisionId(),
+                ShowroomNarrationAudienceType.PUBLIC, language, scriptText, false));
+        draft = narrationService.attachAudio(new ShowroomNarrationAudioDraftCommand(
+                draft.id(), audioFileId, 60, voice));
+        narrationService.publishDirectly(draft.id());
     }
 
     private static byte[] buildSilentWavBytes(int durationSeconds) throws IOException {
@@ -218,6 +558,25 @@ class ShowroomProductNarrationRegressionTest extends BaseDbUnitTest {
             AudioSystem.write(audioInputStream, AudioFileFormat.Type.WAVE, output);
             return output.toByteArray();
         }
+    }
+
+    private ShowroomAdminController.ProductNarrationScriptBatchTaskRespVO waitForNarrationScriptTaskState(
+            Predicate<ShowroomAdminController.ProductNarrationScriptBatchTaskRespVO> predicate) {
+        ShowroomAdminController.ProductNarrationScriptBatchTaskRespVO latest = null;
+        for (int attempt = 0; attempt < 30; attempt++) {
+            latest = withLoginUser(300L, () -> adminController.getProductBatchGenerateNarrationScriptStatus())
+                    .getCheckedData();
+            if (predicate.test(latest)) {
+                return latest;
+            }
+            try {
+                Thread.sleep(20L);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                throw new RuntimeException(exception);
+            }
+        }
+        throw new AssertionError("narration script batch task did not reach expected state: " + latest);
     }
 
     private <T> T withLoginUser(Long userId, CheckedSupplier<T> supplier) {

@@ -8,12 +8,14 @@ import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.ai.framework.ai.config.YudaoAiProperties;
 import cn.iocoder.yudao.module.ai.service.tts.AiTtsAliyunNlsCredentialService;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
+import cn.iocoder.yudao.module.infra.service.config.ConfigService;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomPersistentContentService;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomProductCommentService;
 import cn.iocoder.yudao.module.showroom.controller.ShowroomApiRuntime;
 import cn.iocoder.yudao.module.showroom.controller.admin.ShowroomAdminController;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.product.ShowroomProductExcelVO;
+import cn.iocoder.yudao.module.showroom.cover.ShowroomProductCoverBatchTaskService;
 import cn.iocoder.yudao.module.showroom.cover.ShowroomProductCoverImageService;
 import cn.iocoder.yudao.module.showroom.dal.mysql.asset.ShowroomPreviewAssetVersionMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomProductRevisionRelationMapper;
@@ -78,6 +80,8 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     @MockBean
     private ShowroomProductCoverImageService productCoverImageService;
     @MockBean
+    private ShowroomProductCoverBatchTaskService productCoverBatchTaskService;
+    @MockBean
     private ShowroomPersistentNarrationService narrationService;
     @MockBean
     private ShowroomCompanyNarrationCodexService narrationCodexService;
@@ -89,6 +93,8 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     private ShowroomPreviewAssetVersionMapper previewAssetVersionMapper;
     @MockBean
     private FileMapper fileMapper;
+    @MockBean
+    private ConfigService configService;
     @MockBean
     private AiTtsAliyunNlsCredentialService aliyunNlsCredentialService;
     @MockBean

@@ -19,7 +19,7 @@ public class SecurityConfiguration {
             @Override
             public void customize(
                     AuthorizeHttpRequestsConfigurer<HttpSecurity>.AuthorizationManagerRequestMatcherRegistry registry) {
-                registry.requestMatchers("/showroom/display/app-config").permitAll();
+                registry.requestMatchers("/showroom/display/website-config").permitAll();
             }
 
         };

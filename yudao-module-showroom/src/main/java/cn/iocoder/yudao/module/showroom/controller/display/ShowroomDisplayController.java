@@ -32,22 +32,10 @@ public class ShowroomDisplayController {
         return success(runtime.displayHome());
     }
 
-    @GetMapping("/company")
-    @PermitAll
-    public CommonResult<CompanyPayload> getCompany() {
-        return success(runtime.displayCompany());
-    }
-
     @GetMapping("/hall/{hallId}")
     @PermitAll
     public CommonResult<HallPayload> getHall(@PathVariable("hallId") Long hallId) {
         return success(runtime.displayHall(hallId));
-    }
-
-    @GetMapping("/product/{productId}")
-    @PermitAll
-    public CommonResult<ProductPayload> getProduct(@PathVariable("productId") Long productId) {
-        return success(runtime.displayProduct(productId));
     }
 
     @GetMapping("/narration")
@@ -59,10 +47,10 @@ public class ShowroomDisplayController {
         return success(runtime.displayNarration(targetType, targetId, audienceType, language));
     }
 
-    @GetMapping("/app-config")
+    @GetMapping("/website-config")
     @PermitAll
-    public CommonResult<AppConfigPayload> getAppConfig() {
-        return success(runtime.displayAppConfig());
+    public CommonResult<WebsiteConfigPayload> getWebsiteConfig() {
+        return success(runtime.displayWebsiteConfig());
     }
 
     public record CompanySummary(Long id, String displayName, String description) {
@@ -75,16 +63,15 @@ public class ShowroomDisplayController {
     public record PublicField(String label, String value) {
     }
 
+    public record BilingualPublicField(String fieldCode, String labelZh, String labelEn, String valueZh,
+                                       String valueEn) {
+    }
+
     public record NarrationSummary(String targetType, Long targetId) {
     }
 
     public record HomePayload(CompanySummary companySummary, List<DisplayCard> hallEntries,
                               NarrationSummary narrationSummary) {
-    }
-
-    public record CompanyPayload(String title, String titleEn, String subtitleZh, String subtitleEn,
-                                 String imageUrl, List<PublicField> publicProductFields,
-                                 NarrationSummary narrationSummary) {
     }
 
     public record HallInfo(Long id, String nameCn, String description) {
@@ -94,29 +81,28 @@ public class ShowroomDisplayController {
                               NarrationSummary narrationSummary) {
     }
 
-    public record ProductPayload(DisplayCard productCard, List<PublicField> publicProductFields,
-                                 NarrationSummary narrationSummary) {
-    }
-
     public record NarrationPayload(String text, String audioUrl) {
     }
 
-    public record AppConfigPayload(AppConfigCompany company, List<AppConfigShowroom> showrooms) {
+    public record WebsiteConfigPayload(WebsiteConfigCompany company, List<WebsiteConfigShowroom> showrooms) {
     }
 
-    public record AppConfigCompany(Long companyId, String name, String nameEn, String homeImageUrl, String subtitleZh,
-                                   String subtitleEn, String audioZhUrl, String audioEnUrl,
-                                   List<PublicField> publicFields) {
+    public record WebsiteConfigCompany(Long companyId, String name, String nameEn, String homeImageUrl,
+                                       String subtitleZh, String subtitleEn, String audioZhUrl, String audioEnUrl,
+                                       List<PublicField> publicFields,
+                                       List<BilingualPublicField> bilingualPublicFields) {
     }
 
-    public record AppConfigShowroom(Long hallId, String hallCode, String name, String nameEn, String description,
-                                    String descriptionEn,
-                                    String previewImageUrl, List<AppConfigProduct> products) {
+    public record WebsiteConfigShowroom(Long hallId, String hallCode, String name, String nameEn, String description,
+                                        String descriptionEn, String previewImageUrl,
+                                        List<WebsiteConfigProduct> products) {
     }
 
-    public record AppConfigProduct(Long productId, String productCode, String nameCn, String nameEn,
-                                   String previewImageUrl, String subtitleZh, String subtitleEn,
-                                   String audioZhUrl, String audioEnUrl) {
+    public record WebsiteConfigProduct(Long productId, String productCode, String nameCn, String nameEn,
+                                       boolean incompleteFlag, String previewImageUrl, String subtitleZh,
+                                       String subtitleEn, String audioZhUrl, String audioEnUrl,
+                                       List<PublicField> publicFields,
+                                       List<BilingualPublicField> bilingualPublicFields) {
     }
 
 }

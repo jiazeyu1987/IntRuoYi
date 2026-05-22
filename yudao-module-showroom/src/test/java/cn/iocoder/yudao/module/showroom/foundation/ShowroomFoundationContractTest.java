@@ -61,10 +61,40 @@ class ShowroomFoundationContractTest {
                 "showroom_narration_version.voice must exist in schema baseline");
         assertTrue(schema.contains("`display_name_en` varchar(255) DEFAULT NULL"),
                 "showroom_company.display_name_en must exist in schema baseline");
+        assertTrue(schema.contains("`development_history_en` text DEFAULT NULL"),
+                "showroom_company_revision.development_history_en must exist in schema baseline");
+        assertTrue(schema.contains("`park_introduction_en` text DEFAULT NULL"),
+                "showroom_company_revision.park_introduction_en must exist in schema baseline");
+        assertTrue(schema.contains("`incubation_platform_en` text DEFAULT NULL"),
+                "showroom_company_revision.incubation_platform_en must exist in schema baseline");
+        assertTrue(schema.contains("`subsidiary_overview_en` text DEFAULT NULL"),
+                "showroom_company_revision.subsidiary_overview_en must exist in schema baseline");
+        assertTrue(schema.contains("`stock_info_en` text DEFAULT NULL"),
+                "showroom_company_revision.stock_info_en must exist in schema baseline");
+        assertTrue(schema.contains("`core_manufacturing_capability_en` text DEFAULT NULL"),
+                "showroom_company_revision.core_manufacturing_capability_en must exist in schema baseline");
+        assertTrue(schema.contains("`honors_awards_en` text DEFAULT NULL"),
+                "showroom_company_revision.honors_awards_en must exist in schema baseline");
         assertTrue(schema.contains("`name_en` varchar(255) DEFAULT NULL"),
                 "showroom_hall.name_en must exist in schema baseline");
         assertTrue(schema.contains("`description_en` text DEFAULT NULL"),
                 "showroom_hall.description_en must exist in schema baseline");
+        assertTrue(schema.contains("`target_market_en` text DEFAULT NULL"),
+                "showroom_product_revision.target_market_en must exist in schema baseline");
+        assertTrue(schema.contains("`pipeline_layout_en` text DEFAULT NULL"),
+                "showroom_product_revision.pipeline_layout_en must exist in schema baseline");
+        assertTrue(schema.contains("`indication_content_en` text DEFAULT NULL"),
+                "showroom_product_revision.indication_content_en must exist in schema baseline");
+        assertTrue(schema.contains("`core_selling_points_en` text DEFAULT NULL"),
+                "showroom_product_revision.core_selling_points_en must exist in schema baseline");
+        assertTrue(schema.contains("`model_specification_en` text DEFAULT NULL"),
+                "showroom_product_revision.model_specification_en must exist in schema baseline");
+        assertTrue(schema.contains("`registration_certificate_en` text DEFAULT NULL"),
+                "showroom_product_revision.registration_certificate_en must exist in schema baseline");
+        assertTrue(schema.contains("`clinical_effect_en` text DEFAULT NULL"),
+                "showroom_product_revision.clinical_effect_en must exist in schema baseline");
+        assertTrue(schema.contains("`fim_status_en` varchar(255) DEFAULT NULL"),
+                "showroom_product_revision.fim_status_en must exist in schema baseline");
         assertTrue(schema.contains("UNIQUE KEY `uk_showroom_hall_product` (`hall_id`, `product_id`)"));
         assertTrue(schema.contains("KEY `idx_showroom_change_request_process` (`process_instance_id`)"));
         assertFalse(schema.contains("CREATE TABLE IF NOT EXISTS `system_notify_"));
@@ -79,6 +109,8 @@ class ShowroomFoundationContractTest {
                 .resolve("yudao-module-showroom/src/test/resources/sql/create_tables.sql"));
         List<String> requiredTables = List.of(
                 "showroom_product_revision_relation",
+                "showroom_product_cover_batch_task",
+                "showroom_product_cover_batch_task_item",
                 "showroom_change_request",
                 "showroom_change_request_item",
                 "showroom_change_request_signature",
@@ -95,11 +127,42 @@ class ShowroomFoundationContractTest {
                 "showroom_narration_version.voice must exist in unit-test schema");
         assertTrue(schema.contains("\"display_name_en\" varchar(255) DEFAULT NULL"),
                 "showroom_company.display_name_en must exist in unit-test schema");
+        assertTrue(schema.contains("\"development_history_en\" clob DEFAULT NULL"),
+                "showroom_company_revision.development_history_en must exist in unit-test schema");
+        assertTrue(schema.contains("\"park_introduction_en\" clob DEFAULT NULL"),
+                "showroom_company_revision.park_introduction_en must exist in unit-test schema");
+        assertTrue(schema.contains("\"incubation_platform_en\" clob DEFAULT NULL"),
+                "showroom_company_revision.incubation_platform_en must exist in unit-test schema");
+        assertTrue(schema.contains("\"subsidiary_overview_en\" clob DEFAULT NULL"),
+                "showroom_company_revision.subsidiary_overview_en must exist in unit-test schema");
+        assertTrue(schema.contains("\"stock_info_en\" clob DEFAULT NULL"),
+                "showroom_company_revision.stock_info_en must exist in unit-test schema");
+        assertTrue(schema.contains("\"core_manufacturing_capability_en\" clob DEFAULT NULL"),
+                "showroom_company_revision.core_manufacturing_capability_en must exist in unit-test schema");
+        assertTrue(schema.contains("\"honors_awards_en\" clob DEFAULT NULL"),
+                "showroom_company_revision.honors_awards_en must exist in unit-test schema");
         assertTrue(schema.contains("\"name_en\" varchar(255) DEFAULT NULL"),
                 "showroom_hall.name_en must exist in unit-test schema");
         assertTrue(schema.contains("\"description_en\" clob DEFAULT NULL"),
                 "showroom_hall.description_en must exist in unit-test schema");
+        assertTrue(schema.contains("\"target_market_en\" clob DEFAULT NULL"),
+                "showroom_product_revision.target_market_en must exist in unit-test schema");
+        assertTrue(schema.contains("\"pipeline_layout_en\" clob DEFAULT NULL"),
+                "showroom_product_revision.pipeline_layout_en must exist in unit-test schema");
+        assertTrue(schema.contains("\"indication_content_en\" clob DEFAULT NULL"),
+                "showroom_product_revision.indication_content_en must exist in unit-test schema");
+        assertTrue(schema.contains("\"core_selling_points_en\" clob DEFAULT NULL"),
+                "showroom_product_revision.core_selling_points_en must exist in unit-test schema");
+        assertTrue(schema.contains("\"model_specification_en\" clob DEFAULT NULL"),
+                "showroom_product_revision.model_specification_en must exist in unit-test schema");
+        assertTrue(schema.contains("\"registration_certificate_en\" clob DEFAULT NULL"),
+                "showroom_product_revision.registration_certificate_en must exist in unit-test schema");
+        assertTrue(schema.contains("\"clinical_effect_en\" clob DEFAULT NULL"),
+                "showroom_product_revision.clinical_effect_en must exist in unit-test schema");
+        assertTrue(schema.contains("\"fim_status_en\" varchar(255) DEFAULT NULL"),
+                "showroom_product_revision.fim_status_en must exist in unit-test schema");
         assertTrue(schema.contains("CONSTRAINT \"uk_showroom_product_revision_relation\" UNIQUE (\"product_revision_id\", \"related_product_id\", \"relation_type\")"));
+        assertTrue(schema.contains("CONSTRAINT \"uk_showroom_cover_batch_task_item\" UNIQUE (\"task_id\", \"product_id\")"));
         assertTrue(schema.contains("CONSTRAINT \"uk_showroom_preview_asset_version_no\" UNIQUE (\"target_type\", \"target_id\", \"version_no\")"));
         assertTrue(schema.contains("CONSTRAINT \"uk_showroom_narration_version_no\" UNIQUE (\"target_type\", \"target_id\", \"audience_type\", \"language\", \"version_no\")"));
     }
@@ -111,6 +174,16 @@ class ShowroomFoundationContractTest {
                         "showroom_product_revision_relation",
                         "cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomProductRevisionRelationDO",
                         "cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomProductRevisionRelationMapper"
+                ),
+                new PersistenceContract(
+                        "showroom_product_cover_batch_task",
+                        "cn.iocoder.yudao.module.showroom.dal.dataobject.cover.ShowroomProductCoverBatchTaskDO",
+                        "cn.iocoder.yudao.module.showroom.dal.mysql.cover.ShowroomProductCoverBatchTaskMapper"
+                ),
+                new PersistenceContract(
+                        "showroom_product_cover_batch_task_item",
+                        "cn.iocoder.yudao.module.showroom.dal.dataobject.cover.ShowroomProductCoverBatchTaskItemDO",
+                        "cn.iocoder.yudao.module.showroom.dal.mysql.cover.ShowroomProductCoverBatchTaskItemMapper"
                 ),
                 new PersistenceContract(
                         "showroom_change_request",
@@ -165,6 +238,17 @@ class ShowroomFoundationContractTest {
                 ShowroomFieldCatalog.productField("fim_status").tier());
         assertEquals(ShowroomFieldTierEnum.BASIC, ShowroomFieldCatalog.productField("name_cn").tier());
         assertEquals(ShowroomFieldTierEnum.BASIC, ShowroomFieldCatalog.productField("name_en").tier());
+        assertEquals(ShowroomFieldTierEnum.BASIC, ShowroomFieldCatalog.productField("target_market_en").tier());
+        assertEquals(ShowroomFieldTierEnum.BASIC, ShowroomFieldCatalog.productField("pipeline_layout_en").tier());
+        assertEquals(ShowroomFieldTierEnum.BASIC, ShowroomFieldCatalog.productField("indication_content_en").tier());
+        assertEquals(ShowroomFieldTierEnum.BASIC, ShowroomFieldCatalog.productField("core_selling_points_en").tier());
+        assertEquals(ShowroomFieldTierEnum.BASIC, ShowroomFieldCatalog.productField("model_specification_en").tier());
+        assertEquals(ShowroomFieldTierEnum.ADVANCED,
+                ShowroomFieldCatalog.productField("registration_certificate_en").tier());
+        assertEquals(ShowroomFieldTierEnum.ADVANCED,
+                ShowroomFieldCatalog.productField("clinical_effect_en").tier());
+        assertEquals(ShowroomFieldTierEnum.ADVANCED,
+                ShowroomFieldCatalog.productField("fim_status_en").tier());
     }
 
     @Test
