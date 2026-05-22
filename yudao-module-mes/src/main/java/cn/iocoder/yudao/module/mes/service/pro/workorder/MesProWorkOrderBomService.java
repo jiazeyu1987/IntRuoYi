@@ -7,7 +7,10 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.bom.MesProW
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderBomDO;
 import jakarta.validation.Valid;
 
+import java.math.BigDecimal;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 
 /**
  * MES 生产工单 BOM Service 接口
@@ -61,6 +64,22 @@ public interface MesProWorkOrderBomService {
      * @return BOM 列表
      */
     List<MesProWorkOrderBomDO> getWorkOrderBomListByWorkOrderId(Long workOrderId);
+
+    /**
+     * 根据工单编号获得展开后的叶子物料需求
+     *
+     * @param workOrderId 工单编号
+     * @return 叶子物料 itemId -> 需求数量
+     */
+    Map<Long, BigDecimal> getWorkOrderMaterialDemandByWorkOrderId(Long workOrderId);
+
+    /**
+     * 根据工单编号列表获得展开后的叶子物料需求
+     *
+     * @param workOrderIds 工单编号列表
+     * @return 工单编号 -> (叶子物料 itemId -> 需求数量)
+     */
+    Map<Long, Map<Long, BigDecimal>> getWorkOrderMaterialDemandMapByWorkOrderIds(Collection<Long> workOrderIds);
 
     /**
      * 根据工单编号删除 BOM
