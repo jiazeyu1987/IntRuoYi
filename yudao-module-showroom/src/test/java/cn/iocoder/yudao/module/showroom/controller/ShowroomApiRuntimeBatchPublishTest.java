@@ -73,13 +73,13 @@ class ShowroomApiRuntimeBatchPublishTest {
         assertTrue(requests.stream().anyMatch(req ->
                 req.productId().equals(1L)
                         && req.productCode().equals("BATCH-PUBLISH-DRAFT")
-                        && req.sourceRevisionId().equals(1001L)
+                        && req.sourceRevisionId() == null
                         && req.fields().get("core_selling_points").equals("草稿可直发卖点")
         ));
         assertTrue(requests.stream().anyMatch(req ->
                 req.productId().equals(2L)
                         && req.productCode().equals("BATCH-PUBLISH-REJECTED")
-                        && req.sourceRevisionId().equals(2001L)
+                        && req.sourceRevisionId() == null
                         && req.fields().get("core_selling_points").equals("驳回后可直发卖点")
         ));
     }

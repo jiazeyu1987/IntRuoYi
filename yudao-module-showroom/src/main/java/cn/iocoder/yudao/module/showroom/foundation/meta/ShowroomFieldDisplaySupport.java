@@ -16,13 +16,20 @@ public final class ShowroomFieldDisplaySupport {
 
     private static final Map<String, String> COMPANY_FIELD_LABELS = Map.ofEntries(
             Map.entry("development_history", "发展历程"),
+            Map.entry("development_history_en", "发展历程(英文)"),
             Map.entry("park_introduction", "园区介绍"),
+            Map.entry("park_introduction_en", "园区介绍(英文)"),
             Map.entry("incubation_platform", "孵化平台"),
+            Map.entry("incubation_platform_en", "孵化平台(英文)"),
             Map.entry("subsidiary_overview", "子公司概览"),
+            Map.entry("subsidiary_overview_en", "子公司概览(英文)"),
             Map.entry("stock_info", "上市信息"),
+            Map.entry("stock_info_en", "上市信息(英文)"),
             Map.entry("cover_image", "公司封面"),
             Map.entry("core_manufacturing_capability", "核心制造能力"),
-            Map.entry("honors_awards", "荣誉资质")
+            Map.entry("core_manufacturing_capability_en", "核心制造能力(英文)"),
+            Map.entry("honors_awards", "荣誉资质"),
+            Map.entry("honors_awards_en", "荣誉资质(英文)")
     );
 
     private static final Map<String, String> COMPANY_FIELD_LABELS_EN = Map.ofEntries(
