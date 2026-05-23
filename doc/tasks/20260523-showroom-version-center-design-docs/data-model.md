@@ -105,7 +105,7 @@
   - 必须与 bundle `revision_id` 一致
 - `showroom_preview_asset_version.source_revision_id`
   - 产品 bundle 必须与 bundle `revision_id` 一致
-  - 公司 bundle 若能建立 authoritative 绑定，也必须与 bundle `revision_id` 一致
+  - 公司 preview asset 在当前主系统 release 链路中不以 `source_revision_id` 作为 authoritative 约束；版本中心只能在存在额外审计证据时记录其历史 linkage
 - `showroom_release_source_snapshot.company_revision_id`
   - authoritative 当前线上公司 revision
 - `showroom_release_document`
@@ -144,6 +144,7 @@
 - 当前主系统对齐规则
   - 公司内容图片来自 company revision `cover_image`
   - 但 release source snapshot 仍强依赖 company preview asset 存在
+  - 当前 release assembler 对 company preview asset 只校验“存在可发布 live preview asset”，不校验其 `source_revision_id` 与 company revision 一致
   - 产品公开展示 preview 一直依赖 published preview asset
 
 ### Version Bundle
@@ -152,7 +153,7 @@
 - 真实可实现语义是：
   - `release_preview_asset_version_id`
     - 产品：必填
-    - 公司：未来新写入 bundle 时应尽量写入 authoritative company preview asset linkage
+    - 公司：只有在存在额外审计证据可唯一恢复历史公开 preview linkage 时才写入
     - 对于 pre-migration 历史公司 revision，如无法证明当时 preview asset linkage，可为空，但此时只允许浏览内容，不允许 republish
 - `当前内容版本`
   - 来自 master current revision pointer
@@ -202,6 +203,7 @@
 - 公司 preview asset 历史限制
   - 若历史 company revision 无 authoritative release preview asset linkage，bundle 可以保留 `release_preview_asset_version_id = null`
   - 这种 revision 可浏览内容，但 republish 必须阻断，直到补齐 authoritative preview linkage
+  - 不允许因为当前 `showroom_release` 仍要求 company live preview asset 存在，就反向假设历史 company revision 一定能唯一绑定某个 `source_revision_id`
 
 ## Data Integrity Rules
 
