@@ -20,6 +20,8 @@ public class SecurityConfiguration {
             public void customize(
                     AuthorizeHttpRequestsConfigurer<HttpSecurity>.AuthorizationManagerRequestMatcherRegistry registry) {
                 registry.requestMatchers("/showroom/display/website-config").permitAll();
+                registry.requestMatchers("/showroom/release/**").permitAll();
+                registry.requestMatchers("/showroom/assets/**").permitAll();
             }
 
         };

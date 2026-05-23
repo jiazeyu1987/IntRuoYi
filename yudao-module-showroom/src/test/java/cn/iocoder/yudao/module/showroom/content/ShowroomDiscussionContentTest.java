@@ -59,7 +59,7 @@ class ShowroomDiscussionContentTest extends BaseDbUnitTest {
                 "PRODUCT", productRevision.productId(), productRevision.revisionId(), "product", "MANUAL",
                 100L, 8L, 200L, 300L, null, List.of(
                 new cn.iocoder.yudao.module.showroom.workflow.model.ShowroomChangeRequestItem("core_selling_points",
-                        "\"旧值\"", "\"新值\""))));
+                        jsonValue("旧值"), jsonValue("新值")))));
 
         ShowroomProductComment thread = commentService.createThread(productRevision.productId(), productRevision.revisionId(),
                 request.changeRequestId(), ShowroomCommentAnchorType.CHANGE_REQUEST, null, 701L, "审批讨论");
@@ -79,6 +79,10 @@ class ShowroomDiscussionContentTest extends BaseDbUnitTest {
                 "core_selling_points", "卖点"
         )));
         return contentService.publishProductRevision(draft.revisionId(), 901L);
+    }
+
+    private static String jsonValue(String value) {
+        return "{\"value\":\"" + value + "\"}";
     }
 
 }

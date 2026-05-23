@@ -81,4 +81,4 @@ public interface InfraStudentService {
      */
     InfraStudentTeacherDO getStudentTeacherByStudentId(Long studentId);
 
-}
+}

@@ -51,4 +51,4 @@ INSERT INTO system_menu(
 VALUES (
     '分类导出', 'infra:category:export', 3, 5, @parentId,
     '', '', '', 0
-);
+);

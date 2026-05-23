@@ -123,4 +123,4 @@ public class InfraStudentController {
         return success(studentService.getStudentTeacherByStudentId(studentId));
     }
 
-}
+}

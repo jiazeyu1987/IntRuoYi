@@ -51,6 +51,7 @@ import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationOperations;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationTargetType;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationVersion;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomPersistentNarrationService;
+import cn.iocoder.yudao.module.showroom.release.ShowroomLegacyWebsiteConfigProjector;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomProductNarrationCodexService;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomVersionAudit;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomAssignmentDetail;
@@ -263,6 +264,7 @@ public class ShowroomApiRuntime {
     private final ShowroomProductRevisionRelationMapper productRevisionRelationMapper;
     private final ShowroomChangeRequestMapper changeRequestMapper;
     private final ShowroomAssignmentService assignmentService;
+    private final ShowroomLegacyWebsiteConfigProjector legacyWebsiteConfigProjector;
     private final ReentrantLock productBatchNarrationAutoCheckLock = new ReentrantLock();
     private final ReentrantLock productBatchNarrationScriptTaskLock = new ReentrantLock();
 
@@ -283,7 +285,8 @@ public class ShowroomApiRuntime {
                               YudaoAiProperties yudaoAiProperties,
                               ShowroomProductRevisionRelationMapper productRevisionRelationMapper,
                               ShowroomChangeRequestMapper changeRequestMapper,
-                              ShowroomAssignmentService assignmentService) {
+                              ShowroomAssignmentService assignmentService,
+                              ShowroomLegacyWebsiteConfigProjector legacyWebsiteConfigProjector) {
         this.contentService = contentService;
         this.commentService = commentService;
         this.productCoverBatchTaskService = productCoverBatchTaskService;
@@ -301,6 +304,31 @@ public class ShowroomApiRuntime {
         this.productRevisionRelationMapper = productRevisionRelationMapper;
         this.changeRequestMapper = changeRequestMapper;
         this.assignmentService = assignmentService;
+        this.legacyWebsiteConfigProjector = legacyWebsiteConfigProjector;
+    }
+
+    public ShowroomApiRuntime(ShowroomPersistentContentService contentService,
+                              ShowroomProductCommentService commentService,
+                              ShowroomProductCoverBatchTaskService productCoverBatchTaskService,
+                              ShowroomProductCoverImageService productCoverImageService,
+                              ShowroomPersistentNarrationService narrationService,
+                              ShowroomCompanyNarrationCodexService narrationCodexService,
+                              ShowroomCompanyNarrationTranslationService narrationTranslationService,
+                              ShowroomProductNarrationCodexService productNarrationCodexService,
+                              ShowroomPreviewAssetOperations previewAssetService,
+                              ShowroomPreviewAssetVersionMapper previewAssetVersionMapper,
+                              FileMapper fileMapper,
+                              ConfigService configService,
+                              AiTtsAliyunNlsCredentialService aliyunNlsCredentialService,
+                              YudaoAiProperties yudaoAiProperties,
+                              ShowroomProductRevisionRelationMapper productRevisionRelationMapper,
+                              ShowroomChangeRequestMapper changeRequestMapper,
+                              ShowroomAssignmentService assignmentService) {
+        this(contentService, commentService, productCoverBatchTaskService, productCoverImageService,
+                narrationService, narrationCodexService, narrationTranslationService, productNarrationCodexService,
+                previewAssetService, previewAssetVersionMapper, fileMapper, configService,
+                aliyunNlsCredentialService, yudaoAiProperties, productRevisionRelationMapper,
+                changeRequestMapper, assignmentService, null);
     }
 
     public ShowroomCompanyRevision saveCompanyDraft(ShowroomAdminController.CompanyDraftReqVO req) {
@@ -1002,13 +1030,7 @@ public class ShowroomApiRuntime {
     }
 
     public ShowroomDisplayController.WebsiteConfigPayload displayWebsiteConfig() {
-        ShowroomCompanyRevision companyRevision = contentService.requireCurrentCompanyRevision();
-        ShowroomCompanySnapshot companySnapshot = contentService.getCompany(companyRevision.companyId());
-        return new ShowroomDisplayController.WebsiteConfigPayload(
-                toWebsiteConfigCompany(companySnapshot, companyRevision),
-                contentService.listHalls().stream()
-                        .map(this::toWebsiteConfigShowroom)
-                        .toList());
+        return legacyWebsiteConfigProjector.projectCurrentPayload().getCheckedData();
     }
 
     public ShowroomDisplayController.HallPayload displayHall(Long hallId) {

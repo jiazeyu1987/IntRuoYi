@@ -71,6 +71,39 @@ def test_showroom_cover_batch_task_mysql_script_declares_required_tables_and_ind
         assert snippet in text
 
 
+def test_showroom_release_delivery_schema_declares_release_tables() -> None:
+    script_path = REPO_ROOT / "sql" / "showroom" / "20260523_showroom_release_delivery_v1_schema.sql"
+    text = script_path.read_text(encoding="utf-8")
+
+    required_tables = [
+        "showroom_release",
+        "showroom_release_source_snapshot",
+        "showroom_release_document",
+        "showroom_release_asset",
+        "showroom_release_asset_ref",
+        "showroom_release_pointer",
+        "showroom_release_legacy_projection",
+        "showroom_release_tombstone",
+    ]
+
+    for table in required_tables:
+        assert f"CREATE TABLE IF NOT EXISTS `{table}`" in text
+
+    required_constraints = [
+        "UNIQUE KEY `uk_showroom_release_id` (`release_id`)",
+        "UNIQUE KEY `uk_showroom_release_snapshot_release` (`release_id`)",
+        "UNIQUE KEY `uk_showroom_release_document` (`release_id`, `document_id`)",
+        "UNIQUE KEY `uk_showroom_release_asset` (`asset_id`, `content_hash`)",
+        "UNIQUE KEY `uk_showroom_release_pointer_key` (`pointer_key`)",
+        "UNIQUE KEY `uk_showroom_release_legacy_projection_release` (`release_id`)",
+        "UNIQUE KEY `uk_showroom_release_tombstone` (`resource_type`, `resource_key`)",
+        "`binary_content` longblob NOT NULL",
+    ]
+
+    for constraint in required_constraints:
+        assert constraint in text
+
+
 def test_showroom_menu_seed_declares_manageable_backoffice_tabs() -> None:
     seed_path = REPO_ROOT / "sql" / "showroom" / "20260519_showroom_menu_seed.sql"
     text = seed_path.read_text(encoding="utf-8")

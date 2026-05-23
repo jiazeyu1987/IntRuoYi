@@ -16,6 +16,10 @@ import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetDraftCommand;
 import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetFiles;
 import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetTargetType;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyDraft;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomHall;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomPersistentContentService;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomProductCommentService;
 import cn.iocoder.yudao.module.showroom.controller.ShowroomApiRuntime;
@@ -35,6 +39,13 @@ import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationTargetType;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationVersion;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomPersistentNarrationService;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomProductNarrationCodexService;
+import cn.iocoder.yudao.module.showroom.release.ShowroomLegacyWebsiteConfigProjector;
+import cn.iocoder.yudao.module.showroom.release.ShowroomReleaseAssembler;
+import cn.iocoder.yudao.module.showroom.release.ShowroomReleaseManifestQueryService;
+import cn.iocoder.yudao.module.showroom.release.ShowroomReleasePublisherService;
+import cn.iocoder.yudao.module.showroom.release.ShowroomReleasePurgeService;
+import cn.iocoder.yudao.module.showroom.release.ShowroomReleaseRegistryService;
+import cn.iocoder.yudao.module.showroom.release.ShowroomReleaseSourceFileReader;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomApprovalActorResolver;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomAssignmentService;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomWorkflowFacade;
@@ -45,7 +56,7 @@ import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 
 import java.lang.reflect.Method;
-import java.lang.reflect.Method;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
@@ -60,7 +71,14 @@ import static org.mockito.Mockito.when;
         ShowroomApiRuntime.class,
         ShowroomPersistentContentService.class,
         ShowroomPersistentNarrationService.class,
-        ShowroomPersistentPreviewAssetService.class
+        ShowroomPersistentPreviewAssetService.class,
+        ShowroomReleaseSourceFileReader.class,
+        ShowroomReleaseAssembler.class,
+        ShowroomReleaseRegistryService.class,
+        ShowroomReleaseManifestQueryService.class,
+        ShowroomLegacyWebsiteConfigProjector.class,
+        ShowroomReleasePurgeService.class,
+        ShowroomReleasePublisherService.class
 })
 class ShowroomAppConfigCompanyFieldsContractTest extends BaseDbUnitTest {
 
@@ -75,6 +93,8 @@ class ShowroomAppConfigCompanyFieldsContractTest extends BaseDbUnitTest {
 
     @Resource
     private ShowroomPersistentNarrationService narrationService;
+    @Resource
+    private ShowroomReleasePublisherService releasePublisherService;
 
     @MockBean
     private ShowroomWorkflowFacade workflowFacade;
@@ -152,7 +172,7 @@ class ShowroomAppConfigCompanyFieldsContractTest extends BaseDbUnitTest {
                                 Map.entry("core_manufacturing_capability_en", ""),
                                 Map.entry("honors_awards", "国家高新技术企业"),
                                 Map.entry("honors_awards_en", "National high-tech enterprise"),
-                                Map.entry("cover_image", "/admin-api/infra/file/28/get/showroom/company/company-cover.png")
+                                Map.entry("cover_image", "/admin-api/infra/file/28/get/showroom/preview/company-home.png")
                         )))
                 .revisionId(), 901L);
         mockFile(501L, 28L, "showroom/preview/company-home.png", "image/png");
@@ -173,14 +193,11 @@ class ShowroomAppConfigCompanyFieldsContractTest extends BaseDbUnitTest {
 
         assertEquals("盈泰医疗", accessor(company, "name"));
         assertEquals("Yingtai Medical", accessor(company, "nameEn"));
-        assertEquals("/admin-api/infra/file/28/get/showroom/company/company-cover.png",
-                accessor(company, "homeImageUrl"));
+        assertTrue(String.valueOf((Object) accessor(company, "homeImageUrl")).startsWith("/showroom/assets/"));
         assertEquals("公司中文讲解", accessor(company, "subtitleZh"));
         assertEquals("English company narration", accessor(company, "subtitleEn"));
-        assertEquals("/admin-api/infra/file/29/get/showroom/narration/company-zh.wav",
-                accessor(company, "audioZhUrl"));
-        assertEquals("/admin-api/infra/file/29/get/showroom/narration/company-en.wav",
-                accessor(company, "audioEnUrl"));
+        assertTrue(String.valueOf((Object) accessor(company, "audioZhUrl")).startsWith("/showroom/assets/"));
+        assertTrue(String.valueOf((Object) accessor(company, "audioEnUrl")).startsWith("/showroom/assets/"));
         assertEquals(5, publicFields.size());
         assertEquals("发展历程", accessor(publicFields.get(0), "label"));
         assertEquals("盈泰医疗发展历程", accessor(publicFields.get(0), "value"));
@@ -214,7 +231,7 @@ class ShowroomAppConfigCompanyFieldsContractTest extends BaseDbUnitTest {
     void websiteConfigShouldReturnExplicitEmptyCompanyPublicFieldsWhenNoFieldHasValue() {
         var liveCompany = contentService.publishCompanyRevision(contentService.saveCompanyDraft(
                 new ShowroomCompanyDraft(null, "MAIN", "盈泰医疗", "Yingtai Medical",
-                        Map.of("cover_image", "/admin-api/infra/file/28/get/showroom/company/company-cover.png")))
+                        Map.of("cover_image", "/admin-api/infra/file/28/get/showroom/preview/company-home.png")))
                 .revisionId(), 901L);
         mockFile(801L, 28L, "showroom/preview/company-home.png", "image/png");
         mockFile(811L, 29L, "showroom/narration/company-zh.wav", "audio/wav");
@@ -241,7 +258,7 @@ class ShowroomAppConfigCompanyFieldsContractTest extends BaseDbUnitTest {
                 new ShowroomCompanyDraft(null, "MAIN", "盈泰医疗", "Yingtai Medical",
                         Map.of(
                                 "development_history", "盈泰医疗发展历程",
-                                "cover_image", "/admin-api/infra/file/28/get/showroom/company/cover.png"
+                                "cover_image", "/admin-api/infra/file/28/get/showroom/preview/company-home.png"
                         )))
                 .revisionId(), 901L);
         mockFile(901L, 28L, "showroom/preview/company-home.png", "image/png");
@@ -278,6 +295,13 @@ class ShowroomAppConfigCompanyFieldsContractTest extends BaseDbUnitTest {
                 .size(128L)
                 .build();
         when(fileMapper.selectById(fileId)).thenReturn(file);
+        when(fileService.getFile(fileId)).thenReturn(file);
+        try {
+            when(fileService.getFileContent(configId, path))
+                    .thenReturn(path.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch (Exception exception) {
+            throw new RuntimeException(exception);
+        }
     }
 
     private void publishPreviewAsset(ShowroomPreviewAssetTargetType targetType, Long targetId,
@@ -303,12 +327,40 @@ class ShowroomAppConfigCompanyFieldsContractTest extends BaseDbUnitTest {
 
     private Object getWebsiteConfigPayload() {
         try {
+            ensureMinimalReleaseSupport();
+            releasePublisherService.publishRelease(900L, Instant.parse("2026-05-23T10:15:00Z"));
             Method method = ShowroomDisplayController.class.getMethod("getWebsiteConfig");
             CommonResult<?> result = (CommonResult<?>) method.invoke(displayController);
             return result.getCheckedData();
         } catch (Exception exception) {
             throw new RuntimeException(exception);
         }
+    }
+
+    private void ensureMinimalReleaseSupport() {
+        if (!contentService.listHalls().isEmpty()) {
+            return;
+        }
+        mockFile(981L, 28L, "showroom/preview/minimal-product.png", "image/png");
+        mockFile(982L, 29L, "showroom/narration/minimal-product-zh.wav", "audio/wav");
+        mockFile(983L, 29L, "showroom/narration/minimal-product-en.wav", "audio/wav");
+        mockFile(984L, 28L, "showroom/preview/minimal-hall.png", "image/png");
+
+        ShowroomProductRevision productRevision = contentService.publishProductRevision(contentService.saveProductDraft(
+                new ShowroomProductDraft(null, "YT-APPCFG-001", "公司字段占位产品", "Company Field Placeholder Product",
+                        Map.of("target_market", "占位市场", "core_selling_points", "占位卖点"))).revisionId(), 901L);
+        publishPreviewAsset(ShowroomPreviewAssetTargetType.PRODUCT, productRevision.productId(),
+                productRevision.revisionId(), 981L);
+        publishNarration(ShowroomNarrationTargetType.PRODUCT, productRevision.productId(), productRevision.revisionId(),
+                ShowroomNarrationLanguage.ZH, "占位产品中文讲解", 982L, "ruoxi");
+        publishNarration(ShowroomNarrationTargetType.PRODUCT, productRevision.productId(), productRevision.revisionId(),
+                ShowroomNarrationLanguage.EN, "Placeholder product English narration", 983L, "ruoxi");
+
+        ShowroomHall hall = contentService.createHall("APP_CFG", "公司字段展厅", "Company Field Hall",
+                "占位展厅说明", "Placeholder hall overview");
+        publishPreviewAsset(ShowroomPreviewAssetTargetType.HALL, hall.hallId(), hall.hallId(), 984L);
+        contentService.replaceHallProductMappings(hall.hallId(),
+                List.of(new ShowroomHallProductMapping(productRevision.productId(), 1)));
     }
 
     private static boolean hasMethod(String name, Class<?>... parameterTypes) {

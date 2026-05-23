@@ -97,3 +97,4 @@ export function getStudentContactListByStudentId(studentId: number) {
 export function getStudentTeacherByStudentId(studentId: number) {
   return requestClient.get<StudentApi.StudentTeacher>(`/infra/student/student-teacher/get-by-student-id?studentId=${studentId}`);
 }
+

@@ -76,4 +76,4 @@ export function importStudent(data) {
     method: 'post',
     data
   })
-}
+}

@@ -143,3 +143,4 @@ export function deleteStudentTeacherList(ids: number[]) {
 export function getStudentTeacher(id: number) {
   return requestClient.get<StudentApi.StudentTeacher>(`/infra/student/student-teacher/get?id=${id}`);
 }
+

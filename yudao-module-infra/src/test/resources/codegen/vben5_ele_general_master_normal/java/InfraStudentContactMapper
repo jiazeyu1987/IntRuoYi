@@ -29,4 +29,4 @@ public interface InfraStudentContactMapper extends BaseMapperX<InfraStudentConta
 	    return deleteBatch(InfraStudentContactDO::getStudentId, studentIds);
 	}
 
-}
+}

@@ -1,0 +1,565 @@
+package cn.iocoder.yudao.module.showroom.release;
+
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyRevision;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanySnapshot;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomHall;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductSnapshot;
+import cn.iocoder.yudao.module.showroom.content.service.ShowroomPersistentContentService;
+import cn.iocoder.yudao.module.showroom.dal.dataobject.asset.ShowroomPreviewAssetVersionDO;
+import cn.iocoder.yudao.module.showroom.dal.mysql.asset.ShowroomPreviewAssetVersionMapper;
+import cn.iocoder.yudao.module.showroom.foundation.enums.ShowroomFieldTierEnum;
+import cn.iocoder.yudao.module.showroom.foundation.meta.ShowroomFieldCatalog;
+import cn.iocoder.yudao.module.showroom.foundation.meta.ShowroomFieldDisplaySupport;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationAudienceType;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationKey;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationLanguage;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationTargetType;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationVersion;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomPersistentNarrationService;
+import org.springframework.stereotype.Component;
+
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+@Component
+public class ShowroomReleaseAssembler {
+
+    private final ShowroomPersistentContentService contentService;
+    private final ShowroomPreviewAssetVersionMapper previewAssetVersionMapper;
+    private final ShowroomPersistentNarrationService narrationService;
+    private final ShowroomReleaseSourceFileReader fileReader;
+
+    public ShowroomReleaseAssembler(ShowroomPersistentContentService contentService,
+                                    ShowroomPreviewAssetVersionMapper previewAssetVersionMapper,
+                                    ShowroomPersistentNarrationService narrationService,
+                                    ShowroomReleaseSourceFileReader fileReader) {
+        this.contentService = contentService;
+        this.previewAssetVersionMapper = previewAssetVersionMapper;
+        this.narrationService = narrationService;
+        this.fileReader = fileReader;
+    }
+
+    public ShowroomReleaseSourceSnapshot resolveSourceSnapshot() {
+        ShowroomCompanyRevision companyRevision = contentService.requireCurrentCompanyRevision();
+        ShowroomCompanySnapshot companySnapshot = contentService.getCompany(companyRevision.companyId());
+        String companyCoverImage = requireText(companyRevision.fields().get("cover_image"),
+                "SHOWROOM_REQUIRED_FIELD_MISSING: company cover_image is required");
+        ResolvedBinarySource companyHomeImage = fileReader.readByAdminUrl(
+                ShowroomReleaseConstants.OWNER_COMPANY_ASSET_ID,
+                ShowroomReleaseConstants.ASSET_TYPE_IMAGE,
+                companyCoverImage);
+        ShowroomReleaseSourceSnapshot.ResolvedNarrationPair companyNarrations = resolveNarrationPair(
+                ShowroomNarrationTargetType.COMPANY,
+                companyRevision.companyId(),
+                companyRevision.revisionId(),
+                ShowroomReleaseConstants.OWNER_COMPANY_AUDIO_ZH_ASSET_ID,
+                ShowroomReleaseConstants.OWNER_COMPANY_AUDIO_EN_ASSET_ID,
+                "company");
+
+        List<Long> previewAssetVersionIds = new ArrayList<>();
+        List<Long> narrationVersionIds = new ArrayList<>();
+        previewAssetVersionIds.add(requirePreviewVersion(ShowroomReleaseConstants.TARGET_COMPANY,
+                companyRevision.companyId(), null).getId());
+        narrationVersionIds.add(companyNarrations.zh().id());
+        narrationVersionIds.add(companyNarrations.en().id());
+
+        List<ShowroomHall> hallList = contentService.listHalls();
+        if (hallList.isEmpty()) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: hall snapshot is required for release");
+        }
+        List<ShowroomReleaseSourceSnapshot.ResolvedHall> resolvedHalls = new ArrayList<>();
+        Map<Long, ShowroomReleaseSourceSnapshot.ResolvedProduct> productsById = new LinkedHashMap<>();
+        List<Long> productRevisionIds = new ArrayList<>();
+        for (ShowroomHall hall : hallList) {
+            if (hall.productMappings().isEmpty()) {
+                throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: hall product mappings are required for release");
+            }
+            ShowroomPreviewAssetVersionDO hallPreview = requirePreviewVersion(ShowroomReleaseConstants.TARGET_HALL,
+                    hall.hallId(), null);
+            previewAssetVersionIds.add(hallPreview.getId());
+            resolvedHalls.add(new ShowroomReleaseSourceSnapshot.ResolvedHall(hall,
+                    fileReader.readFileById("hall-" + hall.hallId() + "-preview",
+                            ShowroomReleaseConstants.ASSET_TYPE_IMAGE,
+                            hallPreview.getImageFileId(), hallPreview.getId(), null)));
+            for (ShowroomHallProductMapping mapping : hall.productMappings()) {
+                productsById.computeIfAbsent(mapping.productId(), productId -> resolveProduct(productId,
+                        productRevisionIds, previewAssetVersionIds, narrationVersionIds));
+            }
+        }
+
+        String hallSnapshotHash = ShowroomReleaseHashSupport.sha256Hex(JsonUtils.toJsonString(
+                hallList.stream().map(this::toHallSnapshotHashEntry).toList()));
+        String mappingHash = ShowroomReleaseHashSupport.sha256Hex(JsonUtils.toJsonString(
+                hallList.stream().flatMap(hall -> hall.productMappings().stream()
+                                .map(mapping -> Map.of("hallId", hall.hallId(), "productId", mapping.productId(),
+                                        "displayOrder", mapping.displayOrder())))
+                        .toList()));
+        return new ShowroomReleaseSourceSnapshot(companyRevision.revisionId(), hallSnapshotHash, mappingHash,
+                Instant.now(), companySnapshot, companyRevision, companyHomeImage, companyNarrations,
+                List.copyOf(resolvedHalls), Map.copyOf(productsById), List.copyOf(productRevisionIds),
+                List.copyOf(previewAssetVersionIds), List.copyOf(narrationVersionIds));
+    }
+
+    public ShowroomMaterializedRelease materializeRelease(ShowroomReleaseSourceSnapshot snapshot, Instant publishedAt) {
+        String releaseId = buildReleaseId(publishedAt, snapshot);
+        Instant materializedAt = publishedAt.minusSeconds(20);
+        List<ShowroomMaterializedRelease.MaterializedAsset> assets = new ArrayList<>();
+        List<ShowroomMaterializedRelease.MaterializedAssetRef> assetRefs = new ArrayList<>();
+        Map<String, ShowroomMaterializedRelease.MaterializedAsset> assetByKey = new LinkedHashMap<>();
+
+        Map<String, Object> companyDocument = new LinkedHashMap<>();
+        List<Map<String, Object>> hallPayloads = new ArrayList<>();
+        companyDocument.put("companyId", String.valueOf(snapshot.companyRevision().companyId()));
+        companyDocument.put("name", requireText(snapshot.companySnapshot().displayName(),
+                "SHOWROOM_REQUIRED_FIELD_MISSING: company display name is required"));
+        companyDocument.put("nameEn", requireText(snapshot.companySnapshot().displayNameEn(),
+                "SHOWROOM_REQUIRED_FIELD_MISSING: company display name_en is required"));
+        companyDocument.put("homeImage", descriptor(assetByKey, assets, assetRefs, ShowroomReleaseConstants.DOCUMENT_ID_WEBSITE_INDEX,
+                snapshot.companyHomeImage(), "company-home-image", materializedAt));
+        companyDocument.put("subtitleZh", requireText(snapshot.companyNarrations().zh().scriptText(),
+                "SHOWROOM_SCRIPT_MISSING: company ZH narration text is required"));
+        companyDocument.put("subtitleEn", requireText(snapshot.companyNarrations().en().scriptText(),
+                "SHOWROOM_SCRIPT_MISSING: company EN narration text is required"));
+        companyDocument.put("audioZh", descriptor(assetByKey, assets, assetRefs, ShowroomReleaseConstants.DOCUMENT_ID_WEBSITE_INDEX,
+                snapshot.companyNarrations().zhAudio(), "company-audio-zh", materializedAt));
+        companyDocument.put("audioEn", descriptor(assetByKey, assets, assetRefs, ShowroomReleaseConstants.DOCUMENT_ID_WEBSITE_INDEX,
+                snapshot.companyNarrations().enAudio(), "company-audio-en", materializedAt));
+        companyDocument.put("bilingualPublicFields", companyBilingualFields(snapshot.companyRevision().fields()));
+
+        for (ShowroomReleaseSourceSnapshot.ResolvedHall hall : snapshot.halls()) {
+            Map<String, Object> hallMap = new LinkedHashMap<>();
+            hallMap.put("hallId", String.valueOf(hall.hall().hallId()));
+            hallMap.put("hallCode", requireText(hall.hall().hallCode(), "SHOWROOM_REQUIRED_FIELD_MISSING: hall code is required"));
+            hallMap.put("name", requireText(hall.hall().name(), "SHOWROOM_REQUIRED_FIELD_MISSING: hall name is required"));
+            hallMap.put("nameEn", requireText(hall.hall().nameEn(), "SHOWROOM_REQUIRED_FIELD_MISSING: hall name_en is required"));
+            hallMap.put("description", nullToEmpty(hall.hall().description()));
+            hallMap.put("descriptionEn", nullToEmpty(hall.hall().descriptionEn()));
+            hallMap.put("previewImage", descriptor(assetByKey, assets, assetRefs, ShowroomReleaseConstants.DOCUMENT_ID_WEBSITE_INDEX,
+                    hall.previewImage(), "hall-preview-image", materializedAt));
+            List<Map<String, Object>> productCards = new ArrayList<>();
+            for (ShowroomHallProductMapping mapping : hall.hall().productMappings()) {
+                ShowroomReleaseSourceSnapshot.ResolvedProduct product = snapshot.productsById().get(mapping.productId());
+                Map<String, Object> card = new LinkedHashMap<>();
+                card.put("productId", String.valueOf(product.snapshot().productId()));
+                card.put("productCode", requireText(product.snapshot().productCode(),
+                        "SHOWROOM_REQUIRED_FIELD_MISSING: product code is required"));
+                card.put("nameCn", requireText(product.revision().nameCn(),
+                        "SHOWROOM_REQUIRED_FIELD_MISSING: product name_cn is required"));
+                card.put("nameEn", requireText(product.revision().nameEn(),
+                        "SHOWROOM_REQUIRED_FIELD_MISSING: product name_en is required"));
+                card.put("incompleteFlag", product.revision().incomplete());
+                card.put("previewImage", descriptor(assetByKey, assets, assetRefs, ShowroomReleaseConstants.DOCUMENT_ID_WEBSITE_INDEX,
+                        product.previewImage(), "product-preview-image", materializedAt));
+                card.put("detailDocumentId", productDetailDocumentId(product.snapshot().productId()));
+                productCards.add(card);
+            }
+            hallMap.put("products", productCards);
+            hallPayloads.add(hallMap);
+        }
+
+        List<ShowroomMaterializedRelease.MaterializedDocument> documents = new ArrayList<>();
+        String websiteIndexJson = JsonUtils.toJsonString(new LinkedHashMap<>(Map.of(
+                "documentId", ShowroomReleaseConstants.DOCUMENT_ID_WEBSITE_INDEX,
+                "kind", ShowroomReleaseConstants.DOCUMENT_KIND_WEBSITE_INDEX,
+                "releaseId", releaseId
+        )));
+        Map<String, Object> websiteIndexPayload = new LinkedHashMap<>();
+        websiteIndexPayload.put("documentId", ShowroomReleaseConstants.DOCUMENT_ID_WEBSITE_INDEX);
+        websiteIndexPayload.put("kind", ShowroomReleaseConstants.DOCUMENT_KIND_WEBSITE_INDEX);
+        websiteIndexPayload.put("releaseId", releaseId);
+        websiteIndexPayload.put("company", companyDocument);
+        websiteIndexPayload.put("showrooms", hallPayloads);
+        String websiteIndexHash = hashJsonWithoutField(websiteIndexPayload, "contentHash");
+        websiteIndexPayload.put("contentHash", websiteIndexHash);
+        String websiteIndexBody = JsonUtils.toJsonString(websiteIndexPayload);
+        documents.add(new ShowroomMaterializedRelease.MaterializedDocument(
+                ShowroomReleaseConstants.DOCUMENT_ID_WEBSITE_INDEX, ShowroomReleaseConstants.DOCUMENT_KIND_WEBSITE_INDEX,
+                null, websiteIndexHash, ShowroomReleaseHttpSupport.utf8Bytes(websiteIndexBody), materializedAt,
+                websiteIndexBody));
+
+        for (ShowroomReleaseSourceSnapshot.ResolvedProduct product : snapshot.productsById().values().stream()
+                .sorted(Comparator.comparing(value -> value.snapshot().productId()))
+                .toList()) {
+            Map<String, Object> detailPayload = new LinkedHashMap<>();
+            String documentId = productDetailDocumentId(product.snapshot().productId());
+            detailPayload.put("documentId", documentId);
+            detailPayload.put("kind", ShowroomReleaseConstants.DOCUMENT_KIND_PRODUCT_DETAIL);
+            detailPayload.put("releaseId", releaseId);
+            detailPayload.put("productId", String.valueOf(product.snapshot().productId()));
+            detailPayload.put("subtitleZh", requireText(product.narrations().zh().scriptText(),
+                    "SHOWROOM_SCRIPT_MISSING: product ZH narration text is required"));
+            detailPayload.put("subtitleEn", requireText(product.narrations().en().scriptText(),
+                    "SHOWROOM_SCRIPT_MISSING: product EN narration text is required"));
+            detailPayload.put("audioZh", descriptor(assetByKey, assets, assetRefs, documentId,
+                    product.narrations().zhAudio(), "product-audio-zh", materializedAt));
+            detailPayload.put("audioEn", descriptor(assetByKey, assets, assetRefs, documentId,
+                    product.narrations().enAudio(), "product-audio-en", materializedAt));
+            detailPayload.put("bilingualPublicFields", productBilingualFields(product.revision()));
+            String detailHash = hashJsonWithoutField(detailPayload, "contentHash");
+            detailPayload.put("contentHash", detailHash);
+            String detailBody = JsonUtils.toJsonString(detailPayload);
+            documents.add(new ShowroomMaterializedRelease.MaterializedDocument(documentId,
+                    ShowroomReleaseConstants.DOCUMENT_KIND_PRODUCT_DETAIL, product.snapshot().productId(), detailHash,
+                    ShowroomReleaseHttpSupport.utf8Bytes(detailBody), materializedAt, detailBody));
+        }
+
+        String legacyProjectionJson = buildLegacyProjectionJson(snapshot, documents, assets);
+        String legacyProjectionHash = ShowroomReleaseHashSupport.sha256Hex(legacyProjectionJson);
+
+        List<Map<String, Object>> manifestDocuments = documents.stream()
+                .sorted(Comparator.comparing(ShowroomMaterializedRelease.MaterializedDocument::documentId))
+                .map(document -> {
+                    Map<String, Object> map = new LinkedHashMap<>();
+                    map.put("documentId", document.documentId());
+                    map.put("kind", document.kind());
+                    if (document.productId() != null) {
+                        map.put("productId", String.valueOf(document.productId()));
+                    }
+                    map.put("contentHash", document.contentHash());
+                    map.put("bytes", document.bytes());
+                    return map;
+                })
+                .toList();
+        List<Map<String, Object>> manifestAssets = assets.stream()
+                .sorted(Comparator.comparing(ShowroomMaterializedRelease.MaterializedAsset::assetId))
+                .map(asset -> {
+                    Map<String, Object> map = new LinkedHashMap<>();
+                    map.put("assetId", asset.assetId());
+                    map.put("contentHash", asset.contentHash());
+                    map.put("assetType", asset.assetType());
+                    map.put("mimeType", asset.mimeType());
+                    map.put("bytes", asset.bytes());
+                    map.put("referencedBy", assetRefs.stream()
+                            .filter(ref -> ref.assetId().equals(asset.assetId()) && ref.contentHash().equals(asset.contentHash()))
+                            .map(ShowroomMaterializedRelease.MaterializedAssetRef::documentId)
+                            .distinct()
+                            .toList());
+                    return map;
+                })
+                .toList();
+        Map<String, Object> manifestPayload = new LinkedHashMap<>();
+        manifestPayload.put("releaseId", releaseId);
+        manifestPayload.put("schemaVersion", ShowroomReleaseConstants.SCHEMA_VERSION);
+        manifestPayload.put("publishedAt", DateTimeFormatter.ISO_INSTANT.format(publishedAt));
+        manifestPayload.put("rootDocumentId", ShowroomReleaseConstants.DOCUMENT_ID_WEBSITE_INDEX);
+        manifestPayload.put("documents", manifestDocuments);
+        manifestPayload.put("assets", manifestAssets);
+        String manifestHash = hashJsonWithoutField(manifestPayload, "manifestHash");
+        manifestPayload.put("manifestHash", manifestHash);
+        String manifestJson = JsonUtils.toJsonString(manifestPayload);
+        long manifestBytes = ShowroomReleaseHttpSupport.utf8Bytes(manifestJson);
+        long installBytes = manifestBytes
+                + documents.stream().mapToLong(ShowroomMaterializedRelease.MaterializedDocument::bytes).sum()
+                + assets.stream().mapToLong(ShowroomMaterializedRelease.MaterializedAsset::bytes).sum();
+        return new ShowroomMaterializedRelease(releaseId, publishedAt, manifestHash, manifestJson,
+                ShowroomReleaseConstants.DOCUMENT_ID_WEBSITE_INDEX, documents.size(), assets.size(), installBytes,
+                snapshot, List.copyOf(documents), List.copyOf(assets), List.copyOf(assetRefs),
+                legacyProjectionJson, legacyProjectionHash);
+    }
+
+    private ShowroomReleaseSourceSnapshot.ResolvedProduct resolveProduct(Long productId, List<Long> productRevisionIds,
+                                                                         List<Long> previewAssetVersionIds,
+                                                                         List<Long> narrationVersionIds) {
+        ShowroomProductSnapshot snapshot = contentService.getProduct(productId);
+        ShowroomProductRevision revision = contentService.requireCurrentProductRevision(productId);
+        ShowroomPreviewAssetVersionDO preview = requirePreviewVersion(ShowroomReleaseConstants.TARGET_PRODUCT,
+                productId, revision.revisionId());
+        ShowroomReleaseSourceSnapshot.ResolvedNarrationPair narrations = resolveNarrationPair(
+                ShowroomNarrationTargetType.PRODUCT,
+                productId,
+                revision.revisionId(),
+                "product-" + productId + "-audio-zh",
+                "product-" + productId + "-audio-en",
+                "product");
+        productRevisionIds.add(revision.revisionId());
+        previewAssetVersionIds.add(preview.getId());
+        narrationVersionIds.add(narrations.zh().id());
+        narrationVersionIds.add(narrations.en().id());
+        return new ShowroomReleaseSourceSnapshot.ResolvedProduct(snapshot, revision,
+                fileReader.readFileById("product-" + productId + "-preview",
+                        ShowroomReleaseConstants.ASSET_TYPE_IMAGE, preview.getImageFileId(), preview.getId(), null),
+                narrations);
+    }
+
+    private ShowroomReleaseSourceSnapshot.ResolvedNarrationPair resolveNarrationPair(
+            ShowroomNarrationTargetType targetType, Long targetId, Long sourceRevisionId,
+            String zhAssetId, String enAssetId, String label) {
+        ShowroomNarrationVersion zh = requireNarration(targetType, targetId, sourceRevisionId,
+                ShowroomNarrationLanguage.ZH, label);
+        ShowroomNarrationVersion en = requireNarration(targetType, targetId, sourceRevisionId,
+                ShowroomNarrationLanguage.EN, label);
+        return new ShowroomReleaseSourceSnapshot.ResolvedNarrationPair(
+                zh, en,
+                fileReader.readFileById(zhAssetId, ShowroomReleaseConstants.ASSET_TYPE_AUDIO, zh.audioFileId(), null,
+                        zh.id()),
+                fileReader.readFileById(enAssetId, ShowroomReleaseConstants.ASSET_TYPE_AUDIO, en.audioFileId(), null,
+                        en.id()));
+    }
+
+    private ShowroomNarrationVersion requireNarration(ShowroomNarrationTargetType targetType, Long targetId,
+                                                      Long sourceRevisionId, ShowroomNarrationLanguage language,
+                                                      String label) {
+        ShowroomNarrationVersion version = narrationService.live(new ShowroomNarrationKey(targetType, targetId,
+                        ShowroomNarrationAudienceType.PUBLIC, language))
+                .orElseThrow(() -> new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: live "
+                        + label + " " + language.name() + " narration not found"));
+        if (!sourceRevisionId.equals(version.sourceRevisionId())) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: live " + label + " "
+                    + language.name() + " narration source revision mismatch");
+        }
+        if (version.audioFileId() == null) {
+            throw new IllegalStateException("SHOWROOM_AUDIO_GENERATION_FAILED: live " + label + " "
+                    + language.name() + " narration audio is required");
+        }
+        return version;
+    }
+
+    private ShowroomPreviewAssetVersionDO requirePreviewVersion(String targetType, Long targetId, Long sourceRevisionId) {
+        ShowroomPreviewAssetVersionDO version = previewAssetVersionMapper.selectLatestPublishedByKey(targetType, targetId);
+        if (version == null || version.getImageFileId() == null) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: live preview asset is required for " + targetType + ":" + targetId);
+        }
+        if (sourceRevisionId != null && !sourceRevisionId.equals(version.getSourceRevisionId())) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: live preview asset source revision mismatch for "
+                    + targetType + ":" + targetId);
+        }
+        return version;
+    }
+
+    private Map<String, Object> toHallSnapshotHashEntry(ShowroomHall hall) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("hallId", hall.hallId());
+        map.put("hallCode", hall.hallCode());
+        map.put("name", hall.name());
+        map.put("nameEn", hall.nameEn());
+        map.put("description", nullToEmpty(hall.description()));
+        map.put("descriptionEn", nullToEmpty(hall.descriptionEn()));
+        map.put("products", hall.productMappings().stream().map(mapping -> Map.of(
+                "productId", mapping.productId(),
+                "displayOrder", mapping.displayOrder())).toList());
+        return map;
+    }
+
+    private Map<String, Object> descriptor(Map<String, ShowroomMaterializedRelease.MaterializedAsset> assetByKey,
+                                           List<ShowroomMaterializedRelease.MaterializedAsset> assets,
+                                           List<ShowroomMaterializedRelease.MaterializedAssetRef> refs,
+                                           String documentId,
+                                           ResolvedBinarySource source,
+                                           String usageCode,
+                                           Instant materializedAt) {
+        String contentHash = ShowroomReleaseHashSupport.sha256Hex(source.bytes());
+        String key = source.assetId() + ":" + contentHash;
+        ShowroomMaterializedRelease.MaterializedAsset asset = assetByKey.computeIfAbsent(key, ignored -> {
+            ShowroomMaterializedRelease.MaterializedAsset created = new ShowroomMaterializedRelease.MaterializedAsset(
+                    source.assetId(), source.assetType(), contentHash, source.mimeType(), source.bytes().length,
+                    "release/" + source.assetId() + "/" + contentHash, materializedAt, source.bytes());
+            assets.add(created);
+            return created;
+        });
+        refs.add(new ShowroomMaterializedRelease.MaterializedAssetRef(documentId, asset.assetId(), asset.contentHash(),
+                usageCode));
+        Map<String, Object> descriptor = new LinkedHashMap<>();
+        descriptor.put("assetId", asset.assetId());
+        descriptor.put("contentHash", asset.contentHash());
+        descriptor.put("mimeType", asset.mimeType());
+        descriptor.put("bytes", asset.bytes());
+        return descriptor;
+    }
+
+    private String buildLegacyProjectionJson(ShowroomReleaseSourceSnapshot snapshot,
+                                             List<ShowroomMaterializedRelease.MaterializedDocument> documents,
+                                             List<ShowroomMaterializedRelease.MaterializedAsset> assets) {
+        Map<String, Object> detailById = new LinkedHashMap<>();
+        for (ShowroomMaterializedRelease.MaterializedDocument document : documents) {
+            if (!ShowroomReleaseConstants.DOCUMENT_KIND_PRODUCT_DETAIL.equals(document.kind())) {
+                continue;
+            }
+            detailById.put(document.documentId(), JsonUtils.parseObject(document.payloadJson(), Map.class));
+        }
+        Map<String, Object> websiteIndex = JsonUtils.parseObject(documents.stream()
+                .filter(document -> ShowroomReleaseConstants.DOCUMENT_ID_WEBSITE_INDEX.equals(document.documentId()))
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("SHOWROOM_RELEASE_BROKEN: website-index document missing"))
+                .payloadJson(), Map.class);
+        Map<String, Object> company = castMap(websiteIndex.get("company"));
+        List<Map<String, Object>> showrooms = castListMap(websiteIndex.get("showrooms"));
+        Map<String, Object> legacyCompany = new LinkedHashMap<>();
+        legacyCompany.put("companyId", company.get("companyId"));
+        legacyCompany.put("name", company.get("name"));
+        legacyCompany.put("nameEn", company.get("nameEn"));
+        legacyCompany.put("homeImageUrl", assetUrl(castMap(company.get("homeImage"))));
+        legacyCompany.put("subtitleZh", company.get("subtitleZh"));
+        legacyCompany.put("subtitleEn", company.get("subtitleEn"));
+        legacyCompany.put("audioZhUrl", assetUrl(castMap(company.get("audioZh"))));
+        legacyCompany.put("audioEnUrl", assetUrl(castMap(company.get("audioEn"))));
+        List<Map<String, Object>> companyBilingual = castListMap(company.get("bilingualPublicFields"));
+        legacyCompany.put("publicFields", companyBilingual.stream().map(field -> Map.of(
+                "label", field.get("labelZh"),
+                "value", field.get("valueZh"))).toList());
+        legacyCompany.put("bilingualPublicFields", companyBilingual);
+
+        List<Map<String, Object>> legacyShowrooms = new ArrayList<>();
+        for (Map<String, Object> showroom : showrooms) {
+            Map<String, Object> legacyShowroom = new LinkedHashMap<>();
+            legacyShowroom.put("hallId", showroom.get("hallId"));
+            legacyShowroom.put("hallCode", showroom.get("hallCode"));
+            legacyShowroom.put("name", showroom.get("name"));
+            legacyShowroom.put("nameEn", showroom.get("nameEn"));
+            legacyShowroom.put("description", showroom.get("description"));
+            legacyShowroom.put("descriptionEn", showroom.get("descriptionEn"));
+            legacyShowroom.put("previewImageUrl", assetUrl(castMap(showroom.get("previewImage"))));
+            List<Map<String, Object>> legacyProducts = new ArrayList<>();
+            for (Map<String, Object> product : castListMap(showroom.get("products"))) {
+                String detailDocumentId = String.valueOf(product.get("detailDocumentId"));
+                Map<String, Object> detail = castMap(detailById.get(detailDocumentId));
+                if (detail == null) {
+                    throw new IllegalStateException("SHOWROOM_RELEASE_BROKEN: missing product detail " + detailDocumentId);
+                }
+                List<Map<String, Object>> bilingualFields = castListMap(detail.get("bilingualPublicFields"));
+                Map<String, Object> legacyProduct = new LinkedHashMap<>();
+                legacyProduct.put("productId", product.get("productId"));
+                legacyProduct.put("productCode", product.get("productCode"));
+                legacyProduct.put("nameCn", product.get("nameCn"));
+                legacyProduct.put("nameEn", product.get("nameEn"));
+                legacyProduct.put("incompleteFlag", product.get("incompleteFlag"));
+                legacyProduct.put("previewImageUrl", assetUrl(castMap(product.get("previewImage"))));
+                legacyProduct.put("subtitleZh", detail.get("subtitleZh"));
+                legacyProduct.put("subtitleEn", detail.get("subtitleEn"));
+                legacyProduct.put("audioZhUrl", assetUrl(castMap(detail.get("audioZh"))));
+                legacyProduct.put("audioEnUrl", assetUrl(castMap(detail.get("audioEn"))));
+                legacyProduct.put("publicFields", bilingualFields.stream().map(field -> Map.of(
+                        "label", field.get("labelZh"),
+                        "value", field.get("valueZh"))).toList());
+                legacyProduct.put("bilingualPublicFields", bilingualFields);
+                legacyProducts.add(legacyProduct);
+            }
+            legacyShowroom.put("products", legacyProducts);
+            legacyShowrooms.add(legacyShowroom);
+        }
+        Map<String, Object> wrapper = new LinkedHashMap<>();
+        wrapper.put("code", 0);
+        wrapper.put("msg", "");
+        wrapper.put("data", Map.of("company", legacyCompany, "showrooms", legacyShowrooms));
+        return JsonUtils.toJsonString(wrapper);
+    }
+
+    private List<Map<String, Object>> companyBilingualFields(Map<String, String> fields) {
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (String fieldCode : ShowroomReleaseConstants.COMPANY_WEBSITE_FIELD_ORDER) {
+            String valueZh = nullToEmpty(fields.get(fieldCode));
+            String valueEn = nullToEmpty(fields.get(fieldCode + "_en"));
+            if (hasText(valueZh) || hasText(valueEn)) {
+                result.add(Map.of(
+                        "fieldCode", fieldCode,
+                        "labelZh", ShowroomFieldDisplaySupport.fieldLabel(ShowroomReleaseConstants.TARGET_COMPANY, fieldCode),
+                        "labelEn", ShowroomFieldDisplaySupport.fieldLabelEn(ShowroomReleaseConstants.TARGET_COMPANY, fieldCode),
+                        "valueZh", valueZh,
+                        "valueEn", valueEn
+                ));
+            }
+        }
+        return result;
+    }
+
+    private List<Map<String, Object>> productBilingualFields(ShowroomProductRevision revision) {
+        List<Map<String, Object>> result = new ArrayList<>();
+        result.add(Map.of(
+                "fieldCode", "name",
+                "labelZh", "产品名称",
+                "labelEn", "Product Name",
+                "valueZh", nullToEmpty(revision.nameCn()),
+                "valueEn", nullToEmpty(revision.nameEn())
+        ));
+        for (String fieldCode : ShowroomReleaseConstants.PRODUCT_FIELD_ORDER) {
+            if (ShowroomFieldCatalog.productField(fieldCode).tier() != ShowroomFieldTierEnum.BASIC) {
+                continue;
+            }
+            String valueZhRaw = revision.fields().get(fieldCode);
+            String valueEnRaw = productEnglishRawValue(revision, fieldCode, valueZhRaw);
+            String valueZh = hasText(valueZhRaw)
+                    ? ShowroomFieldDisplaySupport.formatStoredFieldValue(ShowroomReleaseConstants.TARGET_PRODUCT,
+                    fieldCode, valueZhRaw, contentService)
+                    : "";
+            String valueEn = hasText(valueEnRaw)
+                    ? ShowroomFieldDisplaySupport.formatStoredFieldValue(ShowroomReleaseConstants.TARGET_PRODUCT,
+                    fieldCode, valueEnRaw, contentService, true)
+                    : "";
+            if (hasText(valueZh) || hasText(valueEn)) {
+                Map<String, Object> field = new LinkedHashMap<>();
+                field.put("fieldCode", fieldCode);
+                field.put("labelZh", ShowroomFieldDisplaySupport.fieldLabel(ShowroomReleaseConstants.TARGET_PRODUCT,
+                        fieldCode));
+                field.put("labelEn", ShowroomFieldDisplaySupport.fieldLabelEn(ShowroomReleaseConstants.TARGET_PRODUCT,
+                        fieldCode));
+                field.put("valueZh", valueZh);
+                field.put("valueEn", valueEn);
+                result.add(field);
+            }
+        }
+        return result;
+    }
+
+    private String hashJsonWithoutField(Map<String, Object> payload, String hashFieldName) {
+        Map<String, Object> copy = new LinkedHashMap<>(payload);
+        copy.remove(hashFieldName);
+        return ShowroomReleaseHashSupport.sha256Hex(JsonUtils.toJsonString(copy));
+    }
+
+    private String buildReleaseId(Instant publishedAt, ShowroomReleaseSourceSnapshot snapshot) {
+        String base = ShowroomReleaseConstants.RELEASE_ID_TIME_FORMATTER.withZone(ZoneOffset.UTC).format(publishedAt);
+        return base + "-" + snapshot.hallSnapshotHash().substring(0, 12);
+    }
+
+    private static String productDetailDocumentId(Long productId) {
+        return "product-detail-" + productId;
+    }
+
+    private static String assetUrl(Map<String, Object> descriptor) {
+        return "/showroom/assets/" + descriptor.get("assetId") + "/" + descriptor.get("contentHash");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> castMap(Object value) {
+        return value == null ? null : (Map<String, Object>) value;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> castListMap(Object value) {
+        return value == null ? List.of() : (List<Map<String, Object>>) value;
+    }
+
+    private static String productEnglishRawValue(ShowroomProductRevision revision, String fieldCode,
+                                                 String valueZhRaw) {
+        if (!hasText(valueZhRaw)) {
+            return "";
+        }
+        if (ShowroomReleaseConstants.PRODUCT_TRANSLATABLE_FIELD_KEYS.contains(fieldCode)) {
+            return nullToEmpty(revision.fields().get(fieldCode + "_en"));
+        }
+        return valueZhRaw;
+    }
+
+    private static boolean hasText(String value) {
+        return value != null && !value.trim().isEmpty();
+    }
+
+    private static String nullToEmpty(String value) {
+        return value == null ? "" : value;
+    }
+
+    private static String requireText(String value, String message) {
+        if (!hasText(value)) {
+            throw new IllegalStateException(message);
+        }
+        return value.trim();
+    }
+}

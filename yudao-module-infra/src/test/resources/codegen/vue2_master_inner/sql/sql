@@ -51,4 +51,4 @@ INSERT INTO system_menu(
 VALUES (
     '学生导出', 'infra:student:export', 3, 5, @parentId,
     '', '', '', 0
-);
+);
