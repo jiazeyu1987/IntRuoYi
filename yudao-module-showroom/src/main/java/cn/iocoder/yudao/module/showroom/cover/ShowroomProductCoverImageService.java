@@ -17,8 +17,6 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -42,21 +40,15 @@ public class ShowroomProductCoverImageService {
         this.yudaoAiProperties = yudaoAiProperties;
     }
 
-    public String generateCoverImage(String productCode, String nameCn, String nameEn, Map<String, String> fields) {
+    public String generateCoverImage(String productCode, String promptText) {
         if (StrUtil.isBlank(productCode)) {
             throw new IllegalStateException(ERROR_CODE + ": product code is required");
         }
-        if (StrUtil.isBlank(nameCn)) {
-            throw new IllegalStateException(ERROR_CODE + ": product chinese name is required");
-        }
-        if (StrUtil.isBlank(nameEn)) {
-            throw new IllegalStateException(ERROR_CODE + ": product english name is required");
-        }
-        if (fields == null) {
-            throw new IllegalStateException(ERROR_CODE + ": product fields are required");
+        if (StrUtil.isBlank(promptText)) {
+            throw new IllegalStateException(ERROR_CODE + ": rendered prompt text is required");
         }
 
-        Path generatedFile = generateImageWithCodex(buildPrompt(productCode.trim(), nameCn.trim(), nameEn.trim(), fields));
+        Path generatedFile = generateImageWithCodex(promptText.trim());
         byte[] content = readGeneratedImageBytes(generatedFile);
         Long fileId = fileService.createFileAndReturnId(content, buildFileName(productCode), IMAGE_DIRECTORY, IMAGE_TYPE);
         if (fileId == null) {
@@ -243,47 +235,6 @@ public class ShowroomProductCoverImageService {
             }
             return builder.toString();
         }
-    }
-
-    private static String buildPrompt(String productCode, String nameCn, String nameEn, Map<String, String> fields) {
-        StringBuilder builder = new StringBuilder();
-        builder.append("""
-                生成一张横向医疗器械产品展示图，用于产品列表卡片缩略图。
-                背景：
-                极简圆角卡片风格背景，整体为很浅的冰蓝色到白色渐变，四周有轻微柔和蓝色光晕，背景干净、通透、明亮，带高级医疗科技感。不要真实展台，不要桌面，不要道具，不要复杂场景，不要文字。
-                主体：
-                """);
-        builder.append("主体是“").append(nameCn).append("”。\n");
-        if (isGuidewireProduct(nameCn, nameEn)) {
-            builder.append("""
-                    画面中只有一根指引导丝，完整展示，造型自然弯曲，居中偏上放置，轮廓清晰，质感精致，具有医疗器械产品图风格。若有参考产品图，则以前景产品的真实外形、颜色和结构为准，不要随意改造。
-                    """);
-        } else {
-            builder.append("""
-                    画面中只有一个对应的医疗器械产品主体，完整展示，居中偏上放置，轮廓清晰，质感精致，具有医疗器械产品图风格。若有参考产品图，则以前景产品的真实外形、颜色和结构为准，不要随意改造。
-                    """);
-        }
-        builder.append("""
-                构图与大小：
-                产品大小控制在画面宽度的45%到55%，高度约占画面30%到40%，不要太大，不要贴边，四周保留充足留白，视觉比例接近医疗展厅产品卡片中的缩略图效果。
-                风格：
-                简洁、克制、现代、专业、柔和打光、轻微悬浮感，高端医疗器械目录图风格。
-                避免：
-                人物、多个物体、复杂背景、重阴影、夸张反光、文字、logo、水印、产品过大、产品贴边、背景过花。
-                约束：
-                仅根据“""");
-        builder.append(nameCn);
-        builder.append("""
-                ”对应产品生成单个主体，不要替换为其他产品，不要生成方图，不要输出任何说明文字。
-                只进行一次原生图片生成。
-                最终只返回一个本地 PNG 绝对路径，不要输出其他内容。
-                """);
-        return builder.toString().trim();
-    }
-
-    private static boolean isGuidewireProduct(String nameCn, String nameEn) {
-        return StrUtil.blankToDefault(nameCn, "").contains("导丝")
-                || StrUtil.blankToDefault(nameEn, "").toLowerCase(Locale.ROOT).contains("guidewire");
     }
 
     private static String trimForError(String stdout) {

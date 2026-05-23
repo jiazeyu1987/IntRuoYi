@@ -12,4 +12,7 @@
 - GREEN: `javac @yudao-module-showroom/target/javac-version-center.args && java @yudao-module-showroom/target/java-version-center.args` -> PASS（30 tests）
 - GREEN: `python -m pytest script/tests/test_showroom_version_center_sql.py -q` -> PASS（2 tests）
 - REGRESSION: `javac @yudao-module-showroom/target/javac-version-center.args && java @yudao-module-showroom/target/java-version-center.args` -> PASS
+- GREEN: `git merge --no-commit int_main` -> PASS（继续吸收最新 `int_main` 提交，解决 `ShowroomSchemaMapperContractTest` 冲突）
+- REGRESSION: `mvn -pl yudao-module-showroom -DskipTests compile` -> PASS
+- REGRESSION: `javac @yudao-module-showroom/target/javac-version-center.args && java @yudao-module-showroom/target/java-version-center.args` -> PASS（30 tests）
 - BLOCKED: 后端主工作区 `int_main` 仍有与本任务重叠的未提交改动；当前不能安全执行真正的分支前推

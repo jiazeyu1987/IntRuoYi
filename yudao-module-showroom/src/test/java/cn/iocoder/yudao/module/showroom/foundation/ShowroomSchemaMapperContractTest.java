@@ -5,6 +5,7 @@ import cn.iocoder.yudao.module.showroom.dal.dataobject.asset.ShowroomPreviewAsse
 import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomProductCommentDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomProductRevisionRelationDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.version.ShowroomVersionBundleDO;
+import cn.iocoder.yudao.module.showroom.dal.dataobject.prompt.ShowroomImagePromptVersionDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.workflow.ShowroomChangeRequestDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.workflow.ShowroomChangeRequestItemDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.workflow.ShowroomFieldAssignmentDO;
@@ -12,6 +13,7 @@ import cn.iocoder.yudao.module.showroom.dal.mysql.asset.ShowroomPreviewAssetVers
 import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomProductCommentMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomProductRevisionRelationMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.version.ShowroomVersionBundleMapper;
+import cn.iocoder.yudao.module.showroom.dal.mysql.prompt.ShowroomImagePromptVersionMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomChangeRequestItemMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomChangeRequestMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomFieldAssignmentMapper;
@@ -42,6 +44,8 @@ class ShowroomSchemaMapperContractTest extends BaseDbUnitTest {
 
     @Resource
     private ShowroomPreviewAssetVersionMapper previewAssetVersionMapper;
+    @Resource
+    private ShowroomImagePromptVersionMapper imagePromptVersionMapper;
 
     @Resource
     private ShowroomVersionBundleMapper versionBundleMapper;
@@ -150,6 +154,18 @@ class ShowroomSchemaMapperContractTest extends BaseDbUnitTest {
         versionBundleMapper.insert(bundle);
         assertNotNull(bundle.getId());
         assertEquals(bundle.getId(), versionBundleMapper.selectByTargetAndRevision("PRODUCT", 101L, 301L).getId());
+
+        ShowroomImagePromptVersionDO promptVersion = ShowroomImagePromptVersionDO.builder()
+                .sceneCode("PRODUCT_COVER")
+                .versionNo(1)
+                .templateText("主体是“{{product_name_cn}}”")
+                .placeholderCodesJson("[\"product_name_cn\"]")
+                .useCount(0)
+                .build();
+        imagePromptVersionMapper.insert(promptVersion);
+        assertNotNull(promptVersion.getId());
+        assertEquals(promptVersion.getId(),
+                imagePromptVersionMapper.selectLatestBySceneCode("PRODUCT_COVER").getId());
     }
 
 }

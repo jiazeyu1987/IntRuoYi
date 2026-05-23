@@ -37,6 +37,7 @@ import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationTargetType;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationVersion;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomPersistentNarrationService;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomProductNarrationCodexService;
+import cn.iocoder.yudao.module.showroom.prompt.ShowroomImagePromptVersionService;
 import cn.iocoder.yudao.module.showroom.release.ShowroomLegacyWebsiteConfigProjector;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomApprovalActorResolver;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomAssignmentService;
@@ -110,6 +111,8 @@ class ShowroomProductNarrationRegressionTest extends BaseDbUnitTest {
     private SecurityFrameworkService securityFrameworkService;
     @MockBean
     private ShowroomProductCoverImageService productCoverImageService;
+    @MockBean
+    private ShowroomImagePromptVersionService imagePromptVersionService;
     @MockBean
     private ShowroomProductCoverBatchTaskService productCoverBatchTaskService;
     @MockBean
@@ -504,6 +507,7 @@ class ShowroomProductNarrationRegressionTest extends BaseDbUnitTest {
                 commentService,
                 productCoverBatchTaskService,
                 productCoverImageService,
+                imagePromptVersionService,
                 narrationService,
                 narrationCodexService,
                 narrationTranslationService,

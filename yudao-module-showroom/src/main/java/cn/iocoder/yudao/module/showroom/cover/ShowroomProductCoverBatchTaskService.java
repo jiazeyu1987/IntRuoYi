@@ -24,6 +24,7 @@ import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationLanguage;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationOperations;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationTargetType;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationVersion;
+import cn.iocoder.yudao.module.showroom.prompt.ShowroomImagePromptVersionService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -60,6 +61,7 @@ public class ShowroomProductCoverBatchTaskService {
 
     public record StartTaskCommand(Long operatorUserId, String keyword, String lifecycleStage,
                                    String incompleteStatus, String approvalStatus, String coverGenerationMode,
+                                   Long promptVersionId,
                                    int matchedCount, int publishedCount, int skippedUnpublishedCount,
                                    int skippedExistingCount, List<TaskItemSnapshot> items) {
     }
@@ -75,6 +77,7 @@ public class ShowroomProductCoverBatchTaskService {
     private final ShowroomProductCoverBatchTaskItemMapper itemMapper;
     private final ShowroomPersistentContentService contentService;
     private final ShowroomProductCoverImageService productCoverImageService;
+    private final ShowroomImagePromptVersionService imagePromptVersionService;
     private final ShowroomPreviewAssetOperations previewAssetService;
     private final ShowroomNarrationOperations narrationService;
     private final TransactionTemplate transactionTemplate;
@@ -84,6 +87,7 @@ public class ShowroomProductCoverBatchTaskService {
                                                 ShowroomProductCoverBatchTaskItemMapper itemMapper,
                                                 ShowroomPersistentContentService contentService,
                                                 ShowroomProductCoverImageService productCoverImageService,
+                                                ShowroomImagePromptVersionService imagePromptVersionService,
                                                 ShowroomPreviewAssetOperations previewAssetService,
                                                 ShowroomNarrationOperations narrationService,
                                                 PlatformTransactionManager transactionManager) {
@@ -91,6 +95,7 @@ public class ShowroomProductCoverBatchTaskService {
         this.itemMapper = itemMapper;
         this.contentService = contentService;
         this.productCoverImageService = productCoverImageService;
+        this.imagePromptVersionService = imagePromptVersionService;
         this.previewAssetService = previewAssetService;
         this.narrationService = narrationService;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
@@ -305,9 +310,11 @@ public class ShowroomProductCoverBatchTaskService {
         ShowroomProductSnapshot snapshot = contentService.getProduct(item.getProductId());
         ShowroomProductRevision currentRevision = contentService.requireCurrentProductRevision(item.getProductId());
         Map<String, String> nextFields = new LinkedHashMap<>(currentRevision.fields());
-        Map<String, String> promptFields = parsePromptFields(item.getPromptFieldsJson());
-        String coverImage = productCoverImageService.generateCoverImage(item.getProductCode(),
-                item.getNameCn(), item.getNameEn(), promptFields);
+        parsePromptFields(item.getPromptFieldsJson());
+        Long promptVersionId = requirePromptVersionId(item.getTaskId());
+        String renderedPrompt = imagePromptVersionService.renderProductCoverPrompt(promptVersionId,
+                item.getNameCn(), item.getNameEn());
+        String coverImage = productCoverImageService.generateCoverImage(item.getProductCode(), renderedPrompt);
         nextFields.put("cover_image", coverImage);
         transactionTemplate.executeWithoutResult(status -> {
             ShowroomProductRevision savedDraft = contentService.saveProductDraft(new ShowroomProductDraft(
@@ -317,7 +324,17 @@ public class ShowroomProductCoverBatchTaskService {
             carryForwardLivePublicAssets(item.getProductId(), currentRevision.revisionId(), savedDraft.revisionId());
             contentService.publishProductRevision(savedDraft.revisionId(), operatorUserId);
         });
+        imagePromptVersionService.recordUsage(promptVersionId);
         return coverImage;
+    }
+
+    private Long requirePromptVersionId(Long taskId) {
+        ShowroomProductCoverBatchTaskDO task = taskMapper.selectById(taskId);
+        if (task == null || task.getPromptVersionId() == null) {
+            throw new IllegalStateException("SHOWROOM_IMAGE_PROMPT_NOT_FOUND: prompt version id missing for cover batch task "
+                    + taskId);
+        }
+        return task.getPromptVersionId();
     }
 
     private void carryForwardLivePublicAssets(Long productId, Long currentRevisionId, Long nextRevisionId) {
@@ -611,6 +628,7 @@ public class ShowroomProductCoverBatchTaskService {
                 .incompleteStatus(normalizeText(command.incompleteStatus()))
                 .approvalStatus(normalizeText(command.approvalStatus()))
                 .coverGenerationMode(Objects.requireNonNullElse(normalizeText(command.coverGenerationMode()), "ALL"))
+                .promptVersionId(command.promptVersionId())
                 .matchedCount(command.matchedCount())
                 .publishedCount(command.publishedCount())
                 .skippedUnpublishedCount(command.skippedUnpublishedCount())

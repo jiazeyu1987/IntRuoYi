@@ -40,6 +40,8 @@ public class ShowroomProductCoverBatchTaskDO extends BaseDO {
 
     private String coverGenerationMode;
 
+    private Long promptVersionId;
+
     private Integer matchedCount;
 
     private Integer publishedCount;

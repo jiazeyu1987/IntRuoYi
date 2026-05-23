@@ -27,6 +27,7 @@ import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationOperations;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationStatus;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationTargetType;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationVersion;
+import cn.iocoder.yudao.module.showroom.prompt.ShowroomImagePromptVersionService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.mock.mockito.MockBean;
@@ -46,6 +47,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.never;
@@ -71,6 +73,9 @@ class ShowroomProductCoverBatchTaskServiceTest extends BaseDbUnitTest {
     private ShowroomProductCoverImageService productCoverImageService;
 
     @MockBean
+    private ShowroomImagePromptVersionService imagePromptVersionService;
+
+    @MockBean
     private ShowroomPreviewAssetOperations previewAssetService;
 
     @MockBean
@@ -79,6 +84,8 @@ class ShowroomProductCoverBatchTaskServiceTest extends BaseDbUnitTest {
     @BeforeEach
     void setUp() {
         when(productCoverImageService.resolveBatchParallelism()).thenReturn(1);
+        when(imagePromptVersionService.renderProductCoverPrompt(eq(7001L), anyString(), anyString()))
+                .thenAnswer(invocation -> "rendered:" + invocation.getArgument(1, String.class));
     }
 
     @Test
@@ -90,11 +97,9 @@ class ShowroomProductCoverBatchTaskServiceTest extends BaseDbUnitTest {
                 1L, createRevision(1L, 1001L, 5, "批量封面成功产品", "Batch Cover Success Product"),
                 2L, createRevision(2L, 2001L, 6, "批量封面失败产品", "Batch Cover Failed Product")
         ));
-        when(productCoverImageService.generateCoverImage(eq("BATCH-COVER-OK"), eq("批量封面成功产品"),
-                eq("Batch Cover Success Product"), any()))
+        when(productCoverImageService.generateCoverImage(eq("BATCH-COVER-OK"), eq("rendered:批量封面成功产品")))
                 .thenReturn("/admin-api/infra/file/29/get/showroom/product/cover/batch-cover-ok.png");
-        when(productCoverImageService.generateCoverImage(eq("BATCH-COVER-FAIL"), eq("批量封面失败产品"),
-                eq("Batch Cover Failed Product"), any()))
+        when(productCoverImageService.generateCoverImage(eq("BATCH-COVER-FAIL"), eq("rendered:批量封面失败产品")))
                 .thenThrow(new IllegalStateException("SHOWROOM_COVER_GENERATION_FAILED: mock cover generation failure"));
 
         ShowroomAdminController.ProductBatchGenerateRespVO summary = service.startTask(
@@ -105,6 +110,7 @@ class ShowroomProductCoverBatchTaskServiceTest extends BaseDbUnitTest {
                         null,
                         null,
                         "ALL",
+                        7001L,
                         2,
                         2,
                         0,
@@ -132,6 +138,7 @@ class ShowroomProductCoverBatchTaskServiceTest extends BaseDbUnitTest {
         ShowroomProductCoverBatchTaskDO task = taskMapper.selectById(summary.taskId());
         assertEquals("WAITING", task.getStatus());
         assertEquals("ALL", task.getCoverGenerationMode());
+        assertEquals(7001L, task.getPromptVersionId());
 
         List<ShowroomProductCoverBatchTaskItemDO> items = itemMapper.selectListByTaskId(summary.taskId());
         assertEquals(2, items.size());
@@ -173,8 +180,7 @@ class ShowroomProductCoverBatchTaskServiceTest extends BaseDbUnitTest {
 
         mockContentPersistence(Map.of(2L, createSnapshot(2L, "BATCH-COVER-RETRY")),
                 Map.of(2L, createRevision(2L, 2001L, 6, "待重试产品", "Retry Product")));
-        when(productCoverImageService.generateCoverImage(eq("BATCH-COVER-RETRY"), eq("待重试产品"),
-                eq("Retry Product"), any()))
+        when(productCoverImageService.generateCoverImage(eq("BATCH-COVER-RETRY"), eq("rendered:待重试产品")))
                 .thenReturn("/admin-api/infra/file/29/get/showroom/product/cover/retry-success.png");
 
         service.processWaitingTasks();
@@ -192,7 +198,7 @@ class ShowroomProductCoverBatchTaskServiceTest extends BaseDbUnitTest {
         assertEquals(2, retriedItem.getAttemptCount());
         assertEquals("/admin-api/infra/file/29/get/showroom/product/cover/retry-success.png",
                 retriedItem.getGeneratedCoverImage());
-        verify(productCoverImageService, never()).generateCoverImage(eq("BATCH-COVER-DONE"), any(), any(), any());
+        verify(productCoverImageService, never()).generateCoverImage(eq("BATCH-COVER-DONE"), any());
     }
 
     @Test
@@ -213,8 +219,8 @@ class ShowroomProductCoverBatchTaskServiceTest extends BaseDbUnitTest {
 
         mockContentPersistence(Map.of(2L, createSnapshot(2L, "BATCH-COVER-STALE-RUNNING")),
                 Map.of(2L, createRevision(2L, 2001L, 6, "遗留运行中产品", "Stale Running Product")));
-        when(productCoverImageService.generateCoverImage(eq("BATCH-COVER-STALE-RUNNING"), eq("遗留运行中产品"),
-                eq("Stale Running Product"), any()))
+        when(productCoverImageService.generateCoverImage(eq("BATCH-COVER-STALE-RUNNING"),
+                eq("rendered:遗留运行中产品")))
                 .thenReturn("/admin-api/infra/file/29/get/showroom/product/cover/stale-running-recovered.png");
 
         service.processWaitingTasks();
@@ -248,6 +254,7 @@ class ShowroomProductCoverBatchTaskServiceTest extends BaseDbUnitTest {
                 .operatorUserId(300L)
                 .status("RUNNING")
                 .coverGenerationMode("ALL")
+                .promptVersionId(7001L)
                 .matchedCount(1)
                 .publishedCount(1)
                 .skippedUnpublishedCount(0)
@@ -296,8 +303,8 @@ class ShowroomProductCoverBatchTaskServiceTest extends BaseDbUnitTest {
 
         mockContentPersistence(Map.of(2L, createSnapshot(2L, "BATCH-COVER-MISSING-PREVIEW")),
                 Map.of(2L, createRevision(2L, 2001L, 6, "缺预览图产品", "Missing Preview Product")));
-        when(productCoverImageService.generateCoverImage(eq("BATCH-COVER-MISSING-PREVIEW"), eq("缺预览图产品"),
-                eq("Missing Preview Product"), any()))
+        when(productCoverImageService.generateCoverImage(eq("BATCH-COVER-MISSING-PREVIEW"),
+                eq("rendered:缺预览图产品")))
                 .thenReturn("/admin-api/infra/file/29/get/showroom/product/cover/missing-preview.png");
         doReturn(Optional.empty()).when(previewAssetService).live(any());
 
@@ -337,8 +344,7 @@ class ShowroomProductCoverBatchTaskServiceTest extends BaseDbUnitTest {
 
         mockContentPersistence(Map.of(2L, createSnapshot(2L, "BATCH-COVER-503")),
                 Map.of(2L, createRevision(2L, 2001L, 6, "503封面失败产品", "503 Cover Failure Product")));
-        when(productCoverImageService.generateCoverImage(eq("BATCH-COVER-503"), eq("503封面失败产品"),
-                eq("503 Cover Failure Product"), any()))
+        when(productCoverImageService.generateCoverImage(eq("BATCH-COVER-503"), eq("rendered:503封面失败产品")))
                 .thenThrow(new IllegalStateException(
                         "SHOWROOM_COVER_GENERATION_FAILED: Generation failed: the single native `image_generation` request returned `503 Service temporarily unavailable`"));
 
@@ -378,6 +384,7 @@ class ShowroomProductCoverBatchTaskServiceTest extends BaseDbUnitTest {
                 .status("RUNNING")
                 .keyword("BATCH-COVER")
                 .coverGenerationMode("ALL")
+                .promptVersionId(7001L)
                 .matchedCount(3)
                 .publishedCount(3)
                 .skippedUnpublishedCount(0)
@@ -571,6 +578,7 @@ class ShowroomProductCoverBatchTaskServiceTest extends BaseDbUnitTest {
                 .operatorUserId(300L)
                 .status("WAITING")
                 .coverGenerationMode("ALL")
+                .promptVersionId(7001L)
                 .matchedCount(2)
                 .publishedCount(2)
                 .skippedUnpublishedCount(0)

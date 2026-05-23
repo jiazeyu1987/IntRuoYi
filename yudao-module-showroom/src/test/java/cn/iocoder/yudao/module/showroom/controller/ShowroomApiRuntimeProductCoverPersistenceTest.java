@@ -20,6 +20,7 @@ import cn.iocoder.yudao.module.showroom.narration.ShowroomCompanyNarrationCodexS
 import cn.iocoder.yudao.module.showroom.narration.ShowroomCompanyNarrationTranslationService;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomPersistentNarrationService;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomProductNarrationCodexService;
+import cn.iocoder.yudao.module.showroom.prompt.ShowroomImagePromptVersionService;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomAssignmentService;
 import org.junit.jupiter.api.Test;
 
@@ -42,6 +43,7 @@ class ShowroomApiRuntimeProductCoverPersistenceTest {
         ShowroomProductCommentService commentService = mock(ShowroomProductCommentService.class);
         ShowroomProductCoverBatchTaskService batchTaskService = mock(ShowroomProductCoverBatchTaskService.class);
         ShowroomProductCoverImageService productCoverImageService = mock(ShowroomProductCoverImageService.class);
+        ShowroomImagePromptVersionService imagePromptVersionService = mock(ShowroomImagePromptVersionService.class);
         ShowroomPersistentNarrationService narrationService = mock(ShowroomPersistentNarrationService.class);
         ShowroomCompanyNarrationCodexService companyNarrationCodexService = mock(ShowroomCompanyNarrationCodexService.class);
         ShowroomCompanyNarrationTranslationService companyNarrationTranslationService =
@@ -58,7 +60,7 @@ class ShowroomApiRuntimeProductCoverPersistenceTest {
         ShowroomAssignmentService assignmentService = mock(ShowroomAssignmentService.class);
 
         ShowroomApiRuntime runtime = new ShowroomApiRuntime(contentService, commentService, batchTaskService, productCoverImageService,
-                narrationService, companyNarrationCodexService, companyNarrationTranslationService,
+                imagePromptVersionService, narrationService, companyNarrationCodexService, companyNarrationTranslationService,
                 productNarrationCodexService, previewAssetService, previewAssetVersionMapper, fileMapper, configService,
                 aliyunNlsCredentialService, yudaoAiProperties, relationMapper, changeRequestMapper, assignmentService);
 
@@ -85,8 +87,12 @@ class ShowroomApiRuntimeProductCoverPersistenceTest {
         when(changeRequestMapper.selectListByTarget("PRODUCT", 1L)).thenReturn(List.of());
         when(contentService.getProduct(1L)).thenReturn(snapshot);
         when(contentService.requireCurrentProductRevision(1L)).thenReturn(currentRevision);
+        when(imagePromptVersionService.requireCurrentVersionId(ShowroomImagePromptVersionService.SCENE_PRODUCT_COVER))
+                .thenReturn(7001L);
+        when(imagePromptVersionService.renderProductCoverPrompt(7001L, "审批展示探针95177868",
+                "Manifold for Single use-OFF")).thenReturn("rendered product cover prompt");
         when(productCoverImageService.generateCoverImage(
-                "product_001", "审批展示探针95177868", "Manifold for Single use-OFF", currentFields
+                "product_001", "rendered product cover prompt"
         )).thenReturn("/admin-api/infra/file/28/get/showroom/product/cover/20260521/product-product_001-cover.png");
         when(contentService.saveProductDraft(any(ShowroomProductDraft.class))).thenReturn(savedDraft);
         when(contentService.publishProductRevision(1002L, 300L)).thenReturn(
@@ -110,5 +116,6 @@ class ShowroomApiRuntimeProductCoverPersistenceTest {
                 response.coverImage());
         verify(contentService).saveProductDraft(any(ShowroomProductDraft.class));
         verify(contentService).publishProductRevision(1002L, 300L);
+        verify(imagePromptVersionService).recordUsage(7001L);
     }
 }
