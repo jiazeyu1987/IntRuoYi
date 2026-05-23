@@ -108,3 +108,4 @@ export function getStudentTeacherByStudentId(studentId: number) {
     `/infra/student/student-teacher/get-by-student-id?studentId=${studentId}`,
   );
 }
+

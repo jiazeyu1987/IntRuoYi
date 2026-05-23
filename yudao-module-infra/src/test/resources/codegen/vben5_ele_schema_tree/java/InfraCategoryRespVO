@@ -22,4 +22,4 @@ public class InfraCategoryRespVO {
     @ExcelProperty("父编号")
     private Long parentId;
 
-}
+}

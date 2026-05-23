@@ -85,4 +85,4 @@
   <Modal :title="getTitle">
     <Form class="mx-4" />
   </Modal>
-</template>
+</template>

@@ -187,4 +187,4 @@ public class InfraStudentServiceImpl implements InfraStudentService {
         studentTeacherMapper.deleteByStudentIds(studentIds);
 	}
 
-}
+}

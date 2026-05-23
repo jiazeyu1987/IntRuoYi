@@ -164,3 +164,4 @@ export function getStudentTeacher(id: number) {
     `/infra/student/student-teacher/get?id=${id}`,
   );
 }
+

@@ -37,4 +37,4 @@ public class InfraCategoryDO extends BaseDO {
     private Long parentId;
 
 
-}
+}

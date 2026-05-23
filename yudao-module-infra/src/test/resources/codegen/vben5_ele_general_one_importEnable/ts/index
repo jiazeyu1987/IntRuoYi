@@ -62,3 +62,5 @@ export function importStudentTemplate() {
 export function importStudent(data: FormData) {
   return requestClient.post('/infra/student/import', data);
 }
+
+

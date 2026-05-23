@@ -69,3 +69,5 @@ export function importStudentTemplate() {
 export function importStudent(file: File) {
   return requestClient.upload('/infra/student/import', { file });
 }
+
+

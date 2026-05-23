@@ -34,4 +34,4 @@ public interface InfraStudentTeacherMapper extends BaseMapperX<InfraStudentTeach
 	    return deleteBatch(InfraStudentTeacherDO::getStudentId, studentIds);
 	}
 
-}
+}

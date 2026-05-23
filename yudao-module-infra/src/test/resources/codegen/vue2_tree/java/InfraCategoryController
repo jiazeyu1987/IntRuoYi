@@ -92,4 +92,4 @@ public class InfraCategoryController {
                         BeanUtils.toBean(list, InfraCategoryRespVO.class));
     }
 
-}
+}

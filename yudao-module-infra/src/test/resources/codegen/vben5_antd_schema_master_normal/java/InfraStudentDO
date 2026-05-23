@@ -65,4 +65,4 @@ public class InfraStudentDO extends BaseDO {
     private String memo;
 
 
-}
+}

@@ -52,3 +52,5 @@ export function deleteStudentList(ids: number[]) {
 export function exportStudent(params: any) {
   return requestClient.download('/infra/student/export-excel', { params });
 }
+
+

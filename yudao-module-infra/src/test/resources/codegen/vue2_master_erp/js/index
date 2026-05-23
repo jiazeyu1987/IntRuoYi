@@ -152,4 +152,4 @@ export function exportStudentExcel(params) {
       url: '/infra/student/student-teacher/get?id=' + id,
       method: 'get'
     })
-  }
+  }

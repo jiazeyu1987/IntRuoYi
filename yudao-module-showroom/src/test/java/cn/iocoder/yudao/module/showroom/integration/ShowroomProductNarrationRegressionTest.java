@@ -37,6 +37,7 @@ import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationTargetType;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationVersion;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomPersistentNarrationService;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomProductNarrationCodexService;
+import cn.iocoder.yudao.module.showroom.release.ShowroomLegacyWebsiteConfigProjector;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomApprovalActorResolver;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomAssignmentService;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomWorkflowFacade;
@@ -141,6 +142,8 @@ class ShowroomProductNarrationRegressionTest extends BaseDbUnitTest {
     private ShowroomChangeRequestMapper changeRequestMapper;
     @MockBean
     private AliyunNlsTtsSynthesizer aliyunNlsTtsSynthesizer;
+    @MockBean
+    private ShowroomLegacyWebsiteConfigProjector legacyWebsiteConfigProjector;
 
     @BeforeEach
     void setUpConfigStore() {

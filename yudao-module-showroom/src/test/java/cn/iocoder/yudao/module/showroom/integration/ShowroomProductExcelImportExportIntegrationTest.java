@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.infra.service.config.ConfigService;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomPersistentContentService;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomProductCommentService;
+import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetOperations;
 import cn.iocoder.yudao.module.showroom.controller.ShowroomApiRuntime;
 import cn.iocoder.yudao.module.showroom.controller.admin.ShowroomAdminController;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.product.ShowroomProductExcelVO;
@@ -25,6 +26,7 @@ import cn.iocoder.yudao.module.showroom.narration.ShowroomCompanyNarrationTransl
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationKey;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomPersistentNarrationService;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomProductNarrationCodexService;
+import cn.iocoder.yudao.module.showroom.release.ShowroomLegacyWebsiteConfigProjector;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomApprovalActorResolver;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomAssignmentService;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomWorkflowFacade;
@@ -92,6 +94,8 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     @MockBean
     private ShowroomPreviewAssetVersionMapper previewAssetVersionMapper;
     @MockBean
+    private ShowroomPreviewAssetOperations previewAssetService;
+    @MockBean
     private FileMapper fileMapper;
     @MockBean
     private ConfigService configService;
@@ -103,6 +107,8 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     private ShowroomProductRevisionRelationMapper productRevisionRelationMapper;
     @MockBean
     private ShowroomChangeRequestMapper changeRequestMapper;
+    @MockBean
+    private ShowroomLegacyWebsiteConfigProjector legacyWebsiteConfigProjector;
 
     @BeforeEach
     void setUp() {

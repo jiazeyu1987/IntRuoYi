@@ -67,4 +67,4 @@ public interface InfraStudentService {
      */
     PageResult<InfraStudentDO> getStudentPage(InfraStudentPageReqVO pageReqVO);
 
-}
+}
