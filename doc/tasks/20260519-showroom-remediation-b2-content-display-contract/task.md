@@ -2,26 +2,24 @@
 
 ## 目标
 
-对齐内容读取与前台展示相关的后端契约，使公司 current、产品/展厅分页、产品详情、版本历史、display payload 更贴近设计文档。
+对齐内容读取与前台展示相关的后端契约，使公司 current、产品/展厅分页、产品详情、版本历史、display payload 更贴近设计文档要求。
 
-## 里程碑
+## 证据来源
 
-- [ ] 记录 BDD 与 TDD 目标
-- [ ] 对齐内容查询与 display 契约
-- [ ] 运行测试
-- [ ] 更新任务记录并提交
+- `doc/tasks/20260519-showroom-remediation-b2-content-display-contract/execution-log.md`
+- `doc/tasks/20260519-showroom-remediation-b2-content-display-contract/backend-api-evidence.md`
 
 ## 范围
 
-- 可调整或拆分：
-  - 内容查询相关 controller
-  - display controller
-  - `ShowroomApiRuntime` 中内容 / display 读取拼装逻辑
-  - 内容读取 VO / DTO / facade
-- 输出：
-  - 正确的公司 current 返回体
-  - 正确的产品/展厅分页/详情/历史返回体
-  - 正确的 display payload、业务字段标签、预览图 URL 组装
+- `/showroom/company/current`
+- `/showroom/product/page`
+- `/showroom/product/get`
+- `/showroom/product/history`
+- `/showroom/hall/page`
+- `/showroom/display/home`
+- `/showroom/display/company`
+- `/showroom/display/hall/{hallId}`
+- `/showroom/display/product/{productId}`
 
 ## 非范围
 
@@ -29,68 +27,48 @@
 - 不实现 BPM runtime
 - 不实现前端页面
 
-## 写入边界
+## 里程碑
 
-- `yudao-module-showroom/src/main/java/**/controller/display/**`
-- `yudao-module-showroom/src/main/java/**/controller/admin/**` 中仅内容查询相关控制器
-- `yudao-module-showroom/src/main/java/**/controller/ShowroomApiRuntime.java`
-- `yudao-module-showroom/src/main/java/**/content/**`
-- 相关测试
-- `doc/tasks/20260519-showroom-remediation-b2-content-display-contract/**`
-
-## 依赖
-
-- 建议先合并 `B1`
+- [x] M1：记录 BDD 与 TDD 目标
+- [x] M2：对齐公司 current 与产品/展厅内容查询契约
+- [x] M3：对齐 display payload、字段标签与 preview URL 契约
+- [x] M4：补齐产品历史 revision-grouped diff 契约
+- [x] M5：运行集成与内容回归测试并记录结果
+- [x] M6：根据现有证据恢复完整任务记录
 
 ## 预期验证
 
-- `mvn -pl yudao-module-showroom -Dtest=ShowroomHttpApiIntegrationTest,ShowroomCompanyContentTest,ShowroomProductContentTest,ShowroomHallContentTest "-Dsurefire.failIfNoSpecifiedTests=false" test`
-
-## 完成定义
-
-- `/showroom/company/current` 返回体含文档要求的关键元数据。
-- `/showroom/product/page`、`/showroom/hall/page` 不再是简化数组快照契约。
-- display payload 不再直接回传字段码作为展示 label。
+- `mvn -pl yudao-module-showroom -Dtest=ShowroomHttpApiIntegrationTest "-Dsurefire.failIfNoSpecifiedTests=false" test`
+- `mvn -pl yudao-module-showroom "-Dtest=ShowroomHttpApiIntegrationTest,ShowroomCompanyContentTest,ShowroomProductContentTest,ShowroomHallContentTest" "-Dsurefire.failIfNoSpecifiedTests=false" test`
 
 ## 当前状态
 
-blocked: 当前用户优先处理“菜单管理缺少展厅页签管理”缺口，本任务暂不继续推进。
+Completed. 根据现有 `execution-log.md` 与 `backend-api-evidence.md` 恢复，本任务的 B2 内容/展示契约已完成实现并通过验证；原执行回合未单独提交 Git commit 的原因仅是共享 worktree 内存在并行非本任务改动，不构成功能阻塞。
 
-## 阻塞与影响
+## 完成结论
 
-- 阻塞原因：当前会话优先修复展厅菜单管理缺口，B2 内容/展示契约对齐顺延。
-- 影响：`/showroom/company/current`、`/showroom/product/page`、`/showroom/hall/page` 的契约收敛延后。
+- `/showroom/company/current` 已返回公司元数据与当前 revision 详情，不再只是裸 revision 快照。
+- `/showroom/product/page` 已支持更丰富的内容行与过滤契约。
+- `/showroom/product/get` 已返回更完整的详情元数据。
+- `/showroom/product/history` 已返回按 revision 分组的 diff 元数据，不再是扁平审计行。
+- `/showroom/hall/page` 已返回带映射信息与产品计数的展厅行数据。
+- display company/product payload 已改为人类可读字段标签，不再回显原始字段码。
+- draft-only 的 incomplete 产品在 `/showroom/display/product/{productId}` 下仍可展示，而不是因缺少 live revision 直接失败。
+- display payload 的 `previewImageUrl` 与音频 URL 已走真实文件访问契约。
 
-## 无上下文 LLM 提示词
+## 最终验证结果
 
-```text
-你在仓库 D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro 工作。
+- PASS: `mvn -pl yudao-module-showroom -Dtest=ShowroomHttpApiIntegrationTest "-Dsurefire.failIfNoSpecifiedTests=false" test`
+- PASS: `mvn -pl yudao-module-showroom "-Dtest=ShowroomHttpApiIntegrationTest,ShowroomCompanyContentTest,ShowroomProductContentTest,ShowroomHallContentTest" "-Dsurefire.failIfNoSpecifiedTests=false" test`
 
-先读：
-1. D:\ProjectPackage\Int\IntRuoyi\AGENTS.md
-2. 当前任务文档：
-   D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\doc\tasks\20260519-showroom-remediation-b2-content-display-contract\task.md
-3. 设计文档：
-   - D:\ProjectPackage\Int\IntRuoyi\doc\tasks\20260518-showroom-product-doc-package\docs\system\backend-api-design.md
-   - D:\ProjectPackage\Int\IntRuoyi\doc\tasks\20260518-showroom-product-doc-package\docs\system\frontend-design.md
-   - D:\ProjectPackage\Int\IntRuoyi\doc\tasks\20260518-showroom-product-doc-package\docs\product\prd.md
+## 历史阻塞与影响结论
 
-目标：
-- 对齐内容查询和前台 display 契约。
-- 必要时拆分 monolithic controller，但要保留原有 URL 契约。
+- 运行时与接口契约层面：`No functional blocker remains`，B2 范围内无未解功能阻塞。
+- 原执行回合的 closeout 阻塞：共享 showroom worktree 中存在重叠的并行非 B2 改动，因此当时没有创建 task-only Git commit，以避免混入无关变更。
+- 对当前归档的影响：本任务可以按 completed 归档，但不能凭空补写不存在的提交结果。
 
-写入边界：
-- display controller
-- 内容查询相关 admin controller
-- ShowroomApiRuntime
-- content 读取/组装相关代码
-- 相关测试和 task 目录
+## 无法从现有证据恢复的信息
 
-要求：
-- 严格 TDD。
-- 不碰审批/指派/讨论/讲解工作流接口。
-- 缺 B1 表结构时直接失败并记录 blocker。
+- 原执行回合的精确提交哈希与提交时间。
+- 原执行回合的精确源码改动文件清单；现有证据只恢复了接口范围与验证结论，未逐文件枚举实现改动。
 
-完成后运行：
-- mvn -pl yudao-module-showroom -Dtest=ShowroomHttpApiIntegrationTest,ShowroomCompanyContentTest,ShowroomProductContentTest,ShowroomHallContentTest "-Dsurefire.failIfNoSpecifiedTests=false" test
-```
