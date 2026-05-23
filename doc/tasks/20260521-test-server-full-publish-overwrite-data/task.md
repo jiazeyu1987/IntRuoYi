@@ -30,9 +30,9 @@
 
 - [x] M1：创建任务文档并确认上一同仓任务状态。
 - [x] M2：记录发布边界并完成只读预检。
-- [ ] M3：执行测试环境全量发布。
-- [ ] M4：验证测试环境代码、数据库和文件对象已被当前本地系统覆盖。
-- [ ] M5：回写证据、执行 cleanup 预览，并评估是否可安全提交本任务产物。
+- [x] M3：执行测试环境全量发布。
+- [x] M4：验证测试环境代码、数据库和文件对象已被当前本地系统覆盖。
+- [x] M5：回写证据、执行 cleanup 预览，并评估是否可安全提交本任务产物。
 
 ## Expected Verification
 
@@ -46,12 +46,13 @@
 
 ## Current Status
 
-Blocked on 2026-05-21.
+Completed on 2026-05-23.
 
 ## Blockers
 
-- 用户在测试环境全量覆盖发布执行前切换到更高优先级问题：需要先核对当前后端数据源以及 `芋道源码` 租户下展厅产品信息是否丢失。
-- 影响：本任务的 M3-M5 尚未执行，当前尚未发生测试服务器全量覆盖发布。
+- 2026-05-21 曾因用户切换到更高优先级的数据核对问题暂停在发布前预检阶段；2026-05-23 已恢复并完成发布。
+- 首次恢复发布时，管理前端 `pnpm exec vite build --mode test` 因 Node 默认堆内存不足失败；已使用明确的 `NODE_OPTIONS=--max-old-space-size=8192` 重新执行同一构建和发布脚本。
+- 第二次恢复发布时，未跟踪且仍为 `In Progress` 的 `20260523-infra-runtime-control-panel` RED 测试残留污染 Maven test-compile；已删除该未完成任务产物后重新确认后端仓库干净，再执行发布。
 
 ## Current Findings
 
@@ -59,7 +60,11 @@ Blocked on 2026-05-21.
 - 发布脚本默认模式不会保留测试服务器原有业务数据；这与用户本次“覆盖测试服务器数据”的要求一致。
 - 发布目标固定为测试服务器 `172.30.30.58`，运行目录为 `/opt/intruoyi/runtime`，前端端口 `8081`，后端端口 `48081`。
 - 发布前状态快照已确认：`/opt/intruoyi/runtime` 存在，测试环境 `intruoyi-frontend`、`intruoyi-backend`、`intruoyi-mysql`、`intruoyi-redis` 均处于运行中，前后端 HTTP 检查为 `200`。
-- 截至被阻塞时，仅完成发布前预检；没有执行覆盖发布，因此不会由本任务导致测试服务器数据被本地库覆盖。
+- 2026-05-23 已完成默认模式全量发布，发布批次为 `20260523_142453`。
+- 测试服务器当前 `intruoyi-frontend` 和 `intruoyi-backend` 镜像均为 `20260523_142453`，`intruoyi-website` 已重建并运行。
+- 发布后后端健康、管理前端、Website 根路径和 Website `/showroom` 均返回 HTTP `200`。
+- 发布后数据库计数已确认：`infra_file=2034`，`showroom_product=191`，`system_tenant=4`。
+- 发布后 MinIO 远端 `yudao/showroom/product/cover/20260523/` 当前可列出 `98` 个对象。
 
 ## Cleanup Keep
 
