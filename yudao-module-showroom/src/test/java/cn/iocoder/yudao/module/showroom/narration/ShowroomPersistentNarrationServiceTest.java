@@ -126,4 +126,37 @@ class ShowroomPersistentNarrationServiceTest extends BaseDbUnitTest {
         assertEquals("xiaoyun", latestEn.voice());
     }
 
+    @Test
+    void latestPublishedNarrationShouldFilterBySourceRevisionAndIgnoreNewerDraft() {
+        ShowroomNarrationKey key = new ShowroomNarrationKey(ShowroomNarrationTargetType.COMPANY, 18L,
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.ZH);
+
+        ShowroomNarrationVersion publishedV1 = narrationService.draftScript(new ShowroomNarrationDraftCommand(
+                key.targetType(), key.targetId(), 701L, key.audienceType(), key.language(), "历史版本已发布讲解", false));
+        publishedV1 = narrationService.attachAudio(new ShowroomNarrationAudioDraftCommand(publishedV1.id(), 9301L, 60));
+        publishedV1 = narrationService.publish(narrationService.gaoxinApprove(
+                narrationService.supervisorApprove(narrationService.submit(publishedV1.id()).id(), 30L).id(), 40L).id());
+
+        ShowroomNarrationVersion newerDraftSameSource = narrationService.draftScript(new ShowroomNarrationDraftCommand(
+                key.targetType(), key.targetId(), 701L, key.audienceType(), key.language(), "历史版本草稿讲解", false));
+        narrationService.attachAudio(new ShowroomNarrationAudioDraftCommand(newerDraftSameSource.id(), 9302L, 62));
+
+        ShowroomNarrationVersion publishedV2 = narrationService.draftScript(new ShowroomNarrationDraftCommand(
+                key.targetType(), key.targetId(), 702L, key.audienceType(), key.language(), "当前版本已发布讲解", false));
+        publishedV2 = narrationService.attachAudio(new ShowroomNarrationAudioDraftCommand(publishedV2.id(), 9303L, 64));
+        publishedV2 = narrationService.publish(narrationService.gaoxinApprove(
+                narrationService.supervisorApprove(narrationService.submit(publishedV2.id()).id(), 31L).id(), 41L).id());
+
+        ShowroomPersistentNarrationService restartedService = new ShowroomPersistentNarrationService(
+                narrationVersionMapper);
+
+        ShowroomNarrationVersion latestPublishedSource701 = restartedService.latestPublished(key, 701L).orElseThrow();
+        ShowroomNarrationVersion latestPublishedSource702 = restartedService.latestPublished(key, 702L).orElseThrow();
+
+        assertEquals(publishedV1.id(), latestPublishedSource701.id());
+        assertEquals("历史版本已发布讲解", latestPublishedSource701.scriptText());
+        assertEquals(publishedV2.id(), latestPublishedSource702.id());
+        assertEquals("当前版本已发布讲解", latestPublishedSource702.scriptText());
+    }
+
 }

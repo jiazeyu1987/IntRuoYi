@@ -1,0 +1,292 @@
+param(
+    [ValidateSet('frontend', 'backend', 'full', 'website')]
+    [string]$Component,
+    [string]$OperationRecordPath
+)
+
+$ErrorActionPreference = 'Stop'
+
+$RepoRoot = Resolve-Path (Join-Path $PSScriptRoot '..\..')
+$FrontendDir = Join-Path $RepoRoot '..\yudao-ui-admin-vue3'
+$BackendDir = Join-Path $RepoRoot 'yudao-server'
+$RuntimeDir = Join-Path $RepoRoot '..\output\runtime'
+$WebsiteScript = 'D:\ProjectPackage\Website\run-website.bat'
+$LocalMysqlContainer = 'int-ruoyi-mysql'
+$LocalMysqlDatabase = 'ruoyi-vue-pro'
+$LocalMysqlUser = 'root'
+$LocalMysqlPassword = '123456'
+$RequiredLocalMySqlMigrations = @(
+    [PSCustomObject]@{
+        Name = 'DCC NAS transfer async task tables'
+        ProbeTable = 'dcc_controlled_file_nas_transfer_task'
+        ScriptPath = Join-Path $RepoRoot 'sql\mysql\20260523_dcc_nas_transfer_task.sql'
+    }
+)
+
+function Fail([string]$Message) {
+    Update-OperationRecord -Status 'failed' -Summary $Message
+    Write-Host "[FAIL] $Message" -ForegroundColor Red
+    exit 1
+}
+
+function Update-OperationRecord {
+    param(
+        [string]$Status,
+        [string]$Summary
+    )
+    if ([string]::IsNullOrWhiteSpace($OperationRecordPath) -or -not (Test-Path -LiteralPath $OperationRecordPath)) {
+        return
+    }
+    $json = Get-Content -LiteralPath $OperationRecordPath -Encoding UTF8 -Raw
+    $record = $json | ConvertFrom-Json
+    $record.status = $Status
+    $record.summary = $Summary
+    $payload = $record | ConvertTo-Json -Depth 10
+    [System.IO.File]::WriteAllText($OperationRecordPath, $payload, [System.Text.UTF8Encoding]::new($false))
+}
+
+function Require-Command([string]$Name) {
+    if (-not (Get-Command $Name -ErrorAction SilentlyContinue)) {
+        if ($Name -eq 'npm') {
+            Fail 'Missing npm command'
+        }
+        if ($Name -eq 'java') {
+            Fail 'Missing java command'
+        }
+        if ($Name -eq 'mvn') {
+            Fail 'Missing mvn command'
+        }
+        if ($Name -eq 'pnpm') {
+            Fail 'Missing pnpm command'
+        }
+        Fail "Missing $Name command"
+    }
+}
+
+function Require-RunningContainer([string]$Name) {
+    $running = docker inspect -f '{{.State.Running}}' $Name 2>$null
+    if ($LASTEXITCODE -ne 0 -or $running.Trim() -ne 'true') {
+        Fail "Required Docker container is not running: $Name"
+    }
+}
+
+function Invoke-ProcessWithCapture {
+    param(
+        [string]$FilePath,
+        [string[]]$Arguments,
+        [string]$InputText
+    )
+
+    $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+    $startInfo.FileName = $FilePath
+    $startInfo.UseShellExecute = $false
+    $startInfo.RedirectStandardOutput = $true
+    $startInfo.RedirectStandardError = $true
+    $startInfo.RedirectStandardInput = $true
+    $startInfo.CreateNoWindow = $true
+    $startInfo.Arguments = [string]::Join(' ', ($Arguments | ForEach-Object {
+        if ($_ -match '[\s"]') {
+            '"' + ($_ -replace '"', '\"') + '"'
+        } else {
+            $_
+        }
+    }))
+
+    $process = New-Object System.Diagnostics.Process
+    $process.StartInfo = $startInfo
+    [void]$process.Start()
+    try {
+        if ($null -ne $InputText) {
+            $process.StandardInput.Write($InputText)
+        }
+        $process.StandardInput.Close()
+        $stdout = $process.StandardOutput.ReadToEnd()
+        $stderr = $process.StandardError.ReadToEnd()
+        $process.WaitForExit()
+        $exitCode = $process.ExitCode
+    } finally {
+        $process.Dispose()
+    }
+
+    return [PSCustomObject]@{
+        ExitCode = $exitCode
+        StdOut = $stdout
+        StdErr = $stderr
+    }
+}
+
+function Invoke-LocalMySqlCommand {
+    param(
+        [string[]]$MySqlArguments,
+        [string]$InputText
+    )
+
+    Require-Command 'docker'
+    Require-RunningContainer $LocalMysqlContainer
+    $dockerArguments = @('exec')
+    if ($null -ne $InputText) {
+        $dockerArguments += '-i'
+    }
+    $dockerArguments += @(
+        $LocalMysqlContainer,
+        'mysql',
+        "-u$LocalMysqlUser",
+        "-p$LocalMysqlPassword",
+        '-D',
+        $LocalMysqlDatabase
+    ) + $MySqlArguments
+
+    $result = Invoke-ProcessWithCapture -FilePath 'docker' -Arguments $dockerArguments -InputText $InputText
+    if ($result.ExitCode -ne 0) {
+        $errorText = if ($result.StdErr) { $result.StdErr.Trim() } else { $result.StdOut.Trim() }
+        Fail "Local MySQL command failed: $errorText"
+    }
+    return $result.StdOut
+}
+
+function Test-LocalTableExists([string]$TableName) {
+    $sql = "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$LocalMysqlDatabase' AND table_name='$TableName';"
+    $stdout = Invoke-LocalMySqlCommand -MySqlArguments @('-N', '-e', $sql)
+    return $stdout.Trim() -eq '1'
+}
+
+function Invoke-LocalSqlScript([string]$ScriptPath) {
+    if (-not (Test-Path -LiteralPath $ScriptPath)) {
+        Fail "Missing local SQL migration: $ScriptPath"
+    }
+    $sqlText = [System.IO.File]::ReadAllText($ScriptPath, [System.Text.UTF8Encoding]::new($false))
+    [void](Invoke-LocalMySqlCommand -MySqlArguments @() -InputText $sqlText)
+}
+
+function Ensure-RequiredLocalMySqlSchema {
+    foreach ($migration in $RequiredLocalMySqlMigrations) {
+        if (Test-LocalTableExists $migration.ProbeTable) {
+            continue
+        }
+        Invoke-LocalSqlScript $migration.ScriptPath
+        if (-not (Test-LocalTableExists $migration.ProbeTable)) {
+            Fail "Local schema migration did not create required table $($migration.ProbeTable): $($migration.ScriptPath)"
+        }
+    }
+}
+
+function Stop-Port([int]$Port) {
+    $owners = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue |
+        Select-Object -ExpandProperty OwningProcess -Unique
+    foreach ($owner in $owners) {
+        if ($owner -and $owner -ne $PID) {
+            Stop-Process -Id ([int]$owner) -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+function Stop-MatchingProcesses([string]$Label, [string]$CommandFragment) {
+    $matches = Get-CimInstance Win32_Process |
+        Where-Object {
+            $_.ProcessId -ne $PID -and
+            $_.CommandLine -and
+            $_.CommandLine.Contains($CommandFragment)
+        } |
+        Sort-Object ProcessId -Unique
+
+    foreach ($process in $matches) {
+        Stop-Process -Id ([int]$process.ProcessId) -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Start-Frontend {
+    Require-Command 'pnpm'
+    if (-not (Test-Path -LiteralPath (Join-Path $FrontendDir 'node_modules'))) {
+        Fail "Missing frontend node_modules: $FrontendDir"
+    }
+    if (-not (Test-Path -LiteralPath $RuntimeDir)) {
+        New-Item -ItemType Directory -Force -Path $RuntimeDir | Out-Null
+    }
+    Stop-MatchingProcesses 'frontend' $FrontendDir
+    Stop-Port 8081
+    $timestamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+    $frontendScript = @"
+`$env:VITE_PORT = '8081'
+`$env:VITE_OPEN = 'false'
+`$env:VITE_BASE_URL = 'http://localhost:48081'
+pnpm dev
+"@
+    $frontendEncoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($frontendScript))
+    Start-Process -FilePath 'powershell.exe' -ArgumentList @(
+        '-NoProfile',
+        '-ExecutionPolicy', 'Bypass',
+        '-EncodedCommand', $frontendEncoded
+    ) -WorkingDirectory $FrontendDir `
+      -RedirectStandardOutput (Join-Path $RuntimeDir "frontend-runtime-control-$timestamp.out.log") `
+      -RedirectStandardError (Join-Path $RuntimeDir "frontend-runtime-control-$timestamp.err.log") `
+      -WindowStyle Hidden
+}
+
+function Start-Backend {
+    Require-Command 'java'
+    Require-Command 'mvn'
+    if (-not (Test-Path -LiteralPath (Join-Path $BackendDir 'pom.xml'))) {
+        Fail "Missing backend workspace: $BackendDir"
+    }
+    if (-not (Test-Path -LiteralPath $RuntimeDir)) {
+        New-Item -ItemType Directory -Force -Path $RuntimeDir | Out-Null
+    }
+    Ensure-RequiredLocalMySqlSchema
+    Stop-MatchingProcesses 'backend' $RuntimeDir
+    Stop-Port 48081
+    & mvn -pl yudao-server -am -DskipTests package
+    if ($LASTEXITCODE -ne 0) {
+        Fail 'Backend package failed'
+    }
+    $sourceJar = Join-Path $BackendDir 'target\yudao-server.jar'
+    if (-not (Test-Path -LiteralPath $sourceJar)) {
+        Fail "Missing backend jar after package: $sourceJar"
+    }
+    $timestamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+    $runtimeJar = Join-Path $RuntimeDir "backend-runtime-control-$timestamp.jar"
+    Copy-Item -LiteralPath $sourceJar -Destination $runtimeJar -Force
+    Stop-Port 48081
+    Start-Process -FilePath 'java' -ArgumentList @(
+        '-jar', $runtimeJar,
+        '--server.port=48081',
+        '--spring.profiles.active=local',
+        '--spring.datasource.dynamic.datasource.master.url=jdbc:mysql://127.0.0.1:23306/ruoyi-vue-pro?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&nullCatalogMeansCurrent=true',
+        '--spring.datasource.dynamic.datasource.master.username=root',
+        '--spring.datasource.dynamic.datasource.master.password=123456',
+        '--spring.data.redis.host=127.0.0.1',
+        '--spring.data.redis.port=26379'
+    ) -WorkingDirectory $RepoRoot -RedirectStandardOutput (Join-Path $RuntimeDir "backend-runtime-control-$timestamp.out.log") `
+        -RedirectStandardError (Join-Path $RuntimeDir "backend-runtime-control-$timestamp.err.log") `
+        -WindowStyle Hidden
+}
+
+function Start-Website {
+    Require-Command 'npm'
+    if (-not (Test-Path -LiteralPath $WebsiteScript)) {
+        Fail "Missing Website startup script: $WebsiteScript"
+    }
+    if (-not (Test-Path -LiteralPath 'D:\ProjectPackage\Website\node_modules')) {
+        Fail 'Missing Website node_modules: D:\ProjectPackage\Website'
+    }
+    Stop-Port 4173
+    Start-Process -FilePath $WebsiteScript -WorkingDirectory 'D:\ProjectPackage\Website' -WindowStyle Hidden
+}
+
+if ([string]::IsNullOrWhiteSpace($Component)) {
+    Fail 'Missing Component'
+}
+
+Update-OperationRecord -Status 'running' -Summary "Restarting local $Component"
+
+switch ($Component) {
+    'frontend' { Start-Frontend }
+    'backend' { Start-Backend }
+    'full' {
+        Start-Backend
+        Start-Frontend
+    }
+    'website' { Start-Website }
+}
+
+Update-OperationRecord -Status 'succeeded' -Summary "Restart command dispatched for local $Component"
+Write-Host "Restart command dispatched for local $Component"

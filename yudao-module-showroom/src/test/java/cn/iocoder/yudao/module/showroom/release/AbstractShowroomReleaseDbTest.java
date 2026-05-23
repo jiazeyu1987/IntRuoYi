@@ -88,9 +88,9 @@ abstract class AbstractShowroomReleaseDbTest extends BaseDbUnitTest {
     protected FileService fileService;
 
     protected PublishedFixture seedPublishedFixture() throws Exception {
-        mockFile(101L, 11L, "showroom/company/home.png", "image/png", "company-home");
+        mockFile(101L, 11L, "showroom/company/开园活动图-压缩版.jpg", "image/png", "company-home");
         mockFile(102L, 11L, "showroom/hall/preview.png", "image/png", "hall-preview");
-        mockFile(103L, 11L, "showroom/product/preview.png", "image/png", "product-preview");
+        mockFile(103L, 11L, "showroom/product/产品封面图.png", "image/png", "product-cover");
         mockFile(104L, 12L, "showroom/audio/company-zh.mp3", "audio/mpeg", "company-audio-zh");
         mockFile(105L, 12L, "showroom/audio/company-en.mp3", "audio/mpeg", "company-audio-en");
         mockFile(106L, 12L, "showroom/audio/product-zh.mp3", "audio/mpeg", "product-audio-zh");
@@ -103,7 +103,8 @@ abstract class AbstractShowroomReleaseDbTest extends BaseDbUnitTest {
                                 "development_history_en", "History",
                                 "park_introduction", "园区介绍",
                                 "park_introduction_en", "Park",
-                                "cover_image", "/admin-api/infra/file/11/get/showroom/company/home.png"))).revisionId(), 901L);
+                                "cover_image",
+                                "/admin-api/infra/file/11/get/showroom/company/%E5%BC%80%E5%9B%AD%E6%B4%BB%E5%8A%A8%E5%9B%BE-%E5%8E%8B%E7%BC%A9%E7%89%88.jpg"))).revisionId(), 901L);
 
         ShowroomProductRevision product = contentService.publishProductRevision(contentService.saveProductDraft(
                 new ShowroomProductDraft(null, "P-101", "导丝系统", "Guidewire System",
@@ -111,7 +112,9 @@ abstract class AbstractShowroomReleaseDbTest extends BaseDbUnitTest {
                                 "target_market", "冠脉介入",
                                 "target_market_en", "Coronary intervention",
                                 "core_selling_points", "更顺滑",
-                                "core_selling_points_en", "Smoother"))).revisionId(), 902L);
+                                "core_selling_points_en", "Smoother",
+                                "cover_image",
+                                "/admin-api/infra/file/11/get/showroom/product/%E4%BA%A7%E5%93%81%E5%B0%81%E9%9D%A2%E5%9B%BE.png"))).revisionId(), 902L);
 
         ShowroomHall hall = contentService.createHall("CARDIOLOGY", "心内介入展厅", "Cardiology Hall", "展厅简介", "Hall summary");
         contentService.replaceHallProductMappings(hall.hallId(), java.util.List.of(new ShowroomHallProductMapping(
@@ -149,8 +152,8 @@ abstract class AbstractShowroomReleaseDbTest extends BaseDbUnitTest {
         when(fileService.getFileContent(configId, path)).thenReturn(contentText.getBytes(StandardCharsets.UTF_8));
     }
 
-    private void publishPreviewAsset(ShowroomPreviewAssetTargetType targetType, Long targetId,
-                                     Long sourceRevisionId, Long fileId) {
+    protected void publishPreviewAsset(ShowroomPreviewAssetTargetType targetType, Long targetId,
+                                       Long sourceRevisionId, Long fileId) {
         var draft = previewAssetService.bindStaticPreviewAssets(new ShowroomPreviewAssetDraftCommand(
                 targetType, targetId, sourceRevisionId,
                 new ShowroomPreviewAssetFiles(fileId, fileId, fileId)));
@@ -158,8 +161,8 @@ abstract class AbstractShowroomReleaseDbTest extends BaseDbUnitTest {
                 previewAssetService.supervisorApprove(previewAssetService.submit(draft.id()).id(), 200L).id(), 300L).id());
     }
 
-    private void publishNarration(ShowroomNarrationTargetType targetType, Long targetId, Long sourceRevisionId,
-                                  ShowroomNarrationLanguage language, String scriptText, Long audioFileId) {
+    protected void publishNarration(ShowroomNarrationTargetType targetType, Long targetId, Long sourceRevisionId,
+                                    ShowroomNarrationLanguage language, String scriptText, Long audioFileId) {
         var draft = narrationService.draftScript(new ShowroomNarrationDraftCommand(
                 targetType, targetId, sourceRevisionId, ShowroomNarrationAudienceType.PUBLIC, language, scriptText,
                 false));

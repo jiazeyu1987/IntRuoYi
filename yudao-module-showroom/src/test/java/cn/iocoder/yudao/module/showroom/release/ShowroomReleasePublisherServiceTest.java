@@ -1,7 +1,21 @@
 package cn.iocoder.yudao.module.showroom.release;
 
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetTargetType;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationLanguage;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationTargetType;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.Test;
+
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
@@ -17,5 +31,80 @@ class ShowroomReleasePublisherServiceTest extends AbstractShowroomReleaseDbTest 
         var release = publisherService.publishRelease(900L, fixture.publishedAt());
 
         assertNotNull(release);
+    }
+
+    @Test
+    void shouldStillPublishReleaseWhenAnotherMappedProductUsesPreviewAssetOnly() throws Exception {
+        PublishedFixture fixture = seedPublishedFixture();
+        mockFile(108L, 11L, "showroom/product/preview-only.png", "image/png", "product-preview-only");
+        mockFile(109L, 12L, "showroom/audio/product-preview-only-zh.mp3", "audio/mpeg", "product-preview-only-zh");
+        mockFile(110L, 12L, "showroom/audio/product-preview-only-en.mp3", "audio/mpeg", "product-preview-only-en");
+
+        ShowroomProductRevision previewOnlyProduct = contentService.publishProductRevision(contentService.saveProductDraft(
+                new ShowroomProductDraft(null, "P-102", "输送导管", "Delivery Catheter",
+                        Map.of(
+                                "target_market", "外周介入",
+                                "target_market_en", "Peripheral intervention",
+                                "core_selling_points", "更稳定",
+                                "core_selling_points_en", "More stable"))).revisionId(), 903L);
+
+        contentService.replaceHallProductMappings(fixture.hallId(), List.of(
+                new ShowroomHallProductMapping(fixture.productId(), 1),
+                new ShowroomHallProductMapping(previewOnlyProduct.productId(), 2)));
+        publishPreviewAsset(ShowroomPreviewAssetTargetType.PRODUCT, previewOnlyProduct.productId(),
+                previewOnlyProduct.revisionId(), 108L);
+        publishNarration(ShowroomNarrationTargetType.PRODUCT, previewOnlyProduct.productId(),
+                previewOnlyProduct.revisionId(), ShowroomNarrationLanguage.ZH, "预览图产品中文讲解", 109L);
+        publishNarration(ShowroomNarrationTargetType.PRODUCT, previewOnlyProduct.productId(),
+                previewOnlyProduct.revisionId(), ShowroomNarrationLanguage.EN, "Preview-only product narration", 110L);
+
+        var release = publisherService.publishRelease(900L, fixture.publishedAt());
+
+        assertNotNull(release);
+    }
+
+    @Test
+    void shouldPublishReleaseWhenProductCoverImageUsesAbsoluteHttpUrl() throws Exception {
+        PublishedFixture fixture = seedPublishedFixture();
+        HttpServer server = HttpServer.create(new InetSocketAddress(0), 0);
+        byte[] body = "external-product-cover".getBytes(StandardCharsets.UTF_8);
+        server.createContext("/cover.png", exchange -> writeBinary(exchange, body));
+        server.start();
+        try {
+            String coverUrl = "http://127.0.0.1:" + server.getAddress().getPort() + "/cover.png";
+            mockFile(111L, 12L, "showroom/audio/http-cover-zh.mp3", "audio/mpeg", "http-cover-zh");
+            mockFile(112L, 12L, "showroom/audio/http-cover-en.mp3", "audio/mpeg", "http-cover-en");
+
+            ShowroomProductRevision httpCoverProduct = contentService.publishProductRevision(contentService.saveProductDraft(
+                    new ShowroomProductDraft(null, "P-103", "球囊扩张导管", "Balloon Dilatation Catheter",
+                            Map.of(
+                                    "target_market", "冠脉介入",
+                                    "target_market_en", "Coronary intervention",
+                                    "core_selling_points", "更精准",
+                                    "core_selling_points_en", "More precise",
+                                    "cover_image", coverUrl))).revisionId(), 904L);
+
+            contentService.replaceHallProductMappings(fixture.hallId(), List.of(
+                    new ShowroomHallProductMapping(fixture.productId(), 1),
+                    new ShowroomHallProductMapping(httpCoverProduct.productId(), 2)));
+            publishNarration(ShowroomNarrationTargetType.PRODUCT, httpCoverProduct.productId(),
+                    httpCoverProduct.revisionId(), ShowroomNarrationLanguage.ZH, "HTTP封面产品中文讲解", 111L);
+            publishNarration(ShowroomNarrationTargetType.PRODUCT, httpCoverProduct.productId(),
+                    httpCoverProduct.revisionId(), ShowroomNarrationLanguage.EN, "HTTP cover product narration", 112L);
+
+            var release = publisherService.publishRelease(900L, fixture.publishedAt());
+
+            assertNotNull(release);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    private static void writeBinary(HttpExchange exchange, byte[] body) throws IOException {
+        exchange.getResponseHeaders().set("Content-Type", "image/png");
+        exchange.sendResponseHeaders(200, body.length);
+        try (var output = exchange.getResponseBody()) {
+            output.write(body);
+        }
     }
 }

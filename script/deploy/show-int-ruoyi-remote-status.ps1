@@ -2,8 +2,12 @@ param(
     [string]$ServerHost,
     [string]$ServerUser = 'root',
     [string]$RemoteAppDir,
+    [ValidateSet('backend', 'frontend', 'full', 'website')]
+    [string]$Component = 'full',
     [int]$FrontendPort = 8081,
-    [int]$BackendPort = 48081
+    [int]$BackendPort = 48081,
+    [int]$WebsiteHostPort = 8083,
+    [switch]$Json
 )
 
 $ErrorActionPreference = 'Stop'
@@ -14,6 +18,12 @@ if (Get-Variable -Name PSNativeCommandUseErrorActionPreference -ErrorAction Sile
 function Fail([string]$Message) {
     Write-Host "[FAIL] $Message" -ForegroundColor Red
     exit 1
+}
+
+function Require-Command([string]$Name) {
+    if (-not (Get-Command $Name -ErrorAction SilentlyContinue)) {
+        Fail "Missing $Name command"
+    }
 }
 
 function Info([string]$Message) {
@@ -67,6 +77,7 @@ function Invoke-SshCapture {
     param([string]$Command)
     $result = Invoke-ProcessCapture -FilePath 'ssh' -ArgumentList @(
         '-o', 'BatchMode=yes',
+        '-o', 'ConnectTimeout=5',
         '-o', 'StrictHostKeyChecking=no',
         "$ServerUser@$ServerHost",
         $Command
@@ -98,10 +109,78 @@ if ([string]::IsNullOrWhiteSpace($RemoteAppDir)) {
     Fail 'Missing RemoteAppDir'
 }
 
+Require-Command 'ssh'
 $runtimeDirState = Invoke-SshCapture "if [ -d '$RemoteAppDir' ]; then echo PRESENT; else echo MISSING; fi"
+$dockerState = Invoke-SshCapture "if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then echo PRESENT; else echo MISSING; fi"
 $containerState = Invoke-SshCapture "docker ps -a --format '{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}' | grep intruoyi || true"
-$backendProbe = Probe-HttpStatus -Url "http://${ServerHost}:$BackendPort/actuator/health"
-$frontendProbe = Probe-HttpStatus -Url "http://${ServerHost}:$FrontendPort/"
+
+$WEBSITE_HOST_PORT = $WebsiteHostPort
+
+function Get-ContainerRuntimeState {
+    param([string]$Name)
+    if ($containerState -match $Name -and $containerState -match 'Up ') {
+        return 'running'
+    }
+    if ($containerState -match $Name) {
+        return 'stopped'
+    }
+    return 'missing'
+}
+
+function New-JsonStatus {
+    param(
+        [string]$Status,
+        [string]$HttpStatus,
+        [string]$RuntimeState,
+        [string]$BlockedReason
+    )
+    return [ordered]@{
+        status = $Status
+        httpStatus = $HttpStatus
+        runtimeState = $RuntimeState
+        blockedReason = $BlockedReason
+    }
+}
+
+if ($Json) {
+    if ($runtimeDirState -ne 'PRESENT') {
+        New-JsonStatus -Status 'error' -HttpStatus 'ERROR' -RuntimeState 'missing-runtime-dir' -BlockedReason "Missing remote runtime dir: $RemoteAppDir" | ConvertTo-Json -Depth 5
+        exit 0
+    }
+    if ($dockerState -ne 'PRESENT') {
+        New-JsonStatus -Status 'error' -HttpStatus 'ERROR' -RuntimeState 'missing-docker' -BlockedReason "Missing docker compose on ${ServerHost}" | ConvertTo-Json -Depth 5
+        exit 0
+    }
+
+    switch ($Component) {
+        'backend' {
+            $backendProbe = Probe-HttpStatus -Url "http://${ServerHost}:$BackendPort/actuator/health"
+            $runtime = Get-ContainerRuntimeState -Name 'backend'
+            $status = if ($backendProbe -like 'HTTP 2*' -or $backendProbe -like 'HTTP 3*') { 'running' } else { 'degraded' }
+            New-JsonStatus -Status $status -HttpStatus $backendProbe -RuntimeState $runtime -BlockedReason $null | ConvertTo-Json -Depth 5
+        }
+        'frontend' {
+            $frontendProbe = Probe-HttpStatus -Url "http://${ServerHost}:$FrontendPort/"
+            $runtime = Get-ContainerRuntimeState -Name 'frontend'
+            $status = if ($frontendProbe -like 'HTTP 2*' -or $frontendProbe -like 'HTTP 3*') { 'running' } else { 'degraded' }
+            New-JsonStatus -Status $status -HttpStatus $frontendProbe -RuntimeState $runtime -BlockedReason $null | ConvertTo-Json -Depth 5
+        }
+        'website' {
+            $websiteProbe = Probe-HttpStatus -Url "http://${ServerHost}:$WebsiteHostPort/"
+            $runtime = Get-ContainerRuntimeState -Name 'website'
+            $status = if ($websiteProbe -like 'HTTP 2*' -or $websiteProbe -like 'HTTP 3*') { 'running' } else { 'degraded' }
+            New-JsonStatus -Status $status -HttpStatus $websiteProbe -RuntimeState $runtime -BlockedReason $null | ConvertTo-Json -Depth 5
+        }
+        'full' {
+            $backendProbe = Probe-HttpStatus -Url "http://${ServerHost}:$BackendPort/actuator/health"
+            $frontendProbe = Probe-HttpStatus -Url "http://${ServerHost}:$FrontendPort/"
+            $runtime = "backend=$(Get-ContainerRuntimeState -Name 'backend'); frontend=$(Get-ContainerRuntimeState -Name 'frontend')"
+            $status = if (($backendProbe -like 'HTTP 2*' -or $backendProbe -like 'HTTP 3*') -and ($frontendProbe -like 'HTTP 2*' -or $frontendProbe -like 'HTTP 3*')) { 'running' } else { 'degraded' }
+            New-JsonStatus -Status $status -HttpStatus "backend=$backendProbe; frontend=$frontendProbe" -RuntimeState $runtime -BlockedReason $null | ConvertTo-Json -Depth 5
+        }
+    }
+    exit 0
+}
 
 Write-Host "Runtime directory: $RemoteAppDir -> $runtimeDirState"
 Write-Host "Container status:"
@@ -110,5 +189,15 @@ if ($containerState) {
 } else {
     Write-Host "<none>"
 }
-Write-Host "Backend health: $backendProbe"
-Write-Host "Frontend status: $frontendProbe"
+if ($Component -eq 'backend' -or $Component -eq 'full') {
+    $backendProbe = Probe-HttpStatus -Url "http://${ServerHost}:$BackendPort/actuator/health"
+    Write-Host "Backend health: $backendProbe"
+}
+if ($Component -eq 'frontend' -or $Component -eq 'full') {
+    $frontendProbe = Probe-HttpStatus -Url "http://${ServerHost}:$FrontendPort/"
+    Write-Host "Frontend status: $frontendProbe"
+}
+if ($Component -eq 'website') {
+    $websiteProbe = Probe-HttpStatus -Url "http://${ServerHost}:$WebsiteHostPort/"
+    Write-Host "Website status: $websiteProbe"
+}

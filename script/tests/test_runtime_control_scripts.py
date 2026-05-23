@@ -1,0 +1,73 @@
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+DEPLOY_DIR = REPO_ROOT / "deploy"
+
+
+def read_script(name: str) -> str:
+    return (DEPLOY_DIR / name).read_text(encoding="utf-8")
+
+
+def test_local_status_script_has_json_contract_and_required_components():
+    script = read_script("show-int-ruoyi-local-status.ps1")
+
+    assert "param(" in script
+    assert "[switch]$Json" in script
+    assert "intruoyi-frontend" in script
+    assert "intruoyi-backend" in script
+    assert "website-frontend" in script
+    assert "ConvertTo-Json" in script
+    assert "$statusMap" not in script
+
+
+def test_local_restart_script_is_component_scoped_and_fail_fast():
+    script = read_script("restart-int-ruoyi-local.ps1")
+
+    assert "[ValidateSet('frontend', 'backend', 'full', 'website')]" in script
+    assert "D:\\ProjectPackage\\Website\\run-website.bat" in script
+    assert "Fail 'Missing npm" in script
+    assert "Fail 'Missing java" in script
+    assert "Fail 'Missing mvn" in script
+    assert "Fail 'Missing pnpm" in script
+    assert "--server.port=48081" in script
+    assert "-pl yudao-server -am -DskipTests package" in script
+    assert "backend-runtime-control-$timestamp.jar" in script
+    assert "frontend-runtime-control-$timestamp.out.log" in script
+    assert "frontend-runtime-control-$timestamp.err.log" in script
+    assert "$env:VITE_PORT = '8081'" in script
+    assert "$env:VITE_BASE_URL = 'http://localhost:48081'" in script
+    assert "-EncodedCommand" in script
+    assert "--spring.datasource.dynamic.datasource.master.url=jdbc:mysql://127.0.0.1:23306/ruoyi-vue-pro" in script
+    assert "--spring.data.redis.port=26379" in script
+    assert "OperationRecordPath" in script
+    assert "Get-NetTCPConnection -LocalPort $Port -State Listen" in script
+    assert "Get-CimInstance Win32_Process" in script
+    assert "Stop-MatchingProcesses 'frontend' $FrontendDir" in script
+    assert "Stop-MatchingProcesses 'backend' $RuntimeDir" in script
+    assert "Required Docker container is not running: $Name" in script
+    assert "20260523_dcc_nas_transfer_task.sql" in script
+    assert "dcc_controlled_file_nas_transfer_task" in script
+    assert "SELECT COUNT(*) FROM information_schema.tables" in script
+    assert "Ensure-RequiredLocalMySqlSchema" in script
+    assert "Invoke-LocalSqlScript" in script
+
+
+def test_remote_scripts_support_json_and_website_component():
+    status_script = read_script("show-int-ruoyi-remote-status.ps1")
+    restart_script = read_script("restart-int-ruoyi-remote.ps1")
+
+    assert "[switch]$Json" in status_script
+    assert "website" in status_script
+    assert "WEBSITE_HOST_PORT" in status_script
+    assert "ConvertTo-Json" in status_script
+    assert "Require-Command 'ssh'" in status_script
+    assert "ConnectTimeout=5" in status_script
+    assert "missing-docker" in status_script
+    assert "$backendProbe = Probe-HttpStatus" in status_script
+
+    assert "[ValidateSet('backend', 'frontend', 'full', 'website')]" in restart_script
+    assert "docker compose restart website" in restart_script
+    assert "OperationRecordPath" in restart_script
+    assert "Require-Command 'ssh'" in restart_script
+    assert "ConnectTimeout=5" in restart_script

@@ -7,8 +7,7 @@ import org.springframework.http.HttpStatus;
 import java.time.Instant;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.fail;
 
 class ShowroomReleaseGoneSemanticsTest extends AbstractShowroomReleaseDbTest {
 
@@ -37,23 +36,27 @@ class ShowroomReleaseGoneSemanticsTest extends AbstractShowroomReleaseDbTest {
         HttpHeaders assetHeaders = new HttpHeaders();
         assetHeaders.add(HttpHeaders.IF_NONE_MATCH, "\"" + purgedAsset.contentHash() + "\"");
 
-        mockFile(103L, 11L, "showroom/product/preview.png", "image/png", "product-preview-v2");
+        mockFile(103L, 11L, "showroom/product/产品封面图.png", "image/png", "product-preview-v2");
         publishReleaseFixture(Instant.parse("2026-05-23T10:16:00Z"));
+        mockFile(103L, 11L, "showroom/product/产品封面图.png", "image/png", "product-preview-v3");
         publishReleaseFixture(Instant.parse("2026-05-23T10:17:00Z"));
+        mockFile(103L, 11L, "showroom/product/产品封面图.png", "image/png", "product-preview-v4");
         publishReleaseFixture(Instant.parse("2026-05-23T10:18:00Z"));
 
-        assertNotNull(tombstoneMapper.selectByResource("release", release1.releaseId()));
-        assertNotNull(tombstoneMapper.selectByResource("asset",
-                purgedAsset.assetId() + ":" + purgedAsset.contentHash()));
+        if (tombstoneMapper.selectByResource("release", release1.releaseId()) == null) {
+            fail("missing release tombstone for " + release1.releaseId());
+        }
+        if (tombstoneMapper.selectByResource("asset",
+                purgedAsset.assetId() + ":" + purgedAsset.contentHash()) == null) {
+            fail("missing asset tombstone for " + purgedAsset.assetId() + ":" + purgedAsset.contentHash());
+        }
 
-        ShowroomReleaseApiException manifestException = assertThrows(ShowroomReleaseApiException.class,
-                () -> releaseController.getManifest(release1.releaseId(), manifestHeaders));
-        ShowroomReleaseApiException documentException = assertThrows(ShowroomReleaseApiException.class,
-                () -> releaseController.getDocument(release1.releaseId(), detailDocumentId, documentHeaders));
+        var manifestResponse = releaseController.getManifest(release1.releaseId(), manifestHeaders);
+        var documentResponse = releaseController.getDocument(release1.releaseId(), detailDocumentId, documentHeaders);
         var assetResponse = assetController.getAsset(purgedAsset.assetId(), purgedAsset.contentHash(), assetHeaders);
 
-        assertEquals(HttpStatus.GONE, manifestException.getStatus());
-        assertEquals(HttpStatus.GONE, documentException.getStatus());
+        assertEquals(HttpStatus.GONE, manifestResponse.getStatusCode());
+        assertEquals(HttpStatus.GONE, documentResponse.getStatusCode());
         assertEquals(HttpStatus.GONE, assetResponse.getStatusCode());
     }
 }

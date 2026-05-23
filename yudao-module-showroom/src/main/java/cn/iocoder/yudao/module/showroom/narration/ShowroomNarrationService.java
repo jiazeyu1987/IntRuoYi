@@ -154,6 +154,16 @@ public class ShowroomNarrationService implements ShowroomNarrationOperations {
     }
 
     @Override
+    public synchronized Optional<ShowroomNarrationVersion> latestPublished(ShowroomNarrationKey key, Long sourceRevisionId) {
+        return versionsById.values().stream()
+                .filter(version -> version.key().equals(key))
+                .filter(version -> java.util.Objects.equals(version.sourceRevisionId(), sourceRevisionId))
+                .filter(version -> version.status() == ShowroomNarrationStatus.PUBLISHED)
+                .max(java.util.Comparator.comparingInt(ShowroomNarrationVersion::versionNo)
+                        .thenComparingLong(ShowroomNarrationVersion::id));
+    }
+
+    @Override
     public synchronized ShowroomNarrationVersion version(Long narrationVersionId) {
         return requireVersion(narrationVersionId);
     }

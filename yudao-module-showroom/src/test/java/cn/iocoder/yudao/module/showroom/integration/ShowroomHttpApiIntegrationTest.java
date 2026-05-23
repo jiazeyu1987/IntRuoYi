@@ -631,6 +631,91 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
     }
 
     @Test
+    void companyGetShouldReturnSelectedHistoricalRevisionDetailWithoutOverwritingCurrentLivePointer() {
+        when(securityFrameworkService.hasRole(anyString())).thenReturn(false);
+        var baseline = contentService.saveCompanyDraft(new ShowroomCompanyDraft(
+                null, "MAIN", "瑛泰", "Yingtai", Map.of(
+                "development_history", "历史版本一",
+                "development_history_en", "History version one")));
+        var liveBaseline = contentService.publishCompanyRevision(baseline.revisionId(), 901L);
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(1131L);
+            adminController.publishCompany(new ShowroomAdminController.CompanyDraftReqVO(
+                    liveBaseline.companyId(), "MAIN", "瑛泰医疗", "Yingtai Medical",
+                    Map.of("development_history", "当前版本二",
+                            "development_history_en", "Current version two"))).getCheckedData();
+        }
+
+        var current = adminController.getCompanyCurrent().getCheckedData();
+        var historical = adminController.getCompany(liveBaseline.companyId(), liveBaseline.revisionId()).getCheckedData();
+
+        assertEquals(liveBaseline.companyId(), historical.companyId());
+        assertEquals(liveBaseline.revisionId(), historical.revisionId());
+        assertEquals(liveBaseline.revisionNo(), historical.revisionNo());
+        assertEquals("历史版本一", historical.fields().get("development_history"));
+        assertEquals("History version one", historical.fields().get("development_history_en"));
+        assertFalse(historical.live());
+        assertTrue(current.live());
+        assertTrue(current.revisionNo() > historical.revisionNo());
+        assertEquals(current.revisionId(), contentService.requireCurrentCompanyRevision().revisionId());
+    }
+
+    @Test
+    void companyRestoreShouldPublishSelectedHistoricalRevisionAndReuseHistoricalNarrations() throws Exception {
+        when(securityFrameworkService.hasRole(anyString())).thenReturn(false);
+        var baseline = contentService.saveCompanyDraft(new ShowroomCompanyDraft(
+                null, "MAIN", "瑛泰", "Yingtai", Map.of("development_history", "历史版本一")));
+        var liveBaseline = contentService.publishCompanyRevision(baseline.revisionId(), 901L);
+        mockFile(6021L, 29L, "showroom/narration/company-restore-v1-zh.wav", "audio/wav");
+        mockFile(6022L, 29L, "showroom/narration/company-restore-v1-en.wav", "audio/wav");
+        mockFile(6023L, 29L, "showroom/narration/company-restore-v2-zh.wav", "audio/wav");
+        mockFile(6024L, 29L, "showroom/narration/company-restore-v2-en.wav", "audio/wav");
+        publishNarration(ShowroomNarrationTargetType.COMPANY, liveBaseline.companyId(), liveBaseline.revisionId(),
+                ShowroomNarrationLanguage.ZH, "历史版本一中文讲解", 6021L, "ruoxi");
+        publishNarration(ShowroomNarrationTargetType.COMPANY, liveBaseline.companyId(), liveBaseline.revisionId(),
+                ShowroomNarrationLanguage.EN, "History version one narration", 6022L, "ruoxi");
+
+        ShowroomAdminController.CompanyCurrentRespVO currentRevision;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(1131L);
+            currentRevision = adminController.publishCompany(new ShowroomAdminController.CompanyDraftReqVO(
+                    liveBaseline.companyId(), "MAIN", "瑛泰医疗", "Yingtai Medical",
+                    Map.of("development_history", "当前版本二"))).getCheckedData();
+        }
+        publishNarration(ShowroomNarrationTargetType.COMPANY, liveBaseline.companyId(), currentRevision.revisionId(),
+                ShowroomNarrationLanguage.ZH, "当前版本二中文讲解", 6023L, "ruoxi");
+        publishNarration(ShowroomNarrationTargetType.COMPANY, liveBaseline.companyId(), currentRevision.revisionId(),
+                ShowroomNarrationLanguage.EN, "Current version two narration", 6024L, "ruoxi");
+
+        ShowroomAdminController.CompanyCurrentRespVO restored;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(1132L);
+            restored = adminController.restoreCompanyRevision(
+                    new ShowroomAdminController.CompanyRevisionRestoreReqVO(
+                            liveBaseline.companyId(), liveBaseline.revisionId()))
+                    .getCheckedData();
+        }
+
+        assertEquals(liveBaseline.companyId(), restored.companyId());
+        assertTrue(restored.live());
+        assertEquals("历史版本一", restored.fields().get("development_history"));
+        assertEquals(currentRevision.revisionNo() + 1, restored.revisionNo());
+        assertEquals(restored.revisionId(), contentService.requireCurrentCompanyRevision().revisionId());
+
+        var liveZh = narrationService.live(new ShowroomNarrationKey(
+                ShowroomNarrationTargetType.COMPANY, liveBaseline.companyId(),
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.ZH)).orElseThrow();
+        var liveEn = narrationService.live(new ShowroomNarrationKey(
+                ShowroomNarrationTargetType.COMPANY, liveBaseline.companyId(),
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.EN)).orElseThrow();
+        assertEquals(restored.revisionId(), liveZh.sourceRevisionId());
+        assertEquals(restored.revisionId(), liveEn.sourceRevisionId());
+        assertEquals("历史版本一中文讲解", liveZh.scriptText());
+        assertEquals("History version one narration", liveEn.scriptText());
+    }
+
+    @Test
     void companyFieldTranslationShouldTranslateRequestedChineseFieldsIntoEnglishFieldKeys() {
         when(securityFrameworkService.hasRole(anyString())).thenReturn(false);
         var liveCompany = contentService.publishCompanyRevision(contentService.saveCompanyDraft(
@@ -1103,6 +1188,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         assertTrue(exception.getMessage().contains("EN")
                 || exception.getMessage().contains("英文"));
     }
+
     @Test
     void batchPublishProductsShouldReuseCurrentPublishedNarrationWhenLatestRevisionOnlyChangesFields() throws Exception {
         seedPublicityApproverRole(300L);
@@ -1152,59 +1238,6 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         assertEquals(98411L, zhNarration.audioFileId());
         assertEquals(98412L, enNarration.audioFileId());
     }
-    @Test
-    void batchPublishProductsShouldReuseCurrentPublishedNarrationWhenLatestRevisionOnlyChangesFields() throws Exception {
-        seedPublicityApproverRole(300L);
-        mockShowroomRoleChecks();
-        var liveRevision = publishBaselineProduct();
-        adminController.saveNarrationDraft(new ShowroomAdminController.NarrationDraftReqVO(
-                "PRODUCT", liveRevision.productId(), liveRevision.revisionId(), "PUBLIC", "ZH",
-                "batch publish reused zh narration", null, null, false)).getCheckedData();
-        adminController.saveNarrationDraft(new ShowroomAdminController.NarrationDraftReqVO(
-                "PRODUCT", liveRevision.productId(), liveRevision.revisionId(), "PUBLIC", "EN",
-                "Batch publish reused English narration", null, null, false)).getCheckedData();
-
-        var latestDraft = contentService.saveProductDraft(new ShowroomProductDraft(
-                liveRevision.productId(), "YT-GW-001", "Introducer Sheath Set V2", "Introducer Sheath Set",
-                Map.of("target_market", "Batch publish updated market",
-                        "registration_certificate", "Certificate V2",
-                        "core_selling_points", "Batch publish updated selling points")));
-
-        mockProductNarrationAudioGeneration(liveRevision.productId(), "batch publish reused zh narration",
-                "Batch publish reused English narration", 98411L, 98412L);
-
-        var summary = withLoginUser(300L, () -> adminController.batchPublishProducts(
-                new ShowroomAdminController.ProductBatchGenerateReqVO("YT-GW-001", null, null, null)))
-                .getCheckedData();
-
-        assertEquals(1, summary.matchedCount());
-        assertEquals(1, summary.publishedCount());
-        assertEquals(0, summary.skippedUnpublishedCount());
-        assertEquals(1, summary.succeededCount());
-        assertEquals(0, summary.failedCount());
-        assertTrue(summary.failures().isEmpty());
-
-        var currentRevision = contentService.requireCurrentProductRevision(liveRevision.productId());
-        assertTrue(currentRevision.revisionNo() > latestDraft.revisionNo());
-        assertEquals("Batch publish updated market", currentRevision.fields().get("target_market"));
-        assertEquals("Certificate V2", currentRevision.fields().get("registration_certificate"));
-        assertEquals("Batch publish updated selling points", currentRevision.fields().get("core_selling_points"));
-
-        var zhNarration = adminController.getNarration("PRODUCT", liveRevision.productId(), "PUBLIC", "ZH")
-                .getCheckedData();
-        var enNarration = adminController.getNarration("PRODUCT", liveRevision.productId(), "PUBLIC", "EN")
-                .getCheckedData();
-        assertEquals(currentRevision.revisionId(), zhNarration.sourceRevisionId());
-        assertEquals(currentRevision.revisionId(), enNarration.sourceRevisionId());
-        assertEquals("batch publish reused zh narration", zhNarration.scriptText());
-        assertEquals("Batch publish reused English narration", enNarration.scriptText());
-        assertEquals(98411L, zhNarration.audioFileId());
-        assertEquals(98412L, enNarration.audioFileId());
-    }
-
-
-
-
 
     @Test
     void publicityPublishProductShouldRollbackWhenNarrationAudioGenerationFails() {

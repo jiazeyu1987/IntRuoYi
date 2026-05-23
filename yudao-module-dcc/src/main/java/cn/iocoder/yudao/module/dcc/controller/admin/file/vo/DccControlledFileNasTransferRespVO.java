@@ -8,6 +8,9 @@ import java.util.List;
 @Data
 public class DccControlledFileNasTransferRespVO {
 
+    private Long taskId;
+    private String status;
+    private List<String> selectedNasPaths = new ArrayList<>();
     private Integer createdDirectoryCount = 0;
     private Integer reusedDirectoryCount = 0;
     private Integer createdCategoryCount = 0;
@@ -15,6 +18,9 @@ public class DccControlledFileNasTransferRespVO {
     private Integer createdFileCount = 0;
     private Integer failedFileCount = 0;
     private Integer skippedPreviewOnlyCount = 0;
+    private Integer remainingPendingCount = 0;
+    private String lastFailureMessage;
+    private String completedAt;
     private String failureReportPath;
     private String failureReportGeneratedAt;
     private String failureReportError;

@@ -564,10 +564,31 @@ public class ShowroomVersionCenterService {
             return releaseState.companyRevisionId();
         }
         Long releaseRevisionId = releaseState.productRevisionByProductId().get(targetId);
-        if (releaseRevisionId == null || !releaseState.productIdsInDocuments().contains(targetId)) {
+        if (!releaseState.productIdsInDocuments().contains(targetId)) {
             return null;
         }
-        return releaseRevisionId;
+        if (releaseRevisionId != null) {
+            return releaseRevisionId;
+        }
+        return bundleService.listBundles(ShowroomVersionBundleService.TARGET_PRODUCT, targetId).stream()
+                .filter(bundle -> bundle.getPublishedAt() != null)
+                .filter(bundle -> !bundle.getPublishedAt().toInstant(ZoneOffset.UTC).isAfter(releaseState.publishedAt()))
+                .sorted((left, right) -> {
+                    int publishedAtOrder = right.getPublishedAt().compareTo(left.getPublishedAt());
+                    if (publishedAtOrder != 0) {
+                        return publishedAtOrder;
+                    }
+                    int revisionNoOrder = Integer.compare(
+                            right.getRevisionNo() == null ? Integer.MIN_VALUE : right.getRevisionNo(),
+                            left.getRevisionNo() == null ? Integer.MIN_VALUE : left.getRevisionNo());
+                    if (revisionNoOrder != 0) {
+                        return revisionNoOrder;
+                    }
+                    return Long.compare(right.getRevisionId(), left.getRevisionId());
+                })
+                .map(ShowroomVersionBundleDO::getRevisionId)
+                .findFirst()
+                .orElse(null);
     }
 
     private boolean hasPublishedRevision(String targetType, Long targetId) {
