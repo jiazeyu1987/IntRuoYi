@@ -36,6 +36,10 @@ GREEN: `GET http://127.0.0.1:48081/actuator/health` after current-source restart
 
 GREEN: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File script\deploy\show-int-ruoyi-local-status.ps1 -Component backend -Json` after current-source restart -> PASS, returned `status=running`, `httpStatus=HTTP 200`, `runtimeState=listening`.
 
+GREEN: local schema auto-apply path -> PASS, `restart-int-ruoyi-local.ps1` now probes `information_schema.tables` for `dcc_controlled_file_nas_transfer_task` and applies `sql/mysql/20260523_dcc_nas_transfer_task.sql` through `docker exec int-ruoyi-mysql mysql ...` before backend packaging.
+
+GREEN: local stale watcher cleanup -> PASS, the same script now stops existing `yudao-ui-admin-vue3` watcher processes before relaunching the frontend, and `show-int-ruoyi-local-status.ps1 -Component full -Json` eventually returns `status=running`, `frontend=HTTP 200`, `backend=HTTP 200`.
+
 GREEN: `mvn -pl yudao-module-infra -Dtest=RuntimeControlServiceImplTest test` -> PASS on the final closeout rerun.
 
 GREEN: `python -m pytest script/tests/test_runtime_control_scripts.py -q` -> PASS on the final closeout rerun.

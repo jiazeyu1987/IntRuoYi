@@ -180,15 +180,46 @@ function Stop-Port([int]$Port) {
     }
 }
 
+function Stop-MatchingProcesses([string]$Label, [string]$CommandFragment) {
+    $matches = Get-CimInstance Win32_Process |
+        Where-Object {
+            $_.ProcessId -ne $PID -and
+            $_.CommandLine -and
+            $_.CommandLine.Contains($CommandFragment)
+        } |
+        Sort-Object ProcessId -Unique
+
+    foreach ($process in $matches) {
+        Stop-Process -Id ([int]$process.ProcessId) -Force -ErrorAction SilentlyContinue
+    }
+}
+
 function Start-Frontend {
     Require-Command 'pnpm'
     if (-not (Test-Path -LiteralPath (Join-Path $FrontendDir 'node_modules'))) {
         Fail "Missing frontend node_modules: $FrontendDir"
     }
+    if (-not (Test-Path -LiteralPath $RuntimeDir)) {
+        New-Item -ItemType Directory -Force -Path $RuntimeDir | Out-Null
+    }
+    Stop-MatchingProcesses 'frontend' $FrontendDir
     Stop-Port 8081
+    $timestamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+    $frontendScript = @"
+`$env:VITE_PORT = '8081'
+`$env:VITE_OPEN = 'false'
+`$env:VITE_BASE_URL = 'http://localhost:48081'
+pnpm dev
+"@
+    $frontendEncoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($frontendScript))
     Start-Process -FilePath 'powershell.exe' -ArgumentList @(
-        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', 'pnpm dev'
-    ) -WorkingDirectory $FrontendDir -WindowStyle Hidden
+        '-NoProfile',
+        '-ExecutionPolicy', 'Bypass',
+        '-EncodedCommand', $frontendEncoded
+    ) -WorkingDirectory $FrontendDir `
+      -RedirectStandardOutput (Join-Path $RuntimeDir "frontend-runtime-control-$timestamp.out.log") `
+      -RedirectStandardError (Join-Path $RuntimeDir "frontend-runtime-control-$timestamp.err.log") `
+      -WindowStyle Hidden
 }
 
 function Start-Backend {
@@ -201,6 +232,7 @@ function Start-Backend {
         New-Item -ItemType Directory -Force -Path $RuntimeDir | Out-Null
     }
     Ensure-RequiredLocalMySqlSchema
+    Stop-MatchingProcesses 'backend' $RuntimeDir
     Stop-Port 48081
     & mvn -pl yudao-server -am -DskipTests package
     if ($LASTEXITCODE -ne 0) {

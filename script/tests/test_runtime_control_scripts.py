@@ -33,10 +33,18 @@ def test_local_restart_script_is_component_scoped_and_fail_fast():
     assert "--server.port=48081" in script
     assert "-pl yudao-server -am -DskipTests package" in script
     assert "backend-runtime-control-$timestamp.jar" in script
+    assert "frontend-runtime-control-$timestamp.out.log" in script
+    assert "frontend-runtime-control-$timestamp.err.log" in script
+    assert "$env:VITE_PORT = '8081'" in script
+    assert "$env:VITE_BASE_URL = 'http://localhost:48081'" in script
+    assert "-EncodedCommand" in script
     assert "--spring.datasource.dynamic.datasource.master.url=jdbc:mysql://127.0.0.1:23306/ruoyi-vue-pro" in script
     assert "--spring.data.redis.port=26379" in script
     assert "OperationRecordPath" in script
     assert "Get-NetTCPConnection -LocalPort $Port -State Listen" in script
+    assert "Get-CimInstance Win32_Process" in script
+    assert "Stop-MatchingProcesses 'frontend' $FrontendDir" in script
+    assert "Stop-MatchingProcesses 'backend' $RuntimeDir" in script
     assert "Required Docker container is not running: $Name" in script
     assert "20260523_dcc_nas_transfer_task.sql" in script
     assert "dcc_controlled_file_nas_transfer_task" in script
