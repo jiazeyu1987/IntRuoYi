@@ -135,6 +135,14 @@ public class DccControlledFileController {
         return success(nasTransferService.transfer(getLoginUserId(), reqVO));
     }
 
+    @GetMapping("/nas-transfer/tasks/{taskId}")
+    @Operation(summary = "Get one NAS transfer task state")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:submit') and @ss.hasPermission('dcc:controlled-file:directory:manage') and @ss.hasPermission('dcc:controlled-file:category:manage')")
+    public CommonResult<DccControlledFileNasTransferRespVO> getNasTransferTask(
+            @PathVariable("taskId") Long taskId) {
+        return success(nasTransferService.getTask(getLoginUserId(), taskId));
+    }
+
     @GetMapping("/page")
     @Operation(summary = "Get controlled file page")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")

@@ -6,4 +6,10 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileNas
 public interface DccControlledFileNasTransferService {
 
     DccControlledFileNasTransferRespVO transfer(Long userId, DccControlledFileNasTransferReqVO reqVO);
+
+    DccControlledFileNasTransferRespVO getTask(Long userId, Long taskId);
+
+    void recoverInterruptedTasksOnStartup();
+
+    void processWaitingTasks();
 }
