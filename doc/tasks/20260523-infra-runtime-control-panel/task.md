@@ -32,8 +32,10 @@ Completed. The current-source local runtime now recovers through `restart-int-ru
 
 - Backend targeted test passed: `mvn -pl yudao-module-infra -Dtest=RuntimeControlServiceImplTest test`.
 - Script contract test passed: `python -m pytest script/tests/test_runtime_control_scripts.py -q`.
+- Local restart script now auto-applies `sql/mysql/20260523_dcc_nas_transfer_task.sql` when probe table `dcc_controlled_file_nas_transfer_task` is missing.
 - Current-source local full restart passed: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ruoyi-vue-pro\script\deploy\restart-int-ruoyi-local.ps1 -Component full`.
 - Current-source local backend health passed after restart: `GET http://127.0.0.1:48081/actuator/health -> {"status":"UP"}`.
+- Current-source local full status passed after startup settled: `show-int-ruoyi-local-status.ps1 -Component full -Json -> status=running`.
 - Local backend JSON status passed: `show-int-ruoyi-local-status.ps1 -Component backend -Json`.
 - Test server Website JSON status passed for `172.30.30.58`.
 - Production Website JSON status returned degraded for `172.30.30.57`; no restart was attempted.
@@ -51,4 +53,5 @@ Completed. The current-source local runtime now recovers through `restart-int-ru
 - Previous completed backend task observed before this implementation: `20260523-clean-outdated-unfinished-task-dirs`.
 - Production restart must require restart permission, a non-blank reason, exact `PROD` confirmation, and an operation record.
 - During the final rerun, the DCC NAS transfer scheduler still logged a non-fatal runtime error because `last_failure_message` exceeded the current column length; the backend stayed up and the runtime-control verification was unaffected.
+- The local restart script now also stops stale workspace watcher processes before relaunching the frontend, avoiding the transient `EMFILE: too many open files` failure that appeared when old `yudao-ui-admin-vue3` node watchers accumulated.
 - Task-only backend commit: `12bff41802` (`任务: 新增运行控制台后端`).
