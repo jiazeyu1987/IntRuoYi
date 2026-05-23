@@ -438,11 +438,16 @@ $oldNodeOptions = $env:NODE_OPTIONS
 $oldBaseUrl = $env:VITE_BASE_URL
 $oldBasePath = $env:VITE_BASE_PATH
 $oldOutDir = $env:VITE_OUT_DIR
+$viteCacheDir = Join-Path $frontendDir 'node_modules\.vite'
 try {
     $env:NODE_OPTIONS = '--max-old-space-size=8192'
     $env:VITE_BASE_URL = "http://${ServerHost}:$BackendPort"
     $env:VITE_BASE_PATH = '/'
     $env:VITE_OUT_DIR = 'dist-intruoyi-test'
+    if (Test-Path -LiteralPath $viteCacheDir) {
+        Info "Clearing frontend Vite cache: $viteCacheDir"
+        Remove-Item -LiteralPath $viteCacheDir -Recurse -Force
+    }
     Invoke-CheckedCommand -FilePath 'pnpm' -ArgumentList @('exec', 'vite', 'build', '--mode', 'test') -WorkingDirectory $frontendDir
 } finally {
     $env:NODE_OPTIONS = $oldNodeOptions
