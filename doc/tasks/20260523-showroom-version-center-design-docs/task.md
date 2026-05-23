@@ -56,3 +56,10 @@
 - 阻塞与影响：
   - 本任务为设计文档任务，无实现阻塞
 
+## Cleanup Keep
+
+- doc/tasks/20260523-showroom-version-center-design-docs/frontend-design.md
+- doc/tasks/20260523-showroom-version-center-design-docs/backend-api-design.md
+- doc/tasks/20260523-showroom-version-center-design-docs/data-model.md
+- doc/tasks/20260523-showroom-version-center-design-docs/config-security-deployment.md
+
