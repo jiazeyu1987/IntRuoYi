@@ -14,7 +14,7 @@ Build an infra runtime control panel for the local IntRuoyi admin UI to inspect 
 - [x] Run targeted backend tests, script tests, frontend checks, and API verification.
 - [x] Complete real-path Playwright verification for the runtime-control page.
 - [x] Mark task completed and record final verification evidence.
-- [ ] Commit only current-task changes.
+- [x] Commit only current-task changes.
 
 ## Expected Verification
 
@@ -51,3 +51,4 @@ Completed. The current-source local runtime now recovers through `restart-int-ru
 - Previous completed backend task observed before this implementation: `20260523-clean-outdated-unfinished-task-dirs`.
 - Production restart must require restart permission, a non-blank reason, exact `PROD` confirmation, and an operation record.
 - During the final rerun, the DCC NAS transfer scheduler still logged a non-fatal runtime error because `last_failure_message` exceeded the current column length; the backend stayed up and the runtime-control verification was unaffected.
+- Task-only backend commit: `12bff41802` (`任务: 新增运行控制台后端`).
