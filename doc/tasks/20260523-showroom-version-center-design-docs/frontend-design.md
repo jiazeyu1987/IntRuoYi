@@ -2,7 +2,7 @@
 
 ## Purpose and Scope
 
-定义展厅后台“版本中心”前端方案，使 `公司信息` 与 `产品信息` 在一个独立工作台内完成已发布历史版本浏览、当前版本对比、版本重发和前台发布结果确认。范围只覆盖 `yudao-ui-admin-vue3` 的展厅后台管理界面，不覆盖 `Website` 端展示逻辑重写。
+定义展厅后台“版本中心”前端方案，使 `公司信息` 与 `产品管理` 都能在独立工作台里完成历史版本浏览、当前内容版本对比、当前线上版本确认与一键重发。范围只覆盖 `yudao-ui-admin-vue3` 的后台管理界面，不改写 `Website` 前台公开页面。
 
 ## Evidence Reviewed
 
@@ -10,109 +10,194 @@
 - `D:\ProjectPackage\Int\IntRuoyi\yudao-ui-admin-vue3\src\views\showroom-admin\product\ProductDetailDialog.vue`
 - `D:\ProjectPackage\Int\IntRuoyi\yudao-ui-admin-vue3\src\views\showroom-admin\components\ProductListTable.vue`
 - `D:\ProjectPackage\Int\IntRuoyi\yudao-ui-admin-vue3\src\views\showroom-admin\history\CompanyHistoryWorkbench.vue`
+- `D:\ProjectPackage\Int\IntRuoyi\yudao-ui-admin-vue3\src\views\showroom-admin\product\ProductHistoryDrawer.vue`
 - `D:\ProjectPackage\Int\IntRuoyi\yudao-ui-admin-vue3\src\router\modules\showroom.ts`
 - `D:\ProjectPackage\Int\IntRuoyi\yudao-ui-admin-vue3\src\api\showroom-admin\index.ts`
 
-## Pages and Routes
+## Route Decision
 
-- 新增隐藏管理路由：`/showroom/version-center/:targetType/:targetId`
-- 路由命名：
-  - `ShowroomVersionCenterCompany`
-  - `ShowroomVersionCenterProduct`
-- 路由组件固定为一个页面组件：`src/views/showroom-admin/version-center/VersionCenterPage.vue`
-- 页面不嵌入现有 `CompanyWorkbench` 或 `ProductDetailDialog` 弹窗内部，必须独立承载，避免用户在详情页与版本页之间来回切换
-- 入口位置：
-  - `CompanyWorkbench` 顶部摘要区保留 `当前版本`，新增按钮 `进入版本中心`
-  - `ProductListTable` 行操作新增 `版本中心`
-  - `ProductDetailDialog` 不再承担主版本浏览职责，只保留 `当前版本` 文本与 `进入版本中心` 快捷入口
-- 现有版本入口调整：
-  - `CompanyWorkbench` 内联历史表降级为简要摘要或移除
-  - `ProductDetailDialog` 当前 revision 下拉选择器移除
-  - `CompanyHistoryWorkbench` 和 `ProductHistoryDrawer` 退为可删除旧入口，不再作为主交互
+- 不采用 `/showroom/version-center/:targetType/:targetId` 这种动态路径。
+- 最终定案为两个静态隐藏路由，共用同一页面组件 `src/views/showroom-admin/version-center/VersionCenterPage.vue`：
+  - `/showroom/company/version-center/:companyId(\\d+)`
+  - `/showroom/product/version-center/:productId(\\d+)`
+- 固定 route name：
+  - `ShowroomAdminCompanyVersionCenter`
+  - `ShowroomAdminProductVersionCenter`
+- 固定 meta：
+  - 公司路由：`activeMenu: '/showroom/company'`
+  - 产品路由：`activeMenu: '/showroom/product'`
+  - 两条路由都带 `hidden: true`、`noCache: true`
+  - 两条路由都写死 `meta.versionTargetType`，分别为 `COMPANY` 和 `PRODUCT`
+- 返回行为写死：
+  - 公司版本中心顶部“返回”只回 `/showroom/company`
+  - 产品版本中心顶部“返回”只回 `/showroom/product`
+  - 从 `ProductDetailDialog` 进入版本中心时，先关闭弹窗再切换到独立路由；返回后回产品列表页，不要求恢复旧弹窗态
+- 这样做与当前系统匹配：
+  - 现有菜单高亮依赖 `meta.activeMenu`
+  - 当前产品详情是弹窗态，不是独立详情路由，不能设计成“依赖浏览器后退恢复旧弹窗”
+
+## Entry Points
+
+- `CompanyWorkbench`
+  - 保留 `当前版本` 摘要
+  - 新增按钮 `进入版本中心`
+- `ProductListTable`
+  - 行操作新增 `版本中心`
+- `ProductDetailDialog`
+  - 不再承担主历史浏览职责
+  - 仅保留 `当前版本` 文本和 `进入版本中心` 快捷入口
+- 旧入口处理：
+  - `CompanyHistoryWorkbench` 退为待删除旧入口，不再作为主交互
+  - `ProductHistoryDrawer` 退为待删除旧入口，不再作为主交互
+
+## Version Semantics in UI
+
+- `当前内容版本`
+  - 来源：master current revision pointer
+  - 公司取 `showroom_company.current_revision_id`
+  - 产品取 `showroom_product.current_revision_id`
+- `当前线上版本`
+  - 来源：active showroom release source snapshot
+  - 公司以当前 release 的 `companyRevisionId` 为准
+  - 产品不能只看 revision 是否 `PUBLISHED`，也不能只看 product master 指针；必须同时满足：
+    - revision 与 active release 中该产品实际进入当前 release 的 revision 一致
+    - 产品确实出现在 current release 的产品集合里
+- `当前 release`
+  - 来源：`showroom_release_pointer` 指向的 active release
+  - 头部展示 `releaseId`、`manifestHash`、`publishedAt`
+- 头部显示规则：
+  - 永远显示 `当前内容版本`
+  - 若存在 current public，则同时显示 `当前线上版本`
+  - 永远显示 `当前 release`
+- 左侧历史 tag 规则：
+  - `当前内容` 只标记 master current revision pointer 对应的历史项
+  - `当前线上` 只标记 active release source snapshot 对应的历史项
+  - 同一 revision 同时满足两者时并列显示两个 tag
+  - `当前 release` 不在左栏做第三个 tag，只在头部和右侧摘要显示
+- 右侧 diff 基线：
+  - 固定使用 `当前内容版本`
+  - 不把 `当前线上版本` 作为右侧主 diff 基线，避免“选中版本 vs 当前内容版本”和“选中版本 vs 当前线上版本”混在同一面板
+  - 若 `当前线上版本` 与 `当前内容版本` 不一致，在右侧额外显示“当前线上摘要”卡片说明差异来源
+- 首屏默认选中优先级：
+  1. 路由 query 指定的 `revisionId`
+  2. `当前线上版本`
+  3. `当前内容版本`
+  4. 最新一个可读历史 bundle
 
 ## Components
 
 - `VersionCenterPage.vue`
   - 页面根组件
-  - 负责路由参数解析、首屏加载、权限判断、发布动作协调
+  - 负责解析静态路由、首屏加载、返回行为、刷新与发布动作协调
 - `VersionCenterHeader.vue`
-  - 显示目标对象标题、当前 revision、当前线上 release、是否可发布
+  - 显示标题、`当前内容版本`、`当前线上版本`、`当前 release`
 - `VersionHistoryList.vue`
   - 左侧历史版本列表
-  - 只展示已发布版本 bundle，不混入草稿 revision
+  - 只展示满足版本中心读取条件的已发布 bundle
 - `VersionSnapshotPreview.vue`
-  - 右侧主预览区
-  - 展示选中历史版本的文字、图片和双语语音
+  - 中间主预览区
+  - 展示所选版本的文字、内容图片、公开 release 预览资产摘要、双语语音
 - `VersionDiffPanel.vue`
-  - 展示“选中历史版本 vs 当前版本”的差异
-  - 差异分为字段差异、图片差异、语音差异
+  - 右侧主对比区
+  - 固定做“所选版本 vs 当前内容版本”
+  - 若存在 `当前线上版本 != 当前内容版本`，补一块只读线上摘要
 - `RepublishConfirmDialog.vue`
-  - 承载“发布为当前线上版本”的确认与阻断信息
+  - 展示一步到位发布说明、全局 release 重建提醒、阻断项
 - `contracts.ts`
-  - 统一定义 `VersionCenterHistoryItem`、`VersionCenterDetailRespVO`、`VersionCenterRepublishRespVO` 等前端类型
+  - 固定定义 `VersionCenterHistoryItem`、`VersionCenterDetailRespVO`、`VersionCenterReleaseSummary`、
+    `VersionCenterRepublishReadiness`、`VersionCenterBlocker`
 
 ## State and Data Flow
 
 - 首屏加载流程：
-  1. 从路由读取 `targetType` 和 `targetId`
+  1. 从静态路由解析 `targetType` 与 `targetId`
   2. 调用 `GET /showroom/version-center/history`
-  3. 默认选中 `currentRevisionId` 对应的历史项；若不存在则选第一条
+  3. 根据 `query.revisionId > currentPublic > currentContent > firstItem` 选中左栏项
   4. 调用 `GET /showroom/version-center/detail`
-- 历史列表返回的数据必须足以首屏渲染：
-  - `revisionId`、`revisionNo`
-  - `publishedAt`、`publishedBy`
+- 历史列表必须直接返回首屏决策所需字段：
+  - `revisionId`
+  - `revisionNo`
+  - `publishedAt`
+  - `publishedBy`
   - `copiedFromRevisionId`
-  - `previewImageUrl`
-  - `narrationReady`
-  - `diffSummary`
   - `currentContent`
   - `currentPublic`
-- 详情接口返回的数据作为右侧单一数据源：
+  - `selectable`
+  - `previewSummaryImageUrl`
+  - `diffSummary`
+- 详情接口作为右侧单一数据源，至少包含：
+  - `targetSummary`
   - `selectedVersion`
-  - `currentVersion`
+  - `currentContentVersion`
+  - `currentPublicVersion`
+  - `currentRelease`
   - `fieldDiffs`
-  - `imageDiff`
-  - `narrationDiff`
-  - `releaseSummary`
   - `permissions`
   - `republishReadiness`
+- 图片展示规则必须与当前主系统对齐：
+  - 公司内容图片区只认 company revision `cover_image`
+  - 公司 current release 仍要单独展示 `company preview asset` 摘要，因为 release 构建强依赖它
+  - 产品内容图区优先显示 revision `cover_image`
+  - 产品公开展示预览仍显示 published preview asset，因为前台公开卡片与 release 资产都依赖它
 - 发布流程：
-  1. 用户点 `发布为当前线上版本`
+  1. 用户点击 `发布为当前线上版本`
   2. 打开确认弹窗
-  3. 弹窗展示：来源版本、新版本号规则、媒体完整性、将触发整包 release 重建
-  4. 调用 `POST /showroom/version-center/republish`
-  5. 成功后刷新 history + detail，不离开页面
-  6. 头部当前版本标记与 release 信息立即刷新
-- UI 固定三栏布局：
-  - 左栏：版本列表，固定宽度
-  - 中栏：选中版本预览
-  - 右栏：当前版本对比和发布动作
-- 移动端不是目标；后台桌面端最小宽度按 `1280px` 设计，小于该宽度时降为上下双列，不设计手机单独布局
+  3. 弹窗明确提示“这是一步到位发布，但最终会触发全局 showroom release 重建”
+  4. 弹窗展示本 target 阻断项和全局 release 阻断项
+  5. 调用 `POST /showroom/version-center/republish`
+  6. 成功后刷新 history + detail，不离开页面
+- 桌面布局固定三栏：
+  - 左栏：版本列表
+  - 中栏：所选版本预览
+  - 右栏：当前内容 diff + 当前 release 摘要 + 发布动作
 
 ## Error States
 
 - 历史列表加载失败：
-  - 显示阻断 alert，不展示空白成功态
-- 当前 target 已发布 revision 数量与 bundle 数量不一致：
+  - 阻断 alert
+  - 不显示“空历史成功态”
+- 目标对象存在已发布 revision 但缺版本中心可读 bundle：
   - 显示 `SHOWROOM_VERSION_CENTER_NOT_READY`
-  - 明确列出缺 bundle 的 revision 号
-- 详情读取失败：
-  - 保留左栏历史列表
-  - 右侧展示错误面板，不切回当前 live 数据
+  - 明确列出缺失 revision 或缺失历史快照原因
+- pre-migration 公司历史 revision 缺 authoritative snapshot：
+  - 显示 `SHOWROOM_VERSION_COMPANY_SNAPSHOT_MISSING`
+  - 不允许前端用当前 master 名称/类型兜底渲染
+- 详情加载失败：
+  - 左栏保留
+  - 中右区显示错误面板
 - 无权限发布：
-  - 仍允许看历史与对比
-  - `发布为当前线上版本` 按钮禁用并显示原因
-- 重发失败：
+  - 仍允许查看 history/detail
+  - `发布为当前线上版本` 按钮禁用并展示原因
+- republish 失败：
   - 弹窗保留失败原因
-  - 页面状态不做局部乐观更新
+  - 若是全局 release 重建被无关 live source 阻断，错误面板必须展示 `GLOBAL_RELEASE` scope blocker
 
 ## Accessibility and Responsive Behavior
 
-- 左栏历史列表项支持键盘聚焦与回车切换
-- 图片预览区必须带对象名 alt 文本
-- 中英文语音都使用原生 `<audio controls>`，不自建无障碍差的播放器
-- 对比区字段名、旧值、新值保持固定列顺序，支持键盘滚动
-- 颜色标识不作为唯一信息来源，`当前版本 / 当前线上 / 来源版本` 还需有文本标签
+- 左栏历史项支持键盘聚焦与回车切换
+- 内容图片和 preview asset 都必须带 `alt`
+- 中英文语音使用原生 `<audio controls>`
+- `当前内容`、`当前线上`、`当前 release` 不能只靠颜色区分，必须有文本标签
+- 最小设计宽度 `1280px`
+
+## Implementation Handoff Constraints
+
+- 下一阶段实现必须按 `BDD + Strict TDD + Subagent-Driven Development` 执行
+- 推荐前端子任务只负责：
+  - 静态隐藏路由与入口切换
+  - 版本中心三栏工作台
+  - history/detail/republish UI 和 blocker 展示
+- 前端实现开始前必须先写 BDD 场景：
+  - 历史列表默认选中优先级
+  - 当前内容版本与当前线上版本双标记
+  - 历史版本预览与当前内容 diff
+  - 一步到位 republish 后刷新当前 release
+- 前端实现执行顺序固定为：
+  - `BDD`
+  - `RED`
+  - `GREEN`
+  - `REGRESSION`
+- 若后端合同字段不足以直接落 `contracts.ts`，必须先回写设计文档，不允许前端临场猜 shape
 
 ## Open Questions
 
@@ -121,4 +206,3 @@
 ## Design Blockers
 
 - 无
-
