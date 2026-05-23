@@ -28,4 +28,6 @@ public interface ShowroomNarrationOperations {
 
     Optional<ShowroomNarrationVersion> latest(ShowroomNarrationKey key, Long sourceRevisionId);
 
+    Optional<ShowroomNarrationVersion> latestPublished(ShowroomNarrationKey key, Long sourceRevisionId);
+
 }

@@ -345,9 +345,7 @@ public class ShowroomApiRuntime {
         carryForwardLiveCompanyNarrationsIfPresent(draft.companyId(), draft.revisionId());
         ShowroomCompanyRevision published = contentService.publishCompanyRevision(draft.revisionId(), operatorUserId);
         ShowroomCompanySnapshot snapshot = contentService.getCompany(published.companyId());
-        return new ShowroomAdminController.CompanyCurrentRespVO(published.companyId(), published.revisionId(),
-                published.revisionNo(), published.status(), published.fields(), snapshot.companyType(),
-                snapshot.displayName(), snapshot.displayNameEn(), snapshot.live());
+        return toCompanyCurrentResp(snapshot, published);
     }
 
     public ShowroomAdminController.CompanyCurrentRespVO getCompanyCurrent() {
@@ -357,9 +355,44 @@ public class ShowroomApiRuntime {
                     null, null, null, false);
         }
         ShowroomCompanySnapshot snapshot = contentService.getCompany(revision.companyId());
-        return new ShowroomAdminController.CompanyCurrentRespVO(revision.companyId(), revision.revisionId(),
-                revision.revisionNo(), revision.status(), revision.fields(), snapshot.companyType(),
-                snapshot.displayName(), snapshot.displayNameEn(), snapshot.live());
+        return toCompanyCurrentResp(snapshot, revision);
+    }
+
+    public ShowroomAdminController.CompanyCurrentRespVO getCompany(Long companyId, Long revisionId) {
+        Long resolvedCompanyId = requireId(companyId, "SHOWROOM_TARGET_NOT_FOUND: company id is required");
+        ShowroomCompanySnapshot snapshot = contentService.getCompany(resolvedCompanyId);
+        if (revisionId == null) {
+            ShowroomCompanyRevision currentOrLatest = contentService.findCurrentOrLatestCompanyRevision()
+                    .orElseThrow(() -> new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: company revision not found"));
+            if (!resolvedCompanyId.equals(currentOrLatest.companyId())) {
+                throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: company revision does not belong to company");
+            }
+            return toCompanyCurrentResp(snapshot, currentOrLatest);
+        }
+        ShowroomCompanyRevision revision = contentService.getCompanyRevision(revisionId);
+        if (!resolvedCompanyId.equals(revision.companyId())) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: company revision does not belong to company");
+        }
+        return toCompanyCurrentResp(snapshot, revision);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public ShowroomAdminController.CompanyCurrentRespVO restoreCompanyRevision(
+            ShowroomAdminController.CompanyRevisionRestoreReqVO req, Long operatorUserId) {
+        Long companyId = requireId(req.companyId(), "SHOWROOM_TARGET_NOT_FOUND: company id is required");
+        Long sourceRevisionId = requireId(req.sourceRevisionId(),
+                "SHOWROOM_TARGET_NOT_FOUND: company source revision id is required");
+        ShowroomCompanySnapshot snapshot = contentService.getCompany(companyId);
+        ShowroomCompanyRevision sourceRevision = contentService.getCompanyRevision(sourceRevisionId);
+        if (!companyId.equals(sourceRevision.companyId())) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: company restore source revision mismatch");
+        }
+        ShowroomCompanyRevision draft = contentService.saveCompanyDraft(new ShowroomCompanyDraft(companyId,
+                snapshot.companyType(), snapshot.displayName(), snapshot.displayNameEn(), sourceRevision.fields()));
+        carryForwardCompanyNarrationsForRevisionIfPresent(companyId, sourceRevisionId, draft.revisionId());
+        ShowroomCompanyRevision published = contentService.publishCompanyRevision(draft.revisionId(), operatorUserId);
+        ShowroomCompanySnapshot refreshedSnapshot = contentService.getCompany(companyId);
+        return toCompanyCurrentResp(refreshedSnapshot, published);
     }
 
     public ShowroomAdminController.CompanyNarrationScriptGenerateRespVO generateCompanyNarrationScript(
@@ -2248,6 +2281,14 @@ public class ShowroomApiRuntime {
         }
     }
 
+    private void carryForwardCompanyNarrationsForRevisionIfPresent(Long companyId, Long sourceRevisionId, Long nextRevisionId) {
+        for (ShowroomNarrationLanguage language : ShowroomNarrationLanguage.values()) {
+            narrationService.latestPublished(new ShowroomNarrationKey(ShowroomNarrationTargetType.COMPANY, companyId,
+                            ShowroomNarrationAudienceType.PUBLIC, language), sourceRevisionId)
+                    .ifPresent(version -> publishCarriedCompanyNarration(companyId, nextRevisionId, language, version));
+        }
+    }
+
     private void publishCarriedCompanyNarration(Long companyId, Long nextRevisionId,
                                                 ShowroomNarrationLanguage language,
                                                 ShowroomNarrationVersion liveVersion) {
@@ -2289,6 +2330,14 @@ public class ShowroomApiRuntime {
         return new ShowroomAdminController.CompanyNarrationVersionRespVO(narration.id(),
                 narration.key().language().name(), narration.scriptText(), narration.audioFileId(),
                 narration.audioDurationSeconds(), fileUrl(narration.audioFileId()), nullToEmpty(narration.voice()));
+    }
+
+    private ShowroomAdminController.CompanyCurrentRespVO toCompanyCurrentResp(ShowroomCompanySnapshot snapshot,
+                                                                              ShowroomCompanyRevision revision) {
+        boolean live = snapshot.currentRevisionId().map(revision.revisionId()::equals).orElse(false);
+        return new ShowroomAdminController.CompanyCurrentRespVO(revision.companyId(), revision.revisionId(),
+                revision.revisionNo(), revision.status(), revision.fields(), snapshot.companyType(),
+                snapshot.displayName(), snapshot.displayNameEn(), live);
     }
 
     private List<ShowroomAdminController.NarrationAvailabilityRespVO> narrationAvailabilities(
