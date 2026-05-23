@@ -100,6 +100,9 @@ def test_publish_script_builds_and_deploys_website_runtime_and_reports_urls() ->
 
     assert "Join-Path $workspaceRoot '..\\..\\Website'" in text or "D:\\ProjectPackage\\Website" in text
     assert "Building Website static assets" in text
+    assert "Join-Path $frontendDir 'node_modules\\.vite'" in text
+    assert 'Info "Clearing frontend Vite cache: $viteCacheDir"' in text
+    assert "Remove-Item -LiteralPath $viteCacheDir -Recurse -Force" in text
     assert "npm" in text
     assert "run', 'build" in text or '"run", "build"' in text or "'run', 'build'" in text
     assert "WEBSITE_HOST_PORT=$WebsiteHostPort" in text
@@ -192,6 +195,10 @@ def test_promote_script_copies_website_runtime_and_reports_urls() -> None:
 
     assert "WEBSITE_HOST_PORT" in text
     assert "website" in text
+    assert "mkdir -p '$targetWebsiteRemote'" in text
+    assert "mkdir -p '$targetWebsiteRemote/dist'" in text
+    assert "Copy-ToServer -ServerHost $TargetServerHost -ServerUser $TargetServerUser -LocalPath $websiteDistLocal -RemotePath $targetWebsiteRemote -Recursive" in text
+    assert 'Copy-ToServer -ServerHost $TargetServerHost -ServerUser $TargetServerUser -LocalPath $websiteNginxLocal -RemotePath "$targetWebsiteRemote/nginx.conf"' in text
     assert "docker compose up -d backend frontend website" in text
     assert "http://${TargetServerHost}:$TargetWebsitePort/" in text
     assert "http://${TargetServerHost}:$TargetWebsitePort/showroom" in text
@@ -230,7 +237,8 @@ def test_restart_remote_script_waits_for_live_runtime() -> None:
 
     assert "[string]$ServerHost" in text
     assert "[string]$RemoteAppDir" in text
-    assert "docker compose restart backend frontend" in text
+    assert "$serviceNames = switch ($Component)" in text
+    assert "docker compose restart $serviceNames" in text
     assert "http://${ServerHost}:$BackendPort/actuator/health" in text
     assert "http://${ServerHost}:$FrontendPort/" in text
 
