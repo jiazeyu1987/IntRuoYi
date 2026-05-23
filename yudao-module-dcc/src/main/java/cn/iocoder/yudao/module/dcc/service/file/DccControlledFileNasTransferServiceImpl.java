@@ -2,6 +2,9 @@ package cn.iocoder.yudao.module.dcc.service.file;
 
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.framework.tenant.core.util.TenantUtils;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileNasTransferReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileNasTransferRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileSubmitReqVO;
@@ -12,6 +15,8 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryPermis
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryTrainingRuleDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccDirectoryAccessRuleDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccFileDirectoryDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileNasTransferTaskDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileNasTransferTaskItemDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.route.DccCategoryApprovalRouteDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.route.DccCategoryApprovalRouteNodeDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccCategoryDirectoryBindingMapper;
@@ -21,6 +26,8 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryPermissionR
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryTrainingRuleMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccDirectoryAccessRuleMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileNasTransferTaskItemMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileNasTransferTaskMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteNodeMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFilePreviewKindEnum;
@@ -29,7 +36,10 @@ import cn.iocoder.yudao.module.infra.service.file.FileService;
 import cn.iocoder.yudao.module.infra.service.file.NasBrowserService;
 import cn.iocoder.yudao.module.infra.service.file.NasFileReadResult;
 import jakarta.annotation.Resource;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.validation.annotation.Validated;
 
 import java.nio.charset.StandardCharsets;
@@ -47,12 +57,28 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Collectors;
 
 @Service
 @Validated
+@Slf4j
 public class DccControlledFileNasTransferServiceImpl implements DccControlledFileNasTransferService {
 
+    static final String TASK_STATUS_WAITING = "WAITING";
+    static final String TASK_STATUS_RUNNING = "RUNNING";
+    static final String TASK_STATUS_COMPLETED = "COMPLETED";
+    static final String TASK_STATUS_FAILED = "FAILED";
+    static final String ITEM_STATUS_WAITING = "WAITING";
+    static final String ITEM_STATUS_RUNNING = "RUNNING";
+    static final String ITEM_STATUS_COMPLETED = "COMPLETED";
+    static final String ITEM_STATUS_FAILED = "FAILED";
+    static final String ITEM_TYPE_DIRECTORY = "DIRECTORY";
+    static final String ITEM_TYPE_FILE = "FILE";
+    static final String OUTCOME_CREATED = "CREATED";
+    static final String OUTCOME_REUSED = "REUSED";
+    private static final int TASK_RETRY_DELAY_SECONDS = 30;
     private static final String ORIGINAL_DIRECTORY = "dcc/original";
     private static final String DIRECTORY_CODE_PREFIX = "NASDIR-";
     private static final String CATEGORY_CODE_PREFIX = "NASCAT-";
@@ -84,10 +110,135 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
     private DccCategoryApprovalRouteNodeMapper routeNodeMapper;
     @Resource
     private DccControlledFileNasTransferFailureReportService failureReportService;
+    @Resource
+    private DccControlledFileNasTransferTaskMapper taskMapper;
+    @Resource
+    private DccControlledFileNasTransferTaskItemMapper taskItemMapper;
+    @Resource
+    private PlatformTransactionManager transactionManager;
+
+    private final ReentrantLock schedulerLock = new ReentrantLock();
 
     @Override
     public DccControlledFileNasTransferRespVO transfer(Long userId, DccControlledFileNasTransferReqVO reqVO) {
-        DccFileCategoryDO templateCategory = requireTemplateCategory(reqVO.getTemplateCategoryId());
+        requireTemplateCategory(reqVO.getTemplateCategoryId());
+        if (taskMapper.selectActiveTask() != null) {
+            DccControlledFileNasTransferTaskDO activeTask = taskMapper.selectActiveTask();
+            throw new IllegalStateException("nas transfer task already active: " + activeTask.getId());
+        }
+        List<String> collapsedRoots = collapseSelectedRoots(reqVO.getSelectedNasPaths());
+        if (collapsedRoots.isEmpty()) {
+            throw new IllegalStateException("selected nas paths empty after normalization");
+        }
+        Long taskId = createTask(userId, reqVO, collapsedRoots);
+        triggerTaskAsync(TenantContextHolder.getRequiredTenantId());
+        return getTask(userId, taskId);
+    }
+
+    @Override
+    public DccControlledFileNasTransferRespVO getTask(Long userId, Long taskId) {
+        return buildTaskResponse(requireOwnedTask(userId, taskId));
+    }
+
+    @Override
+    public void recoverInterruptedTasksOnStartup() {
+        LocalDateTime nextCheckAt = nextScheduledCheckTime();
+        int recoveredTaskCount = taskMapper.recoverRunningTasksToWaiting(nextCheckAt);
+        int recoveredItemCount = 0;
+        for (DccControlledFileNasTransferTaskDO task : taskMapper.selectUnfinishedTasks()) {
+            recoveredItemCount += taskItemMapper.recoverRunningItemsToWaiting(task.getId());
+        }
+        if (recoveredTaskCount > 0) {
+            log.info("[recoverInterruptedTasksOnStartup][recoveredTaskCount({})][nextCheckAt({})]",
+                    recoveredTaskCount, nextCheckAt);
+        }
+        if (recoveredItemCount > 0) {
+            log.info("[recoverInterruptedTasksOnStartup][recoveredItemCount({})]", recoveredItemCount);
+        }
+    }
+
+    @Override
+    public void processWaitingTasks() {
+        if (!schedulerLock.tryLock()) {
+            return;
+        }
+        try {
+            for (DccControlledFileNasTransferTaskDO task : taskMapper.selectWaitingTasks(LocalDateTime.now())) {
+                try {
+                    executeTask(task.getId());
+                } catch (RuntimeException exception) {
+                    log.error("[processWaitingTasks][taskId({}) DCC NAS transfer task execution failed]",
+                            task.getId(), exception);
+                }
+            }
+        } finally {
+            schedulerLock.unlock();
+        }
+    }
+
+    private Long createTask(Long userId, DccControlledFileNasTransferReqVO reqVO, List<String> collapsedRoots) {
+        return tx().execute(status -> {
+            DccControlledFileNasTransferTaskDO task = DccControlledFileNasTransferTaskDO.builder()
+                    .operatorUserId(userId)
+                    .templateCategoryId(reqVO.getTemplateCategoryId())
+                    .effectiveDate(reqVO.getEffectiveDate())
+                    .selectedNasPathsJson(JsonUtils.toJsonString(collapsedRoots))
+                    .status(TASK_STATUS_WAITING)
+                    .build();
+            taskMapper.insert(task);
+            Map<String, Long> insertedItemIds = new LinkedHashMap<>();
+            for (String rootPath : collapsedRoots) {
+                Long parentItemId = null;
+                StringBuilder builtPath = new StringBuilder();
+                for (String segment : rootPath.split("/")) {
+                    if (builtPath.length() > 0) {
+                        builtPath.append('/');
+                    }
+                    builtPath.append(segment);
+                    String currentPath = builtPath.toString();
+                    Long existingItemId = insertedItemIds.get(currentPath);
+                    if (existingItemId != null) {
+                        parentItemId = existingItemId;
+                        continue;
+                    }
+                    DccControlledFileNasTransferTaskItemDO item = DccControlledFileNasTransferTaskItemDO.builder()
+                            .taskId(task.getId())
+                            .parentItemId(parentItemId)
+                            .itemType(ITEM_TYPE_DIRECTORY)
+                            .nasPath(currentPath)
+                            .itemName(segment)
+                            .status(ITEM_STATUS_WAITING)
+                            .attemptCount(0)
+                            .previewDownloadOnly(Boolean.FALSE)
+                            .build();
+                    taskItemMapper.insert(item);
+                    insertedItemIds.put(currentPath, item.getId());
+                    parentItemId = item.getId();
+                }
+            }
+            return task.getId();
+        });
+    }
+
+    private void triggerTaskAsync(Long tenantId) {
+        CompletableFuture.runAsync(() -> TenantUtils.execute(tenantId, () -> {
+            try {
+                processWaitingTasks();
+            } catch (RuntimeException exception) {
+                log.error("[triggerTaskAsync][tenantId({}) DCC NAS transfer async execution failed]", tenantId, exception);
+            }
+        }));
+    }
+
+    private void executeTask(Long taskId) {
+        DccControlledFileNasTransferTaskDO task = taskMapper.selectById(taskId);
+        if (task == null || TASK_STATUS_COMPLETED.equals(task.getStatus()) || TASK_STATUS_FAILED.equals(task.getStatus())) {
+            return;
+        }
+        if (taskMapper.claimWaitingTask(taskId, LocalDateTime.now()) == 0) {
+            return;
+        }
+
         Snapshot snapshot = Snapshot.load(
                 directoryMapper.selectList(),
                 directoryAccessRuleMapper.selectList(),
@@ -99,125 +250,301 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
                 routeMapper.selectList(),
                 routeNodeMapper.selectList()
         );
-        DccControlledFileNasTransferRespVO result = new DccControlledFileNasTransferRespVO();
-        TransferRuntime runtime = new TransferRuntime();
-        for (String rootPath : collapseSelectedRoots(reqVO.getSelectedNasPaths())) {
-            transferDirectory(userId, normalizePath(rootPath), templateCategory, reqVO, snapshot, runtime, result);
-        }
-        attachFailureReport(reqVO, result);
-        return result;
-    }
-
-    private void attachFailureReport(DccControlledFileNasTransferReqVO reqVO,
-                                     DccControlledFileNasTransferRespVO result) {
-        if (result.getFailures().isEmpty()) {
-            result.setFailureReportPath(null);
-            result.setFailureReportGeneratedAt(null);
-            result.setFailureReportError(null);
+        TaskRuntime runtime = TaskRuntime.fromItems(taskItemMapper.selectListByTaskId(taskId));
+        DccFileCategoryDO templateCategory;
+        try {
+            templateCategory = requireTemplateCategory(task.getTemplateCategoryId());
+        } catch (RuntimeException exception) {
+            markTaskFailed(taskId, resolveThrowableMessage(exception));
             return;
         }
+
         try {
-            DccControlledFileNasTransferFailureReportService.FailureReport report =
-                    failureReportService.write(reqVO, result);
-            result.setFailureReportPath(report.path());
-            result.setFailureReportGeneratedAt(report.generatedAt());
-            result.setFailureReportError(null);
-        } catch (Exception ex) {
-            result.setFailureReportPath(null);
-            result.setFailureReportGeneratedAt(null);
-            result.setFailureReportError(resolveMessage(ex));
+            while (true) {
+                DccControlledFileNasTransferTaskItemDO nextItem = taskItemMapper.selectFirstWaitingItemByTaskId(taskId);
+                if (nextItem == null) {
+                    finalizeTask(taskId);
+                    return;
+                }
+                if (ITEM_TYPE_DIRECTORY.equals(nextItem.getItemType())) {
+                    processDirectoryItem(nextItem, snapshot, runtime);
+                } else {
+                    processFileItem(task, nextItem, templateCategory, snapshot);
+                }
+            }
+        } catch (RuntimeException exception) {
+            markTaskFailed(taskId, resolveThrowableMessage(exception));
         }
     }
 
-    private void transferDirectory(Long userId,
-                                   String nasPath,
-                                   DccFileCategoryDO templateCategory,
-                                   DccControlledFileNasTransferReqVO reqVO,
-                                   Snapshot snapshot,
-                                   TransferRuntime runtime,
-                                   DccControlledFileNasTransferRespVO result) {
-        DirectoryResolution directoryResolution;
-        try {
-            directoryResolution = ensureDirectoryPath(nasPath, snapshot, runtime, result);
-        } catch (IllegalStateException ex) {
-            addFailure(result, nasPath, "directory", ex.getMessage());
+    private void processDirectoryItem(DccControlledFileNasTransferTaskItemDO item,
+                                      Snapshot snapshot,
+                                      TaskRuntime runtime) {
+        if (taskItemMapper.claimWaitingItem(item.getId()) == 0) {
             return;
         }
         FileNasListRespVO listing;
         try {
-            listing = nasBrowserService.listFiles(nasPath);
-        } catch (Exception ex) {
-            addFailure(result, nasPath, "list", resolveMessage(ex));
+            listing = nasBrowserService.listFiles(item.getNasPath());
+        } catch (Exception exception) {
+            markItemFailed(item.getId(), "list", resolveThrowableMessage(exception));
             return;
         }
 
-        List<FileNasListRespVO.Item> files = listing.getItems().stream()
-                .filter(item -> !Boolean.TRUE.equals(item.getDir()))
-                .toList();
-        if (!files.isEmpty()) {
-            CategoryResolution categoryResolution;
-            try {
-                categoryResolution = ensureCategoryForDirectory(templateCategory, directoryResolution.directory(), snapshot, runtime, result);
-            } catch (IllegalStateException ex) {
-                for (FileNasListRespVO.Item file : files) {
-                    addFailure(result, file.getPath(), "category", ex.getMessage());
-                }
-                categoryResolution = null;
-            }
-            if (categoryResolution != null) {
-                for (FileNasListRespVO.Item file : files) {
-                    transferFile(userId, file, categoryResolution, reqVO, result);
-                }
-            }
-        }
-
-        for (FileNasListRespVO.Item childDirectory : listing.getItems()) {
-            if (!Boolean.TRUE.equals(childDirectory.getDir())) {
+        List<PendingChildItem> childItems = new ArrayList<>();
+        for (FileNasListRespVO.Item child : listing.getItems()) {
+            String childPath = normalizePath(child.getPath());
+            if (StrUtil.isBlank(childPath) || runtime.knownNasPaths().contains(childPath)) {
                 continue;
             }
-            transferDirectory(userId, childDirectory.getPath(), templateCategory, reqVO, snapshot, runtime, result);
+            childItems.add(new PendingChildItem(
+                    Boolean.TRUE.equals(child.getDir()) ? ITEM_TYPE_DIRECTORY : ITEM_TYPE_FILE,
+                    childPath,
+                    StrUtil.blankToDefault(StrUtil.trimToEmpty(child.getName()), lastPathSegment(childPath))
+            ));
+        }
+
+        List<String> insertedPaths = new ArrayList<>();
+        LocalDateTime now = LocalDateTime.now();
+        try {
+            tx().executeWithoutResult(status -> {
+                DccControlledFileNasTransferTaskItemDO current = taskItemMapper.selectById(item.getId());
+                DirectoryResolution directoryResolution = resolveDirectoryForItem(current, snapshot);
+                current.setResolvedDirectoryId(directoryResolution.directory().getId());
+                current.setDirectoryOutcome(directoryResolution.outcome());
+                current.setStatus(ITEM_STATUS_COMPLETED);
+                current.setAttemptCount(incrementCount(current.getAttemptCount()));
+                current.setLastAttemptAt(now);
+                current.setCompletedAt(now);
+                current.setFailureStage(null);
+                current.setLastError(null);
+                taskItemMapper.updateById(current);
+                for (PendingChildItem childItem : childItems) {
+                    DccControlledFileNasTransferTaskItemDO child = DccControlledFileNasTransferTaskItemDO.builder()
+                            .taskId(current.getTaskId())
+                            .parentItemId(current.getId())
+                            .itemType(childItem.itemType())
+                            .nasPath(childItem.nasPath())
+                            .itemName(childItem.itemName())
+                            .status(ITEM_STATUS_WAITING)
+                            .attemptCount(0)
+                            .previewDownloadOnly(Boolean.FALSE)
+                            .build();
+                    taskItemMapper.insert(child);
+                    insertedPaths.add(childItem.nasPath());
+                }
+            });
+        } catch (RuntimeException exception) {
+            markItemFailed(item.getId(), "directory", resolveThrowableMessage(exception));
+            return;
+        }
+
+        runtime.knownNasPaths().addAll(insertedPaths);
+    }
+
+    private void processFileItem(DccControlledFileNasTransferTaskDO task,
+                                 DccControlledFileNasTransferTaskItemDO item,
+                                 DccFileCategoryDO templateCategory,
+                                 Snapshot snapshot) {
+        if (taskItemMapper.claimWaitingItem(item.getId()) == 0) {
+            return;
+        }
+        DccControlledFileNasTransferTaskItemDO parentDirectoryItem = taskItemMapper.selectById(item.getParentItemId());
+        if (parentDirectoryItem == null || parentDirectoryItem.getResolvedDirectoryId() == null) {
+            markItemFailed(item.getId(), "directory",
+                    "parent directory item unresolved: " + item.getParentItemId());
+            return;
+        }
+
+        NasFileReadResult sourceFile;
+        try {
+            sourceFile = nasBrowserService.readFile(item.getNasPath());
+        } catch (Exception exception) {
+            markItemFailed(item.getId(), "read", resolveThrowableMessage(exception));
+            return;
+        }
+
+        DccControlledFilePreviewKindEnum previewKind = DccControlledFilePreviewKindEnum.resolve(
+                sourceFile.name(), sourceFile.contentType());
+        LocalDateTime now = LocalDateTime.now();
+        try {
+            tx().executeWithoutResult(status -> {
+                DccControlledFileNasTransferTaskItemDO current = taskItemMapper.selectById(item.getId());
+                DccControlledFileNasTransferTaskItemDO latestParent = taskItemMapper.selectById(item.getParentItemId());
+                if (latestParent == null || latestParent.getResolvedDirectoryId() == null) {
+                    throw new IllegalStateException("parent directory item unresolved: " + item.getParentItemId());
+                }
+                DccFileDirectoryDO directory = snapshot.directoriesById().get(latestParent.getResolvedDirectoryId());
+                if (directory == null) {
+                    throw new IllegalStateException("dcc directory missing: " + latestParent.getResolvedDirectoryId());
+                }
+                if (latestParent.getResolvedCategoryId() == null) {
+                    CategoryResolution categoryResolution =
+                            ensureCategoryForDirectory(templateCategory, directory, snapshot);
+                    latestParent.setResolvedCategoryId(categoryResolution.category().getId());
+                    latestParent.setCategoryOutcome(categoryResolution.outcome());
+                    taskItemMapper.updateById(latestParent);
+                }
+                Long originalFileId = fileService.createFileAndReturnId(
+                        sourceFile.bytes(),
+                        sourceFile.name(),
+                        ORIGINAL_DIRECTORY,
+                        sourceFile.contentType()
+                );
+                DccControlledFileSubmitReqVO submitReqVO = new DccControlledFileSubmitReqVO();
+                submitReqVO.setCategoryId(latestParent.getResolvedCategoryId());
+                submitReqVO.setDirectoryId(latestParent.getResolvedDirectoryId());
+                submitReqVO.setOriginalFileId(originalFileId);
+                submitReqVO.setFileName(sourceFile.name());
+                submitReqVO.setFileNumber(fileNumberOf(sourceFile.name()));
+                submitReqVO.setVersionNo("V1.0");
+                submitReqVO.setEffectiveDate(task.getEffectiveDate());
+                submitReqVO.setRemark("NAS transfer source: " + item.getNasPath());
+                workflowService.submitControlledFileWithoutApproval(task.getOperatorUserId(), submitReqVO);
+
+                current.setStatus(ITEM_STATUS_COMPLETED);
+                current.setAttemptCount(incrementCount(current.getAttemptCount()));
+                current.setLastAttemptAt(now);
+                current.setCompletedAt(now);
+                current.setFailureStage(null);
+                current.setLastError(null);
+                current.setPreviewDownloadOnly(previewKind == DccControlledFilePreviewKindEnum.DOWNLOAD_ONLY);
+                taskItemMapper.updateById(current);
+            });
+        } catch (ServiceException exception) {
+            markItemFailed(item.getId(), "submit", resolveThrowableMessage(exception));
+        } catch (RuntimeException exception) {
+            markItemFailed(item.getId(), "submit", resolveThrowableMessage(exception));
         }
     }
 
-    private void transferFile(Long userId,
-                              FileNasListRespVO.Item file,
-                              CategoryResolution categoryResolution,
-                              DccControlledFileNasTransferReqVO reqVO,
-                              DccControlledFileNasTransferRespVO result) {
-        NasFileReadResult sourceFile;
-        try {
-            sourceFile = nasBrowserService.readFile(file.getPath());
-        } catch (Exception ex) {
-            addFailure(result, file.getPath(), "read", resolveMessage(ex));
+    private void finalizeTask(Long taskId) {
+        DccControlledFileNasTransferTaskDO current = taskMapper.selectById(taskId);
+        if (current == null) {
+            return;
+        }
+        current.setStatus(TASK_STATUS_COMPLETED);
+        current.setCompletedAt(LocalDateTime.now());
+        current.setNextCheckAt(null);
+        DccControlledFileNasTransferRespVO response = buildTaskResponse(current);
+        refreshFailureReport(current, response);
+        taskMapper.updateById(current);
+    }
+
+    private void markTaskFailed(Long taskId, String reason) {
+        DccControlledFileNasTransferTaskDO current = taskMapper.selectById(taskId);
+        if (current == null) {
+            return;
+        }
+        current.setStatus(TASK_STATUS_FAILED);
+        current.setCompletedAt(LocalDateTime.now());
+        current.setNextCheckAt(null);
+        current.setLastFailureMessage(reason);
+        DccControlledFileNasTransferRespVO response = buildTaskResponse(current);
+        refreshFailureReport(current, response);
+        taskMapper.updateById(current);
+    }
+
+    private void refreshFailureReport(DccControlledFileNasTransferTaskDO task,
+                                      DccControlledFileNasTransferRespVO response) {
+        if (response.getFailures().isEmpty()) {
+            task.setFailureReportPath(null);
+            task.setFailureReportGeneratedAt(null);
+            task.setFailureReportError(null);
             return;
         }
         try {
-            Long originalFileId = fileService.createFileAndReturnId(
-                    sourceFile.bytes(),
-                    sourceFile.name(),
-                    ORIGINAL_DIRECTORY,
-                    sourceFile.contentType()
-            );
-            DccControlledFileSubmitReqVO submitReqVO = new DccControlledFileSubmitReqVO();
-            submitReqVO.setCategoryId(categoryResolution.category().getId());
-            submitReqVO.setDirectoryId(categoryResolution.directoryId());
-            submitReqVO.setOriginalFileId(originalFileId);
-            submitReqVO.setFileName(sourceFile.name());
-            submitReqVO.setFileNumber(fileNumberOf(sourceFile.name()));
-            submitReqVO.setVersionNo("V1.0");
-            submitReqVO.setEffectiveDate(reqVO.getEffectiveDate());
-            submitReqVO.setRemark("NAS transfer source: " + file.getPath());
-            workflowService.submitControlledFileWithoutApproval(userId, submitReqVO);
-            result.setCreatedFileCount(result.getCreatedFileCount() + 1);
-            if (DccControlledFilePreviewKindEnum.resolve(sourceFile.name(), sourceFile.contentType())
-                    == DccControlledFilePreviewKindEnum.DOWNLOAD_ONLY) {
-                result.setSkippedPreviewOnlyCount(result.getSkippedPreviewOnlyCount() + 1);
-            }
-        } catch (ServiceException ex) {
-            addFailure(result, file.getPath(), "submit", ex.getMessage());
-        } catch (Exception ex) {
-            addFailure(result, file.getPath(), "submit", resolveMessage(ex));
+            DccControlledFileNasTransferFailureReportService.FailureReport report =
+                    failureReportService.write(toReqVO(task), response);
+            task.setFailureReportPath(report.path());
+            task.setFailureReportGeneratedAt(report.generatedAt());
+            task.setFailureReportError(null);
+        } catch (Exception exception) {
+            task.setFailureReportPath(null);
+            task.setFailureReportGeneratedAt(null);
+            task.setFailureReportError(resolveThrowableMessage(exception));
         }
+    }
+
+    private void markItemFailed(Long itemId, String stage, String reason) {
+        LocalDateTime now = LocalDateTime.now();
+        tx().executeWithoutResult(status -> {
+            DccControlledFileNasTransferTaskItemDO item = taskItemMapper.selectById(itemId);
+            if (item == null) {
+                return;
+            }
+            item.setStatus(ITEM_STATUS_FAILED);
+            item.setAttemptCount(incrementCount(item.getAttemptCount()));
+            item.setFailureStage(stage);
+            item.setLastError(reason);
+            item.setLastAttemptAt(now);
+            item.setCompletedAt(now);
+            taskItemMapper.updateById(item);
+        });
+    }
+
+    private DccControlledFileNasTransferRespVO buildTaskResponse(DccControlledFileNasTransferTaskDO task) {
+        DccControlledFileNasTransferRespVO response = new DccControlledFileNasTransferRespVO();
+        response.setTaskId(task.getId());
+        response.setStatus(StrUtil.blankToDefault(task.getStatus(), TASK_STATUS_WAITING));
+        response.setSelectedNasPaths(JsonUtils.parseArray(
+                StrUtil.blankToDefault(task.getSelectedNasPathsJson(), "[]"), String.class));
+        response.setLastFailureMessage(task.getLastFailureMessage());
+        response.setCompletedAt(task.getCompletedAt() == null ? null : task.getCompletedAt().toString());
+        response.setFailureReportPath(task.getFailureReportPath());
+        response.setFailureReportGeneratedAt(task.getFailureReportGeneratedAt());
+        response.setFailureReportError(task.getFailureReportError());
+
+        for (DccControlledFileNasTransferTaskItemDO item : taskItemMapper.selectListByTaskId(task.getId())) {
+            if (ITEM_TYPE_DIRECTORY.equals(item.getItemType())) {
+                if (OUTCOME_CREATED.equals(item.getDirectoryOutcome())) {
+                    response.setCreatedDirectoryCount(response.getCreatedDirectoryCount() + 1);
+                } else if (OUTCOME_REUSED.equals(item.getDirectoryOutcome())) {
+                    response.setReusedDirectoryCount(response.getReusedDirectoryCount() + 1);
+                }
+                if (OUTCOME_CREATED.equals(item.getCategoryOutcome())) {
+                    response.setCreatedCategoryCount(response.getCreatedCategoryCount() + 1);
+                } else if (OUTCOME_REUSED.equals(item.getCategoryOutcome())) {
+                    response.setReusedCategoryCount(response.getReusedCategoryCount() + 1);
+                }
+            }
+            if (ITEM_TYPE_FILE.equals(item.getItemType()) && ITEM_STATUS_COMPLETED.equals(item.getStatus())) {
+                response.setCreatedFileCount(response.getCreatedFileCount() + 1);
+                if (Boolean.TRUE.equals(item.getPreviewDownloadOnly())) {
+                    response.setSkippedPreviewOnlyCount(response.getSkippedPreviewOnlyCount() + 1);
+                }
+            }
+            if (ITEM_STATUS_FAILED.equals(item.getStatus())) {
+                DccControlledFileNasTransferRespVO.FailureItem failureItem =
+                        new DccControlledFileNasTransferRespVO.FailureItem();
+                failureItem.setNasPath(item.getNasPath());
+                failureItem.setStage(StrUtil.blankToDefault(item.getFailureStage(), "task"));
+                failureItem.setReason(StrUtil.blankToDefault(item.getLastError(), "unknown error"));
+                response.getFailures().add(failureItem);
+                response.setFailedFileCount(response.getFailedFileCount() + 1);
+            }
+            if (ITEM_STATUS_WAITING.equals(item.getStatus()) || ITEM_STATUS_RUNNING.equals(item.getStatus())) {
+                response.setRemainingPendingCount(response.getRemainingPendingCount() + 1);
+            }
+        }
+        return response;
+    }
+
+    private DccControlledFileNasTransferTaskDO requireOwnedTask(Long userId, Long taskId) {
+        DccControlledFileNasTransferTaskDO task = taskMapper.selectById(taskId);
+        if (task == null || !Objects.equals(task.getOperatorUserId(), userId)) {
+            throw new IllegalStateException("nas transfer task not found: " + taskId);
+        }
+        return task;
+    }
+
+    private DccControlledFileNasTransferReqVO toReqVO(DccControlledFileNasTransferTaskDO task) {
+        DccControlledFileNasTransferReqVO reqVO = new DccControlledFileNasTransferReqVO();
+        reqVO.setSelectedNasPaths(JsonUtils.parseArray(
+                StrUtil.blankToDefault(task.getSelectedNasPathsJson(), "[]"), String.class));
+        reqVO.setTemplateCategoryId(task.getTemplateCategoryId());
+        reqVO.setEffectiveDate(task.getEffectiveDate());
+        return reqVO;
     }
 
     private DccFileCategoryDO requireTemplateCategory(Long templateCategoryId) {
@@ -228,67 +555,56 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
         return category;
     }
 
-    private DirectoryResolution ensureDirectoryPath(String nasPath,
-                                                    Snapshot snapshot,
-                                                    TransferRuntime runtime,
-                                                    DccControlledFileNasTransferRespVO result) {
-        String normalizedPath = normalizePath(nasPath);
-        Long parentId = null;
-        DccFileDirectoryDO current = null;
-        StringBuilder builtPath = new StringBuilder();
-        for (String segment : normalizedPath.split("/")) {
-            if (builtPath.length() > 0) {
-                builtPath.append('/');
+    private DirectoryResolution resolveDirectoryForItem(DccControlledFileNasTransferTaskItemDO item,
+                                                        Snapshot snapshot) {
+        if (item.getResolvedDirectoryId() != null) {
+            DccFileDirectoryDO existing = snapshot.directoriesById().get(item.getResolvedDirectoryId());
+            if (existing != null) {
+                return new DirectoryResolution(existing,
+                        StrUtil.blankToDefault(item.getDirectoryOutcome(), OUTCOME_REUSED));
             }
-            builtPath.append(segment);
-            List<DccFileDirectoryDO> candidates = snapshot.directoriesByParentAndName()
-                    .getOrDefault(directoryKey(parentId, segment), List.of());
-            if (candidates.size() > 1) {
-                throw new IllegalStateException("duplicate dcc directory: " + builtPath);
-            }
-            if (candidates.size() == 1) {
-                current = candidates.get(0);
-                if (runtime.markReusedDirectory(current.getId())) {
-                    result.setReusedDirectoryCount(result.getReusedDirectoryCount() + 1);
-                }
-            } else {
-                current = DccFileDirectoryDO.builder()
-                        .parentId(parentId)
-                        .code(DIRECTORY_CODE_PREFIX + sha1(normalizedPathOf(builtPath.toString())))
-                        .name(segment)
-                        .active(Boolean.TRUE)
-                        .sort(snapshot.nextDirectorySort(parentId))
-                        .remark("Created from NAS transfer")
-                        .build();
-                directoryMapper.insert(current);
-                cloneDirectoryAccessRules(parentId, current.getId(), snapshot);
-                snapshot.addDirectory(current);
-                if (runtime.markCreatedDirectory(current.getId())) {
-                    result.setCreatedDirectoryCount(result.getCreatedDirectoryCount() + 1);
-                }
-            }
-            parentId = current.getId();
         }
-        return new DirectoryResolution(current);
+        Long parentDirectoryId = null;
+        if (item.getParentItemId() != null) {
+            DccControlledFileNasTransferTaskItemDO parentItem = taskItemMapper.selectById(item.getParentItemId());
+            if (parentItem == null || parentItem.getResolvedDirectoryId() == null) {
+                throw new IllegalStateException("parent directory item unresolved: " + item.getParentItemId());
+            }
+            parentDirectoryId = parentItem.getResolvedDirectoryId();
+        }
+        List<DccFileDirectoryDO> candidates = snapshot.directoriesByParentAndName()
+                .getOrDefault(directoryKey(parentDirectoryId, item.getItemName()), List.of());
+        if (candidates.size() > 1) {
+            throw new IllegalStateException("duplicate dcc directory: " + item.getNasPath());
+        }
+        if (candidates.size() == 1) {
+            return new DirectoryResolution(candidates.get(0), OUTCOME_REUSED);
+        }
+        DccFileDirectoryDO created = DccFileDirectoryDO.builder()
+                .parentId(parentDirectoryId)
+                .code(DIRECTORY_CODE_PREFIX + sha1(item.getNasPath()))
+                .name(item.getItemName())
+                .active(Boolean.TRUE)
+                .sort(snapshot.nextDirectorySort(parentDirectoryId))
+                .remark("Created from NAS transfer task")
+                .build();
+        directoryMapper.insert(created);
+        cloneDirectoryAccessRules(parentDirectoryId, created.getId(), snapshot);
+        snapshot.addDirectory(created);
+        return new DirectoryResolution(created, OUTCOME_CREATED);
     }
 
     private CategoryResolution ensureCategoryForDirectory(DccFileCategoryDO templateCategory,
                                                           DccFileDirectoryDO directory,
-                                                          Snapshot snapshot,
-                                                          TransferRuntime runtime,
-                                                          DccControlledFileNasTransferRespVO result) {
+                                                          Snapshot snapshot) {
         List<DccFileCategoryDO> candidates = snapshot.categoriesByDirectoryAndName()
                 .getOrDefault(categoryKey(directory.getId(), directory.getName()), List.of());
         if (candidates.size() > 1) {
             throw new IllegalStateException("duplicate dcc category: " + directory.getName());
         }
         if (candidates.size() == 1) {
-            if (runtime.markReusedCategory(candidates.get(0).getId())) {
-                result.setReusedCategoryCount(result.getReusedCategoryCount() + 1);
-            }
-            return new CategoryResolution(candidates.get(0), directory.getId());
+            return new CategoryResolution(candidates.get(0), directory.getId(), OUTCOME_REUSED);
         }
-
         DccFileCategoryDO created = DccFileCategoryDO.builder()
                 .code(CATEGORY_CODE_PREFIX + sha1(buildDirectoryPath(directory.getId(), snapshot.directoriesById())))
                 .name(directory.getName())
@@ -296,7 +612,7 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
                 .active(Boolean.TRUE)
                 .sort(snapshot.nextCategorySort())
                 .source(CATEGORY_SOURCE)
-                .remark("Created from NAS transfer")
+                .remark("Created from NAS transfer task")
                 .description(templateCategory.getDescription())
                 .distributionRequired(templateCategory.getDistributionRequired())
                 .trainingRequired(templateCategory.getTrainingRequired())
@@ -310,10 +626,7 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
         categoryDirectoryBindingMapper.insert(binding);
         cloneTemplateGovernance(templateCategory.getId(), created.getId(), snapshot);
         snapshot.addCategory(created, binding);
-        if (runtime.markCreatedCategory(created.getId())) {
-            result.setCreatedCategoryCount(result.getCreatedCategoryCount() + 1);
-        }
-        return new CategoryResolution(created, directory.getId());
+        return new CategoryResolution(created, directory.getId(), OUTCOME_CREATED);
     }
 
     private void cloneDirectoryAccessRules(Long parentId, Long newDirectoryId, Snapshot snapshot) {
@@ -433,6 +746,11 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
         return String.join("/", parts);
     }
 
+    private String lastPathSegment(String path) {
+        int index = StrUtil.nullToEmpty(path).lastIndexOf('/');
+        return index >= 0 ? path.substring(index + 1) : path;
+    }
+
     private String fileNumberOf(String fileName) {
         String cleanName = StrUtil.nullToEmpty(fileName).trim();
         int index = cleanName.lastIndexOf('.');
@@ -461,21 +779,8 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
         return String.valueOf(directoryId) + "::" + StrUtil.nullToEmpty(name).trim();
     }
 
-    private String normalizedPathOf(String value) {
-        return value.replace("\\", "/");
-    }
-
-    private String resolveMessage(Exception ex) {
-        return StrUtil.blankToDefault(ex.getMessage(), ex.getClass().getSimpleName());
-    }
-
-    private void addFailure(DccControlledFileNasTransferRespVO result, String nasPath, String stage, String reason) {
-        DccControlledFileNasTransferRespVO.FailureItem item = new DccControlledFileNasTransferRespVO.FailureItem();
-        item.setNasPath(nasPath);
-        item.setStage(stage);
-        item.setReason(reason);
-        result.getFailures().add(item);
-        result.setFailedFileCount(result.getFailedFileCount() + 1);
+    private String resolveThrowableMessage(Throwable throwable) {
+        return StrUtil.blankToDefault(throwable.getMessage(), throwable.getClass().getSimpleName());
     }
 
     private String sha1(String raw) {
@@ -487,32 +792,43 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
         }
     }
 
-    private record DirectoryResolution(DccFileDirectoryDO directory) {
+    private int incrementCount(Integer count) {
+        return count == null ? 1 : count + 1;
     }
 
-    private record CategoryResolution(DccFileCategoryDO category, Long directoryId) {
+    private LocalDateTime nextScheduledCheckTime() {
+        return LocalDateTime.now().plusSeconds(TASK_RETRY_DELAY_SECONDS);
     }
 
-    static final class TransferRuntime {
-        private final Set<Long> createdDirectoryIds = new HashSet<>();
-        private final Set<Long> reusedDirectoryIds = new HashSet<>();
-        private final Set<Long> createdCategoryIds = new HashSet<>();
-        private final Set<Long> reusedCategoryIds = new HashSet<>();
+    private TransactionTemplate tx() {
+        return new TransactionTemplate(transactionManager);
+    }
 
-        boolean markCreatedDirectory(Long directoryId) {
-            return createdDirectoryIds.add(directoryId);
+    private record PendingChildItem(String itemType, String nasPath, String itemName) {
+    }
+
+    private record DirectoryResolution(DccFileDirectoryDO directory, String outcome) {
+    }
+
+    private record CategoryResolution(DccFileCategoryDO category, Long directoryId, String outcome) {
+    }
+
+    static final class TaskRuntime {
+        private final Set<String> knownNasPaths;
+
+        private TaskRuntime(Set<String> knownNasPaths) {
+            this.knownNasPaths = knownNasPaths;
         }
 
-        boolean markReusedDirectory(Long directoryId) {
-            return !createdDirectoryIds.contains(directoryId) && reusedDirectoryIds.add(directoryId);
+        static TaskRuntime fromItems(List<DccControlledFileNasTransferTaskItemDO> items) {
+            return new TaskRuntime(items.stream()
+                    .map(DccControlledFileNasTransferTaskItemDO::getNasPath)
+                    .filter(StrUtil::isNotBlank)
+                    .collect(Collectors.toCollection(HashSet::new)));
         }
 
-        boolean markCreatedCategory(Long categoryId) {
-            return createdCategoryIds.add(categoryId);
-        }
-
-        boolean markReusedCategory(Long categoryId) {
-            return !createdCategoryIds.contains(categoryId) && reusedCategoryIds.add(categoryId);
+        Set<String> knownNasPaths() {
+            return knownNasPaths;
         }
     }
 
@@ -521,6 +837,7 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
         private final Map<Long, DccFileDirectoryDO> directoriesById = new LinkedHashMap<>();
         private final Map<Long, List<DccDirectoryAccessRuleDO>> directoryAccessRulesByDirectoryId = new LinkedHashMap<>();
         private final Map<String, List<DccFileCategoryDO>> categoriesByDirectoryAndName = new LinkedHashMap<>();
+        private final Map<Long, DccFileCategoryDO> categoriesById = new LinkedHashMap<>();
         private final Map<Long, Integer> nextDirectorySortByParent = new HashMap<>();
         private final Map<Long, Long> categoryBindingDirectoryId = new HashMap<>();
         private final Map<Long, List<DccFileCategoryPermissionRuleDO>> permissionRulesByCategoryId = new LinkedHashMap<>();
@@ -553,11 +870,12 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
                     .orElse(0);
             Map<Long, Long> bindingMap = bindings.stream()
                     .filter(item -> Boolean.TRUE.equals(item.getActive()))
-                    .collect(Collectors.toMap(DccCategoryDirectoryBindingDO::getCategoryId, DccCategoryDirectoryBindingDO::getDirectoryId,
-                            (left, right) -> left));
+                    .collect(Collectors.toMap(DccCategoryDirectoryBindingDO::getCategoryId,
+                            DccCategoryDirectoryBindingDO::getDirectoryId, (left, right) -> left));
             snapshot.categoryBindingDirectoryId.putAll(bindingMap);
             for (DccFileCategoryDO category : categories) {
                 Long directoryId = bindingMap.get(category.getId());
+                snapshot.categoriesById.put(category.getId(), category);
                 if (directoryId == null) {
                     continue;
                 }
@@ -565,16 +883,21 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
                         .computeIfAbsent(snapshot.categoryKey(directoryId, category.getName()), key -> new ArrayList<>())
                         .add(category);
             }
-            permissionRules.forEach(rule -> snapshot.permissionRulesByCategoryId
-                    .computeIfAbsent(rule.getCategoryId(), key -> new ArrayList<>()).add(rule));
-            distributionRules.forEach(rule -> snapshot.distributionRulesByCategoryId
-                    .computeIfAbsent(rule.getCategoryId(), key -> new ArrayList<>()).add(rule));
-            trainingRules.forEach(rule -> snapshot.trainingRulesByCategoryId
-                    .computeIfAbsent(rule.getCategoryId(), key -> new ArrayList<>()).add(rule));
-            routes.forEach(route -> snapshot.routesByCategoryId
-                    .computeIfAbsent(route.getCategoryId(), key -> new ArrayList<>()).add(route));
-            routeNodes.forEach(node -> snapshot.routeNodesByRouteId
-                    .computeIfAbsent(node.getRouteId(), key -> new ArrayList<>()).add(node));
+            for (DccFileCategoryPermissionRuleDO rule : permissionRules) {
+                snapshot.permissionRulesByCategoryId.computeIfAbsent(rule.getCategoryId(), key -> new ArrayList<>()).add(rule);
+            }
+            for (DccFileCategoryDistributionRuleDO rule : distributionRules) {
+                snapshot.distributionRulesByCategoryId.computeIfAbsent(rule.getCategoryId(), key -> new ArrayList<>()).add(rule);
+            }
+            for (DccFileCategoryTrainingRuleDO rule : trainingRules) {
+                snapshot.trainingRulesByCategoryId.computeIfAbsent(rule.getCategoryId(), key -> new ArrayList<>()).add(rule);
+            }
+            for (DccCategoryApprovalRouteDO route : routes) {
+                snapshot.routesByCategoryId.computeIfAbsent(route.getCategoryId(), key -> new ArrayList<>()).add(route);
+            }
+            for (DccCategoryApprovalRouteNodeDO node : routeNodes) {
+                snapshot.routeNodesByRouteId.computeIfAbsent(node.getRouteId(), key -> new ArrayList<>()).add(node);
+            }
             return snapshot;
         }
 
@@ -583,15 +906,12 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
             directoriesByParentAndName
                     .computeIfAbsent(directoryKey(directory.getParentId(), directory.getName()), key -> new ArrayList<>())
                     .add(directory);
-            int next = Math.max(nextDirectorySortByParent.getOrDefault(directory.getParentId(), 0),
-                    directory.getSort() == null ? 0 : directory.getSort());
-            nextDirectorySortByParent.put(directory.getParentId(), next);
+            int nextSort = directory.getSort() == null ? 0 : directory.getSort();
+            nextDirectorySortByParent.merge(directory.getParentId(), nextSort, Math::max);
         }
 
         void addDirectoryAccessRule(DccDirectoryAccessRuleDO rule) {
-            directoryAccessRulesByDirectoryId
-                    .computeIfAbsent(rule.getDirectoryId(), key -> new ArrayList<>())
-                    .add(rule);
+            directoryAccessRulesByDirectoryId.computeIfAbsent(rule.getDirectoryId(), key -> new ArrayList<>()).add(rule);
         }
 
         void addCategory(DccFileCategoryDO category, DccCategoryDirectoryBindingDO binding) {
@@ -599,6 +919,7 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
             categoriesByDirectoryAndName
                     .computeIfAbsent(categoryKey(binding.getDirectoryId(), category.getName()), key -> new ArrayList<>())
                     .add(category);
+            categoriesById.put(category.getId(), category);
         }
 
         int nextDirectorySort(Long parentId) {
