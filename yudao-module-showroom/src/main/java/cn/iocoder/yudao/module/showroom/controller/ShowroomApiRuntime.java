@@ -337,9 +337,11 @@ public class ShowroomApiRuntime {
                 requireMap(req.fields(), "SHOWROOM_REQUIRED_FIELD_MISSING: company fields are required")));
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public ShowroomAdminController.CompanyCurrentRespVO publishCompany(ShowroomAdminController.CompanyDraftReqVO req,
                                                                        Long operatorUserId) {
         ShowroomCompanyRevision draft = saveCompanyDraft(req);
+        carryForwardLiveCompanyNarrationsIfPresent(draft.companyId(), draft.revisionId());
         ShowroomCompanyRevision published = contentService.publishCompanyRevision(draft.revisionId(), operatorUserId);
         ShowroomCompanySnapshot snapshot = contentService.getCompany(published.companyId());
         return new ShowroomAdminController.CompanyCurrentRespVO(published.companyId(), published.revisionId(),
@@ -2218,6 +2220,34 @@ public class ShowroomApiRuntime {
         if (zhNarration != null && enNarration != null && !zhNarration.key().targetId().equals(enNarration.key().targetId())) {
             throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: company narration target mismatch");
         }
+    }
+
+    private void carryForwardLiveCompanyNarrationsIfPresent(Long companyId, Long nextRevisionId) {
+        for (ShowroomNarrationLanguage language : ShowroomNarrationLanguage.values()) {
+            narrationService.live(new ShowroomNarrationKey(ShowroomNarrationTargetType.COMPANY, companyId,
+                            ShowroomNarrationAudienceType.PUBLIC, language))
+                    .ifPresent(version -> publishCarriedCompanyNarration(companyId, nextRevisionId, language, version));
+        }
+    }
+
+    private void publishCarriedCompanyNarration(Long companyId, Long nextRevisionId,
+                                                ShowroomNarrationLanguage language,
+                                                ShowroomNarrationVersion liveVersion) {
+        String scriptText = requireText(liveVersion.scriptText(),
+                "SHOWROOM_SCRIPT_MISSING: live company " + language.name() + " narration text is required");
+        Long audioFileId = requireId(liveVersion.audioFileId(),
+                "SHOWROOM_AUDIO_GENERATION_FAILED: live company " + language.name() + " narration audio is required");
+        Integer audioDurationSeconds = liveVersion.audioDurationSeconds();
+        if (audioDurationSeconds == null || audioDurationSeconds <= 0) {
+            throw new IllegalStateException("SHOWROOM_AUDIO_GENERATION_FAILED: live company "
+                    + language.name() + " narration audio duration is required");
+        }
+        ShowroomNarrationVersion carriedDraft = narrationService.draftScript(new ShowroomNarrationDraftCommand(
+                ShowroomNarrationTargetType.COMPANY, companyId, nextRevisionId,
+                ShowroomNarrationAudienceType.PUBLIC, language, scriptText, liveVersion.generatedByAi()));
+        narrationService.attachAudio(new ShowroomNarrationAudioDraftCommand(
+                carriedDraft.id(), audioFileId, audioDurationSeconds, liveVersion.voice()));
+        narrationService.publishDirectly(carriedDraft.id());
     }
 
     private void validateSingleCompanyNarrationVersion(ShowroomNarrationVersion narration,
