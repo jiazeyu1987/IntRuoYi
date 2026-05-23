@@ -11,7 +11,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Base64;
-import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -77,8 +76,7 @@ class ShowroomProductCoverImageServiceTest {
                 .type("image/png")
                 .build());
 
-        String result = service.generateCoverImage("PRODUCT-001", "中文封面产品", "Cover Product",
-                Map.of("target_market", "中国", "core_selling_points", "术中监测"));
+        String result = service.generateCoverImage("PRODUCT-001", "rendered cover prompt text");
 
         assertEquals("/admin-api/infra/file/29/get/showroom/product/cover/generated-cover.png", result);
         String args = Files.readString(tempDir.resolve("args.txt"), StandardCharsets.UTF_8);
@@ -130,43 +128,6 @@ class ShowroomProductCoverImageServiceTest {
     }
 
     @Test
-    void buildPromptShouldUseLandscapeGuidewireThumbnailTemplateWhenChineseNameIndicatesGuidewire() throws Exception {
-        String prompt = invokeBuildPrompt("PRODUCT-001", "冠脉导丝", "Coronary System",
-                Map.of("target_market", "中国", "core_selling_points", "术中监测"));
-
-        assertTrue(prompt.contains("生成一张横向医疗器械产品展示图"));
-        assertTrue(prompt.contains("主体是“冠脉导丝”"));
-        assertTrue(prompt.contains("画面中只有一根指引导丝"));
-        assertTrue(prompt.contains("产品大小控制在画面宽度的45%到55%"));
-        assertTrue(prompt.contains("只进行一次原生图片生成"));
-        assertTrue(prompt.contains("最终只返回一个本地 PNG 绝对路径"));
-        assertFalse(prompt.contains("Product code"));
-        assertFalse(prompt.contains("Registration certificate"));
-    }
-
-    @Test
-    void buildPromptShouldUseLandscapeGuidewireThumbnailTemplateWhenEnglishNameIndicatesGuidewire() throws Exception {
-        String prompt = invokeBuildPrompt("PRODUCT-002", "冠脉系统", "Coronary Guidewire",
-                Map.of("target_market", "中国", "core_selling_points", "术中监测"));
-
-        assertTrue(prompt.contains("主体是“冠脉系统”"));
-        assertTrue(prompt.contains("画面中只有一根指引导丝"));
-        assertFalse(prompt.contains("主体是“Coronary Guidewire”"));
-    }
-
-    @Test
-    void buildPromptShouldUseLandscapeGenericMedicalDeviceTemplateForNonGuidewireProducts() throws Exception {
-        String prompt = invokeBuildPrompt("PRODUCT-003", "支撑导管(支持导管)", "Support Catheter",
-                Map.of("target_market", "中国", "core_selling_points", "术中监测"));
-
-        assertTrue(prompt.contains("生成一张横向医疗器械产品展示图"));
-        assertTrue(prompt.contains("主体是“支撑导管(支持导管)”"));
-        assertTrue(prompt.contains("画面中只有一个对应的医疗器械产品主体"));
-        assertFalse(prompt.contains("指引导丝"));
-        assertFalse(prompt.contains("Target market"));
-    }
-
-    @Test
     void generateCoverImageShouldFailFastWhenCodexCliReturnsMissingFile() throws Exception {
         FileService fileService = mock(FileService.class);
         YudaoAiProperties properties = mock(YudaoAiProperties.class);
@@ -200,7 +161,7 @@ class ShowroomProductCoverImageServiceTest {
         when(properties.getCodexCli()).thenReturn(codexCli);
 
         IllegalStateException error = assertThrows(IllegalStateException.class,
-                () -> service.generateCoverImage("PRODUCT-001", "中文封面产品", "Cover Product", Map.of()));
+                () -> service.generateCoverImage("PRODUCT-001", "rendered cover prompt text"));
 
         assertTrue(error.getMessage().contains("SHOWROOM_COVER_GENERATION_FAILED"));
         assertTrue(error.getMessage().contains("generated product cover file does not exist"));
@@ -240,7 +201,7 @@ class ShowroomProductCoverImageServiceTest {
         when(properties.getCodexCli()).thenReturn(codexCli);
 
         IllegalStateException error = assertThrows(IllegalStateException.class,
-                () -> service.generateCoverImage("PRODUCT-503", "503封面产品", "Cover Error Product", Map.of()));
+                () -> service.generateCoverImage("PRODUCT-503", "rendered cover prompt text"));
 
         assertTrue(error.getMessage().contains(
                 "Generation failed: the single native `image_generation` request returned `503 Service temporarily unavailable`"));
@@ -251,13 +212,5 @@ class ShowroomProductCoverImageServiceTest {
         Path command = tempDir.resolve(fileName);
         Files.writeString(command, scriptBody, StandardCharsets.UTF_8);
         return command;
-    }
-
-    private static String invokeBuildPrompt(String productCode, String nameCn, String nameEn,
-                                            Map<String, String> fields) throws Exception {
-        var method = ShowroomProductCoverImageService.class.getDeclaredMethod("buildPrompt",
-                String.class, String.class, String.class, Map.class);
-        method.setAccessible(true);
-        return (String) method.invoke(null, productCode, nameCn, nameEn, fields);
     }
 }

@@ -58,6 +58,7 @@ import cn.iocoder.yudao.module.showroom.release.ShowroomReleasePublisherService;
 import cn.iocoder.yudao.module.showroom.release.ShowroomReleasePurgeService;
 import cn.iocoder.yudao.module.showroom.release.ShowroomReleaseRegistryService;
 import cn.iocoder.yudao.module.showroom.release.ShowroomReleaseSourceFileReader;
+import cn.iocoder.yudao.module.showroom.prompt.ShowroomImagePromptVersionService;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomApprovalDetail;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomChangeRequest;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomFieldAssignment;
@@ -141,6 +142,7 @@ import static org.mockito.Mockito.when;
         ShowroomApiRuntime.class,
         ShowroomProductCoverBatchTaskService.class,
         ShowroomProductCoverImageService.class,
+        ShowroomImagePromptVersionService.class,
         ShowroomPersistentContentService.class,
         ShowroomPersistentNarrationService.class,
         ShowroomAliyunNlsAudioGenerationAdapter.class,
@@ -191,6 +193,8 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
     private ShowroomPersistentNarrationService narrationService;
     @Resource
     private ShowroomReleasePublisherService releasePublisherService;
+    @Resource
+    private ShowroomImagePromptVersionService imagePromptVersionService;
 
     private final Map<String, ConfigDO> configStore = new HashMap<>();
     private final AtomicLong configIdSequence = new AtomicLong(1L);
@@ -241,6 +245,12 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
     void setUpApprovalSignatureMocks() {
         configStore.clear();
         configIdSequence.set(1L);
+        if (imagePromptVersionService.history(ShowroomImagePromptVersionService.SCENE_PRODUCT_COVER).isEmpty()) {
+            imagePromptVersionService.saveNewVersion(
+                    ShowroomImagePromptVersionService.SCENE_PRODUCT_COVER,
+                    ShowroomImagePromptVersionService.DEFAULT_PRODUCT_COVER_TEMPLATE,
+                    "integration test seed");
+        }
         when(configService.getConfigByKey(anyString())).thenAnswer(invocation -> configStore.get(invocation.getArgument(0)));
         when(configService.createConfig(org.mockito.ArgumentMatchers.any(ConfigSaveReqVO.class)))
                 .thenAnswer(invocation -> {
@@ -2786,6 +2796,39 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                         Map.of("target_market", "中国", "core_selling_points", "待审卖点")))));
 
         assertTrue(error.getMessage().contains("需要产品基础信息经过审核之后才可以AI生成封面"));
+    }
+
+    @Test
+    void imagePromptManagementShouldSaveNewCurrentVersionAndExposeHistory() {
+        mockShowroomRoleChecks();
+
+        var saved = withLoginUser(300L, () -> adminController.saveImagePromptVersion(
+                new ShowroomAdminController.ImagePromptVersionSaveReqVO(
+                        "PRODUCT_COVER",
+                        "主体是“{{product_name_cn}}”，英文名参考“{{product_name_en}}”",
+                        "integration saved prompt"))).getCheckedData();
+        var current = withLoginUser(300L, () -> adminController.getImagePromptCurrent("PRODUCT_COVER"))
+                .getCheckedData();
+        var history = withLoginUser(300L, () -> adminController.getImagePromptHistory("PRODUCT_COVER"))
+                .getCheckedData();
+
+        assertEquals(saved.promptVersionId(), current.promptVersionId());
+        assertEquals("PRODUCT_COVER", current.sceneCode());
+        assertTrue(current.versionNo() >= 2);
+        assertEquals(List.of("product_name_cn", "product_name_en"), current.placeholderCodes());
+        assertEquals(saved.promptVersionId(), history.get(0).promptVersionId());
+        assertTrue(history.get(0).current());
+        assertTrue(history.size() >= 2);
+    }
+
+    @Test
+    void imagePromptManagementShouldRejectNonPublicityUsers() {
+        mockShowroomRoleChecks();
+
+        ServiceException denied = assertThrows(ServiceException.class,
+                () -> withLoginUser(100L, () -> adminController.getImagePromptCurrent("PRODUCT_COVER")));
+
+        assertTrue(denied.getMessage().contains("当前用户无权执行查看提示管理"));
     }
 
     @Test

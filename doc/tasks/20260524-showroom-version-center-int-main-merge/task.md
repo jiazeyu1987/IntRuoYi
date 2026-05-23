@@ -43,6 +43,7 @@
   - 已确认主工作区 `int_main` 存在与本任务重叠的未提交改动，不能直接安全合并
   - 已确认当前分支相对 `int_main` 非快进：`git rev-list --left-right --count int_main...task/20260523-showroom-version-center-impl -> 9 1`
   - 已在后端 worktree 分支完成 `int_main` 已提交历史吸收，并解决 `ShowroomNarrationVersionMapper` 冲突
+  - 已继续吸收后续新增的 `int_main` 提交（包括 `a0afc5b6f9`、`d01a1bddd9`），并解决 `ShowroomSchemaMapperContractTest` 冲突
   - 已修正版本中心在当前主系统 release 逻辑下的 `currentPublicRevisionId` 推导，兼容产品 release 直接走 `cover_image` 而非 preview asset 的场景
   - 已对齐主系统测试基座变化：
     - 共享 release fixture 恢复产品 preview asset 前置条件

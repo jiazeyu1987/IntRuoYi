@@ -19,6 +19,7 @@ import cn.iocoder.yudao.module.showroom.narration.ShowroomPersistentNarrationSer
 import cn.iocoder.yudao.module.showroom.narration.ShowroomProductNarrationCodexService;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomCompanyNarrationCodexService;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomCompanyNarrationTranslationService;
+import cn.iocoder.yudao.module.showroom.prompt.ShowroomImagePromptVersionService;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomAssignmentService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -57,6 +58,7 @@ class ShowroomApiRuntimeBatchCoverModeTest {
         ShowroomProductCoverBatchTaskService.StartTaskCommand command = commandCaptor.getValue();
 
         assertEquals(4, summary.matchedCount());
+        assertEquals(7001L, command.promptVersionId());
         assertEquals(3, command.publishedCount());
         assertEquals(1, command.skippedExistingCount());
         assertEquals(2, command.items().size());
@@ -91,6 +93,7 @@ class ShowroomApiRuntimeBatchCoverModeTest {
         ShowroomPersistentContentService contentService = mock(ShowroomPersistentContentService.class);
         ShowroomProductCommentService commentService = mock(ShowroomProductCommentService.class);
         ShowroomProductCoverImageService productCoverImageService = mock(ShowroomProductCoverImageService.class);
+        ShowroomImagePromptVersionService imagePromptVersionService = mock(ShowroomImagePromptVersionService.class);
         ShowroomPersistentNarrationService narrationService = mock(ShowroomPersistentNarrationService.class);
         ShowroomCompanyNarrationCodexService companyNarrationCodexService = mock(ShowroomCompanyNarrationCodexService.class);
         ShowroomCompanyNarrationTranslationService companyNarrationTranslationService =
@@ -106,8 +109,11 @@ class ShowroomApiRuntimeBatchCoverModeTest {
         ShowroomChangeRequestMapper changeRequestMapper = mock(ShowroomChangeRequestMapper.class);
         ShowroomAssignmentService assignmentService = mock(ShowroomAssignmentService.class);
 
+        when(imagePromptVersionService.requireCurrentVersionId(ShowroomImagePromptVersionService.SCENE_PRODUCT_COVER))
+                .thenReturn(7001L);
+
         return new ShowroomApiRuntime(contentService, commentService, batchTaskService, productCoverImageService,
-                narrationService, companyNarrationCodexService, companyNarrationTranslationService,
+                imagePromptVersionService, narrationService, companyNarrationCodexService, companyNarrationTranslationService,
                 productNarrationCodexService, previewAssetService, previewAssetVersionMapper, fileMapper, configService,
                 aliyunNlsCredentialService, yudaoAiProperties, relationMapper, changeRequestMapper, assignmentService);
     }

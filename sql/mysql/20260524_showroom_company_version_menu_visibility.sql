@@ -53,7 +53,7 @@ UPDATE `system_menu`
 SET `sort` = 9,
     `updater` = 'showroom-menu-fix',
     `update_time` = NOW()
-WHERE `id` = 980115
+WHERE `id` = 980119
   AND `parent_id` = 980100
   AND `deleted` = b'0';
 

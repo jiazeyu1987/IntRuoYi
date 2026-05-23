@@ -54,6 +54,8 @@ import cn.iocoder.yudao.module.showroom.narration.ShowroomPersistentNarrationSer
 import cn.iocoder.yudao.module.showroom.release.ShowroomLegacyWebsiteConfigProjector;
 import cn.iocoder.yudao.module.showroom.release.ShowroomReleasePublisherService;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomProductNarrationCodexService;
+import cn.iocoder.yudao.module.showroom.prompt.ShowroomImagePromptVersion;
+import cn.iocoder.yudao.module.showroom.prompt.ShowroomImagePromptVersionService;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomVersionAudit;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomAssignmentDetail;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomAssignmentService;
@@ -254,6 +256,7 @@ public class ShowroomApiRuntime {
     private final ShowroomProductCommentService commentService;
     private final ShowroomProductCoverBatchTaskService productCoverBatchTaskService;
     private final ShowroomProductCoverImageService productCoverImageService;
+    private final ShowroomImagePromptVersionService imagePromptVersionService;
     private final ShowroomNarrationOperations narrationService;
     private final ShowroomCompanyNarrationCodexService narrationCodexService;
     private final ShowroomCompanyNarrationTranslationService narrationTranslationService;
@@ -277,6 +280,7 @@ public class ShowroomApiRuntime {
                               ShowroomProductCommentService commentService,
                               ShowroomProductCoverBatchTaskService productCoverBatchTaskService,
                               ShowroomProductCoverImageService productCoverImageService,
+                              ShowroomImagePromptVersionService imagePromptVersionService,
                               ShowroomPersistentNarrationService narrationService,
                               ShowroomCompanyNarrationCodexService narrationCodexService,
                               ShowroomCompanyNarrationTranslationService narrationTranslationService,
@@ -296,6 +300,7 @@ public class ShowroomApiRuntime {
         this.commentService = commentService;
         this.productCoverBatchTaskService = productCoverBatchTaskService;
         this.productCoverImageService = productCoverImageService;
+        this.imagePromptVersionService = imagePromptVersionService;
         this.narrationService = narrationService;
         this.narrationCodexService = narrationCodexService;
         this.narrationTranslationService = narrationTranslationService;
@@ -318,6 +323,7 @@ public class ShowroomApiRuntime {
                               ShowroomProductCommentService commentService,
                               ShowroomProductCoverBatchTaskService productCoverBatchTaskService,
                               ShowroomProductCoverImageService productCoverImageService,
+                              ShowroomImagePromptVersionService imagePromptVersionService,
                               ShowroomPersistentNarrationService narrationService,
                               ShowroomCompanyNarrationCodexService narrationCodexService,
                               ShowroomCompanyNarrationTranslationService narrationTranslationService,
@@ -332,6 +338,7 @@ public class ShowroomApiRuntime {
                               ShowroomChangeRequestMapper changeRequestMapper,
                               ShowroomAssignmentService assignmentService) {
         this(contentService, commentService, productCoverBatchTaskService, productCoverImageService,
+                imagePromptVersionService,
                 narrationService, narrationCodexService, narrationTranslationService, productNarrationCodexService,
                 previewAssetService, previewAssetVersionMapper, fileMapper, configService,
                 aliyunNlsCredentialService, yudaoAiProperties, productRevisionRelationMapper,
@@ -396,6 +403,23 @@ public class ShowroomApiRuntime {
             throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: company revision does not belong to company");
         }
         return toCompanyCurrentResp(snapshot, revision);
+    }
+
+    public ShowroomAdminController.ImagePromptCurrentRespVO getImagePromptCurrent(String sceneCode) {
+        return toImagePromptCurrentResp(imagePromptVersionService.requireCurrent(sceneCode));
+    }
+
+    public List<ShowroomAdminController.ImagePromptHistoryItemRespVO> getImagePromptHistory(String sceneCode) {
+        ShowroomImagePromptVersion currentVersion = imagePromptVersionService.requireCurrent(sceneCode);
+        return imagePromptVersionService.history(sceneCode).stream()
+                .map(version -> toImagePromptHistoryItemResp(version, Objects.equals(version.id(), currentVersion.id())))
+                .toList();
+    }
+
+    public ShowroomAdminController.ImagePromptCurrentRespVO saveImagePromptVersion(
+            ShowroomAdminController.ImagePromptVersionSaveReqVO req) {
+        return toImagePromptCurrentResp(
+                imagePromptVersionService.saveNewVersion(req.sceneCode(), req.templateText(), req.changeNote()));
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -784,6 +808,8 @@ public class ShowroomApiRuntime {
                         req.incompleteStatus(),
                         req.approvalStatus(),
                         coverGenerationMode,
+                        imagePromptVersionService.requireCurrentVersionId(
+                                ShowroomImagePromptVersionService.SCENE_PRODUCT_COVER),
                         matchedRows.size(),
                         publishedRows.size(),
                         matchedRows.size() - publishedRows.size(),
@@ -2096,11 +2122,15 @@ public class ShowroomApiRuntime {
         ShowroomProductSnapshot snapshot = contentService.getProduct(productId);
         ShowroomProductRevision currentRevision = contentService.requireCurrentProductRevision(productId);
         Map<String, String> nextFields = new LinkedHashMap<>(currentRevision.fields());
-        String coverImage = productCoverImageService.generateCoverImage(productCode, nameCn, nameEn, promptFields);
+        Long promptVersionId = imagePromptVersionService.requireCurrentVersionId(
+                ShowroomImagePromptVersionService.SCENE_PRODUCT_COVER);
+        String renderedPrompt = imagePromptVersionService.renderProductCoverPrompt(promptVersionId, nameCn, nameEn);
+        String coverImage = productCoverImageService.generateCoverImage(productCode, renderedPrompt);
         nextFields.put("cover_image", coverImage);
         ShowroomProductRevision savedDraft = contentService.saveProductDraft(new ShowroomProductDraft(productId,
                 snapshot.productCode(), currentRevision.nameCn(), currentRevision.nameEn(), nextFields));
         contentService.publishProductRevision(savedDraft.revisionId(), operatorUserId);
+        imagePromptVersionService.recordUsage(promptVersionId);
         return coverImage;
     }
 
@@ -2360,6 +2390,39 @@ public class ShowroomApiRuntime {
         return new ShowroomAdminController.CompanyCurrentRespVO(revision.companyId(), revision.revisionId(),
                 revision.revisionNo(), revision.status(), revision.fields(), snapshot.companyType(),
                 snapshot.displayName(), snapshot.displayNameEn(), live);
+    }
+
+    private ShowroomAdminController.ImagePromptCurrentRespVO toImagePromptCurrentResp(
+            ShowroomImagePromptVersion version) {
+        return new ShowroomAdminController.ImagePromptCurrentRespVO(
+                version.id(),
+                version.sceneCode(),
+                version.versionNo(),
+                version.templateText(),
+                nullToEmpty(version.changeNote()),
+                version.placeholderCodes(),
+                Objects.requireNonNullElse(version.useCount(), 0),
+                toEpochMilli(version.createTime()),
+                nullToEmpty(version.creator()),
+                toEpochMilli(version.lastUsedAt())
+        );
+    }
+
+    private ShowroomAdminController.ImagePromptHistoryItemRespVO toImagePromptHistoryItemResp(
+            ShowroomImagePromptVersion version, boolean current) {
+        return new ShowroomAdminController.ImagePromptHistoryItemRespVO(
+                version.id(),
+                version.sceneCode(),
+                version.versionNo(),
+                version.templateText(),
+                nullToEmpty(version.changeNote()),
+                version.placeholderCodes(),
+                Objects.requireNonNullElse(version.useCount(), 0),
+                toEpochMilli(version.createTime()),
+                nullToEmpty(version.creator()),
+                toEpochMilli(version.lastUsedAt()),
+                current
+        );
     }
 
     private List<ShowroomAdminController.NarrationAvailabilityRespVO> narrationAvailabilities(
@@ -2776,6 +2839,13 @@ public class ShowroomApiRuntime {
 
     private static String nullToEmpty(String value) {
         return value == null ? "" : value;
+    }
+
+    private static Long toEpochMilli(LocalDateTime value) {
+        if (value == null) {
+            return null;
+        }
+        return value.toInstant(ZoneOffset.UTC).toEpochMilli();
     }
 
     private static String firstNonBlank(String firstValue, String secondValue) {

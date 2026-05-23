@@ -164,6 +164,7 @@ CREATE TABLE IF NOT EXISTS `showroom_product_cover_batch_task` (
     `incomplete_status` varchar(32) DEFAULT NULL,
     `approval_status` varchar(32) DEFAULT NULL,
     `cover_generation_mode` varchar(32) NOT NULL,
+    `prompt_version_id` bigint DEFAULT NULL,
     `matched_count` int NOT NULL DEFAULT 0,
     `published_count` int NOT NULL DEFAULT 0,
     `skipped_unpublished_count` int NOT NULL DEFAULT 0,
@@ -210,6 +211,26 @@ CREATE TABLE IF NOT EXISTS `showroom_product_cover_batch_task_item` (
     UNIQUE KEY `uk_showroom_cover_batch_task_item` (`task_id`, `product_id`),
     KEY `idx_showroom_cover_batch_task_item_status` (`task_id`, `status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Showroom product cover batch task item';
+
+CREATE TABLE IF NOT EXISTS `showroom_image_prompt_version` (
+    `id` bigint NOT NULL AUTO_INCREMENT,
+    `scene_code` varchar(64) NOT NULL,
+    `version_no` int NOT NULL,
+    `template_text` longtext NOT NULL,
+    `change_note` varchar(255) DEFAULT NULL,
+    `placeholder_codes_json` varchar(1000) NOT NULL,
+    `use_count` int NOT NULL DEFAULT 0,
+    `last_used_at` datetime DEFAULT NULL,
+    `creator` varchar(64) DEFAULT '',
+    `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updater` varchar(64) DEFAULT '',
+    `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    `deleted` bit(1) NOT NULL DEFAULT b'0',
+    `tenant_id` bigint NOT NULL DEFAULT 0,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_showroom_image_prompt_scene_version` (`scene_code`, `version_no`),
+    KEY `idx_showroom_image_prompt_scene` (`scene_code`, `deleted`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Showroom image prompt version';
 
 CREATE TABLE IF NOT EXISTS `showroom_hall` (
     `id` bigint NOT NULL AUTO_INCREMENT,

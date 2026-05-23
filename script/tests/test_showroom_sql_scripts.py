@@ -23,6 +23,7 @@ def test_showroom_v1_schema_declares_required_business_tables_only() -> None:
         "showroom_product_comment",
         "showroom_narration_version",
         "showroom_preview_asset_version",
+        "showroom_image_prompt_version",
     ]
 
     for table in required_tables:
@@ -51,6 +52,7 @@ def test_showroom_v1_schema_keeps_foundation_constraints() -> None:
     assert "`submitter_dept_id` bigint DEFAULT NULL" in text
     assert "CREATE TABLE IF NOT EXISTS `showroom_product_cover_batch_task`" in text
     assert "CREATE TABLE IF NOT EXISTS `showroom_product_cover_batch_task_item`" in text
+    assert "CREATE TABLE IF NOT EXISTS `showroom_image_prompt_version`" in text
 
 
 def test_showroom_cover_batch_task_mysql_script_declares_required_tables_and_indexes() -> None:
@@ -64,6 +66,7 @@ def test_showroom_cover_batch_task_mysql_script_declares_required_tables_and_ind
         "KEY `idx_showroom_cover_batch_task_item_status` (`task_id`, `status`)",
         "UNIQUE KEY `uk_showroom_cover_batch_task_item` (`task_id`, `product_id`)",
         "`cover_generation_mode` varchar(32) NOT NULL",
+        "`prompt_version_id` bigint DEFAULT NULL",
         "`remaining_pending_count` int NOT NULL DEFAULT 0",
     ]
 
@@ -112,13 +115,14 @@ def test_showroom_menu_seed_declares_manageable_backoffice_tabs() -> None:
         "INSERT INTO `system_menu`",
         "'展厅'",
         "'showroom'",
-        "'展厅公司'",
+        "'公司信息'",
         "'产品管理'",
         "'展厅管理'",
         "'审批中心'",
         "'版本历史'",
         "'补充指派'",
         "'产品讨论'",
+        "'提示管理'",
         "'讲解工作台'",
         "'showroom-admin/index'",
         "'ShowroomAdminCompany'",
@@ -128,6 +132,7 @@ def test_showroom_menu_seed_declares_manageable_backoffice_tabs() -> None:
         "'ShowroomAdminHistory'",
         "'ShowroomAdminAssignment'",
         "'ShowroomAdminDiscussion'",
+        "'ShowroomAdminPrompt'",
         "'ShowroomAdminNarration'",
     ]
 
