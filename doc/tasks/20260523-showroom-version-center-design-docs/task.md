@@ -56,6 +56,20 @@
 - 阻塞与影响：
   - 本任务为设计文档任务，无实现阻塞
 
+## 实现交接约束
+
+- 下一阶段实现必须按 `BDD + Strict TDD + Subagent-Driven Development` 执行。
+- 推荐按以下子任务拆分：
+  - `schema/backfill`
+  - `backend APIs/services`
+  - `frontend workbench`
+- 每个子任务都必须在对应 `execution-log.md` 记录：
+  - `BDD: <scenario name> -> Given/When/Then`
+  - `RED: <command> -> FAIL, <expected reason>`
+  - `GREEN: <command> -> PASS`
+  - `REGRESSION: <command> -> PASS`
+- pre-migration 公司历史缺 authoritative snapshot、公司/产品缺 preview asset linkage、或全局 current release source 不健康时，必须失败并记录阻断，不得 fallback。
+
 ## Cleanup Keep
 
 - doc/tasks/20260523-showroom-version-center-design-docs/frontend-design.md
