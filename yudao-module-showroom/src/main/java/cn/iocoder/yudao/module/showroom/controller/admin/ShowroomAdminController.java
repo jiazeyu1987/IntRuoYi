@@ -90,6 +90,12 @@ public class ShowroomAdminController {
         return success(runtime.getCompanyCurrent());
     }
 
+    @GetMapping("/company/get")
+    public CommonResult<CompanyCurrentRespVO> getCompany(@RequestParam("id") Long id,
+                                                         @RequestParam(value = "revisionId", required = false) Long revisionId) {
+        return success(runtime.getCompany(id, revisionId));
+    }
+
     @PostMapping("/company/generate-narration-script")
     public CommonResult<CompanyNarrationScriptGenerateRespVO> generateCompanyNarrationScript(
             @RequestBody CompanyNarrationScriptGenerateReqVO reqVO) {
@@ -122,6 +128,12 @@ public class ShowroomAdminController {
     public CommonResult<CompanyCurrentRespVO> publishCompany(@RequestBody CompanyDraftReqVO reqVO) {
         Long operatorUserId = requireOperatorUserId();
         return success(runtime.publishCompany(reqVO, operatorUserId));
+    }
+
+    @PostMapping("/company/restore")
+    public CommonResult<CompanyCurrentRespVO> restoreCompanyRevision(@RequestBody CompanyRevisionRestoreReqVO reqVO) {
+        Long operatorUserId = requireOperatorUserId();
+        return success(runtime.restoreCompanyRevision(reqVO, operatorUserId));
     }
 
     @PutMapping("/company/draft")
@@ -581,6 +593,9 @@ public class ShowroomAdminController {
                                        Map<String, String> fields, String companyType, String displayName,
                                        String displayNameEn,
                                        boolean live) {
+    }
+
+    public record CompanyRevisionRestoreReqVO(Long companyId, Long sourceRevisionId) {
     }
 
     public record CompanyNarrationScriptGenerateReqVO(Long companyId, Long sourceRevisionId, String companyType,
