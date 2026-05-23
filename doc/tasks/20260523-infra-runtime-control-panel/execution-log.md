@@ -43,3 +43,5 @@ GREEN: `python -m pytest script/tests/test_runtime_control_scripts.py -q` -> PAS
 GREEN: `npx.cmd --yes --package @playwright/cli playwright-cli --session runtime-control run-code --filename D:\ProjectPackage\Int\IntRuoyi\yudao-ui-admin-vue3\doc\tasks\20260523-infra-runtime-control-panel\scripts\verify-runtime-control-live.mjs` -> PASS on the current-source local runtime; the page fetched `http://127.0.0.1:48081/admin-api/infra/runtime-control/overview`, `local intruoyi-backend` showed `运行中 / listening / HTTP 200`, and production restart remained blocked until `PROD` is entered.
 
 INFO: current-source restart residual -> backend startup succeeded, but the DCC NAS transfer scheduler logged a non-fatal runtime error because `last_failure_message` exceeded the current column length.
+
+GREEN: scoped backend commit -> PASS, committed only runtime-control task files in `ruoyi-vue-pro` as `12bff41802 (任务: 新增运行控制台后端)`.
