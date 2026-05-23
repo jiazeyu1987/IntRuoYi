@@ -113,6 +113,9 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
                 .coreManufacturingCapabilityEn(fields.get("core_manufacturing_capability_en"))
                 .honorsAwards(fields.get("honors_awards"))
                 .honorsAwardsEn(fields.get("honors_awards_en"))
+                .displayNameSnapshot(company.getDisplayName())
+                .displayNameEnSnapshot(company.getDisplayNameEn())
+                .companyTypeSnapshot(company.getCompanyType())
                 .build();
         companyRevisionMapper.insert(revision);
 

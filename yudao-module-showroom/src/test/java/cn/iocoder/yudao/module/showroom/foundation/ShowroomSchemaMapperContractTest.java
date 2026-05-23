@@ -4,12 +4,14 @@ import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.asset.ShowroomPreviewAssetVersionDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomProductCommentDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomProductRevisionRelationDO;
+import cn.iocoder.yudao.module.showroom.dal.dataobject.version.ShowroomVersionBundleDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.workflow.ShowroomChangeRequestDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.workflow.ShowroomChangeRequestItemDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.workflow.ShowroomFieldAssignmentDO;
 import cn.iocoder.yudao.module.showroom.dal.mysql.asset.ShowroomPreviewAssetVersionMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomProductCommentMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomProductRevisionRelationMapper;
+import cn.iocoder.yudao.module.showroom.dal.mysql.version.ShowroomVersionBundleMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomChangeRequestItemMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomChangeRequestMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomFieldAssignmentMapper;
@@ -40,6 +42,9 @@ class ShowroomSchemaMapperContractTest extends BaseDbUnitTest {
 
     @Resource
     private ShowroomPreviewAssetVersionMapper previewAssetVersionMapper;
+
+    @Resource
+    private ShowroomVersionBundleMapper versionBundleMapper;
 
     @Test
     void remediationMappersShouldPersistRowsAgainstUnitTestSchema() {
@@ -129,6 +134,22 @@ class ShowroomSchemaMapperContractTest extends BaseDbUnitTest {
         assertNotNull(previewAsset.getId());
         assertEquals(previewAsset.getId(),
                 previewAssetVersionMapper.selectLatestPublishedByKey("PRODUCT", 101L).getId());
+
+        ShowroomVersionBundleDO bundle = ShowroomVersionBundleDO.builder()
+                .targetType("PRODUCT")
+                .targetId(101L)
+                .revisionId(301L)
+                .revisionNo(2)
+                .releasePreviewAssetVersionId(previewAsset.getId())
+                .narrationZhVersionId(1101L)
+                .narrationEnVersionId(1102L)
+                .copiedFromRevisionId(201L)
+                .publishedBy(1002L)
+                .publishedAt(now)
+                .build();
+        versionBundleMapper.insert(bundle);
+        assertNotNull(bundle.getId());
+        assertEquals(bundle.getId(), versionBundleMapper.selectByTargetAndRevision("PRODUCT", 101L, 301L).getId());
     }
 
 }

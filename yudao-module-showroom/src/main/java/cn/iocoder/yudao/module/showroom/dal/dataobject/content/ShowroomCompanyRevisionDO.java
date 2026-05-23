@@ -62,6 +62,12 @@ public class ShowroomCompanyRevisionDO extends BaseDO {
 
     private String honorsAwardsEn;
 
+    private String displayNameSnapshot;
+
+    private String displayNameEnSnapshot;
+
+    private String companyTypeSnapshot;
+
     private Long submittedBy;
 
     private Long approvedBy;

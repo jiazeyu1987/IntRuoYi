@@ -11,6 +11,7 @@ DELETE FROM "showroom_field_assignment";
 DELETE FROM "showroom_change_request_item";
 DELETE FROM "showroom_change_request";
 DELETE FROM "showroom_product_revision_relation";
+DELETE FROM "showroom_version_bundle";
 DELETE FROM "showroom_preview_asset_version";
 DELETE FROM "showroom_release_tombstone";
 DELETE FROM "showroom_release_legacy_projection";

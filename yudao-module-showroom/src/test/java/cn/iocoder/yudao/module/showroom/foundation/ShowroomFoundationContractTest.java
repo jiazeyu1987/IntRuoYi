@@ -42,6 +42,7 @@ class ShowroomFoundationContractTest {
                 "showroom_company_revision",
                 "showroom_product",
                 "showroom_product_revision",
+                "showroom_version_bundle",
                 "showroom_product_revision_relation",
                 "showroom_hall",
                 "showroom_hall_product",
@@ -75,6 +76,12 @@ class ShowroomFoundationContractTest {
                 "showroom_company_revision.core_manufacturing_capability_en must exist in schema baseline");
         assertTrue(schema.contains("`honors_awards_en` text DEFAULT NULL"),
                 "showroom_company_revision.honors_awards_en must exist in schema baseline");
+        assertTrue(schema.contains("`display_name_snapshot` varchar(255) DEFAULT NULL"),
+                "showroom_company_revision.display_name_snapshot must exist in schema baseline");
+        assertTrue(schema.contains("`display_name_en_snapshot` varchar(255) DEFAULT NULL"),
+                "showroom_company_revision.display_name_en_snapshot must exist in schema baseline");
+        assertTrue(schema.contains("`company_type_snapshot` varchar(32) DEFAULT NULL"),
+                "showroom_company_revision.company_type_snapshot must exist in schema baseline");
         assertTrue(schema.contains("`name_en` varchar(255) DEFAULT NULL"),
                 "showroom_hall.name_en must exist in schema baseline");
         assertTrue(schema.contains("`description_en` text DEFAULT NULL"),
@@ -95,6 +102,8 @@ class ShowroomFoundationContractTest {
                 "showroom_product_revision.clinical_effect_en must exist in schema baseline");
         assertTrue(schema.contains("`fim_status_en` varchar(255) DEFAULT NULL"),
                 "showroom_product_revision.fim_status_en must exist in schema baseline");
+        assertTrue(schema.contains("UNIQUE KEY `uk_showroom_version_bundle_revision` (`target_type`, `target_id`, `revision_id`)"));
+        assertTrue(schema.contains("UNIQUE KEY `uk_showroom_version_bundle_no` (`target_type`, `target_id`, `revision_no`)"));
         assertTrue(schema.contains("UNIQUE KEY `uk_showroom_hall_product` (`hall_id`, `product_id`)"));
         assertTrue(schema.contains("KEY `idx_showroom_change_request_process` (`process_instance_id`)"));
         assertFalse(schema.contains("CREATE TABLE IF NOT EXISTS `system_notify_"));
@@ -108,6 +117,7 @@ class ShowroomFoundationContractTest {
         String schema = Files.readString(findProjectDir()
                 .resolve("yudao-module-showroom/src/test/resources/sql/create_tables.sql"));
         List<String> requiredTables = List.of(
+                "showroom_version_bundle",
                 "showroom_product_revision_relation",
                 "showroom_product_cover_batch_task",
                 "showroom_product_cover_batch_task_item",
@@ -141,6 +151,12 @@ class ShowroomFoundationContractTest {
                 "showroom_company_revision.core_manufacturing_capability_en must exist in unit-test schema");
         assertTrue(schema.contains("\"honors_awards_en\" clob DEFAULT NULL"),
                 "showroom_company_revision.honors_awards_en must exist in unit-test schema");
+        assertTrue(schema.contains("\"display_name_snapshot\" varchar(255) DEFAULT NULL"),
+                "showroom_company_revision.display_name_snapshot must exist in unit-test schema");
+        assertTrue(schema.contains("\"display_name_en_snapshot\" varchar(255) DEFAULT NULL"),
+                "showroom_company_revision.display_name_en_snapshot must exist in unit-test schema");
+        assertTrue(schema.contains("\"company_type_snapshot\" varchar(32) DEFAULT NULL"),
+                "showroom_company_revision.company_type_snapshot must exist in unit-test schema");
         assertTrue(schema.contains("\"name_en\" varchar(255) DEFAULT NULL"),
                 "showroom_hall.name_en must exist in unit-test schema");
         assertTrue(schema.contains("\"description_en\" clob DEFAULT NULL"),
@@ -163,6 +179,8 @@ class ShowroomFoundationContractTest {
                 "showroom_product_revision.fim_status_en must exist in unit-test schema");
         assertTrue(schema.contains("CONSTRAINT \"uk_showroom_product_revision_relation\" UNIQUE (\"product_revision_id\", \"related_product_id\", \"relation_type\")"));
         assertTrue(schema.contains("CONSTRAINT \"uk_showroom_cover_batch_task_item\" UNIQUE (\"task_id\", \"product_id\")"));
+        assertTrue(schema.contains("CONSTRAINT \"uk_showroom_version_bundle_revision\" UNIQUE (\"target_type\", \"target_id\", \"revision_id\")"));
+        assertTrue(schema.contains("CONSTRAINT \"uk_showroom_version_bundle_no\" UNIQUE (\"target_type\", \"target_id\", \"revision_no\")"));
         assertTrue(schema.contains("CONSTRAINT \"uk_showroom_preview_asset_version_no\" UNIQUE (\"target_type\", \"target_id\", \"version_no\")"));
         assertTrue(schema.contains("CONSTRAINT \"uk_showroom_narration_version_no\" UNIQUE (\"target_type\", \"target_id\", \"audience_type\", \"language\", \"version_no\")"));
     }
@@ -170,6 +188,11 @@ class ShowroomFoundationContractTest {
     @Test
     void remediationPersistenceContractsShouldExposeDoAndMapperPairs() throws Exception {
         List<PersistenceContract> contracts = List.of(
+                new PersistenceContract(
+                        "showroom_version_bundle",
+                        "cn.iocoder.yudao.module.showroom.dal.dataobject.version.ShowroomVersionBundleDO",
+                        "cn.iocoder.yudao.module.showroom.dal.mysql.version.ShowroomVersionBundleMapper"
+                ),
                 new PersistenceContract(
                         "showroom_product_revision_relation",
                         "cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomProductRevisionRelationDO",

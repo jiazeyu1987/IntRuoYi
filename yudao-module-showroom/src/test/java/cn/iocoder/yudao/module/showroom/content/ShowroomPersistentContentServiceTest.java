@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomPersistentContentService;
+import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomCompanyRevisionMapper;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Import;
@@ -23,6 +24,9 @@ class ShowroomPersistentContentServiceTest extends BaseDbUnitTest {
 
     @Resource
     private ShowroomPersistentContentService contentService;
+
+    @Resource
+    private ShowroomCompanyRevisionMapper companyRevisionMapper;
 
     @Test
     void companyDraftShouldPersistAndPublishToCurrentRevision() {
@@ -85,6 +89,17 @@ class ShowroomPersistentContentServiceTest extends BaseDbUnitTest {
         assertEquals("Core manufacturing capability in English",
                 revision.fields().get("core_manufacturing_capability_en"));
         assertEquals("Honors and awards in English", revision.fields().get("honors_awards_en"));
+    }
+
+    @Test
+    void companyDraftShouldPersistDisplaySnapshotColumns() {
+        var draft = contentService.saveCompanyDraft(new ShowroomCompanyDraft(
+                null, "MAIN", "盈泰展厅快照", "Yingtai Snapshot", Map.of("development_history", "快照内容")));
+
+        var revision = companyRevisionMapper.selectById(draft.revisionId());
+        assertEquals("盈泰展厅快照", revision.getDisplayNameSnapshot());
+        assertEquals("Yingtai Snapshot", revision.getDisplayNameEnSnapshot());
+        assertEquals("MAIN", revision.getCompanyTypeSnapshot());
     }
 
     @Test

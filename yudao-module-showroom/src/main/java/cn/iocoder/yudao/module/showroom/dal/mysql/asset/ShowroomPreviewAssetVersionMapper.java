@@ -6,6 +6,8 @@ import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetStatus;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.asset.ShowroomPreviewAssetVersionDO;
 import org.apache.ibatis.annotations.Mapper;
 
+import java.util.List;
+
 @Mapper
 public interface ShowroomPreviewAssetVersionMapper extends BaseMapperX<ShowroomPreviewAssetVersionDO> {
 
@@ -26,6 +28,17 @@ public interface ShowroomPreviewAssetVersionMapper extends BaseMapperX<ShowroomP
                 .orderByDesc(ShowroomPreviewAssetVersionDO::getVersionNo)
                 .orderByDesc(ShowroomPreviewAssetVersionDO::getId)
                 .last("LIMIT 1"));
+    }
+
+    default List<ShowroomPreviewAssetVersionDO> selectPublishedByTargetAndSourceRevision(String targetType, Long targetId,
+                                                                                         Long sourceRevisionId) {
+        return selectList(new LambdaQueryWrapperX<ShowroomPreviewAssetVersionDO>()
+                .eq(ShowroomPreviewAssetVersionDO::getTargetType, targetType)
+                .eq(ShowroomPreviewAssetVersionDO::getTargetId, targetId)
+                .eq(ShowroomPreviewAssetVersionDO::getSourceRevisionId, sourceRevisionId)
+                .eq(ShowroomPreviewAssetVersionDO::getStatus, ShowroomPreviewAssetStatus.PUBLISHED.name())
+                .orderByDesc(ShowroomPreviewAssetVersionDO::getVersionNo)
+                .orderByDesc(ShowroomPreviewAssetVersionDO::getId));
     }
 
 }
