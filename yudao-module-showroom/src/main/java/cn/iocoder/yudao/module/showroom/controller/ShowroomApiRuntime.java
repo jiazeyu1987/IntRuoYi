@@ -70,6 +70,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -512,7 +513,7 @@ public class ShowroomApiRuntime {
         ShowroomProductRevision savedDraft = saveProductDraft(new ShowroomAdminController.ProductDraftReqVO(
                 req.productId(), req.productCode(), req.nameCn(), req.nameEn(), req.fields()));
         Long sourceRevisionId = resolveProductNarrationSourceRevisionId(savedDraft.productId(),
-                req.sourceRevisionId(), savedDraft.revisionId());
+                req.sourceRevisionId());
         ProductNarrationPair sourcePair = requireProductNarrationPairForRevision(savedDraft.productId(),
                 sourceRevisionId);
         ProductNarrationPair draftPair = sourceRevisionId.equals(savedDraft.revisionId())
@@ -2165,16 +2166,33 @@ public class ShowroomApiRuntime {
         return revision.revisionId();
     }
 
-    private Long resolveProductNarrationSourceRevisionId(Long productId, Long sourceRevisionId,
-                                                         Long fallbackRevisionId) {
+    private Long resolveProductNarrationSourceRevisionId(Long productId, Long sourceRevisionId) {
         if (sourceRevisionId == null) {
-            return fallbackRevisionId;
+            return resolveLatestProductNarrationSourceRevisionId(productId);
         }
         ShowroomProductRevision revision = contentService.getProductRevision(sourceRevisionId);
         if (!revision.productId().equals(productId)) {
             throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: product narration source revision mismatch");
         }
         return revision.revisionId();
+    }
+
+    private Long resolveLatestProductNarrationSourceRevisionId(Long productId) {
+        ShowroomNarrationVersion zhNarration = narrationService.latest(new ShowroomNarrationKey(
+                        ShowroomNarrationTargetType.PRODUCT, productId,
+                        ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.ZH))
+                .orElseThrow(() -> new IllegalStateException(
+                        "SHOWROOM_TARGET_NOT_FOUND: latest ZH narration not found for product publish source"));
+        ShowroomNarrationVersion enNarration = narrationService.latest(new ShowroomNarrationKey(
+                        ShowroomNarrationTargetType.PRODUCT, productId,
+                        ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.EN))
+                .orElseThrow(() -> new IllegalStateException(
+                        "SHOWROOM_TARGET_NOT_FOUND: latest EN narration not found for product publish source"));
+        if (!Objects.equals(zhNarration.sourceRevisionId(), enNarration.sourceRevisionId())) {
+            throw new IllegalStateException(
+                    "SHOWROOM_TARGET_NOT_FOUND: latest product narration source revision mismatch");
+        }
+        return zhNarration.sourceRevisionId();
     }
 
     private ShowroomAdminController.ProductBatchGenerateFailureRespVO toBatchFailure(
@@ -2192,7 +2210,7 @@ public class ShowroomApiRuntime {
                 revision.nameCn(),
                 revision.nameEn(),
                 new LinkedHashMap<>(revision.fields()),
-                revision.revisionId(),
+                null,
                 null,
                 false
         );
