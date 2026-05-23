@@ -151,6 +151,15 @@ public class ShowroomAdminController {
                 reqVO.supervisorUserId(), publicityApproverUserId));
     }
 
+    @PostMapping("/release/publish")
+    public CommonResult<ReleasePublishRespVO> publishRelease() {
+        Long operatorUserId = requireOperatorUserId();
+        if (!isShowroomPublicity(operatorUserId)) {
+            throw exception0(FORBIDDEN.getCode(), "当前用户无权执行发布展厅release");
+        }
+        return success(runtime.publishRelease(operatorUserId));
+    }
+
     @GetMapping("/company/history")
     public CommonResult<List<VersionHistoryRespVO>> getCompanyHistory(@RequestParam("id") Long id) {
         return success(runtime.versionHistory("COMPANY", id));
@@ -876,6 +885,11 @@ public class ShowroomAdminController {
 
     public record VersionHistoryRespVO(Long revisionId, Integer revisionNo, String status,
                                        List<VersionDiffItemRespVO> diffItems) {
+    }
+
+    public record ReleasePublishRespVO(String releaseId, String manifestHash, String rootDocumentId,
+                                       int documentCount, int assetCount, long installBytes,
+                                       Instant publishedAt) {
     }
 
     public record ProductCommentCreateReqVO(Long productId, Long targetRevisionId, Long changeRequestId,

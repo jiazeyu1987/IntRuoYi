@@ -271,8 +271,6 @@ public class ShowroomReleaseAssembler {
                                                                          List<Long> narrationVersionIds) {
         ShowroomProductSnapshot snapshot = contentService.getProduct(productId);
         ShowroomProductRevision revision = contentService.requireCurrentProductRevision(productId);
-        ShowroomPreviewAssetVersionDO preview = requirePreviewVersion(ShowroomReleaseConstants.TARGET_PRODUCT,
-                productId, revision.revisionId());
         ShowroomReleaseSourceSnapshot.ResolvedNarrationPair narrations = resolveNarrationPair(
                 ShowroomNarrationTargetType.PRODUCT,
                 productId,
@@ -281,13 +279,25 @@ public class ShowroomReleaseAssembler {
                 "product-" + productId + "-audio-en",
                 "product");
         productRevisionIds.add(revision.revisionId());
-        previewAssetVersionIds.add(preview.getId());
         narrationVersionIds.add(narrations.zh().id());
         narrationVersionIds.add(narrations.en().id());
         return new ShowroomReleaseSourceSnapshot.ResolvedProduct(snapshot, revision,
-                fileReader.readFileById("product-" + productId + "-preview",
-                        ShowroomReleaseConstants.ASSET_TYPE_IMAGE, preview.getImageFileId(), preview.getId(), null),
+                resolveProductImage(productId, revision, previewAssetVersionIds),
                 narrations);
+    }
+
+    private ResolvedBinarySource resolveProductImage(Long productId, ShowroomProductRevision revision,
+                                                     List<Long> previewAssetVersionIds) {
+        String coverImage = nullToEmpty(revision.fields().get("cover_image"));
+        if (hasText(coverImage)) {
+            return fileReader.readByAdminUrl("product-" + productId + "-preview",
+                    ShowroomReleaseConstants.ASSET_TYPE_IMAGE, coverImage);
+        }
+        ShowroomPreviewAssetVersionDO preview = requirePreviewVersion(ShowroomReleaseConstants.TARGET_PRODUCT,
+                productId, revision.revisionId());
+        previewAssetVersionIds.add(preview.getId());
+        return fileReader.readFileById("product-" + productId + "-preview",
+                ShowroomReleaseConstants.ASSET_TYPE_IMAGE, preview.getImageFileId(), preview.getId(), null);
     }
 
     private ShowroomReleaseSourceSnapshot.ResolvedNarrationPair resolveNarrationPair(

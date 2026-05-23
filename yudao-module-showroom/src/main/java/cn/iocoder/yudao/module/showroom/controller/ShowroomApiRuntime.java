@@ -52,6 +52,7 @@ import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationTargetType;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationVersion;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomPersistentNarrationService;
 import cn.iocoder.yudao.module.showroom.release.ShowroomLegacyWebsiteConfigProjector;
+import cn.iocoder.yudao.module.showroom.release.ShowroomReleasePublisherService;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomProductNarrationCodexService;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomVersionAudit;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomAssignmentDetail;
@@ -59,6 +60,7 @@ import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomAssignmentServi
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -266,6 +268,7 @@ public class ShowroomApiRuntime {
     private final ShowroomChangeRequestMapper changeRequestMapper;
     private final ShowroomAssignmentService assignmentService;
     private final ShowroomLegacyWebsiteConfigProjector legacyWebsiteConfigProjector;
+    private final ShowroomReleasePublisherService releasePublisherService;
     private final ReentrantLock productBatchNarrationAutoCheckLock = new ReentrantLock();
     private final ReentrantLock productBatchNarrationScriptTaskLock = new ReentrantLock();
 
@@ -287,7 +290,8 @@ public class ShowroomApiRuntime {
                               ShowroomProductRevisionRelationMapper productRevisionRelationMapper,
                               ShowroomChangeRequestMapper changeRequestMapper,
                               ShowroomAssignmentService assignmentService,
-                              ShowroomLegacyWebsiteConfigProjector legacyWebsiteConfigProjector) {
+                              ShowroomLegacyWebsiteConfigProjector legacyWebsiteConfigProjector,
+                              ObjectProvider<ShowroomReleasePublisherService> releasePublisherServiceProvider) {
         this.contentService = contentService;
         this.commentService = commentService;
         this.productCoverBatchTaskService = productCoverBatchTaskService;
@@ -306,6 +310,8 @@ public class ShowroomApiRuntime {
         this.changeRequestMapper = changeRequestMapper;
         this.assignmentService = assignmentService;
         this.legacyWebsiteConfigProjector = legacyWebsiteConfigProjector;
+        this.releasePublisherService = releasePublisherServiceProvider == null ? null
+                : releasePublisherServiceProvider.getIfAvailable();
     }
 
     public ShowroomApiRuntime(ShowroomPersistentContentService contentService,
@@ -329,7 +335,7 @@ public class ShowroomApiRuntime {
                 narrationService, narrationCodexService, narrationTranslationService, productNarrationCodexService,
                 previewAssetService, previewAssetVersionMapper, fileMapper, configService,
                 aliyunNlsCredentialService, yudaoAiProperties, productRevisionRelationMapper,
-                changeRequestMapper, assignmentService, null);
+                changeRequestMapper, assignmentService, null, null);
     }
 
     public ShowroomCompanyRevision saveCompanyDraft(ShowroomAdminController.CompanyDraftReqVO req) {
@@ -356,6 +362,22 @@ public class ShowroomApiRuntime {
         }
         ShowroomCompanySnapshot snapshot = contentService.getCompany(revision.companyId());
         return toCompanyCurrentResp(snapshot, revision);
+    }
+
+    public ShowroomAdminController.ReleasePublishRespVO publishRelease(Long operatorUserId) {
+        if (releasePublisherService == null) {
+            throw new IllegalStateException(
+                    "SHOWROOM_RELEASE_PUBLISHER_UNAVAILABLE: release publisher bean is required");
+        }
+        var release = releasePublisherService.publishRelease(operatorUserId, Instant.now());
+        return new ShowroomAdminController.ReleasePublishRespVO(
+                release.releaseId(),
+                release.manifestHash(),
+                release.rootDocumentId(),
+                release.documentCount(),
+                release.assetCount(),
+                release.installBytes(),
+                release.publishedAt());
     }
 
     public ShowroomAdminController.CompanyCurrentRespVO getCompany(Long companyId, Long revisionId) {
