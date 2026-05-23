@@ -52,6 +52,7 @@ import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationTargetType;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationVersion;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomPersistentNarrationService;
 import cn.iocoder.yudao.module.showroom.release.ShowroomLegacyWebsiteConfigProjector;
+import cn.iocoder.yudao.module.showroom.release.ShowroomReleasePublisherService;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomProductNarrationCodexService;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomVersionAudit;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomAssignmentDetail;
@@ -59,6 +60,7 @@ import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomAssignmentServi
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -266,6 +268,7 @@ public class ShowroomApiRuntime {
     private final ShowroomChangeRequestMapper changeRequestMapper;
     private final ShowroomAssignmentService assignmentService;
     private final ShowroomLegacyWebsiteConfigProjector legacyWebsiteConfigProjector;
+    private final ShowroomReleasePublisherService releasePublisherService;
     private final ReentrantLock productBatchNarrationAutoCheckLock = new ReentrantLock();
     private final ReentrantLock productBatchNarrationScriptTaskLock = new ReentrantLock();
 
@@ -287,7 +290,8 @@ public class ShowroomApiRuntime {
                               ShowroomProductRevisionRelationMapper productRevisionRelationMapper,
                               ShowroomChangeRequestMapper changeRequestMapper,
                               ShowroomAssignmentService assignmentService,
-                              ShowroomLegacyWebsiteConfigProjector legacyWebsiteConfigProjector) {
+                              ShowroomLegacyWebsiteConfigProjector legacyWebsiteConfigProjector,
+                              ObjectProvider<ShowroomReleasePublisherService> releasePublisherServiceProvider) {
         this.contentService = contentService;
         this.commentService = commentService;
         this.productCoverBatchTaskService = productCoverBatchTaskService;
@@ -306,6 +310,8 @@ public class ShowroomApiRuntime {
         this.changeRequestMapper = changeRequestMapper;
         this.assignmentService = assignmentService;
         this.legacyWebsiteConfigProjector = legacyWebsiteConfigProjector;
+        this.releasePublisherService = releasePublisherServiceProvider == null ? null
+                : releasePublisherServiceProvider.getIfAvailable();
     }
 
     public ShowroomApiRuntime(ShowroomPersistentContentService contentService,
@@ -329,7 +335,7 @@ public class ShowroomApiRuntime {
                 narrationService, narrationCodexService, narrationTranslationService, productNarrationCodexService,
                 previewAssetService, previewAssetVersionMapper, fileMapper, configService,
                 aliyunNlsCredentialService, yudaoAiProperties, productRevisionRelationMapper,
-                changeRequestMapper, assignmentService, null);
+                changeRequestMapper, assignmentService, null, null);
     }
 
     public ShowroomCompanyRevision saveCompanyDraft(ShowroomAdminController.CompanyDraftReqVO req) {
@@ -345,9 +351,7 @@ public class ShowroomApiRuntime {
         carryForwardLiveCompanyNarrationsIfPresent(draft.companyId(), draft.revisionId());
         ShowroomCompanyRevision published = contentService.publishCompanyRevision(draft.revisionId(), operatorUserId);
         ShowroomCompanySnapshot snapshot = contentService.getCompany(published.companyId());
-        return new ShowroomAdminController.CompanyCurrentRespVO(published.companyId(), published.revisionId(),
-                published.revisionNo(), published.status(), published.fields(), snapshot.companyType(),
-                snapshot.displayName(), snapshot.displayNameEn(), snapshot.live());
+        return toCompanyCurrentResp(snapshot, published);
     }
 
     public ShowroomAdminController.CompanyCurrentRespVO getCompanyCurrent() {
@@ -357,9 +361,60 @@ public class ShowroomApiRuntime {
                     null, null, null, false);
         }
         ShowroomCompanySnapshot snapshot = contentService.getCompany(revision.companyId());
-        return new ShowroomAdminController.CompanyCurrentRespVO(revision.companyId(), revision.revisionId(),
-                revision.revisionNo(), revision.status(), revision.fields(), snapshot.companyType(),
-                snapshot.displayName(), snapshot.displayNameEn(), snapshot.live());
+        return toCompanyCurrentResp(snapshot, revision);
+    }
+
+    public ShowroomAdminController.ReleasePublishRespVO publishRelease(Long operatorUserId) {
+        if (releasePublisherService == null) {
+            throw new IllegalStateException(
+                    "SHOWROOM_RELEASE_PUBLISHER_UNAVAILABLE: release publisher bean is required");
+        }
+        var release = releasePublisherService.publishRelease(operatorUserId, Instant.now());
+        return new ShowroomAdminController.ReleasePublishRespVO(
+                release.releaseId(),
+                release.manifestHash(),
+                release.rootDocumentId(),
+                release.documentCount(),
+                release.assetCount(),
+                release.installBytes(),
+                release.publishedAt());
+    }
+
+    public ShowroomAdminController.CompanyCurrentRespVO getCompany(Long companyId, Long revisionId) {
+        Long resolvedCompanyId = requireId(companyId, "SHOWROOM_TARGET_NOT_FOUND: company id is required");
+        ShowroomCompanySnapshot snapshot = contentService.getCompany(resolvedCompanyId);
+        if (revisionId == null) {
+            ShowroomCompanyRevision currentOrLatest = contentService.findCurrentOrLatestCompanyRevision()
+                    .orElseThrow(() -> new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: company revision not found"));
+            if (!resolvedCompanyId.equals(currentOrLatest.companyId())) {
+                throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: company revision does not belong to company");
+            }
+            return toCompanyCurrentResp(snapshot, currentOrLatest);
+        }
+        ShowroomCompanyRevision revision = contentService.getCompanyRevision(revisionId);
+        if (!resolvedCompanyId.equals(revision.companyId())) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: company revision does not belong to company");
+        }
+        return toCompanyCurrentResp(snapshot, revision);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public ShowroomAdminController.CompanyCurrentRespVO restoreCompanyRevision(
+            ShowroomAdminController.CompanyRevisionRestoreReqVO req, Long operatorUserId) {
+        Long companyId = requireId(req.companyId(), "SHOWROOM_TARGET_NOT_FOUND: company id is required");
+        Long sourceRevisionId = requireId(req.sourceRevisionId(),
+                "SHOWROOM_TARGET_NOT_FOUND: company source revision id is required");
+        ShowroomCompanySnapshot snapshot = contentService.getCompany(companyId);
+        ShowroomCompanyRevision sourceRevision = contentService.getCompanyRevision(sourceRevisionId);
+        if (!companyId.equals(sourceRevision.companyId())) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: company restore source revision mismatch");
+        }
+        ShowroomCompanyRevision draft = contentService.saveCompanyDraft(new ShowroomCompanyDraft(companyId,
+                snapshot.companyType(), snapshot.displayName(), snapshot.displayNameEn(), sourceRevision.fields()));
+        carryForwardCompanyNarrationsForRevisionIfPresent(companyId, sourceRevisionId, draft.revisionId());
+        ShowroomCompanyRevision published = contentService.publishCompanyRevision(draft.revisionId(), operatorUserId);
+        ShowroomCompanySnapshot refreshedSnapshot = contentService.getCompany(companyId);
+        return toCompanyCurrentResp(refreshedSnapshot, published);
     }
 
     public ShowroomAdminController.CompanyNarrationScriptGenerateRespVO generateCompanyNarrationScript(
@@ -2248,6 +2303,14 @@ public class ShowroomApiRuntime {
         }
     }
 
+    private void carryForwardCompanyNarrationsForRevisionIfPresent(Long companyId, Long sourceRevisionId, Long nextRevisionId) {
+        for (ShowroomNarrationLanguage language : ShowroomNarrationLanguage.values()) {
+            narrationService.latestPublished(new ShowroomNarrationKey(ShowroomNarrationTargetType.COMPANY, companyId,
+                            ShowroomNarrationAudienceType.PUBLIC, language), sourceRevisionId)
+                    .ifPresent(version -> publishCarriedCompanyNarration(companyId, nextRevisionId, language, version));
+        }
+    }
+
     private void publishCarriedCompanyNarration(Long companyId, Long nextRevisionId,
                                                 ShowroomNarrationLanguage language,
                                                 ShowroomNarrationVersion liveVersion) {
@@ -2289,6 +2352,14 @@ public class ShowroomApiRuntime {
         return new ShowroomAdminController.CompanyNarrationVersionRespVO(narration.id(),
                 narration.key().language().name(), narration.scriptText(), narration.audioFileId(),
                 narration.audioDurationSeconds(), fileUrl(narration.audioFileId()), nullToEmpty(narration.voice()));
+    }
+
+    private ShowroomAdminController.CompanyCurrentRespVO toCompanyCurrentResp(ShowroomCompanySnapshot snapshot,
+                                                                              ShowroomCompanyRevision revision) {
+        boolean live = snapshot.currentRevisionId().map(revision.revisionId()::equals).orElse(false);
+        return new ShowroomAdminController.CompanyCurrentRespVO(revision.companyId(), revision.revisionId(),
+                revision.revisionNo(), revision.status(), revision.fields(), snapshot.companyType(),
+                snapshot.displayName(), snapshot.displayNameEn(), live);
     }
 
     private List<ShowroomAdminController.NarrationAvailabilityRespVO> narrationAvailabilities(

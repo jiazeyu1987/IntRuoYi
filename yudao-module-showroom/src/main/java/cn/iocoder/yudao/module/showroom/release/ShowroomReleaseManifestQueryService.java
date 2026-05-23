@@ -78,14 +78,19 @@ public class ShowroomReleaseManifestQueryService {
     }
 
     public ResponseEntity<String> getCurrentResponse(HttpHeaders headers) {
-        ShowroomReleaseCurrentView current = queryCurrent();
-        CacheControl cacheControl = CacheControl.maxAge(15, TimeUnit.SECONDS).cachePublic().mustRevalidate();
-        if (ShowroomReleaseHttpSupport.matchesEtag(headers, current.etag())
-                || ShowroomReleaseHttpSupport.matchesLastModified(headers, current.publishedAt())) {
-            return ShowroomReleaseHttpSupport.notModified(current.etag(), current.publishedAt(), cacheControl);
+        try {
+            ShowroomReleaseCurrentView current = queryCurrent();
+            CacheControl cacheControl = CacheControl.maxAge(15, TimeUnit.SECONDS).cachePublic().mustRevalidate();
+            if (ShowroomReleaseHttpSupport.matchesEtag(headers, current.etag())
+                    || ShowroomReleaseHttpSupport.matchesLastModified(headers, current.publishedAt())) {
+                return ShowroomReleaseHttpSupport.notModified(current.etag(), current.publishedAt(), cacheControl);
+            }
+            return ShowroomReleaseHttpSupport.jsonOk(JsonUtils.toJsonString(current.payload()), current.etag(),
+                    current.publishedAt(), cacheControl);
         }
-        return ShowroomReleaseHttpSupport.jsonOk(JsonUtils.toJsonString(current.payload()), current.etag(),
-                current.publishedAt(), cacheControl);
+        catch (ShowroomReleaseApiException exception) {
+            return ShowroomReleaseHttpSupport.error(exception);
+        }
     }
 
     public String queryManifestJson(String releaseId) {
@@ -93,25 +98,35 @@ public class ShowroomReleaseManifestQueryService {
     }
 
     public ResponseEntity<String> getManifestResponse(String releaseId, HttpHeaders headers) {
-        ManifestView manifest = queryManifestView(releaseId);
-        CacheControl cacheControl = CacheControl.maxAge(365, TimeUnit.DAYS).cachePublic().immutable();
-        if (ShowroomReleaseHttpSupport.matchesEtag(headers, manifest.etag())
-                || ShowroomReleaseHttpSupport.matchesLastModified(headers, manifest.lastModified())) {
-            return ShowroomReleaseHttpSupport.notModified(manifest.etag(), manifest.lastModified(), cacheControl);
+        try {
+            ManifestView manifest = queryManifestView(releaseId);
+            CacheControl cacheControl = CacheControl.maxAge(365, TimeUnit.DAYS).cachePublic().immutable();
+            if (ShowroomReleaseHttpSupport.matchesEtag(headers, manifest.etag())
+                    || ShowroomReleaseHttpSupport.matchesLastModified(headers, manifest.lastModified())) {
+                return ShowroomReleaseHttpSupport.notModified(manifest.etag(), manifest.lastModified(), cacheControl);
+            }
+            return ShowroomReleaseHttpSupport.jsonOk(manifest.bodyJson(), manifest.etag(), manifest.lastModified(),
+                    cacheControl);
         }
-        return ShowroomReleaseHttpSupport.jsonOk(manifest.bodyJson(), manifest.etag(), manifest.lastModified(),
-                cacheControl);
+        catch (ShowroomReleaseApiException exception) {
+            return ShowroomReleaseHttpSupport.error(exception);
+        }
     }
 
     public ResponseEntity<String> getDocumentResponse(String releaseId, String documentId, HttpHeaders headers) {
-        DocumentView document = queryDocumentView(releaseId, documentId);
-        CacheControl cacheControl = CacheControl.maxAge(365, TimeUnit.DAYS).cachePublic().immutable();
-        if (ShowroomReleaseHttpSupport.matchesEtag(headers, document.etag())
-                || ShowroomReleaseHttpSupport.matchesLastModified(headers, document.lastModified())) {
-            return ShowroomReleaseHttpSupport.notModified(document.etag(), document.lastModified(), cacheControl);
+        try {
+            DocumentView document = queryDocumentView(releaseId, documentId);
+            CacheControl cacheControl = CacheControl.maxAge(365, TimeUnit.DAYS).cachePublic().immutable();
+            if (ShowroomReleaseHttpSupport.matchesEtag(headers, document.etag())
+                    || ShowroomReleaseHttpSupport.matchesLastModified(headers, document.lastModified())) {
+                return ShowroomReleaseHttpSupport.notModified(document.etag(), document.lastModified(), cacheControl);
+            }
+            return ShowroomReleaseHttpSupport.jsonOk(document.bodyJson(), document.etag(), document.lastModified(),
+                    cacheControl);
         }
-        return ShowroomReleaseHttpSupport.jsonOk(document.bodyJson(), document.etag(), document.lastModified(),
-                cacheControl);
+        catch (ShowroomReleaseApiException exception) {
+            return ShowroomReleaseHttpSupport.error(exception);
+        }
     }
 
     public ResponseEntity<?> getAssetResponse(String assetId, String contentHash, HttpHeaders headers) {

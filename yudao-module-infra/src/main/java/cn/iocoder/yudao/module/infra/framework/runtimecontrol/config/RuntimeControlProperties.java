@@ -1,0 +1,153 @@
+package cn.iocoder.yudao.module.infra.framework.runtimecontrol.config;
+
+import lombok.Data;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.stereotype.Component;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+@Component
+@ConfigurationProperties(prefix = "yudao.runtime-control")
+@Data
+public class RuntimeControlProperties {
+
+    private String repoRoot = "D:/ProjectPackage/Int/IntRuoyi/ruoyi-vue-pro";
+    private String stateDir = "D:/ProjectPackage/Int/IntRuoyi/ruoyi-vue-pro/runtime/runtime-control";
+    private Map<String, Environment> environments = defaultEnvironments();
+    private List<String> components = List.of("intruoyi-frontend", "intruoyi-backend", "intruoyi-full", "website-frontend");
+
+    public static RuntimeControlProperties createDefaultForTests(Path stateDir) {
+        RuntimeControlProperties properties = new RuntimeControlProperties();
+        properties.setStateDir(stateDir.toString());
+        properties.setRepoRoot("D:/ProjectPackage/Int/IntRuoyi/ruoyi-vue-pro");
+        return properties;
+    }
+
+    public Target getTarget(String environment, String component) {
+        Environment env = environments.get(environment);
+        return env == null ? null : env.getTargets().get(component);
+    }
+
+    private static Map<String, Environment> defaultEnvironments() {
+        Map<String, Environment> result = new LinkedHashMap<>();
+        result.put("local", localEnvironment());
+        result.put("test", remoteEnvironment("Test", "172.30.30.58"));
+        result.put("prod", remoteEnvironment("Production", "172.30.30.57"));
+        return result;
+    }
+
+    private static Environment localEnvironment() {
+        Environment env = new Environment();
+        env.setLabel("Local");
+        env.setLocal(true);
+        env.setTargets(Map.of(
+                "intruoyi-frontend", target("IntRuoyi 前端", 8081, "http://127.0.0.1:8081/", "frontend",
+                        "script/deploy/show-int-ruoyi-local-status.ps1",
+                        "script/deploy/restart-int-ruoyi-local.ps1"),
+                "intruoyi-backend", target("IntRuoyi 后端", 48081, "http://127.0.0.1:48081/actuator/health", "backend",
+                        "script/deploy/show-int-ruoyi-local-status.ps1",
+                        "script/deploy/restart-int-ruoyi-local.ps1"),
+                "intruoyi-full", target("IntRuoyi 整套", null, "http://127.0.0.1:8081/", "full",
+                        "script/deploy/show-int-ruoyi-local-status.ps1",
+                        "script/deploy/restart-int-ruoyi-local.ps1"),
+                "website-frontend", target("Website 前端", 4173, "http://127.0.0.1:4173/", "website",
+                        "script/deploy/show-int-ruoyi-local-status.ps1",
+                        "script/deploy/restart-int-ruoyi-local.ps1")
+        ));
+        return env;
+    }
+
+    private static Environment remoteEnvironment(String label, String host) {
+        Environment env = new Environment();
+        env.setLabel(label);
+        env.setHost(host);
+        env.setRemoteAppDir("/opt/intruoyi/runtime");
+        env.setTargets(Map.of(
+                "intruoyi-frontend", remoteTarget("IntRuoyi 前端", host, 8081, "frontend"),
+                "intruoyi-backend", remoteTarget("IntRuoyi 后端", host, 48081, "backend"),
+                "intruoyi-full", remoteTarget("IntRuoyi 整套", host, null, "full"),
+                "website-frontend", remoteTarget("Website 前端", host, 8083, "website")
+        ));
+        return env;
+    }
+
+    private static Target remoteTarget(String label, String host, Integer port, String actionComponent) {
+        String url = "website".equals(actionComponent)
+                ? "http://" + host + ":8083/"
+                : ("backend".equals(actionComponent)
+                ? "http://" + host + ":48081/actuator/health"
+                : "http://" + host + ":8081/");
+        return target(label, port, url, actionComponent,
+                "script/deploy/show-int-ruoyi-remote-status.ps1",
+                "script/deploy/restart-int-ruoyi-remote.ps1");
+    }
+
+    private static Target target(String label, Integer port, String url, String actionComponent,
+                                 String statusScript, String restartScript) {
+        Target target = new Target();
+        target.setLabel(label);
+        target.setPort(port);
+        target.setUrl(url);
+        target.setActionComponent(actionComponent);
+        target.setStatusScript(statusScript);
+        target.setRestartScript(restartScript);
+        target.setActionEnabled(true);
+        return target;
+    }
+
+    @Data
+    public static class Environment {
+        private String label;
+        private boolean local;
+        private String host;
+        private String serverUser = "root";
+        private String remoteAppDir;
+        private Map<String, Target> targets = new LinkedHashMap<>();
+    }
+
+    @Data
+    public static class Target {
+        private String label;
+        private Integer port;
+        private String url;
+        private String actionComponent;
+        private String statusScript;
+        private String restartScript;
+        private boolean actionEnabled;
+        private String blockedReason;
+
+        public List<String> buildStatusArguments(Environment environment) {
+            List<String> args = commonRemoteArguments(environment);
+            args.add("-Component");
+            args.add(actionComponent);
+            args.add("-Json");
+            return args;
+        }
+
+        public List<String> buildRestartArguments(Environment environment, String operationRecordPath) {
+            List<String> args = commonRemoteArguments(environment);
+            args.add("-Component");
+            args.add(actionComponent);
+            args.add("-OperationRecordPath");
+            args.add(operationRecordPath);
+            return args;
+        }
+
+        private List<String> commonRemoteArguments(Environment environment) {
+            List<String> args = new ArrayList<>();
+            if (!environment.isLocal()) {
+                args.add("-ServerHost");
+                args.add(environment.getHost());
+                args.add("-ServerUser");
+                args.add(environment.getServerUser());
+                args.add("-RemoteAppDir");
+                args.add(environment.getRemoteAppDir());
+            }
+            return args;
+        }
+    }
+}

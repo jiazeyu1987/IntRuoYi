@@ -2,8 +2,12 @@ param(
     [string]$ServerHost,
     [string]$ServerUser = 'root',
     [string]$RemoteAppDir,
+    [ValidateSet('backend', 'frontend', 'full', 'website')]
+    [string]$Component = 'full',
     [int]$FrontendPort = 8081,
-    [int]$BackendPort = 48081
+    [int]$BackendPort = 48081,
+    [int]$WebsiteHostPort = 8083,
+    [string]$OperationRecordPath
 )
 
 $ErrorActionPreference = 'Stop'
@@ -17,9 +21,31 @@ function Info([string]$Message) {
     Write-Host "[INFO] $Message"
 }
 
+function Update-OperationRecord {
+    param(
+        [string]$Status,
+        [string]$Summary
+    )
+    if ([string]::IsNullOrWhiteSpace($OperationRecordPath) -or -not (Test-Path -LiteralPath $OperationRecordPath)) {
+        return
+    }
+    $json = Get-Content -LiteralPath $OperationRecordPath -Encoding UTF8 -Raw
+    $record = $json | ConvertFrom-Json
+    $record.status = $Status
+    $record.summary = $Summary
+    $payload = $record | ConvertTo-Json -Depth 10
+    [System.IO.File]::WriteAllText($OperationRecordPath, $payload, [System.Text.UTF8Encoding]::new($false))
+}
+
+function Require-Command([string]$Name) {
+    if (-not (Get-Command $Name -ErrorAction SilentlyContinue)) {
+        Fail "Missing $Name command"
+    }
+}
+
 function Invoke-SshCommand {
     param([string]$Command)
-    & ssh -o BatchMode=yes -o StrictHostKeyChecking=no "$ServerUser@$ServerHost" $Command
+    & ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=no "$ServerUser@$ServerHost" $Command
     if ($LASTEXITCODE -ne 0) {
         Fail "SSH command failed: $Command"
     }
@@ -55,13 +81,38 @@ if ([string]::IsNullOrWhiteSpace($RemoteAppDir)) {
     Fail 'Missing RemoteAppDir'
 }
 
-Info "Restarting remote runtime on $ServerHost"
-Invoke-SshCommand "cd '$RemoteAppDir' && docker compose restart backend frontend"
+Require-Command 'ssh'
+Invoke-SshCommand "if [ -d '$RemoteAppDir' ]; then true; else echo 'Missing remote runtime dir: $RemoteAppDir' >&2; exit 1; fi"
+Invoke-SshCommand "command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1"
 
-Wait-HttpOk -Url "http://${ServerHost}:$BackendPort/actuator/health" -TimeoutSeconds 180
-Wait-HttpOk -Url "http://${ServerHost}:$FrontendPort/" -TimeoutSeconds 180
+$serviceNames = switch ($Component) {
+    'backend' { 'backend' }
+    'frontend' { 'frontend' }
+    'website' { 'website' }
+    'full' { 'backend frontend' }
+}
+
+Update-OperationRecord -Status 'running' -Summary "Restarting remote $Component on $ServerHost"
+Info "Restarting remote runtime on $ServerHost component $Component"
+if ($Component -eq 'website') {
+    Invoke-SshCommand "cd '$RemoteAppDir' && docker compose restart website"
+} else {
+    Invoke-SshCommand "cd '$RemoteAppDir' && docker compose restart $serviceNames"
+}
+
+if ($Component -eq 'backend' -or $Component -eq 'full') {
+    Wait-HttpOk -Url "http://${ServerHost}:$BackendPort/actuator/health" -TimeoutSeconds 180
+}
+if ($Component -eq 'frontend' -or $Component -eq 'full') {
+    Wait-HttpOk -Url "http://${ServerHost}:$FrontendPort/" -TimeoutSeconds 180
+}
+if ($Component -eq 'website') {
+    Wait-HttpOk -Url "http://${ServerHost}:$WebsiteHostPort/" -TimeoutSeconds 180
+}
 
 Write-Host ''
 Write-Host 'Restart completed.'
 Write-Host "Frontend: http://${ServerHost}:$FrontendPort"
 Write-Host "Backend health: http://${ServerHost}:$BackendPort/actuator/health"
+Write-Host "Website: http://${ServerHost}:$WebsiteHostPort"
+Update-OperationRecord -Status 'succeeded' -Summary "Restart completed for remote $Component on $ServerHost"

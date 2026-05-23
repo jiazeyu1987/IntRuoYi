@@ -90,6 +90,12 @@ public class ShowroomAdminController {
         return success(runtime.getCompanyCurrent());
     }
 
+    @GetMapping("/company/get")
+    public CommonResult<CompanyCurrentRespVO> getCompany(@RequestParam("id") Long id,
+                                                         @RequestParam(value = "revisionId", required = false) Long revisionId) {
+        return success(runtime.getCompany(id, revisionId));
+    }
+
     @PostMapping("/company/generate-narration-script")
     public CommonResult<CompanyNarrationScriptGenerateRespVO> generateCompanyNarrationScript(
             @RequestBody CompanyNarrationScriptGenerateReqVO reqVO) {
@@ -124,6 +130,12 @@ public class ShowroomAdminController {
         return success(runtime.publishCompany(reqVO, operatorUserId));
     }
 
+    @PostMapping("/company/restore")
+    public CommonResult<CompanyCurrentRespVO> restoreCompanyRevision(@RequestBody CompanyRevisionRestoreReqVO reqVO) {
+        Long operatorUserId = requireOperatorUserId();
+        return success(runtime.restoreCompanyRevision(reqVO, operatorUserId));
+    }
+
     @PutMapping("/company/draft")
     public CommonResult<ShowroomCompanyRevision> saveCompanyDraft(@RequestBody CompanyDraftReqVO reqVO) {
         requirePublicityRole();
@@ -137,6 +149,15 @@ public class ShowroomAdminController {
         return success(workflowFacade.submit("COMPANY", reqVO.targetId(), reqVO.targetRevisionId(),
                 reqVO.fieldCodes(), reqVO.moduleCode(), reqVO.submittedBy(), reqVO.submitterDeptId(),
                 reqVO.supervisorUserId(), publicityApproverUserId));
+    }
+
+    @PostMapping("/release/publish")
+    public CommonResult<ReleasePublishRespVO> publishRelease() {
+        Long operatorUserId = requireOperatorUserId();
+        if (!isShowroomPublicity(operatorUserId)) {
+            throw exception0(FORBIDDEN.getCode(), "当前用户无权执行发布展厅release");
+        }
+        return success(runtime.publishRelease(operatorUserId));
     }
 
     @GetMapping("/company/history")
@@ -583,6 +604,9 @@ public class ShowroomAdminController {
                                        boolean live) {
     }
 
+    public record CompanyRevisionRestoreReqVO(Long companyId, Long sourceRevisionId) {
+    }
+
     public record CompanyNarrationScriptGenerateReqVO(Long companyId, Long sourceRevisionId, String companyType,
                                                       String displayName, Map<String, String> fields,
                                                       Integer targetLength) {
@@ -861,6 +885,11 @@ public class ShowroomAdminController {
 
     public record VersionHistoryRespVO(Long revisionId, Integer revisionNo, String status,
                                        List<VersionDiffItemRespVO> diffItems) {
+    }
+
+    public record ReleasePublishRespVO(String releaseId, String manifestHash, String rootDocumentId,
+                                       int documentCount, int assetCount, long installBytes,
+                                       Instant publishedAt) {
     }
 
     public record ProductCommentCreateReqVO(Long productId, Long targetRevisionId, Long changeRequestId,

@@ -65,4 +65,19 @@ public interface ShowroomNarrationVersionMapper extends BaseMapperX<ShowroomNarr
                 .orderByDesc(ShowroomNarrationVersionDO::getId));
     }
 
+    default ShowroomNarrationVersionDO selectLatestPublishedByKeyAndSourceRevision(String targetType, Long targetId,
+                                                                                   String audienceType, String language,
+                                                                                   Long sourceRevisionId) {
+        return selectOne(new LambdaQueryWrapperX<ShowroomNarrationVersionDO>()
+                .eq(ShowroomNarrationVersionDO::getTargetType, targetType)
+                .eq(ShowroomNarrationVersionDO::getTargetId, targetId)
+                .eq(ShowroomNarrationVersionDO::getAudienceType, audienceType)
+                .eq(ShowroomNarrationVersionDO::getLanguage, language)
+                .eq(ShowroomNarrationVersionDO::getSourceRevisionId, sourceRevisionId)
+                .eq(ShowroomNarrationVersionDO::getStatus, ShowroomNarrationStatus.PUBLISHED.name())
+                .orderByDesc(ShowroomNarrationVersionDO::getVersionNo)
+                .orderByDesc(ShowroomNarrationVersionDO::getId)
+                .last("LIMIT 1"));
+    }
+
 }

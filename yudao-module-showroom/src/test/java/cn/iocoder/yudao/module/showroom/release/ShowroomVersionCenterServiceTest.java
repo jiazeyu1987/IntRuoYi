@@ -70,7 +70,8 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
                                 "core_selling_points", "更顺滑二代",
                                 "core_selling_points_en", "Smoother v2"))).revisionId(), 903L);
         publishProductMedia(latestRevision, 203L, 206L, 207L);
-        insertProductBundle(fixture.productId(), latestRevision.revisionId(), fixture.productRevisionId());
+        insertProductBundle(fixture.productId(), latestRevision.revisionId(), fixture.productRevisionId(),
+                fixture.publishedAt().plusSeconds(120));
 
         ShowroomVersionCenterHistoryRespVO history = versionCenterService.getHistory("PRODUCT", fixture.productId());
 
@@ -118,7 +119,7 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
                 "COMPANY", fixture.companyId(), fixture.companyRevisionId());
 
         assertEquals(fixture.companyRevisionId(), detail.selectedVersion().revisionId());
-        assertEquals("/admin-api/infra/file/11/get/showroom/company/home.png",
+        assertEquals("/admin-api/infra/file/11/get/showroom/company/%E5%BC%80%E5%9B%AD%E6%B4%BB%E5%8A%A8%E5%9B%BE-%E5%8E%8B%E7%BC%A9%E7%89%88.jpg",
                 detail.selectedVersion().image().contentImage().url());
         assertEquals(null, detail.selectedVersion().image().releasePreviewAsset());
         assertFalse(detail.republishReadiness().ready());
@@ -216,6 +217,10 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
     }
 
     private void insertProductBundle(Long productId, Long revisionId, Long copiedFromRevisionId) {
+        insertProductBundle(productId, revisionId, copiedFromRevisionId, Instant.parse("2026-05-23T10:15:00Z"));
+    }
+
+    private void insertProductBundle(Long productId, Long revisionId, Long copiedFromRevisionId, Instant publishedAt) {
         ShowroomProductRevision revision = contentService.getProductRevision(revisionId);
         Long previewVersionId = previewAssetService.live(new ShowroomPreviewAssetKey(
                 ShowroomPreviewAssetTargetType.PRODUCT, productId)).orElseThrow().id();
@@ -235,7 +240,7 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
                 .narrationEnVersionId(enNarrationId)
                 .copiedFromRevisionId(copiedFromRevisionId)
                 .publishedBy(901L)
-                .publishedAt(LocalDateTime.ofInstant(Instant.parse("2026-05-23T10:15:00Z"), java.time.ZoneOffset.UTC))
+                .publishedAt(LocalDateTime.ofInstant(publishedAt, java.time.ZoneOffset.UTC))
                 .build());
     }
 

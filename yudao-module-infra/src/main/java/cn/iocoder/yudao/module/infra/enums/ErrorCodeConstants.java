@@ -69,6 +69,13 @@ public interface ErrorCodeConstants {
     ErrorCode DATA_SOURCE_CONFIG_NOT_EXISTS = new ErrorCode(1_001_007_000, "数据源配置不存在");
     ErrorCode DATA_SOURCE_CONFIG_NOT_OK = new ErrorCode(1_001_007_001, "数据源配置不正确，无法进行连接");
 
+    // ========== 运行控制台 1-001-008-000 ==========
+    ErrorCode RUNTIME_CONTROL_INVALID_TARGET = new ErrorCode(1_001_008_000, "运行控制台目标不存在：环境({}) 组件({})");
+    ErrorCode RUNTIME_CONTROL_PROD_GUARD_REQUIRED = new ErrorCode(1_001_008_001, "运行控制台重启必须填写原因；生产环境还必须输入 PROD 确认");
+    ErrorCode RUNTIME_CONTROL_SCRIPT_NOT_EXISTS = new ErrorCode(1_001_008_002, "运行控制台脚本不存在：{}");
+    ErrorCode RUNTIME_CONTROL_COMMAND_FAILED = new ErrorCode(1_001_008_003, "运行控制台命令执行失败：{}");
+    ErrorCode RUNTIME_CONTROL_OPERATION_STORE_FAILED = new ErrorCode(1_001_008_004, "运行控制台操作记录读写失败：{}");
+
     // ========== 学生 1-001-201-000 ==========
     ErrorCode DEMO01_CONTACT_NOT_EXISTS = new ErrorCode(1_001_201_000, "示例联系人不存在");
     ErrorCode DEMO02_CATEGORY_NOT_EXISTS = new ErrorCode(1_001_201_001, "示例分类不存在");

@@ -3,7 +3,7 @@ package cn.iocoder.yudao.module.showroom.release;
 import java.time.Instant;
 import java.util.List;
 
-record ShowroomMaterializedRelease(
+public record ShowroomMaterializedRelease(
         String releaseId,
         Instant publishedAt,
         String manifestHash,
