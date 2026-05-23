@@ -19,6 +19,7 @@ import cn.iocoder.yudao.module.showroom.narration.ShowroomCompanyNarrationCodexS
 import cn.iocoder.yudao.module.showroom.narration.ShowroomCompanyNarrationTranslationService;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomPersistentNarrationService;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomProductNarrationCodexService;
+import cn.iocoder.yudao.module.showroom.prompt.ShowroomImagePromptVersionService;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomAssignmentService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -93,6 +94,7 @@ class ShowroomApiRuntimeBatchPublishTest {
         ShowroomProductCommentService commentService = mock(ShowroomProductCommentService.class);
         ShowroomProductCoverBatchTaskService batchTaskService = mock(ShowroomProductCoverBatchTaskService.class);
         ShowroomProductCoverImageService productCoverImageService = mock(ShowroomProductCoverImageService.class);
+        ShowroomImagePromptVersionService imagePromptVersionService = mock(ShowroomImagePromptVersionService.class);
         ShowroomPersistentNarrationService narrationService = mock(ShowroomPersistentNarrationService.class);
         ShowroomCompanyNarrationCodexService companyNarrationCodexService = mock(ShowroomCompanyNarrationCodexService.class);
         ShowroomCompanyNarrationTranslationService companyNarrationTranslationService =
@@ -109,7 +111,7 @@ class ShowroomApiRuntimeBatchPublishTest {
         ShowroomAssignmentService assignmentService = mock(ShowroomAssignmentService.class);
 
         return new ShowroomApiRuntime(contentService, commentService, batchTaskService, productCoverImageService,
-                narrationService, companyNarrationCodexService, companyNarrationTranslationService,
+                imagePromptVersionService, narrationService, companyNarrationCodexService, companyNarrationTranslationService,
                 productNarrationCodexService, previewAssetService, previewAssetVersionMapper, fileMapper, configService,
                 aliyunNlsCredentialService, yudaoAiProperties, relationMapper, changeRequestMapper, assignmentService);
     }

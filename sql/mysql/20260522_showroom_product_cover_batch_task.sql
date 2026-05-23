@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS `showroom_product_cover_batch_task` (
   `incomplete_status` varchar(32) DEFAULT NULL,
   `approval_status` varchar(32) DEFAULT NULL,
   `cover_generation_mode` varchar(32) NOT NULL,
+  `prompt_version_id` bigint DEFAULT NULL,
   `matched_count` int NOT NULL DEFAULT 0,
   `published_count` int NOT NULL DEFAULT 0,
   `skipped_unpublished_count` int NOT NULL DEFAULT 0,
