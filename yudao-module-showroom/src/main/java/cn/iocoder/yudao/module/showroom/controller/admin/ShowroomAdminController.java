@@ -165,6 +165,26 @@ public class ShowroomAdminController {
         return success(runtime.versionHistory("COMPANY", id));
     }
 
+    @GetMapping("/prompt/current")
+    public CommonResult<ImagePromptCurrentRespVO> getImagePromptCurrent(@RequestParam("sceneCode") String sceneCode) {
+        requirePublicityRole("查看提示管理");
+        return success(runtime.getImagePromptCurrent(sceneCode));
+    }
+
+    @GetMapping("/prompt/history")
+    public CommonResult<List<ImagePromptHistoryItemRespVO>> getImagePromptHistory(
+            @RequestParam("sceneCode") String sceneCode) {
+        requirePublicityRole("查看提示管理");
+        return success(runtime.getImagePromptHistory(sceneCode));
+    }
+
+    @PostMapping("/prompt/version")
+    public CommonResult<ImagePromptCurrentRespVO> saveImagePromptVersion(
+            @Validated @RequestBody ImagePromptVersionSaveReqVO reqVO) {
+        requirePublicityRole("保存提示词版本");
+        return success(runtime.saveImagePromptVersion(reqVO));
+    }
+
     private Set<Long> resolveVisibleProductScope(Long operatorUserId) {
         LinkedHashSet<Long> visibleProductIds = new LinkedHashSet<>(assignmentService.listVisibleProductIdsForUser(operatorUserId));
         workflowFacade.listPendingApprovalsForReviewer(operatorUserId).forEach(request -> {
@@ -787,6 +807,28 @@ public class ShowroomAdminController {
     }
 
     public record ProductCoverGenerateRespVO(String coverImage) {
+    }
+
+    public record ImagePromptCurrentRespVO(Long promptVersionId, String sceneCode, Integer versionNo,
+                                           String templateText, String changeNote, List<String> placeholderCodes,
+                                           Integer useCount, Long createTime, String creator, Long lastUsedAt) {
+    }
+
+    public record ImagePromptHistoryItemRespVO(Long promptVersionId, String sceneCode, Integer versionNo,
+                                               String templateText, String changeNote, List<String> placeholderCodes,
+                                               Integer useCount, Long createTime, String creator, Long lastUsedAt,
+                                               boolean current) {
+    }
+
+    public record ImagePromptVersionSaveReqVO(
+            @NotBlank(message = "sceneCode 不能为空")
+            @Size(max = 64, message = "sceneCode 长度不能超过 64 个字符")
+            String sceneCode,
+            @NotBlank(message = "提示词模板不能为空")
+            @Size(max = 12000, message = "提示词模板长度不能超过 12000 个字符")
+            String templateText,
+            @Size(max = 255, message = "版本说明长度不能超过 255 个字符")
+            String changeNote) {
     }
 
     public record ShowroomProductImportFailureRespVO(Integer rowNo, String productCode, String reason) {
