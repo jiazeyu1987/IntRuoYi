@@ -6,6 +6,8 @@ import cn.iocoder.yudao.module.showroom.dal.dataobject.narration.ShowroomNarrati
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationStatus;
 import org.apache.ibatis.annotations.Mapper;
 
+import java.util.List;
+
 @Mapper
 public interface ShowroomNarrationVersionMapper extends BaseMapperX<ShowroomNarrationVersionDO> {
 
@@ -46,6 +48,21 @@ public interface ShowroomNarrationVersionMapper extends BaseMapperX<ShowroomNarr
                 .orderByDesc(ShowroomNarrationVersionDO::getVersionNo)
                 .orderByDesc(ShowroomNarrationVersionDO::getId)
                 .last("LIMIT 1"));
+    }
+
+    default List<ShowroomNarrationVersionDO> selectPublishedByTargetAndSourceRevision(String targetType, Long targetId,
+                                                                                      String audienceType,
+                                                                                      String language,
+                                                                                      Long sourceRevisionId) {
+        return selectList(new LambdaQueryWrapperX<ShowroomNarrationVersionDO>()
+                .eq(ShowroomNarrationVersionDO::getTargetType, targetType)
+                .eq(ShowroomNarrationVersionDO::getTargetId, targetId)
+                .eq(ShowroomNarrationVersionDO::getAudienceType, audienceType)
+                .eq(ShowroomNarrationVersionDO::getLanguage, language)
+                .eq(ShowroomNarrationVersionDO::getSourceRevisionId, sourceRevisionId)
+                .eq(ShowroomNarrationVersionDO::getStatus, ShowroomNarrationStatus.PUBLISHED.name())
+                .orderByDesc(ShowroomNarrationVersionDO::getVersionNo)
+                .orderByDesc(ShowroomNarrationVersionDO::getId));
     }
 
 }

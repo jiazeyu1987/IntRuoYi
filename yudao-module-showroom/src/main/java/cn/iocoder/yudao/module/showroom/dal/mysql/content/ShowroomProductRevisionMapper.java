@@ -30,4 +30,12 @@ public interface ShowroomProductRevisionMapper extends BaseMapperX<ShowroomProdu
                 .orderByDesc(ShowroomProductRevisionDO::getId));
     }
 
+    default List<ShowroomProductRevisionDO> selectPublishedByProductId(Long productId) {
+        return selectList(new LambdaQueryWrapperX<ShowroomProductRevisionDO>()
+                .eq(ShowroomProductRevisionDO::getProductId, productId)
+                .eq(ShowroomProductRevisionDO::getStatus, "PUBLISHED")
+                .orderByDesc(ShowroomProductRevisionDO::getRevisionNo)
+                .orderByDesc(ShowroomProductRevisionDO::getId));
+    }
+
 }

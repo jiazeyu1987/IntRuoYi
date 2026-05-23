@@ -1,0 +1,282 @@
+package cn.iocoder.yudao.module.showroom.release;
+
+import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetDraftCommand;
+import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetFiles;
+import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetKey;
+import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetTargetType;
+import cn.iocoder.yudao.module.showroom.controller.admin.vo.versioncenter.ShowroomVersionCenterDetailRespVO;
+import cn.iocoder.yudao.module.showroom.controller.admin.vo.versioncenter.ShowroomVersionCenterHistoryRespVO;
+import cn.iocoder.yudao.module.showroom.controller.admin.vo.versioncenter.ShowroomVersionCenterRepublishReqVO;
+import cn.iocoder.yudao.module.showroom.controller.admin.vo.versioncenter.ShowroomVersionCenterRepublishRespVO;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
+import cn.iocoder.yudao.module.showroom.dal.dataobject.release.ShowroomReleasePointerDO;
+import cn.iocoder.yudao.module.showroom.dal.dataobject.version.ShowroomVersionBundleDO;
+import cn.iocoder.yudao.module.showroom.dal.mysql.release.ShowroomReleasePointerMapper;
+import cn.iocoder.yudao.module.showroom.dal.mysql.version.ShowroomVersionBundleMapper;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationAudioDraftCommand;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationAudienceType;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationDraftCommand;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationKey;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationLanguage;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationTargetType;
+import cn.iocoder.yudao.module.showroom.release.AbstractShowroomReleaseDbTest;
+import cn.iocoder.yudao.module.showroom.release.ShowroomMaterializedRelease;
+import jakarta.annotation.Resource;
+import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.Import;
+
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+@Import({
+        ShowroomVersionCenterService.class,
+        ShowroomVersionBundleService.class,
+        ShowroomVersionCenterAssembler.class
+})
+class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
+
+    @Resource
+    private ShowroomVersionCenterService versionCenterService;
+
+    @Resource
+    private ShowroomVersionBundleMapper versionBundleMapper;
+
+    @Resource
+    private ShowroomReleasePointerMapper releasePointerMapper;
+
+    @Test
+    void historyShouldSeparateCurrentContentAndCurrentPublicForProduct() throws Exception {
+        PublishedFixture fixture = seedPublishedFixture();
+        ShowroomMaterializedRelease release = publisherService.publishRelease(900L, fixture.publishedAt());
+        insertProductBundle(fixture.productId(), fixture.productRevisionId(), null);
+
+        mockFile(203L, 11L, "showroom/product/preview-v2.png", "image/png", "product-preview-v2");
+        mockFile(206L, 12L, "showroom/audio/product-v2-zh.mp3", "audio/mpeg", "product-v2-audio-zh");
+        mockFile(207L, 12L, "showroom/audio/product-v2-en.mp3", "audio/mpeg", "product-v2-audio-en");
+        ShowroomProductRevision latestRevision = contentService.publishProductRevision(contentService.saveProductDraft(
+                new ShowroomProductDraft(fixture.productId(), "P-101", "导丝系统二代", "Guidewire System V2",
+                        Map.of("target_market", "冠脉介入二代",
+                                "target_market_en", "Coronary intervention v2",
+                                "core_selling_points", "更顺滑二代",
+                                "core_selling_points_en", "Smoother v2"))).revisionId(), 903L);
+        publishProductMedia(latestRevision, 203L, 206L, 207L);
+        insertProductBundle(fixture.productId(), latestRevision.revisionId(), fixture.productRevisionId());
+
+        ShowroomVersionCenterHistoryRespVO history = versionCenterService.getHistory("PRODUCT", fixture.productId());
+
+        assertEquals(latestRevision.revisionId(), history.currentContentRevisionId());
+        assertEquals(fixture.productRevisionId(), history.currentPublicRevisionId());
+        assertEquals(release.releaseId(), history.currentReleaseId());
+        assertEquals(2, history.items().size());
+        assertTrue(history.items().stream().anyMatch(item -> item.revisionId().equals(latestRevision.revisionId())
+                && item.currentContent() && !item.currentPublic()));
+        assertTrue(history.items().stream().anyMatch(item -> item.revisionId().equals(fixture.productRevisionId())
+                && !item.currentContent() && item.currentPublic()));
+    }
+
+    @Test
+    void historyShouldFailFastWhenPublishedRevisionIsMissingReadableBundle() throws Exception {
+        PublishedFixture fixture = seedPublishedFixture();
+        publisherService.publishRelease(900L, fixture.publishedAt());
+        insertProductBundle(fixture.productId(), fixture.productRevisionId(), null);
+
+        mockFile(213L, 11L, "showroom/product/preview-v3.png", "image/png", "product-preview-v3");
+        mockFile(216L, 12L, "showroom/audio/product-v3-zh.mp3", "audio/mpeg", "product-v3-audio-zh");
+        mockFile(217L, 12L, "showroom/audio/product-v3-en.mp3", "audio/mpeg", "product-v3-audio-en");
+        ShowroomProductRevision newerRevision = contentService.publishProductRevision(contentService.saveProductDraft(
+                new ShowroomProductDraft(fixture.productId(), "P-101", "导丝系统三代", "Guidewire System V3",
+                        Map.of("target_market", "冠脉介入三代",
+                                "target_market_en", "Coronary intervention v3",
+                                "core_selling_points", "更顺滑三代",
+                                "core_selling_points_en", "Smoother v3"))).revisionId(), 904L);
+        publishProductMedia(newerRevision, 213L, 216L, 217L);
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class,
+                () -> versionCenterService.getHistory("PRODUCT", fixture.productId()));
+
+        assertTrue(exception.getMessage().contains("SHOWROOM_VERSION_CENTER_NOT_READY"));
+        assertTrue(exception.getMessage().contains(String.valueOf(newerRevision.revisionId())));
+    }
+
+    @Test
+    void detailShouldExposeCompanyPreviewBlockerWhenHistoricalPreviewLinkageIsUnproven() throws Exception {
+        PublishedFixture fixture = seedPublishedFixture();
+        publisherService.publishRelease(900L, fixture.publishedAt());
+        insertCompanyBundle(fixture.companyId(), fixture.companyRevisionId(), null, null);
+
+        ShowroomVersionCenterDetailRespVO detail = versionCenterService.getDetail(
+                "COMPANY", fixture.companyId(), fixture.companyRevisionId());
+
+        assertEquals(fixture.companyRevisionId(), detail.selectedVersion().revisionId());
+        assertEquals("/admin-api/infra/file/11/get/showroom/company/home.png",
+                detail.selectedVersion().image().contentImage().url());
+        assertEquals(null, detail.selectedVersion().image().releasePreviewAsset());
+        assertFalse(detail.republishReadiness().ready());
+        assertTrue(detail.republishReadiness().blockers().stream()
+                .anyMatch(blocker -> "GLOBAL_RELEASE".equals(blocker.scope())
+                        || blocker.message().contains("preview linkage")));
+    }
+
+    @Test
+    void detailShouldUseHistoricalCompanySnapshotForPreviewAlt() throws Exception {
+        PublishedFixture fixture = seedPublishedFixture();
+        publisherService.publishRelease(900L, fixture.publishedAt());
+        Long companyPreviewVersionId = previewAssetService.live(new ShowroomPreviewAssetKey(
+                ShowroomPreviewAssetTargetType.COMPANY, fixture.companyId())).orElseThrow().id();
+        insertCompanyBundle(fixture.companyId(), fixture.companyRevisionId(), companyPreviewVersionId, null);
+
+        contentService.saveCompanyDraft(
+                new cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyDraft(
+                        fixture.companyId(), "MAIN", "新的公司名", "New Company Name",
+                        Map.of("development_history", "新历史",
+                                "development_history_en", "New history",
+                                "cover_image", "/admin-api/infra/file/11/get/showroom/company/home.png")));
+
+        ShowroomVersionCenterDetailRespVO detail = versionCenterService.getDetail(
+                "COMPANY", fixture.companyId(), fixture.companyRevisionId());
+
+        assertEquals("盈泰医疗", detail.selectedVersion().title());
+        assertEquals("盈泰医疗", detail.selectedVersion().image().releasePreviewAsset().alt());
+    }
+
+    @Test
+    void republishShouldCopyPublishedProductPackageAndSwitchCurrentRelease() throws Exception {
+        PublishedFixture fixture = seedPublishedFixture();
+        ShowroomMaterializedRelease release = publisherService.publishRelease(900L, fixture.publishedAt());
+        insertProductBundle(fixture.productId(), fixture.productRevisionId(), null);
+
+        ShowroomVersionCenterRepublishRespVO response = versionCenterService.republish(
+                new ShowroomVersionCenterRepublishReqVO("PRODUCT", fixture.productId(), fixture.productRevisionId()),
+                901L);
+
+        assertEquals(fixture.productId(), response.targetId());
+        assertEquals(fixture.productRevisionId(), response.sourceRevisionId());
+        assertNotEquals(fixture.productRevisionId(), response.newRevisionId());
+        assertNotEquals(release.releaseId(), response.releaseId());
+        assertEquals(response.newRevisionId(), contentService.requireCurrentProductRevision(fixture.productId()).revisionId());
+        ShowroomReleasePointerDO pointer = releasePointerMapper.selectByPointerKey(ShowroomReleaseConstants.POINTER_KEY);
+        assertEquals(response.releaseId(), pointer.getReleaseId());
+        ShowroomVersionBundleDO newBundle = versionBundleMapper.selectByTargetAndRevision(
+                "PRODUCT", fixture.productId(), response.newRevisionId());
+        assertEquals(fixture.productRevisionId(), newBundle.getCopiedFromRevisionId());
+        assertEquals(response.newRevisionNo(), newBundle.getRevisionNo());
+        assertEquals(response.newRevisionId(),
+                previewAssetService.live(new ShowroomPreviewAssetKey(ShowroomPreviewAssetTargetType.PRODUCT,
+                        fixture.productId())).orElseThrow().sourceRevisionId());
+    }
+
+    @Test
+    void republishShouldRepairSelectedTargetEvenWhenCurrentTargetStateIsBroken() throws Exception {
+        PublishedFixture fixture = seedPublishedFixture();
+        publisherService.publishRelease(900L, fixture.publishedAt());
+        insertProductBundle(fixture.productId(), fixture.productRevisionId(), null);
+
+        contentService.publishProductRevision(contentService.saveProductDraft(
+                new ShowroomProductDraft(fixture.productId(), "P-101", "导丝系统损坏版", "Guidewire Broken Current",
+                        Map.of("target_market", "损坏版本市场",
+                                "target_market_en", "Broken market"))).revisionId(), 906L);
+
+        ShowroomVersionCenterRepublishRespVO response = versionCenterService.republish(
+                new ShowroomVersionCenterRepublishReqVO("PRODUCT", fixture.productId(), fixture.productRevisionId()),
+                901L);
+
+        assertEquals(response.newRevisionId(), contentService.requireCurrentProductRevision(fixture.productId()).revisionId());
+    }
+
+    @Test
+    void republishShouldFailFastWhenAnotherLiveSourceBlocksGlobalRelease() throws Exception {
+        PublishedFixture fixture = seedPublishedFixture();
+        publisherService.publishRelease(900L, fixture.publishedAt());
+        insertProductBundle(fixture.productId(), fixture.productRevisionId(), null);
+
+        ShowroomProductRevision blocked = contentService.publishProductRevision(contentService.saveProductDraft(
+                new ShowroomProductDraft(null, "P-BLOCKER", "阻断产品", "Blocking Product",
+                        Map.of("target_market", "阻断市场", "target_market_en", "Blocking Market"))).revisionId(), 904L);
+        contentService.replaceHallProductMappings(fixture.hallId(), List.of(
+                new ShowroomHallProductMapping(fixture.productId(), 1),
+                new ShowroomHallProductMapping(blocked.productId(), 2)
+        ));
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class, () -> versionCenterService.republish(
+                new ShowroomVersionCenterRepublishReqVO("PRODUCT", fixture.productId(), fixture.productRevisionId()),
+                901L));
+
+        assertTrue(exception.getMessage().contains("SHOWROOM_VERSION_REPUBLISH_GLOBAL_RELEASE_BLOCKED"));
+        assertTrue(exception.getMessage().contains("GLOBAL_RELEASE"));
+    }
+
+    private void insertProductBundle(Long productId, Long revisionId, Long copiedFromRevisionId) {
+        ShowroomProductRevision revision = contentService.getProductRevision(revisionId);
+        Long previewVersionId = previewAssetService.live(new ShowroomPreviewAssetKey(
+                ShowroomPreviewAssetTargetType.PRODUCT, productId)).orElseThrow().id();
+        Long zhNarrationId = narrationService.live(new ShowroomNarrationKey(
+                ShowroomNarrationTargetType.PRODUCT, productId, ShowroomNarrationAudienceType.PUBLIC,
+                ShowroomNarrationLanguage.ZH)).orElseThrow().id();
+        Long enNarrationId = narrationService.live(new ShowroomNarrationKey(
+                ShowroomNarrationTargetType.PRODUCT, productId, ShowroomNarrationAudienceType.PUBLIC,
+                ShowroomNarrationLanguage.EN)).orElseThrow().id();
+        versionBundleMapper.insert(ShowroomVersionBundleDO.builder()
+                .targetType("PRODUCT")
+                .targetId(productId)
+                .revisionId(revisionId)
+                .revisionNo(revision.revisionNo())
+                .releasePreviewAssetVersionId(previewVersionId)
+                .narrationZhVersionId(zhNarrationId)
+                .narrationEnVersionId(enNarrationId)
+                .copiedFromRevisionId(copiedFromRevisionId)
+                .publishedBy(901L)
+                .publishedAt(LocalDateTime.ofInstant(Instant.parse("2026-05-23T10:15:00Z"), java.time.ZoneOffset.UTC))
+                .build());
+    }
+
+    private void insertCompanyBundle(Long companyId, Long revisionId, Long previewVersionId, Long copiedFromRevisionId) {
+        Long zhNarrationId = narrationService.live(new ShowroomNarrationKey(
+                ShowroomNarrationTargetType.COMPANY, companyId, ShowroomNarrationAudienceType.PUBLIC,
+                ShowroomNarrationLanguage.ZH)).orElseThrow().id();
+        Long enNarrationId = narrationService.live(new ShowroomNarrationKey(
+                ShowroomNarrationTargetType.COMPANY, companyId, ShowroomNarrationAudienceType.PUBLIC,
+                ShowroomNarrationLanguage.EN)).orElseThrow().id();
+        versionBundleMapper.insert(ShowroomVersionBundleDO.builder()
+                .targetType("COMPANY")
+                .targetId(companyId)
+                .revisionId(revisionId)
+                .revisionNo(contentService.getCompanyRevision(revisionId).revisionNo())
+                .releasePreviewAssetVersionId(previewVersionId)
+                .narrationZhVersionId(zhNarrationId)
+                .narrationEnVersionId(enNarrationId)
+                .copiedFromRevisionId(copiedFromRevisionId)
+                .publishedBy(901L)
+                .publishedAt(LocalDateTime.ofInstant(Instant.parse("2026-05-23T10:15:00Z"), java.time.ZoneOffset.UTC))
+                .build());
+    }
+
+    private void publishProductMedia(ShowroomProductRevision revision, Long previewFileId, Long zhAudioFileId,
+                                     Long enAudioFileId) {
+        previewAssetService.publishDirectly(previewAssetService.bindStaticPreviewAssets(
+                new ShowroomPreviewAssetDraftCommand(
+                        ShowroomPreviewAssetTargetType.PRODUCT,
+                        revision.productId(),
+                        revision.revisionId(),
+                        new ShowroomPreviewAssetFiles(previewFileId, previewFileId, previewFileId))).id());
+        var zhDraft = narrationService.draftScript(new ShowroomNarrationDraftCommand(
+                ShowroomNarrationTargetType.PRODUCT, revision.productId(), revision.revisionId(),
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.ZH, "产品二代中文讲解", false));
+        narrationService.publishDirectly(narrationService.attachAudio(
+                new ShowroomNarrationAudioDraftCommand(zhDraft.id(), zhAudioFileId, 61, "ruoxi")).id());
+        var enDraft = narrationService.draftScript(new ShowroomNarrationDraftCommand(
+                ShowroomNarrationTargetType.PRODUCT, revision.productId(), revision.revisionId(),
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.EN, "English product v2 narration", false));
+        narrationService.publishDirectly(narrationService.attachAudio(
+                new ShowroomNarrationAudioDraftCommand(enDraft.id(), enAudioFileId, 62, "ruoxi")).id());
+    }
+}
