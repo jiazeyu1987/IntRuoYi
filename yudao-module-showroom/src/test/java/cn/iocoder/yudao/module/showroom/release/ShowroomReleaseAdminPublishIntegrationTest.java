@@ -1,0 +1,113 @@
+package cn.iocoder.yudao.module.showroom.release;
+
+import cn.iocoder.yudao.framework.security.core.service.SecurityFrameworkService;
+import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
+import cn.iocoder.yudao.module.ai.framework.ai.config.YudaoAiProperties;
+import cn.iocoder.yudao.module.ai.service.tts.AiTtsAliyunNlsCredentialService;
+import cn.iocoder.yudao.module.infra.service.config.ConfigService;
+import cn.iocoder.yudao.module.showroom.content.service.ShowroomProductCommentService;
+import cn.iocoder.yudao.module.showroom.controller.ShowroomApiRuntime;
+import cn.iocoder.yudao.module.showroom.controller.admin.ShowroomAdminController;
+import cn.iocoder.yudao.module.showroom.controller.display.ShowroomDisplayController;
+import cn.iocoder.yudao.module.showroom.cover.ShowroomProductCoverBatchTaskService;
+import cn.iocoder.yudao.module.showroom.cover.ShowroomProductCoverImageService;
+import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomProductRevisionRelationMapper;
+import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomChangeRequestMapper;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomCompanyNarrationCodexService;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomCompanyNarrationTranslationService;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomProductNarrationCodexService;
+import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomApprovalActorResolver;
+import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomAssignmentService;
+import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomWorkflowFacade;
+import jakarta.annotation.Resource;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.when;
+
+@Import({
+        ShowroomAdminController.class,
+        ShowroomApiRuntime.class,
+        ShowroomDisplayController.class
+})
+class ShowroomReleaseAdminPublishIntegrationTest extends AbstractShowroomReleaseDbTest {
+
+    @Resource
+    private ShowroomAdminController adminController;
+    @Resource
+    private ShowroomDisplayController displayController;
+
+    @MockBean
+    private ShowroomWorkflowFacade workflowFacade;
+    @MockBean
+    private ShowroomApprovalActorResolver approvalActorResolver;
+    @MockBean
+    private ShowroomAssignmentService assignmentService;
+    @MockBean
+    private ShowroomProductCommentService commentService;
+    @MockBean
+    private SecurityFrameworkService securityFrameworkService;
+    @MockBean
+    private ShowroomProductCoverBatchTaskService productCoverBatchTaskService;
+    @MockBean
+    private ShowroomProductCoverImageService productCoverImageService;
+    @MockBean
+    private ShowroomCompanyNarrationCodexService narrationCodexService;
+    @MockBean
+    private ShowroomCompanyNarrationTranslationService narrationTranslationService;
+    @MockBean
+    private ShowroomProductNarrationCodexService productNarrationCodexService;
+    @MockBean
+    private ShowroomProductRevisionRelationMapper productRevisionRelationMapper;
+    @MockBean
+    private ShowroomChangeRequestMapper changeRequestMapper;
+    @MockBean
+    private AiTtsAliyunNlsCredentialService aliyunNlsCredentialService;
+    @MockBean
+    private YudaoAiProperties yudaoAiProperties;
+    @MockBean
+    private ConfigService configService;
+
+    @BeforeEach
+    void setUpSecurityRoles() {
+        when(securityFrameworkService.hasRole(anyString())).thenAnswer(invocation -> {
+            String roleCode = invocation.getArgument(0);
+            return ShowroomAdminController.SHOWROOM_PUBLICITY_ROLE_CODE.equals(roleCode);
+        });
+    }
+
+    @Test
+    void publishReleaseEndpointShouldSwitchCurrentPointerAndExposeReadableContracts() throws Exception {
+        seedPublishedFixture();
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(300L);
+
+            var publish = adminController.publishRelease();
+
+            assertEquals(0, publish.getCode());
+            assertNotNull(publish.getData());
+            assertNotNull(publish.getData().releaseId());
+            assertNotNull(publish.getData().manifestHash());
+
+            var current = releaseController.getCurrent(new HttpHeaders());
+            assertEquals(HttpStatus.OK, current.getStatusCode());
+            assertTrue(current.getBody().contains("\"releaseId\":\"" + publish.getData().releaseId() + "\""));
+
+            var websiteConfig = displayController.getWebsiteConfig();
+            assertEquals(0, websiteConfig.getCode());
+            assertEquals("盈泰医疗", websiteConfig.getData().company().name());
+            assertEquals(1, websiteConfig.getData().showrooms().size());
+        }
+    }
+}

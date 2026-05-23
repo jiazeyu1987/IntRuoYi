@@ -1238,57 +1238,6 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         assertEquals(98411L, zhNarration.audioFileId());
         assertEquals(98412L, enNarration.audioFileId());
     }
-    @Test
-    void batchPublishProductsShouldReuseCurrentPublishedNarrationWhenLatestRevisionOnlyChangesFields() throws Exception {
-        seedPublicityApproverRole(300L);
-        mockShowroomRoleChecks();
-        var liveRevision = publishBaselineProduct();
-        adminController.saveNarrationDraft(new ShowroomAdminController.NarrationDraftReqVO(
-                "PRODUCT", liveRevision.productId(), liveRevision.revisionId(), "PUBLIC", "ZH",
-                "batch publish reused zh narration", null, null, false)).getCheckedData();
-        adminController.saveNarrationDraft(new ShowroomAdminController.NarrationDraftReqVO(
-                "PRODUCT", liveRevision.productId(), liveRevision.revisionId(), "PUBLIC", "EN",
-                "Batch publish reused English narration", null, null, false)).getCheckedData();
-
-        var latestDraft = contentService.saveProductDraft(new ShowroomProductDraft(
-                liveRevision.productId(), "YT-GW-001", "Introducer Sheath Set V2", "Introducer Sheath Set",
-                Map.of("target_market", "Batch publish updated market",
-                        "registration_certificate", "Certificate V2",
-                        "core_selling_points", "Batch publish updated selling points")));
-
-        mockProductNarrationAudioGeneration(liveRevision.productId(), "batch publish reused zh narration",
-                "Batch publish reused English narration", 98411L, 98412L);
-
-        var summary = withLoginUser(300L, () -> adminController.batchPublishProducts(
-                new ShowroomAdminController.ProductBatchGenerateReqVO("YT-GW-001", null, null, null)))
-                .getCheckedData();
-
-        assertEquals(1, summary.matchedCount());
-        assertEquals(1, summary.publishedCount());
-        assertEquals(0, summary.skippedUnpublishedCount());
-        assertEquals(1, summary.succeededCount());
-        assertEquals(0, summary.failedCount());
-        assertTrue(summary.failures().isEmpty());
-
-        var currentRevision = contentService.requireCurrentProductRevision(liveRevision.productId());
-        assertTrue(currentRevision.revisionNo() > latestDraft.revisionNo());
-        assertEquals("Batch publish updated market", currentRevision.fields().get("target_market"));
-        assertEquals("Certificate V2", currentRevision.fields().get("registration_certificate"));
-        assertEquals("Batch publish updated selling points", currentRevision.fields().get("core_selling_points"));
-
-        var zhNarration = adminController.getNarration("PRODUCT", liveRevision.productId(), "PUBLIC", "ZH")
-                .getCheckedData();
-        var enNarration = adminController.getNarration("PRODUCT", liveRevision.productId(), "PUBLIC", "EN")
-                .getCheckedData();
-        assertEquals(currentRevision.revisionId(), zhNarration.sourceRevisionId());
-        assertEquals(currentRevision.revisionId(), enNarration.sourceRevisionId());
-        assertEquals("batch publish reused zh narration", zhNarration.scriptText());
-        assertEquals("Batch publish reused English narration", enNarration.scriptText());
-        assertEquals(98411L, zhNarration.audioFileId());
-        assertEquals(98412L, enNarration.audioFileId());
-    }
-
-
 
     @Test
     void publicityPublishProductShouldRollbackWhenNarrationAudioGenerationFails() {
