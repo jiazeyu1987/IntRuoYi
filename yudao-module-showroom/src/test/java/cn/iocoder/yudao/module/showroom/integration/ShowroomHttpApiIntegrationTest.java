@@ -595,6 +595,42 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
     }
 
     @Test
+    void companyPublishShouldCarryForwardLiveNarrationsWhenSavingNewRevision() throws Exception {
+        when(securityFrameworkService.hasRole(anyString())).thenReturn(false);
+        var baseline = contentService.saveCompanyDraft(new ShowroomCompanyDraft(
+                null, "MAIN", "瑛泰", "Yingtai", Map.of(
+                "development_history", "初始版本",
+                "cover_image", "/admin-api/infra/file/28/get/showroom/preview/company-carry-forward.png")));
+        var liveBaseline = contentService.publishCompanyRevision(baseline.revisionId(), 901L);
+        mockFile(6010L, 28L, "showroom/preview/company-carry-forward.png", "image/png");
+        mockFile(6011L, 29L, "showroom/narration/company-carry-forward-zh.wav", "audio/wav");
+        mockFile(6012L, 29L, "showroom/narration/company-carry-forward-en.wav", "audio/wav");
+        publishNarration(ShowroomNarrationTargetType.COMPANY, liveBaseline.companyId(), liveBaseline.revisionId(),
+                ShowroomNarrationLanguage.ZH, "沿用中文讲解", 6011L, "ruoxi");
+        publishNarration(ShowroomNarrationTargetType.COMPANY, liveBaseline.companyId(), liveBaseline.revisionId(),
+                ShowroomNarrationLanguage.EN, "Carry forward English narration", 6012L, "ruoxi");
+
+        ShowroomAdminController.CompanyCurrentRespVO published;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(1131L);
+            published = adminController.publishCompany(new ShowroomAdminController.CompanyDraftReqVO(
+                    liveBaseline.companyId(), "MAIN", "瑛泰医疗", "Yingtai Medical",
+                    Map.of("development_history", "保存后新版本",
+                            "cover_image", "/admin-api/infra/file/28/get/showroom/preview/company-carry-forward.png")))
+                    .getCheckedData();
+        }
+
+        var liveZh = narrationService.live(new ShowroomNarrationKey(
+                ShowroomNarrationTargetType.COMPANY, liveBaseline.companyId(),
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.ZH)).orElseThrow();
+        var liveEn = narrationService.live(new ShowroomNarrationKey(
+                ShowroomNarrationTargetType.COMPANY, liveBaseline.companyId(),
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.EN)).orElseThrow();
+        assertEquals(published.revisionId(), liveZh.sourceRevisionId());
+        assertEquals(published.revisionId(), liveEn.sourceRevisionId());
+    }
+
+    @Test
     void companyFieldTranslationShouldTranslateRequestedChineseFieldsIntoEnglishFieldKeys() {
         when(securityFrameworkService.hasRole(anyString())).thenReturn(false);
         var liveCompany = contentService.publishCompanyRevision(contentService.saveCompanyDraft(
