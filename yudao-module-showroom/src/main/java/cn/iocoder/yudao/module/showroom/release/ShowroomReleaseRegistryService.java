@@ -15,6 +15,7 @@ import cn.iocoder.yudao.module.showroom.dal.mysql.release.ShowroomReleaseLegacyP
 import cn.iocoder.yudao.module.showroom.dal.mysql.release.ShowroomReleasePointerMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.release.ShowroomReleaseSourceSnapshotMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.release.ShowroomReleaseMapper;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -84,19 +85,7 @@ public class ShowroomReleaseRegistryService {
                     .build());
         }
         for (ShowroomMaterializedRelease.MaterializedAsset asset : release.assets()) {
-            if (assetMapper.selectByAssetIdAndContentHash(asset.assetId(), asset.contentHash()) == null) {
-                assetMapper.insert(ShowroomReleaseAssetDO.builder()
-                        .assetId(asset.assetId())
-                        .assetType(asset.assetType())
-                        .contentHash(asset.contentHash())
-                        .mimeType(asset.mimeType())
-                        .bytes(asset.bytes())
-                        .storageKey(asset.storageKey())
-                        .materializedAt(LocalDateTime.ofInstant(asset.materializedAt(), ZoneOffset.UTC))
-                        .status(ShowroomReleaseConstants.RELEASE_STATUS_PUBLISHED)
-                        .binaryContent(asset.binaryContent())
-                        .build());
-            }
+            upsertAsset(asset);
         }
         for (ShowroomMaterializedRelease.MaterializedAssetRef ref : release.assetRefs()) {
             assetRefMapper.insert(ShowroomReleaseAssetRefDO.builder()
@@ -144,5 +133,41 @@ public class ShowroomReleaseRegistryService {
         pointer.setManifestHash(release.getManifestHash());
         pointer.setUpdatedAt(now);
         pointerMapper.updateById(pointer);
+    }
+
+    private void upsertAsset(ShowroomMaterializedRelease.MaterializedAsset asset) {
+        ShowroomReleaseAssetDO candidate = buildAssetDO(asset);
+        ShowroomReleaseAssetDO existing = assetMapper.selectAnyByAssetIdAndContentHash(asset.assetId(), asset.contentHash());
+        if (existing != null) {
+            if (Boolean.TRUE.equals(existing.getDeleted())) {
+                assetMapper.reviveAssetById(existing.getId(), candidate);
+            }
+            return;
+        }
+        try {
+            assetMapper.insert(candidate);
+        } catch (DataIntegrityViolationException exception) {
+            ShowroomReleaseAssetDO conflicted = assetMapper.selectAnyByAssetIdAndContentHash(asset.assetId(), asset.contentHash());
+            if (conflicted == null) {
+                throw exception;
+            }
+            if (Boolean.TRUE.equals(conflicted.getDeleted())) {
+                assetMapper.reviveAssetById(conflicted.getId(), candidate);
+            }
+        }
+    }
+
+    private ShowroomReleaseAssetDO buildAssetDO(ShowroomMaterializedRelease.MaterializedAsset asset) {
+        return ShowroomReleaseAssetDO.builder()
+                .assetId(asset.assetId())
+                .assetType(asset.assetType())
+                .contentHash(asset.contentHash())
+                .mimeType(asset.mimeType())
+                .bytes(asset.bytes())
+                .storageKey(asset.storageKey())
+                .materializedAt(LocalDateTime.ofInstant(asset.materializedAt(), ZoneOffset.UTC))
+                .status(ShowroomReleaseConstants.RELEASE_STATUS_PUBLISHED)
+                .binaryContent(asset.binaryContent())
+                .build();
     }
 }
