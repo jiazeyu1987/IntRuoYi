@@ -16,6 +16,8 @@ import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomChangeRequest
 import cn.iocoder.yudao.module.showroom.narration.ShowroomCompanyNarrationCodexService;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomCompanyNarrationTranslationService;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomProductNarrationCodexService;
+import cn.iocoder.yudao.module.showroom.prompt.ShowroomImagePromptVersionService;
+import cn.iocoder.yudao.module.showroom.release.ShowroomVersionBundleService;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomApprovalActorResolver;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomAssignmentService;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomWorkflowFacade;
@@ -67,6 +69,10 @@ class ShowroomReleaseAdminPublishIntegrationTest extends AbstractShowroomRelease
     private ShowroomCompanyNarrationTranslationService narrationTranslationService;
     @MockBean
     private ShowroomProductNarrationCodexService productNarrationCodexService;
+    @MockBean
+    private ShowroomImagePromptVersionService imagePromptVersionService;
+    @MockBean
+    private ShowroomVersionBundleService versionBundleService;
     @MockBean
     private ShowroomProductRevisionRelationMapper productRevisionRelationMapper;
     @MockBean

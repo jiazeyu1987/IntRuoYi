@@ -26,8 +26,11 @@ import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomProductMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomProductRevisionMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomVersionAuditMapper;
 import cn.iocoder.yudao.module.showroom.foundation.contract.ShowroomPublishContract;
+import cn.iocoder.yudao.module.showroom.release.ShowroomReleaseAutoPublishService;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomVersionAudit;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -61,14 +64,29 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
     private final ShowroomHallMapper hallMapper;
     private final ShowroomHallProductMapper hallProductMapper;
     private final ShowroomVersionAuditMapper versionAuditMapper;
+    private final ShowroomReleaseAutoPublishService releaseAutoPublishService;
 
+    @Autowired
     public ShowroomPersistentContentService(ShowroomCompanyMapper companyMapper,
                                             ShowroomCompanyRevisionMapper companyRevisionMapper,
                                             ShowroomProductMapper productMapper,
                                             ShowroomProductRevisionMapper productRevisionMapper,
                                             ShowroomHallMapper hallMapper,
                                             ShowroomHallProductMapper hallProductMapper,
-                                            ShowroomVersionAuditMapper versionAuditMapper) {
+                                            ShowroomVersionAuditMapper versionAuditMapper,
+                                            ObjectProvider<ShowroomReleaseAutoPublishService> releaseAutoPublishServiceProvider) {
+        this(companyMapper, companyRevisionMapper, productMapper, productRevisionMapper, hallMapper,
+                hallProductMapper, versionAuditMapper, releaseAutoPublishServiceProvider.getIfAvailable());
+    }
+
+    ShowroomPersistentContentService(ShowroomCompanyMapper companyMapper,
+                                     ShowroomCompanyRevisionMapper companyRevisionMapper,
+                                     ShowroomProductMapper productMapper,
+                                     ShowroomProductRevisionMapper productRevisionMapper,
+                                     ShowroomHallMapper hallMapper,
+                                     ShowroomHallProductMapper hallProductMapper,
+                                     ShowroomVersionAuditMapper versionAuditMapper,
+                                     ShowroomReleaseAutoPublishService releaseAutoPublishService) {
         this.companyMapper = companyMapper;
         this.companyRevisionMapper = companyRevisionMapper;
         this.productMapper = productMapper;
@@ -76,6 +94,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         this.hallMapper = hallMapper;
         this.hallProductMapper = hallProductMapper;
         this.versionAuditMapper = versionAuditMapper;
+        this.releaseAutoPublishService = releaseAutoPublishService;
     }
 
     @Override
@@ -181,6 +200,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         companyMapper.updateById(company);
 
         appendAudits("COMPANY", company.getId(), revision.getId(), toCompanyFieldMap(revision), operatorId, ACTION_PUBLISH);
+        markReleaseDirty("COMPANY_REVISION_PUBLISHED", operatorId);
         return toCompanyRevision(revision);
     }
 
@@ -328,6 +348,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         productRevisionMapper.delete(new LambdaQueryWrapper<ShowroomProductRevisionDO>()
                 .eq(ShowroomProductRevisionDO::getProductId, product.getId()));
         productMapper.deleteById(product.getId());
+        markReleaseDirty("PRODUCT_DELETED", null);
     }
 
     @Override
@@ -353,6 +374,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         productMapper.updateById(product);
 
         appendAudits("PRODUCT", product.getId(), revision.getId(), productAuditFields(revision), operatorId, ACTION_PUBLISH);
+        markReleaseDirty("PRODUCT_REVISION_PUBLISHED", operatorId);
         return toProductRevision(revision);
     }
 
@@ -369,6 +391,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
                 .status(HALL_STATUS_ACTIVE)
                 .build();
         hallMapper.insert(hall);
+        markReleaseDirty("HALL_CREATED", null);
         return toHall(hall, List.of());
     }
 
@@ -381,6 +404,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         hall.setDescription(description);
         hall.setDescriptionEn(descriptionEn);
         hallMapper.updateById(hall);
+        markReleaseDirty("HALL_UPDATED", null);
         return toHall(hall, loadMappings(List.of(hall.getId())).getOrDefault(hall.getId(), List.of()));
     }
 
@@ -415,6 +439,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
                     .displayOrder(mapping.displayOrder())
                     .build());
         }
+        markReleaseDirty("HALL_PRODUCT_MAPPINGS_REPLACED", null);
         return toHall(hall, orderedMappings);
     }
 
@@ -453,6 +478,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         hallProductMapper.delete(new LambdaQueryWrapper<ShowroomHallProductDO>()
                 .eq(ShowroomHallProductDO::getHallId, hall.getId()));
         hallMapper.deleteById(hall.getId());
+        markReleaseDirty("HALL_DELETED", null);
     }
 
     @Override
@@ -675,6 +701,13 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
 
     private static boolean containsIgnoreCase(String value, String keyword) {
         return value != null && value.toLowerCase().contains(keyword.toLowerCase());
+    }
+
+    private void markReleaseDirty(String reason, Long operatorId) {
+        if (releaseAutoPublishService == null) {
+            return;
+        }
+        releaseAutoPublishService.markDirty(reason, operatorId);
     }
 
     private ShowroomProductRevision toProductRevision(ShowroomProductRevisionDO revision) {

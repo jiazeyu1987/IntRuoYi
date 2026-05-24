@@ -51,6 +51,7 @@ import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationOperations;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationTargetType;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationVersion;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomPersistentNarrationService;
+import cn.iocoder.yudao.module.showroom.release.ShowroomReleaseAutoPublishService;
 import cn.iocoder.yudao.module.showroom.release.ShowroomLegacyWebsiteConfigProjector;
 import cn.iocoder.yudao.module.showroom.release.ShowroomReleasePublisherService;
 import cn.iocoder.yudao.module.showroom.release.ShowroomVersionBundleService;
@@ -274,6 +275,7 @@ public class ShowroomApiRuntime {
     private final ShowroomVersionBundleService versionBundleService;
     private final ShowroomLegacyWebsiteConfigProjector legacyWebsiteConfigProjector;
     private final ShowroomReleasePublisherService releasePublisherService;
+    private final ShowroomReleaseAutoPublishService releaseAutoPublishService;
     private final ReentrantLock productBatchNarrationAutoCheckLock = new ReentrantLock();
     private final ReentrantLock productBatchNarrationScriptTaskLock = new ReentrantLock();
 
@@ -298,7 +300,8 @@ public class ShowroomApiRuntime {
                               ShowroomAssignmentService assignmentService,
                               ShowroomVersionBundleService versionBundleService,
                               ShowroomLegacyWebsiteConfigProjector legacyWebsiteConfigProjector,
-                              ObjectProvider<ShowroomReleasePublisherService> releasePublisherServiceProvider) {
+                              ObjectProvider<ShowroomReleasePublisherService> releasePublisherServiceProvider,
+                              ObjectProvider<ShowroomReleaseAutoPublishService> releaseAutoPublishServiceProvider) {
         this.contentService = contentService;
         this.commentService = commentService;
         this.productCoverBatchTaskService = productCoverBatchTaskService;
@@ -321,6 +324,8 @@ public class ShowroomApiRuntime {
         this.legacyWebsiteConfigProjector = legacyWebsiteConfigProjector;
         this.releasePublisherService = releasePublisherServiceProvider == null ? null
                 : releasePublisherServiceProvider.getIfAvailable();
+        this.releaseAutoPublishService = releaseAutoPublishServiceProvider == null ? null
+                : releaseAutoPublishServiceProvider.getIfAvailable();
     }
 
     public ShowroomApiRuntime(ShowroomPersistentContentService contentService,
@@ -347,7 +352,7 @@ public class ShowroomApiRuntime {
                 narrationService, narrationCodexService, narrationTranslationService, productNarrationCodexService,
                 previewAssetService, previewAssetVersionMapper, fileMapper, configService,
                 aliyunNlsCredentialService, yudaoAiProperties, productRevisionRelationMapper,
-                changeRequestMapper, assignmentService, versionBundleService, null, null);
+                changeRequestMapper, assignmentService, versionBundleService, null, null, null);
     }
 
     public ShowroomCompanyRevision saveCompanyDraft(ShowroomAdminController.CompanyDraftReqVO req) {
@@ -381,7 +386,9 @@ public class ShowroomApiRuntime {
             throw new IllegalStateException(
                     "SHOWROOM_RELEASE_PUBLISHER_UNAVAILABLE: release publisher bean is required");
         }
-        var release = releasePublisherService.publishRelease(operatorUserId, Instant.now());
+        var release = releaseAutoPublishService == null
+                ? releasePublisherService.publishRelease(operatorUserId, Instant.now())
+                : releaseAutoPublishService.publishNow(operatorUserId, Instant.now());
         return new ShowroomAdminController.ReleasePublishRespVO(
                 release.releaseId(),
                 release.manifestHash(),
@@ -539,6 +546,8 @@ public class ShowroomApiRuntime {
         validateCompanyNarrationPublishRequest(zhNarration, enNarration);
         ShowroomNarrationVersion publishedZh = zhNarration == null ? null : narrationService.publishDirectly(zhNarration.id());
         ShowroomNarrationVersion publishedEn = enNarration == null ? null : narrationService.publishDirectly(enNarration.id());
+        markReleaseDirtyForNarrationIfCurrent(publishedZh, null, "COMPANY_PUBLIC_NARRATION_PUBLISHED");
+        markReleaseDirtyForNarrationIfCurrent(publishedEn, null, "COMPANY_PUBLIC_NARRATION_PUBLISHED");
         Long companyId = publishedZh != null ? publishedZh.key().targetId() : publishedEn.key().targetId();
         return new ShowroomAdminController.CompanyNarrationPublishRespVO(companyId,
                 publishedZh == null ? null : publishedZh.id(),
@@ -1082,7 +1091,9 @@ public class ShowroomApiRuntime {
     }
 
     public ShowroomNarrationVersion publishNarration(ShowroomAdminController.NarrationPublishReqVO req) {
-        return narrationService.publish(req.narrationVersionId());
+        ShowroomNarrationVersion published = narrationService.publish(req.narrationVersionId());
+        markReleaseDirtyForNarrationIfCurrent(published, null, "PUBLIC_NARRATION_PUBLISHED");
+        return published;
     }
 
     public ShowroomAdminController.NarrationTtsDefaultsRespVO getNarrationTtsDefaults() {
@@ -1583,7 +1594,8 @@ public class ShowroomApiRuntime {
         if (current.audioFileId() == null) {
             current = narrationService.generateAudio(current.id());
         }
-        narrationService.publishDirectly(current.id());
+        ShowroomNarrationVersion published = narrationService.publishDirectly(current.id());
+        markReleaseDirtyForNarrationIfCurrent(published, null, "PRODUCT_PUBLIC_NARRATION_PUBLISHED");
     }
 
     private Optional<ShowroomNarrationVersion> findLatestNarrationForRevision(Long productId, Long sourceRevisionId,
@@ -2223,8 +2235,10 @@ public class ShowroomApiRuntime {
     }
 
     private void publishProductNarrationPair(ProductNarrationPair narrationPair) {
-        narrationService.publishDirectly(narrationPair.zh().id());
-        narrationService.publishDirectly(narrationPair.en().id());
+        ShowroomNarrationVersion publishedZh = narrationService.publishDirectly(narrationPair.zh().id());
+        ShowroomNarrationVersion publishedEn = narrationService.publishDirectly(narrationPair.en().id());
+        markReleaseDirtyForNarrationIfCurrent(publishedZh, null, "PRODUCT_PUBLIC_NARRATION_PUBLISHED");
+        markReleaseDirtyForNarrationIfCurrent(publishedEn, null, "PRODUCT_PUBLIC_NARRATION_PUBLISHED");
     }
 
     private void carryForwardLiveProductPreviewIfPresent(Long productId, Long currentRevisionId, Long nextRevisionId) {
@@ -2368,7 +2382,8 @@ public class ShowroomApiRuntime {
                 ShowroomNarrationAudienceType.PUBLIC, language, scriptText, liveVersion.generatedByAi()));
         narrationService.attachAudio(new ShowroomNarrationAudioDraftCommand(
                 carriedDraft.id(), audioFileId, audioDurationSeconds, liveVersion.voice()));
-        narrationService.publishDirectly(carriedDraft.id());
+        ShowroomNarrationVersion published = narrationService.publishDirectly(carriedDraft.id());
+        markReleaseDirtyForNarrationIfCurrent(published, null, "COMPANY_PUBLIC_NARRATION_PUBLISHED");
     }
 
     private void validateSingleCompanyNarrationVersion(ShowroomNarrationVersion narration,
@@ -2841,6 +2856,39 @@ public class ShowroomApiRuntime {
 
     private static boolean containsIgnoreCase(String value, String keyword) {
         return value != null && value.toLowerCase().contains(keyword.toLowerCase());
+    }
+
+    private void markReleaseDirtyForNarrationIfCurrent(ShowroomNarrationVersion narration,
+                                                       Long operatorUserId,
+                                                       String reason) {
+        if (releaseAutoPublishService == null || narration == null) {
+            return;
+        }
+        if (narration.key().audienceType() != ShowroomNarrationAudienceType.PUBLIC) {
+            return;
+        }
+        if (narration.key().targetType() == ShowroomNarrationTargetType.COMPANY) {
+            try {
+                ShowroomCompanyRevision currentCompany = contentService.requireCurrentCompanyRevision();
+                if (currentCompany.companyId().equals(narration.key().targetId())
+                        && currentCompany.revisionId().equals(narration.sourceRevisionId())) {
+                    releaseAutoPublishService.markDirty(reason, operatorUserId);
+                }
+            } catch (RuntimeException ignored) {
+                // Keep fail-fast semantics on public readers; dirty marking is best effort only.
+            }
+            return;
+        }
+        if (narration.key().targetType() == ShowroomNarrationTargetType.PRODUCT) {
+            try {
+                ShowroomProductRevision currentProduct = contentService.requireCurrentProductRevision(narration.key().targetId());
+                if (currentProduct.revisionId().equals(narration.sourceRevisionId())) {
+                    releaseAutoPublishService.markDirty(reason, operatorUserId);
+                }
+            } catch (RuntimeException ignored) {
+                // Keep fail-fast semantics on public readers; dirty marking is best effort only.
+            }
+        }
     }
 
     private static boolean hasText(String value) {

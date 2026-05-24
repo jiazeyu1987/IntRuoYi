@@ -6,9 +6,11 @@ import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomPersistentContentService;
+import cn.iocoder.yudao.module.showroom.release.ShowroomReleaseAutoPublishService;
 import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomCompanyRevisionMapper;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 
 import java.util.List;
@@ -18,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.verify;
 
 @Import(ShowroomPersistentContentService.class)
 class ShowroomPersistentContentServiceTest extends BaseDbUnitTest {
@@ -27,6 +30,9 @@ class ShowroomPersistentContentServiceTest extends BaseDbUnitTest {
 
     @Resource
     private ShowroomCompanyRevisionMapper companyRevisionMapper;
+
+    @MockBean
+    private ShowroomReleaseAutoPublishService releaseAutoPublishService;
 
     @Test
     void companyDraftShouldPersistAndPublishToCurrentRevision() {
@@ -125,6 +131,7 @@ class ShowroomPersistentContentServiceTest extends BaseDbUnitTest {
                 .anyMatch(audit -> "name_cn".equals(audit.fieldCode())));
         assertTrue(contentService.versionAudits("PRODUCT", complete.productId()).stream()
                 .anyMatch(audit -> "registration_certificate".equals(audit.fieldCode())));
+        verify(releaseAutoPublishService).markDirty("PRODUCT_REVISION_PUBLISHED", 902L);
     }
 
     @Test
