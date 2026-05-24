@@ -72,6 +72,19 @@
 - Closeout preview:
   - `python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260524-showroom-product-pagination-completeness-fix --mode preview`
   - 结果：`ready`，仅保留 `task.md` 与 `execution-log.md`，无删除项、无阻塞项、无警告
+- Runtime verification:
+  - 当前仓 `d2f8e7b184` 已重新打包到本地 `48081`
+  - 直接接口探针确认 `product_049` 在 `pageNo=3` 时返回：
+    - `incomplete=true`
+    - `revision.incomplete=true`
+    - `displayRevision.incomplete=true`
+  - 由于主前端仓存在不相关脏改动，本次使用干净前端临时 worktree
+    `D:\ProjectPackage\Int\IntRuoyi\worktrees\20260524-showroom-pagination-frontend-verify`
+    启动 `8081`
+  - Playwright 真实翻页验证通过：
+    - 第 `3` 页接口与 DOM 同步为 `product_040..product_059`
+    - 第 `4` 页接口与 DOM 同步为 `product_060..product_079`
+    - `pageErrors=[]`
 
 ## Risks / Blockers
 

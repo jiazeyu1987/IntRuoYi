@@ -20,3 +20,22 @@ INFO: closeout preview -> `python C:\Users\BJB110\.codex\skills\task-closeout-cl
 - status: `ready`
 - keep: `task.md`, `execution-log.md`
 - delete / blocked / warnings: none
+
+GREEN: 当前仓 `d2f8e7b184` 本地运行态验证 -> PASS
+- `mvn -pl yudao-server -am -DskipTests package` -> PASS
+- 当前修复版 `yudao-server.jar` 已启动到 `http://127.0.0.1:48081`
+- 接口探针 `GET /admin-api/showroom/product/page?pageNo=3&pageSize=20` -> PASS，`product_049` 返回：
+  - `incomplete=true`
+  - `revision.incomplete=true`
+  - `displayRevision.incomplete=true`
+
+GREEN: 干净前端 worktree 真实翻页验证 -> PASS
+- 为避免主前端仓脏工作区影响，使用临时 worktree：
+  `D:\ProjectPackage\Int\IntRuoyi\worktrees\20260524-showroom-pagination-frontend-verify`
+- `pnpm dev` 启动到 `http://127.0.0.1:8081`
+- Playwright 脚本
+  `D:\ProjectPackage\Int\IntRuoyi\yudao-ui-admin-vue3\doc\tasks\20260524-showroom-product-pagination-diagnosis\scripts\inspect-showroom-product-pagination-live.mjs`
+  验证结果：
+  - `pageNo=3`：接口 `product_040..product_059`，DOM `product_040..product_059`
+  - `pageNo=4`：接口 `product_060..product_079`，DOM `product_060..product_079`
+  - `pageErrors=[]`
