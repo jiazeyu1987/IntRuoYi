@@ -1543,6 +1543,34 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
     }
 
     @Test
+    void productPageShouldMarkRowsMissingOwnershipFieldsAsIncomplete() {
+        mockShowroomRoleChecks();
+        var published = contentService.publishProductRevision(contentService.saveProductDraft(
+                new ShowroomProductDraft(
+                        null,
+                        "YT-MISSING-OWNER-001",
+                        "缺少归属字段产品",
+                        "Missing Ownership Fields Product",
+                        Map.of(
+                                "target_market", "缺少归属字段市场",
+                                "core_selling_points", "缺少归属字段卖点")))
+                .revisionId(), 901L);
+
+        var page = withLoginUser(300L, () -> adminController.getProductPage(
+                new ShowroomAdminController.PageQueryReqVO(
+                        "YT-MISSING-OWNER-001", 1, 20, null, null, null, null, null)))
+                .getCheckedData();
+        var row = page.getList().stream()
+                .filter(item -> item.productId().equals(published.productId()))
+                .findFirst()
+                .orElseThrow();
+
+        assertTrue(row.incomplete());
+        assertTrue(row.revision().incomplete());
+        assertTrue(row.displayRevision().incomplete());
+    }
+
+    @Test
     void hallProductOptionsShouldReturnCandidateRowsWithHallIdsInSingleCall() {
         var productA = contentService.publishProductRevision(contentService.saveProductDraft(
                 new ShowroomProductDraft(null, "YT-HALL-OPT-001", "展柜候选产品 A", "Hall Option Product A",
