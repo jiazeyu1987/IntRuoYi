@@ -78,7 +78,7 @@ public class DccControlledFileController {
     private DccControlledFileNasTransferService nasTransferService;
 
     @PostMapping("/upload-preview")
-    @Operation(summary = "Upload one preview PDF before submit")
+    @Operation(summary = "Upload one controlled file before submit")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:submit')")
     public CommonResult<DccControlledFileUploadRespVO> uploadPreviewFile(@Valid DccControlledFileUploadPreviewReqVO reqVO)
             throws Exception {

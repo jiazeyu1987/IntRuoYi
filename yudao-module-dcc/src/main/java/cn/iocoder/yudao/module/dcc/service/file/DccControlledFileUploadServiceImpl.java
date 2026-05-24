@@ -86,7 +86,10 @@ public class DccControlledFileUploadServiceImpl implements DccControlledFileUplo
         if (previewKind != DccControlledFilePreviewKindEnum.OFFICE) {
             return;
         }
-        requireOnlyOfficeConfigured();
+        if (!onlyOfficePreviewProperties.isConfigured()) {
+            respVO.setPreviewUnavailableReason(buildOnlyOfficeMissingReason());
+            return;
+        }
         String token = onlyOfficePreviewTokenService.issue(
                 DccOnlyOfficePreviewTokenService.RESOURCE_UPLOAD_PREVIEW, storedFile.getId());
         respVO.setOnlyofficeBaseUrl(trimTrailingSlash(onlyOfficePreviewProperties.getBaseUrl()));
@@ -100,6 +103,10 @@ public class DccControlledFileUploadServiceImpl implements DccControlledFileUplo
             throw exception(CONTROLLED_FILE_ONLYOFFICE_PREVIEW_CONFIG_MISSING,
                     onlyOfficePreviewProperties.missingReason());
         }
+    }
+
+    private String buildOnlyOfficeMissingReason() {
+        return "OnlyOffice preview config is missing: " + onlyOfficePreviewProperties.missingReason();
     }
 
     private String trimTrailingSlash(String value) {

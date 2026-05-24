@@ -1,7 +1,6 @@
 package cn.iocoder.yudao.module.dcc.service.file;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
-import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledPreviewWatermarkOverlayRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledPreviewWatermarkRespVO;
@@ -53,10 +52,10 @@ import java.util.Set;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ACCESS_DENIED;
-import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ONLYOFFICE_PREVIEW_CONFIG_MISSING;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -185,7 +184,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void getPreviewMetadata_officeFileWithoutOnlyOfficeConfig_throws() {
+    void getPreviewMetadata_officeFileWithoutOnlyOfficeConfig_returnsUnavailableReason() {
         ReflectionTestUtils.setField(queryService, "onlyOfficePreviewProperties", new DccOnlyOfficePreviewProperties());
 
         when(controlledFileMapper.selectById(990L)).thenReturn(DccControlledFileDO.builder()
@@ -206,11 +205,44 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         when(watermarkService.build(99L, "preview", "Spec.docx"))
                 .thenReturn(DccControlledPreviewWatermarkRespVO.builder().purpose("preview").build());
 
-        ServiceException exception = org.junit.jupiter.api.Assertions.assertThrows(ServiceException.class,
-                () -> queryService.getPreviewMetadata(99L, 990L));
-        assertEquals(CONTROLLED_FILE_ONLYOFFICE_PREVIEW_CONFIG_MISSING.getCode(), exception.getCode());
+        DccControlledFilePreviewMetadataRespVO result = queryService.getPreviewMetadata(99L, 990L);
+
+        assertEquals("OFFICE", result.getPreviewKind());
+        assertEquals("Spec.docx", result.getFileName());
+        assertNull(result.getOnlyofficeBaseUrl());
+        assertNull(result.getOnlyofficeDocumentUrl());
         assertEquals("OnlyOffice preview config is missing: yudao.dcc.preview.onlyoffice.base-url is missing",
-                exception.getMessage());
+                result.getPreviewUnavailableReason());
+        assertEquals("preview", result.getWatermark().getPurpose());
+    }
+
+    @Test
+    void getPreviewMetadata_videoFileReturnsVideoKind() {
+        when(controlledFileMapper.selectById(991L)).thenReturn(DccControlledFileDO.builder()
+                .id(991L)
+                .categoryId(10L)
+                .publishedFileId(7002L)
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .build());
+        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.VIEW))
+                .thenReturn(true);
+        when(fileMapper.selectById(7002L)).thenReturn(FileDO.builder()
+                .id(7002L)
+                .configId(1L)
+                .path("dcc/original/training.mp4")
+                .name("training.mp4")
+                .type("video/mp4")
+                .build());
+        when(watermarkService.build(99L, "preview", "training.mp4"))
+                .thenReturn(DccControlledPreviewWatermarkRespVO.builder().purpose("preview").build());
+
+        DccControlledFilePreviewMetadataRespVO result = queryService.getPreviewMetadata(99L, 991L);
+
+        assertEquals("VIDEO", result.getPreviewKind());
+        assertEquals("training.mp4", result.getFileName());
+        assertEquals("video/mp4", result.getContentType());
+        assertNull(result.getOnlyofficeBaseUrl());
+        assertNull(result.getOnlyofficeDocumentUrl());
     }
 
     @Test
