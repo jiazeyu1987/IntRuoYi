@@ -19,6 +19,8 @@ import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationLanguage;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationTargetType;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationVersion;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomPersistentNarrationService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
@@ -32,6 +34,8 @@ import java.util.Map;
 
 @Component
 public class ShowroomReleaseAssembler {
+
+    private static final Logger log = LoggerFactory.getLogger(ShowroomReleaseAssembler.class);
 
     private final ShowroomPersistentContentService contentService;
     private final ShowroomPreviewAssetVersionMapper previewAssetVersionMapper;
@@ -78,28 +82,69 @@ public class ShowroomReleaseAssembler {
         }
         List<ShowroomReleaseSourceSnapshot.ResolvedHall> resolvedHalls = new ArrayList<>();
         Map<Long, ShowroomReleaseSourceSnapshot.ResolvedProduct> productsById = new LinkedHashMap<>();
+        Map<Long, String> skippedProductReasons = new LinkedHashMap<>();
         List<Long> productRevisionIds = new ArrayList<>();
         for (ShowroomHall hall : hallList) {
             if (hall.productMappings().isEmpty()) {
-                throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: hall product mappings are required for release");
+                log.warn("SHOWROOM_RELEASE_SKIP_HALL hallId={} hallCode={} reason={}", hall.hallId(), hall.hallCode(),
+                        "hall has no product mappings");
+                continue;
             }
-            ShowroomPreviewAssetVersionDO hallPreview = requirePreviewVersion(ShowroomReleaseConstants.TARGET_HALL,
-                    hall.hallId(), null);
-            previewAssetVersionIds.add(hallPreview.getId());
-            resolvedHalls.add(new ShowroomReleaseSourceSnapshot.ResolvedHall(hall,
-                    fileReader.readFileById("hall-" + hall.hallId() + "-preview",
-                            ShowroomReleaseConstants.ASSET_TYPE_IMAGE,
-                            hallPreview.getImageFileId(), hallPreview.getId(), null)));
+            ShowroomPreviewAssetVersionDO hallPreview;
+            ResolvedBinarySource hallPreviewImage;
+            try {
+                hallPreview = requirePreviewVersion(ShowroomReleaseConstants.TARGET_HALL, hall.hallId(), null);
+                hallPreviewImage = fileReader.readFileById("hall-" + hall.hallId() + "-preview",
+                        ShowroomReleaseConstants.ASSET_TYPE_IMAGE,
+                        hallPreview.getImageFileId(), hallPreview.getId(), null);
+            } catch (RuntimeException exception) {
+                log.warn("SHOWROOM_RELEASE_SKIP_HALL hallId={} hallCode={} reason={}", hall.hallId(), hall.hallCode(),
+                        summarizeSkipReason(exception));
+                continue;
+            }
+            List<ShowroomHallProductMapping> retainedMappings = new ArrayList<>();
             for (ShowroomHallProductMapping mapping : hall.productMappings()) {
-                productsById.computeIfAbsent(mapping.productId(), productId -> resolveProduct(productId,
-                        productRevisionIds, previewAssetVersionIds, narrationVersionIds));
+                Long productId = mapping.productId();
+                if (productsById.containsKey(productId)) {
+                    retainedMappings.add(mapping);
+                    continue;
+                }
+                if (skippedProductReasons.containsKey(productId)) {
+                    continue;
+                }
+                try {
+                    productsById.put(productId, resolveProduct(productId,
+                            productRevisionIds, previewAssetVersionIds, narrationVersionIds));
+                    retainedMappings.add(mapping);
+                } catch (RuntimeException exception) {
+                    skippedProductReasons.put(productId, summarizeSkipReason(exception));
+                    log.warn("SHOWROOM_RELEASE_SKIP_PRODUCT hallId={} hallCode={} productId={} productCode={} reason={}",
+                            hall.hallId(), hall.hallCode(), productId, resolveProductCode(productId),
+                            summarizeSkipReason(exception));
+                }
             }
+            if (retainedMappings.isEmpty()) {
+                log.warn("SHOWROOM_RELEASE_SKIP_HALL hallId={} hallCode={} reason={}", hall.hallId(), hall.hallCode(),
+                        "hall has no publishable products after filtering");
+                continue;
+            }
+            previewAssetVersionIds.add(hallPreview.getId());
+            resolvedHalls.add(new ShowroomReleaseSourceSnapshot.ResolvedHall(
+                    retainHallMappings(hall, retainedMappings), hallPreviewImage));
+        }
+        if (resolvedHalls.isEmpty()) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: no publishable halls available for release");
+        }
+        if (productsById.isEmpty()) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: no publishable live products available for release");
         }
 
         String hallSnapshotHash = ShowroomReleaseHashSupport.sha256Hex(JsonUtils.toJsonString(
-                hallList.stream().map(this::toHallSnapshotHashEntry).toList()));
+                resolvedHalls.stream().map(ShowroomReleaseSourceSnapshot.ResolvedHall::hall)
+                        .map(this::toHallSnapshotHashEntry).toList()));
         String mappingHash = ShowroomReleaseHashSupport.sha256Hex(JsonUtils.toJsonString(
-                hallList.stream().flatMap(hall -> hall.productMappings().stream()
+                resolvedHalls.stream().map(ShowroomReleaseSourceSnapshot.ResolvedHall::hall)
+                        .flatMap(hall -> hall.productMappings().stream()
                                 .map(mapping -> Map.of("hallId", hall.hallId(), "productId", mapping.productId(),
                                         "displayOrder", mapping.displayOrder())))
                         .toList()));
@@ -564,6 +609,24 @@ public class ShowroomReleaseAssembler {
 
     private static String nullToEmpty(String value) {
         return value == null ? "" : value;
+    }
+
+    private ShowroomHall retainHallMappings(ShowroomHall hall, List<ShowroomHallProductMapping> mappings) {
+        return new ShowroomHall(hall.hallId(), hall.hallCode(), hall.name(), hall.nameEn(), hall.description(),
+                hall.descriptionEn(), mappings);
+    }
+
+    private String resolveProductCode(Long productId) {
+        try {
+            return nullToEmpty(contentService.getProduct(productId).productCode());
+        } catch (RuntimeException exception) {
+            return "product-" + productId;
+        }
+    }
+
+    private static String summarizeSkipReason(RuntimeException exception) {
+        String message = exception.getMessage();
+        return hasText(message) ? message.trim() : exception.getClass().getSimpleName();
     }
 
     private static String requireText(String value, String message) {

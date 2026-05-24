@@ -207,7 +207,7 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
     }
 
     @Test
-    void republishShouldFailFastWhenAnotherLiveSourceBlocksGlobalRelease() throws Exception {
+    void republishShouldSkipAnotherBrokenLiveSourceAndStillPublishGlobalRelease() throws Exception {
         PublishedFixture fixture = seedPublishedFixture();
         publisherService.publishRelease(900L, fixture.publishedAt());
         insertProductBundle(fixture.productId(), fixture.productRevisionId(), null);
@@ -220,12 +220,13 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
                 new ShowroomHallProductMapping(blocked.productId(), 2)
         ));
 
-        IllegalStateException exception = assertThrows(IllegalStateException.class, () -> versionCenterService.republish(
+        ShowroomVersionCenterRepublishRespVO response = versionCenterService.republish(
                 new ShowroomVersionCenterRepublishReqVO("PRODUCT", fixture.productId(), fixture.productRevisionId()),
-                901L));
+                901L);
 
-        assertTrue(exception.getMessage().contains("SHOWROOM_VERSION_REPUBLISH_GLOBAL_RELEASE_BLOCKED"));
-        assertTrue(exception.getMessage().contains("GLOBAL_RELEASE"));
+        assertEquals(response.newRevisionId(), contentService.requireCurrentProductRevision(fixture.productId()).revisionId());
+        assertEquals(response.releaseId(),
+                releasePointerMapper.selectByPointerKey(ShowroomReleaseConstants.POINTER_KEY).getReleaseId());
     }
 
     private void insertProductBundle(Long productId, Long revisionId, Long copiedFromRevisionId) {
