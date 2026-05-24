@@ -21,6 +21,7 @@ import cn.iocoder.yudao.module.showroom.narration.ShowroomCompanyNarrationTransl
 import cn.iocoder.yudao.module.showroom.narration.ShowroomPersistentNarrationService;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomProductNarrationCodexService;
 import cn.iocoder.yudao.module.showroom.prompt.ShowroomImagePromptVersionService;
+import cn.iocoder.yudao.module.showroom.release.ShowroomVersionBundleService;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomAssignmentService;
 import org.junit.jupiter.api.Test;
 
@@ -58,11 +59,13 @@ class ShowroomApiRuntimeProductCoverPersistenceTest {
         ShowroomProductRevisionRelationMapper relationMapper = mock(ShowroomProductRevisionRelationMapper.class);
         ShowroomChangeRequestMapper changeRequestMapper = mock(ShowroomChangeRequestMapper.class);
         ShowroomAssignmentService assignmentService = mock(ShowroomAssignmentService.class);
+        ShowroomVersionBundleService versionBundleService = mock(ShowroomVersionBundleService.class);
 
         ShowroomApiRuntime runtime = new ShowroomApiRuntime(contentService, commentService, batchTaskService, productCoverImageService,
                 imagePromptVersionService, narrationService, companyNarrationCodexService, companyNarrationTranslationService,
                 productNarrationCodexService, previewAssetService, previewAssetVersionMapper, fileMapper, configService,
-                aliyunNlsCredentialService, yudaoAiProperties, relationMapper, changeRequestMapper, assignmentService);
+                aliyunNlsCredentialService, yudaoAiProperties, relationMapper, changeRequestMapper, assignmentService,
+                versionBundleService);
 
         LinkedHashMap<String, String> currentFields = new LinkedHashMap<>();
         currentFields.put("owner_company_id", "124");

@@ -25,6 +25,7 @@ import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationOperations;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationTargetType;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationVersion;
 import cn.iocoder.yudao.module.showroom.prompt.ShowroomImagePromptVersionService;
+import cn.iocoder.yudao.module.showroom.release.ShowroomVersionBundleService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -80,6 +81,7 @@ public class ShowroomProductCoverBatchTaskService {
     private final ShowroomImagePromptVersionService imagePromptVersionService;
     private final ShowroomPreviewAssetOperations previewAssetService;
     private final ShowroomNarrationOperations narrationService;
+    private final ShowroomVersionBundleService versionBundleService;
     private final TransactionTemplate transactionTemplate;
     private final ReentrantLock schedulerLock = new ReentrantLock();
 
@@ -90,6 +92,7 @@ public class ShowroomProductCoverBatchTaskService {
                                                 ShowroomImagePromptVersionService imagePromptVersionService,
                                                 ShowroomPreviewAssetOperations previewAssetService,
                                                 ShowroomNarrationOperations narrationService,
+                                                ShowroomVersionBundleService versionBundleService,
                                                 PlatformTransactionManager transactionManager) {
         this.taskMapper = taskMapper;
         this.itemMapper = itemMapper;
@@ -98,6 +101,7 @@ public class ShowroomProductCoverBatchTaskService {
         this.imagePromptVersionService = imagePromptVersionService;
         this.previewAssetService = previewAssetService;
         this.narrationService = narrationService;
+        this.versionBundleService = versionBundleService;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
@@ -322,7 +326,10 @@ public class ShowroomProductCoverBatchTaskService {
                     nextFields
             ));
             carryForwardLivePublicAssets(item.getProductId(), currentRevision.revisionId(), savedDraft.revisionId());
-            contentService.publishProductRevision(savedDraft.revisionId(), operatorUserId);
+            ShowroomProductRevision published = contentService.publishProductRevision(savedDraft.revisionId(),
+                    operatorUserId);
+            versionBundleService.ensureBundleForPublishedRevision("PRODUCT", item.getProductId(),
+                    published.revisionId(), operatorUserId, null);
         });
         imagePromptVersionService.recordUsage(promptVersionId);
         return coverImage;

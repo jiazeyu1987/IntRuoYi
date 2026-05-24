@@ -603,9 +603,6 @@ public class ShowroomVersionCenterService {
         if (publishedRevisionIds.isEmpty()) {
             return;
         }
-        if (bundles.isEmpty()) {
-            throw new IllegalStateException("SHOWROOM_VERSION_CENTER_NOT_READY: no readable version bundle exists");
-        }
         Set<Long> bundledRevisionIds = new LinkedHashSet<>();
         for (ShowroomVersionBundleDO bundle : bundles) {
             bundledRevisionIds.add(bundle.getRevisionId());

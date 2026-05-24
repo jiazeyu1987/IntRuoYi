@@ -38,6 +38,7 @@ import cn.iocoder.yudao.module.showroom.dal.dataobject.workflow.ShowroomFieldAss
 import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomFieldAssignmentMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomChangeRequestMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomChangeRequestSignatureMapper;
+import cn.iocoder.yudao.module.showroom.dal.mysql.version.ShowroomVersionBundleMapper;
 import cn.iocoder.yudao.module.showroom.foundation.contract.ShowroomRoleModelContract;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationAudienceType;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationAudioDraftCommand;
@@ -58,6 +59,7 @@ import cn.iocoder.yudao.module.showroom.release.ShowroomReleasePublisherService;
 import cn.iocoder.yudao.module.showroom.release.ShowroomReleasePurgeService;
 import cn.iocoder.yudao.module.showroom.release.ShowroomReleaseRegistryService;
 import cn.iocoder.yudao.module.showroom.release.ShowroomReleaseSourceFileReader;
+import cn.iocoder.yudao.module.showroom.release.ShowroomVersionBundleService;
 import cn.iocoder.yudao.module.showroom.prompt.ShowroomImagePromptVersionService;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomApprovalDetail;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomChangeRequest;
@@ -156,6 +158,7 @@ import static org.mockito.Mockito.when;
         ShowroomLegacyWebsiteConfigProjector.class,
         ShowroomReleasePurgeService.class,
         ShowroomReleasePublisherService.class,
+        ShowroomVersionBundleService.class,
         ShowroomPersistentWorkflowService.class,
         ShowroomWorkflowNotifyService.class,
         ShowroomWorkflowFacade.class,
@@ -195,6 +198,8 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
     private ShowroomReleasePublisherService releasePublisherService;
     @Resource
     private ShowroomImagePromptVersionService imagePromptVersionService;
+    @Resource
+    private ShowroomVersionBundleMapper versionBundleMapper;
 
     private final Map<String, ConfigDO> configStore = new HashMap<>();
     private final AtomicLong configIdSequence = new AtomicLong(1L);
@@ -1104,6 +1109,13 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                 ShowroomPreviewAssetTargetType.PRODUCT, liveRevision.productId())).orElseThrow();
         assertEquals(published.revisionId(), livePreview.sourceRevisionId());
         assertEquals(98099L, livePreview.files().desktopFileId());
+        var versionBundle = versionBundleMapper.selectByTargetAndRevision("PRODUCT", liveRevision.productId(),
+                published.revisionId());
+        assertNotNull(versionBundle);
+        assertEquals(published.revisionNo(), versionBundle.getRevisionNo());
+        assertEquals(livePreview.id(), versionBundle.getReleasePreviewAssetVersionId());
+        assertEquals(zhNarration.id(), versionBundle.getNarrationZhVersionId());
+        assertEquals(enNarration.id(), versionBundle.getNarrationEnVersionId());
     }
 
     @Test

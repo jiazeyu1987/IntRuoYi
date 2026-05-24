@@ -28,6 +28,7 @@ import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationStatus;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationTargetType;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationVersion;
 import cn.iocoder.yudao.module.showroom.prompt.ShowroomImagePromptVersionService;
+import cn.iocoder.yudao.module.showroom.release.ShowroomVersionBundleService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.mock.mockito.MockBean;
@@ -80,6 +81,9 @@ class ShowroomProductCoverBatchTaskServiceTest extends BaseDbUnitTest {
 
     @MockBean
     private ShowroomNarrationOperations narrationService;
+
+    @MockBean
+    private ShowroomVersionBundleService versionBundleService;
 
     @BeforeEach
     void setUp() {

@@ -20,6 +20,7 @@ import cn.iocoder.yudao.module.showroom.narration.ShowroomProductNarrationCodexS
 import cn.iocoder.yudao.module.showroom.narration.ShowroomCompanyNarrationCodexService;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomCompanyNarrationTranslationService;
 import cn.iocoder.yudao.module.showroom.prompt.ShowroomImagePromptVersionService;
+import cn.iocoder.yudao.module.showroom.release.ShowroomVersionBundleService;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomAssignmentService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -108,6 +109,7 @@ class ShowroomApiRuntimeBatchCoverModeTest {
         ShowroomProductRevisionRelationMapper relationMapper = mock(ShowroomProductRevisionRelationMapper.class);
         ShowroomChangeRequestMapper changeRequestMapper = mock(ShowroomChangeRequestMapper.class);
         ShowroomAssignmentService assignmentService = mock(ShowroomAssignmentService.class);
+        ShowroomVersionBundleService versionBundleService = mock(ShowroomVersionBundleService.class);
 
         when(imagePromptVersionService.requireCurrentVersionId(ShowroomImagePromptVersionService.SCENE_PRODUCT_COVER))
                 .thenReturn(7001L);
@@ -115,7 +117,8 @@ class ShowroomApiRuntimeBatchCoverModeTest {
         return new ShowroomApiRuntime(contentService, commentService, batchTaskService, productCoverImageService,
                 imagePromptVersionService, narrationService, companyNarrationCodexService, companyNarrationTranslationService,
                 productNarrationCodexService, previewAssetService, previewAssetVersionMapper, fileMapper, configService,
-                aliyunNlsCredentialService, yudaoAiProperties, relationMapper, changeRequestMapper, assignmentService);
+                aliyunNlsCredentialService, yudaoAiProperties, relationMapper, changeRequestMapper, assignmentService,
+                versionBundleService);
     }
 
     private static void mockProductList(ShowroomApiRuntime runtime, List<ShowroomProductSnapshot> snapshots) {
