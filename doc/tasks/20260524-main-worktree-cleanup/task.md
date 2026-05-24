@@ -38,8 +38,8 @@
   - 已建立任务记录
   - 已确认主工作区存在大量未跟踪任务目录与少量已跟踪改动，已先按任务完成度分组
   - 已提交一批已完成图片任务产物：`1aa1e6d060` `任务: 补提交已完成图片任务产物`
+  - 已提交阻塞任务记录：`6452e11812` `任务: 补提交斑马导丝阻塞记录`
 - 待完成：
   - 等待用户决定如何处理剩余未完成任务
 - 阻塞与影响：
   - `doc/tasks/20260524-degradable-magnesium-alloy-bone-plate-list-card/` 仍为 `In Progress`，且工作区还有对应未跟踪 PNG `yudao-module-showroom/output/imagegen/degradable-magnesium-alloy-bone-plate-list-card.png`；当前无法在不推断任务完成度的前提下安全提交或删除
-  - `doc/tasks/20260524-zebra-guide-wire-list-card/` 仍为 `Blocked`，未生成最终 PNG；当前无法替用户决定是保留阻塞记录还是直接删除
