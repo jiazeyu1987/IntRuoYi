@@ -48,6 +48,7 @@ import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationTargetType;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationVersion;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -103,6 +104,7 @@ public class ShowroomVersionCenterService {
     private final ShowroomPreviewAssetVersionMapper previewAssetVersionMapper;
     private final FileMapper fileMapper;
     private final ShowroomReleasePublisherService releasePublisherService;
+    private final ShowroomReleaseAutoPublishService releaseAutoPublishService;
     private final ShowroomReleaseAssembler releaseAssembler;
     private final ShowroomReleasePointerMapper releasePointerMapper;
     private final ShowroomReleaseMapper releaseMapper;
@@ -121,6 +123,7 @@ public class ShowroomVersionCenterService {
                                         ShowroomPreviewAssetVersionMapper previewAssetVersionMapper,
                                         FileMapper fileMapper,
                                         ShowroomReleasePublisherService releasePublisherService,
+                                        ObjectProvider<ShowroomReleaseAutoPublishService> releaseAutoPublishServiceProvider,
                                         ShowroomReleaseAssembler releaseAssembler,
                                         ShowroomReleasePointerMapper releasePointerMapper,
                                         ShowroomReleaseMapper releaseMapper,
@@ -138,6 +141,8 @@ public class ShowroomVersionCenterService {
         this.previewAssetVersionMapper = previewAssetVersionMapper;
         this.fileMapper = fileMapper;
         this.releasePublisherService = releasePublisherService;
+        this.releaseAutoPublishService = releaseAutoPublishServiceProvider == null ? null
+                : releaseAutoPublishServiceProvider.getIfAvailable();
         this.releaseAssembler = releaseAssembler;
         this.releasePointerMapper = releasePointerMapper;
         this.releaseMapper = releaseMapper;
@@ -282,7 +287,9 @@ public class ShowroomVersionCenterService {
         bundleService.insertBundle(newBundle);
         assertGlobalReleasePublishable(ShowroomVersionBundleService.TARGET_PRODUCT, productId, published.revisionId());
         try {
-            ShowroomMaterializedRelease release = releasePublisherService.publishRelease(operatorUserId, Instant.now());
+            ShowroomMaterializedRelease release = releaseAutoPublishService == null
+                    ? releasePublisherService.publishRelease(operatorUserId, Instant.now())
+                    : releaseAutoPublishService.publishNow(operatorUserId, Instant.now());
             return assembler.republish(ShowroomVersionBundleService.TARGET_PRODUCT, productId, sourceRevisionId,
                     published.revisionId(), published.revisionNo(), release);
         } catch (RuntimeException exception) {
@@ -320,7 +327,9 @@ public class ShowroomVersionCenterService {
         bundleService.insertBundle(newBundle);
         assertGlobalReleasePublishable(ShowroomVersionBundleService.TARGET_COMPANY, companyId, published.revisionId());
         try {
-            ShowroomMaterializedRelease release = releasePublisherService.publishRelease(operatorUserId, Instant.now());
+            ShowroomMaterializedRelease release = releaseAutoPublishService == null
+                    ? releasePublisherService.publishRelease(operatorUserId, Instant.now())
+                    : releaseAutoPublishService.publishNow(operatorUserId, Instant.now());
             return assembler.republish(ShowroomVersionBundleService.TARGET_COMPANY, companyId, sourceRevisionId,
                     published.revisionId(), published.revisionNo(), release);
         } catch (RuntimeException exception) {
