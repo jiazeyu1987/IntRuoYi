@@ -127,8 +127,26 @@ public class MesProBatchRecordJimuReportGatewayImpl implements MesProBatchRecord
 
         JimuReport report = jimuReportDao.get(saveReq.existingReportId());
         if (report == null) {
-            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_LINKED_REPORT_MISSING,
-                    saveReq.existingReportId());
+            JimuReport recreated = new JimuReport();
+            recreated.setId(saveReq.existingReportId());
+            recreated.setCode(saveReq.reportCode());
+            recreated.setName(saveReq.reportName());
+            recreated.setType(saveReq.categoryId());
+            recreated.setJsonStr(jsonStr);
+            recreated.setCreateBy(resolveActor());
+            recreated.setCreateTime(now);
+            recreated.setUpdateBy(resolveActor());
+            recreated.setUpdateTime(now);
+            recreated.setDelFlag(0);
+            recreated.setTemplate(0);
+            recreated.setViewCount(0L);
+            recreated.setTenantId(resolveTenantId());
+            recreated.setUpdateCount(0);
+            recreated.setSubmitForm(1);
+            recreated.setIsMultiSheet(0);
+            recreated.setCssStr(FILL_FORM_PREVIEW_CSS);
+            jimuReportDao.insert(recreated);
+            return new MesProBatchRecordGeneratedReport(recreated.getId(), recreated.getCode(), recreated.getName());
         }
         report.setCode(saveReq.reportCode());
         report.setName(saveReq.reportName());

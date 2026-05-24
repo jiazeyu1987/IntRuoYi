@@ -309,6 +309,131 @@ class MesProBatchRecordReportLayoutCalibratorTest {
     }
 
     @Test
+    void calibrate_routeAT13_shouldNotInsertSourceInconsistentSyntheticContinuationHeader() throws Exception {
+        assumeFixedSampleAvailable();
+        byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
+        MesProBatchRecordParsedTable parsedTable = parser.parse(bytes).stream()
+                .filter(table -> "单包装工序生产记录".equals(table.getTableTitle()))
+                .findFirst()
+                .orElseThrow();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+        List<List<MesProBatchRecordParsedCell>> rows = calibrated.getRows();
+        List<Integer> documentHeaderRows = findRows(rows, "球囊扩张压力泵生产记录");
+        List<Integer> heatSealRows = findRowsContaining(rows, "封口热合机");
+        int selfInspectionRow = findRows(rows, "生产自检").get(0);
+
+        assertEquals(1, documentHeaderRows.size(),
+                "unexpected synthetic continuation header rows=" + documentHeaderRows
+                        + ", heatSealRows=" + heatSealRows
+                        + ", selfInspectionRow=" + selfInspectionRow);
+        assertTrue(documentHeaderRows.get(0) < heatSealRows.get(0));
+        assertTrue(heatSealRows.get(heatSealRows.size() - 1) < selfInspectionRow);
+        assertNoMergedCellExceedsColumnCount(calibrated);
+    }
+
+    @Test
+    void calibrate_routeAT13_shouldNotCollapseEquipmentMatrixIntoFewMultilineCells() throws Exception {
+        assumeFixedSampleAvailable();
+        byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
+        MesProBatchRecordParsedTable parsedTable = parser.parse(bytes).stream()
+                .filter(table -> "单包装工序生产记录".equals(table.getTableTitle()))
+                .findFirst()
+                .orElseThrow();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+        List<MesProBatchRecordParsedCell> calibratedRow = calibrated.getRows().stream()
+                .filter(row -> row.stream().map(MesProBatchRecordParsedCell::getText)
+                        .anyMatch(text -> text != null && text.contains("封口热合机")))
+                .findFirst()
+                .orElseThrow();
+        String shape = calibratedRow.stream()
+                .map(cell -> cell.getColSpan() + "x" + cell.getWidthPx() + ":" + textOf(cell).replace("\n", "\\n"))
+                .reduce((left, right) -> left + " | " + right)
+                .orElse("");
+
+        assertTrue(calibratedRow.size() >= 8, "equipmentRow=" + shape);
+    }
+
+    @Test
+    void calibrate_routeAT13_shouldNormalizeMaterialNarrativeChecklistIntoBalancedBlocks() throws Exception {
+        assumeFixedSampleAvailable();
+        byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
+        MesProBatchRecordParsedTable parsedTable = parser.parse(bytes).stream()
+                .filter(table -> "单包装工序生产记录".equals(table.getTableTitle()))
+                .findFirst()
+                .orElseThrow();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+        List<List<MesProBatchRecordParsedCell>> rows = calibrated.getRows();
+        int materialRowIndex = findRowsContaining(rows, "所有的物料转移到指定的区域存放并标识。").get(0);
+        List<MesProBatchRecordParsedCell> materialRow = rows.get(materialRowIndex);
+        MesProBatchRecordParsedCell sideHeaderCell = cellOccupying(rows, materialRowIndex, 0);
+        MesProBatchRecordParsedCell itemCell = cellByText(materialRow, "物料");
+        MesProBatchRecordParsedCell narrativeCell = cellContainingText(materialRow, "所有的物料转移到指定的区域存放并标识。");
+        MesProBatchRecordParsedCell resultCell = cellContainingText(materialRow, "□是");
+        String shape = materialRow.stream()
+                .map(cell -> cell.getColSpan() + "x" + cell.getWidthPx() + ":" + textOf(cell).replace("\n", "\\n"))
+                .reduce((left, right) -> left + " | " + right)
+                .orElse("");
+
+        assertEquals("生产后清场记录", textOf(sideHeaderCell).replace("\n", ""));
+        assertTrue(itemCell.getColSpan() >= 3, "materialRow=" + shape);
+        assertTrue(narrativeCell.getColSpan() <= 9, "materialRow=" + shape);
+        assertTrue(resultCell.getColSpan() >= 3, "materialRow=" + shape);
+        assertTrue(materialRow.get(materialRow.size() - 1).getColSpan() >= 2, "materialRow=" + shape);
+        assertTrue(materialRow.get(materialRow.size() - 2).getColSpan() >= 2, "materialRow=" + shape);
+    }
+
+    @Test
+    void calibrate_shouldRedistributeFourCellChecklistNarrativeBandIntoBalancedTailColumns() {
+        MesProBatchRecordParsedTable parsedTable = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(4)
+                .tableTitle("通用工序生产记录")
+                .rowCount(6)
+                .columnCount(20)
+                .rows(List.of(
+                        row("通用工序生产记录"),
+                        row("生产批号", "", "产品规格", "", "生产依据", ""),
+                        structuredRow(
+                                structuredCell("生产后清场记录", 2, 2),
+                                structuredCell("项目", 1, 4),
+                                structuredCell("要求", 1, 8),
+                                structuredCell("结果", 1, 4),
+                                structuredCell("操作人/日期", 1, 2)),
+                        structuredRow(
+                                structuredCell("物料", 1, 4),
+                                structuredCell("所有的物料转移到指定的区域存放并标识。", 1, 8),
+                                structuredCell("□是  □否", 1, 4),
+                                structuredCell("", 1, 2)),
+                        structuredRow(
+                                structuredCell("清洁卫生", 1, 4),
+                                structuredCell("按清场管理制度执行清洁设备、工器具及环境。", 1, 8),
+                                structuredCell("□是  □否", 1, 4),
+                                structuredCell("", 1, 2)),
+                        row("生效日期：2026年02月02日")
+                ))
+                .build();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+        List<MesProBatchRecordParsedCell> materialRow = calibrated.getRows().stream()
+                .filter(row -> row.stream().anyMatch(cell -> textOf(cell).contains("所有的物料转移到指定的区域存放并标识。")))
+                .findFirst()
+                .orElseThrow();
+        MesProBatchRecordParsedCell narrativeCell = cellContainingText(materialRow, "所有的物料转移到指定的区域存放并标识。");
+        MesProBatchRecordParsedCell resultCell = cellContainingText(materialRow, "□是");
+        int totalColSpan = materialRow.stream().mapToInt(MesProBatchRecordParsedCell::getColSpan).sum();
+        String shape = materialRow.stream()
+                .map(cell -> cell.getColSpan() + "x" + cell.getWidthPx() + ":" + textOf(cell).replace("\n", "\\n"))
+                .reduce((left, right) -> left + " | " + right)
+                .orElse("");
+
+        assertTrue(narrativeCell.getColSpan() <= Math.max(6, (int) Math.ceil(totalColSpan * 0.5d)),
+                "materialRow=" + shape);
+        assertTrue(resultCell.getColSpan() >= 4, "materialRow=" + shape);
+    }
+
+    @Test
     void calibrate_shouldKeepFirstSegmentAlignedWhenAnExtraNoteRowIsInserted() {
         MesProBatchRecordParsedTable parsedTable = MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(2)
@@ -931,9 +1056,33 @@ class MesProBatchRecordReportLayoutCalibratorTest {
         return row;
     }
 
+    private List<MesProBatchRecordParsedCell> structuredRow(MesProBatchRecordParsedCell... cells) {
+        return List.of(cells);
+    }
+
+    private MesProBatchRecordParsedCell structuredCell(String text, int rowSpan, int colSpan) {
+        return MesProBatchRecordParsedCell.builder()
+                .text(text)
+                .rowSpan(rowSpan)
+                .colSpan(colSpan)
+                .widthPx(Math.max(48, colSpan * 48))
+                .heightPx(24)
+                .fontSize(9)
+                .horizontalAlign("center")
+                .verticalAlign("middle")
+                .build();
+    }
+
     private MesProBatchRecordParsedCell cellByText(List<MesProBatchRecordParsedCell> row, String text) {
         return row.stream()
                 .filter(cell -> text.equals(textOf(cell)))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    private MesProBatchRecordParsedCell cellContainingText(List<MesProBatchRecordParsedCell> row, String text) {
+        return row.stream()
+                .filter(cell -> textOf(cell).contains(text))
                 .findFirst()
                 .orElseThrow();
     }

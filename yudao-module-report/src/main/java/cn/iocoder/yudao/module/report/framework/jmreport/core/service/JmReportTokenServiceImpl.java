@@ -72,6 +72,7 @@ public class JmReportTokenServiceImpl implements JmReportTokenServiceI {
         if (!Objects.isNull(userId)) {
             return true;
         }
+        token = resolveRequestToken(token);
         return buildLoginUserByToken(token) != null;
     }
 
@@ -89,8 +90,20 @@ public class JmReportTokenServiceImpl implements JmReportTokenServiceI {
         if (ObjectUtil.isNotNull(userId)) {
             return String.valueOf(userId);
         }
+        token = resolveRequestToken(token);
         LoginUser user = buildLoginUserByToken(token);
         return user == null ? null : String.valueOf(user.getId());
+    }
+
+    private String resolveRequestToken(String token) {
+        if (StrUtil.isNotEmpty(token)) {
+            return token;
+        }
+        HttpServletRequest request = ServletUtils.getRequest();
+        if (request == null) {
+            return token;
+        }
+        return request.getHeader(JM_TOKEN_HEADER);
     }
 
     /**

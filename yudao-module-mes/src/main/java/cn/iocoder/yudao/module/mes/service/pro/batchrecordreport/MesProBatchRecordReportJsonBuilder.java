@@ -12,6 +12,13 @@ import java.util.Map;
 
 @Component
 public class MesProBatchRecordReportJsonBuilder {
+    private static final int A4_PORTRAIT_WIDTH_MM = 210;
+    private static final int A4_PORTRAIT_HEIGHT_MM = 297;
+    private static final int A4_LANDSCAPE_WIDTH_MM = 297;
+    private static final int A4_LANDSCAPE_HEIGHT_MM = 210;
+    private static final int LANDSCAPE_TABLE_WIDTH_THRESHOLD_PX = 1000;
+    private static final List<String> REPEATED_EQUIPMENT_MATRIX_LABELS = List.of(
+            "封口热合机", "热合机", "自动热合机", "□是", "□否");
 
     public String build(MesProBatchRecordParsedTable parsedTable) {
         return build(parsedTable, "EBR");
@@ -37,8 +44,8 @@ public class MesProBatchRecordReportJsonBuilder {
 
         JSONObject printConfig = new JSONObject(true);
         printConfig.put("paper", "A4");
-        printConfig.put("width", 210);
-        printConfig.put("height", 297);
+        printConfig.put("width", A4_PORTRAIT_WIDTH_MM);
+        printConfig.put("height", A4_PORTRAIT_HEIGHT_MM);
         printConfig.put("definition", 1);
         printConfig.put("isBackend", false);
         printConfig.put("marginX", 6);
@@ -115,6 +122,7 @@ public class MesProBatchRecordReportJsonBuilder {
         int dataRectWidth = resolveRenderedTableWidth(renderedColumnWidthMap, parsedTable.getColumnCount());
         FillFormLayoutSpec fillFormLayoutSpec = resolveFillFormLayoutSpec(placedCells, renderedColumnWidthMap);
         area.put("width", dataRectWidth);
+        applyPrintPageLayout(printConfig, dataRectWidth, parsedTable.getColumnCount());
         boolean preserveCompactedOneLineRows = hasStructuredTailAfterSummary(rowTypes);
 
         for (int rowIndex = 0; rowIndex < parsedTable.getRowCount(); rowIndex++) {
@@ -129,6 +137,7 @@ public class MesProBatchRecordReportJsonBuilder {
                     ? MesProBatchRecordReportShapeRules.resolveRowHeightFloor(rowType, 1)
                     : MesProBatchRecordReportShapeRules.DEFAULT_ROW_HEIGHT;
             int compactRowHeightFloor = 0;
+            int multiLineRowHeightFloor = 0;
             int maxVisualLines = 1;
             for (PlacedCell cell : cellsByRow.getOrDefault(rowIndex, List.of())) {
                 int effectiveWidth = resolveEffectiveCellWidth(renderedColumnWidthMap, cell.columnIndex(), cell.cell().getColSpan());
@@ -141,6 +150,9 @@ public class MesProBatchRecordReportJsonBuilder {
                 int candidateHeight = cell.cell().getHeightPx();
                 if (!preserveCompactedOneLineRows || shouldAllowJsonHeightGrowth(rowType, visibleText)) {
                     candidateHeight = Math.max(candidateHeight, estimatedHeight);
+                }
+                if (visibleText != null && visibleText.contains("\n")) {
+                    multiLineRowHeightFloor = Math.max(multiLineRowHeightFloor, estimatedHeight);
                 }
                 rowHeight = Math.max(rowHeight,
                         MesProBatchRecordReportShapeRules.clampRowHeight(candidateHeight));
@@ -166,15 +178,19 @@ public class MesProBatchRecordReportJsonBuilder {
             rowObject.put("cells", cellsObject);
             int rowHeightFloor = Math.max(compactRowHeightFloor,
                     MesProBatchRecordReportShapeRules.resolveRowHeightFloor(rowType, maxVisualLines));
+            rowHeightFloor = Math.max(rowHeightFloor, multiLineRowHeightFloor);
             if (compactRowHeightFloor > 0) {
                 rowHeightFloors.put(rowIndex, compactRowHeightFloor);
+            }
+            if (multiLineRowHeightFloor > 0) {
+                rowHeightFloors.put(rowIndex, Math.max(rowHeightFloors.getOrDefault(rowIndex, 0), multiLineRowHeightFloor));
             }
             rowObject.put("height", MesProBatchRecordReportShapeRules.clampRowHeight(Math.max(rowHeight, rowHeightFloor)));
             rowsObject.put(String.valueOf(rowIndex), rowObject);
         }
         shrinkRowsToSinglePage(rowsObject, parsedTable.getRowCount(), parsedTable.getColumnCount(), rowTypes, rowHeightFloors);
         DecoratedRowsResult decoratedRows = applyPageDecorations(rowsObject, merges, parsedTable, styles,
-                styleIndexes, reportCode, dataRectWidth, decorationPlan);
+                styleIndexes, reportCode, dataRectWidth, decorationPlan, rowTypes, rowHeightFloors);
         rowsObject = decoratedRows.rowsObject();
         merges = decoratedRows.merges();
         rowsObject.put("len", Math.max(decoratedRows.rowCount(), MesProBatchRecordReportShapeRules.DEFAULT_ROWS_LEN));
@@ -245,6 +261,22 @@ public class MesProBatchRecordReportJsonBuilder {
 
     private int sumWidths(Map<Integer, Integer> widthsByColumn) {
         return widthsByColumn.values().stream().reduce(0, Integer::sum);
+    }
+
+    private void applyPrintPageLayout(JSONObject printConfig, int dataRectWidth, int columnCount) {
+        if (shouldUseLandscapePrintLayout(dataRectWidth, columnCount)) {
+            printConfig.put("layout", "landscape");
+            printConfig.put("width", A4_LANDSCAPE_WIDTH_MM);
+            printConfig.put("height", A4_LANDSCAPE_HEIGHT_MM);
+            return;
+        }
+        printConfig.put("layout", "portrait");
+        printConfig.put("width", A4_PORTRAIT_WIDTH_MM);
+        printConfig.put("height", A4_PORTRAIT_HEIGHT_MM);
+    }
+
+    private boolean shouldUseLandscapePrintLayout(int dataRectWidth, int columnCount) {
+        return dataRectWidth >= LANDSCAPE_TABLE_WIDTH_THRESHOLD_PX;
     }
 
     private Map<Integer, Integer> resolveRenderedColumnWidths(Map<Integer, Integer> rawColumnWidths, int columnCount) {
@@ -399,11 +431,14 @@ public class MesProBatchRecordReportJsonBuilder {
                                        MesProBatchRecordSharedRowTypeRules.RowType rowType) {
         JSONObject cellObject = new JSONObject(true);
         String visibleText = resolveVisibleText(cell);
-        cellObject.put("text", visibleText);
         cellObject.put("style", resolveStyleIndex(cell, styles, styleIndexes, rowIndex, columnIndex, rowCount, columnCount,
                 sourceRow, sectionRow, resolveTextColor(visibleText)));
-        if (shouldRenderFillForm(cell, rowType, sourceRow, effectiveWidth)) {
+        boolean renderFillForm = shouldRenderFillForm(cell, rowType, sourceRow, effectiveWidth);
+        if (renderFillForm) {
+            cellObject.put("text", visibleText);
             cellObject.put("fillForm", buildFillForm(cell, reportCode, rowIndex, columnIndex, effectiveWidth, compactFillLayout));
+        } else {
+            cellObject.put("text", normalizeRenderableText(visibleText));
         }
         return cellObject;
     }
@@ -555,7 +590,111 @@ public class MesProBatchRecordReportJsonBuilder {
             }
             continuationHeaderStarts.add(rowIndex);
         }
-        return new PageDecorationPlan(true, continuationHeaderStarts);
+        List<Integer> continuationBreakStarts = continuationHeaderStarts.isEmpty()
+                ? resolveRepeatedEquipmentMatrixBreakRows(rows)
+                : List.of();
+        return new PageDecorationPlan(true, continuationHeaderStarts, continuationBreakStarts);
+    }
+
+    private List<Integer> resolveRepeatedEquipmentMatrixBreakRows(List<List<MesProBatchRecordParsedCell>> rows) {
+        List<Integer> equipmentMatrixRows = new ArrayList<>();
+        for (int rowIndex = 2; rowIndex < rows.size(); rowIndex++) {
+            if (isRepeatedEquipmentMatrixRow(rows.get(rowIndex))) {
+                equipmentMatrixRows.add(rowIndex);
+            }
+        }
+        if (equipmentMatrixRows.size() < 8) {
+            return List.of();
+        }
+        int lastMatrixRowIndex = equipmentMatrixRows.get(equipmentMatrixRows.size() - 1);
+        if (shouldKeepCompactStructuredTailWithRepeatedMatrix(rows, lastMatrixRowIndex + 1)) {
+            return List.of();
+        }
+        int midpointRowIndex = equipmentMatrixRows.get(equipmentMatrixRows.size() / 2);
+        int preferredBreakStart = resolveBreakStartAfterDominantEquipmentMatrixBand(rows, equipmentMatrixRows, midpointRowIndex);
+        if (preferredBreakStart >= 0) {
+            return List.of(preferredBreakStart);
+        }
+        return List.of(midpointRowIndex);
+    }
+
+    private int resolveBreakStartAfterDominantEquipmentMatrixBand(List<List<MesProBatchRecordParsedCell>> rows,
+                                                                  List<Integer> equipmentMatrixRows,
+                                                                  int midpointRowIndex) {
+        RowBand dominantBand = resolveRowBandContaining(equipmentMatrixRows, midpointRowIndex);
+        if (dominantBand == null) {
+            return -1;
+        }
+        if (dominantBand.rowCount() < Math.max(4, (equipmentMatrixRows.size() + 1) / 2)) {
+            return -1;
+        }
+        int breakStart = dominantBand.endRowIndex() + 1;
+        if (breakStart >= rows.size()) {
+            return -1;
+        }
+        if (shouldKeepCompactStructuredTailWithRepeatedMatrix(rows, breakStart)) {
+            return -1;
+        }
+        return breakStart;
+    }
+
+    private boolean shouldKeepCompactStructuredTailWithRepeatedMatrix(List<List<MesProBatchRecordParsedCell>> rows,
+                                                                      int breakStart) {
+        int remainingRowCount = rows.size() - breakStart;
+        if (remainingRowCount <= 0 || remainingRowCount > 14) {
+            return false;
+        }
+        for (int rowIndex = breakStart; rowIndex < rows.size(); rowIndex++) {
+            if (containsSummaryKeyword(rows.get(rowIndex))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private RowBand resolveRowBandContaining(List<Integer> rowIndexes, int targetRowIndex) {
+        if (rowIndexes == null || rowIndexes.isEmpty()) {
+            return null;
+        }
+        int bandStart = rowIndexes.get(0);
+        int bandEnd = bandStart;
+        int bandCount = 1;
+        for (int index = 1; index < rowIndexes.size(); index++) {
+            int currentRowIndex = rowIndexes.get(index);
+            if (currentRowIndex == bandEnd + 1) {
+                bandEnd = currentRowIndex;
+                bandCount++;
+            } else {
+                if (targetRowIndex >= bandStart && targetRowIndex <= bandEnd) {
+                    return new RowBand(bandStart, bandEnd, bandCount);
+                }
+                bandStart = currentRowIndex;
+                bandEnd = currentRowIndex;
+                bandCount = 1;
+            }
+        }
+        if (targetRowIndex >= bandStart && targetRowIndex <= bandEnd) {
+            return new RowBand(bandStart, bandEnd, bandCount);
+        }
+        return null;
+    }
+
+    private boolean isRepeatedEquipmentMatrixRow(List<MesProBatchRecordParsedCell> row) {
+        if (row == null || row.isEmpty()) {
+            return false;
+        }
+        StringBuilder combinedText = new StringBuilder();
+        for (MesProBatchRecordParsedCell cell : row) {
+            combinedText.append(compactText(cell == null ? null : cell.getText()));
+        }
+        int matchedLabelCount = 0;
+        String text = combinedText.toString();
+        for (String label : REPEATED_EQUIPMENT_MATRIX_LABELS) {
+            if (text.contains(compactText(label))) {
+                matchedLabelCount++;
+            }
+        }
+        return matchedLabelCount >= 3;
     }
 
     private boolean isDocumentHeaderBlockStart(List<List<MesProBatchRecordParsedCell>> rows, int startRowIndex,
@@ -635,9 +774,13 @@ public class MesProBatchRecordReportJsonBuilder {
                                                      Map<String, Integer> styleIndexes,
                                                      String reportCode,
                                                      int dataRectWidth,
-                                                     PageDecorationPlan decorationPlan) {
+                                                     PageDecorationPlan decorationPlan,
+                                                     List<MesProBatchRecordSharedRowTypeRules.RowType> rowTypes,
+                                                     Map<Integer, Integer> rowHeightFloors) {
         int originalRowCount = Math.max(parsedTable.getRowCount(), parsedTable.getRows().size());
-        if (!decorationPlan.hasDocumentHeader() && decorationPlan.continuationHeaderStarts().isEmpty()) {
+        if (!decorationPlan.hasDocumentHeader()
+                && decorationPlan.continuationHeaderStarts().isEmpty()
+                && decorationPlan.continuationBreakStarts().isEmpty()) {
             return new DecoratedRowsResult(rowsObject, merges, originalRowCount, new JSONArray());
         }
         JSONObject decoratedRows = new JSONObject(true);
@@ -646,8 +789,9 @@ public class MesProBatchRecordReportJsonBuilder {
         JSONArray fixedPrintHeadRows = new JSONArray();
         List<String> decoratedMerges = new ArrayList<>();
         if (decorationPlan.hasDocumentHeader()) {
+            int documentHeaderTopSpacerHeight = resolveDocumentHeaderTopSpacerHeight();
             appendSpacerRow(decoratedRows, renderedRowIndex++, parsedTable.getColumnCount(), dataRectWidth,
-                    MesProBatchRecordReportShapeRules.DOC_HEADER_TOP_SPACER_HEIGHT_PX, styles, styleIndexes,
+                    documentHeaderTopSpacerHeight, styles, styleIndexes,
                     reportCode);
             if (parsedTable.getColumnCount() > 1) {
                 decoratedMerges.add(toMergeRange(0, 0, 0, parsedTable.getColumnCount() - 1));
@@ -656,6 +800,19 @@ public class MesProBatchRecordReportJsonBuilder {
                     renderedRowIndex, 0, renderedRowIndex + 1, parsedTable.getColumnCount() - 1));
         }
         for (int sourceRowIndex = 0; sourceRowIndex < originalRowCount; sourceRowIndex++) {
+            if (decorationPlan.continuationBreakStarts().contains(sourceRowIndex)) {
+                int spacerRowIndex = renderedRowIndex;
+                appendSpacerRow(decoratedRows, renderedRowIndex++, parsedTable.getColumnCount(), dataRectWidth,
+                        MesProBatchRecordReportShapeRules.CONTINUATION_PAGE_BREAK_SPACER_HEIGHT_PX, styles,
+                        styleIndexes, reportCode);
+                JSONObject spacerRow = decoratedRows.getJSONObject(String.valueOf(spacerRowIndex));
+                if (spacerRow != null) {
+                    spacerRow.put("pagingRow", true);
+                }
+                if (parsedTable.getColumnCount() > 1) {
+                    decoratedMerges.add(toMergeRange(spacerRowIndex, 0, spacerRowIndex, parsedTable.getColumnCount() - 1));
+                }
+            }
             if (decorationPlan.continuationHeaderStarts().contains(sourceRowIndex)) {
                 int spacerRowIndex = renderedRowIndex;
                 appendSpacerRow(decoratedRows, renderedRowIndex++, parsedTable.getColumnCount(), dataRectWidth,
@@ -678,7 +835,61 @@ public class MesProBatchRecordReportJsonBuilder {
             renderedRowIndex++;
         }
         decoratedMerges.addAll(shiftMergeRows(merges, renderedRowIndexes));
-        return new DecoratedRowsResult(decoratedRows, decoratedMerges, renderedRowIndex, fixedPrintHeadRows);
+        reclaimDocumentHeaderTopSpacerBudget(decoratedRows, renderedRowIndexes, rowTypes, rowHeightFloors);
+        splitVerticalMergesAcrossPagingRows(decoratedRows);
+        return new DecoratedRowsResult(decoratedRows, collectMergeRangesFromRows(decoratedRows), renderedRowIndex, fixedPrintHeadRows);
+    }
+
+    private int resolveDocumentHeaderTopSpacerHeight() {
+        return Math.max(MesProBatchRecordReportShapeRules.DOC_HEADER_TOP_SPACER_HEIGHT_PX,
+                Math.max(MesProBatchRecordReportShapeRules.DEFAULT_ROW_HEIGHT,
+                        MesProBatchRecordReportShapeRules.CONTINUATION_PAGE_BREAK_SPACER_HEIGHT_PX / 2));
+    }
+
+    private void reclaimDocumentHeaderTopSpacerBudget(
+            JSONObject decoratedRows,
+            Map<Integer, Integer> renderedRowIndexes,
+            List<MesProBatchRecordSharedRowTypeRules.RowType> rowTypes,
+            Map<Integer, Integer> rowHeightFloors) {
+        int remaining = resolveDocumentHeaderTopSpacerHeight()
+                - MesProBatchRecordReportShapeRules.DOC_HEADER_TOP_SPACER_HEIGHT_PX;
+        if (remaining <= 0 || renderedRowIndexes.isEmpty()) {
+            return;
+        }
+        while (remaining > 0) {
+            boolean changed = false;
+            for (int priority = 0; priority <= 6 && remaining > 0; priority++) {
+                for (int sourceRowIndex = 0; sourceRowIndex < renderedRowIndexes.size() && remaining > 0; sourceRowIndex++) {
+                    if (remaining <= 0) {
+                        break;
+                    }
+                    MesProBatchRecordSharedRowTypeRules.RowType rowType = rowTypeAt(rowTypes, sourceRowIndex);
+                    if (resolveCompressionPriority(rowType) != priority) {
+                        continue;
+                    }
+                    Integer renderedRowIndex = renderedRowIndexes.get(sourceRowIndex);
+                    if (renderedRowIndex == null) {
+                        continue;
+                    }
+                    JSONObject rowObject = decoratedRows.getJSONObject(String.valueOf(renderedRowIndex));
+                    if (rowObject == null) {
+                        continue;
+                    }
+                    int currentHeight = rowObject.getIntValue("height");
+                    int floor = Math.max(
+                            MesProBatchRecordReportShapeRules.resolveRowHeightFloor(rowType, 1),
+                            rowHeightFloors.getOrDefault(sourceRowIndex, 0));
+                    if (currentHeight > floor) {
+                        rowObject.put("height", currentHeight - 1);
+                        remaining--;
+                        changed = true;
+                    }
+                }
+            }
+            if (!changed) {
+                return;
+            }
+        }
     }
 
     private void appendSpacerRow(JSONObject rowsObject,
@@ -711,6 +922,112 @@ public class MesProBatchRecordReportJsonBuilder {
         rowObject.put("cells", cellsObject);
         rowObject.put("height", rowHeight);
         rowsObject.put(String.valueOf(rowIndex), rowObject);
+    }
+
+    private void splitVerticalMergesAcrossPagingRows(JSONObject rowsObject) {
+        if (rowsObject == null || rowsObject.isEmpty()) {
+            return;
+        }
+        List<Integer> rowIndexes = rowsObject.keySet().stream()
+                .filter(key -> key.chars().allMatch(Character::isDigit))
+                .map(Integer::parseInt)
+                .sorted()
+                .toList();
+        for (Integer pagingRowIndex : rowIndexes) {
+            JSONObject pagingRow = rowsObject.getJSONObject(String.valueOf(pagingRowIndex));
+            if (pagingRow == null || !pagingRow.getBooleanValue("pagingRow")) {
+                continue;
+            }
+            int continuationRowIndex = pagingRowIndex + 1;
+            JSONObject continuationRow = rowsObject.getJSONObject(String.valueOf(continuationRowIndex));
+            if (continuationRow == null) {
+                continue;
+            }
+            JSONObject continuationCells = continuationRow.getJSONObject("cells");
+            if (continuationCells == null) {
+                continuationCells = new JSONObject(true);
+                continuationRow.put("cells", continuationCells);
+            }
+            for (Integer startRowIndex : rowIndexes) {
+                if (startRowIndex >= pagingRowIndex) {
+                    break;
+                }
+                JSONObject row = rowsObject.getJSONObject(String.valueOf(startRowIndex));
+                if (row == null) {
+                    continue;
+                }
+                JSONObject cells = row.getJSONObject("cells");
+                if (cells == null) {
+                    continue;
+                }
+                for (String cellKey : new ArrayList<>(cells.keySet())) {
+                    JSONObject cell = cells.getJSONObject(cellKey);
+                    if (cell == null || !cell.containsKey("merge")) {
+                        continue;
+                    }
+                    JSONArray merge = cell.getJSONArray("merge");
+                    int rowSpan = merge.getIntValue(0) + 1;
+                    int colSpan = merge.getIntValue(1) + 1;
+                    int endRowIndex = startRowIndex + rowSpan - 1;
+                    if (!(startRowIndex < pagingRowIndex && endRowIndex > pagingRowIndex)) {
+                        continue;
+                    }
+                    int firstSegmentRowSpan = pagingRowIndex - startRowIndex;
+                    int secondSegmentRowSpan = endRowIndex - pagingRowIndex;
+                    if (firstSegmentRowSpan <= 0 || secondSegmentRowSpan <= 0) {
+                        continue;
+                    }
+                    setMerge(cell, firstSegmentRowSpan, colSpan);
+                    JSONObject continuationCell = JSON.parseObject(cell.toJSONString(), JSONObject.class);
+                    setMerge(continuationCell, secondSegmentRowSpan, colSpan);
+                    continuationCells.putIfAbsent(cellKey, continuationCell);
+                }
+            }
+        }
+    }
+
+    private void setMerge(JSONObject cell, int rowSpan, int colSpan) {
+        if (rowSpan <= 1 && colSpan <= 1) {
+            cell.remove("merge");
+            return;
+        }
+        cell.put("merge", List.of(Math.max(0, rowSpan - 1), Math.max(0, colSpan - 1)));
+    }
+
+    private List<String> collectMergeRangesFromRows(JSONObject rowsObject) {
+        List<String> merges = new ArrayList<>();
+        if (rowsObject == null) {
+            return merges;
+        }
+        List<Integer> rowIndexes = rowsObject.keySet().stream()
+                .filter(key -> key.chars().allMatch(Character::isDigit))
+                .map(Integer::parseInt)
+                .sorted()
+                .toList();
+        for (Integer rowIndex : rowIndexes) {
+            JSONObject row = rowsObject.getJSONObject(String.valueOf(rowIndex));
+            if (row == null) {
+                continue;
+            }
+            JSONObject cells = row.getJSONObject("cells");
+            if (cells == null) {
+                continue;
+            }
+            for (String cellKey : cells.keySet()) {
+                JSONObject cell = cells.getJSONObject(cellKey);
+                if (cell == null || !cell.containsKey("merge")) {
+                    continue;
+                }
+                JSONArray merge = cell.getJSONArray("merge");
+                int columnIndex = Integer.parseInt(cellKey);
+                int rowSpan = merge.getIntValue(0) + 1;
+                int colSpan = merge.getIntValue(1) + 1;
+                merges.add(toMergeRange(rowIndex, columnIndex,
+                        rowIndex + rowSpan - 1,
+                        columnIndex + colSpan - 1));
+            }
+        }
+        return merges;
     }
 
     private JSONObject buildRangeDescriptor(int sri, int sci, int eri, int eci) {
@@ -895,6 +1212,9 @@ public class MesProBatchRecordReportJsonBuilder {
 
     private boolean shouldAllowJsonHeightGrowth(MesProBatchRecordSharedRowTypeRules.RowType rowType,
                                                  String visibleText) {
+        if (visibleText != null && visibleText.contains("\n")) {
+            return true;
+        }
         return rowType == MesProBatchRecordSharedRowTypeRules.RowType.LONG_DESCRIPTION
                 || MesProBatchRecordReportShapeRules.isNarrativeText(visibleText);
     }
@@ -1077,6 +1397,12 @@ public class MesProBatchRecordReportJsonBuilder {
         return compactText(text).contains("/pcs") ? "#c00000" : null;
     }
 
+    private String normalizeRenderableText(String text) {
+        return text == null || text.isBlank()
+                ? MesProBatchRecordReportShapeRules.normalizePaddingText()
+                : text;
+    }
+
     private int reserveWhitespaceForWideBlankArea(MesProBatchRecordParsedCell cell, int effectiveWidth, int estimatedHeight) {
         if (!isWideBlankNarrativeArea(cell, effectiveWidth)) {
             return estimatedHeight;
@@ -1231,9 +1557,11 @@ public class MesProBatchRecordReportJsonBuilder {
     private record FillFormLayoutSpec(int width, int height, boolean compact) {
     }
 
-    private record PageDecorationPlan(boolean hasDocumentHeader, List<Integer> continuationHeaderStarts) {
+    private record PageDecorationPlan(boolean hasDocumentHeader,
+                                      List<Integer> continuationHeaderStarts,
+                                      List<Integer> continuationBreakStarts) {
         private static PageDecorationPlan none() {
-            return new PageDecorationPlan(false, List.of());
+            return new PageDecorationPlan(false, List.of(), List.of());
         }
     }
 
@@ -1242,6 +1570,9 @@ public class MesProBatchRecordReportJsonBuilder {
     }
 
     private record MergeRange(int startRow, int startColumn, int endRow, int endColumn) {
+    }
+
+    private record RowBand(int startRowIndex, int endRowIndex, int rowCount) {
     }
 
     private record CellRef(int rowIndex, int columnIndex) {
