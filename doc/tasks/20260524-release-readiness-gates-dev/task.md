@@ -25,3 +25,10 @@
 - 状态：completed
 - 当前阶段：3 个子 agent 的发布门禁验证/确认工具已完成，主 reviewer 已复核通过。
 - 结论：工具开发 PASS；正式发布 Go/No-Go 仍为 `BLOCKED`。
+
+## Cleanup Keep
+
+- `doc/tasks/20260524-release-readiness-gates-dev/verification-report.md`
+- `doc/tasks/20260524-release-readiness-gates-dev/worker-a-g6-g7-evidence.md`
+- `doc/tasks/20260524-release-readiness-gates-dev/worker-b-g8-g9-evidence.md`
+- `doc/tasks/20260524-release-readiness-gates-dev/worker-c-g10-g11-evidence.md`
