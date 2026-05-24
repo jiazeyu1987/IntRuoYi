@@ -5,6 +5,8 @@ import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.module.ai.framework.ai.config.YudaoAiProperties;
 import cn.iocoder.yudao.module.ai.service.tts.AiTtsAliyunNlsCredentialService;
 import cn.iocoder.yudao.module.infra.service.config.ConfigService;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomProductCommentService;
 import cn.iocoder.yudao.module.showroom.controller.ShowroomApiRuntime;
 import cn.iocoder.yudao.module.showroom.controller.admin.ShowroomAdminController;
@@ -134,5 +136,35 @@ class ShowroomReleaseAdminPublishIntegrationTest extends AbstractShowroomRelease
                         && req.getValue() != null
                         && req.getValue().contains("\"dirty\":true")
                         && req.getValue().contains("\"lastDirtyReason\":\"HALL_UPDATED\"")));
+    }
+
+    @Test
+    void publishReleaseShouldSkipProductsWithoutLiveRevisionAndDropEmptyHalls() throws Exception {
+        var fixture = seedPublishedFixture();
+        var invalidProduct = contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "P-SKIP-001", "跳过产品", "Skipped Product", java.util.Map.of("target_market", "skip-me")));
+
+        contentService.replaceHallProductMappings(fixture.hallId(), java.util.List.of(
+                new ShowroomHallProductMapping(fixture.productId(), 1),
+                new ShowroomHallProductMapping(invalidProduct.productId(), 2)
+        ));
+        var invalidOnlyHall = contentService.createHall("HALL_SKIP_ONLY", "仅坏产品展厅", "Invalid Only Hall", "", "");
+        contentService.replaceHallProductMappings(invalidOnlyHall.hallId(), java.util.List.of(
+                new ShowroomHallProductMapping(invalidProduct.productId(), 1)
+        ));
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(300L);
+
+            var publish = adminController.publishRelease();
+
+            assertEquals(0, publish.getCode());
+            var websiteConfig = displayController.getWebsiteConfig();
+            assertEquals(0, websiteConfig.getCode());
+            assertEquals(1, websiteConfig.getData().showrooms().size());
+            assertEquals(1, websiteConfig.getData().showrooms().get(0).products().size());
+            assertEquals(fixture.productId(),
+                    websiteConfig.getData().showrooms().get(0).products().get(0).productId());
+        }
     }
 }
