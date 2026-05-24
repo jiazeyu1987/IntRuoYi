@@ -1,21 +1,34 @@
+import os
 from pathlib import Path
 
 
-def _workspace_root() -> Path:
-    return Path(__file__).resolve().parents[2].parent
+_RELEASE_DOC = Path("docs/releases/20260524-int-ruoyi-ops-go-no-go.md")
+
+
+def _docs_root() -> Path:
+    explicit_root = os.environ.get("DOCS_ROOT")
+    if explicit_root:
+        root = Path(explicit_root).expanduser().resolve()
+        if not (root / _RELEASE_DOC).exists():
+            raise AssertionError(f"DOCS_ROOT does not contain {_RELEASE_DOC}: {root}")
+        return root
+
+    current = Path(__file__).resolve()
+    for candidate in current.parents:
+        if (candidate / _RELEASE_DOC).exists():
+            return candidate
+
+    raise AssertionError(
+        f"Could not locate docs root containing {_RELEASE_DOC} from {current}"
+    )
 
 
 def _release_doc_text() -> str:
-    return (
-        _workspace_root()
-        / "docs"
-        / "releases"
-        / "20260524-int-ruoyi-ops-go-no-go.md"
-    ).read_text(encoding="utf-8")
+    return (_docs_root() / _RELEASE_DOC).read_text(encoding="utf-8")
 
 
 def _doc_text(relative_path: str) -> str:
-    return (_workspace_root() / relative_path).read_text(encoding="utf-8")
+    return (_docs_root() / relative_path).read_text(encoding="utf-8")
 
 
 def test_go_no_go_doc_defines_g8_g9_trigger_and_target_contracts() -> None:
