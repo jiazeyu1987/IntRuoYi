@@ -8,7 +8,8 @@
     },
     "test": {
       "host": "172.30.30.58",
-      "backupRoot": "/backup/int-ruoyi",
+      "backupRoot": "/mnt/nas/int-ruoyi",
+      "backupPointsRoot": "/mnt/nas/int-ruoyi/backups",
       "rehearsalRoot": "/backup/int-ruoyi/rehearsal/runtime",
       "rehearsalBackendPort": 48082,
       "rehearsalFrontendPort": 18081
