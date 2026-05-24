@@ -114,7 +114,11 @@ public class ShowroomContentService implements ShowroomContentOperations {
                 ? createProduct(draft.productCode())
                 : requireProduct(draft.productId());
         product.productCode = requireText(draft.productCode(), "SHOWROOM_REQUIRED_FIELD_MISSING: product code is required");
-        boolean incomplete = isProductIncomplete(draft.nameCn(), draft.nameEn());
+        String ownerCompanyId = fields.get("owner_company_id");
+        String productOwnerType = fields.get("product_owner_type");
+        String lifecycleStage = fields.get("lifecycle_stage");
+        boolean incomplete = isProductIncomplete(
+                draft.nameCn(), draft.nameEn(), ownerCompanyId, productOwnerType, lifecycleStage);
         ShowroomProductRevision revision = new ShowroomProductRevision(product.productId,
                 productRevisionIdSequence++, ++product.revisionNo, STATUS_DRAFT, draft.nameCn(), draft.nameEn(),
                 incomplete, fields);
@@ -226,15 +230,21 @@ public class ShowroomContentService implements ShowroomContentOperations {
         requireNonNull(operatorId, "SHOWROOM_ROLE_BINDING_MISSING: publish operator is required");
         ProductAggregate product = requireProductByRevision(revisionId);
         ShowroomProductRevision revision = product.revisions.get(revisionId);
-        if (revision.incomplete()) {
+        if (isProductPublishBlocked(revision.nameCn(), revision.nameEn())) {
             throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: product publish requires name_cn and name_en");
         }
+        boolean incomplete = isProductIncomplete(
+                revision.nameCn(),
+                revision.nameEn(),
+                revision.fields().get("owner_company_id"),
+                revision.fields().get("product_owner_type"),
+                revision.fields().get("lifecycle_stage"));
         ShowroomProductRevision published = new ShowroomProductRevision(revision.productId(), revision.revisionId(),
-                revision.revisionNo(), STATUS_PUBLISHED, revision.nameCn(), revision.nameEn(), false,
+                revision.revisionNo(), STATUS_PUBLISHED, revision.nameCn(), revision.nameEn(), incomplete,
                 revision.fields());
         product.revisions.put(revisionId, published);
         product.currentRevisionId = revisionId;
-        product.incomplete = false;
+        product.incomplete = incomplete;
         appendAudits("PRODUCT", product.productId, revisionId, productAuditFields(revision), operatorId, ACTION_PUBLISH);
         return published;
     }
@@ -403,12 +413,34 @@ public class ShowroomContentService implements ShowroomContentOperations {
         return value != null && value.toLowerCase().contains(keyword.toLowerCase());
     }
 
-    private static boolean isProductIncomplete(String nameCn, String nameEn) {
+    private static boolean isProductPublishBlocked(String nameCn, String nameEn) {
         for (String requiredField : ShowroomPublishContract.requiredProductPublishFields()) {
             if ("name_cn".equals(requiredField) && !hasText(nameCn)) {
                 return true;
             }
             if ("name_en".equals(requiredField) && !hasText(nameEn)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isProductIncomplete(String nameCn, String nameEn, String ownerCompanyId,
+                                               String productOwnerType, String lifecycleStage) {
+        for (String requiredField : ShowroomPublishContract.requiredProductCompletenessFields()) {
+            if ("name_cn".equals(requiredField) && !hasText(nameCn)) {
+                return true;
+            }
+            if ("name_en".equals(requiredField) && !hasText(nameEn)) {
+                return true;
+            }
+            if ("owner_company_id".equals(requiredField) && !hasText(ownerCompanyId)) {
+                return true;
+            }
+            if ("product_owner_type".equals(requiredField) && !hasText(productOwnerType)) {
+                return true;
+            }
+            if ("lifecycle_stage".equals(requiredField) && !hasText(lifecycleStage)) {
                 return true;
             }
         }

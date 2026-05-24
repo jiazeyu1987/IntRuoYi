@@ -221,7 +221,7 @@ function Copy-ToServer {
 
     $args = @(
         '-o', 'BatchMode=yes',
-        '-o', 'StrictHostKeyChecking=no',
+        '-o', 'StrictHostKeyChecking=no'
     )
     if ($Recursive) {
         $args += '-r'
@@ -249,7 +249,7 @@ function Copy-FromServer {
     }
     $args = @(
         '-o', 'BatchMode=yes',
-        '-o', 'StrictHostKeyChecking=no',
+        '-o', 'StrictHostKeyChecking=no'
     )
     if ($Recursive) {
         $args += '-r'
@@ -616,6 +616,8 @@ if (
 Info "Preparing target runtime directories on $TargetServerHost"
 Invoke-SshCommand -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Command "mkdir -p '$TargetRemoteAppDir' '$targetReleaseDir' '$TargetRemoteAppDir/data/mysql' '$TargetRemoteAppDir/data/redis' '$TargetRemoteAppDir/data/backend-logs'"
 Invoke-SshCommand -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Command "rm -rf '$targetWebsiteRemote'"
+Invoke-SshCommand -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Command "mkdir -p '$targetWebsiteRemote'"
+Invoke-SshCommand -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Command "mkdir -p '$targetWebsiteRemote/dist'"
 
 Info 'Copying tested release bundle to the production server'
 Copy-ToServer -ServerHost $TargetServerHost -ServerUser $TargetServerUser -LocalPath $sourceComposeLocal -RemotePath $targetComposeRemote
@@ -624,7 +626,8 @@ Copy-ToServer -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Local
 Copy-ToServer -ServerHost $TargetServerHost -ServerUser $TargetServerUser -LocalPath $sourceDbDumpLocal -RemotePath $targetDbDumpRemote
 Copy-ToServer -ServerHost $TargetServerHost -ServerUser $TargetServerUser -LocalPath $targetResetDbSqlLocal -RemotePath $targetResetDbSqlRemote
 Copy-ToServer -ServerHost $TargetServerHost -ServerUser $TargetServerUser -LocalPath $targetPostImportSqlLocal -RemotePath $targetPostImportSqlRemote
-Copy-ToServer -ServerHost $TargetServerHost -ServerUser $TargetServerUser -LocalPath $websiteRuntimeLocal -RemotePath $TargetRemoteAppDir -Recursive
+Copy-ToServer -ServerHost $TargetServerHost -ServerUser $TargetServerUser -LocalPath $websiteDistLocal -RemotePath $targetWebsiteRemote -Recursive
+Copy-ToServer -ServerHost $TargetServerHost -ServerUser $TargetServerUser -LocalPath $websiteNginxLocal -RemotePath "$targetWebsiteRemote/nginx.conf"
 
 Info "Loading tested release images on $TargetServerHost"
 Invoke-SshCommand -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Command "docker load -i '$targetImageTarRemote'"

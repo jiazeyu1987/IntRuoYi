@@ -195,7 +195,11 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
                 : requireProduct(draft.productId());
         product.setProductCode(requireText(draft.productCode(),
                 "SHOWROOM_REQUIRED_FIELD_MISSING: product code is required"));
-        boolean incomplete = isProductIncomplete(draft.nameCn(), draft.nameEn());
+        Long ownerCompanyId = parseLongField(fields, "owner_company_id");
+        String productOwnerType = nullableText(fields.get("product_owner_type"));
+        String lifecycleStage = nullableText(fields.get("lifecycle_stage"));
+        boolean incomplete = isProductIncomplete(
+                draft.nameCn(), draft.nameEn(), ownerCompanyId, productOwnerType, lifecycleStage);
         ShowroomProductRevisionDO latestRevision = productRevisionMapper.selectLatestByProductId(product.getId());
         int nextRevisionNo = latestRevision == null ? 1 : latestRevision.getRevisionNo() + 1;
         ShowroomProductRevisionDO revision = ShowroomProductRevisionDO.builder()
@@ -204,9 +208,9 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
                 .status(STATUS_DRAFT)
                 .nameCn(draft.nameCn())
                 .nameEn(draft.nameEn())
-                .ownerCompanyId(parseLongField(fields, "owner_company_id"))
-                .productOwnerType(nullableText(fields.get("product_owner_type")))
-                .lifecycleStage(nullableText(fields.get("lifecycle_stage")))
+                .ownerCompanyId(ownerCompanyId)
+                .productOwnerType(productOwnerType)
+                .lifecycleStage(lifecycleStage)
                 .targetMarket(nullableText(fields.get("target_market")))
                 .targetMarketEn(nullableText(fields.get("target_market_en")))
                 .pipelineLayout(nullableText(fields.get("pipeline_layout")))
@@ -331,9 +335,11 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
     public ShowroomProductRevision publishProductRevision(Long revisionId, Long operatorId) {
         requireNonNull(operatorId, "SHOWROOM_ROLE_BINDING_MISSING: publish operator is required");
         ShowroomProductRevisionDO revision = requireProductRevisionDO(revisionId);
-        if (isProductIncomplete(revision.getNameCn(), revision.getNameEn())) {
+        if (isProductPublishBlocked(revision.getNameCn(), revision.getNameEn())) {
             throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: product publish requires name_cn and name_en");
         }
+        boolean incomplete = isProductIncomplete(revision.getNameCn(), revision.getNameEn(),
+                revision.getOwnerCompanyId(), revision.getProductOwnerType(), revision.getLifecycleStage());
         ShowroomProductDO product = requireProduct(revision.getProductId());
         revision.setStatus(STATUS_PUBLISHED);
         revision.setApprovedBy(operatorId);
@@ -342,8 +348,8 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
 
         product.setCurrentRevisionId(revision.getId());
         product.setCurrentRevisionNo(revision.getRevisionNo());
-        product.setIncompleteFlag(Boolean.FALSE);
-        product.setStatus(MASTER_STATUS_LIVE);
+        product.setIncompleteFlag(incomplete);
+        product.setStatus(resolveProductMasterStatus(product.getCurrentRevisionId(), incomplete));
         productMapper.updateById(product);
 
         appendAudits("PRODUCT", product.getId(), revision.getId(), productAuditFields(revision), operatorId, ACTION_PUBLISH);
@@ -674,7 +680,9 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
     private ShowroomProductRevision toProductRevision(ShowroomProductRevisionDO revision) {
         return new ShowroomProductRevision(revision.getProductId(), revision.getId(), revision.getRevisionNo(),
                 revision.getStatus(), revision.getNameCn(), revision.getNameEn(),
-                isProductIncomplete(revision.getNameCn(), revision.getNameEn()), toProductFieldMap(revision));
+                isProductIncomplete(revision.getNameCn(), revision.getNameEn(), revision.getOwnerCompanyId(),
+                        revision.getProductOwnerType(), revision.getLifecycleStage()),
+                toProductFieldMap(revision));
     }
 
     private ShowroomHall toHall(ShowroomHallDO hall, List<ShowroomHallProductMapping> mappings) {
@@ -773,12 +781,34 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         }
     }
 
-    private static boolean isProductIncomplete(String nameCn, String nameEn) {
+    private static boolean isProductPublishBlocked(String nameCn, String nameEn) {
         for (String requiredField : ShowroomPublishContract.requiredProductPublishFields()) {
             if ("name_cn".equals(requiredField) && !hasText(nameCn)) {
                 return true;
             }
             if ("name_en".equals(requiredField) && !hasText(nameEn)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isProductIncomplete(String nameCn, String nameEn, Long ownerCompanyId,
+                                               String productOwnerType, String lifecycleStage) {
+        for (String requiredField : ShowroomPublishContract.requiredProductCompletenessFields()) {
+            if ("name_cn".equals(requiredField) && !hasText(nameCn)) {
+                return true;
+            }
+            if ("name_en".equals(requiredField) && !hasText(nameEn)) {
+                return true;
+            }
+            if ("owner_company_id".equals(requiredField) && ownerCompanyId == null) {
+                return true;
+            }
+            if ("product_owner_type".equals(requiredField) && !hasText(productOwnerType)) {
+                return true;
+            }
+            if ("lifecycle_stage".equals(requiredField) && !hasText(lifecycleStage)) {
                 return true;
             }
         }
