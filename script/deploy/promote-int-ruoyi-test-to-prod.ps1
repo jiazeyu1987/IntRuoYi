@@ -446,11 +446,15 @@ if ($SourceServerHost -eq $TargetServerHost) {
 }
 
 Require-Command 'docker'
+Require-Command 'pnpm'
 Require-Command 'ssh'
 Require-Command 'scp'
 
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $backendRepo = (Resolve-Path (Join-Path $scriptDir '..\..')).Path
+$workspaceRoot = (Resolve-Path (Join-Path $backendRepo '..')).Path
+$frontendDir = Join-Path $workspaceRoot 'yudao-ui-admin-vue3'
+$frontendDockerfile = Join-Path $backendRepo 'script\deploy\int-ruoyi-test\Dockerfile.frontend'
 $localTempRoot = Join-Path $backendRepo 'tmp\promote-int-ruoyi-test-to-prod'
 $promotionRunId = Get-Date -Format 'yyyyMMdd_HHmmss'
 $releaseDir = Join-Path $localTempRoot $promotionRunId
@@ -460,6 +464,13 @@ $websiteRuntimeLocal = Join-Path $releaseDir 'website'
 $websiteDistLocal = Join-Path $websiteRuntimeLocal 'dist'
 $websiteNginxLocal = Join-Path $websiteRuntimeLocal 'nginx.conf'
 $websiteNginxTemplate = Join-Path $backendRepo 'script\deploy\int-ruoyi-test\website.nginx.conf'
+
+if (-not (Test-Path -LiteralPath (Join-Path $frontendDir 'package.json'))) {
+    Fail "Missing frontend workspace: $frontendDir"
+}
+if (-not (Test-Path -LiteralPath $frontendDockerfile)) {
+    Fail "Missing frontend Dockerfile: $frontendDockerfile"
+}
 
 New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
 
@@ -533,6 +544,7 @@ $sourceDbDumpLocal = Join-Path $releaseDir "$mySqlDatabase-current.sql"
 $sourceWebsiteRemote = "$SourceRemoteAppDir/website/dist"
 $targetReleaseDir = "/opt/intruoyi/releases/$imageTag"
 $targetImageTarRemote = "$targetReleaseDir/intruoyi-images_$imageTag.tar"
+$targetImageTarLocal = Join-Path $releaseDir "intruoyi-images_${imageTag}_target.tar"
 $targetDbDumpRemote = "$targetReleaseDir/$mySqlDatabase-current.sql"
 $targetResetDbSqlRemote = "$targetReleaseDir/reset-db.sql"
 $targetPostImportSqlRemote = "$targetReleaseDir/post-import.sql"
@@ -545,8 +557,8 @@ $targetWebsiteRemote = "$TargetRemoteAppDir/website"
 
 Info "Exporting tested images on $SourceServerHost"
 Invoke-SshCommand -ServerHost $SourceServerHost -ServerUser $SourceServerUser -Command "mkdir -p '$sourceReleaseDir'"
-Invoke-SshCommand -ServerHost $SourceServerHost -ServerUser $SourceServerUser -Command "docker image inspect intruoyi-backend:$imageTag intruoyi-frontend:$imageTag >/dev/null"
-Invoke-SshCommand -ServerHost $SourceServerHost -ServerUser $SourceServerUser -Command "docker save -o '$sourceImageTarRemote' intruoyi-backend:$imageTag intruoyi-frontend:$imageTag"
+Invoke-SshCommand -ServerHost $SourceServerHost -ServerUser $SourceServerUser -Command "docker image inspect intruoyi-backend:$imageTag >/dev/null"
+Invoke-SshCommand -ServerHost $SourceServerHost -ServerUser $SourceServerUser -Command "docker save -o '$sourceImageTarRemote' intruoyi-backend:$imageTag"
 
 Info "Dumping tested MySQL database on $SourceServerHost"
 Invoke-SshCommand -ServerHost $SourceServerHost -ServerUser $SourceServerUser -Command "docker exec $SourceMySqlContainer mysqldump --single-transaction --routines --triggers --hex-blob --default-character-set=utf8mb4 -uroot -p$mySqlRootPassword --databases $mySqlDatabase > '$sourceDbDumpRemote'"
@@ -555,6 +567,39 @@ Info 'Copying tested release bundle from the test server to the operator machine
 Copy-FromServer -ServerHost $SourceServerHost -ServerUser $SourceServerUser -RemotePath $sourceImageTarRemote -LocalPath $sourceImageTarLocal
 Copy-FromServer -ServerHost $SourceServerHost -ServerUser $SourceServerUser -RemotePath $sourceDbDumpRemote -LocalPath $sourceDbDumpLocal
 Copy-FromServer -ServerHost $SourceServerHost -ServerUser $SourceServerUser -RemotePath $sourceWebsiteRemote -LocalPath $websiteDistLocal -Recursive
+
+Info 'Loading tested release images into local Docker before rebuilding the target frontend'
+Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @('load', '-i', $sourceImageTarLocal)
+
+Info "Building frontend assets for target production backend http://${TargetServerHost}:$TargetBackendPort"
+$previousNodeOptions = $env:NODE_OPTIONS
+$previousViteBaseUrl = $env:VITE_BASE_URL
+$previousViteBasePath = $env:VITE_BASE_PATH
+$previousViteOutDir = $env:VITE_OUT_DIR
+try {
+    $env:NODE_OPTIONS = '--max-old-space-size=8192'
+    $env:VITE_BASE_URL = "http://${TargetServerHost}:$TargetBackendPort"
+    $env:VITE_BASE_PATH = '/'
+    $env:VITE_OUT_DIR = 'dist-intruoyi-test'
+
+    $viteCacheDir = Join-Path $frontendDir 'node_modules\.vite'
+    if (Test-Path -LiteralPath $viteCacheDir) {
+        Remove-Item -LiteralPath $viteCacheDir -Recurse -Force
+    }
+
+    Invoke-CheckedCommand -FilePath 'pnpm' -ArgumentList @('exec', 'vite', 'build', '--mode', 'test') -WorkingDirectory $frontendDir
+} finally {
+    if ($null -eq $previousNodeOptions) { Remove-Item Env:\NODE_OPTIONS -ErrorAction SilentlyContinue } else { $env:NODE_OPTIONS = $previousNodeOptions }
+    if ($null -eq $previousViteBaseUrl) { Remove-Item Env:\VITE_BASE_URL -ErrorAction SilentlyContinue } else { $env:VITE_BASE_URL = $previousViteBaseUrl }
+    if ($null -eq $previousViteBasePath) { Remove-Item Env:\VITE_BASE_PATH -ErrorAction SilentlyContinue } else { $env:VITE_BASE_PATH = $previousViteBasePath }
+    if ($null -eq $previousViteOutDir) { Remove-Item Env:\VITE_OUT_DIR -ErrorAction SilentlyContinue } else { $env:VITE_OUT_DIR = $previousViteOutDir }
+}
+
+Info 'Building target-specific frontend image'
+Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @('build', '-t', "intruoyi-frontend:$imageTag", '-f', $frontendDockerfile, $workspaceRoot)
+
+Info 'Exporting target release images with the target-specific frontend'
+Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @('save', '-o', $targetImageTarLocal, "intruoyi-backend:$imageTag", "intruoyi-frontend:$imageTag")
 
 New-Item -ItemType Directory -Force -Path $websiteRuntimeLocal | Out-Null
 New-WebsiteNginxConfig -TemplatePath $websiteNginxTemplate -BackendOrigin "${TargetServerHost}:$TargetBackendPort" -OutputPath $websiteNginxLocal
@@ -622,7 +667,7 @@ Invoke-SshCommand -ServerHost $TargetServerHost -ServerUser $TargetServerUser -C
 Info 'Copying tested release bundle to the production server'
 Copy-ToServer -ServerHost $TargetServerHost -ServerUser $TargetServerUser -LocalPath $sourceComposeLocal -RemotePath $targetComposeRemote
 Copy-ToServer -ServerHost $TargetServerHost -ServerUser $TargetServerUser -LocalPath $targetEnvLocal -RemotePath $targetEnvRemote
-Copy-ToServer -ServerHost $TargetServerHost -ServerUser $TargetServerUser -LocalPath $sourceImageTarLocal -RemotePath $targetImageTarRemote
+Copy-ToServer -ServerHost $TargetServerHost -ServerUser $TargetServerUser -LocalPath $targetImageTarLocal -RemotePath $targetImageTarRemote
 Copy-ToServer -ServerHost $TargetServerHost -ServerUser $TargetServerUser -LocalPath $sourceDbDumpLocal -RemotePath $targetDbDumpRemote
 Copy-ToServer -ServerHost $TargetServerHost -ServerUser $TargetServerUser -LocalPath $targetResetDbSqlLocal -RemotePath $targetResetDbSqlRemote
 Copy-ToServer -ServerHost $TargetServerHost -ServerUser $TargetServerUser -LocalPath $targetPostImportSqlLocal -RemotePath $targetPostImportSqlRemote

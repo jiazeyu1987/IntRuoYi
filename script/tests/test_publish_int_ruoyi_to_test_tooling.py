@@ -189,6 +189,26 @@ def test_promote_test_to_prod_script_reads_test_release_and_targets_prod() -> No
     assert "Copy-ToServer -ServerHost $TargetServerHost" in text
 
 
+def test_promote_script_rebuilds_frontend_for_target_backend_before_uploading_images() -> None:
+    script_path = Path(__file__).resolve().parents[1] / "deploy" / "promote-int-ruoyi-test-to-prod.ps1"
+    text = script_path.read_text(encoding="utf-8")
+
+    assert "Require-Command 'pnpm'" in text
+    assert "$frontendDir = Join-Path $workspaceRoot 'yudao-ui-admin-vue3'" in text
+    assert "$frontendDockerfile = Join-Path $backendRepo 'script\\deploy\\int-ruoyi-test\\Dockerfile.frontend'" in text
+    assert '$targetImageTarLocal = Join-Path $releaseDir "intruoyi-images_${imageTag}_target.tar"' in text
+    assert '$env:VITE_BASE_URL = "http://${TargetServerHost}:$TargetBackendPort"' in text
+    assert "$env:VITE_OUT_DIR = 'dist-intruoyi-test'" in text
+    assert "Invoke-CheckedCommand -FilePath 'pnpm' -ArgumentList @('exec', 'vite', 'build', '--mode', 'test') -WorkingDirectory $frontendDir" in text
+    assert "Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @('load', '-i', $sourceImageTarLocal)" in text
+    assert "Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @('build', '-t', \"intruoyi-frontend:$imageTag\", '-f', $frontendDockerfile, $workspaceRoot)" in text
+    assert "Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @('save', '-o', $targetImageTarLocal, \"intruoyi-backend:$imageTag\", \"intruoyi-frontend:$imageTag\")" in text
+    assert "Copy-ToServer -ServerHost $TargetServerHost -ServerUser $TargetServerUser -LocalPath $targetImageTarLocal -RemotePath $targetImageTarRemote" in text
+    assert "docker save -o '$sourceImageTarRemote' intruoyi-backend:$imageTag" in text
+    assert "docker save -o '$sourceImageTarRemote' intruoyi-backend:$imageTag intruoyi-frontend:$imageTag" not in text
+    assert "Copy-ToServer -ServerHost $TargetServerHost -ServerUser $TargetServerUser -LocalPath $sourceImageTarLocal -RemotePath $targetImageTarRemote" not in text
+
+
 def test_promote_script_copies_website_runtime_and_reports_urls() -> None:
     script_path = Path(__file__).resolve().parents[1] / "deploy" / "promote-int-ruoyi-test-to-prod.ps1"
     text = script_path.read_text(encoding="utf-8")
