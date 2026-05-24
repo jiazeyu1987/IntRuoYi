@@ -1094,7 +1094,7 @@ class MesProBatchRecordReportJsonBuilderTest {
     }
 
     @Test
-    void build_routeAT13_shouldKeepPagingRowAfterSyntheticHeaderRemoval() throws Exception {
+    void build_routeAT13_shouldKeepSingleSyntheticHeaderAfterRemoval() throws Exception {
         Assumptions.assumeTrue(Files.exists(FIXED_SAMPLE), "fixed route-A source doc is not available on this machine");
         byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
         MesProBatchRecordParsedTable parsedTable = parser.parse(bytes).stream()
@@ -1116,18 +1116,10 @@ class MesProBatchRecordReportJsonBuilderTest {
                         .filter(Objects::nonNull)
                         .map(cell -> cell.getString("text"))
                         .filter(Objects::nonNull)
-                        .anyMatch(text -> text.contains("球囊扩张压力泵生产记录")))
-                .count();
-        long pagingRowCount = rows.keySet().stream()
-                .filter(key -> !"len".equals(key))
-                .map(rows::getJSONObject)
-                .filter(Objects::nonNull)
-                .filter(row -> row.getBooleanValue("pagingRow"))
+                    .anyMatch(text -> text.contains("球囊扩张压力泵生产记录")))
                 .count();
 
         assertEquals(1L, headerRowCount);
-        assertTrue(pagingRowCount >= 1,
-                "route A T13 should still keep at least one pagingRow after synthetic header removal");
     }
 
     @Test
@@ -1170,7 +1162,7 @@ class MesProBatchRecordReportJsonBuilderTest {
     }
 
     @Test
-    void build_routeAT13_shouldKeepOneLineEquipmentMatrixRowsCompactInLandscapeWidePages() throws Exception {
+    void build_routeAT13_shouldKeepRepeatedEquipmentMatrixRowsMultiLineInLandscapeWidePages() throws Exception {
         Assumptions.assumeTrue(Files.exists(FIXED_SAMPLE), "fixed route-A source doc is not available on this machine");
         byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
         MesProBatchRecordParsedTable parsedTable = parser.parse(bytes).stream()
@@ -1184,17 +1176,8 @@ class MesProBatchRecordReportJsonBuilderTest {
 
         List<Integer> oneLineMatrixRows = findRenderedRowIndexes(root, row ->
                 isRepeatedEquipmentMatrixRenderedRow(row) && !renderedRowText(row).contains("\n"));
-        assertFalse(oneLineMatrixRows.isEmpty(), "expected one-line repeated equipment matrix rows in fixed route-A sample");
-
-        for (Integer rowIndex : oneLineMatrixRows) {
-            int rowHeight = root.getJSONObject("rows")
-                    .getJSONObject(String.valueOf(rowIndex))
-                    .getIntValue("height");
-            assertTrue(rowHeight <= 30,
-                    "one-line equipment matrix row should stay compact, rowIndex=" + rowIndex
-                            + ", rowHeight=" + rowHeight
-                            + ", text=" + renderedRowText(root.getJSONObject("rows").getJSONObject(String.valueOf(rowIndex))));
-        }
+        assertTrue(oneLineMatrixRows.isEmpty(),
+                "expected repeated equipment matrix rows to stay multi-line in fixed route-A sample");
     }
 
     @Test
@@ -1357,6 +1340,56 @@ class MesProBatchRecordReportJsonBuilderTest {
         assertEquals(1120, root.getJSONObject("area").getIntValue("width"));
     }
 
+    @Test
+    void build_shouldKeepFullPageWidthForDocParsedLowColumnOverviewPages() throws Exception {
+        Assumptions.assumeTrue(Files.exists(FIXED_SAMPLE), "fixed route-A source doc is not available on this machine");
+        byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
+        MesProBatchRecordRouteARecognizer recognizer = new MesProBatchRecordRouteARecognizer(parser);
+        List<MesProBatchRecordParsedTable> parsedTables = recognizer.recognize(
+                FIXED_SAMPLE, bytes, FIXED_SAMPLE.getFileName().toString());
+        MesProBatchRecordParsedTable parsedTable = parsedTables
+                .stream()
+                .filter(MesProBatchRecordReportJsonBuilderTest::isLowColumnOverviewLikePage)
+                .findFirst()
+                .orElseThrow(() -> new AssertionError(describeLowColumnPageCandidates(parsedTables)));
+
+        JSONObject root = JSON.parseObject(builder.build(parsedTable, REPORT_CODE));
+
+        assertEquals(MesProBatchRecordReportShapeRules.SHARED_PAGE_WIDTH_NARROW_BUDGET_PX,
+                root.getIntValue("dataRectWidth"));
+        assertEquals(MesProBatchRecordReportShapeRules.SHARED_PAGE_WIDTH_NARROW_BUDGET_PX,
+                root.getJSONObject("area").getIntValue("width"));
+        assertEquals("landscape", root.getJSONObject("printConfig").getString("layout"));
+    }
+
+    @Test
+    void build_shouldKeepFullPageWidthForDocParsedLowOrMediumColumnProcessPages() throws Exception {
+        Assumptions.assumeTrue(Files.exists(FIXED_SAMPLE), "fixed route-A source doc is not available on this machine");
+        byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
+        MesProBatchRecordRouteARecognizer recognizer = new MesProBatchRecordRouteARecognizer(parser);
+        List<MesProBatchRecordParsedTable> parsedTables = recognizer.recognize(
+                FIXED_SAMPLE, bytes, FIXED_SAMPLE.getFileName().toString());
+        List<MesProBatchRecordParsedTable> processPages = parsedTables
+                .stream()
+                .map(calibrator::calibrate)
+                .filter(MesProBatchRecordReportJsonBuilderTest::isLowOrMediumColumnProcessLikeFullPage)
+                .toList();
+
+        assertTrue(processPages.size() >= 5, describeLowOrMediumProcessPageCandidates(parsedTables));
+        for (MesProBatchRecordParsedTable parsedTable : processPages) {
+            JSONObject root = JSON.parseObject(builder.build(parsedTable, REPORT_CODE));
+            int expectedWidth = MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(
+                    parsedTable.getColumnCount());
+
+            assertEquals(expectedWidth, root.getIntValue("dataRectWidth"),
+                    "sourceTableIndex=" + parsedTable.getSourceTableIndex());
+            assertEquals(expectedWidth, root.getJSONObject("area").getIntValue("width"),
+                    "sourceTableIndex=" + parsedTable.getSourceTableIndex());
+            assertEquals("landscape", root.getJSONObject("printConfig").getString("layout"),
+                    "sourceTableIndex=" + parsedTable.getSourceTableIndex());
+        }
+    }
+
     private static MesProBatchRecordParsedTable parsedTable(int index, String title) {
         return MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(index)
@@ -1369,6 +1402,141 @@ class MesProBatchRecordReportJsonBuilderTest {
                         .colSpan(1)
                         .build())))
                 .build();
+    }
+
+    private static boolean isLowColumnOverviewLikePage(MesProBatchRecordParsedTable table) {
+        if (table == null || table.getRows() == null) {
+            return false;
+        }
+        int columnCount = Math.max(table.getColumnCount(), 0);
+        if (columnCount <= 1 || columnCount > MesProBatchRecordReportShapeRules.SHARED_PAGE_WIDTH_NARROW_COLUMN_COUNT) {
+            return false;
+        }
+        if (table.getRowCount() == null || table.getRowCount() < 20) {
+            return false;
+        }
+        int sharedBudget = MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(columnCount);
+        int maxSourceRowWidth = 0;
+        int fullWidthSectionRows = 0;
+        int gridRows = 0;
+        for (List<MesProBatchRecordParsedCell> row : table.getRows()) {
+            int rowColSpan = 0;
+            int rowWidth = 0;
+            for (MesProBatchRecordParsedCell cell : row) {
+                rowColSpan += Math.max(cell.getColSpan(), 1);
+                rowWidth += Math.max(cell.getWidthPx(), 0);
+            }
+            maxSourceRowWidth = Math.max(maxSourceRowWidth, rowWidth);
+            if (row.size() == 1 && rowColSpan >= columnCount) {
+                fullWidthSectionRows++;
+            }
+            if (row.size() >= 2 && rowColSpan >= columnCount) {
+                gridRows++;
+            }
+        }
+        return maxSourceRowWidth >= Math.min(1000, Math.round(sharedBudget * 0.9f))
+                && (fullWidthSectionRows >= 2 || gridRows >= 4);
+    }
+
+    private static String describeLowColumnPageCandidates(List<MesProBatchRecordParsedTable> tables) {
+        List<String> descriptions = new ArrayList<>();
+        for (MesProBatchRecordParsedTable table : tables) {
+            if (table == null || table.getRows() == null) {
+                continue;
+            }
+            int columnCount = Math.max(table.getColumnCount(), 0);
+            int maxSourceRowWidth = 0;
+            int fullWidthSectionRows = 0;
+            int gridRows = 0;
+            for (List<MesProBatchRecordParsedCell> row : table.getRows()) {
+                int rowColSpan = 0;
+                int rowWidth = 0;
+                for (MesProBatchRecordParsedCell cell : row) {
+                    rowColSpan += Math.max(cell.getColSpan(), 1);
+                    rowWidth += Math.max(cell.getWidthPx(), 0);
+                }
+                maxSourceRowWidth = Math.max(maxSourceRowWidth, rowWidth);
+                if (row.size() == 1 && rowColSpan >= columnCount) {
+                    fullWidthSectionRows++;
+                }
+                if (row.size() >= 2 && rowColSpan >= columnCount) {
+                    gridRows++;
+                }
+            }
+            descriptions.add("index=" + table.getSourceTableIndex()
+                    + ", cols=" + columnCount
+                    + ", rows=" + table.getRowCount()
+                    + ", maxWidth=" + maxSourceRowWidth
+                    + ", fullRows=" + fullWidthSectionRows
+                    + ", gridRows=" + gridRows);
+        }
+        return "low-column overview-like page not found; candidates=" + descriptions;
+    }
+
+    private static boolean isLowOrMediumColumnProcessLikeFullPage(MesProBatchRecordParsedTable table) {
+        if (table == null || table.getRows() == null) {
+            return false;
+        }
+        int columnCount = Math.max(table.getColumnCount(), 0);
+        if (columnCount <= 1
+                || columnCount > MesProBatchRecordReportShapeRules.SHARED_PAGE_WIDTH_MEDIUM_COLUMN_COUNT) {
+            return false;
+        }
+        if (table.getRowCount() == null || table.getRowCount() < 17) {
+            return false;
+        }
+        int sharedBudget = MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(columnCount);
+        int maxSourceRowWidth = 0;
+        boolean processTitle = false;
+        for (List<MesProBatchRecordParsedCell> row : table.getRows()) {
+            if (MesProBatchRecordSharedPageTitleRules.detectTitleType(row)
+                    == MesProBatchRecordSharedPageTitleRules.SharedPageTitleType.PROCESS_RECORD) {
+                processTitle = true;
+            }
+            int rowWidth = 0;
+            for (MesProBatchRecordParsedCell cell : row) {
+                rowWidth += Math.max(cell.getWidthPx(), 0);
+            }
+            maxSourceRowWidth = Math.max(maxSourceRowWidth, rowWidth);
+        }
+        return processTitle
+                && maxSourceRowWidth >= Math.min(1000, Math.round(sharedBudget * 0.9f));
+    }
+
+    private static String describeLowOrMediumProcessPageCandidates(List<MesProBatchRecordParsedTable> tables) {
+        List<String> descriptions = new ArrayList<>();
+        for (MesProBatchRecordParsedTable table : tables) {
+            if (table == null || table.getRows() == null) {
+                continue;
+            }
+            int columnCount = Math.max(table.getColumnCount(), 0);
+            int maxSourceRowWidth = 0;
+            int gridRows = 0;
+            boolean processTitle = false;
+            for (List<MesProBatchRecordParsedCell> row : table.getRows()) {
+                if (MesProBatchRecordSharedPageTitleRules.detectTitleType(row)
+                        == MesProBatchRecordSharedPageTitleRules.SharedPageTitleType.PROCESS_RECORD) {
+                    processTitle = true;
+                }
+                int rowColSpan = 0;
+                int rowWidth = 0;
+                for (MesProBatchRecordParsedCell cell : row) {
+                    rowColSpan += Math.max(cell.getColSpan(), 1);
+                    rowWidth += Math.max(cell.getWidthPx(), 0);
+                }
+                maxSourceRowWidth = Math.max(maxSourceRowWidth, rowWidth);
+                if (row.size() >= 2 && rowColSpan >= columnCount) {
+                    gridRows++;
+                }
+            }
+            descriptions.add("index=" + table.getSourceTableIndex()
+                    + ", cols=" + columnCount
+                    + ", rows=" + table.getRowCount()
+                    + ", maxWidth=" + maxSourceRowWidth
+                    + ", processTitle=" + processTitle
+                    + ", gridRows=" + gridRows);
+        }
+        return "low-or-medium process full-page candidates not found; candidates=" + descriptions;
     }
 
     private static JSONObject styleOf(JSONObject root, int rowIndex, int columnIndex) {

@@ -118,7 +118,7 @@ public class MesProBatchRecordReportJsonBuilder {
                 }
             }
         }
-        Map<Integer, Integer> renderedColumnWidthMap = resolveRenderedColumnWidths(columnWidthMap, parsedTable.getColumnCount());
+        Map<Integer, Integer> renderedColumnWidthMap = resolveRenderedColumnWidths(columnWidthMap, parsedTable);
         int dataRectWidth = resolveRenderedTableWidth(renderedColumnWidthMap, parsedTable.getColumnCount());
         FillFormLayoutSpec fillFormLayoutSpec = resolveFillFormLayoutSpec(placedCells, renderedColumnWidthMap);
         area.put("width", dataRectWidth);
@@ -279,8 +279,10 @@ public class MesProBatchRecordReportJsonBuilder {
         return dataRectWidth >= LANDSCAPE_TABLE_WIDTH_THRESHOLD_PX;
     }
 
-    private Map<Integer, Integer> resolveRenderedColumnWidths(Map<Integer, Integer> rawColumnWidths, int columnCount) {
+    private Map<Integer, Integer> resolveRenderedColumnWidths(Map<Integer, Integer> rawColumnWidths,
+                                                              MesProBatchRecordParsedTable parsedTable) {
         Map<Integer, Integer> renderedColumnWidths = new HashMap<>();
+        int columnCount = parsedTable.getColumnCount();
         if (columnCount <= 0) {
             return renderedColumnWidths;
         }
@@ -294,7 +296,15 @@ public class MesProBatchRecordReportJsonBuilder {
                 && columnCount <= MesProBatchRecordReportShapeRules.SHARED_PAGE_WIDTH_NARROW_COLUMN_COUNT
                 && rawTotalWidth > 0
                 && rawTotalWidth < sharedBudget;
-        if (stretchNarrowPageWidths) {
+        boolean fitFullPageLowColumnOverviewWidths = rawColumnWidths.size() >= columnCount
+                && rawTotalWidth > sharedBudget
+                && MesProBatchRecordReportShapeRules.shouldPreserveFullPageWidthForLowColumnOverview(
+                        parsedTable.getRows(), columnCount);
+        boolean fitFullPageLowOrMediumProcessWidths = rawColumnWidths.size() >= columnCount
+                && rawTotalWidth > sharedBudget
+                && MesProBatchRecordReportShapeRules.shouldPreserveFullPageWidthForLowOrMediumProcessRecord(
+                        parsedTable.getRows(), columnCount);
+        if (stretchNarrowPageWidths || fitFullPageLowColumnOverviewWidths || fitFullPageLowOrMediumProcessWidths) {
             return stretchWidthsToBudget(rawColumnWidths, columnCount, sharedBudget);
         }
         for (int columnIndex = 0; columnIndex < columnCount; columnIndex++) {
