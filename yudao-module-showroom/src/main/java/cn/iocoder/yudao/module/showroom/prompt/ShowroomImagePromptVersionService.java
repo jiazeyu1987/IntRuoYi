@@ -7,6 +7,11 @@ import cn.iocoder.yudao.module.showroom.dal.mysql.prompt.ShowroomImagePromptVers
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.io.ByteArrayOutputStream;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CharsetDecoder;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -211,8 +216,11 @@ public class ShowroomImagePromptVersionService {
         if (StrUtil.isBlank(value) || !looksLikeUtf8Mojibake(value)) {
             return value;
         }
-        String repaired = new String(value.getBytes(StandardCharsets.ISO_8859_1), StandardCharsets.UTF_8);
-        return countHanCharacters(repaired) > countHanCharacters(value) ? repaired : value;
+        String normalizedByLine = normalizePromptTextLines(value);
+        if (countHanCharacters(normalizedByLine) > countHanCharacters(value)) {
+            return normalizedByLine;
+        }
+        return value;
     }
 
     private static boolean looksLikeUtf8Mojibake(String value) {
@@ -238,6 +246,93 @@ public class ShowroomImagePromptVersionService {
             }
         }
         return count;
+    }
+
+    private static String tryRepairUtf8Mojibake(String value) {
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream(value.length());
+        for (int index = 0; index < value.length(); index++) {
+            int mapped = reverseSingleByteMojibakeChar(value.charAt(index));
+            if (mapped < 0) {
+                return null;
+            }
+            buffer.write(mapped);
+        }
+        try {
+            CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT);
+            return decoder.decode(ByteBuffer.wrap(buffer.toByteArray())).toString();
+        } catch (CharacterCodingException ex) {
+            return null;
+        }
+    }
+
+    private static String normalizePromptTextLines(String value) {
+        StringBuilder builder = new StringBuilder(value.length());
+        int lineStart = 0;
+        for (int index = 0; index < value.length(); index++) {
+            char current = value.charAt(index);
+            if (current != '\r' && current != '\n') {
+                continue;
+            }
+            builder.append(normalizePromptTextSegment(value.substring(lineStart, index)));
+            if (current == '\r' && index + 1 < value.length() && value.charAt(index + 1) == '\n') {
+                builder.append("\r\n");
+                index++;
+            } else {
+                builder.append(current);
+            }
+            lineStart = index + 1;
+        }
+        builder.append(normalizePromptTextSegment(value.substring(lineStart)));
+        return builder.toString();
+    }
+
+    private static String normalizePromptTextSegment(String value) {
+        if (StrUtil.isBlank(value) || !looksLikeUtf8Mojibake(value)) {
+            return value;
+        }
+        String repaired = tryRepairUtf8Mojibake(value);
+        if (repaired != null && countHanCharacters(repaired) > countHanCharacters(value)) {
+            return repaired;
+        }
+        return value;
+    }
+
+    private static int reverseSingleByteMojibakeChar(char value) {
+        if (value <= 0x00FF) {
+            return value;
+        }
+        return switch (value) {
+            case '€' -> 0x80;
+            case '‚' -> 0x82;
+            case 'ƒ' -> 0x83;
+            case '„' -> 0x84;
+            case '…' -> 0x85;
+            case '†' -> 0x86;
+            case '‡' -> 0x87;
+            case 'ˆ' -> 0x88;
+            case '‰' -> 0x89;
+            case 'Š' -> 0x8A;
+            case '‹' -> 0x8B;
+            case 'Œ' -> 0x8C;
+            case 'Ž' -> 0x8E;
+            case '‘' -> 0x91;
+            case '’' -> 0x92;
+            case '“' -> 0x93;
+            case '”' -> 0x94;
+            case '•' -> 0x95;
+            case '–' -> 0x96;
+            case '—' -> 0x97;
+            case '˜' -> 0x98;
+            case '™' -> 0x99;
+            case 'š' -> 0x9A;
+            case '›' -> 0x9B;
+            case 'œ' -> 0x9C;
+            case 'ž' -> 0x9E;
+            case 'Ÿ' -> 0x9F;
+            default -> -1;
+        };
     }
 
     private static List<String> parsePlaceholderCodes(String placeholderCodesJson) {

@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -113,5 +114,92 @@ class ShowroomImagePromptVersionServiceTest extends BaseDbUnitTest {
         assertTrue(rendered.contains("主体是“冠脉导丝”"));
         assertTrue(service.history(ShowroomImagePromptVersionService.SCENE_PRODUCT_COVER).get(0).templateText()
                 .contains("最终只返回一个本地 PNG 绝对路径"));
+    }
+
+    @Test
+    void requireCurrentAndHistoryShouldRepairStoredWindows1252Utf8Mojibake() {
+        String correctTemplate = ShowroomImagePromptVersionService.DEFAULT_PRODUCT_COVER_TEMPLATE;
+        String mojibakeTemplate = toHybridWindowsMojibake(correctTemplate);
+        mapper.insert(ShowroomImagePromptVersionDO.builder()
+                .sceneCode(ShowroomImagePromptVersionService.SCENE_PRODUCT_COVER)
+                .versionNo(1)
+                .templateText(mojibakeTemplate)
+                .changeNote("seed")
+                .placeholderCodesJson("[\"product_name_cn\",\"product_name_en\"]")
+                .useCount(0)
+                .build());
+
+        ShowroomImagePromptVersion current = service.requireCurrent(
+                ShowroomImagePromptVersionService.SCENE_PRODUCT_COVER);
+        String rendered = service.renderProductCoverPrompt(current.id(), "冠脉导丝", "Coronary Guidewire");
+
+        assertTrue(current.templateText().startsWith("生成一张横向医疗器械产品展示图"));
+        assertFalse(current.templateText().contains("�"));
+        assertFalse(current.templateText().contains("?"));
+        assertTrue(rendered.contains("主体是“冠脉导丝”"));
+        assertTrue(service.history(ShowroomImagePromptVersionService.SCENE_PRODUCT_COVER).get(0).templateText()
+                .contains("最终只返回一个本地 PNG 绝对路径"));
+    }
+
+    @Test
+    void requireCurrentShouldRepairCorruptedLinesAndPreserveHealthyLines() {
+        String correctTemplate = ShowroomImagePromptVersionService.DEFAULT_PRODUCT_COVER_TEMPLATE;
+        String mixedTemplate = toHybridWindowsMojibake(correctTemplate)
+                + "\n补充要求：继续保持医疗器械主体居中，并保留足够留白。";
+        mapper.insert(ShowroomImagePromptVersionDO.builder()
+                .sceneCode(ShowroomImagePromptVersionService.SCENE_PRODUCT_COVER)
+                .versionNo(1)
+                .templateText(mixedTemplate)
+                .changeNote("mixed")
+                .placeholderCodesJson("[\"product_name_cn\",\"product_name_en\"]")
+                .useCount(0)
+                .build());
+
+        ShowroomImagePromptVersion current = service.requireCurrent(
+                ShowroomImagePromptVersionService.SCENE_PRODUCT_COVER);
+
+        assertTrue(current.templateText().startsWith("生成一张横向医疗器械产品展示图"));
+        assertTrue(current.templateText().contains("补充要求：继续保持医疗器械主体居中，并保留足够留白。"));
+        assertFalse(current.templateText().contains("�"));
+        assertFalse(current.templateText().contains("?"));
+    }
+
+    private static String toHybridWindowsMojibake(String value) {
+        byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
+        StringBuilder builder = new StringBuilder(bytes.length);
+        for (byte raw : bytes) {
+            int current = raw & 0xFF;
+            builder.append(switch (current) {
+                case 0x80 -> '€';
+                case 0x82 -> '‚';
+                case 0x83 -> 'ƒ';
+                case 0x84 -> '„';
+                case 0x85 -> '…';
+                case 0x86 -> '†';
+                case 0x87 -> '‡';
+                case 0x88 -> 'ˆ';
+                case 0x89 -> '‰';
+                case 0x8A -> 'Š';
+                case 0x8B -> '‹';
+                case 0x8C -> 'Œ';
+                case 0x8E -> 'Ž';
+                case 0x91 -> '‘';
+                case 0x92 -> '’';
+                case 0x93 -> '“';
+                case 0x94 -> '”';
+                case 0x95 -> '•';
+                case 0x96 -> '–';
+                case 0x97 -> '—';
+                case 0x98 -> '˜';
+                case 0x99 -> '™';
+                case 0x9A -> 'š';
+                case 0x9B -> '›';
+                case 0x9C -> 'œ';
+                case 0x9E -> 'ž';
+                case 0x9F -> 'Ÿ';
+                default -> (char) current;
+            });
+        }
+        return builder.toString();
     }
 }
