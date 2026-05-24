@@ -11,8 +11,8 @@
     "test": {
       "host": "172.30.30.58",
       "runtimeDir": "/opt/intruoyi/runtime",
-      "backupRoot": "/backup/int-ruoyi",
-      "backupPointsRoot": "/backup/int-ruoyi/backups",
+      "backupRoot": "/mnt/nas/int-ruoyi",
+      "backupPointsRoot": "/mnt/nas/int-ruoyi/backups",
       "rehearsalRoot": "/backup/int-ruoyi/rehearsal/runtime",
       "rehearsalBackendPort": 48082,
       "rehearsalFrontendPort": 18081
