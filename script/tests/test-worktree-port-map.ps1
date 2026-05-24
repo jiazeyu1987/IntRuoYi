@@ -1,0 +1,101 @@
+$ErrorActionPreference = 'Stop'
+
+$scriptPath = Join-Path $PSScriptRoot '..\deploy\worktree-port-map.ps1'
+if (-not (Test-Path -LiteralPath $scriptPath)) {
+    throw "Missing worktree port map script: $scriptPath"
+}
+
+. $scriptPath
+
+function Assert-Equal {
+    param(
+        [object]$Actual,
+        [object]$Expected,
+        [string]$Message
+    )
+
+    if ($Actual -ne $Expected) {
+        throw "$Message Expected=[$Expected] Actual=[$Actual]"
+    }
+}
+
+function New-FakeWorktree {
+    param(
+        [string]$Name,
+        [string]$Kind,
+        [string]$Root = 'D:\ProjectPackage\Int\IntRuoyi'
+    )
+
+    $relative = if ($Name -eq 'int_main') {
+        if ($Kind -eq 'frontend') { 'yudao-ui-admin-vue3' } else { 'ruoyi-vue-pro' }
+    } else {
+        if ($Kind -eq 'frontend') { "worktrees\$Name\yudao-ui-admin-vue3" } else { "worktrees\$Name\ruoyi-vue-pro" }
+    }
+
+    [PSCustomObject]@{
+        Name = $Name
+        Path = Join-Path $Root $relative
+        Branch = if ($Name -eq 'int_main') { 'int_main' } else { "task/$Name" }
+    }
+}
+
+$frontend = @(
+    New-FakeWorktree -Name 'int_main' -Kind 'frontend'
+    New-FakeWorktree -Name '20260524-doc-readiness-worktree-check' -Kind 'frontend'
+    New-FakeWorktree -Name 'automation-2-ebr-visual-fidelity-20260524-review' -Kind 'frontend'
+    New-FakeWorktree -Name 'edhr-test' -Kind 'frontend'
+)
+$backend = @(
+    New-FakeWorktree -Name 'int_main' -Kind 'backend'
+    New-FakeWorktree -Name '20260524-doc-readiness-worktree-check' -Kind 'backend'
+    New-FakeWorktree -Name 'automation-2-ebr-visual-fidelity-20260524-review' -Kind 'backend'
+    New-FakeWorktree -Name 'edhr-test' -Kind 'backend'
+)
+
+$initial = New-IntRuoyiWorktreePortPlan -FrontendWorktrees $frontend -BackendWorktrees $backend -ExistingRegistry $null
+Assert-Equal $initial.Assignments.Count 4 'Initial plan should include all active paired worktrees.'
+Assert-Equal $initial.Assignments[0].Name 'int_main' 'int_main should be first.'
+Assert-Equal $initial.Assignments[0].FrontendPort 8081 'int_main frontend port should be fixed.'
+Assert-Equal $initial.Assignments[0].BackendPort 48081 'int_main backend port should be fixed.'
+Assert-Equal $initial.Assignments[1].FrontendPort 8082 'First task frontend port should increment.'
+Assert-Equal $initial.Assignments[1].BackendPort 48082 'First task backend port should increment.'
+Assert-Equal $initial.Assignments[3].FrontendPort 8084 'Third task frontend port should increment.'
+Assert-Equal $initial.Assignments[3].BackendPort 48084 'Third task backend port should increment.'
+
+$registry = [PSCustomObject]@{
+    BaseFrontendPort = 8081
+    BaseBackendPort = 48081
+    Assignments = @(
+        [PSCustomObject]@{ Name = 'int_main'; FrontendPort = 8081; BackendPort = 48081; Active = $true }
+        [PSCustomObject]@{ Name = 'removed-task'; FrontendPort = 8082; BackendPort = 48082; Active = $false }
+        [PSCustomObject]@{ Name = 'edhr-test'; FrontendPort = 8083; BackendPort = 48083; Active = $true }
+    )
+}
+$newFrontend = @(
+    New-FakeWorktree -Name 'int_main' -Kind 'frontend'
+    New-FakeWorktree -Name 'edhr-test' -Kind 'frontend'
+    New-FakeWorktree -Name 'new-task' -Kind 'frontend'
+)
+$newBackend = @(
+    New-FakeWorktree -Name 'int_main' -Kind 'backend'
+    New-FakeWorktree -Name 'edhr-test' -Kind 'backend'
+    New-FakeWorktree -Name 'new-task' -Kind 'backend'
+)
+$preserved = New-IntRuoyiWorktreePortPlan -FrontendWorktrees $newFrontend -BackendWorktrees $newBackend -ExistingRegistry $registry
+$newTask = $preserved.Assignments | Where-Object { $_.Name -eq 'new-task' } | Select-Object -First 1
+Assert-Equal $newTask.FrontendPort 8084 'New worktree should use next frontend port after historical max.'
+Assert-Equal $newTask.BackendPort 48084 'New worktree should use next backend port after historical max.'
+
+$mismatchedBackend = @(
+    New-FakeWorktree -Name 'int_main' -Kind 'backend'
+    New-FakeWorktree -Name 'different-task' -Kind 'backend'
+)
+$mismatchFailed = $false
+try {
+    [void](New-IntRuoyiWorktreePortPlan -FrontendWorktrees $newFrontend -BackendWorktrees $mismatchedBackend -ExistingRegistry $null)
+} catch {
+    $mismatchFailed = $_.Exception.Message -like '*mismatch*'
+}
+Assert-Equal $mismatchFailed $true 'Mismatched frontend/backend worktree sets should fail fast.'
+
+Write-Host 'worktree-port-map tests passed'

@@ -1,10 +1,13 @@
 param(
     [ValidateSet('frontend', 'backend', 'full', 'website')]
     [string]$Component = 'full',
+    [string]$WorktreeName,
     [switch]$Json
 )
 
 $ErrorActionPreference = 'Stop'
+
+. (Join-Path $PSScriptRoot 'worktree-port-map.ps1')
 
 function Probe-HttpStatus {
     param([string]$Url)
@@ -51,20 +54,32 @@ function New-Status {
 }
 
 if ($Component -eq 'full') {
-    $frontend = New-Status -Name 'intruoyi-frontend' -Port 8081 -Url 'http://127.0.0.1:8081/'
-    $backend = New-Status -Name 'intruoyi-backend' -Port 48081 -Url 'http://127.0.0.1:48081/actuator/health'
+    $portContext = Get-IntRuoyiWorktreePortContext -WorktreeName $WorktreeName
+    $frontend = New-Status -Name 'intruoyi-frontend' -Port $portContext.FrontendPort -Url "http://127.0.0.1:$($portContext.FrontendPort)/"
+    $backend = New-Status -Name 'intruoyi-backend' -Port $portContext.BackendPort -Url "http://127.0.0.1:$($portContext.BackendPort)/actuator/health"
     $combinedStatus = if ($frontend.status -eq 'running' -and $backend.status -eq 'running') { 'running' } else { 'degraded' }
     $result = [ordered]@{
+        worktree = $portContext.Name
+        frontendPort = $portContext.FrontendPort
+        backendPort = $portContext.BackendPort
         status = $combinedStatus
         httpStatus = "frontend=$($frontend.httpStatus); backend=$($backend.httpStatus)"
         runtimeState = "frontend=$($frontend.runtimeState); backend=$($backend.runtimeState)"
         blockedReason = $null
     }
 } else {
+    if ($Component -ne 'website') {
+        $portContext = Get-IntRuoyiWorktreePortContext -WorktreeName $WorktreeName
+    }
     $result = switch ($Component) {
-        'frontend' { New-Status -Name 'intruoyi-frontend' -Port 8081 -Url 'http://127.0.0.1:8081/' }
-        'backend' { New-Status -Name 'intruoyi-backend' -Port 48081 -Url 'http://127.0.0.1:48081/actuator/health' }
+        'frontend' { New-Status -Name 'intruoyi-frontend' -Port $portContext.FrontendPort -Url "http://127.0.0.1:$($portContext.FrontendPort)/" }
+        'backend' { New-Status -Name 'intruoyi-backend' -Port $portContext.BackendPort -Url "http://127.0.0.1:$($portContext.BackendPort)/actuator/health" }
         'website' { New-Status -Name 'website-frontend' -Port 4173 -Url 'http://127.0.0.1:4173/' }
+    }
+    if ($Component -ne 'website') {
+        $result['worktree'] = $portContext.Name
+        $result['frontendPort'] = $portContext.FrontendPort
+        $result['backendPort'] = $portContext.BackendPort
     }
 }
 
@@ -74,6 +89,10 @@ if ($Json) {
 }
 
 Write-Host "Component: $Component"
+if ($result.worktree) {
+    Write-Host "Worktree: $($result.worktree)"
+    Write-Host "Ports: frontend=$($result.frontendPort) backend=$($result.backendPort)"
+}
 Write-Host "Status: $($result.status)"
 Write-Host "HTTP: $($result.httpStatus)"
 Write-Host "Runtime: $($result.runtimeState)"
