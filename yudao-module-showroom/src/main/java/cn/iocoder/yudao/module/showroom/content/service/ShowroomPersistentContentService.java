@@ -65,6 +65,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
     private final ShowroomHallProductMapper hallProductMapper;
     private final ShowroomVersionAuditMapper versionAuditMapper;
     private final ShowroomReleaseAutoPublishService releaseAutoPublishService;
+    private final ObjectProvider<ShowroomReleaseAutoPublishService> releaseAutoPublishServiceProvider;
 
     @Autowired
     public ShowroomPersistentContentService(ShowroomCompanyMapper companyMapper,
@@ -75,8 +76,15 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
                                             ShowroomHallProductMapper hallProductMapper,
                                             ShowroomVersionAuditMapper versionAuditMapper,
                                             ObjectProvider<ShowroomReleaseAutoPublishService> releaseAutoPublishServiceProvider) {
-        this(companyMapper, companyRevisionMapper, productMapper, productRevisionMapper, hallMapper,
-                hallProductMapper, versionAuditMapper, releaseAutoPublishServiceProvider.getIfAvailable());
+        this.companyMapper = companyMapper;
+        this.companyRevisionMapper = companyRevisionMapper;
+        this.productMapper = productMapper;
+        this.productRevisionMapper = productRevisionMapper;
+        this.hallMapper = hallMapper;
+        this.hallProductMapper = hallProductMapper;
+        this.versionAuditMapper = versionAuditMapper;
+        this.releaseAutoPublishService = null;
+        this.releaseAutoPublishServiceProvider = releaseAutoPublishServiceProvider;
     }
 
     ShowroomPersistentContentService(ShowroomCompanyMapper companyMapper,
@@ -95,6 +103,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         this.hallProductMapper = hallProductMapper;
         this.versionAuditMapper = versionAuditMapper;
         this.releaseAutoPublishService = releaseAutoPublishService;
+        this.releaseAutoPublishServiceProvider = null;
     }
 
     @Override
@@ -704,10 +713,13 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
     }
 
     private void markReleaseDirty(String reason, Long operatorId) {
-        if (releaseAutoPublishService == null) {
+        ShowroomReleaseAutoPublishService autoPublishService = releaseAutoPublishService != null
+                ? releaseAutoPublishService
+                : releaseAutoPublishServiceProvider == null ? null : releaseAutoPublishServiceProvider.getIfAvailable();
+        if (autoPublishService == null) {
             return;
         }
-        releaseAutoPublishService.markDirty(reason, operatorId);
+        autoPublishService.markDirty(reason, operatorId);
     }
 
     private ShowroomProductRevision toProductRevision(ShowroomProductRevisionDO revision) {

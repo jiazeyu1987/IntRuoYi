@@ -30,17 +30,22 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 
+import static cn.iocoder.yudao.module.showroom.release.ShowroomReleaseAutoPublishService.AUTO_PUBLISH_STATE_KEY;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @Import({
         ShowroomAdminController.class,
         ShowroomApiRuntime.class,
-        ShowroomDisplayController.class
+        ShowroomDisplayController.class,
+        ShowroomReleaseAutoPublishService.class
 })
 class ShowroomReleaseAdminPublishIntegrationTest extends AbstractShowroomReleaseDbTest {
 
@@ -115,5 +120,19 @@ class ShowroomReleaseAdminPublishIntegrationTest extends AbstractShowroomRelease
             assertEquals("盈泰医疗", websiteConfig.getData().company().name());
             assertEquals(1, websiteConfig.getData().showrooms().size());
         }
+    }
+
+    @Test
+    void hallUpdateShouldMarkReleaseDirtyForAutoPublish() throws Exception {
+        var fixture = seedPublishedFixture();
+        reset(configService);
+
+        contentService.updateHall(fixture.hallId(), "神经介植入展厅", "Neuro Intervention Hall", "主分支联调", "Main branch");
+
+        verify(configService).createConfig(argThat(req ->
+                AUTO_PUBLISH_STATE_KEY.equals(req.getKey())
+                        && req.getValue() != null
+                        && req.getValue().contains("\"dirty\":true")
+                        && req.getValue().contains("\"lastDirtyReason\":\"HALL_UPDATED\"")));
     }
 }

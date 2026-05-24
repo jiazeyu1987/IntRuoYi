@@ -9,11 +9,11 @@
 
 ## Scope
 
-- `D:\ProjectPackage\Int\IntRuoyi\worktrees\codex-showroom-release-dirty-debounce\yudao-module-showroom\src\main\java\cn\iocoder\yudao\module\showroom\release\**`
-- `D:\ProjectPackage\Int\IntRuoyi\worktrees\codex-showroom-release-dirty-debounce\yudao-module-showroom\src\main\java\cn\iocoder\yudao\module\showroom\job\**`
-- `D:\ProjectPackage\Int\IntRuoyi\worktrees\codex-showroom-release-dirty-debounce\yudao-module-showroom\src\main\java\cn\iocoder\yudao\module\showroom\controller\ShowroomApiRuntime.java`
-- `D:\ProjectPackage\Int\IntRuoyi\worktrees\codex-showroom-release-dirty-debounce\yudao-module-showroom\src\test\java\cn\iocoder\yudao\module\showroom\release\**`
-- `D:\ProjectPackage\Int\IntRuoyi\worktrees\codex-showroom-release-dirty-debounce\doc\tasks\20260524-showroom-release-dirty-debounce\**`
+- `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\yudao-module-showroom\src\main\java\cn\iocoder\yudao\module\showroom\release\**`
+- `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\yudao-module-showroom\src\main\java\cn\iocoder\yudao\module\showroom\job\**`
+- `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\yudao-module-showroom\src\main\java\cn\iocoder\yudao\module\showroom\controller\ShowroomApiRuntime.java`
+- `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\yudao-module-showroom\src\test\java\cn\iocoder\yudao\module\showroom\release\**`
+- `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\doc\tasks\20260524-showroom-release-dirty-debounce\**`
 
 ## Non-Scope
 
@@ -49,9 +49,10 @@
 
 ## Current Status
 
-- Status: `Completed`
+Completed
+
 - 已完成：
-  - 已创建隔离 worktree：`codex/showroom-release-dirty-debounce`
+  - 已在隔离 worktree `codex/showroom-release-dirty-debounce` 完成自动发布主改动，并已快进合入 `int_main`。
   - 新增 `ShowroomReleaseAutoPublishService`，使用 `ConfigService` 持久化 release 脏状态、防抖窗口、最近发布与最近失败信息。
   - 新增 `ShowroomReleaseAutoPublishScheduler`，按租户每分钟检查一次，只有在 dirty 且超过防抖窗口时才执行一次全局 release 发布。
   - 将 `ShowroomPersistentContentService` 的 live 变更入口接到 `markDirty(...)`：
@@ -63,14 +64,22 @@
     - 手工 `publish release`
     - version center `republish`
   - 将当前 live narration 发布路径补了“仅当 source revision 等于当前 live revision 时标脏”的安全判断，避免未来 revision 的预发布媒体提前触发全局 release。
-  - 已完成定向测试、release/版本中心回归和 `yudao-server` 联编打包。
+  - 已修复合入 `int_main` 后暴露的主分支冷启动回归：
+    - `ShowroomReleaseAutoPublishService` 多构造函数场景未显式声明 Spring 注入构造器，导致打包后按无参构造创建 bean 失败。
+    - `ShowroomPersistentContentService` 在构造阶段提前 `getIfAvailable()`，主分支冷启动和运行态 `markDirty(...)` 都存在顺序风险；已改为运行时延迟解析。
+  - 已完成定向测试、release/版本中心回归、`yudao-server` 联编打包，以及 `48081 + Website 4173` 主分支联调探活。
 
 ## Final Verification Result
 
 - `mvn -pl yudao-module-showroom "-Dtest=ShowroomReleaseAutoPublishServiceTest,ShowroomPersistentContentServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS
+- `mvn -pl yudao-module-showroom "-Dtest=ShowroomReleaseAdminPublishIntegrationTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS
+- `mvn -pl yudao-module-showroom "-Dtest=ShowroomReleaseAutoPublishServiceTest,ShowroomPersistentContentServiceTest,ShowroomVersionCenterServiceTest,ShowroomReleaseAdminPublishIntegrationTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS
 - `mvn -pl yudao-module-showroom "-Dtest=ShowroomReleasePublisherServiceTest,ShowroomVersionCenterServiceTest,ShowroomReleaseAdminPublishIntegrationTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS
 - `mvn -pl yudao-module-showroom "-Dtest=ShowroomHttpApiIntegrationTest#productCoverImageShouldGenerateAndUploadAiCoverForApprovedProduct+batchGenerateProductNarrationAudioShouldProcessPublishedProductsAndExposeAutoCheckState+batchGenerateProductCoverImageShouldCreatePublishedRevisionAndSummarizeSkippedProducts" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS
 - `mvn -pl yudao-server -am -DskipTests package` -> PASS
+- `Invoke-WebRequest http://127.0.0.1:48081/showroom/release/current` -> PASS，主分支后端冷启动后可直接返回 current release
+- `Invoke-WebRequest http://127.0.0.1:4173/showroom/release/current` -> PASS，`Website` 代理口与主分支后端返回同一 release
+- `Invoke-WebRequest http://127.0.0.1:4173/showroom/display/website-config` -> PASS，返回公司 `瑛泰`、展厅数 `8`、首个展厅 `心内介植入展厅`
 
 ## Risks / Blockers
 
