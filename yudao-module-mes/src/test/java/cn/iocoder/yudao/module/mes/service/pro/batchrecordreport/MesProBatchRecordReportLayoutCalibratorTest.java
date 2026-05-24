@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MesProBatchRecordReportLayoutCalibratorTest {
@@ -383,6 +384,31 @@ class MesProBatchRecordReportLayoutCalibratorTest {
         assertTrue(resultCell.getColSpan() >= 3, "materialRow=" + shape);
         assertTrue(materialRow.get(materialRow.size() - 1).getColSpan() >= 2, "materialRow=" + shape);
         assertTrue(materialRow.get(materialRow.size() - 2).getColSpan() >= 2, "materialRow=" + shape);
+    }
+
+    @Test
+    void calibrate_shouldExpandPackedMaterialMatrixCellsIntoStructuredRowsForRouteAProcessPages() throws Exception {
+        assumeFixedSampleAvailable();
+        byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
+        List<MesProBatchRecordParsedTable> packedTables = parser.parse(bytes).stream()
+                .filter(table -> table.getRows().stream()
+                        .flatMap(List::stream)
+                        .anyMatch(this::isPackedMaterialMatrixCell))
+                .toList();
+
+        assertFalse(packedTables.isEmpty(), "fixed sample should include packed material matrix pages");
+        for (MesProBatchRecordParsedTable parsedTable : packedTables) {
+            MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+            List<List<MesProBatchRecordParsedCell>> rows = calibrated.getRows();
+
+            boolean stillPacked = rows.stream()
+                    .flatMap(List::stream)
+                    .anyMatch(this::isPackedMaterialMatrixCell);
+            boolean hasExpandedHeaderRow = rows.stream().anyMatch(this::isExpandedMaterialMatrixHeaderRow);
+
+            assertFalse(stillPacked, "tableTitle=" + parsedTable.getTableTitle());
+            assertTrue(hasExpandedHeaderRow, "tableTitle=" + parsedTable.getTableTitle());
+        }
     }
 
     @Test
@@ -1089,6 +1115,35 @@ class MesProBatchRecordReportLayoutCalibratorTest {
 
     private String textOf(MesProBatchRecordParsedCell cell) {
         return cell == null || cell.getText() == null ? "" : cell.getText().trim();
+    }
+
+    private boolean isPackedMaterialMatrixCell(MesProBatchRecordParsedCell cell) {
+        if (cell == null || cell.getText() == null) {
+            return false;
+        }
+        List<String> lines = cell.getText().lines()
+                .map(String::trim)
+                .filter(line -> !line.isBlank())
+                .toList();
+        if (lines.size() < 8) {
+            return false;
+        }
+        long materialHeaderCount = lines.subList(0, Math.min(6, lines.size())).stream()
+                .filter(line -> "物料编码".equals(line) || "物料名称".equals(line) || "批号".equals(line))
+                .count();
+        long slashCount = lines.stream().filter("/"::equals).count();
+        return materialHeaderCount >= 6 && slashCount >= 2;
+    }
+
+    private boolean isExpandedMaterialMatrixHeaderRow(List<MesProBatchRecordParsedCell> row) {
+        if (row == null || row.size() < 6) {
+            return false;
+        }
+        long materialHeaderCount = row.stream()
+                .map(this::textOf)
+                .filter(text -> "物料编码".equals(text) || "物料名称".equals(text) || "批号".equals(text))
+                .count();
+        return materialHeaderCount >= 6;
     }
 
     private record OccupiedCell(MesProBatchRecordParsedCell cell, int untilRow) {
