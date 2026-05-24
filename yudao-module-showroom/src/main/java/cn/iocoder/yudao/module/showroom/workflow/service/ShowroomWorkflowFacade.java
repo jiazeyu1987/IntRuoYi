@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductSnapshot;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomPersistentContentService;
 import cn.iocoder.yudao.module.showroom.foundation.meta.ShowroomFieldCatalog;
+import cn.iocoder.yudao.module.showroom.release.ShowroomVersionBundleService;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomApprovalDetail;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomChangeRequest;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomChangeRequestItem;
@@ -42,17 +43,20 @@ public class ShowroomWorkflowFacade {
     private final ShowroomAssignmentService assignmentService;
     private final ShowroomApprovalSignatureService approvalSignatureService;
     private final ShowroomWorkflowNotifyService workflowNotifyService;
+    private final ShowroomVersionBundleService versionBundleService;
 
     public ShowroomWorkflowFacade(ShowroomPersistentContentService contentService,
                                   ShowroomPersistentWorkflowService workflowService,
                                   ShowroomAssignmentService assignmentService,
                                   ShowroomApprovalSignatureService approvalSignatureService,
-                                  ShowroomWorkflowNotifyService workflowNotifyService) {
+                                  ShowroomWorkflowNotifyService workflowNotifyService,
+                                  ShowroomVersionBundleService versionBundleService) {
         this.contentService = contentService;
         this.workflowService = workflowService;
         this.assignmentService = assignmentService;
         this.approvalSignatureService = approvalSignatureService;
         this.workflowNotifyService = workflowNotifyService;
+        this.versionBundleService = versionBundleService;
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -143,6 +147,8 @@ public class ShowroomWorkflowFacade {
             contentService.publishCompanyRevision(approved.targetRevisionId(), reviewerUserId);
         } else if (TARGET_PRODUCT.equals(approved.targetType())) {
             contentService.publishProductRevision(approved.targetRevisionId(), reviewerUserId);
+            versionBundleService.ensureBundleForPublishedRevision(TARGET_PRODUCT, approved.targetId(),
+                    approved.targetRevisionId(), reviewerUserId, null);
         } else {
             throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: unsupported approval target "
                     + approved.targetType());

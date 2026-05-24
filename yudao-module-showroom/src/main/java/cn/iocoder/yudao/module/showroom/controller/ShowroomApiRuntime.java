@@ -53,6 +53,7 @@ import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationVersion;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomPersistentNarrationService;
 import cn.iocoder.yudao.module.showroom.release.ShowroomLegacyWebsiteConfigProjector;
 import cn.iocoder.yudao.module.showroom.release.ShowroomReleasePublisherService;
+import cn.iocoder.yudao.module.showroom.release.ShowroomVersionBundleService;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomProductNarrationCodexService;
 import cn.iocoder.yudao.module.showroom.prompt.ShowroomImagePromptVersion;
 import cn.iocoder.yudao.module.showroom.prompt.ShowroomImagePromptVersionService;
@@ -270,6 +271,7 @@ public class ShowroomApiRuntime {
     private final ShowroomProductRevisionRelationMapper productRevisionRelationMapper;
     private final ShowroomChangeRequestMapper changeRequestMapper;
     private final ShowroomAssignmentService assignmentService;
+    private final ShowroomVersionBundleService versionBundleService;
     private final ShowroomLegacyWebsiteConfigProjector legacyWebsiteConfigProjector;
     private final ShowroomReleasePublisherService releasePublisherService;
     private final ReentrantLock productBatchNarrationAutoCheckLock = new ReentrantLock();
@@ -294,6 +296,7 @@ public class ShowroomApiRuntime {
                               ShowroomProductRevisionRelationMapper productRevisionRelationMapper,
                               ShowroomChangeRequestMapper changeRequestMapper,
                               ShowroomAssignmentService assignmentService,
+                              ShowroomVersionBundleService versionBundleService,
                               ShowroomLegacyWebsiteConfigProjector legacyWebsiteConfigProjector,
                               ObjectProvider<ShowroomReleasePublisherService> releasePublisherServiceProvider) {
         this.contentService = contentService;
@@ -314,6 +317,7 @@ public class ShowroomApiRuntime {
         this.productRevisionRelationMapper = productRevisionRelationMapper;
         this.changeRequestMapper = changeRequestMapper;
         this.assignmentService = assignmentService;
+        this.versionBundleService = versionBundleService;
         this.legacyWebsiteConfigProjector = legacyWebsiteConfigProjector;
         this.releasePublisherService = releasePublisherServiceProvider == null ? null
                 : releasePublisherServiceProvider.getIfAvailable();
@@ -336,13 +340,14 @@ public class ShowroomApiRuntime {
                               YudaoAiProperties yudaoAiProperties,
                               ShowroomProductRevisionRelationMapper productRevisionRelationMapper,
                               ShowroomChangeRequestMapper changeRequestMapper,
-                              ShowroomAssignmentService assignmentService) {
+                              ShowroomAssignmentService assignmentService,
+                              ShowroomVersionBundleService versionBundleService) {
         this(contentService, commentService, productCoverBatchTaskService, productCoverImageService,
                 imagePromptVersionService,
                 narrationService, narrationCodexService, narrationTranslationService, productNarrationCodexService,
                 previewAssetService, previewAssetVersionMapper, fileMapper, configService,
                 aliyunNlsCredentialService, yudaoAiProperties, productRevisionRelationMapper,
-                changeRequestMapper, assignmentService, null, null);
+                changeRequestMapper, assignmentService, versionBundleService, null, null);
     }
 
     public ShowroomCompanyRevision saveCompanyDraft(ShowroomAdminController.CompanyDraftReqVO req) {
@@ -604,6 +609,8 @@ public class ShowroomApiRuntime {
                         savedDraft.productId(), currentRevisionId, savedDraft.revisionId()));
         ShowroomProductRevision published = contentService.publishProductRevision(savedDraft.revisionId(),
                 operatorUserId);
+        versionBundleService.ensureBundleForPublishedRevision(TARGET_PRODUCT, published.productId(),
+                published.revisionId(), operatorUserId, null);
         assignmentService.markWholeProductAssignmentDirectPublished(published.productId(), operatorUserId,
                 published.revisionId());
         return buildProductDetail(contentService.getProduct(published.productId()), published, true);
@@ -935,13 +942,16 @@ public class ShowroomApiRuntime {
                     skippedProductCodes.add(productCode);
                     continue;
                 }
-                ShowroomProductRevision savedDraft = contentService.saveProductDraft(new ShowroomProductDraft(
-                        importDraft.productId(), importDraft.productCode(), importDraft.nameCn(),
-                        importDraft.nameEn(), importDraft.fields()));
-                ShowroomProductRevision published = contentService.publishProductRevision(savedDraft.revisionId(),
-                        operatorUserId);
-                assignmentService.markWholeProductAssignmentDirectPublished(published.productId(), operatorUserId,
-                        published.revisionId());
+                publishProduct(new ShowroomAdminController.ProductPublishReqVO(
+                        importDraft.productId(),
+                        importDraft.productCode(),
+                        importDraft.nameCn(),
+                        importDraft.nameEn(),
+                        importDraft.fields(),
+                        null,
+                        null,
+                        false
+                ), operatorUserId);
                 successProductCodes.add(productCode);
             } catch (RuntimeException exception) {
                 failures.add(new ShowroomAdminController.ShowroomProductImportFailureRespVO(

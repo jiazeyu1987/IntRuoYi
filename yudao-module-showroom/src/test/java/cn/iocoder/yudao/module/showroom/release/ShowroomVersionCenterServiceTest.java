@@ -110,6 +110,18 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
     }
 
     @Test
+    void historyShouldReportMissingRevisionIdsWhenNoReadableBundleExists() throws Exception {
+        PublishedFixture fixture = seedPublishedFixture();
+        publisherService.publishRelease(900L, fixture.publishedAt());
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class,
+                () -> versionCenterService.getHistory("PRODUCT", fixture.productId()));
+
+        assertTrue(exception.getMessage().contains("SHOWROOM_VERSION_CENTER_NOT_READY"));
+        assertTrue(exception.getMessage().contains(String.valueOf(fixture.productRevisionId())));
+    }
+
+    @Test
     void detailShouldExposeCompanyPreviewBlockerWhenHistoricalPreviewLinkageIsUnproven() throws Exception {
         PublishedFixture fixture = seedPublishedFixture();
         publisherService.publishRelease(900L, fixture.publishedAt());

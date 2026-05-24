@@ -520,7 +520,8 @@ class ShowroomProductNarrationRegressionTest extends BaseDbUnitTest {
                 yudaoAiProperties,
                 productRevisionRelationMapper,
                 changeRequestMapper,
-                assignmentService
+                assignmentService,
+                org.mockito.Mockito.mock(cn.iocoder.yudao.module.showroom.release.ShowroomVersionBundleService.class)
         );
         restartedRuntime.runScheduledProductBatchNarrationScriptAutoCheck();
 

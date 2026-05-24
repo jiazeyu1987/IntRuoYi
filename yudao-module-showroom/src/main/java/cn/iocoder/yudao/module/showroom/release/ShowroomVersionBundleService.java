@@ -18,6 +18,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.time.LocalDateTime;
 import java.util.Objects;
 
 @Service
@@ -71,6 +72,24 @@ public class ShowroomVersionBundleService {
 
     public void insertBundle(ShowroomVersionBundleDO bundle) {
         bundleMapper.insert(bundle);
+    }
+
+    public ShowroomVersionBundleDO ensureBundleForPublishedRevision(String targetType,
+                                                                   Long targetId,
+                                                                   Long revisionId,
+                                                                   Long publishedBy,
+                                                                   Long copiedFromRevisionId) {
+        String normalizedTargetType = normalizeTargetType(targetType);
+        ShowroomVersionBundleDO existing = bundleMapper.selectByTargetAndRevision(normalizedTargetType, targetId,
+                revisionId);
+        if (existing != null) {
+            return existing;
+        }
+        ShowroomVersionBundleDO bundle = TARGET_COMPANY.equals(normalizedTargetType)
+                ? buildCompanyBundle(targetId, revisionId, publishedBy, copiedFromRevisionId)
+                : buildProductBundle(targetId, revisionId, publishedBy, copiedFromRevisionId);
+        bundleMapper.insert(bundle);
+        return bundle;
     }
 
     public List<ShowroomVersionBlocker> diagnoseMissingBundle(String targetType, Long targetId, Long revisionId) {
@@ -215,6 +234,107 @@ public class ShowroomVersionBundleService {
 
     private static boolean hasText(String value) {
         return value != null && !value.trim().isEmpty();
+    }
+
+    private ShowroomVersionBundleDO buildCompanyBundle(Long companyId,
+                                                       Long revisionId,
+                                                       Long publishedBy,
+                                                       Long copiedFromRevisionId) {
+        ShowroomCompanyRevisionDO revision = companyRevisionMapper.selectById(revisionId);
+        if (revision == null || !Objects.equals(companyId, revision.getCompanyId())) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: company revision not found");
+        }
+        if (!"PUBLISHED".equals(revision.getStatus())) {
+            throw new IllegalStateException("SHOWROOM_VERSION_CENTER_NOT_READY: company revision is not published");
+        }
+        ShowroomNarrationVersionDO zhNarration = requireSinglePublishedNarration(TARGET_COMPANY, companyId,
+                revisionId, ShowroomNarrationLanguage.ZH);
+        ShowroomNarrationVersionDO enNarration = requireSinglePublishedNarration(TARGET_COMPANY, companyId,
+                revisionId, ShowroomNarrationLanguage.EN);
+        return ShowroomVersionBundleDO.builder()
+                .targetType(TARGET_COMPANY)
+                .targetId(companyId)
+                .revisionId(revisionId)
+                .revisionNo(revision.getRevisionNo())
+                .releasePreviewAssetVersionId(null)
+                .narrationZhVersionId(zhNarration.getId())
+                .narrationEnVersionId(enNarration.getId())
+                .copiedFromRevisionId(copiedFromRevisionId)
+                .publishedBy(publishedBy)
+                .publishedAt(requirePublishedAt(revision.getPublishedAt(), TARGET_COMPANY, revisionId))
+                .build();
+    }
+
+    private ShowroomVersionBundleDO buildProductBundle(Long productId,
+                                                       Long revisionId,
+                                                       Long publishedBy,
+                                                       Long copiedFromRevisionId) {
+        ShowroomProductRevisionDO revision = productRevisionMapper.selectById(revisionId);
+        if (revision == null || !Objects.equals(productId, revision.getProductId())) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: product revision not found");
+        }
+        if (!"PUBLISHED".equals(revision.getStatus())) {
+            throw new IllegalStateException("SHOWROOM_VERSION_CENTER_NOT_READY: product revision is not published");
+        }
+        ShowroomPreviewAssetVersionDO preview = requireSinglePublishedPreview(productId, revisionId);
+        ShowroomNarrationVersionDO zhNarration = requireSinglePublishedNarration(TARGET_PRODUCT, productId,
+                revisionId, ShowroomNarrationLanguage.ZH);
+        ShowroomNarrationVersionDO enNarration = requireSinglePublishedNarration(TARGET_PRODUCT, productId,
+                revisionId, ShowroomNarrationLanguage.EN);
+        return ShowroomVersionBundleDO.builder()
+                .targetType(TARGET_PRODUCT)
+                .targetId(productId)
+                .revisionId(revisionId)
+                .revisionNo(revision.getRevisionNo())
+                .releasePreviewAssetVersionId(preview.getId())
+                .narrationZhVersionId(zhNarration.getId())
+                .narrationEnVersionId(enNarration.getId())
+                .copiedFromRevisionId(copiedFromRevisionId)
+                .publishedBy(publishedBy)
+                .publishedAt(requirePublishedAt(revision.getPublishedAt(), TARGET_PRODUCT, revisionId))
+                .build();
+    }
+
+    private ShowroomNarrationVersionDO requireSinglePublishedNarration(String targetType,
+                                                                       Long targetId,
+                                                                       Long revisionId,
+                                                                       ShowroomNarrationLanguage language) {
+        List<ShowroomNarrationVersionDO> versions = narrationVersionMapper.selectPublishedByTargetAndSourceRevision(
+                targetType, targetId, ShowroomNarrationAudienceType.PUBLIC.name(), language.name(), revisionId);
+        if (versions.isEmpty()) {
+            throw new IllegalStateException("SHOWROOM_VERSION_CENTER_NOT_READY: historical " + language.name()
+                    + " narration is missing");
+        }
+        if (versions.size() > 1) {
+            throw new IllegalStateException("SHOWROOM_VERSION_CENTER_NOT_READY: historical " + language.name()
+                    + " narration has multiple published candidates");
+        }
+        return versions.get(0);
+    }
+
+    private ShowroomPreviewAssetVersionDO requireSinglePublishedPreview(Long productId, Long revisionId) {
+        List<ShowroomPreviewAssetVersionDO> versions = previewAssetVersionMapper.selectPublishedByTargetAndSourceRevision(
+                TARGET_PRODUCT, productId, revisionId);
+        if (versions.isEmpty()) {
+            throw new IllegalStateException("SHOWROOM_VERSION_CENTER_NOT_READY: historical product preview asset is missing");
+        }
+        if (versions.size() > 1) {
+            throw new IllegalStateException(
+                    "SHOWROOM_VERSION_CENTER_NOT_READY: historical product preview asset has multiple published candidates");
+        }
+        ShowroomPreviewAssetVersionDO preview = versions.get(0);
+        if (preview.getImageFileId() == null) {
+            throw new IllegalStateException("SHOWROOM_VERSION_CENTER_NOT_READY: historical product preview asset is missing");
+        }
+        return preview;
+    }
+
+    private static LocalDateTime requirePublishedAt(LocalDateTime publishedAt, String targetType, Long revisionId) {
+        if (publishedAt == null) {
+            throw new IllegalStateException("SHOWROOM_VERSION_CENTER_NOT_READY: " + targetType
+                    + " revision published_at is missing for " + revisionId);
+        }
+        return publishedAt;
     }
 
     public record ShowroomVersionBlocker(String blockerCode,
