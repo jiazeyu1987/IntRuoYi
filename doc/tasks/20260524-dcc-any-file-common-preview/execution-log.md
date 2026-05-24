@@ -12,8 +12,12 @@
 - GREEN: `mvn -pl yudao-module-dcc -am '-Dtest=DccControlledFileUploadApiTest,DccControlledFileQueryServiceTest' '-Dsurefire.failIfNoSpecifiedTests=false' test` -> PASS, 22 tests, 0 failures, 0 errors。
 - GREEN: `python -X utf8 C:\Users\BJB110\.codex\skills\backend-api-delivery\scripts\validate_backend_api.py --evidence doc\tasks\20260524-dcc-any-file-common-preview\backend-api-evidence.md` -> PASS。
 - GREEN: `python -X utf8 C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --workspace D:\ProjectPackage\Int\IntRuoyi\worktrees\dcc-test\ruoyi-vue-pro --task-id 20260524-dcc-any-file-common-preview --mode preview --worktree-closeout off` -> PASS, preview status ready。
+- GREEN: `git rebase int_main` in `D:\ProjectPackage\Int\IntRuoyi\worktrees\dcc-test\ruoyi-vue-pro` -> PASS, rebased commit `e405a35ddc`。
+- GREEN: `git merge --ff-only task/dcc-test` in `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro` -> PASS, `int_main` advanced to `e405a35ddc`。
+- GREEN: post-merge `mvn -pl yudao-module-dcc -am '-Dtest=DccControlledFileUploadApiTest,DccControlledFileQueryServiceTest' '-Dsurefire.failIfNoSpecifiedTests=false' test` -> PASS, 22 tests, 0 failures, 0 errors。
+- GREEN: worktree cleanup -> PASS, `D:\ProjectPackage\Int\IntRuoyi\worktrees\dcc-test\ruoyi-vue-pro` removed。
 
 ## 当前状态
 
 - 状态：completed
-- 下一步：提交本任务相关变更。
+- 下一步：无。
