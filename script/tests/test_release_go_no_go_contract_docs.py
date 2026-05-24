@@ -100,6 +100,23 @@ def test_go_no_go_doc_defines_g11_owner_matrix_contract() -> None:
         assert marker in text
 
 
+def test_go_no_go_doc_records_prod_owner_candidates_without_unblocking_g11() -> None:
+    text = _release_doc_text()
+
+    required_markers = [
+        "### G11 PROD owner candidates",
+        "| candidateName | source | currentScope | roleMappingStatus | gateImpact |",
+        "| jiazeyu | 用户 2026-05-24 提供 | PROD 责任人候选 | 未映射到必填角色（BLOCKED） | G11 仍 BLOCKED |",
+        "| tangbin | 用户 2026-05-24 提供 | PROD 责任人候选 | 未映射到必填角色（BLOCKED） | G11 仍 BLOCKED |",
+        "候选名单不是批准证据",
+        "releaseOwner、backupRecoveryOperator、dataOwner、acceptanceOwner、alertOwner、releaseGateReviewer",
+        "contact、approvalTime、approvalEvidence",
+    ]
+
+    for marker in required_markers:
+        assert marker in text
+
+
 def test_g8_rollback_app_runbook_defines_executable_contract() -> None:
     text = _doc_text("docs/recovery/rollback-app.md")
 
