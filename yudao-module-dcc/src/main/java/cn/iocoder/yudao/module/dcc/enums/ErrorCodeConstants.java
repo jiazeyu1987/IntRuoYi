@@ -24,7 +24,7 @@ public interface ErrorCodeConstants {
     ErrorCode CONTROLLED_FILE_STAMP_GENERATION_FAILED = new ErrorCode(1_080_000_014, "Controlled file finalization failed");
     ErrorCode CONTROLLED_FILE_STAMP_RETRY_NOT_ALLOWED = new ErrorCode(1_080_000_015, "Current controlled file cannot retry finalization");
     ErrorCode CONTROLLED_FILE_UPLOAD_PREVIEW_SINGLE_FILE_REQUIRED = new ErrorCode(1_080_000_016, "Upload preview requires exactly one file");
-    ErrorCode CONTROLLED_FILE_UPLOAD_PREVIEW_PDF_ONLY = new ErrorCode(1_080_000_017, "Upload preview accepts only one PDF file");
+    ErrorCode CONTROLLED_FILE_UPLOAD_PREVIEW_PDF_ONLY = new ErrorCode(1_080_000_017, "Upload preview accepts exactly one file");
     ErrorCode CONTROLLED_FILE_SUBMIT_REQUIRED_METADATA_MISSING = new ErrorCode(1_080_000_018, "Submit request is missing required metadata");
     ErrorCode CONTROLLED_FILE_VERSION_INVALID = new ErrorCode(1_080_000_019, "Controlled file version format is invalid");
     ErrorCode CONTROLLED_FILE_VERSION_NOT_GREATER = new ErrorCode(1_080_000_020, "Controlled file version must be greater than the current chain version");

@@ -10,7 +10,7 @@ import org.springframework.web.multipart.MultipartFile;
 @Data
 public class DccControlledFileUploadPreviewReqVO {
 
-    @Schema(description = "Exactly one PDF file", requiredMode = Schema.RequiredMode.REQUIRED)
+    @Schema(description = "Exactly one controlled file of any type", requiredMode = Schema.RequiredMode.REQUIRED)
     @NotNull(message = "files is required")
     private MultipartFile[] files;
 

@@ -679,7 +679,10 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
 
     private void applyOnlyOfficePreview(DccControlledFilePreviewMetadataRespVO respVO,
                                         String resourceType, Long resourceId) {
-        requireOnlyOfficeConfigured();
+        if (!onlyOfficePreviewProperties.isConfigured()) {
+            respVO.setPreviewUnavailableReason(buildOnlyOfficeMissingReason());
+            return;
+        }
         respVO.setOnlyofficeBaseUrl(trimTrailingSlash(onlyOfficePreviewProperties.getBaseUrl()));
         String token = onlyOfficePreviewTokenService.issue(resourceType, resourceId);
         respVO.setOnlyofficeDocumentUrl(trimTrailingSlash(onlyOfficePreviewProperties.getPublicFileBaseUrl())
@@ -691,6 +694,10 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
             throw exception(CONTROLLED_FILE_ONLYOFFICE_PREVIEW_CONFIG_MISSING,
                     onlyOfficePreviewProperties.missingReason());
         }
+    }
+
+    private String buildOnlyOfficeMissingReason() {
+        return "OnlyOffice preview config is missing: " + onlyOfficePreviewProperties.missingReason();
     }
 
     private String trimTrailingSlash(String value) {
