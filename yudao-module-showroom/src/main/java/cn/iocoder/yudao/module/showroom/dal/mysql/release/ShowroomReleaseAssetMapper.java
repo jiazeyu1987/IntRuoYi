@@ -3,6 +3,9 @@ package cn.iocoder.yudao.module.showroom.dal.mysql.release;
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.release.ShowroomReleaseAssetDO;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 import org.apache.ibatis.annotations.Mapper;
 
 @Mapper
@@ -14,4 +17,17 @@ public interface ShowroomReleaseAssetMapper extends BaseMapperX<ShowroomReleaseA
                 .eq(ShowroomReleaseAssetDO::getContentHash, contentHash)
                 .last("LIMIT 1"));
     }
+
+    @Select("SELECT id, asset_id, asset_type, content_hash, mime_type, bytes, storage_key, materialized_at, status, "
+            + "binary_content, create_time, update_time, creator, updater, deleted "
+            + "FROM showroom_release_asset WHERE asset_id = #{assetId} AND content_hash = #{contentHash} LIMIT 1")
+    ShowroomReleaseAssetDO selectAnyByAssetIdAndContentHash(@Param("assetId") String assetId,
+                                                            @Param("contentHash") String contentHash);
+
+    @Update("UPDATE showroom_release_asset SET asset_type = #{asset.assetType}, mime_type = #{asset.mimeType}, "
+            + "bytes = #{asset.bytes}, storage_key = #{asset.storageKey}, materialized_at = #{asset.materializedAt}, "
+            + "status = #{asset.status}, binary_content = #{asset.binaryContent}, deleted = 0, update_time = NOW() "
+            + "WHERE id = #{existingId}")
+    int reviveAssetById(@Param("existingId") Long existingId,
+                        @Param("asset") ShowroomReleaseAssetDO asset);
 }

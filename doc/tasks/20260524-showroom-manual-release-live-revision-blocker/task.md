@@ -56,6 +56,9 @@ Completed
   - 跳过缺少必需发布素材的产品
   - 某个展厅过滤后没有可发布产品时，跳过该展厅
   - 仅当所有展厅/产品都不可发布时，才继续整体报错
+- 已继续修复第二个运行态阻塞：
+  - `showroom_release_asset` 中同 key asset 若已被逻辑删除，重新发布时改为复活复用
+  - 并发或重入下若命中唯一键冲突，改为重新读取现有 asset，而不是整次发布失败
 - 已补齐手动发布与版本中心重发相关回归测试，并完成 `yudao-server` 联编打包。
 
 ## Final Verification
@@ -72,9 +75,15 @@ Completed
 - RED: `mvn -pl yudao-module-showroom "-Dtest=ShowroomReleaseAdminPublishIntegrationTest#publishReleaseShouldSkipProductsWithoutLiveRevisionAndDropEmptyHalls" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> FAIL，原逻辑仍在 `requireCurrentProductRevision()` 处直接抛错。
 - GREEN: 同上命令 -> PASS，坏产品已被跳过，空展厅被过滤，发布继续成功。
 - GREEN: `mvn -pl yudao-module-showroom "-Dtest=ShowroomReleaseAdminPublishIntegrationTest,ShowroomReleaseAutoPublishServiceTest,ShowroomVersionCenterServiceTest,ShowroomPersistentContentServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS。
+- RED: 真实前端手动发布 `POST /admin-api/showroom/release/publish` -> FAIL，报 `showroom_release_asset.uk_showroom_release_asset` 唯一键冲突，具体 asset 为 `product-2-preview/cd5aaa69...`。
+- GREEN: `mvn -pl yudao-module-showroom "-Dtest=ShowroomReleaseAdminPublishIntegrationTest#publishReleaseShouldReuseLogicallyDeletedAssetRows" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS。
 - GREEN: `mvn -pl yudao-server -am -DskipTests package` -> PASS。
+- GREEN: 真实前端发布复测 -> PASS，测试租户通过 `http://127.0.0.1:8081/showroom/company` 点击“手动发布展厅”后，请求成功完成，`current release` 已切换到 `20260524T163916Z-e03a7b68bf1a`。
 
 ## Note
 
-- 当前 Website 仍显示“每个展厅只有 1 个产品”，是因为当前 `release pointer` 还停在旧 release `20260524T100623Z-316b86ad1758`，该快照里只有 1 个产品。
-- 新后端代码生效后，需要重新执行一次手动发布展厅，才会生成新的多产品 release。
+- 旧的单产品 release `20260524T100623Z-316b86ad1758` 已被新的多产品 release `20260524T163916Z-e03a7b68bf1a` 替换。
+- 发布后新 `current release` 为：
+  - `documentCount = 166`
+  - `assetCount = 506`
+  - `installBytes = 669642357`

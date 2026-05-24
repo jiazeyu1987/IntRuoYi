@@ -167,4 +167,48 @@ class ShowroomReleaseAdminPublishIntegrationTest extends AbstractShowroomRelease
                     websiteConfig.getData().showrooms().get(0).products().get(0).productId());
         }
     }
+
+    @Test
+    void publishReleaseShouldReuseLogicallyDeletedAssetRows() throws Exception {
+        PublishedFixture fixture = seedPublishedFixture();
+        ShowroomMaterializedRelease firstRelease = publisherService.publishRelease(900L, fixture.publishedAt());
+        ShowroomMaterializedRelease.MaterializedAsset productPreviewAsset = firstRelease.assets().stream()
+                .filter(asset -> ("product-" + fixture.productId() + "-preview").equals(asset.assetId()))
+                .findFirst()
+                .orElseThrow();
+        var existingAsset = releaseAssetMapper.selectByAssetIdAndContentHash(
+                productPreviewAsset.assetId(), productPreviewAsset.contentHash());
+        assertNotNull(existingAsset);
+        releaseAssetMapper.deleteById(existingAsset.getId());
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(300L);
+
+            var publish = adminController.publishRelease();
+
+            assertEquals(0, publish.getCode());
+            assertNotNull(releaseAssetMapper.selectByAssetIdAndContentHash(
+                    productPreviewAsset.assetId(), productPreviewAsset.contentHash()));
+        }
+    }
+
+    @Test
+    void selectAnyByAssetIdAndContentHashShouldSeeLogicallyDeletedAssets() throws Exception {
+        PublishedFixture fixture = seedPublishedFixture();
+        ShowroomMaterializedRelease firstRelease = publisherService.publishRelease(900L, fixture.publishedAt());
+        ShowroomMaterializedRelease.MaterializedAsset productPreviewAsset = firstRelease.assets().stream()
+                .filter(asset -> ("product-" + fixture.productId() + "-preview").equals(asset.assetId()))
+                .findFirst()
+                .orElseThrow();
+        var existingAsset = releaseAssetMapper.selectByAssetIdAndContentHash(
+                productPreviewAsset.assetId(), productPreviewAsset.contentHash());
+        assertNotNull(existingAsset);
+        releaseAssetMapper.deleteById(existingAsset.getId());
+
+        var deletedAsset = releaseAssetMapper.selectAnyByAssetIdAndContentHash(
+                productPreviewAsset.assetId(), productPreviewAsset.contentHash());
+
+        assertNotNull(deletedAsset);
+        assertTrue(Boolean.TRUE.equals(deletedAsset.getDeleted()));
+    }
 }
