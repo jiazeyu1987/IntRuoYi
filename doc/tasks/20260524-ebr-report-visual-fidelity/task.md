@@ -31,9 +31,9 @@
 - [x] M2：通过真实前端路径清除已有电子批记录报表并使用 `A 直接 doc` 重新生成。
 - [x] M3：对比最新 Jimu 报表与源 Word，覆盖页头、页脚、分页、表头层级、明细块、列宽、行高、跨行跨列、空白格、汇总区和清场区。
 - [x] M4：按可通用规则修复的方向拆分给子 agent，先补 RED 测试，再做最小实现。
-- [ ] M5：主 agent review 子 agent 结果，只保留通用、风险可控、测试完整的修改。
-- [ ] M6：合并后回归测试，重新真实生成并再次对比。
-- [ ] M7：执行 closeout cleanup 预览，更新证据并提交当前任务直接相关文件。
+- [x] M5：主 agent review 子 agent 结果，只保留通用、风险可控、测试完整的修改。
+- [x] M6：合并后回归测试，重新真实生成并再次对比。
+- [x] M7：执行 closeout cleanup 预览，更新证据并提交当前任务直接相关文件。
 
 ## 预期验证
 
@@ -45,13 +45,13 @@
 ## 当前状态
 
 - 状态：已完成
-- 已完成：worktree 复核、前序任务检查、任务文档创建；真实前端清空与 A 路重新生成；Round 0/1/2/3 源 Word/Jimu 证据采集；少列概览页满版规则；低/中列工序页满版规则；T13 陈旧测试断言修正；前端和后端验证端口已切换到 `18081` / `18083`。
+- 已完成：worktree 复核、前序任务检查、任务文档创建；真实前端清空与 A 路重新生成；Round 0/1/2/3/4 源 Word/Jimu 证据采集；少列概览页满版规则；低/中列工序页满版规则；T13 陈旧测试断言修正；打包物料矩阵展开规则；前端和后端验证端口已切换到 `18081` / `18083`。
 - 阻塞：无影响交付的阻塞。automation memory 文件未在当前环境中找到，路径 `$CODEX_HOME\automations\automation-2\memory.md` 无法解析，`C:\Users\BJB110\.codex\automations\automation-2\memory.md` 与 `D:\automations\automation-2\memory.md` 均不存在；影响仅限读取历史 automation 记忆，不阻塞用户本轮提供的完整任务目标。task-closeout-cleanup 已完成 preview，但 apply 被 worktree 自动合并前置条件阻塞，未删除证据文件。
-- 当前首要差异：页脚、生效日期位置、部分行高/块高与源 Word 仍需更精细对齐；列宽/页型主差异已从 T01 与 T06/T09/T10/T11/T14/T15 的窄 portrait 收敛为全 A 路 landscape。
+- 当前首要差异：斜线格语义、页脚/生效日期位置、部分行高/块高与源 Word 仍需更精细对齐；列宽/页型主差异已从 T01 与 T06/T09/T10/T11/T14/T15 的窄 portrait 收敛为全 A 路 landscape，T06/T15 的打包物料矩阵也已展开成结构化行。
 
 ## 最终验证
 
 - 后端单元回归：`MesProBatchRecordReportJsonBuilderTest` 44 条通过；`MesProBatchRecordReportShapeRulesTest` 10 条与布局校准邻近回归 2 条通过。
 - 后端打包：`mvn --% -pl yudao-server -am -Dmaven.test.skip=true package` 通过。
 - 真实生成：前端 `http://127.0.0.1:18081`、后端 `http://127.0.0.1:18083`，Playwright 真实点击 `清空电子批记录报表` 与 `A 直接 .doc` 通过，重新生成 15 张 A 路报表。
-- 结构结果：全 A 路 15 张报表均为 `landscape`；T01 为 `1120`，T06/T10/T11/T14/T15 为 `1044`，T09 为 `1120`。
+- 结构结果：全 A 路 15 张报表均为 `landscape`；T01 为 `1120`，T06/T10/T11/T14/T15 为 `1044`，T09 为 `1120`；T06/T15 的打包物料矩阵已从单个 merge 区拆成 `物料编码/物料名称/批号` 两组 header + detail rows。

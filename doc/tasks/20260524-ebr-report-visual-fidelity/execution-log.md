@@ -39,6 +39,15 @@
 - GREEN: frontend runtime on `http://127.0.0.1:18081` -> PASS, 按用户要求未使用 `8081` 作为本轮验证前端端口，且源码探针确认加载的是当前 worktree 前端。
 - GREEN: Playwright clear + A direct `.doc` via `18081 -> 18083` -> PASS, `deletedReportCount=15`, `importedCount=15`, `createdCount=0`, `updatedCount=15`。
 - GREEN: Route A viewer capture via backend `18083` -> PASS, 重新采集 15 张 Jimu viewer 截图。
+- BDD: A 路打包物料矩阵必须展开为结构化网格 -> Given 固定源 Word 中部分工序页把两组 `物料编码/物料名称/批号` 与若干 `/ + 物料名` 明细打包在一个大 cell 中 / When 进入工序页布局校准 / Then 校准必须把该大 cell 展开成表头行和明细行，不能继续以单个 merge 区渲染。
+- RED: `mvn --% -pl yudao-module-mes -Dtest=MesProBatchRecordReportLayoutCalibratorTest#calibrate_shouldExpandPackedMaterialMatrixCellsIntoStructuredRowsForRouteAProcessPages -Dsurefire.failIfNoSpecifiedTests=false test` -> FAIL, `组装Ⅰ工序生产记录` 仍保留打包物料矩阵 cell，未展开成结构化行。
+- GREEN: `mvn --% -pl yudao-module-mes -Dtest=MesProBatchRecordReportLayoutCalibratorTest#calibrate_shouldExpandPackedMaterialMatrixCellsIntoStructuredRowsForRouteAProcessPages -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS, 打包物料矩阵 cell 已按共享规则展开。
+- GREEN: `mvn --% -pl yudao-module-mes -Dtest=MesProBatchRecordReportLayoutCalibratorTest#calibrate_shouldExpandPackedMaterialMatrixCellsIntoStructuredRowsForRouteAProcessPages+calibrate_shouldStretchSharedProcessColumnsToTargetWidthEvenWhenOnlyDetailRowsStayNarrow+calibrate_shouldReserveMoreWidthForDenseTailColumns -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS, 新规则与两条相邻宽度回归共同通过。
+- GREEN: `mvn --% -pl yudao-module-mes -Dtest=MesProBatchRecordReportLayoutCalibratorTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS, LayoutCalibrator 31 条全绿。
+- GREEN: `mvn --% -pl yudao-module-mes -Dtest=MesProBatchRecordReportJsonBuilderTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS, JsonBuilder 44 条全绿。
+- GREEN: `mvn --% -pl yudao-server -am -Dmaven.test.skip=true package` -> PASS, 已重新打包包含打包物料矩阵展开规则的后端 jar。
+- GREEN: Playwright clear + A direct `.doc` via `18081 -> 18083` after packed-matrix expansion -> PASS, `deletedReportCount=15`, `importedCount=15`, `createdCount=0`, `updatedCount=15`。
+- GREEN: Route A viewer capture via backend `18083` after packed-matrix expansion -> PASS, 重新采集 15 张 viewer 截图，T06/T15 的物料矩阵已拆成结构化 header + detail rows。
 - INFO: task-closeout-cleanup preview @ backend repo -> BLOCKED for apply, preview would keep `task.md` / `execution-log.md` and delete intermediate docs/JSON artifacts, but linked worktree fast-forward merge and pending-change gates were not satisfied; no cleanup deletion was applied.
 
 ## 对比轮次
@@ -47,6 +56,7 @@
 - Round 1：保留少列概览页通用规则后，T01 从 `portrait/dataRectWidth=432` 收敛到 `landscape/dataRectWidth=1120`；剩余 T06/T09/T10/T11/T14/T15 低/中列工序页仍为窄 portrait。
 - Round 2：新增低/中列工序页满版通用规则后，全 A 路 15 张报表均为 `landscape`；T06/T10/T11/T14/T15 收敛到 `1044`，T09 收敛到 `1120`。
 - Round 3：按用户要求改用端口 `18081 -> 18083` 重新执行真实清除、A 路生成、DB 结构取证与 15 张 viewer 截图；结构证据写入 `round3-route-a-jimu-structure-port18083.json`。
+- Round 4：新增“打包物料矩阵展开”共享规则后，T06/T15 等页的上半块不再是单个物料大 merge 区，而是拆成 `物料编码/物料名称/批号` 两组表头和明细行；真实 `18081 -> 18083` 重新生成与 viewer 截图已复验。
 
 ## 子 agent 拆分与 review
 
@@ -58,10 +68,11 @@
 - Worker T13-test：已分配“修正 T13 陈旧测试断言”窄范围任务，但子 agent 服务返回 503；主 agent 接管并只修改测试语义与执行日志，未追加生产代码。
 - Main review：保留 Worker T2 的通用规则修改；保留 T13 测试语义修正，因为它删除的是与源文档结构相冲突的旧断言，没有放宽生产规则或引入标题/表号硬编码。
 - Main implementation：在主 agent 侧补充低/中列工序页满版通用规则，因为 Round 1 真实对比仍显示同类源行宽满版页被压窄；规则依据列密度、源行宽和工序页型，不按工序名、表号或报表编码硬编码。
+- Main implementation：在 `LayoutCalibrator` 增加“打包物料矩阵展开”规则，只识别带侧边块标题、且单个大 cell 内含两组 `物料编码/物料名称/批号` 与 `/ + 物料名` 列表的共享形态，把它展开成表头行和明细行，不按工序标题或表号硬编码。
 
 ## 最终结论
 
-- 保留修改：少列概览页满版宽度规则、低/中列工序页满版宽度规则、T13 源文档优先测试语义修正、前端响应解包和错误暴露修复。
+- 保留修改：少列概览页满版宽度规则、低/中列工序页满版宽度规则、T13 源文档优先测试语义修正、打包物料矩阵展开规则、前端响应解包和错误暴露修复。
 - 测试结果：后端目标测试、JSON builder 全类、Shape/Layout 邻近回归、后端打包、前端定向 node 测试、eslint、真实 Playwright 生成均通过；前端全量 `pnpm run ts:check` 仍被既有 `src/api/showroom-admin/version-center.ts` 类型错误阻塞，未涉及本任务文件。
-- 真实生成验证：`18081 -> 18083` 清除 15 张并 A 路重新生成 15 张；DB/Jimu 结构显示全 A 路为 landscape，主要列宽/页型差异已收敛。
-- 剩余差异：页脚/生效日期位置、部分块高/行高、局部空白格和清场区细节仍需后续按源文档继续精调。
+- 真实生成验证：`18081 -> 18083` 清除 15 张并 A 路重新生成 15 张；DB/Jimu 结构显示全 A 路为 landscape，且 T06/T15 的打包物料矩阵已拆成结构化 header + detail rows，块结构进一步逼近源 Word。
+- 剩余差异：斜线格语义仍未真正恢复；页脚/生效日期位置、部分块高/行高、局部空白格和清场区细节仍需后续按源文档继续精调。
