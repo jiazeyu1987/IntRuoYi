@@ -122,7 +122,8 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     public PageResult<MesProBatchRecordReportView> getGeneratedReportPage(BatchRecordReportPageReqVO pageReqVO) {
         List<MesProBatchRecordReportView> allReports = reportMapper.selectList()
                 .stream()
-                .map(this::toReportView)
+                .map(this::toVisibleReportView)
+                .filter(Objects::nonNull)
                 .filter(report -> filterByRouteKey(report, pageReqVO.getRouteKey()))
                 .filter(report -> filterByName(report, pageReqVO.getName()))
                 .sorted(Comparator.comparing(MesProBatchRecordReportView::lastImportTime,
@@ -175,12 +176,9 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         if (StrUtil.isBlank(categoryId)) {
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_CATEGORY_NOT_EXISTS);
         }
-        validateCategoryReportsNotBound(categoryId);
-
-        int deletedMetadataCount = reportMapper.deleteHardByReportCategoryId(categoryId);
         int deletedReportCount = jimuReportGateway.deleteReportsByCategoryId(categoryId);
         return new BatchRecordReportDeleteAllRespVO()
-                .setDeletedMetadataCount(deletedMetadataCount)
+                .setDeletedMetadataCount(0)
                 .setDeletedReportCount(deletedReportCount);
     }
 
@@ -264,17 +262,21 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 .build();
     }
 
-    private MesProBatchRecordReportView toReportView(MesProBatchRecordReportDO metadata) {
+    private MesProBatchRecordReportView toVisibleReportView(MesProBatchRecordReportDO metadata) {
+        MesProBatchRecordReportInfo reportInfo = jimuReportGateway.getReportInfo(metadata.getReportId());
+        if (reportInfo == null) {
+            return null;
+        }
         return MesProBatchRecordReportView.builder()
                 .routeKey(metadata.getRouteKey())
                 .sourceTableIndex(metadata.getSourceTableIndex())
                 .tableTitle(metadata.getTableTitle())
-                .reportId(metadata.getReportId())
-                .reportCode(metadata.getReportCode())
-                .reportName(metadata.getReportName())
+                .reportId(reportInfo.reportId())
+                .reportCode(reportInfo.reportCode())
+                .reportName(reportInfo.reportName())
                 .sourceFileName(metadata.getSourceFileName())
                 .lastImportTime(metadata.getLastImportTime())
-                .updateTime(metadata.getLastImportTime())
+                .updateTime(reportInfo.updateTime())
                 .build();
     }
 

@@ -8,10 +8,12 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -20,6 +22,8 @@ class MesProBatchRecordReportJsonBuilderTest {
     private static final String REPORT_CODE = "EBR_TEST_T01";
     private static final Path FIXED_SAMPLE = Path.of(
             "D:\\ProjectPackage\\Int\\IntRuoyi\\resource\\批记录模板.doc");
+    private static final List<String> REPEATED_EQUIPMENT_MATRIX_LABELS = List.of(
+            "封口热合机", "热合机", "自动热合机", "□是", "□否");
 
     private final MesProBatchRecordReportJsonBuilder builder = new MesProBatchRecordReportJsonBuilder();
     private final MesProBatchRecordReportLayoutCalibrator calibrator = new MesProBatchRecordReportLayoutCalibrator();
@@ -139,6 +143,31 @@ class MesProBatchRecordReportJsonBuilderTest {
     }
 
     @Test
+    void build_shouldUseLandscapeA4ForWideCalibratedTables() {
+        List<Integer> columnWidths = List.of(34, 62, 72, 45, 65, 40, 40, 45, 45, 42,
+                42, 42, 42, 45, 45, 65, 65, 65, 65, 65);
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(2)
+                .tableTitle("wide-process")
+                .rowCount(1)
+                .columnCount(columnWidths.size())
+                .columnWidths(columnWidths)
+                .rows(List.of(List.of(MesProBatchRecordParsedCell.builder()
+                        .text("通用宽表")
+                        .colSpan(columnWidths.size())
+                        .widthPx(columnWidths.stream().reduce(0, Integer::sum))
+                        .build())))
+                .build();
+
+        JSONObject root = JSON.parseObject(builder.build(table, REPORT_CODE));
+        JSONObject printConfig = root.getJSONObject("printConfig");
+
+        assertEquals("landscape", printConfig.getString("layout"));
+        assertEquals(297, printConfig.getIntValue("width"));
+        assertEquals(210, printConfig.getIntValue("height"));
+    }
+
+    @Test
     void build_shouldReserveTopWhitespaceAndFixedPrintHeaderForDocLikeHeaderBlocks() {
         MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(1)
@@ -215,6 +244,49 @@ class MesProBatchRecordReportJsonBuilderTest {
         assertTrue(root.getJSONObject("rows").getJSONObject(String.valueOf(pagingRowIndex)).getIntValue("height")
                         >= MesProBatchRecordReportShapeRules.CONTINUATION_PAGE_BREAK_SPACER_HEIGHT_PX,
                 "continuation gap should belong to the new page top before repeated document header");
+    }
+
+    @Test
+    void build_shouldCoordinateFirstPageTopWhitespaceWithContinuationHeaderGap() {
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("doc-header-repeat-rhythm")
+                .rowCount(6)
+                .columnCount(10)
+                .rows(List.of(
+                        List.of(
+                                docHeaderCell("球囊扩张压力泵生产记录", 2, 5, true),
+                                docHeaderCell("记录编号", 1, 2, true),
+                                docHeaderCell("RE-PP-ID-01", 1, 3, true)
+                        ),
+                        List.of(
+                                docHeaderCell("版本", 1, 2, true),
+                                docHeaderCell("A/1", 1, 3, true)
+                        ),
+                        List.of(docHeaderCell("主体内容", 1, 10, false)),
+                        List.of(
+                                docHeaderCell("球囊扩张压力泵生产记录", 2, 5, true),
+                                docHeaderCell("记录编号", 1, 2, true),
+                                docHeaderCell("RE-PP-ID-01", 1, 3, true)
+                        ),
+                        List.of(
+                                docHeaderCell("版本", 1, 2, true),
+                                docHeaderCell("A/1", 1, 3, true)
+                        ),
+                        List.of(docHeaderCell("续页主体", 1, 10, false))
+                ))
+                .build();
+
+        JSONObject root = JSON.parseObject(builder.build(table, REPORT_CODE));
+        int firstPageTopSpacerHeight = root.getJSONObject("rows").getJSONObject("0").getIntValue("height");
+        int continuationSpacerHeight = root.getJSONObject("rows")
+                .getJSONObject(String.valueOf(findPagingRowIndex(root)))
+                .getIntValue("height");
+
+        assertTrue(firstPageTopSpacerHeight >= MesProBatchRecordReportShapeRules.DEFAULT_ROW_HEIGHT,
+                "doc-header first page should reserve at least one shared body-row of page-top whitespace");
+        assertEquals(firstPageTopSpacerHeight * 2, continuationSpacerHeight,
+                "continuation page gap should stay rhythmically stronger than first-page top whitespace");
     }
 
     @Test
@@ -327,6 +399,39 @@ class MesProBatchRecordReportJsonBuilderTest {
         assertEquals("\u8bf7\u586b\u5199", fillForm.getString("placeholder"));
         assertEquals("ebr_" + REPORT_CODE + "_r0_c1", fillForm.getString("field"));
         assertEquals(false, fillForm.getBoolean("required"));
+    }
+
+    @Test
+    void build_shouldRenderWhitespaceForSuppressedBlankFillableCells() {
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("summary")
+                .rowCount(1)
+                .columnCount(3)
+                .rows(List.of(List.of(
+                        MesProBatchRecordParsedCell.builder().text("生产批量汇总").widthPx(120).bold(true).build(),
+                        MesProBatchRecordParsedCell.builder()
+                                .text("")
+                                .widthPx(120)
+                                .fontSize(10)
+                                .horizontalAlign("center")
+                                .verticalAlign("middle")
+                                .fillable(true)
+                                .placeholder("")
+                                .inputType(MesProBatchRecordReportShapeRules.INPUT_TYPE_INPUT)
+                                .build(),
+                        MesProBatchRecordParsedCell.builder().text("2").widthPx(120).build()
+                )))
+                .build();
+
+        JSONObject root = JSON.parseObject(builder.build(table, REPORT_CODE));
+        JSONObject blankCell = root.getJSONObject("rows")
+                .getJSONObject("0")
+                .getJSONObject("cells")
+                .getJSONObject("1");
+
+        assertEquals(" ", blankCell.getString("text"));
+        assertFalse(blankCell.containsKey("fillForm"));
     }
 
     @Test
@@ -989,6 +1094,202 @@ class MesProBatchRecordReportJsonBuilderTest {
     }
 
     @Test
+    void build_routeAT13_shouldKeepPagingRowAfterSyntheticHeaderRemoval() throws Exception {
+        Assumptions.assumeTrue(Files.exists(FIXED_SAMPLE), "fixed route-A source doc is not available on this machine");
+        byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
+        MesProBatchRecordParsedTable parsedTable = parser.parse(bytes).stream()
+                .filter(item -> "单包装工序生产记录".equals(item.getTableTitle()))
+                .findFirst()
+                .orElseThrow();
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+
+        JSONObject root = JSON.parseObject(builder.build(calibrated, REPORT_CODE));
+        JSONObject rows = root.getJSONObject("rows");
+        long headerRowCount = rows.keySet().stream()
+                .filter(key -> !"len".equals(key))
+                .map(rows::getJSONObject)
+                .filter(Objects::nonNull)
+                .map(row -> row.getJSONObject("cells"))
+                .filter(Objects::nonNull)
+                .filter(cells -> cells.keySet().stream()
+                        .map(cells::getJSONObject)
+                        .filter(Objects::nonNull)
+                        .map(cell -> cell.getString("text"))
+                        .filter(Objects::nonNull)
+                        .anyMatch(text -> text.contains("球囊扩张压力泵生产记录")))
+                .count();
+        long pagingRowCount = rows.keySet().stream()
+                .filter(key -> !"len".equals(key))
+                .map(rows::getJSONObject)
+                .filter(Objects::nonNull)
+                .filter(row -> row.getBooleanValue("pagingRow"))
+                .count();
+
+        assertEquals(1L, headerRowCount);
+        assertTrue(pagingRowCount >= 1,
+                "route A T13 should still keep at least one pagingRow after synthetic header removal");
+    }
+
+    @Test
+    void build_routeAT13_shouldUseLandscapeA4ForFixedWideTemplate() throws Exception {
+        Assumptions.assumeTrue(Files.exists(FIXED_SAMPLE), "fixed route-A source doc is not available on this machine");
+        byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
+        MesProBatchRecordParsedTable parsedTable = parser.parse(bytes).stream()
+                .filter(item -> "单包装工序生产记录".equals(item.getTableTitle()))
+                .findFirst()
+                .orElseThrow();
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+
+        JSONObject root = JSON.parseObject(builder.build(calibrated, REPORT_CODE));
+        JSONObject printConfig = root.getJSONObject("printConfig");
+
+        assertEquals("landscape", printConfig.getString("layout"));
+        assertEquals(297, printConfig.getIntValue("width"));
+        assertEquals(210, printConfig.getIntValue("height"));
+        assertTrue(root.getIntValue("dataRectWidth") > MesProBatchRecordReportShapeRules.SHARED_PAGE_WIDTH_DENSE_BUDGET_PX,
+                "landscape wide template should expand render width budget beyond portrait dense budget");
+    }
+
+    @Test
+    void build_routeAT13_shouldReserveMultiLineHeightForEquipmentMatrixRows() throws Exception {
+        Assumptions.assumeTrue(Files.exists(FIXED_SAMPLE), "fixed route-A source doc is not available on this machine");
+        byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
+        MesProBatchRecordParsedTable parsedTable = parser.parse(bytes).stream()
+                .filter(item -> "单包装工序生产记录".equals(item.getTableTitle()))
+                .findFirst()
+                .orElseThrow();
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+
+        JSONObject root = JSON.parseObject(builder.build(calibrated, REPORT_CODE));
+        int renderedRowIndex = findRenderedRowIndexByText(root, "封口热合机：□A05199\n封口热合机：(A05203\n热合机：□A05048\n自动热合机：(A03274");
+        int rowHeight = root.getJSONObject("rows")
+                .getJSONObject(String.valueOf(renderedRowIndex))
+                .getIntValue("height");
+
+        assertTrue(rowHeight >= 40, "equipment matrix multi-line row height=" + rowHeight);
+    }
+
+    @Test
+    void build_routeAT13_shouldKeepOneLineEquipmentMatrixRowsCompactInLandscapeWidePages() throws Exception {
+        Assumptions.assumeTrue(Files.exists(FIXED_SAMPLE), "fixed route-A source doc is not available on this machine");
+        byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
+        MesProBatchRecordParsedTable parsedTable = parser.parse(bytes).stream()
+                .filter(item -> "单包装工序生产记录".equals(item.getTableTitle()))
+                .findFirst()
+                .orElseThrow();
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+
+        JSONObject root = JSON.parseObject(builder.build(calibrated, REPORT_CODE));
+        assertEquals("landscape", root.getJSONObject("printConfig").getString("layout"));
+
+        List<Integer> oneLineMatrixRows = findRenderedRowIndexes(root, row ->
+                isRepeatedEquipmentMatrixRenderedRow(row) && !renderedRowText(row).contains("\n"));
+        assertFalse(oneLineMatrixRows.isEmpty(), "expected one-line repeated equipment matrix rows in fixed route-A sample");
+
+        for (Integer rowIndex : oneLineMatrixRows) {
+            int rowHeight = root.getJSONObject("rows")
+                    .getJSONObject(String.valueOf(rowIndex))
+                    .getIntValue("height");
+            assertTrue(rowHeight <= 30,
+                    "one-line equipment matrix row should stay compact, rowIndex=" + rowIndex
+                            + ", rowHeight=" + rowHeight
+                            + ", text=" + renderedRowText(root.getJSONObject("rows").getJSONObject(String.valueOf(rowIndex))));
+        }
+    }
+
+    @Test
+    void build_routeAT13_shouldNotLetVerticalMergeCrossPagingRow() throws Exception {
+        Assumptions.assumeTrue(Files.exists(FIXED_SAMPLE), "fixed route-A source doc is not available on this machine");
+        byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
+        MesProBatchRecordParsedTable parsedTable = parser.parse(bytes).stream()
+                .filter(item -> "单包装工序生产记录".equals(item.getTableTitle()))
+                .findFirst()
+                .orElseThrow();
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+
+        JSONObject root = JSON.parseObject(builder.build(calibrated, REPORT_CODE));
+        int pagingRowIndex = findPagingRowIndexOrDefault(root, -1);
+        if (pagingRowIndex < 0) {
+            return;
+        }
+        JSONObject rows = root.getJSONObject("rows");
+
+        for (String key : rows.keySet()) {
+            if (!key.chars().allMatch(Character::isDigit)) {
+                continue;
+            }
+            int rowIndex = Integer.parseInt(key);
+            JSONObject row = rows.getJSONObject(key);
+            JSONObject cells = row == null ? null : row.getJSONObject("cells");
+            if (cells == null) {
+                continue;
+            }
+            for (String cellKey : cells.keySet()) {
+                JSONObject cell = cells.getJSONObject(cellKey);
+                if (cell == null || !cell.containsKey("merge")) {
+                    continue;
+                }
+                List<Integer> merge = cell.getJSONArray("merge").toJavaList(Integer.class);
+                int rowSpan = merge.get(0) + 1;
+                int endRowIndex = rowIndex + rowSpan - 1;
+                assertFalse(rowIndex < pagingRowIndex && endRowIndex > pagingRowIndex,
+                        "merge crosses paging row: startRow=" + rowIndex + ", endRow=" + endRowIndex
+                                + ", pagingRow=" + pagingRowIndex + ", text=" + cell.getString("text"));
+            }
+        }
+    }
+
+    @Test
+    void build_shouldPushWideProcessTemplatePagingRowBehindRepeatedEquipmentMatrixBand() throws Exception {
+        Assumptions.assumeTrue(Files.exists(FIXED_SAMPLE), "fixed route-A source doc is not available on this machine");
+        byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
+        MesProBatchRecordParsedTable parsedTable = parser.parse(bytes).stream()
+                .filter(item -> "单包装工序生产记录".equals(item.getTableTitle()))
+                .findFirst()
+                .orElseThrow();
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+
+        JSONObject root = JSON.parseObject(builder.build(calibrated, REPORT_CODE));
+        assertEquals("landscape", root.getJSONObject("printConfig").getString("layout"));
+
+        List<Integer> matrixRowIndexes = findRenderedRowIndexes(root,
+                MesProBatchRecordReportJsonBuilderTest::isRepeatedEquipmentMatrixRenderedRow);
+
+        assertTrue(matrixRowIndexes.size() >= 8, "matrixRowIndexes=" + matrixRowIndexes);
+        int pagingRowIndex = findPagingRowIndexOrDefault(root, -1);
+        if (pagingRowIndex >= 0) {
+            int lastMatrixRowIndex = matrixRowIndexes.get(matrixRowIndexes.size() - 1);
+            assertTrue(pagingRowIndex > lastMatrixRowIndex,
+                    "pagingRow should stay behind repeated equipment matrix band, pagingRow=" + pagingRowIndex
+                            + ", matrixRows=" + matrixRowIndexes
+                            + ", rows=" + describeRenderedRows(root, matrixRowIndexes));
+        }
+    }
+
+    @Test
+    void build_routeAT13_shouldAvoidForcedPagingBeforeCompactStructuredTail() throws Exception {
+        Assumptions.assumeTrue(Files.exists(FIXED_SAMPLE), "fixed route-A source doc is not available on this machine");
+        byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
+        MesProBatchRecordParsedTable parsedTable = parser.parse(bytes).stream()
+                .filter(item -> "单包装工序生产记录".equals(item.getTableTitle()))
+                .findFirst()
+                .orElseThrow();
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+
+        JSONObject root = JSON.parseObject(builder.build(calibrated, REPORT_CODE));
+        JSONObject rows = root.getJSONObject("rows");
+        long pagingRowCount = rows.keySet().stream()
+                .filter(key -> key.chars().allMatch(Character::isDigit))
+                .map(rows::getJSONObject)
+                .filter(Objects::nonNull)
+                .filter(row -> row.getBooleanValue("pagingRow"))
+                .count();
+
+        assertEquals(0L, pagingRowCount,
+                "route A T13 should not force a pagingRow before the compact structured tail once the repeated matrix is followed by summary/cleanup blocks");
+    }
+
+    @Test
     void build_shouldPreserveCompactedOneLineDetailHeightsOnStructuredTailPages() {
         MesProBatchRecordParsedTable calibrated = calibrator.calibrate(buildStructuredTailAfterSummaryTable());
         int detailRowIndex = findRowIndex(calibrated.getRows(), "2026-05-17");
@@ -1174,6 +1475,83 @@ class MesProBatchRecordReportJsonBuilderTest {
             }
         }
         throw new IllegalStateException("paging row not found");
+    }
+
+    private static int findPagingRowIndexOrDefault(JSONObject root, int defaultValue) {
+        JSONObject rows = root.getJSONObject("rows");
+        for (String key : rows.keySet()) {
+            if (!key.chars().allMatch(Character::isDigit)) {
+                continue;
+            }
+            JSONObject row = rows.getJSONObject(key);
+            if (row != null && row.getBooleanValue("pagingRow")) {
+                return Integer.parseInt(key);
+            }
+        }
+        return defaultValue;
+    }
+
+    private static List<Integer> findRenderedRowIndexes(JSONObject root,
+                                                        java.util.function.Predicate<JSONObject> predicate) {
+        List<Integer> indexes = new ArrayList<>();
+        JSONObject rows = root.getJSONObject("rows");
+        for (String key : rows.keySet()) {
+            if (!key.chars().allMatch(Character::isDigit)) {
+                continue;
+            }
+            JSONObject row = rows.getJSONObject(key);
+            if (row != null && predicate.test(row)) {
+                indexes.add(Integer.parseInt(key));
+            }
+        }
+        return indexes;
+    }
+
+    private static boolean isRepeatedEquipmentMatrixRenderedRow(JSONObject row) {
+        String text = renderedRowText(row).replace(" ", "");
+        int matchedLabelCount = 0;
+        for (String label : REPEATED_EQUIPMENT_MATRIX_LABELS) {
+            if (text.contains(label.replace(" ", ""))) {
+                matchedLabelCount++;
+            }
+        }
+        return matchedLabelCount >= 3;
+    }
+
+    private static String describeRenderedRows(JSONObject root, List<Integer> rowIndexes) {
+        List<String> descriptions = new ArrayList<>();
+        JSONObject rows = root.getJSONObject("rows");
+        for (Integer rowIndex : rowIndexes) {
+            JSONObject row = rows.getJSONObject(String.valueOf(rowIndex));
+            descriptions.add(rowIndex + ":" + renderedRowText(row).replace("\n", " / "));
+        }
+        return descriptions.toString();
+    }
+
+    private static String renderedRowText(JSONObject row) {
+        if (row == null) {
+            return "";
+        }
+        JSONObject cells = row.getJSONObject("cells");
+        if (cells == null) {
+            return "";
+        }
+        StringBuilder builder = new StringBuilder();
+        for (String cellKey : cells.keySet()) {
+            JSONObject cell = cells.getJSONObject(cellKey);
+            if (cell == null) {
+                continue;
+            }
+            String text = cell.getString("text");
+            if (text == null || text.isBlank()) {
+                continue;
+            }
+            if (!builder.isEmpty()) {
+                builder.append('|');
+            }
+            builder.append(text);
+        }
+        return builder.toString();
     }
 
     private static String textOf(MesProBatchRecordParsedCell cell) {

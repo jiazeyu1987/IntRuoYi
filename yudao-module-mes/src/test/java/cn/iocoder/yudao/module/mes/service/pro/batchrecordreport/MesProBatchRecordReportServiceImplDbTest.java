@@ -362,16 +362,13 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         BatchRecordReportDeleteAllRespVO result = reportService.deleteAllGeneratedReports();
 
         assertEquals(4, result.getDeletedReportCount());
-        assertEquals(2, result.getDeletedMetadataCount());
-        assertEquals(0L, reportMapper.selectCount());
-        assertEquals(0, rawCount(
-                "SELECT COUNT(*) FROM mes_pro_batch_record_report WHERE report_category_id = ?",
-                "category-ebrr"));
+        assertEquals(0, result.getDeletedMetadataCount());
+        assertEquals(2L, reportMapper.selectCount());
         verify(jimuReportGateway).deleteReportsByCategoryId("category-ebrr");
     }
 
     @Test
-    void deleteAllGeneratedReports_whenCategoryContainsBoundReport_failsFast() {
+    void deleteAllGeneratedReports_whenCategoryContainsBoundReport_keepsMetadataForRebind() {
         MesProBatchRecordReportDO report = TestBatchRecordFixtures.metadataReport(
                 21L, "sample-bind-all", 1, "bound-all-report-1", "EBR_A_T21", "目录绑定报表", "pilot.doc");
         report.setReportCategoryId("category-ebrr");
@@ -385,11 +382,14 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 910101L, 910110L, 910120L, 1, null, 3, 0, 0, "#00AEF3",
                 false, false, "bound-all", "bound-all-report-1", "tester", "tester", false, 1L);
         when(jimuReportGateway.findElectronicBatchRecordCategoryId()).thenReturn("category-ebrr");
+        when(jimuReportGateway.deleteReportsByCategoryId("category-ebrr")).thenReturn(1);
 
-        assertServiceException(
-                () -> reportService.deleteAllGeneratedReports(),
-                PRO_BATCH_RECORD_REPORT_CATEGORY_BOUND_EXISTS
-        );
+        BatchRecordReportDeleteAllRespVO result = reportService.deleteAllGeneratedReports();
+
+        assertEquals(1, result.getDeletedReportCount());
+        assertEquals(0, result.getDeletedMetadataCount());
+        assertEquals(1L, reportMapper.selectCount());
+        verify(jimuReportGateway).deleteReportsByCategoryId("category-ebrr");
     }
 
     @Test
@@ -410,6 +410,12 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         routeBReport.setRouteKey(MesProBatchRecordRecognitionRouteKeys.B);
         reportMapper.insert(routeAReport);
         reportMapper.insert(routeBReport);
+        when(jimuReportGateway.getReportInfo("route-a-report-1"))
+                .thenReturn(TestBatchRecordFixtures.reportInfo(
+                        "route-a-report-1", "EBR_A_T01", "A-表1", LocalDateTime.now()));
+        when(jimuReportGateway.getReportInfo("route-b-report-1"))
+                .thenReturn(TestBatchRecordFixtures.reportInfo(
+                        "route-b-report-1", "EBR_B_T01", "B-表1", LocalDateTime.now()));
 
         BatchRecordReportPageReqVO pageReqVO = new BatchRecordReportPageReqVO();
         pageReqVO.setPageNo(1);
@@ -421,6 +427,24 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         assertEquals(1L, pageResult.getTotal());
         assertEquals(MesProBatchRecordRecognitionRouteKeys.A, pageResult.getList().get(0).routeKey());
         assertEquals("route-a-report-1", pageResult.getList().get(0).reportId());
+    }
+
+    @Test
+    void getGeneratedReportPage_hidesMetadataWhoseJimuReportHasBeenCleared() {
+        MesProBatchRecordReportDO report = TestBatchRecordFixtures.metadataReport(
+                31L, "sample-cleared", 13, "cleared-report-13", "EBR_A_T13", "单包装工序生产记录", PILOT_FILE_NAME);
+        report.setReportCategoryId("category-ebrr");
+        reportMapper.insert(report);
+        when(jimuReportGateway.getReportInfo("cleared-report-13")).thenReturn(null);
+
+        BatchRecordReportPageReqVO pageReqVO = new BatchRecordReportPageReqVO();
+        pageReqVO.setPageNo(1);
+        pageReqVO.setPageSize(20);
+
+        PageResult<MesProBatchRecordReportView> pageResult = reportService.getGeneratedReportPage(pageReqVO);
+
+        assertEquals(0L, pageResult.getTotal());
+        assertTrue(pageResult.getList().isEmpty());
     }
 
     private int rawCount(String sql, Object value) {

@@ -131,6 +131,44 @@ class MesProBatchRecordJimuReportGatewayImplTest {
     }
 
     @Test
+    void saveOrUpdateReport_recreatesMissingExistingReportWithSameId() {
+        JimuReportDao jimuReportDao = mock(JimuReportDao.class);
+        MesProBatchRecordReportJsonBuilder reportJsonBuilder = mock(MesProBatchRecordReportJsonBuilder.class);
+        MesProBatchRecordReportLayoutCalibrator reportLayoutCalibrator =
+                mock(MesProBatchRecordReportLayoutCalibrator.class);
+        MesProBatchRecordReportStyleEnhancer reportStyleEnhancer =
+                mock(MesProBatchRecordReportStyleEnhancer.class);
+        ReflectionTestUtils.setField(gateway, "jimuReportDao", jimuReportDao);
+        ReflectionTestUtils.setField(gateway, "reportJsonBuilder", reportJsonBuilder);
+        ReflectionTestUtils.setField(gateway, "reportLayoutCalibrator", reportLayoutCalibrator);
+        ReflectionTestUtils.setField(gateway, "reportStyleEnhancer", reportStyleEnhancer);
+        when(reportLayoutCalibrator.calibrate(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(reportJsonBuilder.build(any(), anyString())).thenReturn("{\"rows\":[]}");
+        when(reportStyleEnhancer.enhance(anyString(), any())).thenReturn("{\"styled\":true}");
+        when(jimuReportDao.get("report-missing")).thenReturn(null);
+        TenantContextHolder.setTenantId(122L);
+
+        gateway.saveOrUpdateReport(MesProBatchRecordJimuReportSaveReq.builder()
+                .existingReportId("report-missing")
+                .categoryId("category-ebrr")
+                .reportCode("EBR_TN122_A_T13")
+                .reportName("单包装工序生产记录")
+                .parsedTable(parsedTable(13, "单包装工序生产记录"))
+                .build());
+
+        ArgumentCaptor<JimuReport> reportCaptor = ArgumentCaptor.forClass(JimuReport.class);
+        verify(jimuReportDao).insert(reportCaptor.capture());
+        verify(jimuReportDao, never()).update(any());
+        JimuReport recreated = reportCaptor.getValue();
+        assertEquals("report-missing", recreated.getId());
+        assertEquals("EBR_TN122_A_T13", recreated.getCode());
+        assertEquals("单包装工序生产记录", recreated.getName());
+        assertEquals("122", recreated.getTenantId());
+        assertEquals(Integer.valueOf(0), recreated.getTemplate());
+        assertEquals(Integer.valueOf(1), recreated.getSubmitForm());
+    }
+
+    @Test
     void renameReportName_updatesExistingJimuReportName() {
         JimuReportDao jimuReportDao = mock(JimuReportDao.class);
         ReflectionTestUtils.setField(gateway, "jimuReportDao", jimuReportDao);
