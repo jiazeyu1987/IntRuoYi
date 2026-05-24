@@ -23,4 +23,4 @@
 
 - 状态：completed
 - 当前阶段：新 worktree 文档齐备性检查完成。
-- 结论：发布文档契约测试已支持 `DOCS_ROOT` 和向上查找真实文档根目录，并在新 backend worktree 内通过；worktree 根目录自身仍没有 `docs/`，因此若要求自包含文档包，仍为 `BLOCKED`。
+- 结论：发布文档契约测试已支持 `DOCS_ROOT` 和向上查找真实文档根目录，并在新 backend worktree 内通过；worktree 根目录已建立 `docs` junction 指向主根文档目录，acceptance validator 已通过。该入口不是独立复制件，若要求完全离线自包含副本，仍需另行制作快照。
