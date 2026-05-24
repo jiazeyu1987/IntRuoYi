@@ -172,6 +172,38 @@ def test_direct_prod_bat_wrapper_targets_production_and_requires_confirmation() 
     assert "production server: 172.30.30.57" in text
 
 
+def test_frontend_only_prod_publish_script_preserves_runtime_data_and_requires_explicit_confirmation() -> None:
+    script_path = Path(__file__).resolve().parents[1] / "deploy" / "publish-int-ruoyi-frontend-only-to-prod.ps1"
+    text = script_path.read_text(encoding="utf-8")
+
+    assert "[string]$ConfirmText = ''" in text
+    assert "$ConfirmText -ne 'FRONTEND-ONLY PROD'" in text
+    assert "grep '^IMAGE_TAG='" in text
+    assert '$env:VITE_BASE_URL = "http://${ServerHost}:$BackendPort"' in text
+    assert "$env:VITE_OUT_DIR = 'dist-intruoyi-test'" in text
+    assert "Invoke-CheckedCommand -FilePath 'pnpm' -ArgumentList @('exec', 'vite', 'build', '--mode', 'test') -WorkingDirectory $frontendDir" in text
+    assert "Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @('build', '-t', \"intruoyi-frontend:$imageTag\", '-f', $frontendDockerfile, $workspaceRoot)" in text
+    assert "Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @('save', '-o', $imageTar, \"intruoyi-frontend:$imageTag\")" in text
+    assert "Invoke-SshCommand \"docker load -i '$remoteImageTar'\"" in text
+    assert "docker compose up -d --no-deps --force-recreate frontend" in text
+    assert "MYSQL_ROOT_PASSWORD" not in text
+    assert "mysqldump" not in text
+    assert "mc mirror" not in text
+    assert "docker compose up -d backend" not in text
+    assert "docker compose up -d mysql" not in text
+
+
+def test_frontend_only_prod_bat_wrapper_targets_production_and_requires_phrase() -> None:
+    bat_path = Path(__file__).resolve().parents[1] / "deploy" / "publish-int-ruoyi-frontend-only-to-prod.bat"
+    text = bat_path.read_text(encoding="utf-8")
+
+    assert 'set "PS1=%SCRIPT_DIR%publish-int-ruoyi-frontend-only-to-prod.ps1"' in text
+    assert 'set "SERVER_HOST=172.30.30.57"' in text
+    assert 'set /p PROD_CONFIRM=Type FRONTEND-ONLY PROD to continue:' in text
+    assert 'if /i not "%PROD_CONFIRM%"=="FRONTEND-ONLY PROD"' in text
+    assert '-ConfirmText "FRONTEND-ONLY PROD"' in text
+
+
 def test_promote_test_to_prod_script_reads_test_release_and_targets_prod() -> None:
     script_path = Path(__file__).resolve().parents[1] / "deploy" / "promote-int-ruoyi-test-to-prod.ps1"
     text = script_path.read_text(encoding="utf-8")
