@@ -4,6 +4,7 @@ import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.infra.controller.admin.config.vo.ConfigSaveReqVO;
 import cn.iocoder.yudao.module.infra.dal.dataobject.config.ConfigDO;
 import cn.iocoder.yudao.module.infra.service.config.ConfigService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
@@ -29,6 +30,7 @@ public class ShowroomReleaseAutoPublishService {
     private final Duration debounceWindow;
     private final ReentrantLock publishLock = new ReentrantLock();
 
+    @Autowired
     public ShowroomReleaseAutoPublishService(ConfigService configService,
                                              ShowroomReleasePublisherService releasePublisherService) {
         this(configService, releasePublisherService, Clock.systemUTC(), DEFAULT_DEBOUNCE_WINDOW);

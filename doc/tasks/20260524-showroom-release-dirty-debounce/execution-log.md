@@ -17,3 +17,12 @@ GREEN: `mvn -pl yudao-module-showroom "-Dtest=ShowroomReleaseAutoPublishServiceT
 GREEN: `mvn -pl yudao-module-showroom "-Dtest=ShowroomReleasePublisherServiceTest,ShowroomVersionCenterServiceTest,ShowroomReleaseAdminPublishIntegrationTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS，现有手工 release、release 组装与 version center 重发链路未被破坏。
 GREEN: `mvn -pl yudao-module-showroom "-Dtest=ShowroomHttpApiIntegrationTest#productCoverImageShouldGenerateAndUploadAiCoverForApprovedProduct+batchGenerateProductNarrationAudioShouldProcessPublishedProductsAndExposeAutoCheckState+batchGenerateProductCoverImageShouldCreatePublishedRevisionAndSummarizeSkippedProducts" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS，产品封面生成、批量语音自动补齐、批量封面续跑摘要等相邻 runtime 行为回归通过。
 GREEN: `mvn -pl yudao-server -am -DskipTests package` -> PASS，自动发布改动已成功联编进 `yudao-server.jar`。
+
+BDD: 合入主分支后的打包后端必须可冷启动并保留自动标脏行为 -> Given `int_main` 已合入自动发布改动并重新打包 `yudao-server.jar` / When Spring 创建 `ShowroomReleaseAutoPublishService` 与 `ShowroomPersistentContentService` 并触发展厅更新 / Then 主分支后端必须成功启动，且 `updateHall(...)` 仍会写入 `showroom.release.auto-publish.state`
+
+RED: `mvn -pl yudao-module-showroom "-Dtest=ShowroomReleaseAdminPublishIntegrationTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> FAIL，新增主分支冷启动回归测试后，Spring 报 `ShowroomReleaseAutoPublishService` 无默认构造器，且 `ShowroomPersistentContentService` 在构造阶段提前 `getIfAvailable()` 触发 bean 创建失败。
+GREEN: `mvn -pl yudao-module-showroom "-Dtest=ShowroomReleaseAdminPublishIntegrationTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS，`ShowroomReleaseAutoPublishService` 已显式声明 Spring 注入构造器，`ShowroomPersistentContentService` 已改为运行时延迟解析自动发布服务，主分支上下文成功启动并验证 `updateHall(...)` 会写入 `dirty=true` 与 `HALL_UPDATED`。
+GREEN: `mvn -pl yudao-module-showroom "-Dtest=ShowroomReleaseAutoPublishServiceTest,ShowroomPersistentContentServiceTest,ShowroomVersionCenterServiceTest,ShowroomReleaseAdminPublishIntegrationTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS，自动发布状态服务、内容发布标脏、版本中心与主分支冷启动回归全部通过。
+GREEN: `mvn -pl yudao-server -am -DskipTests package` -> PASS，主分支重新打包后的 `yudao-server.jar` 成功生成。
+GREEN: `Invoke-WebRequest http://127.0.0.1:48081/showroom/release/current` -> PASS，主分支后端在 `2026-05-24 19:11:46` 冷启动成功后可返回 current release `20260524T100623Z-316b86ad1758`。
+GREEN: `Invoke-WebRequest http://127.0.0.1:4173/showroom/release/current` / `Invoke-WebRequest http://127.0.0.1:4173/showroom/display/website-config` -> PASS，`Website` 代理口与主分支后端返回同一 release，且网站配置返回公司 `瑛泰`、展厅数 `8`、首个展厅 `心内介植入展厅`。
