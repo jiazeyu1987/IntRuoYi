@@ -1,15 +1,22 @@
 param(
     [ValidateSet('frontend', 'backend', 'full', 'website')]
     [string]$Component,
+    [string]$WorktreeName,
     [string]$OperationRecordPath
 )
 
 $ErrorActionPreference = 'Stop'
 
-$RepoRoot = Resolve-Path (Join-Path $PSScriptRoot '..\..')
-$FrontendDir = Join-Path $RepoRoot '..\yudao-ui-admin-vue3'
+. (Join-Path $PSScriptRoot 'worktree-port-map.ps1')
+
+$InitialRepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$PortContext = Get-IntRuoyiWorktreePortContext -WorktreeName $WorktreeName -CurrentBackendRepoRoot $InitialRepoRoot
+$RepoRoot = $PortContext.BackendPath
+$FrontendDir = $PortContext.FrontendPath
 $BackendDir = Join-Path $RepoRoot 'yudao-server'
-$RuntimeDir = Join-Path $RepoRoot '..\output\runtime'
+$RuntimeDir = Join-Path $PortContext.WorkspaceRoot "output\runtime\$($PortContext.Name)"
+$FrontendPort = [int]$PortContext.FrontendPort
+$BackendPort = [int]$PortContext.BackendPort
 $WebsiteScript = 'D:\ProjectPackage\Website\run-website.bat'
 $LocalMysqlContainer = 'int-ruoyi-mysql'
 $LocalMysqlDatabase = 'ruoyi-vue-pro'
@@ -203,13 +210,14 @@ function Start-Frontend {
         New-Item -ItemType Directory -Force -Path $RuntimeDir | Out-Null
     }
     Stop-MatchingProcesses 'frontend' $FrontendDir
-    Stop-Port 8081
+    Stop-Port $FrontendPort
     $timestamp = Get-Date -Format 'yyyyMMdd-HHmmss'
     $frontendScript = @"
-`$env:VITE_PORT = '8081'
+`$env:VITE_PORT = '$FrontendPort'
 `$env:VITE_OPEN = 'false'
-`$env:VITE_BASE_URL = 'http://localhost:48081'
-pnpm dev
+`$env:VITE_BASE_URL = 'http://127.0.0.1:$BackendPort'
+`$env:VITE_PROXY_TARGET = 'http://127.0.0.1:$BackendPort'
+pnpm dev -- --strictPort
 "@
     $frontendEncoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($frontendScript))
     Start-Process -FilePath 'powershell.exe' -ArgumentList @(
@@ -233,7 +241,7 @@ function Start-Backend {
     }
     Ensure-RequiredLocalMySqlSchema
     Stop-MatchingProcesses 'backend' $RuntimeDir
-    Stop-Port 48081
+    Stop-Port $BackendPort
     & mvn -pl yudao-server -am -DskipTests package
     if ($LASTEXITCODE -ne 0) {
         Fail 'Backend package failed'
@@ -245,10 +253,10 @@ function Start-Backend {
     $timestamp = Get-Date -Format 'yyyyMMdd-HHmmss'
     $runtimeJar = Join-Path $RuntimeDir "backend-runtime-control-$timestamp.jar"
     Copy-Item -LiteralPath $sourceJar -Destination $runtimeJar -Force
-    Stop-Port 48081
+    Stop-Port $BackendPort
     Start-Process -FilePath 'java' -ArgumentList @(
         '-jar', $runtimeJar,
-        '--server.port=48081',
+        "--server.port=$BackendPort",
         '--spring.profiles.active=local',
         '--spring.datasource.dynamic.datasource.master.url=jdbc:mysql://127.0.0.1:23306/ruoyi-vue-pro?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&nullCatalogMeansCurrent=true',
         '--spring.datasource.dynamic.datasource.master.username=root',
@@ -276,7 +284,7 @@ if ([string]::IsNullOrWhiteSpace($Component)) {
     Fail 'Missing Component'
 }
 
-Update-OperationRecord -Status 'running' -Summary "Restarting local $Component"
+Update-OperationRecord -Status 'running' -Summary "Restarting local $Component for $($PortContext.Name) on $FrontendPort/$BackendPort"
 
 switch ($Component) {
     'frontend' { Start-Frontend }
@@ -288,5 +296,5 @@ switch ($Component) {
     'website' { Start-Website }
 }
 
-Update-OperationRecord -Status 'succeeded' -Summary "Restart command dispatched for local $Component"
-Write-Host "Restart command dispatched for local $Component"
+Update-OperationRecord -Status 'succeeded' -Summary "Restart command dispatched for local $Component ($($PortContext.Name), frontend=$FrontendPort, backend=$BackendPort)"
+Write-Host "Restart command dispatched for local $Component ($($PortContext.Name), frontend=$FrontendPort, backend=$BackendPort)"
