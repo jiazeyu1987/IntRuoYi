@@ -37,8 +37,9 @@
 ## 当前状态
 
 - 状态：completed
-- 当前阶段：后端定向验证、evidence 校验和 closeout 预览均已通过；等待提交。
+- 当前阶段：后端定向验证、evidence 校验、closeout 预览、提交、rebase、快进合并和合并后验证均已完成。
 - 收尾：按 closeout 清理规则已移除临时 evidence 文件，验证结果保留在 `execution-log.md`。
+- Worktree：`D:\ProjectPackage\Int\IntRuoyi\worktrees\dcc-test\ruoyi-vue-pro` 已删除。
 
 ## Current Status
 
