@@ -95,6 +95,82 @@ final class MesProBatchRecordReportShapeRules {
         return SHARED_PAGE_WIDTH_DENSE_BUDGET_PX;
     }
 
+    static boolean shouldPreserveFullPageWidthForLowColumnOverview(
+            List<List<MesProBatchRecordParsedCell>> rows, int columnCount) {
+        if (columnCount <= 0) {
+            throw new IllegalArgumentException("columnCount must be positive");
+        }
+        if (rows == null || rows.isEmpty()
+                || columnCount <= 1
+                || columnCount > SHARED_PAGE_WIDTH_NARROW_COLUMN_COUNT) {
+            return false;
+        }
+        int sharedBudget = resolveSharedPageWidthBudget(columnCount);
+        int fullPageWidthFloor = Math.min(1000, Math.round(sharedBudget * 0.9f));
+        int maxSourceRowWidth = 0;
+        int fullWidthRows = 0;
+        int gridRows = 0;
+        boolean overviewTitle = false;
+        boolean processTitle = false;
+        for (List<MesProBatchRecordParsedCell> row : rows) {
+            MesProBatchRecordSharedPageTitleRules.SharedPageTitleType titleType =
+                    MesProBatchRecordSharedPageTitleRules.detectTitleType(row);
+            if (titleType == MesProBatchRecordSharedPageTitleRules.SharedPageTitleType.PROCESS_RECORD) {
+                processTitle = true;
+            } else if (titleType == MesProBatchRecordSharedPageTitleRules.SharedPageTitleType.INFORMATION_SUMMARY
+                    || titleType == MesProBatchRecordSharedPageTitleRules.SharedPageTitleType.OTHER_SHORT_TITLE) {
+                overviewTitle = true;
+            }
+
+            int rowColSpan = 0;
+            int rowWidth = 0;
+            for (MesProBatchRecordParsedCell cell : row) {
+                rowColSpan += Math.max(cell.getColSpan(), 1);
+                rowWidth += Math.max(cell.getWidthPx(), 0);
+            }
+            maxSourceRowWidth = Math.max(maxSourceRowWidth, rowWidth);
+            if (row.size() == 1 && rowColSpan >= columnCount) {
+                fullWidthRows++;
+            }
+            if (row.size() >= 2 && rowColSpan >= columnCount) {
+                gridRows++;
+            }
+        }
+        return maxSourceRowWidth >= fullPageWidthFloor
+                && (fullWidthRows >= 2 || gridRows >= 4)
+                && (overviewTitle || rows.size() >= 20)
+                && !processTitle;
+    }
+
+    static boolean shouldPreserveFullPageWidthForLowOrMediumProcessRecord(
+            List<List<MesProBatchRecordParsedCell>> rows, int columnCount) {
+        if (columnCount <= 0) {
+            throw new IllegalArgumentException("columnCount must be positive");
+        }
+        if (rows == null || rows.isEmpty()
+                || columnCount <= 1
+                || columnCount > SHARED_PAGE_WIDTH_MEDIUM_COLUMN_COUNT
+                || rows.size() < 17) {
+            return false;
+        }
+        int sharedBudget = resolveSharedPageWidthBudget(columnCount);
+        int fullPageWidthFloor = Math.min(1000, Math.round(sharedBudget * 0.9f));
+        int maxSourceRowWidth = 0;
+        boolean processTitle = false;
+        for (List<MesProBatchRecordParsedCell> row : rows) {
+            if (MesProBatchRecordSharedPageTitleRules.detectTitleType(row)
+                    == MesProBatchRecordSharedPageTitleRules.SharedPageTitleType.PROCESS_RECORD) {
+                processTitle = true;
+            }
+            int rowWidth = 0;
+            for (MesProBatchRecordParsedCell cell : row) {
+                rowWidth += Math.max(cell.getWidthPx(), 0);
+            }
+            maxSourceRowWidth = Math.max(maxSourceRowWidth, rowWidth);
+        }
+        return processTitle && maxSourceRowWidth >= fullPageWidthFloor;
+    }
+
     static int resolveDenseTailColumnWidthFloor(String text, int columnIndex, int columnCount) {
         String normalized = normalizeRecognizedText(text).replace('\n', ' ');
         if (normalized.isBlank()) {
