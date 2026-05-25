@@ -108,7 +108,10 @@ def test_publish_script_streams_local_frontend_build() -> None:
     text = script_path.read_text(encoding="utf-8")
 
     assert "$env:NODE_OPTIONS = '--max-old-space-size=8192'" in text
-    assert "Invoke-CheckedShell -Command 'pnpm exec vite build --mode test' -WorkingDirectory $frontendDir" in text
+    assert "Invoke-FrontendViteBuild -FrontendDir $frontendDir" in text
+    assert "node_modules\\vite\\bin\\vite.js" in text
+    assert "Missing frontend Vite CLI" in text
+    assert "pnpm exec vite build --mode test" not in text
     assert "Invoke-CheckedCommand -FilePath 'pnpm' -ArgumentList @('exec', 'vite', 'build', '--mode', 'test') -WorkingDirectory $frontendDir" not in text
 
 
@@ -210,7 +213,10 @@ def test_frontend_only_prod_publish_script_preserves_runtime_data_and_requires_e
     assert "grep '^IMAGE_TAG='" in text
     assert '$env:VITE_BASE_URL = "http://${ServerHost}:$BackendPort"' in text
     assert "$env:VITE_OUT_DIR = 'dist-intruoyi-test'" in text
-    assert "Invoke-CheckedCommand -FilePath 'pnpm' -ArgumentList @('exec', 'vite', 'build', '--mode', 'test') -WorkingDirectory $frontendDir" in text
+    assert "Invoke-FrontendViteBuild -FrontendDir $frontendDir" in text
+    assert "node_modules\\vite\\bin\\vite.js" in text
+    assert "pnpm exec vite build --mode test" not in text
+    assert "Invoke-CheckedCommand -FilePath 'pnpm' -ArgumentList @('exec', 'vite', 'build', '--mode', 'test') -WorkingDirectory $frontendDir" not in text
     assert "Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @('build', '-t', \"intruoyi-frontend:$imageTag\", '-f', $frontendDockerfile, $workspaceRoot)" in text
     assert "Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @('save', '-o', $imageTar, \"intruoyi-frontend:$imageTag\")" in text
     assert "Invoke-SshCommand \"docker load -i '$remoteImageTar'\"" in text
@@ -268,13 +274,16 @@ def test_promote_script_rebuilds_frontend_for_target_backend_before_uploading_im
     script_path = Path(__file__).resolve().parents[1] / "deploy" / "promote-int-ruoyi-test-to-prod.ps1"
     text = script_path.read_text(encoding="utf-8")
 
-    assert "Require-Command 'pnpm'" in text
+    assert "Require-Command 'node'" in text
     assert "$frontendDir = Join-Path $workspaceRoot 'yudao-ui-admin-vue3'" in text
     assert "$frontendDockerfile = Join-Path $backendRepo 'script\\deploy\\int-ruoyi-test\\Dockerfile.frontend'" in text
     assert '$targetImageTarLocal = Join-Path $releaseDir "intruoyi-images_${imageTag}_target.tar"' in text
     assert '$env:VITE_BASE_URL = "http://${TargetServerHost}:$TargetBackendPort"' in text
     assert "$env:VITE_OUT_DIR = 'dist-intruoyi-test'" in text
-    assert "Invoke-CheckedCommand -FilePath 'pnpm' -ArgumentList @('exec', 'vite', 'build', '--mode', 'test') -WorkingDirectory $frontendDir" in text
+    assert "Invoke-FrontendViteBuild -FrontendDir $frontendDir" in text
+    assert "node_modules\\vite\\bin\\vite.js" in text
+    assert "pnpm exec vite build --mode test" not in text
+    assert "Invoke-CheckedCommand -FilePath 'pnpm' -ArgumentList @('exec', 'vite', 'build', '--mode', 'test') -WorkingDirectory $frontendDir" not in text
     assert "Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @('load', '-i', $sourceImageTarLocal)" in text
     assert "Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @('build', '-t', \"intruoyi-frontend:$imageTag\", '-f', $frontendDockerfile, $workspaceRoot)" in text
     assert "Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @('save', '-o', $targetImageTarLocal, \"intruoyi-backend:$imageTag\", \"intruoyi-frontend:$imageTag\")" in text
