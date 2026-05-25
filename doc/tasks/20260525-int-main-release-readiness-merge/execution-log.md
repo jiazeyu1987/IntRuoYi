@@ -18,5 +18,7 @@ GREEN: `git reset --mixed HEAD` + targeted cleanup of prior merge residue -> PAS
 GREEN: `git merge --no-ff --no-commit 059ca7015e` -> PASS, 在最新 `int_main` 上重新融合发布门禁提交，无冲突。
 GREEN: `python -X utf8 -m pytest script\tests\test_release_readiness_g6_g7_tooling.py script\tests\test_release_readiness_g8_g9_contracts.py script\tests\test_release_readiness_g10_g11_contracts.py script\tests\test_release_go_no_go_contract_docs.py script\tests\test_publish_int_ruoyi_to_test_tooling.py -q` -> PASS, 最新 `int_main` 合并结果 54 passed。
 GREEN: G6/G7、G8/G9、G10/G11 阻塞态验证在最新 `int_main` 合并结果上复跑 -> PASS, 均按预期 exit 2 且保持 `BLOCKED`。
+GREEN: `git commit -m "合并: 发布门禁验证工具"` with `TDD_TASK_DIR=doc/tasks/20260525-int-main-release-readiness-merge` -> PASS, merge commit `fa935dfd3b`。
+GREEN: release-readiness paired worktree cleanup -> PASS, `D:\ProjectPackage\Int\IntRuoyi\worktrees\20260524-release-readiness-gates-dev` removed；backend/frontend task branches retained as safety references。
 
 NOTE: `validate_acceptance_plan.py --root D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro` 返回缺少 `docs/acceptance/bdd-scenarios.md`；该校验脚本按项目根 `D:\ProjectPackage\Int\IntRuoyi` 的文档布局运行已通过，因此未作为本次后端仓库合并阻塞。
