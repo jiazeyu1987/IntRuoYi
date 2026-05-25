@@ -117,6 +117,9 @@ public class ShowroomReleaseAssembler {
                             productRevisionIds, previewAssetVersionIds, narrationVersionIds));
                     retainedMappings.add(mapping);
                 } catch (RuntimeException exception) {
+                    if (isProductCoverMissing(exception)) {
+                        throw exception;
+                    }
                     skippedProductReasons.put(productId, summarizeSkipReason(exception));
                     log.warn("SHOWROOM_RELEASE_SKIP_PRODUCT hallId={} hallCode={} productId={} productCode={} reason={}",
                             hall.hallId(), hall.hallCode(), productId, resolveProductCode(productId),
@@ -333,16 +336,10 @@ public class ShowroomReleaseAssembler {
 
     private ResolvedBinarySource resolveProductImage(Long productId, ShowroomProductRevision revision,
                                                      List<Long> previewAssetVersionIds) {
-        String coverImage = nullToEmpty(revision.fields().get("cover_image"));
-        if (hasText(coverImage)) {
-            return fileReader.readByAdminUrl("product-" + productId + "-preview",
-                    ShowroomReleaseConstants.ASSET_TYPE_IMAGE, coverImage);
-        }
-        ShowroomPreviewAssetVersionDO preview = requirePreviewVersion(ShowroomReleaseConstants.TARGET_PRODUCT,
-                productId, revision.revisionId());
-        previewAssetVersionIds.add(preview.getId());
-        return fileReader.readFileById("product-" + productId + "-preview",
-                ShowroomReleaseConstants.ASSET_TYPE_IMAGE, preview.getImageFileId(), preview.getId(), null);
+        String coverImage = requireText(revision.fields().get("cover_image"),
+                "SHOWROOM_REQUIRED_FIELD_MISSING: product cover_image is required for PRODUCT:" + productId);
+        return fileReader.readByAdminUrl("product-" + productId + "-preview",
+                ShowroomReleaseConstants.ASSET_TYPE_IMAGE, coverImage);
     }
 
     private ShowroomReleaseSourceSnapshot.ResolvedNarrationPair resolveNarrationPair(
@@ -627,6 +624,11 @@ public class ShowroomReleaseAssembler {
     private static String summarizeSkipReason(RuntimeException exception) {
         String message = exception.getMessage();
         return hasText(message) ? message.trim() : exception.getClass().getSimpleName();
+    }
+
+    private static boolean isProductCoverMissing(RuntimeException exception) {
+        return exception.getMessage() != null
+                && exception.getMessage().contains("SHOWROOM_REQUIRED_FIELD_MISSING: product cover_image is required");
     }
 
     private static String requireText(String value, String message) {

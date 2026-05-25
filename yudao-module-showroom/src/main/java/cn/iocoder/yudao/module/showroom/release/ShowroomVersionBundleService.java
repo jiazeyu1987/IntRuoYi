@@ -4,8 +4,6 @@ import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomCompanyRe
 import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomProductRevisionDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.narration.ShowroomNarrationVersionDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.version.ShowroomVersionBundleDO;
-import cn.iocoder.yudao.module.showroom.dal.dataobject.asset.ShowroomPreviewAssetVersionDO;
-import cn.iocoder.yudao.module.showroom.dal.mysql.asset.ShowroomPreviewAssetVersionMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomCompanyRevisionMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomProductRevisionMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.narration.ShowroomNarrationVersionMapper;
@@ -34,18 +32,15 @@ public class ShowroomVersionBundleService {
     private final ShowroomCompanyRevisionMapper companyRevisionMapper;
     private final ShowroomProductRevisionMapper productRevisionMapper;
     private final ShowroomNarrationVersionMapper narrationVersionMapper;
-    private final ShowroomPreviewAssetVersionMapper previewAssetVersionMapper;
 
     public ShowroomVersionBundleService(ShowroomVersionBundleMapper bundleMapper,
-                                        ShowroomCompanyRevisionMapper companyRevisionMapper,
-                                        ShowroomProductRevisionMapper productRevisionMapper,
-                                        ShowroomNarrationVersionMapper narrationVersionMapper,
-                                        ShowroomPreviewAssetVersionMapper previewAssetVersionMapper) {
+                                         ShowroomCompanyRevisionMapper companyRevisionMapper,
+                                         ShowroomProductRevisionMapper productRevisionMapper,
+                                         ShowroomNarrationVersionMapper narrationVersionMapper) {
         this.bundleMapper = bundleMapper;
         this.companyRevisionMapper = companyRevisionMapper;
         this.productRevisionMapper = productRevisionMapper;
         this.narrationVersionMapper = narrationVersionMapper;
-        this.previewAssetVersionMapper = previewAssetVersionMapper;
     }
 
     public String normalizeTargetType(String targetType) {
@@ -114,14 +109,9 @@ public class ShowroomVersionBundleService {
             throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: product revision not found");
         }
         appendNarrationBlockers(blockers, targetType, targetId, revisionId);
-        List<?> previewVersions = previewAssetVersionMapper.selectPublishedByTargetAndSourceRevision("PRODUCT", targetId, revisionId);
-        if (previewVersions.isEmpty()) {
+        if (!hasText(revision.getCoverImage())) {
             blockers.add(new ShowroomVersionBlocker("SHOWROOM_VERSION_CENTER_NOT_READY",
-                    "historical product preview asset is missing", List.of(revisionId), BLOCKER_SCOPE_SELECTED));
-        } else if (previewVersions.size() > 1) {
-            blockers.add(new ShowroomVersionBlocker("SHOWROOM_VERSION_CENTER_NOT_READY",
-                    "historical product preview asset has multiple published candidates", List.of(revisionId),
-                    BLOCKER_SCOPE_SELECTED));
+                    "historical product cover_image is missing", List.of(revisionId), BLOCKER_SCOPE_SELECTED));
         }
         return blockers;
     }
@@ -151,7 +141,7 @@ public class ShowroomVersionBundleService {
                         "product revision no longer matches bundle target", revisionId));
                 return blockers;
             }
-            validatePreviewIntegrity(targetId, bundle, blockers);
+            validateProductCoverIntegrity(revision, blockers);
         }
         validateNarrationIntegrity(targetType, targetId, bundle.getNarrationZhVersionId(), revisionId,
                 ShowroomNarrationLanguage.ZH, blockers);
@@ -209,22 +199,11 @@ public class ShowroomVersionBundleService {
         }
     }
 
-    private void validatePreviewIntegrity(Long targetId,
-                                          ShowroomVersionBundleDO bundle,
-                                          List<ShowroomVersionBlocker> blockers) {
-        if (bundle.getReleasePreviewAssetVersionId() == null) {
+    private void validateProductCoverIntegrity(ShowroomProductRevisionDO revision,
+                                               List<ShowroomVersionBlocker> blockers) {
+        if (!hasText(revision.getCoverImage())) {
             blockers.add(blocker("SHOWROOM_VERSION_CENTER_NOT_READY",
-                    "bundle product preview asset version is missing", bundle.getRevisionId()));
-            return;
-        }
-        ShowroomPreviewAssetVersionDO preview = previewAssetVersionMapper.selectById(bundle.getReleasePreviewAssetVersionId());
-        if (preview == null
-                || !Objects.equals(targetId, preview.getTargetId())
-                || !Objects.equals(bundle.getRevisionId(), preview.getSourceRevisionId())
-                || !"PUBLISHED".equals(preview.getStatus())
-                || preview.getImageFileId() == null) {
-            blockers.add(blocker("SHOWROOM_VERSION_CENTER_NOT_READY",
-                    "bundle product preview asset version is missing or no longer readable", bundle.getRevisionId()));
+                    "bundle product cover_image is missing", revision.getId()));
         }
     }
 
@@ -276,7 +255,8 @@ public class ShowroomVersionBundleService {
         if (!"PUBLISHED".equals(revision.getStatus())) {
             throw new IllegalStateException("SHOWROOM_VERSION_CENTER_NOT_READY: product revision is not published");
         }
-        ShowroomPreviewAssetVersionDO preview = requireSinglePublishedPreview(productId, revisionId);
+        requireText(revision.getCoverImage(),
+                "SHOWROOM_VERSION_CENTER_NOT_READY: product cover_image is required");
         ShowroomNarrationVersionDO zhNarration = requireSinglePublishedNarration(TARGET_PRODUCT, productId,
                 revisionId, ShowroomNarrationLanguage.ZH);
         ShowroomNarrationVersionDO enNarration = requireSinglePublishedNarration(TARGET_PRODUCT, productId,
@@ -286,7 +266,7 @@ public class ShowroomVersionBundleService {
                 .targetId(productId)
                 .revisionId(revisionId)
                 .revisionNo(revision.getRevisionNo())
-                .releasePreviewAssetVersionId(preview.getId())
+                .releasePreviewAssetVersionId(null)
                 .narrationZhVersionId(zhNarration.getId())
                 .narrationEnVersionId(enNarration.getId())
                 .copiedFromRevisionId(copiedFromRevisionId)
@@ -312,29 +292,19 @@ public class ShowroomVersionBundleService {
         return versions.get(0);
     }
 
-    private ShowroomPreviewAssetVersionDO requireSinglePublishedPreview(Long productId, Long revisionId) {
-        List<ShowroomPreviewAssetVersionDO> versions = previewAssetVersionMapper.selectPublishedByTargetAndSourceRevision(
-                TARGET_PRODUCT, productId, revisionId);
-        if (versions.isEmpty()) {
-            throw new IllegalStateException("SHOWROOM_VERSION_CENTER_NOT_READY: historical product preview asset is missing");
-        }
-        if (versions.size() > 1) {
-            throw new IllegalStateException(
-                    "SHOWROOM_VERSION_CENTER_NOT_READY: historical product preview asset has multiple published candidates");
-        }
-        ShowroomPreviewAssetVersionDO preview = versions.get(0);
-        if (preview.getImageFileId() == null) {
-            throw new IllegalStateException("SHOWROOM_VERSION_CENTER_NOT_READY: historical product preview asset is missing");
-        }
-        return preview;
-    }
-
     private static LocalDateTime requirePublishedAt(LocalDateTime publishedAt, String targetType, Long revisionId) {
         if (publishedAt == null) {
             throw new IllegalStateException("SHOWROOM_VERSION_CENTER_NOT_READY: " + targetType
                     + " revision published_at is missing for " + revisionId);
         }
         return publishedAt;
+    }
+
+    private static String requireText(String value, String message) {
+        if (!hasText(value)) {
+            throw new IllegalStateException(message);
+        }
+        return value.trim();
     }
 
     public record ShowroomVersionBlocker(String blockerCode,

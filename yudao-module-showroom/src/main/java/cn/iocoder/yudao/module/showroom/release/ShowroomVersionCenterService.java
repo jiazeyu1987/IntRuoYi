@@ -270,9 +270,6 @@ public class ShowroomVersionCenterService {
         if (!productId.equals(sourceRevision.getProductId())) {
             throw new IllegalStateException("SHOWROOM_VERSION_REPUBLISH_SOURCE_MISMATCH: product revision mismatch");
         }
-        if (sourceBundle.getReleasePreviewAssetVersionId() == null) {
-            throw new IllegalStateException("SHOWROOM_VERSION_CENTER_NOT_READY: selected product preview asset is missing");
-        }
         ShowroomProductRevision draft = contentService.saveProductDraft(new ShowroomProductDraft(
                 productId,
                 product.getProductCode(),
@@ -280,8 +277,6 @@ public class ShowroomVersionCenterService {
                 sourceRevision.getNameEn(),
                 productFields(sourceRevision)));
         copyNarrationPair(sourceBundle, draft.revisionId(), ShowroomNarrationTargetType.PRODUCT, productId);
-        copyPreviewAsset(sourceBundle.getReleasePreviewAssetVersionId(), draft.revisionId(), ShowroomPreviewAssetTargetType.PRODUCT,
-                productId);
         ShowroomProductRevision published = contentService.publishProductRevision(draft.revisionId(), operatorUserId);
         ShowroomVersionBundleDO newBundle = buildBundleForPublishedProduct(sourceBundle, published, productId, operatorUserId);
         bundleService.insertBundle(newBundle);
@@ -696,8 +691,7 @@ public class ShowroomVersionCenterService {
                 .targetId(productId)
                 .revisionId(published.revisionId())
                 .revisionNo(published.revisionNo())
-                .releasePreviewAssetVersionId(previewAssetService.live(new ShowroomPreviewAssetKey(
-                        ShowroomPreviewAssetTargetType.PRODUCT, productId)).orElseThrow().id())
+                .releasePreviewAssetVersionId(null)
                 .narrationZhVersionId(narrationService.live(new ShowroomNarrationKey(
                         ShowroomNarrationTargetType.PRODUCT, productId,
                         ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.ZH)).orElseThrow().id())
@@ -734,16 +728,16 @@ public class ShowroomVersionCenterService {
     }
 
     private String resolveSummaryImageUrl(String targetType, ShowroomVersionBundleDO bundle) {
+        if (ShowroomVersionBundleService.TARGET_PRODUCT.equals(targetType)) {
+            return requireProductRevision(bundle.getRevisionId()).getCoverImage();
+        }
         if (bundle.getReleasePreviewAssetVersionId() != null) {
             ShowroomPreviewAssetVersion preview = previewAssetService.version(bundle.getReleasePreviewAssetVersionId());
             if (preview.files().desktopFileId() != null) {
                 return fileUrl(preview.files().desktopFileId());
             }
         }
-        if (ShowroomVersionBundleService.TARGET_COMPANY.equals(targetType)) {
-            return requireCompanyRevision(bundle.getRevisionId()).getCoverImage();
-        }
-        return requireProductRevision(bundle.getRevisionId()).getCoverImage();
+        return requireCompanyRevision(bundle.getRevisionId()).getCoverImage();
     }
 
     private ShowroomCompanyDO requireCompany(Long companyId) {

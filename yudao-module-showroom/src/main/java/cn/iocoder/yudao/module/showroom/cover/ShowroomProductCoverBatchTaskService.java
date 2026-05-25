@@ -1,11 +1,5 @@
 package cn.iocoder.yudao.module.showroom.cover;
 
-import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetDraftCommand;
-import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetFiles;
-import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetKey;
-import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetOperations;
-import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetTargetType;
-import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetVersion;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
@@ -79,7 +73,6 @@ public class ShowroomProductCoverBatchTaskService {
     private final ShowroomPersistentContentService contentService;
     private final ShowroomProductCoverImageService productCoverImageService;
     private final ShowroomImagePromptVersionService imagePromptVersionService;
-    private final ShowroomPreviewAssetOperations previewAssetService;
     private final ShowroomNarrationOperations narrationService;
     private final ShowroomVersionBundleService versionBundleService;
     private final TransactionTemplate transactionTemplate;
@@ -87,19 +80,17 @@ public class ShowroomProductCoverBatchTaskService {
 
     public ShowroomProductCoverBatchTaskService(ShowroomProductCoverBatchTaskMapper taskMapper,
                                                 ShowroomProductCoverBatchTaskItemMapper itemMapper,
-                                                ShowroomPersistentContentService contentService,
-                                                ShowroomProductCoverImageService productCoverImageService,
-                                                ShowroomImagePromptVersionService imagePromptVersionService,
-                                                ShowroomPreviewAssetOperations previewAssetService,
-                                                ShowroomNarrationOperations narrationService,
-                                                ShowroomVersionBundleService versionBundleService,
-                                                PlatformTransactionManager transactionManager) {
+                                                 ShowroomPersistentContentService contentService,
+                                                 ShowroomProductCoverImageService productCoverImageService,
+                                                 ShowroomImagePromptVersionService imagePromptVersionService,
+                                                 ShowroomNarrationOperations narrationService,
+                                                 ShowroomVersionBundleService versionBundleService,
+                                                 PlatformTransactionManager transactionManager) {
         this.taskMapper = taskMapper;
         this.itemMapper = itemMapper;
         this.contentService = contentService;
         this.productCoverImageService = productCoverImageService;
         this.imagePromptVersionService = imagePromptVersionService;
-        this.previewAssetService = previewAssetService;
         this.narrationService = narrationService;
         this.versionBundleService = versionBundleService;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
@@ -345,31 +336,8 @@ public class ShowroomProductCoverBatchTaskService {
     }
 
     private void carryForwardLivePublicAssets(Long productId, Long currentRevisionId, Long nextRevisionId) {
-        carryForwardPreviewAsset(productId, currentRevisionId, nextRevisionId);
         carryForwardNarration(productId, currentRevisionId, nextRevisionId, ShowroomNarrationLanguage.ZH);
         carryForwardNarration(productId, currentRevisionId, nextRevisionId, ShowroomNarrationLanguage.EN);
-    }
-
-    private void carryForwardPreviewAsset(Long productId, Long currentRevisionId, Long nextRevisionId) {
-        ShowroomPreviewAssetVersion livePreview = previewAssetService.live(
-                        new ShowroomPreviewAssetKey(ShowroomPreviewAssetTargetType.PRODUCT, productId))
-                .orElseThrow(() -> new IllegalStateException(
-                        "SHOWROOM_TARGET_NOT_FOUND: live product preview asset is required"));
-        if (!currentRevisionId.equals(livePreview.sourceRevisionId())) {
-            throw new IllegalStateException(
-                    "SHOWROOM_TARGET_NOT_FOUND: live product preview asset source revision mismatch");
-        }
-        Long imageFileId = livePreview.files().desktopFileId();
-        if (imageFileId == null) {
-            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: live product preview asset is required");
-        }
-        var draft = previewAssetService.bindStaticPreviewAssets(new ShowroomPreviewAssetDraftCommand(
-                ShowroomPreviewAssetTargetType.PRODUCT,
-                productId,
-                nextRevisionId,
-                new ShowroomPreviewAssetFiles(imageFileId, imageFileId, imageFileId)
-        ));
-        previewAssetService.publishDirectly(draft.id());
     }
 
     private void carryForwardNarration(Long productId, Long currentRevisionId, Long nextRevisionId,

@@ -18,6 +18,8 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ShowroomReleasePublisherServiceTest extends AbstractShowroomReleaseDbTest {
 
@@ -34,7 +36,7 @@ class ShowroomReleasePublisherServiceTest extends AbstractShowroomReleaseDbTest 
     }
 
     @Test
-    void shouldStillPublishReleaseWhenAnotherMappedProductUsesPreviewAssetOnly() throws Exception {
+    void shouldFailFastWhenMappedProductUsesPreviewAssetWithoutCover() throws Exception {
         PublishedFixture fixture = seedPublishedFixture();
         mockFile(108L, 11L, "showroom/product/preview-only.png", "image/png", "product-preview-only");
         mockFile(109L, 12L, "showroom/audio/product-preview-only-zh.mp3", "audio/mpeg", "product-preview-only-zh");
@@ -58,9 +60,10 @@ class ShowroomReleasePublisherServiceTest extends AbstractShowroomReleaseDbTest 
         publishNarration(ShowroomNarrationTargetType.PRODUCT, previewOnlyProduct.productId(),
                 previewOnlyProduct.revisionId(), ShowroomNarrationLanguage.EN, "Preview-only product narration", 110L);
 
-        var release = publisherService.publishRelease(900L, fixture.publishedAt());
+        IllegalStateException exception = assertThrows(IllegalStateException.class,
+                () -> publisherService.publishRelease(900L, fixture.publishedAt()));
 
-        assertNotNull(release);
+        assertTrue(exception.getMessage().contains("product cover_image is required"));
     }
 
     @Test
