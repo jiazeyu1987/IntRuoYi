@@ -18,6 +18,8 @@ $RuntimeDir = Join-Path $PortContext.WorkspaceRoot "output\runtime\$($PortContex
 $RuntimeControlStateDir = Join-Path $RuntimeDir 'runtime-control'
 $FrontendPort = [int]$PortContext.FrontendPort
 $BackendPort = [int]$PortContext.BackendPort
+$OnlyOfficeBaseUrl = 'http://127.0.0.1:8080'
+$OnlyOfficePublicFileBaseUrl = "http://host.docker.internal:$BackendPort"
 $WebsiteScript = 'D:\ProjectPackage\Website\run-website.bat'
 $LocalMysqlContainer = 'int-ruoyi-mysql'
 $LocalMysqlDatabase = 'ruoyi-vue-pro'
@@ -255,17 +257,25 @@ function Start-Backend {
     $runtimeJar = Join-Path $RuntimeDir "backend-runtime-control-$timestamp.jar"
     Copy-Item -LiteralPath $sourceJar -Destination $runtimeJar -Force
     Stop-Port $BackendPort
-    Start-Process -FilePath 'java' -ArgumentList @(
-        '-jar', $runtimeJar,
-        "--server.port=$BackendPort",
-        '--spring.profiles.active=local',
-        '--spring.datasource.dynamic.datasource.master.url=jdbc:mysql://127.0.0.1:23306/ruoyi-vue-pro?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&nullCatalogMeansCurrent=true',
-        '--spring.datasource.dynamic.datasource.master.username=root',
-        '--spring.datasource.dynamic.datasource.master.password=123456',
-        '--spring.data.redis.host=127.0.0.1',
-        '--spring.data.redis.port=26379',
-        "--yudao.runtime-control.repo-root=$RepoRoot",
-        "--yudao.runtime-control.state-dir=$RuntimeControlStateDir"
+    $backendScript = @"
+`$env:DCC_ONLYOFFICE_BASE_URL = '$OnlyOfficeBaseUrl'
+`$env:DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL = '$OnlyOfficePublicFileBaseUrl'
+java -jar '$runtimeJar' `
+  --server.port=$BackendPort `
+  --spring.profiles.active=local `
+  --spring.datasource.dynamic.datasource.master.url=jdbc:mysql://127.0.0.1:23306/ruoyi-vue-pro?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&nullCatalogMeansCurrent=true `
+  --spring.datasource.dynamic.datasource.master.username=root `
+  --spring.datasource.dynamic.datasource.master.password=123456 `
+  --spring.data.redis.host=127.0.0.1 `
+  --spring.data.redis.port=26379 `
+  --yudao.runtime-control.repo-root='$RepoRoot' `
+  --yudao.runtime-control.state-dir='$RuntimeControlStateDir'
+"@
+    $backendEncoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($backendScript))
+    Start-Process -FilePath 'powershell.exe' -ArgumentList @(
+        '-NoProfile',
+        '-ExecutionPolicy', 'Bypass',
+        '-EncodedCommand', $backendEncoded
     ) -WorkingDirectory $RepoRoot -RedirectStandardOutput (Join-Path $RuntimeDir "backend-runtime-control-$timestamp.out.log") `
         -RedirectStandardError (Join-Path $RuntimeDir "backend-runtime-control-$timestamp.err.log") `
         -WindowStyle Hidden
