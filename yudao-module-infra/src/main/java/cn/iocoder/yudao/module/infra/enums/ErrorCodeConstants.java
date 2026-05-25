@@ -75,6 +75,10 @@ public interface ErrorCodeConstants {
     ErrorCode RUNTIME_CONTROL_SCRIPT_NOT_EXISTS = new ErrorCode(1_001_008_002, "运行控制台脚本不存在：{}");
     ErrorCode RUNTIME_CONTROL_COMMAND_FAILED = new ErrorCode(1_001_008_003, "运行控制台命令执行失败：{}");
     ErrorCode RUNTIME_CONTROL_OPERATION_STORE_FAILED = new ErrorCode(1_001_008_004, "运行控制台操作记录读写失败：{}");
+    ErrorCode RUNTIME_CONTROL_INVALID_ACTION = new ErrorCode(1_001_008_005, "运行控制台动作不存在：{}");
+    ErrorCode RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED = new ErrorCode(1_001_008_006, "运行控制台动作缺少必填参数：{}");
+    ErrorCode RUNTIME_CONTROL_LOG_NOT_EXISTS = new ErrorCode(1_001_008_007, "运行控制台日志不存在：{}");
+    ErrorCode RUNTIME_CONTROL_LOG_PATH_INVALID = new ErrorCode(1_001_008_008, "运行控制台日志路径不合法：{}");
 
     // ========== 学生 1-001-201-000 ==========
     ErrorCode DEMO01_CONTACT_NOT_EXISTS = new ErrorCode(1_001_201_000, "示例联系人不存在");
