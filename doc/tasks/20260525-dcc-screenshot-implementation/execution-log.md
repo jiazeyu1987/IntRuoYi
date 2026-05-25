@@ -229,3 +229,25 @@ Implemented behavior:
 - 外来文件评审复用现有 DCC 受控文件审批链路，通过 `processType=EXTERNAL_REVIEW` 区分，不新建独立模块。
 - 用户创建、重置、个人改密、导入和钉钉导入初始化密码均要求至少 8 位且包含字母和数字。
 - 用户登录时密码更新时间为空或超过 90 天会拒绝登录并记录密码到期结果。
+
+## T6 - 测试租户真实路径验证
+
+BDD: 测试租户真实提交受控文件 -> Given 测试租户用户 `aoteman` 具备 DCC 上传、查询、审批任务入口和本地 DCC 分类/目录/四层路线前置数据 / When 通过前端 `http://127.0.0.1:8089/dcc/controlled-file/upload` 选择文件类别、上传真实文件并提交审批 / Then 系统必须生成 DCC 受控文件、四层审批快照、Flowable 流程实例和第一层待办，不得使用 mock 或默认成功。
+
+BDD: 测试租户真实审批第一节点 -> Given 提交后的文件处于 `PENDING_DOC_CONTROL_REVIEW` 且当前用户是第一层待办处理人 / When 用户从 `DCC审批任务` 进入详情页，输入登录密码并点击“审核通过” / Then 系统必须校验电子签名权限和登录密码，记录签名留痕，并把文件推进到 `PENDING_MATRIX_REVIEW`。
+
+PRECONDITION: 本地测试租户 122 初始缺少 DCC 受控文件 BPM 流程定义和 `dcc:controlled-file:review` / `dcc:controlled-file:approve` 菜单权限 -> FAIL FAST，上传提交返回 `流程定义不存在`，审批动作返回 `Access Denied`；影响是本地真实路径无法启动或推进审批。处理方式仅限本地测试租户：复用现有 `dcc-controlled-file-approval.bpmn` 给租户 122 写入 Flowable 流程定义和 `bpm_process_definition_info`，新增测试租户按钮权限并清理 Redis 权限缓存，未改源码、未改芋道源码租户数据。
+
+GREEN: `curl.exe --max-time 5 ... http://127.0.0.1:8089/` and `http://127.0.0.1:48089/actuator/health` -> PASS，frontend=200，backend=200。
+
+GREEN: Playwright 真实页面入口验证 -> PASS，`/dcc/controlled-file/upload`、`/browser`、`/mine`、`/distribution` 均可在测试租户打开，无 Access Denied、无接口错误、无控制台错误。
+
+GREEN: Playwright 真实上传提交 -> PASS，测试租户 `aoteman/admin123` 在 `DCC受控上传` 选择 `Codex Local DCC Category`，上传 `codex-local-trial-225424.txt`，提交后跳转 `DCC我的文件`；接口 `/admin-api/dcc/controlled-files/upload-preview` 和 `/admin-api/dcc/controlled-files/submit` 均返回 200，提交返回文件 id `2054545668044044040`。
+
+GREEN: 数据库落库核验 -> PASS，`dcc_controlled_file` 记录 `COD-225424` 状态为 `PENDING_DOC_CONTROL_REVIEW`，`process_instance_id=a563e477-5849-11f1-a0ef-00155d615441`；`dcc_controlled_file_route_snapshot` 生成 `DOC_CONTROL_REVIEW`、`MATRIX_REVIEW`、`MATRIX_APPROVAL`、`DOC_CONTROL_APPROVAL` 四层快照；`act_ru_task` 生成第一层 `文控审核` 待办，处理人为用户 `113`，流程定义为测试租户 `dcc-controlled-file-approval:1:codex122`。
+
+GREEN: Playwright 第一层审批 -> PASS，用户从 `DCC审批任务` 进入详情，输入登录密码并点击“审核通过”，`/admin-api/dcc/controlled-files/2054545668044044040/approve-task` 返回 200 和 `data=true`；详情页刷新后状态变为 `待会签审核`。
+
+GREEN: 审批落库核验 -> PASS，`dcc_controlled_file.status=PENDING_MATRIX_REVIEW`，`act_ru_task` 当前待办为 `审核会签` / `MATRIX_REVIEW` / assignee `113`，`dcc_controlled_file_signature` 写入第一层 `APPROVE` 电子签名留痕，comment=`Codex T6 approves first stage`。
+
+CLOSEOUT PREVIEW: `python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260525-dcc-screenshot-implementation --mode preview` -> BLOCKED for apply/merge only，保留任务目录全部正式文档且无待删除文件；阻塞原因为主 worktree `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro` 非干净状态且当前分支不能快进合并到 `int_main`。本轮未执行 apply、未删除 worktree，保留 8089/48089 给用户试用。

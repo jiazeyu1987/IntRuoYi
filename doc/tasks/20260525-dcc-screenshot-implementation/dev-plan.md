@@ -122,10 +122,11 @@
   - optional E2E specs
 - acceptance_ids: [AC-01, AC-02, AC-03, AC-04, AC-05, AC-06, AC-07, AC-08, AC-09, AC-10, AC-11, AC-12, AC-13, AC-14, AC-15, AC-16]
 - validation_steps:
-  - Playwright real path E2E from `http://localhost:8081`
+  - Playwright real path E2E from the active local frontend port (`http://127.0.0.1:8089` for this worktree run)
   - Backend targeted regression
   - Frontend type/build checks
 - done_definition: 所有 acceptance 有执行和测试证据，工作树干净，分别提交后端和前端改动。
+- completion: 2026-05-25 已完成测试租户真实上传提交、BPM 待办生成、审批详情打开、第一层电子签名审批推进和数据库证据核验。
 
 ## Conflict Notes
 

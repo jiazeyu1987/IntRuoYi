@@ -1,8 +1,8 @@
 {
   "task_id": "20260525-dcc-screenshot-implementation",
   "goal": "按用户授权的默认规则实现 DCC 截图 14 条需求首版可用能力",
-  "status": "executing",
-  "current_stage": "T6-real-path-verification",
+  "status": "completed",
+  "current_stage": "completed",
   "planner_review_status": "approved",
   "plan_review_status": "approved",
   "blocking_prereqs": [],
@@ -86,15 +86,15 @@
     {
       "task_id": "T6",
       "title": "系统级真实路径验证与收口",
-      "status": "in_progress",
+      "status": "completed",
       "dependency_ids": ["T2", "T4", "T5"],
       "write_scope": [
         "doc/tasks/20260525-dcc-screenshot-implementation"
       ],
       "acceptance_ids": ["AC-01", "AC-02", "AC-03", "AC-04", "AC-05", "AC-06", "AC-07", "AC-08", "AC-09", "AC-10", "AC-11", "AC-12", "AC-13", "AC-14", "AC-15", "AC-16"],
       "owner_agent": "main",
-      "last_outcome": "ready: T1 through T5 implementation and regression evidence complete; waiting for testing-tenant real-path verification"
+      "last_outcome": "GREEN passed: testing-tenant Playwright real route, upload submit, Flowable task creation, approval detail, first-node electronic signature approval, and database evidence complete"
     }
   ],
-  "updated_at": "2026-05-25T20:50:00+08:00"
+  "updated_at": "2026-05-25T23:12:00+08:00"
 }
