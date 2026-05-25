@@ -35,6 +35,10 @@ def test_showroom_excel_seed_script_matches_committed_sql() -> None:
         committed_text = committed_sql.read_text(encoding="utf-8")
         assert generated_text == committed_text
         assert OLD_MANUAL_PRODUCT_CODE not in generated_text
+        assert "心内介植入展柜" in generated_text
+        assert "医疗标准件展柜" in generated_text
+        assert "心内介植入展厅" not in generated_text
+        assert "医疗标准件展厅" not in generated_text
         assert f"-- Empty description products: {NORMALIZED_PRODUCT_CODE}:一次性使用射频房间隔穿刺针" in generated_text
         assert f"(26, '{NORMALIZED_PRODUCT_CODE}'" in generated_text
     finally:

@@ -227,3 +227,27 @@ def test_showroom_whole_assignment_test_tenant_seed_declares_editor_user_and_rol
 
     for snippet in required_snippets:
         assert snippet in text
+
+
+def test_showroom_hall_name_suffix_patch_updates_only_name_suffixes() -> None:
+    script_path = REPO_ROOT / "sql" / "mysql" / "20260525_showroom_hall_name_suffix_showcase.sql"
+    text = script_path.read_text(encoding="utf-8")
+
+    required_snippets = [
+        "UPDATE `showroom_hall`",
+        "SET `name` = CONCAT(",
+        "CHAR_LENGTH('展厅')",
+        "'展柜'",
+        "RIGHT(`name`, CHAR_LENGTH('展厅')) = '展厅'",
+        "SET `name_en` = CONCAT(",
+        "CHAR_LENGTH('Hall')",
+        "'Showcase'",
+        "RIGHT(`name_en`, CHAR_LENGTH('Hall')) = 'Hall'",
+        "`deleted` = b'0'",
+    ]
+
+    for snippet in required_snippets:
+        assert snippet in text
+
+    assert "`description`" not in text
+    assert "`description_en`" not in text

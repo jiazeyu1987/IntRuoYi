@@ -94,6 +94,13 @@ def optional_text(value: object) -> str | None:
     return text if text else None
 
 
+def normalize_hall_name(value: object) -> str:
+    text = normalize_text(value)
+    if text.endswith("展厅"):
+        return text[:-len("展厅")] + "展柜"
+    return text
+
+
 def sql_literal(value: object) -> str:
     if value is None:
         return "NULL"
@@ -144,7 +151,7 @@ def parse_workbook(path: Path) -> tuple[list[CompanySeed], list[HallSeed], list[
         if not any(row):
             continue
         hall_code = normalize_text(row[0])
-        hall_name = normalize_text(row[1])
+        hall_name = normalize_hall_name(row[1])
         hall_product_order_text = normalize_text(row[2])
         product_code = normalize_text(row[3])
         name_cn = normalize_text(row[4])
