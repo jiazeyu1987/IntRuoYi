@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -27,6 +28,14 @@ class BackupOpsError(RuntimeError):
 
 def now_sequence() -> str:
     return datetime.now().strftime("%Y%m%d_%H%M%S")
+
+
+def backup_sequence() -> str:
+    return datetime.now().strftime("%Y%m%d-%H%M%S")
+
+
+def is_backup_point_name(name: str) -> bool:
+    return re.fullmatch(r"\d{8}-\d{6}", name) is not None
 
 
 def ensure_dir(path: Path) -> None:
@@ -237,6 +246,8 @@ def write_manifest(workspace: Path, backup_id: str, backup_type: str, config: di
 def pick_latest_backup(backup_root: Path) -> str:
     candidates = []
     for child in sorted(backup_root.iterdir(), reverse=True):
+        if not child.is_dir() or not is_backup_point_name(child.name):
+            continue
         manifest_path = child / "manifest" / "manifest.json"
         if not manifest_path.exists():
             continue
@@ -267,6 +278,8 @@ def get_rollback_candidates(config: dict) -> list:
     candidates = []
     seen = set()
     for child in sorted(backup_root.iterdir(), reverse=True):
+        if not child.is_dir() or not is_backup_point_name(child.name):
+            continue
         image_tag_path = child / "deploy" / "image-tag.txt"
         if not image_tag_path.exists():
             continue
@@ -303,7 +316,7 @@ def backup_now(config: dict, runner: Runner) -> dict:
     if not mysql_password:
         raise BackupOpsError("INTBK-3001", "blocked", "Missing MYSQL_ROOT_PASSWORD in runtime .env")
 
-    backup_id = now_sequence()
+    backup_id = backup_sequence()
     backup_root = Path(get_required(config, ["servers", "test", "backupPointsRoot"], "servers.test.backupPointsRoot")) / backup_id
     ensure_dir(backup_root / "deploy")
     ensure_dir(backup_root / "mysql")

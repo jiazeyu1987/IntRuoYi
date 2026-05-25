@@ -1,6 +1,7 @@
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
+import re
 import subprocess
 import tempfile
 import threading
@@ -75,7 +76,7 @@ def _run_powershell_script(script_text: str) -> subprocess.CompletedProcess[str]
         mode="w",
         suffix=".ps1",
         delete=False,
-        encoding="utf-8",
+        encoding="utf-8-sig",
     ) as script_file:
         script_file.write(script_text)
         script_path = Path(script_file.name)
@@ -171,11 +172,206 @@ def test_backup_ops_example_configs_exist_without_inline_secrets() -> None:
     assert '"objectBucket": "yudao"' in config_text
     assert '"keepDaysRemote": 30' in config_text
     assert '"keepDaysLocal": 3' in config_text
+    assert '"backupRoot": "/mnt/nas/备份"' in config_text
+    assert '"backupPointsRoot": "/mnt/nas/备份"' in config_text
+    assert "/mnt/nas/int-ruoyi/backups" not in config_text
 
     assert '"sshKeyPath"' in secrets_text
     assert "MYSQL_ROOT_PASSWORD" not in secrets_text
     assert "MINIO_ROOT_PASSWORD" not in secrets_text
     assert "123456" not in secrets_text
+
+
+def test_backup_workspace_id_uses_ymd_hms_hyphen_format() -> None:
+    root = _backup_root()
+    file_module = root / "scripts" / "modules" / "Infra" / "FileOps.psm1"
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        config_path = Path(temp_dir) / "config" / "backup-ops.config.test.json"
+        config_path.parent.mkdir()
+        script = f"""
+$ErrorActionPreference = 'Stop'
+Import-Module '{file_module}' -Force -DisableNameChecking
+$config = [pscustomobject]@{{
+    paths = [pscustomobject]@{{
+        configPath = '{config_path}'
+    }}
+}}
+$workspace = New-BackupOpsBackupWorkspace -Config $config -Action 'backup-now' -BackupType 'manual'
+$workspace | ConvertTo-Json -Depth 8
+"""
+        completed = _run_powershell_script(script)
+        assert completed.returncode == 0, completed.stdout + completed.stderr
+        workspace = json.loads(completed.stdout)
+
+    assert re.fullmatch(r"\d{8}-\d{6}", workspace["BackupId"])
+    assert "_" not in workspace["BackupId"]
+    assert workspace["MySqlPath"].endswith(f"{workspace['BackupId']}\\mysql")
+    assert workspace["ObjectsPath"].endswith(f"{workspace['BackupId']}\\objects")
+    assert workspace["DeployPath"].endswith(f"{workspace['BackupId']}\\deploy")
+    assert workspace["ManifestPath"].endswith(f"{workspace['BackupId']}\\manifest")
+
+
+def test_local_retention_only_targets_hyphenated_backup_directories() -> None:
+    root = _backup_root()
+    file_module = root / "scripts" / "modules" / "Infra" / "FileOps.psm1"
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        script = f"""
+$ErrorActionPreference = 'Stop'
+Import-Module '{file_module}' -Force -DisableNameChecking
+$root = '{temp_dir}'
+$oldHyphen = Join-Path $root '20260520-010203'
+$oldUnderscore = Join-Path $root '20260520_010203'
+$notes = Join-Path $root 'notes'
+New-Item -ItemType Directory -Path $oldHyphen, $oldUnderscore, $notes -Force | Out-Null
+$oldTime = (Get-Date).AddDays(-10)
+[System.IO.Directory]::GetLastWriteTime($oldHyphen) | Out-Null
+[System.IO.Directory]::SetLastWriteTime($oldHyphen, $oldTime)
+[System.IO.Directory]::SetLastWriteTime($oldUnderscore, $oldTime)
+[System.IO.Directory]::SetLastWriteTime($notes, $oldTime)
+$result = Remove-ExpiredBackupDirectories -Request @{{
+    RootPath = $root
+    KeepDays = 3
+}}
+$result | ConvertTo-Json -Depth 8
+"""
+        completed = _run_powershell_script(script)
+        assert completed.returncode == 0, completed.stdout + completed.stderr
+        result = json.loads(completed.stdout)
+
+    assert result["status"] == "planned"
+    assert result["count"] == 1
+    assert Path(result["targets"][0]).name == "20260520-010203"
+
+
+def test_remote_retention_filters_hyphenated_backup_point_names() -> None:
+    root = _backup_root()
+    file_module = root / "scripts" / "modules" / "Infra" / "FileOps.psm1"
+    script = f"""
+$ErrorActionPreference = 'Stop'
+$script:commands = @()
+function Invoke-BackupSshCommand {{
+    param($Request)
+    $script:commands += $Request.Command
+    [pscustomobject]@{{ output = '' }}
+}}
+function Write-BackupOpsLog {{ param($Session, $Level, $Message) }}
+Import-Module '{file_module}' -Force -DisableNameChecking
+$config = [pscustomobject]@{{
+    servers = [pscustomobject]@{{
+        test = [pscustomobject]@{{
+            host = '172.30.30.58'
+            backupPointsRoot = '/mnt/nas/备份'
+        }}
+    }}
+    ssh = [pscustomobject]@{{
+        user = 'root'
+        port = 22
+    }}
+    auth = [pscustomobject]@{{
+        sshKeyPath = 'D:/missing_id_rsa'
+        knownHostsPath = 'D:/missing_known_hosts'
+    }}
+    backup = [pscustomobject]@{{
+        keepDaysRemote = 30
+    }}
+}}
+$session = [pscustomobject]@{{}}
+$result = Invoke-BackupOpsRemoteRetention -Config $config -LogSession $session
+[pscustomobject]@{{
+    result = $result
+    commands = $script:commands
+}} | ConvertTo-Json -Depth 8
+"""
+    completed = _run_powershell_script(script)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    payload = json.loads(completed.stdout)
+    command = payload["commands"][0]
+
+    assert payload["result"]["rootPath"] == "/mnt/nas/备份"
+    assert "'/mnt/nas/备份'" in command
+    assert "-regextype posix-extended" in command
+    assert r"[0-9]{8}-[0-9]{6}" in command
+
+
+def test_sync_backup_to_test_server_targets_nas_backup_root() -> None:
+    root = _backup_root()
+    file_module = root / "scripts" / "modules" / "Infra" / "FileOps.psm1"
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        workspace_root = Path(temp_dir) / "20260520-010203"
+        deploy = workspace_root / "deploy"
+        manifest = workspace_root / "manifest"
+        mysql = workspace_root / "mysql"
+        objects = workspace_root / "objects"
+        for directory in (deploy, manifest, mysql, objects):
+            directory.mkdir(parents=True)
+        (deploy / "image-tag.txt").write_text("release-test\n", encoding="utf-8")
+        (manifest / "manifest.json").write_text("{}", encoding="utf-8")
+        (mysql / "dump.sql").write_text("-- dump\n", encoding="utf-8")
+
+        script = f"""
+$ErrorActionPreference = 'Stop'
+$script:commands = @()
+$script:uploads = @()
+function Invoke-BackupSshCommand {{
+    param($Request)
+    $script:commands += $Request.Command
+    [pscustomobject]@{{ output = '' }}
+}}
+function Send-BackupFileOverSsh {{
+    param($Request)
+    $script:uploads += [pscustomobject]@{{
+        localPath = $Request.LocalPath
+        remotePath = $Request.RemotePath
+    }}
+    [pscustomobject]@{{ status = 'success' }}
+}}
+function Write-BackupOpsLog {{ param($Session, $Level, $Message) }}
+Import-Module '{file_module}' -Force -DisableNameChecking
+$config = [pscustomobject]@{{
+    servers = [pscustomobject]@{{
+        test = [pscustomobject]@{{
+            host = '172.30.30.58'
+            backupPointsRoot = '/mnt/nas/备份'
+        }}
+    }}
+    ssh = [pscustomobject]@{{
+        user = 'root'
+        port = 22
+    }}
+    auth = [pscustomobject]@{{
+        sshKeyPath = 'D:/missing_id_rsa'
+        knownHostsPath = 'D:/missing_known_hosts'
+    }}
+}}
+$workspace = [pscustomobject]@{{
+    BackupId = '20260520-010203'
+    BackupRoot = '{workspace_root}'
+    DeployPath = '{deploy}'
+    ManifestPath = '{manifest}'
+    MySqlPath = '{mysql}'
+    ObjectsPath = '{objects}'
+}}
+$session = [pscustomobject]@{{}}
+$result = Sync-BackupOpsBackupToTestServer -Config $config -Workspace $workspace -LogSession $session
+[pscustomobject]@{{
+    result = $result
+    commands = $script:commands
+    uploads = $script:uploads
+}} | ConvertTo-Json -Depth 8
+"""
+        completed = _run_powershell_script(script)
+        assert completed.returncode == 0, completed.stdout + completed.stderr
+        payload = json.loads(completed.stdout)
+
+    assert payload["result"]["remoteRoot"] == "/mnt/nas/备份/20260520-010203"
+    assert any("'/mnt/nas/备份/20260520-010203'" in command for command in payload["commands"])
+    upload_paths = {upload["remotePath"] for upload in payload["uploads"]}
+    assert "/mnt/nas/备份/20260520-010203/deploy/" in upload_paths
+    assert "/mnt/nas/备份/20260520-010203/manifest/" in upload_paths
+    assert "/mnt/nas/备份/20260520-010203/mysql/" in upload_paths
 
 
 def test_backup_console_launcher_routes_to_powershell_entry() -> None:
@@ -344,7 +540,7 @@ def test_restore_data_example_blocks_instead_of_null_candidate_crash() -> None:
     result = _run_backup_ops_mode(
         "restore-data",
         "-SelectedBackupId",
-        "20260520_123000",
+        "20260520-123000",
         "-NonInteractive",
     )
 
@@ -445,7 +641,7 @@ $result = Send-BackupNotification -Request @{{
     Summary = 'backup completed and synced'
     Enabled = $false
     Channel = 'webhook'
-    BackupId = '20260520_010203'
+    BackupId = '20260520-010203'
     ImageTag = '20260520_000001'
     LogPath = [string]$session.logPath
     ReportPath = 'D:/IntRuoyi-BackupOps/logs/backup.report.md'
@@ -464,7 +660,7 @@ $result = Send-BackupNotification -Request @{{
 
         assert result["status"] == "disabled"
         assert result["channel"] == "webhook"
-        assert result["summary"].find("备份点: 20260520_010203") >= 0
+        assert result["summary"].find("备份点: 20260520-010203") >= 0
         assert result["summary"].find("IMAGE_TAG: 20260520_000001") >= 0
         assert "通知未发送" in result["message"]
         assert "通知未发送" in log_text
@@ -489,7 +685,7 @@ $result = Send-BackupNotification -Request @{{
     Summary = 'restore completed and validated'
     Enabled = $true
     Channel = 'pending'
-    RestorePoint = '20260520_010203'
+    RestorePoint = '20260520-010203'
     ImageTag = '20260520_000001'
     LogPath = [string]$session.logPath
     LogSession = $session
@@ -506,7 +702,7 @@ $result = Send-BackupNotification -Request @{{
         log_text = Path(payload["logPath"]).read_text(encoding="utf-8")
 
         assert result["status"] == "pending"
-        assert result["summary"].find("恢复点: 20260520_010203") >= 0
+        assert result["summary"].find("恢复点: 20260520-010203") >= 0
         assert "通知未发送" in result["message"]
         assert "pending" in log_text
 
@@ -585,8 +781,8 @@ $config = [pscustomobject]@{{
 }}
 $session = New-BackupOpsLogSession -Action 'restore-data' -LogRoot '{log_root}' -OperatorName 'tester' -Mode 'restore-data'
 $context = @{{
-    backupId = '20260520_010203'
-    restorePoint = '20260520_010203'
+    backupId = '20260520-010203'
+    restorePoint = '20260520-010203'
     imageTag = '20260520_000001'
     preRestoreSnapshotId = '20260520_020304_pre-restore'
 }}
@@ -607,11 +803,11 @@ $result | ConvertTo-Json -Depth 8
     body = received["body"]
     assert body["action"] == "restore-data"
     assert body["status"] == "success"
-    assert body["backupId"] == "20260520_010203"
-    assert body["restorePoint"] == "20260520_010203"
+    assert body["backupId"] == "20260520-010203"
+    assert body["restorePoint"] == "20260520-010203"
     assert body["imageTag"] == "20260520_000001"
     assert body["preRestoreSnapshotId"] == "20260520_020304_pre-restore"
-    assert "恢复点: 20260520_010203" in body["summary"]
+    assert "恢复点: 20260520-010203" in body["summary"]
     assert "IMAGE_TAG: 20260520_000001" in body["summary"]
 
 
@@ -624,7 +820,7 @@ $script:notifications = @()
 function Start-BackupOpsLogSession {{ param($Config, $Action, $OperatorName, $StartedAt) [pscustomobject]@{{ LogPath = 'log'; ReportPath = 'report' }} }}
 function Show-BackupOpsBanner {{ }}
 function Show-BackupOpsProgress {{ }}
-function New-BackupOpsBackupWorkspace {{ param($Config, $Action, $BackupType) [pscustomobject]@{{ BackupId = '20260520_010203'; ImageTag = 'unknown'; MySqlPath = 'mysql'; ObjectsPath = 'objects'; DeployPath = 'deploy'; ManifestPath = 'manifest' }} }}
+function New-BackupOpsBackupWorkspace {{ param($Config, $Action, $BackupType) [pscustomobject]@{{ BackupId = '20260520-010203'; ImageTag = 'unknown'; MySqlPath = 'mysql'; ObjectsPath = 'objects'; DeployPath = 'deploy'; ManifestPath = 'manifest' }} }}
 function Get-BackupOpsCurrentImageTag {{ param($Config, $LogSession) '20260520_000001' }}
 function Export-BackupOpsMySqlDump {{
     $ex = [System.InvalidOperationException]::new('dump failed')
@@ -653,7 +849,7 @@ $result | ConvertTo-Json -Depth 8
 
     assert payload["status"] == "fail"
     assert payload["code"] == "INTBK-3001"
-    assert payload["context"]["backupId"] == "20260520_010203"
+    assert payload["context"]["backupId"] == "20260520-010203"
     assert payload["context"]["imageTag"] == "20260520_000001"
     assert payload["context"]["notificationStatus"] == "sent"
     assert payload["notifications"][0]["action"] == "backup-now"
@@ -705,8 +901,8 @@ $script:events = @()
 function Start-BackupOpsLogSession {{ param($Config, $Action, $OperatorName, $StartedAt) [pscustomobject]@{{ LogPath = 'log'; ReportPath = 'report' }} }}
 function Show-BackupOpsBanner {{ }}
 function Show-BackupOpsProgress {{ }}
-function Get-BackupOpsRestoreCandidates {{ param($Config, $LogSession) @([pscustomobject]@{{ backupId = '20260520_010203'; imageTag = '20260520_000001' }}) }}
-function Select-BackupOpsRestorePoint {{ param($Candidates, $SelectedBackupId) '20260520_010203' }}
+function Get-BackupOpsRestoreCandidates {{ param($Config, $LogSession) @([pscustomobject]@{{ backupId = '20260520-010203'; imageTag = '20260520_000001' }}) }}
+function Select-BackupOpsRestorePoint {{ param($Candidates, $SelectedBackupId) '20260520-010203' }}
 function Send-BackupOpsNotification {{
     param($Config, $Action, $Status, $Summary, $Context, $LogSession)
     $script:events += ('notify:' + $Status)
@@ -727,7 +923,7 @@ function New-BackupOpsResult {{
     [pscustomobject]@{{ status = $Status; code = $Code; message = $Message; context = $Context; events = @($script:events) }}
 }}
 Import-Module '{module_path}' -Force -DisableNameChecking
-$result = Invoke-RestoreDataUseCase -Config ([pscustomobject]@{{}}) -SelectedBackupId '20260520_010203' -NonInteractive
+$result = Invoke-RestoreDataUseCase -Config ([pscustomobject]@{{}}) -SelectedBackupId '20260520-010203' -NonInteractive
 $result | ConvertTo-Json -Depth 8
 """
     completed = _run_powershell_script(script)
@@ -747,7 +943,7 @@ $ErrorActionPreference = 'Stop'
 $script:notifications = @()
 function Start-BackupOpsLogSession {{ param($Config, $Action, $OperatorName, $StartedAt) [pscustomobject]@{{ LogPath = 'log'; ReportPath = 'report' }} }}
 function Show-BackupOpsProgress {{ }}
-function New-BackupOpsBackupWorkspace {{ param($Config, $Action, $BackupType) [pscustomobject]@{{ BackupId = '20260520_010203'; ImageTag = 'unknown'; MySqlPath = 'mysql'; ObjectsPath = 'objects'; DeployPath = 'deploy'; ManifestPath = 'manifest' }} }}
+function New-BackupOpsBackupWorkspace {{ param($Config, $Action, $BackupType) [pscustomobject]@{{ BackupId = '20260520-010203'; ImageTag = 'unknown'; MySqlPath = 'mysql'; ObjectsPath = 'objects'; DeployPath = 'deploy'; ManifestPath = 'manifest' }} }}
 function Get-BackupOpsCurrentImageTag {{ param($Config, $LogSession) '20260520_000001' }}
 function Save-BackupOpsDeployMetadata {{ }}
 function Export-BackupOpsMySqlDump {{ }}
@@ -798,7 +994,7 @@ $ErrorActionPreference = 'Stop'
 $script:notifications = @()
 function Start-BackupOpsLogSession {{ param($Config, $Action, $OperatorName, $StartedAt) [pscustomobject]@{{ LogPath = 'log'; ReportPath = 'report' }} }}
 function Show-BackupOpsProgress {{ }}
-function New-BackupOpsBackupWorkspace {{ param($Config, $Action, $BackupType) [pscustomobject]@{{ BackupId = '20260520_010203'; ImageTag = 'unknown'; MySqlPath = 'mysql'; ObjectsPath = 'objects'; DeployPath = 'deploy'; ManifestPath = 'manifest' }} }}
+function New-BackupOpsBackupWorkspace {{ param($Config, $Action, $BackupType) [pscustomobject]@{{ BackupId = '20260520-010203'; ImageTag = 'unknown'; MySqlPath = 'mysql'; ObjectsPath = 'objects'; DeployPath = 'deploy'; ManifestPath = 'manifest' }} }}
 function Get-BackupOpsCurrentImageTag {{ param($Config, $LogSession) '20260520_000001' }}
 function Save-BackupOpsDeployMetadata {{ }}
 function Export-BackupOpsMySqlDump {{ }}
