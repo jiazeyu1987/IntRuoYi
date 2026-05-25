@@ -5,6 +5,7 @@ import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 
 import java.time.LocalDate;
+import java.util.List;
 
 @Data
 public class DccControlledFileSubmitReqVO {
@@ -26,6 +27,8 @@ public class DccControlledFileSubmitReqVO {
     private Boolean needTraining;
 
     private String processType;
+
+    private List<Long> selectedSignoffUserIds;
 
     @NotBlank(message = "fileName is required")
     private String fileName;

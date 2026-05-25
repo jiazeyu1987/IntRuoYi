@@ -49,6 +49,9 @@ public interface ErrorCodeConstants {
     ErrorCode CONTROLLED_FILE_DRAWING_PDF_REQUIRED = new ErrorCode(1_080_000_064, "Drawing source files require a paired PDF upload");
     ErrorCode CONTROLLED_FILE_PRODUCT_CODE_INVALID = new ErrorCode(1_080_000_065, "Product code must be exactly 14 alphanumeric characters");
     ErrorCode CONTROLLED_FILE_DOWNLOAD_WARNING_UNCONFIRMED = new ErrorCode(1_080_000_066, "Non-controlled download warning must be confirmed before download");
+    ErrorCode CONTROLLED_FILE_STAMPED_PDF_REQUIRED = new ErrorCode(1_080_000_067, "Doc control approval requires a stamped PDF file");
+    ErrorCode CONTROLLED_FILE_TRAINING_RECORD_REQUIRED = new ErrorCode(1_080_000_068, "Training record file is required before doc control approval");
+    ErrorCode CONTROLLED_FILE_TASK_TARGET_INVALID = new ErrorCode(1_080_000_069, "Controlled file task target stage is invalid");
     ErrorCode CONTROLLED_FILE_DISTRIBUTION_ACK_NOT_ALLOWED = new ErrorCode(1_080_000_049, "Current user cannot acknowledge this paper distribution");
     ErrorCode CONTROLLED_FILE_TRAINING_VIEW_SECONDS_NOT_ENOUGH = new ErrorCode(1_080_000_047, "Current user has not completed the required training view time");
     ErrorCode CONTROLLED_FILE_DISTRIBUTION_MEDIUM_INVALID = new ErrorCode(1_080_000_048, "Controlled file distribution medium is invalid");

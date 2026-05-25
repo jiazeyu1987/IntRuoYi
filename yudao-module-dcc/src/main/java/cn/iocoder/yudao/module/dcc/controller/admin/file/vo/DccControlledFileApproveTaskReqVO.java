@@ -19,4 +19,10 @@ public class DccControlledFileApproveTaskReqVO {
     @Schema(description = "审批意见", example = "同意发布")
     private String reason;
 
+    @Schema(description = "第四节点上传的受控章 PDF 文件编号", example = "1001")
+    private Long stampedPdfFileId;
+
+    @Schema(description = "申请人培训记录文件编号", example = "1002")
+    private Long trainingRecordFileId;
+
 }

@@ -6,6 +6,7 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.tenant.core.aop.TenantIgnore;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledPreviewWatermarkRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileApproveTaskReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileCreateSignTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileMessageJobReplayReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileNasTransferReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileNasTransferRespVO;
@@ -13,10 +14,12 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileObs
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePreviewMetadataRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRejectTaskReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileReturnTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRoutePreviewReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRoutePreviewRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileSubmitReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileTransferTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadDirectoryTreeRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadNameOptionRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadPreviewReqVO;
@@ -71,6 +74,7 @@ public class DccControlledFileController {
     private DccControlledFileObsoleteService obsoleteService;
     @Resource
     private DccControlledFileMessageReplayService messageReplayService;
+    @Resource
     private DccTrainingAssignmentAckService trainingAssignmentAckService;
     @Resource
     private DccControlledFileUploadService uploadService;
@@ -181,6 +185,33 @@ public class DccControlledFileController {
     public CommonResult<Boolean> rejectTask(@PathVariable("id") Long id,
                                             @Valid @RequestBody DccControlledFileRejectTaskReqVO reqVO) {
         workflowService.rejectTask(getLoginUserId(), id, reqVO);
+        return success(true);
+    }
+
+    @PostMapping("/{id}/return-task")
+    @Operation(summary = "Return one DCC workflow task with password signature")
+    @PreAuthorize("@ss.hasAnyPermissions('dcc:controlled-file:review','dcc:controlled-file:approve')")
+    public CommonResult<Boolean> returnTask(@PathVariable("id") Long id,
+                                            @Valid @RequestBody DccControlledFileReturnTaskReqVO reqVO) {
+        workflowService.returnTask(getLoginUserId(), id, reqVO);
+        return success(true);
+    }
+
+    @PostMapping("/{id}/transfer-task")
+    @Operation(summary = "Transfer one DCC workflow task with password signature")
+    @PreAuthorize("@ss.hasAnyPermissions('dcc:controlled-file:review','dcc:controlled-file:approve')")
+    public CommonResult<Boolean> transferTask(@PathVariable("id") Long id,
+                                              @Valid @RequestBody DccControlledFileTransferTaskReqVO reqVO) {
+        workflowService.transferTask(getLoginUserId(), id, reqVO);
+        return success(true);
+    }
+
+    @PostMapping("/{id}/sign-task")
+    @Operation(summary = "Create DCC workflow sign task with password signature")
+    @PreAuthorize("@ss.hasAnyPermissions('dcc:controlled-file:review','dcc:controlled-file:approve')")
+    public CommonResult<Boolean> createSignTask(@PathVariable("id") Long id,
+                                                @Valid @RequestBody DccControlledFileCreateSignTaskReqVO reqVO) {
+        workflowService.createSignTask(getLoginUserId(), id, reqVO);
         return success(true);
     }
 

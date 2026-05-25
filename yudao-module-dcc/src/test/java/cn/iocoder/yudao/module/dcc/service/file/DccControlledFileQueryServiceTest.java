@@ -721,6 +721,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .categoryId(10L)
                 .directoryId(20L)
                 .requesterId(88L)
+                .trainingRecordFileId(600L)
                 .publishedFileId(503L)
                 .title("SOP-001")
                 .fileNumber("FI-001")
@@ -817,6 +818,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
 
         DccControlledFileRespVO respVO = queryService.getControlledFile(99L, 902L);
 
+        assertEquals(600L, respVO.getTrainingRecordFileId());
         assertEquals(2, respVO.getVersionHistory().size());
         assertEquals(1, respVO.getRouteSnapshots().size());
         assertEquals(1, respVO.getDistributionStatuses().size());

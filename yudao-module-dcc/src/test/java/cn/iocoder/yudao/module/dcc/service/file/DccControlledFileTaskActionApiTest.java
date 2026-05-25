@@ -5,14 +5,18 @@ import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.DccControlledFileController;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileApproveTaskReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileCreateSignTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileMessageJobReplayReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRejectTaskReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileReturnTaskReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileTransferTaskReqVO;
 import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mockStatic;
@@ -64,6 +68,61 @@ class DccControlledFileTaskActionApiTest extends BaseMockitoUnitTest {
 
             assertTrue(Boolean.TRUE.equals(result.getData()));
             verify(workflowService).rejectTask(99L, 900L, reqVO);
+        }
+    }
+
+    @Test
+    void returnTask_delegatesToWorkflowService() {
+        DccControlledFileReturnTaskReqVO reqVO = new DccControlledFileReturnTaskReqVO();
+        reqVO.setTaskId("task-3");
+        reqVO.setPassword("secret");
+        reqVO.setTargetTaskDefinitionKey("MATRIX_REVIEW");
+        reqVO.setReason("退回补充");
+
+        try (MockedStatic<SecurityFrameworkUtils> securityFrameworkUtilsMock = mockStatic(SecurityFrameworkUtils.class)) {
+            securityFrameworkUtilsMock.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+
+            CommonResult<Boolean> result = controller.returnTask(900L, reqVO);
+
+            assertTrue(Boolean.TRUE.equals(result.getData()));
+            verify(workflowService).returnTask(99L, 900L, reqVO);
+        }
+    }
+
+    @Test
+    void transferTask_delegatesToWorkflowService() {
+        DccControlledFileTransferTaskReqVO reqVO = new DccControlledFileTransferTaskReqVO();
+        reqVO.setTaskId("task-2");
+        reqVO.setPassword("secret");
+        reqVO.setAssigneeUserId(101L);
+        reqVO.setReason("转交评审");
+
+        try (MockedStatic<SecurityFrameworkUtils> securityFrameworkUtilsMock = mockStatic(SecurityFrameworkUtils.class)) {
+            securityFrameworkUtilsMock.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+
+            CommonResult<Boolean> result = controller.transferTask(900L, reqVO);
+
+            assertTrue(Boolean.TRUE.equals(result.getData()));
+            verify(workflowService).transferTask(99L, 900L, reqVO);
+        }
+    }
+
+    @Test
+    void createSignTask_delegatesToWorkflowService() {
+        DccControlledFileCreateSignTaskReqVO reqVO = new DccControlledFileCreateSignTaskReqVO();
+        reqVO.setTaskId("task-2");
+        reqVO.setPassword("secret");
+        reqVO.setUserIds(Set.of(101L, 102L));
+        reqVO.setType("before");
+        reqVO.setReason("加签确认");
+
+        try (MockedStatic<SecurityFrameworkUtils> securityFrameworkUtilsMock = mockStatic(SecurityFrameworkUtils.class)) {
+            securityFrameworkUtilsMock.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+
+            CommonResult<Boolean> result = controller.createSignTask(900L, reqVO);
+
+            assertTrue(Boolean.TRUE.equals(result.getData()));
+            verify(workflowService).createSignTask(99L, 900L, reqVO);
         }
     }
 
