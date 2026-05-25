@@ -1418,6 +1418,35 @@ class MesProBatchRecordReportJsonBuilderTest {
         }
     }
 
+    @Test
+    void build_shouldKeepEffectiveDateRowsCompactForFixedRouteAProcessPages() throws Exception {
+        Assumptions.assumeTrue(Files.exists(FIXED_SAMPLE), "fixed route-A source doc is not available on this machine");
+        byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
+        MesProBatchRecordRouteARecognizer recognizer = new MesProBatchRecordRouteARecognizer(parser);
+        List<MesProBatchRecordParsedTable> parsedTables = recognizer.recognize(
+                FIXED_SAMPLE, bytes, FIXED_SAMPLE.getFileName().toString());
+
+        List<MesProBatchRecordParsedTable> processPages = parsedTables.stream()
+                .map(calibrator::calibrate)
+                .filter(table -> table.getTableTitle() != null && table.getTableTitle().contains("工序生产记录"))
+                .toList();
+
+        assertFalse(processPages.isEmpty(), "fixed route-A should include process pages");
+        for (MesProBatchRecordParsedTable parsedTable : processPages) {
+            JSONObject root = JSON.parseObject(builder.build(parsedTable, REPORT_CODE));
+            Integer footerRowIndex = findRenderedRowIndexes(root, row -> renderedRowText(row).contains("生效日期："))
+                    .stream()
+                    .findFirst()
+                    .orElseThrow();
+            int height = root.getJSONObject("rows")
+                    .getJSONObject(String.valueOf(footerRowIndex))
+                    .getIntValue("height");
+
+            assertTrue(height <= MesProBatchRecordReportShapeRules.FOOTER_ROW_HEIGHT_FLOOR_PX,
+                    "tableTitle=" + parsedTable.getTableTitle() + ", footerHeight=" + height);
+        }
+    }
+
     private static MesProBatchRecordParsedTable parsedTable(int index, String title) {
         return MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(index)

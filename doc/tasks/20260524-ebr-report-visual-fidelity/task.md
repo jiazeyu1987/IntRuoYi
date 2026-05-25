@@ -45,13 +45,13 @@
 ## 当前状态
 
 - 状态：已完成
-- 已完成：worktree 复核、前序任务检查、任务文档创建；真实前端清空与 A 路重新生成；Round 0/1/2/3/4/5 源 Word/Jimu 证据采集；少列概览页满版规则；低/中列工序页满版规则；T13 陈旧测试断言修正；打包物料矩阵展开规则；源 `.doc` cell 边框样式贯通到 `ParsedCell`/`JsonBuilder`；前端和后端验证端口已切换到 `18081` / `18083`。
+- 已完成：worktree 复核、前序任务检查、任务文档创建；真实前端清空与 A 路重新生成；Round 0/1/2/3/4/5/6 源 Word/Jimu 证据采集；少列概览页满版规则；低/中列工序页满版规则；T13 陈旧测试断言修正；打包物料矩阵展开规则；源 `.doc` cell 边框样式贯通到 `ParsedCell`/`JsonBuilder`；process 页 footer `生效日期` 紧凑化规则；前端和后端验证端口已切换到 `18081` / `18083`。
 - 阻塞：无影响交付的阻塞。automation memory 文件未在当前环境中找到，路径 `$CODEX_HOME\automations\automation-2\memory.md` 无法解析，`C:\Users\BJB110\.codex\automations\automation-2\memory.md` 与 `D:\automations\automation-2\memory.md` 均不存在；影响仅限读取历史 automation 记忆，不阻塞用户本轮提供的完整任务目标。task-closeout-cleanup 已完成 preview，但 apply 被 worktree 自动合并前置条件阻塞，未删除证据文件。
-- 当前首要差异：斜线格语义仍未被模型显式表示；页脚/生效日期位置、部分行高/块高与源 Word 仍需更精细对齐。当前已经具备源 cell 边框信号，可继续在此基础上细化视觉边界规则。
+- 当前首要差异：斜线格语义仍未被模型显式表示；部分行高/块高、页脚位置与底部留白节奏仍可继续细化。当前已经具备源 cell 边框信号，footer 紧凑性也已收敛，可继续在此基础上精调块级节奏。
 
 ## 最终验证
 
 - 后端单元回归：`MesProBatchRecordReportJsonBuilderTest` 44 条通过；`MesProBatchRecordReportShapeRulesTest` 10 条与布局校准邻近回归 2 条通过。
 - 后端打包：`mvn --% -pl yudao-server -am -Dmaven.test.skip=true package` 通过。
 - 真实生成：前端 `http://127.0.0.1:18081`、后端 `http://127.0.0.1:18083`，Playwright 真实点击 `清空电子批记录报表` 与 `A 直接 .doc` 通过，重新生成 15 张 A 路报表。
-- 结构结果：全 A 路 15 张报表均为 `landscape`；T01 为 `1120`，T06/T10/T11/T14/T15 为 `1044`，T09 为 `1120`；T06/T15 的打包物料矩阵已从单个 merge 区拆成 `物料编码/物料名称/批号` 两组 header + detail rows。
+- 结构结果：全 A 路 15 张报表均为 `landscape`；T01 为 `1120`，T06/T10/T11/T14/T15 为 `1044`，T09 为 `1120`；T06/T15 的打包物料矩阵已从单个 merge 区拆成 `物料编码/物料名称/批号` 两组 header + detail rows；固定样本 process 页的 `生效日期` footer 行已重新收敛到紧凑高度 20。

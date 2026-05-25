@@ -56,6 +56,14 @@
 - GREEN: `mvn --% -pl yudao-server -am -Dmaven.test.skip=true package` -> PASS, 已重新打包包含显式边框样式贯通能力的后端 jar。
 - GREEN: Playwright clear + A direct `.doc` via `18081 -> 18083` after source-border propagation -> PASS, `deletedReportCount=15`, `importedCount=15`, `createdCount=0`, `updatedCount=15`。
 - GREEN: Route A viewer capture via backend `18083` after source-border propagation -> PASS, 重新采集 15 张 viewer 截图；当前改动主要为基础边框能力，无回归。
+- BDD: process 页 `生效日期` footer 必须保持紧凑高度 -> Given 固定样本中的 process 页 footer 文本均为单行 `生效日期：...` / When 经过布局校准并构建 Jimu JSON / Then footer 行高度应保持紧凑，不得被默认行高或估高逻辑重新撑胖。
+- RED: `mvn --% -pl yudao-module-mes -Dtest=MesProBatchRecordReportLayoutCalibratorTest#calibrate_shouldKeepEffectiveDateRowsCompactForFixedRouteAProcessPages -Dsurefire.failIfNoSpecifiedTests=false test` -> FAIL, `精洗工序生产记录` footer 行高度为 25，高于期望的紧凑高度 20。
+- GREEN: `mvn --% -pl yudao-module-mes -Dtest=MesProBatchRecordReportLayoutCalibratorTest#calibrate_shouldKeepEffectiveDateRowsCompactForFixedRouteAProcessPages+calibrate_shouldExpandPackedMaterialMatrixCellsIntoStructuredRowsForRouteAProcessPages -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS, footer 紧凑化规则与打包物料矩阵展开规则共同通过。
+- GREEN: `mvn --% -pl yudao-module-mes -Dtest=MesProBatchRecordReportLayoutCalibratorTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS, LayoutCalibrator 32 条全绿。
+- GREEN: `mvn --% -pl yudao-module-mes -Dtest=MesProBatchRecordReportJsonBuilderTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS, JsonBuilder 45 条全绿。
+- GREEN: `mvn --% -pl yudao-server -am -Dmaven.test.skip=true package` -> PASS, 已重新打包包含 footer 紧凑化规则的后端 jar。
+- GREEN: Playwright clear + A direct `.doc` via `18081 -> 18083` after footer compaction -> PASS, `deletedReportCount=15`, `importedCount=15`, `createdCount=0`, `updatedCount=15`。
+- GREEN: runtime DB verification after footer compaction -> PASS, `EBR_TN122_A_T03/T06/T15` 的最后一行 `生效日期：2026年02月02日` 高度均已收敛到 20。
 - INFO: task-closeout-cleanup preview @ backend repo -> BLOCKED for apply, preview would keep `task.md` / `execution-log.md` and delete intermediate docs/JSON artifacts, but linked worktree fast-forward merge and pending-change gates were not satisfied; no cleanup deletion was applied.
 
 ## 对比轮次
@@ -66,6 +74,7 @@
 - Round 3：按用户要求改用端口 `18081 -> 18083` 重新执行真实清除、A 路生成、DB 结构取证与 15 张 viewer 截图；结构证据写入 `round3-route-a-jimu-structure-port18083.json`。
 - Round 4：新增“打包物料矩阵展开”共享规则后，T06/T15 等页的上半块不再是单个物料大 merge 区，而是拆成 `物料编码/物料名称/批号` 两组表头和明细行；真实 `18081 -> 18083` 重新生成与 viewer 截图已复验。
 - Round 5：把源 `.doc` cell 四边边框样式接入 `ParsedCell` 与 `JsonBuilder`，并在 `18081 -> 18083` 真实重新生成后确认无回归；这为后续按源边框继续逼近斜线格和块边界提供了模型基础。
+- Round 6：在 `LayoutCalibrator` 中为 `FOOTER` 行单独保留紧凑高度，重新生成后固定样本 process 页的 `生效日期` 行已从 23/24/28 收敛到 20。
 
 ## 子 agent 拆分与 review
 
@@ -79,10 +88,11 @@
 - Main implementation：在主 agent 侧补充低/中列工序页满版通用规则，因为 Round 1 真实对比仍显示同类源行宽满版页被压窄；规则依据列密度、源行宽和工序页型，不按工序名、表号或报表编码硬编码。
 - Main implementation：在 `LayoutCalibrator` 增加“打包物料矩阵展开”规则，只识别带侧边块标题、且单个大 cell 内含两组 `物料编码/物料名称/批号` 与 `/ + 物料名` 列表的共享形态，把它展开成表头行和明细行，不按工序标题或表号硬编码。
 - Main implementation：把 `TableCell.getBrcTop/Bottom/Left/Right()` 解析出的显式边框样式写入 `ParsedCell`，`LayoutCalibrator.cloneCell` 保留这些源边框信号，`JsonBuilder` 在存在显式边框时优先使用源样式而非纯通用推断。
+- Main implementation：在 `LayoutCalibrator.resolveRowHeights(...)` 为 `FOOTER` 行增加紧凑分支，不再从默认 28 行高起步，避免 `生效日期` 被重新估高。
 
 ## 最终结论
 
-- 保留修改：少列概览页满版宽度规则、低/中列工序页满版宽度规则、T13 源文档优先测试语义修正、打包物料矩阵展开规则、源 `.doc` 显式边框样式贯通能力、前端响应解包和错误暴露修复。
+- 保留修改：少列概览页满版宽度规则、低/中列工序页满版宽度规则、T13 源文档优先测试语义修正、打包物料矩阵展开规则、源 `.doc` 显式边框样式贯通能力、process 页 footer 紧凑化规则、前端响应解包和错误暴露修复。
 - 测试结果：后端目标测试、JSON builder 全类、Shape/Layout 邻近回归、后端打包、前端定向 node 测试、eslint、真实 Playwright 生成均通过；前端全量 `pnpm run ts:check` 仍被既有 `src/api/showroom-admin/version-center.ts` 类型错误阻塞，未涉及本任务文件。
 - 真实生成验证：`18081 -> 18083` 清除 15 张并 A 路重新生成 15 张；DB/Jimu 结构显示全 A 路为 landscape，且 T06/T15 的打包物料矩阵已拆成结构化 header + detail rows，块结构进一步逼近源 Word。
-- 剩余差异：斜线格语义仍未真正恢复，因为当前模型还没有显式对角线/内部子分区字段；页脚/生效日期位置、部分块高/行高、局部空白格和清场区细节仍需后续按源文档继续精调。
+- 剩余差异：斜线格语义仍未真正恢复，因为当前模型还没有显式对角线/内部子分区字段；部分块高/行高、页脚位置与底部留白节奏、局部空白格和清场区细节仍需后续按源文档继续精调。

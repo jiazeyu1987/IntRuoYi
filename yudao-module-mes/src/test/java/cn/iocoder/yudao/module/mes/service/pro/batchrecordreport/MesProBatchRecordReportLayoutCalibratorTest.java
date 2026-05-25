@@ -412,6 +412,28 @@ class MesProBatchRecordReportLayoutCalibratorTest {
     }
 
     @Test
+    void calibrate_shouldKeepEffectiveDateRowsCompactForFixedRouteAProcessPages() throws Exception {
+        assumeFixedSampleAvailable();
+        byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
+        List<MesProBatchRecordParsedTable> processTables = parser.parse(bytes).stream()
+                .filter(table -> table.getTableTitle() != null && table.getTableTitle().contains("工序生产记录"))
+                .toList();
+
+        assertFalse(processTables.isEmpty(), "fixed sample should include process pages");
+        for (MesProBatchRecordParsedTable parsedTable : processTables) {
+            MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+            List<MesProBatchRecordParsedCell> footerRow = calibrated.getRows().stream()
+                    .filter(row -> !row.isEmpty() && textOf(row.get(0)).startsWith("生效日期："))
+                    .findFirst()
+                    .orElseThrow();
+
+            assertTrue(footerRow.stream().allMatch(cell -> cell.getHeightPx() <= 20),
+                    "tableTitle=" + parsedTable.getTableTitle()
+                            + ", footerHeights=" + footerRow.stream().map(MesProBatchRecordParsedCell::getHeightPx).toList());
+        }
+    }
+
+    @Test
     void calibrate_shouldRedistributeFourCellChecklistNarrativeBandIntoBalancedTailColumns() {
         MesProBatchRecordParsedTable parsedTable = MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(4)
