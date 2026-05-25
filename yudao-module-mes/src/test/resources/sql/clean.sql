@@ -1,3 +1,6 @@
+DELETE FROM "mes_pro_batch_record_execution_archive_event";
+DELETE FROM "mes_pro_batch_record_execution_archive";
+DELETE FROM "mes_pro_batch_record_execution_signature";
 DELETE FROM "mes_pro_batch_record_execution";
 DELETE FROM "mes_cal_team_shift";
 DELETE FROM "mes_cal_plan_team";

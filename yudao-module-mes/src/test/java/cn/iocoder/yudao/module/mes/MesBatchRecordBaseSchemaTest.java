@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.mes;
 
 import org.junit.jupiter.api.Test;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -27,13 +28,16 @@ class MesBatchRecordBaseSchemaTest {
     void runtimeAndTestSchemasShouldCoverBatchRecordTables() throws Exception {
         Path projectDir = findProjectDir();
         Path runtimeSchemaFile = projectDir.resolve("sql/mysql/20260512_mes_base_schema.sql");
+        Path archiveSchemaFile = projectDir.resolve("sql/mysql/20260525_edhr_archive_schema.sql");
         Path testSchemaFile = projectDir.resolve("yudao-module-mes/src/test/resources/sql/create_tables.sql");
 
         assertTrue(Files.exists(runtimeSchemaFile), "MES MySQL base schema file must exist");
+        assertTrue(Files.exists(archiveSchemaFile), "MES archive schema file must exist");
         assertTrue(Files.exists(testSchemaFile), "MES test schema file must exist");
 
-        String runtimeSchema = Files.readString(runtimeSchemaFile);
-        String testSchema = Files.readString(testSchemaFile);
+        String runtimeSchema = Files.readString(runtimeSchemaFile, StandardCharsets.UTF_8)
+                + "\n" + Files.readString(archiveSchemaFile, StandardCharsets.UTF_8);
+        String testSchema = Files.readString(testSchemaFile, StandardCharsets.UTF_8);
         assertSchemaIsNonDestructive(runtimeSchema, "runtime");
         assertSchemaIsNonDestructive(testSchema, "test");
 
@@ -58,6 +62,10 @@ class MesBatchRecordBaseSchemaTest {
                         "yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/dal/dataobject/pro/batchrecord/MesProBatchRecordExecutionDO.java"),
                 projectDir.resolve(
                         "yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/dal/dataobject/pro/batchrecord/MesProBatchRecordExecutionSignatureDO.java"),
+                projectDir.resolve(
+                        "yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/dal/dataobject/pro/batchrecord/MesProBatchRecordExecutionArchiveDO.java"),
+                projectDir.resolve(
+                        "yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/dal/dataobject/pro/batchrecord/MesProBatchRecordExecutionArchiveEventDO.java"),
                 projectDir.resolve(
                         "yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/dal/dataobject/pro/batchrecordreport/MesProBatchRecordReportDO.java"));
     }
