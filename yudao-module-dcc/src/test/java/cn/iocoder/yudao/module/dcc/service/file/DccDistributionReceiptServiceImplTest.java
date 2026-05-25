@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.dcc.service.file;
 
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileDistributionRecipientAckReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileDistributionRecipientSignReqVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDistributionDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDistributionRecipientDO;
@@ -23,6 +24,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -144,5 +146,96 @@ class DccDistributionReceiptServiceImplTest extends BaseMockitoUnitTest {
                 org.mockito.ArgumentMatchers.anyString(),
                 org.mockito.ArgumentMatchers.anyString(),
                 org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void createDistributionRecipientSign_success_addsUniqueRecipientsAndReopensAcknowledgedDistribution() {
+        DccControlledFileDistributionRecipientSignReqVO reqVO = new DccControlledFileDistributionRecipientSignReqVO();
+        reqVO.setUserIds(List.of(120L, 121L, 120L));
+        reqVO.setPassword("Pass1234");
+        reqVO.setComment("请同步接收");
+        when(controlledFileMapper.selectById(900L)).thenReturn(DccControlledFileDO.builder()
+                .id(900L)
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .build());
+        when(distributionMapper.selectById(301L)).thenReturn(DccControlledFileDistributionDO.builder()
+                .id(301L)
+                .controlledFileId(900L)
+                .distributionMedium(DccDistributionMediumEnum.PUBLIC_FOLDER.getCode())
+                .status(DccControlledFileDistributionStatusEnum.ACKNOWLEDGED.getCode())
+                .build());
+        when(distributionRecipientMapper.selectById(501L)).thenReturn(DccControlledFileDistributionRecipientDO.builder()
+                .id(501L)
+                .distributionId(301L)
+                .userId(99L)
+                .build());
+        when(distributionRecipientMapper.selectListByDistributionId(301L)).thenReturn(List.of(
+                DccControlledFileDistributionRecipientDO.builder()
+                        .id(501L)
+                        .distributionId(301L)
+                        .userId(99L)
+                        .build()));
+
+        receiptService.createDistributionRecipientSign(99L, 900L, 301L, 501L, reqVO);
+
+        verify(signatureVerificationService).verifyPasswordAndCreateSignature(99L, 900L,
+                "DISTRIBUTION_SIGN:301:501", "DISTRIBUTION_SIGN", "Pass1234", "请同步接收");
+        ArgumentCaptor<DccControlledFileDistributionRecipientDO> recipientCaptor =
+                ArgumentCaptor.forClass(DccControlledFileDistributionRecipientDO.class);
+        verify(distributionRecipientMapper, times(2)).insert(recipientCaptor.capture());
+        assertEquals(List.of(120L, 121L), recipientCaptor.getAllValues().stream()
+                .map(DccControlledFileDistributionRecipientDO::getUserId)
+                .toList());
+        ArgumentCaptor<DccControlledFileDistributionDO> distributionCaptor =
+                ArgumentCaptor.forClass(DccControlledFileDistributionDO.class);
+        verify(distributionMapper).updateById(distributionCaptor.capture());
+        assertEquals(301L, distributionCaptor.getValue().getId());
+        assertEquals(DccControlledFileDistributionStatusEnum.SENT.getCode(), distributionCaptor.getValue().getStatus());
+    }
+
+    @Test
+    void createDistributionRecipientSign_duplicateRecipient_throwsWithoutSignature() {
+        DccControlledFileDistributionRecipientSignReqVO reqVO = new DccControlledFileDistributionRecipientSignReqVO();
+        reqVO.setUserIds(List.of(120L));
+        reqVO.setPassword("Pass1234");
+        when(controlledFileMapper.selectById(900L)).thenReturn(DccControlledFileDO.builder()
+                .id(900L)
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .build());
+        when(distributionMapper.selectById(301L)).thenReturn(DccControlledFileDistributionDO.builder()
+                .id(301L)
+                .controlledFileId(900L)
+                .distributionMedium(DccDistributionMediumEnum.PUBLIC_FOLDER.getCode())
+                .status(DccControlledFileDistributionStatusEnum.SENT.getCode())
+                .build());
+        when(distributionRecipientMapper.selectById(501L)).thenReturn(DccControlledFileDistributionRecipientDO.builder()
+                .id(501L)
+                .distributionId(301L)
+                .userId(99L)
+                .build());
+        when(distributionRecipientMapper.selectListByDistributionId(301L)).thenReturn(List.of(
+                DccControlledFileDistributionRecipientDO.builder()
+                        .id(501L)
+                        .distributionId(301L)
+                        .userId(99L)
+                        .build(),
+                DccControlledFileDistributionRecipientDO.builder()
+                        .id(502L)
+                        .distributionId(301L)
+                        .userId(120L)
+                        .build()));
+
+        assertServiceException(() ->
+                        receiptService.createDistributionRecipientSign(99L, 900L, 301L, 501L, reqVO),
+                CONTROLLED_FILE_DISTRIBUTION_RECEIPT_NOT_ALLOWED);
+        verify(signatureVerificationService, never()).verifyPasswordAndCreateSignature(
+                org.mockito.ArgumentMatchers.anyLong(),
+                org.mockito.ArgumentMatchers.anyLong(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.any());
+        verify(distributionRecipientMapper, never()).insert(
+                org.mockito.ArgumentMatchers.any(DccControlledFileDistributionRecipientDO.class));
     }
 }

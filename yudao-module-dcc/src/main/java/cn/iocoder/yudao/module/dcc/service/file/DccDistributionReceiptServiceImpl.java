@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.dcc.service.file;
 
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileDistributionRecipientAckReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileDistributionRecipientSignReqVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDistributionDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDistributionRecipientDO;
@@ -17,7 +18,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
 import java.time.LocalDateTime;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
@@ -29,6 +32,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 public class DccDistributionReceiptServiceImpl implements DccDistributionReceiptService {
 
     private static final String ACTION_TYPE_DISTRIBUTION_ACK = "DISTRIBUTION_ACK";
+    private static final String ACTION_TYPE_DISTRIBUTION_SIGN = "DISTRIBUTION_SIGN";
     private static final Set<String> ACK_ALLOWED_FILE_STATUSES = Set.of(
             DccControlledFileStatusEnum.ACTIVE.getStatus(),
             DccControlledFileStatusEnum.SUPERSEDED.getStatus(),
@@ -94,6 +98,65 @@ public class DccDistributionReceiptServiceImpl implements DccDistributionReceipt
         }
     }
 
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void createDistributionRecipientSign(Long userId, Long controlledFileId, Long distributionId,
+                                                Long recipientId,
+                                                DccControlledFileDistributionRecipientSignReqVO reqVO) {
+        DccControlledFileDO file = controlledFileMapper.selectById(controlledFileId);
+        if (file == null) {
+            throw exception(CONTROLLED_FILE_NOT_EXISTS);
+        }
+        if (!ACK_ALLOWED_FILE_STATUSES.contains(file.getStatus())) {
+            throw exception(CONTROLLED_FILE_DISTRIBUTION_RECEIPT_NOT_ALLOWED);
+        }
+        DccControlledFileDistributionDO distribution = distributionMapper.selectById(distributionId);
+        if (distribution == null
+                || !controlledFileId.equals(distribution.getControlledFileId())
+                || !DccDistributionMediumEnum.PUBLIC_FOLDER.getCode().equals(distribution.getDistributionMedium())
+                || DccControlledFileDistributionStatusEnum.RECOVERED.getCode().equals(distribution.getStatus())) {
+            throw exception(CONTROLLED_FILE_DISTRIBUTION_RECEIPT_NOT_ALLOWED);
+        }
+        DccControlledFileDistributionRecipientDO currentRecipient = distributionRecipientMapper.selectById(recipientId);
+        if (currentRecipient == null
+                || !distributionId.equals(currentRecipient.getDistributionId())
+                || !userId.equals(currentRecipient.getUserId())) {
+            throw exception(CONTROLLED_FILE_DISTRIBUTION_RECEIPT_NOT_ALLOWED);
+        }
+
+        List<Long> signUserIds = reqVO.getUserIds().stream()
+                .filter(Objects::nonNull)
+                .collect(java.util.stream.Collectors.collectingAndThen(
+                        java.util.stream.Collectors.toCollection(LinkedHashSet::new),
+                        List::copyOf));
+        if (signUserIds.isEmpty()) {
+            throw exception(CONTROLLED_FILE_DISTRIBUTION_RECEIPT_NOT_ALLOWED);
+        }
+        Set<Long> existingUserIds = distributionRecipientMapper.selectListByDistributionId(distributionId).stream()
+                .map(DccControlledFileDistributionRecipientDO::getUserId)
+                .collect(java.util.stream.Collectors.toSet());
+        if (signUserIds.stream().anyMatch(existingUserIds::contains)) {
+            throw exception(CONTROLLED_FILE_DISTRIBUTION_RECEIPT_NOT_ALLOWED);
+        }
+
+        String comment = StrUtil.trimToEmpty(reqVO.getComment());
+        signatureVerificationService.verifyPasswordAndCreateSignature(userId, controlledFileId,
+                buildDistributionSignTaskId(distributionId, recipientId), ACTION_TYPE_DISTRIBUTION_SIGN,
+                reqVO.getPassword(), comment);
+
+        signUserIds.forEach(signUserId -> distributionRecipientMapper.insert(
+                DccControlledFileDistributionRecipientDO.builder()
+                        .distributionId(distributionId)
+                        .userId(signUserId)
+                        .build()));
+        if (DccControlledFileDistributionStatusEnum.ACKNOWLEDGED.getCode().equals(distribution.getStatus())) {
+            distributionMapper.updateById(DccControlledFileDistributionDO.builder()
+                    .id(distributionId)
+                    .status(DccControlledFileDistributionStatusEnum.SENT.getCode())
+                    .build());
+        }
+    }
+
     private boolean isAllRecipientsAcknowledged(Long distributionId, Long currentRecipientId) {
         List<DccControlledFileDistributionRecipientDO> recipients =
                 distributionRecipientMapper.selectListByDistributionId(distributionId);
@@ -103,6 +166,10 @@ public class DccDistributionReceiptServiceImpl implements DccDistributionReceipt
 
     private String buildDistributionSignatureTaskId(Long distributionId, Long recipientId) {
         return "DISTRIBUTION:" + distributionId + ":" + recipientId;
+    }
+
+    private String buildDistributionSignTaskId(Long distributionId, Long recipientId) {
+        return "DISTRIBUTION_SIGN:" + distributionId + ":" + recipientId;
     }
 
 }
