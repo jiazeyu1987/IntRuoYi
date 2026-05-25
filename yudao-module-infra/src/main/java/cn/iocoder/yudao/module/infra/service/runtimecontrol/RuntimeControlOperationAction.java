@@ -14,11 +14,11 @@ public enum RuntimeControlOperationAction {
 
     PUBLISH_TEST("publish-test", "发布测试服", "test", false,
             "script/deploy/publish-int-ruoyi-to-test.ps1",
-            reqVO -> List.of()),
+            RuntimeControlOperationAction::publishArguments),
 
     PROMOTE_PROD("promote-prod", "提升正式服", "prod", true,
             "script/deploy/promote-int-ruoyi-test-to-prod.ps1",
-            reqVO -> List.of()),
+            RuntimeControlOperationAction::publishArguments),
 
     BACKUP_NOW("backup-now", "立即备份", "prod", true,
             "script/backup-ops/scripts/backup-ops.ps1",
@@ -38,6 +38,8 @@ public enum RuntimeControlOperationAction {
     private final boolean prodConfirmRequired;
     private final String scriptPath;
     private final Function<RuntimeControlActionReqVO, List<String>> argumentsBuilder;
+    public static final String PUBLISH_SCOPE_CODE_ONLY = "code-only";
+    public static final String PUBLISH_SCOPE_WITH_DATA = "with-data";
 
     RuntimeControlOperationAction(String action, String label, String environment, boolean prodConfirmRequired,
                                   String scriptPath,
@@ -70,10 +72,19 @@ public enum RuntimeControlOperationAction {
 
     public Map<String, String> safeParameters(RuntimeControlActionReqVO reqVO) {
         return switch (this) {
+            case PUBLISH_TEST, PROMOTE_PROD -> Map.of("publishScope", StrUtil.blankToDefault(reqVO.getPublishScope(), ""));
             case ROLLBACK_APP -> Map.of("selectedImageTag", StrUtil.blankToDefault(reqVO.getSelectedImageTag(), ""));
             case RESTORE_DATA -> Map.of("selectedBackupId", StrUtil.blankToDefault(reqVO.getSelectedBackupId(), ""));
             default -> Map.of();
         };
+    }
+
+    public boolean requiresPublishScope() {
+        return this == PUBLISH_TEST || this == PROMOTE_PROD;
+    }
+
+    public boolean supportsPublishScope(String publishScope) {
+        return PUBLISH_SCOPE_CODE_ONLY.equals(publishScope) || PUBLISH_SCOPE_WITH_DATA.equals(publishScope);
     }
 
     public boolean requiresSelectedImageTag() {
@@ -82,6 +93,16 @@ public enum RuntimeControlOperationAction {
 
     public boolean requiresSelectedBackupId() {
         return this == RESTORE_DATA;
+    }
+
+    private static List<String> publishArguments(RuntimeControlActionReqVO reqVO) {
+        if (PUBLISH_SCOPE_CODE_ONLY.equals(reqVO.getPublishScope())) {
+            return List.of("-SkipDatabaseSync", "-SkipMinioSync");
+        }
+        if (PUBLISH_SCOPE_WITH_DATA.equals(reqVO.getPublishScope())) {
+            return List.of();
+        }
+        throw new IllegalArgumentException("Invalid publishScope: " + reqVO.getPublishScope());
     }
 
     private static List<String> backupArguments(String mode, RuntimeControlActionReqVO reqVO) {

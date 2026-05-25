@@ -26,6 +26,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_INVALID;
 import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED;
 import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.RUNTIME_CONTROL_INVALID_ACTION;
 import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.RUNTIME_CONTROL_INVALID_TARGET;
@@ -266,6 +267,16 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         }
         if (action.isProdConfirmRequired() && !"PROD".equals(reqVO.getProdConfirmText())) {
             throw exception(RUNTIME_CONTROL_PROD_GUARD_REQUIRED);
+        }
+        if (action.requiresPublishScope()) {
+            if (StrUtil.isBlank(reqVO.getPublishScope())) {
+                throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "publishScope");
+            }
+            if (!action.supportsPublishScope(reqVO.getPublishScope())) {
+                throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID, "publishScope");
+            }
+        } else if (StrUtil.isNotBlank(reqVO.getPublishScope())) {
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID, "publishScope");
         }
         if (action.requiresSelectedImageTag() && StrUtil.isBlank(reqVO.getSelectedImageTag())) {
             throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "selectedImageTag");
