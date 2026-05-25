@@ -303,9 +303,22 @@ def test_promote_script_copies_website_runtime_and_reports_urls() -> None:
     assert "mkdir -p '$targetWebsiteRemote/dist'" in text
     assert "Copy-ToServer -ServerHost $TargetServerHost -ServerUser $TargetServerUser -LocalPath $websiteDistLocal -RemotePath $targetWebsiteRemote -Recursive" in text
     assert 'Copy-ToServer -ServerHost $TargetServerHost -ServerUser $TargetServerUser -LocalPath $websiteNginxLocal -RemotePath "$targetWebsiteRemote/nginx.conf"' in text
-    assert "docker compose up -d backend frontend website" in text
+    assert "docker compose up -d backend frontend" in text
+    assert "docker compose up -d --force-recreate website" in text
     assert "http://${TargetServerHost}:$TargetWebsitePort/" in text
     assert "http://${TargetServerHost}:$TargetWebsitePort/showroom" in text
+
+
+def test_promote_script_uses_docker_data_disk_for_remote_release_bundles() -> None:
+    script_path = Path(__file__).resolve().parents[1] / "deploy" / "promote-int-ruoyi-test-to-prod.ps1"
+    text = script_path.read_text(encoding="utf-8")
+
+    assert "[string]$SourceReleaseRoot = '/var/lib/docker/intruoyi-releases'" in text
+    assert "[string]$TargetReleaseRoot = '/var/lib/docker/intruoyi-releases'" in text
+    assert '$sourceReleaseDir = "$SourceReleaseRoot/$imageTag"' in text
+    assert '$targetReleaseDir = "$TargetReleaseRoot/$imageTag"' in text
+    assert '$sourceReleaseDir = "/opt/intruoyi/releases/$imageTag"' not in text
+    assert '$targetReleaseDir = "/opt/intruoyi/releases/$imageTag"' not in text
 
 
 def test_unified_ops_bat_routes_to_test_and_prod_wrappers() -> None:
