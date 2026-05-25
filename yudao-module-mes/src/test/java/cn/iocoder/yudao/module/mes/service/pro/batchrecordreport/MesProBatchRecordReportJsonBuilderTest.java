@@ -681,6 +681,92 @@ class MesProBatchRecordReportJsonBuilderTest {
     }
 
     @Test
+    void build_shouldKeepDetailDataBlankInputsVisuallyQuietWithoutDroppingFillForm() {
+        MesProBatchRecordParsedCell mergedBlankBatchCell = MesProBatchRecordParsedCell.builder()
+                .text("")
+                .rowSpan(2)
+                .widthPx(120)
+                .heightPx(60)
+                .build();
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("generic detail")
+                .rowCount(3)
+                .columnCount(9)
+                .rows(List.of(
+                        row("操作日期", "物料编码", "物料名称", "批号", "生产数量/pcs",
+                                "自检合格数量/pcs", "不合格数量/pcs", "操作人", "复核人"),
+                        List.of(
+                                MesProBatchRecordParsedCell.builder().text("2026-05-17").widthPx(120).build(),
+                                MesProBatchRecordParsedCell.builder().text("/").widthPx(120).build(),
+                                MesProBatchRecordParsedCell.builder().text("压力表").widthPx(120).build(),
+                                mergedBlankBatchCell,
+                                MesProBatchRecordParsedCell.builder().text("120").widthPx(120).build(),
+                                MesProBatchRecordParsedCell.builder().text("118").widthPx(120).build(),
+                                MesProBatchRecordParsedCell.builder().text("2").widthPx(120).build(),
+                                MesProBatchRecordParsedCell.builder().text("").widthPx(120).build(),
+                                MesProBatchRecordParsedCell.builder().text("").widthPx(120).build()
+                        ),
+                        List.of(
+                                MesProBatchRecordParsedCell.builder().text("2026-05-18").widthPx(120).build(),
+                                MesProBatchRecordParsedCell.builder().text("/").widthPx(120).build(),
+                                MesProBatchRecordParsedCell.builder().text("压力表").widthPx(120).build(),
+                                MesProBatchRecordParsedCell.builder().text("120").widthPx(120).build(),
+                                MesProBatchRecordParsedCell.builder().text("118").widthPx(120).build(),
+                                MesProBatchRecordParsedCell.builder().text("2").widthPx(120).build(),
+                                MesProBatchRecordParsedCell.builder().text("").widthPx(120).build(),
+                                MesProBatchRecordParsedCell.builder().text("").widthPx(120).build()
+                        )
+                ))
+                .build();
+
+        JSONObject root = JSON.parseObject(builder.build(table, REPORT_CODE));
+        JSONObject detailRow = root.getJSONObject("rows").getJSONObject("1").getJSONObject("cells");
+        JSONObject slashCell = detailRow.getJSONObject("1");
+        JSONObject batchCell = detailRow.getJSONObject("3");
+        JSONObject operatorCell = detailRow.getJSONObject("7");
+
+        assertEquals("/", slashCell.getString("text"));
+        assertFalse(slashCell.containsKey("fillForm"), "slash-only marker cells should remain visual text");
+        assertNotNull(batchCell.getJSONObject("fillForm"), "blank detail cells should still be fillable");
+        assertEquals("input-textarea", batchCell.getJSONObject("fillForm").getString("componentFlag"));
+        assertEquals("", batchCell.getJSONObject("fillForm").getString("placeholder"));
+        assertEquals(false, batchCell.getJSONObject("fillForm").getJSONObject("props").getBooleanValue("border"));
+        assertEquals("small", batchCell.getJSONObject("fillForm").getJSONObject("props").getString("size"));
+        assertNotNull(operatorCell.getJSONObject("fillForm"), "operator/date blank should still be fillable");
+        assertEquals("", operatorCell.getJSONObject("fillForm").getString("placeholder"));
+        assertEquals(false, operatorCell.getJSONObject("fillForm").getJSONObject("props").getBooleanValue("border"));
+        assertEquals("small", operatorCell.getJSONObject("fillForm").getJSONObject("props").getString("size"));
+    }
+
+    @Test
+    void build_shouldKeepRepeatedEquipmentMatrixBlankInputsVisuallyQuietWithoutDroppingFillForm() {
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("generic repeated equipment")
+                .rowCount(1)
+                .columnCount(10)
+                .rows(List.of(repeatedEquipmentMatrixRow()))
+                .build();
+
+        JSONObject root = JSON.parseObject(builder.build(table, REPORT_CODE));
+        JSONObject cells = root.getJSONObject("rows").getJSONObject("0").getJSONObject("cells");
+        JSONObject firstBlankCell = cells.getJSONObject("0");
+        JSONObject middleBlankCell = cells.getJSONObject("5");
+        JSONObject equipmentCell = cells.getJSONObject("2");
+
+        assertTrue(equipmentCell.getString("text").contains("封口热合机"));
+        assertNotNull(firstBlankCell.getJSONObject("fillForm"), "blank equipment matrix cells should still be fillable");
+        assertEquals("", firstBlankCell.getJSONObject("fillForm").getString("placeholder"));
+        assertEquals(false, firstBlankCell.getJSONObject("fillForm").getJSONObject("props").getBooleanValue("border"));
+        assertEquals("small", firstBlankCell.getJSONObject("fillForm").getJSONObject("props").getString("size"));
+        assertNotNull(middleBlankCell.getJSONObject("fillForm"), "all blank cells in the matrix row should stay fillable");
+        assertEquals("", middleBlankCell.getJSONObject("fillForm").getString("placeholder"));
+        assertEquals(false, middleBlankCell.getJSONObject("fillForm").getJSONObject("props").getBooleanValue("border"));
+        assertEquals("small", middleBlankCell.getJSONObject("fillForm").getJSONObject("props").getString("size"));
+    }
+
+    @Test
     void build_shouldKeepPureSpacerRowsBlank() {
         MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(1)

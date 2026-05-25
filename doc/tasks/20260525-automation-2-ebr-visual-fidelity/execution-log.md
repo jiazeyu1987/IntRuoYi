@@ -78,3 +78,47 @@
 - BLOCKED: `task-closeout-cleanup` apply/auto merge -> BLOCKED, backend main worktree `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro` has unrelated pending changes and branch `task/20260525-automation-2-ebr-visual-fidelity` cannot be fast-forward merged into `int_main`.
 - BLOCKED: frontend linked-worktree auto merge -> BLOCKED, no checked-out worktree for frontend main branch `master` was found.
 - Impact: no cleanup apply, no automatic main-branch fast-forward merge, and no worktree deletion were performed. Current task changes remain on the paired task branches for explicit review or later integration.
+
+## Round 2
+
+- 当前对比对象：同一源 Word；上一轮测试租户 Route A 真实生成 Jimu JSON 摘要显示，T04/T05/T13 等明细数据行仍存在带 `请填写` 占位文本的空白输入控件，影响源文档空白格视觉保真。
+- BDD: 明细数据行空白控件保持视觉空白 -> Given 源 Word 明细数据行包含 slash-only 标记、实际数值或重复设备参数，并且同一行还有需要录入的空白格 / When 生成 Jimu JSON / Then 这些空白格仍保留 fillForm 录入能力，但 placeholder 和边框应保持视觉空白；slash-only 单元格本身不得生成 fillForm。
+- BDD: 普通字段行和说明性大空白不被静默降级 -> Given 普通字段行或说明性大空白区域需要提示用户录入 / When 生成 Jimu JSON / Then 仍按原规则显示 fillForm，不得把所有空白格一刀切为无提示或无控件。
+- RED: `mvn --% -pl yudao-module-mes -Dtest=MesProBatchRecordReportJsonBuilderTest test` -> FAIL, expected reason: new detail-data blank input test failed with `expected: <> but was: <请填写>`.
+- GREEN: `mvn --% -pl yudao-module-mes -Dtest=MesProBatchRecordReportJsonBuilderTest test` -> PASS, 49 tests after the minimal shared JSON builder rule.
+- GREEN: `mvn --% -pl yudao-module-mes -Dtest=MesProBatchRecordDocParserTest,MesProBatchRecordReportShapeRulesTest,MesProBatchRecordReportStyleEnhancerTest,MesProBatchRecordJimuReportGatewayImplTest test` -> PASS, 32 tests.
+- RED/BLOCKED: first rerun after implementation -> FAIL before tests executed, JVM native memory allocation failed and wrote `hs_err_pid55908.log`; this was not treated as GREEN and was retried after memory recovered.
+- REVIEW: independent reviewer `019e5f8f-e8c3-7272-a218-790b2e6b1459` -> FAIL, required repeated equipment matrix branch coverage, complete quiet props assertions, and Round 2 RED/GREEN evidence.
+- GREEN: reviewer-required coverage hardening -> `mvn --% -pl yudao-module-mes -Dtest=MesProBatchRecordReportJsonBuilderTest test` -> PASS, 50 tests. Added repeated equipment matrix assertions for retained fillForm, empty placeholder, `props.border=false`, and `props.size=small`.
+- GREEN: reviewer-required adjacent regression -> `mvn --% -pl yudao-module-mes -Dtest=MesProBatchRecordDocParserTest,MesProBatchRecordReportShapeRulesTest,MesProBatchRecordReportStyleEnhancerTest,MesProBatchRecordJimuReportGatewayImplTest test` -> PASS, 32 tests.
+- REVIEW: independent reviewer `019e5f8f-e8c3-7272-a218-790b2e6b1459` re-review -> PASS, `logic_status=pass`, `usability_status=pass`, `ui_status=not_applicable`, `blocking_issues=[]`, `final_decision=pass`.
+- GREEN: `mvn --% -pl yudao-server -am -DskipTests package` -> PASS, production build completed before real Round 2 generation; later changes were tests/docs only.
+- 当前对比对象：同一源 Word；测试租户通过 task-local backend `http://127.0.0.1:18083` 和 frontend `http://127.0.0.1:18081/report/jimu-report` 真实点击 `清空电子批记录报表` 后，由 `A 直接 .doc` 于 `2026-05-25 23:03:58` 重新生成的 15 条 Route A Jimu 报表。
+- 拆给各子 agent 的任务：
+  - Explorer-BlankCell：只读梳理 DOC parser 与 Jimu JSON builder 中 blank/slash/fillForm 的现有通用判定；结论是 slash-only 当前是普通文本，blank fillForm 来自共享 `isFillable` 规则。
+  - Reviewer：独立审查 Round 2 的通用性、测试完整性、是否存在硬编码或回退其他改动。
+- 主 agent review 结论：PASS。保留的规则只依赖共享行类型 `DETAIL_DATA` 和重复设备矩阵结构信号；不依赖报表标题、工序名或表编号；slash-only 单元格不生成 fillForm，明细/重复矩阵空白 fillForm 仍保留录入能力但视觉静默。
+- 保留的修改：
+  - `MesProBatchRecordReportJsonBuilder`: 对明细数据行或重复设备矩阵行中的空白 fillForm 使用空 placeholder、无边框、小尺寸 props；普通字段行和说明性大空白继续按原提示显示。
+  - `MesProBatchRecordReportJsonBuilderTest`: 覆盖明细数据行和重复设备矩阵空白控件的视觉静默，同时断言 slash-only 单元格仍为文本、不被转成 fillForm。
+- 真实生成验证结果：
+  - GREEN: Playwright real clear/regenerate -> PASS, 删除响应 `deletedReportCount=15`, `deletedMetadataCount=0`; Route A 生成响应 `importedCount=15`, `createdCount=0`, `updatedCount=15`; 页面最新导入时间 `2026-05-25 23:03:58`。
+  - GREEN: DB/Jimu JSON verification -> PASS, tenant `122` Route A count 15; artifact `..\yudao-ui-admin-vue3\doc\tasks\20260525-automation-2-ebr-visual-fidelity\artifacts\round2-jimu-route-a-summary.json` shows every blank fillForm in generated reports now uses either quiet visual props or a deliberate normal-field prompt.
+  - Evidence highlights: T01 quiet blank fillForm `123/123`, T04 `31/46` quiet with `15` normal prompts, T05 `35/40` quiet with `5` normal prompts, T13 `90/92` quiet with `2` normal prompts and pagingRows `[19]`.
+- 剩余差异：
+  - 页头/页脚：JSON 仍保留页头页脚文本；Jimu 预览/打印层的重复页头节奏和底部留白还需继续实测。
+  - 分页节奏：T13 矩阵分页已改善；T01/T04 等高页仍需继续比较页间空白与页脚贴合程度。
+  - 表头层级/明细块结构：核心层级保留；重复矩阵续页是否需要补充表头复制仍待后续验证。
+  - 列宽比例：整体宽表规则保留；部分空白列比例仍与源 Word 有差距。
+  - 行高与块高：明细空白控件视觉干扰下降；多行文本区、清场区高度和源文档仍有差异。
+  - 跨行/跨列：merge 未被本轮改变；仍需继续抽查宽表合并视觉。
+  - 空白列/空白格/斜线空格：slash 文本保留，明细空白控件已视觉静默；普通字段行仍按可填写提示显示。
+  - 汇总区和清场区：T13 分页位置保留；汇总/清场区比例还可继续优化。
+- 下一轮最优先处理项：Jimu 预览/打印层页头页脚重复与底部留白节奏，尤其是 T01/T04 这类高页与宽表的页脚贴合。
+
+## Round 2 Closeout Preview
+
+- BLOCKED: `task-closeout-cleanup` preview -> BLOCKED before apply, no deletion performed.
+- Backend blockers: current branch `task/20260525-automation-2-ebr-visual-fidelity` cannot be fast-forward merged into `int_main`; main backend worktree `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro` is dirty; cleanup script also classified the current uncommitted production/test edits as pending changes outside the cleanup-owned doc set.
+- Cleanup performed manually before preview: stopped task-local `18081/18083` services and removed only task-local runtime directories plus JVM crash files `hs_err_pid55908.log` and `replay_pid55908.log`.
+- Impact: no automatic merge and no worktree deletion were performed; scoped code/doc changes remain on the task branch and are ready for normal task commit.
