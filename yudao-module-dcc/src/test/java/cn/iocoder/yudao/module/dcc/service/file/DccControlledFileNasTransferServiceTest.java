@@ -44,7 +44,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -52,6 +51,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -103,7 +103,7 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
         TenantContextHolder.setTenantId(1L);
         when(categoryMapper.selectById(900250L)).thenReturn(templateCategory());
         when(taskMapper.selectActiveTask()).thenReturn(null);
-        when(taskMapper.selectWaitingTasks(any(LocalDateTime.class))).thenReturn(List.of());
+        lenient().when(taskMapper.selectWaitingTasks(any(LocalDateTime.class))).thenReturn(List.of());
 
         AtomicLong nextTaskId = new AtomicLong(1000L);
         List<DccControlledFileNasTransferTaskItemDO> storedItems = new ArrayList<>();
@@ -148,8 +148,7 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
 
         Map<Long, DccControlledFileNasTransferTaskDO> tasks = new LinkedHashMap<>();
         Map<Long, DccControlledFileNasTransferTaskItemDO> items = new LinkedHashMap<>();
-        AtomicLong nextTaskId = new AtomicLong(10L);
-        AtomicLong nextItemId = new AtomicLong(100L);
+        AtomicLong nextItemId = new AtomicLong(102L);
         AtomicLong nextDirectoryId = new AtomicLong(200L);
         AtomicLong nextCategoryId = new AtomicLong(300L);
         List<DccFileDirectoryDO> directories = new ArrayList<>(List.of(
@@ -164,25 +163,37 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
                         .active(Boolean.TRUE)
                         .build()
         ));
+        tasks.put(10L, DccControlledFileNasTransferTaskDO.builder()
+                .id(10L)
+                .operatorUserId(99L)
+                .templateCategoryId(900250L)
+                .effectiveDate(LocalDate.of(2026, 5, 23))
+                .selectedNasPathsJson("[\"3.DMR/01.图纸\"]")
+                .status(DccControlledFileNasTransferServiceImpl.TASK_STATUS_WAITING)
+                .build());
+        items.put(100L, DccControlledFileNasTransferTaskItemDO.builder()
+                .id(100L)
+                .taskId(10L)
+                .itemType(DccControlledFileNasTransferServiceImpl.ITEM_TYPE_DIRECTORY)
+                .nasPath("3.DMR")
+                .itemName("3.DMR")
+                .status(DccControlledFileNasTransferServiceImpl.ITEM_STATUS_WAITING)
+                .attemptCount(0)
+                .build());
+        items.put(101L, DccControlledFileNasTransferTaskItemDO.builder()
+                .id(101L)
+                .taskId(10L)
+                .parentItemId(100L)
+                .itemType(DccControlledFileNasTransferServiceImpl.ITEM_TYPE_DIRECTORY)
+                .nasPath("3.DMR/01.图纸")
+                .itemName("01.图纸")
+                .status(DccControlledFileNasTransferServiceImpl.ITEM_STATUS_WAITING)
+                .attemptCount(0)
+                .build());
 
-        doAnswer(invocation -> {
-            DccControlledFileNasTransferTaskDO task = invocation.getArgument(0);
-            task.setId(nextTaskId.getAndIncrement());
-            tasks.put(task.getId(), copyTask(task));
-            return 1;
-        }).when(taskMapper).insert(any(DccControlledFileNasTransferTaskDO.class));
         when(taskMapper.selectById(anyLong())).thenAnswer(invocation ->
                 copyTask(tasks.get(invocation.getArgument(0))));
-        when(taskMapper.selectActiveTask()).thenAnswer(invocation -> tasks.values().stream()
-                .filter(task -> List.of("WAITING", "RUNNING").contains(task.getStatus()))
-                .max(Comparator.comparingLong(DccControlledFileNasTransferTaskDO::getId))
-                .map(DccControlledFileNasTransferServiceTest::copyTask)
-                .orElse(null));
-        AtomicInteger waitingTaskQueryCount = new AtomicInteger();
         when(taskMapper.selectWaitingTasks(any(LocalDateTime.class))).thenAnswer(invocation -> {
-            if (waitingTaskQueryCount.getAndIncrement() == 0) {
-                return List.of();
-            }
             LocalDateTime now = invocation.getArgument(0);
             return tasks.values().stream()
                     .filter(task -> DccControlledFileNasTransferServiceImpl.TASK_STATUS_WAITING.equals(task.getStatus()))
@@ -291,9 +302,8 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
         when(workflowService.submitControlledFileWithoutApproval(eq(99L), any(DccControlledFileSubmitReqVO.class)))
                 .thenReturn(6001L);
 
-        DccControlledFileNasTransferRespVO started = transferService.transfer(99L, buildReq());
         transferService.processWaitingTasks();
-        DccControlledFileNasTransferRespVO result = transferService.getTask(99L, started.getTaskId());
+        DccControlledFileNasTransferRespVO result = transferService.getTask(99L, 10L);
 
         assertEquals(DccControlledFileNasTransferServiceImpl.TASK_STATUS_COMPLETED, result.getStatus());
         assertEquals(1, result.getCreatedDirectoryCount());
@@ -308,6 +318,98 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
         verify(workflowService).submitControlledFileWithoutApproval(eq(99L), submitCaptor.capture());
         assertEquals("Spec", submitCaptor.getValue().getFileNumber());
         assertEquals("V1.0", submitCaptor.getValue().getVersionNo());
+    }
+
+    @Test
+    void processWaitingTasks_truncatesLongTaskFailureMessage() {
+        TenantContextHolder.setTenantId(1L);
+        DccControlledFileNasTransferTaskDO task = DccControlledFileNasTransferTaskDO.builder()
+                .id(10L)
+                .operatorUserId(99L)
+                .templateCategoryId(900250L)
+                .effectiveDate(LocalDate.of(2026, 5, 23))
+                .selectedNasPathsJson("[\"3.DMR\"]")
+                .status(DccControlledFileNasTransferServiceImpl.TASK_STATUS_WAITING)
+                .build();
+        String longFailureMessage = "template failure " + "x".repeat(700);
+        when(taskMapper.selectWaitingTasks(any(LocalDateTime.class))).thenReturn(List.of(task));
+        when(taskMapper.claimWaitingTask(eq(10L), any(LocalDateTime.class))).thenReturn(1);
+        when(taskMapper.selectById(10L)).thenReturn(task);
+        when(directoryMapper.selectList()).thenReturn(List.of());
+        when(directoryAccessRuleMapper.selectList()).thenReturn(List.of());
+        when(categoryMapper.selectList()).thenReturn(List.of());
+        when(categoryDirectoryBindingMapper.selectList()).thenReturn(List.of());
+        when(permissionRuleMapper.selectList()).thenReturn(List.of());
+        when(distributionRuleMapper.selectList()).thenReturn(List.of());
+        when(trainingRuleMapper.selectList()).thenReturn(List.of());
+        when(routeMapper.selectList()).thenReturn(List.of());
+        when(routeNodeMapper.selectList()).thenReturn(List.of());
+        when(categoryMapper.selectById(900250L)).thenThrow(new IllegalStateException(longFailureMessage));
+        when(taskItemMapper.selectListByTaskId(10L)).thenReturn(List.of());
+
+        transferService.processWaitingTasks();
+
+        ArgumentCaptor<DccControlledFileNasTransferTaskDO> taskCaptor =
+                ArgumentCaptor.forClass(DccControlledFileNasTransferTaskDO.class);
+        verify(taskMapper).updateById(taskCaptor.capture());
+        DccControlledFileNasTransferTaskDO failedTask = taskCaptor.getValue();
+        assertEquals(DccControlledFileNasTransferServiceImpl.TASK_STATUS_FAILED, failedTask.getStatus());
+        assertTrue(failedTask.getLastFailureMessage().length() <= 512);
+        assertTrue(failedTask.getLastFailureMessage().endsWith("[truncated]"));
+    }
+
+    @Test
+    void processWaitingTasks_truncatesLongItemFailureMessage() {
+        ReflectionTestUtils.setField(transferService, "transactionManager", noopTransactionManager());
+        TenantContextHolder.setTenantId(1L);
+        DccControlledFileNasTransferTaskDO task = DccControlledFileNasTransferTaskDO.builder()
+                .id(10L)
+                .operatorUserId(99L)
+                .templateCategoryId(900250L)
+                .effectiveDate(LocalDate.of(2026, 5, 23))
+                .selectedNasPathsJson("[\"3.DMR\"]")
+                .status(DccControlledFileNasTransferServiceImpl.TASK_STATUS_WAITING)
+                .build();
+        DccControlledFileNasTransferTaskItemDO directoryItem = DccControlledFileNasTransferTaskItemDO.builder()
+                .id(100L)
+                .taskId(10L)
+                .itemType(DccControlledFileNasTransferServiceImpl.ITEM_TYPE_DIRECTORY)
+                .nasPath("3.DMR")
+                .itemName("3.DMR")
+                .status(DccControlledFileNasTransferServiceImpl.ITEM_STATUS_WAITING)
+                .attemptCount(0)
+                .build();
+        String longFailureMessage = "nas list failure " + "x".repeat(700);
+        when(taskMapper.selectWaitingTasks(any(LocalDateTime.class))).thenReturn(List.of(task));
+        when(taskMapper.claimWaitingTask(eq(10L), any(LocalDateTime.class))).thenReturn(1);
+        when(taskMapper.selectById(10L)).thenReturn(task);
+        when(taskItemMapper.selectFirstWaitingItemByTaskId(10L))
+                .thenReturn(directoryItem)
+                .thenReturn(null);
+        when(taskItemMapper.claimWaitingItem(100L)).thenReturn(1);
+        when(taskItemMapper.selectById(100L)).thenReturn(directoryItem);
+        when(taskItemMapper.selectListByTaskId(10L)).thenReturn(List.of(directoryItem));
+        when(directoryMapper.selectList()).thenReturn(List.of());
+        when(directoryAccessRuleMapper.selectList()).thenReturn(List.of());
+        when(categoryMapper.selectList()).thenReturn(List.of(templateCategory()));
+        when(categoryMapper.selectById(900250L)).thenReturn(templateCategory());
+        when(categoryDirectoryBindingMapper.selectList()).thenReturn(List.of());
+        when(permissionRuleMapper.selectList()).thenReturn(List.of());
+        when(distributionRuleMapper.selectList()).thenReturn(List.of());
+        when(trainingRuleMapper.selectList()).thenReturn(List.of());
+        when(routeMapper.selectList()).thenReturn(List.of());
+        when(routeNodeMapper.selectList()).thenReturn(List.of());
+        when(nasBrowserService.listFiles("3.DMR")).thenThrow(new IllegalStateException(longFailureMessage));
+
+        transferService.processWaitingTasks();
+
+        ArgumentCaptor<DccControlledFileNasTransferTaskItemDO> itemCaptor =
+                ArgumentCaptor.forClass(DccControlledFileNasTransferTaskItemDO.class);
+        verify(taskItemMapper).updateById(itemCaptor.capture());
+        DccControlledFileNasTransferTaskItemDO failedItem = itemCaptor.getValue();
+        assertEquals(DccControlledFileNasTransferServiceImpl.ITEM_STATUS_FAILED, failedItem.getStatus());
+        assertTrue(failedItem.getLastError().length() <= 512);
+        assertTrue(failedItem.getLastError().endsWith("[truncated]"));
     }
 
     private static DccControlledFileNasTransferReqVO buildReq() {

@@ -83,6 +83,8 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
     private static final String DIRECTORY_CODE_PREFIX = "NASDIR-";
     private static final String CATEGORY_CODE_PREFIX = "NASCAT-";
     private static final String CATEGORY_SOURCE = "NAS_TRANSFER";
+    private static final int DATABASE_ERROR_MESSAGE_MAX_LENGTH = 512;
+    private static final String DATABASE_ERROR_MESSAGE_TRUNCATED_SUFFIX = "...[truncated]";
 
     @Resource
     private NasBrowserService nasBrowserService;
@@ -255,6 +257,8 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
         try {
             templateCategory = requireTemplateCategory(task.getTemplateCategoryId());
         } catch (RuntimeException exception) {
+            log.error("[executeTask][taskId({}) DCC NAS transfer template category validation failed]",
+                    taskId, exception);
             markTaskFailed(taskId, resolveThrowableMessage(exception));
             return;
         }
@@ -273,6 +277,7 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
                 }
             }
         } catch (RuntimeException exception) {
+            log.error("[executeTask][taskId({}) DCC NAS transfer task failed]", taskId, exception);
             markTaskFailed(taskId, resolveThrowableMessage(exception));
         }
     }
@@ -439,7 +444,7 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
         current.setStatus(TASK_STATUS_FAILED);
         current.setCompletedAt(LocalDateTime.now());
         current.setNextCheckAt(null);
-        current.setLastFailureMessage(reason);
+        current.setLastFailureMessage(fitDatabaseErrorMessage(reason));
         DccControlledFileNasTransferRespVO response = buildTaskResponse(current);
         refreshFailureReport(current, response);
         taskMapper.updateById(current);
@@ -462,7 +467,7 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
         } catch (Exception exception) {
             task.setFailureReportPath(null);
             task.setFailureReportGeneratedAt(null);
-            task.setFailureReportError(resolveThrowableMessage(exception));
+            task.setFailureReportError(fitDatabaseErrorMessage(resolveThrowableMessage(exception)));
         }
     }
 
@@ -476,7 +481,7 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
             item.setStatus(ITEM_STATUS_FAILED);
             item.setAttemptCount(incrementCount(item.getAttemptCount()));
             item.setFailureStage(stage);
-            item.setLastError(reason);
+            item.setLastError(fitDatabaseErrorMessage(reason));
             item.setLastAttemptAt(now);
             item.setCompletedAt(now);
             taskItemMapper.updateById(item);
@@ -781,6 +786,15 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
 
     private String resolveThrowableMessage(Throwable throwable) {
         return StrUtil.blankToDefault(throwable.getMessage(), throwable.getClass().getSimpleName());
+    }
+
+    private String fitDatabaseErrorMessage(String message) {
+        String normalizedMessage = StrUtil.blankToDefault(message, "unknown error");
+        if (normalizedMessage.length() <= DATABASE_ERROR_MESSAGE_MAX_LENGTH) {
+            return normalizedMessage;
+        }
+        int contentLength = DATABASE_ERROR_MESSAGE_MAX_LENGTH - DATABASE_ERROR_MESSAGE_TRUNCATED_SUFFIX.length();
+        return normalizedMessage.substring(0, contentLength) + DATABASE_ERROR_MESSAGE_TRUNCATED_SUFFIX;
     }
 
     private String sha1(String raw) {
