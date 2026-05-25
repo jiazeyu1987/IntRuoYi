@@ -1,6 +1,6 @@
 # DCC 截图需求实现测试报告
 
-当前已完成 T1、T2、T3、T4。T5 后端与前端实现已通过目标验证，等待后端提交后进入 T6 系统级真实路径验证。
+当前 T1 到 T6 已完成。代码级 TDD/BDD 验证、后端 System+DCC 模块回归、前端静态契约与类型检查、测试租户真实上传和第一层审批路径均通过。
 
 ## T1 Test Pass
 
@@ -61,4 +61,20 @@
 - schema evidence: `python -m pytest script\tests\test_dcc_screenshot_t1_sql.py script\tests\test_dcc_screenshot_t3_sql.py script\tests\test_dcc_screenshot_t5_sql.py script\tests\test_system_password_policy_sql.py` -> PASS，7 tests passed。
 - regression evidence: `mvn -pl yudao-module-system,yudao-module-dcc -am "-Dtest=AdminUserServiceImplTest,AdminAuthServiceImplTest,DccDistributionReceiptServiceImplTest,DccPaperDistributionAckServiceTest,DccControlledFileWorkflowServiceImplTest,DccControlledFileQueryServiceTest,DccBaseSchemaTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS，DCC 82 tests passed，System 62 tests passed；`mvn -pl yudao-module-system,yudao-module-dcc -am test` -> PASS，System module 482 tests run with 9 skipped and 0 failures/errors，DCC module 219 tests run with 0 failures/errors。
 - blockers: 无。
-- unresolved issues: T6 仍需在测试租户真实路径上做 Playwright/E2E 收口。
+- unresolved issues: 无；T6 已完成测试租户真实路径收口。
+
+## T6 Test Pass
+
+- task id: `T6`
+- tested cases: `TC-06`
+- actual result: PASS
+- expected result: 测试租户真实前端入口、受控文件上传提交、四层路线快照、BPM 待办、审批详情、电子签名和第一层审批推进均可用。
+- environment: frontend `http://127.0.0.1:8089/`，backend `http://127.0.0.1:48089/actuator/health`，tenant `测试租户`，user `aoteman`。
+- setup evidence: 本地测试租户 122 补齐 DCC 分类 `Codex Local DCC Category`、目录 `Codex Local DCC Documents`、四层审批路线、DCC 权限规则、电子签名授权、DCC BPM 流程定义和审核/批准按钮权限；未改芋道源码租户数据。
+- route evidence: Playwright 打开 `/dcc/controlled-file/upload`、`/browser`、`/mine`、`/distribution` -> PASS，无 Access Denied、无接口错误、无控制台错误。
+- submit evidence: Playwright 在 `DCC受控上传` 上传 `codex-local-trial-225424.txt` 并提交 -> PASS，`/upload-preview` 返回 200，`/submit` 返回文件 id `2054545668044044040`，页面跳转 `DCC我的文件` 并展示 `COD-225424`。
+- database evidence: `dcc_controlled_file` 记录 `COD-225424`，状态 `PENDING_DOC_CONTROL_REVIEW`，流程实例 `a563e477-5849-11f1-a0ef-00155d615441`；四层快照和第一层 Flowable 待办均已生成。
+- approval evidence: Playwright 从 `DCC审批任务` 进入详情，输入登录密码并点击“审核通过” -> PASS，`/approve-task` 返回 200 和 `data=true`，详情页状态变为 `待会签审核`。
+- signature evidence: `dcc_controlled_file_signature` 写入第一层 `APPROVE`、`PASSWORD`、`password_verified=1`、comment=`Codex T6 approves first stage`。
+- blockers: 无。
+- unresolved issues: 无代码阻塞；本地试用依赖测试租户前置数据和运行中的 8089/48089 服务。
