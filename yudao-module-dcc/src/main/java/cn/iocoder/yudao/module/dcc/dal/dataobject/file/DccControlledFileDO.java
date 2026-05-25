@@ -33,6 +33,7 @@ public class DccControlledFileDO extends BaseDO {
     private Long sourceFileId;
     private Long originalFileId;
     private Long drawingPdfFileId;
+    private Long trainingRecordFileId;
     private Long publishedFileId;
     private Long stampedFileId;
     private String fileName;

@@ -16,6 +16,7 @@ public class DccControlledFileRespVO {
     private Long sourceFileId;
     private Long originalFileId;
     private Long drawingPdfFileId;
+    private Long trainingRecordFileId;
     private Long publishedFileId;
     private Long stampedFileId;
     private String title;

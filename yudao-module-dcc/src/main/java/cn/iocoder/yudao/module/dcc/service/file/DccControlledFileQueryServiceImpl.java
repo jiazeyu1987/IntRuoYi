@@ -529,6 +529,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         respVO.setSourceFileId(file.getSourceFileId());
         respVO.setOriginalFileId(file.getOriginalFileId());
         respVO.setDrawingPdfFileId(file.getDrawingPdfFileId());
+        respVO.setTrainingRecordFileId(file.getTrainingRecordFileId());
         respVO.setPublishedFileId(file.getPublishedFileId());
         respVO.setStampedFileId(file.getStampedFileId());
         respVO.setTitle(file.getTitle());

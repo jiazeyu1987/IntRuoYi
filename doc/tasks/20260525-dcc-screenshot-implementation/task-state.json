@@ -30,7 +30,7 @@
     {
       "task_id": "T2",
       "title": "前端上传、列表和下载入口",
-      "status": "ready",
+      "status": "completed",
       "dependency_ids": ["T1"],
       "write_scope": [
         "src/api/dcc/controlledFile/workflow.ts",
@@ -38,12 +38,12 @@
       ],
       "acceptance_ids": ["AC-01", "AC-02", "AC-03", "AC-04", "AC-05"],
       "owner_agent": "main",
-      "last_outcome": "ready after T1"
+      "last_outcome": "GREEN passed in frontend worktree: static contract tests, download auth regression, browser version selector regression, pnpm ts:check, frontend feature evidence validator"
     },
     {
       "task_id": "T3",
       "title": "后端 DCC 流程动作与第四节点门禁",
-      "status": "ready",
+      "status": "completed",
       "dependency_ids": ["T1"],
       "write_scope": [
         "yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc",
@@ -51,12 +51,12 @@
       ],
       "acceptance_ids": ["AC-06", "AC-07", "AC-08", "AC-09", "AC-10"],
       "owner_agent": "main",
-      "last_outcome": "ready after T1"
+      "last_outcome": "GREEN passed: RED compile failure recorded, targeted DCC tests passed, SQL tests passed, full backend DCC module plus dependencies passed 211 tests"
     },
     {
       "task_id": "T4",
       "title": "前端流程动作与第四节点页面",
-      "status": "pending",
+      "status": "ready",
       "dependency_ids": ["T3"],
       "write_scope": [
         "src/api/dcc/controlledFile/workflow.ts",
@@ -65,7 +65,7 @@
       ],
       "acceptance_ids": ["AC-06", "AC-07", "AC-08", "AC-09", "AC-10"],
       "owner_agent": "main",
-      "last_outcome": "waiting for T3"
+      "last_outcome": "ready after T3"
     },
     {
       "task_id": "T5",
@@ -96,5 +96,5 @@
       "last_outcome": "waiting for implementation"
     }
   ],
-  "updated_at": "2026-05-25T17:36:00+08:00"
+  "updated_at": "2026-05-25T18:52:00+08:00"
 }

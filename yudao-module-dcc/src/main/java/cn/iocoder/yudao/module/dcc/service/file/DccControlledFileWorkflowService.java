@@ -2,11 +2,14 @@ package cn.iocoder.yudao.module.dcc.service.file;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileApproveTaskReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileCreateSignTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRejectTaskReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileReturnTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRoutePreviewRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileSubmitReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileTransferTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileWithdrawReqVO;
 
 import java.util.List;
@@ -28,4 +31,10 @@ public interface DccControlledFileWorkflowService {
     void approveTask(Long userId, Long id, DccControlledFileApproveTaskReqVO reqVO);
 
     void rejectTask(Long userId, Long id, DccControlledFileRejectTaskReqVO reqVO);
+
+    void returnTask(Long userId, Long id, DccControlledFileReturnTaskReqVO reqVO);
+
+    void transferTask(Long userId, Long id, DccControlledFileTransferTaskReqVO reqVO);
+
+    void createSignTask(Long userId, Long id, DccControlledFileCreateSignTaskReqVO reqVO);
 }
