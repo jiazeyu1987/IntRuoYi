@@ -551,7 +551,7 @@ BACKEND_HOST_PORT=$BackendPort
 WEBSITE_HOST_PORT=$WebsiteHostPort
 MYSQL_DATABASE=ruoyi-vue-pro
 MYSQL_ROOT_PASSWORD=$mySqlRootPassword
-JAVA_OPTS=-Xms512m -Xmx512m -Djava.security.egd=file:/dev/./urandom
+JAVA_OPTS=-Xms1g -Xmx2g -Djava.security.egd=file:/dev/./urandom
 "@
 $remoteEnvLocal = Join-Path $releaseDir '.env'
 [System.IO.File]::WriteAllText($remoteEnvLocal, $remoteEnvContent, [System.Text.UTF8Encoding]::new($false))
