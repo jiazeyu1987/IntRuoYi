@@ -33,3 +33,14 @@ RED: `python -m pytest script/tests/test_publish_int_ruoyi_to_test_tooling.py -q
 GREEN: `python -m pytest script/tests/test_publish_int_ruoyi_to_test_tooling.py -q` -> PASS, 22 passed；发布脚本默认写入 `JAVA_OPTS=-Xms1g -Xmx2g -Djava.security.egd=file:/dev/./urandom`，并禁止回退到 `-Xmx512m`。
 GREEN: `script\deploy\show-int-ruoyi-test-status.bat` -> PASS, `intruoyi-backend` Up，Backend health HTTP 200，Frontend status HTTP 200。
 GREEN: `docker exec intruoyi-backend printenv JAVA_OPTS` -> PASS, 输出 `-Xms1g -Xmx2g -Djava.security.egd=file:/dev/./urandom`；`docker stats` 显示后端约 `2.08GiB / 31.25GiB`。
+
+BDD: 管理前端相对文件资源必须代理到后端 -> Given 产品管理和公司信息接口返回 `/admin-api/infra/file/...` 相对资源路径, When 浏览器在 `http://172.30.30.58:8081` 页面加载图片或音频, Then 管理前端 Nginx 必须把 `/admin-api/infra/file/` 代理到后端，而不是返回 SPA `index.html`。
+EVIDENCE: `http://172.30.30.58:48081/admin-api/infra/file/28/get/showroom/product/cover/20260524/product-product_001-cover.png` -> PASS, HTTP 200, `image/png`。
+EVIDENCE: `http://172.30.30.58:48081/admin-api/infra/file/28/get/showroom/narration/20260525/product-1-en-ruoxi.wav` -> PASS, HTTP 200, audio content。
+EVIDENCE: `http://172.30.30.58:8081/admin-api/infra/file/28/get/showroom/product/cover/20260524/product-product_001-cover.png` -> FAIL, HTTP 200 but `Content-Type=text/html` and body is frontend `index.html`；浏览器会把 HTML 当图片/音频资源加载，因此显示失败。
+RED: `python -m pytest script/tests/test_publish_int_ruoyi_to_test_tooling.py -q` -> FAIL, 1 failed；预期原因：管理前端 `script/deploy/int-ruoyi-test/nginx.conf` 缺少 `/admin-api/infra/file/` 代理配置。
+GREEN: `python -m pytest script/tests/test_publish_int_ruoyi_to_test_tooling.py -q` -> PASS, 23 passed；管理前端 Nginx 模板已覆盖 `/admin-api/infra/file/` 代理到 `backend:48080`。
+REMEDIATION: 已将修复后的 `script/deploy/int-ruoyi-test/nginx.conf` 复制到测试服 `intruoyi-frontend:/etc/nginx/conf.d/default.conf`，执行 `nginx -t` 通过并 reload。
+GREEN: `http://172.30.30.58:8081/admin-api/infra/file/28/get/showroom/product/cover/20260524/product-product_001-cover.png` -> PASS, HTTP 200, `image/png`。
+GREEN: `http://172.30.30.58:8081/admin-api/infra/file/28/get/showroom/narration/20260525/product-1-en-ruoxi.wav` -> PASS, HTTP 200, audio content。
+GREEN: `script\deploy\show-int-ruoyi-test-status.bat` -> PASS, Backend health HTTP 200, Frontend status HTTP 200。

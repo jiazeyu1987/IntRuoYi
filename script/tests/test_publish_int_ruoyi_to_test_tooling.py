@@ -82,6 +82,15 @@ def test_publish_compose_uses_isolated_test_runtime_names_and_ports() -> None:
     )
 
 
+def test_publish_frontend_nginx_proxies_admin_file_assets_to_backend() -> None:
+    nginx_path = Path(__file__).resolve().parents[1] / "deploy" / "int-ruoyi-test" / "nginx.conf"
+    text = nginx_path.read_text(encoding="utf-8")
+
+    assert "location /admin-api/infra/file/" in text
+    assert "proxy_pass http://backend:48080;" in text
+    assert "try_files $uri $uri/ /index.html;" in text
+
+
 def test_publish_website_nginx_config_supports_spa_showroom_route() -> None:
     nginx_path = Path(__file__).resolve().parents[1] / "deploy" / "int-ruoyi-test" / "website.nginx.conf"
     text = nginx_path.read_text(encoding="utf-8")
