@@ -283,10 +283,10 @@ class MesProBatchRecordReportJsonBuilderTest {
                 .getJSONObject(String.valueOf(findPagingRowIndex(root)))
                 .getIntValue("height");
 
-        assertTrue(firstPageTopSpacerHeight >= MesProBatchRecordReportShapeRules.DEFAULT_ROW_HEIGHT,
-                "doc-header first page should reserve at least one shared body-row of page-top whitespace");
-        assertEquals(firstPageTopSpacerHeight * 2, continuationSpacerHeight,
-                "continuation page gap should stay rhythmically stronger than first-page top whitespace");
+        assertEquals(MesProBatchRecordReportShapeRules.DOC_HEADER_TOP_SPACER_HEIGHT_PX, firstPageTopSpacerHeight,
+                "doc-header first page should keep a compact top spacer");
+        assertEquals(MesProBatchRecordReportShapeRules.CONTINUATION_PAGE_BREAK_SPACER_HEIGHT_PX, continuationSpacerHeight,
+                "continuation page gap should stay stronger than first-page top whitespace");
     }
 
     @Test
@@ -1444,6 +1444,31 @@ class MesProBatchRecordReportJsonBuilderTest {
 
             assertTrue(height <= MesProBatchRecordReportShapeRules.FOOTER_ROW_HEIGHT_FLOOR_PX,
                     "tableTitle=" + parsedTable.getTableTitle() + ", footerHeight=" + height);
+        }
+    }
+
+    @Test
+    void build_shouldKeepDocumentHeaderTopSpacerCompactForFixedRouteAProcessPages() throws Exception {
+        Assumptions.assumeTrue(Files.exists(FIXED_SAMPLE), "fixed route-A source doc is not available on this machine");
+        byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
+        MesProBatchRecordRouteARecognizer recognizer = new MesProBatchRecordRouteARecognizer(parser);
+        List<MesProBatchRecordParsedTable> parsedTables = recognizer.recognize(
+                FIXED_SAMPLE, bytes, FIXED_SAMPLE.getFileName().toString());
+
+        List<MesProBatchRecordParsedTable> processPages = parsedTables.stream()
+                .map(calibrator::calibrate)
+                .filter(table -> table.getTableTitle() != null && table.getTableTitle().contains("工序生产记录"))
+                .toList();
+
+        assertFalse(processPages.isEmpty(), "fixed route-A should include process pages");
+        for (MesProBatchRecordParsedTable parsedTable : processPages) {
+            JSONObject root = JSON.parseObject(builder.build(parsedTable, REPORT_CODE));
+            int spacerHeight = root.getJSONObject("rows")
+                    .getJSONObject("0")
+                    .getIntValue("height");
+
+            assertTrue(spacerHeight <= MesProBatchRecordReportShapeRules.DOC_HEADER_TOP_SPACER_HEIGHT_PX,
+                    "tableTitle=" + parsedTable.getTableTitle() + ", spacerHeight=" + spacerHeight);
         }
     }
 
