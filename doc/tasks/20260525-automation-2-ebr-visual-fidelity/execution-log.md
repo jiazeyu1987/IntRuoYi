@@ -122,3 +122,41 @@
 - Backend blockers: current branch `task/20260525-automation-2-ebr-visual-fidelity` cannot be fast-forward merged into `int_main`; main backend worktree `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro` is dirty; cleanup script also classified the current uncommitted production/test edits as pending changes outside the cleanup-owned doc set.
 - Cleanup performed manually before preview: stopped task-local `18081/18083` services and removed only task-local runtime directories plus JVM crash files `hs_err_pid55908.log` and `replay_pid55908.log`.
 - Impact: no automatic merge and no worktree deletion were performed; scoped code/doc changes remain on the task branch and are ready for normal task commit.
+
+## Round 3
+
+- 当前对比对象：同一源 Word；Round 2 真实生成 Route A Jimu JSON 显示页头固定打印规则已存在，但 `fixedPrintTailRows` 仍为空，分页打印时页脚重复语义弱于源 Word。
+- BDD: 文档页脚参与固定打印尾行 -> Given 源 Word 样式的记录页包含文档页头和 `生效日期`/`打印日期` 这类页脚行 / When 构建 Jimu JSON / Then 系统应把页脚行登记到 `fixedPrintTailRows`，让分页打印语义接近源 Word 页脚；该规则只能依赖 doc-like 页头和共享 FOOTER 行类型，不能按报表编号、工序名或标题硬编码。
+- BDD: 非文档页头表格不新增固定页脚 -> Given 普通表格没有 doc-like 页头 / When 构建 Jimu JSON / Then 不应凭单个 footer-like 文本行新增 `fixedPrintTailRows`，避免把普通明细或汇总表错误改成固定页脚打印。
+- RED/BLOCKED: `mvn --% -pl yudao-module-mes -Dtest=MesProBatchRecordReportJsonBuilderTest test` -> command timed out at 184s, but Surefire completed enough to record expected failure: `build_shouldRegisterDocLikeFooterAsFixedPrintTailRows expected: <1> but was: <0>`.
+- RED: `mvn --% -pl yudao-module-mes -Dtest=MesProBatchRecordReportJsonBuilderTest#build_shouldRegisterDocLikeFooterAsFixedPrintTailRows test` -> FAIL, expected reason: `fixedPrintTailRows` size was `0` before the shared footer-tail rule.
+- GREEN: `mvn --% -pl yudao-module-mes -Dtest=MesProBatchRecordReportJsonBuilderTest#build_shouldRegisterDocLikeFooterAsFixedPrintTailRows+build_shouldNotRegisterFooterLikeRowsAsFixedTailWithoutDocHeader test` -> PASS, 2 tests.
+- GREEN: `mvn --% -pl yudao-module-mes -Dtest=MesProBatchRecordReportJsonBuilderTest test` -> PASS, 52 tests.
+- GREEN: `mvn --% -pl yudao-module-mes -Dtest=MesProBatchRecordDocParserTest,MesProBatchRecordReportShapeRulesTest,MesProBatchRecordReportStyleEnhancerTest,MesProBatchRecordJimuReportGatewayImplTest test` -> PASS, 32 tests.
+- 拆给各子 agent 的任务：
+  - Explorer-Round3：只读梳理 pageHeight、fixed head/tail、pagingRow、row height 规则入口；结论确认 `fixedPrintTailRows` 当前为空，固定页脚是可 TDD 的最小通用方向。
+  - Reviewer-Round3：审查本轮 diff 的通用性、风险和测试完整性。
+- 主 agent review 结论：PASS。Reviewer `019e5fce-dca3-74d2-a6b3-6932550c582d` 结论为 `logic_status=pass`, `usability_status=pass`, `ui_status=not_applicable`, `blocking_issues=[]`, `required_changes=[]`, `final_decision=pass`。本轮规则仅依赖 `decorationPlan.hasDocumentHeader()` 和共享 `RowType.FOOTER`，不按 T01/T04/T13、报表标题或工序名硬编码；不改变 rows/merges/pagingRow，只登记固定尾行范围。
+- 保留的修改：
+  - `MesProBatchRecordReportJsonBuilder`: `DecoratedRowsResult` 携带 `fixedPrintTailRows`；doc-like 页头存在时，根据 FOOTER 源行映射到渲染后行号并输出固定打印尾行。
+  - `MesProBatchRecordReportJsonBuilderTest`: 增加 doc-like 页头 + footer 正向测试和无 doc-like 页头负向测试。
+- GREEN: `mvn --% -pl yudao-server -am -DskipTests package` -> PASS, production jar built for real Round 3 generation.
+- 真实生成验证结果：
+  - GREEN: Playwright real clear/regenerate -> PASS, 删除响应 `deletedReportCount=15`, `deletedMetadataCount=0`; Route A 生成响应 `importedCount=15`, `createdCount=0`, `updatedCount=15`; 页面最新导入时间 `2026-05-25 23:55:39`。
+  - GREEN: DB/Jimu JSON verification -> PASS, tenant `122` Route A count 15; every generated report has `fixedPrintTailRows` count `1` and a matching `生效日期` footer row. Evidence artifact: `..\yudao-ui-admin-vue3\doc\tasks\20260525-automation-2-ebr-visual-fidelity\artifacts\round3-jimu-route-a-summary.json`。
+- 发现的布局差异更新：
+  - 页头：fixed print head rows 仍保留，Round 3 未改变页头范围。
+  - 页脚：从普通正文页脚升级为 Jimu fixed print tail rows；15 张 Route A 都已登记固定页脚尾行。
+  - 分页节奏：T13 `[19]` 和 T01/T04 等 pagingRows 保持；本轮未改变断页位置。
+  - 表头层级/明细块结构：未改变源表头和明细结构；下一步仍需考虑分页后明细续页是否复制最近表头。
+  - 列宽比例、行高与块高、跨行/跨列、空白/斜线格：继承 Round 1/2 结果，本轮无新增结构破坏。
+  - 汇总区和清场区：位置保持 Round 1 后状态，仍需后续比例优化。
+- 剩余差异：Jimu 预览/打印层实际页脚贴底和重复效果仍需截图验证；高页底部留白、分页后表头延续、部分列宽比例和清场区块高仍未完全接近源 Word。
+- 下一轮最优先处理项：分页后如果直接续接 DETAIL_DATA，复制最近的通用 TABLE_HEADER 结构行，避免跨页明细缺少表头层级。
+
+## Round 3 Closeout Preview
+
+- BLOCKED: `task-closeout-cleanup` preview -> BLOCKED before apply, no deletion performed.
+- Backend blockers: current branch `task/20260525-automation-2-ebr-visual-fidelity` cannot be fast-forward merged into `int_main`; main backend worktree `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro` is dirty; cleanup script also classified the current uncommitted production/test edits as pending changes outside the cleanup-owned doc set.
+- Cleanup performed manually before preview: stopped task-local `18081/18083` services and removed task-local runtime directories.
+- Impact: no automatic merge and no worktree deletion were performed; scoped code/doc changes remain on the task branch and are ready for normal task commit.
