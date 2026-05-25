@@ -58,6 +58,15 @@ def test_local_restart_script_is_component_scoped_and_fail_fast():
     assert "Invoke-LocalSqlScript" in script
 
 
+def test_local_restart_backend_uses_java_argument_array_instead_of_powershell_line_continuation():
+    script = read_script("restart-int-ruoyi-local.ps1")
+
+    assert "$backendArgs = @(" in script
+    assert "& java @backendArgs" in script
+    assert "java -jar '$runtimeJar' `" not in script
+    assert "--spring.datasource.dynamic.datasource.master.url=jdbc:mysql://127.0.0.1:23306/ruoyi-vue-pro?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&nullCatalogMeansCurrent=true" in script
+
+
 def test_remote_scripts_support_json_and_website_component():
     status_script = read_script("show-int-ruoyi-remote-status.ps1")
     restart_script = read_script("restart-int-ruoyi-remote.ps1")
