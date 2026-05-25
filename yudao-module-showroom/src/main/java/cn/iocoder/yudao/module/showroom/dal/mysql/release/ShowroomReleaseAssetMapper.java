@@ -19,6 +19,13 @@ public interface ShowroomReleaseAssetMapper extends BaseMapperX<ShowroomReleaseA
     }
 
     @Select("SELECT id, asset_id, asset_type, content_hash, mime_type, bytes, storage_key, materialized_at, status, "
+            + "create_time, update_time, creator, updater, deleted "
+            + "FROM showroom_release_asset WHERE deleted = 0 AND asset_id = #{assetId} "
+            + "AND content_hash = #{contentHash} LIMIT 1")
+    ShowroomReleaseAssetDO selectManifestAssetByAssetIdAndContentHash(@Param("assetId") String assetId,
+                                                                      @Param("contentHash") String contentHash);
+
+    @Select("SELECT id, asset_id, asset_type, content_hash, mime_type, bytes, storage_key, materialized_at, status, "
             + "binary_content, create_time, update_time, creator, updater, deleted "
             + "FROM showroom_release_asset WHERE asset_id = #{assetId} AND content_hash = #{contentHash} LIMIT 1")
     ShowroomReleaseAssetDO selectAnyByAssetIdAndContentHash(@Param("assetId") String assetId,

@@ -448,7 +448,7 @@ try {
         Info "Clearing frontend Vite cache: $viteCacheDir"
         Remove-Item -LiteralPath $viteCacheDir -Recurse -Force
     }
-    Invoke-CheckedCommand -FilePath 'pnpm' -ArgumentList @('exec', 'vite', 'build', '--mode', 'test') -WorkingDirectory $frontendDir
+    Invoke-CheckedShell -Command 'pnpm exec vite build --mode test' -WorkingDirectory $frontendDir
 } finally {
     $env:NODE_OPTIONS = $oldNodeOptions
     $env:VITE_BASE_URL = $oldBaseUrl
