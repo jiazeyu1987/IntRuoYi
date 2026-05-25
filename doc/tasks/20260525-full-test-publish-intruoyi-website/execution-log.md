@@ -44,3 +44,27 @@ REMEDIATION: 已将修复后的 `script/deploy/int-ruoyi-test/nginx.conf` 复制
 GREEN: `http://172.30.30.58:8081/admin-api/infra/file/28/get/showroom/product/cover/20260524/product-product_001-cover.png` -> PASS, HTTP 200, `image/png`。
 GREEN: `http://172.30.30.58:8081/admin-api/infra/file/28/get/showroom/narration/20260525/product-1-en-ruoxi.wav` -> PASS, HTTP 200, audio content。
 GREEN: `script\deploy\show-int-ruoyi-test-status.bat` -> PASS, Backend health HTTP 200, Frontend status HTTP 200。
+
+BDD: Website release API 必须代理到后端 -> Given Website 运行在 `http://172.30.30.58:8083`, When 浏览器请求 `/showroom/release/*` 或 `/showroom/assets/*`, Then Website Nginx 必须代理到后端 release/runtime API，不能返回 SPA `index.html` 或隐藏真实 4xx。
+
+GREEN: `python -m pytest script/tests/test_publish_int_ruoyi_to_test_tooling.py -q` -> PASS, 24 passed；测试覆盖 Website Nginx `/showroom/release/` 与 `/showroom/assets/` 代理、测试服发布脚本前端构建调用、后端 JVM 堆配置、默认发布脚本与 compose/runtime 约束。
+
+RED: `D:\ProjectPackage\Int\IntRuoyi\publish-int-ruoyi-to-test.bat default` -> FAIL, expected reason: 管理前端 Vite 构建通过 `Start-Process` 捕获 `pnpm` 输出时以 exit code `-1` 失败；单独在同样 `NODE_OPTIONS=--max-old-space-size=8192` 与 `VITE_*` 环境下直接运行 `pnpm exec vite build --mode test` 可成功。
+
+RED: `python -m pytest script/tests/test_publish_int_ruoyi_to_test_tooling.py -q` -> FAIL, expected reason: 新增 `test_publish_script_streams_local_frontend_build` 要求测试服发布脚本直接执行本地 Vite 构建，当前仍通过 `Invoke-CheckedCommand` 捕获 `pnpm`。
+
+GREEN: `python -m pytest script/tests/test_publish_int_ruoyi_to_test_tooling.py -q` -> PASS, 24 passed；`publish-int-ruoyi-to-test.ps1` 在保留 `NODE_OPTIONS=--max-old-space-size=8192`、`VITE_BASE_URL=http://172.30.30.58:48081`、`VITE_BASE_PATH=/`、`VITE_OUT_DIR=dist-intruoyi-test` 的前提下，改用 `Invoke-CheckedShell -Command 'pnpm exec vite build --mode test'`。
+
+GREEN: `D:\ProjectPackage\Int\IntRuoyi\publish-int-ruoyi-to-test.bat default` -> PASS, tag `20260525_135729`；默认发布完整执行后端 jar 构建、管理前端构建、Website 构建、Docker 镜像构建/上传、MySQL 全量同步、MinIO mirror、后端/前端/Website 启动与 HTTP readiness。
+
+GREEN: 发布后 URL 检查 -> `http://172.30.30.58:48081/actuator/health` HTTP 200；`http://172.30.30.58:8081/` HTTP 200；`http://172.30.30.58:8083/` HTTP 200；`http://172.30.30.58:8083/showroom` HTTP 200；`http://172.30.30.58:8083/showroom/release/current` HTTP 200。
+
+GREEN: 展厅 release 验证 -> Playwright 测试租户真实前端路径点击“手动发布展厅”，current release `20260525T061337Z-e03a7b68bf1a`；Website manifest `506` 个资产、`166` 个文档，全部资产 HEAD 检查 failures `[]`；原 `410` 资产返回 HTTP `200`。
+
+GREEN: `script\deploy\show-int-ruoyi-test-status.bat` -> PASS, `intruoyi-backend`/`intruoyi-frontend` tag `20260525_135729`，`intruoyi-website` Up，Backend health HTTP 200，Frontend status HTTP 200。
+
+GREEN: `python -X utf8 C:\Users\BJB110\.codex\skills\ci-cd-environment-delivery\scripts\validate_cicd_environment.py --evidence doc/tasks/20260525-full-test-publish-intruoyi-website/ci-cd-evidence.md` -> PASS, CI/CD environment evidence is valid.
+
+GREEN: `python -X utf8 C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --workspace D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro --task-id 20260525-full-test-publish-intruoyi-website --mode apply` -> PASS, deleted temporary scripts `verify-test-publish-live.mjs` and `verify-website-nginx-release-proxy.mjs`。
+
+GREEN: `python -X utf8 C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --workspace D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro --task-id 20260525-full-test-publish-intruoyi-website --mode preview` -> PASS, keep `task.md`、`execution-log.md`、`ci-cd-evidence.md`，delete `<none>`，blocked `<none>`，warnings `<none>`。

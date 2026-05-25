@@ -14,4 +14,10 @@ public interface ShowroomReleaseTombstoneMapper extends BaseMapperX<ShowroomRele
                 .eq(ShowroomReleaseTombstoneDO::getResourceKey, resourceKey)
                 .last("LIMIT 1"));
     }
+
+    default int deleteByResource(String resourceType, String resourceKey) {
+        return delete(new LambdaQueryWrapperX<ShowroomReleaseTombstoneDO>()
+                .eq(ShowroomReleaseTombstoneDO::getResourceType, resourceType)
+                .eq(ShowroomReleaseTombstoneDO::getResourceKey, resourceKey));
+    }
 }

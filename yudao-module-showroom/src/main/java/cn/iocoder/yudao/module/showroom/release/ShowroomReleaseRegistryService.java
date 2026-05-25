@@ -14,6 +14,7 @@ import cn.iocoder.yudao.module.showroom.dal.mysql.release.ShowroomReleaseDocumen
 import cn.iocoder.yudao.module.showroom.dal.mysql.release.ShowroomReleaseLegacyProjectionMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.release.ShowroomReleasePointerMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.release.ShowroomReleaseSourceSnapshotMapper;
+import cn.iocoder.yudao.module.showroom.dal.mysql.release.ShowroomReleaseTombstoneMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.release.ShowroomReleaseMapper;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -32,6 +33,7 @@ public class ShowroomReleaseRegistryService {
     private final ShowroomReleaseAssetRefMapper assetRefMapper;
     private final ShowroomReleaseLegacyProjectionMapper legacyProjectionMapper;
     private final ShowroomReleasePointerMapper pointerMapper;
+    private final ShowroomReleaseTombstoneMapper tombstoneMapper;
 
     public ShowroomReleaseRegistryService(ShowroomReleaseMapper releaseMapper,
                                           ShowroomReleaseSourceSnapshotMapper snapshotMapper,
@@ -39,7 +41,8 @@ public class ShowroomReleaseRegistryService {
                                           ShowroomReleaseAssetMapper assetMapper,
                                           ShowroomReleaseAssetRefMapper assetRefMapper,
                                           ShowroomReleaseLegacyProjectionMapper legacyProjectionMapper,
-                                          ShowroomReleasePointerMapper pointerMapper) {
+                                          ShowroomReleasePointerMapper pointerMapper,
+                                          ShowroomReleaseTombstoneMapper tombstoneMapper) {
         this.releaseMapper = releaseMapper;
         this.snapshotMapper = snapshotMapper;
         this.documentMapper = documentMapper;
@@ -47,6 +50,7 @@ public class ShowroomReleaseRegistryService {
         this.assetRefMapper = assetRefMapper;
         this.legacyProjectionMapper = legacyProjectionMapper;
         this.pointerMapper = pointerMapper;
+        this.tombstoneMapper = tombstoneMapper;
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -142,10 +146,12 @@ public class ShowroomReleaseRegistryService {
             if (Boolean.TRUE.equals(existing.getDeleted())) {
                 assetMapper.reviveAssetById(existing.getId(), candidate);
             }
+            deleteAssetTombstone(asset);
             return;
         }
         try {
             assetMapper.insert(candidate);
+            deleteAssetTombstone(asset);
         } catch (DataIntegrityViolationException exception) {
             ShowroomReleaseAssetDO conflicted = assetMapper.selectAnyByAssetIdAndContentHash(asset.assetId(), asset.contentHash());
             if (conflicted == null) {
@@ -154,7 +160,13 @@ public class ShowroomReleaseRegistryService {
             if (Boolean.TRUE.equals(conflicted.getDeleted())) {
                 assetMapper.reviveAssetById(conflicted.getId(), candidate);
             }
+            deleteAssetTombstone(asset);
         }
+    }
+
+    private void deleteAssetTombstone(ShowroomMaterializedRelease.MaterializedAsset asset) {
+        tombstoneMapper.deleteByResource(ShowroomReleaseConstants.RESOURCE_TYPE_ASSET,
+                asset.assetId() + ":" + asset.contentHash());
     }
 
     private ShowroomReleaseAssetDO buildAssetDO(ShowroomMaterializedRelease.MaterializedAsset asset) {

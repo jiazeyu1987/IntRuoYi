@@ -97,7 +97,19 @@ def test_publish_website_nginx_config_supports_spa_showroom_route() -> None:
 
     assert "listen 80;" in text
     assert "root /usr/share/nginx/html;" in text
+    assert "location /showroom/release/" in text
+    assert "location /showroom/assets/" in text
+    assert "proxy_pass http://__BACKEND_ORIGIN__;" in text
     assert "try_files $uri $uri/ /index.html;" in text
+
+
+def test_publish_script_streams_local_frontend_build() -> None:
+    script_path = Path(__file__).resolve().parents[1] / "deploy" / "publish-int-ruoyi-to-test.ps1"
+    text = script_path.read_text(encoding="utf-8")
+
+    assert "$env:NODE_OPTIONS = '--max-old-space-size=8192'" in text
+    assert "Invoke-CheckedShell -Command 'pnpm exec vite build --mode test' -WorkingDirectory $frontendDir" in text
+    assert "Invoke-CheckedCommand -FilePath 'pnpm' -ArgumentList @('exec', 'vite', 'build', '--mode', 'test') -WorkingDirectory $frontendDir" not in text
 
 
 def test_publish_dockerfiles_point_at_current_workspace_artifacts() -> None:

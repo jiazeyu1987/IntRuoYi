@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.showroom.release;
 
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.release.ShowroomReleaseAssetDO;
+import cn.iocoder.yudao.module.showroom.dal.dataobject.release.ShowroomReleaseAssetRefDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.release.ShowroomReleaseDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.release.ShowroomReleaseDocumentDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.release.ShowroomReleasePointerDO;
@@ -20,6 +21,7 @@ import org.springframework.stereotype.Service;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -171,10 +173,29 @@ public class ShowroomReleaseManifestQueryService {
                     return map;
                 })
                 .toList();
-        List<Map<String, Object>> assets = assetRefMapper.selectListByReleaseId(releaseId).stream()
-                .map(ref -> assetMapper.selectByAssetIdAndContentHash(ref.getAssetId(), ref.getContentHash()))
-                .distinct()
-                .map(asset -> manifestAssetMap(releaseId, asset))
+        List<ShowroomReleaseAssetRefDO> assetRefs = assetRefMapper.selectListByReleaseId(releaseId);
+        Map<String, List<String>> referencedBy = new LinkedHashMap<>();
+        Map<String, ShowroomReleaseAssetDO> assetsByKey = new LinkedHashMap<>();
+        for (ShowroomReleaseAssetRefDO ref : assetRefs) {
+            String key = assetKey(ref.getAssetId(), ref.getContentHash());
+            List<String> documentIds = referencedBy.computeIfAbsent(key, ignored -> new ArrayList<>());
+            if (!documentIds.contains(ref.getDocumentId())) {
+                documentIds.add(ref.getDocumentId());
+            }
+            if (!assetsByKey.containsKey(key)) {
+                ShowroomReleaseAssetDO asset = assetMapper.selectManifestAssetByAssetIdAndContentHash(
+                        ref.getAssetId(), ref.getContentHash());
+                if (asset == null) {
+                    throw new ShowroomReleaseApiException(HttpStatus.INTERNAL_SERVER_ERROR,
+                            "SHOWROOM_RELEASE_BROKEN", "Release " + releaseId + " manifest asset is missing.",
+                            false, Map.of("releaseId", releaseId, "assetId", ref.getAssetId(),
+                            "contentHash", ref.getContentHash()));
+                }
+                assetsByKey.put(key, asset);
+            }
+        }
+        List<Map<String, Object>> assets = assetsByKey.entrySet().stream()
+                .map(entry -> manifestAssetMap(entry.getValue(), referencedBy.getOrDefault(entry.getKey(), List.of())))
                 .toList();
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("releaseId", release.getReleaseId());
@@ -237,19 +258,19 @@ public class ShowroomReleaseManifestQueryService {
                 "\"" + asset.getContentHash() + "\"", asset.getMaterializedAt().toInstant(ZoneOffset.UTC));
     }
 
-    private Map<String, Object> manifestAssetMap(String releaseId, ShowroomReleaseAssetDO asset) {
+    private Map<String, Object> manifestAssetMap(ShowroomReleaseAssetDO asset, List<String> referencedBy) {
         Map<String, Object> map = new LinkedHashMap<>();
         map.put("assetId", asset.getAssetId());
         map.put("contentHash", asset.getContentHash());
         map.put("assetType", asset.getAssetType());
         map.put("mimeType", asset.getMimeType());
         map.put("bytes", asset.getBytes());
-        map.put("referencedBy", assetRefMapper.selectListByReleaseId(releaseId).stream()
-                .filter(ref -> ref.getAssetId().equals(asset.getAssetId()) && ref.getContentHash().equals(asset.getContentHash()))
-                .map(cn.iocoder.yudao.module.showroom.dal.dataobject.release.ShowroomReleaseAssetRefDO::getDocumentId)
-                .distinct()
-                .toList());
+        map.put("referencedBy", referencedBy);
         return map;
+    }
+
+    private static String assetKey(String assetId, String contentHash) {
+        return assetId + "\n" + contentHash;
     }
 
     record AssetView(byte[] body, String contentType, String etag, Instant lastModified) {
