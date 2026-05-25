@@ -1,21 +1,34 @@
+import os
 from pathlib import Path
 
 
-def _workspace_root() -> Path:
-    return Path(__file__).resolve().parents[2].parent
+_RELEASE_DOC = Path("docs/releases/20260524-int-ruoyi-ops-go-no-go.md")
+
+
+def _docs_root() -> Path:
+    explicit_root = os.environ.get("DOCS_ROOT")
+    if explicit_root:
+        root = Path(explicit_root).expanduser().resolve()
+        if not (root / _RELEASE_DOC).exists():
+            raise AssertionError(f"DOCS_ROOT does not contain {_RELEASE_DOC}: {root}")
+        return root
+
+    current = Path(__file__).resolve()
+    for candidate in current.parents:
+        if (candidate / _RELEASE_DOC).exists():
+            return candidate
+
+    raise AssertionError(
+        f"Could not locate docs root containing {_RELEASE_DOC} from {current}"
+    )
 
 
 def _release_doc_text() -> str:
-    return (
-        _workspace_root()
-        / "docs"
-        / "releases"
-        / "20260524-int-ruoyi-ops-go-no-go.md"
-    ).read_text(encoding="utf-8")
+    return (_docs_root() / _RELEASE_DOC).read_text(encoding="utf-8")
 
 
 def _doc_text(relative_path: str) -> str:
-    return (_workspace_root() / relative_path).read_text(encoding="utf-8")
+    return (_docs_root() / relative_path).read_text(encoding="utf-8")
 
 
 def test_go_no_go_doc_defines_g8_g9_trigger_and_target_contracts() -> None:
@@ -81,6 +94,23 @@ def test_go_no_go_doc_defines_g11_owner_matrix_contract() -> None:
         "contact",
         "approvalTime",
         "未指定（BLOCKED）",
+    ]
+
+    for marker in required_markers:
+        assert marker in text
+
+
+def test_go_no_go_doc_records_prod_owner_candidates_without_unblocking_g11() -> None:
+    text = _release_doc_text()
+
+    required_markers = [
+        "### G11 PROD owner candidates",
+        "| candidateName | source | currentScope | roleMappingStatus | gateImpact |",
+        "| jiazeyu | 用户 2026-05-24 提供 | PROD 责任人候选 | 未映射到必填角色（BLOCKED） | G11 仍 BLOCKED |",
+        "| tangbin | 用户 2026-05-24 提供 | PROD 责任人候选 | 未映射到必填角色（BLOCKED） | G11 仍 BLOCKED |",
+        "候选名单不是批准证据",
+        "releaseOwner、backupRecoveryOperator、dataOwner、acceptanceOwner、alertOwner、releaseGateReviewer",
+        "contact、approvalTime、approvalEvidence",
     ]
 
     for marker in required_markers:
