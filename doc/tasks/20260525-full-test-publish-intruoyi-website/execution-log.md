@@ -1,0 +1,35 @@
+# 执行日志：全量发布 IntRuoyi 与 Website 到测试服务器
+
+BDD: 全量发布测试服 -> Given 本机后端、管理前端、Website、MySQL 和 MinIO 均可访问, When 执行默认测试服发布脚本, Then 测试服后端健康检查、管理前端首页、Website 根路径与展厅路径均返回成功。
+
+BDD: 数据同步不降级 -> Given 用户要求同步所有展厅数据和 MySQL, When 执行发布, Then 不传入 `skip-db`、`skip-minio` 或 `skip-data` 参数，发布脚本执行数据库 dump/import 与 MinIO mirror。
+
+INFO: 已采用 `ci-cd-environment-delivery` 工作流。
+INFO: 已读取 `D:\ProjectPackage\Int\IntRuoyi\docs\server-access.md` 与 `D:\ProjectPackage\Int\IntRuoyi\docs\login-access.md`。
+INFO: 已确认默认脚本 `publish-int-ruoyi-to-test.bat default` 会执行后端、管理前端、Website 构建发布，并同步 MySQL 与 MinIO。
+
+BDD: 测试服登录依赖后端端口可用 -> Given 用户打开 `http://172.30.30.58:8081/login?redirect=/index`, When 登录页请求 `http://172.30.30.58:48081/admin-api/system/tenant/*`, Then 后端 `48081` 必须已监听并返回租户接口结果，不得出现 `ERR_CONNECTION_REFUSED`。
+
+EVIDENCE: 用户反馈浏览器控制台在测试服登录页出现 `GET http://172.30.30.58:48081/admin-api/system/tenant/get-by-website?... net::ERR_CONNECTION_REFUSED` 与 `get-id-by-name?... net::ERR_CONNECTION_REFUSED`。
+GREEN: `Test-NetConnection 172.30.30.58 -Port 48081` -> PASS, `TcpTestSucceeded=True`。
+GREEN: `Invoke-WebRequest http://172.30.30.58:48081/actuator/health` -> PASS, HTTP 200。
+GREEN: `script\deploy\show-int-ruoyi-test-status.bat` -> PASS, `intruoyi-backend` 显示 `0.0.0.0:48081->48080/tcp`，后端健康检查 HTTP 200；`intruoyi-frontend` 显示 `0.0.0.0:8081->80/tcp`，前端 HTTP 200。
+GREEN: `Invoke-RestMethod http://172.30.30.58:48081/admin-api/system/tenant/get-id-by-name?name=测试租户` -> PASS, 返回租户 ID `122`。
+GREEN: `Invoke-RestMethod http://172.30.30.58:48081/admin-api/system/auth/login` with `tenant-id=122`, `aoteman/admin123` -> PASS, 返回 access token。
+INFO: 远端 `docker inspect intruoyi-backend` 显示后端容器启动时间约为 2026-05-25 12:40:43 +08:00；用户看到的 `ERR_CONNECTION_REFUSED` 与发布/重启窗口内后端尚未监听相符。
+INFO: 前端当前产物 `http://172.30.30.58:8081/assets/index-DXfBrHsq.js` 包含后端目标 `172.30.30.58:48081`，未发现指向正式服或本机回环地址的构建错误。
+NOTE: `get-by-website?website=172.30.30.58:8081` 当前返回 `data:null`，不会造成连接拒绝，但表示该域名未绑定自动租户；测试登录仍应按 `docs/login-access.md` 使用租户名 `测试租户`。
+
+BDD: 手动发布展厅不得因测试服默认 JVM 堆过小失败 -> Given 测试服展厅发布需要读取并物化图片/音频资产, When 发布脚本写入远端 compose `.env`, Then 后端 JVM 堆上限必须满足测试服展厅发布负载，不能保持 `-Xmx512m`。
+EVIDENCE: 用户反馈手动发布展厅报错 `Handler dispatch failed: java.lang.OutOfMemoryError: Java heap space`。
+EVIDENCE: 测试服磁盘检查 `df -h` -> Docker 数据盘 `/var/lib/docker` 可用约 `1.8T`，系统根分区可用约 `45G`，NAS 可用约 `23T`；该故障不是磁盘空间不足。
+EVIDENCE: 测试服内存检查 `free -h` -> 物理内存 31Gi，总 available 约 14-15Gi；主机内存不是耗尽状态。
+EVIDENCE: 测试服后端 `JAVA_OPTS=-Xms512m -Xmx512m -Djava.security.egd=file:/dev/./urandom`；OOM 栈位于 `S3FileClient.getContent -> FileServiceImpl.getFileContent -> ShowroomReleaseSourceFileReader.readFileById -> ShowroomReleaseAssembler.resolveNarrationPair -> ShowroomReleasePublisherService.publishRelease`。
+EVIDENCE: 测试库 `infra_file` 最大文件约 `44MB`，讲解音频最大约 `11.8MB`；风险来自发布过程一次性物化多份资产到 JVM 堆，而不是单个超大文件或磁盘不足。
+REMEDIATION: 已将测试服 `/opt/intruoyi/runtime/.env` 的 `JAVA_OPTS` 调整为 `-Xms1g -Xmx2g -Djava.security.egd=file:/dev/./urandom` 并重建 `intruoyi-backend`。
+GREEN: `docker exec intruoyi-backend printenv JAVA_OPTS` -> PASS, 输出 `-Xms1g -Xmx2g -Djava.security.egd=file:/dev/./urandom`。
+GREEN: `script\deploy\show-int-ruoyi-test-status.bat` -> PASS, 后端健康检查 HTTP 200。
+RED: `python -m pytest script/tests/test_publish_int_ruoyi_to_test_tooling.py -q` -> FAIL, 1 failed；预期原因：发布脚本仍写入 `JAVA_OPTS=-Xms512m -Xmx512m`，下次发布会覆盖测试服运行时修复。
+GREEN: `python -m pytest script/tests/test_publish_int_ruoyi_to_test_tooling.py -q` -> PASS, 22 passed；发布脚本默认写入 `JAVA_OPTS=-Xms1g -Xmx2g -Djava.security.egd=file:/dev/./urandom`，并禁止回退到 `-Xmx512m`。
+GREEN: `script\deploy\show-int-ruoyi-test-status.bat` -> PASS, `intruoyi-backend` Up，Backend health HTTP 200，Frontend status HTTP 200。
+GREEN: `docker exec intruoyi-backend printenv JAVA_OPTS` -> PASS, 输出 `-Xms1g -Xmx2g -Djava.security.egd=file:/dev/./urandom`；`docker stats` 显示后端约 `2.08GiB / 31.25GiB`。

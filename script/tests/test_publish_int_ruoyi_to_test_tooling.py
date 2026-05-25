@@ -52,6 +52,14 @@ def test_publish_script_reads_runtime_credentials_instead_of_hardcoding() -> Non
     )
 
 
+def test_publish_script_sets_backend_heap_for_showroom_release_publish() -> None:
+    script_path = Path(__file__).resolve().parents[1] / "deploy" / "publish-int-ruoyi-to-test.ps1"
+    text = script_path.read_text(encoding="utf-8")
+
+    assert "JAVA_OPTS=-Xms1g -Xmx2g -Djava.security.egd=file:/dev/./urandom" in text
+    assert "JAVA_OPTS=-Xms512m -Xmx512m -Djava.security.egd=file:/dev/./urandom" not in text
+
+
 def test_publish_compose_uses_isolated_test_runtime_names_and_ports() -> None:
     compose_path = (
         Path(__file__).resolve().parents[1] / "deploy" / "int-ruoyi-test" / "docker-compose.yml"
