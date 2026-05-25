@@ -56,14 +56,14 @@ VALUES
 
 INSERT INTO tmp_showroom_seed_hall (id, hall_code, name, description, display_order, status, creator, create_time, updater, update_time, deleted, tenant_id)
 VALUES
-  (1, 'hall_01', '心内介植入展厅', '', 1, 'ACTIVE', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0),
-  (2, 'hall_02', '心脏植入展厅', '', 2, 'ACTIVE', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0),
-  (3, 'hall_03', '外周介植入展厅', '', 3, 'ACTIVE', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0),
-  (4, 'hall_04', '神经介植入展厅', '', 4, 'ACTIVE', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0),
-  (5, 'hall_05', '外泌体与超声聚焦展厅', '', 5, 'ACTIVE', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0),
-  (6, 'hall_06', '骨科与泌尿产品展厅', '', 6, 'ACTIVE', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0),
-  (7, 'hall_07', '非介入类产品展厅', '', 7, 'ACTIVE', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0),
-  (8, 'hall_08', '医疗标准件展厅', '', 8, 'ACTIVE', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0);
+  (1, 'hall_01', '心内介植入展柜', '', 1, 'ACTIVE', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0),
+  (2, 'hall_02', '心脏植入展柜', '', 2, 'ACTIVE', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0),
+  (3, 'hall_03', '外周介植入展柜', '', 3, 'ACTIVE', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0),
+  (4, 'hall_04', '神经介植入展柜', '', 4, 'ACTIVE', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0),
+  (5, 'hall_05', '外泌体与超声聚焦展柜', '', 5, 'ACTIVE', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0),
+  (6, 'hall_06', '骨科与泌尿产品展柜', '', 6, 'ACTIVE', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0),
+  (7, 'hall_07', '非介入类产品展柜', '', 7, 'ACTIVE', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0),
+  (8, 'hall_08', '医疗标准件展柜', '', 8, 'ACTIVE', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0);
 
 INSERT INTO tmp_showroom_seed_product (id, product_code, current_revision_id, current_revision_no, incomplete_flag, status, creator, create_time, updater, update_time, deleted, tenant_id)
 VALUES
