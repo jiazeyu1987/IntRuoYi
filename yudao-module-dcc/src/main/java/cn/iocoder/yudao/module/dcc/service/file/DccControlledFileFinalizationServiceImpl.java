@@ -206,8 +206,8 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
     }
 
     @Override
-    public DccControlledFileBinary readDownloadFile(Long userId, Long id) {
-        return queryService.readDownloadFile(userId, id);
+    public DccControlledFileBinary readDownloadFile(Long userId, Long id, Boolean nonControlledWarningConfirmed) {
+        return queryService.readDownloadFile(userId, id, nonControlledWarningConfirmed);
     }
 
     private void runFinalizationWithFailureHandling(Long fileId) {

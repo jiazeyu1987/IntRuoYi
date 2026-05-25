@@ -32,11 +32,15 @@ public class DccControlledFileDO extends BaseDO {
     private Long directoryId;
     private Long sourceFileId;
     private Long originalFileId;
+    private Long drawingPdfFileId;
     private Long publishedFileId;
     private Long stampedFileId;
     private String fileName;
     private String title;
     private String fileNumber;
+    private String productCode;
+    private Boolean needTraining;
+    private String processType;
     private String versionNo;
     private LocalDate effectiveDate;
     private String remark;

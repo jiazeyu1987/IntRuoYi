@@ -71,8 +71,10 @@ import java.util.stream.Collectors;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertList;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_CATEGORY_DISABLED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_DRAWING_PDF_REQUIRED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_FILE_NUMBER_CONFLICT;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_NOT_EXISTS;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PRODUCT_CODE_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ROUTE_NOT_CONFIGURED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SUBMIT_DIRECTORY_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SUBMIT_DIRECTORY_NOT_LEAF;
@@ -147,7 +149,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Long submitControlledFile(Long userId, DccControlledFileSubmitReqVO reqVO) {
-        PreparedSubmitContext context = prepareSubmitContext(reqVO, true);
+        PreparedSubmitContext context = prepareSubmitContext(reqVO, true, true);
         ResolvedRoute resolvedRoute = resolveRoute(context.category().getId(), userId);
         DccControlledFileDO file = insertControlledFile(context, userId,
                 toPendingStatus(resolvedRoute.nodes().get(0).stageNo()), BPM_PROCESS_DEFINITION_KEY);
@@ -195,7 +197,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     @Transactional(rollbackFor = Exception.class)
     public Long submitControlledFileWithoutApproval(Long userId, DccControlledFileSubmitReqVO reqVO) {
         replaceExistingVersionOneForNasTransfer(reqVO);
-        PreparedSubmitContext context = prepareSubmitContext(reqVO, false);
+        PreparedSubmitContext context = prepareSubmitContext(reqVO, false, false);
         DccControlledFileDO file = insertControlledFile(context, userId,
                 DccControlledFileStatusEnum.FINALIZING.getStatus(), null);
         finalizationService.activateWithoutApproval(file.getId(), true);
@@ -321,6 +323,15 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         }
     }
 
+    private void validateScreenshotSubmitMetadata(DccControlledFileSubmitReqVO reqVO) {
+        if (!isValidProductCode(reqVO.getProductCode())) {
+            throw exception(CONTROLLED_FILE_PRODUCT_CODE_INVALID);
+        }
+        if (isDrawingSource(reqVO) && reqVO.getDrawingPdfFileId() == null) {
+            throw exception(CONTROLLED_FILE_DRAWING_PDF_REQUIRED);
+        }
+    }
+
     private Long validateSelectedDirectory(Long bindingDirectoryId, Long selectedDirectoryId, boolean requireLeaf) {
         List<DccFileDirectoryDO> directories = directoryMapper.selectEnabledList();
         boolean bindingExists = directories.stream().anyMatch(item -> Objects.equals(item.getId(), bindingDirectoryId));
@@ -339,8 +350,12 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         return selectedDirectoryId;
     }
 
-    private PreparedSubmitContext prepareSubmitContext(DccControlledFileSubmitReqVO reqVO, boolean requireLeafDirectory) {
+    private PreparedSubmitContext prepareSubmitContext(DccControlledFileSubmitReqVO reqVO, boolean requireLeafDirectory,
+                                                       boolean requireScreenshotMetadata) {
         validateSubmitRequest(reqVO);
+        if (requireScreenshotMetadata) {
+            validateScreenshotSubmitMetadata(reqVO);
+        }
         DccControlledFileVersion requestedVersion = parseVersion(reqVO.getVersionNo());
         DccFileCategoryDO category = validateCategory(reqVO.getCategoryId());
         DccCategoryDirectoryBindingDO binding = categoryDirectoryBindingMapper.selectActiveByCategoryId(category.getId());
@@ -359,11 +374,17 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 .masterId(context.master().getId())
                 .categoryId(context.category().getId())
                 .directoryId(context.selectedDirectoryId())
-                .sourceFileId(context.reqVO().getOriginalFileId())
+                .sourceFileId(context.reqVO().getSourceFileId() == null
+                        ? context.reqVO().getOriginalFileId()
+                        : context.reqVO().getSourceFileId())
                 .originalFileId(context.reqVO().getOriginalFileId())
+                .drawingPdfFileId(context.reqVO().getDrawingPdfFileId())
                 .fileName(context.reqVO().getFileName())
                 .title(context.reqVO().getFileName())
                 .fileNumber(context.reqVO().getFileNumber())
+                .productCode(StrUtil.trimToNull(context.reqVO().getProductCode()))
+                .needTraining(Boolean.TRUE.equals(context.reqVO().getNeedTraining()))
+                .processType(StrUtil.blankToDefault(context.reqVO().getProcessType(), "CONTROLLED_FILE"))
                 .versionNo(context.reqVO().getVersionNo())
                 .effectiveDate(context.reqVO().getEffectiveDate())
                 .remark(context.reqVO().getRemark())
@@ -395,6 +416,19 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
             throw exception(CONTROLLED_FILE_FILE_NUMBER_CONFLICT);
         }
         return master;
+    }
+
+    private boolean isValidProductCode(String productCode) {
+        return StrUtil.isNotBlank(productCode) && productCode.matches("[A-Za-z0-9]{14}");
+    }
+
+    private boolean isDrawingSource(DccControlledFileSubmitReqVO reqVO) {
+        String sourceName = StrUtil.blankToDefault(reqVO.getSourceFileName(), reqVO.getFileName());
+        String lowerName = StrUtil.emptyToDefault(sourceName, "").toLowerCase();
+        return lowerName.endsWith(".dwg")
+                || lowerName.endsWith(".sldprt")
+                || lowerName.endsWith(".sldasm")
+                || lowerName.endsWith(".slddrw");
     }
 
     private void replaceExistingVersionOneForNasTransfer(DccControlledFileSubmitReqVO reqVO) {
@@ -816,10 +850,15 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         respVO.setId(file.getId());
         respVO.setCategoryId(file.getCategoryId());
         respVO.setDirectoryId(file.getDirectoryId());
+        respVO.setSourceFileId(file.getSourceFileId());
         respVO.setOriginalFileId(file.getOriginalFileId());
+        respVO.setDrawingPdfFileId(file.getDrawingPdfFileId());
         respVO.setStampedFileId(file.getStampedFileId());
         respVO.setTitle(file.getTitle());
         respVO.setVersionNo(file.getVersionNo());
+        respVO.setProductCode(file.getProductCode());
+        respVO.setNeedTraining(file.getNeedTraining());
+        respVO.setProcessType(file.getProcessType());
         respVO.setEffectiveDate(file.getEffectiveDate());
         respVO.setRemark(file.getRemark());
         respVO.setStatus(file.getStatus());

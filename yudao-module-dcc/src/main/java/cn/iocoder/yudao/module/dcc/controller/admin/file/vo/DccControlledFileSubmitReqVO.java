@@ -15,6 +15,18 @@ public class DccControlledFileSubmitReqVO {
     @NotNull(message = "originalFileId is required")
     private Long originalFileId;
 
+    private Long sourceFileId;
+
+    private String sourceFileName;
+
+    private Long drawingPdfFileId;
+
+    private String productCode;
+
+    private Boolean needTraining;
+
+    private String processType;
+
     @NotBlank(message = "fileName is required")
     private String fileName;
 

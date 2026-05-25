@@ -46,6 +46,9 @@ public interface ErrorCodeConstants {
     ErrorCode APPROVAL_POSITION_UPLOADER_MAPPING_INVALID = new ErrorCode(1_080_000_061, "Approval position runtime mapping failed: {}");
     ErrorCode INTAUTH_ORG_SOURCE_INVALID = new ErrorCode(1_080_000_062, "IntAuth org source is invalid: {}");
     ErrorCode CONTROLLED_FILE_ONLYOFFICE_PREVIEW_CONFIG_MISSING = new ErrorCode(1_080_000_063, "OnlyOffice preview config is missing: {}");
+    ErrorCode CONTROLLED_FILE_DRAWING_PDF_REQUIRED = new ErrorCode(1_080_000_064, "Drawing source files require a paired PDF upload");
+    ErrorCode CONTROLLED_FILE_PRODUCT_CODE_INVALID = new ErrorCode(1_080_000_065, "Product code must be exactly 14 alphanumeric characters");
+    ErrorCode CONTROLLED_FILE_DOWNLOAD_WARNING_UNCONFIRMED = new ErrorCode(1_080_000_066, "Non-controlled download warning must be confirmed before download");
     ErrorCode CONTROLLED_FILE_DISTRIBUTION_ACK_NOT_ALLOWED = new ErrorCode(1_080_000_049, "Current user cannot acknowledge this paper distribution");
     ErrorCode CONTROLLED_FILE_TRAINING_VIEW_SECONDS_NOT_ENOUGH = new ErrorCode(1_080_000_047, "Current user has not completed the required training view time");
     ErrorCode CONTROLLED_FILE_DISTRIBUTION_MEDIUM_INVALID = new ErrorCode(1_080_000_048, "Controlled file distribution medium is invalid");
