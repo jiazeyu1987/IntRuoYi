@@ -851,9 +851,7 @@ public class MesProBatchRecordReportJsonBuilder {
     }
 
     private int resolveDocumentHeaderTopSpacerHeight() {
-        return Math.max(MesProBatchRecordReportShapeRules.DOC_HEADER_TOP_SPACER_HEIGHT_PX,
-                Math.max(MesProBatchRecordReportShapeRules.DEFAULT_ROW_HEIGHT,
-                        MesProBatchRecordReportShapeRules.CONTINUATION_PAGE_BREAK_SPACER_HEIGHT_PX / 2));
+        return MesProBatchRecordReportShapeRules.DOC_HEADER_TOP_SPACER_HEIGHT_PX;
     }
 
     private void reclaimDocumentHeaderTopSpacerBudget(
