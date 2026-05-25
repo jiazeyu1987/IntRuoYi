@@ -1251,7 +1251,7 @@ class MesProBatchRecordReportJsonBuilderTest {
     }
 
     @Test
-    void build_shouldPushWideProcessTemplatePagingRowBehindRepeatedEquipmentMatrixBand() throws Exception {
+    void build_shouldSplitOversizedRepeatedEquipmentMatrixBandBeforeStructuredTail() throws Exception {
         Assumptions.assumeTrue(Files.exists(FIXED_SAMPLE), "fixed route-A source doc is not available on this machine");
         byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
         MesProBatchRecordParsedTable parsedTable = parser.parse(bytes).stream()
@@ -1264,21 +1264,23 @@ class MesProBatchRecordReportJsonBuilderTest {
         assertEquals("landscape", root.getJSONObject("printConfig").getString("layout"));
 
         List<Integer> matrixRowIndexes = findRenderedRowIndexes(root,
-                MesProBatchRecordReportJsonBuilderTest::isRepeatedEquipmentMatrixRenderedRow);
+                MesProBatchRecordReportJsonBuilderTest::isRepeatedEquipmentMatrixRenderedRow)
+                .stream()
+                .sorted()
+                .toList();
 
         assertTrue(matrixRowIndexes.size() >= 8, "matrixRowIndexes=" + matrixRowIndexes);
-        int pagingRowIndex = findPagingRowIndexOrDefault(root, -1);
-        if (pagingRowIndex >= 0) {
-            int lastMatrixRowIndex = matrixRowIndexes.get(matrixRowIndexes.size() - 1);
-            assertTrue(pagingRowIndex > lastMatrixRowIndex,
-                    "pagingRow should stay behind repeated equipment matrix band, pagingRow=" + pagingRowIndex
-                            + ", matrixRows=" + matrixRowIndexes
-                            + ", rows=" + describeRenderedRows(root, matrixRowIndexes));
-        }
+        int pagingRowIndex = findPagingRowIndex(root);
+        int firstMatrixRowIndex = matrixRowIndexes.get(0);
+        int lastMatrixRowIndex = matrixRowIndexes.get(matrixRowIndexes.size() - 1);
+        assertTrue(pagingRowIndex > firstMatrixRowIndex && pagingRowIndex < lastMatrixRowIndex,
+                "pagingRow should split an oversized repeated equipment matrix band, pagingRow=" + pagingRowIndex
+                        + ", matrixRows=" + matrixRowIndexes
+                        + ", rows=" + describeRenderedRows(root, matrixRowIndexes));
     }
 
     @Test
-    void build_routeAT13_shouldAvoidForcedPagingBeforeCompactStructuredTail() throws Exception {
+    void build_routeAT13_shouldAvoidDetachingCompactStructuredTailFromRepeatedMatrix() throws Exception {
         Assumptions.assumeTrue(Files.exists(FIXED_SAMPLE), "fixed route-A source doc is not available on this machine");
         byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
         MesProBatchRecordParsedTable parsedTable = parser.parse(bytes).stream()
@@ -1288,16 +1290,30 @@ class MesProBatchRecordReportJsonBuilderTest {
         MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
 
         JSONObject root = JSON.parseObject(builder.build(calibrated, REPORT_CODE));
-        JSONObject rows = root.getJSONObject("rows");
-        long pagingRowCount = rows.keySet().stream()
-                .filter(key -> key.chars().allMatch(Character::isDigit))
-                .map(rows::getJSONObject)
-                .filter(Objects::nonNull)
-                .filter(row -> row.getBooleanValue("pagingRow"))
-                .count();
+        int pagingRowIndex = findPagingRowIndex(root);
+        int summaryRowIndex = findRenderedRowIndexByText(root, "生产批量汇总");
+        List<Integer> matrixRowIndexes = findRenderedRowIndexes(root,
+                MesProBatchRecordReportJsonBuilderTest::isRepeatedEquipmentMatrixRenderedRow)
+                .stream()
+                .sorted()
+                .toList();
 
-        assertEquals(0L, pagingRowCount,
-                "route A T13 should not force a pagingRow before the compact structured tail once the repeated matrix is followed by summary/cleanup blocks");
+        assertTrue(pagingRowIndex < summaryRowIndex - 1,
+                "pagingRow should not sit directly before compact summary/cleanup tail, pagingRow="
+                        + pagingRowIndex + ", summaryRow=" + summaryRowIndex);
+        assertTrue(matrixRowIndexes.stream().anyMatch(rowIndex -> rowIndex > pagingRowIndex && rowIndex < summaryRowIndex),
+                "compact structured tail should remain attached to the second half of the repeated matrix band");
+    }
+
+    @Test
+    void build_shouldNotSplitShortOrDispersedRepeatedEquipmentMatrixRows() {
+        JSONObject shortBandRoot = JSON.parseObject(builder.build(buildRepeatedEquipmentMatrixTable(7, false), REPORT_CODE));
+        JSONObject dispersedBandRoot = JSON.parseObject(builder.build(buildRepeatedEquipmentMatrixTable(8, true), REPORT_CODE));
+
+        assertEquals(-1, findPagingRowIndexOrDefault(shortBandRoot, -1),
+                "short repeated equipment matrix bands should stay on the same page");
+        assertEquals(-1, findPagingRowIndexOrDefault(dispersedBandRoot, -1),
+                "dispersed equipment matrix rows should not be treated as one oversized band");
     }
 
     @Test
@@ -1824,6 +1840,43 @@ class MesProBatchRecordReportJsonBuilderTest {
                     .build());
         }
         return row;
+    }
+
+    private static MesProBatchRecordParsedTable buildRepeatedEquipmentMatrixTable(int matrixRows, boolean dispersed) {
+        List<List<MesProBatchRecordParsedCell>> rows = new ArrayList<>();
+        rows.add(List.of(
+                docHeaderCell("球囊扩张压力泵生产记录", 2, 5, true),
+                docHeaderCell("记录编号", 1, 2, true),
+                docHeaderCell("RE-PP-ID-01", 1, 3, true)
+        ));
+        rows.add(List.of(
+                docHeaderCell("版本", 1, 2, true),
+                docHeaderCell("A/1", 1, 3, true)
+        ));
+        int insertedMatrixRows = 0;
+        while (insertedMatrixRows < matrixRows) {
+            if (dispersed && insertedMatrixRows == matrixRows / 2) {
+                rows.add(row("操作日期", "设备编码", "参数", "实际", "生产数量/pcs",
+                        "自检合格数量/pcs", "不合格数量/pcs", "操作人", "复核人", ""));
+            }
+            rows.add(repeatedEquipmentMatrixRow());
+            insertedMatrixRows++;
+        }
+        rows.add(row("生产批量汇总", "", "", "", "", "", "", "", "", ""));
+        rows.add(row("生产后清场记录", "项目", "要求", "结果", "操作人/日期", "复核人/日期", "", "", "", ""));
+        rows.add(row("生效日期：2026年02月02日", "", "", "", "", "", "", "", "", ""));
+        return MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("generic repeated matrix")
+                .rowCount(rows.size())
+                .columnCount(10)
+                .rows(rows)
+                .build();
+    }
+
+    private static List<MesProBatchRecordParsedCell> repeatedEquipmentMatrixRow() {
+        return row("", "", "封口热合机：□A05199\n热合机：□A05048\n自动热合机：(A03274",
+                "", "", "", "", "□是 □否\n□是 □否", "(135±10", "(1.8±0.5");
     }
 
     private static MesProBatchRecordParsedCell docHeaderCell(String text, int rowSpan, int colSpan, boolean bold) {

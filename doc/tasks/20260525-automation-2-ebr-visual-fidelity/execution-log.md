@@ -1,0 +1,80 @@
+# Execution Log
+
+## BDD
+
+- BDD: 清除后重新生成报表 -> Given 测试租户中存在电子批记录报表入口和真实批记录模板 / When 用户通过真实前端点击 `清除电子批记录报表` 后再点击 `A 直接 doc` / Then 系统必须生成最新 Jimu 报表，并且不能沿用清除前旧报表或静默跳过失败。
+- BDD: 源文档优先的布局对比 -> Given 源 Word 文档 `D:\ProjectPackage\Int\IntRuoyi\resource\批记录模板.doc` 和重新生成的 Jimu 报表 / When 比较页头、页脚、分页节奏、表头层级、明细块结构、列宽比例、行高块高、跨行跨列、空白格、斜线空格、汇总区和清场区 / Then 差异必须按源 Word 为准记录，不能按截图或既有 Jimu 输出替换对比口径。
+- BDD: 通用规则修复 -> Given 某个视觉差异可以由页型识别、行类型识别、版式求解、JSON 构建或渲染样式规则解释 / When 子 agent 实施修复 / Then 修复必须先有失败测试，且不得包含报表标题、工序名或表编号硬编码。
+- BDD: 主 agent review -> Given 子 agent 返回一项修改 / When 主 agent review 其测试、作用域和规则通用性 / Then 只有通用、风险可控、测试完整且不回退他人改动的结果才能保留。
+
+## Initial Setup
+
+- GREEN: previous backend task check -> PASS, `doc/tasks/20260524-ebr-report-visual-fidelity/task.md` is marked completed.
+- GREEN: previous frontend task check -> PASS, `doc/tasks/20260524-ebr-report-visual-fidelity/task.md` is marked completed.
+- GREEN: paired worktree creation -> PASS, backend and frontend branches both use `task/20260525-automation-2-ebr-visual-fidelity`.
+- INFO: automation memory -> `C:\Users\BJB110\.codex\automations\automation-2\memory.md` is missing in this environment; impact is limited to historical memory because the user supplied the full current objective.
+
+## Round 0
+
+- 当前对比对象：源 Word `D:\ProjectPackage\Int\IntRuoyi\resource\批记录模板.doc`；测试租户通过前端 `http://127.0.0.1:18081/report/jimu-report` 清空后，由 `A 直接 .doc` 于 `2026-05-25 20:37:35` 重新生成的 15 条 Route A Jimu 报表。
+- 发现的布局差异：
+  - 页头：生成报表保留源文档记录编号/版本块，并通过 fixed print head rows 处理续页；仍需继续抽查实际 Jimu 预览页头重复节奏。
+  - 页脚：生成报表保留 `生效日期：2026年02月02日`；部分表页脚与底部留白仍偏紧或偏松。
+  - 分页节奏：T01、T04 有 pagingRow；T13 `单包装工序生产记录` 在 `长重复设备矩阵 + 汇总/清场尾块` 形态下总高 `950px` 但没有 pagingRow，汇总/清场区被压在超长页面尾部。
+  - 表头层级：源 Word 的主记录页头、工序标题、表头多层结构基本进入 Jimu JSON；T13 重复设备矩阵后的自检/汇总/清场层级仍需要更接近源分页节奏。
+  - 明细块结构：重复设备参数矩阵内容和多行文本保留；T13 的矩阵带没有断页，块节奏不接近源文档分页。
+  - 列宽比例：低列数页使用 1120 宽度，宽表使用 landscape；仍有局部空白列比例和源 Word 不完全一致。
+  - 行高与块高：多行设备矩阵保持 44px，汇总/清场尾块保留但位置后移；后续仍需处理整体块高和底部留白。
+  - 跨行/跨列合并：生成 JSON 保留 merge；新增规则需要确认不会让纵向合并跨 pagingRow。
+  - 空白列/空白格/斜线空格：slash 文本保留；空白 fillForm 数仍较多，后续应优先检查哪些源空白格应为视觉空白而不是可填控件。
+  - 汇总区和清场区：T13 汇总/清场区位于超长重复矩阵后，分页节奏不理想。
+- 拆给各子 agent 的任务：
+  - Explorer-Frontend：确认真实前端入口、按钮文案和测试租户登录路径。
+  - Explorer-Backend：梳理 Route A 清空/生成链路、Jimu JSON 构建层和候选通用规则。
+  - Explorer-Compare：确认源 Word hash、可用渲染工具和历史剩余差异。
+  - Main-agent implementation slice：处理 T13 暴露出的通用分页规则，写 RED/GREEN。
+- 主 agent review 结论：选择 `长连续重复设备矩阵 + 后续汇总/清场结构化尾块` 作为本轮可通用修复方向；拒绝按 `单包装`、表号 `T13` 或工序名硬编码。
+- 保留的修改：pending; waiting for RED/GREEN and independent review.
+- 测试结果：pending.
+- 真实生成验证结果：
+  - GREEN: Playwright real clear/regenerate -> PASS, 页面显示 Route A 共 15 条，导入时间 `2026-05-25 20:37:35`。
+  - Evidence: frontend artifact `round0-jimu-route-a-summary.json` shows T13 `pagingRows=[]`, `rowCount=30`, `totalHeight=950`.
+- 剩余差异：分页节奏、部分页脚/底部留白、空白格/斜线格语义、汇总区和清场区比例仍需迭代。
+- 下一轮最优先处理项：T13 暴露出的长重复设备矩阵分页节奏。
+
+## Round 1
+
+- 当前对比对象：同一源 Word；测试租户通过新后端 jar 真实清空后，由 `A 直接 .doc` 于 `2026-05-25 21:08:04` 重新生成的 15 条 Route A Jimu 报表。
+- BDD: 长重复设备矩阵分页 -> Given 源表存在连续重复设备参数矩阵，且后续仍有生产自检、汇总和清场结构化尾块 / When 生成 Jimu JSON / Then 分页行应切在重复矩阵内部，使尾块前仍有矩阵后半段承接，而不是把汇总/清场尾块从矩阵后半段拆开。
+- RED: `mvn --% -pl yudao-module-mes -Dtest=MesProBatchRecordReportJsonBuilderTest test` -> FAIL, expected reason: new paging tests failed with `paging row not found`.
+- GREEN: `mvn --% -pl yudao-module-mes -Dtest=MesProBatchRecordReportJsonBuilderTest test` -> PASS, 47 tests.
+- GREEN: `mvn --% -pl yudao-module-mes -Dtest=MesProBatchRecordDocParserTest,MesProBatchRecordReportShapeRulesTest,MesProBatchRecordReportStyleEnhancerTest,MesProBatchRecordJimuReportGatewayImplTest test` -> PASS, 32 tests.
+- GREEN: `mvn --% -pl yudao-server -am -DskipTests package` -> PASS after stopping the old task-local 18083 Java process that locked `yudao-server.jar`.
+- 发现的布局差异：T13 的长重复设备矩阵原先没有分页行；本轮修复后新增 pagingRow，但整体块高、空白 fillForm、局部页脚留白仍存在差异。
+- 拆给各子 agent 的任务：independent reviewer `019e5f43-99bc-7c70-9519-3e654de432b0` reviewed generality, risk, and test coverage.
+- 主 agent review 结论：PASS。Reviewer 结论为 `logic_status=pass`, `usability_status=pass`, `ui_status=not_applicable`, `final_decision=pass`, `blocking_issues=[]`。本轮代码只按重复设备矩阵行信号、连续主带长度、后续结构化尾块识别，不按表名/工序名/表号识别；采纳 reviewer 非阻塞建议补充了纯构造边界测试，覆盖短矩阵和分散矩阵不误插分页。
+- 保留的修改：
+  - `MesProBatchRecordReportJsonBuilder`: 当后续汇总/清场尾块需要保持承接时，如果重复设备矩阵主连续带足够长，则在该矩阵带内部中点附近生成 pagingRow。
+  - `MesProBatchRecordReportJsonBuilderTest`: 覆盖矩阵内部断页、尾块不被直接拆离矩阵后半段、纵向合并不跨 pagingRow 的相邻行为。
+- GREEN: reviewer boundary follow-up -> `mvn --% -pl yudao-module-mes -Dtest=MesProBatchRecordReportJsonBuilderTest test` -> PASS, 48 tests.
+- GREEN: final adjacent regression -> `mvn --% -pl yudao-module-mes -Dtest=MesProBatchRecordDocParserTest,MesProBatchRecordReportShapeRulesTest,MesProBatchRecordReportStyleEnhancerTest,MesProBatchRecordJimuReportGatewayImplTest test` -> PASS, 32 tests.
+- 真实生成验证结果：
+  - GREEN: Playwright real clear/regenerate -> PASS, 页面显示 Route A 共 15 条，导入时间 `2026-05-25 21:08:04`。
+  - GREEN: DB/Jimu JSON verification -> PASS, tenant `122` Route A count 15, T13 changed from `pagingRows=[]` to `pagingRows=[19]`; row 19 is `pagingRow=true` and rows 20-24 continue the repeated equipment matrix before summary row 26.
+- 剩余差异：
+  - 页头/页脚：JSON 保留页头/页脚文本；仍需在 Jimu 预览/打印层继续确认视觉重复与底部留白。
+  - 分页节奏：T13 有改善；其他超高页如 T01/T04 仍需继续比较页间空白节奏。
+  - 表头层级/明细块结构：核心层级保留；重复矩阵内部断页后需继续观察是否需要续页表头重复。
+  - 列宽比例：整体 landscape/full width 规则保留；部分宽表列比例仍和源 Word 有差距。
+  - 行高与块高：长文本与清场区仍有 40/44px 高度差异，后续可在行类型/文本密度规则层优化。
+  - 跨行/跨列：当前测试覆盖 pagingRow 不切穿纵向 merge；仍需抽查其他宽表合并视觉。
+  - 空白列/空白格/斜线空格：slash 文本保留；空白 fillForm 数量仍偏多。
+  - 汇总区和清场区：T13 不再直接贴在超长矩阵后无分页；比例仍可继续优化。
+- 下一轮最优先处理项：空白格/斜线格语义，特别是源文档中应显示为视觉空白或 slash 的格子，不应被泛化为可填控件。
+
+## Closeout Preview
+
+- GREEN: `task-closeout-cleanup` preview -> PASS, preview completed without applying deletion.
+- BLOCKED: `task-closeout-cleanup` apply/auto merge -> BLOCKED, backend main worktree `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro` has unrelated pending changes and branch `task/20260525-automation-2-ebr-visual-fidelity` cannot be fast-forward merged into `int_main`.
+- BLOCKED: frontend linked-worktree auto merge -> BLOCKED, no checked-out worktree for frontend main branch `master` was found.
+- Impact: no cleanup apply, no automatic main-branch fast-forward merge, and no worktree deletion were performed. Current task changes remain on the paired task branches for explicit review or later integration.
