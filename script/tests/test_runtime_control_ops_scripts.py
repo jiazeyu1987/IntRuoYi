@@ -41,6 +41,61 @@ def test_runtime_control_ops_are_whitelisted_to_existing_scripts():
     assert "-NonInteractive" in action_source
 
 
+def test_runtime_control_ops_support_linux_local_backup_ops():
+    action_source = read_text(RUNTIME_CONTROL_DIR / "RuntimeControlOperationAction.java")
+    executor_source = read_text(RUNTIME_CONTROL_DIR / "RuntimeControlCommandExecutorImpl.java")
+    properties_source = read_text(
+        REPO_ROOT
+        / "yudao-module-infra"
+        / "src"
+        / "main"
+        / "java"
+        / "cn"
+        / "iocoder"
+        / "yudao"
+        / "module"
+        / "infra"
+        / "framework"
+        / "runtimecontrol"
+        / "config"
+        / "RuntimeControlProperties.java"
+    )
+
+    assert "linux-local" in properties_source
+    assert "backup-ops-linux.sh" in properties_source
+    assert "backup-ops.linux-local.runtime.json" in properties_source
+    assert "resolveScriptPath" in action_source
+    assert "--mode" in action_source
+    assert "--config" in action_source
+    assert "--selected-backup-id" in action_source
+    assert "--selected-image-tag" in action_source
+    assert 'endsWith(".sh")' in executor_source
+    assert "bash" in executor_source
+    assert "executeDetachedOperation" in executor_source
+    assert "docker" in executor_source
+    assert "run" in executor_source
+    assert "-d" in executor_source
+    assert "--network" in executor_source
+    assert "host" in executor_source
+    assert "markOperationStatus" in executor_source
+
+
+def test_test_server_compose_mounts_linux_backup_ops_runtime_prerequisites():
+    compose_text = read_text(REPO_ROOT / "script" / "deploy" / "int-ruoyi-test" / "docker-compose.yml")
+    dockerfile_text = read_text(REPO_ROOT / "script" / "deploy" / "int-ruoyi-test" / "Dockerfile.backend")
+
+    assert "--yudao.runtime-control.repo-root=/opt/intruoyi/ops/backup-ops/linux-native" in compose_text
+    assert "--yudao.runtime-control.state-dir=/opt/intruoyi/ops/runtime-control" in compose_text
+    assert "--yudao.runtime-control.backup-ops.execution-mode=linux-local" in compose_text
+    assert "/var/run/docker.sock:/var/run/docker.sock" in compose_text
+    assert "/opt/intruoyi/runtime:/opt/intruoyi/runtime" in compose_text
+    assert "/opt/intruoyi/ops:/opt/intruoyi/ops" in compose_text
+    assert "/backup:/backup" in compose_text
+    assert "python3" in dockerfile_text
+    assert "docker.io" in dockerfile_text
+    assert "docker-compose-v2" in dockerfile_text
+
+
 def test_runtime_control_ops_menu_permission_is_declared():
     menu_sql = read_text(REPO_ROOT / "sql" / "mysql" / "20260523_infra_runtime_control_menu.sql")
 

@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.infra.service.runtimecontrol;
 
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlActionReqVO;
+import cn.iocoder.yudao.module.infra.framework.runtimecontrol.config.RuntimeControlProperties;
 import lombok.Getter;
 
 import java.util.ArrayList;
@@ -61,9 +62,19 @@ public enum RuntimeControlOperationAction {
         return null;
     }
 
-    public List<String> buildArguments(RuntimeControlActionReqVO reqVO, String operatorName) {
-        List<String> args = new ArrayList<>(argumentsBuilder.apply(reqVO));
-        if (this == BACKUP_NOW || this == ROLLBACK_APP || this == RESTORE_DATA) {
+    public String resolveScriptPath(RuntimeControlProperties properties) {
+        if (isBackupAction() && properties.getBackupOps().isLinuxLocal()) {
+            return properties.getBackupOps().getLinuxScriptPath();
+        }
+        return scriptPath;
+    }
+
+    public List<String> buildArguments(RuntimeControlActionReqVO reqVO, String operatorName,
+                                       RuntimeControlProperties properties) {
+        boolean linuxBackup = isBackupAction() && properties.getBackupOps().isLinuxLocal();
+        List<String> args = linuxBackup ? linuxBackupArguments(action, reqVO, properties)
+                : new ArrayList<>(argumentsBuilder.apply(reqVO));
+        if (isBackupAction() && !linuxBackup) {
             args.add("-OperatorName");
             args.add(StrUtil.blankToDefault(operatorName, "unknown"));
         }
@@ -87,12 +98,20 @@ public enum RuntimeControlOperationAction {
         return PUBLISH_SCOPE_CODE_ONLY.equals(publishScope) || PUBLISH_SCOPE_WITH_DATA.equals(publishScope);
     }
 
+    private boolean isBackupAction() {
+        return this == BACKUP_NOW || this == ROLLBACK_APP || this == RESTORE_DATA;
+    }
+
     public boolean requiresSelectedImageTag() {
         return this == ROLLBACK_APP;
     }
 
     public boolean requiresSelectedBackupId() {
         return this == RESTORE_DATA;
+    }
+
+    public boolean requiresDetachedLinuxLocalRunner(RuntimeControlProperties properties) {
+        return properties.getBackupOps().isLinuxLocal() && (this == RESTORE_DATA || this == ROLLBACK_APP);
     }
 
     private static List<String> publishArguments(RuntimeControlActionReqVO reqVO) {
@@ -116,6 +135,25 @@ public enum RuntimeControlOperationAction {
         }
         if ("restore-data".equals(mode)) {
             args.add("-SelectedBackupId");
+            args.add(StrUtil.blankToDefault(reqVO.getSelectedBackupId(), ""));
+        }
+        return args;
+    }
+
+    private static List<String> linuxBackupArguments(String mode, RuntimeControlActionReqVO reqVO,
+                                                     RuntimeControlProperties properties) {
+        List<String> args = new ArrayList<>();
+        args.add("--mode");
+        args.add(mode);
+        args.add("--config");
+        args.add(properties.getBackupOps().getLinuxConfigPath());
+        args.add("--non-interactive");
+        if ("rollback-app".equals(mode)) {
+            args.add("--selected-image-tag");
+            args.add(StrUtil.blankToDefault(reqVO.getSelectedImageTag(), ""));
+        }
+        if ("restore-data".equals(mode)) {
+            args.add("--selected-backup-id");
             args.add(StrUtil.blankToDefault(reqVO.getSelectedBackupId(), ""));
         }
         return args;

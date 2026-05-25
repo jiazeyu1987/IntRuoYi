@@ -73,10 +73,19 @@ services:
         --spring.data.redis.host=redis
         --spring.data.redis.port=6379
         --yudao.web.admin-ui.url=http://${SERVER_HOST}:${FRONTEND_HOST_PORT}
+        --yudao.runtime-control.repo-root=/opt/intruoyi/ops/backup-ops/linux-native
+        --yudao.runtime-control.state-dir=/opt/intruoyi/ops/runtime-control
+        --yudao.runtime-control.backup-ops.execution-mode=linux-local
+        --yudao.runtime-control.backup-ops.linux-script-path=/opt/intruoyi/ops/backup-ops/linux-native/linux/backup-ops-linux.sh
+        --yudao.runtime-control.backup-ops.linux-config-path=/opt/intruoyi/ops/backup-ops/linux-native/backup-ops.linux-local.runtime.json
     ports:
       - ${BACKEND_HOST_PORT}:48080
     volumes:
       - ./data/backend-logs:/root/logs
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /opt/intruoyi/runtime:/opt/intruoyi/runtime
+      - /opt/intruoyi/ops:/opt/intruoyi/ops
+      - /backup:/backup
     networks:
       - intruoyi_net
 

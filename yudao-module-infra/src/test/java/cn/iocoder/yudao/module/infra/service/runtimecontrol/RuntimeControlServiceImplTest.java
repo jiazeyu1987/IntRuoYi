@@ -23,8 +23,10 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
@@ -233,6 +235,87 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void executeBackupNowShouldUseLinuxLocalBackupOpsWhenConfigured() throws Exception {
+        RuntimeControlProperties properties = RuntimeControlProperties.createDefaultForTests(tempDir);
+        properties.setRepoRoot(tempDir.toString());
+        properties.getBackupOps().setExecutionMode("linux-local");
+        properties.getBackupOps().setLinuxScriptPath("/opt/intruoyi/ops/backup-ops/linux-native/linux/backup-ops-linux.sh");
+        properties.getBackupOps().setLinuxConfigPath("/opt/intruoyi/ops/backup-ops/linux-native/backup-ops.linux-local.runtime.json");
+        RuntimeControlOperationStore operationStore = new RuntimeControlOperationStore(properties);
+        runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor, operationStore);
+
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("backup-now");
+        reqVO.setReason("测试服立即备份");
+        reqVO.setProdConfirmText("PROD");
+
+        RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
+
+        assertEquals("backup-now", result.getAction());
+        verify(commandExecutor, timeout(1000)).executeOperation(argThat(command ->
+                "/opt/intruoyi/ops/backup-ops/linux-native/linux/backup-ops-linux.sh".equals(command.getScriptPath())
+                        && command.getArguments().contains("--mode")
+                        && command.getArguments().contains("backup-now")
+                        && command.getArguments().contains("--config")
+                        && command.getArguments().contains("/opt/intruoyi/ops/backup-ops/linux-native/backup-ops.linux-local.runtime.json")
+                        && command.getArguments().contains("--non-interactive")
+                        && !command.getArguments().contains("-Mode")), any());
+        waitOperationStatus(result.getOperationId(), "succeeded");
+    }
+
+    @Test
+    void executeRestoreDataShouldUseDetachedLinuxLocalRunnerWhenConfigured() {
+        RuntimeControlProperties properties = createLinuxLocalRuntimeControlProperties();
+        RuntimeControlOperationStore operationStore = new RuntimeControlOperationStore(properties);
+        runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor, operationStore);
+
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("restore-data");
+        reqVO.setReason("测试服恢复数据");
+        reqVO.setProdConfirmText("PROD");
+        reqVO.setSelectedBackupId("20260525_215449");
+
+        RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
+
+        assertEquals("restore-data", result.getAction());
+        assertEquals("running", result.getStatus());
+        verify(commandExecutor, timeout(1000)).executeDetachedOperation(argThat(command ->
+                "/opt/intruoyi/ops/backup-ops/linux-native/linux/backup-ops-linux.sh".equals(command.getScriptPath())
+                        && command.getArguments().contains("--mode")
+                        && command.getArguments().contains("restore-data")
+                        && command.getArguments().contains("--selected-backup-id")
+                        && command.getArguments().contains("20260525_215449")), any(), eq(result.getOperationId()),
+                eq("恢复数据 completed"));
+        verify(commandExecutor, never()).executeOperation(any(), any());
+    }
+
+    @Test
+    void executeRollbackAppShouldUseDetachedLinuxLocalRunnerWhenConfigured() {
+        RuntimeControlProperties properties = createLinuxLocalRuntimeControlProperties();
+        RuntimeControlOperationStore operationStore = new RuntimeControlOperationStore(properties);
+        runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor, operationStore);
+
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("rollback-app");
+        reqVO.setReason("测试服回滚版本");
+        reqVO.setProdConfirmText("PROD");
+        reqVO.setSelectedImageTag("20260525_200033");
+
+        RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
+
+        assertEquals("rollback-app", result.getAction());
+        assertEquals("running", result.getStatus());
+        verify(commandExecutor, timeout(1000)).executeDetachedOperation(argThat(command ->
+                "/opt/intruoyi/ops/backup-ops/linux-native/linux/backup-ops-linux.sh".equals(command.getScriptPath())
+                        && command.getArguments().contains("--mode")
+                        && command.getArguments().contains("rollback-app")
+                        && command.getArguments().contains("--selected-image-tag")
+                        && command.getArguments().contains("20260525_200033")), any(), eq(result.getOperationId()),
+                eq("回滚版本 completed"));
+        verify(commandExecutor, never()).executeOperation(any(), any());
+    }
+
+    @Test
     void executeRollbackShouldRequireSelectedImageTag() {
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("rollback-app");
@@ -272,5 +355,14 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
             Thread.sleep(50);
         }
         assertTrue(false, "operation did not reach status " + status);
+    }
+
+    private RuntimeControlProperties createLinuxLocalRuntimeControlProperties() {
+        RuntimeControlProperties properties = RuntimeControlProperties.createDefaultForTests(tempDir);
+        properties.setRepoRoot(tempDir.toString());
+        properties.getBackupOps().setExecutionMode("linux-local");
+        properties.getBackupOps().setLinuxScriptPath("/opt/intruoyi/ops/backup-ops/linux-native/linux/backup-ops-linux.sh");
+        properties.getBackupOps().setLinuxConfigPath("/opt/intruoyi/ops/backup-ops/linux-native/backup-ops.linux-local.runtime.json");
+        return properties;
     }
 }
