@@ -23,12 +23,7 @@ import cn.iocoder.yudao.module.showroom.cover.ShowroomProductCoverImageService;
 import cn.iocoder.yudao.module.showroom.controller.admin.ShowroomAdminController;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.product.ShowroomProductExcelVO;
 import cn.iocoder.yudao.module.showroom.controller.display.ShowroomDisplayController;
-import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetDraftCommand;
-import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetFiles;
-import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetKey;
 import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetOperations;
-import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetTargetType;
-import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetVersion;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.config.ConfigService;
@@ -613,9 +608,6 @@ public class ShowroomApiRuntime {
                 ? sourcePair
                 : draftProductNarrationPair(savedDraft.productId(), savedDraft.revisionId(), sourcePair);
         publishProductNarrationPair(generateProductNarrationAudioPair(draftPair));
-        contentService.getProduct(savedDraft.productId()).currentRevisionId()
-                .ifPresent(currentRevisionId -> carryForwardLiveProductPreviewIfPresent(
-                        savedDraft.productId(), currentRevisionId, savedDraft.revisionId()));
         ShowroomProductRevision published = contentService.publishProductRevision(savedDraft.revisionId(),
                 operatorUserId);
         versionBundleService.ensureBundleForPublishedRevision(TARGET_PRODUCT, published.productId(),
@@ -1176,17 +1168,7 @@ public class ShowroomApiRuntime {
         List<ShowroomDisplayController.WebsiteConfigProduct> products = new ArrayList<>();
         for (ShowroomHallProductMapping mapping : requireList(hall.productMappings(),
                 "SHOWROOM_TARGET_NOT_FOUND: hall product mappings are required for website config")) {
-            try {
-                products.add(toWebsiteConfigProduct(mapping.productId()));
-            } catch (IllegalStateException exception) {
-                // User-approved aggregate fallback: skip only products whose live PRODUCT preview is missing.
-                if (shouldSkipWebsiteConfigProductBecausePreviewMissing(exception)) {
-                    log.warn("Skipping website-config product because live preview is missing: hallId={}, productId={}, displayOrder={}",
-                            hall.hallId(), mapping.productId(), mapping.displayOrder());
-                    continue;
-                }
-                throw exception;
-            }
+            products.add(toWebsiteConfigProduct(mapping.productId()));
         }
         return new ShowroomDisplayController.WebsiteConfigShowroom(hall.hallId(),
                 requireText(hall.hallCode(), "SHOWROOM_REQUIRED_FIELD_MISSING: hall code is required"),
@@ -1196,11 +1178,6 @@ public class ShowroomApiRuntime {
                 nullToEmpty(hall.descriptionEn()),
                 requirePreviewImageUrl(TARGET_HALL, hall.hallId(), null, "hall"),
                 products);
-    }
-
-    private boolean shouldSkipWebsiteConfigProductBecausePreviewMissing(IllegalStateException exception) {
-        return exception.getMessage() != null
-                && exception.getMessage().contains("SHOWROOM_TARGET_NOT_FOUND: live product preview asset is required");
     }
 
     private ShowroomDisplayController.WebsiteConfigProduct toWebsiteConfigProduct(Long productId) {
@@ -2241,29 +2218,6 @@ public class ShowroomApiRuntime {
         markReleaseDirtyForNarrationIfCurrent(publishedEn, null, "PRODUCT_PUBLIC_NARRATION_PUBLISHED");
     }
 
-    private void carryForwardLiveProductPreviewIfPresent(Long productId, Long currentRevisionId, Long nextRevisionId) {
-        ShowroomPreviewAssetVersion livePreview = previewAssetService.live(
-                new ShowroomPreviewAssetKey(ShowroomPreviewAssetTargetType.PRODUCT, productId)).orElse(null);
-        if (livePreview == null) {
-            return;
-        }
-        if (!currentRevisionId.equals(livePreview.sourceRevisionId())) {
-            throw new IllegalStateException(
-                    "SHOWROOM_TARGET_NOT_FOUND: live product preview asset source revision mismatch");
-        }
-        Long imageFileId = livePreview.files().desktopFileId();
-        if (imageFileId == null) {
-            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: live product preview asset is required");
-        }
-        ShowroomPreviewAssetVersion draft = previewAssetService.bindStaticPreviewAssets(
-                new ShowroomPreviewAssetDraftCommand(
-                        ShowroomPreviewAssetTargetType.PRODUCT,
-                        productId,
-                        nextRevisionId,
-                        new ShowroomPreviewAssetFiles(imageFileId, imageFileId, imageFileId)));
-        previewAssetService.publishDirectly(draft.id());
-    }
-
     private Long resolveRequestedProductRevisionId(Long productId, Long sourceRevisionId) {
         if (sourceRevisionId == null) {
             return contentService.getCurrentOrLatestProductRevision(productId).revisionId();
@@ -2584,25 +2538,16 @@ public class ShowroomApiRuntime {
 
     private ShowroomDisplayController.DisplayCard productCard(Long productId) {
         ShowroomProductSnapshot snapshot = contentService.getProduct(productId);
-        try {
-            ShowroomProductRevision revision = contentService.getCurrentOrLatestProductRevision(productId);
-            String previewImageUrl = resolveProductDisplayImageUrl(productId, revision);
-            String nameCn = hasText(revision.nameCn()) ? revision.nameCn() : snapshot.productCode();
-            return new ShowroomDisplayController.DisplayCard(productId, nameCn, nullToEmpty(revision.nameEn()),
-                    revision.incomplete(), previewImageUrl);
-        } catch (IllegalStateException ex) {
-            String previewImageUrl = previewImageUrl(TARGET_PRODUCT, productId);
-            return new ShowroomDisplayController.DisplayCard(productId, snapshot.productCode(), "",
-                    snapshot.incomplete(), previewImageUrl);
-        }
+        ShowroomProductRevision revision = contentService.getCurrentOrLatestProductRevision(productId);
+        String previewImageUrl = resolveProductDisplayImageUrl(productId, revision);
+        String nameCn = hasText(revision.nameCn()) ? revision.nameCn() : snapshot.productCode();
+        return new ShowroomDisplayController.DisplayCard(productId, nameCn, nullToEmpty(revision.nameEn()),
+                revision.incomplete(), previewImageUrl);
     }
 
     private String resolveProductDisplayImageUrl(Long productId, ShowroomProductRevision revision) {
-        String coverImage = nullToEmpty(revision.fields().get("cover_image"));
-        if (hasText(coverImage)) {
-            return coverImage;
-        }
-        return requirePreviewImageUrl(TARGET_PRODUCT, productId, revision.revisionId(), "product");
+        return requireText(revision.fields().get("cover_image"),
+                "SHOWROOM_REQUIRED_FIELD_MISSING: product cover_image is required for PRODUCT:" + productId);
     }
 
     private List<ShowroomDisplayController.PublicField> companyFields(Map<String, String> fields) {

@@ -54,6 +54,9 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
     @Resource
     private ShowroomReleasePointerMapper releasePointerMapper;
 
+    @Resource
+    private ShowroomVersionBundleService versionBundleService;
+
     @Test
     void historyShouldSeparateCurrentContentAndCurrentPublicForProduct() throws Exception {
         PublishedFixture fixture = seedPublishedFixture();
@@ -68,7 +71,8 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
                         Map.of("target_market", "冠脉介入二代",
                                 "target_market_en", "Coronary intervention v2",
                                 "core_selling_points", "更顺滑二代",
-                                "core_selling_points_en", "Smoother v2"))).revisionId(), 903L);
+                                "core_selling_points_en", "Smoother v2",
+                                "cover_image", "/admin-api/infra/file/11/get/showroom/product/%E4%BA%A7%E5%93%81%E5%B0%81%E9%9D%A2%E5%9B%BE.png"))).revisionId(), 903L);
         publishProductMedia(latestRevision, 203L, 206L, 207L);
         insertProductBundle(fixture.productId(), latestRevision.revisionId(), fixture.productRevisionId(),
                 fixture.publishedAt().plusSeconds(120));
@@ -99,7 +103,8 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
                         Map.of("target_market", "冠脉介入三代",
                                 "target_market_en", "Coronary intervention v3",
                                 "core_selling_points", "更顺滑三代",
-                                "core_selling_points_en", "Smoother v3"))).revisionId(), 904L);
+                                "core_selling_points_en", "Smoother v3",
+                                "cover_image", "/admin-api/infra/file/11/get/showroom/product/%E4%BA%A7%E5%93%81%E5%B0%81%E9%9D%A2%E5%9B%BE.png"))).revisionId(), 904L);
         publishProductMedia(newerRevision, 213L, 216L, 217L);
 
         IllegalStateException exception = assertThrows(IllegalStateException.class,
@@ -119,6 +124,16 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
 
         assertTrue(exception.getMessage().contains("SHOWROOM_VERSION_CENTER_NOT_READY"));
         assertTrue(exception.getMessage().contains(String.valueOf(fixture.productRevisionId())));
+    }
+
+    @Test
+    void productBundleShouldUseCoverWithoutReleasePreviewAsset() throws Exception {
+        PublishedFixture fixture = seedPublishedFixture();
+
+        ShowroomVersionBundleDO bundle = versionBundleService.ensureBundleForPublishedRevision(
+                "PRODUCT", fixture.productId(), fixture.productRevisionId(), 901L, null);
+
+        assertEquals(null, bundle.getReleasePreviewAssetVersionId());
     }
 
     @Test
@@ -183,9 +198,7 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
                 "PRODUCT", fixture.productId(), response.newRevisionId());
         assertEquals(fixture.productRevisionId(), newBundle.getCopiedFromRevisionId());
         assertEquals(response.newRevisionNo(), newBundle.getRevisionNo());
-        assertEquals(response.newRevisionId(),
-                previewAssetService.live(new ShowroomPreviewAssetKey(ShowroomPreviewAssetTargetType.PRODUCT,
-                        fixture.productId())).orElseThrow().sourceRevisionId());
+        assertEquals(null, newBundle.getReleasePreviewAssetVersionId());
     }
 
     @Test
@@ -235,8 +248,6 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
 
     private void insertProductBundle(Long productId, Long revisionId, Long copiedFromRevisionId, Instant publishedAt) {
         ShowroomProductRevision revision = contentService.getProductRevision(revisionId);
-        Long previewVersionId = previewAssetService.live(new ShowroomPreviewAssetKey(
-                ShowroomPreviewAssetTargetType.PRODUCT, productId)).orElseThrow().id();
         Long zhNarrationId = narrationService.live(new ShowroomNarrationKey(
                 ShowroomNarrationTargetType.PRODUCT, productId, ShowroomNarrationAudienceType.PUBLIC,
                 ShowroomNarrationLanguage.ZH)).orElseThrow().id();
@@ -248,7 +259,7 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
                 .targetId(productId)
                 .revisionId(revisionId)
                 .revisionNo(revision.revisionNo())
-                .releasePreviewAssetVersionId(previewVersionId)
+                .releasePreviewAssetVersionId(null)
                 .narrationZhVersionId(zhNarrationId)
                 .narrationEnVersionId(enNarrationId)
                 .copiedFromRevisionId(copiedFromRevisionId)

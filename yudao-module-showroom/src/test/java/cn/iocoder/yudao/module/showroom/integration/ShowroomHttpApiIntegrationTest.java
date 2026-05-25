@@ -173,6 +173,9 @@ import static org.mockito.Mockito.when;
 })
 class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
 
+    private static final String BASELINE_PRODUCT_COVER_IMAGE =
+            "/admin-api/infra/file/28/get/showroom/preview/baseline-product-cover.png";
+
     private static final byte[] ONE_PIXEL_PNG_BYTES = Base64.getDecoder().decode(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WnXl1QAAAAASUVORK5CYII=");
 
@@ -377,12 +380,14 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         var firstProduct = contentService.publishProductRevision(contentService.saveProductDraft(
                 new ShowroomProductDraft(null, "P-101", "导丝系统", "Guidewire System",
                         Map.of("target_market", "冠脉市场", "core_selling_points", "更顺滑",
-                                "registration_certificate", "注册证 A")))
+                                "registration_certificate", "注册证 A",
+                                "cover_image", "/admin-api/infra/file/28/get/showroom/preview/product-101.png")))
                 .revisionId(), 902L);
         var secondProduct = contentService.publishProductRevision(contentService.saveProductDraft(
                 new ShowroomProductDraft(null, "P-102", "导管系统", "Catheter System",
                         Map.of("target_market", "外周市场", "core_selling_points", "更稳定",
-                                "registration_certificate", "注册证 B")))
+                                "registration_certificate", "注册证 B",
+                                "cover_image", "/admin-api/infra/file/28/get/showroom/preview/product-102.png")))
                 .revisionId(), 903L);
 
         mockFile(601L, 28L, "showroom/preview/hall-cardiology.png", "image/png");
@@ -540,45 +545,47 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         publishNarration(ShowroomNarrationTargetType.COMPANY, liveCompany.companyId(), liveCompany.revisionId(),
                 ShowroomNarrationLanguage.EN, "English company narration", 712L, "ruoxi");
 
-        var missingPreviewProduct = contentService.publishProductRevision(contentService.saveProductDraft(
-                new ShowroomProductDraft(null, "P-201", "缺预览产品", "Missing Preview Product",
+        var missingCoverProduct = contentService.publishProductRevision(contentService.saveProductDraft(
+                new ShowroomProductDraft(null, "P-201", "缺封面产品", "Missing Cover Product",
                         Map.of("target_market", "冠脉市场",
-                                "core_selling_points", "既没有封面，也没有预览图",
+                                "core_selling_points", "存在预览图但没有封面",
                                 "registration_certificate", "注册证 C")))
                 .revisionId(), 904L);
         var validProduct = contentService.publishProductRevision(contentService.saveProductDraft(
-                new ShowroomProductDraft(null, "P-202", "正常预览产品", "Valid Preview Product",
+                new ShowroomProductDraft(null, "P-202", "正常封面产品", "Valid Cover Product",
                         Map.of("target_market", "冠脉市场",
-                                "core_selling_points", "有预览图，可以继续展示",
-                                "registration_certificate", "注册证 D")))
+                                "core_selling_points", "有封面，可以继续展示",
+                                "registration_certificate", "注册证 D",
+                                "cover_image", "/admin-api/infra/file/28/get/showroom/preview/product-202-cover.png")))
                 .revisionId(), 905L);
         mockFile(721L, 28L, "showroom/preview/hall-cover-only.png", "image/png");
         mockFile(731L, 29L, "showroom/narration/product-201-zh.wav", "audio/wav");
         mockFile(732L, 29L, "showroom/narration/product-201-en.wav", "audio/wav");
-        mockFile(741L, 28L, "showroom/preview/product-202.png", "image/png");
+        mockFile(741L, 28L, "showroom/preview/product-201-preview.png", "image/png");
+        mockFile(742L, 28L, "showroom/preview/product-202-cover.png", "image/png");
         mockFile(751L, 29L, "showroom/narration/product-202-zh.wav", "audio/wav");
         mockFile(752L, 29L, "showroom/narration/product-202-en.wav", "audio/wav");
-        publishNarration(ShowroomNarrationTargetType.PRODUCT, missingPreviewProduct.productId(), missingPreviewProduct.revisionId(),
+        publishNarration(ShowroomNarrationTargetType.PRODUCT, missingCoverProduct.productId(), missingCoverProduct.revisionId(),
                 ShowroomNarrationLanguage.ZH, "产品中文讲解", 731L, "ruoxi");
-        publishNarration(ShowroomNarrationTargetType.PRODUCT, missingPreviewProduct.productId(), missingPreviewProduct.revisionId(),
+        publishNarration(ShowroomNarrationTargetType.PRODUCT, missingCoverProduct.productId(), missingCoverProduct.revisionId(),
                 ShowroomNarrationLanguage.EN, "English product narration", 732L, "ruoxi");
-        publishPreviewAsset(ShowroomPreviewAssetTargetType.PRODUCT, validProduct.productId(),
-                validProduct.revisionId(), 741L);
+        publishPreviewAsset(ShowroomPreviewAssetTargetType.PRODUCT, missingCoverProduct.productId(),
+                missingCoverProduct.revisionId(), 741L);
         publishNarration(ShowroomNarrationTargetType.PRODUCT, validProduct.productId(), validProduct.revisionId(),
                 ShowroomNarrationLanguage.ZH, "有效产品中文讲解", 751L, "ruoxi");
         publishNarration(ShowroomNarrationTargetType.PRODUCT, validProduct.productId(), validProduct.revisionId(),
                 ShowroomNarrationLanguage.EN, "Valid product English narration", 752L, "ruoxi");
 
         var hall = adminController.createHall(new ShowroomAdminController.HallSaveReqVO(
-                "COVER_ONLY", "仅封面展厅", "Cover Only Hall", "用于验证仅跳过产品", "Skip only missing preview product")).getCheckedData();
+                "COVER_ONLY", "仅封面展厅", "Cover Only Hall", "用于验证缺封面产品失败", "Fail on missing cover product")).getCheckedData();
         publishPreviewAsset(ShowroomPreviewAssetTargetType.HALL, hall.hallId(), hall.hallId(), 721L);
         adminController.updateHallProductMapping(new ShowroomAdminController.HallMappingReqVO(
                 hall.hallId(), List.of(
-                new ShowroomAdminController.HallProductMappingReqVO(missingPreviewProduct.productId(), 1),
+                new ShowroomAdminController.HallProductMappingReqVO(missingCoverProduct.productId(), 1),
                 new ShowroomAdminController.HallProductMappingReqVO(validProduct.productId(), 2))));
 
         RuntimeException exception = assertThrows(RuntimeException.class, this::getWebsiteConfigPayload);
-        assertTrue(String.valueOf(exception.getMessage()).contains("preview asset is required"));
+        assertTrue(String.valueOf(exception.getMessage()).contains("product cover_image is required"));
     }
 
     @Test
@@ -1055,11 +1062,11 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         var published = withLoginUser(300L, () -> adminController.publishProduct(
                 new ShowroomAdminController.ProductPublishReqVO(
                         liveRevision.productId(), "YT-GW-001", "企宣直发产品 V2", "Introducer Sheath Set",
-                        Map.of(
+                        productFieldsWithBaselineCover(Map.of(
                                 "target_market", "企宣直发市场",
                                 "registration_certificate", "注册证 V1",
                                 "core_selling_points", "企宣直发卖点"
-                        ),
+                        )),
                         liveRevision.revisionId(),
                         null,
                         false)))
@@ -1107,13 +1114,13 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
 
         var livePreview = previewAssetService.live(new ShowroomPreviewAssetKey(
                 ShowroomPreviewAssetTargetType.PRODUCT, liveRevision.productId())).orElseThrow();
-        assertEquals(published.revisionId(), livePreview.sourceRevisionId());
+        assertEquals(liveRevision.revisionId(), livePreview.sourceRevisionId());
         assertEquals(98099L, livePreview.files().desktopFileId());
         var versionBundle = versionBundleMapper.selectByTargetAndRevision("PRODUCT", liveRevision.productId(),
                 published.revisionId());
         assertNotNull(versionBundle);
         assertEquals(published.revisionNo(), versionBundle.getRevisionNo());
-        assertEquals(livePreview.id(), versionBundle.getReleasePreviewAssetVersionId());
+        assertEquals(null, versionBundle.getReleasePreviewAssetVersionId());
         assertEquals(zhNarration.id(), versionBundle.getNarrationZhVersionId());
         assertEquals(enNarration.id(), versionBundle.getNarrationEnVersionId());
     }
@@ -1135,11 +1142,11 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         var published = withLoginUser(300L, () -> adminController.publishProduct(
                 new ShowroomAdminController.ProductPublishReqVO(
                         liveRevision.productId(), "YT-GW-001", "企宣直发产品 V3", "Introducer Sheath Set",
-                        Map.of(
+                        productFieldsWithBaselineCover(Map.of(
                                 "target_market", "企宣带讲解稿直发市场",
                                 "registration_certificate", "注册证 V1",
                                 "core_selling_points", "企宣带讲解稿直发卖点"
-                        ),
+                        )),
                         liveRevision.revisionId(),
                         null,
                         false)))
@@ -1225,9 +1232,9 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
 
         var latestDraft = contentService.saveProductDraft(new ShowroomProductDraft(
                 liveRevision.productId(), "YT-GW-001", "Introducer Sheath Set V2", "Introducer Sheath Set",
-                Map.of("target_market", "Batch publish updated market",
+                productFieldsWithBaselineCover(Map.of("target_market", "Batch publish updated market",
                         "registration_certificate", "Certificate V2",
-                        "core_selling_points", "Batch publish updated selling points")));
+                        "core_selling_points", "Batch publish updated selling points"))));
 
         mockProductNarrationAudioGeneration(liveRevision.productId(), "batch publish reused zh narration",
                 "Batch publish reused English narration", 98411L, 98412L);
@@ -1417,7 +1424,13 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         var liveRevision = publishBaselineProduct();
         var draftRevision = contentService.saveProductDraft(new ShowroomProductDraft(
                 liveRevision.productId(), "YT-GW-001", "导管鞘组 Notify", "Introducer Sheath Set",
-                Map.of("target_market", "通知市场")));
+                productFieldsWithBaselineCover(Map.of("target_market", "通知市场"))));
+        mockFile(98501L, 29L, "showroom/narration/product-workflow-zh.wav", "audio/wav");
+        mockFile(98502L, 29L, "showroom/narration/product-workflow-en.wav", "audio/wav");
+        publishNarration(ShowroomNarrationTargetType.PRODUCT, liveRevision.productId(), draftRevision.revisionId(),
+                ShowroomNarrationLanguage.ZH, "工作流产品中文讲解", 98501L, "ruoxi");
+        publishNarration(ShowroomNarrationTargetType.PRODUCT, liveRevision.productId(), draftRevision.revisionId(),
+                ShowroomNarrationLanguage.EN, "Workflow product English narration", 98502L, "ruoxi");
 
         var submitted = withLoginUser(300L, () -> adminController.submitProduct(new ShowroomAdminController.SubmitReqVO(
                 draftRevision.productId(), draftRevision.revisionId(), List.of("name_cn", "target_market"),
@@ -1720,7 +1733,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                 new ShowroomAdminController.ProductDraftReqVO(
                         liveRevision.productId(), "YT-GW-001",
                         "生命周期可见产品", liveRevision.nameEn(),
-                        Map.of(
+                        productFieldsWithBaselineCover(Map.of(
                                 "owner_company_id", "124",
                                 "product_owner_type", "YINGTAI",
                                 "lifecycle_stage", "REGISTERED",
@@ -1729,7 +1742,13 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                                 "indication_content", "",
                                 "core_selling_points", "生命周期可见卖点",
                                 "model_specification", ""
-                        )))).getCheckedData();
+                        ))))).getCheckedData();
+        mockFile(98511L, 29L, "showroom/narration/assigned-editor-lifecycle-zh.wav", "audio/wav");
+        mockFile(98512L, 29L, "showroom/narration/assigned-editor-lifecycle-en.wav", "audio/wav");
+        publishNarration(ShowroomNarrationTargetType.PRODUCT, liveRevision.productId(), draftRevision.revisionId(),
+                ShowroomNarrationLanguage.ZH, "生命周期产品中文讲解", 98511L, "ruoxi");
+        publishNarration(ShowroomNarrationTargetType.PRODUCT, liveRevision.productId(), draftRevision.revisionId(),
+                ShowroomNarrationLanguage.EN, "Lifecycle product English narration", 98512L, "ruoxi");
 
         var submitted = withLoginUser(700L, () -> adminController.submitProduct(
                 new ShowroomAdminController.SubmitReqVO(
@@ -2279,7 +2298,13 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
 
         var publishDraft = contentService.saveProductDraft(new ShowroomProductDraft(
                 liveRevision.productId(), "YT-GW-001", "导管鞘组 Publish", "Introducer Sheath Set",
-                Map.of("target_market", "已发布市场")));
+                productFieldsWithBaselineCover(Map.of("target_market", "已发布市场"))));
+        mockFile(98521L, 29L, "showroom/narration/approval-publish-zh.wav", "audio/wav");
+        mockFile(98522L, 29L, "showroom/narration/approval-publish-en.wav", "audio/wav");
+        publishNarration(ShowroomNarrationTargetType.PRODUCT, liveRevision.productId(), publishDraft.revisionId(),
+                ShowroomNarrationLanguage.ZH, "审批发布产品中文讲解", 98521L, "ruoxi");
+        publishNarration(ShowroomNarrationTargetType.PRODUCT, liveRevision.productId(), publishDraft.revisionId(),
+                ShowroomNarrationLanguage.EN, "Approval publish product English narration", 98522L, "ruoxi");
         var publishRequest = withLoginUser(300L, () -> adminController.submitProduct(new ShowroomAdminController.SubmitReqVO(
                 publishDraft.productId(), publishDraft.revisionId(), List.of("name_cn", "target_market"),
                 "product", 100L, 8L, 200L, null))).getCheckedData();
@@ -2701,7 +2726,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         assertTrue(String.valueOf((Object) recordAccessor(product, "previewImageUrl")).startsWith("/showroom/assets/"));
 
         var displayHall = displayController.getHall(hall.hallId()).getCheckedData();
-        assertEquals("/admin-api/infra/file/28/get/showroom/preview/temp/20260519/preview.png",
+        assertEquals(BASELINE_PRODUCT_COVER_IMAGE,
                 displayHall.productCards().get(0).previewImageUrl());
         assertFalse(displayHall.productCards().get(0).previewImageUrl().contains("/infra/file/get?id="));
     }
@@ -2736,7 +2761,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                                 Map.entry("core_selling_points_en", "Selling points in English"),
                                 Map.entry("registration_certificate", "注册证中文"),
                                 Map.entry("registration_certificate_en", "Registration certificate in English"),
-                                Map.entry("cover_image", "https://cdn.example.com/showroom/product-cover.png"))))
+                                Map.entry("cover_image", "/admin-api/infra/file/28/get/showroom/preview/product-bilingual-display.png"))))
                 .revisionId(), 901L);
 
         mockFile(781L, 28L, "showroom/preview/product-bilingual-display.png", "image/png");
@@ -2793,9 +2818,10 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                                 Map.entry("lifecycle_stage", "REGISTERED"),
                                 Map.entry("target_market", "冠脉市场"),
                                 Map.entry("target_market_en", "Coronary market"),
-                                Map.entry("cover_image", "https://cdn.example.com/showroom/product-cover.png"))))
+                                Map.entry("cover_image", "/admin-api/infra/file/28/get/showroom/preview/product-cover-priority-cover.png"))))
                 .revisionId(), 901L);
 
+        mockFile(890L, 28L, "showroom/preview/product-cover-priority-cover.png", "image/png");
         mockFile(891L, 28L, "showroom/preview/product-cover-priority-preview.png", "image/png");
         mockFile(892L, 29L, "showroom/narration/product-cover-priority-zh.wav", "audio/wav");
         mockFile(893L, 29L, "showroom/narration/product-cover-priority-en.wav", "audio/wav");
@@ -2820,7 +2846,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         assertTrue(String.valueOf((Object) recordAccessor(product, "previewImageUrl")).startsWith("/showroom/assets/"));
 
         var displayHall = displayController.getHall(hall.hallId()).getCheckedData();
-        assertEquals("https://cdn.example.com/showroom/product-cover.png",
+        assertEquals("/admin-api/infra/file/28/get/showroom/preview/product-cover-priority-cover.png",
                 displayHall.productCards().get(0).previewImageUrl());
     }
 
@@ -3055,7 +3081,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         assertEquals(currentSuccessRevision.revisionId(), narrationService.live(new ShowroomNarrationKey(
                 ShowroomNarrationTargetType.PRODUCT, successRevision.productId(),
                 ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.EN)).orElseThrow().sourceRevisionId());
-        assertEquals(currentSuccessRevision.revisionId(), previewAssetService.live(new ShowroomPreviewAssetKey(
+        assertEquals(successRevision.revisionId(), previewAssetService.live(new ShowroomPreviewAssetKey(
                 ShowroomPreviewAssetTargetType.PRODUCT, successRevision.productId())).orElseThrow().sourceRevisionId());
         assertEquals(failureRevision.revisionId(),
                 contentService.requireCurrentProductRevision(failureRevision.productId()).revisionId());
@@ -3390,11 +3416,18 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
 
     private ShowroomProductRevision publishBaselineProduct() {
         seedPublicityApproverRole(300L);
+        mockFile(98000L, 28L, "showroom/preview/baseline-product-cover.png", "image/png");
         var baseline = contentService.saveProductDraft(new ShowroomProductDraft(
                 null, "YT-GW-001", "导管鞘组 V1", "Introducer Sheath Set",
-                Map.of("target_market", "旧市场", "registration_certificate", "注册证 V1",
-                        "core_selling_points", "旧卖点")));
+                productFieldsWithBaselineCover(Map.of("target_market", "旧市场", "registration_certificate", "注册证 V1",
+                        "core_selling_points", "旧卖点"))));
         return contentService.publishProductRevision(baseline.revisionId(), 901L);
+    }
+
+    private static Map<String, String> productFieldsWithBaselineCover(Map<String, String> fields) {
+        Map<String, String> result = new HashMap<>(fields);
+        result.put("cover_image", BASELINE_PRODUCT_COVER_IMAGE);
+        return result;
     }
 
     private void mockFile(Long fileId, Long configId, String path, String type) {
@@ -3712,7 +3745,8 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
 
         ShowroomProductRevision productRevision = contentService.publishProductRevision(contentService.saveProductDraft(
                 new ShowroomProductDraft(null, "YT-HTTPCFG-001", "HTTP 展示占位产品", "HTTP Placeholder Product",
-                        Map.of("target_market", "占位市场", "core_selling_points", "占位卖点"))).revisionId(), 901L);
+                        Map.of("target_market", "占位市场", "core_selling_points", "占位卖点",
+                                "cover_image", "/admin-api/infra/file/28/get/showroom/preview/http-minimal-product.png"))).revisionId(), 901L);
         publishPreviewAsset(ShowroomPreviewAssetTargetType.PRODUCT, productRevision.productId(),
                 productRevision.revisionId(), 98001L);
         publishNarration(ShowroomNarrationTargetType.PRODUCT, productRevision.productId(), productRevision.revisionId(),

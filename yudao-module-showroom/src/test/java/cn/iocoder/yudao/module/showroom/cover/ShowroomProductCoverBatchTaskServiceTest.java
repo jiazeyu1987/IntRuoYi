@@ -291,7 +291,7 @@ class ShowroomProductCoverBatchTaskServiceTest extends BaseDbUnitTest {
     }
 
     @Test
-    void processWaitingTasksShouldCompleteTaskWhenOnlyNonRetryableFailuresRemain() {
+    void processWaitingTasksShouldSucceedWithoutLiveProductPreviewAsset() {
         Long taskId = insertWaitingTask();
         itemMapper.insert(ShowroomProductCoverBatchTaskItemDO.builder()
                 .taskId(taskId)
@@ -316,8 +316,8 @@ class ShowroomProductCoverBatchTaskServiceTest extends BaseDbUnitTest {
 
         ShowroomProductCoverBatchTaskDO task = taskMapper.selectById(taskId);
         assertEquals("COMPLETED", task.getStatus());
-        assertEquals(0, task.getSucceededCount());
-        assertEquals(1, task.getFailedCount());
+        assertEquals(1, task.getSucceededCount());
+        assertEquals(0, task.getFailedCount());
         assertEquals(0, task.getRemainingPendingCount());
         assertNotNull(task.getCompletedAt());
 
@@ -325,10 +325,12 @@ class ShowroomProductCoverBatchTaskServiceTest extends BaseDbUnitTest {
                 .filter(current -> "BATCH-COVER-MISSING-PREVIEW".equals(current.getProductCode()))
                 .findFirst()
                 .orElseThrow();
-        assertEquals("FAILED", item.getStatus());
+        assertEquals("COMPLETED", item.getStatus());
         assertEquals(1, item.getAttemptCount());
         assertNotNull(item.getCompletedAt());
-        assertTrue(item.getLastError().contains("live product preview asset is required"));
+        assertEquals("/admin-api/infra/file/29/get/showroom/product/cover/missing-preview.png",
+                item.getGeneratedCoverImage());
+        assertNull(item.getLastError());
     }
 
     @Test
