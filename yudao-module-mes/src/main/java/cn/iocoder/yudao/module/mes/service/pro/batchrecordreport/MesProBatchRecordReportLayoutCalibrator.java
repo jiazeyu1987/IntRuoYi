@@ -1498,6 +1498,10 @@ public class MesProBatchRecordReportLayoutCalibrator {
                 rowHeights.add(MesProBatchRecordReportShapeRules.resolveRowHeightFloor(rowType, 1));
                 continue;
             }
+            if (rowType == MesProBatchRecordSharedRowTypeRules.RowType.FOOTER) {
+                rowHeights.add(MesProBatchRecordReportShapeRules.resolveRowHeightFloor(rowType, 1));
+                continue;
+            }
             int rowHeight = MesProBatchRecordReportShapeRules.DEFAULT_ROW_HEIGHT;
             int maxVisualLines = 1;
             for (MesProBatchRecordParsedCell cell : row) {
