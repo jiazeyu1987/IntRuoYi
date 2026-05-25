@@ -244,9 +244,10 @@ public class DccControlledFileController {
 
     @GetMapping("/{id}/download")
     @Operation(summary = "Download controlled file")
-    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:download')")
-    public ResponseEntity<byte[]> downloadControlledFile(@PathVariable("id") Long id) {
-        var binary = queryService.readDownloadFile(getLoginUserId(), id);
+    public ResponseEntity<byte[]> downloadControlledFile(@PathVariable("id") Long id,
+                                                         @RequestParam("nonControlledWarningConfirmed")
+                                                         Boolean nonControlledWarningConfirmed) {
+        var binary = queryService.readDownloadFile(getLoginUserId(), id, nonControlledWarningConfirmed);
         return ResponseEntity.ok()
                 .contentType(org.springframework.http.MediaType.parseMediaType(binary.contentType()))
                 .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,

@@ -23,7 +23,7 @@ public interface DccControlledFileQueryService {
 
     DccControlledFileBinary readPreviewFile(Long userId, Long id);
 
-    DccControlledFileBinary readDownloadFile(Long userId, Long id);
+    DccControlledFileBinary readDownloadFile(Long userId, Long id, Boolean nonControlledWarningConfirmed);
 
     DccControlledFileBinary readOnlyOfficePreviewFile(Long id, String token) throws Exception;
 }

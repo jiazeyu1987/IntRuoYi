@@ -81,17 +81,17 @@ class DccControlledFilePreviewDownloadApiTest extends BaseMockitoUnitTest {
 
     @Test
     void downloadControlledFile_delegatesToQueryService() {
-        when(queryService.readDownloadFile(99L, 901L))
+        when(queryService.readDownloadFile(99L, 901L, true))
                 .thenReturn(new DccControlledFileBinary("sample.pdf", "application/pdf", "pdf".getBytes(), null));
 
         try (MockedStatic<SecurityFrameworkUtils> securityFrameworkUtilsMock = mockStatic(SecurityFrameworkUtils.class)) {
             securityFrameworkUtilsMock.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
 
-            ResponseEntity<byte[]> response = controller.downloadControlledFile(901L);
+            ResponseEntity<byte[]> response = controller.downloadControlledFile(901L, true);
 
             assertEquals("application/pdf", response.getHeaders().getContentType().toString());
             assertTrue(response.getHeaders().getFirst(HttpHeaders.CONTENT_DISPOSITION).contains("attachment"));
-            verify(queryService).readDownloadFile(99L, 901L);
+            verify(queryService).readDownloadFile(99L, 901L, true);
         }
     }
 

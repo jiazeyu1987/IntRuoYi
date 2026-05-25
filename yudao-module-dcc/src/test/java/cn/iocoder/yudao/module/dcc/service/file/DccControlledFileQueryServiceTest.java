@@ -52,6 +52,7 @@ import java.util.Set;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ACCESS_DENIED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_DOWNLOAD_WARNING_UNCONFIRMED;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -344,9 +345,98 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .status(DccControlledFileStatusEnum.SUPERSEDED.getStatus())
                 .build());
 
-        assertServiceException(() -> queryService.readDownloadFile(99L, 901L), CONTROLLED_FILE_ACCESS_DENIED);
+        assertServiceException(() -> queryService.readDownloadFile(99L, 901L, true), CONTROLLED_FILE_ACCESS_DENIED);
 
         verify(accessLogMapper).insert(org.mockito.ArgumentMatchers.any(DccControlledFileAccessLogDO.class));
+    }
+
+    @Test
+    void readDownloadFile_withoutWarningConfirmationDeniedBeforeContentRead() {
+        when(controlledFileMapper.selectById(904L)).thenReturn(DccControlledFileDO.builder()
+                .id(904L)
+                .categoryId(10L)
+                .publishedFileId(505L)
+                .fileNumber("SOP-004")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .build());
+
+        assertServiceException(() -> queryService.readDownloadFile(99L, 904L, false),
+                CONTROLLED_FILE_DOWNLOAD_WARNING_UNCONFIRMED);
+
+        verify(accessLogMapper).insert(org.mockito.ArgumentMatchers.<DccControlledFileAccessLogDO>argThat(log ->
+                "WARNING_UNCONFIRMED".equals(log.getReason())));
+    }
+
+    @Test
+    void readDownloadFile_activeSystemRecordAllowsAnyLoggedInUserWhenConfirmed() throws Exception {
+        when(controlledFileMapper.selectById(905L)).thenReturn(DccControlledFileDO.builder()
+                .id(905L)
+                .categoryId(10L)
+                .publishedFileId(506L)
+                .fileNumber("INT/RE-001")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .build());
+        when(fileMapper.selectById(506L)).thenReturn(FileDO.builder()
+                .id(506L)
+                .configId(1L)
+                .path("dcc/published/system-record.pdf")
+                .name("system-record.pdf")
+                .type("application/pdf")
+                .build());
+        when(fileService.getFileContent(1L, "dcc/published/system-record.pdf")).thenReturn("pdf".getBytes());
+
+        DccControlledFileBinary binary = queryService.readDownloadFile(99L, 905L, true);
+
+        assertEquals("system-record.pdf", binary.fileName());
+        assertArrayEquals("pdf".getBytes(), binary.bytes());
+        verify(accessLogMapper).insert(org.mockito.ArgumentMatchers.<DccControlledFileAccessLogDO>argThat(log ->
+                "DOWNLOAD".equals(log.getActionType()) && "ALLOWED".equals(log.getResult())));
+    }
+
+    @Test
+    void getControlledFile_activeCurrentVersionWithPendingNewVersionMarksModifying() {
+        when(controlledFileMapper.selectById(906L)).thenReturn(DccControlledFileDO.builder()
+                .id(906L)
+                .masterId(720L)
+                .categoryId(10L)
+                .directoryId(20L)
+                .requesterId(88L)
+                .publishedFileId(507L)
+                .title("SOP-005")
+                .fileNumber("SOP-005")
+                .versionNo("1.0")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .effectiveDate(LocalDate.of(2026, 5, 20))
+                .build());
+        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.VIEW))
+                .thenReturn(true);
+        when(controlledFileMapper.selectListByMasterId(720L)).thenReturn(List.of(
+                DccControlledFileDO.builder()
+                        .id(906L)
+                        .masterId(720L)
+                        .categoryId(10L)
+                        .publishedFileId(507L)
+                        .title("SOP-005")
+                        .fileNumber("SOP-005")
+                        .versionNo("1.0")
+                        .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                        .effectiveDate(LocalDate.of(2026, 5, 20))
+                        .build(),
+                DccControlledFileDO.builder()
+                        .id(907L)
+                        .masterId(720L)
+                        .categoryId(10L)
+                        .originalFileId(508L)
+                        .title("SOP-005")
+                        .fileNumber("SOP-005")
+                        .versionNo("2.0")
+                        .status(DccControlledFileStatusEnum.PENDING_DOC_CONTROL_REVIEW.getStatus())
+                        .effectiveDate(LocalDate.of(2026, 6, 1))
+                        .build()));
+
+        DccControlledFileRespVO respVO = queryService.getControlledFile(99L, 906L);
+
+        assertTrue(Boolean.TRUE.equals(respVO.getModifying()));
     }
 
     @Test

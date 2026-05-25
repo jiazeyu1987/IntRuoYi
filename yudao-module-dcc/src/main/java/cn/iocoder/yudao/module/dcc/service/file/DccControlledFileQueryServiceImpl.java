@@ -68,6 +68,7 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertList;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ACCESS_DENIED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_CATEGORY_DISABLED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_DOWNLOAD_WARNING_UNCONFIRMED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ONLYOFFICE_PREVIEW_CONFIG_MISSING;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_DIRECTORY_BINDING_NOT_EXISTS;
@@ -264,8 +265,8 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     }
 
     @Override
-    public DccControlledFileBinary readDownloadFile(Long userId, Long id) {
-        return readBinary(userId, id, DccAccessTypeEnum.DOWNLOAD);
+    public DccControlledFileBinary readDownloadFile(Long userId, Long id, Boolean nonControlledWarningConfirmed) {
+        return readBinary(userId, id, DccAccessTypeEnum.DOWNLOAD, nonControlledWarningConfirmed);
     }
 
     @Override
@@ -283,9 +284,18 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     }
 
     private DccControlledFileBinary readBinary(Long userId, Long id, DccAccessTypeEnum accessType) {
+        return readBinary(userId, id, accessType, null);
+    }
+
+    private DccControlledFileBinary readBinary(Long userId, Long id, DccAccessTypeEnum accessType,
+                                               Boolean nonControlledWarningConfirmed) {
         DccControlledFileDO file = controlledFileMapper.selectById(id);
         if (file == null) {
             throw exception(CONTROLLED_FILE_NOT_EXISTS);
+        }
+        if (accessType == DccAccessTypeEnum.DOWNLOAD && !Boolean.TRUE.equals(nonControlledWarningConfirmed)) {
+            recordAccess(file.getId(), userId, accessType, false, "WARNING_UNCONFIRMED");
+            throw exception(CONTROLLED_FILE_DOWNLOAD_WARNING_UNCONFIRMED);
         }
         if (!canReadBinary(userId, file, accessType)) {
             recordAccess(file.getId(), userId, accessType, false, "ACCESS_DENIED");
@@ -363,8 +373,15 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         }
         return file.getPublishedFileId() != null
                 && DccControlledFileStatusEnum.ACTIVE.getStatus().equals(file.getStatus())
-                && permissionSupport.hasCategoryPermission(file.getCategoryId(), userId,
-                DccFileCategoryPermissionActionEnum.DOWNLOAD);
+                && (isSystemRecordDownloadOpen(file)
+                || permissionSupport.hasCategoryPermission(file.getCategoryId(), userId,
+                DccFileCategoryPermissionActionEnum.DOWNLOAD));
+    }
+
+    private boolean isSystemRecordDownloadOpen(DccControlledFileDO file) {
+        return file.getPublishedFileId() != null
+                && DccControlledFileStatusEnum.ACTIVE.getStatus().equals(file.getStatus())
+                && StrUtil.startWithIgnoreCase(StrUtil.nullToEmpty(file.getFileNumber()), "INT/RE");
     }
 
     private Long resolveBinaryFileId(DccControlledFileDO file, DccAccessTypeEnum accessType) {
@@ -509,7 +526,9 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         respVO.setMasterId(file.getMasterId());
         respVO.setCategoryId(file.getCategoryId());
         respVO.setDirectoryId(file.getDirectoryId());
+        respVO.setSourceFileId(file.getSourceFileId());
         respVO.setOriginalFileId(file.getOriginalFileId());
+        respVO.setDrawingPdfFileId(file.getDrawingPdfFileId());
         respVO.setPublishedFileId(file.getPublishedFileId());
         respVO.setStampedFileId(file.getStampedFileId());
         respVO.setTitle(file.getTitle());
@@ -519,6 +538,9 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         respVO.setPreviewKind(previewFile == null ? null
                 : DccControlledFilePreviewKindEnum.resolve(previewFile.getName(), previewFile.getType()).getCode());
         respVO.setFileNumber(file.getFileNumber());
+        respVO.setProductCode(file.getProductCode());
+        respVO.setNeedTraining(file.getNeedTraining());
+        respVO.setProcessType(file.getProcessType());
         respVO.setVersionNo(file.getVersionNo());
         respVO.setEffectiveDate(file.getEffectiveDate());
         respVO.setRemark(file.getRemark());
@@ -539,10 +561,16 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         respVO.setFinalizationError(file.getFinalizationError());
         respVO.setCanPreview(canReadBinary(userId, file, DccAccessTypeEnum.PREVIEW));
         respVO.setCanDownload(canReadBinary(userId, file, DccAccessTypeEnum.DOWNLOAD));
+        respVO.setSystemRecordDownloadOpen(isSystemRecordDownloadOpen(file));
+        List<DccControlledFileDO> chainFiles = file.getMasterId() == null
+                ? List.of()
+                : controlledFileMapper.selectListByMasterId(file.getMasterId());
+        respVO.setCurrentActiveVersionNo(resolveCurrentActiveVersionNo(file, chainFiles));
+        respVO.setModifying(isActiveFileBeingModified(file, chainFiles));
         respVO.setCanObsolete(DccControlledFileStatusEnum.ACTIVE.getStatus().equals(file.getStatus())
                 && permissionSupport.hasCategoryPermission(file.getCategoryId(), userId,
                 DccFileCategoryPermissionActionEnum.OBSOLETE));
-        respVO.setVersionHistory(buildVersionHistory(userId, file));
+        respVO.setVersionHistory(buildVersionHistory(userId, file, chainFiles));
         respVO.setDistributionStatuses(buildDistributionStatuses(file.getId()));
         List<DccControlledFileTrainingStatusRespVO> trainingStatuses = buildTrainingStatuses(file.getId());
         respVO.setTrainingStatuses(trainingStatuses);
@@ -564,11 +592,31 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         return respVO;
     }
 
-    private List<DccControlledFileVersionHistoryRespVO> buildVersionHistory(Long userId, DccControlledFileDO file) {
+    private String resolveCurrentActiveVersionNo(DccControlledFileDO file, List<DccControlledFileDO> chainFiles) {
+        if (DccControlledFileStatusEnum.ACTIVE.getStatus().equals(file.getStatus())) {
+            return file.getVersionNo();
+        }
+        return chainFiles.stream()
+                .filter(history -> DccControlledFileStatusEnum.ACTIVE.getStatus().equals(history.getStatus()))
+                .map(DccControlledFileDO::getVersionNo)
+                .findFirst()
+                .orElse(null);
+    }
+
+    private boolean isActiveFileBeingModified(DccControlledFileDO file, List<DccControlledFileDO> chainFiles) {
+        return DccControlledFileStatusEnum.ACTIVE.getStatus().equals(file.getStatus())
+                && file.getId() != null
+                && chainFiles.stream()
+                .anyMatch(history -> !file.getId().equals(history.getId())
+                        && isPendingPreviewStatus(history.getStatus()));
+    }
+
+    private List<DccControlledFileVersionHistoryRespVO> buildVersionHistory(Long userId, DccControlledFileDO file,
+                                                                            List<DccControlledFileDO> chainFiles) {
         if (file.getMasterId() == null) {
             return List.of();
         }
-        return controlledFileMapper.selectListByMasterId(file.getMasterId()).stream()
+        return chainFiles.stream()
                 .filter(history -> !DccControlledFileStatusEnum.OBSOLETE.getStatus().equals(history.getStatus()) || canSeeObsolete(userId, history))
                 .sorted(Comparator.comparing((DccControlledFileDO history) -> DccControlledFileVersion.parse(history.getVersionNo()),
                                 Comparator.nullsLast(DccControlledFileVersion::compareTo))

@@ -13,7 +13,9 @@ public class DccControlledFileRespVO {
     private Long masterId;
     private Long categoryId;
     private Long directoryId;
+    private Long sourceFileId;
     private Long originalFileId;
+    private Long drawingPdfFileId;
     private Long publishedFileId;
     private Long stampedFileId;
     private String title;
@@ -21,7 +23,11 @@ public class DccControlledFileRespVO {
     private String contentType;
     private String previewKind;
     private String fileNumber;
+    private String productCode;
+    private Boolean needTraining;
+    private String processType;
     private String versionNo;
+    private String currentActiveVersionNo;
     private LocalDate effectiveDate;
     private String remark;
     private String status;
@@ -41,6 +47,8 @@ public class DccControlledFileRespVO {
     private String finalizationError;
     private Boolean canPreview;
     private Boolean canDownload;
+    private Boolean systemRecordDownloadOpen;
+    private Boolean modifying;
     private Boolean canObsolete;
     private Boolean canManualRelease;
     private Boolean hasPendingTrainingAcknowledgement;

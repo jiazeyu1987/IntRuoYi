@@ -18,5 +18,5 @@ public interface DccControlledFileFinalizationService {
 
     DccControlledFileBinary readPreviewFile(Long userId, Long id);
 
-    DccControlledFileBinary readDownloadFile(Long userId, Long id);
+    DccControlledFileBinary readDownloadFile(Long userId, Long id, Boolean nonControlledWarningConfirmed);
 }

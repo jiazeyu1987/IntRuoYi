@@ -60,7 +60,9 @@ import java.util.Map;
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.APPROVAL_POSITION_UPLOADER_MAPPING_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_FILE_NUMBER_CONFLICT;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_DRAWING_PDF_REQUIRED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_NOT_EXISTS;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PRODUCT_CODE_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ROUTE_NOT_CONFIGURED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SUBMIT_DIRECTORY_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SUBMIT_DIRECTORY_NOT_LEAF;
@@ -177,6 +179,11 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(21L, fileCaptor.getValue().getDirectoryId());
         assertEquals("SOP-001", fileCaptor.getValue().getFileName());
         assertEquals("SOP-001", fileCaptor.getValue().getFileNumber());
+        assertEquals(100L, fileCaptor.getValue().getSourceFileId());
+        assertEquals(101L, fileCaptor.getValue().getDrawingPdfFileId());
+        assertEquals("PRD20260525001", fileCaptor.getValue().getProductCode());
+        assertEquals(Boolean.FALSE, fileCaptor.getValue().getNeedTraining());
+        assertEquals("CONTROLLED_FILE", fileCaptor.getValue().getProcessType());
         assertEquals(DccControlledFileStatusEnum.PENDING_DOC_CONTROL_REVIEW.getStatus(), fileCaptor.getValue().getStatus());
         assertEquals(LocalDate.of(2026, 5, 13), fileCaptor.getValue().getEffectiveDate());
         ArgumentCaptor<DccControlledFileRouteSnapshotDO> snapshotCaptor =
@@ -205,6 +212,27 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(List.of(203L, 204L), nextAssignees.get(DccControlledFileStageCodeEnum.MATRIX_APPROVAL.getCode()));
         assertEquals(List.of(205L), nextAssignees.get(DccControlledFileStageCodeEnum.DOC_CONTROL_APPROVAL.getCode()));
         verify(controlledFileMapper).updateById(any(DccControlledFileDO.class));
+    }
+
+    @Test
+    void submitControlledFile_rejectsDrawingSourceWithoutPdf() {
+        DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("V1.0");
+        reqVO.setSourceFileName("pump-housing.dwg");
+        reqVO.setDrawingPdfFileId(null);
+
+        assertServiceException(() -> workflowService.submitControlledFile(99L, reqVO),
+                CONTROLLED_FILE_DRAWING_PDF_REQUIRED);
+        verify(controlledFileMapper, never()).insert(any(DccControlledFileDO.class));
+    }
+
+    @Test
+    void submitControlledFile_rejectsInvalidProductCode() {
+        DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("V1.0");
+        reqVO.setProductCode("SHORT");
+
+        assertServiceException(() -> workflowService.submitControlledFile(99L, reqVO),
+                CONTROLLED_FILE_PRODUCT_CODE_INVALID);
+        verify(controlledFileMapper, never()).insert(any(DccControlledFileDO.class));
     }
 
     @Test
@@ -1168,6 +1196,12 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         DccControlledFileSubmitReqVO reqVO = new DccControlledFileSubmitReqVO();
         reqVO.setCategoryId(10L);
         reqVO.setOriginalFileId(100L);
+        reqVO.setSourceFileId(100L);
+        reqVO.setSourceFileName("SOP-001.docx");
+        reqVO.setDrawingPdfFileId(101L);
+        reqVO.setProductCode("PRD20260525001");
+        reqVO.setNeedTraining(Boolean.FALSE);
+        reqVO.setProcessType("CONTROLLED_FILE");
         reqVO.setFileName("SOP-001");
         reqVO.setFileNumber("SOP-001");
         reqVO.setDirectoryId(21L);
