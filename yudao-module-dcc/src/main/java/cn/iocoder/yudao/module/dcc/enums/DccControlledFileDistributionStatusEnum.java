@@ -13,7 +13,8 @@ public enum DccControlledFileDistributionStatusEnum implements ArrayValuable<Str
     PENDING("PENDING", "Pending"),
     SENT("SENT", "Sent"),
     READ("READ", "Read"),
-    ACKNOWLEDGED("ACKNOWLEDGED", "Acknowledged");
+    ACKNOWLEDGED("ACKNOWLEDGED", "Acknowledged"),
+    RECOVERED("RECOVERED", "Recovered");
 
     public static final String[] ARRAYS = Arrays.stream(values())
             .map(DccControlledFileDistributionStatusEnum::getCode)

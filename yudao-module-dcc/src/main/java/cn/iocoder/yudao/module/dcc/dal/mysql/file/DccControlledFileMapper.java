@@ -44,6 +44,7 @@ public interface DccControlledFileMapper extends BaseMapperX<DccControlledFileDO
                 .eqIfPresent(DccControlledFileDO::getDirectoryId, reqVO.getDirectoryId())
                 .eqIfPresent(DccControlledFileDO::getRequesterId, reqVO.getRequesterId())
                 .eqIfPresent(DccControlledFileDO::getStatus, reqVO.getStatus())
+                .eqIfPresent(DccControlledFileDO::getProcessType, reqVO.getProcessType())
                 .orderByDesc(DccControlledFileDO::getCreateTime)
                 .orderByDesc(DccControlledFileDO::getId);
     }

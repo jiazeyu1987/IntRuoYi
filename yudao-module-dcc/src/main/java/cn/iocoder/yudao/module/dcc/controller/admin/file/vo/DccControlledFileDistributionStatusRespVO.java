@@ -13,5 +13,8 @@ public class DccControlledFileDistributionStatusRespVO {
     private String status;
     private Long acknowledgedBy;
     private java.time.LocalDateTime acknowledgedAt;
+    private Long recoveredBy;
+    private java.time.LocalDateTime recoveredAt;
     private List<Long> recipientUserIds;
+    private List<DccControlledFileDistributionRecipientStatusRespVO> recipients;
 }

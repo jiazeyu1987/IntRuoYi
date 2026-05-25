@@ -43,6 +43,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Arrays;
@@ -69,6 +70,8 @@ import static org.mockito.Mockito.*;
 
 @Import(AdminUserServiceImpl.class)
 public class AdminUserServiceImplTest extends BaseDbUnitTest {
+
+    private static final String TEST_INIT_PASSWORD = "Yudao2026";
 
     @Resource
     private AdminUserServiceImpl userService;
@@ -100,7 +103,7 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
     @BeforeEach
     public void before() {
         // mock 初始化密码
-        when(configApi.getConfigValueByKey(USER_INIT_PASSWORD_KEY)).thenReturn("yudaoyuanma");
+        when(configApi.getConfigValueByKey(USER_INIT_PASSWORD_KEY)).thenReturn(TEST_INIT_PASSWORD);
     }
 
     @Test
@@ -110,6 +113,7 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
             o.setSex(RandomUtil.randomEle(SexEnum.values()).getSex());
             o.setMobile(randomString());
             o.setPostIds(asSet(1L, 2L));
+            o.setPassword("Create2026");
         }).setId(null); // 避免 id 被赋值
         // mock 账户额度充足
         TenantDO tenant = randomPojo(TenantDO.class, o -> o.setAccountCount(1));
@@ -139,6 +143,7 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
         AdminUserDO user = userMapper.selectById(userId);
         assertPojoEquals(reqVO, user, "password", "id");
         assertEquals("yudaoyuanma", user.getPassword());
+        assertNotNull(user.getPasswordUpdateTime());
         assertEquals(CommonStatusEnum.ENABLE.getStatus(), user.getStatus());
         // 断言关联岗位
         List<UserPostDO> userPosts = userPostMapper.selectListByUserId(user.getId());
@@ -159,6 +164,27 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
 
         // 调用，并断言异常
         assertServiceException(() -> userService.createUser(reqVO), USER_COUNT_MAX, -1);
+    }
+
+    @Test
+    public void testCreateUser_weakPassword() {
+        UserSaveReqVO reqVO = randomPojo(UserSaveReqVO.class, o -> {
+            o.setPassword("yuanma");
+            o.setMobile(randomString());
+            o.setPostIds(null);
+        }).setId(null);
+        TenantDO tenant = randomPojo(TenantDO.class, o -> o.setAccountCount(1));
+        doNothing().when(tenantService).handleTenantInfo(argThat(handler -> {
+            handler.handle(tenant);
+            return true;
+        }));
+        DeptDO dept = randomPojo(DeptDO.class, o -> {
+            o.setId(reqVO.getDeptId());
+            o.setStatus(CommonStatusEnum.ENABLE.getStatus());
+        });
+        when(deptService.getDept(eq(dept.getId()))).thenReturn(dept);
+
+        assertServiceException(() -> userService.createUser(reqVO), USER_PASSWORD_STRENGTH_INVALID);
     }
 
     @Test
@@ -246,7 +272,7 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
         Long userId = dbUser.getId();
         UserProfileUpdatePasswordReqVO reqVO = randomPojo(UserProfileUpdatePasswordReqVO.class, o -> {
             o.setOldPassword("tudou");
-            o.setNewPassword("yuanma");
+            o.setNewPassword("Yuanma2026");
         });
         // mock 方法
         when(passwordEncoder.encode(anyString())).then(
@@ -257,7 +283,22 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
         userService.updateUserPassword(userId, reqVO);
         // 断言
         AdminUserDO user = userMapper.selectById(userId);
-        assertEquals("encode:yuanma", user.getPassword());
+        assertEquals("encode:Yuanma2026", user.getPassword());
+        assertNotNull(user.getPasswordUpdateTime());
+    }
+
+    @Test
+    public void testUpdateUserPassword_weakPassword() {
+        AdminUserDO dbUser = randomAdminUserDO(o -> o.setPassword("encode:tudou"));
+        userMapper.insert(dbUser);
+        UserProfileUpdatePasswordReqVO reqVO = randomPojo(UserProfileUpdatePasswordReqVO.class, o -> {
+            o.setOldPassword("tudou");
+            o.setNewPassword("12345678");
+        });
+        when(passwordEncoder.matches(eq(reqVO.getOldPassword()), eq(dbUser.getPassword()))).thenReturn(true);
+
+        assertServiceException(() -> userService.updateUserPassword(dbUser.getId(), reqVO),
+                USER_PASSWORD_STRENGTH_INVALID);
     }
 
     @Test
@@ -267,7 +308,7 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
         userMapper.insert(dbUser);
         // 准备参数
         Long userId = dbUser.getId();
-        String password = "yudao";
+        String password = "Yudao2026";
         // mock 方法
         when(passwordEncoder.encode(anyString())).then(
                 (Answer<String>) invocationOnMock -> "encode:" + invocationOnMock.getArgument(0));
@@ -277,6 +318,16 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
         // 断言
         AdminUserDO user = userMapper.selectById(userId);
         assertEquals("encode:" + password, user.getPassword());
+        assertNotNull(user.getPasswordUpdateTime());
+    }
+
+    @Test
+    public void testUpdateUserPassword02_weakPassword() {
+        AdminUserDO dbUser = randomAdminUserDO();
+        userMapper.insert(dbUser);
+
+        assertServiceException(() -> userService.updateUserPassword(dbUser.getId(), "yudao"),
+                USER_PASSWORD_STRENGTH_INVALID);
     }
 
     @Test
@@ -546,7 +597,7 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
         });
         when(deptService.getDept(eq(dept.getId()))).thenReturn(dept);
         // mock passwordEncoder 的方法
-        when(passwordEncoder.encode(eq("yudaoyuanma"))).thenReturn("java");
+        when(passwordEncoder.encode(eq(TEST_INIT_PASSWORD))).thenReturn("java");
 
         // 调用
         UserImportRespVO respVO = userService.importUserList(newArrayList(importUser), true);
@@ -626,7 +677,7 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
 
     @Test
     public void testImportDingTalkUserList_success() {
-        when(passwordEncoder.encode(eq("yudaoyuanma"))).thenReturn("java");
+        when(passwordEncoder.encode(eq(TEST_INIT_PASSWORD))).thenReturn("java");
         List<UserDingTalkImportExcelVO> importUsers = List.of(
                 buildDingTalkUser("张三", "zhangsan@example.test", "E001", "张三",
                         "上海瑛泰医疗器械股份有限公司", "dept-quality", "质量管理部", null, null, null, null, null),
@@ -664,7 +715,7 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
 
     @Test
     public void testImportDingTalkUserList_duplicatePinyinAndExistingUsername() {
-        when(passwordEncoder.encode(eq("yudaoyuanma"))).thenReturn("java");
+        when(passwordEncoder.encode(eq(TEST_INIT_PASSWORD))).thenReturn("java");
         userMapper.insert(randomAdminUserDO(o -> o.setUsername("liming")));
 
         List<UserDingTalkImportExcelVO> importUsers = List.of(
@@ -687,7 +738,7 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
 
     @Test
     public void testImportDingTalkUserList_enableDisabledDept() {
-        when(passwordEncoder.encode(eq("yudaoyuanma"))).thenReturn("java");
+        when(passwordEncoder.encode(eq(TEST_INIT_PASSWORD))).thenReturn("java");
         DeptDO company = randomPojo(DeptDO.class, o -> {
             o.setParentId(DeptDO.PARENT_ID_ROOT);
             o.setName("上海瑛泰医疗器械股份有限公司");
@@ -713,7 +764,7 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
 
     @Test
     public void testImportDingTalkUserList_skipLeaderWhenManagerConflicts() {
-        when(passwordEncoder.encode(eq("yudaoyuanma"))).thenReturn("java");
+        when(passwordEncoder.encode(eq(TEST_INIT_PASSWORD))).thenReturn("java");
         List<UserDingTalkImportExcelVO> importUsers = List.of(
                 buildDingTalkUser("张三", "zhangsan@example.test", "E001", "张三",
                         "上海瑛泰医疗器械股份有限公司", "dept-quality", "质量管理部", null, null, null, null, null),

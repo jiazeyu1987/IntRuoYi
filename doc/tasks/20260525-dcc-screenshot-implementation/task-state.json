@@ -2,7 +2,7 @@
   "task_id": "20260525-dcc-screenshot-implementation",
   "goal": "按用户授权的默认规则实现 DCC 截图 14 条需求首版可用能力",
   "status": "executing",
-  "current_stage": "execution",
+  "current_stage": "T6-real-path-verification",
   "planner_review_status": "approved",
   "plan_review_status": "approved",
   "blocking_prereqs": [],
@@ -56,7 +56,7 @@
     {
       "task_id": "T4",
       "title": "前端流程动作与第四节点页面",
-      "status": "ready",
+      "status": "completed",
       "dependency_ids": ["T3"],
       "write_scope": [
         "src/api/dcc/controlledFile/workflow.ts",
@@ -65,12 +65,12 @@
       ],
       "acceptance_ids": ["AC-06", "AC-07", "AC-08", "AC-09", "AC-10"],
       "owner_agent": "main",
-      "last_outcome": "ready after T3"
+      "last_outcome": "GREEN passed in frontend worktree: T4 static contract, T2 regressions and pnpm ts:check; commit 9fdd0a02"
     },
     {
       "task_id": "T5",
       "title": "发放、打印、外来文件和密码策略",
-      "status": "pending",
+      "status": "completed",
       "dependency_ids": ["T1", "T3"],
       "write_scope": [
         "yudao-module-dcc",
@@ -81,20 +81,20 @@
       ],
       "acceptance_ids": ["AC-11", "AC-12", "AC-13", "AC-14", "AC-15", "AC-16"],
       "owner_agent": "main",
-      "last_outcome": "waiting for T3"
+      "last_outcome": "GREEN passed: electronic distribution receipt, paper recovery, external review process type, system password policy, SQL migrations, frontend T5 checks, and System+DCC module regression"
     },
     {
       "task_id": "T6",
       "title": "系统级真实路径验证与收口",
-      "status": "pending",
+      "status": "in_progress",
       "dependency_ids": ["T2", "T4", "T5"],
       "write_scope": [
         "doc/tasks/20260525-dcc-screenshot-implementation"
       ],
       "acceptance_ids": ["AC-01", "AC-02", "AC-03", "AC-04", "AC-05", "AC-06", "AC-07", "AC-08", "AC-09", "AC-10", "AC-11", "AC-12", "AC-13", "AC-14", "AC-15", "AC-16"],
       "owner_agent": "main",
-      "last_outcome": "waiting for implementation"
+      "last_outcome": "ready: T1 through T5 implementation and regression evidence complete; waiting for testing-tenant real-path verification"
     }
   ],
-  "updated_at": "2026-05-25T18:52:00+08:00"
+  "updated_at": "2026-05-25T20:50:00+08:00"
 }

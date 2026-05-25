@@ -66,4 +66,32 @@ public class DccPaperDistributionAckServiceImpl implements DccPaperDistributionA
                 .acknowledgedAt(acknowledgedAt)
                 .build());
     }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void recoverPaperDistribution(Long userId, Long controlledFileId, Long distributionId) {
+        DccControlledFileDO file = controlledFileMapper.selectById(controlledFileId);
+        if (file == null) {
+            throw exception(CONTROLLED_FILE_NOT_EXISTS);
+        }
+        if (!ACK_ALLOWED_FILE_STATUSES.contains(file.getStatus())
+                || !permissionSupport.hasCategoryPermission(file.getCategoryId(), userId,
+                DccFileCategoryPermissionActionEnum.DISTRIBUTE)) {
+            throw exception(CONTROLLED_FILE_DISTRIBUTION_ACK_NOT_ALLOWED);
+        }
+        DccControlledFileDistributionDO distribution = distributionMapper.selectById(distributionId);
+        if (distribution == null
+                || !controlledFileId.equals(distribution.getControlledFileId())
+                || !DccDistributionMediumEnum.PAPER.getCode().equals(distribution.getDistributionMedium())
+                || !DccControlledFileDistributionStatusEnum.ACKNOWLEDGED.getCode().equals(distribution.getStatus())) {
+            throw exception(CONTROLLED_FILE_DISTRIBUTION_ACK_NOT_ALLOWED);
+        }
+        LocalDateTime recoveredAt = LocalDateTime.now();
+        distributionMapper.updateById(DccControlledFileDistributionDO.builder()
+                .id(distribution.getId())
+                .status(DccControlledFileDistributionStatusEnum.RECOVERED.getCode())
+                .recoveredBy(userId)
+                .recoveredAt(recoveredAt)
+                .build());
+    }
 }

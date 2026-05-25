@@ -121,3 +121,111 @@ Implemented behavior:
 - 第四节点文控审批前必须上传受控章 PDF；若文件要求培训，则必须同时上传申请人培训记录。
 - 详情响应返回 `trainingRecordFileId`，便于前端显示和后续复用。
 - 基础 schema 和测试 schema 补齐 T1/T3 字段，并补齐已有 NAS transfer task 建表，使 DCC schema 门禁保持一致。
+
+## T4 - 前端流程动作与第四节点页面
+
+BDD: T4 前端流程动作和第四节点页面 -> Given 审批人在现有 DCC 详情页处理任务 / When 执行回退、转办、加签或第四节点批准 / Then 前端必须调用 DCC 专用接口、收集登录密码，并在第四节点上传盖章 PDF/培训记录；BPM 通用按钮不得绕过 DCC。
+
+GREEN: `node scripts/dcc-screenshot-t4-frontend.test.mjs` -> PASS，4 tests passed。
+
+REGRESSION: `node scripts/dcc-screenshot-t2-frontend.test.mjs` -> PASS，4 tests passed。
+
+REGRESSION: `node scripts/dcc-controlled-file-download-auth.test.mjs` -> PASS，3 tests passed。
+
+REGRESSION: `node scripts/dcc-controlled-browser-version-selector.test.mjs` -> PASS，3 tests passed。
+
+REGRESSION: `pnpm ts:check` with `NODE_OPTIONS=--max-old-space-size=12288` -> PASS。
+
+Commit: frontend `9fdd0a02 任务: 实现DCC流程动作前端入口`。
+
+## T5 - 发放回执与打印导出
+
+BDD: 电子发放接收人签收 -> Given 受控文件已完成电子发放且当前用户是接收人 / When 接收人在详情页输入登录密码和签收意见 / Then 系统记录接收人的签收时间、意见和电子签名留痕；所有接收人签收后分发状态变为已确认。
+
+BDD: 非接收人不能签收电子发放 -> Given 当前用户不是该电子发放记录的接收人 / When 调用电子发放签收接口 / Then 系统拒绝操作且不写入签名留痕。
+
+RED: `mvn -pl yudao-module-dcc -am "-Dtest=DccDistributionReceiptServiceImplTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> FAIL，预期失败：缺少电子发放签收 VO、服务、错误码、签收意见字段和签收接口。
+
+GREEN: `mvn -pl yudao-module-dcc -am "-Dtest=DccDistributionReceiptServiceImplTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS，3 tests passed。
+
+RED: `mvn -pl yudao-module-dcc -am "-Dtest=DccPaperDistributionAckServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> FAIL，预期失败：缺少纸质发放回收状态、回收人/回收时间字段和回收服务接口。
+
+GREEN: `mvn -pl yudao-module-dcc -am "-Dtest=DccPaperDistributionAckServiceTest,DccDistributionReceiptServiceImplTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS，9 tests passed，覆盖电子发放签收、非接收人拒绝签收、纸质发放确认和纸质回收。
+
+BDD: 外来文件评审流程类型 -> Given 申请人提交外来文件评审 / When 选择外来文件评审流程类型并查询流程列表 / Then 系统必须复用受控文件审批提交链路保存合法流程类型，并支持按流程类型筛选，不得新建独立流程模块。
+
+RED: `mvn -pl yudao-module-dcc -am "-Dtest=DccControlledFileWorkflowServiceImplTest,DccControlledFileQueryServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> FAIL，预期失败：缺少流程类型枚举、分页筛选字段、非法流程类型错误码和查询过滤。
+
+GREEN: `mvn -pl yudao-module-dcc -am "-Dtest=DccControlledFileWorkflowServiceImplTest,DccControlledFileQueryServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS，69 tests passed，覆盖外来文件流程类型保存、非法类型 fail fast、分页查询 processType 过滤和下级目录查询条件保留。
+
+BDD: 密码强度与到期策略 -> Given 系统用户创建、重置或登录 / When 密码少于 8 位、缺少字母数字组合或密码超过 90 天未更新 / Then 系统必须拒绝弱密码或到期登录，并记录明确错误，不得静默放行。
+
+RED: `mvn -pl yudao-module-system -am "-Dtest=AdminUserServiceImplTest,AdminAuthServiceImplTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> FAIL，预期失败：缺少密码更新时间字段、密码策略、弱密码错误码、密码到期登录结果。
+
+GREEN: `mvn -pl yudao-module-system -am "-Dtest=AdminUserServiceImplTest,AdminAuthServiceImplTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS，62 tests passed，覆盖创建用户、重置密码、个人改密、导入初始化密码、钉钉导入初始化密码和到期登录拒绝。
+
+GREEN: `python -m pytest script\tests\test_system_password_policy_sql.py` -> PASS，2 tests passed，确认 system_users 密码更新时间迁移和测试 schema 字段。
+
+GREEN: `python -m pytest script\tests\test_dcc_screenshot_t1_sql.py script\tests\test_dcc_screenshot_t3_sql.py script\tests\test_dcc_screenshot_t5_sql.py script\tests\test_system_password_policy_sql.py` -> PASS，7 tests passed，覆盖 T1/T3/T5 DCC SQL 和系统密码策略 SQL。
+
+REGRESSION: `mvn -pl yudao-module-system,yudao-module-dcc -am "-Dtest=AdminUserServiceImplTest,AdminAuthServiceImplTest,DccDistributionReceiptServiceImplTest,DccPaperDistributionAckServiceTest,DccControlledFileWorkflowServiceImplTest,DccControlledFileQueryServiceTest,DccBaseSchemaTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS，DCC 82 tests passed，System 62 tests passed。
+
+REGRESSION: `mvn -pl yudao-module-system,yudao-module-dcc -am test` -> PASS，System module 482 tests run with 9 skipped and 0 failures/errors，DCC module 219 tests run with 0 failures/errors。
+
+BDD: T5 前端发放回执入口 -> Given 用户进入 DCC 详情页查看发放记录 / When 电子接收人签收、文控确认纸质回收、用户导出或打印发放记录 / Then 页面必须调用 DCC 专用接口并展示签收、回收、导出和打印入口，不得绕过后端签名与发放状态。
+
+RED: `node scripts\dcc-screenshot-t5-frontend.test.mjs` -> FAIL，预期失败：缺少电子签收 API、纸质回收 API、回执导出/打印入口和接收人签收状态展示。
+
+GREEN: `node scripts\dcc-screenshot-t5-frontend.test.mjs` -> PASS，3 tests passed。
+
+REGRESSION: `node scripts\dcc-screenshot-t4-frontend.test.mjs` -> PASS，4 tests passed；`node scripts\dcc-screenshot-t2-frontend.test.mjs` -> PASS，4 tests passed；`node scripts\dcc-controlled-file-download-auth.test.mjs` -> PASS，3 tests passed。
+
+REGRESSION: `pnpm ts:check` with `NODE_OPTIONS=--max-old-space-size=12288` -> PASS。
+
+Commit: frontend `ea324d5d 任务: 实现DCC发放回执前端入口`。
+
+Changed paths:
+
+- `yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/controller/admin/file/DccDistributionReceiptController.java`
+- `yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/controller/admin/file/DccPaperDistributionController.java`
+- `yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/controller/admin/file/vo/DccControlledFileDistributionRecipientAckReqVO.java`
+- `yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/controller/admin/file/vo/DccControlledFileDistributionRecipientStatusRespVO.java`
+- `yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/controller/admin/file/vo/DccControlledFileDistributionStatusRespVO.java`
+- `yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/controller/admin/file/vo/DccControlledFilePageReqVO.java`
+- `yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/dal/dataobject/file/DccControlledFileDistributionDO.java`
+- `yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/dal/dataobject/file/DccControlledFileDistributionRecipientDO.java`
+- `yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/dal/mysql/file/DccControlledFileMapper.java`
+- `yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/enums/DccControlledFileDistributionStatusEnum.java`
+- `yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/enums/DccControlledFileProcessTypeEnum.java`
+- `yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/enums/ErrorCodeConstants.java`
+- `yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/service/file/DccDistributionReceiptService.java`
+- `yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/service/file/DccDistributionReceiptServiceImpl.java`
+- `yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/service/file/DccControlledFileQueryServiceImpl.java`
+- `yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/service/file/DccControlledFileWorkflowServiceImpl.java`
+- `yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/service/file/DccPaperDistributionAckService.java`
+- `yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/service/file/DccPaperDistributionAckServiceImpl.java`
+- `yudao-module-system/src/main/java/cn/iocoder/yudao/module/system/dal/dataobject/user/AdminUserDO.java`
+- `yudao-module-system/src/main/java/cn/iocoder/yudao/module/system/enums/ErrorCodeConstants.java`
+- `yudao-module-system/src/main/java/cn/iocoder/yudao/module/system/enums/logger/LoginResultEnum.java`
+- `yudao-module-system/src/main/java/cn/iocoder/yudao/module/system/service/auth/AdminAuthServiceImpl.java`
+- `yudao-module-system/src/main/java/cn/iocoder/yudao/module/system/service/user/AdminUserPasswordPolicy.java`
+- `yudao-module-system/src/main/java/cn/iocoder/yudao/module/system/service/user/AdminUserServiceImpl.java`
+- `src/api/dcc/controlledFile/workflow.ts`
+- `src/views/dcc/controlled-file/detail/index.vue`
+- `src/views/dcc/controlled-file/detail/presentation.ts`
+- `script/tests/test_dcc_screenshot_t5_sql.py`
+- `script/tests/test_system_password_policy_sql.py`
+- `scripts/dcc-screenshot-t5-frontend.test.mjs`
+- `sql/mysql/20260525_dcc_screenshot_t5.sql`
+- `sql/mysql/20260525_system_password_policy.sql`
+
+Implemented behavior:
+
+- 电子发放接收人可在 DCC 详情页输入登录密码签收，后端记录接收人签收时间、意见和 `DISTRIBUTION_ACK` 电子签名。
+- 非接收人签收、发放记录不属于当前文件、非电子发放等场景均 fail fast，避免越权写入回执。
+- 所有电子接收人签收后，发放记录自动更新为 `ACKNOWLEDGED`。
+- 纸质发放在确认发放后支持回收确认，记录回收人和回收时间，并将状态更新为 `RECOVERED`。
+- 详情页展示电子接收人签收状态、意见、纸质回收状态，并提供发放记录导出和打印入口。
+- 外来文件评审复用现有 DCC 受控文件审批链路，通过 `processType=EXTERNAL_REVIEW` 区分，不新建独立模块。
+- 用户创建、重置、个人改密、导入和钉钉导入初始化密码均要求至少 8 位且包含字母和数字。
+- 用户登录时密码更新时间为空或超过 90 天会拒绝登录并记录密码到期结果。
