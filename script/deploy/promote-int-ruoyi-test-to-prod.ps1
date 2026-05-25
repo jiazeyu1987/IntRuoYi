@@ -8,6 +8,8 @@ param(
     [string]$TargetServerHost = '172.30.30.57',
     [string]$TargetServerUser = 'root',
     [string]$TargetRemoteAppDir = '/opt/intruoyi/runtime',
+    [string]$SourceReleaseRoot = '/var/lib/docker/intruoyi-releases',
+    [string]$TargetReleaseRoot = '/var/lib/docker/intruoyi-releases',
     [int]$TargetFrontendPort = 8081,
     [int]$TargetBackendPort = 48081,
     [int]$TargetWebsitePort = 8083,
@@ -551,13 +553,13 @@ Wait-RemoteHttpOk -ServerHost $SourceServerHost -ServerUser $SourceServerUser -U
 Wait-RemoteHttpOk -ServerHost $SourceServerHost -ServerUser $SourceServerUser -Url "http://127.0.0.1:$SourceFrontendPort/" -TimeoutSeconds 180
 Wait-RemoteHttpOk -ServerHost $SourceServerHost -ServerUser $SourceServerUser -Url "http://127.0.0.1:$SourceWebsitePort/showroom" -TimeoutSeconds 180
 
-$sourceReleaseDir = "/opt/intruoyi/releases/$imageTag"
+$sourceReleaseDir = "$SourceReleaseRoot/$imageTag"
 $sourceImageTarRemote = "$sourceReleaseDir/intruoyi-images_$imageTag.tar"
 $sourceDbDumpRemote = "$sourceReleaseDir/$mySqlDatabase-current.sql"
 $sourceImageTarLocal = Join-Path $releaseDir "intruoyi-images_$imageTag.tar"
 $sourceDbDumpLocal = Join-Path $releaseDir "$mySqlDatabase-current.sql"
 $sourceWebsiteRemote = "$SourceRemoteAppDir/website/dist"
-$targetReleaseDir = "/opt/intruoyi/releases/$imageTag"
+$targetReleaseDir = "$TargetReleaseRoot/$imageTag"
 $targetImageTarRemote = "$targetReleaseDir/intruoyi-images_$imageTag.tar"
 $targetImageTarLocal = Join-Path $releaseDir "intruoyi-images_${imageTag}_target.tar"
 $targetDbDumpRemote = "$targetReleaseDir/$mySqlDatabase-current.sql"
@@ -728,8 +730,11 @@ if (-not $SkipDatabaseSync) {
     Invoke-SshCommand -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Command "cat '$targetPostImportSqlRemote' | docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword -D $mySqlDatabase"
 }
 
-Info "Starting backend, frontend, and Website on $TargetServerHost"
-Invoke-SshCommand -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Command "cd '$TargetRemoteAppDir' && docker compose up -d backend frontend website"
+Info "Starting backend and frontend on $TargetServerHost"
+Invoke-SshCommand -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Command "cd '$TargetRemoteAppDir' && docker compose up -d backend frontend"
+
+Info "Recreating Website container on $TargetServerHost so the replaced bind-mounted dist directory is visible"
+Invoke-SshCommand -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Command "cd '$TargetRemoteAppDir' && docker compose up -d --force-recreate website"
 Wait-RemoteHttpOk -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Url "http://127.0.0.1:$TargetBackendPort/actuator/health" -TimeoutSeconds 180
 Wait-RemoteHttpOk -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Url "http://127.0.0.1:$TargetFrontendPort/" -TimeoutSeconds 180
 Wait-RemoteHttpOk -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Url "http://127.0.0.1:$TargetWebsitePort/showroom" -TimeoutSeconds 180
