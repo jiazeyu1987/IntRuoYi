@@ -1,6 +1,8 @@
 package cn.iocoder.yudao.module.infra.service.runtimecontrol;
 
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlOperationRespVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlActionReqVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlLogRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlOverviewRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlRestartReqVO;
 
@@ -11,6 +13,10 @@ public interface RuntimeControlService {
     RuntimeControlOverviewRespVO getOverview();
 
     RuntimeControlOperationRespVO restart(RuntimeControlRestartReqVO reqVO, String requestedBy);
+
+    RuntimeControlOperationRespVO executeAction(RuntimeControlActionReqVO reqVO, String requestedBy);
+
+    RuntimeControlLogRespVO getOperationLog(String operationId, Integer maxBytes);
 
     List<RuntimeControlOperationRespVO> getOperations();
 }

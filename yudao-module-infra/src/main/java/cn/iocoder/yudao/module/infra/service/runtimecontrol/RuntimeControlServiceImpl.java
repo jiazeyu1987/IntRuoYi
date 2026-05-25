@@ -1,6 +1,8 @@
 package cn.iocoder.yudao.module.infra.service.runtimecontrol;
 
 import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlActionReqVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlLogRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlOperationRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlOverviewRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlRestartReqVO;
@@ -8,6 +10,10 @@ import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeC
 import cn.iocoder.yudao.module.infra.framework.runtimecontrol.config.RuntimeControlProperties;
 import org.springframework.stereotype.Service;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -20,17 +26,24 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED;
+import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.RUNTIME_CONTROL_INVALID_ACTION;
 import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.RUNTIME_CONTROL_INVALID_TARGET;
+import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.RUNTIME_CONTROL_LOG_NOT_EXISTS;
+import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.RUNTIME_CONTROL_LOG_PATH_INVALID;
 import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.RUNTIME_CONTROL_PROD_GUARD_REQUIRED;
 
 @Service
 public class RuntimeControlServiceImpl implements RuntimeControlService {
 
     private static final int OPERATION_HISTORY_LIMIT = 50;
+    private static final int DEFAULT_LOG_TAIL_BYTES = 64 * 1024;
+    private static final int MAX_LOG_TAIL_BYTES = 256 * 1024;
 
     private final RuntimeControlProperties properties;
     private final RuntimeControlCommandExecutor commandExecutor;
     private final RuntimeControlOperationStore operationStore;
+    private final ExecutorService operationExecutor = Executors.newCachedThreadPool();
 
     public RuntimeControlServiceImpl(RuntimeControlProperties properties,
                                      RuntimeControlCommandExecutor commandExecutor,
@@ -110,8 +123,77 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
     }
 
     @Override
+    public RuntimeControlOperationRespVO executeAction(RuntimeControlActionReqVO reqVO, String requestedBy) {
+        RuntimeControlOperationAction action = RuntimeControlOperationAction.fromAction(reqVO.getAction());
+        if (action == null) {
+            throw exception(RUNTIME_CONTROL_INVALID_ACTION, reqVO.getAction());
+        }
+        validateActionGuard(action, reqVO);
+
+        RuntimeControlOperationRespVO operation = new RuntimeControlOperationRespVO();
+        operation.setOperationId(UUID.randomUUID().toString());
+        operation.setRequestedBy(StrUtil.blankToDefault(requestedBy, "unknown"));
+        operation.setRequestedAt(LocalDateTime.now());
+        operation.setEnvironment(action.getEnvironment());
+        operation.setComponent("ops");
+        operation.setAction(action.getAction());
+        operation.setActionLabel(action.getLabel());
+        operation.setParameters(action.safeParameters(reqVO));
+        operation.setReason(StrUtil.trim(reqVO.getReason()));
+        operation.setStatus("running");
+        operation.setSummary(action.getLabel() + " dispatched");
+        Path logPath = operationStore.getOperationLogPath(operation.getOperationId());
+        operation.setResultLogPath(logPath.toString());
+        operationStore.initializeLog(logPath);
+        operationStore.save(operation);
+
+        RuntimeControlCommand command = new RuntimeControlCommand(action.getEnvironment(), "ops",
+                action.getScriptPath(), action.buildArguments(reqVO, operation.getRequestedBy()));
+        operationExecutor.submit(() -> executeActionCommand(operation.getOperationId(), action, command, logPath));
+        return operation;
+    }
+
+    @Override
+    public RuntimeControlLogRespVO getOperationLog(String operationId, Integer maxBytes) {
+        RuntimeControlOperationRespVO operation = operationStore.findById(operationId);
+        if (operation == null) {
+            throw exception(RUNTIME_CONTROL_LOG_NOT_EXISTS, operationId);
+        }
+        Path logPath = validateRegisteredLogPath(operation);
+        if (!Files.isRegularFile(logPath)) {
+            throw exception(RUNTIME_CONTROL_LOG_NOT_EXISTS, operationId);
+        }
+        int tailBytes = normalizeTailBytes(maxBytes);
+        try {
+            byte[] bytes = readTailBytes(logPath, tailBytes);
+            long length = Files.size(logPath);
+            RuntimeControlLogRespVO respVO = new RuntimeControlLogRespVO();
+            respVO.setOperationId(operationId);
+            respVO.setStatus(operation.getStatus());
+            respVO.setContent(new String(bytes, StandardCharsets.UTF_8));
+            respVO.setLength(length);
+            respVO.setTruncated(length > bytes.length);
+            respVO.setLogPath(logPath.toString());
+            return respVO;
+        } catch (IOException ex) {
+            throw exception(RUNTIME_CONTROL_LOG_NOT_EXISTS, ex.getMessage());
+        }
+    }
+
+    @Override
     public List<RuntimeControlOperationRespVO> getOperations() {
         return operationStore.listLatest(OPERATION_HISTORY_LIMIT);
+    }
+
+    private void executeActionCommand(String operationId, RuntimeControlOperationAction action,
+                                      RuntimeControlCommand command, Path logPath) {
+        try {
+            commandExecutor.executeOperation(command, logPath);
+            operationStore.updateStatus(operationId, "succeeded", action.getLabel() + " completed");
+        } catch (RuntimeException ex) {
+            operationStore.updateStatus(operationId, "failed", StrUtil.blankToDefault(ex.getMessage(), "Operation failed"));
+            throw ex;
+        }
     }
 
     private RuntimeControlStatusRespVO buildStatus(String environment, String component,
@@ -121,12 +203,41 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         respVO.setStatus(statusResult.getStatus());
         respVO.setHttpStatus(statusResult.getHttpStatus());
         respVO.setRuntimeState(statusResult.getRuntimeState());
-        respVO.setUrl(target.getUrl());
-        respVO.setPort(target.getPort());
+        respVO.setUrl(resolveStatusUrl(environment, component, target, statusResult));
+        respVO.setPort(resolveStatusPort(environment, component, target, statusResult));
         respVO.setActionEnabled(target.isActionEnabled() && StrUtil.isBlank(statusResult.getBlockedReason()));
         respVO.setBlockedReason(StrUtil.blankToDefault(target.getBlockedReason(), statusResult.getBlockedReason()));
         respVO.setLastOperation(operationStore.findLatest(environment, component));
         return respVO;
+    }
+
+    private String resolveStatusUrl(String environment, String component, RuntimeControlProperties.Target target,
+                                    RuntimeControlStatusResult statusResult) {
+        if (!"local".equals(environment)) {
+            return target.getUrl();
+        }
+        if ("intruoyi-backend".equals(component) && statusResult.getBackendPort() != null) {
+            return "http://127.0.0.1:" + statusResult.getBackendPort() + "/actuator/health";
+        }
+        if (("intruoyi-frontend".equals(component) || "intruoyi-full".equals(component))
+                && statusResult.getFrontendPort() != null) {
+            return "http://127.0.0.1:" + statusResult.getFrontendPort() + "/";
+        }
+        return target.getUrl();
+    }
+
+    private Integer resolveStatusPort(String environment, String component, RuntimeControlProperties.Target target,
+                                      RuntimeControlStatusResult statusResult) {
+        if (!"local".equals(environment)) {
+            return target.getPort();
+        }
+        if ("intruoyi-backend".equals(component) && statusResult.getBackendPort() != null) {
+            return statusResult.getBackendPort();
+        }
+        if ("intruoyi-frontend".equals(component) && statusResult.getFrontendPort() != null) {
+            return statusResult.getFrontendPort();
+        }
+        return target.getPort();
     }
 
     private RuntimeControlProperties.Target validateTarget(String environment, String component) {
@@ -146,6 +257,51 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         }
         if (StrUtil.isBlank(reqVO.getReason()) || !"PROD".equals(reqVO.getProdConfirmText())) {
             throw exception(RUNTIME_CONTROL_PROD_GUARD_REQUIRED);
+        }
+    }
+
+    private void validateActionGuard(RuntimeControlOperationAction action, RuntimeControlActionReqVO reqVO) {
+        if (StrUtil.isBlank(reqVO.getReason())) {
+            throw exception(RUNTIME_CONTROL_PROD_GUARD_REQUIRED);
+        }
+        if (action.isProdConfirmRequired() && !"PROD".equals(reqVO.getProdConfirmText())) {
+            throw exception(RUNTIME_CONTROL_PROD_GUARD_REQUIRED);
+        }
+        if (action.requiresSelectedImageTag() && StrUtil.isBlank(reqVO.getSelectedImageTag())) {
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "selectedImageTag");
+        }
+        if (action.requiresSelectedBackupId() && StrUtil.isBlank(reqVO.getSelectedBackupId())) {
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "selectedBackupId");
+        }
+    }
+
+    private Path validateRegisteredLogPath(RuntimeControlOperationRespVO operation) {
+        if (StrUtil.isBlank(operation.getResultLogPath())) {
+            throw exception(RUNTIME_CONTROL_LOG_NOT_EXISTS, operation.getOperationId());
+        }
+        Path stateDir = operationStore.getStateDir().toAbsolutePath().normalize();
+        Path logPath = Path.of(operation.getResultLogPath()).toAbsolutePath().normalize();
+        if (!logPath.startsWith(stateDir)) {
+            throw exception(RUNTIME_CONTROL_LOG_PATH_INVALID, operation.getResultLogPath());
+        }
+        return logPath;
+    }
+
+    private int normalizeTailBytes(Integer maxBytes) {
+        if (maxBytes == null || maxBytes <= 0) {
+            return DEFAULT_LOG_TAIL_BYTES;
+        }
+        return Math.min(maxBytes, MAX_LOG_TAIL_BYTES);
+    }
+
+    private byte[] readTailBytes(Path logPath, int maxBytes) throws IOException {
+        long length = Files.size(logPath);
+        if (length <= maxBytes) {
+            return Files.readAllBytes(logPath);
+        }
+        try (java.io.InputStream inputStream = Files.newInputStream(logPath)) {
+            inputStream.skipNBytes(length - maxBytes);
+            return inputStream.readAllBytes();
         }
     }
 

@@ -15,6 +15,7 @@ $RepoRoot = $PortContext.BackendPath
 $FrontendDir = $PortContext.FrontendPath
 $BackendDir = Join-Path $RepoRoot 'yudao-server'
 $RuntimeDir = Join-Path $PortContext.WorkspaceRoot "output\runtime\$($PortContext.Name)"
+$RuntimeControlStateDir = Join-Path $RuntimeDir 'runtime-control'
 $FrontendPort = [int]$PortContext.FrontendPort
 $BackendPort = [int]$PortContext.BackendPort
 $WebsiteScript = 'D:\ProjectPackage\Website\run-website.bat'
@@ -262,7 +263,9 @@ function Start-Backend {
         '--spring.datasource.dynamic.datasource.master.username=root',
         '--spring.datasource.dynamic.datasource.master.password=123456',
         '--spring.data.redis.host=127.0.0.1',
-        '--spring.data.redis.port=26379'
+        '--spring.data.redis.port=26379',
+        "--yudao.runtime-control.repo-root=$RepoRoot",
+        "--yudao.runtime-control.state-dir=$RuntimeControlStateDir"
     ) -WorkingDirectory $RepoRoot -RedirectStandardOutput (Join-Path $RuntimeDir "backend-runtime-control-$timestamp.out.log") `
         -RedirectStandardError (Join-Path $RuntimeDir "backend-runtime-control-$timestamp.err.log") `
         -WindowStyle Hidden

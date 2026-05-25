@@ -30,13 +30,18 @@ def test_local_restart_script_is_component_scoped_and_fail_fast():
     assert "Fail 'Missing java" in script
     assert "Fail 'Missing mvn" in script
     assert "Fail 'Missing pnpm" in script
-    assert "--server.port=48081" in script
+    assert "$FrontendPort = [int]$PortContext.FrontendPort" in script
+    assert "$BackendPort = [int]$PortContext.BackendPort" in script
+    assert '"--server.port=$BackendPort"' in script
     assert "-pl yudao-server -am -DskipTests package" in script
     assert "backend-runtime-control-$timestamp.jar" in script
     assert "frontend-runtime-control-$timestamp.out.log" in script
     assert "frontend-runtime-control-$timestamp.err.log" in script
-    assert "$env:VITE_PORT = '8081'" in script
-    assert "$env:VITE_BASE_URL = 'http://localhost:48081'" in script
+    assert "`$env:VITE_PORT = '$FrontendPort'" in script
+    assert "`$env:VITE_BASE_URL = 'http://127.0.0.1:$BackendPort'" in script
+    assert '$RuntimeControlStateDir = Join-Path $RuntimeDir' in script
+    assert '--yudao.runtime-control.repo-root=$RepoRoot' in script
+    assert '--yudao.runtime-control.state-dir=$RuntimeControlStateDir' in script
     assert "-EncodedCommand" in script
     assert "--spring.datasource.dynamic.datasource.master.url=jdbc:mysql://127.0.0.1:23306/ruoyi-vue-pro" in script
     assert "--spring.data.redis.port=26379" in script

@@ -9,6 +9,7 @@ import org.springframework.stereotype.Component;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.Comparator;
 import java.util.List;
 
@@ -29,10 +30,28 @@ public class RuntimeControlOperationStore {
         return stateDir().resolve(operationId + ".json");
     }
 
+    public Path getOperationLogPath(String operationId) {
+        return stateDir().resolve("logs").resolve(operationId + ".log");
+    }
+
+    public void initializeLog(Path logPath) {
+        try {
+            Files.createDirectories(logPath.getParent());
+            if (!Files.exists(logPath)) {
+                Files.createFile(logPath);
+            }
+        } catch (IOException ex) {
+            throw exception(RUNTIME_CONTROL_OPERATION_STORE_FAILED, ex.getMessage());
+        }
+    }
+
     public void save(RuntimeControlOperationRespVO operation) {
         try {
             Files.createDirectories(stateDir());
-            objectMapper.writerWithDefaultPrettyPrinter().writeValue(getOperationPath(operation.getOperationId()).toFile(), operation);
+            Path operationPath = getOperationPath(operation.getOperationId());
+            Path tmpPath = stateDir().resolve(operation.getOperationId() + ".json.tmp");
+            objectMapper.writerWithDefaultPrettyPrinter().writeValue(tmpPath.toFile(), operation);
+            Files.move(tmpPath, operationPath, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         } catch (IOException ex) {
             throw exception(RUNTIME_CONTROL_OPERATION_STORE_FAILED, ex.getMessage());
         }
@@ -60,6 +79,25 @@ public class RuntimeControlOperationStore {
                         && component.equals(operation.getComponent()))
                 .findFirst()
                 .orElse(null);
+    }
+
+    public RuntimeControlOperationRespVO findById(String operationId) {
+        Path path = getOperationPath(operationId);
+        return Files.isRegularFile(path) ? read(path) : null;
+    }
+
+    public Path getStateDir() {
+        return stateDir();
+    }
+
+    public void updateStatus(String operationId, String status, String summary) {
+        RuntimeControlOperationRespVO operation = findById(operationId);
+        if (operation == null) {
+            throw exception(RUNTIME_CONTROL_OPERATION_STORE_FAILED, "operation not found: " + operationId);
+        }
+        operation.setStatus(status);
+        operation.setSummary(summary);
+        save(operation);
     }
 
     private RuntimeControlOperationRespVO read(Path path) {

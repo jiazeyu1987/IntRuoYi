@@ -4,6 +4,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
 import java.time.LocalDateTime;
+import java.util.Map;
 
 @Schema(description = "管理后台 - 运行控制台操作记录 Response VO")
 @Data
@@ -23,6 +24,15 @@ public class RuntimeControlOperationRespVO {
 
     @Schema(description = "组件", requiredMode = Schema.RequiredMode.REQUIRED, example = "website-frontend")
     private String component;
+
+    @Schema(description = "动作", example = "publish-test")
+    private String action;
+
+    @Schema(description = "动作名称", example = "发布测试服")
+    private String actionLabel;
+
+    @Schema(description = "安全操作参数")
+    private Map<String, String> parameters;
 
     @Schema(description = "原因", requiredMode = Schema.RequiredMode.REQUIRED)
     private String reason;
