@@ -260,16 +260,20 @@ function Start-Backend {
     $backendScript = @"
 `$env:DCC_ONLYOFFICE_BASE_URL = '$OnlyOfficeBaseUrl'
 `$env:DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL = '$OnlyOfficePublicFileBaseUrl'
-java -jar '$runtimeJar' `
-  --server.port=$BackendPort `
-  --spring.profiles.active=local `
-  --spring.datasource.dynamic.datasource.master.url=jdbc:mysql://127.0.0.1:23306/ruoyi-vue-pro?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&nullCatalogMeansCurrent=true `
-  --spring.datasource.dynamic.datasource.master.username=root `
-  --spring.datasource.dynamic.datasource.master.password=123456 `
-  --spring.data.redis.host=127.0.0.1 `
-  --spring.data.redis.port=26379 `
-  --yudao.runtime-control.repo-root='$RepoRoot' `
-  --yudao.runtime-control.state-dir='$RuntimeControlStateDir'
+`$backendArgs = @(
+  "-jar"
+  "$runtimeJar"
+  "--server.port=$BackendPort"
+  "--spring.profiles.active=local"
+  "--spring.datasource.dynamic.datasource.master.url=jdbc:mysql://127.0.0.1:23306/ruoyi-vue-pro?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&nullCatalogMeansCurrent=true"
+  "--spring.datasource.dynamic.datasource.master.username=root"
+  "--spring.datasource.dynamic.datasource.master.password=123456"
+  "--spring.data.redis.host=127.0.0.1"
+  "--spring.data.redis.port=26379"
+  "--yudao.runtime-control.repo-root=$RepoRoot"
+  "--yudao.runtime-control.state-dir=$RuntimeControlStateDir"
+)
+& java @backendArgs
 "@
     $backendEncoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($backendScript))
     Start-Process -FilePath 'powershell.exe' -ArgumentList @(
