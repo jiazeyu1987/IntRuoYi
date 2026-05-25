@@ -446,7 +446,8 @@ public class MesProBatchRecordReportJsonBuilder {
         boolean renderFillForm = shouldRenderFillForm(cell, rowType, sourceRow, effectiveWidth);
         if (renderFillForm) {
             cellObject.put("text", visibleText);
-            cellObject.put("fillForm", buildFillForm(cell, reportCode, rowIndex, columnIndex, effectiveWidth, compactFillLayout));
+            cellObject.put("fillForm", buildFillForm(cell, reportCode, rowIndex, columnIndex, effectiveWidth,
+                    compactFillLayout, shouldUseVisuallyQuietBlankFillForm(cell, rowType, sourceRow)));
         } else {
             cellObject.put("text", normalizeRenderableText(visibleText));
         }
@@ -508,7 +509,8 @@ public class MesProBatchRecordReportJsonBuilder {
             if (allowAutoFillBlanks && columnIndex >= firstContentColumn && columnIndex <= lastContentColumn) {
                 int effectiveWidth = resolveEffectiveCellWidth(columnWidthMap, columnIndex, 1);
                 blankObject.put("fillForm",
-                        buildFillForm(blankCell, reportCode, rowIndex, columnIndex, effectiveWidth, compactFillLayout));
+                        buildFillForm(blankCell, reportCode, rowIndex, columnIndex, effectiveWidth,
+                                compactFillLayout, shouldUseVisuallyQuietBlankFillForm(blankCell, rowType, sourceRow)));
             }
             cellsObject.put(String.valueOf(columnIndex), blankObject);
         }
@@ -569,6 +571,17 @@ public class MesProBatchRecordReportJsonBuilder {
             return true;
         }
         return shouldAutoFillBlankCells(rowType, sourceRow);
+    }
+
+    private boolean shouldUseVisuallyQuietBlankFillForm(MesProBatchRecordParsedCell cell,
+                                                        MesProBatchRecordSharedRowTypeRules.RowType rowType,
+                                                        List<MesProBatchRecordParsedCell> sourceRow) {
+        if (cell == null || !MesProBatchRecordReportShapeRules.isFillable(cell)
+                || !MesProBatchRecordReportShapeRules.normalizeRecognizedText(cell.getText()).isBlank()) {
+            return false;
+        }
+        return rowType == MesProBatchRecordSharedRowTypeRules.RowType.DETAIL_DATA
+                || isRepeatedEquipmentMatrixRow(sourceRow);
     }
 
     private boolean containsSummaryKeyword(List<MesProBatchRecordParsedCell> sourceRow) {
@@ -1305,7 +1318,7 @@ public class MesProBatchRecordReportJsonBuilder {
 
     private JSONObject buildFillForm(MesProBatchRecordParsedCell cell, String reportCode,
                                      int rowIndex, int columnIndex, int effectiveWidth,
-                                     boolean compactFillLayout) {
+                                     boolean compactFillLayout, boolean visuallyQuietFillCell) {
         JSONObject fillForm = new JSONObject(true);
         String inputType = resolveFillInputType(cell, effectiveWidth);
         boolean compactFillCell = compactFillLayout
@@ -1317,7 +1330,7 @@ public class MesProBatchRecordReportJsonBuilder {
                 : "input-text");
         fillForm.put("value", "");
         fillForm.put("defaultValue", "");
-        fillForm.put("placeholder", resolveFillPlaceholder(cell, effectiveWidth, compactFillLayout));
+        fillForm.put("placeholder", resolveFillPlaceholder(cell, effectiveWidth, compactFillLayout, visuallyQuietFillCell));
         fillForm.put("required", false);
         fillForm.put("requiredTip", "\u4e0d\u80fd\u4e3a\u7a7a~");
         fillForm.put("label", "");
@@ -1325,7 +1338,7 @@ public class MesProBatchRecordReportJsonBuilder {
         fillForm.put("pattern", "");
         fillForm.put("patternErrorTip", "");
         fillForm.put("requiredRelevanceCell", "");
-        if (compactFillCell) {
+        if (compactFillCell || visuallyQuietFillCell) {
             JSONObject props = new JSONObject(true);
             props.put("border", false);
             props.put("size", "small");
@@ -1341,7 +1354,11 @@ public class MesProBatchRecordReportJsonBuilder {
         return MesProBatchRecordReportShapeRules.resolveInputType(cell);
     }
 
-    private String resolveFillPlaceholder(MesProBatchRecordParsedCell cell, int effectiveWidth, boolean compactFillLayout) {
+    private String resolveFillPlaceholder(MesProBatchRecordParsedCell cell, int effectiveWidth,
+                                          boolean compactFillLayout, boolean visuallyQuietFillCell) {
+        if (visuallyQuietFillCell) {
+            return "";
+        }
         if (cell != null && cell.getPlaceholder() != null && cell.getPlaceholder().isEmpty()) {
             return "";
         }
