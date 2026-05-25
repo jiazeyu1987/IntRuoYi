@@ -154,6 +154,19 @@ function Invoke-CheckedShell {
     }
 }
 
+function Invoke-FrontendViteBuild {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$FrontendDir
+    )
+
+    $viteCli = Join-Path $FrontendDir 'node_modules\vite\bin\vite.js'
+    if (-not (Test-Path -LiteralPath $viteCli)) {
+        Fail "Missing frontend Vite CLI: $viteCli"
+    }
+    Invoke-CheckedCommand -FilePath 'node' -ArgumentList @($viteCli, 'build', '--mode', 'test') -WorkingDirectory $FrontendDir
+}
+
 function Invoke-SshCommand {
     param(
         [Parameter(Mandatory = $true)]
@@ -373,8 +386,8 @@ Require-Command 'docker'
 Require-Command 'ssh'
 Require-Command 'scp'
 Require-Command 'mvn'
+Require-Command 'node'
 Require-Command 'npm'
-Require-Command 'pnpm'
 
 $mySqlRootPassword = Get-LocalContainerEnvValue -ContainerName $LocalMySqlContainer -Key 'MYSQL_ROOT_PASSWORD'
 if ([string]::IsNullOrWhiteSpace($mySqlRootPassword)) {
@@ -448,7 +461,7 @@ try {
         Info "Clearing frontend Vite cache: $viteCacheDir"
         Remove-Item -LiteralPath $viteCacheDir -Recurse -Force
     }
-    Invoke-CheckedShell -Command 'pnpm exec vite build --mode test' -WorkingDirectory $frontendDir
+    Invoke-FrontendViteBuild -FrontendDir $frontendDir
 } finally {
     $env:NODE_OPTIONS = $oldNodeOptions
     $env:VITE_BASE_URL = $oldBaseUrl

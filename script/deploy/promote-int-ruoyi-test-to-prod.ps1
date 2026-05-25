@@ -135,6 +135,19 @@ function Invoke-CheckedCommand {
     }
 }
 
+function Invoke-FrontendViteBuild {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$FrontendDir
+    )
+
+    $viteCli = Join-Path $FrontendDir 'node_modules\vite\bin\vite.js'
+    if (-not (Test-Path -LiteralPath $viteCli)) {
+        Fail "Missing frontend Vite CLI: $viteCli"
+    }
+    Invoke-CheckedCommand -FilePath 'node' -ArgumentList @($viteCli, 'build', '--mode', 'test') -WorkingDirectory $FrontendDir
+}
+
 function Invoke-CheckedShell {
     param(
         [Parameter(Mandatory = $true)]
@@ -448,7 +461,7 @@ if ($SourceServerHost -eq $TargetServerHost) {
 }
 
 Require-Command 'docker'
-Require-Command 'pnpm'
+Require-Command 'node'
 Require-Command 'ssh'
 Require-Command 'scp'
 
@@ -595,7 +608,7 @@ try {
         Remove-Item -LiteralPath $viteCacheDir -Recurse -Force
     }
 
-    Invoke-CheckedCommand -FilePath 'pnpm' -ArgumentList @('exec', 'vite', 'build', '--mode', 'test') -WorkingDirectory $frontendDir
+    Invoke-FrontendViteBuild -FrontendDir $frontendDir
 } finally {
     if ($null -eq $previousNodeOptions) { Remove-Item Env:\NODE_OPTIONS -ErrorAction SilentlyContinue } else { $env:NODE_OPTIONS = $previousNodeOptions }
     if ($null -eq $previousViteBaseUrl) { Remove-Item Env:\VITE_BASE_URL -ErrorAction SilentlyContinue } else { $env:VITE_BASE_URL = $previousViteBaseUrl }
