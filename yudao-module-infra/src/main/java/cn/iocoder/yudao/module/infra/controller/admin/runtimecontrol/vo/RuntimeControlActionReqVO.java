@@ -1,0 +1,29 @@
+package cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo;
+
+import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.NotBlank;
+import lombok.Data;
+
+@Schema(description = "管理后台 - 运行控制台运维动作 Request VO")
+@Data
+public class RuntimeControlActionReqVO {
+
+    @Schema(description = "动作", requiredMode = Schema.RequiredMode.REQUIRED, example = "publish-test")
+    @NotBlank(message = "动作不能为空")
+    private String action;
+
+    @Schema(description = "操作原因", requiredMode = Schema.RequiredMode.REQUIRED)
+    private String reason;
+
+    @Schema(description = "生产确认文本", example = "PROD")
+    private String prodConfirmText;
+
+    @Schema(description = "发布范围：code-only 只发布代码，with-data 同步数据库和文件对象", example = "code-only")
+    private String publishScope;
+
+    @Schema(description = "回滚目标镜像标签")
+    private String selectedImageTag;
+
+    @Schema(description = "恢复数据使用的备份点")
+    private String selectedBackupId;
+}
