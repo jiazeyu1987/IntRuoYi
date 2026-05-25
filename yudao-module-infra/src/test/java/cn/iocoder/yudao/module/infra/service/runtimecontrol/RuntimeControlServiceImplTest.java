@@ -119,6 +119,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("publish-test");
         reqVO.setReason("发布测试服验证");
+        reqVO.setPublishScope("code-only");
 
         RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
 
@@ -128,9 +129,39 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         assertEquals("ops", result.getComponent());
         assertEquals("running", result.getStatus());
         assertNotNull(result.getResultLogPath());
+        assertEquals("code-only", result.getParameters().get("publishScope"));
         verify(commandExecutor, timeout(1000)).executeOperation(argThat(command -> "test".equals(command.getEnvironment())
                 && "ops".equals(command.getComponent())
-                && "script/deploy/publish-int-ruoyi-to-test.ps1".equals(command.getScriptPath())), any());
+                && "script/deploy/publish-int-ruoyi-to-test.ps1".equals(command.getScriptPath())
+                && command.getArguments().contains("-SkipDatabaseSync")
+                && command.getArguments().contains("-SkipMinioSync")), any());
+        waitOperationStatus(result.getOperationId(), "succeeded");
+    }
+
+    @Test
+    void executePublishTestShouldRequirePublishScope() {
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("publish-test");
+        reqVO.setReason("发布测试服验证");
+
+        assertServiceException(() -> runtimeControlService.executeAction(reqVO, "1001"),
+                ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "publishScope");
+    }
+
+    @Test
+    void executePublishTestWithDataShouldNotSkipDataSync() throws Exception {
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("publish-test");
+        reqVO.setReason("发布测试服带数据验证");
+        reqVO.setPublishScope("with-data");
+
+        RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
+
+        assertEquals("with-data", result.getParameters().get("publishScope"));
+        verify(commandExecutor, timeout(1000)).executeOperation(argThat(command ->
+                "script/deploy/publish-int-ruoyi-to-test.ps1".equals(command.getScriptPath())
+                        && !command.getArguments().contains("-SkipDatabaseSync")
+                        && !command.getArguments().contains("-SkipMinioSync")), any());
         waitOperationStatus(result.getOperationId(), "succeeded");
     }
 
@@ -140,6 +171,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setAction("promote-prod");
         reqVO.setReason("");
         reqVO.setProdConfirmText("PROD");
+        reqVO.setPublishScope("code-only");
 
         assertServiceException(() -> runtimeControlService.executeAction(reqVO, "1001"),
                 ErrorCodeConstants.RUNTIME_CONTROL_PROD_GUARD_REQUIRED);
@@ -148,6 +180,56 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setProdConfirmText("prod");
         assertServiceException(() -> runtimeControlService.executeAction(reqVO, "1001"),
                 ErrorCodeConstants.RUNTIME_CONTROL_PROD_GUARD_REQUIRED);
+    }
+
+    @Test
+    void executePromoteProdCodeOnlyShouldSkipDataSyncAndKeepProdGuard() throws Exception {
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("promote-prod");
+        reqVO.setReason("提升正式服只发代码");
+        reqVO.setProdConfirmText("PROD");
+        reqVO.setPublishScope("code-only");
+
+        RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
+
+        assertEquals("promote-prod", result.getAction());
+        assertEquals("prod", result.getEnvironment());
+        assertEquals("code-only", result.getParameters().get("publishScope"));
+        verify(commandExecutor, timeout(1000)).executeOperation(argThat(command ->
+                "script/deploy/promote-int-ruoyi-test-to-prod.ps1".equals(command.getScriptPath())
+                        && command.getArguments().contains("-SkipDatabaseSync")
+                        && command.getArguments().contains("-SkipMinioSync")), any());
+        waitOperationStatus(result.getOperationId(), "succeeded");
+    }
+
+    @Test
+    void executePromoteProdWithDataShouldNotSkipDataSync() throws Exception {
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("promote-prod");
+        reqVO.setReason("提升正式服带数据");
+        reqVO.setProdConfirmText("PROD");
+        reqVO.setPublishScope("with-data");
+
+        RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
+
+        assertEquals("with-data", result.getParameters().get("publishScope"));
+        verify(commandExecutor, timeout(1000)).executeOperation(argThat(command ->
+                "script/deploy/promote-int-ruoyi-test-to-prod.ps1".equals(command.getScriptPath())
+                        && !command.getArguments().contains("-SkipDatabaseSync")
+                        && !command.getArguments().contains("-SkipMinioSync")), any());
+        waitOperationStatus(result.getOperationId(), "succeeded");
+    }
+
+    @Test
+    void executeNonPublishActionShouldRejectPublishScope() {
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("backup-now");
+        reqVO.setReason("立即备份");
+        reqVO.setProdConfirmText("PROD");
+        reqVO.setPublishScope("code-only");
+
+        assertServiceException(() -> runtimeControlService.executeAction(reqVO, "1001"),
+                ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_INVALID, "publishScope");
     }
 
     @Test
@@ -166,6 +248,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("publish-test");
         reqVO.setReason("发布测试服验证");
+        reqVO.setPublishScope("code-only");
 
         RuntimeControlOperationRespVO operation = runtimeControlService.executeAction(reqVO, "1001");
         waitOperationStatus(operation.getOperationId(), "succeeded");

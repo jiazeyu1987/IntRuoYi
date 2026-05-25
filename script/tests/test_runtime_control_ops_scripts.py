@@ -29,6 +29,11 @@ def test_runtime_control_ops_are_whitelisted_to_existing_scripts():
     assert "script/deploy/publish-int-ruoyi-to-test.ps1" in action_source
     assert "promote-prod" in action_source
     assert "script/deploy/promote-int-ruoyi-test-to-prod.ps1" in action_source
+    assert "publishScope" in action_source
+    assert "code-only" in action_source
+    assert "with-data" in action_source
+    assert "-SkipDatabaseSync" in action_source
+    assert "-SkipMinioSync" in action_source
     assert "backup-now" in action_source
     assert "script/backup-ops/scripts/backup-ops.ps1" in action_source
     assert "rollback-app" in action_source

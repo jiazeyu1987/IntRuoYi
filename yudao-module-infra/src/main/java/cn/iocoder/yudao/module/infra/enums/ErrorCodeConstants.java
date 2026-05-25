@@ -79,6 +79,7 @@ public interface ErrorCodeConstants {
     ErrorCode RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED = new ErrorCode(1_001_008_006, "运行控制台动作缺少必填参数：{}");
     ErrorCode RUNTIME_CONTROL_LOG_NOT_EXISTS = new ErrorCode(1_001_008_007, "运行控制台日志不存在：{}");
     ErrorCode RUNTIME_CONTROL_LOG_PATH_INVALID = new ErrorCode(1_001_008_008, "运行控制台日志路径不合法：{}");
+    ErrorCode RUNTIME_CONTROL_ACTION_PARAMETER_INVALID = new ErrorCode(1_001_008_009, "运行控制台动作参数不合法：{}");
 
     // ========== 学生 1-001-201-000 ==========
     ErrorCode DEMO01_CONTACT_NOT_EXISTS = new ErrorCode(1_001_201_000, "示例联系人不存在");
