@@ -256,7 +256,7 @@ function Remove-ExpiredBackupDirectories {
     $directories = @(Get-ChildItem -LiteralPath $rootPath -Directory -ErrorAction SilentlyContinue)
     $candidates = @(
         $directories | Where-Object {
-            $_.LastWriteTime -lt $cutoff -and $_.Name -match '^\d{8}_\d{6}$'
+            $_.LastWriteTime -lt $cutoff -and $_.Name -match '^\d{8}-\d{6}$'
         }
     )
 
@@ -308,7 +308,7 @@ function New-BackupOpsBackupWorkspace {
         [string]$BackupType
     )
 
-    $backupId = Get-Date -Format 'yyyyMMdd_HHmmss'
+    $backupId = Get-Date -Format 'yyyyMMdd-HHmmss'
     $layout = New-BackupWorkingDirectory -Request @{
         BackupId = $backupId
         RootPath = (Get-BackupOpsWorkspaceRoot -Config $Config)
@@ -594,7 +594,7 @@ function Invoke-BackupOpsRemoteRetention {
     $backupPointsRoot = [string](Get-BackupOpsRequiredFileConfigValue -Config $Config -Path @('servers', 'test', 'backupPointsRoot') -Code 'INTBK-2003' -Reason '缺少测试服务器备份根目录配置。' -Action '请先补齐 servers.test.backupPointsRoot 后再执行远端清理。')
     $keepDays = [int](Get-BackupOpsRequiredFileConfigValue -Config $Config -Path @('backup', 'keepDaysRemote') -Code 'INTBK-2003' -Reason '缺少远端保留天数配置。' -Action '请先补齐 backup.keepDaysRemote 后再执行远端清理。')
     $escapedRoot = ConvertTo-BackupBashSingleQuotedString -Value $backupPointsRoot
-    $listCommand = "find $escapedRoot -mindepth 1 -maxdepth 1 -type d -mtime +$keepDays -print"
+    $listCommand = "find $escapedRoot -mindepth 1 -maxdepth 1 -regextype posix-extended -type d -mtime +$keepDays -regex '.*/[0-9]{8}-[0-9]{6}$' -print"
     $listResult = Invoke-BackupSshCommand -Request ($testRequest + @{ Command = $listCommand })
     $targets = @($listResult.output -split "`r?`n" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
     foreach ($target in $targets) {

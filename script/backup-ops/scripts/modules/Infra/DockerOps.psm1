@@ -698,7 +698,7 @@ function Get-BackupOpsRollbackTags {
     $backupPointsRoot = [string](Get-BackupOpsRequiredConfigValue -Config $Config -Path @('servers', 'test', 'backupPointsRoot') -Code 'INTBK-5001' -Reason '缺少测试服务器备份点根目录配置。' -Action '请在 runtime 配置中补齐 servers.test.backupPointsRoot 后再执行应用回滚。')
     $sshRequest = Get-BackupOpsTestSshRequest -Config $Config -Code 'INTBK-5001'
     $currentImageTag = Get-BackupOpsCurrentImageTag -Config $Config -LogSession $LogSession
-    $findCommand = "find {0} -mindepth 3 -maxdepth 3 -type f -path '*/deploy/image-tag.txt' | sort -r" -f (ConvertTo-BackupBashSingleQuotedString -Value $backupPointsRoot)
+    $findCommand = "find {0} -mindepth 3 -maxdepth 3 -regextype posix-extended -type f -regex '.*/[0-9]{{8}}-[0-9]{{6}}/deploy/image-tag\.txt$' | sort -r" -f (ConvertTo-BackupBashSingleQuotedString -Value $backupPointsRoot)
 
     Write-BackupOpsLog -Session $LogSession -Message "Scanning rollback IMAGE_TAG candidates from test backup points: $backupPointsRoot"
     $listResult = Invoke-BackupSshCommand -Request ($sshRequest + @{ Command = $findCommand })
@@ -866,7 +866,7 @@ function Get-BackupOpsRestoreCandidates {
     $databaseName = [string](Get-BackupOpsRequiredConfigValue -Config $Config -Path @('backup', 'mysqlDatabase') -Code 'INTBK-5002' -Reason '缺少 MySQL 数据库名配置。' -Action '请在 runtime 配置中补齐 backup.mysqlDatabase 后再执行恢复。')
     $bucket = [string](Get-BackupOpsRequiredConfigValue -Config $Config -Path @('backup', 'objectBucket') -Code 'INTBK-5002' -Reason '缺少对象桶配置。' -Action '请在 runtime 配置中补齐 backup.objectBucket 后再执行恢复。')
     $sshRequest = Get-BackupOpsTestSshRequest -Config $Config -Code 'INTBK-5002'
-    $findCommand = "find {0} -mindepth 1 -maxdepth 1 -type d | sort -r" -f (ConvertTo-BackupBashSingleQuotedString -Value $backupPointsRoot)
+    $findCommand = "find {0} -mindepth 1 -maxdepth 1 -regextype posix-extended -type d -regex '.*/[0-9]{{8}}-[0-9]{{6}}$' | sort -r" -f (ConvertTo-BackupBashSingleQuotedString -Value $backupPointsRoot)
 
     Write-BackupOpsLog -Session $LogSession -Message "Scanning restorable backup candidates under $backupPointsRoot."
     $listResult = Invoke-BackupSshCommand -Request ($sshRequest + @{ Command = $findCommand })

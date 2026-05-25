@@ -19,6 +19,17 @@ function New-BackupOpsSshException {
     return $exception
 }
 
+function New-BackupOpsSshOperatorBlockedMessage {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Reason,
+        [Parameter(Mandatory)]
+        [string]$Action
+    )
+
+    return "原因：$Reason`n建议动作：$Action"
+}
+
 function Get-BackupSshFieldValue {
     param(
         [Parameter(Mandatory)]
@@ -117,7 +128,7 @@ function Get-BackupSshCommonArguments {
     if ($Request.ContainsKey('KeyPath') -and -not [string]::IsNullOrWhiteSpace([string]$Request['KeyPath'])) {
         $keyPath = Resolve-BackupSshPath -Path ([string]$Request['KeyPath'])
         if (-not (Test-Path -LiteralPath $keyPath)) {
-            throw (New-BackupOpsSshException -Code 'INTBK-2001' -Status 'blocked' -Message "SSH key file not found: $keyPath")
+            throw (New-BackupOpsSshException -Code 'INTBK-2001' -Status 'blocked' -Message (New-BackupOpsSshOperatorBlockedMessage -Reason "SSH 私钥文件不存在：$keyPath" -Action '请在操作机 secrets 文件中配置 auth.sshKeyPath，并确认该私钥文件存在且可被当前用户读取。'))
         }
         $arguments += @('-i', $keyPath)
     }
