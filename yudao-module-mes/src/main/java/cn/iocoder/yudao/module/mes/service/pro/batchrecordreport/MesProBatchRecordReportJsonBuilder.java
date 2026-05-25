@@ -212,7 +212,7 @@ public class MesProBatchRecordReportJsonBuilder {
         rpBar.put("btnList", new JSONArray());
         root.put("rpbar", rpBar);
         root.put("fixedPrintHeadRows", decoratedRows.fixedPrintHeadRows());
-        root.put("fixedPrintTailRows", new JSONArray());
+        root.put("fixedPrintTailRows", decoratedRows.fixedPrintTailRows());
         root.put("displayConfig", new JSONObject(true));
         root.put("background", false);
         root.put("name", MesProBatchRecordReportShapeRules.DEFAULT_SHEET_NAME);
@@ -820,12 +820,13 @@ public class MesProBatchRecordReportJsonBuilder {
         if (!decorationPlan.hasDocumentHeader()
                 && decorationPlan.continuationHeaderStarts().isEmpty()
                 && decorationPlan.continuationBreakStarts().isEmpty()) {
-            return new DecoratedRowsResult(rowsObject, merges, originalRowCount, new JSONArray());
+            return new DecoratedRowsResult(rowsObject, merges, originalRowCount, new JSONArray(), new JSONArray());
         }
         JSONObject decoratedRows = new JSONObject(true);
         Map<Integer, Integer> renderedRowIndexes = new HashMap<>();
         int renderedRowIndex = 0;
         JSONArray fixedPrintHeadRows = new JSONArray();
+        JSONArray fixedPrintTailRows = new JSONArray();
         List<String> decoratedMerges = new ArrayList<>();
         if (decorationPlan.hasDocumentHeader()) {
             int documentHeaderTopSpacerHeight = resolveDocumentHeaderTopSpacerHeight();
@@ -873,10 +874,35 @@ public class MesProBatchRecordReportJsonBuilder {
             decoratedRows.put(String.valueOf(renderedRowIndex), existingRow);
             renderedRowIndex++;
         }
+        if (decorationPlan.hasDocumentHeader()) {
+            fixedPrintTailRows = buildFixedPrintTailRows(rowTypes, renderedRowIndexes, parsedTable.getColumnCount());
+        }
         decoratedMerges.addAll(shiftMergeRows(merges, renderedRowIndexes));
         reclaimDocumentHeaderTopSpacerBudget(decoratedRows, renderedRowIndexes, rowTypes, rowHeightFloors);
         splitVerticalMergesAcrossPagingRows(decoratedRows);
-        return new DecoratedRowsResult(decoratedRows, collectMergeRangesFromRows(decoratedRows), renderedRowIndex, fixedPrintHeadRows);
+        return new DecoratedRowsResult(decoratedRows, collectMergeRangesFromRows(decoratedRows), renderedRowIndex,
+                fixedPrintHeadRows, fixedPrintTailRows);
+    }
+
+    private JSONArray buildFixedPrintTailRows(List<MesProBatchRecordSharedRowTypeRules.RowType> rowTypes,
+                                              Map<Integer, Integer> renderedRowIndexes,
+                                              int columnCount) {
+        JSONArray fixedPrintTailRows = new JSONArray();
+        if (rowTypes == null || rowTypes.isEmpty() || renderedRowIndexes == null || renderedRowIndexes.isEmpty()) {
+            return fixedPrintTailRows;
+        }
+        for (int sourceRowIndex = 0; sourceRowIndex < rowTypes.size(); sourceRowIndex++) {
+            if (rowTypeAt(rowTypes, sourceRowIndex) != MesProBatchRecordSharedRowTypeRules.RowType.FOOTER) {
+                continue;
+            }
+            Integer renderedRowIndex = renderedRowIndexes.get(sourceRowIndex);
+            if (renderedRowIndex == null) {
+                continue;
+            }
+            fixedPrintTailRows.add(buildRangeDescriptor(renderedRowIndex, 0,
+                    renderedRowIndex, Math.max(columnCount, 1) - 1));
+        }
+        return fixedPrintTailRows;
     }
 
     private int resolveDocumentHeaderTopSpacerHeight() {
@@ -1630,7 +1656,7 @@ public class MesProBatchRecordReportJsonBuilder {
     }
 
     private record DecoratedRowsResult(JSONObject rowsObject, List<String> merges, int rowCount,
-                                       JSONArray fixedPrintHeadRows) {
+                                       JSONArray fixedPrintHeadRows, JSONArray fixedPrintTailRows) {
     }
 
     private record MergeRange(int startRow, int startColumn, int endRow, int endColumn) {

@@ -204,6 +204,59 @@ class MesProBatchRecordReportJsonBuilderTest {
     }
 
     @Test
+    void build_shouldRegisterDocLikeFooterAsFixedPrintTailRows() {
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("doc-footer")
+                .rowCount(4)
+                .columnCount(10)
+                .rows(List.of(
+                        List.of(
+                                docHeaderCell("文档标题", 2, 5, true),
+                                docHeaderCell("记录编号", 1, 2, true),
+                                docHeaderCell("RE-01", 1, 3, true)
+                        ),
+                        List.of(
+                                docHeaderCell("版本", 1, 2, true),
+                                docHeaderCell("A/1", 1, 3, true)
+                        ),
+                        List.of(docHeaderCell("主体内容", 1, 10, false)),
+                        row("生效日期：2026年02月02日")
+                ))
+                .build();
+
+        JSONObject root = JSON.parseObject(builder.build(table, REPORT_CODE));
+        JSONArray tailRanges = root.getJSONArray("fixedPrintTailRows");
+
+        assertEquals(1, tailRanges.size());
+        JSONObject tailRange = tailRanges.getJSONObject(0);
+        assertEquals(4, tailRange.getIntValue("sri"));
+        assertEquals(0, tailRange.getIntValue("sci"));
+        assertEquals(4, tailRange.getIntValue("eri"));
+        assertEquals(9, tailRange.getIntValue("eci"));
+        assertEquals("生效日期：2026年02月02日", root.getJSONObject("rows").getJSONObject("4")
+                .getJSONObject("cells").getJSONObject("0").getString("text"));
+    }
+
+    @Test
+    void build_shouldNotRegisterFooterLikeRowsAsFixedTailWithoutDocHeader() {
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("plain-footer")
+                .rowCount(2)
+                .columnCount(1)
+                .rows(List.of(
+                        row("主体内容"),
+                        row("生效日期：2026年02月02日")
+                ))
+                .build();
+
+        JSONObject root = JSON.parseObject(builder.build(table, REPORT_CODE));
+
+        assertTrue(root.getJSONArray("fixedPrintTailRows").isEmpty());
+    }
+
+    @Test
     void build_shouldInsertVisiblePageGapBeforeRepeatedDocLikeHeaderBlocks() {
         MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(1)
