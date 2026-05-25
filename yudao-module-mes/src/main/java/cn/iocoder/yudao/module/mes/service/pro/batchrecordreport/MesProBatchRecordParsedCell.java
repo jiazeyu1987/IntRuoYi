@@ -46,6 +46,14 @@ public class MesProBatchRecordParsedCell {
     @Builder.Default
     private boolean borderless = false;
 
+    private String topBorderStyle;
+
+    private String bottomBorderStyle;
+
+    private String leftBorderStyle;
+
+    private String rightBorderStyle;
+
     private String backgroundColor;
 
     @Builder.Default

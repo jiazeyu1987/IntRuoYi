@@ -45,9 +45,9 @@
 ## 当前状态
 
 - 状态：已完成
-- 已完成：worktree 复核、前序任务检查、任务文档创建；真实前端清空与 A 路重新生成；Round 0/1/2/3/4 源 Word/Jimu 证据采集；少列概览页满版规则；低/中列工序页满版规则；T13 陈旧测试断言修正；打包物料矩阵展开规则；前端和后端验证端口已切换到 `18081` / `18083`。
+- 已完成：worktree 复核、前序任务检查、任务文档创建；真实前端清空与 A 路重新生成；Round 0/1/2/3/4/5 源 Word/Jimu 证据采集；少列概览页满版规则；低/中列工序页满版规则；T13 陈旧测试断言修正；打包物料矩阵展开规则；源 `.doc` cell 边框样式贯通到 `ParsedCell`/`JsonBuilder`；前端和后端验证端口已切换到 `18081` / `18083`。
 - 阻塞：无影响交付的阻塞。automation memory 文件未在当前环境中找到，路径 `$CODEX_HOME\automations\automation-2\memory.md` 无法解析，`C:\Users\BJB110\.codex\automations\automation-2\memory.md` 与 `D:\automations\automation-2\memory.md` 均不存在；影响仅限读取历史 automation 记忆，不阻塞用户本轮提供的完整任务目标。task-closeout-cleanup 已完成 preview，但 apply 被 worktree 自动合并前置条件阻塞，未删除证据文件。
-- 当前首要差异：斜线格语义、页脚/生效日期位置、部分行高/块高与源 Word 仍需更精细对齐；列宽/页型主差异已从 T01 与 T06/T09/T10/T11/T14/T15 的窄 portrait 收敛为全 A 路 landscape，T06/T15 的打包物料矩阵也已展开成结构化行。
+- 当前首要差异：斜线格语义仍未被模型显式表示；页脚/生效日期位置、部分行高/块高与源 Word 仍需更精细对齐。当前已经具备源 cell 边框信号，可继续在此基础上细化视觉边界规则。
 
 ## 最终验证
 

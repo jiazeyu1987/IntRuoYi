@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
 
 import org.apache.poi.hwpf.HWPFDocument;
+import org.apache.poi.hwpf.usermodel.BorderCode;
 import org.apache.poi.hwpf.usermodel.CharacterRun;
 import org.apache.poi.hwpf.usermodel.Paragraph;
 import org.apache.poi.hwpf.usermodel.Range;
@@ -72,6 +73,10 @@ public class MesProBatchRecordDocParser {
                         .verticalAlign(resolveVerticalAlign(cell))
                         .widthPx(toPixels(cell.getWidth(), 120))
                         .heightPx(rowHeightPx)
+                        .topBorderStyle(resolveBorderStyle(cell.getBrcTop()))
+                        .bottomBorderStyle(resolveBorderStyle(cell.getBrcBottom()))
+                        .leftBorderStyle(resolveBorderStyle(cell.getBrcLeft()))
+                        .rightBorderStyle(resolveBorderStyle(cell.getBrcRight()))
                         .build();
                 parsedCells.add(parsedCell);
                 if (tableTitle.isBlank() && !text.isBlank()) {
@@ -336,5 +341,19 @@ public class MesProBatchRecordDocParser {
                 .replaceAll("[\\n]{3,}", "\n\n")
                 .trim();
         return normalized.isBlank() ? "" : normalized;
+    }
+
+    private String resolveBorderStyle(BorderCode borderCode) {
+        if (borderCode == null || borderCode.isEmpty()) {
+            return null;
+        }
+        int lineWidth = borderCode.getLineWidth();
+        if (lineWidth >= 24) {
+            return "thick";
+        }
+        if (lineWidth >= 12) {
+            return "medium";
+        }
+        return "thin";
     }
 }

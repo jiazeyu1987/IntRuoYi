@@ -126,6 +126,24 @@ class MesProBatchRecordDocParserTest {
     }
 
     @Test
+    void parseFixedSourceDoc_shouldCaptureExplicitCellBorderStyles() throws Exception {
+        Assumptions.assumeTrue(Files.exists(FIXED_SAMPLE), "fixed sample doc fixture is not available on this machine");
+        byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
+
+        List<MesProBatchRecordParsedTable> tables = parser.parse(bytes);
+
+        boolean foundExplicitBorder = tables.stream()
+                .flatMap(table -> table.getRows().stream())
+                .flatMap(List::stream)
+                .anyMatch(cell -> cell.getTopBorderStyle() != null
+                        || cell.getBottomBorderStyle() != null
+                        || cell.getLeftBorderStyle() != null
+                        || cell.getRightBorderStyle() != null);
+
+        assertTrue(foundExplicitBorder, "fixed source doc should expose at least one explicit cell border style");
+    }
+
+    @Test
     void parsePilotSample_returnsTemplatesFromPilotDoc() throws Exception {
         Assumptions.assumeTrue(Files.exists(PILOT_SAMPLE), "pilot sample doc fixture is not available on this machine");
         byte[] bytes = Files.readAllBytes(PILOT_SAMPLE);
