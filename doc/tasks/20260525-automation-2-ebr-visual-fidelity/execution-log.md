@@ -160,3 +160,52 @@
 - Backend blockers: current branch `task/20260525-automation-2-ebr-visual-fidelity` cannot be fast-forward merged into `int_main`; main backend worktree `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro` is dirty; cleanup script also classified the current uncommitted production/test edits as pending changes outside the cleanup-owned doc set.
 - Cleanup performed manually before preview: stopped task-local `18081/18083` services and removed task-local runtime directories.
 - Impact: no automatic merge and no worktree deletion were performed; scoped code/doc changes remain on the task branch and are ready for normal task commit.
+
+## Round 4
+
+- 当前对比对象：同一源 Word；Round 3 真实生成 Route A Jimu JSON 已有 fixed print head/tail，但 builder 插入的 pagingRow 后如果直接续接明细数据，仍缺少源 Word 常见的续页表头层级承接。
+- BDD: 分页后明细带延续表头 -> Given 源 Word 样式的记录页包含 doc-like 页头、通用表头行和长连续明细/设备矩阵数据带 / When builder 在明细带中插入 pagingRow / Then pagingRow 后应先复制最近的通用 TABLE_HEADER 行，再续接明细数据，避免跨页明细缺少表头语义。
+- BDD: 无可用表头或非明细续接不复制 -> Given 分页点前没有可用 TABLE_HEADER，或分页后不是明细数据带 / When builder 插入 pagingRow / Then 不应凭空新增表头或复制标题/页脚，避免破坏汇总区和清场区结构。
+- RED: `mvn --% -pl yudao-module-mes -Dtest=MesProBatchRecordReportJsonBuilderTest#build_shouldRepeatNearestTableHeaderAfterPagingRowWhenDetailBandContinues+build_shouldNotRepeatHeaderWhenPagingRowIsNotContinuingDetailBand test` -> FAIL, expected reason: pagingRow was followed directly by repeated equipment detail text instead of the nearest table header.
+- GREEN: same command after minimal table-header clone rule -> PASS, 2 tests.
+- RED: `mvn --% -pl yudao-module-mes -Dtest=MesProBatchRecordReportJsonBuilderTest#build_shouldSplitVerticalMergeIntoContinuedDetailRowAfterRepeatedHeader test` -> FAIL, expected reason: vertical merge continuation was not attached to the real continued detail row after cloned header.
+- GREEN: `mvn --% -pl yudao-module-mes -Dtest=MesProBatchRecordReportJsonBuilderTest#build_shouldSplitVerticalMergeIntoContinuedDetailRowAfterRepeatedHeader+build_shouldRepeatNearestTableHeaderAfterPagingRowWhenDetailBandContinues+build_shouldNotRepeatHeaderWhenPagingRowIsNotContinuingDetailBand test` -> PASS, 3 tests.
+- GREEN: `mvn --% -pl yudao-module-mes -Dtest=MesProBatchRecordReportJsonBuilderTest test` -> PASS, 55 tests.
+- GREEN: `mvn --% -pl yudao-module-mes -Dtest=MesProBatchRecordDocParserTest,MesProBatchRecordReportShapeRulesTest,MesProBatchRecordReportStyleEnhancerTest,MesProBatchRecordJimuReportGatewayImplTest test` -> PASS, 32 tests.
+- 拆给各子 agent 的任务：
+  - Explorer-Round4：只读确认 pagingRow 后是否复制 TABLE_HEADER、建议最小通用实现点，并指出 cloned header 后跨页 merge 续段定位风险。
+  - Reviewer-Round4-A：审查初版续页表头规则，结论 FAIL；指出表头回溯会跨当前明细带复制旧表头、存在 `记录编号/版本` 内容排除、测试未覆盖非明细续接/不可复用表头阻断/merge 与 fixed head-tail 行号风险。
+  - Reviewer-Round4-B：审查修正后 diff，结论 PASS；确认只穿过当前连续明细带，不跨 `FIELD/LONG_DESCRIPTION/TITLE/SUMMARY/FOOTER` 回退旧表头，且无新增标题/工序/表号硬编码。
+- 主 agent review 结论：初版 FAIL 后不合入真实生成；按 reviewer 要求改成 band-safe 规则并移除固定中文字段排除后 PASS。保留规则只在 pagingRow 后续接 `DETAIL_DATA` 或重复设备矩阵明细带时启用；向上只穿过当前连续明细行，只接受正上方最近且每格无跨行/跨列、非空格数足够的 `TABLE_HEADER`；遇到不可复用表头或任何结构边界即停止。
+- RED: `mvn --% -pl yudao-module-mes -Dtest=MesProBatchRecordReportJsonBuilderTest#build_shouldRepeatNearestReusableHeaderWithinCurrentDetailBand+build_shouldStopAtNonReusableHeaderInsteadOfFallingBackToEarlierBandHeader+build_shouldNotRepeatHeaderWhenPagingRowIsNotContinuingDetailBand+build_shouldSplitVerticalMergeIntoContinuedDetailRowAfterRepeatedHeader test` -> FAIL, expected reason: current-band non-reusable header was skipped and an earlier band header was copied.
+- GREEN: same command after band-safe lookup and structure-only reusable header rule -> PASS, 4 tests.
+- GREEN: `mvn --% -pl yudao-module-mes -Dtest=MesProBatchRecordReportJsonBuilderTest test` -> PASS, 57 tests.
+- GREEN: `mvn --% -pl yudao-module-mes -Dtest=MesProBatchRecordDocParserTest,MesProBatchRecordReportShapeRulesTest,MesProBatchRecordReportStyleEnhancerTest,MesProBatchRecordJimuReportGatewayImplTest test` -> PASS, 32 tests.
+- GREEN: `mvn --% -pl yudao-server -am -DskipTests package` -> PASS, production jar built for real Round 4 generation.
+- 保留的修改：
+  - `MesProBatchRecordReportJsonBuilder`: pagingRow 后续接明细带时，按当前连续明细带的正上方最近可复用 `TABLE_HEADER` 克隆续页表头；cloned header 行号登记到 continuation set，纵向 merge 拆分续段跳过 cloned header 并落到真实续接明细行。
+  - `MesProBatchRecordReportJsonBuilderTest`: 覆盖最近表头复制、不可复用当前表头阻断旧表头回退、非明细续接不复制、cloned header 后 merge 不跨 pagingRow/续页表头，以及 fixed head/tail 行号不被破坏。
+- 真实生成验证结果：
+  - GREEN: Playwright real clear/regenerate -> PASS, `清空电子批记录报表` 响应 `deletedReportCount=15`, `deletedMetadataCount=0`; `A 直接 .doc` 响应 `importedCount=15`, `createdCount=0`, `updatedCount=15`; 页面最新导入时间 `2026-05-26 01:08:38`。
+  - GREEN: DB/Jimu JSON verification -> PASS, tenant `122` Route A count 15; evidence artifact `..\yudao-ui-admin-vue3\doc\tasks\20260525-automation-2-ebr-visual-fidelity\artifacts\round4-jimu-route-a-summary.json`。T01/T04 pagingRow 后为 doc-like header repeat；T13 pagingRow `[19]` 后仍直接续接重复设备矩阵，因为当前源表在该矩阵带正上方没有结构可复用 TABLE_HEADER，本轮规则按负向边界不凭空插入表头；merge ranges 未跨 pagingRow 或 cloned header。
+- 发现的布局差异更新：
+  - 页头：15 张 Route A 仍保留 `fixedPrintHeadRows`；T01/T04 的 pagingRow 后是 doc-like header repeat。
+  - 页脚：15 张 Route A 仍保留 1 个 `fixedPrintTailRows` 并匹配 `生效日期` 行。
+  - 分页节奏：真实数据中 T01、T04、T13 有 pagingRows；T13 仍在长重复设备矩阵内部分页，汇总/清场区保持在矩阵第二段之后。
+  - 表头层级：通用续页表头规则已具备，但当前 T13 源结构无可复用 TABLE_HEADER，未插入假表头；这避免了跨段复制或凭空造表头。
+  - 明细块结构：T13 pagingRow 后继续重复设备矩阵明细；未破坏明细带、汇总区、清场区顺序。
+  - 列宽比例：dataRectWidth/列数由既有校准规则保持；本轮无前端展示覆盖。
+  - 行高与块高：paging spacer 和续接行高度记录在 artifact；多行设备参数、清场区块高仍与源 Word 有差距。
+  - 跨行/跨列合并：新增测试和真实 JSON 摘要均确认 merge ranges 不跨 pagingRow 或 cloned header。
+  - 空白列/空白格/斜线空格：继承 Round 2 quiet blank 规则；artifact 继续记录 blank/fillForm/slash-only 数量。
+  - 汇总区和清场区：T13 summary/cleanup row index 已记录；位置保持在重复矩阵第二段之后，比例仍待优化。
+- 剩余差异：真实 T13 因源结构缺少可复用续页表头，跨页矩阵仍无表头层级承接；高页底部留白、列宽比例、清场区块高、部分宽表分页节奏仍未完全贴近源 Word。
+- 下一轮最优先处理项：基于源 Word 的行高/块高求解继续优化，优先处理多行设备矩阵、汇总区、清场区的高度比例与底部留白。
+
+## Round 4 Closeout Preview
+
+- BLOCKED: `task-closeout-cleanup` preview -> BLOCKED before apply, no deletion performed.
+- Backend blockers: current branch `task/20260525-automation-2-ebr-visual-fidelity` cannot be fast-forward merged into `int_main`; cleanup script also classified current uncommitted production/test edits `MesProBatchRecordReportJsonBuilder.java` and `MesProBatchRecordReportJsonBuilderTest.java` as pending changes outside the cleanup-owned doc set.
+- Preview keep set: `task.md` and `execution-log.md`; delete set empty.
+- Cleanup performed manually before preview: stopped task-local `18081/18083` services and removed Round 4 task-local runtime directory.
+- Impact: no automatic merge and no worktree deletion were performed; scoped code/doc changes remain on the task branch and are ready for normal task commit.

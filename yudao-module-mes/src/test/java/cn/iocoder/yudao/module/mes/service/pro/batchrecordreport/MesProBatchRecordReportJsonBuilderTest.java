@@ -1445,6 +1445,83 @@ class MesProBatchRecordReportJsonBuilderTest {
     }
 
     @Test
+    void build_shouldRepeatNearestTableHeaderAfterPagingRowWhenDetailBandContinues() {
+        JSONObject root = JSON.parseObject(builder.build(buildRepeatedEquipmentMatrixTable(8, false, true), REPORT_CODE));
+        int pagingRowIndex = findPagingRowIndex(root);
+
+        JSONObject repeatedHeaderRow = root.getJSONObject("rows").getJSONObject(String.valueOf(pagingRowIndex + 1));
+        JSONObject continuedDetailRow = root.getJSONObject("rows").getJSONObject(String.valueOf(pagingRowIndex + 2));
+
+        assertEquals("操作日期|设备编码|参数|实际|生产数量/pcs|自检合格数量/pcs|不合格数量/pcs|操作人|复核人",
+                renderedRowText(repeatedHeaderRow),
+                "pagingRow should be followed by the nearest generic table header before continued details");
+        assertTrue(isRepeatedEquipmentMatrixRenderedRow(continuedDetailRow),
+                "continued detail row should remain after the repeated header");
+    }
+
+    @Test
+    void build_shouldRepeatNearestReusableHeaderWithinCurrentDetailBand() {
+        JSONObject root = JSON.parseObject(builder.build(buildTwoBandRepeatedEquipmentMatrixTable(true), REPORT_CODE));
+        int pagingRowIndex = findPagingRowIndex(root);
+
+        JSONObject repeatedHeaderRow = root.getJSONObject("rows").getJSONObject(String.valueOf(pagingRowIndex + 1));
+
+        assertEquals("复核日期|模具编号|项目|目标|首件数量/pcs|巡检数量/pcs|异常数量/pcs|记录人|确认人",
+                renderedRowText(repeatedHeaderRow),
+                "continuation should copy the nearest reusable table header from the current detail band");
+    }
+
+    @Test
+    void build_shouldStopAtNonReusableHeaderInsteadOfFallingBackToEarlierBandHeader() {
+        JSONObject root = JSON.parseObject(builder.build(buildTwoBandRepeatedEquipmentMatrixTable(false), REPORT_CODE));
+        int pagingRowIndex = findPagingRowIndex(root);
+
+        JSONObject continuedDetailRow = root.getJSONObject("rows").getJSONObject(String.valueOf(pagingRowIndex + 1));
+
+        assertTrue(isRepeatedEquipmentMatrixRenderedRow(continuedDetailRow),
+                "a non-reusable header at the current band boundary should block fallback to older table headers");
+    }
+
+    @Test
+    void build_shouldNotRepeatHeaderWhenPagingRowIsNotContinuingDetailBand() {
+        JSONObject root = JSON.parseObject(builder.build(buildRepeatedEquipmentMatrixTableWithPlainTail(), REPORT_CODE));
+        int pagingRowIndex = findPagingRowIndex(root);
+
+        JSONObject continuedTailRow = root.getJSONObject("rows").getJSONObject(String.valueOf(pagingRowIndex + 1));
+
+        assertEquals("批后确认", renderedRowText(continuedTailRow),
+                "paging before non-detail tail content should not repeat a detail table header");
+    }
+
+    @Test
+    void build_shouldSplitVerticalMergeIntoContinuedDetailRowAfterRepeatedHeader() {
+        JSONObject root = JSON.parseObject(builder.build(buildRepeatedEquipmentMatrixTableWithCrossPagingMerge(), REPORT_CODE));
+        int pagingRowIndex = findPagingRowIndex(root);
+
+        JSONObject repeatedHeaderRow = root.getJSONObject("rows").getJSONObject(String.valueOf(pagingRowIndex + 1));
+        JSONObject continuedDetailRow = root.getJSONObject("rows").getJSONObject(String.valueOf(pagingRowIndex + 2));
+        JSONObject continuedMergeCell = continuedDetailRow.getJSONObject("cells").getJSONObject("0");
+
+        assertEquals("操作日期|设备编码|参数|实际|生产数量/pcs|自检合格数量/pcs|不合格数量/pcs|操作人|复核人",
+                renderedRowText(repeatedHeaderRow));
+        assertNotNull(continuedMergeCell, "vertical merge continuation should be attached to the real continued detail row");
+        assertEquals("跨页合并批号", continuedMergeCell.getString("text"));
+        assertEquals(1, continuedMergeCell.getJSONArray("merge").getIntValue(0),
+                "continued merge should keep the remaining two detail rows after the paging break");
+        assertFalse(repeatedHeaderRow.getJSONObject("cells").getJSONObject("0").getString("text").contains("跨页合并批号"),
+                "cloned table header should not receive the merge continuation");
+        assertFalse(mergeRangesSpanRow(root.getJSONArray("merges"), pagingRowIndex),
+                "root merge ranges should not cross the paging spacer row");
+        assertFalse(mergeRangesSpanRow(root.getJSONArray("merges"), pagingRowIndex + 1),
+                "root merge ranges should not cross the cloned continuation table header");
+        assertEquals(1, root.getJSONArray("fixedPrintHeadRows").getJSONObject(0).getIntValue("sri"));
+        assertEquals(2, root.getJSONArray("fixedPrintHeadRows").getJSONObject(0).getIntValue("eri"));
+        int footerRowIndex = findRenderedRowIndexByText(root, "生效日期：2026年02月02日");
+        assertEquals(footerRowIndex, root.getJSONArray("fixedPrintTailRows").getJSONObject(0).getIntValue("sri"));
+        assertEquals(footerRowIndex, root.getJSONArray("fixedPrintTailRows").getJSONObject(0).getIntValue("eri"));
+    }
+
+    @Test
     void build_shouldNotSplitShortOrDispersedRepeatedEquipmentMatrixRows() {
         JSONObject shortBandRoot = JSON.parseObject(builder.build(buildRepeatedEquipmentMatrixTable(7, false), REPORT_CODE));
         JSONObject dispersedBandRoot = JSON.parseObject(builder.build(buildRepeatedEquipmentMatrixTable(8, true), REPORT_CODE));
@@ -1959,6 +2036,33 @@ class MesProBatchRecordReportJsonBuilderTest {
         return builder.toString();
     }
 
+    private static boolean mergeRangesSpanRow(JSONArray ranges, int rowIndex) {
+        if (ranges == null) {
+            return false;
+        }
+        for (Object item : ranges) {
+            String range = String.valueOf(item);
+            String[] refs = range.split(":");
+            if (refs.length != 2) {
+                continue;
+            }
+            int startRowIndex = rowIndexFromCellRef(refs[0]);
+            int endRowIndex = rowIndexFromCellRef(refs[1]);
+            if (startRowIndex < rowIndex && endRowIndex > rowIndex) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static int rowIndexFromCellRef(String ref) {
+        int splitIndex = 0;
+        while (splitIndex < ref.length() && Character.isLetter(ref.charAt(splitIndex))) {
+            splitIndex++;
+        }
+        return Integer.parseInt(ref.substring(splitIndex)) - 1;
+    }
+
     private static String textOf(MesProBatchRecordParsedCell cell) {
         return cell == null || cell.getText() == null ? "" : cell.getText().trim();
     }
@@ -1982,6 +2086,11 @@ class MesProBatchRecordReportJsonBuilderTest {
     }
 
     private static MesProBatchRecordParsedTable buildRepeatedEquipmentMatrixTable(int matrixRows, boolean dispersed) {
+        return buildRepeatedEquipmentMatrixTable(matrixRows, dispersed, false);
+    }
+
+    private static MesProBatchRecordParsedTable buildRepeatedEquipmentMatrixTable(int matrixRows, boolean dispersed,
+                                                                                  boolean includeTableHeader) {
         List<List<MesProBatchRecordParsedCell>> rows = new ArrayList<>();
         rows.add(List.of(
                 docHeaderCell("球囊扩张压力泵生产记录", 2, 5, true),
@@ -1992,6 +2101,10 @@ class MesProBatchRecordReportJsonBuilderTest {
                 docHeaderCell("版本", 1, 2, true),
                 docHeaderCell("A/1", 1, 3, true)
         ));
+        if (includeTableHeader) {
+            rows.add(row("操作日期", "设备编码", "参数", "实际", "生产数量/pcs",
+                    "自检合格数量/pcs", "不合格数量/pcs", "操作人", "复核人", ""));
+        }
         int insertedMatrixRows = 0;
         while (insertedMatrixRows < matrixRows) {
             if (dispersed && insertedMatrixRows == matrixRows / 2) {
@@ -2013,8 +2126,142 @@ class MesProBatchRecordReportJsonBuilderTest {
                 .build();
     }
 
+    private static MesProBatchRecordParsedTable buildTwoBandRepeatedEquipmentMatrixTable(boolean reusableSecondHeader) {
+        List<List<MesProBatchRecordParsedCell>> rows = new ArrayList<>();
+        rows.add(List.of(
+                docHeaderCell("球囊扩张压力泵生产记录", 2, 5, true),
+                docHeaderCell("记录编号", 1, 2, true),
+                docHeaderCell("RE-PP-ID-01", 1, 3, true)
+        ));
+        rows.add(List.of(
+                docHeaderCell("版本", 1, 2, true),
+                docHeaderCell("A/1", 1, 3, true)
+        ));
+        rows.add(row("操作日期", "设备编码", "参数", "实际", "生产数量/pcs",
+                "自检合格数量/pcs", "不合格数量/pcs", "操作人", "复核人", ""));
+        for (int index = 0; index < 4; index++) {
+            rows.add(repeatedEquipmentMatrixRow());
+        }
+        rows.add(reusableSecondHeader ? row("复核日期", "模具编号", "项目", "目标", "首件数量/pcs",
+                "巡检数量/pcs", "异常数量/pcs", "记录人", "确认人", "") : nonReusableTableHeaderRow());
+        for (int index = 0; index < 8; index++) {
+            rows.add(repeatedEquipmentMatrixRow());
+        }
+        rows.add(row("生产批量汇总", "", "", "", "", "", "", "", "", ""));
+        rows.add(row("生产后清场记录", "项目", "要求", "结果", "操作人/日期", "复核人/日期", "", "", "", ""));
+        rows.add(row("生效日期：2026年02月02日", "", "", "", "", "", "", "", "", ""));
+        return MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("generic two-band repeated matrix")
+                .rowCount(rows.size())
+                .columnCount(10)
+                .rows(rows)
+                .build();
+    }
+
+    private static MesProBatchRecordParsedTable buildRepeatedEquipmentMatrixTableWithPlainTail() {
+        List<List<MesProBatchRecordParsedCell>> rows = new ArrayList<>();
+        rows.add(List.of(
+                docHeaderCell("球囊扩张压力泵生产记录", 2, 5, true),
+                docHeaderCell("记录编号", 1, 2, true),
+                docHeaderCell("RE-PP-ID-01", 1, 3, true)
+        ));
+        rows.add(List.of(
+                docHeaderCell("版本", 1, 2, true),
+                docHeaderCell("A/1", 1, 3, true)
+        ));
+        rows.add(row("操作日期", "设备编码", "参数", "实际", "生产数量/pcs",
+                "自检合格数量/pcs", "不合格数量/pcs", "操作人", "复核人", ""));
+        for (int index = 0; index < 8; index++) {
+            rows.add(repeatedEquipmentMatrixRow());
+        }
+        rows.add(row("批后确认", "", "", "", "", "", "", "", "", ""));
+        rows.add(row("生效日期：2026年02月02日", "", "", "", "", "", "", "", "", ""));
+        return MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("generic repeated matrix with plain tail")
+                .rowCount(rows.size())
+                .columnCount(10)
+                .rows(rows)
+                .build();
+    }
+
     private static List<MesProBatchRecordParsedCell> repeatedEquipmentMatrixRow() {
         return row("", "", "封口热合机：□A05199\n热合机：□A05048\n自动热合机：(A03274",
+                "", "", "", "", "□是 □否\n□是 □否", "(135±10", "(1.8±0.5");
+    }
+
+    private static List<MesProBatchRecordParsedCell> nonReusableTableHeaderRow() {
+        List<MesProBatchRecordParsedCell> row = new ArrayList<>();
+        row.add(MesProBatchRecordParsedCell.builder()
+                .text("阶段")
+                .rowSpan(1)
+                .colSpan(2)
+                .bold(false)
+                .fontSize(10)
+                .horizontalAlign("center")
+                .verticalAlign("middle")
+                .widthPx(120)
+                .heightPx(24)
+                .build());
+        row.addAll(row("检查日期", "设备", "项目", "目标", "数量/pcs", "结果", "记录人", "确认人"));
+        return row;
+    }
+
+    private static MesProBatchRecordParsedTable buildRepeatedEquipmentMatrixTableWithCrossPagingMerge() {
+        List<List<MesProBatchRecordParsedCell>> rows = new ArrayList<>();
+        rows.add(List.of(
+                docHeaderCell("球囊扩张压力泵生产记录", 2, 5, true),
+                docHeaderCell("记录编号", 1, 2, true),
+                docHeaderCell("RE-PP-ID-01", 1, 3, true)
+        ));
+        rows.add(List.of(
+                docHeaderCell("版本", 1, 2, true),
+                docHeaderCell("A/1", 1, 3, true)
+        ));
+        rows.add(row("操作日期", "设备编码", "参数", "实际", "生产数量/pcs",
+                "自检合格数量/pcs", "不合格数量/pcs", "操作人", "复核人", ""));
+        for (int index = 0; index < 8; index++) {
+            if (index == 3) {
+                rows.add(repeatedEquipmentMatrixRowWithLeadingMerge());
+            } else if (index == 4 || index == 5) {
+                rows.add(repeatedEquipmentMatrixRowUnderLeadingMerge());
+            } else {
+                rows.add(repeatedEquipmentMatrixRow());
+            }
+        }
+        rows.add(row("生产批量汇总", "", "", "", "", "", "", "", "", ""));
+        rows.add(row("生产后清场记录", "项目", "要求", "结果", "操作人/日期", "复核人/日期", "", "", "", ""));
+        rows.add(row("生效日期：2026年02月02日", "", "", "", "", "", "", "", "", ""));
+        return MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("generic repeated matrix with merge")
+                .rowCount(rows.size())
+                .columnCount(10)
+                .rows(rows)
+                .build();
+    }
+
+    private static List<MesProBatchRecordParsedCell> repeatedEquipmentMatrixRowWithLeadingMerge() {
+        List<MesProBatchRecordParsedCell> row = new ArrayList<>();
+        row.add(MesProBatchRecordParsedCell.builder()
+                .text("跨页合并批号")
+                .rowSpan(3)
+                .colSpan(1)
+                .bold(false)
+                .fontSize(10)
+                .horizontalAlign("center")
+                .verticalAlign("middle")
+                .widthPx(120)
+                .heightPx(24)
+                .build());
+        row.addAll(row("", "封口热合机：□A05199\n热合机：□A05048\n自动热合机：(A03274",
+                "", "", "", "", "□是 □否\n□是 □否", "(135±10", "(1.8±0.5"));
+        return row;
+    }
+
+    private static List<MesProBatchRecordParsedCell> repeatedEquipmentMatrixRowUnderLeadingMerge() {
+        return row("", "封口热合机：□A05199\n热合机：□A05048\n自动热合机：(A03274",
                 "", "", "", "", "□是 □否\n□是 □否", "(135±10", "(1.8±0.5");
     }
 
