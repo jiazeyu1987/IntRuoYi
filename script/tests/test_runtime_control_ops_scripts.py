@@ -1,0 +1,58 @@
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+RUNTIME_CONTROL_DIR = (
+    REPO_ROOT
+    / "yudao-module-infra"
+    / "src"
+    / "main"
+    / "java"
+    / "cn"
+    / "iocoder"
+    / "yudao"
+    / "module"
+    / "infra"
+    / "service"
+    / "runtimecontrol"
+)
+
+
+def read_text(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def test_runtime_control_ops_are_whitelisted_to_existing_scripts():
+    action_source = read_text(RUNTIME_CONTROL_DIR / "RuntimeControlOperationAction.java")
+
+    assert "publish-test" in action_source
+    assert "script/deploy/publish-int-ruoyi-to-test.ps1" in action_source
+    assert "promote-prod" in action_source
+    assert "script/deploy/promote-int-ruoyi-test-to-prod.ps1" in action_source
+    assert "publishScope" in action_source
+    assert "code-only" in action_source
+    assert "with-data" in action_source
+    assert "-SkipDatabaseSync" in action_source
+    assert "-SkipMinioSync" in action_source
+    assert "backup-now" in action_source
+    assert "script/backup-ops/scripts/backup-ops.ps1" in action_source
+    assert "rollback-app" in action_source
+    assert "restore-data" in action_source
+    assert "-NonInteractive" in action_source
+
+
+def test_runtime_control_ops_menu_permission_is_declared():
+    menu_sql = read_text(REPO_ROOT / "sql" / "mysql" / "20260523_infra_runtime_control_menu.sql")
+
+    assert "infra:runtime-control:operate" in menu_sql
+    assert "运行控制台运维操作" in menu_sql
+
+
+def test_runtime_control_ops_menu_reuses_existing_runtime_control_parent():
+    menu_sql = read_text(REPO_ROOT / "sql" / "mysql" / "20260523_infra_runtime_control_menu.sql")
+
+    assert "@runtime_control_menu_id" in menu_sql
+    assert "path` = 'runtime-control'" in menu_sql
+    assert "component` = 'infra/runtime-control/index'" in menu_sql
+    assert "parent_id`, `path`" in menu_sql
+    assert "@runtime_control_menu_id, '', '', '', ''" in menu_sql

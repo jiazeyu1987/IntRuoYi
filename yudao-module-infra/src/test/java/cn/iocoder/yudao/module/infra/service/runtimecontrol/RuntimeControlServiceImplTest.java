@@ -1,9 +1,12 @@
 package cn.iocoder.yudao.module.infra.service.runtimecontrol;
 
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlActionReqVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlLogRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlOperationRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlOverviewRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlRestartReqVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlStatusRespVO;
 import cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants;
 import cn.iocoder.yudao.module.infra.framework.runtimecontrol.config.RuntimeControlProperties;
 import org.junit.jupiter.api.BeforeEach;
@@ -17,8 +20,10 @@ import java.util.List;
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.verify;
 
@@ -57,6 +62,23 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void getOverviewShouldUseLocalWorktreePortsFromStatusScriptPayload() {
+        doReturn(RuntimeControlStatusResult.error("unavailable")).when(commandExecutor).queryStatus(any());
+        RuntimeControlStatusResult backendStatus = RuntimeControlStatusResult.running("HTTP 200", "listening");
+        backendStatus.setWorktree("runtime-control-worktree");
+        backendStatus.setFrontendPort(8087);
+        backendStatus.setBackendPort(48087);
+        doReturn(backendStatus).when(commandExecutor).queryStatus(argThat(command -> "local".equals(command.getEnvironment())
+                && "intruoyi-backend".equals(command.getComponent())));
+
+        RuntimeControlOverviewRespVO result = runtimeControlService.getOverview();
+
+        RuntimeControlStatusRespVO backend = result.getStatuses().get("local").get("intruoyi-backend");
+        assertEquals(48087, backend.getPort());
+        assertEquals("http://127.0.0.1:48087/actuator/health", backend.getUrl());
+    }
+
+    @Test
     void restartProductionShouldRequireReasonAndExactConfirmText() {
         RuntimeControlRestartReqVO reqVO = new RuntimeControlRestartReqVO();
         reqVO.setEnvironment("prod");
@@ -90,5 +112,165 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
                 && command.getArguments().contains("-Component")
                 && command.getArguments().contains("website")));
         assertEquals(1, runtimeControlService.getOperations().size());
+    }
+
+    @Test
+    void executePublishTestShouldDispatchWhitelistedScriptAndPersistAudit() throws Exception {
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("publish-test");
+        reqVO.setReason("发布测试服验证");
+        reqVO.setPublishScope("code-only");
+
+        RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
+
+        assertNotNull(result.getOperationId());
+        assertEquals("publish-test", result.getAction());
+        assertEquals("test", result.getEnvironment());
+        assertEquals("ops", result.getComponent());
+        assertEquals("running", result.getStatus());
+        assertNotNull(result.getResultLogPath());
+        assertEquals("code-only", result.getParameters().get("publishScope"));
+        verify(commandExecutor, timeout(1000)).executeOperation(argThat(command -> "test".equals(command.getEnvironment())
+                && "ops".equals(command.getComponent())
+                && "script/deploy/publish-int-ruoyi-to-test.ps1".equals(command.getScriptPath())
+                && command.getArguments().contains("-SkipDatabaseSync")
+                && command.getArguments().contains("-SkipMinioSync")), any());
+        waitOperationStatus(result.getOperationId(), "succeeded");
+    }
+
+    @Test
+    void executePublishTestShouldRequirePublishScope() {
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("publish-test");
+        reqVO.setReason("发布测试服验证");
+
+        assertServiceException(() -> runtimeControlService.executeAction(reqVO, "1001"),
+                ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "publishScope");
+    }
+
+    @Test
+    void executePublishTestWithDataShouldNotSkipDataSync() throws Exception {
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("publish-test");
+        reqVO.setReason("发布测试服带数据验证");
+        reqVO.setPublishScope("with-data");
+
+        RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
+
+        assertEquals("with-data", result.getParameters().get("publishScope"));
+        verify(commandExecutor, timeout(1000)).executeOperation(argThat(command ->
+                "script/deploy/publish-int-ruoyi-to-test.ps1".equals(command.getScriptPath())
+                        && !command.getArguments().contains("-SkipDatabaseSync")
+                        && !command.getArguments().contains("-SkipMinioSync")), any());
+        waitOperationStatus(result.getOperationId(), "succeeded");
+    }
+
+    @Test
+    void executeProductionActionsShouldRequireReasonAndProdConfirm() {
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("promote-prod");
+        reqVO.setReason("");
+        reqVO.setProdConfirmText("PROD");
+        reqVO.setPublishScope("code-only");
+
+        assertServiceException(() -> runtimeControlService.executeAction(reqVO, "1001"),
+                ErrorCodeConstants.RUNTIME_CONTROL_PROD_GUARD_REQUIRED);
+
+        reqVO.setReason("提升正式服");
+        reqVO.setProdConfirmText("prod");
+        assertServiceException(() -> runtimeControlService.executeAction(reqVO, "1001"),
+                ErrorCodeConstants.RUNTIME_CONTROL_PROD_GUARD_REQUIRED);
+    }
+
+    @Test
+    void executePromoteProdCodeOnlyShouldSkipDataSyncAndKeepProdGuard() throws Exception {
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("promote-prod");
+        reqVO.setReason("提升正式服只发代码");
+        reqVO.setProdConfirmText("PROD");
+        reqVO.setPublishScope("code-only");
+
+        RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
+
+        assertEquals("promote-prod", result.getAction());
+        assertEquals("prod", result.getEnvironment());
+        assertEquals("code-only", result.getParameters().get("publishScope"));
+        verify(commandExecutor, timeout(1000)).executeOperation(argThat(command ->
+                "script/deploy/promote-int-ruoyi-test-to-prod.ps1".equals(command.getScriptPath())
+                        && command.getArguments().contains("-SkipDatabaseSync")
+                        && command.getArguments().contains("-SkipMinioSync")), any());
+        waitOperationStatus(result.getOperationId(), "succeeded");
+    }
+
+    @Test
+    void executePromoteProdWithDataShouldNotSkipDataSync() throws Exception {
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("promote-prod");
+        reqVO.setReason("提升正式服带数据");
+        reqVO.setProdConfirmText("PROD");
+        reqVO.setPublishScope("with-data");
+
+        RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
+
+        assertEquals("with-data", result.getParameters().get("publishScope"));
+        verify(commandExecutor, timeout(1000)).executeOperation(argThat(command ->
+                "script/deploy/promote-int-ruoyi-test-to-prod.ps1".equals(command.getScriptPath())
+                        && !command.getArguments().contains("-SkipDatabaseSync")
+                        && !command.getArguments().contains("-SkipMinioSync")), any());
+        waitOperationStatus(result.getOperationId(), "succeeded");
+    }
+
+    @Test
+    void executeNonPublishActionShouldRejectPublishScope() {
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("backup-now");
+        reqVO.setReason("立即备份");
+        reqVO.setProdConfirmText("PROD");
+        reqVO.setPublishScope("code-only");
+
+        assertServiceException(() -> runtimeControlService.executeAction(reqVO, "1001"),
+                ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_INVALID, "publishScope");
+    }
+
+    @Test
+    void executeRollbackShouldRequireSelectedImageTag() {
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("rollback-app");
+        reqVO.setReason("回滚正式应用版本");
+        reqVO.setProdConfirmText("PROD");
+
+        assertServiceException(() -> runtimeControlService.executeAction(reqVO, "1001"),
+                ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "selectedImageTag");
+    }
+
+    @Test
+    void getOperationLogShouldReadOnlyRegisteredOperationLog() throws Exception {
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("publish-test");
+        reqVO.setReason("发布测试服验证");
+        reqVO.setPublishScope("code-only");
+
+        RuntimeControlOperationRespVO operation = runtimeControlService.executeAction(reqVO, "1001");
+        waitOperationStatus(operation.getOperationId(), "succeeded");
+        java.nio.file.Files.writeString(Path.of(operation.getResultLogPath()), "line-1\nline-2\n");
+
+        RuntimeControlLogRespVO log = runtimeControlService.getOperationLog(operation.getOperationId(), 1024);
+
+        assertEquals(operation.getOperationId(), log.getOperationId());
+        assertEquals("line-1\nline-2\n", log.getContent());
+        assertNotNull(log.getStatus());
+    }
+
+    private void waitOperationStatus(String operationId, String status) throws InterruptedException {
+        for (int i = 0; i < 20; i++) {
+            boolean matched = runtimeControlService.getOperations().stream()
+                    .anyMatch(operation -> operationId.equals(operation.getOperationId())
+                            && status.equals(operation.getStatus()));
+            if (matched) {
+                return;
+            }
+            Thread.sleep(50);
+        }
+        assertTrue(false, "operation did not reach status " + status);
     }
 }

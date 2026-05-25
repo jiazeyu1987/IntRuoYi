@@ -13,7 +13,9 @@ param(
     [int]$TargetWebsitePort = 8083,
     [string]$SourceMySqlContainer = 'intruoyi-mysql',
     [string]$SourceMinioContainer = 'ragflow_compose-minio-1',
-    [string]$TargetMinioContainer = 'ragflow_compose-minio-1'
+    [string]$TargetMinioContainer = 'ragflow_compose-minio-1',
+    [switch]$SkipDatabaseSync,
+    [switch]$SkipMinioSync
 )
 
 $ErrorActionPreference = 'Stop'
@@ -560,12 +562,18 @@ Invoke-SshCommand -ServerHost $SourceServerHost -ServerUser $SourceServerUser -C
 Invoke-SshCommand -ServerHost $SourceServerHost -ServerUser $SourceServerUser -Command "docker image inspect intruoyi-backend:$imageTag >/dev/null"
 Invoke-SshCommand -ServerHost $SourceServerHost -ServerUser $SourceServerUser -Command "docker save -o '$sourceImageTarRemote' intruoyi-backend:$imageTag"
 
-Info "Dumping tested MySQL database on $SourceServerHost"
-Invoke-SshCommand -ServerHost $SourceServerHost -ServerUser $SourceServerUser -Command "docker exec $SourceMySqlContainer mysqldump --single-transaction --routines --triggers --hex-blob --default-character-set=utf8mb4 -uroot -p$mySqlRootPassword --databases $mySqlDatabase > '$sourceDbDumpRemote'"
+if (-not $SkipDatabaseSync) {
+    Info "Dumping tested MySQL database on $SourceServerHost"
+    Invoke-SshCommand -ServerHost $SourceServerHost -ServerUser $SourceServerUser -Command "docker exec $SourceMySqlContainer mysqldump --single-transaction --routines --triggers --hex-blob --default-character-set=utf8mb4 -uroot -p$mySqlRootPassword --databases $mySqlDatabase > '$sourceDbDumpRemote'"
+} else {
+    Info 'Skipping database sync for code-only promotion'
+}
 
 Info 'Copying tested release bundle from the test server to the operator machine'
 Copy-FromServer -ServerHost $SourceServerHost -ServerUser $SourceServerUser -RemotePath $sourceImageTarRemote -LocalPath $sourceImageTarLocal
-Copy-FromServer -ServerHost $SourceServerHost -ServerUser $SourceServerUser -RemotePath $sourceDbDumpRemote -LocalPath $sourceDbDumpLocal
+if (-not $SkipDatabaseSync) {
+    Copy-FromServer -ServerHost $SourceServerHost -ServerUser $SourceServerUser -RemotePath $sourceDbDumpRemote -LocalPath $sourceDbDumpLocal
+}
 Copy-FromServer -ServerHost $SourceServerHost -ServerUser $SourceServerUser -RemotePath $sourceWebsiteRemote -LocalPath $websiteDistLocal -Recursive
 
 Info 'Loading tested release images into local Docker before rebuilding the target frontend'
@@ -629,33 +637,39 @@ SET config = REPLACE(
 )
 WHERE id = 28;
 "@
-[System.IO.File]::WriteAllText($targetResetDbSqlLocal, $resetDbSql, [System.Text.UTF8Encoding]::new($false))
-[System.IO.File]::WriteAllText($targetPostImportSqlLocal, $postImportSql, [System.Text.UTF8Encoding]::new($false))
-
-$sourceMinioAccessKey = Get-RemoteContainerEnvValue -ServerHost $SourceServerHost -ServerUser $SourceServerUser -ContainerName $SourceMinioContainer -Key 'MINIO_ROOT_USER'
-if ([string]::IsNullOrWhiteSpace($sourceMinioAccessKey)) {
-    $sourceMinioAccessKey = Get-RemoteContainerEnvValue -ServerHost $SourceServerHost -ServerUser $SourceServerUser -ContainerName $SourceMinioContainer -Key 'MINIO_USER'
-}
-$sourceMinioSecretKey = Get-RemoteContainerEnvValue -ServerHost $SourceServerHost -ServerUser $SourceServerUser -ContainerName $SourceMinioContainer -Key 'MINIO_ROOT_PASSWORD'
-if ([string]::IsNullOrWhiteSpace($sourceMinioSecretKey)) {
-    $sourceMinioSecretKey = Get-RemoteContainerEnvValue -ServerHost $SourceServerHost -ServerUser $SourceServerUser -ContainerName $SourceMinioContainer -Key 'MINIO_PASSWORD'
-}
-$targetMinioAccessKey = Get-RemoteContainerEnvValue -ServerHost $TargetServerHost -ServerUser $TargetServerUser -ContainerName $TargetMinioContainer -Key 'MINIO_ROOT_USER'
-if ([string]::IsNullOrWhiteSpace($targetMinioAccessKey)) {
-    $targetMinioAccessKey = Get-RemoteContainerEnvValue -ServerHost $TargetServerHost -ServerUser $TargetServerUser -ContainerName $TargetMinioContainer -Key 'MINIO_USER'
-}
-$targetMinioSecretKey = Get-RemoteContainerEnvValue -ServerHost $TargetServerHost -ServerUser $TargetServerUser -ContainerName $TargetMinioContainer -Key 'MINIO_ROOT_PASSWORD'
-if ([string]::IsNullOrWhiteSpace($targetMinioSecretKey)) {
-    $targetMinioSecretKey = Get-RemoteContainerEnvValue -ServerHost $TargetServerHost -ServerUser $TargetServerUser -ContainerName $TargetMinioContainer -Key 'MINIO_PASSWORD'
+if (-not $SkipDatabaseSync) {
+    [System.IO.File]::WriteAllText($targetResetDbSqlLocal, $resetDbSql, [System.Text.UTF8Encoding]::new($false))
+    [System.IO.File]::WriteAllText($targetPostImportSqlLocal, $postImportSql, [System.Text.UTF8Encoding]::new($false))
 }
 
-if (
-    [string]::IsNullOrWhiteSpace($sourceMinioAccessKey) -or
-    [string]::IsNullOrWhiteSpace($sourceMinioSecretKey) -or
-    [string]::IsNullOrWhiteSpace($targetMinioAccessKey) -or
-    [string]::IsNullOrWhiteSpace($targetMinioSecretKey)
-) {
-    Fail 'Missing source or target MinIO credentials from running containers'
+if (-not $SkipMinioSync) {
+    $sourceMinioAccessKey = Get-RemoteContainerEnvValue -ServerHost $SourceServerHost -ServerUser $SourceServerUser -ContainerName $SourceMinioContainer -Key 'MINIO_ROOT_USER'
+    if ([string]::IsNullOrWhiteSpace($sourceMinioAccessKey)) {
+        $sourceMinioAccessKey = Get-RemoteContainerEnvValue -ServerHost $SourceServerHost -ServerUser $SourceServerUser -ContainerName $SourceMinioContainer -Key 'MINIO_USER'
+    }
+    $sourceMinioSecretKey = Get-RemoteContainerEnvValue -ServerHost $SourceServerHost -ServerUser $SourceServerUser -ContainerName $SourceMinioContainer -Key 'MINIO_ROOT_PASSWORD'
+    if ([string]::IsNullOrWhiteSpace($sourceMinioSecretKey)) {
+        $sourceMinioSecretKey = Get-RemoteContainerEnvValue -ServerHost $SourceServerHost -ServerUser $SourceServerUser -ContainerName $SourceMinioContainer -Key 'MINIO_PASSWORD'
+    }
+    $targetMinioAccessKey = Get-RemoteContainerEnvValue -ServerHost $TargetServerHost -ServerUser $TargetServerUser -ContainerName $TargetMinioContainer -Key 'MINIO_ROOT_USER'
+    if ([string]::IsNullOrWhiteSpace($targetMinioAccessKey)) {
+        $targetMinioAccessKey = Get-RemoteContainerEnvValue -ServerHost $TargetServerHost -ServerUser $TargetServerUser -ContainerName $TargetMinioContainer -Key 'MINIO_USER'
+    }
+    $targetMinioSecretKey = Get-RemoteContainerEnvValue -ServerHost $TargetServerHost -ServerUser $TargetServerUser -ContainerName $TargetMinioContainer -Key 'MINIO_ROOT_PASSWORD'
+    if ([string]::IsNullOrWhiteSpace($targetMinioSecretKey)) {
+        $targetMinioSecretKey = Get-RemoteContainerEnvValue -ServerHost $TargetServerHost -ServerUser $TargetServerUser -ContainerName $TargetMinioContainer -Key 'MINIO_PASSWORD'
+    }
+
+    if (
+        [string]::IsNullOrWhiteSpace($sourceMinioAccessKey) -or
+        [string]::IsNullOrWhiteSpace($sourceMinioSecretKey) -or
+        [string]::IsNullOrWhiteSpace($targetMinioAccessKey) -or
+        [string]::IsNullOrWhiteSpace($targetMinioSecretKey)
+    ) {
+        Fail 'Missing source or target MinIO credentials from running containers'
+    }
+} else {
+    Info 'Skipping MinIO sync for code-only promotion'
 }
 
 Info "Preparing target runtime directories on $TargetServerHost"
@@ -668,32 +682,38 @@ Info 'Copying tested release bundle to the production server'
 Copy-ToServer -ServerHost $TargetServerHost -ServerUser $TargetServerUser -LocalPath $sourceComposeLocal -RemotePath $targetComposeRemote
 Copy-ToServer -ServerHost $TargetServerHost -ServerUser $TargetServerUser -LocalPath $targetEnvLocal -RemotePath $targetEnvRemote
 Copy-ToServer -ServerHost $TargetServerHost -ServerUser $TargetServerUser -LocalPath $targetImageTarLocal -RemotePath $targetImageTarRemote
-Copy-ToServer -ServerHost $TargetServerHost -ServerUser $TargetServerUser -LocalPath $sourceDbDumpLocal -RemotePath $targetDbDumpRemote
-Copy-ToServer -ServerHost $TargetServerHost -ServerUser $TargetServerUser -LocalPath $targetResetDbSqlLocal -RemotePath $targetResetDbSqlRemote
-Copy-ToServer -ServerHost $TargetServerHost -ServerUser $TargetServerUser -LocalPath $targetPostImportSqlLocal -RemotePath $targetPostImportSqlRemote
+if (-not $SkipDatabaseSync) {
+    Copy-ToServer -ServerHost $TargetServerHost -ServerUser $TargetServerUser -LocalPath $sourceDbDumpLocal -RemotePath $targetDbDumpRemote
+    Copy-ToServer -ServerHost $TargetServerHost -ServerUser $TargetServerUser -LocalPath $targetResetDbSqlLocal -RemotePath $targetResetDbSqlRemote
+    Copy-ToServer -ServerHost $TargetServerHost -ServerUser $TargetServerUser -LocalPath $targetPostImportSqlLocal -RemotePath $targetPostImportSqlRemote
+}
 Copy-ToServer -ServerHost $TargetServerHost -ServerUser $TargetServerUser -LocalPath $websiteDistLocal -RemotePath $targetWebsiteRemote -Recursive
 Copy-ToServer -ServerHost $TargetServerHost -ServerUser $TargetServerUser -LocalPath $websiteNginxLocal -RemotePath "$targetWebsiteRemote/nginx.conf"
 
 Info "Loading tested release images on $TargetServerHost"
 Invoke-SshCommand -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Command "docker load -i '$targetImageTarRemote'"
 
-Info 'Mirroring MinIO bucket yudao from the test server to the production server'
-$minioSyncCommand = "docker run --rm --entrypoint /bin/sh minio/mc -c 'mc alias set src http://${SourceServerHost}:9000 $sourceMinioAccessKey $sourceMinioSecretKey && mc alias set dst http://${TargetServerHost}:9000 $targetMinioAccessKey $targetMinioSecretKey && mc mb --ignore-existing dst/yudao && mc mirror --overwrite src/yudao dst/yudao && mc anonymous set download dst/yudao'"
-Invoke-CheckedShell -Command $minioSyncCommand
+if (-not $SkipMinioSync) {
+    Info 'Mirroring MinIO bucket yudao from the test server to the production server'
+    $minioSyncCommand = "docker run --rm --entrypoint /bin/sh minio/mc -c 'mc alias set src http://${SourceServerHost}:9000 $sourceMinioAccessKey $sourceMinioSecretKey && mc alias set dst http://${TargetServerHost}:9000 $targetMinioAccessKey $targetMinioSecretKey && mc mb --ignore-existing dst/yudao && mc mirror --overwrite src/yudao dst/yudao && mc anonymous set download dst/yudao'"
+    Invoke-CheckedShell -Command $minioSyncCommand
+}
 
-Info "Resetting target MySQL container and data directory on $TargetServerHost"
-Invoke-SshCommand -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Command 'docker rm -f intruoyi-mysql 2>/dev/null || true'
-Invoke-SshCommand -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Command "rm -rf '$TargetRemoteAppDir/data/mysql' && mkdir -p '$TargetRemoteAppDir/data/mysql'"
+if (-not $SkipDatabaseSync) {
+    Info "Resetting target MySQL container and data directory on $TargetServerHost"
+    Invoke-SshCommand -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Command 'docker rm -f intruoyi-mysql 2>/dev/null || true'
+    Invoke-SshCommand -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Command "rm -rf '$TargetRemoteAppDir/data/mysql' && mkdir -p '$TargetRemoteAppDir/data/mysql'"
 
-Info "Starting target MySQL and Redis on $TargetServerHost"
-Invoke-SshCommand -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Command "cd '$TargetRemoteAppDir' && docker compose up -d mysql redis"
-Wait-RemoteContainerHealth -ServerHost $TargetServerHost -ServerUser $TargetServerUser -ContainerName 'intruoyi-mysql' -TimeoutSeconds 180
-Wait-RemoteMySqlReady -ServerHost $TargetServerHost -ServerUser $TargetServerUser -MySqlRootPassword $mySqlRootPassword -ContainerName 'intruoyi-mysql' -TimeoutSeconds 180
+    Info "Starting target MySQL and Redis on $TargetServerHost"
+    Invoke-SshCommand -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Command "cd '$TargetRemoteAppDir' && docker compose up -d mysql redis"
+    Wait-RemoteContainerHealth -ServerHost $TargetServerHost -ServerUser $TargetServerUser -ContainerName 'intruoyi-mysql' -TimeoutSeconds 180
+    Wait-RemoteMySqlReady -ServerHost $TargetServerHost -ServerUser $TargetServerUser -MySqlRootPassword $mySqlRootPassword -ContainerName 'intruoyi-mysql' -TimeoutSeconds 180
 
-Info "Importing tested database into $TargetServerHost"
-Invoke-SshCommand -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Command "cat '$targetResetDbSqlRemote' | docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword"
-Invoke-SshCommand -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Command "cat '$targetDbDumpRemote' | docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword"
-Invoke-SshCommand -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Command "cat '$targetPostImportSqlRemote' | docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword -D $mySqlDatabase"
+    Info "Importing tested database into $TargetServerHost"
+    Invoke-SshCommand -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Command "cat '$targetResetDbSqlRemote' | docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword"
+    Invoke-SshCommand -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Command "cat '$targetDbDumpRemote' | docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword"
+    Invoke-SshCommand -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Command "cat '$targetPostImportSqlRemote' | docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword -D $mySqlDatabase"
+}
 
 Info "Starting backend, frontend, and Website on $TargetServerHost"
 Invoke-SshCommand -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Command "cd '$TargetRemoteAppDir' && docker compose up -d backend frontend website"
@@ -706,8 +726,13 @@ Wait-HttpOk -Url "http://${TargetServerHost}:$TargetWebsitePort/" -TimeoutSecond
 Wait-HttpOk -Url "http://${TargetServerHost}:$TargetWebsitePort/showroom" -TimeoutSeconds 180
 
 Info 'Cleaning remote promotion bundle files'
-Invoke-SshCommand -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Command "rm -f '$targetImageTarRemote' '$targetDbDumpRemote' '$targetResetDbSqlRemote' '$targetPostImportSqlRemote'"
-Invoke-SshCommand -ServerHost $SourceServerHost -ServerUser $SourceServerUser -Command "rm -f '$sourceImageTarRemote' '$sourceDbDumpRemote'"
+if (-not $SkipDatabaseSync) {
+    Invoke-SshCommand -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Command "rm -f '$targetImageTarRemote' '$targetDbDumpRemote' '$targetResetDbSqlRemote' '$targetPostImportSqlRemote'"
+    Invoke-SshCommand -ServerHost $SourceServerHost -ServerUser $SourceServerUser -Command "rm -f '$sourceImageTarRemote' '$sourceDbDumpRemote'"
+} else {
+    Invoke-SshCommand -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Command "rm -f '$targetImageTarRemote'"
+    Invoke-SshCommand -ServerHost $SourceServerHost -ServerUser $SourceServerUser -Command "rm -f '$sourceImageTarRemote'"
+}
 
 Write-Host ''
 Write-Host 'Promotion completed.'

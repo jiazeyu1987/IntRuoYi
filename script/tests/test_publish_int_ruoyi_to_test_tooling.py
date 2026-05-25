@@ -250,6 +250,20 @@ def test_promote_test_to_prod_script_reads_test_release_and_targets_prod() -> No
     assert "Copy-ToServer -ServerHost $TargetServerHost" in text
 
 
+def test_promote_script_supports_code_only_without_data_sync() -> None:
+    script_path = Path(__file__).resolve().parents[1] / "deploy" / "promote-int-ruoyi-test-to-prod.ps1"
+    text = script_path.read_text(encoding="utf-8")
+
+    assert "[switch]$SkipDatabaseSync" in text
+    assert "[switch]$SkipMinioSync" in text
+    assert "if (-not $SkipDatabaseSync)" in text
+    assert "if (-not $SkipMinioSync)" in text
+    assert "Copy-ToServer -ServerHost $TargetServerHost -ServerUser $TargetServerUser -LocalPath $sourceDbDumpLocal -RemotePath $targetDbDumpRemote" in text
+    assert "Invoke-SshCommand -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Command \"cat '$targetDbDumpRemote' | docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword\"" in text
+    assert "Info 'Skipping database sync for code-only promotion'" in text
+    assert "Info 'Skipping MinIO sync for code-only promotion'" in text
+
+
 def test_promote_script_rebuilds_frontend_for_target_backend_before_uploading_images() -> None:
     script_path = Path(__file__).resolve().parents[1] / "deploy" / "promote-int-ruoyi-test-to-prod.ps1"
     text = script_path.read_text(encoding="utf-8")

@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -23,6 +24,7 @@ public class RuntimeControlCommandExecutorImpl implements RuntimeControlCommandE
 
     private static final Duration STATUS_COMMAND_TIMEOUT = Duration.ofSeconds(20);
     private static final Duration RESTART_COMMAND_TIMEOUT = Duration.ofMinutes(5);
+    private static final Duration OPERATION_COMMAND_TIMEOUT = Duration.ofHours(2);
 
     @Resource
     private RuntimeControlProperties properties;
@@ -32,7 +34,7 @@ public class RuntimeControlCommandExecutorImpl implements RuntimeControlCommandE
     @Override
     public RuntimeControlStatusResult queryStatus(RuntimeControlCommand command) {
         try {
-            String output = execute(command, true);
+            String output = execute(command, true, null, STATUS_COMMAND_TIMEOUT);
             if (StrUtil.isBlank(output)) {
                 return RuntimeControlStatusResult.error("Status script returned empty output");
             }
@@ -44,10 +46,15 @@ public class RuntimeControlCommandExecutorImpl implements RuntimeControlCommandE
 
     @Override
     public void restart(RuntimeControlCommand command) {
-        execute(command, false);
+        execute(command, false, null, RESTART_COMMAND_TIMEOUT);
     }
 
-    private String execute(RuntimeControlCommand command, boolean captureOutput) {
+    @Override
+    public void executeOperation(RuntimeControlCommand command, Path logPath) {
+        execute(command, false, logPath, OPERATION_COMMAND_TIMEOUT);
+    }
+
+    private String execute(RuntimeControlCommand command, boolean captureOutput, Path logPath, Duration timeout) {
         Path script = resolveScript(command.getScriptPath());
         if (!Files.isRegularFile(script)) {
             throw exception(RUNTIME_CONTROL_SCRIPT_NOT_EXISTS, script.toString());
@@ -63,17 +70,23 @@ public class RuntimeControlCommandExecutorImpl implements RuntimeControlCommandE
         ProcessBuilder processBuilder = new ProcessBuilder(commandLine);
         processBuilder.directory(Path.of(properties.getRepoRoot()).toFile());
         processBuilder.redirectErrorStream(true);
+        prepareOperationLog(command, logPath, commandLine);
+        if (logPath != null) {
+            processBuilder.redirectOutput(ProcessBuilder.Redirect.appendTo(logPath.toFile()));
+        }
         try {
             Process process = processBuilder.start();
-            Duration timeout = captureOutput ? STATUS_COMMAND_TIMEOUT : RESTART_COMMAND_TIMEOUT;
             boolean finished = process.waitFor(timeout.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS);
             if (!finished) {
                 process.destroyForcibly();
                 throw exception(RUNTIME_CONTROL_COMMAND_FAILED, "Command timed out");
             }
-            String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            String output = logPath == null
+                    ? new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8)
+                    : "";
             if (process.exitValue() != 0) {
-                throw exception(RUNTIME_CONTROL_COMMAND_FAILED, output);
+                throw exception(RUNTIME_CONTROL_COMMAND_FAILED,
+                        logPath == null ? output : ("exitCode=" + process.exitValue() + ", log=" + logPath));
             }
             return captureOutput ? output : "";
         } catch (IOException ex) {
@@ -81,6 +94,28 @@ public class RuntimeControlCommandExecutorImpl implements RuntimeControlCommandE
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw exception(RUNTIME_CONTROL_COMMAND_FAILED, "Command interrupted");
+        }
+    }
+
+    private void prepareOperationLog(RuntimeControlCommand command, Path logPath, List<String> commandLine) {
+        if (logPath == null) {
+            return;
+        }
+        try {
+            Files.createDirectories(logPath.getParent());
+            String header = """
+                    # Runtime Control Operation
+                    environment=%s
+                    component=%s
+                    script=%s
+                    command=%s
+
+                    """.formatted(command.getEnvironment(), command.getComponent(), command.getScriptPath(),
+                    String.join(" ", commandLine));
+            Files.writeString(logPath, header, StandardCharsets.UTF_8,
+                    StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE);
+        } catch (IOException ex) {
+            throw exception(RUNTIME_CONTROL_COMMAND_FAILED, ex.getMessage());
         }
     }
 
