@@ -29,5 +29,7 @@ public class DccControlledFileDistributionDO extends BaseDO {
     private String status;
     private Long acknowledgedBy;
     private LocalDateTime acknowledgedAt;
+    private Long recoveredBy;
+    private LocalDateTime recoveredAt;
 
 }

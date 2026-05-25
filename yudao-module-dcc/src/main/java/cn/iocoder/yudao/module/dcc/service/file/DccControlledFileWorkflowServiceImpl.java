@@ -48,6 +48,7 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteMappe
 import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteNodeMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccAccessTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccAccessSubjectTypeEnum;
+import cn.iocoder.yudao.module.dcc.enums.DccControlledFileProcessTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStageCodeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileMasterStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFilePreviewKindEnum;
@@ -87,6 +88,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_FILE_NUMBER_CONFLICT;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PRODUCT_CODE_INVALID;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PROCESS_TYPE_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ROUTE_NOT_CONFIGURED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_STAMPED_PDF_REQUIRED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SUBMIT_DIRECTORY_INVALID;
@@ -484,6 +486,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 || reqVO.getEffectiveDate() == null) {
             throw exception(CONTROLLED_FILE_SUBMIT_REQUIRED_METADATA_MISSING);
         }
+        normalizeProcessType(reqVO.getProcessType());
     }
 
     private void validateScreenshotSubmitMetadata(DccControlledFileSubmitReqVO reqVO) {
@@ -533,6 +536,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
 
     private DccControlledFileDO insertControlledFile(PreparedSubmitContext context, Long userId,
                                                      String status, String processDefinitionKey) {
+        String processType = normalizeProcessType(context.reqVO().getProcessType());
         DccControlledFileDO file = DccControlledFileDO.builder()
                 .masterId(context.master().getId())
                 .categoryId(context.category().getId())
@@ -547,7 +551,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 .fileNumber(context.reqVO().getFileNumber())
                 .productCode(StrUtil.trimToNull(context.reqVO().getProductCode()))
                 .needTraining(Boolean.TRUE.equals(context.reqVO().getNeedTraining()))
-                .processType(StrUtil.blankToDefault(context.reqVO().getProcessType(), "CONTROLLED_FILE"))
+                .processType(processType)
                 .versionNo(context.reqVO().getVersionNo())
                 .effectiveDate(context.reqVO().getEffectiveDate())
                 .remark(context.reqVO().getRemark())
@@ -559,6 +563,15 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 .build();
         controlledFileMapper.insert(file);
         return file;
+    }
+
+    private String normalizeProcessType(String processType) {
+        String normalizedProcessType = StrUtil.blankToDefault(processType,
+                DccControlledFileProcessTypeEnum.CONTROLLED_FILE.getCode());
+        if (!DccControlledFileProcessTypeEnum.isValid(normalizedProcessType)) {
+            throw exception(CONTROLLED_FILE_PROCESS_TYPE_INVALID);
+        }
+        return normalizedProcessType;
     }
 
     private DccControlledFileMasterDO loadOrCreateMaster(DccControlledFileSubmitReqVO reqVO) {
@@ -690,6 +703,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         sanitizedReqVO.setCategoryId(reqVO.getCategoryId());
         sanitizedReqVO.setRequesterId(reqVO.getRequesterId());
         sanitizedReqVO.setStatus(reqVO.getStatus());
+        sanitizedReqVO.setProcessType(reqVO.getProcessType());
         sanitizedReqVO.setIncludeDescendantDirectories(reqVO.getIncludeDescendantDirectories());
         return sanitizedReqVO;
     }

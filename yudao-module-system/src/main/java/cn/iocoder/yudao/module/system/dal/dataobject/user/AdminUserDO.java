@@ -44,6 +44,10 @@ public class AdminUserDO extends TenantBaseDO {
      */
     private String password;
     /**
+     * 密码最后更新时间
+     */
+    private LocalDateTime passwordUpdateTime;
+    /**
      * 用户昵称
      */
     private String nickname;

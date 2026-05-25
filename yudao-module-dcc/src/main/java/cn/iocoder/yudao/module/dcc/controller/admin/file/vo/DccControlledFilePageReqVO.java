@@ -13,5 +13,6 @@ public class DccControlledFilePageReqVO extends PageParam {
     private Boolean includeDescendantDirectories;
     private Long requesterId;
     private String status;
+    private String processType;
     private Boolean latestVersionOnly;
 }

@@ -108,4 +108,55 @@ class DccPaperDistributionAckServiceTest extends BaseMockitoUnitTest {
         assertServiceException(() -> ackService.acknowledgePaperDistribution(99L, 903L, 304L),
                 CONTROLLED_FILE_NOT_EXISTS);
     }
+
+    @Test
+    void recoverPaperDistribution_success_updatesRecoveredFields() {
+        when(controlledFileMapper.selectById(904L)).thenReturn(DccControlledFileDO.builder()
+                .id(904L)
+                .categoryId(10L)
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .build());
+        when(distributionMapper.selectById(305L)).thenReturn(DccControlledFileDistributionDO.builder()
+                .id(305L)
+                .controlledFileId(904L)
+                .departmentId(100L)
+                .distributionMedium(DccDistributionMediumEnum.PAPER.getCode())
+                .status(DccControlledFileDistributionStatusEnum.ACKNOWLEDGED.getCode())
+                .acknowledgedBy(98L)
+                .acknowledgedAt(LocalDateTime.now().minusDays(1))
+                .build());
+        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.DISTRIBUTE))
+                .thenReturn(true);
+
+        ackService.recoverPaperDistribution(99L, 904L, 305L);
+
+        ArgumentCaptor<DccControlledFileDistributionDO> captor =
+                ArgumentCaptor.forClass(DccControlledFileDistributionDO.class);
+        verify(distributionMapper).updateById(captor.capture());
+        assertEquals(305L, captor.getValue().getId());
+        assertEquals(DccControlledFileDistributionStatusEnum.RECOVERED.getCode(), captor.getValue().getStatus());
+        assertEquals(Long.valueOf(99L), captor.getValue().getRecoveredBy());
+        assertNotNull(captor.getValue().getRecoveredAt());
+    }
+
+    @Test
+    void recoverPaperDistribution_beforeIssue_throws() {
+        when(controlledFileMapper.selectById(905L)).thenReturn(DccControlledFileDO.builder()
+                .id(905L)
+                .categoryId(10L)
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .build());
+        when(distributionMapper.selectById(306L)).thenReturn(DccControlledFileDistributionDO.builder()
+                .id(306L)
+                .controlledFileId(905L)
+                .departmentId(100L)
+                .distributionMedium(DccDistributionMediumEnum.PAPER.getCode())
+                .status(DccControlledFileDistributionStatusEnum.PENDING.getCode())
+                .build());
+        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.DISTRIBUTE))
+                .thenReturn(true);
+
+        assertServiceException(() -> ackService.recoverPaperDistribution(99L, 905L, 306L),
+                CONTROLLED_FILE_DISTRIBUTION_ACK_NOT_ALLOWED);
+    }
 }

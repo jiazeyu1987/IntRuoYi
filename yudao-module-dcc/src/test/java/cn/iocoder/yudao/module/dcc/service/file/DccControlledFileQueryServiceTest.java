@@ -32,6 +32,7 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileSignatureMapp
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingAssignmentMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingProgressMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingMapper;
+import cn.iocoder.yudao.module.dcc.enums.DccControlledFileProcessTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileTrainingStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccDistributionMediumEnum;
@@ -41,6 +42,7 @@ import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -520,6 +522,29 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
 
         assertEquals(2L, result.getTotal());
         assertEquals(List.of(910L, 911L), result.getList().stream().map(DccControlledFileRespVO::getId).toList());
+    }
+
+    @Test
+    void getControlledFilePage_includeDescendantDirectories_preservesProcessTypeFilter() {
+        DccControlledFilePageReqVO reqVO = new DccControlledFilePageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(10);
+        reqVO.setDirectoryId(20L);
+        reqVO.setProcessType(DccControlledFileProcessTypeEnum.EXTERNAL_REVIEW.getCode());
+        reqVO.setIncludeDescendantDirectories(true);
+        when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(true);
+        when(directoryMapper.selectEnabledList()).thenReturn(List.of(
+                directory(20L, null, "父目录"),
+                directory(21L, 20L, "子目录A")));
+        when(controlledFileMapper.selectWorkflowList(any(DccControlledFilePageReqVO.class), eq(Set.of(20L, 21L))))
+                .thenReturn(List.of());
+
+        queryService.getControlledFilePage(99L, reqVO);
+
+        ArgumentCaptor<DccControlledFilePageReqVO> reqCaptor = ArgumentCaptor.forClass(DccControlledFilePageReqVO.class);
+        verify(controlledFileMapper).selectWorkflowList(reqCaptor.capture(), eq(Set.of(20L, 21L)));
+        assertNull(reqCaptor.getValue().getDirectoryId());
+        assertEquals(DccControlledFileProcessTypeEnum.EXTERNAL_REVIEW.getCode(), reqCaptor.getValue().getProcessType());
     }
 
     @Test

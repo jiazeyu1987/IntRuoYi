@@ -32,4 +32,13 @@ public class DccPaperDistributionController {
         paperDistributionAckService.acknowledgePaperDistribution(getLoginUserId(), id, distributionId);
         return success(true);
     }
+
+    @PostMapping("/{id}/paper-distributions/{distributionId}/recover")
+    @Operation(summary = "Recover one paper distribution row")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
+    public CommonResult<Boolean> recoverPaperDistribution(@PathVariable("id") Long id,
+                                                          @PathVariable("distributionId") Long distributionId) {
+        paperDistributionAckService.recoverPaperDistribution(getLoginUserId(), id, distributionId);
+        return success(true);
+    }
 }

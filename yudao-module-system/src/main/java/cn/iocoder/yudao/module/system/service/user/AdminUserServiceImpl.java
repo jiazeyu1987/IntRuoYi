@@ -109,10 +109,12 @@ public class AdminUserServiceImpl implements AdminUserService {
         // 1.2 校验正确性
         validateUserForCreateOrUpdate(null, createReqVO.getUsername(),
                 createReqVO.getMobile(), createReqVO.getEmail(), createReqVO.getDeptId(), createReqVO.getPostIds());
+        validatePasswordStrength(createReqVO.getPassword());
         // 2.1 插入用户
         AdminUserDO user = BeanUtils.toBean(createReqVO, AdminUserDO.class);
         user.setStatus(CommonStatusEnum.ENABLE.getStatus()); // 默认开启
         user.setPassword(encodePassword(createReqVO.getPassword())); // 加密密码
+        user.setPasswordUpdateTime(LocalDateTime.now());
         userMapper.insert(user);
         // 2.2 插入关联岗位
         if (CollectionUtil.isNotEmpty(user.getPostIds())) {
@@ -140,11 +142,13 @@ public class AdminUserServiceImpl implements AdminUserService {
         });
         // 1.3 校验正确性
         validateUserForCreateOrUpdate(null, registerReqVO.getUsername(), null, null, null, null);
+        validatePasswordStrength(registerReqVO.getPassword());
 
         // 2. 插入用户
         AdminUserDO user = BeanUtils.toBean(registerReqVO, AdminUserDO.class);
         user.setStatus(CommonStatusEnum.ENABLE.getStatus()); // 默认开启
         user.setPassword(encodePassword(registerReqVO.getPassword())); // 加密密码
+        user.setPasswordUpdateTime(LocalDateTime.now());
         userMapper.insert(user);
         return user.getId();
     }
@@ -206,9 +210,11 @@ public class AdminUserServiceImpl implements AdminUserService {
     public void updateUserPassword(Long id, UserProfileUpdatePasswordReqVO reqVO) {
         // 校验旧密码密码
         validateOldPassword(id, reqVO.getOldPassword());
+        validatePasswordStrength(reqVO.getNewPassword());
         // 执行更新
         AdminUserDO updateObj = new AdminUserDO().setId(id);
         updateObj.setPassword(encodePassword(reqVO.getNewPassword())); // 加密密码
+        updateObj.setPasswordUpdateTime(LocalDateTime.now());
         userMapper.updateById(updateObj);
     }
 
@@ -218,11 +224,13 @@ public class AdminUserServiceImpl implements AdminUserService {
     public void updateUserPassword(Long id, String password) {
         // 1. 校验用户存在
         AdminUserDO user = validateUserExists(id);
+        validatePasswordStrength(password);
 
         // 2. 更新密码
         AdminUserDO updateObj = new AdminUserDO();
         updateObj.setId(id);
         updateObj.setPassword(encodePassword(password)); // 加密密码
+        updateObj.setPasswordUpdateTime(LocalDateTime.now());
         userMapper.updateById(updateObj);
 
         // 3. 记录操作日志上下文
@@ -546,6 +554,13 @@ public class AdminUserServiceImpl implements AdminUserService {
         }
     }
 
+    @VisibleForTesting
+    void validatePasswordStrength(String password) {
+        if (!AdminUserPasswordPolicy.isStrong(password)) {
+            throw exception(USER_PASSWORD_STRENGTH_INVALID);
+        }
+    }
+
     @Override
     @Transactional(rollbackFor = Exception.class) // 添加事务，异常则回滚所有导入
     public UserImportRespVO importUserList(List<UserImportExcelVO> importUsers, boolean isUpdateSupport) {
@@ -558,6 +573,7 @@ public class AdminUserServiceImpl implements AdminUserService {
         if (StrUtil.isEmpty(initPassword)) {
             throw exception(USER_IMPORT_INIT_PASSWORD);
         }
+        validatePasswordStrength(initPassword);
 
         // 2. 遍历，逐个创建 or 更新
         UserImportRespVO respVO = UserImportRespVO.builder().createUsernames(new ArrayList<>())
@@ -586,7 +602,9 @@ public class AdminUserServiceImpl implements AdminUserService {
             AdminUserDO existUser = userMapper.selectByUsername(importUser.getUsername());
             if (existUser == null) {
                 userMapper.insert(BeanUtils.toBean(importUser, AdminUserDO.class)
-                        .setPassword(encodePassword(initPassword)).setPostIds(new HashSet<>())); // 设置默认密码及空岗位编号数组
+                        .setPassword(encodePassword(initPassword))
+                        .setPasswordUpdateTime(LocalDateTime.now())
+                        .setPostIds(new HashSet<>())); // 设置默认密码及空岗位编号数组
                 respVO.getCreateUsernames().add(importUser.getUsername());
                 return;
             }
@@ -613,6 +631,7 @@ public class AdminUserServiceImpl implements AdminUserService {
         if (StrUtil.isBlank(initPassword)) {
             throw exception(USER_IMPORT_INIT_PASSWORD);
         }
+        validatePasswordStrength(initPassword);
 
         UserDingTalkImportRespVO respVO = UserDingTalkImportRespVO.builder()
                 .createUsernames(new ArrayList<>())
@@ -697,6 +716,7 @@ public class AdminUserServiceImpl implements AdminUserService {
                     .mobile("")
                     .status(CommonStatusEnum.ENABLE.getStatus())
                     .password(encodePassword(initPassword))
+                    .passwordUpdateTime(LocalDateTime.now())
                     .build();
             userMapper.insert(user);
             respVO.getCreateUsernames().add(username);

@@ -28,5 +28,6 @@ public class DccControlledFileDistributionRecipientDO extends BaseDO {
     private Long messageJobId;
     private LocalDateTime readAt;
     private LocalDateTime acknowledgedAt;
+    private String ackComment;
 
 }

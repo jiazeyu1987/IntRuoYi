@@ -6,6 +6,7 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePreviewMetadataRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadNameOptionRespVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileDistributionRecipientStatusRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileDistributionStatusRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRespVO;
@@ -19,7 +20,6 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccCategoryDirectoryB
 import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccFileDirectoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileAccessLogDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
-import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDistributionRecipientDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRouteSnapshotDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileSignatureDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMasterDO;
@@ -445,6 +445,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         sanitizedReqVO.setCategoryId(reqVO.getCategoryId());
         sanitizedReqVO.setRequesterId(reqVO.getRequesterId());
         sanitizedReqVO.setStatus(reqVO.getStatus());
+        sanitizedReqVO.setProcessType(reqVO.getProcessType());
         sanitizedReqVO.setIncludeDescendantDirectories(reqVO.getIncludeDescendantDirectories());
         sanitizedReqVO.setLatestVersionOnly(reqVO.getLatestVersionOnly());
         return sanitizedReqVO;
@@ -645,6 +646,19 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     private List<DccControlledFileDistributionStatusRespVO> buildDistributionStatuses(Long controlledFileId) {
         return distributionMapper.selectListByControlledFileId(controlledFileId).stream()
                 .map(distribution -> {
+                    List<DccControlledFileDistributionRecipientStatusRespVO> recipients =
+                            distributionRecipientMapper.selectListByDistributionId(distribution.getId()).stream()
+                                    .map(recipient -> {
+                                        DccControlledFileDistributionRecipientStatusRespVO recipientRespVO =
+                                                new DccControlledFileDistributionRecipientStatusRespVO();
+                                        recipientRespVO.setId(recipient.getId());
+                                        recipientRespVO.setUserId(recipient.getUserId());
+                                        recipientRespVO.setReadAt(recipient.getReadAt());
+                                        recipientRespVO.setAcknowledgedAt(recipient.getAcknowledgedAt());
+                                        recipientRespVO.setAckComment(recipient.getAckComment());
+                                        return recipientRespVO;
+                                    })
+                                    .toList();
                     DccControlledFileDistributionStatusRespVO respVO = new DccControlledFileDistributionStatusRespVO();
                     respVO.setId(distribution.getId());
                     respVO.setDepartmentId(distribution.getDepartmentId());
@@ -652,9 +666,12 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                     respVO.setStatus(distribution.getStatus());
                     respVO.setAcknowledgedBy(distribution.getAcknowledgedBy());
                     respVO.setAcknowledgedAt(distribution.getAcknowledgedAt());
-                    respVO.setRecipientUserIds(distributionRecipientMapper.selectListByDistributionId(distribution.getId()).stream()
-                            .map(DccControlledFileDistributionRecipientDO::getUserId)
+                    respVO.setRecoveredBy(distribution.getRecoveredBy());
+                    respVO.setRecoveredAt(distribution.getRecoveredAt());
+                    respVO.setRecipientUserIds(recipients.stream()
+                            .map(DccControlledFileDistributionRecipientStatusRespVO::getUserId)
                             .toList());
+                    respVO.setRecipients(recipients);
                     return respVO;
                 })
                 .toList();
