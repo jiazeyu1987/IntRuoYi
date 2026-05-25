@@ -19,6 +19,7 @@ public class RuntimeControlProperties {
     private String stateDir = "D:/ProjectPackage/Int/IntRuoyi/ruoyi-vue-pro/runtime/runtime-control";
     private Map<String, Environment> environments = defaultEnvironments();
     private List<String> components = List.of("intruoyi-frontend", "intruoyi-backend", "intruoyi-full", "website-frontend");
+    private BackupOps backupOps = new BackupOps();
 
     public static RuntimeControlProperties createDefaultForTests(Path stateDir) {
         RuntimeControlProperties properties = new RuntimeControlProperties();
@@ -148,6 +149,25 @@ public class RuntimeControlProperties {
                 args.add(environment.getRemoteAppDir());
             }
             return args;
+        }
+    }
+
+    @Data
+    public static class BackupOps {
+        private String executionMode = "powershell";
+        private String linuxScriptPath = "/opt/intruoyi/ops/backup-ops/linux-native/linux/backup-ops-linux.sh";
+        private String linuxConfigPath = "/opt/intruoyi/ops/backup-ops/linux-native/backup-ops.linux-local.runtime.json";
+        private String linuxRuntimeEnvPath = "/opt/intruoyi/runtime/.env";
+        private String linuxRunnerImageRepository = "intruoyi-backend";
+        private List<String> linuxRunnerMounts = List.of(
+                "/var/run/docker.sock:/var/run/docker.sock",
+                "/opt/intruoyi/runtime:/opt/intruoyi/runtime",
+                "/opt/intruoyi/ops:/opt/intruoyi/ops",
+                "/backup:/backup"
+        );
+
+        public boolean isLinuxLocal() {
+            return "linux-local".equals(executionMode);
         }
     }
 }

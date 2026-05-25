@@ -149,8 +149,12 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         operationStore.save(operation);
 
         RuntimeControlCommand command = new RuntimeControlCommand(action.getEnvironment(), "ops",
-                action.getScriptPath(), action.buildArguments(reqVO, operation.getRequestedBy()));
-        operationExecutor.submit(() -> executeActionCommand(operation.getOperationId(), action, command, logPath));
+                action.resolveScriptPath(properties), action.buildArguments(reqVO, operation.getRequestedBy(), properties));
+        if (action.requiresDetachedLinuxLocalRunner(properties)) {
+            operationExecutor.submit(() -> executeDetachedActionCommand(operation.getOperationId(), action, command, logPath));
+        } else {
+            operationExecutor.submit(() -> executeActionCommand(operation.getOperationId(), action, command, logPath));
+        }
         return operation;
     }
 
@@ -191,6 +195,16 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         try {
             commandExecutor.executeOperation(command, logPath);
             operationStore.updateStatus(operationId, "succeeded", action.getLabel() + " completed");
+        } catch (RuntimeException ex) {
+            operationStore.updateStatus(operationId, "failed", StrUtil.blankToDefault(ex.getMessage(), "Operation failed"));
+            throw ex;
+        }
+    }
+
+    private void executeDetachedActionCommand(String operationId, RuntimeControlOperationAction action,
+                                             RuntimeControlCommand command, Path logPath) {
+        try {
+            commandExecutor.executeDetachedOperation(command, logPath, operationId, action.getLabel() + " completed");
         } catch (RuntimeException ex) {
             operationStore.updateStatus(operationId, "failed", StrUtil.blankToDefault(ex.getMessage(), "Operation failed"));
             throw ex;

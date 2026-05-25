@@ -9,4 +9,6 @@ public interface RuntimeControlCommandExecutor {
     void restart(RuntimeControlCommand command);
 
     void executeOperation(RuntimeControlCommand command, Path logPath);
+
+    void executeDetachedOperation(RuntimeControlCommand command, Path logPath, String operationId, String successSummary);
 }
