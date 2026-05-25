@@ -618,7 +618,8 @@ public class MesProBatchRecordReportJsonBuilder {
         }
         int lastMatrixRowIndex = equipmentMatrixRows.get(equipmentMatrixRows.size() - 1);
         if (shouldKeepCompactStructuredTailWithRepeatedMatrix(rows, lastMatrixRowIndex + 1)) {
-            return List.of();
+            int matrixBreakStart = resolveBreakStartInsideDominantEquipmentMatrixBand(equipmentMatrixRows);
+            return matrixBreakStart >= 0 ? List.of(matrixBreakStart) : List.of();
         }
         int midpointRowIndex = equipmentMatrixRows.get(equipmentMatrixRows.size() / 2);
         int preferredBreakStart = resolveBreakStartAfterDominantEquipmentMatrixBand(rows, equipmentMatrixRows, midpointRowIndex);
@@ -626,6 +627,21 @@ public class MesProBatchRecordReportJsonBuilder {
             return List.of(preferredBreakStart);
         }
         return List.of(midpointRowIndex);
+    }
+
+    private int resolveBreakStartInsideDominantEquipmentMatrixBand(List<Integer> equipmentMatrixRows) {
+        int midpointRowIndex = equipmentMatrixRows.get(equipmentMatrixRows.size() / 2);
+        RowBand dominantBand = resolveRowBandContaining(equipmentMatrixRows, midpointRowIndex);
+        if (dominantBand == null || dominantBand.rowCount() < 8) {
+            return -1;
+        }
+        int breakStart = dominantBand.startRowIndex() + dominantBand.rowCount() / 2;
+        int rowsBeforeBreak = breakStart - dominantBand.startRowIndex();
+        int rowsAfterBreak = dominantBand.endRowIndex() - breakStart + 1;
+        if (rowsBeforeBreak < 3 || rowsAfterBreak < 3) {
+            return -1;
+        }
+        return breakStart;
     }
 
     private int resolveBreakStartAfterDominantEquipmentMatrixBand(List<List<MesProBatchRecordParsedCell>> rows,
