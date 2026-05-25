@@ -53,10 +53,29 @@ function New-Status {
     }
 }
 
+function New-OnlyOfficeStatus {
+    $httpStatus = Probe-HttpStatus -Url 'http://127.0.0.1:8080/healthcheck'
+    $listening = Test-PortListening -Port 8080
+    $status = if ($httpStatus -like 'HTTP 2*' -or $httpStatus -like 'HTTP 3*') {
+        'running'
+    } elseif ($listening) {
+        'degraded'
+    } else {
+        'stopped'
+    }
+    return [ordered]@{
+        status = $status
+        httpStatus = $httpStatus
+        runtimeState = if ($listening) { 'listening' } else { 'not-listening' }
+        blockedReason = $null
+    }
+}
+
 if ($Component -eq 'full') {
     $portContext = Get-IntRuoyiWorktreePortContext -WorktreeName $WorktreeName
     $frontend = New-Status -Name 'intruoyi-frontend' -Port $portContext.FrontendPort -Url "http://127.0.0.1:$($portContext.FrontendPort)/"
     $backend = New-Status -Name 'intruoyi-backend' -Port $portContext.BackendPort -Url "http://127.0.0.1:$($portContext.BackendPort)/actuator/health"
+    $onlyOffice = New-OnlyOfficeStatus
     $combinedStatus = if ($frontend.status -eq 'running' -and $backend.status -eq 'running') { 'running' } else { 'degraded' }
     $result = [ordered]@{
         worktree = $portContext.Name
@@ -66,6 +85,7 @@ if ($Component -eq 'full') {
         httpStatus = "frontend=$($frontend.httpStatus); backend=$($backend.httpStatus)"
         runtimeState = "frontend=$($frontend.runtimeState); backend=$($backend.runtimeState)"
         blockedReason = $null
+        onlyOffice = $onlyOffice
     }
 } else {
     if ($Component -ne 'website') {
@@ -96,3 +116,6 @@ if ($result.worktree) {
 Write-Host "Status: $($result.status)"
 Write-Host "HTTP: $($result.httpStatus)"
 Write-Host "Runtime: $($result.runtimeState)"
+if ($result.onlyOffice) {
+    Write-Host "OnlyOffice: status=$($result.onlyOffice.status) http=$($result.onlyOffice.httpStatus) runtime=$($result.onlyOffice.runtimeState)"
+}
