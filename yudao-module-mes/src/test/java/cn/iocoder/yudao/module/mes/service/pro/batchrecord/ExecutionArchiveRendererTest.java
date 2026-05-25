@@ -1,0 +1,120 @@
+package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
+
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionSignatureDO;
+import com.alibaba.fastjson.JSONArray;
+import com.alibaba.fastjson.JSONObject;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.junit.jupiter.api.Test;
+
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class ExecutionArchiveRendererTest {
+
+    @Test
+    void pdfRenderer_generatesRealPdfBytesAndDigestFromRenderContext() {
+        MesProBatchRecordExecutionArchiveRenderResult result = new PdfExecutionArchiveRenderer().render(validContext());
+
+        assertEquals("application/pdf", result.getContentType());
+        assertEquals("EDHR_ARCHIVE_V1", result.getRenderSourceVersion());
+        assertEquals(result.getContent().length, result.getFileSize());
+        assertEquals(ExecutionArchiveRendererSupport.sha256(result.getContent()), result.getSha256());
+        assertTrue(result.getFileName().startsWith("EDHR-EXE_001-20260524093000"));
+        assertArrayEquals("%PDF".getBytes(StandardCharsets.US_ASCII), firstBytes(result.getContent(), 4));
+    }
+
+    @Test
+    void excelRenderer_generatesControlledWorkbookSheetsAndDigestFromRenderContext() throws Exception {
+        MesProBatchRecordExecutionArchiveRenderResult result = new ExcelExecutionArchiveRenderer().render(validContext());
+
+        assertEquals("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", result.getContentType());
+        assertEquals("EDHR_ARCHIVE_V1", result.getRenderSourceVersion());
+        assertEquals(result.getContent().length, result.getFileSize());
+        assertEquals(ExecutionArchiveRendererSupport.sha256(result.getContent()), result.getSha256());
+        try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(result.getContent()))) {
+            assertEquals(4, workbook.getNumberOfSheets());
+            assertEquals("Summary", workbook.getSheetName(0));
+            assertEquals("Record", workbook.getSheetName(1));
+            assertEquals("Signatures", workbook.getSheetName(2));
+            assertEquals("Manifest", workbook.getSheetName(3));
+            assertEquals("Execution Snapshot Hash", workbook.getSheet("Manifest").getRow(1).getCell(0).getStringCellValue());
+            assertEquals("snapshot-hash", workbook.getSheet("Manifest").getRow(1).getCell(1).getStringCellValue());
+            assertEquals("Cell Values Hash", workbook.getSheet("Manifest").getRow(2).getCell(0).getStringCellValue());
+            assertEquals("cell-hash", workbook.getSheet("Manifest").getRow(2).getCell(1).getStringCellValue());
+            assertEquals("Signature Hash", workbook.getSheet("Manifest").getRow(3).getCell(0).getStringCellValue());
+            assertEquals("signature-hash", workbook.getSheet("Manifest").getRow(3).getCell(1).getStringCellValue());
+        }
+    }
+
+    @Test
+    void renderer_rejectsMissingSnapshotWithoutPlaceholderOutput() {
+        MesProBatchRecordExecutionArchiveRenderContext context = validContext();
+        context.setExecutionSnapshot(null);
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> new PdfExecutionArchiveRenderer().render(context));
+
+        assertEquals("EDHR archive execution snapshot is required", ex.getMessage());
+    }
+
+    @Test
+    void renderer_rejectsMissingSignaturesWithoutPlaceholderOutput() {
+        MesProBatchRecordExecutionArchiveRenderContext context = validContext();
+        context.setSignatures(List.of());
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> new ExcelExecutionArchiveRenderer().render(context));
+
+        assertEquals("EDHR archive signatures are required", ex.getMessage());
+    }
+
+    private MesProBatchRecordExecutionArchiveRenderContext validContext() {
+        JSONObject snapshot = new JSONObject();
+        snapshot.put("templateName", "EDHR Template");
+        snapshot.put("rows", JSONArray.parseArray("[{\"label\":\"temperature\",\"cell\":\"A1\"}]"));
+        JSONArray cellValues = JSONArray.parseArray("[{\"cell\":\"A1\",\"value\":\"37.2\"}]");
+        return MesProBatchRecordExecutionArchiveRenderContext.builder()
+                .execution(MesProBatchRecordExecutionDO.builder()
+                        .id(11L)
+                        .executionCode("EXE 001")
+                        .templateCode("TPL-001")
+                        .templateName("EDHR Template")
+                        .workOrderCode("WO-001")
+                        .batchCode("BATCH-001")
+                        .status(20)
+                        .build())
+                .executionSnapshot(snapshot)
+                .cellValues(cellValues)
+                .signatures(List.of(MesProBatchRecordExecutionSignatureDO.builder()
+                        .id(101L)
+                        .executionId(11L)
+                        .actorId(7L)
+                        .actionType("SUBMIT")
+                        .signatureMode("PASSWORD")
+                        .passwordVerified(true)
+                        .signedAt(LocalDateTime.of(2026, 5, 24, 9, 20))
+                        .comment("submit approved")
+                        .build()))
+                .executionSnapshotHash("snapshot-hash")
+                .cellValuesHash("cell-hash")
+                .signatureHash("signature-hash")
+                .generatedBy(8L)
+                .generatedAt(LocalDateTime.of(2026, 5, 24, 9, 30))
+                .build();
+    }
+
+    private byte[] firstBytes(byte[] content, int length) {
+        byte[] bytes = new byte[length];
+        System.arraycopy(content, 0, bytes, 0, length);
+        return bytes;
+    }
+}

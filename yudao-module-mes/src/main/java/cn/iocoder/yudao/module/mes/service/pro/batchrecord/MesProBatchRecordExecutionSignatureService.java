@@ -22,6 +22,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRec
 public class MesProBatchRecordExecutionSignatureService {
 
     public static final String ACTION_SUBMIT = "SUBMIT";
+    public static final String ACTION_ARCHIVE_SEAL = "ARCHIVE_SEAL";
     public static final String SIGNATURE_MODE_PASSWORD = "PASSWORD";
 
     @Resource
@@ -33,6 +34,15 @@ public class MesProBatchRecordExecutionSignatureService {
 
     @Transactional(rollbackFor = Exception.class)
     public void recordSubmitSignature(Long executionId, String password, String comment) {
+        recordSignature(executionId, password, comment, ACTION_SUBMIT);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public Long recordArchiveSealSignature(Long executionId, String password, String comment) {
+        return recordSignature(executionId, password, comment, ACTION_ARCHIVE_SEAL);
+    }
+
+    private Long recordSignature(Long executionId, String password, String comment, String actionType) {
         Long actorId = SecurityFrameworkUtils.getLoginUserId();
         if (actorId == null || !authorizationService.isElectronicSignatureEnabled(actorId)) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_NOT_AUTHORIZED);
@@ -42,17 +52,19 @@ public class MesProBatchRecordExecutionSignatureService {
                 || !adminUserService.isPasswordMatch(password, user.getPassword())) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PASSWORD_INVALID);
         }
-        int inserted = signatureMapper.insert(MesProBatchRecordExecutionSignatureDO.builder()
+        MesProBatchRecordExecutionSignatureDO signature = MesProBatchRecordExecutionSignatureDO.builder()
                 .executionId(executionId)
                 .actorId(actorId)
-                .actionType(ACTION_SUBMIT)
+                .actionType(actionType)
                 .signatureMode(SIGNATURE_MODE_PASSWORD)
                 .passwordVerified(Boolean.TRUE)
                 .comment(StrUtil.blankToDefault(StrUtil.trim(comment), null))
                 .signedAt(LocalDateTime.now())
-                .build());
+                .build();
+        int inserted = signatureMapper.insert(signature);
         if (inserted <= 0) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED);
         }
+        return signature.getId();
     }
 }
