@@ -1426,12 +1426,35 @@ public class MesProBatchRecordReportJsonBuilder {
         if (cell.isBorderless()) {
             return BorderSpec.empty();
         }
+        if (hasExplicitSourceBorderStyles(cell)) {
+            return new BorderSpec(
+                    resolveExplicitOrFallbackBorderStyle(cell.getTopBorderStyle(),
+                            resolveBorderWeight("top", rowIndex, columnIndex, cell, rowCount, columnCount, sourceRow, sectionRow)),
+                    resolveExplicitOrFallbackBorderStyle(cell.getBottomBorderStyle(),
+                            resolveBorderWeight("bottom", rowIndex, columnIndex, cell, rowCount, columnCount, sourceRow, sectionRow)),
+                    resolveExplicitOrFallbackBorderStyle(cell.getLeftBorderStyle(),
+                            resolveBorderWeight("left", rowIndex, columnIndex, cell, rowCount, columnCount, sourceRow, sectionRow)),
+                    resolveExplicitOrFallbackBorderStyle(cell.getRightBorderStyle(),
+                            resolveBorderWeight("right", rowIndex, columnIndex, cell, rowCount, columnCount, sourceRow, sectionRow))
+            );
+        }
         return new BorderSpec(
                 resolveBorderWeight("top", rowIndex, columnIndex, cell, rowCount, columnCount, sourceRow, sectionRow),
                 resolveBorderWeight("bottom", rowIndex, columnIndex, cell, rowCount, columnCount, sourceRow, sectionRow),
                 resolveBorderWeight("left", rowIndex, columnIndex, cell, rowCount, columnCount, sourceRow, sectionRow),
                 resolveBorderWeight("right", rowIndex, columnIndex, cell, rowCount, columnCount, sourceRow, sectionRow)
         );
+    }
+
+    private boolean hasExplicitSourceBorderStyles(MesProBatchRecordParsedCell cell) {
+        return cell.getTopBorderStyle() != null
+                || cell.getBottomBorderStyle() != null
+                || cell.getLeftBorderStyle() != null
+                || cell.getRightBorderStyle() != null;
+    }
+
+    private String resolveExplicitOrFallbackBorderStyle(String explicitStyle, String fallbackStyle) {
+        return explicitStyle != null ? explicitStyle : fallbackStyle;
     }
 
     private String resolveBorderWeight(String side, int rowIndex, int columnIndex, MesProBatchRecordParsedCell cell,

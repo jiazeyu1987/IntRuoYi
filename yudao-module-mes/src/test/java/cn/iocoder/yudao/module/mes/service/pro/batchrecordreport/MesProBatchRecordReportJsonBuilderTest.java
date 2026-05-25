@@ -846,6 +846,34 @@ class MesProBatchRecordReportJsonBuilderTest {
     }
 
     @Test
+    void build_shouldHonorExplicitSourceBorderStylesWhenPresent() {
+        MesProBatchRecordParsedCell bordered = MesProBatchRecordParsedCell.builder()
+                .text("源边框")
+                .widthPx(120)
+                .topBorderStyle("")
+                .bottomBorderStyle("medium")
+                .leftBorderStyle("thin")
+                .rightBorderStyle("")
+                .build();
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("explicit-border")
+                .rowCount(1)
+                .columnCount(1)
+                .rows(List.of(List.of(bordered)))
+                .build();
+
+        JSONObject root = JSON.parseObject(builder.build(table, REPORT_CODE));
+        JSONObject style = styleOf(root, 0, 0);
+        JSONObject border = style.getJSONObject("border");
+
+        assertEquals("", border.getJSONArray("top").getString(0));
+        assertEquals("medium", border.getJSONArray("bottom").getString(0));
+        assertEquals("thin", border.getJSONArray("left").getString(0));
+        assertEquals("", border.getJSONArray("right").getString(0));
+    }
+
+    @Test
     void build_shouldDifferentiateOuterFrameSectionAndGridBordersFromCellShape() {
         MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(3)
