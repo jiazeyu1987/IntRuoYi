@@ -377,3 +377,51 @@ REGRESSION: mvn -pl yudao-module-dcc -am test -> PASS, reactor 上游模块与 `
 REGRESSION: git diff --check -> PASS, 无 whitespace error；仅提示任务文档文件下次 Git 触碰时 LF 会替换为 CRLF。
 
 CLOSEOUT-PREVIEW: python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260526-nas-permission-snapshot-restore-implementation --mode preview -> BLOCKED as expected before slice commit；当前 worktree 仍有本切片生产代码/测试待提交，未执行 apply、未删除任何文件。
+
+## 2026-05-27 T10b Restore controller/API RED
+
+BDD: BDD-NAS-ACL-07 恢复预览 API 返回恢复计划合同 -> Given 一个已采集 NAS ACL 快照任务已经具备 restore service 预览结果 / When 管理端调用 `GET /dcc/controlled-files/nas-transfer/tasks/{taskId}/permission-restore/preview` / Then controller 必须调用 `DccNasPermissionRestoreService.preview(taskId)`，通过 `CommonResult` 返回 `taskId`、`canRestore`、`planHash`、`restoreMode`、`directoryCount`、`ruleCount`、`blockers` 与 `sampleRules`，不得返回裸对象或省略 blocker/sample rule 合同字段。
+
+BDD: BDD-NAS-ACL-08 显式应用恢复 API 使用当前登录人 -> Given 管理端提交恢复申请体包含 `idempotencyKey`、`planHash`、`restoreMode` 与 `changeReason` / When 调用 `POST /dcc/controlled-files/nas-transfer/tasks/{taskId}/permission-restore` / Then controller 必须构造 `ApplyRestoreCommand(taskId, idempotencyKey, planHash, restoreMode, changeReason, getLoginUserId())` 调用 service，并通过 `CommonResult` 返回 `restoreId`、`status` 与目录/规则计数。
+
+BDD: BDD-NAS-ACL-09 恢复应用请求体必填字段校验 -> Given 管理端提交应用恢复请求 / When `idempotencyKey`、`planHash` 或 `restoreMode` 为空 / Then reqVO 必须通过 `@NotBlank` 暴露校验错误，不得把缺失字段静默替换为默认值、空字符串或 fallback restore mode。
+
+SUBAGENT: T10b RED test agent -> 已新增 controller/API 合同 RED 测试；下一步运行指定 Maven 命令，预期当前因缺少 `DccNasPermissionRestoreController` 与恢复 controller VO 在 testCompile 阶段失败。不写生产代码、不创建 controller/VO、不改 service、不暂存提交。
+
+RED: mvn -pl yudao-module-dcc -am -Dtest=DccNasPermissionRestoreControllerTest "-Dsurefire.failIfNoSpecifiedTests=false" test -> FAIL, reactor 上游模块均 SUCCESS，`yudao-module-dcc` testCompile 失败且仅 5 个错误：找不到 `DccNasPermissionRestoreController`、`DccNasPermissionRestoreApplyReqVO`、`DccNasPermissionRestoreApplyRespVO`、`DccNasPermissionRestorePreviewRespVO`，以及测试字段注入处的 `DccNasPermissionRestoreController` 类型；证明当前缺少恢复预览/应用 HTTP controller 与 VO/API 合同，尚未满足 CommonResult 返回、preview 字段映射、apply command 携带当前登录用户、以及 reqVO `@NotBlank` 校验合同。失败未暴露测试语法、service 契约、mapper/API import 或 SQL 依赖问题。
+
+RED: mvn -pl yudao-module-dcc -am -Dtest=DccNasPermissionRestoreControllerTest "-Dsurefire.failIfNoSpecifiedTests=false" test -> FAIL, 主任务复跑确认 testCompile 仅 5 个缺失类型错误，RED 聚焦 controller/VO/API 合同缺失。
+
+IMPLEMENTATION: T10b Restore controller/API 最小 GREEN -> 新增 `DccNasPermissionRestoreController`，挂载 `GET /dcc/controlled-files/nas-transfer/tasks/{taskId}/permission-restore/preview` 与 `POST /dcc/controlled-files/nas-transfer/tasks/{taskId}/permission-restore`；新增 `DccNasPermissionRestorePreviewRespVO`、`DccNasPermissionRestoreApplyReqVO`、`DccNasPermissionRestoreApplyRespVO`。controller 只做 service result 到 VO 的字段映射，以及将 `taskId`、请求体和 `getLoginUserId()` 组装为 `ApplyRestoreCommand`；未改 restore service、SQL/schema、frontend、restore log 或运行时目录规则写入。
+
+GREEN: mvn -pl yudao-module-dcc -am -Dtest=DccNasPermissionRestoreControllerTest "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 3, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPermissionRestoreControllerTest,DccNasPermissionRestoreServiceTest,DccNasPrincipalMappingServiceTest,DccNasPermissionSnapshotCaptureServiceImplTest,DccControlledFileNasTransferServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 32, Failures: 0, Errors: 0, Skipped: 0。
+
+REVIEW: review-fix-loop T10b round 2 independent reviewer -> PASS, logic_status=pass, usability_status=pass, ui_status=pass, blocking_issues=[]；确认第 1 轮 blocker 已修复：preview API 暴露 `runtimeEnforcementReady=true` 与 `runtimeEnforcementBlocker=null`，service/VO/test 一致，controller 仍只做 API 映射与 service delegation，未写 mapper、restore log 或运行时目录规则。
+
+REGRESSION: mvn -pl yudao-module-dcc -am -Dtest=DccNasPermissionRestoreControllerTest "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 3, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPermissionRestoreControllerTest,DccNasPermissionRestoreServiceTest,DccNasPrincipalMappingServiceTest,DccNasPermissionSnapshotCaptureServiceImplTest,DccControlledFileNasTransferServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 32, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: mvn -pl yudao-module-dcc -am test -> PASS, reactor 上游模块与 `yudao-module-dcc` 均 SUCCESS；`yudao-module-dcc` Tests run: 256, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: git diff --check -> PASS, 无 whitespace error；仅提示任务文档和 Java 文件下次 Git 触碰时 LF 会替换为 CRLF。
+
+CONTRACT: python C:\Users\BJB110\.codex\skills\backend-api-delivery\scripts\validate_backend_api.py --evidence doc\tasks\20260526-nas-permission-snapshot-restore-implementation\backend-api-evidence.md -> PASS, Backend API evidence is valid。
+
+CLOSEOUT-PREVIEW: python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260526-nas-permission-snapshot-restore-implementation --mode preview -> BLOCKED as expected before T10b slice commit；preview 保留 `task.md` 与 `execution-log.md`，但因当前 worktree 仍有本切片待提交的 controller/VO/service/test 改动，未执行 apply、未删除任何文件。
+
+## 2026-05-27 T10b Restore controller/API reviewer blocker repair
+
+REVIEW: review-fix-loop T10b round 1 independent reviewer -> FAIL, logic_status=fail, usability_status=fail, ui_status=pass；blocking issue 为恢复预览 API 缺少后端设计要求的 `runtimeEnforcementReady` 与 `runtimeEnforcementBlocker` 字段，当前 service preview result、preview resp VO 和 controller test 均未暴露或断言该合同。
+
+BDD: BDD-NAS-ACL-10 恢复预览 API 必须暴露 DCC runtime enforcement readiness -> Given Gate2 已验证 DCC 运行时详情、预览、下载目录权限 enforcement ready / When 管理端调用恢复预览 API / Then preview response 必须返回 `runtimeEnforcementReady=true` 与 `runtimeEnforcementBlocker=null`，不得省略字段、不得使用 fallback、不得写运行时目录规则或 restore log。
+
+RED: mvn -pl yudao-module-dcc -am -Dtest=DccNasPermissionRestoreControllerTest "-Dsurefire.failIfNoSpecifiedTests=false" test -> FAIL, reactor 上游模块均 SUCCESS，`yudao-module-dcc` testCompile 失败且仅 1 个错误：`DccNasPermissionRestoreService.PreviewResult` 构造器缺少 `runtimeEnforcementReady` 与 `runtimeEnforcementBlocker` 参数；证明当前恢复预览 service/VO/API 合同尚未覆盖 runtime enforcement readiness 字段。
+
+IMPLEMENTATION: T10b reviewer blocker repair -> 扩展 `DccNasPermissionRestoreService.PreviewResult` 增加 `runtimeEnforcementReady` 与 `runtimeEnforcementBlocker`；`DccNasPermissionRestoreServiceImpl.preview(...)` 基于 Gate2 已通过的运行时目录权限 enforcement 固定返回 `true/null`；`DccNasPermissionRestorePreviewRespVO` 映射并返回这两个字段；controller 仍只做 service delegation 与 VO mapping，未写 `dcc_directory_access_rule`、未写 restore log、未新增 fallback。
+
+GREEN: mvn -pl yudao-module-dcc -am -Dtest=DccNasPermissionRestoreControllerTest "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 3, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPermissionRestoreControllerTest,DccNasPermissionRestoreServiceTest,DccNasPrincipalMappingServiceTest,DccNasPermissionSnapshotCaptureServiceImplTest,DccControlledFileNasTransferServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 32, Failures: 0, Errors: 0, Skipped: 0。

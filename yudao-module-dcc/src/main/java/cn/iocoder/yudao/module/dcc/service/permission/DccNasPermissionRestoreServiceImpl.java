@@ -59,6 +59,8 @@ public class DccNasPermissionRestoreServiceImpl implements DccNasPermissionResto
     private static final String APPLY_STATUS_WAITING = "WAITING";
     private static final String SEMANTIC_POLICY_VERSION = "DCC_NAS_ACL_TO_DIRECTORY_RULES_V1";
     private static final String IDENTITY_MAPPING_VERSION = "DCC_NAS_IDENTITY_MAPPING_V1";
+    private static final boolean RUNTIME_ENFORCEMENT_READY = true;
+    private static final String RUNTIME_ENFORCEMENT_BLOCKER = null;
     private static final long WINDOWS_FILE_ALL_ACCESS_MASK = 2_032_127L;
     private static final int SAMPLE_RULE_LIMIT = 20;
     private static final int RESTORE_QUERY_CHUNK_SIZE = 500;
@@ -91,6 +93,8 @@ public class DccNasPermissionRestoreServiceImpl implements DccNasPermissionResto
                 RESTORE_MODE_REPLACE_DIRECTORY_RULES,
                 restorePlan.directoryCount(),
                 restorePlan.rules().size(),
+                RUNTIME_ENFORCEMENT_READY,
+                RUNTIME_ENFORCEMENT_BLOCKER,
                 restorePlan.blockers(),
                 sampleRules(restorePlan.rules()));
     }
