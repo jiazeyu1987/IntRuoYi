@@ -14,6 +14,8 @@ public interface DccNasPermissionRestoreService {
                          String restoreMode,
                          long directoryCount,
                          long ruleCount,
+                         boolean runtimeEnforcementReady,
+                         String runtimeEnforcementBlocker,
                          List<RestoreBlocker> blockers,
                          List<RestoreRulePreview> sampleRules) {
     }
