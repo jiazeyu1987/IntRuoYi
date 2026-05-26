@@ -22,6 +22,8 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRec
 public class MesProBatchRecordExecutionSignatureService {
 
     public static final String ACTION_SUBMIT = "SUBMIT";
+    public static final String ACTION_APPROVE = "APPROVE";
+    public static final String ACTION_REJECT = "REJECT";
     public static final String ACTION_ARCHIVE_SEAL = "ARCHIVE_SEAL";
     public static final String SIGNATURE_MODE_PASSWORD = "PASSWORD";
 
@@ -33,8 +35,34 @@ public class MesProBatchRecordExecutionSignatureService {
     private MesProBatchRecordExecutionSignatureMapper signatureMapper;
 
     @Transactional(rollbackFor = Exception.class)
-    public void recordSubmitSignature(Long executionId, String password, String comment) {
-        recordSignature(executionId, password, comment, ACTION_SUBMIT);
+    public Long recordSubmitSignature(Long executionId, String password, String comment) {
+        return recordSignature(executionId, password, comment, ACTION_SUBMIT);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void attachSubmitSignatureProcessInstance(Long signatureId, Long executionId, String processInstanceId) {
+        if (signatureId == null || executionId == null || StrUtil.isBlank(processInstanceId)) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED);
+        }
+        MesProBatchRecordExecutionSignatureDO signature = signatureMapper.selectById(signatureId);
+        if (signature == null || !executionId.equals(signature.getExecutionId())
+                || !StrUtil.equals(ACTION_SUBMIT, signature.getActionType())) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED);
+        }
+        int updated = signatureMapper.updateById(new MesProBatchRecordExecutionSignatureDO()
+                .setId(signatureId)
+                .setProcessInstanceId(processInstanceId));
+        if (updated <= 0) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED);
+        }
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public Long recordApprovalSignature(MesProBatchRecordExecutionApprovalSignatureCommand command) {
+        String actionType = ACTION_APPROVE.equals(command.getApprovalResult()) ? ACTION_APPROVE : ACTION_REJECT;
+        return recordSignature(command.getExecutionId(), command.getPassword(), command.getComment(), actionType,
+                command.getProcessInstanceId(), command.getBpmTaskId(), command.getBpmTaskDefinitionKey(),
+                command.getBpmTaskName(), command.getApprovalResult(), command.getReason());
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -43,6 +71,13 @@ public class MesProBatchRecordExecutionSignatureService {
     }
 
     private Long recordSignature(Long executionId, String password, String comment, String actionType) {
+        return recordSignature(executionId, password, comment, actionType,
+                null, null, null, null, null, null);
+    }
+
+    private Long recordSignature(Long executionId, String password, String comment, String actionType,
+                                 String processInstanceId, String bpmTaskId, String bpmTaskDefinitionKey,
+                                 String bpmTaskName, String approvalResult, String reason) {
         Long actorId = SecurityFrameworkUtils.getLoginUserId();
         if (actorId == null || !authorizationService.isElectronicSignatureEnabled(actorId)) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_NOT_AUTHORIZED);
@@ -60,6 +95,13 @@ public class MesProBatchRecordExecutionSignatureService {
                 .passwordVerified(Boolean.TRUE)
                 .comment(StrUtil.blankToDefault(StrUtil.trim(comment), null))
                 .signedAt(LocalDateTime.now())
+                .processInstanceId(processInstanceId)
+                .bpmTaskId(bpmTaskId)
+                .bpmTaskDefinitionKey(bpmTaskDefinitionKey)
+                .bpmTaskName(bpmTaskName)
+                .approvalResult(approvalResult)
+                .reason(StrUtil.blankToDefault(StrUtil.trim(reason), null))
+                .actorName(user.getNickname())
                 .build();
         int inserted = signatureMapper.insert(signature);
         if (inserted <= 0) {

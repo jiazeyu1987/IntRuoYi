@@ -17,6 +17,14 @@ public interface MesProBatchRecordExecutionArchiveMapper extends BaseMapperX<Mes
                 .last("LIMIT 1"));
     }
 
+    default MesProBatchRecordExecutionArchiveDO selectLatestByExecutionId(Long executionId) {
+        return selectOne(new LambdaQueryWrapperX<MesProBatchRecordExecutionArchiveDO>()
+                .eq(MesProBatchRecordExecutionArchiveDO::getExecutionId, executionId)
+                .orderByDesc(MesProBatchRecordExecutionArchiveDO::getGeneratedAt)
+                .orderByDesc(MesProBatchRecordExecutionArchiveDO::getId)
+                .last("LIMIT 1"));
+    }
+
     default MesProBatchRecordExecutionArchiveDO selectSealedBySourceHashes(Long executionId, String artifactType,
                                                                            String executionSnapshotHash,
                                                                            String cellValuesHash,

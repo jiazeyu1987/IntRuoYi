@@ -13,10 +13,12 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBat
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionArchiveGenerateReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionArchivePageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionArchiveRespVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordApprovalSnapshotDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionArchiveDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionArchiveEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionSignatureDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordApprovalSnapshotMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionArchiveEventMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionArchiveMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
@@ -31,6 +33,7 @@ import java.security.MessageDigest;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
@@ -39,7 +42,7 @@ import java.util.Objects;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_CHECKSUM_MISMATCH;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_EXECUTION_NOT_EXISTS;
-import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_EXECUTION_NOT_SUBMITTED;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_EXECUTION_NOT_CLOSED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_FILE_PERSIST_FAILED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_FILE_STORAGE_UNAVAILABLE;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_NOT_EXISTS;
@@ -75,6 +78,8 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
     @Resource
     private MesProBatchRecordExecutionSignatureMapper signatureMapper;
     @Resource
+    private MesProBatchRecordApprovalSnapshotMapper approvalSnapshotMapper;
+    @Resource
     private MesProBatchRecordExecutionArchiveMapper archiveMapper;
     @Resource
     private MesProBatchRecordExecutionArchiveEventMapper archiveEventMapper;
@@ -87,7 +92,7 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
     public MesProBatchRecordExecutionArchiveRespVO generateExecutionArchive(
             MesProBatchRecordExecutionArchiveGenerateReqVO reqVO) {
         String artifactType = normalizeArtifactType(reqVO.getArtifactType());
-        MesProBatchRecordExecutionDO execution = validateSubmittedExecution(reqVO.getExecutionId());
+        MesProBatchRecordExecutionDO execution = validateClosedExecution(reqVO.getExecutionId());
         SourceData sourceData = buildSourceData(execution);
 
         MesProBatchRecordExecutionArchiveDO sameSourceArchive = archiveMapper.selectSealedBySourceHashes(
@@ -206,13 +211,21 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
         return respVO;
     }
 
-    private MesProBatchRecordExecutionDO validateSubmittedExecution(Long executionId) {
+    private MesProBatchRecordExecutionDO validateClosedExecution(Long executionId) {
         MesProBatchRecordExecutionDO execution = executionMapper.selectById(executionId);
         if (execution == null) {
             throw exception(PRO_BATCH_RECORD_ARCHIVE_EXECUTION_NOT_EXISTS);
         }
-        if (!Objects.equals(execution.getStatus(), 1)) {
-            throw exception(PRO_BATCH_RECORD_ARCHIVE_EXECUTION_NOT_SUBMITTED);
+        if (!Objects.equals(execution.getStatus(), 3) || execution.getApprovedAt() == null
+                || execution.getClosedAt() == null || StrUtil.isBlank(execution.getProcessInstanceId())) {
+            throw exception(PRO_BATCH_RECORD_ARCHIVE_EXECUTION_NOT_CLOSED);
+        }
+        MesProBatchRecordApprovalSnapshotDO snapshot = approvalSnapshotMapper.selectByExecutionId(executionId);
+        if (snapshot == null || !"APPROVED".equals(snapshot.getApprovalStatus())
+                || StrUtil.isBlank(snapshot.getProcessInstanceId())
+                || !Objects.equals(snapshot.getProcessInstanceId(), execution.getProcessInstanceId())
+                || snapshot.getClosedAt() == null || snapshot.getApprovedAt() == null) {
+            throw exception(PRO_BATCH_RECORD_ARCHIVE_EXECUTION_NOT_CLOSED);
         }
         return execution;
     }
@@ -238,6 +251,14 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
                         .orderByDesc(MesProBatchRecordExecutionSignatureDO::getId));
         if (CollUtil.isEmpty(signatures)) {
             throw exception(PRO_BATCH_RECORD_ARCHIVE_SNAPSHOT_INVALID);
+        }
+        boolean hasSubmitSignature = signatures.stream()
+                .anyMatch(signature -> "SUBMIT".equals(signature.getActionType()));
+        boolean hasApproveSignature = signatures.stream()
+                .anyMatch(signature -> "APPROVE".equals(signature.getActionType())
+                        && Objects.equals(signature.getProcessInstanceId(), execution.getProcessInstanceId()));
+        if (!hasSubmitSignature || !hasApproveSignature) {
+            throw exception(PRO_BATCH_RECORD_ARCHIVE_EXECUTION_NOT_CLOSED);
         }
         return new SourceData(execution, executionSnapshot, cellValues, signatures,
                 sourceHashFromJson(execution.getExecutionSnapshotJson()),
@@ -431,14 +452,31 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
     }
 
     private String sourceHashFromSignatures(List<MesProBatchRecordExecutionSignatureDO> signatures) {
-        List<String> comments = signatures.stream()
-                .map(MesProBatchRecordExecutionSignatureDO::getComment)
-                .filter(StrUtil::isNotBlank)
+        List<String> signatureProjections = signatures.stream()
+                .filter(signature -> "SUBMIT".equals(signature.getActionType()) || "APPROVE".equals(signature.getActionType()))
+                .sorted(Comparator.comparing(MesProBatchRecordExecutionSignatureDO::getSignedAt,
+                                Comparator.nullsLast(Comparator.naturalOrder()))
+                        .thenComparing(MesProBatchRecordExecutionSignatureDO::getId,
+                                Comparator.nullsLast(Comparator.naturalOrder())))
+                .map(this::signatureProjection)
                 .toList();
-        if (CollUtil.isNotEmpty(comments)) {
-            return sha256(String.join("\n", comments).getBytes(StandardCharsets.UTF_8));
-        }
-        return sha256(JSON.toJSONString(signatures).getBytes(StandardCharsets.UTF_8));
+        return sha256(String.join("\n", signatureProjections).getBytes(StandardCharsets.UTF_8));
+    }
+
+    private String signatureProjection(MesProBatchRecordExecutionSignatureDO signature) {
+        return "id=" + value(signature.getId())
+                + "|executionId=" + value(signature.getExecutionId())
+                + "|actionType=" + value(signature.getActionType())
+                + "|actorId=" + value(signature.getActorId())
+                + "|processInstanceId=" + value(signature.getProcessInstanceId())
+                + "|bpmTaskId=" + value(signature.getBpmTaskId())
+                + "|signedAt=" + value(signature.getSignedAt())
+                + "|reason=" + value(signature.getReason())
+                + "|comment=" + value(signature.getComment());
+    }
+
+    private String value(Object value) {
+        return Objects.toString(value, "");
     }
 
     private String sha256(byte[] bytes) {

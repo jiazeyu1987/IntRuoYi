@@ -110,4 +110,35 @@ class MesProBatchRecordExecutionSignatureServiceTest extends BaseMockitoUnitTest
                     PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED);
         }
     }
+
+    @Test
+    void attachSubmitSignatureProcessInstance_updatesPersistedSubmitSignature() {
+        when(signatureMapper.selectById(501L)).thenReturn(MesProBatchRecordExecutionSignatureDO.builder()
+                .id(501L)
+                .executionId(900L)
+                .actionType("SUBMIT")
+                .build());
+        when(signatureMapper.updateById(any(MesProBatchRecordExecutionSignatureDO.class))).thenReturn(1);
+
+        signatureService.attachSubmitSignatureProcessInstance(501L, 900L, "process-submit");
+
+        ArgumentCaptor<MesProBatchRecordExecutionSignatureDO> captor =
+                ArgumentCaptor.forClass(MesProBatchRecordExecutionSignatureDO.class);
+        verify(signatureMapper).updateById(captor.capture());
+        assertEquals(501L, captor.getValue().getId());
+        assertEquals("process-submit", captor.getValue().getProcessInstanceId());
+    }
+
+    @Test
+    void attachSubmitSignatureProcessInstance_mismatchFailsFastWithoutUpdate() {
+        when(signatureMapper.selectById(501L)).thenReturn(MesProBatchRecordExecutionSignatureDO.builder()
+                .id(501L)
+                .executionId(901L)
+                .actionType("SUBMIT")
+                .build());
+
+        assertServiceException(() -> signatureService.attachSubmitSignatureProcessInstance(501L, 900L, "process-submit"),
+                PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED);
+        verify(signatureMapper, never()).updateById(any(MesProBatchRecordExecutionSignatureDO.class));
+    }
 }

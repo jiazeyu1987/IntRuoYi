@@ -24,4 +24,22 @@ public interface MesProBatchRecordExecutionErrorCodeConstants {
             new ErrorCode(1_040_750_208, "执行签名记录保存失败");
     ErrorCode PRO_BATCH_RECORD_EXECUTION_SNAPSHOT_SOURCE_UNAVAILABLE =
             new ErrorCode(1_040_750_209, "默认批记录报表缺少可用的运行态快照来源");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_APPROVAL_PROCESS_DEFINITION_NOT_EXISTS =
+            new ErrorCode(1_040_750_220, "eDHR 审批流程定义不存在或未启用");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_APPROVAL_SNAPSHOT_MISSING =
+            new ErrorCode(1_040_750_221, "eDHR 审批快照缺失");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_APPROVAL_SNAPSHOT_INVALID =
+            new ErrorCode(1_040_750_222, "eDHR 审批快照无效");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_APPROVAL_TASK_NOT_EXISTS =
+            new ErrorCode(1_040_750_223, "eDHR 审批任务不存在或已处理");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_APPROVAL_TASK_CONTEXT_INVALID =
+            new ErrorCode(1_040_750_224, "BPM 任务与 eDHR 执行记录不匹配");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_APPROVAL_NOT_ALLOWED =
+            new ErrorCode(1_040_750_225, "当前用户无权审批该 eDHR 任务");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_APPROVAL_REASON_REQUIRED =
+            new ErrorCode(1_040_750_226, "驳回原因不能为空");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_ALREADY_CLOSED =
+            new ErrorCode(1_040_750_227, "eDHR 记录已关闭，不允许该操作");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_APPROVAL_CONTEXT_MISSING =
+            new ErrorCode(1_040_750_228, "eDHR 审批业务上下文缺失");
 }

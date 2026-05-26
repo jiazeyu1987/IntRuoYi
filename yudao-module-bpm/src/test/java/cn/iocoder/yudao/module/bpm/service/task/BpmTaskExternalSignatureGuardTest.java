@@ -9,6 +9,7 @@ import org.mockito.Mock;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.module.bpm.enums.ErrorCodeConstants.TASK_APPROVAL_REQUIRES_DCC_SIGNATURE;
+import static cn.iocoder.yudao.module.bpm.enums.ErrorCodeConstants.TASK_APPROVAL_REQUIRES_EDHR_SIGNATURE;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -30,5 +31,17 @@ class BpmTaskExternalSignatureGuardTest extends BaseMockitoUnitTest {
 
         assertServiceException(() -> guard.assertGenericApproveOrRejectAllowed(task),
                 TASK_APPROVAL_REQUIRES_DCC_SIGNATURE);
+    }
+
+    @Test
+    void assertGenericApproveOrRejectAllowed_blocksEdhrBatchRecordProcess() {
+        Task task = mock(Task.class);
+        ProcessDefinition definition = mock(ProcessDefinition.class);
+        when(task.getProcessDefinitionId()).thenReturn("definition-edhr");
+        when(processDefinitionService.getProcessDefinition("definition-edhr")).thenReturn(definition);
+        when(definition.getKey()).thenReturn("mes-edhr-approval-v1");
+
+        assertServiceException(() -> guard.assertGenericApproveOrRejectAllowed(task),
+                TASK_APPROVAL_REQUIRES_EDHR_SIGNATURE);
     }
 }

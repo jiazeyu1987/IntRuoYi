@@ -12,6 +12,8 @@ import lombok.NoArgsConstructor;
 import lombok.ToString;
 import lombok.experimental.Accessors;
 
+import java.time.LocalDateTime;
+
 @TableName("mes_pro_batch_record_execution")
 @KeySequence("mes_pro_batch_record_execution_seq")
 @Data
@@ -59,4 +61,26 @@ public class MesProBatchRecordExecutionDO extends BaseDO {
     private String cellValuesJson;
 
     private String remark;
+
+    private String activeContextKey;
+
+    private String processDefinitionKey;
+
+    private String processInstanceId;
+
+    private Long submittedBy;
+
+    private LocalDateTime submittedAt;
+
+    private Long approvedBy;
+
+    private LocalDateTime approvedAt;
+
+    private Long rejectedBy;
+
+    private LocalDateTime rejectedAt;
+
+    private String rejectReason;
+
+    private LocalDateTime closedAt;
 }

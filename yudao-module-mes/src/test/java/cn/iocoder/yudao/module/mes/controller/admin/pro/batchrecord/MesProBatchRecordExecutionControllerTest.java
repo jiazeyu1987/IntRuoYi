@@ -7,9 +7,18 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBat
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionOpenOrCreateByContextReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionOpenOrCreateByContextRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionApprovalActionRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionApprovalRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionApproveReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionRejectReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionSaveDraftReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionSignaturePageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionSignatureRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionSubmitReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionTrackingEventRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionTrackingPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionTrackingRespVO;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -99,6 +108,59 @@ class MesProBatchRecordExecutionControllerTest {
     }
 
     @Test
+    void approvalTrackingAndSignature_delegateToMesOwnedServiceContracts() {
+        MesProBatchRecordExecutionApprovalActionRespVO approveResp = new MesProBatchRecordExecutionApprovalActionRespVO()
+                .setExecutionId(1L)
+                .setStatus(3)
+                .setProcessInstanceId("process-1")
+                .setBpmTaskId("task-1");
+        when(executionService.approveBatchRecordExecution(any())).thenReturn(approveResp);
+        assertSame(approveResp, executionController.approve(new MesProBatchRecordExecutionApproveReqVO()).getData());
+
+        MesProBatchRecordExecutionApprovalActionRespVO rejectResp = new MesProBatchRecordExecutionApprovalActionRespVO()
+                .setExecutionId(2L)
+                .setStatus(2)
+                .setProcessInstanceId("process-2")
+                .setBpmTaskId("task-2");
+        when(executionService.rejectBatchRecordExecution(any())).thenReturn(rejectResp);
+        assertSame(rejectResp, executionController.reject(new MesProBatchRecordExecutionRejectReqVO()).getData());
+
+        MesProBatchRecordExecutionApprovalRespVO approvalDetail = new MesProBatchRecordExecutionApprovalRespVO()
+                .setExecutionId(1L)
+                .setExecutionCode("BRE-001")
+                .setProcessInstanceId("process-1")
+                .setBpmTaskId("task-1")
+                .setCanApprove(true)
+                .setCanReject(true);
+        when(executionService.getApprovalDetail(1L, "task-1")).thenReturn(approvalDetail);
+        assertSame(approvalDetail, executionController.getApprovalDetail(1L, "task-1").getData());
+
+        MesProBatchRecordExecutionTrackingRespVO trackingResp = new MesProBatchRecordExecutionTrackingRespVO()
+                .setExecutionId(1L)
+                .setExecutionCode("BRE-001")
+                .setProcessInstanceId("process-1");
+        when(executionService.getTrackingPage(any())).thenReturn(new PageResult<>(List.of(trackingResp), 1L));
+        assertSame(trackingResp, executionController.getTrackingPage(new MesProBatchRecordExecutionTrackingPageReqVO())
+                .getData().getList().get(0));
+
+        MesProBatchRecordExecutionTrackingEventRespVO eventResp = new MesProBatchRecordExecutionTrackingEventRespVO()
+                .setExecutionId(1L)
+                .setEventType("APPROVE")
+                .setBpmTaskId("task-1");
+        when(executionService.getTrackingTimeline(1L)).thenReturn(List.of(eventResp));
+        assertSame(eventResp, executionController.getTrackingTimeline(1L).getData().get(0));
+
+        MesProBatchRecordExecutionSignatureRespVO signatureResp = new MesProBatchRecordExecutionSignatureRespVO()
+                .setExecutionId(1L)
+                .setExecutionCode("BRE-001")
+                .setActorNickname("审批人")
+                .setMeaningText("审批通过");
+        when(executionService.getSignaturePage(any())).thenReturn(new PageResult<>(List.of(signatureResp), 1L));
+        assertSame(signatureResp, executionController.getSignaturePage(new MesProBatchRecordExecutionSignaturePageReqVO())
+                .getData().getList().get(0));
+    }
+
+    @Test
     void contractMappings_matchLockedPhaseTwoEndpoints() throws Exception {
         Method pageMethod = MesProBatchRecordExecutionController.class.getDeclaredMethod("getExecutionPage",
                 MesProBatchRecordExecutionPageReqVO.class);
@@ -115,6 +177,28 @@ class MesProBatchRecordExecutionControllerTest {
         Method submitMethod = MesProBatchRecordExecutionController.class.getDeclaredMethod("submit",
                 MesProBatchRecordExecutionSubmitReqVO.class);
         assertArrayEquals(new String[]{"/submit"}, submitMethod.getAnnotation(PutMapping.class).value());
+
+        Method approveMethod = MesProBatchRecordExecutionController.class.getDeclaredMethod("approve",
+                MesProBatchRecordExecutionApproveReqVO.class);
+        assertArrayEquals(new String[]{"/approve"}, approveMethod.getAnnotation(PutMapping.class).value());
+
+        Method rejectMethod = MesProBatchRecordExecutionController.class.getDeclaredMethod("reject",
+                MesProBatchRecordExecutionRejectReqVO.class);
+        assertArrayEquals(new String[]{"/reject"}, rejectMethod.getAnnotation(PutMapping.class).value());
+
+        Method approvalDetailMethod = MesProBatchRecordExecutionController.class.getDeclaredMethod("getApprovalDetail",
+                Long.class, String.class);
+        assertArrayEquals(new String[]{"/approval-detail"}, approvalDetailMethod.getAnnotation(GetMapping.class).value());
+        assertEquals("id", approvalDetailMethod.getParameters()[0].getAnnotation(RequestParam.class).value());
+        assertEquals("bpmTaskId", approvalDetailMethod.getParameters()[1].getAnnotation(RequestParam.class).value());
+        assertEquals(false, approvalDetailMethod.getParameters()[1].getAnnotation(RequestParam.class).required());
+        assertEquals("@ss.hasPermission('mes:pro-batch-record-execution:approve')",
+                approvalDetailMethod.getAnnotation(PreAuthorize.class).value());
+
+        Method trackingTimelineMethod = MesProBatchRecordExecutionController.class.getDeclaredMethod("getTrackingTimeline",
+                Long.class);
+        assertArrayEquals(new String[]{"/tracking-timeline"}, trackingTimelineMethod.getAnnotation(GetMapping.class).value());
+        assertEquals("executionId", trackingTimelineMethod.getParameters()[0].getAnnotation(RequestParam.class).value());
     }
 
     @Test
@@ -184,6 +268,7 @@ class MesProBatchRecordExecutionControllerTest {
         requireMethod(MesProBatchRecordExecutionSubmitReqVO.class, "getPassword");
         requireMethod(MesProBatchRecordExecutionService.class, "submitBatchRecordExecution",
                 MesProBatchRecordExecutionSubmitReqVO.class);
+        requireMethod(MesProBatchRecordExecutionService.class, "getApprovalDetail", Long.class, String.class);
     }
 
     @Test

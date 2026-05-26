@@ -9,6 +9,7 @@ import java.util.List;
 public class MesProBatchRecordExecutionRespVO {
 
     private Long id;
+    private Long executionId;
 
     private String executionCode;
 
@@ -59,6 +60,46 @@ public class MesProBatchRecordExecutionRespVO {
     private Boolean bindingResolved;
 
     private Boolean canOpen;
+
+    private String processDefinitionKey;
+
+    private String processInstanceId;
+
+    private Long submittedBy;
+
+    private LocalDateTime submittedAt;
+
+    private Long approvedBy;
+
+    private LocalDateTime approvedAt;
+
+    private Long rejectedBy;
+
+    private LocalDateTime rejectedAt;
+
+    private String rejectReason;
+
+    private LocalDateTime closedAt;
+
+    private Long approvalSnapshotId;
+
+    private String approvalSnapshotHash;
+
+    private String approvalSnapshotStatus;
+
+    private Boolean canApprove;
+
+    private Boolean canReject;
+
+    private Boolean canViewTracking;
+
+    private Boolean canViewSignatures;
+
+    private Boolean canGenerateArchive;
+
+    private Boolean canDownloadArchive;
+
+    private List<MesProBatchRecordExecutionSignatureRespVO> signatureSummaries;
 
     private String sheetLayoutJson;
 
