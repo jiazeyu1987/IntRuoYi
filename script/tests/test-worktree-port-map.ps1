@@ -39,6 +39,18 @@ function New-FakeWorktree {
     }
 }
 
+$codexFlatBackendName = ConvertTo-IntRuoyiWorktreeName `
+    -Path 'D:\ProjectPackage\Int\IntRuoyi\worktrees\ruoyi-vue-pro-dcc-nas-transfer-mirror-verify-20260525' `
+    -Branch 'refs/heads/codex/dcc-nas-transfer-mirror-verify-20260525' `
+    -RepoFolder 'ruoyi-vue-pro'
+Assert-Equal $codexFlatBackendName 'dcc-nas-transfer-mirror-verify-20260525' 'Codex flat backend worktree should derive the branch task name.'
+
+$flatBackendName = ConvertTo-IntRuoyiWorktreeName `
+    -Path 'D:\ProjectPackage\Int\IntRuoyi\worktrees\ruoyi-vue-pro-dcc-nas-transfer-mirror-verify-20260525' `
+    -Branch '' `
+    -RepoFolder 'ruoyi-vue-pro'
+Assert-Equal $flatBackendName 'dcc-nas-transfer-mirror-verify-20260525' 'Flat backend worktree path should derive the task name when branch is unavailable.'
+
 $frontend = @(
     New-FakeWorktree -Name 'int_main' -Kind 'frontend'
     New-FakeWorktree -Name '20260524-doc-readiness-worktree-check' -Kind 'frontend'

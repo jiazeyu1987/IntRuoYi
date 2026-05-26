@@ -22,10 +22,17 @@ function ConvertTo-IntRuoyiWorktreeName {
     if ($normalizedBranch.StartsWith('task/')) {
         return $normalizedBranch.Substring('task/'.Length)
     }
+    if ($normalizedBranch.StartsWith('codex/')) {
+        return $normalizedBranch.Substring('codex/'.Length)
+    }
 
     $normalizedPath = ([System.IO.Path]::GetFullPath($Path.Replace('/', '\'))).TrimEnd('\')
     $pattern = '\\worktrees\\([^\\]+)\\' + [regex]::Escape($RepoFolder) + '$'
     if ($normalizedPath -match $pattern) {
+        return $Matches[1]
+    }
+    $flatPattern = '\\worktrees\\' + [regex]::Escape($RepoFolder) + '-([^\\]+)$'
+    if ($normalizedPath -match $flatPattern) {
         return $Matches[1]
     }
 
