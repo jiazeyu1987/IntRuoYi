@@ -425,3 +425,197 @@ IMPLEMENTATION: T10b reviewer blocker repair -> 扩展 `DccNasPermissionRestoreS
 GREEN: mvn -pl yudao-module-dcc -am -Dtest=DccNasPermissionRestoreControllerTest "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 3, Failures: 0, Errors: 0, Skipped: 0。
 
 REGRESSION: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPermissionRestoreControllerTest,DccNasPermissionRestoreServiceTest,DccNasPrincipalMappingServiceTest,DccNasPermissionSnapshotCaptureServiceImplTest,DccControlledFileNasTransferServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 32, Failures: 0, Errors: 0, Skipped: 0。
+
+## 2026-05-27 T10c Restore execution service RED
+
+BDD: BDD-NAS-ACL-11 恢复执行按目录替换规则并写审计日志 -> Given 已有 READY restore plan、WAITING restore plan item，且 `plannedOperationsJson` 包含 `directoryId`、`expectedCurrentRuleHash`、`expectedAfterHash` 与目标 `replaceDirectoryRules` / When 后台执行 `DccNasPermissionRestoreExecutionService.processWaitingRestorePlans()` / Then 服务必须先校验当前 `dcc_directory_access_rule` hash，再为该目录写入 VALIDATE、APPLY、VERIFY 三类 `dcc_nas_acl_restore_log`，用计划规则替换该目录旧规则，将 item 标记为 VERIFIED，并在全部 item 完成后将 plan 标记为 COMPLETED 且更新完成/失败计数。
+
+BDD: BDD-NAS-ACL-12 当前目录规则 hash 不匹配时阻断恢复 -> Given WAITING restore item 中的 `expectedCurrentRuleHash` 来自预览时刻，但当前 `dcc_directory_access_rule` 已在预览后被修改 / When 后台执行恢复服务 / Then 服务必须 fail fast，不删除、不插入目录访问规则，将 item 标记为 FAILED 或 BLOCKED，将 plan 标记为 FAILED，并写入包含明确 `DCC_NAS_ACL_RESTORE_CURRENT_HASH_MISMATCH` errorCode/errorMessage 的 VALIDATE restore log。
+
+SUBAGENT: T10c RED test agent -> 已新增恢复执行 service RED 测试；测试契约选择 `processWaitingRestorePlans()` 作为 scheduler/job 友好的后台入口，覆盖 READY plan + WAITING item 的按目录执行、VALIDATE/APPLY/VERIFY 日志、运行时目录规则替换、item/plan 状态更新，以及预览后 hash mismatch 阻断。不写生产代码、不创建 service interface/impl、不改 SQL/schema、不提交。
+
+RED: mvn -pl yudao-module-dcc -am -Dtest=DccNasPermissionRestoreExecutionServiceTest "-Dsurefire.failIfNoSpecifiedTests=false" test -> FAIL, reactor 上游模块均 SUCCESS，`yudao-module-dcc` testCompile 失败且仅 2 个错误：找不到 `DccNasPermissionRestoreExecutionServiceImpl` 与 `DccNasPermissionRestoreExecutionService`。该失败聚焦于 T10c 恢复执行 service 契约/实现缺失，尚未满足等待恢复计划的执行、hash 校验、VALIDATE/APPLY/VERIFY 审计日志、目录规则替换和 hash mismatch fail-fast 行为；未暴露测试语法、import、schema 或既有用例破坏问题。
+
+SUBAGENT: T10c RED test agent -> 新增 `yudao-module-dcc/src/test/java/cn/iocoder/yudao/module/dcc/service/permission/DccNasPermissionRestoreExecutionServiceTest.java` 并追加本执行日志；只写 RED 测试与任务日志，未修改 `src/main/...`、未改 SQL/schema、未提交。
+
+REVIEW-FIX: T10c RED 测试契约修正 -> 根据复核意见，成功路径 `processWaitingRestorePlans_replacesDirectoryRulesAndWritesValidateApplyVerifyLogs` 新增 `DccDirectoryAccessRuleMapper` 写调用顺序断言：必须先出现 `delete*` 旧规则删除/替换写调用，再出现 `insert*` 目标规则写调用，避免只追加新规则也通过 BDD-NAS-ACL-11。hash mismatch 失败路径继续保留 `assertNoWriteCalls(directoryAccessRuleMapper)`，确保不删除、不插入、不更新目录规则。仍只修改 RED 测试与任务日志，未写生产代码、未改 SQL/schema、未提交。
+
+RED: mvn -pl yudao-module-dcc -am -Dtest=DccNasPermissionRestoreExecutionServiceTest "-Dsurefire.failIfNoSpecifiedTests=false" test -> FAIL, reactor 上游模块均 SUCCESS，`yudao-module-dcc` testCompile 失败且仍仅 2 个错误：找不到 `DccNasPermissionRestoreExecutionServiceImpl` 与 `DccNasPermissionRestoreExecutionService`。复跑证明本次契约修正未引入测试语法、mapper API、schema 或既有用例破坏问题；RED 仍聚焦于 T10c 恢复执行 service 契约/实现缺失。
+
+## 2026-05-27 T10c Restore execution service GREEN
+
+IMPLEMENTATION: T10c Restore execution service 最小 GREEN -> 新增 `DccNasPermissionRestoreExecutionService` 与 `DccNasPermissionRestoreExecutionServiceImpl`；执行入口 `processWaitingRestorePlans()` 查询 READY restore plan 与 WAITING item，解析 `plannedOperationsJson` 的 `directoryId`、`expectedCurrentRuleHash`、`expectedAfterHash`、`replaceDirectoryRules`，使用与 RED 测试一致的 canonical directory rule hash 校验当前运行时规则。hash 匹配时写 VALIDATE SUCCESS、删除该目录旧 `dcc_directory_access_rule`、插入目标规则、写 APPLY SUCCESS、重读并校验 after hash、写 VERIFY SUCCESS、将 item 标记 VERIFIED 并更新 plan COMPLETED 与 completed/failed directory count；hash 不匹配时只写 VALIDATE FAILED restore log，将 item/plan 标记失败并记录 `DCC_NAS_ACL_RESTORE_CURRENT_HASH_MISMATCH`，不对 `dcc_directory_access_rule` 发起 delete/insert/update。同步补齐 `DccNasPermissionRestoreServiceImpl.apply(...)` 生成真实可执行 item 的 `directoryId`、`expectedCurrentRuleHash`、`expectedAfterHash` 与 item `expectedAfterHash`；apply 仍只创建 plan/item，不写 restore log，不写运行时规则。
+
+GREEN-ITERATION: mvn -pl yudao-module-dcc -am -Dtest=DccNasPermissionRestoreExecutionServiceTest "-Dsurefire.failIfNoSpecifiedTests=false" test -> FAIL, `yudao-module-dcc` compile 暴露 `RestoreItemResult` record 组件与静态工厂同名导致 accessor 非 public；修正为 `succeeded` 组件和 `success()` 工厂后复跑。
+
+GREEN: mvn -pl yudao-module-dcc -am -Dtest=DccNasPermissionRestoreExecutionServiceTest "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 2, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPermissionRestoreExecutionServiceTest,DccNasPermissionRestoreServiceTest,DccNasPermissionRestoreControllerTest,DccNasPrincipalMappingServiceTest,DccNasPermissionSnapshotCaptureServiceImplTest,DccControlledFileNasTransferServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 34, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: git diff --check -> PASS, 无 whitespace error；仅提示任务文档与 `DccNasPermissionRestoreServiceImpl.java` 下次 Git 触碰时 LF 会替换为 CRLF。
+
+CLOSEOUT-PREVIEW: python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260526-nas-permission-snapshot-restore-implementation --mode preview -> BLOCKED as expected before reviewer/commit；preview 保留 `task.md` 与 `execution-log.md`，但因当前 worktree 仍有本切片待复核的 production/test 改动，未执行 apply、未删除任何文件。
+
+REVIEW-FIX: T10c reviewer test hardening -> 根据第二轮复核意见补强 RED/test contract：`DccNasPermissionRestoreExecutionServiceTest` 增加 `TransactionTemplate` mock 并同步执行 callback，成功、hash mismatch 和双 WAITING item 场景均断言每个 WAITING item 至少进入一次 `transactionTemplate.execute(...)`，防止整个 `processWaitingRestorePlans()` 用一个大事务覆盖所有目录项；`DccNasPermissionRestoreServiceTest` 新增 preview planHash 敏感性测试，固定同一快照、同一 mapped SID、同一目录规则权限字段，仅改变当前 `DccDirectoryAccessRuleDO.changeReason` 时要求两次 preview `planHash` 不同。仍只修改测试和任务日志/状态，未写生产代码、未改 SQL/schema、未提交。
+
+RED: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPermissionRestoreExecutionServiceTest,DccNasPermissionRestoreServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> FAIL, reactor 上游模块均 SUCCESS，`yudao-module-dcc` testCompile 通过并进入测试阶段；Tests run: 13, Failures: 4, Errors: 0, Skipped: 0。失败聚焦于两项行为契约：`DccNasPermissionRestoreExecutionServiceTest` 3 个用例均显示 `transactionTemplate.execute(<any>)` wanted but not invoked、实际 0 次调用，说明当前实现仍未按目录项短事务执行；`DccNasPermissionRestoreServiceTest.preview_planHashChangesWhenRuntimeDirectoryRuleChangeReasonChanges` 断言失败，两个 preview 返回相同 `sha256:b7f6a43e26a1308e44ccd44d77ad3ebe5afc5ef546dab414fb5565c8393bb8e6`，说明当前 planHash 仍未纳入运行时目录规则 `changeReason`。未出现测试语法、import、schema 或既有用例破坏问题。
+
+IMPLEMENTATION: T10c reviewer test hardening GREEN -> `DccNasPermissionRestoreExecutionServiceImpl` 移除外层整批 `@Transactional`，新增 Spring 注入的 `TransactionTemplate`，在 `processPlan(...)` 中对每个 WAITING item 调用 `transactionTemplate.execute(status -> processItem(...))` 执行，缺失 `TransactionTemplate` 不做 fallback；`DccNasPermissionRestoreServiceImpl.planHashRuntimeRules(...)` 的 runtime directory rule payload 纳入 `changeReason`，与 canonical directory rule payload 语义保持一致。未改 SQL/schema/controller/frontend，未提交。
+
+GREEN: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPermissionRestoreExecutionServiceTest,DccNasPermissionRestoreServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 13, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPermissionRestoreExecutionServiceTest,DccNasPermissionRestoreServiceTest,DccNasPermissionRestoreControllerTest,DccNasPrincipalMappingServiceTest,DccNasPermissionSnapshotCaptureServiceImplTest,DccControlledFileNasTransferServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 36, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: git diff --check -> PASS, 无 whitespace error；仅提示任务文档、`DccNasPermissionRestoreServiceImpl.java` 与 `DccNasPermissionRestoreServiceTest.java` 下次 Git 触碰时 LF 会替换为 CRLF。
+
+CLOSEOUT-PREVIEW: python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260526-nas-permission-snapshot-restore-implementation --mode preview -> BLOCKED as expected before reviewer/commit；preview 保留 `task.md` 与 `execution-log.md`，但因当前 worktree 仍有本切片待复核的 production/test 改动，未执行 apply、未删除任何文件。
+
+REVIEW-FIX: T10c restore execution data model contract RED -> 根据第三轮复核意见修正/补强 `DccNasPermissionRestoreExecutionServiceTest`：恢复日志成功状态按 `data-model.md` 合同改为 `SUCCEEDED`，不再接受旧的 `SUCCESS`；hash mismatch 的 VALIDATE FAILED 日志要求 `beforeHash` 记录实际当前目录规则 hash，`expectedAfterHash` 保持计划目标 hash，未 APPLY 时 `actualAfterHash=null`，并要求 `errorMessage` 同时包含 stale expected current hash 与 `directoryId`；新增断点续跑计数测试，Given 同一 READY plan 下已有一个 VERIFIED item 与一个 WAITING item，When 成功处理 WAITING item，Then plan COMPLETED 的 `validationSummaryJson` 必须累计 `completedDirectoryCount=2`、`failedDirectoryCount=0`。仍只修改测试与任务日志/状态，未写生产代码、未改 SQL/schema、未提交。
+
+RED: mvn -pl yudao-module-dcc -am -Dtest=DccNasPermissionRestoreExecutionServiceTest "-Dsurefire.failIfNoSpecifiedTests=false" test -> FAIL, reactor 上游模块均 SUCCESS，`yudao-module-dcc` testCompile 通过并进入测试阶段；Tests run: 4, Failures: 3, Errors: 0, Skipped: 0。失败聚焦于第三轮契约：成功日志断言期望 `SUCCEEDED` 但实际为 `SUCCESS`；hash mismatch VALIDATE FAILED 断言期望 `beforeHash` 为 actual current hash `sha256:ff6a2f4a7c9006600dc2d45c21655455f0a18895d1e78f616473c6ab3da732c8`，实际为 stale expected hash `sha256:3de7ec20d30fdea41d4e264d957e8d6657bf65c4b95521b139eb7379e9f16df1`；断点续跑计数断言 `validationSummaryJson` 包含 `"completedDirectoryCount":2` 失败，说明当前实现仍只统计本轮处理的 1 个 WAITING item。未出现测试语法、import、schema 或既有用例破坏问题。
+
+## 2026-05-27 T10c restore execution data model contract GREEN
+
+IMPLEMENTATION: T10c data model contract hardening GREEN -> `DccNasPermissionRestoreExecutionServiceImpl` 将 restore log 成功状态从 `SUCCESS` 改为 data model 合同的 `SUCCEEDED`；hash mismatch 的 VALIDATE FAILED 日志改为 `beforeHash=actualCurrentHash`、`actualAfterHash=null`，errorMessage 保留 stale expected current hash 与 `directoryId`；`processPlan(...)` 改为先查询 plan 下 item 并过滤 WAITING 执行，每个 WAITING item 仍通过 `TransactionTemplate.execute(...)` 短事务处理，完成后重读 plan item 并叠加本轮已处理状态统计 `VERIFIED` 与 `FAILED/BLOCKED`，使断点续跑时已有 VERIFIED item 与本轮成功 item 一并累计到 validationSummaryJson。hash mismatch 路径仍不写 `dcc_directory_access_rule`，未改 SQL/schema/controller/frontend，未提交。
+
+GREEN: mvn -pl yudao-module-dcc -am -Dtest=DccNasPermissionRestoreExecutionServiceTest "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 4, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPermissionRestoreExecutionServiceTest,DccNasPermissionRestoreServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 14, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPermissionRestoreExecutionServiceTest,DccNasPermissionRestoreServiceTest,DccNasPermissionRestoreControllerTest,DccNasPrincipalMappingServiceTest,DccNasPermissionSnapshotCaptureServiceImplTest,DccControlledFileNasTransferServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 37, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: git diff --check -> PASS, 无 whitespace error；仅提示任务文档、`DccNasPermissionRestoreServiceImpl.java` 与 `DccNasPermissionRestoreServiceTest.java` 下次 Git 触碰时 LF 会替换为 CRLF。
+
+CLOSEOUT-PREVIEW: python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260526-nas-permission-snapshot-restore-implementation --mode preview -> BLOCKED as expected before reviewer/commit；preview 保留 `task.md` 与 `execution-log.md`，但因当前 worktree 仍有本轮 production/test 改动且用户要求不提交，未执行 apply、未删除任何文件。
+
+## 2026-05-27 T10c review-fix-loop round 3 reviewer PASS
+
+REVIEW: .review-fix-loop/runs/20260527-nas-permission-restore-execution-t10c/review/report-round-3.md -> PASS, logic_status=pass, usability_status=pass, ui_status=pass, final_decision=pass。独立 reviewer 确认 round 1 blocker、主 reviewer 补充 blocker 与 round 2 秒级精度 blocker 均已修复：READY/stale EXECUTING 原子 claim/reclaim、item 边界 lease refresh CAS、空/不一致 item fail fast、claim 后异常审计、failed item 计数一致、claim/reclaim/refresh timestamp 秒级归一化均有代码与测试约束；未发现新阻塞。
+
+GREEN: python C:\Users\BJB110\.codex\skills\backend-api-delivery\scripts\validate_backend_api.py --evidence doc\tasks\20260526-nas-permission-snapshot-restore-implementation\backend-api-evidence.md -> PASS, Backend API evidence is valid。
+
+REGRESSION: mvn -pl yudao-module-dcc -am -Dtest=DccNasPermissionRestoreExecutionServiceTest "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 17, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPermissionRestoreExecutionServiceTest,DccNasPermissionRestoreServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 27, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPermissionRestoreExecutionServiceTest,DccNasPermissionRestoreServiceTest,DccNasPermissionRestoreControllerTest,DccNasPrincipalMappingServiceTest,DccNasPermissionSnapshotCaptureServiceImplTest,DccControlledFileNasTransferServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 50, Failures: 0, Errors: 0, Skipped: 0；`DccControlledFileNasTransferServiceTest.processWaitingTasks_truncatesLongTaskFailureMessage` 仍会打印预期 ERROR 日志，但 Surefire 结果为 PASS。
+
+REGRESSION: git diff --check -> PASS, 无 whitespace error；仅提示部分已修改文本文件下次 Git 触碰时 LF 会替换为 CRLF。
+
+## 2026-05-27 T10c review-fix-loop round 1 lease refresh RED
+
+BDD: BDD-NAS-ACL-17 长时间 EXECUTING restore plan 必须在 item 边界刷新执行 lease -> Given 一个包含多个 WAITING/APPLIED item 的 restore plan 已被当前调度实例 claim/reclaim 为 EXECUTING / When 后台逐个处理可执行 item / Then 每个可执行 item 边界必须通过 `refreshExecutingPlanLease(planId, currentLeaseStartedAt, refreshedAt)` 原子 CAS 刷新 lease，避免活跃执行者超过 stale 阈值后被下一轮调度误 reclaim。
+
+BDD: BDD-NAS-ACL-18 lease refresh 失败必须停止本轮执行 -> Given 当前调度实例准备处理下一个 restore plan item 但 `refreshExecutingPlanLease(...)` 返回 0，说明 lease 已被其他执行者更新或不再匹配 / When 后台执行 `processWaitingRestorePlans()` / Then 本轮必须立即停止处理该 plan，不得继续写目录规则、restore log 或 plan final 状态，避免并发重复执行。
+
+REVIEW-FIX: T10c stale EXECUTING active runner blocker RED -> 根据主 reviewer 打回意见补强 `DccNasPermissionRestoreExecutionServiceTest`：新增多 item 长计划 lease refresh 链路断言，要求每个可执行 item 边界刷新 lease 且下一次 refresh 的 current lease 等于上一次 refreshed lease；新增 refresh 第二次返回 0 的断言，要求只处理第一个 item，不处理第二个 item，不写 plan final 状态。仍只修改测试与任务日志/状态，未写生产代码、未改 SQL/schema、未提交。
+
+RED: mvn -pl yudao-module-dcc -am -Dtest=DccNasPermissionRestoreExecutionServiceTest "-Dsurefire.failIfNoSpecifiedTests=false" test -> FAIL, reactor 上游模块均 SUCCESS，`yudao-module-dcc` testCompile 失败且仅 4 个错误，均为 `DccNasAclRestorePlanMapper.refreshExecutingPlanLease(Long, LocalDateTime, LocalDateTime)` 找不到符号。该失败聚焦于长 EXECUTING plan 缺少 item 边界 CAS lease refresh 合同；未出现测试语法、import、schema 或既有用例破坏问题。
+
+## 2026-05-27 T10c review-fix-loop round 1 lease refresh GREEN
+
+IMPLEMENTATION: T10c stale EXECUTING active runner blocker GREEN -> `DccNasAclRestorePlanMapper` 新增 `refreshExecutingPlanLease(Long planId, LocalDateTime currentStartedAt, LocalDateTime refreshedAt)` default 方法，使用 `id/status='EXECUTING'/startedAt=currentStartedAt` 原子 CAS 更新 `startedAt=refreshedAt`；`DccNasPermissionRestoreExecutionServiceImpl` 在 READY claim 或 stale EXECUTING reclaim 成功后维护当前 lease timestamp，并在每个 WAITING/APPLIED 可执行 item 执行前刷新 lease。refresh 返回 0 时立即停止本轮 plan 处理，不进入后续 item transaction，不继续写目录规则、restore log 或 plan final 状态；READY claim 与 stale EXECUTING reclaim 原子行为保持不变。未改 SQL/schema/controller/frontend，未提交。
+
+GREEN: mvn -pl yudao-module-dcc -am -Dtest=DccNasPermissionRestoreExecutionServiceTest "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 16, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPermissionRestoreExecutionServiceTest,DccNasPermissionRestoreServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 26, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPermissionRestoreExecutionServiceTest,DccNasPermissionRestoreServiceTest,DccNasPermissionRestoreControllerTest,DccNasPrincipalMappingServiceTest,DccNasPermissionSnapshotCaptureServiceImplTest,DccControlledFileNasTransferServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 49, Failures: 0, Errors: 0, Skipped: 0；`DccControlledFileNasTransferServiceTest.processWaitingTasks_truncatesLongTaskFailureMessage` 仍会打印预期 ERROR 日志，但 Surefire 结果为 PASS。
+
+REGRESSION: git diff --check -> PASS, 无 whitespace error；仅提示部分已修改文本文件下次 Git 触碰时 LF 会替换为 CRLF。
+
+## 2026-05-27 T10c review-fix-loop round 2 lease precision RED
+
+BDD: BDD-NAS-ACL-20 lease CAS timestamp 必须匹配 schema 秒级精度 -> Given `dcc_nas_acl_restore_plan.started_at` 在 MySQL/H2 中为秒级 `datetime` / When 恢复执行服务 claim READY plan、reclaim stale EXECUTING plan 或 refresh EXECUTING lease / Then 进入 mapper 的 lease timestamp 必须统一归一化到秒级，`getNano()==0`，避免真实数据库截断后 CAS where 匹配不到。
+
+BDD: BDD-NAS-ACL-21 claim/reclaim 后首个 refresh 必须使用同一秒级 lease -> Given 当前执行者刚成功 claim 或 reclaim 一个 plan / When 处理第一个 WAITING/APPLIED item 前刷新 lease / Then refresh 的 current lease 必须等于上一轮写入 DB 的秒级 lease，不能使用未归一化的 Java 纳秒时间。
+
+REVIEW-FIX: T10c round 2 lease precision RED -> 根据 round 2 reviewer blocker 补强 `DccNasPermissionRestoreExecutionServiceTest`：READY 多 item lease refresh 测试捕获 `claimReadyPlan(...)` 与 `refreshExecutingPlanLease(...)` 参数，要求 claimed/current/refreshed lease 均为秒级且首个 refresh current lease 等于 claimed lease；新增 stale EXECUTING reclaim 测试，要求 `reclaimExecutingPlan(...)` 的 current/reclaimed lease 均为秒级，首个 refresh current lease 等于 reclaimed lease。仍只修改测试与任务日志，未写生产代码、未改 SQL/schema、未提交。
+
+RED: mvn -pl yudao-module-dcc -am -Dtest=DccNasPermissionRestoreExecutionServiceTest "-Dsurefire.failIfNoSpecifiedTests=false" test -> FAIL, reactor 上游模块均 SUCCESS，`yudao-module-dcc` testCompile 通过并进入测试阶段；Tests run: 17, Failures: 2, Errors: 0, Skipped: 0。失败用例为 `processWaitingRestorePlans_refreshesExecutingLeaseBeforeEachExecutableItem` 与 `processWaitingRestorePlans_usesSecondPrecisionLeaseForStaleReclaimAndFirstRefresh`，均断言 lease `getNano()==0` 失败，证明当前 claim/reclaim/refresh 仍把 `LocalDateTime.now()` 纳秒值传入 mapper。
+
+## 2026-05-27 T10c review-fix-loop round 2 lease precision GREEN
+
+IMPLEMENTATION: T10c round 2 lease precision GREEN -> `DccNasPermissionRestoreExecutionServiceImpl` 统一通过 `leaseNow()` 生成秒级 lease timestamp，并对 stale EXECUTING plan 的既有 `startedAt` 使用 `normalizeLeaseTimestamp(...)` 后再进入 `reclaimExecutingPlan(...)` CAS；`PlanClaim.startedAt()`、每轮 `currentLeaseStartedAt` 与 `refreshExecutingPlanLease(...)` 的 `refreshedAt` 均使用 `truncatedTo(ChronoUnit.SECONDS)`，与 MySQL/H2 `datetime` 秒级精度一致。未改 SQL/schema/controller/frontend，未提交。
+
+GREEN: mvn -pl yudao-module-dcc -am -Dtest=DccNasPermissionRestoreExecutionServiceTest "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 17, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPermissionRestoreExecutionServiceTest,DccNasPermissionRestoreServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 27, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPermissionRestoreExecutionServiceTest,DccNasPermissionRestoreServiceTest,DccNasPermissionRestoreControllerTest,DccNasPrincipalMappingServiceTest,DccNasPermissionSnapshotCaptureServiceImplTest,DccControlledFileNasTransferServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 50, Failures: 0, Errors: 0, Skipped: 0；`DccControlledFileNasTransferServiceTest.processWaitingTasks_truncatesLongTaskFailureMessage` 仍会打印预期 ERROR 日志，但 Surefire 结果为 PASS。
+
+REGRESSION: git diff --check -> PASS, 无 whitespace error；仅提示部分已修改文本文件下次 Git 触碰时 LF 会替换为 CRLF。
+
+## 2026-05-27 T10c review-fix-loop round 1 prerequisite count RED
+
+BDD: BDD-NAS-ACL-19 可定位 prerequisite item 失败时 plan 审计摘要必须同步计数 -> Given restore plan 中存在可定位的异常 item，例如 item status 不受支持 / When 后台将该 item 标记为 FAILED 并将 plan 置为 FAILED / Then plan `validationSummaryJson` 必须同步包含 `completedDirectoryCount=0` 与 `failedDirectoryCount=1`，不得按旧内存状态把 failed count 记为 0。
+
+REVIEW-FIX: T10c prerequisite failure count RED -> 根据主 reviewer 打回意见补强 `DccNasPermissionRestoreExecutionServiceTest.processWaitingRestorePlans_failsIncompletePlanWithoutEligibleItems`，要求 unsupported item status 被写为 FAILED 后，plan failure summary 同步记录 `"failedDirectoryCount":1` 与 `"completedDirectoryCount":0`。仍只修改测试与任务日志/状态，未写生产代码、未改 SQL/schema、未提交。
+
+RED: mvn -pl yudao-module-dcc -am -Dtest=DccNasPermissionRestoreExecutionServiceTest "-Dsurefire.failIfNoSpecifiedTests=false" test -> FAIL, reactor 上游模块均 SUCCESS，`yudao-module-dcc` testCompile 通过并进入测试阶段；Tests run: 16, Failures: 1, Errors: 0, Skipped: 0。失败用例为 `processWaitingRestorePlans_failsIncompletePlanWithoutEligibleItems`，断言 plan `validationSummaryJson` 包含 `"failedDirectoryCount":1` 失败，说明当前 `failPlanPrerequisite(...)` 已更新 item FAILED 但 plan summary 仍按旧内存 item status 统计为 failed=0。
+
+## 2026-05-27 T10c review-fix-loop round 1 prerequisite count GREEN
+
+IMPLEMENTATION: T10c prerequisite failure count GREEN -> `DccNasPermissionRestoreExecutionServiceImpl.failPlanPrerequisite(...)` 在可定位 `failedItem` 时，更新 item FAILED 后将该 item id 纳入 `processedStatuses` 并按 `ITEM_STATUS_FAILED` 参与 `countItems(...)`，确保 plan failure `validationSummaryJson` 的 `failedDirectoryCount` 与已写 item FAILED 状态一致。未改 SQL/schema/controller/frontend，未提交。
+
+GREEN: mvn -pl yudao-module-dcc -am -Dtest=DccNasPermissionRestoreExecutionServiceTest "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 16, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPermissionRestoreExecutionServiceTest,DccNasPermissionRestoreServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 26, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: git diff --check -> PASS, 无 whitespace error；仅提示部分已修改文本文件下次 Git 触碰时 LF 会替换为 CRLF。
+
+## 2026-05-27 T10c review-fix-loop round 1 worker RED
+
+BDD: BDD-NAS-ACL-14 已 claim 的 EXECUTING restore plan 必须可安全续跑 -> Given 调度实例已将 READY plan claim 为 EXECUTING 后中断，或已有 VERIFIED item 且仍有 WAITING/APPLIED item 未完成 / When 后台再次执行 `processWaitingRestorePlans()` / Then 服务必须通过原子 stale reclaim 防止并发重复执行，并继续处理可恢复 item，不得让 EXECUTING plan 永久跳过。
+
+BDD: BDD-NAS-ACL-15 restore plan item 前置条件不完整不得默认完成 -> Given 已 claim 的 restore plan 没有 item、`validationSummaryJson.directoryCount` 与 item 数不一致，或 item 状态不能证明所有目录已 VERIFIED / When 后台执行恢复 / Then plan 必须 fail fast 到 FAILED 并记录明确 failureCode/failureMessage；可定位到异常 item 时同步写 item FAILED/blockReason，不得标记 COMPLETED。
+
+BDD: BDD-NAS-ACL-16 item 处理异常必须转为可审计失败 -> Given WAITING item 的 `plannedOperationsJson` 缺失、restoreMode 不支持、replaceDirectoryRules 非法，或 transaction/mapper 在 item 边界抛错 / When 后台执行恢复 / Then 服务必须转换为 FAILED/BLOCKED 审计结果，能定位 item 时更新 item blockReason/plan failure，能写 action 边界时写 append-only restore log；validation 失败后不得写 `dcc_directory_access_rule`。
+
+RED: mvn -pl yudao-module-dcc -am -Dtest=DccNasPermissionRestoreExecutionServiceTest "-Dsurefire.failIfNoSpecifiedTests=false" test -> FAIL, reactor 上游模块均 SUCCESS，`yudao-module-dcc` testCompile 失败且仅 2 个错误：`DccNasAclRestorePlanMapper.reclaimExecutingPlan(java.lang.Long, java.time.LocalDateTime, java.time.LocalDateTime)` 找不到符号。该失败聚焦于 review-fix-loop round 1 blocker：已 claim 的 EXECUTING plan 缺少安全 stale reclaim/续跑 mapper 合同；新增 RED 同时覆盖空 item、directoryCount 不一致、未知 item 状态、plannedOperationsJson 缺失、unsupported restoreMode、invalid replaceDirectoryRules 和 transaction failure 的审计失败契约，尚未写生产代码、未改 SQL/schema/controller/frontend、未提交。
+
+## 2026-05-27 T10c review-fix-loop round 1 worker GREEN
+
+IMPLEMENTATION: T10c review-fix-loop round 1 worker GREEN -> `DccNasPermissionRestoreExecutionServiceImpl` 扩展恢复执行状态机：`processWaitingRestorePlans()` 选择 READY plan 与超过 30 分钟 lease 的 stale EXECUTING plan；READY 仍通过 `claimReadyPlan(...)` 原子 claim，EXECUTING 通过新增 `reclaimExecutingPlan(planId, currentStartedAt, reclaimedAt)` 使用旧 `startedAt` CAS 式续租，避免并发重复处理。处理前校验 plan item 必须存在、`validationSummaryJson.directoryCount` 必须等于 item 数、item 状态必须为 WAITING/APPLIED/VERIFIED/FAILED/BLOCKED 且不能已有失败状态；不能证明全部 VERIFIED 时不得 COMPLETED，改为 FAILED 并写明确 `DCC_NAS_ACL_RESTORE_PLAN_ITEM_PREREQUISITE_INVALID`。WAITING item 的 plannedOperations/restoreMode/replaceDirectoryRules/transaction 异常统一转 `DCC_NAS_ACL_RESTORE_ITEM_PROCESSING_FAILED`，更新 item blockReason、plan failure，并在 VALIDATE 边界写 FAILED restore log；APPLIED item 只做 VERIFY 续跑，不 delete/insert 运行时目录规则。validation 失败路径继续不写 `dcc_directory_access_rule`；未改 SQL/schema/controller/frontend，未提交。
+
+GREEN: mvn -pl yudao-module-dcc -am -Dtest=DccNasPermissionRestoreExecutionServiceTest "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 14, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPermissionRestoreExecutionServiceTest,DccNasPermissionRestoreServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 24, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPermissionRestoreExecutionServiceTest,DccNasPermissionRestoreServiceTest,DccNasPermissionRestoreControllerTest,DccNasPrincipalMappingServiceTest,DccNasPermissionSnapshotCaptureServiceImplTest,DccControlledFileNasTransferServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 47, Failures: 0, Errors: 0, Skipped: 0；`DccControlledFileNasTransferServiceTest.processWaitingTasks_truncatesLongTaskFailureMessage` 仍会打印预期 ERROR 日志，但 Surefire 结果为 PASS。
+
+## 2026-05-27 T10c restore execution concurrent claim contract RED
+
+BDD: BDD-NAS-ACL-13 并发恢复执行必须原子 claim READY plan -> Given 两个调度实例可能同时扫描到同一个 READY restore plan / When 后台执行 `processWaitingRestorePlans()` / Then 每个 READY plan 必须先通过 `DccNasAclRestorePlanMapper.claimReadyPlan(planId, startedAt)` 原子 claim 到 EXECUTING；claim 成功才查询/处理 plan items，claim 返回 0 时必须跳过，不查询 plan items、不进入 `TransactionTemplate`、不写 `dcc_directory_access_rule`、不写 `dcc_nas_acl_restore_log`、不更新 plan final 状态，防止两个调度实例并发恢复同一 plan。
+
+REVIEW-FIX: T10c concurrent restore plan claim RED -> 根据第四轮复核意见补强 `DccNasPermissionRestoreExecutionServiceTest`：成功、hash mismatch、短事务、断点续跑等现有用例均 mock `restorePlanMapper.claimReadyPlan(RESTORE_ID, any(LocalDateTime.class))` 返回 1 并 verify 至少调用一次；新增 claim 失败用例，Given `selectList` 返回 READY plan 但 `claimReadyPlan` 返回 0，When `processWaitingRestorePlans()`，Then 不查询 plan items、不调用 `transactionTemplate.execute(...)`、不写目录规则、不写 restore log、不更新 plan final 状态。测试明确要求 mapper 提供 `claimReadyPlan(Long planId, LocalDateTime startedAt)` 原子 claim 合同。仍只修改测试与任务日志/状态，未写生产代码、未改 SQL/schema、未提交。
+
+RED: mvn -pl yudao-module-dcc -am -Dtest=DccNasPermissionRestoreExecutionServiceTest "-Dsurefire.failIfNoSpecifiedTests=false" test -> FAIL, reactor 上游模块均 SUCCESS，`yudao-module-dcc` testCompile 失败且仅 3 个错误，均为 `DccNasPermissionRestoreExecutionServiceTest` 引用的 `DccNasAclRestorePlanMapper.claimReadyPlan(java.lang.Long, java.time.LocalDateTime)` 找不到符号。该失败聚焦于并发恢复 plan 缺少 READY->EXECUTING 原子 claim mapper 合同；未出现测试语法、import、schema 或既有用例破坏问题。
+
+SUBAGENT: T10c RED/test contract agent -> 已完成第四轮并发 claim RED 契约补强；本轮仅触碰测试与任务文档，生产代码、SQL/schema、提交均未执行。
+
+REGRESSION: git diff --check -> PASS, 无 whitespace error；仅提示任务文档、`DccNasPermissionRestoreServiceImpl.java` 与 `DccNasPermissionRestoreServiceTest.java` 下次 Git 触碰时 LF 会替换为 CRLF。
+
+CLOSEOUT-PREVIEW: python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260526-nas-permission-snapshot-restore-implementation --mode preview -> BLOCKED as expected；preview 保留 `task.md` 与 `execution-log.md`，但因当前 worktree 仍有 production/test/doc 待集成改动且用户要求不提交、不清理，未执行 apply、未删除任何文件。
+
+## 2026-05-27 T10c restore execution concurrent claim GREEN
+
+IMPLEMENTATION: T10c concurrent claim GREEN -> `DccNasAclRestorePlanMapper` 新增 `claimReadyPlan(Long planId, LocalDateTime startedAt)` default 方法，使用 MyBatis-Plus `LambdaUpdateWrapper` 以 `id=planId and status='READY'` 原子更新 `status='EXECUTING'` 与 `startedAt=startedAt` 并返回 update 行数；`DccNasPermissionRestoreExecutionServiceImpl.processPlan(...)` 在查询 item 前先 claim，返回 0 时直接 skip，不查询 plan item、不进入 `TransactionTemplate`、不写 restore log、目录规则或 plan final 状态。claim 成功后继续按现有 WAITING item 短事务执行和 COMPLETED/FAILED 逻辑处理；未改 SQL/schema/controller/frontend，未提交。
+
+GREEN: mvn -pl yudao-module-dcc -am -Dtest=DccNasPermissionRestoreExecutionServiceTest "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 5, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPermissionRestoreExecutionServiceTest,DccNasPermissionRestoreServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 15, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPermissionRestoreExecutionServiceTest,DccNasPermissionRestoreServiceTest,DccNasPermissionRestoreControllerTest,DccNasPrincipalMappingServiceTest,DccNasPermissionSnapshotCaptureServiceImplTest,DccControlledFileNasTransferServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 38, Failures: 0, Errors: 0, Skipped: 0；`DccControlledFileNasTransferServiceTest.processWaitingTasks_truncatesLongTaskFailureMessage` 仍会打印预期 ERROR 日志，但 Surefire 结果为 PASS。
+
+REGRESSION: git diff --check -> PASS, 无 whitespace error；仅提示任务文档、`DccNasAclRestorePlanMapper.java`、`DccNasPermissionRestoreServiceImpl.java` 与 `DccNasPermissionRestoreServiceTest.java` 下次 Git 触碰时 LF 会替换为 CRLF。
+
+CLOSEOUT-PREVIEW: python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260526-nas-permission-snapshot-restore-implementation --mode preview -> BLOCKED as expected before reviewer/commit；preview 保留 `task.md` 与 `execution-log.md`，但因当前 worktree 仍有本轮 production/test 改动且用户要求不提交，未执行 apply、未删除任何文件。
+
+## 2026-05-27 T10c final main verification
+
+REGRESSION: mvn -pl yudao-module-dcc -am test -> PASS, reactor 上游模块与 `yudao-module-dcc` 均 SUCCESS；`yudao-module-dcc` Tests run: 274, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: git diff --check -> PASS, 无 whitespace error；仅提示部分已修改文本文件下次 Git 触碰时 LF 会替换为 CRLF。
+
+CLOSEOUT-PREVIEW: python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260526-nas-permission-snapshot-restore-implementation --mode preview -> BLOCKED as expected before commit/merge；preview 保留 `task.md` 与 `execution-log.md`，列出可清理的任务附属文档，并因当前 linked worktree 尚未提交本轮 production/test 改动且无法 fast-forward merge 到 `int_main` 而阻塞；未执行 apply、未删除任何文件。
