@@ -1,0 +1,225 @@
+﻿Set-StrictMode -Version Latest
+
+$script:Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+$script:ModulePath = Join-Path $PSScriptRoot '..\backup-ops\scripts\modules\UseCases\Rehearsal.psm1'
+$script:TempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('backup-ops-rehearsal-tests-' + [System.Guid]::NewGuid().ToString('N'))
+$script:SentFiles = @()
+$script:VerificationStates = @()
+$script:FailEvidenceUpload = $false
+
+function Assert-True {
+    param(
+        [Parameter(Mandatory = $true)]
+        [bool]$Condition,
+        [Parameter(Mandatory = $true)]
+        [string]$Message
+    )
+
+    if (-not $Condition) {
+        throw $Message
+    }
+}
+
+function Reset-TestState {
+    $script:SentFiles = @()
+    $script:VerificationStates = @()
+    $script:FailEvidenceUpload = $false
+    if (Test-Path -LiteralPath $script:TempRoot) {
+        Remove-Item -LiteralPath $script:TempRoot -Recurse -Force
+    }
+    [void][System.IO.Directory]::CreateDirectory($script:TempRoot)
+}
+
+function New-TestConfig {
+    return [pscustomobject]@{
+        servers = [pscustomobject]@{
+            test = [pscustomobject]@{
+                backupPointsRoot = '/backup/int-ruoyi/points'
+            }
+        }
+    }
+}
+
+function Start-BackupOpsLogSession {
+    param([object]$Config, [string]$Action, [string]$OperatorName, [object]$StartedAt)
+    $logPath = Join-Path $script:TempRoot 'rehearsal.log'
+    [System.IO.File]::WriteAllText($logPath, '', $script:Utf8NoBom)
+    return [pscustomobject]@{
+        LogPath = $logPath
+        ReportPath = $null
+    }
+}
+
+function Show-BackupOpsProgress {
+    param([int]$Current, [int]$Total, [string]$Message)
+}
+
+function Get-BackupOpsRehearsalCandidate {
+    param([object]$Config, [string]$BackupId, [object]$LogSession)
+    return [pscustomobject]@{
+        backupId = $BackupId
+        imageTag = 'registry.example/int-ruoyi:20260526'
+    }
+}
+
+function Restore-BackupOpsRehearsalRuntime {
+    param([object]$Config, [string]$BackupId, [object]$LogSession)
+    return [pscustomobject]@{
+        imageTag = 'registry.example/int-ruoyi:20260526'
+    }
+}
+
+function Test-BackupOpsRehearsalValidation {
+    param([object]$Config, [string]$BackupId, [object]$LogSession)
+    return [pscustomobject]@{
+        checks = [pscustomobject]@{
+            backend = 'OK'
+            frontend = 'OK'
+            login = 'OK'
+            sampleFile = 'OK'
+        }
+    }
+}
+
+function Set-BackupOpsRehearsalVerificationState {
+    param([object]$Config, [string]$BackupId, [string]$RehearsalStatus, [string]$Note = '', [object]$LogSession)
+    $script:VerificationStates += [pscustomobject]@{
+        BackupId = $BackupId
+        Status = $RehearsalStatus
+        Note = $Note
+    }
+}
+
+function Get-BackupOpsRequiredConfigValue {
+    param([object]$Config, [string[]]$Path, [string]$Code, [string]$Reason, [string]$Action)
+    $current = $Config
+    foreach ($segment in $Path) {
+        $current = $current.PSObject.Properties[$segment].Value
+    }
+    return $current
+}
+
+function Get-BackupOpsTestSshRequest {
+    param([object]$Config, [string]$Code)
+    return @{
+        Host = 'test-server'
+        User = 'backup'
+    }
+}
+
+function Get-BackupOpsTempPath {
+    param([string[]]$Segments)
+    $path = $script:TempRoot
+    foreach ($segment in $Segments) {
+        $path = Join-Path $path $segment
+    }
+    [void][System.IO.Directory]::CreateDirectory($path)
+    return $path
+}
+
+function Send-BackupFileOverSsh {
+    param([hashtable]$Request)
+    if ($script:FailEvidenceUpload -and [string]$Request.RemotePath -like '*/rehearsal-report.json') {
+        throw 'simulated evidence upload failure'
+    }
+
+    $script:SentFiles += [pscustomobject]@{
+        RemotePath = [string]$Request.RemotePath
+        LocalPath = [string]$Request.LocalPath
+        Text = [System.IO.File]::ReadAllText([string]$Request.LocalPath, $script:Utf8NoBom)
+    }
+}
+
+function Write-BackupOpsLog {
+    param([object]$Session, [string]$Message, [string]$Level = 'INFO')
+}
+
+function Publish-BackupOpsReport {
+    param([object]$Config, [string]$Action, [string]$Status, [object]$StartedAt, [object]$CompletedAt, [string]$Summary, [hashtable]$Context, [object]$LogSession)
+    return [pscustomobject]@{
+        LogPath = $LogSession.LogPath
+        ReportPath = Join-Path $script:TempRoot 'rehearsal.report.md'
+    }
+}
+
+function Send-BackupOpsNotification {
+    param([object]$Config, [string]$Action, [string]$Status, [string]$Summary, [hashtable]$Context, [object]$LogSession)
+    return [pscustomobject]@{ status = 'sent' }
+}
+
+function Invoke-BackupOpsNotificationCapture {
+    param([object]$Config, [string]$Action, [string]$Status, [string]$Summary, [hashtable]$Context, [object]$LogSession)
+    return [pscustomobject]@{ status = 'captured' }
+}
+
+function Set-BackupOpsNotificationContext {
+    param([hashtable]$Context, [object]$NotificationResult)
+}
+
+function Get-BackupOpsNotificationOutcomeMessage {
+    param([object]$NotificationResult)
+    return ''
+}
+
+function New-BackupOpsResult {
+    param([string]$Action, [string]$Status, [string]$Code, [string]$Message, [object]$StartedAt, [object]$CompletedAt, [string]$LogPath, [string]$ReportPath, [hashtable]$Context)
+    return [pscustomobject]@{
+        action = $Action
+        status = $Status
+        code = $Code
+        message = $Message
+        startedAt = $StartedAt
+        completedAt = $CompletedAt
+        logPath = $LogPath
+        reportPath = $ReportPath
+        context = $Context
+    }
+}
+
+function Complete-BackupOpsOutcome {
+    param([object]$Config, [string]$Action, [string]$Status, [string]$Code, [string]$Message, [object]$StartedAt, [object]$CompletedAt, [hashtable]$Context, [object]$LogSession)
+    return [pscustomobject]@{
+        action = $Action
+        status = $Status
+        code = $Code
+        message = $Message
+        startedAt = $StartedAt
+        completedAt = $CompletedAt
+        context = $Context
+    }
+}
+
+Import-Module $script:ModulePath -Force -ErrorAction Stop
+
+try {
+    Reset-TestState
+    Write-Host 'BDD: 正式 rehearsal 成功写回 manifest 证据 -> Given 有备份点 When 演练成功 Then manifest 目录存在 PASSED JSON 与现场快照'
+    $success = Invoke-RehearsalUseCase -Config (New-TestConfig) -SelectedBackupId 'backup-20260526-010000' -OperatorName 'worker-a'
+    Assert-True -Condition ($success.status -eq 'success') -Message 'Expected successful rehearsal result.'
+    $jsonUpload = $script:SentFiles | Where-Object { $_.RemotePath -eq '/backup/int-ruoyi/points/backup-20260526-010000/manifest/rehearsal-report.json' } | Select-Object -First 1
+    $snapshotUpload = $script:SentFiles | Where-Object { $_.RemotePath -eq '/backup/int-ruoyi/points/backup-20260526-010000/manifest/现场快照.md' } | Select-Object -First 1
+    Assert-True -Condition ($null -ne $jsonUpload) -Message 'Expected rehearsal-report.json upload.'
+    Assert-True -Condition ($null -ne $snapshotUpload) -Message 'Expected site snapshot upload.'
+    $report = $jsonUpload.Text | ConvertFrom-Json
+    Assert-True -Condition ($report.status -eq 'PASSED') -Message 'Expected PASSED status in rehearsal-report.json.'
+    Assert-True -Condition (-not [string]::IsNullOrWhiteSpace([string]$report.lastVerifiedAt)) -Message 'Expected lastVerifiedAt in rehearsal-report.json.'
+    Assert-True -Condition ($snapshotUpload.Text.Contains('演练对象: 恢复演练')) -Message 'Expected rehearsal object in snapshot.'
+    Assert-True -Condition ($snapshotUpload.Text.Contains('备份点: backup-20260526-010000')) -Message 'Expected backup id in snapshot.'
+    Assert-True -Condition ($snapshotUpload.Text.Contains('backend: OK')) -Message 'Expected check summary in snapshot.'
+    Write-Host 'GREEN: powershell -NoProfile -ExecutionPolicy Bypass -File .\script\tests\test_backup_ops_rehearsal_evidence.ps1 -> PASS success evidence scenario'
+
+    Reset-TestState
+    Write-Host 'BDD: 证据写回失败不得伪造 PASSED -> Given 上传失败 When 演练进入证据写回 Then 返回失败且备份点 pending-review'
+    $script:FailEvidenceUpload = $true
+    $failure = Invoke-RehearsalUseCase -Config (New-TestConfig) -SelectedBackupId 'backup-20260526-020000' -OperatorName 'worker-a'
+    Assert-True -Condition ($failure.status -eq 'fail') -Message 'Expected failed rehearsal result when evidence upload fails.'
+    Assert-True -Condition (@($script:VerificationStates | Where-Object { $_.Status -eq 'pending-review' }).Count -eq 1) -Message 'Expected backup point to be marked pending-review.'
+    Assert-True -Condition (@($script:SentFiles | Where-Object { $_.RemotePath -like '*/rehearsal-report.json' }).Count -eq 0) -Message 'Expected no uploaded PASSED report after evidence upload failure.'
+    Write-Host 'GREEN: powershell -NoProfile -ExecutionPolicy Bypass -File .\script\tests\test_backup_ops_rehearsal_evidence.ps1 -> PASS failed evidence scenario'
+}
+finally {
+    Remove-Module Rehearsal -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $script:TempRoot) {
+        Remove-Item -LiteralPath $script:TempRoot -Recurse -Force
+    }
+}

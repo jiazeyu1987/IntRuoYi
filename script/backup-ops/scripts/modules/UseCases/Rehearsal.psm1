@@ -1,5 +1,98 @@
 ﻿Set-StrictMode -Version Latest
 
+$script:BackupOpsUtf8NoBom = [System.Text.UTF8Encoding]::new($false)
+
+function ConvertTo-BackupOpsRehearsalCheckSummary {
+    param(
+        [object]$Checks
+    )
+
+    if ($null -eq $Checks) {
+        return @()
+    }
+
+    $items = @()
+    if ($Checks -is [System.Collections.IDictionary]) {
+        foreach ($key in $Checks.Keys) {
+            $items += ('{0}: {1}' -f $key, $Checks[$key])
+        }
+        return $items
+    }
+
+    foreach ($property in $Checks.PSObject.Properties) {
+        $items += ('{0}: {1}' -f $property.Name, $property.Value)
+    }
+
+    return $items
+}
+
+function Write-BackupOpsRehearsalEvidence {
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$Config,
+        [Parameter(Mandatory = $true)]
+        [string]$BackupId,
+        [Parameter(Mandatory = $true)]
+        [hashtable]$Context,
+        [Parameter(Mandatory = $true)]
+        [object]$StartedAt,
+        [Parameter(Mandatory = $true)]
+        [object]$CompletedAt,
+        [Parameter(Mandatory = $true)]
+        [object]$LogSession
+    )
+
+    $backupPointsRoot = [string](Get-BackupOpsRequiredConfigValue -Config $Config -Path @('servers', 'test', 'backupPointsRoot') -Code 'INTBK-7002' -Reason '缺少测试服务器备份点根目录配置，无法写回演练证据。' -Action '请先补齐 servers.test.backupPointsRoot 后再执行恢复演练。')
+    $testSshRequest = Get-BackupOpsTestSshRequest -Config $Config -Code 'INTBK-7002'
+    $remoteManifestDir = "$($backupPointsRoot.TrimEnd('/'))/$BackupId/manifest"
+    $localEvidenceDir = Get-BackupOpsTempPath -Segments @('rehearsal', $BackupId, 'evidence')
+    $localReportPath = Join-Path $localEvidenceDir 'rehearsal-report.json'
+    $localSnapshotPath = Join-Path $localEvidenceDir '现场快照.md'
+    $verifiedAt = ([System.DateTimeOffset]$CompletedAt).ToString('o')
+    $checkSummary = ConvertTo-BackupOpsRehearsalCheckSummary -Checks $Context['checks']
+
+    $report = [pscustomobject]([ordered]@{
+            status = 'PASSED'
+            lastVerifiedAt = $verifiedAt
+            backupId = $BackupId
+            imageTag = $Context['imageTag']
+            startedAt = ([System.DateTimeOffset]$StartedAt).ToString('o')
+            completedAt = $verifiedAt
+            checks = $Context['checks']
+            checkSummary = $checkSummary
+        })
+    [System.IO.File]::WriteAllText($localReportPath, ($report | ConvertTo-Json -Depth 10), $script:BackupOpsUtf8NoBom)
+
+    $snapshotLines = @(
+        '# 现场快照',
+        '',
+        "- 演练对象: 恢复演练",
+        "- 备份点: $BackupId",
+        "- 时间: $verifiedAt",
+        "- 镜像: $($Context['imageTag'])",
+        '',
+        '## 关键校验摘要'
+    )
+    if ($checkSummary.Count -eq 0) {
+        $snapshotLines += '- 未返回明细校验项'
+    } else {
+        foreach ($item in $checkSummary) {
+            $snapshotLines += "- $item"
+        }
+    }
+    [System.IO.File]::WriteAllLines($localSnapshotPath, $snapshotLines, $script:BackupOpsUtf8NoBom)
+
+    Send-BackupFileOverSsh -Request ($testSshRequest + @{
+            LocalPath = $localSnapshotPath
+            RemotePath = "$remoteManifestDir/现场快照.md"
+        }) | Out-Null
+    Send-BackupFileOverSsh -Request ($testSshRequest + @{
+            LocalPath = $localReportPath
+            RemotePath = "$remoteManifestDir/rehearsal-report.json"
+        }) | Out-Null
+    Write-BackupOpsLog -Session $LogSession -Message "Wrote rehearsal evidence files for backup $BackupId."
+}
+
 function New-RehearsalFailureResult {
     param(
         [object]$Config,
@@ -101,6 +194,8 @@ function Invoke-RehearsalUseCase {
             $resultContext.checks = $rehearsalValidation.checks
         }
         Set-BackupOpsRehearsalVerificationState -Config $Config -BackupId $resultContext.backupId -RehearsalStatus 'verified' -LogSession $logSession
+        $evidenceCompletedAt = Get-Date
+        Write-BackupOpsRehearsalEvidence -Config $Config -BackupId $resultContext.backupId -Context $resultContext -StartedAt $startedAt -CompletedAt $evidenceCompletedAt -LogSession $logSession
 
         Show-BackupOpsProgress -Current 4 -Total 5 -Message '生成演练报告...'
         $report = Publish-BackupOpsReport -Config $Config -Action 'rehearsal' -Status 'success' -StartedAt $startedAt -CompletedAt (Get-Date) -Summary 'Rehearsal restore completed successfully.' -Context $resultContext -LogSession $logSession
