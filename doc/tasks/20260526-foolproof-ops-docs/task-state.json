@@ -1,0 +1,79 @@
+{
+  "taskId": "20260526-foolproof-ops-docs",
+  "status": "completed",
+  "phase": "closed",
+  "branch": "task/20260526-foolproof-ops-docs",
+  "worktrees": {
+    "backend": "D:/ProjectPackage/Int/IntRuoyi/worktrees/20260526-foolproof-ops-docs/ruoyi-vue-pro",
+    "frontend": "D:/ProjectPackage/Int/IntRuoyi/worktrees/20260526-foolproof-ops-docs/yudao-ui-admin-vue3"
+  },
+  "acceptanceCriteria": [
+    "AC-01",
+    "AC-02",
+    "AC-03",
+    "AC-04",
+    "AC-05",
+    "AC-06",
+    "AC-07",
+    "AC-08",
+    "AC-09",
+    "AC-10",
+    "AC-11"
+  ],
+  "subagents": [
+    {
+      "id": "019e6245-66c8-7013-b860-72986073a8c2",
+      "nickname": "Einstein",
+      "scope": "站内信告警与责任人矩阵",
+      "output": null,
+      "status": "shutdown_replaced"
+    },
+    {
+      "id": "019e6254-9971-75f2-aad1-4b0675ca1b55",
+      "nickname": "Darwin",
+      "scope": "站内信告警与责任人矩阵",
+      "output": "subagent-output/observability-site-message-alerts.md",
+      "status": "completed_closed"
+    },
+    {
+      "id": "019e6245-e2eb-71a2-98e9-2b43513253d6",
+      "nickname": "Hume",
+      "scope": "后端运行控制台契约",
+      "output": "subagent-output/backend-runtime-control-contract.md",
+      "status": "completed_closed"
+    },
+    {
+      "id": "019e6246-8dc2-7ff3-a4a3-55e8aebc1706",
+      "nickname": "Chandrasekhar",
+      "scope": "前端运行控制台交互设计",
+      "output": "../yudao-ui-admin-vue3/doc/tasks/20260526-foolproof-ops-docs/subagent-output/frontend-ops-console-design.md",
+      "status": "completed_closed"
+    },
+    {
+      "id": "019e6247-2491-7e52-b512-7c6ea3d57095",
+      "nickname": "Aquinas",
+      "scope": "BDD/TDD/Subagent-driven 实施计划",
+      "output": "subagent-output/bdd-tdd-subagent-plan.md",
+      "status": "completed_shutdown_after_output"
+    }
+  ],
+  "review": {
+    "logic_status": "PASS",
+    "bdd_tdd_status": "PASS",
+    "interface_status": "PASS_WITH_REQUIRED_CANONICAL_NAMESPACE",
+    "side_effect_status": "PASS",
+    "final_decision": "PASS_FOR_IMPLEMENTATION_PLANNING"
+  },
+  "verification": {
+    "utf8": "PASS",
+    "subagent_markers": "PASS",
+    "review_fields": "PASS",
+    "cleanup_preview": "PASS"
+  },
+  "requiredChanges": [
+    "RC-01：实现前按 review-report.md 统一接口命名，不得混用 /ops、inspection-reports 和直接资源路径。",
+    "RC-02：实现前准备站内信模板、测试租户责任人和责任人矩阵种子数据。",
+    "RC-03：实现前确认前端测试 runner 和 Playwright 真实路径可执行。"
+  ],
+  "blockers": []
+}
