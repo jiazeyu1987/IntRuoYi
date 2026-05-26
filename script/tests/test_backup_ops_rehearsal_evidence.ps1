@@ -34,8 +34,17 @@ function New-TestConfig {
     return [pscustomobject]@{
         servers = [pscustomobject]@{
             test = [pscustomobject]@{
+                host = '127.0.0.1'
                 backupPointsRoot = '/backup/int-ruoyi/points'
             }
+        }
+        ssh = [pscustomobject]@{
+            user = 'backup'
+            port = 22
+        }
+        auth = [pscustomobject]@{
+            sshKeyPath = 'C:\keys\backup'
+            knownHostsPath = 'C:\keys\known_hosts'
         }
     }
 }
@@ -90,33 +99,6 @@ function Set-BackupOpsRehearsalVerificationState {
     }
 }
 
-function Get-BackupOpsRequiredConfigValue {
-    param([object]$Config, [string[]]$Path, [string]$Code, [string]$Reason, [string]$Action)
-    $current = $Config
-    foreach ($segment in $Path) {
-        $current = $current.PSObject.Properties[$segment].Value
-    }
-    return $current
-}
-
-function Get-BackupOpsTestSshRequest {
-    param([object]$Config, [string]$Code)
-    return @{
-        Host = 'test-server'
-        User = 'backup'
-    }
-}
-
-function Get-BackupOpsTempPath {
-    param([string[]]$Segments)
-    $path = $script:TempRoot
-    foreach ($segment in $Segments) {
-        $path = Join-Path $path $segment
-    }
-    [void][System.IO.Directory]::CreateDirectory($path)
-    return $path
-}
-
 function Send-BackupFileOverSsh {
     param([hashtable]$Request)
     if ($script:FailEvidenceUpload -and [string]$Request.RemotePath -like '*/rehearsal-report.json') {
@@ -124,6 +106,9 @@ function Send-BackupFileOverSsh {
     }
 
     $script:SentFiles += [pscustomobject]@{
+        Host = [string]$Request.Host
+        User = [string]$Request.User
+        KeyPath = [string]$Request.KeyPath
         RemotePath = [string]$Request.RemotePath
         LocalPath = [string]$Request.LocalPath
         Text = [System.IO.File]::ReadAllText([string]$Request.LocalPath, $script:Utf8NoBom)
@@ -199,6 +184,8 @@ try {
     $jsonUpload = $script:SentFiles | Where-Object { $_.RemotePath -eq '/backup/int-ruoyi/points/backup-20260526-010000/manifest/rehearsal-report.json' } | Select-Object -First 1
     $snapshotUpload = $script:SentFiles | Where-Object { $_.RemotePath -eq '/backup/int-ruoyi/points/backup-20260526-010000/manifest/现场快照.md' } | Select-Object -First 1
     Assert-True -Condition ($null -ne $jsonUpload) -Message 'Expected rehearsal-report.json upload.'
+    Assert-True -Condition ($jsonUpload.Host -eq '127.0.0.1') -Message 'Expected upload to use configured test host.'
+    Assert-True -Condition ($jsonUpload.KeyPath -eq 'C:\keys\backup') -Message 'Expected upload to use configured ssh key.'
     Assert-True -Condition ($null -ne $snapshotUpload) -Message 'Expected site snapshot upload.'
     $report = $jsonUpload.Text | ConvertFrom-Json
     Assert-True -Condition ($report.status -eq 'PASSED') -Message 'Expected PASSED status in rehearsal-report.json.'
@@ -216,6 +203,16 @@ try {
     Assert-True -Condition (@($script:VerificationStates | Where-Object { $_.Status -eq 'pending-review' }).Count -eq 1) -Message 'Expected backup point to be marked pending-review.'
     Assert-True -Condition (@($script:SentFiles | Where-Object { $_.RemotePath -like '*/rehearsal-report.json' }).Count -eq 0) -Message 'Expected no uploaded PASSED report after evidence upload failure.'
     Write-Host 'GREEN: powershell -NoProfile -ExecutionPolicy Bypass -File .\script\tests\test_backup_ops_rehearsal_evidence.ps1 -> PASS failed evidence scenario'
+
+    Reset-TestState
+    Write-Host 'BDD: 缺少 SSH 前置条件必须失败 -> Given 缺少 sshKeyPath When 写回证据 Then fail-fast 且不上传报告'
+    $badConfig = New-TestConfig
+    $badConfig.auth.sshKeyPath = ''
+    $blocked = Invoke-RehearsalUseCase -Config $badConfig -SelectedBackupId 'backup-20260526-030000' -OperatorName 'worker-a'
+    Assert-True -Condition ($blocked.status -eq 'blocked') -Message 'Expected blocked rehearsal result when sshKeyPath is missing.'
+    Assert-True -Condition ($blocked.code -eq 'INTBK-7002') -Message 'Expected INTBK-7002 for missing evidence upload precondition.'
+    Assert-True -Condition (@($script:SentFiles | Where-Object { $_.RemotePath -like '*/rehearsal-report.json' }).Count -eq 0) -Message 'Expected no uploaded report when ssh precondition is missing.'
+    Write-Host 'GREEN: powershell -NoProfile -ExecutionPolicy Bypass -File .\script\tests\test_backup_ops_rehearsal_evidence.ps1 -> PASS missing ssh precondition scenario'
 }
 finally {
     Remove-Module Rehearsal -Force -ErrorAction SilentlyContinue

@@ -2,6 +2,114 @@
 
 $script:BackupOpsUtf8NoBom = [System.Text.UTF8Encoding]::new($false)
 
+function New-RehearsalEvidenceException {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Code,
+        [Parameter(Mandatory = $true)]
+        [ValidateSet('blocked', 'fail')]
+        [string]$Status,
+        [Parameter(Mandatory = $true)]
+        [string]$Message
+    )
+
+    $exception = [System.InvalidOperationException]::new($Message)
+    $exception.Data['BackupOpsCode'] = $Code
+    $exception.Data['BackupOpsStatus'] = $Status
+    return $exception
+}
+
+function Get-RehearsalConfigValue {
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$InputObject,
+        [Parameter(Mandatory = $true)]
+        [string[]]$Path
+    )
+
+    $current = $InputObject
+    foreach ($segment in $Path) {
+        if ($null -eq $current) {
+            return $null
+        }
+
+        if ($current -is [System.Collections.IDictionary]) {
+            if (-not $current.Contains($segment)) {
+                return $null
+            }
+            $current = $current[$segment]
+            continue
+        }
+
+        $property = $current.PSObject.Properties[$segment]
+        if ($null -eq $property) {
+            return $null
+        }
+        $current = $property.Value
+    }
+
+    return $current
+}
+
+function Get-RehearsalRequiredConfigValue {
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$Config,
+        [Parameter(Mandatory = $true)]
+        [string[]]$Path,
+        [Parameter(Mandatory = $true)]
+        [string]$FieldName
+    )
+
+    $value = Get-RehearsalConfigValue -InputObject $Config -Path $Path
+    if ($null -eq $value -or ($value -is [string] -and [string]::IsNullOrWhiteSpace($value))) {
+        throw (New-RehearsalEvidenceException -Code 'INTBK-7002' -Status 'blocked' -Message "缺少恢复演练证据写回所需配置：$FieldName")
+    }
+
+    return $value
+}
+
+function Get-RehearsalTestSshRequest {
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$Config
+    )
+
+    $request = @{
+        Host = [string](Get-RehearsalRequiredConfigValue -Config $Config -Path @('servers', 'test', 'host') -FieldName 'servers.test.host')
+        User = [string](Get-RehearsalRequiredConfigValue -Config $Config -Path @('ssh', 'user') -FieldName 'ssh.user')
+        KeyPath = [string](Get-RehearsalRequiredConfigValue -Config $Config -Path @('auth', 'sshKeyPath') -FieldName 'auth.sshKeyPath')
+    }
+
+    $port = Get-RehearsalConfigValue -InputObject $Config -Path @('ssh', 'port')
+    $request['Port'] = if ($null -eq $port) { 22 } else { [int]$port }
+
+    $knownHostsPath = Get-RehearsalConfigValue -InputObject $Config -Path @('auth', 'knownHostsPath')
+    if ($null -ne $knownHostsPath -and -not [string]::IsNullOrWhiteSpace([string]$knownHostsPath)) {
+        $request['KnownHostsPath'] = [string]$knownHostsPath
+    }
+
+    return $request
+}
+
+function Get-RehearsalTempPath {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string[]]$Segments
+    )
+
+    $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
+    $path = Join-Path $root 'tmp'
+    foreach ($segment in $Segments) {
+        if (-not [string]::IsNullOrWhiteSpace($segment)) {
+            $path = Join-Path $path $segment
+        }
+    }
+
+    [void][System.IO.Directory]::CreateDirectory($path)
+    return $path
+}
+
 function ConvertTo-BackupOpsRehearsalCheckSummary {
     param(
         [object]$Checks
@@ -42,10 +150,10 @@ function Write-BackupOpsRehearsalEvidence {
         [object]$LogSession
     )
 
-    $backupPointsRoot = [string](Get-BackupOpsRequiredConfigValue -Config $Config -Path @('servers', 'test', 'backupPointsRoot') -Code 'INTBK-7002' -Reason '缺少测试服务器备份点根目录配置，无法写回演练证据。' -Action '请先补齐 servers.test.backupPointsRoot 后再执行恢复演练。')
-    $testSshRequest = Get-BackupOpsTestSshRequest -Config $Config -Code 'INTBK-7002'
+    $backupPointsRoot = [string](Get-RehearsalRequiredConfigValue -Config $Config -Path @('servers', 'test', 'backupPointsRoot') -FieldName 'servers.test.backupPointsRoot')
+    $testSshRequest = Get-RehearsalTestSshRequest -Config $Config
     $remoteManifestDir = "$($backupPointsRoot.TrimEnd('/'))/$BackupId/manifest"
-    $localEvidenceDir = Get-BackupOpsTempPath -Segments @('rehearsal', $BackupId, 'evidence')
+    $localEvidenceDir = Get-RehearsalTempPath -Segments @('rehearsal', $BackupId, 'evidence')
     $localReportPath = Join-Path $localEvidenceDir 'rehearsal-report.json'
     $localSnapshotPath = Join-Path $localEvidenceDir '现场快照.md'
     $verifiedAt = ([System.DateTimeOffset]$CompletedAt).ToString('o')
