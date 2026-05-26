@@ -6,6 +6,13 @@ import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasConfig
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasDirectoryTreeRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasListRespVO;
 import com.hierynomus.msdtyp.AccessMask;
+import com.hierynomus.msdtyp.ACL;
+import com.hierynomus.msdtyp.SecurityDescriptor;
+import com.hierynomus.msdtyp.SecurityInformation;
+import com.hierynomus.msdtyp.ace.ACE;
+import com.hierynomus.msdtyp.ace.AceFlags;
+import com.hierynomus.msdtyp.ace.AceHeader;
+import com.hierynomus.msdtyp.ace.AceType;
 import com.google.common.annotations.VisibleForTesting;
 import com.hierynomus.msfscc.FileAttributes;
 import com.hierynomus.msfscc.fileinformation.FileIdBothDirectoryInformation;
@@ -26,9 +33,11 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.FILE_NAS_ACL_READ_FAILED;
 import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.FILE_NAS_AUTH_FAILED;
 import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.FILE_NAS_CONNECT_FAILED;
 import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.FILE_NAS_DEPENDENCY_MISSING;
@@ -115,6 +124,28 @@ public class NasBrowserServiceImpl implements NasBrowserService {
             };
         } catch (Exception ex) {
             throw exception(FILE_NAS_READ_FAILED, ex.getMessage());
+        }
+    }
+
+    @Override
+    public NasAclReadResult readDirectoryAcl(String path) {
+        NasConnectionConfig config = nasSettingsService.getRequiredNasConfig();
+        String normalized = normalizeRelativePath(path);
+        try (NasSession session = sessionFactory.create(config)) {
+            return toAclReadResult(normalized, session.readDirectoryAcl(normalized));
+        } catch (NasBrowserException ex) {
+            throw switch (ex.reason()) {
+                case DEPENDENCY_MISSING -> exception(FILE_NAS_DEPENDENCY_MISSING, ex.getMessage());
+                case AUTH_FAILED -> exception(FILE_NAS_AUTH_FAILED);
+                case SHARE_NOT_EXISTS -> exception(FILE_NAS_SHARE_NOT_EXISTS, config.share());
+                case PATH_NOT_EXISTS -> exception(FILE_NAS_PATH_NOT_EXISTS, normalizedOrRoot(normalized));
+                case PATH_NOT_DIRECTORY -> exception(FILE_NAS_PATH_NOT_DIRECTORY, normalizedOrRoot(normalized));
+                case CONNECT_FAILED -> exception(FILE_NAS_CONNECT_FAILED, config.server());
+                case ACCESS_DENIED -> exception(FILE_NAS_ACL_READ_FAILED, "access denied: " + ex.getMessage());
+                case READ_FAILED -> exception(FILE_NAS_ACL_READ_FAILED, ex.getMessage());
+            };
+        } catch (Exception ex) {
+            throw exception(FILE_NAS_ACL_READ_FAILED, StrUtil.blankToDefault(ex.getMessage(), ex.getClass().getSimpleName()));
         }
     }
 
@@ -216,6 +247,66 @@ public class NasBrowserServiceImpl implements NasBrowserService {
         return StrUtil.isBlank(normalizedPath) ? "/" : normalizedPath;
     }
 
+    static NasAclReadResult toAclReadResult(String normalizedPath, SecurityDescriptor descriptor) {
+        Objects.requireNonNull(descriptor, "descriptor must not be null");
+        Set<SecurityDescriptor.Control> controls = descriptor.getControl() == null
+                ? Set.of()
+                : descriptor.getControl();
+        List<String> controlFlags = controls.stream()
+                .map(Enum::name)
+                .sorted()
+                .toList();
+        ACL dacl = descriptor.getDacl();
+        boolean daclPresent = controls.contains(SecurityDescriptor.Control.DP);
+        boolean daclProtected = controls.contains(SecurityDescriptor.Control.PD);
+        List<NasAclAce> aces = new ArrayList<>();
+        if (dacl != null) {
+            List<ACE> sourceAces = dacl.getAces();
+            for (int i = 0; i < sourceAces.size(); i++) {
+                ACE ace = sourceAces.get(i);
+                AceHeader header = ace.getAceHeader();
+                Set<AceFlags> flags = header == null || header.getAceFlags() == null
+                        ? Set.of()
+                        : header.getAceFlags();
+                List<String> flagNames = flags.stream()
+                        .map(Enum::name)
+                        .sorted()
+                        .toList();
+                aces.add(new NasAclAce(
+                        i,
+                        shortAceType(header == null ? null : header.getAceType()),
+                        flagNames,
+                        ace.getAccessMask(),
+                        ace.getSid() == null ? null : ace.getSid().toString(),
+                        flags.contains(AceFlags.INHERITED_ACE)
+                ));
+            }
+        }
+        return new NasAclReadResult(
+                normalizedPath,
+                descriptor.getOwnerSid() == null ? null : descriptor.getOwnerSid().toString(),
+                descriptor.getGroupSid() == null ? null : descriptor.getGroupSid().toString(),
+                controlFlags,
+                daclPresent,
+                daclProtected,
+                aces
+        );
+    }
+
+    private static String shortAceType(AceType aceType) {
+        if (aceType == null) {
+            return null;
+        }
+        String name = aceType.name();
+        if (name.startsWith("ACCESS_ALLOWED")) {
+            return "ALLOW";
+        }
+        if (name.startsWith("ACCESS_DENIED")) {
+            return "DENY";
+        }
+        return name;
+    }
+
     interface NasSessionFactory {
         NasSession create(NasConnectionConfig config);
     }
@@ -224,6 +315,8 @@ public class NasBrowserServiceImpl implements NasBrowserService {
         List<FileNasListRespVO.Item> list(String normalizedRelativePath);
 
         NasFileReadResult readFile(String normalizedRelativePath);
+
+        SecurityDescriptor readDirectoryAcl(String normalizedRelativePath);
 
         @Override
         void close();
@@ -435,6 +528,43 @@ public class NasBrowserServiceImpl implements NasBrowserService {
                     throw NasBrowserException.accessDenied(normalizedRelativePath, ex);
                 }
                 if (message.contains("is a directory") || message.contains("not a regular file")) {
+                    throw NasBrowserException.pathNotDirectory(normalizedRelativePath, ex);
+                }
+                throw NasBrowserException.readFailed(StrUtil.blankToDefault(ex.getMessage(), ex.getClass().getSimpleName()), ex);
+            }
+        }
+
+        @Override
+        public SecurityDescriptor readDirectoryAcl(String normalizedRelativePath) {
+            String smbPath = normalizedRelativePath.replace("/", "\\");
+            try {
+                if (StrUtil.isNotBlank(smbPath)) {
+                    if (share.fileExists(smbPath)) {
+                        throw NasBrowserException.pathNotDirectory(normalizedRelativePath, null);
+                    }
+                    if (!share.folderExists(smbPath)) {
+                        throw NasBrowserException.pathNotExists(normalizedRelativePath, null);
+                    }
+                }
+                return share.getSecurityInfo(
+                        smbPath,
+                        Set.of(
+                                SecurityInformation.OWNER_SECURITY_INFORMATION,
+                                SecurityInformation.GROUP_SECURITY_INFORMATION,
+                                SecurityInformation.DACL_SECURITY_INFORMATION
+                        )
+                );
+            } catch (NasBrowserException ex) {
+                throw ex;
+            } catch (Exception ex) {
+                String message = StrUtil.nullToEmpty(ex.getMessage()).toLowerCase();
+                if (message.contains("object path not found") || message.contains("name not found")) {
+                    throw NasBrowserException.pathNotExists(normalizedRelativePath, ex);
+                }
+                if (message.contains("access denied") || message.contains("status_access_denied")) {
+                    throw NasBrowserException.accessDenied(normalizedRelativePath, ex);
+                }
+                if (message.contains("not a directory")) {
                     throw NasBrowserException.pathNotDirectory(normalizedRelativePath, ex);
                 }
                 throw NasBrowserException.readFailed(StrUtil.blankToDefault(ex.getMessage(), ex.getClass().getSimpleName()), ex);
