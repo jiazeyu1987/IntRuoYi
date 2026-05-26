@@ -9,10 +9,12 @@ import cn.iocoder.yudao.module.infra.service.file.FileService;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionArchiveDownloadRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionArchiveGenerateReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionArchiveRespVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordApprovalSnapshotDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionArchiveDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionArchiveEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionSignatureDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordApprovalSnapshotMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionArchiveEventMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionArchiveMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
@@ -30,10 +32,12 @@ import java.security.MessageDigest;
 import java.time.LocalDateTime;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Comparator;
+import java.util.Objects;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_CHECKSUM_MISMATCH;
-import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_EXECUTION_NOT_SUBMITTED;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_EXECUTION_NOT_CLOSED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_FILE_PERSIST_FAILED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_RENDERER_UNAVAILABLE;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_SEAL_SIGNATURE_FAILED;
@@ -62,7 +66,7 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
     private static final String ARCHIVE_SHA256 = sha256(ARCHIVE_BYTES);
     private static final String SNAPSHOT_HASH = sha256("snapshot-v1");
     private static final String CELL_VALUES_HASH = sha256("cell-values-v1");
-    private static final String SIGNATURE_HASH = sha256("signature-v1");
+    private static final String SIGNATURE_HASH = sha256("legacy-existing-archive-signature-hash");
 
     @Resource
     private MesProBatchRecordExecutionArchiveService archiveService;
@@ -74,6 +78,8 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
     private MesProBatchRecordExecutionArchiveMapper archiveMapper;
     @Resource
     private MesProBatchRecordExecutionArchiveEventMapper archiveEventMapper;
+    @Resource
+    private MesProBatchRecordApprovalSnapshotMapper approvalSnapshotMapper;
 
     @MockitoBean
     private MesProBatchRecordExecutionArchiveRenderer renderer;
@@ -88,11 +94,14 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
-    @DisplayName("BDD: submitted execution with valid renderer, FileService and seal signature creates SEALED archive")
-    void generateExecutionArchive_submittedExecution_createsSealedArchiveWithMetadataHashesSignatureAndEvents()
+    @DisplayName("BDD: approved and closed execution with valid evidence creates SEALED archive")
+    void generateExecutionArchive_approvedClosedExecution_createsSealedArchiveWithMetadataHashesSignatureAndEvents()
             throws Exception {
-        MesProBatchRecordExecutionDO execution = insertExecution(1, "snapshot-v1", "cell-values-v1");
-        insertSignature(execution.getId(), "signature-v1");
+        MesProBatchRecordExecutionDO execution = insertApprovedClosedExecution("snapshot-v1", "cell-values-v1");
+        insertApprovalSnapshot(execution);
+        insertSignature(execution.getId(), "SUBMIT", "submit-signature-v1");
+        insertSignature(execution.getId(), "APPROVE", "approve-signature-v1");
+        String expectedSignatureHash = approvedSignatureHash(execution.getId());
         mockSuccessfulRenderAndSeal(execution.getId(), 8801L);
         when(fileService.createFileAndReturnId(eq(ARCHIVE_BYTES), eq("edhr-execution-v1.pdf"),
                 eq("mes/edhr/archive"), eq(CONTENT_TYPE))).thenReturn(5001L);
@@ -115,7 +124,8 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         assertEquals(RENDER_SOURCE_VERSION, response.getRenderSourceVersion());
         assertEquals(SNAPSHOT_HASH, response.getExecutionSnapshotHash());
         assertEquals(CELL_VALUES_HASH, response.getCellValuesHash());
-        assertEquals(SIGNATURE_HASH, response.getSignatureHash());
+        assertEquals(expectedSignatureHash, response.getSignatureHash());
+        assertFalse(response.getSignatureHash().equals(sha256("submit-signature-v1\napprove-signature-v1")));
         assertEquals(8801L, response.getSealSignatureId());
         assertEquals(Boolean.TRUE, response.getCreated());
 
@@ -128,28 +138,52 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
-    @DisplayName("BDD: draft execution generation is rejected and creates no sealed archive or file")
-    void generateExecutionArchive_draftExecution_rejectsAndDoesNotCreateArchiveOrFile() {
-        MesProBatchRecordExecutionDO execution = insertExecution(0, "snapshot-v1", "cell-values-v1");
+    @DisplayName("BDD: non-closed execution generation is rejected and creates no archive, file or ARCHIVE_SEAL signature")
+    void generateExecutionArchive_nonClosedExecution_rejectsAndDoesNotCreateArchiveFileOrSealSignature() {
+        for (int status : List.of(0, 1, 2)) {
+            MesProBatchRecordExecutionDO execution = insertExecution(status, "snapshot-v1", "cell-values-v1");
+
+            try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
+                assertServiceException(() -> archiveService.generateExecutionArchive(generateReq(execution.getId(), false)),
+                        PRO_BATCH_RECORD_ARCHIVE_EXECUTION_NOT_CLOSED);
+            }
+
+            assertEquals(0L, countArchives(execution.getId()));
+        }
+
+        assertEquals(0L, archiveEventMapper.selectCount());
+        verifyNoInteractions(fileService);
+        verifyNoInteractions(signatureService);
+    }
+
+    @Test
+    @DisplayName("BDD: approved execution without closing evidence is rejected before archive side effects")
+    void generateExecutionArchive_approvedButClosingEvidenceMissing_rejectsAndDoesNotCreateArchiveOrFile() {
+        MesProBatchRecordExecutionDO execution = insertExecution(3, "snapshot-v1", "cell-values-v1");
+        insertSignature(execution.getId(), "SUBMIT", "submit-signature-v1");
+        insertSignature(execution.getId(), "APPROVE", "approve-signature-v1");
 
         try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
             assertServiceException(() -> archiveService.generateExecutionArchive(generateReq(execution.getId(), false)),
-                    PRO_BATCH_RECORD_ARCHIVE_EXECUTION_NOT_SUBMITTED);
+                    PRO_BATCH_RECORD_ARCHIVE_EXECUTION_NOT_CLOSED);
         }
 
         assertEquals(0L, countArchives(execution.getId()));
         assertEquals(0L, archiveEventMapper.selectCount());
         verifyNoInteractions(fileService);
+        verifyNoInteractions(signatureService);
     }
 
     @Test
     @DisplayName("BDD: same execution, artifact and source hashes with regenerate=false returns existing SEALED archive")
     void generateExecutionArchive_sameSourceAndRegenerateFalse_returnsExistingArchiveWithoutRendererOrFileCall()
             throws Exception {
-        MesProBatchRecordExecutionDO execution = insertExecution(1, "snapshot-v1", "cell-values-v1");
-        insertSignature(execution.getId(), "signature-v1");
+        MesProBatchRecordExecutionDO execution = insertApprovedClosedExecution("snapshot-v1", "cell-values-v1");
+        insertApprovalSnapshot(execution);
+        insertSignature(execution.getId(), "SUBMIT", "submit-signature-v1");
+        insertSignature(execution.getId(), "APPROVE", "approve-signature-v1");
         MesProBatchRecordExecutionArchiveDO existing = insertSealedArchive(execution.getId(), 1,
-                SNAPSHOT_HASH, CELL_VALUES_HASH, SIGNATURE_HASH);
+                SNAPSHOT_HASH, CELL_VALUES_HASH, approvedSignatureHash(execution.getId()));
 
         MesProBatchRecordExecutionArchiveRespVO response;
         try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
@@ -168,8 +202,10 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
     @Test
     @DisplayName("BDD: existing SEALED archive with changed source hashes and regenerate=false requires explicit regenerate")
     void generateExecutionArchive_changedSourceAndRegenerateFalse_rejectsRegenerateRequired() {
-        MesProBatchRecordExecutionDO execution = insertExecution(1, "snapshot-v2", "cell-values-v2");
-        insertSignature(execution.getId(), "signature-v2");
+        MesProBatchRecordExecutionDO execution = insertApprovedClosedExecution("snapshot-v2", "cell-values-v2");
+        insertApprovalSnapshot(execution);
+        insertSignature(execution.getId(), "SUBMIT", "submit-signature-v2");
+        insertSignature(execution.getId(), "APPROVE", "approve-signature-v2");
         insertSealedArchive(execution.getId(), 1, SNAPSHOT_HASH, CELL_VALUES_HASH, SIGNATURE_HASH);
 
         try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
@@ -185,8 +221,10 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
     @Test
     @DisplayName("BDD: regenerate=true creates next version without overwriting existing SEALED version")
     void generateExecutionArchive_regenerateTrue_createsNextVersionAndKeepsExistingArchive() throws Exception {
-        MesProBatchRecordExecutionDO execution = insertExecution(1, "snapshot-v2", "cell-values-v2");
-        insertSignature(execution.getId(), "signature-v2");
+        MesProBatchRecordExecutionDO execution = insertApprovedClosedExecution("snapshot-v2", "cell-values-v2");
+        insertApprovalSnapshot(execution);
+        insertSignature(execution.getId(), "SUBMIT", "submit-signature-v2");
+        insertSignature(execution.getId(), "APPROVE", "approve-signature-v2");
         MesProBatchRecordExecutionArchiveDO existing = insertSealedArchive(execution.getId(), 1,
                 SNAPSHOT_HASH, CELL_VALUES_HASH, SIGNATURE_HASH);
         mockSuccessfulRenderAndSeal(execution.getId(), 8802L);
@@ -208,7 +246,7 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
     @Test
     @DisplayName("BDD: SEALED archive download reads FileService bytes, verifies SHA-256 and records DOWNLOAD_SUCCESS")
     void downloadExecutionArchive_sealedArchiveWithMatchingChecksum_returnsBytesAndRecordsSuccess() throws Exception {
-        MesProBatchRecordExecutionDO execution = insertExecution(1, "snapshot-v1", "cell-values-v1");
+        MesProBatchRecordExecutionDO execution = insertApprovedClosedExecution("snapshot-v1", "cell-values-v1");
         MesProBatchRecordExecutionArchiveDO archive = insertSealedArchive(execution.getId(), 1,
                 SNAPSHOT_HASH, CELL_VALUES_HASH, SIGNATURE_HASH);
         when(fileService.getFile(archive.getFileId())).thenReturn(FileDO.builder()
@@ -231,7 +269,7 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
     @Test
     @DisplayName("BDD: download rejects checksum mismatch and records DOWNLOAD_FAILED")
     void downloadExecutionArchive_checksumMismatch_rejectsAndRecordsFailure() throws Exception {
-        MesProBatchRecordExecutionDO execution = insertExecution(1, "snapshot-v1", "cell-values-v1");
+        MesProBatchRecordExecutionDO execution = insertApprovedClosedExecution("snapshot-v1", "cell-values-v1");
         MesProBatchRecordExecutionArchiveDO archive = insertSealedArchive(execution.getId(), 1,
                 SNAPSHOT_HASH, CELL_VALUES_HASH, SIGNATURE_HASH);
         when(fileService.getFile(archive.getFileId())).thenReturn(FileDO.builder()
@@ -250,8 +288,10 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
     @Test
     @DisplayName("BDD: renderer unavailable fails fast and records failure event without placeholder success")
     void generateExecutionArchive_rendererUnavailable_failsFastAndRecordsFailureEvent() {
-        MesProBatchRecordExecutionDO execution = insertExecution(1, "snapshot-v1", "cell-values-v1");
-        insertSignature(execution.getId(), "signature-v1");
+        MesProBatchRecordExecutionDO execution = insertApprovedClosedExecution("snapshot-v1", "cell-values-v1");
+        insertApprovalSnapshot(execution);
+        insertSignature(execution.getId(), "SUBMIT", "submit-signature-v1");
+        insertSignature(execution.getId(), "APPROVE", "approve-signature-v1");
         when(renderer.getArtifactType()).thenReturn("EXCEL");
 
         try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
@@ -267,8 +307,10 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
     @Test
     @DisplayName("BDD: FileService persistence failure fails fast and records failure event without placeholder success")
     void generateExecutionArchive_fileServiceFailure_failsFastAndRecordsFailureEvent() throws Exception {
-        MesProBatchRecordExecutionDO execution = insertExecution(1, "snapshot-v1", "cell-values-v1");
-        insertSignature(execution.getId(), "signature-v1");
+        MesProBatchRecordExecutionDO execution = insertApprovedClosedExecution("snapshot-v1", "cell-values-v1");
+        insertApprovalSnapshot(execution);
+        insertSignature(execution.getId(), "SUBMIT", "submit-signature-v1");
+        insertSignature(execution.getId(), "APPROVE", "approve-signature-v1");
         when(renderer.render(any())).thenReturn(renderResult());
         when(fileService.createFileAndReturnId(eq(ARCHIVE_BYTES), eq("edhr-execution-v1.pdf"),
                 eq("mes/edhr/archive"), eq(CONTENT_TYPE))).thenThrow(new IllegalStateException("storage down"));
@@ -286,8 +328,10 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
     @Test
     @DisplayName("BDD: seal signature failure fails fast and records failure event without placeholder success")
     void generateExecutionArchive_signatureFailure_failsFastAndRecordsFailureEvent() throws Exception {
-        MesProBatchRecordExecutionDO execution = insertExecution(1, "snapshot-v1", "cell-values-v1");
-        insertSignature(execution.getId(), "signature-v1");
+        MesProBatchRecordExecutionDO execution = insertApprovedClosedExecution("snapshot-v1", "cell-values-v1");
+        insertApprovalSnapshot(execution);
+        insertSignature(execution.getId(), "SUBMIT", "submit-signature-v1");
+        insertSignature(execution.getId(), "APPROVE", "approve-signature-v1");
         when(renderer.render(any())).thenReturn(renderResult());
         when(fileService.createFileAndReturnId(eq(ARCHIVE_BYTES), eq("edhr-execution-v1.pdf"),
                 eq("mes/edhr/archive"), eq(CONTENT_TYPE))).thenReturn(5003L);
@@ -350,18 +394,57 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         return execution;
     }
 
-    private MesProBatchRecordExecutionSignatureDO insertSignature(Long executionId, String signatureSource) {
+    private MesProBatchRecordExecutionDO insertApprovedClosedExecution(String snapshotSource, String cellValuesSource) {
+        MesProBatchRecordExecutionDO execution = insertExecution(3, snapshotSource, cellValuesSource);
+        setIfPresent(execution, "processDefinitionKey", "mes-edhr-approval-v1");
+        setIfPresent(execution, "processInstanceId", "edhr-pi-" + execution.getId());
+        setIfPresent(execution, "submittedBy", ACTOR_ID);
+        setIfPresent(execution, "submittedAt", LocalDateTime.now().minusHours(2));
+        setIfPresent(execution, "approvedBy", ACTOR_ID);
+        setIfPresent(execution, "approvedAt", LocalDateTime.now().minusHours(1));
+        setIfPresent(execution, "closedAt", LocalDateTime.now().minusHours(1));
+        executionMapper.updateById(execution);
+        return execution;
+    }
+
+    private MesProBatchRecordExecutionSignatureDO insertSignature(Long executionId, String actionType, String signatureSource) {
         MesProBatchRecordExecutionSignatureDO signature = MesProBatchRecordExecutionSignatureDO.builder()
                 .executionId(executionId)
                 .actorId(ACTOR_ID)
-                .actionType("SUBMIT")
+                .actionType(actionType)
                 .signatureMode("PASSWORD")
                 .passwordVerified(Boolean.TRUE)
                 .comment(signatureSource)
                 .signedAt(LocalDateTime.now())
                 .build();
+        setIfPresent(signature, "processInstanceId", "edhr-pi-" + executionId);
+        if ("APPROVE".equals(actionType)) {
+            setIfPresent(signature, "bpmTaskId", "edhr-task-" + executionId);
+            setIfPresent(signature, "approvalResult", "APPROVE");
+        }
         signatureMapper.insert(signature);
         return signature;
+    }
+
+    private MesProBatchRecordApprovalSnapshotDO insertApprovalSnapshot(MesProBatchRecordExecutionDO execution) {
+        MesProBatchRecordApprovalSnapshotDO snapshot = MesProBatchRecordApprovalSnapshotDO.builder()
+                .executionId(execution.getId())
+                .processDefinitionKey("mes-edhr-approval-v1")
+                .processDefinitionId("edhr-def-v1")
+                .processInstanceId("edhr-pi-" + execution.getId())
+                .approvalStatus("APPROVED")
+                .snapshotJson("{\"executionId\":" + execution.getId() + "}")
+                .snapshotHash(SNAPSHOT_HASH)
+                .submitSignatureId(1L)
+                .approveSignatureId(2L)
+                .submittedBy(ACTOR_ID)
+                .submittedAt(LocalDateTime.now().minusHours(2))
+                .approvedBy(ACTOR_ID)
+                .approvedAt(LocalDateTime.now().minusHours(1))
+                .closedAt(LocalDateTime.now().minusHours(1))
+                .build();
+        approvalSnapshotMapper.insert(snapshot);
+        return snapshot;
     }
 
     private MesProBatchRecordExecutionArchiveDO insertSealedArchive(Long executionId, Integer version,
@@ -422,6 +505,49 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         assertTrue(events.stream().anyMatch(event -> event.getMessage() != null
                         && event.getMessage().contains(String.valueOf(expectedCode.getCode()))),
                 "Expected failure event message to include error code " + expectedCode.getCode());
+    }
+
+    private String approvedSignatureHash(Long executionId) {
+        return sha256(signatureMapper.selectListByExecutionId(executionId).stream()
+                .filter(signature -> "SUBMIT".equals(signature.getActionType())
+                        || "APPROVE".equals(signature.getActionType()))
+                .sorted(Comparator.comparing(MesProBatchRecordExecutionSignatureDO::getSignedAt,
+                                Comparator.nullsLast(Comparator.naturalOrder()))
+                        .thenComparing(MesProBatchRecordExecutionSignatureDO::getId,
+                                Comparator.nullsLast(Comparator.naturalOrder())))
+                .map(this::signatureProjection)
+                .toList()
+                .stream()
+                .reduce((left, right) -> left + "\n" + right)
+                .orElse(""));
+    }
+
+    private String signatureProjection(MesProBatchRecordExecutionSignatureDO signature) {
+        return "id=" + value(signature.getId())
+                + "|executionId=" + value(signature.getExecutionId())
+                + "|actionType=" + value(signature.getActionType())
+                + "|actorId=" + value(signature.getActorId())
+                + "|processInstanceId=" + value(signature.getProcessInstanceId())
+                + "|bpmTaskId=" + value(signature.getBpmTaskId())
+                + "|signedAt=" + value(signature.getSignedAt())
+                + "|reason=" + value(signature.getReason())
+                + "|comment=" + value(signature.getComment());
+    }
+
+    private String value(Object value) {
+        return Objects.toString(value, "");
+    }
+
+    private void setIfPresent(Object target, String fieldName, Object value) {
+        try {
+            var field = target.getClass().getDeclaredField(fieldName);
+            field.setAccessible(true);
+            field.set(target, value);
+        } catch (NoSuchFieldException ignored) {
+            // RED stage can run before the new persistence fields exist.
+        } catch (IllegalAccessException ex) {
+            throw new IllegalStateException("Failed to set field " + fieldName, ex);
+        }
     }
 
     private MockedStatic<SecurityFrameworkUtils> mockLoginUser() {

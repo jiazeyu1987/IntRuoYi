@@ -41,4 +41,18 @@ public class MesProBatchRecordExecutionSignatureDO extends BaseDO {
     private String comment;
 
     private LocalDateTime signedAt;
+
+    private String processInstanceId;
+
+    private String bpmTaskId;
+
+    private String bpmTaskDefinitionKey;
+
+    private String bpmTaskName;
+
+    private String approvalResult;
+
+    private String reason;
+
+    private String actorName;
 }

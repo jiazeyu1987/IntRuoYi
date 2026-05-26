@@ -30,4 +30,6 @@ public interface MesProBatchRecordExecutionArchiveErrorCodeConstants {
             new ErrorCode(1_040_750_311, "归档源数据已变化，需要显式重新生成");
     ErrorCode PRO_BATCH_RECORD_ARCHIVE_SEAL_SIGNATURE_FAILED =
             new ErrorCode(1_040_750_312, "归档封存电子签名失败");
+    ErrorCode PRO_BATCH_RECORD_ARCHIVE_EXECUTION_NOT_CLOSED =
+            new ErrorCode(1_040_750_313, "只有审批关闭后的批记录执行记录才允许归档");
 }
