@@ -309,3 +309,71 @@ REGRESSION: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPrincipalMappingServiceTe
 REGRESSION: mvn -pl yudao-module-dcc -am test -> PASS, reactor 上游模块与 `yudao-module-dcc` 均 SUCCESS；`yudao-module-dcc` Tests run: 244, Failures: 0, Errors: 0, Skipped: 0。
 
 REGRESSION: git diff --check -> PASS, 无 whitespace error；仅 PowerShell/Git 提示任务文档文件下次 Git 触碰时 LF 会替换为 CRLF。
+
+## 2026-05-27 正式开发第四波 T9 Restore service RED
+
+BDD: BDD-NAS-ACL-04 恢复预览只读生成可恢复计划 -> Given 快照任务状态为 CAPTURED，存在 SUCCESS 目录快照、ALLOW ACE，并且 ACE trustee SID 有 active MAPPED 身份映射 / When 调用 `DccNasPermissionRestoreService.preview(taskId)` / Then 返回 `canRestore=true`、`restoreMode=REPLACE_DIRECTORY_RULES`、目录数/规则数和示例规则，且不得写恢复计划/计划项/日志，也不得改写 DCC 目录运行时访问规则。
+
+BDD: BDD-NAS-ACL-04 未映射 SID 阻断恢复预览 -> Given SUCCESS 目录快照中的 ACE trustee SID 没有 active MAPPED 身份映射 / When 调用 `preview(taskId)` / Then 返回 `canRestore=false`，blocker code/message 必须指向未映射 SID，且不得写任何 DCC 运行时目录访问规则。
+
+BDD: BDD-NAS-ACL-06 DENY 或不可映射 ACE 阻断恢复预览 -> Given SUCCESS 目录快照中存在 `ACCESS_DENIED_ACE_TYPE` 或 accessMask 无法映射到 DCC `canQuery/canPreview/canDownload` / When 调用 `preview(taskId)` / Then 返回 `canRestore=false`，blocker 必须指向不可恢复语义，不得把 DENY 或特殊权限降级成 allow 型 DCC 规则。
+
+BDD: BDD-NAS-ACL-05 显式应用恢复只创建可审计恢复任务 -> Given 最新预览 planHash 已生成且无 blocker / When 应用命令携带相同 `planHash` 与 `idempotencyKey` / Then 创建 restore plan、plan item、restore log 或 WAITING 恢复任务审计记录，不在 HTTP/service 同步调用中直接批量写入所有目录规则；旧 `planHash` 必须 fail fast，且不得写运行时目录访问规则。
+
+SUBAGENT: T9 Restore service RED test agent -> 已写入 BDD 场景；下一步仅新增恢复预览/应用 service RED 测试并运行指定 Maven 命令，不写生产代码、不创建 service 实现、不改 SQL、不提交。
+
+RED: mvn -pl yudao-module-dcc -am -Dtest=DccNasPermissionRestoreServiceTest "-Dsurefire.failIfNoSpecifiedTests=false" test -> FAIL, reactor 上游模块均 SUCCESS，`yudao-module-dcc` testCompile 失败且仅 2 个错误：找不到 `DccNasPermissionRestoreServiceImpl` 与 `DccNasPermissionRestoreService`；证明当前缺少恢复预览/应用 service 契约与实现，尚未满足 preview 只读计划生成、未映射 SID blocker、DENY/不可映射 ACE blocker、匹配最新 planHash 的显式恢复应用和可审计 WAITING 恢复任务行为。失败未暴露测试语法、现有 mapper/API import 或 SQL 依赖问题。
+
+SUBAGENT: T9 Restore service RED test agent -> 新增 `yudao-module-dcc/src/test/java/cn/iocoder/yudao/module/dcc/service/permission/DccNasPermissionRestoreServiceTest.java` 并追加本执行日志；只写恢复预览/应用 service RED 测试，未写生产代码、未创建 service 实现、未改 SQL、未提交。
+
+REVIEW: review-fix-loop T9 RED round 1 independent reviewer -> FAIL, logic_status=fail, usability_status=pass, ui_status=not_applicable；blockers 为测试将 `dcc_nas_acl_restore_plan.status` 错误断言为 `WAITING`、错误要求 restore log 写入 `CREATE_RESTORE_TASK/WAITING`、DENY 与 unsupported accessMask blocker 断言过松。T9 RED 不放行，必须先修正测试契约。
+
+REVIEW-FIX: T9 RED 测试契约修正 -> 将 API `ApplyResult.status()` 保持为 `WAITING`，但恢复计划持久化状态修正为合法状态 `READY`；移除 `CREATE_RESTORE_TASK/WAITING` restore log 写入断言，恢复日志保留给后续单项 VALIDATE/APPLY/VERIFY 执行证据；拆分 DENY 与 unsupported accessMask blocker 测试，分别要求 `DCC_NAS_ACL_DENY_UNSUPPORTED` 与 `DCC_NAS_ACL_SPECIAL_MASK_UNSUPPORTED`。仍只修改 RED 测试和任务文档，未写生产代码、未改 SQL、未提交。
+
+RED: mvn -pl yudao-module-dcc -am -Dtest=DccNasPermissionRestoreServiceTest "-Dsurefire.failIfNoSpecifiedTests=false" test -> FAIL, reactor 上游模块均 SUCCESS，`yudao-module-dcc` testCompile 失败且仅 2 个错误：找不到 `DccNasPermissionRestoreServiceImpl` 与 `DccNasPermissionRestoreService`；证明修正后的 T9 RED 仍聚焦于恢复 service 契约缺失，未引入测试语法、mapper/API import 或 SQL 依赖问题。
+
+REGRESSION: git diff --check -> PASS, 无 whitespace error；仅 PowerShell/Git 提示任务文档文件下次 Git 触碰时 LF 会替换为 CRLF。
+
+## 2026-05-27 正式开发第四波 T10 Restore service GREEN implementation
+
+RED: mvn -pl yudao-module-dcc -am -Dtest=DccNasPermissionRestoreServiceTest "-Dsurefire.failIfNoSpecifiedTests=false" test -> FAIL, `yudao-module-dcc` testCompile 仅 2 个错误：找不到 `DccNasPermissionRestoreServiceImpl` 与 `DccNasPermissionRestoreService`，确认 T9 RED 仍聚焦于恢复 service 契约缺失。
+
+IMPLEMENTATION: T10 Restore service 最小 GREEN -> 新增 `cn.iocoder.yudao.module.dcc.service.permission.DccNasPermissionRestoreService` 与 `DccNasPermissionRestoreServiceImpl`；`preview(taskId)` 只读取状态为 `CAPTURED` 的已保存 raw ACL snapshot 与 `SUCCESS` directory snapshot，不重新读 NAS；ALLOW 且已确认可恢复 accessMask 通过 active `MAPPED` identity mapping 生成 `REPLACE_DIRECTORY_RULES` 预览规则，首版映射为 `canQuery=true, canPreview=true, canDownload=true`；未映射 SID、DENY ACE、不可恢复 accessMask 分别返回 `DCC_NAS_PRINCIPAL_UNMAPPED`、`DCC_NAS_ACL_DENY_UNSUPPORTED`、`DCC_NAS_ACL_SPECIAL_MASK_UNSUPPORTED` blocker；`planHash` 使用稳定 SHA-256。`apply(command)` 重新 preview 并校验 `restoreMode=REPLACE_DIRECTORY_RULES`、无 blocker、`planHash` 匹配后，仅插入 `dcc_nas_acl_restore_plan` READY 与 `dcc_nas_acl_restore_plan_item` WAITING 队列，`validationSummaryJson` 包含 planHash，`plannedOperationsJson` 包含 subjectId 与 canDownload；未写 restore log，未写 `dcc_directory_access_rule`，未改 SQL/schema/controller/frontend。
+
+GREEN-ITERATION: mvn -pl yudao-module-dcc -am -Dtest=DccNasPermissionRestoreServiceTest "-Dsurefire.failIfNoSpecifiedTests=false" test -> FAIL, 生产代码行为断言已执行到测试阶段，但 Mockito strictness 报告测试预置的 `snapshotMapper.selectById`、`identityMappingMapper.selectOne`、`directoryAccessRuleMapper.selectListByDirectoryId` stub 未被触达；随后实现补齐快照 byId 校验、单 SID active mapping 校验以及目录运行时规则只读读取，并把运行时规则纳入 planHash 负载，仍不写运行时规则。
+
+GREEN: mvn -pl yudao-module-dcc -am -Dtest=DccNasPermissionRestoreServiceTest "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 5, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPermissionRestoreServiceTest,DccNasPrincipalMappingServiceTest,DccNasPermissionSnapshotCaptureServiceImplTest,DccControlledFileNasTransferServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 25, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: git diff --check -> PASS, 无 whitespace error；仅提示任务文档文件下次 Git 触碰时 LF 会替换为 CRLF。
+
+## 2026-05-27 T9/T10 restore service reviewer blocker repair
+
+BDD: BDD-NAS-ACL-05 restore plan lookup 必须批量化 -> Given 恢复快照包含多个目录、多个 SID hash 和多个 DCC directoryId / When `preview(taskId)` 或 `apply(command)` 构建恢复计划 / Then 身份映射只能通过分块 `IN sidHash` 批量读取，运行时目录规则只能通过分块 `IN directoryId` 批量读取，不得调用每 SID `identityMappingMapper.selectOne(...)` 或每目录 `directoryAccessRuleMapper.selectListByDirectoryId(...)`。
+
+BDD: BDD-NAS-ACL-05 restore API 业务失败必须稳定错误码 -> Given 快照未就绪、恢复计划有 blocker、planHash 过期、restoreMode 不支持、或同一 idempotencyKey 被不同请求复用 / When 调用 restore preview/apply / Then 对外 API 业务失败必须抛 `ServiceException` 并携带 DCC restore 专用 error code，不得以裸 `IllegalStateException` 表达。
+
+BDD: BDD-NAS-ACL-05 restore apply 幂等 -> Given 同一 `taskId + idempotencyKey` 已经创建过 restore plan / When 重复提交完全一致的 apply 请求 / Then 返回既有 `ApplyResult` 且不新增 restore plan item；When 同 key 携带不同 `planHash` 或不同请求体 / Then 抛 `DCC_NAS_PERMISSION_RESTORE_IDEMPOTENCY_CONFLICT`，且不写 restore plan item、restore log 或运行时目录规则。
+
+RED: mvn -pl yudao-module-dcc -am -Dtest=DccNasPermissionRestoreServiceTest "-Dsurefire.failIfNoSpecifiedTests=false" test -> FAIL, Tests run: 9, Failures: 5, Errors: 4, Skipped: 0；失败覆盖 `identityMappingMapper.selectOne(...)` 被调用 3 次、restore 业务失败仍抛 `IllegalStateException`、重复 idempotency 请求仍再次 `insert` restore plan，以及 Mockito strictness 暴露旧 per-directory runtime rule stub 路径。
+
+IMPLEMENTATION: replacement repair worker -> `DccNasPermissionRestoreServiceImpl` 移除每 SID/per-directory 查询，改为 500 条一组分块 `selectList(... in sidHashes/directoryIds ...)` 并按 `directoryId` 分组；restore snapshot not ready、blocked、plan stale、unsupported mode、idempotency conflict 改用 `ServiceExceptionUtil.exception(...)` 与 DCC restore ErrorCodeConstants；apply 写入前先按 `planKey(taskId,idempotencyKey)` 查询既有 plan，校验 `validationSummaryJson` 中的 `idempotencyRequestHash`，一致则返回既有结果，不一致则 fail fast 冲突且不继续构建/写入计划；测试补充 apply 路径 N+1 verify、同 key 不同 planHash 冲突、同 key 不同请求体冲突。
+
+GREEN: mvn -pl yudao-module-dcc -am -Dtest=DccNasPermissionRestoreServiceTest "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 9, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPermissionRestoreServiceTest,DccNasPrincipalMappingServiceTest,DccNasPermissionSnapshotCaptureServiceImplTest,DccControlledFileNasTransferServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 29, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: git diff --check -> PASS, 无 whitespace error；仅提示任务文档文件下次 Git 触碰时 LF 会替换为 CRLF。
+
+REVIEW: review-fix-loop T9/T10 round 2 independent reviewer -> PASS, logic_status=pass, usability_status=pass, ui_status=not_applicable, blocking_issues=[]；确认第 1 轮 blocker 均已修复：identity mapping 与 runtime directory rule 查询不再 N+1，restore 业务失败使用 ErrorCodeConstants + ServiceException，apply 幂等语义覆盖相同请求复用和不同请求冲突，execution-log 顺序保持 RED -> GREEN，preview/apply 仍不写运行时目录规则或 restore log。
+
+REGRESSION: mvn -pl yudao-module-dcc -am -Dtest=DccNasPermissionRestoreServiceTest "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 9, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPermissionRestoreServiceTest,DccNasPrincipalMappingServiceTest,DccNasPermissionSnapshotCaptureServiceImplTest,DccControlledFileNasTransferServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 29, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: mvn -pl yudao-module-dcc -am test -> PASS, reactor 上游模块与 `yudao-module-dcc` 均 SUCCESS；`yudao-module-dcc` Tests run: 253, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: git diff --check -> PASS, 无 whitespace error；仅提示任务文档文件下次 Git 触碰时 LF 会替换为 CRLF。
+
+CLOSEOUT-PREVIEW: python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260526-nas-permission-snapshot-restore-implementation --mode preview -> BLOCKED as expected before slice commit；当前 worktree 仍有本切片生产代码/测试待提交，未执行 apply、未删除任何文件。
