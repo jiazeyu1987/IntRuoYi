@@ -54,6 +54,10 @@ public class MesProBatchRecordExecutionArchiveDO extends BaseDO {
 
     private String cellValuesHash;
 
+    private Long fieldAuditRevision;
+
+    private String fieldAuditHeadHash;
+
     private String signatureHash;
 
     private Long sealSignatureId;

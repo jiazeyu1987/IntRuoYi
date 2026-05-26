@@ -24,4 +24,10 @@ public class MesProBatchRecordExecutionApprovalSignatureCommand {
     private String approvalResult;
 
     private String reason;
+
+    private Long fieldAuditRevision;
+
+    private String fieldAuditHeadHash;
+
+    private String cellValuesHash;
 }

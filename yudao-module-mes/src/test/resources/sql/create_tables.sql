@@ -1172,6 +1172,10 @@ CREATE TABLE IF NOT EXISTS "mes_pro_batch_record_execution" (
     "meta_json" clob DEFAULT NULL,
     "execution_snapshot_json" clob DEFAULT NULL,
     "cell_values_json" clob DEFAULT NULL,
+    "cell_values_hash" char(64) DEFAULT NULL,
+    "field_audit_revision" bigint DEFAULT NULL,
+    "field_audit_head_hash" char(64) DEFAULT NULL,
+    "field_audit_last_batch_id" bigint DEFAULT NULL,
     "remark" varchar(500) DEFAULT NULL,
     "active_context_key" varchar(255) DEFAULT NULL,
     "process_definition_key" varchar(128) DEFAULT NULL,
@@ -1211,6 +1215,12 @@ CREATE TABLE IF NOT EXISTS "mes_pro_batch_record_execution_signature" (
     "approval_result" varchar(32) DEFAULT NULL,
     "reason" varchar(500) DEFAULT NULL,
     "actor_name" varchar(64) DEFAULT NULL,
+    "reason_category" varchar(64) DEFAULT NULL,
+    "audit_batch_id" bigint DEFAULT NULL,
+    "signature_challenge_hash" char(64) DEFAULT NULL,
+    "field_audit_revision" bigint DEFAULT NULL,
+    "field_audit_head_hash" char(64) DEFAULT NULL,
+    "cell_values_hash" char(64) DEFAULT NULL,
     "creator" varchar(64) DEFAULT '',
     "create_time" timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updater" varchar(64) DEFAULT '',
@@ -1219,6 +1229,98 @@ CREATE TABLE IF NOT EXISTS "mes_pro_batch_record_execution_signature" (
     "tenant_id" bigint NOT NULL DEFAULT 0,
     PRIMARY KEY ("id")
 );
+
+CREATE TABLE IF NOT EXISTS "mes_pro_batch_record_execution_field_audit_batch" (
+    "id" bigint NOT NULL,
+    "execution_id" bigint NOT NULL,
+    "idempotency_key" varchar(64) NOT NULL,
+    "request_hash" char(64) NOT NULL,
+    "action_type" varchar(32) NOT NULL,
+    "reason_category" varchar(64) NOT NULL,
+    "reason_text" varchar(500) NOT NULL,
+    "field_count" int NOT NULL,
+    "actor_id" bigint NOT NULL,
+    "actor_name" varchar(64) NOT NULL,
+    "signature_id" bigint NOT NULL,
+    "signature_challenge_hash" char(64) NOT NULL,
+    "signature_projection_hash" char(64) NOT NULL,
+    "base_cell_values_hash" char(64) NOT NULL,
+    "before_cell_values_hash" char(64) NOT NULL,
+    "after_cell_values_hash" char(64) NOT NULL,
+    "base_field_audit_revision" bigint NOT NULL,
+    "before_field_audit_revision" bigint NOT NULL,
+    "after_field_audit_revision" bigint NOT NULL,
+    "base_field_audit_head_hash" char(64) NOT NULL,
+    "previous_head_hash" char(64) NOT NULL,
+    "new_head_hash" char(64) NOT NULL,
+    "hash_verification_json" clob NOT NULL,
+    "changed_at" timestamp NOT NULL,
+    "client_ip" varchar(64) DEFAULT NULL,
+    "user_agent" varchar(512) DEFAULT NULL,
+    "creator" varchar(64) DEFAULT '',
+    "create_time" timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updater" varchar(64) DEFAULT '',
+    "update_time" timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "deleted" bit NOT NULL DEFAULT FALSE,
+    "tenant_id" bigint NOT NULL DEFAULT 0,
+    PRIMARY KEY ("id"),
+    CONSTRAINT "uk_field_audit_batch_idempotency" UNIQUE ("tenant_id", "execution_id", "idempotency_key"),
+    CONSTRAINT "uk_field_audit_batch_signature" UNIQUE ("tenant_id", "signature_id")
+);
+
+CREATE INDEX IF NOT EXISTS "idx_field_audit_batch_execution_revision"
+    ON "mes_pro_batch_record_execution_field_audit_batch" ("tenant_id", "execution_id", "after_field_audit_revision");
+CREATE INDEX IF NOT EXISTS "idx_field_audit_batch_execution_time"
+    ON "mes_pro_batch_record_execution_field_audit_batch" ("tenant_id", "execution_id", "changed_at");
+
+CREATE TABLE IF NOT EXISTS "mes_pro_batch_record_execution_field_audit_item" (
+    "id" bigint NOT NULL,
+    "audit_batch_id" bigint NOT NULL,
+    "execution_id" bigint NOT NULL,
+    "field_audit_revision" bigint NOT NULL,
+    "batch_item_index" int NOT NULL,
+    "field_path" varchar(512) NOT NULL,
+    "field_key" varchar(128) NOT NULL,
+    "field_label" varchar(255) NOT NULL,
+    "row_index" int NOT NULL,
+    "column_index" int NOT NULL,
+    "component" varchar(64) DEFAULT NULL,
+    "value_type" varchar(32) NOT NULL,
+    "old_value_json" clob NOT NULL,
+    "old_value_display" varchar(1000) NOT NULL,
+    "old_value_hash" char(64) NOT NULL,
+    "new_value_json" clob NOT NULL,
+    "new_value_display" varchar(1000) NOT NULL,
+    "new_value_hash" char(64) NOT NULL,
+    "reason_category" varchar(64) NOT NULL,
+    "reason_text" varchar(500) NOT NULL,
+    "actor_id" bigint NOT NULL,
+    "actor_name" varchar(64) NOT NULL,
+    "signature_id" bigint NOT NULL,
+    "signature_projection_hash" char(64) NOT NULL,
+    "previous_hash" char(64) NOT NULL,
+    "audit_hash" char(64) NOT NULL,
+    "before_cell_values_hash" char(64) NOT NULL,
+    "after_cell_values_hash" char(64) NOT NULL,
+    "execution_snapshot_hash" char(64) NOT NULL,
+    "changed_at" timestamp NOT NULL,
+    "creator" varchar(64) DEFAULT '',
+    "create_time" timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updater" varchar(64) DEFAULT '',
+    "update_time" timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "deleted" bit NOT NULL DEFAULT FALSE,
+    "tenant_id" bigint NOT NULL DEFAULT 0,
+    PRIMARY KEY ("id"),
+    CONSTRAINT "uk_field_audit_item_revision" UNIQUE ("tenant_id", "execution_id", "field_audit_revision"),
+    CONSTRAINT "uk_field_audit_item_hash" UNIQUE ("tenant_id", "audit_hash")
+);
+
+CREATE INDEX IF NOT EXISTS "idx_field_audit_item_field"
+    ON "mes_pro_batch_record_execution_field_audit_item" ("tenant_id", "execution_id", "field_path", "field_key", "changed_at");
+CREATE INDEX IF NOT EXISTS "idx_field_audit_item_actor_time"
+    ON "mes_pro_batch_record_execution_field_audit_item" ("tenant_id", "actor_id", "changed_at");
+CREATE INDEX IF NOT EXISTS "idx_field_audit_item_batch"
+    ON "mes_pro_batch_record_execution_field_audit_item" ("tenant_id", "audit_batch_id");
 
 CREATE TABLE IF NOT EXISTS "mes_pro_batch_record_approval_snapshot" (
     "id" bigint NOT NULL GENERATED BY DEFAULT AS IDENTITY,
@@ -1268,6 +1370,8 @@ CREATE TABLE IF NOT EXISTS "mes_pro_batch_record_execution_archive" (
     "render_source_version" varchar(64) DEFAULT NULL,
     "execution_snapshot_hash" char(64) DEFAULT NULL,
     "cell_values_hash" char(64) DEFAULT NULL,
+    "field_audit_revision" bigint DEFAULT NULL,
+    "field_audit_head_hash" char(64) DEFAULT NULL,
     "signature_hash" char(64) DEFAULT NULL,
     "seal_signature_id" bigint DEFAULT NULL,
     "generated_by" bigint NOT NULL,

@@ -60,6 +60,14 @@ public class MesProBatchRecordExecutionDO extends BaseDO {
 
     private String cellValuesJson;
 
+    private String cellValuesHash;
+
+    private Long fieldAuditRevision;
+
+    private String fieldAuditHeadHash;
+
+    private Long fieldAuditLastBatchId;
+
     private String remark;
 
     private String activeContextKey;

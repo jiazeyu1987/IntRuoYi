@@ -55,4 +55,16 @@ public class MesProBatchRecordExecutionSignatureDO extends BaseDO {
     private String reason;
 
     private String actorName;
+
+    private String reasonCategory;
+
+    private Long auditBatchId;
+
+    private String signatureChallengeHash;
+
+    private Long fieldAuditRevision;
+
+    private String fieldAuditHeadHash;
+
+    private String cellValuesHash;
 }

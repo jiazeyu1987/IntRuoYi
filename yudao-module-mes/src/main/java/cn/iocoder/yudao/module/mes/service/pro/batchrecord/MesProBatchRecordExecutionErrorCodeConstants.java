@@ -42,4 +42,30 @@ public interface MesProBatchRecordExecutionErrorCodeConstants {
             new ErrorCode(1_040_750_227, "eDHR 记录已关闭，不允许该操作");
     ErrorCode PRO_BATCH_RECORD_EXECUTION_APPROVAL_CONTEXT_MISSING =
             new ErrorCode(1_040_750_228, "eDHR 审批业务上下文缺失");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_BASELINE_MISSING =
+            new ErrorCode(1_040_750_230, "eDHR 字段审计基线缺失，禁止保存字段变更");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_REASON_REQUIRED =
+            new ErrorCode(1_040_750_231, "字段变更原因不能为空");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_SIGNATURE_REQUIRED =
+            new ErrorCode(1_040_750_232, "字段变更必须完成电子签名");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_SIGNATURE_BIND_FAILED =
+            new ErrorCode(1_040_750_233, "字段审计签名绑定失败");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_FIELD_NOT_DECLARED =
+            new ErrorCode(1_040_750_234, "字段未在执行快照中声明");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_OLD_VALUE_MISMATCH =
+            new ErrorCode(1_040_750_235, "字段旧值与当前记录不一致");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_CONFLICT =
+            new ErrorCode(1_040_750_236, "字段审计 revision 或链头已变化，请刷新后重试");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_IDEMPOTENCY_CONFLICT =
+            new ErrorCode(1_040_750_237, "幂等键已被不同请求使用");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_PERSIST_FAILED =
+            new ErrorCode(1_040_750_238, "字段审计记录保存失败");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_INVALID =
+            new ErrorCode(1_040_750_239, "字段审计链校验失败");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_EXPORT_FAILED =
+            new ErrorCode(1_040_750_240, "字段审计导出失败");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_TYPE_UNSUPPORTED =
+            new ErrorCode(1_040_750_241, "字段值类型不受支持");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_REASON_CATEGORY_INVALID =
+            new ErrorCode(1_040_750_242, "字段变更原因分类不受支持");
 }

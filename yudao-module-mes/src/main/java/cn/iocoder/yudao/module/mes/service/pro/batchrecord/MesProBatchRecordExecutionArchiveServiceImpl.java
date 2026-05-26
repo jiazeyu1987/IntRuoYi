@@ -269,7 +269,9 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
         }
         return new SourceData(execution, executionSnapshot, cellValues, signatures,
                 sourceHashFromJson(execution.getExecutionSnapshotJson()),
-                sourceHashFromJson(execution.getCellValuesJson()),
+                execution.getCellValuesHash(),
+                execution.getFieldAuditRevision(),
+                execution.getFieldAuditHeadHash(),
                 sourceHashFromSignatures(signatures));
     }
 
@@ -288,6 +290,8 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
                 .archiveStatus(ARCHIVE_STATUS_GENERATING)
                 .executionSnapshotHash(sourceData.executionSnapshotHash)
                 .cellValuesHash(sourceData.cellValuesHash)
+                .fieldAuditRevision(sourceData.fieldAuditRevision)
+                .fieldAuditHeadHash(sourceData.fieldAuditHeadHash)
                 .signatureHash(sourceData.signatureHash)
                 .generatedBy(actorId)
                 .generatedAt(generatedAt)
@@ -318,6 +322,8 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
                     .signatures(sourceData.signatures)
                     .executionSnapshotHash(sourceData.executionSnapshotHash)
                     .cellValuesHash(sourceData.cellValuesHash)
+                    .fieldAuditRevision(sourceData.fieldAuditRevision)
+                    .fieldAuditHeadHash(sourceData.fieldAuditHeadHash)
                     .signatureHash(sourceData.signatureHash)
                     .generatedBy(actorId)
                     .generatedAt(generatedAt)
@@ -367,6 +373,8 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
                 markArchiveFailedAndRecordEvent(archive, actorId, PRO_BATCH_RECORD_ARCHIVE_SEAL_SIGNATURE_FAILED);
                 throw exception(PRO_BATCH_RECORD_ARCHIVE_SEAL_SIGNATURE_FAILED);
             }
+            signatureService.bindSignatureFieldAuditEvidence(signatureId, archive.getExecutionId(),
+                    archive.getFieldAuditRevision(), archive.getFieldAuditHeadHash(), archive.getCellValuesHash());
             return signatureId;
         } catch (ServiceException ex) {
             markArchiveFailedAndRecordEvent(archive, actorId, PRO_BATCH_RECORD_ARCHIVE_SEAL_SIGNATURE_FAILED);
@@ -420,6 +428,8 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
         respVO.setRenderSourceVersion(archive.getRenderSourceVersion());
         respVO.setExecutionSnapshotHash(archive.getExecutionSnapshotHash());
         respVO.setCellValuesHash(archive.getCellValuesHash());
+        respVO.setFieldAuditRevision(archive.getFieldAuditRevision());
+        respVO.setFieldAuditHeadHash(archive.getFieldAuditHeadHash());
         respVO.setSignatureHash(archive.getSignatureHash());
         respVO.setGeneratedBy(archive.getGeneratedBy());
         respVO.setGeneratedAt(archive.getGeneratedAt());
@@ -489,6 +499,9 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
                 + "|actorId=" + value(signature.getActorId())
                 + "|processInstanceId=" + value(signature.getProcessInstanceId())
                 + "|bpmTaskId=" + value(signature.getBpmTaskId())
+                + "|fieldAuditRevision=" + value(signature.getFieldAuditRevision())
+                + "|fieldAuditHeadHash=" + value(signature.getFieldAuditHeadHash())
+                + "|cellValuesHash=" + value(signature.getCellValuesHash())
                 + "|signedAt=" + value(signature.getSignedAt())
                 + "|reason=" + value(signature.getReason())
                 + "|comment=" + value(signature.getComment());
@@ -545,6 +558,8 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
                               List<MesProBatchRecordExecutionSignatureDO> signatures,
                               String executionSnapshotHash,
                               String cellValuesHash,
+                              Long fieldAuditRevision,
+                              String fieldAuditHeadHash,
                               String signatureHash) {
     }
 }

@@ -1,3 +1,5 @@
+DELETE FROM "mes_pro_batch_record_execution_field_audit_item";
+DELETE FROM "mes_pro_batch_record_execution_field_audit_batch";
 DELETE FROM "mes_pro_batch_record_execution_archive_event";
 DELETE FROM "mes_pro_batch_record_execution_archive";
 DELETE FROM "mes_pro_batch_record_execution_signature";

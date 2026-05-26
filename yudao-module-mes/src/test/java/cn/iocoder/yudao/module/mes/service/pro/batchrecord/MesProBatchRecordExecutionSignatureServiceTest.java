@@ -112,6 +112,47 @@ class MesProBatchRecordExecutionSignatureServiceTest extends BaseMockitoUnitTest
     }
 
     @Test
+    void recordFieldChangeSignature_success() {
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            when(authorizationService.isElectronicSignatureEnabled(99L)).thenReturn(true);
+            when(adminUserService.getUser(99L)).thenReturn(AdminUserDO.builder()
+                    .id(99L)
+                    .password("encoded-password")
+                    .nickname("QA")
+                    .build());
+            when(adminUserService.isPasswordMatch("secret", "encoded-password")).thenReturn(true);
+            when(signatureMapper.insert(any(MesProBatchRecordExecutionSignatureDO.class))).thenAnswer(invocation -> {
+                MesProBatchRecordExecutionSignatureDO signature = invocation.getArgument(0);
+                signature.setId(777L);
+                return 1;
+            });
+
+            MesProBatchRecordExecutionFieldAuditSignatureResult result =
+                    signatureService.recordFieldChangeSignature(new MesProBatchRecordExecutionFieldAuditSignatureCommand()
+                            .setExecutionId(900L)
+                            .setPassword("secret")
+                            .setReasonCategory("CORRECTION")
+                            .setReasonText("operator correction")
+                            .setSignatureChallengeHash("a".repeat(64)));
+
+            ArgumentCaptor<MesProBatchRecordExecutionSignatureDO> captor =
+                    ArgumentCaptor.forClass(MesProBatchRecordExecutionSignatureDO.class);
+            verify(signatureMapper).insert(captor.capture());
+            assertEquals(777L, result.getSignatureId());
+            assertEquals(99L, result.getActorId());
+            assertEquals("QA", result.getActorName());
+            assertEquals("FIELD_CHANGE", captor.getValue().getActionType());
+            assertEquals("CORRECTION", captor.getValue().getReasonCategory());
+            assertEquals("operator correction", captor.getValue().getReason());
+            assertEquals("a".repeat(64), captor.getValue().getSignatureChallengeHash());
+            assertEquals(0, captor.getValue().getSignedAt().getNano());
+            assertEquals(captor.getValue().getSignedAt(), result.getSignedAt());
+            assertTrue(Boolean.TRUE.equals(captor.getValue().getPasswordVerified()));
+        }
+    }
+
+    @Test
     void attachSubmitSignatureProcessInstance_updatesPersistedSubmitSignature() {
         when(signatureMapper.selectById(501L)).thenReturn(MesProBatchRecordExecutionSignatureDO.builder()
                 .id(501L)
@@ -140,5 +181,34 @@ class MesProBatchRecordExecutionSignatureServiceTest extends BaseMockitoUnitTest
         assertServiceException(() -> signatureService.attachSubmitSignatureProcessInstance(501L, 900L, "process-submit"),
                 PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED);
         verify(signatureMapper, never()).updateById(any(MesProBatchRecordExecutionSignatureDO.class));
+    }
+
+    @Test
+    void attachFieldChangeSignature_updatesFieldAuditBinding() {
+        when(signatureMapper.selectById(777L)).thenReturn(MesProBatchRecordExecutionSignatureDO.builder()
+                .id(777L)
+                .executionId(900L)
+                .actionType("FIELD_CHANGE")
+                .build());
+        when(signatureMapper.updateById(any(MesProBatchRecordExecutionSignatureDO.class))).thenReturn(1);
+
+        signatureService.attachFieldChangeSignature(new MesProBatchRecordExecutionFieldAuditSignatureAttachCommand()
+                .setSignatureId(777L)
+                .setExecutionId(900L)
+                .setAuditBatchId(888L)
+                .setSignatureChallengeHash("b".repeat(64))
+                .setFieldAuditRevision(2L)
+                .setFieldAuditHeadHash("c".repeat(64))
+                .setCellValuesHash("d".repeat(64)));
+
+        ArgumentCaptor<MesProBatchRecordExecutionSignatureDO> captor =
+                ArgumentCaptor.forClass(MesProBatchRecordExecutionSignatureDO.class);
+        verify(signatureMapper).updateById(captor.capture());
+        assertEquals(777L, captor.getValue().getId());
+        assertEquals(888L, captor.getValue().getAuditBatchId());
+        assertEquals("b".repeat(64), captor.getValue().getSignatureChallengeHash());
+        assertEquals(2L, captor.getValue().getFieldAuditRevision());
+        assertEquals("c".repeat(64), captor.getValue().getFieldAuditHeadHash());
+        assertEquals("d".repeat(64), captor.getValue().getCellValuesHash());
     }
 }

@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBat
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionDO;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
 import java.util.Collection;
@@ -18,6 +19,30 @@ public interface MesProBatchRecordExecutionMapper extends BaseMapperX<MesProBatc
 
     @Update("UPDATE mes_pro_batch_record_execution SET active_context_key = NULL WHERE id = #{id}")
     void clearActiveContextKey(@Param("id") Long id);
+
+    @Select("SELECT * FROM mes_pro_batch_record_execution WHERE id = #{id} FOR UPDATE")
+    MesProBatchRecordExecutionDO selectByIdForUpdate(@Param("id") Long id);
+
+    @Update("UPDATE mes_pro_batch_record_execution "
+            + "SET cell_values_json = #{cellValuesJson}, "
+            + "cell_values_hash = #{afterCellValuesHash}, "
+            + "field_audit_revision = #{afterFieldAuditRevision}, "
+            + "field_audit_head_hash = #{newHeadHash}, "
+            + "field_audit_last_batch_id = #{auditBatchId}, "
+            + "update_time = CURRENT_TIMESTAMP "
+            + "WHERE id = #{id} "
+            + "AND cell_values_hash = #{beforeCellValuesHash} "
+            + "AND field_audit_revision = #{beforeFieldAuditRevision} "
+            + "AND field_audit_head_hash = #{previousHeadHash}")
+    int updateFieldAuditProjection(@Param("id") Long id,
+                                   @Param("cellValuesJson") String cellValuesJson,
+                                   @Param("beforeCellValuesHash") String beforeCellValuesHash,
+                                   @Param("afterCellValuesHash") String afterCellValuesHash,
+                                   @Param("beforeFieldAuditRevision") Long beforeFieldAuditRevision,
+                                   @Param("afterFieldAuditRevision") Long afterFieldAuditRevision,
+                                   @Param("previousHeadHash") String previousHeadHash,
+                                   @Param("newHeadHash") String newHeadHash,
+                                   @Param("auditBatchId") Long auditBatchId);
 
     default PageResult<MesProBatchRecordExecutionDO> selectPage(MesProBatchRecordExecutionPageReqVO reqVO) {
         return selectPage(reqVO, new LambdaQueryWrapperX<MesProBatchRecordExecutionDO>()

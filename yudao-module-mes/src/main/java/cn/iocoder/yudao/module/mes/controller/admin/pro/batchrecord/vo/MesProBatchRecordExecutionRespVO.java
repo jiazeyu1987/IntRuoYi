@@ -109,6 +109,14 @@ public class MesProBatchRecordExecutionRespVO {
 
     private List<MesProBatchRecordExecutionCellValueVO> cellValues;
 
+    private String cellValuesHash;
+
+    private Long fieldAuditRevision;
+
+    private String fieldAuditHeadHash;
+
+    private Long fieldAuditLastBatchId;
+
     private String remark;
 
     private String creator;

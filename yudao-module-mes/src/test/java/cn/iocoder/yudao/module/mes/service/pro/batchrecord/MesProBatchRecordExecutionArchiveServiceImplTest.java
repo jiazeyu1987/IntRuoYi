@@ -67,7 +67,8 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
     private static final byte[] ARCHIVE_BYTES = "sealed-pdf-content".getBytes(StandardCharsets.UTF_8);
     private static final String ARCHIVE_SHA256 = sha256(ARCHIVE_BYTES);
     private static final String SNAPSHOT_HASH = sha256("snapshot-v1");
-    private static final String CELL_VALUES_HASH = sha256("cell-values-v1");
+    private static final String CELL_VALUES_HASH =
+            MesProBatchRecordExecutionFieldAuditHasher.hashCellValues("{\"source\":\"cell-values-v1\"}");
     private static final String SIGNATURE_HASH = sha256("legacy-existing-archive-signature-hash");
 
     @Resource
@@ -126,6 +127,8 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         assertEquals(RENDER_SOURCE_VERSION, response.getRenderSourceVersion());
         assertEquals(SNAPSHOT_HASH, response.getExecutionSnapshotHash());
         assertEquals(CELL_VALUES_HASH, response.getCellValuesHash());
+        assertEquals(execution.getFieldAuditRevision(), response.getFieldAuditRevision());
+        assertEquals(execution.getFieldAuditHeadHash(), response.getFieldAuditHeadHash());
         assertEquals(expectedSignatureHash, response.getSignatureHash());
         assertFalse(response.getSignatureHash().equals(sha256("submit-signature-v1\napprove-signature-v1")));
         assertEquals(8801L, response.getSealSignatureId());
@@ -135,8 +138,12 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         assertEquals("SEALED", archive.getArchiveStatus());
         assertEquals(5001L, archive.getFileId());
         assertEquals(8801L, archive.getSealSignatureId());
+        assertEquals(execution.getFieldAuditRevision(), archive.getFieldAuditRevision());
+        assertEquals(execution.getFieldAuditHeadHash(), archive.getFieldAuditHeadHash());
         assertEventTypes(response.getId(), "GENERATE_SUCCESS", "ARCHIVE_SEAL");
         verify(signatureService).recordArchiveSealSignature(execution.getId(), "seal-secret", "seal note");
+        verify(signatureService).bindSignatureFieldAuditEvidence(8801L, execution.getId(),
+                execution.getFieldAuditRevision(), execution.getFieldAuditHeadHash(), execution.getCellValuesHash());
     }
 
     @Test
@@ -427,6 +434,7 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
     }
 
     private MesProBatchRecordExecutionDO insertExecution(Integer status, String snapshotSource, String cellValuesSource) {
+        String cellValuesJson = "{\"source\":\"" + cellValuesSource + "\"}";
         MesProBatchRecordExecutionDO execution = MesProBatchRecordExecutionDO.builder()
                 .executionCode("EXE-" + System.nanoTime())
                 .templateId(10L)
@@ -439,7 +447,10 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
                 .sheetLayoutJson("{\"sheet\":\"main\"}")
                 .metaJson("{\"version\":\"v1\"}")
                 .executionSnapshotJson("{\"source\":\"" + snapshotSource + "\"}")
-                .cellValuesJson("{\"source\":\"" + cellValuesSource + "\"}")
+                .cellValuesJson(cellValuesJson)
+                .cellValuesHash(MesProBatchRecordExecutionFieldAuditHasher.hashCellValues(cellValuesJson))
+                .fieldAuditRevision(0L)
+                .fieldAuditHeadHash(MesProBatchRecordExecutionFieldAuditHasher.GENESIS_HEAD_HASH)
                 .remark("execution remark")
                 .build();
         executionMapper.insert(execution);
@@ -460,6 +471,7 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
     }
 
     private MesProBatchRecordExecutionSignatureDO insertSignature(Long executionId, String actionType, String signatureSource) {
+        MesProBatchRecordExecutionDO execution = executionMapper.selectById(executionId);
         MesProBatchRecordExecutionSignatureDO signature = MesProBatchRecordExecutionSignatureDO.builder()
                 .executionId(executionId)
                 .actorId(ACTOR_ID)
@@ -468,6 +480,9 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
                 .passwordVerified(Boolean.TRUE)
                 .comment(signatureSource)
                 .signedAt(LocalDateTime.now())
+                .fieldAuditRevision(execution.getFieldAuditRevision())
+                .fieldAuditHeadHash(execution.getFieldAuditHeadHash())
+                .cellValuesHash(execution.getCellValuesHash())
                 .build();
         setIfPresent(signature, "processInstanceId", "edhr-pi-" + executionId);
         if ("APPROVE".equals(actionType)) {
@@ -516,6 +531,8 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
                 .renderSourceVersion(RENDER_SOURCE_VERSION)
                 .executionSnapshotHash(snapshotHash)
                 .cellValuesHash(cellValuesHash)
+                .fieldAuditRevision(0L)
+                .fieldAuditHeadHash(MesProBatchRecordExecutionFieldAuditHasher.GENESIS_HEAD_HASH)
                 .signatureHash(signatureHash)
                 .sealSignatureId(8800L + version)
                 .generatedBy(ACTOR_ID)
@@ -581,6 +598,9 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
                 + "|actorId=" + value(signature.getActorId())
                 + "|processInstanceId=" + value(signature.getProcessInstanceId())
                 + "|bpmTaskId=" + value(signature.getBpmTaskId())
+                + "|fieldAuditRevision=" + value(signature.getFieldAuditRevision())
+                + "|fieldAuditHeadHash=" + value(signature.getFieldAuditHeadHash())
+                + "|cellValuesHash=" + value(signature.getCellValuesHash())
                 + "|signedAt=" + value(signature.getSignedAt())
                 + "|reason=" + value(signature.getReason())
                 + "|comment=" + value(signature.getComment());
