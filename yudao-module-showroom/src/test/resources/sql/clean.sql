@@ -4,6 +4,7 @@ DELETE FROM "system_user_role";
 DELETE FROM "system_role";
 DELETE FROM "system_users";
 DELETE FROM "system_dept";
+DELETE FROM "showroom_public_site_binding";
 DELETE FROM "showroom_product_comment";
 DELETE FROM "showroom_product_cover_batch_task_item";
 DELETE FROM "showroom_product_cover_batch_task";

@@ -39,7 +39,10 @@ def test_showroom_v1_schema_keeps_foundation_constraints() -> None:
     schema_path = REPO_ROOT / "sql" / "showroom" / "20260519_showroom_v1_schema.sql"
     text = schema_path.read_text(encoding="utf-8")
 
-    assert "UNIQUE KEY `uk_showroom_hall_product` (`hall_id`, `product_id`)" in text
+    assert "UNIQUE KEY `uk_showroom_company_code` (`tenant_id`, `company_code`)" in text
+    assert "UNIQUE KEY `uk_showroom_product_code` (`tenant_id`, `product_code`)" in text
+    assert "UNIQUE KEY `uk_showroom_hall_code` (`tenant_id`, `hall_code`)" in text
+    assert "UNIQUE KEY `uk_showroom_hall_product` (`tenant_id`, `hall_id`, `product_id`)" in text
     assert "KEY `idx_showroom_change_request_process` (`process_instance_id`)" in text
     assert "`notify_message_id` bigint NOT NULL" in text
     assert "`name_cn` varchar(255) DEFAULT NULL" in text
@@ -79,6 +82,7 @@ def test_showroom_release_delivery_schema_declares_release_tables() -> None:
     text = script_path.read_text(encoding="utf-8")
 
     required_tables = [
+        "showroom_public_site_binding",
         "showroom_release",
         "showroom_release_source_snapshot",
         "showroom_release_document",
@@ -96,15 +100,47 @@ def test_showroom_release_delivery_schema_declares_release_tables() -> None:
         "UNIQUE KEY `uk_showroom_release_id` (`release_id`)",
         "UNIQUE KEY `uk_showroom_release_snapshot_release` (`release_id`)",
         "UNIQUE KEY `uk_showroom_release_document` (`release_id`, `document_id`)",
-        "UNIQUE KEY `uk_showroom_release_asset` (`asset_id`, `content_hash`)",
-        "UNIQUE KEY `uk_showroom_release_pointer_key` (`pointer_key`)",
+        "UNIQUE KEY `uk_showroom_release_asset` (`tenant_id`, `site_key`, `stage`, `asset_id`, `content_hash`)",
+        "UNIQUE KEY `uk_showroom_release_pointer_scope` (`tenant_id`, `site_key`, `stage`, `pointer_key`)",
         "UNIQUE KEY `uk_showroom_release_legacy_projection_release` (`release_id`)",
-        "UNIQUE KEY `uk_showroom_release_tombstone` (`resource_type`, `resource_key`)",
+        "UNIQUE KEY `uk_showroom_release_tombstone` (`tenant_id`, `site_key`, `stage`, `resource_type`, `resource_key`)",
+        "UNIQUE KEY `uk_showroom_public_site_stage` (`site_key`, `stage`)",
         "`binary_content` longblob NOT NULL",
     ]
 
     for constraint in required_constraints:
         assert constraint in text
+
+
+def test_showroom_tenant_isolation_migration_assigns_existing_mutable_rows_and_rekeys_uniques() -> None:
+    script_path = REPO_ROOT / "sql" / "showroom" / "20260527_showroom_tenant_isolation_constraints.sql"
+    text = script_path.read_text(encoding="utf-8")
+
+    required_updates = [
+        "UPDATE `showroom_company` SET `tenant_id` = 1 WHERE `tenant_id` = 0;",
+        "UPDATE `showroom_product` SET `tenant_id` = 1 WHERE `tenant_id` = 0;",
+        "UPDATE `showroom_hall` SET `tenant_id` = 1 WHERE `tenant_id` = 0;",
+        "UPDATE `showroom_narration_version` SET `tenant_id` = 1 WHERE `tenant_id` = 0;",
+        "UPDATE `showroom_preview_asset_version` SET `tenant_id` = 1 WHERE `tenant_id` = 0;",
+        "UPDATE `showroom_version_bundle` SET `tenant_id` = 1 WHERE `tenant_id` = 0;",
+    ]
+    required_keys = [
+        "ADD UNIQUE KEY `uk_showroom_company_code` (`tenant_id`, `company_code`)",
+        "ADD UNIQUE KEY `uk_showroom_product_code` (`tenant_id`, `product_code`)",
+        "ADD UNIQUE KEY `uk_showroom_hall_code` (`tenant_id`, `hall_code`)",
+        "ADD UNIQUE KEY `uk_showroom_hall_product` (`tenant_id`, `hall_id`, `product_id`)",
+        "ADD UNIQUE KEY `uk_showroom_narration_version_no`",
+        "(`tenant_id`, `target_type`, `target_id`, `audience_type`, `language`, `version_no`)",
+        "ADD UNIQUE KEY `uk_showroom_preview_asset_version_no`",
+        "(`tenant_id`, `target_type`, `target_id`, `version_no`)",
+        "ADD UNIQUE KEY `uk_showroom_version_bundle_revision`",
+        "(`tenant_id`, `target_type`, `target_id`, `revision_id`)",
+    ]
+
+    for snippet in required_updates + required_keys:
+        assert snippet in text
+
+    assert "Runtime code must not copy tenant 1 rows or read tenant_id = 0 as a fallback." in text
 
 
 def test_showroom_menu_seed_declares_manageable_backoffice_tabs() -> None:

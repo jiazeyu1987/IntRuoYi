@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.showroom.narration;
 
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.narration.ShowroomNarrationVersionDO;
 import cn.iocoder.yudao.module.showroom.dal.mysql.narration.ShowroomNarrationVersionMapper;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -60,6 +61,7 @@ public class ShowroomPersistentNarrationService implements ShowroomNarrationOper
                 .generatedByAi(command.generatedByAi())
                 .generatedAt(command.generatedByAi() ? LocalDateTime.ofInstant(Instant.now(clock), ZoneOffset.UTC) : null)
                 .build();
+        version.setTenantId(TenantContextHolder.getRequiredTenantId());
         narrationVersionMapper.insert(version);
         return toDomain(version, false);
     }
@@ -203,6 +205,10 @@ public class ShowroomPersistentNarrationService implements ShowroomNarrationOper
     private ShowroomNarrationVersionDO requireVersionDO(Long narrationVersionId) {
         ShowroomNarrationVersionDO version = narrationVersionMapper.selectById(narrationVersionId);
         if (version == null) {
+            throw new ShowroomNarrationException("SHOWROOM_TARGET_NOT_FOUND",
+                    "narration version does not exist: " + narrationVersionId);
+        }
+        if (!TenantContextHolder.getRequiredTenantId().equals(version.getTenantId())) {
             throw new ShowroomNarrationException("SHOWROOM_TARGET_NOT_FOUND",
                     "narration version does not exist: " + narrationVersionId);
         }

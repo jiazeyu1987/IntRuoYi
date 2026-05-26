@@ -110,8 +110,8 @@ public class ShowroomVersionBundleService {
         }
         appendNarrationBlockers(blockers, targetType, targetId, revisionId);
         if (!hasText(revision.getCoverImage())) {
-            blockers.add(new ShowroomVersionBlocker("SHOWROOM_VERSION_CENTER_NOT_READY",
-                    "historical product cover_image is missing", List.of(revisionId), BLOCKER_SCOPE_SELECTED));
+            blockers.add(blocker("PRODUCT_COVER_MISSING", "historical product cover_image is missing",
+                    revisionId, targetType, targetId, null, List.of("cover_image"), null, null, null));
         }
         return blockers;
     }
@@ -141,7 +141,7 @@ public class ShowroomVersionBundleService {
                         "product revision no longer matches bundle target", revisionId));
                 return blockers;
             }
-            validateProductCoverIntegrity(revision, blockers);
+            validateProductCoverIntegrity(revision, targetType, targetId, blockers);
         }
         validateNarrationIntegrity(targetType, targetId, bundle.getNarrationZhVersionId(), revisionId,
                 ShowroomNarrationLanguage.ZH, blockers);
@@ -171,9 +171,9 @@ public class ShowroomVersionBundleService {
         List<?> versions = narrationVersionMapper.selectPublishedByTargetAndSourceRevision(
                 targetType, targetId, ShowroomNarrationAudienceType.PUBLIC.name(), language.name(), revisionId);
         if (versions.isEmpty()) {
-            blockers.add(new ShowroomVersionBlocker("SHOWROOM_VERSION_CENTER_NOT_READY",
-                    "historical " + language.name() + " narration is missing", List.of(revisionId),
-                    BLOCKER_SCOPE_SELECTED));
+            blockers.add(blocker("PRODUCT_NARRATION_AUDIO_MISSING",
+                    "historical " + language.name() + " narration audio is missing", revisionId,
+                    targetType, targetId, language.name(), List.of("audioFileId"), null, null, null));
         } else if (versions.size() > 1) {
             blockers.add(new ShowroomVersionBlocker("SHOWROOM_VERSION_CENTER_NOT_READY",
                     "historical " + language.name() + " narration has multiple published candidates",
@@ -187,6 +187,12 @@ public class ShowroomVersionBundleService {
                                             Long revisionId,
                                             ShowroomNarrationLanguage language,
                                             List<ShowroomVersionBlocker> blockers) {
+        if (bundleNarrationVersionId == null) {
+            blockers.add(blocker("PRODUCT_NARRATION_AUDIO_MISSING",
+                    "bundle " + language.name() + " narration audio is missing", revisionId,
+                    targetType, targetId, language.name(), List.of("audioFileId"), null, null, null));
+            return;
+        }
         ShowroomNarrationVersionDO narration = narrationVersionMapper.selectById(bundleNarrationVersionId);
         if (narration == null
                 || !Objects.equals(targetId, narration.getTargetId())
@@ -194,21 +200,39 @@ public class ShowroomVersionBundleService {
                 || !ShowroomNarrationAudienceType.PUBLIC.name().equals(narration.getAudienceType())
                 || !language.name().equals(narration.getLanguage())
                 || !"PUBLISHED".equals(narration.getStatus())) {
-            blockers.add(blocker("SHOWROOM_VERSION_CENTER_NOT_READY",
-                    "bundle " + language.name() + " narration version is missing or no longer readable", revisionId));
+            blockers.add(blocker("PRODUCT_NARRATION_AUDIO_MISSING",
+                    "bundle " + language.name() + " narration version is missing or no longer readable", revisionId,
+                    targetType, targetId, language.name(), List.of("audioFileId"), null, null, null));
+            return;
+        }
+        if (narration.getAudioFileId() == null) {
+            blockers.add(blocker("PRODUCT_NARRATION_AUDIO_MISSING",
+                    "bundle " + language.name() + " narration audio file is missing", revisionId,
+                    targetType, targetId, language.name(), List.of("audioFileId"), null, null, null));
         }
     }
 
     private void validateProductCoverIntegrity(ShowroomProductRevisionDO revision,
+                                               String targetType,
+                                               Long targetId,
                                                List<ShowroomVersionBlocker> blockers) {
         if (!hasText(revision.getCoverImage())) {
-            blockers.add(blocker("SHOWROOM_VERSION_CENTER_NOT_READY",
-                    "bundle product cover_image is missing", revision.getId()));
+            blockers.add(blocker("PRODUCT_COVER_MISSING",
+                    "bundle product cover_image is missing", revision.getId(), targetType, targetId, null,
+                    List.of("cover_image"), null, null, null));
         }
     }
 
     private static ShowroomVersionBlocker blocker(String blockerCode, String message, Long revisionId) {
         return new ShowroomVersionBlocker(blockerCode, message, List.of(revisionId), BLOCKER_SCOPE_SELECTED);
+    }
+
+    private static ShowroomVersionBlocker blocker(String blockerCode, String message, Long revisionId,
+                                                  String targetType, Long targetId, String language,
+                                                  List<String> missingFields, Long fileId, String assetId,
+                                                  String contentHash) {
+        return new ShowroomVersionBlocker(blockerCode, message, List.of(revisionId), BLOCKER_SCOPE_SELECTED,
+                targetType, targetId, language, missingFields, fileId, assetId, contentHash, blockerCode);
     }
 
     private static boolean hasText(String value) {
@@ -255,24 +279,32 @@ public class ShowroomVersionBundleService {
         if (!"PUBLISHED".equals(revision.getStatus())) {
             throw new IllegalStateException("SHOWROOM_VERSION_CENTER_NOT_READY: product revision is not published");
         }
-        requireText(revision.getCoverImage(),
-                "SHOWROOM_VERSION_CENTER_NOT_READY: product cover_image is required");
-        ShowroomNarrationVersionDO zhNarration = requireSinglePublishedNarration(TARGET_PRODUCT, productId,
-                revisionId, ShowroomNarrationLanguage.ZH);
-        ShowroomNarrationVersionDO enNarration = requireSinglePublishedNarration(TARGET_PRODUCT, productId,
-                revisionId, ShowroomNarrationLanguage.EN);
         return ShowroomVersionBundleDO.builder()
                 .targetType(TARGET_PRODUCT)
                 .targetId(productId)
                 .revisionId(revisionId)
                 .revisionNo(revision.getRevisionNo())
                 .releasePreviewAssetVersionId(null)
-                .narrationZhVersionId(zhNarration.getId())
-                .narrationEnVersionId(enNarration.getId())
+                .narrationZhVersionId(findSinglePublishedNarrationId(TARGET_PRODUCT, productId,
+                        revisionId, ShowroomNarrationLanguage.ZH))
+                .narrationEnVersionId(findSinglePublishedNarrationId(TARGET_PRODUCT, productId,
+                        revisionId, ShowroomNarrationLanguage.EN))
                 .copiedFromRevisionId(copiedFromRevisionId)
                 .publishedBy(publishedBy)
                 .publishedAt(requirePublishedAt(revision.getPublishedAt(), TARGET_PRODUCT, revisionId))
                 .build();
+    }
+
+    private Long findSinglePublishedNarrationId(String targetType,
+                                                Long targetId,
+                                                Long revisionId,
+                                                ShowroomNarrationLanguage language) {
+        List<ShowroomNarrationVersionDO> versions = narrationVersionMapper.selectPublishedByTargetAndSourceRevision(
+                targetType, targetId, ShowroomNarrationAudienceType.PUBLIC.name(), language.name(), revisionId);
+        if (versions.isEmpty() || versions.size() > 1) {
+            return null;
+        }
+        return versions.get(0).getId();
     }
 
     private ShowroomNarrationVersionDO requireSinglePublishedNarration(String targetType,
@@ -310,6 +342,19 @@ public class ShowroomVersionBundleService {
     public record ShowroomVersionBlocker(String blockerCode,
                                          String message,
                                          List<Long> affectedRevisionIds,
-                                         String scope) {
+                                         String scope,
+                                         String targetType,
+                                         Long targetId,
+                                         String language,
+                                         List<String> missingFields,
+                                         Long fileId,
+                                         String assetId,
+                                         String contentHash,
+                                         String backendErrorCode) {
+        public ShowroomVersionBlocker(String blockerCode, String message, List<Long> affectedRevisionIds,
+                                      String scope) {
+            this(blockerCode, message, affectedRevisionIds, scope, null, null, null, List.of(), null, null, null,
+                    blockerCode);
+        }
     }
 }

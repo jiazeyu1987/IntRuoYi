@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS `showroom_company` (
     `deleted` bit(1) NOT NULL DEFAULT b'0',
     `tenant_id` bigint NOT NULL DEFAULT 0,
     PRIMARY KEY (`id`),
-    UNIQUE KEY `uk_showroom_company_code` (`company_code`)
+    UNIQUE KEY `uk_showroom_company_code` (`tenant_id`, `company_code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Showroom company master';
 
 CREATE TABLE IF NOT EXISTS `showroom_company_revision` (
@@ -54,7 +54,7 @@ CREATE TABLE IF NOT EXISTS `showroom_company_revision` (
     `deleted` bit(1) NOT NULL DEFAULT b'0',
     `tenant_id` bigint NOT NULL DEFAULT 0,
     PRIMARY KEY (`id`),
-    UNIQUE KEY `uk_showroom_company_revision_no` (`company_id`, `revision_no`),
+    UNIQUE KEY `uk_showroom_company_revision_no` (`tenant_id`, `company_id`, `revision_no`),
     KEY `idx_showroom_company_revision_status` (`status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Showroom company revision';
 
@@ -72,7 +72,7 @@ CREATE TABLE IF NOT EXISTS `showroom_product` (
     `deleted` bit(1) NOT NULL DEFAULT b'0',
     `tenant_id` bigint NOT NULL DEFAULT 0,
     PRIMARY KEY (`id`),
-    UNIQUE KEY `uk_showroom_product_code` (`product_code`)
+    UNIQUE KEY `uk_showroom_product_code` (`tenant_id`, `product_code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Showroom product master';
 
 CREATE TABLE IF NOT EXISTS `showroom_product_revision` (
@@ -112,7 +112,7 @@ CREATE TABLE IF NOT EXISTS `showroom_product_revision` (
     `deleted` bit(1) NOT NULL DEFAULT b'0',
     `tenant_id` bigint NOT NULL DEFAULT 0,
     PRIMARY KEY (`id`),
-    UNIQUE KEY `uk_showroom_product_revision_no` (`product_id`, `revision_no`),
+    UNIQUE KEY `uk_showroom_product_revision_no` (`tenant_id`, `product_id`, `revision_no`),
     KEY `idx_showroom_product_revision_status` (`status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Showroom product revision';
 
@@ -123,8 +123,8 @@ CREATE TABLE IF NOT EXISTS `showroom_version_bundle` (
     `revision_id` bigint NOT NULL,
     `revision_no` int NOT NULL,
     `release_preview_asset_version_id` bigint DEFAULT NULL,
-    `narration_zh_version_id` bigint NOT NULL,
-    `narration_en_version_id` bigint NOT NULL,
+    `narration_zh_version_id` bigint DEFAULT NULL,
+    `narration_en_version_id` bigint DEFAULT NULL,
     `copied_from_revision_id` bigint DEFAULT NULL,
     `published_by` bigint DEFAULT NULL,
     `published_at` datetime DEFAULT NULL,
@@ -135,8 +135,8 @@ CREATE TABLE IF NOT EXISTS `showroom_version_bundle` (
     `deleted` bit(1) NOT NULL DEFAULT b'0',
     `tenant_id` bigint NOT NULL DEFAULT 0,
     PRIMARY KEY (`id`),
-    UNIQUE KEY `uk_showroom_version_bundle_revision` (`target_type`, `target_id`, `revision_id`),
-    UNIQUE KEY `uk_showroom_version_bundle_no` (`target_type`, `target_id`, `revision_no`),
+    UNIQUE KEY `uk_showroom_version_bundle_revision` (`tenant_id`, `target_type`, `target_id`, `revision_id`),
+    UNIQUE KEY `uk_showroom_version_bundle_no` (`tenant_id`, `target_type`, `target_id`, `revision_no`),
     KEY `idx_showroom_version_bundle_published_at` (`target_type`, `target_id`, `published_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Showroom version center readable bundle';
 
@@ -152,7 +152,7 @@ CREATE TABLE IF NOT EXISTS `showroom_product_revision_relation` (
     `deleted` bit(1) NOT NULL DEFAULT b'0',
     `tenant_id` bigint NOT NULL DEFAULT 0,
     PRIMARY KEY (`id`),
-    UNIQUE KEY `uk_showroom_product_revision_relation` (`product_revision_id`, `related_product_id`, `relation_type`)
+    UNIQUE KEY `uk_showroom_product_revision_relation` (`tenant_id`, `product_revision_id`, `related_product_id`, `relation_type`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Showroom product revision relation';
 
 CREATE TABLE IF NOT EXISTS `showroom_product_cover_batch_task` (
@@ -208,7 +208,7 @@ CREATE TABLE IF NOT EXISTS `showroom_product_cover_batch_task_item` (
     `deleted` bit(1) NOT NULL DEFAULT b'0',
     `tenant_id` bigint NOT NULL DEFAULT 0,
     PRIMARY KEY (`id`),
-    UNIQUE KEY `uk_showroom_cover_batch_task_item` (`task_id`, `product_id`),
+    UNIQUE KEY `uk_showroom_cover_batch_task_item` (`tenant_id`, `task_id`, `product_id`),
     KEY `idx_showroom_cover_batch_task_item_status` (`task_id`, `status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Showroom product cover batch task item';
 
@@ -248,7 +248,7 @@ CREATE TABLE IF NOT EXISTS `showroom_hall` (
     `deleted` bit(1) NOT NULL DEFAULT b'0',
     `tenant_id` bigint NOT NULL DEFAULT 0,
     PRIMARY KEY (`id`),
-    UNIQUE KEY `uk_showroom_hall_code` (`hall_code`)
+    UNIQUE KEY `uk_showroom_hall_code` (`tenant_id`, `hall_code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Showroom hall';
 
 CREATE TABLE IF NOT EXISTS `showroom_hall_product` (
@@ -263,7 +263,7 @@ CREATE TABLE IF NOT EXISTS `showroom_hall_product` (
     `deleted` bit(1) NOT NULL DEFAULT b'0',
     `tenant_id` bigint NOT NULL DEFAULT 0,
     PRIMARY KEY (`id`),
-    UNIQUE KEY `uk_showroom_hall_product` (`hall_id`, `product_id`),
+    UNIQUE KEY `uk_showroom_hall_product` (`tenant_id`, `hall_id`, `product_id`),
     KEY `idx_showroom_hall_product_order` (`hall_id`, `display_order`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Showroom hall product mapping';
 
@@ -434,7 +434,7 @@ CREATE TABLE IF NOT EXISTS `showroom_narration_version` (
     `deleted` bit(1) NOT NULL DEFAULT b'0',
     `tenant_id` bigint NOT NULL DEFAULT 0,
     PRIMARY KEY (`id`),
-    UNIQUE KEY `uk_showroom_narration_version_no` (`target_type`, `target_id`, `audience_type`, `language`, `version_no`),
+    UNIQUE KEY `uk_showroom_narration_version_no` (`tenant_id`, `target_type`, `target_id`, `audience_type`, `language`, `version_no`),
     KEY `idx_showroom_narration_live` (`target_type`, `target_id`, `audience_type`, `language`, `status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Showroom narration version';
 
@@ -456,6 +456,6 @@ CREATE TABLE IF NOT EXISTS `showroom_preview_asset_version` (
     `deleted` bit(1) NOT NULL DEFAULT b'0',
     `tenant_id` bigint NOT NULL DEFAULT 0,
     PRIMARY KEY (`id`),
-    UNIQUE KEY `uk_showroom_preview_asset_version_no` (`target_type`, `target_id`, `version_no`),
+    UNIQUE KEY `uk_showroom_preview_asset_version_no` (`tenant_id`, `target_type`, `target_id`, `version_no`),
     KEY `idx_showroom_preview_asset_live` (`target_type`, `target_id`, `status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Showroom preview asset version';
