@@ -39,20 +39,23 @@
 
 ## Current Status
 
-Completed. Documentation package has been created and validated. The frontend paired worktree was created for coordination, but no frontend repository files were required for this documentation-only delivery.
+Completed. Reviewer final gate passed after second-round subagent repairs. The document package is released for implementation in this worktree; this task only changes documentation and does not modify production code or database scripts.
 
 ## Blockers And Impact
 
-- Product blocker for the next implementation task: the business owner must confirm the initial migration policy for existing users before implementation changes authorization from default-enabled to explicit opt-in.
-- Design blocker for the next implementation task: the technical owner must confirm the evidence hash canonical payload before database migration and tests are finalized.
+- 无仍阻塞文档包复审的已知文档 blocker。
+- 后续实现/E2E 前置条件：测试租户用户密码、真实 DCC 文件、真实审批任务、真实前端入口和 Playwright 脚本需要在实现任务中准备；缺失时必须失败并记录影响，不得使用 mock E2E、备份数据、接口直写或测试专用 UI 替代真实用户路径。
+- Reviewer gate result: PASS. The docs can drive the stated DCC electronic signature hardening goals without intentional side effects, are structured for BDD + strict TDD + subagent-driven delivery, and now have self-consistent logic plus clear API/frontend/data contracts.
 
 ## Final Verification
 
 - PASS: `python C:\Users\BJB110\.codex\skills\product-requirements-docs\scripts\validate_product_requirements.py --root D:\ProjectPackage\Int\IntRuoyi\worktrees\20260526-dcc-electronic-signature-hardening-docs\ruoyi-vue-pro\doc\tasks\20260526-dcc-electronic-signature-hardening-docs`
 - PASS: `python C:\Users\BJB110\.codex\skills\system-design-docs\scripts\validate_system_design.py --root D:\ProjectPackage\Int\IntRuoyi\worktrees\20260526-dcc-electronic-signature-hardening-docs\ruoyi-vue-pro\doc\tasks\20260526-dcc-electronic-signature-hardening-docs`
 - PASS: `python C:\Users\BJB110\.codex\skills\bdd-tdd-acceptance-planner\scripts\validate_acceptance_plan.py --root D:\ProjectPackage\Int\IntRuoyi\worktrees\20260526-dcc-electronic-signature-hardening-docs\ruoyi-vue-pro\doc\tasks\20260526-dcc-electronic-signature-hardening-docs`
+- PASS: `git diff --check`
+- PASS: residual blocker scan for boolean-compatible response, unresolved lock/hash blockers, taskId numeric examples, stale URL wording, and `controlledFileId` / `revisionId` example mismatch returned no matches.
 - PASS: `rg --no-ignore -n "Purpose and Scope|Evidence Reviewed|Product Blockers|Design Blockers|Test Blockers" doc\tasks\20260526-dcc-electronic-signature-hardening-docs`
-- PASS with closeout limitation: `task_closeout.py --task-id 20260526-dcc-electronic-signature-hardening-docs --mode preview` kept all formal documentation and found no delete candidates; automatic apply/merge is blocked because the main `ruoyi-vue-pro` worktree is dirty with unrelated changes.
+- PASS with closeout limitation: `task_closeout.py --task-id 20260526-dcc-electronic-signature-hardening-docs --mode preview` kept all formal documentation and found no delete candidates; automatic apply/merge is blocked because current branch `task/20260526-dcc-electronic-signature-hardening-docs` cannot be fast-forward merged into `int_main`.
 
 ## Cleanup Keep
 
@@ -67,3 +70,4 @@ Completed. Documentation package has been created and validated. The frontend pa
 - `doc/tasks/20260526-dcc-electronic-signature-hardening-docs/docs/acceptance/tdd-plan.md`
 - `doc/tasks/20260526-dcc-electronic-signature-hardening-docs/docs/acceptance/e2e-plan.md`
 - `doc/tasks/20260526-dcc-electronic-signature-hardening-docs/docs/acceptance/test-data.md`
+- `doc/tasks/20260526-dcc-electronic-signature-hardening-docs/docs/acceptance/subagent-driven-plan.md`

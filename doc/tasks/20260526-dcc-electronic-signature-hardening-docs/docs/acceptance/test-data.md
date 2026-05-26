@@ -7,9 +7,9 @@
 ## Evidence Reviewed
 
 - `docs/acceptance/e2e-plan.md`
+- `docs/acceptance/subagent-driven-plan.md`
 - `docs/login-access.md`
 - `docs/server-access.md`
-- `docs/acceptance/test-data.md`
 - Project baseline: E2E must use real data and real user paths.
 
 ## Required Test Data
@@ -42,8 +42,12 @@ DCC data:
 
 Policy/config:
 
-- Password failure threshold, window and lock duration.
-- Evidence hash algorithm and payload version.
+- Password failure window: 15 minutes.
+- Password failure threshold: 5 consecutive wrong passwords within the window.
+- Lock duration: 30 minutes unless an administrator unlocks with a recorded reason.
+- Evidence payload version: `v1`.
+- Evidence hash algorithm: `HMAC_SHA256` over the Worker D canonical evidence payload.
+- Evidence key version and HMAC secret from the deployment configuration; missing config must fail fast during implementation or runtime verification.
 - Required permissions and menu role mapping for DCC electronic signature page.
 
 Expected records:
@@ -74,10 +78,19 @@ Expected records:
 - QA owner: DCC E2E verifier.
 - Any SQL reset script must be scoped by tenant ID and test identifiers.
 
+## Subagent Data Gate
+
+- Worker A owns data model and tenant-scoped fixture/reset requirements.
+- Worker B2/Worker B owns frontend/API entry readiness for the data-driven paths.
+- Worker C consumes only confirmed real test tenant data and records blockers when data is missing.
+- Reviewer must verify reset SQL or scripts include tenant ID and test identifiers before any destructive reset.
+- No Worker may modify 芋道源码 tenant data, live approval matrix rows, or non-test tenant files to make E2E pass.
+
 ## Test Blockers
 
-- Missing known passwords for test users blocks signature E2E.
-- Missing readable/controlled-copy file artifact blocks evidence hash tests.
-- Missing DCC approval task assignment blocks browser signing path.
-- Missing export entry blocks export evidence E2E.
-- Unknown tenant ID blocks safe reset procedure.
+- The following are implementation/E2E PRECONDITIONS, not documentation package release blockers.
+- PRECONDITION: Missing known passwords for test users blocks signature E2E.
+- PRECONDITION: Missing readable source file or required controlled-copy/export artifact blocks evidence and export tests.
+- PRECONDITION: Missing DCC approval task assignment blocks the browser signing path.
+- PRECONDITION: Missing export entry blocks export evidence E2E.
+- PRECONDITION: Unknown tenant ID blocks safe reset procedure.

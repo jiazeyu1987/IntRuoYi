@@ -8,6 +8,7 @@
 
 - `docs/acceptance/bdd-scenarios.md`
 - `docs/acceptance/test-data.md`
+- `docs/acceptance/subagent-driven-plan.md`
 - `docs/login-access.md`
 - `D:\ProjectPackage\Int\IntPP\FRONTEND_STYLE.md`
 - Existing frontend route `http://localhost:8081`
@@ -43,8 +44,8 @@ Path 4: 密码失败审计和锁定
 
 1. 登录已授权审批人。
 2. 在签名弹窗输入错误密码。
-3. 重复达到策略阈值。
-4. 验证页面显示锁定状态。
+3. 在 15 分钟窗口内连续重复 5 次。
+4. 验证页面显示 30 分钟锁定状态。
 5. 管理员查询失败审计和授权状态。
 
 Path 5: 导出签名证据
@@ -61,6 +62,7 @@ Path 5: 导出签名证据
 - Use real login from `docs/login-access.md`.
 - Do not click hidden controls or add test-only UI.
 - Record screenshot on failure and final success.
+- If the real frontend entry or route is missing, record a blocker and return to Worker B; do not create temporary E2E-only controls.
 
 ## API Verification
 
@@ -75,6 +77,14 @@ After browser flow, verify via API or database query:
 
 APIs are final verification only; they must not replace browser operations for user paths.
 
+## Subagent Reviewer Gate
+
+- Worker C may write E2E scripts only against real user paths defined in this file.
+- Worker A must provide tenant-scoped real test data and reset procedure before Worker C runs destructive paths.
+- Worker B2/Worker B must provide the real frontend entry, route and API contract before Worker C runs browser verification.
+- Reviewer must block any E2E evidence that uses mock data, backup data, API-only signing, hidden controls, or non-test tenant mutations.
+- Reviewer must block any GREEN claim unless the command was run and the evidence is archived in `execution-log.md`.
+
 ## Console and Log Checks
 
 - Browser console must not contain Vue runtime errors.
@@ -87,5 +97,6 @@ APIs are final verification only; they must not replace browser operations for u
 - Test tenant accounts with known passwords are required.
 - DCC approval route and current task assignment must exist.
 - Real test files with source and controlled-copy artifacts are required.
-- Lock threshold must be known to script Path 4.
+- The real frontend entry and DCC routes under `http://localhost:8081` must exist.
 - Export path must be available in the frontend before Path 5 can run.
+- Playwright script creation belongs to the implementation task before E2E GREEN can run.

@@ -11,6 +11,7 @@
 - `docs/system/backend-api-design.md`
 - `docs/system/frontend-design.md`
 - `docs/system/data-model.md`
+- `docs/acceptance/subagent-driven-plan.md`
 
 ## Feature Scenarios
 
@@ -60,9 +61,9 @@ Then 系统拒绝签名，记录失败审计，不创建成功签名记录
 
 ### Scenario 8: 连续密码错误触发锁定
 
-Given 签名失败锁定策略已配置  
-When 用户在策略窗口内连续输错密码达到阈值  
-Then 用户电子签名状态进入锁定，后续签名请求被拒绝
+Given 一期签名失败锁定策略为 15 分钟窗口内连续 5 次密码错误锁定 30 分钟
+When 用户在 15 分钟内连续 5 次输入错误密码提交 DCC 签名
+Then 用户电子签名状态进入锁定，30 分钟内后续签名请求被拒绝，管理员可带原因解锁
 
 ### Scenario 9: 文件摘要缺失时签名失败
 
@@ -96,12 +97,27 @@ Given 管理员打开授权变更对话框
 When 管理员未填写原因直接提交  
 Then 前端阻止提交，后端也拒绝无原因请求
 
+## Delivery Control Scenarios
+
+### Scenario 14: Reviewer blocks missing RED/GREEN evidence
+
+Given Worker A、Worker B2、Worker C、Worker D 或 Worker E 提交 DCC 电子签名强化相关变更
+When `execution-log.md` 缺少 `BDD: ... -> Given/When/Then`、`RED: <command> -> FAIL, <expected reason>` 或 `GREEN: <command> -> PASS` 证据
+Then Reviewer 必须阻塞放行，要求对应 Worker 只修复自己归属文件并重新归档验证证据
+
+### Scenario 15: Reviewer blocks mock-based E2E
+
+Given E2E 需要验证授权、签名、失败审计、锁定或导出证据
+When 测试租户、真实用户、真实 DCC 文件、真实前端入口或真实任务缺失
+Then Worker 必须记录阻塞和影响，不得用 mock、备份数据、接口直写或测试专用 UI 代替真实用户路径
+
 ## Open Questions
 
-- 是否需要对 `ARCHIVE_SEAL` 在 DCC 和 MES/eDHR 中分别建场景。
-- 策略阈值确认后需要把 Scenario 8 的具体次数写入测试数据。
+- 一期默认方案：`ARCHIVE_SEAL` 只限 DCC 电子签名强化范围；MES/eDHR 若要复用或拆分签名含义，必须通过后续变更另行更新场景和测试。
+- 一期默认方案：历史授权初始化按 PRD `PHASE1_FAIL_CLOSED_INITIALIZATION` 策略验收；没有授权记录的用户在初始化后保持 `UNAUTHORIZED`。
+- 一期默认方案：锁定策略按 15 分钟窗口、连续 5 次密码错误、锁定 30 分钟验收。
 
 ## Test Blockers
 
-- 未确认授权迁移策略前，无法编写生产数据迁移验收。
-- 未确认失败锁定阈值前，锁定场景只能保留为待参数化场景。
+- 无阻塞本 BDD 文档包放行的未决验收问题。
+- 后续实现/E2E 若缺少测试租户用户密码、真实 DCC 文件、真实审批任务、真实前端入口或 Playwright 脚本，应记录为实现前置条件，不得用 mock E2E、备份数据、接口直写或测试专用 UI 替代。
