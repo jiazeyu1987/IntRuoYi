@@ -15,6 +15,9 @@ import org.springframework.web.multipart.MultipartFile;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ONLYOFFICE_PREVIEW_CONFIG_MISSING;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_DRAWING_PDF_FILE_INVALID;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SOURCE_FILE_TYPE_INVALID;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_UPLOAD_PURPOSE_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_UPLOAD_PREVIEW_SINGLE_FILE_REQUIRED;
 
 @Service
@@ -37,6 +40,7 @@ public class DccControlledFileUploadServiceImpl implements DccControlledFileUplo
     public DccControlledFileUploadRespVO uploadPreviewFile(Long userId, DccControlledFileUploadPreviewReqVO reqVO) throws Exception {
         MultipartFile file = validatePreviewFile(reqVO);
         byte[] content = IoUtil.readBytes(file.getInputStream());
+        validatePreviewPurpose(reqVO.getPurpose(), file.getOriginalFilename(), content);
         String url = fileService.createFile(content, file.getOriginalFilename(), ORIGINAL_DIRECTORY, file.getContentType());
         FileDO storedFile = fileMapper.selectFirstOne(FileDO::getUrl, url);
         if (storedFile == null) {
@@ -78,6 +82,23 @@ public class DccControlledFileUploadServiceImpl implements DccControlledFileUplo
             throw exception(CONTROLLED_FILE_UPLOAD_PREVIEW_SINGLE_FILE_REQUIRED);
         }
         return file;
+    }
+
+    private void validatePreviewPurpose(String purpose, String fileName, byte[] content) {
+        if (StrUtil.isBlank(purpose)) {
+            return;
+        }
+        if (!DccControlledFileUploadTypePolicy.isSupportedPurpose(purpose)) {
+            throw exception(CONTROLLED_FILE_UPLOAD_PURPOSE_INVALID);
+        }
+        if (DccControlledFileUploadTypePolicy.isSourcePurpose(purpose)
+                && !DccControlledFileUploadTypePolicy.isAllowedEditableSourceName(fileName)) {
+            throw exception(CONTROLLED_FILE_SOURCE_FILE_TYPE_INVALID);
+        }
+        if (DccControlledFileUploadTypePolicy.isDrawingPdfPurpose(purpose)
+                && !DccControlledFileUploadTypePolicy.isRealPdfFile(fileName, content)) {
+            throw exception(CONTROLLED_FILE_DRAWING_PDF_FILE_INVALID);
+        }
     }
 
     private void applyOfficePreview(FileDO storedFile,

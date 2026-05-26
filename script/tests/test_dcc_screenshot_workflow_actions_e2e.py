@@ -12,3 +12,6 @@ def test_dcc_screenshot_t3_workflow_actions_and_fourth_node_e2e() -> None:
     assert "E2E-10" in result["passed"]
     assert "E2E-07" in result["passed"]
     assert result["blocked"] == []
+    assert result["checks"]["trainingGate"]["file"]["status"] == "PENDING_APPLICANT_TRAINING_RECORD"
+    assert result["checks"]["trainingUpload"]["file"]["status"] == "PENDING_DOC_CONTROL_APPROVAL"
+    assert "培训记录" not in result["checks"]["fourthNode"]["dialogText"]

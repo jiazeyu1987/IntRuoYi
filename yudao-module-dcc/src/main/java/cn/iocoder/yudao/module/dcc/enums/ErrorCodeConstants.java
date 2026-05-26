@@ -57,6 +57,32 @@ public interface ErrorCodeConstants {
     ErrorCode CONTROLLED_FILE_DISTRIBUTION_ACK_NOT_ALLOWED = new ErrorCode(1_080_000_049, "Current user cannot acknowledge this paper distribution");
     ErrorCode CONTROLLED_FILE_TRAINING_VIEW_SECONDS_NOT_ENOUGH = new ErrorCode(1_080_000_047, "Current user has not completed the required training view time");
     ErrorCode CONTROLLED_FILE_DISTRIBUTION_MEDIUM_INVALID = new ErrorCode(1_080_000_048, "Controlled file distribution medium is invalid");
+    ErrorCode CONTROLLED_FILE_SOURCE_FILE_TYPE_INVALID = new ErrorCode(1_080_000_072,
+            "Controlled source file must be one of: doc、docx、xls、xlsx、dwg、sldprt、sldasm、slddrw");
+    ErrorCode CONTROLLED_FILE_DRAWING_PDF_FILE_INVALID = new ErrorCode(1_080_000_073, "Drawing paired file must be a real PDF");
+    ErrorCode CONTROLLED_FILE_UPLOAD_PURPOSE_INVALID = new ErrorCode(1_080_000_074, "Controlled file upload purpose is invalid");
+    ErrorCode CONTROLLED_FILE_WITHDRAWN_ACTION_NOT_ALLOWED = new ErrorCode(1_080_000_075,
+            "Only the requester can delete or resubmit a withdrawn controlled file workflow");
+    ErrorCode EXTERNAL_FILE_REVIEW_PROCESS_DEFINITION_MISSING = new ErrorCode(1_080_000_076,
+            "External file review BPM process definition is missing");
+    ErrorCode EXTERNAL_FILE_REVIEW_REQUIRED_METADATA_MISSING = new ErrorCode(1_080_000_077,
+            "External file review request is missing required metadata");
+    ErrorCode EXTERNAL_FILE_REVIEW_OUTPUT_FILE_REQUIRED = new ErrorCode(1_080_000_078,
+            "External file review conclusion requires a real output file");
+    ErrorCode EXTERNAL_FILE_REVIEW_ENDPOINT_REQUIRED = new ErrorCode(1_080_000_079,
+            "External file review must be submitted through the external review endpoint");
+    ErrorCode APPROVAL_PRINT_TEMPLATE_NOT_CONFIGURED = new ErrorCode(1_080_000_080,
+            "DCC approval print template is not configured");
+    ErrorCode APPROVAL_PRINT_TEMPLATE_FILE_NOT_EXISTS = new ErrorCode(1_080_000_081,
+            "DCC approval print template file does not exist");
+    ErrorCode APPROVAL_PRINT_TEMPLATE_FILE_INVALID = new ErrorCode(1_080_000_082,
+            "DCC approval print template must be a readable .docx file");
+    ErrorCode APPROVAL_PRINT_TEMPLATE_PLACEHOLDER_MISSING = new ErrorCode(1_080_000_083,
+            "DCC approval print template is missing required placeholders");
+    ErrorCode APPROVAL_PRINT_TEMPLATE_RENDER_FAILED = new ErrorCode(1_080_000_084,
+            "DCC approval print template render failed");
+    ErrorCode APPROVAL_PRINT_TEMPLATE_PLACEHOLDER_UNSUPPORTED = new ErrorCode(1_080_000_085,
+            "DCC approval print template contains unsupported placeholders");
     ErrorCode FILE_CATEGORY_DELETE_CHILD_EXISTS = new ErrorCode(1_080_000_050, "Controlled file category cannot be deleted because child categories still exist");
     ErrorCode FILE_CATEGORY_DELETE_REFERENCED = new ErrorCode(1_080_000_051, "Controlled file category cannot be deleted because DCC files still reference it");
     ErrorCode CONTROLLED_FILE_SUBMIT_DIRECTORY_INVALID = new ErrorCode(1_080_000_052, "Submitted controlled file directory is invalid");

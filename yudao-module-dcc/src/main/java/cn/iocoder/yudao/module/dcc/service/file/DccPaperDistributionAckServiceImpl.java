@@ -1,20 +1,31 @@
 package cn.iocoder.yudao.module.dcc.service.file;
 
+import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccPaperDistributionRecordRespVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDistributionDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDistributionRecipientDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileDistributionMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileDistributionRecipientMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileDistributionStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccDistributionMediumEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum;
+import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
+import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
-import java.util.Set;
 import java.time.LocalDateTime;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_DISTRIBUTION_ACK_NOT_ALLOWED;
@@ -35,15 +46,56 @@ public class DccPaperDistributionAckServiceImpl implements DccPaperDistributionA
     @Resource
     private DccControlledFileDistributionMapper distributionMapper;
     @Resource
+    private DccControlledFileDistributionRecipientMapper distributionRecipientMapper;
+    @Resource
     private DccControlledFileCategoryPermissionSupport permissionSupport;
+    @Resource
+    private AdminUserApi adminUserApi;
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
-    public void acknowledgePaperDistribution(Long userId, Long controlledFileId, Long distributionId) {
+    public List<DccPaperDistributionRecordRespVO> getPaperDistributionRecords(Long controlledFileId) {
         DccControlledFileDO file = controlledFileMapper.selectById(controlledFileId);
         if (file == null) {
             throw exception(CONTROLLED_FILE_NOT_EXISTS);
         }
+        List<DccControlledFileDistributionDO> paperDistributions =
+                distributionMapper.selectListByControlledFileId(controlledFileId).stream()
+                        .filter(distribution -> DccDistributionMediumEnum.PAPER.getCode()
+                                .equals(distribution.getDistributionMedium()))
+                        .toList();
+        Map<Long, List<DccControlledFileDistributionRecipientDO>> recipientMap = paperDistributions.stream()
+                .collect(Collectors.toMap(DccControlledFileDistributionDO::getId,
+                        distribution -> distributionRecipientMapper.selectListByDistributionId(distribution.getId())));
+        Set<Long> userIds = new LinkedHashSet<>();
+        paperDistributions.forEach(distribution -> {
+            addUserId(userIds, distribution.getAcknowledgedBy());
+            addUserId(userIds, distribution.getRecoveredBy());
+            recipientMap.getOrDefault(distribution.getId(), List.of()).forEach(recipient ->
+                    addUserId(userIds, recipient.getUserId()));
+        });
+        Map<Long, AdminUserRespDTO> userMap = userIds.isEmpty() ? Map.of() : adminUserApi.getUserMap(userIds);
+        if (userIds.stream().anyMatch(userId -> !userMap.containsKey(userId))) {
+            throw exception(CONTROLLED_FILE_DISTRIBUTION_ACK_NOT_ALLOWED);
+        }
+        return paperDistributions.stream()
+                .map(distribution -> toPaperDistributionRecord(file, distribution,
+                        recipientMap.getOrDefault(distribution.getId(), List.of()), userMap))
+                .toList();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void acknowledgePaperDistribution(Long userId, Long controlledFileId, Long distributionId,
+                                             List<Long> recipientUserIds) {
+        DccControlledFileDO file = controlledFileMapper.selectById(controlledFileId);
+        if (file == null) {
+            throw exception(CONTROLLED_FILE_NOT_EXISTS);
+        }
+        List<Long> normalizedRecipientUserIds = normalizeRecipientUserIds(recipientUserIds);
+        if (normalizedRecipientUserIds.isEmpty()) {
+            throw exception(CONTROLLED_FILE_DISTRIBUTION_ACK_NOT_ALLOWED);
+        }
+        adminUserApi.validateUserList(normalizedRecipientUserIds);
         if (!ACK_ALLOWED_FILE_STATUSES.contains(file.getStatus())
                 || !permissionSupport.hasCategoryPermission(file.getCategoryId(), userId,
                 DccFileCategoryPermissionActionEnum.DISTRIBUTE)) {
@@ -59,12 +111,34 @@ public class DccPaperDistributionAckServiceImpl implements DccPaperDistributionA
             return;
         }
         LocalDateTime acknowledgedAt = LocalDateTime.now();
+        replacePaperRecipients(distribution.getId(), normalizedRecipientUserIds);
         distributionMapper.updateById(DccControlledFileDistributionDO.builder()
                 .id(distribution.getId())
                 .status(DccControlledFileDistributionStatusEnum.ACKNOWLEDGED.getCode())
                 .acknowledgedBy(userId)
                 .acknowledgedAt(acknowledgedAt)
                 .build());
+    }
+
+    private static List<Long> normalizeRecipientUserIds(List<Long> recipientUserIds) {
+        if (recipientUserIds == null) {
+            return List.of();
+        }
+        return recipientUserIds.stream()
+                .filter(Objects::nonNull)
+                .collect(java.util.stream.Collectors.collectingAndThen(
+                        java.util.stream.Collectors.toCollection(LinkedHashSet::new),
+                        List::copyOf));
+    }
+
+    private void replacePaperRecipients(Long distributionId, List<Long> recipientUserIds) {
+        distributionRecipientMapper.delete(DccControlledFileDistributionRecipientDO::getDistributionId, distributionId);
+        for (Long recipientUserId : recipientUserIds) {
+            distributionRecipientMapper.insert(DccControlledFileDistributionRecipientDO.builder()
+                    .distributionId(distributionId)
+                    .userId(recipientUserId)
+                    .build());
+        }
     }
 
     @Override
@@ -93,5 +167,45 @@ public class DccPaperDistributionAckServiceImpl implements DccPaperDistributionA
                 .recoveredBy(userId)
                 .recoveredAt(recoveredAt)
                 .build());
+    }
+
+    private static void addUserId(Set<Long> userIds, Long userId) {
+        if (userId != null) {
+            userIds.add(userId);
+        }
+    }
+
+    private static DccPaperDistributionRecordRespVO toPaperDistributionRecord(
+            DccControlledFileDO file,
+            DccControlledFileDistributionDO distribution,
+            List<DccControlledFileDistributionRecipientDO> recipients,
+            Map<Long, AdminUserRespDTO> userMap) {
+        DccPaperDistributionRecordRespVO respVO = new DccPaperDistributionRecordRespVO();
+        respVO.setDistributionId(distribution.getId());
+        respVO.setControlledFileId(file.getId());
+        respVO.setFileNumber(file.getFileNumber());
+        respVO.setFileName(StrUtil.blankToDefault(file.getFileName(), file.getTitle()));
+        respVO.setVersionNo(file.getVersionNo());
+        respVO.setIssuerUserId(distribution.getAcknowledgedBy());
+        respVO.setIssuerName(getUserName(userMap, distribution.getAcknowledgedBy()));
+        respVO.setRecipientUserIds(recipients.stream()
+                .map(DccControlledFileDistributionRecipientDO::getUserId)
+                .toList());
+        respVO.setRecipientNames(respVO.getRecipientUserIds().stream()
+                .map(userId -> getUserName(userMap, userId))
+                .toList());
+        respVO.setIssuedAt(distribution.getAcknowledgedAt());
+        respVO.setRecovererUserId(distribution.getRecoveredBy());
+        respVO.setRecovererName(getUserName(userMap, distribution.getRecoveredBy()));
+        respVO.setRecoveredAt(distribution.getRecoveredAt());
+        respVO.setStatus(distribution.getStatus());
+        return respVO;
+    }
+
+    private static String getUserName(Map<Long, AdminUserRespDTO> userMap, Long userId) {
+        if (userId == null) {
+            return null;
+        }
+        return userMap.get(userId).getNickname();
     }
 }

@@ -402,6 +402,12 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
 
     private void createDistributionRecords(DccControlledFileDO file, DccFileCategoryDO category,
                                            List<ResolvedDistributionPlan> distributionPlans) {
+        List<DccControlledFileDistributionDO> existingDistributionPlans =
+                distributionMapper.selectListByControlledFileId(file.getId());
+        if (existingDistributionPlans != null && !existingDistributionPlans.isEmpty()) {
+            dispatchExistingElectronicDistributionPlan(file, existingDistributionPlans);
+            return;
+        }
         if (!Boolean.TRUE.equals(category.getDistributionRequired())) {
             return;
         }
@@ -427,6 +433,36 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
                 distributionRecipientMapper.insert(DccControlledFileDistributionRecipientDO.builder()
                         .distributionId(distribution.getId())
                         .userId(recipientUserId)
+                        .messageJobId(messageJob.getId())
+                        .build());
+            }
+        }
+    }
+
+    private void dispatchExistingElectronicDistributionPlan(DccControlledFileDO file,
+                                                            List<DccControlledFileDistributionDO> existingDistributionPlans) {
+        for (DccControlledFileDistributionDO distribution : existingDistributionPlans) {
+            if (DccDistributionMediumEnum.PAPER.getCode().equals(distribution.getDistributionMedium())) {
+                continue;
+            }
+            if (!DccDistributionMediumEnum.PUBLIC_FOLDER.getCode().equals(distribution.getDistributionMedium())) {
+                throw exception(CONTROLLED_FILE_DISTRIBUTION_MEDIUM_INVALID);
+            }
+            List<DccControlledFileDistributionRecipientDO> recipients =
+                    distributionRecipientMapper.selectListByDistributionId(distribution.getId());
+            if (recipients.isEmpty()) {
+                throw new IllegalStateException("Single-file electronic distribution requires recipients");
+            }
+            for (DccControlledFileDistributionRecipientDO recipient : recipients) {
+                if (recipient.getMessageJobId() != null) {
+                    continue;
+                }
+                DccControlledFileMessageJobDO messageJob = createMessageJob(
+                        MESSAGE_BUSINESS_TYPE_DISTRIBUTION, distribution.getId(),
+                        MESSAGE_TEMPLATE_DISTRIBUTION, recipient.getUserId(),
+                        buildDistributionNotifyParams(file));
+                distributionRecipientMapper.updateById(DccControlledFileDistributionRecipientDO.builder()
+                        .id(recipient.getId())
                         .messageJobId(messageJob.getId())
                         .build());
             }

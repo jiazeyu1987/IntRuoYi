@@ -24,6 +24,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRes
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRoutePreviewRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRouteSnapshotRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileSubmitReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileTrainingRecordReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileTransferTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileWithdrawReqVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccCategoryDirectoryBindingDO;
@@ -31,6 +32,8 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryPermissionRuleDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccFileDirectoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDistributionDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDistributionRecipientDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMasterDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRouteSnapshotDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.position.DccPositionAssignmentDO;
@@ -40,6 +43,8 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccCategoryDirectoryBindin
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryPermissionRuleMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileDistributionMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileDistributionRecipientMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRouteSnapshotMapper;
@@ -48,16 +53,19 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteMappe
 import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteNodeMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccAccessTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccAccessSubjectTypeEnum;
+import cn.iocoder.yudao.module.dcc.enums.DccControlledFileDistributionStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileProcessTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStageCodeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileMasterStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFilePreviewKindEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
+import cn.iocoder.yudao.module.dcc.enums.DccDistributionMediumEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum;
 import cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryAccessPermissionService;
 import cn.iocoder.yudao.module.dcc.service.position.DccApprovalPositionRuntimeResolver;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
+import cn.iocoder.yudao.module.infra.service.file.FileService;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
@@ -74,6 +82,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -84,12 +93,14 @@ import java.util.stream.Collectors;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertList;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_CATEGORY_DISABLED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_DRAWING_PDF_FILE_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_DRAWING_PDF_REQUIRED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_FILE_NUMBER_CONFLICT;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PRODUCT_CODE_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PROCESS_TYPE_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ROUTE_NOT_CONFIGURED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SOURCE_FILE_TYPE_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_STAMPED_PDF_REQUIRED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SUBMIT_DIRECTORY_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SUBMIT_DIRECTORY_NOT_LEAF;
@@ -101,6 +112,8 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_VERSION_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_VERSION_NOT_GREATER;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_WITHDRAW_NOT_ALLOWED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_WITHDRAWN_ACTION_NOT_ALLOWED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.EXTERNAL_FILE_REVIEW_ENDPOINT_REQUIRED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_DIRECTORY_BINDING_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.ROUTE_PREVIEW_APPROVER_NOT_FOUND;
@@ -115,7 +128,8 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
             DccControlledFileStatusEnum.PENDING_DOC_CONTROL_REVIEW.getStatus(),
             DccControlledFileStatusEnum.PENDING_MATRIX_REVIEW.getStatus(),
             DccControlledFileStatusEnum.PENDING_MATRIX_APPROVAL.getStatus(),
-            DccControlledFileStatusEnum.PENDING_DOC_CONTROL_APPROVAL.getStatus()
+            DccControlledFileStatusEnum.PENDING_DOC_CONTROL_APPROVAL.getStatus(),
+            DccControlledFileStatusEnum.PENDING_APPLICANT_TRAINING_RECORD.getStatus()
     );
 
     @Resource
@@ -137,9 +151,15 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     @Resource
     private DccControlledFileRouteSnapshotMapper routeSnapshotMapper;
     @Resource
+    private DccControlledFileDistributionMapper distributionMapper;
+    @Resource
+    private DccControlledFileDistributionRecipientMapper distributionRecipientMapper;
+    @Resource
     private DccFileCategoryPermissionRuleMapper permissionRuleMapper;
     @Resource
     private FileMapper fileMapper;
+    @Resource
+    private FileService fileService;
     @Resource
     private BpmProcessInstanceApi bpmProcessInstanceApi;
     @Resource
@@ -168,11 +188,24 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Long submitControlledFile(Long userId, DccControlledFileSubmitReqVO reqVO) {
-        PreparedSubmitContext context = prepareSubmitContext(reqVO, true, true);
+        if (StrUtil.equals(reqVO.getProcessType(), DccControlledFileProcessTypeEnum.EXTERNAL_REVIEW.getCode())) {
+            throw exception(EXTERNAL_FILE_REVIEW_ENDPOINT_REQUIRED);
+        }
+        return submitControlledFile(userId, reqVO, null, BPM_PROCESS_DEFINITION_KEY);
+    }
+
+    Long submitControlledFileWithProcessDefinitionKey(Long userId, DccControlledFileSubmitReqVO reqVO,
+                                                      String processDefinitionKey) {
+        return submitControlledFile(userId, reqVO, null, processDefinitionKey);
+    }
+
+    private Long submitControlledFile(Long userId, DccControlledFileSubmitReqVO reqVO, Long ignoredControlledFileId,
+                                      String processDefinitionKey) {
+        PreparedSubmitContext context = prepareSubmitContext(reqVO, true, true, ignoredControlledFileId);
         ResolvedRoute resolvedRoute = applySelectedSignoffUsers(
                 resolveRoute(context.category().getId(), userId), reqVO.getSelectedSignoffUserIds());
         DccControlledFileDO file = insertControlledFile(context, userId,
-                toPendingStatus(resolvedRoute.nodes().get(0).stageNo()), BPM_PROCESS_DEFINITION_KEY);
+                toPendingStatus(resolvedRoute.nodes().get(0).stageNo()), processDefinitionKey);
 
         for (ResolvedRouteNode routeNode : resolvedRoute.nodes()) {
             routeSnapshotMapper.insert(DccControlledFileRouteSnapshotDO.builder()
@@ -202,7 +235,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         variables.put(BpmnVariableConstants.PROCESS_INSTANCE_VARIABLE_APPROVE_USER_SELECT_ASSIGNEES,
                 buildApproveUserSelectAssigneeMap(resolvedRoute.nodes()));
         String processInstanceId = bpmProcessInstanceApi.createProcessInstance(userId, new BpmProcessInstanceCreateReqDTO()
-                .setProcessDefinitionKey(BPM_PROCESS_DEFINITION_KEY)
+                .setProcessDefinitionKey(processDefinitionKey)
                 .setBusinessKey(String.valueOf(file.getId()))
                 .setStartUserSelectAssignees(startUserSelectAssignees)
                 .setVariables(variables));
@@ -217,7 +250,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     @Transactional(rollbackFor = Exception.class)
     public Long submitControlledFileWithoutApproval(Long userId, DccControlledFileSubmitReqVO reqVO) {
         replaceExistingVersionOneForNasTransfer(reqVO);
-        PreparedSubmitContext context = prepareSubmitContext(reqVO, false, false);
+        PreparedSubmitContext context = prepareSubmitContext(reqVO, false, false, null);
         DccControlledFileDO file = insertControlledFile(context, userId,
                 DccControlledFileStatusEnum.FINALIZING.getStatus(), null);
         finalizationService.activateWithoutApproval(file.getId(), true);
@@ -295,9 +328,58 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    public void deleteWithdrawnControlledFile(Long userId, Long id) {
+        DccControlledFileDO file = controlledFileMapper.selectById(id);
+        validateWithdrawnApplicantAction(userId, file);
+        controlledFileMapper.deleteById(id);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Long resubmitWithdrawnControlledFile(Long userId, Long id) {
+        DccControlledFileDO file = controlledFileMapper.selectById(id);
+        validateWithdrawnApplicantAction(userId, file);
+        Long newFileId = submitControlledFile(userId, toResubmitReqVO(file), id, BPM_PROCESS_DEFINITION_KEY);
+        controlledFileMapper.updateById(DccControlledFileDO.builder()
+                .id(file.getId())
+                .supersededByFileId(newFileId)
+                .build());
+        return newFileId;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void uploadTrainingRecord(Long userId, Long id, DccControlledFileTrainingRecordReqVO reqVO) {
+        DccControlledFileDO file = controlledFileMapper.selectById(id);
+        if (file == null) {
+            throw exception(CONTROLLED_FILE_NOT_EXISTS);
+        }
+        if (!Objects.equals(userId, file.getRequesterId())
+                || !Boolean.TRUE.equals(file.getNeedTraining())
+                || file.getTrainingRecordFileId() != null
+                || file.getPublishedFileId() != null
+                || !DccControlledFileStatusEnum.PENDING_APPLICANT_TRAINING_RECORD.getStatus().equals(file.getStatus())) {
+            throw exception(CONTROLLED_FILE_TASK_ACTION_NOT_ALLOWED);
+        }
+        validateFileExists(reqVO.getTrainingRecordFileId(), CONTROLLED_FILE_TRAINING_RECORD_REQUIRED);
+        controlledFileMapper.updateById(DccControlledFileDO.builder()
+                .id(id)
+                .trainingRecordFileId(reqVO.getTrainingRecordFileId())
+                .status(DccControlledFileStatusEnum.PENDING_DOC_CONTROL_APPROVAL.getStatus())
+                .build());
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
     public void approveTask(Long userId, Long id, DccControlledFileApproveTaskReqVO reqVO) {
-        ValidatedTaskActionContext context = validateTaskAction(userId, id, reqVO.getTaskId());
-        persistDocControlApprovalArtifactsIfRequired(context, reqVO);
+        approveTaskWithProcessDefinitionKey(userId, id, reqVO, BPM_PROCESS_DEFINITION_KEY, true);
+    }
+
+    void approveTaskWithProcessDefinitionKey(Long userId, Long id, DccControlledFileApproveTaskReqVO reqVO,
+                                             String processDefinitionKey, boolean collectDocControlArtifacts) {
+        ValidatedTaskActionContext context = validateTaskAction(userId, id, reqVO.getTaskId(), processDefinitionKey);
+        DocControlApprovalArtifacts docControlArtifacts = collectDocControlApprovalArtifactsIfRequired(context, reqVO,
+                collectDocControlArtifacts);
         Set<String> beforeRunningTaskIds = bpmTaskService.getRunningTaskListByProcessInstanceId(
                         context.file().getProcessInstanceId(), null, null)
                 .stream()
@@ -305,6 +387,9 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 .collect(Collectors.toSet());
         signatureVerificationService.verifyPasswordAndCreateSignature(userId, id, reqVO.getTaskId(),
                 "APPROVE", reqVO.getPassword(), reqVO.getReason());
+        if (collectDocControlArtifacts) {
+            persistDocControlApprovalArtifacts(context, docControlArtifacts);
+        }
         List<DccControlledFileRouteSnapshotDO> routeSnapshots = routeSnapshotMapper.selectListByControlledFileId(id);
         bpmTaskService.approveTask(userId, new BpmTaskApproveReqVO()
                 .setId(reqVO.getTaskId())
@@ -317,7 +402,12 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void rejectTask(Long userId, Long id, DccControlledFileRejectTaskReqVO reqVO) {
-        validateTaskAction(userId, id, reqVO.getTaskId());
+        rejectTaskWithProcessDefinitionKey(userId, id, reqVO, BPM_PROCESS_DEFINITION_KEY);
+    }
+
+    void rejectTaskWithProcessDefinitionKey(Long userId, Long id, DccControlledFileRejectTaskReqVO reqVO,
+                                            String processDefinitionKey) {
+        validateTaskAction(userId, id, reqVO.getTaskId(), processDefinitionKey);
         signatureVerificationService.verifyPasswordAndCreateSignature(userId, id, reqVO.getTaskId(),
                 "REJECT", reqVO.getPassword(), reqVO.getReason());
         bpmTaskService.rejectTask(userId, new BpmTaskRejectReqVO()
@@ -334,7 +424,12 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void returnTask(Long userId, Long id, DccControlledFileReturnTaskReqVO reqVO) {
-        ValidatedTaskActionContext context = validateTaskAction(userId, id, reqVO.getTaskId());
+        returnTaskWithProcessDefinitionKey(userId, id, reqVO, BPM_PROCESS_DEFINITION_KEY);
+    }
+
+    void returnTaskWithProcessDefinitionKey(Long userId, Long id, DccControlledFileReturnTaskReqVO reqVO,
+                                            String processDefinitionKey) {
+        ValidatedTaskActionContext context = validateTaskAction(userId, id, reqVO.getTaskId(), processDefinitionKey);
         DccControlledFileRouteSnapshotDO targetSnapshot = validateReturnTarget(context, reqVO.getTargetTaskDefinitionKey());
         signatureVerificationService.verifyPasswordAndCreateSignature(userId, id, reqVO.getTaskId(),
                 "RETURN", reqVO.getPassword(), reqVO.getReason());
@@ -352,7 +447,12 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void transferTask(Long userId, Long id, DccControlledFileTransferTaskReqVO reqVO) {
-        ValidatedTaskActionContext context = validateTaskAction(userId, id, reqVO.getTaskId());
+        transferTaskWithProcessDefinitionKey(userId, id, reqVO, BPM_PROCESS_DEFINITION_KEY);
+    }
+
+    void transferTaskWithProcessDefinitionKey(Long userId, Long id, DccControlledFileTransferTaskReqVO reqVO,
+                                              String processDefinitionKey) {
+        ValidatedTaskActionContext context = validateTaskAction(userId, id, reqVO.getTaskId(), processDefinitionKey);
         requireExistingUsers(List.of(reqVO.getAssigneeUserId()));
         signatureVerificationService.verifyPasswordAndCreateSignature(userId, id, reqVO.getTaskId(),
                 "TRANSFER", reqVO.getPassword(), reqVO.getReason());
@@ -367,7 +467,12 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void createSignTask(Long userId, Long id, DccControlledFileCreateSignTaskReqVO reqVO) {
-        ValidatedTaskActionContext context = validateTaskAction(userId, id, reqVO.getTaskId());
+        createSignTaskWithProcessDefinitionKey(userId, id, reqVO, BPM_PROCESS_DEFINITION_KEY);
+    }
+
+    void createSignTaskWithProcessDefinitionKey(Long userId, Long id, DccControlledFileCreateSignTaskReqVO reqVO,
+                                                String processDefinitionKey) {
+        ValidatedTaskActionContext context = validateTaskAction(userId, id, reqVO.getTaskId(), processDefinitionKey);
         if (BpmTaskSignTypeEnum.of(reqVO.getType()) == null) {
             throw exception(CONTROLLED_FILE_TASK_TARGET_INVALID);
         }
@@ -384,30 +489,88 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         updateStageResolvedUsers(context.stageSnapshot(), resolvedUserIds);
     }
 
-    private void persistDocControlApprovalArtifactsIfRequired(ValidatedTaskActionContext context,
-                                                              DccControlledFileApproveTaskReqVO reqVO) {
-        if (context.stageCode() != DccControlledFileStageCodeEnum.DOC_CONTROL_APPROVAL) {
-            return;
+    private DocControlApprovalArtifacts collectDocControlApprovalArtifactsIfRequired(ValidatedTaskActionContext context,
+                                                                                    DccControlledFileApproveTaskReqVO reqVO,
+                                                                                    boolean collectDocControlArtifacts) {
+        if (!collectDocControlArtifacts || context.stageCode() != DccControlledFileStageCodeEnum.DOC_CONTROL_APPROVAL) {
+            return null;
         }
         FileDO stampedPdf = validateFileExists(reqVO.getStampedPdfFileId(), CONTROLLED_FILE_STAMPED_PDF_REQUIRED);
         if (DccControlledFilePreviewKindEnum.resolve(stampedPdf.getName(), stampedPdf.getType())
                 != DccControlledFilePreviewKindEnum.PDF) {
             throw exception(CONTROLLED_FILE_STAMPED_PDF_REQUIRED);
         }
-        Long trainingRecordFileId = reqVO.getTrainingRecordFileId();
-        if (Boolean.TRUE.equals(context.file().getNeedTraining()) && trainingRecordFileId == null) {
+        if (Boolean.TRUE.equals(context.file().getNeedTraining())
+                && context.file().getTrainingRecordFileId() == null) {
             throw exception(CONTROLLED_FILE_TRAINING_RECORD_REQUIRED);
         }
-        if (trainingRecordFileId != null) {
-            validateFileExists(trainingRecordFileId, CONTROLLED_FILE_TRAINING_RECORD_REQUIRED);
+        if (reqVO.getTrainingRecordFileId() != null) {
+            throw exception(CONTROLLED_FILE_TRAINING_RECORD_REQUIRED);
+        }
+        Map<Long, List<Long>> electronicRecipientsByDept =
+                resolveElectronicDistributionRecipientsByDept(reqVO.getElectronicDistributionRecipientUserIds());
+        return new DocControlApprovalArtifacts(stampedPdf.getId(), electronicRecipientsByDept);
+    }
+
+    private void persistDocControlApprovalArtifacts(ValidatedTaskActionContext context,
+                                                    DocControlApprovalArtifacts artifacts) {
+        if (artifacts == null) {
+            return;
         }
         controlledFileMapper.updateById(DccControlledFileDO.builder()
                 .id(context.file().getId())
-                .publishedFileId(stampedPdf.getId())
-                .stampedFileId(stampedPdf.getId())
-                .trainingRecordFileId(trainingRecordFileId)
+                .publishedFileId(artifacts.stampedPdfFileId())
+                .stampedFileId(artifacts.stampedPdfFileId())
                 .stampedTime(LocalDateTime.now())
                 .build());
+        persistSingleFileElectronicDistributionPlan(context.file().getId(), artifacts.electronicRecipientsByDept());
+    }
+
+    private Map<Long, List<Long>> resolveElectronicDistributionRecipientsByDept(List<Long> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return Map.of();
+        }
+        List<Long> normalizedUserIds = userIds.stream()
+                .filter(Objects::nonNull)
+                .toList();
+        if (normalizedUserIds.size() != userIds.size()) {
+            throw exception(ROUTE_PREVIEW_APPROVER_NOT_FOUND);
+        }
+        LinkedHashSet<Long> uniqueUserIds = new LinkedHashSet<>(normalizedUserIds);
+        if (uniqueUserIds.size() != normalizedUserIds.size()) {
+            throw exception(ROUTE_PREVIEW_APPROVER_NOT_FOUND);
+        }
+        Map<Long, List<Long>> recipientsByDept = new LinkedHashMap<>();
+        for (Long userId : uniqueUserIds) {
+            AdminUserRespDTO user = adminUserApi.getUser(userId);
+            if (user == null || user.getDeptId() == null) {
+                throw exception(ROUTE_PREVIEW_APPROVER_NOT_FOUND);
+            }
+            recipientsByDept.computeIfAbsent(user.getDeptId(), ignored -> new ArrayList<>()).add(userId);
+        }
+        return recipientsByDept;
+    }
+
+    private void persistSingleFileElectronicDistributionPlan(Long controlledFileId,
+                                                             Map<Long, List<Long>> electronicRecipientsByDept) {
+        if (electronicRecipientsByDept == null || electronicRecipientsByDept.isEmpty()) {
+            return;
+        }
+        for (Map.Entry<Long, List<Long>> entry : electronicRecipientsByDept.entrySet()) {
+            DccControlledFileDistributionDO distribution = DccControlledFileDistributionDO.builder()
+                    .controlledFileId(controlledFileId)
+                    .departmentId(entry.getKey())
+                    .distributionMedium(DccDistributionMediumEnum.PUBLIC_FOLDER.getCode())
+                    .status(DccControlledFileDistributionStatusEnum.PENDING.getCode())
+                    .build();
+            distributionMapper.insert(distribution);
+            for (Long recipientUserId : entry.getValue()) {
+                distributionRecipientMapper.insert(DccControlledFileDistributionRecipientDO.builder()
+                        .distributionId(distribution.getId())
+                        .userId(recipientUserId)
+                        .build());
+            }
+        }
     }
 
     private FileDO validateFileExists(Long fileId, ErrorCode errorCode) {
@@ -489,12 +652,22 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         normalizeProcessType(reqVO.getProcessType());
     }
 
-    private void validateScreenshotSubmitMetadata(DccControlledFileSubmitReqVO reqVO) {
+    private void validateScreenshotProductCode(DccControlledFileSubmitReqVO reqVO) {
         if (!isValidProductCode(reqVO.getProductCode())) {
             throw exception(CONTROLLED_FILE_PRODUCT_CODE_INVALID);
         }
-        if (isDrawingSource(reqVO) && reqVO.getDrawingPdfFileId() == null) {
+    }
+
+    private void validateScreenshotSourceFiles(DccControlledFileSubmitReqVO reqVO) {
+        FileDO sourceFile = loadSourceFile(reqVO);
+        if (!DccControlledFileUploadTypePolicy.isAllowedEditableSourceName(sourceFile.getName())) {
+            throw exception(CONTROLLED_FILE_SOURCE_FILE_TYPE_INVALID);
+        }
+        if (DccControlledFileUploadTypePolicy.isDrawingSourceName(sourceFile.getName()) && reqVO.getDrawingPdfFileId() == null) {
             throw exception(CONTROLLED_FILE_DRAWING_PDF_REQUIRED);
+        }
+        if (DccControlledFileUploadTypePolicy.isDrawingSourceName(sourceFile.getName())) {
+            validateDrawingPdfFile(reqVO.getDrawingPdfFileId());
         }
     }
 
@@ -517,10 +690,10 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     }
 
     private PreparedSubmitContext prepareSubmitContext(DccControlledFileSubmitReqVO reqVO, boolean requireLeafDirectory,
-                                                       boolean requireScreenshotMetadata) {
+                                                       boolean requireScreenshotMetadata, Long ignoredControlledFileId) {
         validateSubmitRequest(reqVO);
         if (requireScreenshotMetadata) {
-            validateScreenshotSubmitMetadata(reqVO);
+            validateScreenshotProductCode(reqVO);
         }
         DccControlledFileVersion requestedVersion = parseVersion(reqVO.getVersionNo());
         DccFileCategoryDO category = validateCategory(reqVO.getCategoryId());
@@ -530,8 +703,41 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         }
         Long selectedDirectoryId = validateSelectedDirectory(binding.getDirectoryId(), reqVO.getDirectoryId(), requireLeafDirectory);
         DccControlledFileMasterDO master = loadOrCreateMaster(reqVO);
-        validateVersionChain(master.getId(), requestedVersion);
+        validateVersionChain(master.getId(), requestedVersion, ignoredControlledFileId);
+        if (requireScreenshotMetadata) {
+            validateScreenshotSourceFiles(reqVO);
+        }
         return new PreparedSubmitContext(category, master, selectedDirectoryId, reqVO);
+    }
+
+    private void validateWithdrawnApplicantAction(Long userId, DccControlledFileDO file) {
+        if (file == null) {
+            throw exception(CONTROLLED_FILE_NOT_EXISTS);
+        }
+        if (!userId.equals(file.getRequesterId())
+                || !DccControlledFileStatusEnum.WITHDRAWN.getStatus().equals(file.getStatus())
+                || StrUtil.isBlank(file.getProcessInstanceId())
+                || file.getSupersededByFileId() != null) {
+            throw exception(CONTROLLED_FILE_WITHDRAWN_ACTION_NOT_ALLOWED);
+        }
+    }
+
+    private DccControlledFileSubmitReqVO toResubmitReqVO(DccControlledFileDO file) {
+        DccControlledFileSubmitReqVO reqVO = new DccControlledFileSubmitReqVO();
+        reqVO.setCategoryId(file.getCategoryId());
+        reqVO.setDirectoryId(file.getDirectoryId());
+        reqVO.setOriginalFileId(file.getOriginalFileId());
+        reqVO.setSourceFileId(file.getSourceFileId());
+        reqVO.setDrawingPdfFileId(file.getDrawingPdfFileId());
+        reqVO.setFileName(file.getFileName());
+        reqVO.setFileNumber(file.getFileNumber());
+        reqVO.setProductCode(file.getProductCode());
+        reqVO.setNeedTraining(file.getNeedTraining());
+        reqVO.setProcessType(file.getProcessType());
+        reqVO.setVersionNo(file.getVersionNo());
+        reqVO.setEffectiveDate(file.getEffectiveDate());
+        reqVO.setRemark(file.getRemark());
+        return reqVO;
     }
 
     private DccControlledFileDO insertControlledFile(PreparedSubmitContext context, Long userId,
@@ -598,13 +804,29 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         return StrUtil.isNotBlank(productCode) && productCode.matches("[A-Za-z0-9]{14}");
     }
 
-    private boolean isDrawingSource(DccControlledFileSubmitReqVO reqVO) {
-        String sourceName = StrUtil.blankToDefault(reqVO.getSourceFileName(), reqVO.getFileName());
-        String lowerName = StrUtil.emptyToDefault(sourceName, "").toLowerCase();
-        return lowerName.endsWith(".dwg")
-                || lowerName.endsWith(".sldprt")
-                || lowerName.endsWith(".sldasm")
-                || lowerName.endsWith(".slddrw");
+    private FileDO loadSourceFile(DccControlledFileSubmitReqVO reqVO) {
+        Long sourceFileId = reqVO.getSourceFileId() == null ? reqVO.getOriginalFileId() : reqVO.getSourceFileId();
+        FileDO sourceFile = fileMapper.selectById(sourceFileId);
+        if (sourceFile == null) {
+            throw exception(CONTROLLED_FILE_NOT_EXISTS);
+        }
+        return sourceFile;
+    }
+
+    private void validateDrawingPdfFile(Long drawingPdfFileId) {
+        FileDO drawingPdfFile = fileMapper.selectById(drawingPdfFileId);
+        if (drawingPdfFile == null || !DccControlledFileUploadTypePolicy.isRealPdfFile(
+                drawingPdfFile.getName(), readFileContent(drawingPdfFile))) {
+            throw exception(CONTROLLED_FILE_DRAWING_PDF_FILE_INVALID);
+        }
+    }
+
+    private byte[] readFileContent(FileDO file) {
+        try {
+            return fileService.getFileContent(file.getConfigId(), file.getPath());
+        } catch (Exception ex) {
+            throw exception(CONTROLLED_FILE_DRAWING_PDF_FILE_INVALID);
+        }
     }
 
     private void replaceExistingVersionOneForNasTransfer(DccControlledFileSubmitReqVO reqVO) {
@@ -634,9 +856,10 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 .set("current_active_controlled_file_id", null));
     }
 
-    private void validateVersionChain(Long masterId, DccControlledFileVersion requestedVersion) {
+    private void validateVersionChain(Long masterId, DccControlledFileVersion requestedVersion, Long ignoredControlledFileId) {
         List<DccControlledFileDO> chainFiles = controlledFileMapper.selectList(DccControlledFileDO::getMasterId, masterId);
         DccControlledFileVersion maxVersion = chainFiles.stream()
+                .filter(file -> ignoredControlledFileId == null || !Objects.equals(file.getId(), ignoredControlledFileId))
                 .map(DccControlledFileDO::getVersionNo)
                 .map(this::parseVersion)
                 .max(DccControlledFileVersion::compareTo)
@@ -830,12 +1053,13 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         return List.of();
     }
 
-    private ValidatedTaskActionContext validateTaskAction(Long userId, Long controlledFileId, String taskId) {
+    private ValidatedTaskActionContext validateTaskAction(Long userId, Long controlledFileId, String taskId,
+                                                          String processDefinitionKey) {
         DccControlledFileDO file = controlledFileMapper.selectById(controlledFileId);
         if (file == null) {
             throw exception(CONTROLLED_FILE_NOT_EXISTS);
         }
-        if (!StrUtil.equals(file.getProcessDefinitionKey(), BPM_PROCESS_DEFINITION_KEY)
+        if (!StrUtil.equals(file.getProcessDefinitionKey(), processDefinitionKey)
                 || StrUtil.isBlank(file.getProcessInstanceId())) {
             throw exception(CONTROLLED_FILE_TASK_ACTION_NOT_ALLOWED);
         }
@@ -939,7 +1163,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
             if (runningStageCode != expectedStageCode) {
                 throw exception(CONTROLLED_FILE_TASK_STAGE_UNSUPPORTED);
             }
-            String nextStatus = toPendingStatus(runningStageCode);
+            String nextStatus = resolveNextStatusAfterApprove(file, currentStageCode, runningStageCode);
             if (nextStatus == null) {
                 throw exception(CONTROLLED_FILE_TASK_STAGE_UNSUPPORTED);
             }
@@ -961,7 +1185,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
             return;
         }
         DccControlledFileStageCodeEnum nextStageCode = resolveNextConfiguredStage(configuredStageCodes, currentStageIndex);
-        String nextStatus = toPendingStatus(nextStageCode);
+        String nextStatus = resolveNextStatusAfterApprove(file, currentStageCode, nextStageCode);
         if (nextStatus == null) {
             throw exception(CONTROLLED_FILE_TASK_STAGE_UNSUPPORTED);
         }
@@ -971,6 +1195,18 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                     .status(nextStatus)
                     .build());
         }
+    }
+
+    private String resolveNextStatusAfterApprove(DccControlledFileDO file,
+                                                 DccControlledFileStageCodeEnum currentStageCode,
+                                                 DccControlledFileStageCodeEnum nextStageCode) {
+        if (currentStageCode == DccControlledFileStageCodeEnum.MATRIX_APPROVAL
+                && nextStageCode == DccControlledFileStageCodeEnum.DOC_CONTROL_APPROVAL
+                && Boolean.TRUE.equals(file.getNeedTraining())
+                && file.getTrainingRecordFileId() == null) {
+            return DccControlledFileStatusEnum.PENDING_APPLICANT_TRAINING_RECORD.getStatus();
+        }
+        return toPendingStatus(nextStageCode);
     }
 
     private DccControlledFileStageCodeEnum resolveNextConfiguredStage(List<DccControlledFileStageCodeEnum> configuredStageCodes,
@@ -1140,6 +1376,9 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     private record ValidatedTaskActionContext(DccControlledFileDO file, DccControlledFileStageCodeEnum stageCode,
                                               String taskDefinitionKey,
                                               DccControlledFileRouteSnapshotDO stageSnapshot) {
+    }
+
+    private record DocControlApprovalArtifacts(Long stampedPdfFileId, Map<Long, List<Long>> electronicRecipientsByDept) {
     }
 
     private List<Long> readCandidateSourceIds(String candidateSourceIds, Long fallbackId) {

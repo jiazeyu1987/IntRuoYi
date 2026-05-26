@@ -34,4 +34,4 @@
 
 ## Current Status
 
-Documentation gate passed. 当前只放行进入代码开发，尚未修改生产代码。
+Completed. 文档门禁已通过并提交；代码开发已转入新任务 `doc/tasks/20260526-dcc-gap8-implementation/`。
