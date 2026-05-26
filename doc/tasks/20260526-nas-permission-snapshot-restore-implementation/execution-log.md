@@ -129,3 +129,45 @@ BDD: DCC 详情动作权限必须来自目录访问规则和类别权限交集 -
   - ui_status: pass。本阶段无 UI 改动。
   - final_decision: pass。
 - known risks or blockers: 无 Gate2 blocker；目录管理接口与上传目录树不是本 gate 的放行范围，正式开发若依赖这些入口必须另行写 RED/GREEN。
+
+## 2026-05-27 正式开发第一波 T3 schema RED
+
+BDD: BDD-NAS-ACL-02 Deduplicated Snapshot Storage -> Given 同一任务中多个目录拥有相同规范化 ACL 或任务续跑再次遇到已采集目录 / When 后端写入 NAS 权限快照 / Then runtime SQL 与 test SQL 必须提供 ACL 快照批次、目录快照、descriptor 去重、ACE 顺序、身份映射及幂等唯一键，重复写入不得产生冲突数据。
+
+BDD: BDD-NAS-ACL-05 Restore Apply -> Given 用户确认应用权限恢复且恢复过程必须可审计 / When 后端生成并执行 DCC 权限恢复计划 / Then runtime SQL 与 test SQL 必须提供恢复计划、恢复计划项、恢复日志及唯一键，执行失败不得被默认成功覆盖。
+
+RED: mvn -pl yudao-module-dcc -Dtest=DccNasPermissionSchemaTest test -> FAIL, Tests run: 1, Failures: 1, Errors: 0, Skipped: 0；`DccNasPermissionSchemaTest.mysqlRuntimeAndTestSchemaShouldContainNasAclSnapshotRestoreTables` 断言失败，runtime mysql schema 与 dcc test schema 均缺少 `dcc_nas_acl_snapshot`、`dcc_nas_acl_directory_snapshot`、`dcc_nas_acl_descriptor`、`dcc_nas_acl_ace`、`dcc_nas_acl_identity_mapping`、`dcc_nas_acl_restore_plan`、`dcc_nas_acl_restore_plan_item`、`dcc_nas_acl_restore_log`，因此尚无法验证这些表的 `tenant_id`、`deleted`、`create_time`、`update_time` 与关键唯一键/索引。
+
+SUBAGENT: T3 DCC SQL/test-schema test agent -> 写入 `yudao-module-dcc/src/test/java/cn/iocoder/yudao/module/dcc/DccNasPermissionSchemaTest.java` 与本执行日志；只新增 RED schema 测试并使用真实仓库 SQL 文件作为断言输入，未写生产代码、未写 runtime SQL、未改 test SQL。
+
+## 2026-05-27 正式开发第一波 T4 schema GREEN
+
+BDD: BDD-NAS-ACL-02 Deduplicated Snapshot Storage -> Given 同一任务中多个目录拥有相同规范化 ACL 或任务续跑再次遇到已采集目录 / When 后端写入 NAS 权限快照 / Then runtime SQL 与 test SQL 提供 ACL 快照批次、目录快照、descriptor 去重、ACE 顺序、身份映射及幂等唯一键，重复写入不得产生冲突数据。
+
+BDD: BDD-NAS-ACL-05 Restore Apply -> Given 用户确认应用权限恢复且恢复过程必须可审计 / When 后端生成并执行 DCC 权限恢复计划 / Then runtime SQL 与 test SQL 提供恢复计划、恢复计划项、恢复日志及唯一键，执行失败不得被默认成功覆盖。
+
+RED: mvn -pl yudao-module-dcc -Dtest=DccNasPermissionSchemaTest test -> FAIL, Tests run: 1, Failures: 1, Errors: 0, Skipped: 0；runtime mysql schema 与 dcc test schema 均缺少 8 张 NAS ACL 快照/恢复持久化表。
+
+GREEN: mvn -pl yudao-module-dcc -Dtest=DccNasPermissionSchemaTest test -> PASS, Tests run: 1, Failures: 0, Errors: 0, Skipped: 0。
+
+GREEN: mvn -pl yudao-module-dcc -Dtest=DccBaseSchemaTest test -> PASS, Tests run: 4, Failures: 0, Errors: 0, Skipped: 0。
+
+GREEN: mvn -pl yudao-module-dcc "-Dtest=DccNasPermissionSchemaTest,DccBaseSchemaTest" test -> PASS, Tests run: 5, Failures: 0, Errors: 0, Skipped: 0。
+
+SUBAGENT: T4 DCC NAS 权限快照/恢复持久化 GREEN -> 新增 8 张 runtime MySQL 幂等表、base schema 覆盖、H2 test schema 覆盖、test clean 清理顺序、8 个 DO 与对应 Mapper；仅完成持久化/schema 基础，未实现 NAS ACL 快照采集 service、controller、恢复计划生成或恢复执行逻辑。
+
+## 2026-05-27 正式开发第一波 T4 reviewer 放行
+
+REVIEW: T4 schema reviewer -> PASS, 主 reviewer 复核 SQL、DO/Mapper、T3 RED 测试、任务日志与 database schema evidence；确认本波只交付持久化/schema 基础，不包含快照采集 service、controller、恢复计划生成或恢复执行逻辑。
+
+GREEN: mvn -pl yudao-module-dcc -Dtest=DccNasPermissionSchemaTest test -> PASS, Tests run: 1, Failures: 0, Errors: 0, Skipped: 0。
+
+GREEN: mvn -pl yudao-module-dcc -Dtest=DccBaseSchemaTest test -> PASS, Tests run: 4, Failures: 0, Errors: 0, Skipped: 0。
+
+GREEN: python C:\Users\BJB110\.codex\skills\database-schema-delivery\scripts\validate_database_schema.py --evidence doc/tasks/20260526-nas-permission-snapshot-restore-implementation/database-schema-evidence.md -> PASS, Database schema evidence is valid。
+
+REGRESSION: mvn -pl yudao-module-dcc test -> PASS, Tests run: 228, Failures: 0, Errors: 0, Skipped: 0。
+
+GREEN: python -m pytest script/tests/test_dcc_nas_acl_snapshot_restore_sql.py -> PASS, 2 passed；覆盖新增 MySQL 迁移脚本的幂等建表、非破坏性 SQL、8 张 NAS ACL 快照/恢复表、关键唯一键，以及 base schema 同步。
+
+REGRESSION: git diff --check -> PASS, 无 whitespace error；仅 PowerShell/Git 提示工作区文件下次 Git 触碰时 LF 会替换为 CRLF。
