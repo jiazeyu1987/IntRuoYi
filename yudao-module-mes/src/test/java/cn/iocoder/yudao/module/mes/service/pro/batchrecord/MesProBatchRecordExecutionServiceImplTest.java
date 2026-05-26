@@ -51,6 +51,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordJimuReportGateway;
 import jakarta.annotation.Resource;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.flowable.task.api.Task;
 import org.flowable.task.api.history.HistoricTaskInstance;
@@ -76,6 +77,8 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRec
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_APPROVAL_TASK_CONTEXT_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_APPROVAL_TASK_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_APPROVAL_SNAPSHOT_MISSING;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_BASELINE_MISSING;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_CONFLICT;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -83,9 +86,11 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -121,11 +126,22 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     @MockitoBean
     private MesProBatchRecordExecutionSignatureService executionSignatureService;
     @MockitoBean
+    private MesProBatchRecordExecutionFieldAuditService fieldAuditService;
+    @MockitoBean
     private MesProBatchRecordJimuReportGateway jimuReportGateway;
     @MockitoBean
     private BpmProcessInstanceApi processInstanceApi;
     @MockitoBean
     private BpmTaskService bpmTaskService;
+
+    @BeforeEach
+    void setUpFieldAuditVerification() {
+        lenient().when(fieldAuditService.verifyChain(anyLong()))
+                .thenReturn(MesProBatchRecordExecutionFieldAuditHashVerification.valid(
+                        MesProBatchRecordExecutionFieldAuditHasher.GENESIS_HEAD_HASH,
+                        MesProBatchRecordExecutionFieldAuditHasher.GENESIS_HEAD_HASH,
+                        0L, 0L));
+    }
 
     @Test
     void createExecution_snapshotsTemplateAndStartsDraft() {
@@ -184,7 +200,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
-    void pageGetSaveDraftAndSubmit_followDraftOnlyRules() {
+    void pageGetLegacyDraftGateAndSubmit_followDraftOnlyRules() {
         MesProBatchRecordTemplateDO template = insertTemplate();
         MesProWorkOrderDO workOrder = insertWorkOrder();
 
@@ -200,12 +216,12 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                 new MesProBatchRecordExecutionCellValueVO().setRowIndex(2).setColumnIndex(1).setValue("BATCH-20260513-02"),
                 new MesProBatchRecordExecutionCellValueVO().setRowIndex(2).setColumnIndex(3).setValue("120")));
         saveDraftReqVO.setRemark("draft note");
-        executionService.saveBatchRecordExecutionDraft(saveDraftReqVO);
+        assertServiceException(() -> executionService.saveBatchRecordExecutionDraft(saveDraftReqVO),
+                PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_BASELINE_MISSING);
 
         MesProBatchRecordExecutionRespVO detail = executionService.getBatchRecordExecution(executionId);
-        assertEquals(2, detail.getCellValues().size());
-        assertEquals("draft note", detail.getRemark());
-        assertEquals("120", detail.getCellValues().get(1).getValue());
+        assertEquals(0, detail.getCellValues().size());
+        assertNull(detail.getRemark());
 
         MesProBatchRecordExecutionPageReqVO pageReqVO = new MesProBatchRecordExecutionPageReqVO();
         pageReqVO.setPageNo(1);
@@ -233,13 +249,17 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
             TenantContextHolder.clear();
         }
         verify(executionSignatureService).recordSubmitSignature(executionId, "secret", "submit note");
+        verify(executionSignatureService)
+                .bindSignatureFieldAuditEvidence(1001L, executionId,
+                        0L, MesProBatchRecordExecutionFieldAuditHasher.GENESIS_HEAD_HASH,
+                        MesProBatchRecordExecutionFieldAuditHasher.hashCellValues("[]"));
 
         MesProBatchRecordExecutionRespVO submitted = executionService.getBatchRecordExecution(executionId);
         assertEquals(1, submitted.getStatus());
         assertEquals("process-submit", submitted.getProcessInstanceId());
 
         assertServiceException(() -> executionService.saveBatchRecordExecutionDraft(saveDraftReqVO),
-                PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID);
+                PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_BASELINE_MISSING);
         assertServiceException(() -> executionService.submitBatchRecordExecution(submitReqVO),
                 PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID);
         assertServiceException(() -> executionService.getBatchRecordExecution(randomLongId()),
@@ -284,7 +304,9 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         assertEquals("焊接工位", variables.get("workstationName"));
         assertEquals(execution.getBatchCode(), variables.get("batchCode"));
         assertEquals(DigestUtil.sha256Hex(execution.getExecutionSnapshotJson()), variables.get("executionSnapshotHash"));
-        assertEquals(DigestUtil.sha256Hex(execution.getCellValuesJson()), variables.get("cellValuesHash"));
+        assertEquals(execution.getCellValuesHash(), variables.get("cellValuesHash"));
+        assertEquals(execution.getFieldAuditRevision(), variables.get("fieldAuditRevision"));
+        assertEquals(execution.getFieldAuditHeadHash(), variables.get("fieldAuditHeadHash"));
         assertEquals(122L, variables.get("tenantId"));
 
         MesProBatchRecordExecutionDO submitted = executionMapper.selectById(execution.getId());
@@ -299,8 +321,15 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         assertEquals("process-submit-bpm", snapshot.getProcessInstanceId());
         assertEquals("task-submit-bpm", snapshot.getCurrentBpmTaskId());
         assertEquals(1101L, snapshot.getSubmitSignatureId());
+        JSONObject snapshotJson = JSON.parseObject(snapshot.getSnapshotJson());
+        assertEquals(execution.getCellValuesHash(), snapshotJson.getString("cellValuesHash"));
+        assertEquals(execution.getFieldAuditRevision(), snapshotJson.getLong("fieldAuditRevision"));
+        assertEquals(execution.getFieldAuditHeadHash(), snapshotJson.getString("fieldAuditHeadHash"));
         verify(executionSignatureService)
                 .attachSubmitSignatureProcessInstance(1101L, execution.getId(), "process-submit-bpm");
+        verify(executionSignatureService)
+                .bindSignatureFieldAuditEvidence(1101L, execution.getId(),
+                        execution.getFieldAuditRevision(), execution.getFieldAuditHeadHash(), execution.getCellValuesHash());
     }
 
     @Test
@@ -425,6 +454,9 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         verify(executionSignatureService).recordApprovalSignature(signatureCaptor.capture());
         assertEquals("APPROVE", signatureCaptor.getValue().getApprovalResult());
         assertEquals("task-approve", signatureCaptor.getValue().getBpmTaskId());
+        assertEquals(execution.getCellValuesHash(), signatureCaptor.getValue().getCellValuesHash());
+        assertEquals(execution.getFieldAuditRevision(), signatureCaptor.getValue().getFieldAuditRevision());
+        assertEquals(execution.getFieldAuditHeadHash(), signatureCaptor.getValue().getFieldAuditHeadHash());
 
         MesProBatchRecordExecutionDO approved = executionMapper.selectById(execution.getId());
         assertEquals(3, approved.getStatus());
@@ -468,6 +500,29 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         assertEquals("SUBMITTED", snapshot.getApprovalStatus());
         assertNull(snapshot.getApproveSignatureId());
         assertNull(snapshot.getClosedAt());
+    }
+
+    @Test
+    void approveBatchRecordExecution_rejectsWhenFieldAuditEvidenceChangedAfterSubmitSnapshot() {
+        MesProBatchRecordExecutionDO execution = insertSubmittedExecutionWithSnapshot(
+                "process-field-audit-stale", "task-field-audit-stale");
+        executionMapper.updateById(new MesProBatchRecordExecutionDO()
+                .setId(execution.getId())
+                .setFieldAuditHeadHash("ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"));
+        Task task = mockTask("task-field-audit-stale", "process-field-audit-stale", "approveNode", "审批");
+        when(bpmTaskService.validateTask(88L, "task-field-audit-stale")).thenReturn(task);
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(88L);
+            assertServiceException(() -> executionService.approveBatchRecordExecution(
+                            approveReq(execution, "task-field-audit-stale")
+                                    .setPassword("secret")
+                                    .setComment("同意")),
+                    PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_CONFLICT);
+        }
+
+        verify(executionSignatureService, never()).recordApprovalSignature(any(MesProBatchRecordExecutionApprovalSignatureCommand.class));
+        verify(bpmTaskService, never()).approveTask(any(Long.class), any(BpmTaskApproveReqVO.class));
     }
 
     @Test
@@ -1059,6 +1114,8 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         assertEquals(1, fields.getJSONObject(0).getIntValue("columnIndex"));
         assertEquals("input-text", fields.getJSONObject(0).getString("component"));
         assertEquals(true, fields.getJSONObject(0).getBooleanValue("required"));
+        assertEquals("OP-001", fields.getJSONObject(0).getString("defaultValue"));
+        assertEquals("OP-001", fields.getJSONObject(0).getString("value"));
         assertEquals("备注", fields.getJSONObject(1).getString("label"));
         assertEquals("input-textarea", fields.getJSONObject(1).getString("component"));
     }
@@ -1286,6 +1343,9 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                 .metaJson("{}")
                 .executionSnapshotJson("{\"from\":\"test\"}")
                 .cellValuesJson("[]")
+                .cellValuesHash(MesProBatchRecordExecutionFieldAuditHasher.hashCellValues("[]"))
+                .fieldAuditRevision(0L)
+                .fieldAuditHeadHash(MesProBatchRecordExecutionFieldAuditHasher.GENESIS_HEAD_HASH)
                 .remark(null)
                 .activeContextKey(existingContextKey(workOrder.getId(), 3003L, routeProcess.getId(), 4004L, batchCode))
                 .build();
@@ -1347,7 +1407,10 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                 .processDefinitionKey("mes-edhr-approval-v1")
                 .processInstanceId(processInstanceId)
                 .approvalStatus("SUBMITTED")
-                .snapshotJson("{\"businessKey\":\"EDHR_EXECUTION:" + execution.getId() + "\"}")
+                .snapshotJson("{\"businessKey\":\"EDHR_EXECUTION:" + execution.getId()
+                        + "\",\"cellValuesHash\":\"" + execution.getCellValuesHash()
+                        + "\",\"fieldAuditRevision\":" + execution.getFieldAuditRevision()
+                        + ",\"fieldAuditHeadHash\":\"" + execution.getFieldAuditHeadHash() + "\"}")
                 .snapshotHash("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
                 .currentBpmTaskId(bpmTaskId)
                 .currentTaskDefinitionKey("approveNode")
@@ -1514,7 +1577,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                     "0":{
                       "cells":{
                         "0":{"text":"操作员"},
-                        "1":{"text":"","fillForm":{"field":"ebr_snapshot_r0_c1","component":"Input","componentFlag":"input-text","required":true,"label":"","labelText":""}},
+                        "1":{"text":"","fillForm":{"field":"ebr_snapshot_r0_c1","component":"Input","componentFlag":"input-text","required":true,"label":"","labelText":"","defaultValue":"OP-001","value":"OP-001"}},
                         "2":{"text":"备注"},
                         "3":{"text":"","fillForm":{"field":"ebr_snapshot_r0_c3","component":"Input","componentFlag":"input-textarea","required":false,"label":"","labelText":""}}
                       },

@@ -19,6 +19,8 @@ public class MesProBatchRecordExecutionArchiveRenderContext {
     private List<MesProBatchRecordExecutionSignatureDO> signatures;
     private String executionSnapshotHash;
     private String cellValuesHash;
+    private Long fieldAuditRevision;
+    private String fieldAuditHeadHash;
     private String signatureHash;
     private Long generatedBy;
     private LocalDateTime generatedAt;

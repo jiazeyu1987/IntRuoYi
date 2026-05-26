@@ -1,0 +1,1155 @@
+package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
+
+import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
+import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditBatchRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditDetailReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditDetailRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditExportReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditExportRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditHashVerificationRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditItemRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditSignatureRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditVerifyReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditVerifyRespVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionFieldAuditBatchDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionFieldAuditItemDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionSignatureDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionFieldAuditBatchMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionFieldAuditItemMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionSignatureMapper;
+import com.baomidou.mybatisplus.core.toolkit.IdWorker;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.DecimalNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.NullNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.databind.node.TextNode;
+import jakarta.annotation.Resource;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.io.ByteArrayOutputStream;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HexFormat;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_BASELINE_MISSING;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_CONFLICT;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_INVALID;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_EXPORT_FAILED;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_FIELD_NOT_DECLARED;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_IDEMPOTENCY_CONFLICT;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_OLD_VALUE_MISMATCH;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_PERSIST_FAILED;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_REASON_CATEGORY_INVALID;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_REASON_REQUIRED;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_SIGNATURE_BIND_FAILED;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_SIGNATURE_REQUIRED;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_TYPE_UNSUPPORTED;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_NOT_EXISTS;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID;
+
+@Service
+public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBatchRecordExecutionFieldAuditService {
+
+    private static final int EXECUTION_STATUS_DRAFT = 0;
+    private static final String ACTION_FIELD_CHANGE = "FIELD_CHANGE";
+    private static final Set<String> REASON_CATEGORIES = Set.of(
+            "CORRECTION",
+            "PROCESS_OBSERVATION",
+            "CALCULATION_FIX",
+            "OPERATOR_ENTRY",
+            "OTHER");
+
+    @Resource
+    private MesProBatchRecordExecutionMapper executionMapper;
+    @Resource
+    private MesProBatchRecordExecutionFieldAuditBatchMapper batchMapper;
+    @Resource
+    private MesProBatchRecordExecutionFieldAuditItemMapper itemMapper;
+    @Resource
+    private MesProBatchRecordExecutionSignatureService signatureService;
+    @Resource
+    private MesProBatchRecordExecutionSignatureMapper signatureMapper;
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public MesProBatchRecordExecutionFieldAuditSaveResult saveChanges(
+            MesProBatchRecordExecutionFieldAuditSaveChangesCommand command) {
+        validateCommandShape(command);
+        List<MesProBatchRecordExecutionFieldAuditChange> sortedChanges = sortedChanges(command.getChanges());
+        command.setChanges(sortedChanges)
+                .setReasonText(StrUtil.trim(command.getReasonText()));
+
+        MesProBatchRecordExecutionDO execution = executionMapper.selectByIdForUpdate(command.getExecutionId());
+        if (execution == null) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_NOT_EXISTS);
+        }
+        if (!Objects.equals(execution.getStatus(), EXECUTION_STATUS_DRAFT)) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID);
+        }
+        validateBaselineAvailable(execution);
+        validateBaselineMatches(command, execution);
+
+        String requestHash = MesProBatchRecordExecutionFieldAuditHasher.hashRequest(command);
+        Long tenantId = currentTenantId();
+        MesProBatchRecordExecutionFieldAuditBatchDO existingBatch =
+                batchMapper.selectByIdempotencyKey(tenantId, execution.getId(), command.getIdempotencyKey());
+        if (existingBatch != null) {
+            if (!Objects.equals(existingBatch.getRequestHash(), requestHash)) {
+                throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_IDEMPOTENCY_CONFLICT);
+            }
+            return existingResult(execution.getId(), existingBatch);
+        }
+
+        Map<String, SnapshotField> fields = snapshotFields(execution.getExecutionSnapshotJson());
+        Map<String, ObjectNode> currentCells = parseCellValues(execution.getCellValuesJson());
+        List<ResolvedChange> resolvedChanges = resolveChanges(command, fields, currentCells);
+        if (resolvedChanges.isEmpty()) {
+            return noChangeResult(execution);
+        }
+
+        validateReasonAndSignature(command);
+        String signatureChallengeHash = MesProBatchRecordExecutionFieldAuditHasher.hashSignatureChallenge(
+                command, SecurityFrameworkUtils.getLoginUserId());
+        MesProBatchRecordExecutionFieldAuditSignatureResult signature =
+                signatureService.recordFieldChangeSignature(new MesProBatchRecordExecutionFieldAuditSignatureCommand()
+                        .setExecutionId(execution.getId())
+                        .setPassword(command.getSignature().getPassword())
+                        .setReasonCategory(command.getReasonCategory())
+                        .setReasonText(command.getReasonText())
+                        .setSignatureChallengeHash(signatureChallengeHash));
+
+        String afterCellValuesJson = buildAfterCellValuesJson(currentCells, resolvedChanges);
+        String afterCellValuesHash = MesProBatchRecordExecutionFieldAuditHasher.hashCellValues(afterCellValuesJson);
+        long beforeRevision = execution.getFieldAuditRevision();
+        long afterRevision = beforeRevision + resolvedChanges.size();
+        Long batchId = IdWorker.getId();
+        String signatureProjectionHash = MesProBatchRecordExecutionFieldAuditHasher.hashSignatureProjection(
+                new MesProBatchRecordExecutionFieldAuditSignatureProjection()
+                        .setId(signature.getSignatureId())
+                        .setExecutionId(execution.getId())
+                        .setActionType(ACTION_FIELD_CHANGE)
+                        .setActorId(signature.getActorId())
+                        .setActorName(signature.getActorName())
+                        .setSignatureMode(MesProBatchRecordExecutionSignatureService.SIGNATURE_MODE_PASSWORD)
+                        .setPasswordVerified(Boolean.TRUE)
+                        .setSignedAt(signature.getSignedAt())
+                        .setReasonCategory(command.getReasonCategory())
+                        .setReasonText(command.getReasonText())
+                        .setAuditBatchId(batchId)
+                        .setSignatureChallengeHash(signatureChallengeHash)
+                        .setFieldAuditRevision(afterRevision)
+                        .setCellValuesHash(afterCellValuesHash));
+        List<MesProBatchRecordExecutionFieldAuditItemDO> items = buildItems(execution, resolvedChanges,
+                batchId, tenantId, signature, signatureProjectionHash, afterCellValuesHash);
+        String newHeadHash = items.get(items.size() - 1).getAuditHash();
+        MesProBatchRecordExecutionFieldAuditHashVerification expectedVerification =
+                MesProBatchRecordExecutionFieldAuditHashVerification.valid(newHeadHash, newHeadHash, 1L, items.size());
+
+        insertBatch(execution, command, requestHash, tenantId, signature, signatureChallengeHash,
+                signatureProjectionHash, afterCellValuesHash, afterRevision, batchId, newHeadHash,
+                expectedVerification, items.size());
+        insertItems(items);
+        attachSignature(execution.getId(), signature.getSignatureId(), batchId, signatureChallengeHash,
+                afterRevision, newHeadHash, afterCellValuesHash);
+        int updated = executionMapper.updateFieldAuditProjection(execution.getId(), afterCellValuesJson,
+                execution.getCellValuesHash(), afterCellValuesHash, beforeRevision, afterRevision,
+                execution.getFieldAuditHeadHash(), newHeadHash, batchId);
+        if (updated <= 0) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_CONFLICT);
+        }
+
+        MesProBatchRecordExecutionFieldAuditHashVerification verification = verifyChain(execution.getId());
+        if (verification.getStatus() != MesProBatchRecordExecutionFieldAuditHashVerificationStatus.VALID) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_INVALID);
+        }
+        return new MesProBatchRecordExecutionFieldAuditSaveResult()
+                .setFieldAuditRevision(afterRevision)
+                .setFieldAuditHeadHash(newHeadHash)
+                .setCellValuesHash(afterCellValuesHash)
+                .setAuditBatchId(batchId)
+                .setSignatureId(signature.getSignatureId())
+                .setChangedAt(signature.getSignedAt())
+                .setChangedFieldCount(items.size())
+                .setHashVerification(verification);
+    }
+
+    @Override
+    public MesProBatchRecordExecutionFieldAuditHashVerification verifyChain(Long executionId) {
+        MesProBatchRecordExecutionDO execution = executionMapper.selectById(executionId);
+        if (execution == null || StrUtil.isBlank(execution.getFieldAuditHeadHash())
+                || execution.getFieldAuditRevision() == null || StrUtil.isBlank(execution.getCellValuesHash())) {
+            return MesProBatchRecordExecutionFieldAuditHashVerification.failed(
+                    MesProBatchRecordExecutionFieldAuditHashVerificationStatus.SOURCE_MISSING,
+                    null, execution == null ? null : execution.getFieldAuditHeadHash(),
+                    0L, 0L, null, null, "field audit source projection missing");
+        }
+        List<MesProBatchRecordExecutionFieldAuditBatchDO> batches = batchMapper.selectListByExecutionId(executionId);
+        List<MesProBatchRecordExecutionFieldAuditItemDO> items = itemMapper.selectListByExecutionId(executionId);
+        if (items.isEmpty()) {
+            if (Objects.equals(0L, execution.getFieldAuditRevision())
+                    && Objects.equals(MesProBatchRecordExecutionFieldAuditHasher.GENESIS_HEAD_HASH,
+                    execution.getFieldAuditHeadHash())) {
+                return MesProBatchRecordExecutionFieldAuditHashVerification.valid(
+                        execution.getFieldAuditHeadHash(), execution.getFieldAuditHeadHash(), batches.size(), 0L);
+            }
+            return MesProBatchRecordExecutionFieldAuditHashVerification.failed(
+                    MesProBatchRecordExecutionFieldAuditHashVerificationStatus.SOURCE_MISSING,
+                    MesProBatchRecordExecutionFieldAuditHasher.GENESIS_HEAD_HASH,
+                    execution.getFieldAuditHeadHash(), batches.size(), 0L, null, null,
+                    "field audit items missing");
+        }
+
+        Map<Long, MesProBatchRecordExecutionFieldAuditBatchDO> batchMap = new HashMap<>();
+        for (MesProBatchRecordExecutionFieldAuditBatchDO batch : batches) {
+            batchMap.put(batch.getId(), batch);
+        }
+        String previousHash = MesProBatchRecordExecutionFieldAuditHasher.GENESIS_HEAD_HASH;
+        long checkedItems = 0L;
+        Set<Long> checkedSignatureBatchIds = new HashSet<>();
+        for (MesProBatchRecordExecutionFieldAuditItemDO item : items) {
+            checkedItems++;
+            MesProBatchRecordExecutionFieldAuditBatchDO batch = batchMap.get(item.getAuditBatchId());
+            if (batch == null) {
+                return MesProBatchRecordExecutionFieldAuditHashVerification.failed(
+                        MesProBatchRecordExecutionFieldAuditHashVerificationStatus.SOURCE_MISSING,
+                        previousHash, execution.getFieldAuditHeadHash(), batches.size(), checkedItems,
+                        item.getAuditBatchId(), item.getId(), "field audit batch missing");
+            }
+            if (!Objects.equals(previousHash, item.getPreviousHash())) {
+                return MesProBatchRecordExecutionFieldAuditHashVerification.failed(
+                        MesProBatchRecordExecutionFieldAuditHashVerificationStatus.CHAIN_BROKEN,
+                        previousHash, execution.getFieldAuditHeadHash(), batches.size(), checkedItems,
+                        item.getAuditBatchId(), item.getId(), "previous hash mismatch");
+            }
+            if (checkedSignatureBatchIds.add(batch.getId()) && !signatureBindingMatchesBatch(batch)) {
+                return MesProBatchRecordExecutionFieldAuditHashVerification.failed(
+                        MesProBatchRecordExecutionFieldAuditHashVerificationStatus.SIGNATURE_MISMATCH,
+                        previousHash, execution.getFieldAuditHeadHash(), batches.size(), checkedItems,
+                        item.getAuditBatchId(), item.getId(), "signature binding mismatch");
+            }
+            if (!Objects.equals(batch.getSignatureProjectionHash(), item.getSignatureProjectionHash())) {
+                return MesProBatchRecordExecutionFieldAuditHashVerification.failed(
+                        MesProBatchRecordExecutionFieldAuditHashVerificationStatus.SIGNATURE_MISMATCH,
+                        previousHash, execution.getFieldAuditHeadHash(), batches.size(), checkedItems,
+                        item.getAuditBatchId(), item.getId(), "signature projection hash mismatch");
+            }
+            String calculated = MesProBatchRecordExecutionFieldAuditHasher.hashItem(toHashInput(item));
+            if (!Objects.equals(calculated, item.getAuditHash())) {
+                return MesProBatchRecordExecutionFieldAuditHashVerification.failed(
+                        MesProBatchRecordExecutionFieldAuditHashVerificationStatus.CHAIN_BROKEN,
+                        calculated, execution.getFieldAuditHeadHash(), batches.size(), checkedItems,
+                        item.getAuditBatchId(), item.getId(), "item hash mismatch");
+            }
+            previousHash = calculated;
+        }
+        if (!Objects.equals(previousHash, execution.getFieldAuditHeadHash())) {
+            return MesProBatchRecordExecutionFieldAuditHashVerification.failed(
+                    MesProBatchRecordExecutionFieldAuditHashVerificationStatus.CHAIN_BROKEN,
+                    previousHash, execution.getFieldAuditHeadHash(), batches.size(), checkedItems,
+                    null, null, "head hash mismatch");
+        }
+        return MesProBatchRecordExecutionFieldAuditHashVerification.valid(
+                previousHash, execution.getFieldAuditHeadHash(), batches.size(), checkedItems);
+    }
+
+    @Override
+    public PageResult<MesProBatchRecordExecutionFieldAuditItemRespVO> getPage(
+            MesProBatchRecordExecutionFieldAuditPageReqVO pageReqVO) {
+        MesProBatchRecordExecutionFieldAuditPageReqVO reqVO =
+                pageReqVO == null ? new MesProBatchRecordExecutionFieldAuditPageReqVO() : pageReqVO;
+        PageResult<MesProBatchRecordExecutionFieldAuditItemDO> page =
+                itemMapper.selectPage(reqVO, buildItemQuery(reqVO)
+                        .orderByDesc(MesProBatchRecordExecutionFieldAuditItemDO::getChangedAt)
+                        .orderByDesc(MesProBatchRecordExecutionFieldAuditItemDO::getId));
+        Map<Long, MesProBatchRecordExecutionFieldAuditHashVerificationRespVO> verificationCache = new HashMap<>();
+        List<MesProBatchRecordExecutionFieldAuditItemRespVO> rows = page.getList().stream()
+                .map(item -> toItemResp(item, verificationCache.computeIfAbsent(item.getExecutionId(),
+                        id -> toVerificationResp(verifyChain(id)))))
+                .toList();
+        return new PageResult<>(rows, page.getTotal());
+    }
+
+    @Override
+    public MesProBatchRecordExecutionFieldAuditDetailRespVO getDetail(
+            MesProBatchRecordExecutionFieldAuditDetailReqVO reqVO) {
+        if (reqVO == null || reqVO.getExecutionId() == null
+                || (reqVO.getAuditBatchId() == null && reqVO.getAuditItemId() == null)) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_INVALID);
+        }
+        MesProBatchRecordExecutionDO execution = executionMapper.selectById(reqVO.getExecutionId());
+        if (execution == null) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_NOT_EXISTS);
+        }
+        Long auditBatchId = reqVO.getAuditBatchId();
+        if (reqVO.getAuditItemId() != null) {
+            MesProBatchRecordExecutionFieldAuditItemDO item = itemMapper.selectById(reqVO.getAuditItemId());
+            if (item == null || !Objects.equals(item.getExecutionId(), reqVO.getExecutionId())) {
+                throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_INVALID);
+            }
+            if (auditBatchId != null && !Objects.equals(auditBatchId, item.getAuditBatchId())) {
+                throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_INVALID);
+            }
+            auditBatchId = item.getAuditBatchId();
+        }
+        MesProBatchRecordExecutionFieldAuditBatchDO batch = batchMapper.selectById(auditBatchId);
+        if (batch == null || !Objects.equals(batch.getExecutionId(), reqVO.getExecutionId())) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_INVALID);
+        }
+        MesProBatchRecordExecutionFieldAuditHashVerification verification = verifyChain(reqVO.getExecutionId());
+        if (verification.getStatus() != MesProBatchRecordExecutionFieldAuditHashVerificationStatus.VALID) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_INVALID);
+        }
+        MesProBatchRecordExecutionFieldAuditHashVerificationRespVO verificationResp = toVerificationResp(verification);
+        List<MesProBatchRecordExecutionFieldAuditItemRespVO> items = itemMapper.selectListByBatchId(batch.getId()).stream()
+                .map(item -> toItemResp(item, verificationResp))
+                .toList();
+        MesProBatchRecordExecutionSignatureDO signature = batch.getSignatureId() == null
+                ? null : signatureMapper.selectById(batch.getSignatureId());
+        return new MesProBatchRecordExecutionFieldAuditDetailRespVO()
+                .setExecutionId(execution.getId())
+                .setExecutionCode(execution.getExecutionCode())
+                .setAuditBatch(toBatchResp(batch))
+                .setItems(items)
+                .setSignature(toSignatureResp(signature))
+                .setHashVerification(verificationResp);
+    }
+
+    @Override
+    public MesProBatchRecordExecutionFieldAuditVerifyRespVO verifyChain(
+            MesProBatchRecordExecutionFieldAuditVerifyReqVO reqVO) {
+        if (reqVO == null || reqVO.getExecutionId() == null) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_INVALID);
+        }
+        MesProBatchRecordExecutionDO execution = executionMapper.selectById(reqVO.getExecutionId());
+        MesProBatchRecordExecutionFieldAuditHashVerification verification = verifyChain(reqVO.getExecutionId());
+        if (execution != null && verification.getStatus() == MesProBatchRecordExecutionFieldAuditHashVerificationStatus.VALID
+                && ((StrUtil.isNotBlank(reqVO.getExpectedFieldAuditHeadHash())
+                && !Objects.equals(reqVO.getExpectedFieldAuditHeadHash(), execution.getFieldAuditHeadHash()))
+                || (StrUtil.isNotBlank(reqVO.getExpectedCellValuesHash())
+                && !Objects.equals(reqVO.getExpectedCellValuesHash(), execution.getCellValuesHash())))) {
+            verification = MesProBatchRecordExecutionFieldAuditHashVerification.failed(
+                    MesProBatchRecordExecutionFieldAuditHashVerificationStatus.CONCURRENCY_CONFLICT,
+                    verification.getCalculatedHeadHash(), execution.getFieldAuditHeadHash(),
+                    verification.getCheckedBatchCount(), verification.getCheckedItemCount(),
+                    verification.getBrokenBatchId(), verification.getBrokenItemId(),
+                    "expected field audit projection mismatch");
+        }
+        return toVerifyResp(reqVO.getExecutionId(), execution, verification);
+    }
+
+    @Override
+    public MesProBatchRecordExecutionFieldAuditExportRespVO export(
+            MesProBatchRecordExecutionFieldAuditExportReqVO reqVO) {
+        if (reqVO == null || reqVO.getExecutionId() == null || StrUtil.isBlank(reqVO.getFormat())) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_EXPORT_FAILED);
+        }
+        String format = StrUtil.trim(reqVO.getFormat()).toUpperCase(Locale.ROOT);
+        if (!Set.of("JSON", "CSV", "XLSX").contains(format)) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_EXPORT_FAILED);
+        }
+        MesProBatchRecordExecutionDO execution = executionMapper.selectById(reqVO.getExecutionId());
+        if (execution == null) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_NOT_EXISTS);
+        }
+        MesProBatchRecordExecutionFieldAuditHashVerification verification = verifyChain(reqVO.getExecutionId());
+        if (verification.getStatus() != MesProBatchRecordExecutionFieldAuditHashVerificationStatus.VALID) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_INVALID);
+        }
+        MesProBatchRecordExecutionFieldAuditHashVerificationRespVO verificationResp = toVerificationResp(verification);
+        List<MesProBatchRecordExecutionFieldAuditItemRespVO> items = itemMapper.selectList(buildItemQuery(reqVO)
+                        .orderByAsc(MesProBatchRecordExecutionFieldAuditItemDO::getFieldAuditRevision)
+                        .orderByAsc(MesProBatchRecordExecutionFieldAuditItemDO::getId))
+                .stream()
+                .map(item -> toItemResp(item, verificationResp))
+                .toList();
+        byte[] content = renderExportContent(format, execution, verificationResp, items);
+        return new MesProBatchRecordExecutionFieldAuditExportRespVO()
+                .setFileName("field-audit-" + execution.getId() + "." + format.toLowerCase(Locale.ROOT))
+                .setContentType(contentType(format))
+                .setFileSize((long) content.length)
+                .setSha256(sha256(content))
+                .setExecutionId(execution.getId())
+                .setRecordCount((long) items.size())
+                .setFieldAuditRevision(execution.getFieldAuditRevision())
+                .setFieldAuditHeadHash(execution.getFieldAuditHeadHash())
+                .setCellValuesHash(execution.getCellValuesHash())
+                .setHashVerification(verificationResp)
+                .setGeneratedAt(LocalDateTime.now())
+                .setContent(content);
+    }
+
+    private LambdaQueryWrapperX<MesProBatchRecordExecutionFieldAuditItemDO> buildItemQuery(
+            MesProBatchRecordExecutionFieldAuditPageReqVO reqVO) {
+        return new LambdaQueryWrapperX<MesProBatchRecordExecutionFieldAuditItemDO>()
+                .eqIfPresent(MesProBatchRecordExecutionFieldAuditItemDO::getExecutionId, reqVO.getExecutionId())
+                .eqIfPresent(MesProBatchRecordExecutionFieldAuditItemDO::getAuditBatchId, reqVO.getAuditBatchId())
+                .eqIfPresent(MesProBatchRecordExecutionFieldAuditItemDO::getFieldPath, reqVO.getFieldPath())
+                .eqIfPresent(MesProBatchRecordExecutionFieldAuditItemDO::getFieldKey, reqVO.getFieldKey())
+                .eqIfPresent(MesProBatchRecordExecutionFieldAuditItemDO::getActorId, reqVO.getActorId())
+                .likeIfPresent(MesProBatchRecordExecutionFieldAuditItemDO::getActorName, reqVO.getActorName())
+                .eqIfPresent(MesProBatchRecordExecutionFieldAuditItemDO::getReasonCategory, reqVO.getReasonCategory())
+                .likeIfPresent(MesProBatchRecordExecutionFieldAuditItemDO::getReasonText, reqVO.getReasonKeyword())
+                .betweenIfPresent(MesProBatchRecordExecutionFieldAuditItemDO::getChangedAt,
+                        reqVO.getChangedAtStart(), reqVO.getChangedAtEnd());
+    }
+
+    private MesProBatchRecordExecutionFieldAuditItemRespVO toItemResp(
+            MesProBatchRecordExecutionFieldAuditItemDO item,
+            MesProBatchRecordExecutionFieldAuditHashVerificationRespVO verification) {
+        MesProBatchRecordExecutionDO execution = executionMapper.selectById(item.getExecutionId());
+        return new MesProBatchRecordExecutionFieldAuditItemRespVO()
+                .setId(item.getId())
+                .setAuditBatchId(item.getAuditBatchId())
+                .setExecutionId(item.getExecutionId())
+                .setExecutionCode(execution == null ? null : execution.getExecutionCode())
+                .setFieldAuditRevision(item.getFieldAuditRevision())
+                .setFieldPath(item.getFieldPath())
+                .setFieldKey(item.getFieldKey())
+                .setFieldLabel(item.getFieldLabel())
+                .setRowIndex(item.getRowIndex())
+                .setColumnIndex(item.getColumnIndex())
+                .setComponent(item.getComponent())
+                .setValueType(item.getValueType())
+                .setOldValueJson(item.getOldValueJson())
+                .setOldValueDisplay(item.getOldValueDisplay())
+                .setOldValueHash(item.getOldValueHash())
+                .setNewValueJson(item.getNewValueJson())
+                .setNewValueDisplay(item.getNewValueDisplay())
+                .setNewValueHash(item.getNewValueHash())
+                .setReasonCategory(item.getReasonCategory())
+                .setReasonText(item.getReasonText())
+                .setActorId(item.getActorId())
+                .setActorName(item.getActorName())
+                .setSignatureId(item.getSignatureId())
+                .setPreviousHash(item.getPreviousHash())
+                .setAuditHash(item.getAuditHash())
+                .setChangedAt(item.getChangedAt())
+                .setHashVerification(verification);
+    }
+
+    private MesProBatchRecordExecutionFieldAuditBatchRespVO toBatchResp(
+            MesProBatchRecordExecutionFieldAuditBatchDO batch) {
+        return new MesProBatchRecordExecutionFieldAuditBatchRespVO()
+                .setId(batch.getId())
+                .setExecutionId(batch.getExecutionId())
+                .setIdempotencyKey(batch.getIdempotencyKey())
+                .setRequestHash(batch.getRequestHash())
+                .setActionType(batch.getActionType())
+                .setReasonCategory(batch.getReasonCategory())
+                .setReasonText(batch.getReasonText())
+                .setFieldCount(batch.getFieldCount())
+                .setActorId(batch.getActorId())
+                .setActorName(batch.getActorName())
+                .setSignatureId(batch.getSignatureId())
+                .setSignatureChallengeHash(batch.getSignatureChallengeHash())
+                .setSignatureProjectionHash(batch.getSignatureProjectionHash())
+                .setBaseCellValuesHash(batch.getBaseCellValuesHash())
+                .setBeforeCellValuesHash(batch.getBeforeCellValuesHash())
+                .setAfterCellValuesHash(batch.getAfterCellValuesHash())
+                .setBaseFieldAuditRevision(batch.getBaseFieldAuditRevision())
+                .setBeforeFieldAuditRevision(batch.getBeforeFieldAuditRevision())
+                .setAfterFieldAuditRevision(batch.getAfterFieldAuditRevision())
+                .setBaseFieldAuditHeadHash(batch.getBaseFieldAuditHeadHash())
+                .setPreviousHeadHash(batch.getPreviousHeadHash())
+                .setNewHeadHash(batch.getNewHeadHash())
+                .setChangedAt(batch.getChangedAt());
+    }
+
+    private MesProBatchRecordExecutionFieldAuditSignatureRespVO toSignatureResp(
+            MesProBatchRecordExecutionSignatureDO signature) {
+        if (signature == null) {
+            return null;
+        }
+        return new MesProBatchRecordExecutionFieldAuditSignatureRespVO()
+                .setSignatureId(signature.getId())
+                .setActionType(signature.getActionType())
+                .setSignatureMode(signature.getSignatureMode())
+                .setActorId(signature.getActorId())
+                .setActorName(signature.getActorName())
+                .setSignedAt(signature.getSignedAt())
+                .setPasswordVerified(signature.getPasswordVerified())
+                .setSignatureChallengeHash(signature.getSignatureChallengeHash())
+                .setFieldAuditRevision(signature.getFieldAuditRevision())
+                .setFieldAuditHeadHash(signature.getFieldAuditHeadHash())
+                .setCellValuesHash(signature.getCellValuesHash());
+    }
+
+    private MesProBatchRecordExecutionFieldAuditVerifyRespVO toVerifyResp(
+            Long executionId,
+            MesProBatchRecordExecutionDO execution,
+            MesProBatchRecordExecutionFieldAuditHashVerification verification) {
+        return new MesProBatchRecordExecutionFieldAuditVerifyRespVO()
+                .setExecutionId(executionId)
+                .setHashVerification(toVerificationResp(verification))
+                .setVerifiedCount(verification.getCheckedItemCount())
+                .setFieldAuditRevision(execution == null ? null : execution.getFieldAuditRevision())
+                .setFieldAuditHeadHash(execution == null ? null : execution.getFieldAuditHeadHash())
+                .setCellValuesHash(execution == null ? null : execution.getCellValuesHash())
+                .setCheckedAt(verification.getCheckedAt());
+    }
+
+    private MesProBatchRecordExecutionFieldAuditHashVerificationRespVO toVerificationResp(
+            MesProBatchRecordExecutionFieldAuditHashVerification verification) {
+        if (verification == null) {
+            return null;
+        }
+        return new MesProBatchRecordExecutionFieldAuditHashVerificationRespVO()
+                .setStatus(verification.getStatus() == null ? null : verification.getStatus().name())
+                .setCalculatedHeadHash(verification.getCalculatedHeadHash())
+                .setStoredHeadHash(verification.getStoredHeadHash())
+                .setCheckedBatchCount(verification.getCheckedBatchCount())
+                .setCheckedItemCount(verification.getCheckedItemCount())
+                .setBrokenBatchId(verification.getBrokenBatchId())
+                .setBrokenItemId(verification.getBrokenItemId())
+                .setFailedReason(verification.getFailedReason())
+                .setCheckedAt(verification.getCheckedAt());
+    }
+
+    private byte[] renderExportContent(String format,
+                                       MesProBatchRecordExecutionDO execution,
+                                       MesProBatchRecordExecutionFieldAuditHashVerificationRespVO verification,
+                                       List<MesProBatchRecordExecutionFieldAuditItemRespVO> items) {
+        if ("JSON".equals(format)) {
+            Map<String, Object> payload = new HashMap<>();
+            payload.put("executionId", execution.getId());
+            payload.put("executionCode", execution.getExecutionCode());
+            payload.put("fieldAuditRevision", execution.getFieldAuditRevision());
+            payload.put("fieldAuditHeadHash", execution.getFieldAuditHeadHash());
+            payload.put("cellValuesHash", execution.getCellValuesHash());
+            payload.put("hashVerification", verification);
+            payload.put("items", items);
+            return JsonUtils.toJsonString(payload).getBytes(StandardCharsets.UTF_8);
+        }
+        if ("CSV".equals(format)) {
+            StringBuilder builder = new StringBuilder();
+            builder.append("id,auditBatchId,executionId,executionCode,fieldAuditRevision,fieldPath,fieldKey,fieldLabel,rowIndex,columnIndex,valueType,oldValueJson,oldValueDisplay,oldValueHash,newValueJson,newValueDisplay,newValueHash,reasonCategory,reasonText,actorId,actorName,signatureId,previousHash,auditHash,changedAt\n");
+            for (MesProBatchRecordExecutionFieldAuditItemRespVO item : items) {
+                builder.append(csv(item.getId())).append(',')
+                        .append(csv(item.getAuditBatchId())).append(',')
+                        .append(csv(item.getExecutionId())).append(',')
+                        .append(csv(item.getExecutionCode())).append(',')
+                        .append(csv(item.getFieldAuditRevision())).append(',')
+                        .append(csv(item.getFieldPath())).append(',')
+                        .append(csv(item.getFieldKey())).append(',')
+                        .append(csv(item.getFieldLabel())).append(',')
+                        .append(csv(item.getRowIndex())).append(',')
+                        .append(csv(item.getColumnIndex())).append(',')
+                        .append(csv(item.getValueType())).append(',')
+                        .append(csv(item.getOldValueJson())).append(',')
+                        .append(csv(item.getOldValueDisplay())).append(',')
+                        .append(csv(item.getOldValueHash())).append(',')
+                        .append(csv(item.getNewValueJson())).append(',')
+                        .append(csv(item.getNewValueDisplay())).append(',')
+                        .append(csv(item.getNewValueHash())).append(',')
+                        .append(csv(item.getReasonCategory())).append(',')
+                        .append(csv(item.getReasonText())).append(',')
+                        .append(csv(item.getActorId())).append(',')
+                        .append(csv(item.getActorName())).append(',')
+                        .append(csv(item.getSignatureId())).append(',')
+                        .append(csv(item.getPreviousHash())).append(',')
+                        .append(csv(item.getAuditHash())).append(',')
+                        .append(csv(item.getChangedAt()))
+                        .append('\n');
+            }
+            return builder.toString().getBytes(StandardCharsets.UTF_8);
+        }
+        try (Workbook workbook = new XSSFWorkbook(); ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+            Sheet sheet = workbook.createSheet("field-audit");
+            String[] headers = {"id", "auditBatchId", "executionId", "executionCode", "fieldAuditRevision",
+                    "fieldPath", "fieldKey", "fieldLabel", "rowIndex", "columnIndex", "valueType",
+                    "oldValueJson", "oldValueDisplay", "oldValueHash", "newValueJson", "newValueDisplay",
+                    "newValueHash", "reasonCategory", "reasonText", "actorId", "actorName", "signatureId",
+                    "previousHash", "auditHash", "changedAt"};
+            Row header = sheet.createRow(0);
+            for (int i = 0; i < headers.length; i++) {
+                header.createCell(i).setCellValue(headers[i]);
+            }
+            for (int rowIndex = 0; rowIndex < items.size(); rowIndex++) {
+                MesProBatchRecordExecutionFieldAuditItemRespVO item = items.get(rowIndex);
+                Row row = sheet.createRow(rowIndex + 1);
+                Object[] values = {item.getId(), item.getAuditBatchId(), item.getExecutionId(), item.getExecutionCode(),
+                        item.getFieldAuditRevision(), item.getFieldPath(), item.getFieldKey(), item.getFieldLabel(),
+                        item.getRowIndex(), item.getColumnIndex(), item.getValueType(), item.getOldValueJson(),
+                        item.getOldValueDisplay(), item.getOldValueHash(), item.getNewValueJson(),
+                        item.getNewValueDisplay(), item.getNewValueHash(), item.getReasonCategory(),
+                        item.getReasonText(), item.getActorId(), item.getActorName(), item.getSignatureId(),
+                        item.getPreviousHash(), item.getAuditHash(), item.getChangedAt()};
+                for (int cellIndex = 0; cellIndex < values.length; cellIndex++) {
+                    row.createCell(cellIndex).setCellValue(Objects.toString(values[cellIndex], ""));
+                }
+            }
+            workbook.write(outputStream);
+            return outputStream.toByteArray();
+        } catch (Exception ex) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_EXPORT_FAILED);
+        }
+    }
+
+    private String contentType(String format) {
+        return switch (format) {
+            case "JSON" -> "application/json";
+            case "CSV" -> "text/csv;charset=UTF-8";
+            case "XLSX" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+            default -> throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_EXPORT_FAILED);
+        };
+    }
+
+    private String csv(Object value) {
+        String text = Objects.toString(value, "");
+        if (text.contains(",") || text.contains("\"") || text.contains("\n") || text.contains("\r")) {
+            return "\"" + text.replace("\"", "\"\"") + "\"";
+        }
+        return text;
+    }
+
+    private String sha256(byte[] bytes) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (Exception ex) {
+            throw new IllegalStateException("SHA-256 calculation failed", ex);
+        }
+    }
+
+    private MesProBatchRecordExecutionFieldAuditSaveResult existingResult(
+            Long executionId, MesProBatchRecordExecutionFieldAuditBatchDO batch) {
+        MesProBatchRecordExecutionFieldAuditHashVerification verification = verifyChain(executionId);
+        if (verification.getStatus() != MesProBatchRecordExecutionFieldAuditHashVerificationStatus.VALID) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_INVALID);
+        }
+        return new MesProBatchRecordExecutionFieldAuditSaveResult()
+                .setFieldAuditRevision(batch.getAfterFieldAuditRevision())
+                .setFieldAuditHeadHash(batch.getNewHeadHash())
+                .setCellValuesHash(batch.getAfterCellValuesHash())
+                .setAuditBatchId(batch.getId())
+                .setSignatureId(batch.getSignatureId())
+                .setChangedAt(batch.getChangedAt())
+                .setChangedFieldCount(batch.getFieldCount())
+                .setHashVerification(verification);
+    }
+
+    private MesProBatchRecordExecutionFieldAuditSaveResult noChangeResult(MesProBatchRecordExecutionDO execution) {
+        return new MesProBatchRecordExecutionFieldAuditSaveResult()
+                .setFieldAuditRevision(execution.getFieldAuditRevision())
+                .setFieldAuditHeadHash(execution.getFieldAuditHeadHash())
+                .setCellValuesHash(execution.getCellValuesHash())
+                .setChangedFieldCount(0)
+                .setHashVerification(verifyChain(execution.getId()));
+    }
+
+    private void validateCommandShape(MesProBatchRecordExecutionFieldAuditSaveChangesCommand command) {
+        if (command == null || command.getExecutionId() == null || StrUtil.isBlank(command.getIdempotencyKey())
+                || StrUtil.isBlank(command.getBaseCellValuesHash())
+                || command.getBaseFieldAuditRevision() == null
+                || StrUtil.isBlank(command.getBaseFieldAuditHeadHash())
+                || command.getChanges() == null || command.getChanges().isEmpty()) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_BASELINE_MISSING);
+        }
+    }
+
+    private void validateBaselineAvailable(MesProBatchRecordExecutionDO execution) {
+        if (StrUtil.isBlank(execution.getCellValuesHash()) || execution.getFieldAuditRevision() == null
+                || StrUtil.isBlank(execution.getFieldAuditHeadHash())) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_BASELINE_MISSING);
+        }
+        String actualHash = MesProBatchRecordExecutionFieldAuditHasher.hashCellValues(execution.getCellValuesJson());
+        if (!Objects.equals(actualHash, execution.getCellValuesHash())) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_CONFLICT);
+        }
+    }
+
+    private void validateBaselineMatches(MesProBatchRecordExecutionFieldAuditSaveChangesCommand command,
+                                         MesProBatchRecordExecutionDO execution) {
+        if (!Objects.equals(command.getBaseCellValuesHash(), execution.getCellValuesHash())
+                || !Objects.equals(command.getBaseFieldAuditRevision(), execution.getFieldAuditRevision())
+                || !Objects.equals(command.getBaseFieldAuditHeadHash(), execution.getFieldAuditHeadHash())) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_CONFLICT);
+        }
+    }
+
+    private void validateReasonAndSignature(MesProBatchRecordExecutionFieldAuditSaveChangesCommand command) {
+        if (StrUtil.isBlank(command.getReasonText())) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_REASON_REQUIRED);
+        }
+        if (!REASON_CATEGORIES.contains(command.getReasonCategory())) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_REASON_CATEGORY_INVALID);
+        }
+        if (command.getSignature() == null || StrUtil.isBlank(command.getSignature().getPassword())) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_SIGNATURE_REQUIRED);
+        }
+    }
+
+    private List<MesProBatchRecordExecutionFieldAuditChange> sortedChanges(
+            List<MesProBatchRecordExecutionFieldAuditChange> changes) {
+        List<MesProBatchRecordExecutionFieldAuditChange> sorted = new ArrayList<>(changes);
+        sorted.sort(Comparator
+                .comparing(MesProBatchRecordExecutionFieldAuditChange::getFieldPath,
+                        Comparator.nullsFirst(String::compareTo))
+                .thenComparing(MesProBatchRecordExecutionFieldAuditChange::getFieldKey,
+                        Comparator.nullsFirst(String::compareTo))
+                .thenComparing(MesProBatchRecordExecutionFieldAuditChange::getRowIndex,
+                        Comparator.nullsFirst(Integer::compareTo))
+                .thenComparing(MesProBatchRecordExecutionFieldAuditChange::getColumnIndex,
+                        Comparator.nullsFirst(Integer::compareTo)));
+        Set<String> keys = new HashSet<>();
+        for (MesProBatchRecordExecutionFieldAuditChange change : sorted) {
+            if (!keys.add(changeKey(change))) {
+                throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_FIELD_NOT_DECLARED);
+            }
+        }
+        return sorted;
+    }
+
+    private Map<String, SnapshotField> snapshotFields(String executionSnapshotJson) {
+        try {
+            JsonNode root = JsonUtils.getObjectMapper().readTree(executionSnapshotJson);
+            JsonNode fields = root.path("fields");
+            Map<String, SnapshotField> result = new HashMap<>();
+            if (!fields.isArray()) {
+                return result;
+            }
+            for (JsonNode field : fields) {
+                String fieldPath = text(field, "fieldPath");
+                String fieldKey = text(field, "fieldKey");
+                Integer rowIndex = integer(field, "rowIndex");
+                Integer columnIndex = integer(field, "columnIndex");
+                if (StrUtil.isBlank(fieldPath) || StrUtil.isBlank(fieldKey)
+                        || rowIndex == null || columnIndex == null) {
+                    continue;
+                }
+                result.put(fieldKey(fieldPath, fieldKey, rowIndex, columnIndex),
+                        new SnapshotField(fieldPath, fieldKey, StrUtil.blankToDefault(text(field, "label"), fieldKey),
+                                rowIndex, columnIndex, text(field, "component"), snapshotDefaultValue(field)));
+            }
+            return result;
+        } catch (JsonProcessingException e) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_FIELD_NOT_DECLARED);
+        }
+    }
+
+    private JsonNode snapshotDefaultValue(JsonNode field) {
+        JsonNode defaultValue = field.get("defaultValue");
+        if (defaultValue != null && !defaultValue.isMissingNode()) {
+            return defaultValue.deepCopy();
+        }
+        JsonNode value = field.get("value");
+        return value == null || value.isMissingNode() ? NullNode.instance : value.deepCopy();
+    }
+
+    private List<ResolvedChange> resolveChanges(MesProBatchRecordExecutionFieldAuditSaveChangesCommand command,
+                                                Map<String, SnapshotField> fields,
+                                                Map<String, ObjectNode> currentCells) {
+        List<ResolvedChange> result = new ArrayList<>();
+        for (MesProBatchRecordExecutionFieldAuditChange change : command.getChanges()) {
+            SnapshotField field = fields.get(changeKey(change));
+            if (field == null) {
+                throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_FIELD_NOT_DECLARED);
+            }
+            if (change.getValueType() == null || StrUtil.isBlank(change.getNewValueDisplay())) {
+                throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_TYPE_UNSUPPORTED);
+            }
+            ObjectNode cell = currentCells.get(cellKey(change.getRowIndex(), change.getColumnIndex()));
+            JsonNode oldNode = oldValueNode(cell == null ? field.defaultValue() : cell.get("value"),
+                    change.getValueType());
+            String oldValueJson = canonicalizeOldValue(change.getValueType(), oldNode);
+            String oldValueHash = MesProBatchRecordExecutionFieldAuditHasher.hashCanonicalTypedValue(oldValueJson);
+            validateExpectedOld(change, oldValueJson, oldValueHash);
+            String newValueJson = canonicalizeNewValue(change.getValueType(), change.getNewValueJson());
+            String newValueHash = MesProBatchRecordExecutionFieldAuditHasher.hashCanonicalTypedValue(newValueJson);
+            if (Objects.equals(oldValueJson, newValueJson)) {
+                continue;
+            }
+            result.add(new ResolvedChange(change, field, command.getReasonCategory(), command.getReasonText(),
+                    oldValueJson, displayValue(oldNode), oldValueHash,
+                    newValueJson, StrUtil.trim(change.getNewValueDisplay()), newValueHash));
+        }
+        return result;
+    }
+
+    private void validateExpectedOld(MesProBatchRecordExecutionFieldAuditChange change,
+                                     String oldValueJson,
+                                     String oldValueHash) {
+        if (StrUtil.isNotBlank(change.getExpectedOldValueHash())
+                && !Objects.equals(change.getExpectedOldValueHash(), oldValueHash)) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_OLD_VALUE_MISMATCH);
+        }
+        if (change.getExpectedOldValueJson() != null) {
+            String expected = canonicalizeOldValue(change.getValueType(),
+                    MesProBatchRecordExecutionFieldAuditHasher.toJsonNode(change.getExpectedOldValueJson()));
+            if (!Objects.equals(expected, oldValueJson)) {
+                throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_OLD_VALUE_MISMATCH);
+            }
+        }
+    }
+
+    private String canonicalizeNewValue(MesProBatchRecordExecutionFieldAuditValueType valueType, Object value) {
+        try {
+            return MesProBatchRecordExecutionFieldAuditHasher.canonicalizeTypedValue(valueType, value);
+        } catch (IllegalArgumentException e) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_TYPE_UNSUPPORTED);
+        }
+    }
+
+    private String canonicalizeOldValue(MesProBatchRecordExecutionFieldAuditValueType valueType, JsonNode oldNode) {
+        if (oldNode == null || oldNode.isNull() || oldNode.isMissingNode()) {
+            return "null";
+        }
+        if (valueType == MesProBatchRecordExecutionFieldAuditValueType.NULL) {
+            return MesProBatchRecordExecutionFieldAuditHasher.canonicalize(oldNode);
+        }
+        try {
+            return MesProBatchRecordExecutionFieldAuditHasher.canonicalizeTypedValue(valueType, oldNode);
+        } catch (IllegalArgumentException e) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_TYPE_UNSUPPORTED);
+        }
+    }
+
+    private JsonNode oldValueNode(JsonNode value, MesProBatchRecordExecutionFieldAuditValueType valueType) {
+        if (value == null || value.isNull() || value.isMissingNode()) {
+            return NullNode.instance;
+        }
+        if (!value.isTextual()) {
+            return value;
+        }
+        String text = value.textValue();
+        if (valueType == MesProBatchRecordExecutionFieldAuditValueType.NUMBER) {
+            return DecimalNode.valueOf(MesProBatchRecordExecutionFieldAuditHasher.normalizeNumber(new BigDecimal(text)));
+        }
+        if (valueType == MesProBatchRecordExecutionFieldAuditValueType.BOOLEAN) {
+            if (!"true".equalsIgnoreCase(text) && !"false".equalsIgnoreCase(text)) {
+                throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_TYPE_UNSUPPORTED);
+            }
+            return JsonNodeFactory.instance.booleanNode(Boolean.parseBoolean(text));
+        }
+        if (valueType == MesProBatchRecordExecutionFieldAuditValueType.NULL) {
+            return value;
+        }
+        if (valueType == MesProBatchRecordExecutionFieldAuditValueType.JSON) {
+            try {
+                return JsonUtils.getObjectMapper().readTree(text);
+            } catch (JsonProcessingException e) {
+                throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_TYPE_UNSUPPORTED);
+            }
+        }
+        return TextNode.valueOf(text);
+    }
+
+    private String buildAfterCellValuesJson(Map<String, ObjectNode> currentCells, List<ResolvedChange> changes) {
+        for (ResolvedChange change : changes) {
+            String key = cellKey(change.change().getRowIndex(), change.change().getColumnIndex());
+            ObjectNode cell = currentCells.get(key);
+            if (cell == null) {
+                cell = JsonNodeFactory.instance.objectNode();
+                cell.put("rowIndex", change.change().getRowIndex());
+                cell.put("columnIndex", change.change().getColumnIndex());
+                currentCells.put(key, cell);
+            }
+            if (change.change().getValueType() == MesProBatchRecordExecutionFieldAuditValueType.NULL) {
+                cell.set("value", NullNode.instance);
+            } else {
+                cell.put("value", change.newValueDisplay());
+            }
+        }
+        ArrayNode array = JsonNodeFactory.instance.arrayNode();
+        currentCells.values().stream()
+                .sorted(Comparator
+                        .comparing((ObjectNode cell) -> cell.path("rowIndex").asInt())
+                        .thenComparing(cell -> cell.path("columnIndex").asInt()))
+                .forEach(array::add);
+        return array.toString();
+    }
+
+    private List<MesProBatchRecordExecutionFieldAuditItemDO> buildItems(
+            MesProBatchRecordExecutionDO execution,
+            List<ResolvedChange> changes,
+            Long batchId,
+            Long tenantId,
+            MesProBatchRecordExecutionFieldAuditSignatureResult signature,
+            String signatureProjectionHash,
+            String afterCellValuesHash) {
+        List<MesProBatchRecordExecutionFieldAuditItemDO> items = new ArrayList<>();
+        String previousHash = execution.getFieldAuditHeadHash();
+        long revision = execution.getFieldAuditRevision();
+        String executionSnapshotHash = MesProBatchRecordExecutionFieldAuditHasher.hashExecutionSnapshot(
+                execution.getExecutionSnapshotJson());
+        for (int index = 0; index < changes.size(); index++) {
+            ResolvedChange change = changes.get(index);
+            revision++;
+            MesProBatchRecordExecutionFieldAuditItemHashInput hashInput =
+                    MesProBatchRecordExecutionFieldAuditItemHashInput.builder()
+                            .fieldPath(change.field().fieldPath())
+                            .fieldKey(change.field().fieldKey())
+                            .rowIndex(change.field().rowIndex())
+                            .columnIndex(change.field().columnIndex())
+                            .valueType(change.change().getValueType())
+                            .oldValueJson(change.oldValueJson())
+                            .oldValueDisplay(change.oldValueDisplay())
+                            .oldValueHash(change.oldValueHash())
+                            .newValueJson(change.newValueJson())
+                            .newValueDisplay(change.newValueDisplay())
+                            .newValueHash(change.newValueHash())
+                            .reasonCategory(change.reasonCategory())
+                            .reasonText(change.reasonText())
+                            .actorId(signature.getActorId())
+                            .actorName(signature.getActorName())
+                            .signatureProjectionHash(signatureProjectionHash)
+                            .previousHash(previousHash)
+                            .changedAt(signature.getSignedAt())
+                            .build();
+            String auditHash = MesProBatchRecordExecutionFieldAuditHasher.hashItem(hashInput);
+            items.add(MesProBatchRecordExecutionFieldAuditItemDO.builder()
+                    .id(IdWorker.getId())
+                    .auditBatchId(batchId)
+                    .executionId(execution.getId())
+                    .fieldAuditRevision(revision)
+                    .batchItemIndex(index + 1)
+                    .fieldPath(change.field().fieldPath())
+                    .fieldKey(change.field().fieldKey())
+                    .fieldLabel(change.field().label())
+                    .rowIndex(change.field().rowIndex())
+                    .columnIndex(change.field().columnIndex())
+                    .component(change.field().component())
+                    .valueType(change.change().getValueType().name())
+                    .oldValueJson(change.oldValueJson())
+                    .oldValueDisplay(change.oldValueDisplay())
+                    .oldValueHash(change.oldValueHash())
+                    .newValueJson(change.newValueJson())
+                    .newValueDisplay(change.newValueDisplay())
+                    .newValueHash(change.newValueHash())
+                    .reasonCategory(change.reasonCategory())
+                    .reasonText(change.reasonText())
+                    .actorId(signature.getActorId())
+                    .actorName(signature.getActorName())
+                    .signatureId(signature.getSignatureId())
+                    .signatureProjectionHash(signatureProjectionHash)
+                    .previousHash(previousHash)
+                    .auditHash(auditHash)
+                    .beforeCellValuesHash(execution.getCellValuesHash())
+                    .afterCellValuesHash(afterCellValuesHash)
+                    .executionSnapshotHash(executionSnapshotHash)
+                    .changedAt(signature.getSignedAt())
+                    .tenantId(tenantId)
+                    .build());
+            previousHash = auditHash;
+        }
+        return items;
+    }
+
+    private void insertBatch(MesProBatchRecordExecutionDO execution,
+                             MesProBatchRecordExecutionFieldAuditSaveChangesCommand command,
+                             String requestHash,
+                             Long tenantId,
+                             MesProBatchRecordExecutionFieldAuditSignatureResult signature,
+                             String signatureChallengeHash,
+                             String signatureProjectionHash,
+                             String afterCellValuesHash,
+                             long afterRevision,
+                             Long batchId,
+                             String newHeadHash,
+                             MesProBatchRecordExecutionFieldAuditHashVerification verification,
+                             int fieldCount) {
+        MesProBatchRecordExecutionFieldAuditBatchDO batch =
+                MesProBatchRecordExecutionFieldAuditBatchDO.builder()
+                        .id(batchId)
+                        .executionId(execution.getId())
+                        .idempotencyKey(command.getIdempotencyKey())
+                        .requestHash(requestHash)
+                        .actionType(ACTION_FIELD_CHANGE)
+                        .reasonCategory(command.getReasonCategory())
+                        .reasonText(command.getReasonText())
+                        .fieldCount(fieldCount)
+                        .actorId(signature.getActorId())
+                        .actorName(signature.getActorName())
+                        .signatureId(signature.getSignatureId())
+                        .signatureChallengeHash(signatureChallengeHash)
+                        .signatureProjectionHash(signatureProjectionHash)
+                        .baseCellValuesHash(command.getBaseCellValuesHash())
+                        .beforeCellValuesHash(execution.getCellValuesHash())
+                        .afterCellValuesHash(afterCellValuesHash)
+                        .baseFieldAuditRevision(command.getBaseFieldAuditRevision())
+                        .beforeFieldAuditRevision(execution.getFieldAuditRevision())
+                        .afterFieldAuditRevision(afterRevision)
+                        .baseFieldAuditHeadHash(command.getBaseFieldAuditHeadHash())
+                        .previousHeadHash(execution.getFieldAuditHeadHash())
+                        .newHeadHash(newHeadHash)
+                        .hashVerificationJson(JsonUtils.toJsonString(verification))
+                        .changedAt(signature.getSignedAt())
+                        .tenantId(tenantId)
+                        .build();
+        if (batchMapper.insert(batch) <= 0) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_PERSIST_FAILED);
+        }
+    }
+
+    private void insertItems(List<MesProBatchRecordExecutionFieldAuditItemDO> items) {
+        for (MesProBatchRecordExecutionFieldAuditItemDO item : items) {
+            if (itemMapper.insert(item) <= 0) {
+                throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_PERSIST_FAILED);
+            }
+        }
+    }
+
+    private void attachSignature(Long executionId, Long signatureId, Long batchId, String signatureChallengeHash,
+                                 long afterRevision, String newHeadHash, String afterCellValuesHash) {
+        try {
+            signatureService.attachFieldChangeSignature(new MesProBatchRecordExecutionFieldAuditSignatureAttachCommand()
+                    .setSignatureId(signatureId)
+                    .setExecutionId(executionId)
+                    .setAuditBatchId(batchId)
+                    .setSignatureChallengeHash(signatureChallengeHash)
+                    .setFieldAuditRevision(afterRevision)
+                    .setFieldAuditHeadHash(newHeadHash)
+                    .setCellValuesHash(afterCellValuesHash));
+        } catch (RuntimeException e) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_SIGNATURE_BIND_FAILED);
+        }
+    }
+
+    private boolean signatureBindingMatchesBatch(MesProBatchRecordExecutionFieldAuditBatchDO batch) {
+        if (batch == null || batch.getSignatureId() == null) {
+            return false;
+        }
+        MesProBatchRecordExecutionSignatureDO signature = signatureMapper.selectById(batch.getSignatureId());
+        return signature != null
+                && Objects.equals(signature.getId(), batch.getSignatureId())
+                && Objects.equals(signature.getExecutionId(), batch.getExecutionId())
+                && Objects.equals(signature.getActionType(), ACTION_FIELD_CHANGE)
+                && Objects.equals(signature.getAuditBatchId(), batch.getId())
+                && Objects.equals(signature.getSignatureChallengeHash(), batch.getSignatureChallengeHash())
+                && Objects.equals(signature.getFieldAuditRevision(), batch.getAfterFieldAuditRevision())
+                && Objects.equals(signature.getFieldAuditHeadHash(), batch.getNewHeadHash())
+                && Objects.equals(signature.getCellValuesHash(), batch.getAfterCellValuesHash())
+                && Objects.equals(signature.getActorId(), batch.getActorId())
+                && Objects.equals(signature.getActorName(), batch.getActorName())
+                && Objects.equals(signature.getReasonCategory(), batch.getReasonCategory())
+                && Objects.equals(signature.getReason(), batch.getReasonText());
+    }
+
+    private MesProBatchRecordExecutionFieldAuditItemHashInput toHashInput(
+            MesProBatchRecordExecutionFieldAuditItemDO item) {
+        return MesProBatchRecordExecutionFieldAuditItemHashInput.builder()
+                .fieldPath(item.getFieldPath())
+                .fieldKey(item.getFieldKey())
+                .rowIndex(item.getRowIndex())
+                .columnIndex(item.getColumnIndex())
+                .valueType(MesProBatchRecordExecutionFieldAuditValueType.valueOf(item.getValueType()))
+                .oldValueJson(item.getOldValueJson())
+                .oldValueDisplay(item.getOldValueDisplay())
+                .oldValueHash(item.getOldValueHash())
+                .newValueJson(item.getNewValueJson())
+                .newValueDisplay(item.getNewValueDisplay())
+                .newValueHash(item.getNewValueHash())
+                .reasonCategory(item.getReasonCategory())
+                .reasonText(item.getReasonText())
+                .actorId(item.getActorId())
+                .actorName(item.getActorName())
+                .signatureProjectionHash(item.getSignatureProjectionHash())
+                .previousHash(item.getPreviousHash())
+                .changedAt(item.getChangedAt())
+                .build();
+    }
+
+    private Map<String, ObjectNode> parseCellValues(String cellValuesJson) {
+        try {
+            JsonNode root = JsonUtils.getObjectMapper().readTree(cellValuesJson);
+            if (!root.isArray()) {
+                throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_BASELINE_MISSING);
+            }
+            Map<String, ObjectNode> cells = new HashMap<>();
+            for (JsonNode node : root) {
+                if (!node.isObject()) {
+                    throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_BASELINE_MISSING);
+                }
+                Integer rowIndex = integer(node, "rowIndex");
+                Integer columnIndex = integer(node, "columnIndex");
+                if (rowIndex == null || columnIndex == null) {
+                    throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_BASELINE_MISSING);
+                }
+                cells.put(cellKey(rowIndex, columnIndex), ((ObjectNode) node).deepCopy());
+            }
+            return cells;
+        } catch (JsonProcessingException e) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_BASELINE_MISSING);
+        }
+    }
+
+    private String displayValue(JsonNode node) {
+        if (node == null || node.isNull() || node.isMissingNode()) {
+            return "";
+        }
+        if (node.isTextual()) {
+            return node.textValue();
+        }
+        return MesProBatchRecordExecutionFieldAuditHasher.canonicalize(node);
+    }
+
+    private static String changeKey(MesProBatchRecordExecutionFieldAuditChange change) {
+        return fieldKey(change.getFieldPath(), change.getFieldKey(), change.getRowIndex(), change.getColumnIndex());
+    }
+
+    private static String fieldKey(String fieldPath, String fieldKey, Integer rowIndex, Integer columnIndex) {
+        return StrUtil.nullToEmpty(fieldPath) + "|" + StrUtil.nullToEmpty(fieldKey) + "|"
+                + rowIndex + "|" + columnIndex;
+    }
+
+    private static String cellKey(Integer rowIndex, Integer columnIndex) {
+        return rowIndex + "|" + columnIndex;
+    }
+
+    private static String text(JsonNode node, String fieldName) {
+        JsonNode child = node.get(fieldName);
+        return child == null || child.isNull() ? null : child.asText();
+    }
+
+    private static Integer integer(JsonNode node, String fieldName) {
+        JsonNode child = node.get(fieldName);
+        return child == null || !child.canConvertToInt() ? null : child.asInt();
+    }
+
+    private Long currentTenantId() {
+        return TenantContextHolder.getRequiredTenantId();
+    }
+
+    private record SnapshotField(String fieldPath, String fieldKey, String label, Integer rowIndex,
+                                 Integer columnIndex, String component, JsonNode defaultValue) {
+    }
+
+    private record ResolvedChange(MesProBatchRecordExecutionFieldAuditChange change,
+                                  SnapshotField field,
+                                  String reasonCategory,
+                                  String reasonText,
+                                  String oldValueJson,
+                                  String oldValueDisplay,
+                                  String oldValueHash,
+                                  String newValueJson,
+                                  String newValueDisplay,
+                                  String newValueHash) {
+    }
+}
