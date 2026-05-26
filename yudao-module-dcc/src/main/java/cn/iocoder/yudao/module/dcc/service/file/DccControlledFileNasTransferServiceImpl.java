@@ -31,8 +31,10 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileNasTransferTa
 import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteNodeMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFilePreviewKindEnum;
+import cn.iocoder.yudao.module.dcc.service.permission.DccNasPermissionSnapshotCaptureService;
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasListRespVO;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
+import cn.iocoder.yudao.module.infra.service.file.NasAclReadResult;
 import cn.iocoder.yudao.module.infra.service.file.NasBrowserService;
 import cn.iocoder.yudao.module.infra.service.file.NasFileReadResult;
 import jakarta.annotation.Resource;
@@ -116,6 +118,8 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
     private DccControlledFileNasTransferTaskMapper taskMapper;
     @Resource
     private DccControlledFileNasTransferTaskItemMapper taskItemMapper;
+    @Resource
+    private DccNasPermissionSnapshotCaptureService snapshotCaptureService;
     @Resource
     private PlatformTransactionManager transactionManager;
 
@@ -288,6 +292,14 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
         if (taskItemMapper.claimWaitingItem(item.getId()) == 0) {
             return;
         }
+        NasAclReadResult acl;
+        try {
+            acl = nasBrowserService.readDirectoryAcl(item.getNasPath());
+        } catch (Exception exception) {
+            markItemFailed(item.getId(), "acl", resolveThrowableMessage(exception));
+            return;
+        }
+
         FileNasListRespVO listing;
         try {
             listing = nasBrowserService.listFiles(item.getNasPath());
@@ -317,6 +329,8 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
                 DirectoryResolution directoryResolution = resolveDirectoryForItem(current, snapshot);
                 current.setResolvedDirectoryId(directoryResolution.directory().getId());
                 current.setDirectoryOutcome(directoryResolution.outcome());
+                snapshotCaptureService.captureDirectorySnapshot(current.getTaskId(), current.getId(),
+                        current.getNasPath(), directoryResolution.directory().getId(), acl);
                 current.setStatus(ITEM_STATUS_COMPLETED);
                 current.setAttemptCount(incrementCount(current.getAttemptCount()));
                 current.setLastAttemptAt(now);
