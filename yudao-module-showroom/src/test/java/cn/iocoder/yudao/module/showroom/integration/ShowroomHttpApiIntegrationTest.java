@@ -789,15 +789,15 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                 new ShowroomProductDraft(null, "YT-BI-001", "双语导管产品", "Bilingual Product",
                         Map.of(
                                 "target_market", "冠脉市场",
-                                "core_selling_points", "核心卖点中文",
+                                "core_selling_points", "中国;欧盟",
                                 "registration_certificate", "注册证中文"))).revisionId(), 901L);
 
         when(productNarrationCodexService.translateZhToEn("双语导管产品"))
                 .thenReturn("Bilingual Product");
         when(productNarrationCodexService.translateZhToEn("冠脉市场"))
                 .thenReturn("Coronary market");
-        when(productNarrationCodexService.translateZhToEn("核心卖点中文"))
-                .thenReturn("Core selling points in English");
+        when(productNarrationCodexService.translateZhToEn("中国;欧盟"))
+                .thenReturn("China; European Union");
         when(productNarrationCodexService.translateZhToEn("注册证中文"))
                 .thenReturn("Registration certificate in English");
         when(productNarrationCodexService.translateZhToEn("中文讲解稿"))
@@ -815,7 +815,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                     "双语导管产品",
                     Map.of(
                             "target_market", "冠脉市场",
-                            "core_selling_points", "核心卖点中文",
+                            "core_selling_points", "中国;欧盟",
                             "registration_certificate", "注册证中文"),
                     "中文讲解稿");
             @SuppressWarnings("unchecked")
@@ -835,7 +835,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         assertEquals(liveRevision.productId(), productId);
         assertEquals("Bilingual Product", nameEn);
         assertEquals("Coronary market", translatedFields.get("target_market_en"));
-        assertEquals("Core selling points in English", translatedFields.get("core_selling_points_en"));
+        assertEquals("China; European Union", translatedFields.get("core_selling_points_en"));
         assertEquals("Registration certificate in English", translatedFields.get("registration_certificate_en"));
         assertEquals("English narration script", narrationScriptEn);
     }

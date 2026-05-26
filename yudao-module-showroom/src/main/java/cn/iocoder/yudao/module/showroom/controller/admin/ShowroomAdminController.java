@@ -318,12 +318,12 @@ public class ShowroomAdminController {
         return success(runtime.batchPublishProducts(reqVO, operatorUserId));
     }
 
-    @PostMapping("/product/batch-generate-selling-points")
-    public CommonResult<ProductSellingPointBatchGenerateRespVO> batchGenerateProductSellingPoints(
+    @PostMapping("/product/batch-generate-sales-countries")
+    public CommonResult<ProductSalesCountryBatchGenerateRespVO> batchGenerateProductSalesCountries(
             @RequestBody ProductBatchGenerateReqVO reqVO) {
         requireOperatorUserId();
-        requirePublicityRole("批量生成产品卖点");
-        return success(runtime.batchGenerateProductSellingPoints(reqVO));
+        requirePublicityRole("批量补齐产品在售国家");
+        return success(runtime.batchGenerateProductSalesCountries(reqVO));
     }
 
     @DeleteMapping("/product/delete")
@@ -714,7 +714,7 @@ public class ShowroomAdminController {
     public record ProductBatchGenerateFailureRespVO(Long productId, String productCode, String nameCn, String reason) {
     }
 
-    public record ProductSellingPointBatchGenerateRespVO(int matchedCount, int skippedCompletedCount,
+    public record ProductSalesCountryBatchGenerateRespVO(int matchedCount, int skippedCompletedCount,
                                                          int updatedProductCount, int generatedLanguageCount,
                                                          int failedCount,
                                                          List<ProductBatchGenerateFailureRespVO> failures) {
