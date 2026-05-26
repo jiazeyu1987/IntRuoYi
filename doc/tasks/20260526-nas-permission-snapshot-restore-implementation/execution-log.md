@@ -171,3 +171,87 @@ REGRESSION: mvn -pl yudao-module-dcc test -> PASS, Tests run: 228, Failures: 0, 
 GREEN: python -m pytest script/tests/test_dcc_nas_acl_snapshot_restore_sql.py -> PASS, 2 passed；覆盖新增 MySQL 迁移脚本的幂等建表、非破坏性 SQL、8 张 NAS ACL 快照/恢复表、关键唯一键，以及 base schema 同步。
 
 REGRESSION: git diff --check -> PASS, 无 whitespace error；仅 PowerShell/Git 提示工作区文件下次 Git 触碰时 LF 会替换为 CRLF。
+
+## 2026-05-27 正式开发第二波 T5 service RED
+
+BDD: BDD-NAS-ACL-01 完整快照采集 -> Given 一个 DCC NAS 转移目录任务项被处理，且 `nasBrowserService.readDirectoryAcl(nasPath)` 返回包含 ownerSid、groupSid、controlFlags、DACL 和至少一条 ACE 的 `NasAclReadResult` / When `processWaitingTasks()` 执行并解析出 DCC directoryId / Then 必须调用 `DccNasPermissionSnapshotCaptureService.captureDirectorySnapshot(taskId, itemId, nasPath, resolvedDirectoryId, acl)` 保存原始 NAS ACL 快照，并且目录项只有在快照采集完成后才能标记 COMPLETED。
+
+BDD: BDD-NAS-ACL-06 读取失败阻断 -> Given 一个 DCC NAS 转移目录任务项处理时 `nasBrowserService.readDirectoryAcl(nasPath)` 抛出明确异常 / When `processWaitingTasks()` 执行 / Then 目录项必须标记 FAILED，failureStage 必须明确为 `acl`，不得调用 snapshot capture，不得插入子目录或文件任务项，也不得继续用父 DCC 权限当作 NAS 权限恢复结果。
+
+RED: mvn -pl yudao-module-dcc -Dtest=DccControlledFileNasTransferServiceTest test -> FAIL, testCompile 失败；`DccControlledFileNasTransferServiceTest` 找不到 `DccNasPermissionSnapshotCaptureService`，证明当前 DCC 模块尚未提供 NAS ACL 快照采集 service 契约，也未在 `DccControlledFileNasTransferServiceImpl` 中集成目录 ACL 读取/保存。该单模块命令同时找不到 Gate1 新增的 `NasAclReadResult` 与 `NasAclAce`，说明当前 DCC 单模块测试依赖解析尚未看到上游 infra ACL DTO 产物；未使用 fallback/mock success 绕过。
+
+SUBAGENT: T5 DCC NAS 权限快照采集 service RED -> 扩展 `yudao-module-dcc/src/test/java/cn/iocoder/yudao/module/dcc/service/file/DccControlledFileNasTransferServiceTest.java`，新增目录 ACL 完整快照采集与 ACL 读取失败阻断两个 RED 场景；只写 RED 测试与本执行日志，未写生产代码、未改 SQL、未创建 service 实现。
+
+## 2026-05-27 T5 RED reviewer contract normalization
+
+REVIEW-FIX: T5 RED 契约归属修正 -> 根据 reviewer 反馈，测试显式 import `cn.iocoder.yudao.module.dcc.service.permission.DccNasPermissionSnapshotCaptureService`；NAS ACL 快照采集 service 的边界固定为 `service.permission`，不得因测试同包隐式解析而落入 `service.file`。
+
+RED: mvn -pl yudao-module-dcc -Dtest=DccControlledFileNasTransferServiceTest test -> FAIL, testCompile 失败；`cn.iocoder.yudao.module.dcc.service.permission` 包不存在且找不到 `DccNasPermissionSnapshotCaptureService`，同时单模块本地依赖仍找不到上游 infra 的 `NasAclReadResult/NasAclAce` 产物，未隐藏 DCC 缺失契约。
+
+RED: mvn -pl yudao-module-dcc -am -Dtest=DccControlledFileNasTransferServiceTest "-Dsurefire.failIfNoSpecifiedTests=false" test -> FAIL, reactor 中 `yudao-module-infra` SUCCESS，`yudao-module-dcc` testCompile 仅剩 2 个错误：`cn.iocoder.yudao.module.dcc.service.permission` 包不存在，以及找不到 `DccNasPermissionSnapshotCaptureService`；证明 RED 剩余失败聚焦于 DCC 缺少 `service.permission` 快照采集 service 契约。
+
+SUBAGENT: T5 RED reviewer fix -> 只修正测试 import 包边界并追加执行日志；未写生产代码、未改 SQL、未创建 service 实现。
+
+## 2026-05-27 T5 persistence-focused service RED
+
+BDD: BDD-NAS-ACL-02 快照采集持久化 -> Given 一个 DCC NAS 转移任务、目录任务项、当前 NAS 配置，以及包含 ownerSid、groupSid、controlFlags、DACL 状态和一条 ACE 的 `NasAclReadResult` / When `DccNasPermissionSnapshotCaptureServiceImpl.captureDirectorySnapshot(taskId, taskItemId, nasPath, dccDirectoryId, acl)` 执行 / Then 必须写入 `dcc_nas_acl_snapshot` 采集批次头、规范化 descriptor、descriptor 下 ACE，以及关联 transferTaskId、transferTaskItemId、dccDirectoryId、nasPath、pathHash、itemName、descriptorId 和 SUCCESS 状态的目录快照。
+
+RED: mvn -pl yudao-module-dcc -am -Dtest=DccNasPermissionSnapshotCaptureServiceImplTest "-Dsurefire.failIfNoSpecifiedTests=false" test -> FAIL, reactor 中 `yudao-module-infra`、`yudao-module-system`、`yudao-module-bpm` 等上游模块均 SUCCESS，`yudao-module-dcc` testCompile 失败；错误包含 `DccNasPermissionSnapshotCaptureServiceImplTest` 找不到 `DccNasPermissionSnapshotCaptureServiceImpl`，同时既有转移集成 RED 仍找不到 `service.permission.DccNasPermissionSnapshotCaptureService`，证明当前缺少快照采集 service 接口与实现，尚未满足 header/descriptor/ACE/directory snapshot 持久化行为。
+
+SUBAGENT: T5 DCC NAS 权限快照采集持久化 RED -> 新增 `yudao-module-dcc/src/test/java/cn/iocoder/yudao/module/dcc/service/permission/DccNasPermissionSnapshotCaptureServiceImplTest.java`；只写 Mockito RED 单测与本执行日志，未写生产代码、未改 SQL、未创建 service 实现。
+
+## 2026-05-27 正式开发第二波 T6 service GREEN implementation
+
+BDD: BDD-NAS-ACL-01 完整快照采集 -> Given 一个 DCC NAS 转移目录任务项被处理且 NAS ACL 可读取 / When `processWaitingTasks()` 执行并解析出 DCC directoryId / Then 在目录项标记 COMPLETED 和插入子项前调用 `DccNasPermissionSnapshotCaptureService.captureDirectorySnapshot(...)` 保存 ACL 快照。
+
+BDD: BDD-NAS-ACL-06 读取失败阻断 -> Given 目录任务项处理时 `nasBrowserService.readDirectoryAcl(nasPath)` 抛出异常 / When `processWaitingTasks()` 执行 / Then 目录项标记 FAILED、`failureStage = acl`，不调用 snapshot capture，不列举目录、不插入子项。
+
+BDD: BDD-NAS-ACL-02 快照采集持久化 -> Given 一个转移任务、目录任务项、当前 NAS 配置和包含 owner/group/controlFlags/DACL/ACE 的 `NasAclReadResult` / When `captureDirectorySnapshot(...)` 执行 / Then 创建或复用快照头与 descriptor，并写入 ACE 和目录快照成功记录。
+
+IMPLEMENTATION: T6 DCC NAS 权限快照采集 GREEN -> 新增 `cn.iocoder.yudao.module.dcc.service.permission.DccNasPermissionSnapshotCaptureService` 契约和 `DccNasPermissionSnapshotCaptureServiceImpl`；使用 `NasSettingsService#getRequiredNasConfig()` 持久化 server/share；以 task 生成稳定 `snapshotKey` 并创建/复用快照头；规范化 ACL descriptor 并按 `descriptorHash` 创建/复用 descriptor；新 descriptor 写入 ACE 行；按 `snapshotId + pathHash` 创建/更新目录快照；目录转移处理改为先读取 ACL，读取失败 fail fast 到 `acl`，成功时在目录事务中先解析目录、再保存快照、再完成目录项和插入子项。
+
+GREEN: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPermissionSnapshotCaptureServiceImplTest,DccControlledFileNasTransferServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 7, Failures: 0, Errors: 0, Skipped: 0。
+
+BLOCKER: mvn -pl yudao-module-dcc test -> FAIL, Tests run: 0；Surefire/JUnit 测试发现阶段失败，`NoClassDefFoundError: cn/iocoder/yudao/module/infra/service/file/NasAclReadResult`。影响：单模块回归依赖当前本地解析的 `yudao-module-infra` 产物，该产物未包含 Gate1 已提交的 ACL DTO；使用 `-am` 的目标验证可从 reactor 编译最新 infra 并通过。
+
+GREEN: python C:\Users\BJB110\.codex\skills\backend-api-delivery\scripts\validate_backend_api.py --evidence doc\tasks\20260526-nas-permission-snapshot-restore-implementation\backend-api-evidence.md -> PASS, Backend API evidence is valid。
+
+REGRESSION: git diff --check -> PASS, 无 whitespace error；仅 PowerShell/Git 提示工作区文件下次 Git 触碰时 LF 会替换为 CRLF。
+
+## 2026-05-27 review-fix-loop worker round 1
+
+BDD: BDD-NAS-ACL-02 descriptor 去重修复 -> Given 两个不同 NAS 目录拥有相同 owner/group/controlFlags/DACL/ACE 内容 / When `captureDirectorySnapshot(...)` 分别采集两个路径 / Then descriptor hash 不得包含目录路径，必须复用同一个 descriptor，且不得重复插入 ACE 行。
+
+BDD: BDD-NAS-ACL-02 路径一致性 fail fast -> Given 调用方传入的 `nasPath` 与 `acl.path()` 规范化后不一致 / When `captureDirectorySnapshot(...)` 执行 / Then 必须在任何 snapshot/descriptor/ACE/directory snapshot insert/update 前抛错，且不得写入任何快照行。
+
+BDD: BDD-NAS-ACL-02 canonical path key -> Given NAS 路径包含大小写差异或中文目录名 / When 计算目录快照 pathHash / Then 必须使用带版本/范围的稳定 canonical path key 进行大小写归一，同时保留有效中文 NAS 路径；若路径包含 `..` traversal，必须 fail fast 且不写入任何快照行。
+
+BDD: BDD-NAS-ACL-02 snapshot header 元数据 -> Given 目录快照首次插入或幂等重跑更新已有目录快照 / When 目录快照写入成功 / Then snapshot header 的 total/snapshotted/failed counts 必须与成功采集结果保持一致。
+
+RED: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPermissionSnapshotCaptureServiceImplTest,DccControlledFileNasTransferServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> FAIL, Tests run: 12, Failures: 6, Errors: 0, Skipped: 0；新增 reviewer blocker 回归测试证明当前实现仍存在 descriptor hash 包含路径、pathHash 大小写敏感、`nasPath` 与 `acl.path()` 不一致未 fail fast、`..` 被静默折叠、snapshot header 未更新等问题。
+
+IMPLEMENTATION: review-fix-loop worker round 1 -> 移除 descriptor JSON 中的 NAS path；新增 `canonicalNasPath`/`pathHash` helper，以 `DCC_NAS_PATH_KEY_V1:NAS_ACL_V1:<case-folded canonical path>` 计算目录 pathHash，拒绝 `..` traversal，并在读取 task/config 前验证 `nasPath` 与 `acl.path()` canonical key 一致；目录快照 insert/update 成功后更新 snapshot header counts，幂等 SUCCESS 重跑不重复增加计数。
+
+GREEN: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPermissionSnapshotCaptureServiceImplTest,DccControlledFileNasTransferServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 12, Failures: 0, Errors: 0, Skipped: 0。
+
+GREEN: python C:\Users\BJB110\.codex\skills\backend-api-delivery\scripts\validate_backend_api.py --evidence doc\tasks\20260526-nas-permission-snapshot-restore-implementation\backend-api-evidence.md -> PASS, Backend API evidence is valid。
+
+REGRESSION: git diff --check -> PASS, 无 whitespace error；仅 PowerShell/Git 提示工作区文件下次 Git 触碰时 LF 会替换为 CRLF。
+
+## 2026-05-27 review-fix-loop worker round 2
+
+BDD: BDD-NAS-ACL-02 task item path 一致性 fail fast -> Given 转移任务项 `taskItem.nasPath = "3.DMR/02.图纸"`，调用参数 `nasPath = "3.DMR/01.图纸"`，且 `acl.path = "3.DMR/01.图纸"` / When `captureDirectorySnapshot(...)` 执行 / Then 必须在 NAS 配置读取及任何 snapshot/descriptor/ACE/directory snapshot insert/update 前抛错，防止一个 `transfer_task_item_id` 绑定到另一个 NAS 路径的 ACL 快照。
+
+RED: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPermissionSnapshotCaptureServiceImplTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> FAIL, Tests run: 7, Failures: 1, Errors: 0, Skipped: 0；新增 `captureDirectorySnapshot_rejectsTaskItemPathMismatchBeforeConfigLookupOrAnyInsertOrUpdate` 失败，原因是当前实现未校验 `taskItem.nasPath` 与已验证的请求/ACL canonical key，一路进入 NAS config 校验并抛出 `nas config required`，证明仍可能在配置可用时继续写入错误目录快照。
+
+IMPLEMENTATION: review-fix-loop worker round 2 -> 在 `captureDirectorySnapshot(...)` 加载任务项并校验 task 归属后、NAS config lookup 之前，canonicalize `taskItem.getNasPath()`，并要求其 canonical key 与已验证的 `nasPath`/`acl.path()` canonical key 一致；不一致时抛出 `taskItem.nasPath must match nasPath after normalization`。
+
+GREEN: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPermissionSnapshotCaptureServiceImplTest,DccControlledFileNasTransferServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 13, Failures: 0, Errors: 0, Skipped: 0。
+
+GREEN: python C:\Users\BJB110\.codex\skills\backend-api-delivery\scripts\validate_backend_api.py --evidence doc\tasks\20260526-nas-permission-snapshot-restore-implementation\backend-api-evidence.md -> PASS, Backend API evidence is valid。
+
+REGRESSION: git diff --check -> PASS, 无 whitespace error；仅 PowerShell/Git 提示工作区文件下次 Git 触碰时 LF 会替换为 CRLF。
+
+REVIEW: review-fix-loop round 3 independent reviewer -> PASS, logic_status=pass, usability_status=pass, ui_status=not_applicable, blocking_issues=[]；允许 T5/T6 service 采集与目录转移集成进入提交。
+
+REGRESSION: mvn -pl yudao-module-dcc -am test -> PASS, reactor 上游模块与 `yudao-module-dcc` 均 SUCCESS；`yudao-module-dcc` Tests run: 237, Failures: 0, Errors: 0, Skipped: 0。该命令使用 reactor 最新 `yudao-module-infra` 代码，覆盖直接单模块命令因本地 stale infra artifact 导致的 `NasAclReadResult` 发现问题。

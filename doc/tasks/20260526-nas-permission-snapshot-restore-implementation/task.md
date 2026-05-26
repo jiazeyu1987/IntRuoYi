@@ -35,6 +35,6 @@
 ## 当前状态
 
 - 状态：in_progress。
-- 当前阶段：正式开发第一波 T4 持久化/schema 已由 reviewer 放行，准备进入 T5 快照采集 service RED。
-- 已完成：后端 worktree、任务文档、主管状态文件初始化；Gate1 RED、GREEN、独立复核、infra 模块回归和测试服真实 NAS ACL 读取验证已完成；Gate2 DCC 运行时详情、预览、下载目录权限 enforcement RED/GREEN 与 reviewer 复核已完成；T4 已补齐 NAS ACL 快照/恢复 8 张表、DO、Mapper、runtime/test schema，并通过 reviewer 复核。
-- 阻塞：无。
+- 当前阶段：T5/T6 快照采集 service 与 NAS 转移目录集成已通过 review-fix-loop round 3 独立复审，准备提交。
+- 已完成：后端 worktree、任务文档、主管状态文件初始化；Gate1 RED、GREEN、独立复核、infra 模块回归和测试服真实 NAS ACL 读取验证已完成；Gate2 DCC 运行时详情、预览、下载目录权限 enforcement RED/GREEN 与 reviewer 复核已完成；T4 已补齐 NAS ACL 快照/恢复 8 张表、DO、Mapper、runtime/test schema，并通过 reviewer 复核；T5 RED 已补齐 DCC NAS ACL 快照采集契约/持久化测试；T6 已新增快照采集 service 契约与实现，并集成目录任务 ACL 读取、快照保存和 ACL 读取失败阻断；review-fix-loop 修复并复核通过 descriptor 去重、路径一致性、canonical path key、snapshot header 计数和 taskItem.nasPath 一致性。
+- 阻塞：无。直接 `mvn -pl yudao-module-dcc test` 曾受本地 stale infra artifact 影响；已用 `mvn -pl yudao-module-dcc -am test` 通过 reactor 最新源码完成回归验证。
