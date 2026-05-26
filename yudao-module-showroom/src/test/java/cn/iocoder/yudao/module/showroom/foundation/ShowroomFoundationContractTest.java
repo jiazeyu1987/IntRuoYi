@@ -11,6 +11,7 @@ import cn.iocoder.yudao.module.showroom.foundation.contract.ShowroomRoleModelCon
 import cn.iocoder.yudao.module.showroom.foundation.contract.ShowroomV1ScopeContract;
 import cn.iocoder.yudao.module.showroom.foundation.enums.ShowroomFieldTierEnum;
 import cn.iocoder.yudao.module.showroom.foundation.meta.ShowroomFieldCatalog;
+import cn.iocoder.yudao.module.showroom.foundation.meta.ShowroomFieldDisplaySupport;
 import com.baomidou.mybatisplus.annotation.TableName;
 import org.apache.ibatis.annotations.Mapper;
 import org.junit.jupiter.api.Test;
@@ -272,6 +273,19 @@ class ShowroomFoundationContractTest {
                 ShowroomFieldCatalog.productField("clinical_effect_en").tier());
         assertEquals(ShowroomFieldTierEnum.ADVANCED,
                 ShowroomFieldCatalog.productField("fim_status_en").tier());
+    }
+
+    @Test
+    void productFieldDisplayLabelsShouldUseSalesCountryAndBuSemantics() {
+        assertEquals("BU", ShowroomFieldDisplaySupport.fieldLabel("PRODUCT", "pipeline_layout"));
+        assertEquals("BU(英文)", ShowroomFieldDisplaySupport.fieldLabel("PRODUCT", "pipeline_layout_en"));
+        assertEquals("BU", ShowroomFieldDisplaySupport.fieldLabelEn("PRODUCT", "pipeline_layout"));
+        assertEquals("BU (English)", ShowroomFieldDisplaySupport.fieldLabelEn("PRODUCT", "pipeline_layout_en"));
+        assertEquals("在售国家", ShowroomFieldDisplaySupport.fieldLabel("PRODUCT", "core_selling_points"));
+        assertEquals("在售国家(英文)", ShowroomFieldDisplaySupport.fieldLabel("PRODUCT", "core_selling_points_en"));
+        assertEquals("Countries on Sale", ShowroomFieldDisplaySupport.fieldLabelEn("PRODUCT", "core_selling_points"));
+        assertEquals("Countries on Sale (English)",
+                ShowroomFieldDisplaySupport.fieldLabelEn("PRODUCT", "core_selling_points_en"));
     }
 
     @Test

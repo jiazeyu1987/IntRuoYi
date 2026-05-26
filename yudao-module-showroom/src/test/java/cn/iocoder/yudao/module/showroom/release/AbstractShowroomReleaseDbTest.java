@@ -111,8 +111,10 @@ abstract class AbstractShowroomReleaseDbTest extends BaseDbUnitTest {
                         Map.of(
                                 "target_market", "冠脉介入",
                                 "target_market_en", "Coronary intervention",
-                                "core_selling_points", "更顺滑",
-                                "core_selling_points_en", "Smoother",
+                                "pipeline_layout", "心内介入BU",
+                                "pipeline_layout_en", "Cardiology BU",
+                                "core_selling_points", "中国",
+                                "core_selling_points_en", "China",
                                 "cover_image",
                                 "/admin-api/infra/file/11/get/showroom/product/%E4%BA%A7%E5%93%81%E5%B0%81%E9%9D%A2%E5%9B%BE.png"))).revisionId(), 902L);
 

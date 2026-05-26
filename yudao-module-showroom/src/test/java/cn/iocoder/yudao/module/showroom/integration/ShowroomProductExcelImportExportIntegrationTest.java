@@ -9,6 +9,8 @@ import cn.iocoder.yudao.module.ai.framework.ai.config.YudaoAiProperties;
 import cn.iocoder.yudao.module.ai.service.tts.AiTtsAliyunNlsCredentialService;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.config.ConfigService;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyDraft;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanySnapshot;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomPersistentContentService;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomProductCommentService;
@@ -23,10 +25,19 @@ import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomProductRevisio
 import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomChangeRequestMapper;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomCompanyNarrationCodexService;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomCompanyNarrationTranslationService;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationAudioDraftCommand;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationAudienceType;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationGenerationStatus;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationKey;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationLanguage;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomPersistentNarrationService;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomProductNarrationCodexService;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationStatus;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationTargetType;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationVersion;
+import cn.iocoder.yudao.module.showroom.prompt.ShowroomImagePromptVersionService;
 import cn.iocoder.yudao.module.showroom.release.ShowroomLegacyWebsiteConfigProjector;
+import cn.iocoder.yudao.module.showroom.release.ShowroomVersionBundleService;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomApprovalActorResolver;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomAssignmentService;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomWorkflowFacade;
@@ -42,8 +53,12 @@ import org.springframework.mock.web.MockMultipartFile;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -53,6 +68,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -74,6 +90,8 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     @MockBean
     private ShowroomAssignmentService assignmentService;
     @MockBean
+    private ShowroomVersionBundleService versionBundleService;
+    @MockBean
     private ShowroomApprovalActorResolver approvalActorResolver;
     @MockBean
     private ShowroomProductCommentService commentService;
@@ -91,6 +109,8 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     private ShowroomCompanyNarrationTranslationService narrationTranslationService;
     @MockBean
     private ShowroomProductNarrationCodexService productNarrationCodexService;
+    @MockBean
+    private ShowroomImagePromptVersionService imagePromptVersionService;
     @MockBean
     private ShowroomPreviewAssetVersionMapper previewAssetVersionMapper;
     @MockBean
@@ -110,10 +130,51 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     @MockBean
     private ShowroomLegacyWebsiteConfigProjector legacyWebsiteConfigProjector;
 
+    private final AtomicLong narrationIds = new AtomicLong(10_000L);
+    private final Map<Long, ShowroomNarrationVersion> narrationVersions = new HashMap<>();
+
     @BeforeEach
     void setUp() {
+        narrationIds.set(10_000L);
+        narrationVersions.clear();
         when(commentService.pageByProduct(anyLong(), any(), any(), any())).thenReturn(List.of());
         when(narrationService.live(any(ShowroomNarrationKey.class))).thenReturn(Optional.empty());
+        when(narrationService.draftScript(any())).thenAnswer(invocation -> {
+            var command = (cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationDraftCommand) invocation.getArgument(0);
+            return registerNarration(new ShowroomNarrationVersion(
+                    narrationIds.incrementAndGet(),
+                    command.key(),
+                    command.sourceRevisionId(),
+                    1,
+                    command.scriptText(),
+                    null,
+                    null,
+                    null,
+                    ShowroomNarrationGenerationStatus.SCRIPT_GENERATED,
+                    ShowroomNarrationStatus.DRAFT,
+                    command.generatedByAi(),
+                    Instant.now(),
+                    null,
+                    false
+            ));
+        });
+        when(narrationService.generateAudio(anyLong())).thenAnswer(invocation -> {
+            Long narrationId = invocation.getArgument(0);
+            ShowroomNarrationVersion version = narrationVersions.get(narrationId);
+            return registerNarration(version.withAudio(narrationId + 100_000L, 30,
+                    ShowroomNarrationGenerationStatus.AUDIO_GENERATED));
+        });
+        when(narrationService.attachAudio(any())).thenAnswer(invocation -> {
+            ShowroomNarrationAudioDraftCommand command = invocation.getArgument(0);
+            ShowroomNarrationVersion version = narrationVersions.get(command.narrationVersionId());
+            return registerNarration(version.withAudio(command.audioFileId(), command.audioDurationSeconds(),
+                    command.voice(), ShowroomNarrationGenerationStatus.AUDIO_GENERATED));
+        });
+        when(narrationService.publishDirectly(anyLong())).thenAnswer(invocation -> {
+            Long narrationId = invocation.getArgument(0);
+            ShowroomNarrationVersion version = narrationVersions.get(narrationId);
+            return registerNarration(version.withPublication(Instant.now(), true));
+        });
         when(assignmentService.getLatestOpenWholeProductAssignment(anyLong())).thenReturn(null);
         when(changeRequestMapper.selectListByTarget(anyString(), anyLong())).thenReturn(List.of());
         when(productRevisionRelationMapper.selectListByProductRevisionId(anyLong())).thenReturn(List.of());
@@ -133,10 +194,11 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
 
     @Test
     void exportProductExcelShouldIgnorePaginationAndExcludeMediaColumns() throws Exception {
+        ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
         var first = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
                 null, "EXCEL-001", "产品一", "Product One",
-                java.util.Map.of(
-                        "owner_company_id", "1",
+                Map.of(
+                        "owner_company_id", String.valueOf(ownerCompany.companyId()),
                         "product_owner_type", "YINGTAI",
                         "lifecycle_stage", "REGISTERED",
                         "target_market", "市场一",
@@ -144,8 +206,8 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                 .revisionId(), 901L);
         var second = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
                 null, "EXCEL-002", "产品二", "Product Two",
-                java.util.Map.of(
-                        "owner_company_id", "1",
+                Map.of(
+                        "owner_company_id", String.valueOf(ownerCompany.companyId()),
                         "product_owner_type", "YINGTAI",
                         "lifecycle_stage", "R_AND_D",
                         "target_market", "市场二")))
@@ -169,7 +231,22 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         assertEquals(2, rows.size());
         assertTrue(rows.stream().anyMatch(row -> "EXCEL-001".equals(row.getProductCode())));
         assertTrue(rows.stream().anyMatch(row -> "EXCEL-002".equals(row.getProductCode())));
-        assertTrue(header.contains("持证人"));
+        assertTrue(header.contains("展品编码"));
+        assertTrue(header.contains("产品名-中文"));
+        assertTrue(header.contains("产品名-英文"));
+        assertTrue(header.contains("持证公司"));
+        assertTrue(header.contains("在售/在研"));
+        assertTrue(header.contains("BU"));
+        assertTrue(header.contains("在售国家"));
+        assertTrue(header.contains("注册证信息"));
+        assertFalse(header.contains("产品编码"));
+        assertFalse(header.contains("中文名称"));
+        assertFalse(header.contains("英文名称"));
+        assertFalse(header.contains("持证人"));
+        assertFalse(header.contains("生命周期"));
+        assertFalse(header.contains("管线布局"));
+        assertFalse(header.contains("核心卖点"));
+        assertFalse(header.contains("注册证"));
         assertFalse(header.contains("产品归属/类型"));
         assertFalse(header.contains("音频"));
         assertFalse(header.contains("封面"));
@@ -188,24 +265,173 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         });
 
         List<String> header = readHeader(response.getContentAsByteArray());
-        assertTrue(header.contains("产品编码"));
-        assertTrue(header.contains("中文名称"));
-        assertTrue(header.contains("持证人"));
+        assertTrue(header.contains("展品编码"));
+        assertTrue(header.contains("产品名-中文"));
+        assertTrue(header.contains("产品名-英文"));
+        assertTrue(header.contains("展柜名称"));
+        assertTrue(header.contains("持证公司"));
+        assertTrue(header.contains("在售/在研"));
+        assertTrue(header.contains("BU"));
+        assertTrue(header.contains("在售国家"));
+        assertTrue(header.contains("适应症"));
+        assertTrue(header.contains("型号规格"));
+        assertTrue(header.contains("注册证信息"));
+        assertTrue(header.contains("奖项"));
+        assertTrue(header.contains("原材料表单"));
+        assertFalse(header.contains("产品编码"));
+        assertFalse(header.contains("中文名称"));
+        assertFalse(header.contains("英文名称"));
+        assertFalse(header.contains("持证人"));
+        assertFalse(header.contains("生命周期"));
+        assertFalse(header.contains("管线布局"));
+        assertFalse(header.contains("核心卖点"));
+        assertFalse(header.contains("注册证"));
         assertFalse(header.contains("产品归属/类型"));
-        assertTrue(header.contains("注册证"));
-        assertTrue(header.contains("临床效果"));
-        assertTrue(header.contains("FIM状态"));
+        assertFalse(header.contains("临床效果"));
+        assertFalse(header.contains("FIM状态"));
         assertFalse(header.contains("音频"));
         assertFalse(header.contains("封面"));
         assertFalse(header.contains("讲解稿"));
     }
 
     @Test
+    void importProductExcelShouldReadReplacementProductListHeaders() throws Exception {
+        ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+        var product = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "IMPORT-NEW", "导入前产品", "Import Product",
+                Map.ofEntries(
+                        Map.entry("owner_company_id", String.valueOf(ownerCompany.companyId())),
+                        Map.entry("product_owner_type", "YINGTAI"),
+                        Map.entry("lifecycle_stage", "REGISTERED"),
+                        Map.entry("target_market", "旧目标市场"),
+                        Map.entry("pipeline_layout", "旧BU"),
+                        Map.entry("indication_content", "旧适应症"),
+                        Map.entry("core_selling_points", "旧在售国家"),
+                        Map.entry("model_specification", "旧型号"),
+                        Map.entry("registration_certificate", "旧注册证"),
+                        Map.entry("clinical_effect", "旧临床效果"),
+                        Map.entry("fim_status", "旧FIM状态"),
+                        Map.entry("cover_image", "/admin-api/infra/file/28/get/showroom/product/cover-1.png"))))
+                .revisionId(), 903L);
+        mockProductPublishNarrations(product.productId(), product.revisionId());
+
+        byte[] excelBytes = buildReplacementHeaderImportExcel(List.of(
+                replacementRow("IMPORT-NEW", "导入后产品", "Imported Product", "创新展柜",
+                        "瑛泰", "研发中", "心内介入BU", "中国;欧盟", "新适应症",
+                        "新型号", "新注册证信息", "奖项A", "原材料A")
+        ));
+
+        ShowroomAdminController.ShowroomProductImportRespVO response = importExcel(excelBytes);
+
+        assertEquals(1, response.totalRows());
+        assertEquals(1, response.successCount(), response.failures().toString());
+        assertEquals(0, response.skippedCount());
+        assertEquals(0, response.failureCount());
+        assertEquals(List.of("IMPORT-NEW"), response.successProductCodes());
+
+        var current = contentService.requireCurrentProductRevision(product.productId());
+        assertEquals(2, current.revisionNo());
+        assertEquals("PUBLISHED", current.status());
+        assertEquals("导入后产品", current.nameCn());
+        assertEquals("Imported Product", current.nameEn());
+        assertEquals(String.valueOf(ownerCompany.companyId()), current.fields().get("owner_company_id"));
+        assertEquals("YINGTAI", current.fields().get("product_owner_type"));
+        assertEquals("R_AND_D", current.fields().get("lifecycle_stage"));
+        assertEquals("旧目标市场", current.fields().get("target_market"));
+        assertEquals("心内介入BU", current.fields().get("pipeline_layout"));
+        assertEquals("新适应症", current.fields().get("indication_content"));
+        assertEquals("中国;欧盟", current.fields().get("core_selling_points"));
+        assertEquals("新型号", current.fields().get("model_specification"));
+        assertEquals("新注册证信息", current.fields().get("registration_certificate"));
+        assertEquals("旧临床效果", current.fields().get("clinical_effect"));
+        assertEquals("旧FIM状态", current.fields().get("fim_status"));
+        assertEquals("/admin-api/infra/file/28/get/showroom/product/cover-1.png",
+                current.fields().get("cover_image"));
+        assertFalse(current.fields().containsKey("hall_name"));
+        assertFalse(current.fields().containsKey("awards"));
+        assertFalse(current.fields().containsKey("raw_material_sheet"));
+        verify(productNarrationCodexService, never()).generateSalesCountries(any(), any());
+        verify(productNarrationCodexService, never()).translateZhToEn(anyString());
+        verify(narrationService, never()).generateAudio(anyLong());
+        verify(narrationService, times(2)).attachAudio(any(ShowroomNarrationAudioDraftCommand.class));
+        verify(productCoverImageService, never()).generateCoverImage(anyString(), anyString());
+        verify(imagePromptVersionService, never()).renderProductCoverPrompt(anyLong(), anyString(), anyString());
+    }
+
+    @Test
+    void importProductExcelShouldFailOnOwnerCompanyMismatch() throws Exception {
+        ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+        var product = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "IMPORT-MISMATCH", "导入前不匹配产品", "Mismatch Product",
+                Map.of(
+                        "owner_company_id", String.valueOf(ownerCompany.companyId()),
+                        "product_owner_type", "YINGTAI",
+                        "lifecycle_stage", "REGISTERED")))
+                .revisionId(), 904L);
+
+        byte[] excelBytes = buildReplacementHeaderImportExcel(List.of(
+                replacementRow("IMPORT-MISMATCH", "导入后不匹配产品", "Mismatch Product", "创新展柜",
+                        "其他公司", "已注册", "心内介入BU", "中国", "适应症",
+                        "型号", "注册证信息", "", "")
+        ));
+
+        ShowroomAdminController.ShowroomProductImportRespVO response = importExcel(excelBytes);
+
+        assertEquals(1, response.totalRows());
+        assertEquals(0, response.successCount());
+        assertEquals(1, response.failureCount());
+        assertEquals("IMPORT-MISMATCH", response.failures().get(0).productCode());
+        assertTrue(response.failures().get(0).reason().contains("持证公司"));
+        assertTrue(response.failures().get(0).reason().contains("其他公司"));
+        assertTrue(response.failures().get(0).reason().contains("瑛泰医疗"));
+        assertEquals(1, contentService.requireCurrentProductRevision(product.productId()).revisionNo());
+    }
+
+    @Test
+    void importProductExcelShouldParseRegisteredAndInDevelopment() throws Exception {
+        ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+        var registered = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "IMPORT-REGISTERED", "注册产品", "Registered Product",
+                Map.of(
+                        "owner_company_id", String.valueOf(ownerCompany.companyId()),
+                        "product_owner_type", "YINGTAI",
+                        "lifecycle_stage", "R_AND_D")))
+                .revisionId(), 905L);
+        mockProductPublishNarrations(registered.productId(), registered.revisionId());
+        var inDevelopment = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "IMPORT-RD", "研发产品", "R&D Product",
+                Map.of(
+                        "owner_company_id", String.valueOf(ownerCompany.companyId()),
+                        "product_owner_type", "YINGTAI",
+                        "lifecycle_stage", "REGISTERED")))
+                .revisionId(), 906L);
+        mockProductPublishNarrations(inDevelopment.productId(), inDevelopment.revisionId());
+
+        byte[] excelBytes = buildReplacementHeaderImportExcel(List.of(
+                replacementRow("IMPORT-REGISTERED", "注册产品更新", "Registered Product", "创新展柜",
+                        "瑛泰医疗", "已注册", "结构BU", "中国", "适应症A", "型号A",
+                        "注册证A", "", ""),
+                replacementRow("IMPORT-RD", "研发产品更新", "R&D Product", "创新展柜",
+                        "瑛泰医疗", "研发中", "研发BU", "美国", "适应症B", "型号B",
+                        "注册证B", "", "")
+        ));
+
+        ShowroomAdminController.ShowroomProductImportRespVO response = importExcel(excelBytes);
+
+        assertEquals(2, response.successCount());
+        assertEquals("REGISTERED", contentService.requireCurrentProductRevision(registered.productId())
+                .fields().get("lifecycle_stage"));
+        assertEquals("R_AND_D", contentService.requireCurrentProductRevision(inDevelopment.productId())
+                .fields().get("lifecycle_stage"));
+    }
+
+    @Test
     void importProductExcelShouldPublishChangedRowsSkipUnchangedRowsAndPreserveMediaFields() throws Exception {
+        ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
         var changed = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
                 null, "IMPORT-001", "导入前产品一", "Import Product One",
-                java.util.Map.of(
-                        "owner_company_id", "1",
+                Map.of(
+                        "owner_company_id", String.valueOf(ownerCompany.companyId()),
                         "product_owner_type", "YINGTAI",
                         "lifecycle_stage", "REGISTERED",
                         "target_market", "旧市场",
@@ -213,36 +439,28 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                         "registration_certificate", "旧注册证",
                         "cover_image", "/admin-api/infra/file/28/get/showroom/product/cover-1.png")))
                 .revisionId(), 903L);
+        mockProductPublishNarrations(changed.productId(), changed.revisionId());
         var unchanged = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
                 null, "IMPORT-002", "导入前产品二", "Import Product Two",
-                java.util.Map.of(
-                        "owner_company_id", "1",
+                Map.of(
+                        "owner_company_id", String.valueOf(ownerCompany.companyId()),
                         "product_owner_type", "YINGTAI",
                         "lifecycle_stage", "REGISTERED",
                         "target_market", "保持不变",
                         "registration_certificate", "保持不变注册证")))
                 .revisionId(), 904L);
 
-        byte[] excelBytes = buildImportExcel(List.of(
-                showroomRow("IMPORT-001", "导入后产品一", "Import Product One",
-                        "瑛泰医疗", "YINGTAI", "REGISTERED",
-                        "", "新布局", "新适应症", "新卖点", "新型号", "新注册证", "", "进行中"),
-                showroomRow("IMPORT-002", "导入前产品二", "Import Product Two",
-                        "瑛泰医疗", "YINGTAI", "REGISTERED",
-                        "保持不变", "", "", "", "", "保持不变注册证", "", ""),
-                showroomRow("IMPORT-404", "不存在产品", "Missing Product",
-                        "瑛泰医疗", "YINGTAI", "REGISTERED",
-                        "无", "", "", "", "", "", "", "")
+        byte[] excelBytes = buildReplacementHeaderImportExcel(List.of(
+                replacementRow("IMPORT-001", "导入后产品一", "Import Product One", "创新展柜",
+                        "瑛泰医疗", "已注册", "新BU", "中国", "新适应症", "新型号",
+                        "新注册证", "", ""),
+                replacementRow("IMPORT-002", "导入前产品二", "Import Product Two", "创新展柜",
+                        "瑛泰医疗", "已注册", "", "", "", "", "保持不变注册证", "", ""),
+                replacementRow("IMPORT-404", "不存在产品", "Missing Product", "创新展柜",
+                        "瑛泰医疗", "已注册", "无", "", "", "", "", "", "")
         ));
-        MockMultipartFile file = new MockMultipartFile(
-                "file",
-                "showroom-product-import.xlsx",
-                "application/vnd.ms-excel",
-                excelBytes
-        );
 
-        ShowroomAdminController.ShowroomProductImportRespVO response = withLoginUser(300L,
-                () -> adminController.importProductExcel(file).getCheckedData());
+        ShowroomAdminController.ShowroomProductImportRespVO response = importExcel(excelBytes);
 
         assertEquals(3, response.totalRows());
         assertEquals(1, response.successCount());
@@ -256,8 +474,9 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         assertEquals(2, changedCurrent.revisionNo());
         assertEquals("PUBLISHED", changedCurrent.status());
         assertEquals("导入后产品一", changedCurrent.nameCn());
-        assertEquals("", responseOrEmpty(changedCurrent.fields().get("target_market")));
-        assertEquals("新布局", changedCurrent.fields().get("pipeline_layout"));
+        assertEquals("旧市场", responseOrEmpty(changedCurrent.fields().get("target_market")));
+        assertEquals("新BU", changedCurrent.fields().get("pipeline_layout"));
+        assertEquals("中国", changedCurrent.fields().get("core_selling_points"));
         assertEquals("新注册证", changedCurrent.fields().get("registration_certificate"));
         assertEquals("/admin-api/infra/file/28/get/showroom/product/cover-1.png",
                 changedCurrent.fields().get("cover_image"));
@@ -266,33 +485,109 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         assertEquals(1, unchangedCurrent.revisionNo());
         assertEquals("导入前产品二", unchangedCurrent.nameCn());
 
-        verify(narrationService, never()).generateAudio(anyLong());
+        verify(productNarrationCodexService, never()).generateSalesCountries(any(), any());
         verify(productNarrationCodexService, never()).translateZhToEn(anyString());
+        verify(narrationService, never()).generateAudio(anyLong());
+        verify(narrationService, times(2)).attachAudio(any(ShowroomNarrationAudioDraftCommand.class));
+        verify(productCoverImageService, never()).generateCoverImage(anyString(), anyString());
+        verify(imagePromptVersionService, never()).renderProductCoverPrompt(anyLong(), anyString(), anyString());
     }
 
-    private static ShowroomProductExcelVO showroomRow(String productCode, String nameCn, String nameEn,
-                                                      String ownerCompanyName, String productOwnerType,
-                                                      String lifecycleStage, String targetMarket,
-                                                      String pipelineLayout, String indicationContent,
-                                                      String coreSellingPoints, String modelSpecification,
-                                                      String registrationCertificate, String clinicalEffect,
-                                                      String fimStatus) {
-        return ShowroomProductExcelVO.builder()
-                .productCode(productCode)
-                .nameCn(nameCn)
-                .nameEn(nameEn)
-                .ownerCompanyName(ownerCompanyName)
-                .productOwnerType(productOwnerType)
-                .lifecycleStage(lifecycleStage)
-                .targetMarket(targetMarket)
-                .pipelineLayout(pipelineLayout)
-                .indicationContent(indicationContent)
-                .coreSellingPoints(coreSellingPoints)
-                .modelSpecification(modelSpecification)
-                .registrationCertificate(registrationCertificate)
-                .clinicalEffect(clinicalEffect)
-                .fimStatus(fimStatus)
-                .build();
+    private ShowroomCompanySnapshot seedOwnerCompany() {
+        var revision = contentService.publishCompanyRevision(contentService.saveCompanyDraft(new ShowroomCompanyDraft(
+                null, "MAIN", "瑛泰医疗", "Yingtai Medical", Map.of())).revisionId(), 900L);
+        return contentService.getCompany(revision.companyId());
+    }
+
+    private void mockProductPublishNarrations(Long productId, Long sourceRevisionId) {
+        ShowroomNarrationKey zhKey = new ShowroomNarrationKey(
+                ShowroomNarrationTargetType.PRODUCT, productId,
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.ZH);
+        ShowroomNarrationKey enKey = new ShowroomNarrationKey(
+                ShowroomNarrationTargetType.PRODUCT, productId,
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.EN);
+        ShowroomNarrationVersion zh = registerNarration(liveNarration(zhKey, sourceRevisionId, "产品中文讲解"));
+        ShowroomNarrationVersion en = registerNarration(liveNarration(enKey, sourceRevisionId,
+                "English product narration"));
+        when(narrationService.latest(zhKey)).thenReturn(Optional.of(zh));
+        when(narrationService.latest(enKey)).thenReturn(Optional.of(en));
+        when(narrationService.latest(zhKey, sourceRevisionId)).thenReturn(Optional.of(zh));
+        when(narrationService.latest(enKey, sourceRevisionId)).thenReturn(Optional.of(en));
+    }
+
+    private ShowroomNarrationVersion liveNarration(ShowroomNarrationKey key, Long sourceRevisionId, String scriptText) {
+        return new ShowroomNarrationVersion(
+                narrationIds.incrementAndGet(),
+                key,
+                sourceRevisionId,
+                1,
+                scriptText,
+                narrationIds.incrementAndGet(),
+                30,
+                null,
+                ShowroomNarrationGenerationStatus.AUDIO_GENERATED,
+                ShowroomNarrationStatus.PUBLISHED,
+                false,
+                Instant.now(),
+                Instant.now(),
+                true
+        );
+    }
+
+    private ShowroomNarrationVersion registerNarration(ShowroomNarrationVersion version) {
+        narrationVersions.put(version.id(), version);
+        return version;
+    }
+
+    private ShowroomAdminController.ShowroomProductImportRespVO importExcel(byte[] excelBytes) throws Exception {
+        MockMultipartFile file = new MockMultipartFile(
+                "file",
+                "showroom-product-import.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                excelBytes
+        );
+        return withLoginUser(300L, () -> adminController.importProductExcel(file).getCheckedData());
+    }
+
+    private static ReplacementProductRow replacementRow(String productCode, String nameCn, String nameEn,
+                                                        String hallName, String ownerCompanyName,
+                                                        String lifecycleStage, String pipelineLayout,
+                                                        String coreSellingPoints, String indicationContent,
+                                                        String modelSpecification, String registrationCertificate,
+                                                        String awards, String rawMaterialSheet) {
+        return new ReplacementProductRow(productCode, nameCn, nameEn, hallName, ownerCompanyName, lifecycleStage,
+                pipelineLayout, coreSellingPoints, indicationContent, modelSpecification, registrationCertificate,
+                awards, rawMaterialSheet);
+    }
+
+    private static byte[] buildReplacementHeaderImportExcel(List<ReplacementProductRow> rows) throws IOException {
+        String[] headers = {
+                "展品编码", "产品名-中文", "产品名-英文", "展柜名称", "持证公司", "在售/在研", "BU",
+                "在售国家", "适应症", "型号规格", "注册证信息", "奖项", "原材料表单"
+        };
+        try (org.apache.poi.ss.usermodel.Workbook workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook();
+             ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+            org.apache.poi.ss.usermodel.Sheet sheet = workbook.createSheet("产品列表");
+            org.apache.poi.ss.usermodel.Row headerRow = sheet.createRow(0);
+            for (int index = 0; index < headers.length; index++) {
+                headerRow.createCell(index).setCellValue(headers[index]);
+            }
+            for (int rowIndex = 0; rowIndex < rows.size(); rowIndex++) {
+                ReplacementProductRow source = rows.get(rowIndex);
+                org.apache.poi.ss.usermodel.Row excelRow = sheet.createRow(rowIndex + 1);
+                String[] values = {
+                        source.productCode(), source.nameCn(), source.nameEn(), source.hallName(),
+                        source.ownerCompanyName(), source.lifecycleStage(), source.pipelineLayout(),
+                        source.coreSellingPoints(), source.indicationContent(), source.modelSpecification(),
+                        source.registrationCertificate(), source.awards(), source.rawMaterialSheet()
+                };
+                for (int cellIndex = 0; cellIndex < values.length; cellIndex++) {
+                    excelRow.createCell(cellIndex).setCellValue(values[cellIndex] == null ? "" : values[cellIndex]);
+                }
+            }
+            workbook.write(outputStream);
+            return outputStream.toByteArray();
+        }
     }
 
     private static byte[] buildImportExcel(List<ShowroomProductExcelVO> rows) throws IOException {
@@ -318,6 +613,13 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
 
     private static String responseOrEmpty(String value) {
         return value == null ? "" : value;
+    }
+
+    private record ReplacementProductRow(String productCode, String nameCn, String nameEn, String hallName,
+                                         String ownerCompanyName, String lifecycleStage, String pipelineLayout,
+                                         String coreSellingPoints, String indicationContent,
+                                         String modelSpecification, String registrationCertificate,
+                                         String awards, String rawMaterialSheet) {
     }
 
     private <T> T withLoginUser(Long userId, CheckedSupplier<T> supplier) throws Exception {
