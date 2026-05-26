@@ -1,8 +1,19 @@
+import importlib.util
+import json
 from pathlib import Path
 
 
 def _backup_root() -> Path:
     return Path(__file__).resolve().parents[1] / "backup-ops"
+
+
+def _load_linux_module():
+    module_path = _backup_root() / "linux" / "backup_ops_linux.py"
+    spec = importlib.util.spec_from_file_location("backup_ops_linux", module_path)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
 
 
 def test_linux_runtime_entry_supports_rehearsal_mode() -> None:
@@ -22,3 +33,65 @@ def test_linux_runtime_rehearsal_uses_isolated_runtime_and_validation_settings()
     assert '"validation"' in config_text
     assert "admin-api/system/auth/login" in code_text
     assert "fileDownloadSample" in code_text or "sampleFilePath" in code_text
+
+
+def test_linux_runtime_rehearsal_writes_manifest_evidence_after_success(tmp_path: Path) -> None:
+    module = _load_linux_module()
+    backup_id = "20260526-203000"
+    backup_root = tmp_path / backup_id
+    manifest_dir = backup_root / "manifest"
+    manifest_dir.mkdir(parents=True)
+    (manifest_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "backupId": backup_id,
+                "status": "success",
+                "validation": {
+                    "mysqlDumpCreated": True,
+                    "objectBackupCreated": True,
+                    "checksumsGenerated": True,
+                    "rehearsalStatus": "unverified",
+                    "lastRehearsedAt": None,
+                },
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    verified_at = "2026-05-26T20:30:00"
+    checks = {
+        "backendHealth": "pass",
+        "frontendHttp200": "pass",
+        "loginReachable": "pass",
+        "fileDownloadSample": "pass",
+    }
+    module.write_rehearsal_evidence(backup_root, backup_id, "PASSED", verified_at, checks)
+
+    manifest = json.loads((manifest_dir / "manifest.json").read_text(encoding="utf-8"))
+    report = json.loads((manifest_dir / "rehearsal-report.json").read_text(encoding="utf-8"))
+    snapshot = (manifest_dir / "现场快照.md").read_text(encoding="utf-8")
+
+    assert manifest["validation"]["rehearsalStatus"] == "PASSED"
+    assert manifest["validation"]["lastRehearsedAt"] == verified_at
+    assert manifest["validation"]["rehearsalChecks"] == checks
+    assert report["status"] == "PASSED"
+    assert report["verifiedAt"] == verified_at
+    assert f"备份点: {backup_id}" in snapshot
+    assert "fileDownloadSample: pass" in snapshot
+
+
+def test_linux_runtime_rehearsal_evidence_rejects_unknown_status(tmp_path: Path) -> None:
+    module = _load_linux_module()
+    backup_root = tmp_path / "20260526-203000"
+    manifest_dir = backup_root / "manifest"
+    manifest_dir.mkdir(parents=True)
+    (manifest_dir / "manifest.json").write_text('{"validation": {}}', encoding="utf-8")
+
+    try:
+        module.write_rehearsal_evidence(backup_root, "20260526-203000", "UNKNOWN", "2026-05-26T20:30:00", {})
+    except module.BackupOpsError as exc:
+        assert exc.code == "INTBK-7002"
+        assert exc.status == "fail"
+    else:
+        raise AssertionError("unknown rehearsal status must fail fast")

@@ -243,6 +243,53 @@ def write_manifest(workspace: Path, backup_id: str, backup_type: str, config: di
     (workspace / "manifest" / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def write_rehearsal_evidence(backup_root: Path, backup_id: str, status: str, verified_at: str, checks: dict, error_message: str = "") -> None:
+    if status not in {"PASSED", "FAILED"}:
+        raise BackupOpsError("INTBK-7002", "fail", f"Unsupported rehearsal evidence status: {status}")
+
+    manifest_dir = backup_root / "manifest"
+    manifest_path = manifest_dir / "manifest.json"
+    if not manifest_path.exists():
+        raise BackupOpsError("INTBK-7002", "blocked", f"Backup manifest is missing: {manifest_path}")
+
+    ensure_dir(manifest_dir)
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    validation = manifest.setdefault("validation", {})
+    validation["rehearsalStatus"] = status
+    validation["lastRehearsedAt"] = verified_at
+    validation["rehearsalChecks"] = checks
+    if error_message:
+        validation["rehearsalError"] = error_message
+    elif "rehearsalError" in validation:
+        del validation["rehearsalError"]
+    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    report = {
+        "status": status,
+        "backupId": backup_id,
+        "verifiedAt": verified_at,
+        "checks": checks,
+    }
+    if error_message:
+        report["error"] = error_message
+    (manifest_dir / "rehearsal-report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    summary_lines = [
+        "# 现场快照",
+        "",
+        f"- 演练对象: Linux backup-ops rehearsal",
+        f"- 备份点: {backup_id}",
+        f"- 时间: {verified_at}",
+        f"- 结果: {status}",
+        "- 关键校验摘要:",
+    ]
+    for name, result in checks.items():
+        summary_lines.append(f"  - {name}: {result}")
+    if error_message:
+        summary_lines.append(f"- 失败原因: {error_message}")
+    (manifest_dir / "现场快照.md").write_text("\n".join(summary_lines) + "\n", encoding="utf-8")
+
+
 def pick_latest_backup(backup_root: Path) -> str:
     candidates = []
     for child in sorted(backup_root.iterdir(), reverse=True):
@@ -652,14 +699,19 @@ def rehearsal(config: dict, runner: Runner, selected_backup_id: str) -> dict:
         if response.getcode() < 200 or response.getcode() >= 400:
             raise BackupOpsError("INTBK-7002", "fail", "Rehearsal sample file validation failed.")
 
+    verified_at = datetime.now().isoformat()
+    checks = {
+        "backendHealth": "pass",
+        "frontendHttp200": "pass",
+        "loginReachable": "pass",
+        "fileDownloadSample": "pass",
+    }
+    write_rehearsal_evidence(backup_root, backup_id, "PASSED", verified_at, checks)
+
     return {
         "backupId": backup_id,
-        "checks": {
-            "backendHealth": "pass",
-            "frontendHttp200": "pass",
-            "loginReachable": "pass",
-            "fileDownloadSample": "pass",
-        },
+        "verifiedAt": verified_at,
+        "checks": checks,
     }
 
 
