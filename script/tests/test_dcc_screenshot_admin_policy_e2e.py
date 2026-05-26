@@ -45,6 +45,8 @@ def test_e2e_13_process_export_print_template_blocker_is_exposed() -> None:
 def test_e2e_14_weak_password_create_reset_and_profile_change_are_rejected() -> None:
     evidence = run_e2e_14_weak_password_policy()
 
+    assert evidence["register_weak_password_rejected"] is True
+    assert evidence["forgot_weak_password_rejected"] is True
     assert evidence["create_weak_password_rejected"] is True
     assert evidence["reset_weak_password_rejected"] is True
     assert evidence["profile_weak_password_rejected"] is True
