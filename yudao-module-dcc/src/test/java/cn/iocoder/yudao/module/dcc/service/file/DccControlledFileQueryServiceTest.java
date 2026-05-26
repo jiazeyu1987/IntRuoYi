@@ -33,6 +33,7 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingAssig
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingProgressMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccExternalFileReviewMapper;
+import cn.iocoder.yudao.module.dcc.enums.DccAccessTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileProcessTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileTrainingStatusEnum;
@@ -42,6 +43,7 @@ import cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryAccessPermissio
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
@@ -63,6 +65,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -110,6 +113,16 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     @InjectMocks
     private DccControlledFileQueryServiceImpl queryService;
 
+    @BeforeEach
+    void setUpDirectoryAccessDefaults() {
+        lenient().when(directoryAccessPermissionService.getAuthorizedDirectoryIds(99L, DccAccessTypeEnum.QUERY))
+                .thenReturn(Set.of(20L));
+        lenient().when(directoryAccessPermissionService.getAuthorizedDirectoryIds(99L, DccAccessTypeEnum.PREVIEW))
+                .thenReturn(Set.of(20L));
+        lenient().when(directoryAccessPermissionService.getAuthorizedDirectoryIds(99L, DccAccessTypeEnum.DOWNLOAD))
+                .thenReturn(Set.of(20L));
+    }
+
     @Test
     void getUploadDirectoryTree_returnsBindingPathAndSubtree() {
         when(categoryMapper.selectById(10L)).thenReturn(DccFileCategoryDO.builder()
@@ -147,6 +160,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         when(controlledFileMapper.selectById(990L)).thenReturn(DccControlledFileDO.builder()
                 .id(990L)
                 .categoryId(10L)
+                .directoryId(20L)
                 .publishedFileId(7001L)
                 .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
                 .build());
@@ -196,6 +210,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         when(controlledFileMapper.selectById(990L)).thenReturn(DccControlledFileDO.builder()
                 .id(990L)
                 .categoryId(10L)
+                .directoryId(20L)
                 .publishedFileId(7001L)
                 .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
                 .build());
@@ -227,6 +242,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         when(controlledFileMapper.selectById(991L)).thenReturn(DccControlledFileDO.builder()
                 .id(991L)
                 .categoryId(10L)
+                .directoryId(20L)
                 .publishedFileId(7002L)
                 .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
                 .build());
@@ -286,6 +302,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
             when(controlledFileMapper.selectById(900L)).thenReturn(DccControlledFileDO.builder()
                     .id(900L)
                     .categoryId(10L)
+                    .directoryId(20L)
                     .publishedFileId(501L)
                     .status(status)
                     .build());
@@ -329,6 +346,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         when(controlledFileMapper.selectById(905L)).thenReturn(DccControlledFileDO.builder()
                 .id(905L)
                 .categoryId(10L)
+                .directoryId(20L)
                 .requesterId(99L)
                 .originalFileId(601L)
                 .status(DccControlledFileStatusEnum.PENDING_DOC_CONTROL_REVIEW.getStatus())
@@ -377,6 +395,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         when(controlledFileMapper.selectById(905L)).thenReturn(DccControlledFileDO.builder()
                 .id(905L)
                 .categoryId(10L)
+                .directoryId(20L)
                 .publishedFileId(506L)
                 .fileNumber("INT/RE-001")
                 .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
@@ -396,6 +415,143 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         assertArrayEquals("pdf".getBytes(), binary.bytes());
         verify(accessLogMapper).insert(org.mockito.ArgumentMatchers.<DccControlledFileAccessLogDO>argThat(log ->
                 "DOWNLOAD".equals(log.getActionType()) && "ALLOWED".equals(log.getResult())));
+    }
+
+    @Test
+    void getControlledFile_deniedWhenDirectoryCanQueryFalseEvenWithCategoryView() {
+        when(controlledFileMapper.selectById(950L)).thenReturn(DccControlledFileDO.builder()
+                .id(950L)
+                .categoryId(10L)
+                .directoryId(20L)
+                .requesterId(88L)
+                .publishedFileId(510L)
+                .title("Directory denied detail")
+                .fileNumber("SOP-950")
+                .versionNo("1.0")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .build());
+        when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(false);
+        lenient().when(directoryAccessPermissionService.getAuthorizedDirectoryIds(99L, DccAccessTypeEnum.QUERY))
+                .thenReturn(Set.of(21L));
+        lenient().when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.VIEW))
+                .thenReturn(true);
+        lenient().when(fileMapper.selectById(510L)).thenReturn(FileDO.builder()
+                .id(510L)
+                .name("directory-denied-detail.pdf")
+                .type("application/pdf")
+                .build());
+        stubEmptyDetailRelations(950L);
+
+        assertServiceException(() -> queryService.getControlledFile(99L, 950L), CONTROLLED_FILE_ACCESS_DENIED);
+    }
+
+    @Test
+    void readPreviewFile_activeFileDeniedWhenDirectoryCanPreviewFalseEvenWithCategoryView() throws Exception {
+        when(controlledFileMapper.selectById(951L)).thenReturn(DccControlledFileDO.builder()
+                .id(951L)
+                .categoryId(10L)
+                .directoryId(20L)
+                .requesterId(88L)
+                .publishedFileId(511L)
+                .fileNumber("SOP-951")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .build());
+        lenient().when(directoryAccessPermissionService.getAuthorizedDirectoryIds(99L, DccAccessTypeEnum.PREVIEW))
+                .thenReturn(Set.of(21L));
+        lenient().when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.VIEW))
+                .thenReturn(true);
+        lenient().when(fileMapper.selectById(511L)).thenReturn(FileDO.builder()
+                .id(511L)
+                .configId(1L)
+                .path("dcc/published/directory-denied-preview.pdf")
+                .name("directory-denied-preview.pdf")
+                .type("application/pdf")
+                .build());
+        lenient().when(fileService.getFileContent(1L, "dcc/published/directory-denied-preview.pdf"))
+                .thenReturn("preview".getBytes());
+        lenient().when(watermarkService.build(99L, "preview", "directory-denied-preview.pdf"))
+                .thenReturn(DccControlledPreviewWatermarkRespVO.builder().purpose("preview").build());
+
+        assertServiceException(() -> queryService.readPreviewFile(99L, 951L), CONTROLLED_FILE_ACCESS_DENIED);
+
+        verify(accessLogMapper).insert(org.mockito.ArgumentMatchers.<DccControlledFileAccessLogDO>argThat(log ->
+                Long.valueOf(951L).equals(log.getControlledFileId())
+                        && Long.valueOf(99L).equals(log.getUserId())
+                        && "PREVIEW".equals(log.getActionType())
+                        && "DENIED".equals(log.getResult())
+                        && "ACCESS_DENIED".equals(log.getReason())));
+    }
+
+    @Test
+    void readDownloadFile_activeFileDeniedWhenDirectoryCanDownloadFalseEvenWithCategoryDownload() throws Exception {
+        when(controlledFileMapper.selectById(952L)).thenReturn(DccControlledFileDO.builder()
+                .id(952L)
+                .categoryId(10L)
+                .directoryId(20L)
+                .requesterId(88L)
+                .publishedFileId(512L)
+                .fileNumber("SOP-952")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .build());
+        lenient().when(directoryAccessPermissionService.getAuthorizedDirectoryIds(99L, DccAccessTypeEnum.DOWNLOAD))
+                .thenReturn(Set.of(21L));
+        lenient().when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.DOWNLOAD))
+                .thenReturn(true);
+        lenient().when(fileMapper.selectById(512L)).thenReturn(FileDO.builder()
+                .id(512L)
+                .configId(1L)
+                .path("dcc/published/directory-denied-download.pdf")
+                .name("directory-denied-download.pdf")
+                .type("application/pdf")
+                .build());
+        lenient().when(fileService.getFileContent(1L, "dcc/published/directory-denied-download.pdf"))
+                .thenReturn("download".getBytes());
+
+        assertServiceException(() -> queryService.readDownloadFile(99L, 952L, true), CONTROLLED_FILE_ACCESS_DENIED);
+
+        verify(accessLogMapper).insert(org.mockito.ArgumentMatchers.<DccControlledFileAccessLogDO>argThat(log ->
+                Long.valueOf(952L).equals(log.getControlledFileId())
+                        && Long.valueOf(99L).equals(log.getUserId())
+                        && "DOWNLOAD".equals(log.getActionType())
+                        && "DENIED".equals(log.getResult())
+                        && "ACCESS_DENIED".equals(log.getReason())));
+    }
+
+    @Test
+    void getControlledFile_setsCanPreviewAndCanDownloadFromDirectoryAccessRules() {
+        when(controlledFileMapper.selectById(953L)).thenReturn(DccControlledFileDO.builder()
+                .id(953L)
+                .categoryId(10L)
+                .directoryId(20L)
+                .requesterId(88L)
+                .publishedFileId(513L)
+                .title("Directory denied actions")
+                .fileNumber("SOP-953")
+                .versionNo("1.0")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .build());
+        when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(false);
+        lenient().when(directoryAccessPermissionService.getAuthorizedDirectoryIds(99L, DccAccessTypeEnum.QUERY))
+                .thenReturn(Set.of(20L));
+        lenient().when(directoryAccessPermissionService.getAuthorizedDirectoryIds(99L, DccAccessTypeEnum.PREVIEW))
+                .thenReturn(Set.of(21L));
+        lenient().when(directoryAccessPermissionService.getAuthorizedDirectoryIds(99L, DccAccessTypeEnum.DOWNLOAD))
+                .thenReturn(Set.of(21L));
+        lenient().when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.VIEW))
+                .thenReturn(true);
+        lenient().when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.DOWNLOAD))
+                .thenReturn(true);
+        when(fileMapper.selectById(513L)).thenReturn(FileDO.builder()
+                .id(513L)
+                .name("directory-denied-actions.pdf")
+                .type("application/pdf")
+                .build());
+        stubEmptyDetailRelations(953L);
+
+        DccControlledFileRespVO respVO = queryService.getControlledFile(99L, 953L);
+
+        assertFalse(Boolean.TRUE.equals(respVO.getCanPreview()));
+        assertFalse(Boolean.TRUE.equals(respVO.getCanDownload()));
     }
 
     @Test
@@ -420,6 +576,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                         .id(906L)
                         .masterId(720L)
                         .categoryId(10L)
+                        .directoryId(20L)
                         .publishedFileId(507L)
                         .title("SOP-005")
                         .fileNumber("SOP-005")
@@ -431,6 +588,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                         .id(907L)
                         .masterId(720L)
                         .categoryId(10L)
+                        .directoryId(20L)
                         .originalFileId(508L)
                         .title("SOP-005")
                         .fileNumber("SOP-005")
@@ -921,5 +1079,12 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .active(Boolean.TRUE)
                 .sort(1)
                 .build();
+    }
+
+    private void stubEmptyDetailRelations(Long controlledFileId) {
+        lenient().when(routeSnapshotMapper.selectListByControlledFileId(controlledFileId)).thenReturn(List.of());
+        lenient().when(distributionMapper.selectListByControlledFileId(controlledFileId)).thenReturn(List.of());
+        lenient().when(trainingMapper.selectListByControlledFileId(controlledFileId)).thenReturn(List.of());
+        lenient().when(signatureMapper.selectListByControlledFileId(controlledFileId)).thenReturn(List.of());
     }
 }
