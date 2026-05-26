@@ -1,12 +1,43 @@
 package cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlActionReqVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlAlertCreateReqVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlAlertPageReqVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlAlertRespVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlBackupPointRespVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlBusinessHealthRespVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlCapacityStatusRespVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlInspectionRunRespVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlIncidentActionReqVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlIncidentCloseReqVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlIncidentCreateReqVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlIncidentPageReqVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlIncidentRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlLogRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlOperationRespVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlOwnerMatrixRespVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlOwnerMatrixSaveReqVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlOverviewRespVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlProbeLatestRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlRestartReqVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlRollbackCandidateRespVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlRestoreCandidateRespVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlWizardRecommendationReqVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlWizardRecommendationRespVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlWizardScenarioRespVO;
+import cn.iocoder.yudao.module.infra.service.runtimecontrol.RuntimeBackupDrillService;
+import cn.iocoder.yudao.module.infra.service.runtimecontrol.RuntimeOpsAlertService;
+import cn.iocoder.yudao.module.infra.service.runtimecontrol.RuntimeOpsBusinessHealthService;
+import cn.iocoder.yudao.module.infra.service.runtimecontrol.RuntimeOpsCandidateService;
+import cn.iocoder.yudao.module.infra.service.runtimecontrol.RuntimeOpsGuideService;
+import cn.iocoder.yudao.module.infra.service.runtimecontrol.RuntimeOpsInspectionService;
+import cn.iocoder.yudao.module.infra.service.runtimecontrol.RuntimeOpsProbeService;
+import cn.iocoder.yudao.module.infra.service.runtimecontrol.RuntimeOpsResponsibilityService;
 import cn.iocoder.yudao.module.infra.service.runtimecontrol.RuntimeControlService;
+import cn.iocoder.yudao.module.infra.service.runtimecontrol.RuntimeIncidentService;
+import cn.iocoder.yudao.module.infra.service.runtimecontrol.RuntimeStorageGuardService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
@@ -15,6 +46,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -22,8 +54,10 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserId;
+import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED;
 
 @Tag(name = "管理后台 - 运行控制台")
 @RestController
@@ -32,6 +66,26 @@ public class RuntimeControlController {
 
     @Resource
     private RuntimeControlService runtimeControlService;
+    @Resource
+    private RuntimeOpsAlertService runtimeOpsAlertService;
+    @Resource
+    private RuntimeOpsResponsibilityService runtimeOpsResponsibilityService;
+    @Resource
+    private RuntimeOpsGuideService runtimeOpsGuideService;
+    @Resource
+    private RuntimeOpsCandidateService runtimeOpsCandidateService;
+    @Resource
+    private RuntimeOpsInspectionService runtimeOpsInspectionService;
+    @Resource
+    private RuntimeOpsBusinessHealthService runtimeOpsBusinessHealthService;
+    @Resource
+    private RuntimeOpsProbeService runtimeOpsProbeService;
+    @Resource
+    private RuntimeStorageGuardService runtimeStorageGuardService;
+    @Resource
+    private RuntimeBackupDrillService runtimeBackupDrillService;
+    @Resource
+    private RuntimeIncidentService runtimeIncidentService;
 
     @GetMapping("/overview")
     @Operation(summary = "获得运行控制台总览")
@@ -44,16 +98,14 @@ public class RuntimeControlController {
     @Operation(summary = "重启运行组件")
     @PreAuthorize("@ss.hasPermission('infra:runtime-control:restart')")
     public CommonResult<RuntimeControlOperationRespVO> restart(@Valid @RequestBody RuntimeControlRestartReqVO reqVO) {
-        Long loginUserId = getLoginUserId();
-        return success(runtimeControlService.restart(reqVO, loginUserId == null ? "unknown" : loginUserId.toString()));
+        return success(runtimeControlService.restart(reqVO, requireLoginUserId()));
     }
 
     @PostMapping("/actions")
     @Operation(summary = "执行运行控制台运维动作")
     @PreAuthorize("@ss.hasPermission('infra:runtime-control:operate')")
     public CommonResult<RuntimeControlOperationRespVO> executeAction(@Valid @RequestBody RuntimeControlActionReqVO reqVO) {
-        Long loginUserId = getLoginUserId();
-        return success(runtimeControlService.executeAction(reqVO, loginUserId == null ? "unknown" : loginUserId.toString()));
+        return success(runtimeControlService.executeAction(reqVO, requireLoginUserId()));
     }
 
     @GetMapping("/operations")
@@ -69,5 +121,180 @@ public class RuntimeControlController {
     public CommonResult<RuntimeControlLogRespVO> getOperationLog(@PathVariable("operationId") String operationId,
                                                                   @RequestParam(value = "maxBytes", required = false) Integer maxBytes) {
         return success(runtimeControlService.getOperationLog(operationId, maxBytes));
+    }
+
+    @GetMapping("/alerts/page")
+    @Operation(summary = "获得运行控制台告警分页")
+    @PreAuthorize("@ss.hasPermission('infra:runtime-control:query')")
+    public CommonResult<PageResult<RuntimeControlAlertRespVO>> getAlertsPage(@Valid RuntimeControlAlertPageReqVO pageReqVO) {
+        return success(runtimeOpsAlertService.getAlertsPage(pageReqVO));
+    }
+
+    @PostMapping("/alerts")
+    @Operation(summary = "创建运行控制台告警并发送站内信")
+    @PreAuthorize("@ss.hasPermission('infra:runtime-control:operate')")
+    public CommonResult<RuntimeControlAlertRespVO> createAlert(@Valid @RequestBody RuntimeControlAlertCreateReqVO reqVO) {
+        return success(runtimeOpsAlertService.createAlert(reqVO));
+    }
+
+    @PostMapping("/alerts/{id}/resend-site-message")
+    @Operation(summary = "重发运行控制台告警站内信")
+    @PreAuthorize("@ss.hasPermission('infra:runtime-control:operate')")
+    public CommonResult<RuntimeControlAlertRespVO> resendAlertSiteMessage(@PathVariable("id") Long id) {
+        return success(runtimeOpsAlertService.resendSiteMessage(id));
+    }
+
+    @PostMapping("/alerts/{id}/acknowledge")
+    @Operation(summary = "确认运行控制台告警")
+    @PreAuthorize("@ss.hasPermission('infra:runtime-control:operate')")
+    public CommonResult<RuntimeControlAlertRespVO> acknowledgeAlert(@PathVariable("id") Long id) {
+        return success(runtimeOpsAlertService.acknowledge(id, requireLoginUserId()));
+    }
+
+    @GetMapping("/wizard/scenarios")
+    @Operation(summary = "获得运行控制台决策向导场景")
+    @PreAuthorize("@ss.hasPermission('infra:runtime-control:query')")
+    public CommonResult<List<RuntimeControlWizardScenarioRespVO>> getWizardScenarios() {
+        return success(runtimeOpsGuideService.getScenarios());
+    }
+
+    @PostMapping("/wizard/recommendation")
+    @Operation(summary = "获得运行控制台决策向导推荐")
+    @PreAuthorize("@ss.hasPermission('infra:runtime-control:query')")
+    public CommonResult<RuntimeControlWizardRecommendationRespVO> recommendWizardAction(
+            @Valid @RequestBody RuntimeControlWizardRecommendationReqVO reqVO) {
+        return success(runtimeOpsGuideService.recommend(reqVO));
+    }
+
+    @GetMapping("/rollback-candidates")
+    @Operation(summary = "获得运行控制台回滚镜像候选")
+    @PreAuthorize("@ss.hasPermission('infra:runtime-control:query')")
+    public CommonResult<List<RuntimeControlRollbackCandidateRespVO>> getRollbackCandidates() {
+        return success(runtimeOpsCandidateService.listRollbackCandidates());
+    }
+
+    @GetMapping("/restore-candidates")
+    @Operation(summary = "获得运行控制台恢复备份候选")
+    @PreAuthorize("@ss.hasPermission('infra:runtime-control:query')")
+    public CommonResult<List<RuntimeControlRestoreCandidateRespVO>> getRestoreCandidates() {
+        return success(runtimeOpsCandidateService.listRestoreCandidates());
+    }
+
+    @GetMapping("/owner-matrix")
+    @Operation(summary = "获得运行控制台责任人矩阵")
+    @PreAuthorize("@ss.hasPermission('infra:runtime-control:query')")
+    public CommonResult<List<RuntimeControlOwnerMatrixRespVO>> getOwnerMatrix(
+            @RequestParam(value = "environment", required = false) String environment,
+            @RequestParam(value = "action", required = false) String action) {
+        return success(runtimeOpsResponsibilityService.getOwnerMatrix(environment, action));
+    }
+
+    @PostMapping("/owner-matrix")
+    @Operation(summary = "创建运行控制台责任人矩阵")
+    @PreAuthorize("@ss.hasPermission('infra:runtime-control:operate')")
+    public CommonResult<RuntimeControlOwnerMatrixRespVO> createOwnerMatrix(@Valid @RequestBody RuntimeControlOwnerMatrixSaveReqVO reqVO) {
+        return success(runtimeOpsResponsibilityService.createOwner(reqVO));
+    }
+
+    @PutMapping("/owner-matrix/{id}")
+    @Operation(summary = "更新运行控制台责任人矩阵")
+    @PreAuthorize("@ss.hasPermission('infra:runtime-control:operate')")
+    public CommonResult<RuntimeControlOwnerMatrixRespVO> updateOwnerMatrix(@PathVariable("id") Long id,
+                                                                            @Valid @RequestBody RuntimeControlOwnerMatrixSaveReqVO reqVO) {
+        return success(runtimeOpsResponsibilityService.updateOwner(id, reqVO));
+    }
+
+    @PostMapping("/inspection-runs")
+    @Operation(summary = "执行运行控制台巡检")
+    @PreAuthorize("@ss.hasPermission('infra:runtime-control:operate')")
+    public CommonResult<RuntimeControlInspectionRunRespVO> runInspection() {
+        return success(runtimeOpsInspectionService.runInspection());
+    }
+
+    @GetMapping("/inspection-runs/{id}")
+    @Operation(summary = "获得运行控制台巡检报告")
+    @PreAuthorize("@ss.hasPermission('infra:runtime-control:query')")
+    public CommonResult<RuntimeControlInspectionRunRespVO> getInspectionRun(@PathVariable("id") Long id) {
+        return success(runtimeOpsInspectionService.getInspectionRun(id));
+    }
+
+    @GetMapping("/business-health")
+    @Operation(summary = "获得运行控制台业务健康")
+    @PreAuthorize("@ss.hasPermission('infra:runtime-control:query')")
+    public CommonResult<RuntimeControlBusinessHealthRespVO> getBusinessHealth() {
+        return success(runtimeOpsBusinessHealthService.getBusinessHealth());
+    }
+
+    @PostMapping("/probes/run")
+    @Operation(summary = "执行运行控制台探针")
+    @PreAuthorize("@ss.hasPermission('infra:runtime-control:operate')")
+    public CommonResult<RuntimeControlProbeLatestRespVO> runProbes() {
+        return success(runtimeOpsProbeService.runProbes());
+    }
+
+    @GetMapping("/probes/latest")
+    @Operation(summary = "获得运行控制台最新探针")
+    @PreAuthorize("@ss.hasPermission('infra:runtime-control:query')")
+    public CommonResult<RuntimeControlProbeLatestRespVO> getLatestProbes() {
+        return success(runtimeOpsProbeService.getLatestProbes());
+    }
+
+    @GetMapping("/capacity/status")
+    @Operation(summary = "获得运行控制台容量状态")
+    @PreAuthorize("@ss.hasPermission('infra:runtime-control:query')")
+    public CommonResult<RuntimeControlCapacityStatusRespVO> getCapacityStatus() {
+        return success(runtimeStorageGuardService.getCapacityStatus());
+    }
+
+    @GetMapping("/backup-points")
+    @Operation(summary = "获得运行控制台备份点")
+    @PreAuthorize("@ss.hasPermission('infra:runtime-control:query')")
+    public CommonResult<List<RuntimeControlBackupPointRespVO>> getBackupPoints() {
+        return success(runtimeBackupDrillService.listBackupPoints());
+    }
+
+    @GetMapping("/backup-points/{backupId}")
+    @Operation(summary = "获得运行控制台备份点详情")
+    @PreAuthorize("@ss.hasPermission('infra:runtime-control:query')")
+    public CommonResult<RuntimeControlBackupPointRespVO> getBackupPoint(@PathVariable("backupId") String backupId) {
+        return success(runtimeBackupDrillService.getBackupPoint(backupId));
+    }
+
+    @GetMapping("/incidents/page")
+    @Operation(summary = "获得运行控制台事故分页")
+    @PreAuthorize("@ss.hasPermission('infra:runtime-control:query')")
+    public CommonResult<PageResult<RuntimeControlIncidentRespVO>> getIncidentsPage(@Valid RuntimeControlIncidentPageReqVO pageReqVO) {
+        return success(runtimeIncidentService.getIncidentsPage(pageReqVO));
+    }
+
+    @PostMapping("/incidents")
+    @Operation(summary = "创建运行控制台事故")
+    @PreAuthorize("@ss.hasPermission('infra:runtime-control:operate')")
+    public CommonResult<RuntimeControlIncidentRespVO> createIncident(@Valid @RequestBody RuntimeControlIncidentCreateReqVO reqVO) {
+        return success(runtimeIncidentService.createIncident(reqVO, requireLoginUserId()));
+    }
+
+    @PostMapping("/incidents/{id}/actions")
+    @Operation(summary = "记录运行控制台事故动作")
+    @PreAuthorize("@ss.hasPermission('infra:runtime-control:operate')")
+    public CommonResult<RuntimeControlIncidentRespVO> recordIncidentAction(@PathVariable("id") Long id,
+                                                                           @Valid @RequestBody RuntimeControlIncidentActionReqVO reqVO) {
+        return success(runtimeIncidentService.recordAction(id, reqVO, requireLoginUserId()));
+    }
+
+    @PostMapping("/incidents/{id}/close")
+    @Operation(summary = "关闭运行控制台事故")
+    @PreAuthorize("@ss.hasPermission('infra:runtime-control:operate')")
+    public CommonResult<RuntimeControlIncidentRespVO> closeIncident(@PathVariable("id") Long id,
+                                                                    @Valid @RequestBody RuntimeControlIncidentCloseReqVO reqVO) {
+        return success(runtimeIncidentService.closeIncident(id, reqVO, requireLoginUserId()));
+    }
+
+    private String requireLoginUserId() {
+        Long loginUserId = getLoginUserId();
+        if (loginUserId == null) {
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "loginUserId");
+        }
+        return loginUserId.toString();
     }
 }

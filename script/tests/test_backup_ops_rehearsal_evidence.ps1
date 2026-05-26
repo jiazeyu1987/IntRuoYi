@@ -6,6 +6,7 @@ $script:TempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('backup-ops-rehe
 $script:SentFiles = @()
 $script:VerificationStates = @()
 $script:FailEvidenceUpload = $false
+$script:LatestBackupRequests = 0
 
 function Assert-True {
     param(
@@ -24,6 +25,7 @@ function Reset-TestState {
     $script:SentFiles = @()
     $script:VerificationStates = @()
     $script:FailEvidenceUpload = $false
+    $script:LatestBackupRequests = 0
     if (Test-Path -LiteralPath $script:TempRoot) {
         Remove-Item -LiteralPath $script:TempRoot -Recurse -Force
     }
@@ -68,6 +70,15 @@ function Get-BackupOpsRehearsalCandidate {
     return [pscustomobject]@{
         backupId = $BackupId
         imageTag = 'registry.example/int-ruoyi:20260526'
+    }
+}
+
+function Get-BackupOpsLatestBackup {
+    param([object]$Config, [object]$LogSession)
+    $script:LatestBackupRequests += 1
+    return [pscustomobject]@{
+        BackupId = 'backup-20260526-latest'
+        ImageTag = 'registry.example/int-ruoyi:latest'
     }
 }
 
@@ -177,6 +188,36 @@ function Complete-BackupOpsOutcome {
 Import-Module $script:ModulePath -Force -ErrorAction Stop
 
 try {
+    Reset-TestState
+    Write-Host 'BDD: 默认 operator rehearsal 必须显式选择备份点 -> Given 未传 OperatorName When 未传 SelectedBackupId Then blocked 且不得自动选择 latest'
+    $defaultOperatorBlocked = Invoke-RehearsalUseCase -Config (New-TestConfig) -SelectedBackupId ''
+    Assert-True -Condition ($defaultOperatorBlocked.status -eq 'blocked') -Message 'Expected default operator rehearsal without backup id to be blocked.'
+    Assert-True -Condition ($defaultOperatorBlocked.code -eq 'INTBK-7001') -Message 'Expected INTBK-7001 for missing default operator rehearsal backup id.'
+    Assert-True -Condition ($defaultOperatorBlocked.message.Contains('SelectedBackupId')) -Message 'Expected SelectedBackupId guidance for default operator.'
+    Assert-True -Condition ($script:LatestBackupRequests -eq 0) -Message 'Default operator rehearsal must not request the latest backup.'
+    Assert-True -Condition (@($script:SentFiles).Count -eq 0) -Message 'Default operator rehearsal must not upload evidence when backup id is missing.'
+    Write-Host 'GREEN: powershell -NoProfile -ExecutionPolicy Bypass -File .\script\tests\test_backup_ops_rehearsal_evidence.ps1 -> PASS default operator backup id guard scenario'
+
+    Reset-TestState
+    Write-Host 'BDD: 手工 rehearsal 必须显式选择备份点 -> Given operator 不是 scheduler When 未传 SelectedBackupId Then blocked 且不得自动选择 latest'
+    $manualBlocked = Invoke-RehearsalUseCase -Config (New-TestConfig) -SelectedBackupId '' -OperatorName 'worker-a'
+    Assert-True -Condition ($manualBlocked.status -eq 'blocked') -Message 'Expected manual rehearsal without backup id to be blocked.'
+    Assert-True -Condition ($manualBlocked.code -eq 'INTBK-7001') -Message 'Expected INTBK-7001 for missing manual rehearsal backup id.'
+    Assert-True -Condition ($manualBlocked.message.Contains('SelectedBackupId')) -Message 'Expected SelectedBackupId guidance.'
+    Assert-True -Condition ($script:LatestBackupRequests -eq 0) -Message 'Manual rehearsal must not request the latest backup.'
+    Assert-True -Condition (@($script:SentFiles).Count -eq 0) -Message 'Manual rehearsal must not upload evidence when backup id is missing.'
+    Write-Host 'GREEN: powershell -NoProfile -ExecutionPolicy Bypass -File .\script\tests\test_backup_ops_rehearsal_evidence.ps1 -> PASS manual backup id guard scenario'
+
+    Reset-TestState
+    Write-Host 'BDD: 计划任务 rehearsal 可选择最近备份 -> Given operator 是 scheduler When 未传 SelectedBackupId Then 使用 latest 并写回证据'
+    $scheduled = Invoke-RehearsalUseCase -Config (New-TestConfig) -SelectedBackupId '' -OperatorName 'scheduler'
+    Assert-True -Condition ($scheduled.status -eq 'success') -Message 'Expected scheduled rehearsal to auto-select latest backup.'
+    Assert-True -Condition ($script:LatestBackupRequests -eq 1) -Message 'Expected exactly one latest backup lookup for scheduled rehearsal.'
+    Assert-True -Condition ($scheduled.context.backupId -eq 'backup-20260526-latest') -Message 'Expected scheduled rehearsal context to use latest backup.'
+    $scheduledJsonUpload = $script:SentFiles | Where-Object { $_.RemotePath -eq '/backup/int-ruoyi/points/backup-20260526-latest/manifest/rehearsal-report.json' } | Select-Object -First 1
+    Assert-True -Condition ($null -ne $scheduledJsonUpload) -Message 'Expected scheduled rehearsal evidence upload.'
+    Write-Host 'GREEN: powershell -NoProfile -ExecutionPolicy Bypass -File .\script\tests\test_backup_ops_rehearsal_evidence.ps1 -> PASS scheduled latest scenario'
+
     Reset-TestState
     Write-Host 'BDD: 正式 rehearsal 成功写回 manifest 证据 -> Given 有备份点 When 演练成功 Then manifest 目录存在 PASSED JSON 与现场快照'
     $success = Invoke-RehearsalUseCase -Config (New-TestConfig) -SelectedBackupId 'backup-20260526-010000' -OperatorName 'worker-a'

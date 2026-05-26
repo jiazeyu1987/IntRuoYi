@@ -1,0 +1,697 @@
+{
+  "schema_version": 2,
+  "task_id": "20260526-foolproof-ops-implementation",
+  "mode": "full",
+  "status": "completed",
+  "current_phase": "P7",
+  "phase_statuses": [
+    {
+      "phase_id": "P1",
+      "title": "T0 契约校准和 RED 测试骨架",
+      "objective": "按 reviewer canonical contract 写后端/前端契约测试，确认 RED 失败来自缺能力而非环境或语法错误。",
+      "owned_paths": [
+        "`yudao-module-infra/src/test/java/**/runtimecontrol/**`",
+        "`../yudao-ui-admin-vue3/tests/e2e/**`",
+        "`doc/tasks/20260526-foolproof-ops-implementation/**`"
+      ],
+      "dependencies": [],
+      "deliverables": [
+        "后端 canonical contract 测试。",
+        "前端静态契约测试。",
+        "BDD 与 RED 失败原因记录。"
+      ],
+      "evidence_expectation": "Execution evidence in execution-log.md plus independent tester evidence in test-report.md.",
+      "acceptance_criteria": [
+        {
+          "ac_id": "P1-AC1",
+          "text": "实现当前里程碑目标：按 reviewer canonical contract 写后端/前端契约测试，确认 RED 失败来自缺能力而非环境或语法错误。",
+          "status": "completed",
+          "evidence": [
+            "execution-log.md T0 RED/GREEN evidence",
+            "test-report.md canonical contract evidence"
+          ]
+        },
+        {
+          "ac_id": "P1-AC2",
+          "text": "交付物已落地：后端 canonical contract 测试。",
+          "status": "completed",
+          "evidence": [
+            "execution-log.md T0 RED/GREEN evidence",
+            "test-report.md canonical contract evidence"
+          ]
+        },
+        {
+          "ac_id": "P1-AC3",
+          "text": "交付物已落地：前端静态契约测试。",
+          "status": "completed",
+          "evidence": [
+            "execution-log.md T0 RED/GREEN evidence",
+            "test-report.md canonical contract evidence"
+          ]
+        },
+        {
+          "ac_id": "P1-AC4",
+          "text": "交付物已落地：BDD 与 RED 失败原因记录。",
+          "status": "completed",
+          "evidence": [
+            "execution-log.md T0 RED/GREEN evidence",
+            "test-report.md canonical contract evidence"
+          ]
+        },
+        {
+          "ac_id": "P1-AC5",
+          "text": "已完成当前里程碑验证并记录执行与测试证据",
+          "status": "completed",
+          "evidence": [
+            "execution-log.md T0 RED/GREEN evidence",
+            "test-report.md canonical contract evidence"
+          ]
+        }
+      ],
+      "evidence": [
+        "execution-log.md T0 RED/GREEN evidence",
+        "test-report.md canonical contract evidence"
+      ],
+      "notes": [
+        "已由主控 execution-log.md 与 test-report.md 记录完成证据；当前恢复状态修复仅同步门禁结构。"
+      ],
+      "last_reviewed_at": "2026-05-26T23:24:47+08:00",
+      "status": "completed"
+    },
+    {
+      "phase_id": "P2",
+      "title": "T1 站内信告警与责任人矩阵",
+      "objective": "实现 AC-01、AC-02，形成后续高危动作共同门禁。",
+      "owned_paths": [
+        "`yudao-module-infra/src/main/java/**/runtimecontrol/**`",
+        "`yudao-module-infra/src/test/java/**/runtimecontrol/**`",
+        "`sql/mysql/**`",
+        "`doc/tasks/20260526-foolproof-ops-implementation/**`"
+      ],
+      "dependencies": [
+        "P1"
+      ],
+      "deliverables": [
+        "站内信告警服务和失败态。",
+        "责任人矩阵门禁。",
+        "后端测试与执行证据。"
+      ],
+      "evidence_expectation": "Execution evidence in execution-log.md plus independent tester evidence in test-report.md.",
+      "acceptance_criteria": [
+        {
+          "ac_id": "P2-AC1",
+          "text": "实现当前里程碑目标：实现 AC-01、AC-02，形成后续高危动作共同门禁。",
+          "status": "completed",
+          "evidence": [
+            "execution-log.md T1 evidence",
+            "test-report.md AC-01/AC-02 evidence"
+          ]
+        },
+        {
+          "ac_id": "P2-AC2",
+          "text": "交付物已落地：站内信告警服务和失败态。",
+          "status": "completed",
+          "evidence": [
+            "execution-log.md T1 evidence",
+            "test-report.md AC-01/AC-02 evidence"
+          ]
+        },
+        {
+          "ac_id": "P2-AC3",
+          "text": "交付物已落地：责任人矩阵门禁。",
+          "status": "completed",
+          "evidence": [
+            "execution-log.md T1 evidence",
+            "test-report.md AC-01/AC-02 evidence"
+          ]
+        },
+        {
+          "ac_id": "P2-AC4",
+          "text": "交付物已落地：后端测试与执行证据。",
+          "status": "completed",
+          "evidence": [
+            "execution-log.md T1 evidence",
+            "test-report.md AC-01/AC-02 evidence"
+          ]
+        },
+        {
+          "ac_id": "P2-AC5",
+          "text": "已完成当前里程碑验证并记录执行与测试证据",
+          "status": "completed",
+          "evidence": [
+            "execution-log.md T1 evidence",
+            "test-report.md AC-01/AC-02 evidence"
+          ]
+        }
+      ],
+      "evidence": [
+        "execution-log.md T1 evidence",
+        "test-report.md AC-01/AC-02 evidence"
+      ],
+      "notes": [
+        "已由主控 execution-log.md 与 test-report.md 记录完成证据；当前恢复状态修复仅同步门禁结构。"
+      ],
+      "last_reviewed_at": "2026-05-26T23:24:47+08:00",
+      "status": "completed"
+    },
+    {
+      "phase_id": "P3",
+      "title": "T2 决策向导和回滚/恢复候选约束",
+      "objective": "实现 AC-03、AC-04、AC-05，并接入现有 `/actions` 高危动作 gate。",
+      "owned_paths": [
+        "`yudao-module-infra/src/main/java/**/runtimecontrol/**`",
+        "`yudao-module-infra/src/test/java/**/runtimecontrol/**`"
+      ],
+      "dependencies": [
+        "P2"
+      ],
+      "deliverables": [
+        "决策向导服务。",
+        "回滚候选和恢复候选服务。",
+        "高危动作候选前置校验。"
+      ],
+      "evidence_expectation": "Execution evidence in execution-log.md plus independent tester evidence in test-report.md.",
+      "acceptance_criteria": [
+        {
+          "ac_id": "P3-AC1",
+          "text": "实现当前里程碑目标：实现 AC-03、AC-04、AC-05，并接入现有 `/actions` 高危动作 gate。",
+          "status": "completed",
+          "evidence": [
+            "execution-log.md T2 evidence",
+            "test-report.md AC-03/AC-04/AC-05 evidence"
+          ]
+        },
+        {
+          "ac_id": "P3-AC2",
+          "text": "交付物已落地：决策向导服务。",
+          "status": "completed",
+          "evidence": [
+            "execution-log.md T2 evidence",
+            "test-report.md AC-03/AC-04/AC-05 evidence"
+          ]
+        },
+        {
+          "ac_id": "P3-AC3",
+          "text": "交付物已落地：回滚候选和恢复候选服务。",
+          "status": "completed",
+          "evidence": [
+            "execution-log.md T2 evidence",
+            "test-report.md AC-03/AC-04/AC-05 evidence"
+          ]
+        },
+        {
+          "ac_id": "P3-AC4",
+          "text": "交付物已落地：高危动作候选前置校验。",
+          "status": "completed",
+          "evidence": [
+            "execution-log.md T2 evidence",
+            "test-report.md AC-03/AC-04/AC-05 evidence"
+          ]
+        },
+        {
+          "ac_id": "P3-AC5",
+          "text": "已完成当前里程碑验证并记录执行与测试证据",
+          "status": "completed",
+          "evidence": [
+            "execution-log.md T2 evidence",
+            "test-report.md AC-03/AC-04/AC-05 evidence"
+          ]
+        }
+      ],
+      "evidence": [
+        "execution-log.md T2 evidence",
+        "test-report.md AC-03/AC-04/AC-05 evidence"
+      ],
+      "notes": [
+        "已由主控 execution-log.md 与 test-report.md 记录完成证据；当前恢复状态修复仅同步门禁结构。"
+      ],
+      "last_reviewed_at": "2026-05-26T23:24:47+08:00",
+      "status": "completed"
+    },
+    {
+      "phase_id": "P4",
+      "title": "T3 巡检、业务健康和探针",
+      "objective": "实现 AC-06、AC-07、AC-08，所有采集默认只读并显式返回状态。",
+      "owned_paths": [
+        "`yudao-module-infra/src/main/java/**/runtimecontrol/**`",
+        "`yudao-module-infra/src/test/java/**/runtimecontrol/**`"
+      ],
+      "dependencies": [
+        "P3"
+      ],
+      "deliverables": [
+        "巡检服务。",
+        "业务健康服务。",
+        "探针服务和失败告警联动。"
+      ],
+      "evidence_expectation": "Execution evidence in execution-log.md plus independent tester evidence in test-report.md.",
+      "acceptance_criteria": [
+        {
+          "ac_id": "P4-AC1",
+          "text": "实现当前里程碑目标：实现 AC-06、AC-07、AC-08，所有采集默认只读并显式返回状态。",
+          "status": "completed",
+          "evidence": [
+            "execution-log.md T3 evidence",
+            "test-report.md AC-06/AC-07/AC-08 evidence"
+          ]
+        },
+        {
+          "ac_id": "P4-AC2",
+          "text": "交付物已落地：巡检服务。",
+          "status": "completed",
+          "evidence": [
+            "execution-log.md T3 evidence",
+            "test-report.md AC-06/AC-07/AC-08 evidence"
+          ]
+        },
+        {
+          "ac_id": "P4-AC3",
+          "text": "交付物已落地：业务健康服务。",
+          "status": "completed",
+          "evidence": [
+            "execution-log.md T3 evidence",
+            "test-report.md AC-06/AC-07/AC-08 evidence"
+          ]
+        },
+        {
+          "ac_id": "P4-AC4",
+          "text": "交付物已落地：探针服务和失败告警联动。",
+          "status": "completed",
+          "evidence": [
+            "execution-log.md T3 evidence",
+            "test-report.md AC-06/AC-07/AC-08 evidence"
+          ]
+        },
+        {
+          "ac_id": "P4-AC5",
+          "text": "已完成当前里程碑验证并记录执行与测试证据",
+          "status": "completed",
+          "evidence": [
+            "execution-log.md T3 evidence",
+            "test-report.md AC-06/AC-07/AC-08 evidence"
+          ]
+        }
+      ],
+      "evidence": [
+        "execution-log.md T3 evidence",
+        "test-report.md AC-06/AC-07/AC-08 evidence"
+      ],
+      "notes": [
+        "已由主控 execution-log.md 与 test-report.md 记录完成证据；当前恢复状态修复仅同步门禁结构。"
+      ],
+      "last_reviewed_at": "2026-05-26T23:24:47+08:00",
+      "status": "completed"
+    },
+    {
+      "phase_id": "P5",
+      "title": "T4 日志磁盘、备份演练和事故闭环",
+      "objective": "实现 AC-09、AC-10、AC-11。",
+      "owned_paths": [
+        "`yudao-module-infra/src/main/java/**/runtimecontrol/**`",
+        "`yudao-module-infra/src/test/java/**/runtimecontrol/**`"
+      ],
+      "dependencies": [
+        "P4"
+      ],
+      "deliverables": [
+        "容量阈值和告警。",
+        "备份点可恢复性只读判断。",
+        "事故创建、动作记录和关闭门禁。"
+      ],
+      "evidence_expectation": "Execution evidence in execution-log.md plus independent tester evidence in test-report.md.",
+      "acceptance_criteria": [
+        {
+          "ac_id": "P5-AC1",
+          "text": "实现当前里程碑目标：实现 AC-09、AC-10、AC-11。",
+          "status": "completed",
+          "evidence": [
+            "execution-log.md T4 evidence",
+            "test-report.md AC-09/AC-10/AC-11 evidence"
+          ]
+        },
+        {
+          "ac_id": "P5-AC2",
+          "text": "交付物已落地：容量阈值和告警。",
+          "status": "completed",
+          "evidence": [
+            "execution-log.md T4 evidence",
+            "test-report.md AC-09/AC-10/AC-11 evidence"
+          ]
+        },
+        {
+          "ac_id": "P5-AC3",
+          "text": "交付物已落地：备份点可恢复性只读判断。",
+          "status": "completed",
+          "evidence": [
+            "execution-log.md T4 evidence",
+            "test-report.md AC-09/AC-10/AC-11 evidence"
+          ]
+        },
+        {
+          "ac_id": "P5-AC4",
+          "text": "交付物已落地：事故创建、动作记录和关闭门禁。",
+          "status": "completed",
+          "evidence": [
+            "execution-log.md T4 evidence",
+            "test-report.md AC-09/AC-10/AC-11 evidence"
+          ]
+        },
+        {
+          "ac_id": "P5-AC5",
+          "text": "已完成当前里程碑验证并记录执行与测试证据",
+          "status": "completed",
+          "evidence": [
+            "execution-log.md T4 evidence",
+            "test-report.md AC-09/AC-10/AC-11 evidence"
+          ]
+        }
+      ],
+      "evidence": [
+        "execution-log.md T4 evidence",
+        "test-report.md AC-09/AC-10/AC-11 evidence"
+      ],
+      "notes": [
+        "已由主控 execution-log.md 与 test-report.md 记录完成证据；当前恢复状态修复仅同步门禁结构。"
+      ],
+      "last_reviewed_at": "2026-05-26T23:24:47+08:00",
+      "status": "completed"
+    },
+    {
+      "phase_id": "P6",
+      "title": "T5 前端 API 和运行控制台组件集成",
+      "objective": "按后端 canonical contract 实现前端 API 类型、页面组件和阻断态交互。",
+      "owned_paths": [
+        "`../yudao-ui-admin-vue3/src/api/infra/runtimeControl/**`",
+        "`../yudao-ui-admin-vue3/src/views/infra/runtime-control/**`",
+        "`../yudao-ui-admin-vue3/tests/e2e/**`"
+      ],
+      "dependencies": [
+        "P5"
+      ],
+      "deliverables": [
+        "前端 canonical API。",
+        "十项能力组件。",
+        "候选-only 回滚/恢复交互。",
+        "静态、类型和真实路径验证证据。"
+      ],
+      "evidence_expectation": "Execution evidence in execution-log.md plus independent tester evidence in test-report.md.",
+      "acceptance_criteria": [
+        {
+          "ac_id": "P6-AC1",
+          "text": "实现当前里程碑目标：按后端 canonical contract 实现前端 API 类型、页面组件和阻断态交互。",
+          "status": "completed",
+          "evidence": [
+            "execution-log.md T5 frontend integration evidence",
+            "frontend test-report.md static/type/Playwright evidence"
+          ]
+        },
+        {
+          "ac_id": "P6-AC2",
+          "text": "交付物已落地：前端 canonical API。",
+          "status": "completed",
+          "evidence": [
+            "execution-log.md T5 frontend integration evidence",
+            "frontend test-report.md static/type/Playwright evidence"
+          ]
+        },
+        {
+          "ac_id": "P6-AC3",
+          "text": "交付物已落地：十项能力组件。",
+          "status": "completed",
+          "evidence": [
+            "execution-log.md T5 frontend integration evidence",
+            "frontend test-report.md static/type/Playwright evidence"
+          ]
+        },
+        {
+          "ac_id": "P6-AC4",
+          "text": "交付物已落地：候选-only 回滚/恢复交互。",
+          "status": "completed",
+          "evidence": [
+            "execution-log.md T5 frontend integration evidence",
+            "frontend test-report.md static/type/Playwright evidence"
+          ]
+        },
+        {
+          "ac_id": "P6-AC5",
+          "text": "交付物已落地：静态、类型和真实路径验证证据。",
+          "status": "completed",
+          "evidence": [
+            "execution-log.md T5 frontend integration evidence",
+            "frontend test-report.md static/type/Playwright evidence"
+          ]
+        },
+        {
+          "ac_id": "P6-AC6",
+          "text": "已完成当前里程碑验证并记录执行与测试证据",
+          "status": "completed",
+          "evidence": [
+            "execution-log.md T5 frontend integration evidence",
+            "frontend test-report.md static/type/Playwright evidence"
+          ]
+        }
+      ],
+      "evidence": [
+        "execution-log.md T5 frontend integration evidence",
+        "frontend test-report.md static/type/Playwright evidence"
+      ],
+      "notes": [
+        "已由主控 execution-log.md 与 test-report.md 记录完成证据；当前恢复状态修复仅同步门禁结构。"
+      ],
+      "last_reviewed_at": "2026-05-26T23:24:47+08:00",
+      "status": "completed"
+    },
+    {
+      "phase_id": "P7",
+      "title": "T6 独立测试、review-fix-loop 和最终放行",
+      "objective": "由独立 tester 与 reviewer 验证 AC-01 到 AC-11，缺陷返回对应 worker 修复，直到放行或记录阻塞。",
+      "owned_paths": [
+        "`doc/tasks/20260526-foolproof-ops-implementation/**`",
+        "`.review-fix-loop/**`"
+      ],
+      "dependencies": [
+        "P6"
+      ],
+      "deliverables": [
+        "独立测试报告。",
+        "review-fix-loop 报告。",
+        "最终放行或阻塞结论。",
+        "收尾预览证据。"
+      ],
+      "evidence_expectation": "Execution evidence in execution-log.md plus independent tester evidence in test-report.md.",
+      "acceptance_criteria": [
+        {
+          "ac_id": "P7-AC1",
+          "text": "实现当前里程碑目标：由独立 tester 与 reviewer 验证 AC-01 到 AC-11，缺陷返回对应 worker 修复，直到放行或记录阻塞。",
+          "status": "completed",
+          "evidence": [
+            "docs/changes/20260527-real-dr-scope-waiver.md records accepted user scope waiver",
+            "review-report.md final_decision=PASS_WITH_SCOPE_WAIVER",
+            "verification-report.md conclusion=PASS_WITH_SCOPE_WAIVER",
+            "test-report.md final scope waiver verification",
+            "execution-log.md SCOPE WAIVER ACCEPTED",
+            "latest non-destructive backend/frontend regression evidence remains PASS"
+          ]
+        },
+        {
+          "ac_id": "P7-AC2",
+          "text": "交付物已落地：独立测试报告。",
+          "status": "completed",
+          "evidence": [
+            "docs/changes/20260527-real-dr-scope-waiver.md records accepted user scope waiver",
+            "review-report.md final_decision=PASS_WITH_SCOPE_WAIVER",
+            "verification-report.md conclusion=PASS_WITH_SCOPE_WAIVER",
+            "test-report.md final scope waiver verification",
+            "execution-log.md SCOPE WAIVER ACCEPTED",
+            "latest non-destructive backend/frontend regression evidence remains PASS"
+          ]
+        },
+        {
+          "ac_id": "P7-AC3",
+          "text": "交付物已落地：review-fix-loop 报告。",
+          "status": "completed",
+          "evidence": [
+            "docs/changes/20260527-real-dr-scope-waiver.md records accepted user scope waiver",
+            "review-report.md final_decision=PASS_WITH_SCOPE_WAIVER",
+            "verification-report.md conclusion=PASS_WITH_SCOPE_WAIVER",
+            "test-report.md final scope waiver verification",
+            "execution-log.md SCOPE WAIVER ACCEPTED",
+            "latest non-destructive backend/frontend regression evidence remains PASS"
+          ]
+        },
+        {
+          "ac_id": "P7-AC4",
+          "text": "交付物已落地：最终放行或阻塞结论。",
+          "status": "completed",
+          "evidence": [
+            "docs/changes/20260527-real-dr-scope-waiver.md records accepted user scope waiver",
+            "review-report.md final_decision=PASS_WITH_SCOPE_WAIVER",
+            "verification-report.md conclusion=PASS_WITH_SCOPE_WAIVER",
+            "test-report.md final scope waiver verification",
+            "execution-log.md SCOPE WAIVER ACCEPTED",
+            "latest non-destructive backend/frontend regression evidence remains PASS"
+          ]
+        },
+        {
+          "ac_id": "P7-AC5",
+          "text": "交付物已落地：收尾预览证据。",
+          "status": "completed",
+          "evidence": [
+            "docs/changes/20260527-real-dr-scope-waiver.md records accepted user scope waiver",
+            "review-report.md final_decision=PASS_WITH_SCOPE_WAIVER",
+            "verification-report.md conclusion=PASS_WITH_SCOPE_WAIVER",
+            "test-report.md final scope waiver verification",
+            "execution-log.md SCOPE WAIVER ACCEPTED",
+            "latest non-destructive backend/frontend regression evidence remains PASS"
+          ]
+        },
+        {
+          "ac_id": "P7-AC6",
+          "text": "已完成当前里程碑验证并记录执行与测试证据",
+          "status": "completed",
+          "evidence": [
+            "docs/changes/20260527-real-dr-scope-waiver.md records accepted user scope waiver",
+            "review-report.md final_decision=PASS_WITH_SCOPE_WAIVER",
+            "verification-report.md conclusion=PASS_WITH_SCOPE_WAIVER",
+            "test-report.md final scope waiver verification",
+            "execution-log.md SCOPE WAIVER ACCEPTED",
+            "latest non-destructive backend/frontend regression evidence remains PASS"
+          ]
+        }
+      ],
+      "evidence": [
+        "docs/changes/20260527-real-dr-scope-waiver.md records accepted user scope waiver",
+        "review-report.md final_decision=PASS_WITH_SCOPE_WAIVER",
+        "verification-report.md conclusion=PASS_WITH_SCOPE_WAIVER",
+        "test-report.md final scope waiver verification",
+        "execution-log.md SCOPE WAIVER ACCEPTED",
+        "latest non-destructive backend/frontend regression evidence remains PASS"
+      ],
+      "notes": [
+        "Current-scope code/doc blockers were already closed by independent reviewer.",
+        "User explicitly waived real destructive DR as a release prerequisite for this task.",
+        "Release is PASS_WITH_SCOPE_WAIVER; real DR remains unverified residual risk."
+      ],
+      "last_reviewed_at": "2026-05-27T01:30:00+08:00",
+      "status": "completed"
+    }
+  ],
+  "planner_review_status": "approved",
+  "test_status": "passed",
+  "blocking_prereqs": [],
+  "iteration_counts": {
+    "planner_revisions": 0,
+    "plan_revisions": 0,
+    "executor_loops": 0,
+    "test_loops": 0
+  },
+  "created_at": null,
+  "updated_at": "2026-05-27T01:30:00+08:00",
+  "branch": null,
+  "baseline_revision": null,
+  "workspace_root": "D:\\ProjectPackage\\Int\\IntRuoyi\\worktrees\\20260526-foolproof-ops-implementation\\ruoyi-vue-pro",
+  "tasks_root": "D:\\ProjectPackage\\Int\\IntRuoyi\\worktrees\\20260526-foolproof-ops-implementation\\ruoyi-vue-pro\\doc\\tasks",
+  "task_dir": "D:\\ProjectPackage\\Int\\IntRuoyi\\worktrees\\20260526-foolproof-ops-implementation\\ruoyi-vue-pro\\doc\\tasks\\20260526-foolproof-ops-implementation",
+  "goal": "在新的 worktree 中由多个子 agent 按已放行文档实现傻瓜式运维十项能力，主 agent 作为 reviewer 直到完全符合文档才放行。",
+  "artifacts": {
+    "prd": "D:\\ProjectPackage\\Int\\IntRuoyi\\worktrees\\20260526-foolproof-ops-implementation\\ruoyi-vue-pro\\doc\\tasks\\20260526-foolproof-ops-implementation\\prd.md",
+    "test_plan": "D:\\ProjectPackage\\Int\\IntRuoyi\\worktrees\\20260526-foolproof-ops-implementation\\ruoyi-vue-pro\\doc\\tasks\\20260526-foolproof-ops-implementation\\test-plan.md",
+    "task_state": "D:\\ProjectPackage\\Int\\IntRuoyi\\worktrees\\20260526-foolproof-ops-implementation\\ruoyi-vue-pro\\doc\\tasks\\20260526-foolproof-ops-implementation\\task-state.json",
+    "execution_log": "D:\\ProjectPackage\\Int\\IntRuoyi\\worktrees\\20260526-foolproof-ops-implementation\\ruoyi-vue-pro\\doc\\tasks\\20260526-foolproof-ops-implementation\\execution-log.md",
+    "test_report": "D:\\ProjectPackage\\Int\\IntRuoyi\\worktrees\\20260526-foolproof-ops-implementation\\ruoyi-vue-pro\\doc\\tasks\\20260526-foolproof-ops-implementation\\test-report.md"
+  },
+  "current_stage": "closeout",
+  "tasks": [
+    {
+      "task_id": "T0",
+      "title": "契约校准和 RED 测试骨架",
+      "status": "completed",
+      "owner_agent": "backend/frontend workers",
+      "last_outcome": "RED tests landed and reviewed. Backend and frontend failures were expected missing capabilities, not test defects."
+    },
+    {
+      "task_id": "T1",
+      "title": "站内信告警与责任人矩阵",
+      "status": "completed",
+      "owner_agent": "executor/tester",
+      "last_outcome": "AC-01/AC-02 implemented and independently tested."
+    },
+    {
+      "task_id": "T2",
+      "title": "决策向导和回滚/恢复候选约束",
+      "status": "completed",
+      "owner_agent": "executor/tester",
+      "last_outcome": "AC-03/AC-04/AC-05 implemented and independently tested."
+    },
+    {
+      "task_id": "T3",
+      "title": "巡检、业务健康和探针",
+      "status": "completed",
+      "owner_agent": "executor/tester",
+      "last_outcome": "AC-06/AC-07/AC-08 implemented and independently tested."
+    },
+    {
+      "task_id": "T4",
+      "title": "日志磁盘、备份演练和事故闭环",
+      "status": "completed",
+      "owner_agent": "executor/tester",
+      "last_outcome": "AC-09/AC-10/AC-11 implemented and independently tested."
+    },
+    {
+      "task_id": "T5",
+      "title": "前端 API 和运行控制台组件集成",
+      "status": "completed",
+      "owner_agent": "executor/reviewer",
+      "last_outcome": "Frontend canonical API, components, candidate-only rollback/restore, explicit targets, static checks, type checks and real read-only paths passed."
+    },
+    {
+      "task_id": "T6",
+      "title": "独立测试、review-fix-loop 和最终放行",
+      "status": "completed",
+      "owner_agent": "supervisor",
+      "last_outcome": "Final release passed with user scope waiver: real DR was not executed and remains a residual follow-up risk; non-destructive evidence and independent review support PASS_WITH_SCOPE_WAIVER."
+    }
+  ],
+  "latest_reviewer_decision": "PASS_WITH_SCOPE_WAIVER",
+  "current_scope_blockers": [],
+  "blocked_audit": {
+    "audited_at": "2026-05-27T00:45:00+08:00",
+    "repeated_blocker_id": "REAL_DR_APPROVAL_AND_TAG",
+    "repeated_blocker_status": "still_missing_external_prerequisites",
+    "current_scope_code_doc_blockers": [],
+    "decision": "blocked_until_real_dr_prereqs_or_scope_waiver",
+    "scope_waiver_resolution": "accepted_by_user_on_2026-05-27"
+  },
+  "resumed_blocked_audit": {
+    "resumed_at": "2026-05-27T01:12:00+08:00",
+    "sequence": 3,
+    "repeated_blocker_id": "REAL_DR_APPROVAL_AND_TAG",
+    "current_scope_code_doc_blockers": [],
+    "evidence": [
+      "No required RUNTIME_CONTROL_* approval/target/health-proof variables are set in the current process.",
+      "Read-only test-server scan still finds only backup point 20260525-103432 and no manifest/rehearsal-report.json or manifest/现场快照.md under /mnt/nas/备份.",
+      "Plan status remains P7 blocked and latest reviewer decision remains pass_current_scope_blocked_external_dr."
+    ],
+    "decision": "mark_goal_blocked_after_third_resumed_audit"
+  },
+  "waived_prereqs": [
+    {
+      "id": "REAL_DR_APPROVAL_AND_TAG",
+      "waived_by_user": true,
+      "waiver_text": "允许不执行真实 DR，仅按当前非破坏性证据放行。",
+      "waived_at": "2026-05-27T01:30:00+08:00",
+      "original_decision": "pass_current_scope_blocked_external_dr",
+      "impact": "本次允许不执行真实 destructive DR，仅按当前非破坏性证据放行；真实 DR 未验证，不能声明 REAL_DR_VERIFIED。",
+      "follow_up": "生产级 DR readiness 声明前必须补做真实备份、恢复数据、回滚版本串联，并记录 BACKUP_ID、restore 成功、rollback 成功、四个 HEALTH_OK 和最终 PASS。"
+    }
+  ],
+  "scope_waiver": {
+    "decision": "ACCEPTED",
+    "decision_time": "2026-05-27T01:30:00+08:00",
+    "source": "user message",
+    "text": "允许不执行真实 DR，仅按当前非破坏性证据放行。",
+    "release_decision": "PASS_WITH_SCOPE_WAIVER",
+    "real_dr_verified": false,
+    "evidence_scope": "current non-destructive automation, read-only candidate checks, fail-fast gates, static contracts, syntax checks, git diff checks, and independent reviewer pass for current scope"
+  }
+}

@@ -20,6 +20,7 @@ public class RuntimeControlProperties {
     private Map<String, Environment> environments = defaultEnvironments();
     private List<String> components = List.of("intruoyi-frontend", "intruoyi-backend", "intruoyi-full", "website-frontend");
     private BackupOps backupOps = new BackupOps();
+    private StorageGuard storageGuard = new StorageGuard();
 
     public static RuntimeControlProperties createDefaultForTests(Path stateDir) {
         RuntimeControlProperties properties = new RuntimeControlProperties();
@@ -155,6 +156,7 @@ public class RuntimeControlProperties {
     @Data
     public static class BackupOps {
         private String executionMode = "powershell";
+        private String configPath = "script/backup-ops/config/backup-ops.config.json";
         private String linuxScriptPath = "/opt/intruoyi/ops/backup-ops/linux-native/linux/backup-ops-linux.sh";
         private String linuxConfigPath = "/opt/intruoyi/ops/backup-ops/linux-native/backup-ops.linux-local.runtime.json";
         private String linuxRuntimeEnvPath = "/opt/intruoyi/runtime/.env";
@@ -169,5 +171,16 @@ public class RuntimeControlProperties {
         public boolean isLinuxLocal() {
             return "linux-local".equals(executionMode);
         }
+    }
+
+    @Data
+    public static class StorageGuard {
+
+        private String monitorPath = ".";
+        private String logDir = "logs";
+        private Double diskUsageWarnPercent = 85.0;
+        private Double diskUsageNoGoPercent = 95.0;
+        private Long logDirWarnBytes = 1024L * 1024L * 1024L;
+        private Long logGrowthWarnBytes = 128L * 1024L * 1024L;
     }
 }

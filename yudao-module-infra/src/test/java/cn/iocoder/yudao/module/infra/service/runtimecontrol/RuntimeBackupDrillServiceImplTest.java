@@ -1,0 +1,125 @@
+package cn.iocoder.yudao.module.infra.service.runtimecontrol;
+
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlBackupPointRespVO;
+import cn.iocoder.yudao.module.infra.framework.runtimecontrol.config.RuntimeControlProperties;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDateTime;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class RuntimeBackupDrillServiceImplTest {
+
+    @TempDir
+    private Path tempDir;
+
+    private RuntimeControlProperties properties;
+    private RuntimeBackupDrillServiceImpl backupDrillService;
+    private Path backupPointsRoot;
+
+    @BeforeEach
+    void setUp() {
+        properties = RuntimeControlProperties.createDefaultForTests(tempDir);
+        properties.setRepoRoot(tempDir.toString());
+        properties.getBackupOps().setExecutionMode("linux-local");
+        backupPointsRoot = tempDir.resolve("nas-backup-points");
+        properties.getBackupOps().setLinuxConfigPath(writeBackupOpsConfig(backupPointsRoot).toString());
+        backupDrillService = new RuntimeBackupDrillServiceImpl(properties);
+    }
+
+    @Test
+    void listBackupPointsShouldReadBackupOpsRootAndExposeRecoverableEvidence() throws Exception {
+        createBackupPoint("20260526-010203", true, true, true, true, true);
+        Files.createDirectories(tempDir.resolve("stateDir-backup-points"));
+
+        List<RuntimeControlBackupPointRespVO> backupPoints = backupDrillService.listBackupPoints();
+
+        assertEquals(1, backupPoints.size());
+        RuntimeControlBackupPointRespVO backupPoint = backupPoints.get(0);
+        assertEquals("20260526-010203", backupPoint.getBackupId());
+        assertEquals("RECOVERABLE", backupPoint.getRecoverabilityStatus());
+        assertEquals(backupPointsRoot.resolve("20260526-010203").resolve("manifest").resolve("manifest.json").toString(),
+                backupPoint.getManifestPath());
+        assertNotNull(backupPoint.getLastVerifiedAt());
+        assertTrue(backupPoint.getUnrecoverableReasons().isEmpty());
+    }
+
+    @Test
+    void listBackupPointsShouldExposeUnrecoverableWhenEvidenceIsMissingOrInvalid() throws Exception {
+        createBackupPoint("20260526-010203", false, false, false, false, false);
+        Files.writeString(backupPointsRoot.resolve("20260526-010203").resolve("manifest").resolve("manifest.json"),
+                "{invalid-json", StandardCharsets.UTF_8);
+
+        RuntimeControlBackupPointRespVO backupPoint = backupDrillService.listBackupPoints().get(0);
+
+        assertEquals("UNRECOVERABLE", backupPoint.getRecoverabilityStatus());
+        assertTrue(backupPoint.getUnrecoverableReasons().stream().anyMatch(reason -> reason.contains("manifest")));
+        assertTrue(backupPoint.getUnrecoverableReasons().stream().anyMatch(reason -> reason.contains("checksum")));
+        assertTrue(backupPoint.getUnrecoverableReasons().stream().anyMatch(reason -> reason.contains("演练")));
+        assertTrue(backupPoint.getUnrecoverableReasons().stream().anyMatch(reason -> reason.contains("现场快照")));
+    }
+
+    @Test
+    void getBackupPointShouldFailWhenBackupIdDoesNotExist() throws Exception {
+        createBackupPoint("20260526-010203", true, true, true, true, true);
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> backupDrillService.getBackupPoint("missing-backup"));
+
+        assertTrue(exception.getMessage().contains("备份点"));
+    }
+
+    private void createBackupPoint(String backupId, boolean manifest, boolean checksum,
+                                   boolean rehearsal, boolean snapshot, boolean rehearsalPassed) throws Exception {
+        Path root = backupPointsRoot.resolve(backupId);
+        Files.createDirectories(root.resolve("manifest"));
+        if (manifest) {
+            Files.writeString(root.resolve("manifest").resolve("manifest.json"),
+                    "{\"backupId\":\"" + backupId + "\",\"imageTag\":\"20260526_010203\"}", StandardCharsets.UTF_8);
+        }
+        if (checksum) {
+            Files.writeString(root.resolve("manifest").resolve("checksums.txt"),
+                    "sha256  manifest.json", StandardCharsets.UTF_8);
+        }
+        if (rehearsal) {
+            Files.writeString(root.resolve("manifest").resolve("rehearsal-report.json"),
+                    """
+                            {"status":"%s","verifiedAt":"%s"}
+                            """.formatted(rehearsalPassed ? "PASSED" : "FAILED", LocalDateTime.now()),
+                    StandardCharsets.UTF_8);
+        }
+        if (snapshot) {
+            Files.writeString(root.resolve("manifest").resolve("现场快照.md"), "snapshot", StandardCharsets.UTF_8);
+        }
+    }
+
+    private Path writeBackupOpsConfig(Path backupPointsRoot) {
+        try {
+            Files.createDirectories(tempDir.resolve("backup-ops-config"));
+            Path configPath = tempDir.resolve("backup-ops-config").resolve("backup-ops.config.json");
+            Files.writeString(configPath, """
+                    {
+                      "servers": {
+                        "test": {
+                          "backupPointsRoot": "%s"
+                        }
+                      }
+                    }
+                    """.formatted(backupPointsRoot.toString().replace("\\", "\\\\")), StandardCharsets.UTF_8);
+            return configPath;
+        } catch (java.io.IOException ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+}

@@ -76,7 +76,7 @@ public enum RuntimeControlOperationAction {
                 : new ArrayList<>(argumentsBuilder.apply(reqVO));
         if (isBackupAction() && !linuxBackup) {
             args.add("-OperatorName");
-            args.add(StrUtil.blankToDefault(operatorName, "unknown"));
+            args.add(StrUtil.trim(operatorName));
         }
         return args;
     }
@@ -84,8 +84,10 @@ public enum RuntimeControlOperationAction {
     public Map<String, String> safeParameters(RuntimeControlActionReqVO reqVO) {
         return switch (this) {
             case PUBLISH_TEST, PROMOTE_PROD -> Map.of("publishScope", StrUtil.blankToDefault(reqVO.getPublishScope(), ""));
-            case ROLLBACK_APP -> Map.of("selectedImageTag", StrUtil.blankToDefault(reqVO.getSelectedImageTag(), ""));
-            case RESTORE_DATA -> Map.of("selectedBackupId", StrUtil.blankToDefault(reqVO.getSelectedBackupId(), ""));
+            case ROLLBACK_APP -> Map.of("selectedImageCandidateId", StrUtil.blankToDefault(reqVO.getSelectedImageCandidateId(), ""),
+                    "selectedImageTag", StrUtil.blankToDefault(reqVO.getSelectedImageTag(), ""));
+            case RESTORE_DATA -> Map.of("selectedBackupCandidateId", StrUtil.blankToDefault(reqVO.getSelectedBackupCandidateId(), ""),
+                    "selectedBackupId", StrUtil.blankToDefault(reqVO.getSelectedBackupId(), ""));
             default -> Map.of();
         };
     }
@@ -106,8 +108,20 @@ public enum RuntimeControlOperationAction {
         return this == ROLLBACK_APP;
     }
 
+    public boolean requiresSelectedImageCandidateId() {
+        return this == ROLLBACK_APP;
+    }
+
     public boolean requiresSelectedBackupId() {
         return this == RESTORE_DATA;
+    }
+
+    public boolean requiresSelectedBackupCandidateId() {
+        return this == RESTORE_DATA;
+    }
+
+    public boolean requiresResponsibilityGate() {
+        return this == PROMOTE_PROD || this == ROLLBACK_APP || this == RESTORE_DATA;
     }
 
     public boolean requiresDetachedLinuxLocalRunner(RuntimeControlProperties properties) {

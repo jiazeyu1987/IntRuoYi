@@ -1,0 +1,236 @@
+package cn.iocoder.yudao.module.infra.service.runtimecontrol;
+
+import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlActionReqVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlRestoreCandidateRespVO;
+import cn.iocoder.yudao.module.infra.framework.runtimecontrol.config.RuntimeControlProperties;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.mockito.Mock;
+
+import java.nio.file.Path;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.timeout;
+import static org.mockito.Mockito.verify;
+
+class RuntimeRestoreCandidateServiceImplTest extends BaseMockitoUnitTest {
+
+    @TempDir
+    private Path tempDir;
+
+    @Mock
+    private RuntimeControlCommandExecutor commandExecutor;
+
+    private RuntimeControlProperties properties;
+    private RuntimeOpsCandidateService candidateService;
+    private Path backupPointsRoot;
+
+    @BeforeEach
+    void setUp() {
+        properties = RuntimeControlProperties.createDefaultForTests(tempDir);
+        properties.setRepoRoot(tempDir.toString());
+        properties.getBackupOps().setExecutionMode("linux-local");
+        properties.getBackupOps().setLinuxScriptPath("/opt/intruoyi/ops/backup-ops/linux-native/linux/backup-ops-linux.sh");
+        backupPointsRoot = tempDir.resolve("nas-backup-points");
+        properties.getBackupOps().setLinuxConfigPath(writeBackupOpsConfig(backupPointsRoot).toString());
+        candidateService = new RuntimeOpsCandidateServiceImpl(properties);
+    }
+
+    @Test
+    void listRestoreCandidatesShouldReadBackupPointsRootFromBackupOpsConfig() throws Exception {
+        createRestorePoint("20260526-010203", true, true, true, true);
+        java.nio.file.Files.createDirectories(tempDir.resolve("backup-points"));
+
+        List<RuntimeControlRestoreCandidateRespVO> candidates = candidateService.listRestoreCandidates();
+
+        assertEquals(1, candidates.size());
+        assertEquals(backupPointsRoot.resolve("20260526-010203").resolve("manifest").resolve("manifest.json").toString(),
+                candidates.get(0).getManifestPath());
+    }
+
+    @Test
+    void listRestoreCandidatesShouldFailWhenBackupPointsRootIsMissingInConfig() {
+        writeBackupOpsConfigWithoutBackupPointsRoot();
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> candidateService.listRestoreCandidates());
+
+        assertTrue(exception.getMessage().contains("backupPointsRoot"));
+    }
+
+    @Test
+    void listRestoreCandidatesShouldRequireManifestChecksumRehearsalAndSnapshot() throws Exception {
+        createRestorePoint("20260526-010203", true, true, false, true);
+
+        List<RuntimeControlRestoreCandidateRespVO> candidates = candidateService.listRestoreCandidates();
+
+        assertEquals(1, candidates.size());
+        assertEquals("BLOCKED", candidates.get(0).getStatus());
+        assertTrue(candidates.get(0).getBlockedReasons().stream().anyMatch(reason -> reason.contains("演练")));
+    }
+
+    @Test
+    void listRestoreCandidatesShouldExposeAvailableCandidateOnlyWhenAllEvidencePasses() throws Exception {
+        createRestorePoint("20260526-010203", true, true, true, true);
+
+        List<RuntimeControlRestoreCandidateRespVO> candidates = candidateService.listRestoreCandidates();
+
+        assertFalse(candidates.isEmpty());
+        RuntimeControlRestoreCandidateRespVO candidate = candidates.get(0);
+        assertEquals("AVAILABLE", candidate.getStatus());
+        assertEquals("20260526-010203", candidate.getBackupId());
+        assertFalse(candidate.getCandidateId().isBlank());
+    }
+
+    @Test
+    void listRestoreCandidatesShouldUseManifestDeployImageTagWhenImageTagFileIsMissing() throws Exception {
+        createRestorePointWithManifestDeployImageTag("20260526-010203", null, "20260526_010203");
+
+        List<RuntimeControlRestoreCandidateRespVO> candidates = candidateService.listRestoreCandidates();
+
+        assertEquals(1, candidates.size());
+        assertEquals("AVAILABLE", candidates.get(0).getStatus());
+        assertEquals("20260526_010203", candidates.get(0).getImageTag());
+    }
+
+    @Test
+    void executeRestoreShouldResolveBackupIdFromCandidateBeforeDispatch() throws Exception {
+        createRestorePoint("20260526-010203", true, true, true, true);
+        RuntimeControlServiceImpl service = new RuntimeControlServiceImpl(properties, commandExecutor,
+                new RuntimeControlOperationStore(properties), responsibilityService(), candidateService);
+        RuntimeControlActionReqVO reqVO = highRiskAction("restore-data");
+        reqVO.setSelectedBackupCandidateId(candidateService.listRestoreCandidates().get(0).getCandidateId());
+
+        service.executeAction(reqVO, "1001");
+
+        verify(commandExecutor, timeout(1000)).executeDetachedOperation(argThat(command ->
+                command.getArguments().contains("--selected-backup-id")
+                        && command.getArguments().contains("20260526-010203")), any(), any(), any());
+    }
+
+    @Test
+    void executeRestoreShouldRejectMissingSnapshotBeforeDispatch() throws Exception {
+        createRestorePoint("20260526-010203", true, true, true, false);
+        RuntimeControlServiceImpl service = new RuntimeControlServiceImpl(properties, commandExecutor,
+                new RuntimeControlOperationStore(properties), responsibilityService(), candidateService);
+        RuntimeControlActionReqVO reqVO = highRiskAction("restore-data");
+        reqVO.setSelectedBackupCandidateId(candidateService.listRestoreCandidates().get(0).getCandidateId());
+
+        ServiceException exception = assertThrows(ServiceException.class, () -> service.executeAction(reqVO, "1001"));
+        assertTrue(exception.getMessage().contains("selectedBackupCandidateId"));
+        assertTrue(exception.getMessage().contains("现场快照"));
+        verify(commandExecutor, never()).executeDetachedOperation(any(), any(), any(), any());
+        verify(commandExecutor, never()).executeOperation(any(), any());
+    }
+
+    private void createRestorePoint(String backupId, boolean manifest, boolean checksum,
+                                    boolean rehearsal, boolean snapshot) throws Exception {
+        Path root = tempDir.resolve("backup-points").resolve(backupId);
+        root = backupPointsRoot.resolve(backupId);
+        java.nio.file.Files.createDirectories(root.resolve("deploy"));
+        java.nio.file.Files.createDirectories(root.resolve("manifest"));
+        java.nio.file.Files.writeString(root.resolve("deploy").resolve("image-tag.txt"), "20260526_010203");
+        if (manifest) {
+            java.nio.file.Files.writeString(root.resolve("manifest").resolve("manifest.json"),
+                    "{\"backupId\":\"" + backupId + "\",\"imageTag\":\"20260526_010203\"}");
+        }
+        if (checksum) {
+            java.nio.file.Files.writeString(root.resolve("manifest").resolve("checksums.txt"), "sha256  manifest.json");
+        }
+        if (rehearsal) {
+            java.nio.file.Files.writeString(root.resolve("manifest").resolve("rehearsal-report.json"),
+                    "{\"status\":\"PASSED\"}");
+        }
+        if (snapshot) {
+            java.nio.file.Files.writeString(root.resolve("manifest").resolve("现场快照.md"), "snapshot");
+        }
+    }
+
+    private void createRestorePointWithManifestDeployImageTag(String backupId, String fileImageTag,
+                                                              String manifestImageTag) throws Exception {
+        Path root = backupPointsRoot.resolve(backupId);
+        java.nio.file.Files.createDirectories(root.resolve("deploy"));
+        java.nio.file.Files.createDirectories(root.resolve("manifest"));
+        if (fileImageTag != null) {
+            java.nio.file.Files.writeString(root.resolve("deploy").resolve("image-tag.txt"), fileImageTag);
+        }
+        java.nio.file.Files.writeString(root.resolve("manifest").resolve("manifest.json"),
+                "{\"backupId\":\"" + backupId + "\",\"deploy\":{\"imageTag\":\"" + manifestImageTag + "\"}}");
+        java.nio.file.Files.writeString(root.resolve("manifest").resolve("checksums.txt"), "sha256  manifest.json");
+        java.nio.file.Files.writeString(root.resolve("manifest").resolve("rehearsal-report.json"),
+                "{\"status\":\"PASSED\"}");
+        java.nio.file.Files.writeString(root.resolve("manifest").resolve("现场快照.md"), "snapshot");
+    }
+
+    private Path writeBackupOpsConfig(Path backupPointsRoot) {
+        try {
+            java.nio.file.Files.createDirectories(tempDir.resolve("backup-ops-config"));
+            Path configPath = tempDir.resolve("backup-ops-config").resolve("backup-ops.config.json");
+            java.nio.file.Files.writeString(configPath, """
+                    {
+                      "servers": {
+                        "test": {
+                          "backupPointsRoot": "%s"
+                        }
+                      }
+                    }
+                    """.formatted(backupPointsRoot.toString().replace("\\", "\\\\")));
+            return configPath;
+        } catch (java.io.IOException ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    private void writeBackupOpsConfigWithoutBackupPointsRoot() {
+        try {
+            java.nio.file.Files.writeString(Path.of(properties.getBackupOps().getLinuxConfigPath()), """
+                    {
+                      "servers": {
+                        "test": {
+                        }
+                      }
+                    }
+                    """);
+        } catch (java.io.IOException ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    private RuntimeControlActionReqVO highRiskAction(String action) {
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction(action);
+        reqVO.setReason("contract test");
+        reqVO.setProdConfirmText("PROD");
+        return reqVO;
+    }
+
+    private RuntimeOpsResponsibilityService responsibilityService() {
+        RuntimeOpsResponsibilityServiceImpl service =
+                new RuntimeOpsResponsibilityServiceImpl(new RuntimeOpsOwnerMatrixStore(properties));
+        service.createOwner(owner("restore-data", "data-owner", 1002L));
+        return service;
+    }
+
+    private cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlOwnerMatrixSaveReqVO owner(
+            String action, String role, Long ownerUserId) {
+        cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlOwnerMatrixSaveReqVO reqVO =
+                new cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlOwnerMatrixSaveReqVO();
+        reqVO.setEnvironment("prod");
+        reqVO.setAction(action);
+        reqVO.setRole(role);
+        reqVO.setRequired(true);
+        reqVO.setOwnerUserId(ownerUserId);
+        reqVO.setOwnerName("owner-" + ownerUserId);
+        return reqVO;
+    }
+}

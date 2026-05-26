@@ -90,6 +90,49 @@ function Get-BackupOpsRequiredFileConfigValue {
     return $value
 }
 
+function Get-BackupOpsFileDotEnvValue {
+    param(
+        [Parameter(Mandatory)]
+        [string[]]$Lines,
+        [Parameter(Mandatory)]
+        [string]$Key
+    )
+
+    foreach ($line in $Lines) {
+        if ($line -like "$Key=*") {
+            return $line.Substring($Key.Length + 1)
+        }
+    }
+
+    return ''
+}
+
+function Get-BackupOpsRequiredManifestRuntimePort {
+    param(
+        [Parameter(Mandatory)]
+        [string]$RuntimeEnvPath,
+        [Parameter(Mandatory)]
+        [string]$Key
+    )
+
+    if (-not (Test-Path -LiteralPath $RuntimeEnvPath)) {
+        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-6001' -Message (New-BackupOpsOperatorBlockedMessage -Reason "备份点缺少 deploy/runtime.env：$RuntimeEnvPath。" -Action '请先完成部署元数据采集后再生成 manifest。'))
+    }
+
+    $lines = [System.IO.File]::ReadAllLines($RuntimeEnvPath, [System.Text.Encoding]::UTF8)
+    $value = Get-BackupOpsFileDotEnvValue -Lines $lines -Key $Key
+    if ([string]::IsNullOrWhiteSpace($value)) {
+        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-6001' -Message (New-BackupOpsOperatorBlockedMessage -Reason "deploy/runtime.env 缺少 $Key。" -Action '请补齐运行时端口配置后再生成 manifest。'))
+    }
+
+    $parsed = 0
+    if (-not [int]::TryParse($value, [ref]$parsed)) {
+        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-6001' -Message (New-BackupOpsOperatorBlockedMessage -Reason "deploy/runtime.env 端口配置无效：$Key=$value。" -Action '请修正端口为整数后再生成 manifest。'))
+    }
+
+    return $parsed
+}
+
 function Get-BackupOpsFileSshRequest {
     param(
         [Parameter(Mandatory)]
@@ -389,6 +432,10 @@ function New-BackupOpsManifest {
         }
     }
 
+    $runtimeEnvPath = Join-Path $Workspace.DeployPath 'runtime.env'
+    $backendPort = Get-BackupOpsRequiredManifestRuntimePort -RuntimeEnvPath $runtimeEnvPath -Key 'BACKEND_HOST_PORT'
+    $frontendPort = Get-BackupOpsRequiredManifestRuntimePort -RuntimeEnvPath $runtimeEnvPath -Key 'FRONTEND_HOST_PORT'
+
     $model = New-BackupManifestModel -Request @{
         BackupId      = $Workspace.BackupId
         BackupType    = $BackupType
@@ -403,8 +450,8 @@ function New-BackupOpsManifest {
         }
         Deploy        = [pscustomobject]@{
             imageTag     = $Workspace.ImageTag
-            backendPort  = 48081
-            frontendPort = 8081
+            backendPort  = $backendPort
+            frontendPort = $frontendPort
         }
         Validation    = $Validation
         OperatorMode  = 'system'
