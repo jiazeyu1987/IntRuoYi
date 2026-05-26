@@ -4,6 +4,7 @@ import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlActionReqVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlLogRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlOperationRespVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlOwnerMatrixSaveReqVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlOverviewRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlRestartReqVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlStatusRespVO;
@@ -43,7 +44,8 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     void setUp() {
         RuntimeControlProperties properties = RuntimeControlProperties.createDefaultForTests(tempDir);
         RuntimeControlOperationStore operationStore = new RuntimeControlOperationStore(properties);
-        runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor, operationStore);
+        runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor, operationStore,
+                createSeededResponsibilityService(properties));
     }
 
     @Test
@@ -117,6 +119,19 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void restartShouldFailFastWhenRequestedByIsBlank() {
+        RuntimeControlRestartReqVO reqVO = new RuntimeControlRestartReqVO();
+        reqVO.setEnvironment("test");
+        reqVO.setComponent("website-frontend");
+        reqVO.setReason("测试服展厅前端重启");
+
+        assertServiceException(() -> runtimeControlService.restart(reqVO, " "),
+                ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "requestedBy");
+
+        verify(commandExecutor, never()).restart(any());
+    }
+
+    @Test
     void executePublishTestShouldDispatchWhitelistedScriptAndPersistAudit() throws Exception {
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("publish-test");
@@ -138,6 +153,20 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
                 && command.getArguments().contains("-SkipDatabaseSync")
                 && command.getArguments().contains("-SkipMinioSync")), any());
         waitOperationStatus(result.getOperationId(), "succeeded");
+    }
+
+    @Test
+    void executeActionShouldFailFastWhenRequestedByIsBlank() {
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("publish-test");
+        reqVO.setReason("发布测试服验证");
+        reqVO.setPublishScope("code-only");
+
+        assertServiceException(() -> runtimeControlService.executeAction(reqVO, " "),
+                ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "requestedBy");
+
+        verify(commandExecutor, never()).executeOperation(any(), any());
+        verify(commandExecutor, never()).executeDetachedOperation(any(), any(), any(), any());
     }
 
     @Test
@@ -242,7 +271,8 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         properties.getBackupOps().setLinuxScriptPath("/opt/intruoyi/ops/backup-ops/linux-native/linux/backup-ops-linux.sh");
         properties.getBackupOps().setLinuxConfigPath("/opt/intruoyi/ops/backup-ops/linux-native/backup-ops.linux-local.runtime.json");
         RuntimeControlOperationStore operationStore = new RuntimeControlOperationStore(properties);
-        runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor, operationStore);
+        runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor, operationStore,
+                createSeededResponsibilityService(properties));
 
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("backup-now");
@@ -266,14 +296,17 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void executeRestoreDataShouldUseDetachedLinuxLocalRunnerWhenConfigured() {
         RuntimeControlProperties properties = createLinuxLocalRuntimeControlProperties();
+        createRestoreCandidateFixture(properties, "20260525_215449", "20260525_200033");
         RuntimeControlOperationStore operationStore = new RuntimeControlOperationStore(properties);
-        runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor, operationStore);
+        runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor, operationStore,
+                createSeededResponsibilityService(properties));
 
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("restore-data");
         reqVO.setReason("测试服恢复数据");
         reqVO.setProdConfirmText("PROD");
-        reqVO.setSelectedBackupId("20260525_215449");
+        reqVO.setSelectedBackupCandidateId(new RuntimeOpsCandidateServiceImpl(properties)
+                .listRestoreCandidates().get(0).getCandidateId());
 
         RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
 
@@ -292,14 +325,17 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void executeRollbackAppShouldUseDetachedLinuxLocalRunnerWhenConfigured() {
         RuntimeControlProperties properties = createLinuxLocalRuntimeControlProperties();
+        createRollbackCandidateFixture(properties, "20260525_215449", "20260525_200033");
         RuntimeControlOperationStore operationStore = new RuntimeControlOperationStore(properties);
-        runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor, operationStore);
+        runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor, operationStore,
+                createSeededResponsibilityService(properties));
 
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("rollback-app");
         reqVO.setReason("测试服回滚版本");
         reqVO.setProdConfirmText("PROD");
-        reqVO.setSelectedImageTag("20260525_200033");
+        reqVO.setSelectedImageCandidateId(new RuntimeOpsCandidateServiceImpl(properties)
+                .listRollbackCandidates().get(0).getCandidateId());
 
         RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
 
@@ -316,14 +352,15 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void executeRollbackShouldRequireSelectedImageTag() {
+    void executeRollbackShouldRequireSelectedImageCandidateId() {
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("rollback-app");
         reqVO.setReason("回滚正式应用版本");
         reqVO.setProdConfirmText("PROD");
+        reqVO.setSelectedImageTag("20260525_200033");
 
         assertServiceException(() -> runtimeControlService.executeAction(reqVO, "1001"),
-                ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "selectedImageTag");
+                ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "selectedImageCandidateId");
     }
 
     @Test
@@ -362,7 +399,71 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         properties.setRepoRoot(tempDir.toString());
         properties.getBackupOps().setExecutionMode("linux-local");
         properties.getBackupOps().setLinuxScriptPath("/opt/intruoyi/ops/backup-ops/linux-native/linux/backup-ops-linux.sh");
-        properties.getBackupOps().setLinuxConfigPath("/opt/intruoyi/ops/backup-ops/linux-native/backup-ops.linux-local.runtime.json");
+        properties.getBackupOps().setLinuxConfigPath(writeBackupOpsConfig(tempDir.resolve("nas-backup-points")).toString());
         return properties;
+    }
+
+    private void createRollbackCandidateFixture(RuntimeControlProperties properties, String backupId, String imageTag) {
+        try {
+            Path root = tempDir.resolve("nas-backup-points").resolve(backupId);
+            java.nio.file.Files.createDirectories(root.resolve("deploy"));
+            java.nio.file.Files.createDirectories(root.resolve("manifest"));
+            java.nio.file.Files.writeString(root.resolve("deploy").resolve("image-tag.txt"), imageTag);
+            java.nio.file.Files.writeString(root.resolve("manifest").resolve("manifest.json"),
+                    "{\"backupId\":\"" + backupId + "\",\"imageTag\":\"" + imageTag + "\"}");
+        } catch (java.io.IOException ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    private void createRestoreCandidateFixture(RuntimeControlProperties properties, String backupId, String imageTag) {
+        createRollbackCandidateFixture(properties, backupId, imageTag);
+        try {
+            Path manifest = tempDir.resolve("nas-backup-points").resolve(backupId).resolve("manifest");
+            java.nio.file.Files.writeString(manifest.resolve("checksums.txt"), "sha256  manifest.json");
+            java.nio.file.Files.writeString(manifest.resolve("rehearsal-report.json"), "{\"status\":\"PASSED\"}");
+            java.nio.file.Files.writeString(manifest.resolve("现场快照.md"), "snapshot");
+        } catch (java.io.IOException ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    private Path writeBackupOpsConfig(Path backupPointsRoot) {
+        try {
+            java.nio.file.Files.createDirectories(tempDir.resolve("backup-ops-config"));
+            Path configPath = tempDir.resolve("backup-ops-config").resolve("backup-ops.config.json");
+            java.nio.file.Files.writeString(configPath, """
+                    {
+                      "servers": {
+                        "test": {
+                          "backupPointsRoot": "%s"
+                        }
+                      }
+                    }
+                    """.formatted(backupPointsRoot.toString().replace("\\", "\\\\")));
+            return configPath;
+        } catch (java.io.IOException ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    private RuntimeOpsResponsibilityService createSeededResponsibilityService(RuntimeControlProperties properties) {
+        RuntimeOpsResponsibilityServiceImpl responsibilityService =
+                new RuntimeOpsResponsibilityServiceImpl(new RuntimeOpsOwnerMatrixStore(properties));
+        responsibilityService.createOwner(owner("prod", "promote-prod", "release-owner", 1001L));
+        responsibilityService.createOwner(owner("prod", "rollback-app", "release-owner", 1001L));
+        responsibilityService.createOwner(owner("prod", "restore-data", "data-owner", 1002L));
+        return responsibilityService;
+    }
+
+    private RuntimeControlOwnerMatrixSaveReqVO owner(String environment, String action, String role, Long ownerUserId) {
+        RuntimeControlOwnerMatrixSaveReqVO reqVO = new RuntimeControlOwnerMatrixSaveReqVO();
+        reqVO.setEnvironment(environment);
+        reqVO.setAction(action);
+        reqVO.setRole(role);
+        reqVO.setRequired(true);
+        reqVO.setOwnerUserId(ownerUserId);
+        reqVO.setOwnerName("owner-" + ownerUserId);
+        return reqVO;
     }
 }

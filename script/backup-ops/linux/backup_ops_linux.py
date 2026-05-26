@@ -69,6 +69,16 @@ def get_env_value(lines: list, key: str) -> str:
     return ""
 
 
+def get_required_runtime_port(lines: list, key: str, code: str) -> int:
+    value = get_env_value(lines, key)
+    if not value.strip():
+        raise BackupOpsError(code, "blocked", f"Missing {key} in runtime .env")
+    try:
+        return int(value.strip())
+    except ValueError as exc:
+        raise BackupOpsError(code, "blocked", f"Invalid {key} in runtime .env: {value}") from exc
+
+
 def set_env_value(lines: list, key: str, value: str) -> list:
     prefix = key + "="
     updated = []
@@ -310,6 +320,10 @@ def pick_latest_backup(backup_root: Path) -> str:
     return candidates[0]
 
 
+def is_scheduled_rehearsal_operator(operator_name: str) -> bool:
+    return (operator_name or "").strip().lower() == "scheduler"
+
+
 def get_rehearsal_config(config: dict) -> dict:
     return get_required(config, ["rehearsal"], "rehearsal")
 
@@ -357,8 +371,8 @@ def backup_now(config: dict, runner: Runner) -> dict:
     runtime = get_runtime_paths(config)
     env_lines = read_env_lines(runtime["env"])
     image_tag = get_env_value(env_lines, "IMAGE_TAG")
-    backend_port = int(get_env_value(env_lines, "BACKEND_HOST_PORT") or "48081")
-    frontend_port = int(get_env_value(env_lines, "FRONTEND_HOST_PORT") or "8081")
+    backend_port = get_required_runtime_port(env_lines, "BACKEND_HOST_PORT", "INTBK-5003")
+    frontend_port = get_required_runtime_port(env_lines, "FRONTEND_HOST_PORT", "INTBK-5003")
     mysql_password = get_env_value(env_lines, "MYSQL_ROOT_PASSWORD")
     if not mysql_password:
         raise BackupOpsError("INTBK-3001", "blocked", "Missing MYSQL_ROOT_PASSWORD in runtime .env")
@@ -415,15 +429,17 @@ def backup_now(config: dict, runner: Runner) -> dict:
 
 
 def restore_data(config: dict, runner: Runner, selected_backup_id: str) -> dict:
+    if not selected_backup_id:
+        raise BackupOpsError("INTBK-3002", "blocked", "restore-data requires explicit selected_backup_id.")
     runtime = get_runtime_paths(config)
     env_lines = read_env_lines(runtime["env"])
     mysql_password = get_env_value(env_lines, "MYSQL_ROOT_PASSWORD")
     if not mysql_password:
         raise BackupOpsError("INTBK-3002", "blocked", "Missing MYSQL_ROOT_PASSWORD in runtime .env")
-    backend_port = int(get_env_value(env_lines, "BACKEND_HOST_PORT") or "48081")
-    frontend_port = int(get_env_value(env_lines, "FRONTEND_HOST_PORT") or "8081")
+    backend_port = get_required_runtime_port(env_lines, "BACKEND_HOST_PORT", "INTBK-5003")
+    frontend_port = get_required_runtime_port(env_lines, "FRONTEND_HOST_PORT", "INTBK-5003")
     backup_points_root = Path(get_required(config, ["servers", "test", "backupPointsRoot"], "servers.test.backupPointsRoot"))
-    backup_id = selected_backup_id or pick_latest_backup(backup_points_root)
+    backup_id = selected_backup_id
     backup_root = backup_points_root / backup_id
     db_name = get_required(config, ["backup", "mysqlDatabase"], "backup.mysqlDatabase")
     mysql_container = get_required(config, ["containers", "mysql"], "containers.mysql")
@@ -496,15 +512,14 @@ def restore_data(config: dict, runner: Runner, selected_backup_id: str) -> dict:
 
 
 def rollback_app(config: dict, runner: Runner, selected_image_tag: str) -> dict:
+    if not selected_image_tag:
+        raise BackupOpsError("INTBK-5001", "blocked", "rollback-app requires explicit selected_image_tag.")
     runtime = get_runtime_paths(config)
     env_path = runtime["env"]
     env_lines = read_env_lines(env_path)
-    backend_port = int(get_env_value(env_lines, "BACKEND_HOST_PORT") or "48081")
-    frontend_port = int(get_env_value(env_lines, "FRONTEND_HOST_PORT") or "8081")
-    candidates = get_rollback_candidates(config)
-    image_tag = selected_image_tag or (candidates[0] if candidates else "")
-    if not image_tag:
-        raise BackupOpsError("INTBK-5001", "blocked", "No rollback IMAGE_TAG candidate exists.")
+    backend_port = get_required_runtime_port(env_lines, "BACKEND_HOST_PORT", "INTBK-5003")
+    frontend_port = get_required_runtime_port(env_lines, "FRONTEND_HOST_PORT", "INTBK-5003")
+    image_tag = selected_image_tag
 
     tmp_root = Path(get_required(config, ["servers", "production", "tmpRoot"], "servers.production.tmpRoot"))
     backup_dir = tmp_root / "rollback-app" / now_sequence()
@@ -524,7 +539,13 @@ def rollback_app(config: dict, runner: Runner, selected_image_tag: str) -> dict:
     return {"imageTag": image_tag}
 
 
-def rehearsal(config: dict, runner: Runner, selected_backup_id: str) -> dict:
+def rehearsal(config: dict, runner: Runner, selected_backup_id: str, operator_name: str = "") -> dict:
+    if not selected_backup_id and not is_scheduled_rehearsal_operator(operator_name):
+        raise BackupOpsError(
+            "INTBK-7001",
+            "blocked",
+            "rehearsal requires explicit selected_backup_id unless operator_name is scheduler.",
+        )
     runtime = get_runtime_paths(config)
     env_lines = read_env_lines(runtime["env"])
     mysql_password = get_env_value(env_lines, "MYSQL_ROOT_PASSWORD")
@@ -728,6 +749,7 @@ def main() -> int:
     parser.add_argument("--secrets", required=False, default="")
     parser.add_argument("--selected-backup-id", default="")
     parser.add_argument("--selected-image-tag", default="")
+    parser.add_argument("--operator-name", default="")
     parser.add_argument("--non-interactive", action="store_true")
     args = parser.parse_args()
 
@@ -746,7 +768,7 @@ def main() -> int:
             context = rollback_app(config, runner, args.selected_image_tag)
             return runner.finalize("success", "INTBK-0000", "Linux local rollback completed successfully.", context)
         if args.mode == "rehearsal":
-            context = rehearsal(config, runner, args.selected_backup_id)
+            context = rehearsal(config, runner, args.selected_backup_id, args.operator_name)
             return runner.finalize("success", "INTBK-0000", "Linux local rehearsal completed successfully.", context)
         context = restore_data(config, runner, args.selected_backup_id)
         return runner.finalize("success", "INTBK-0000", "Linux local restore completed successfully.", context)

@@ -66,11 +66,12 @@ function New-BackupOpsScheduledTaskPlan {
         [Parameter(Mandatory)]
         [string]$SecretsPath,
         [Parameter(Mandatory)]
-        [object]$Trigger
+        [object]$Trigger,
+        [string]$OperatorName = ''
     )
 
     $scriptPath = Resolve-BackupOpsScriptPath
-    $arguments = @(
+    $argumentParts = @(
         '-NoProfile',
         '-ExecutionPolicy', 'Bypass',
         '-File', ('"{0}"' -f $scriptPath),
@@ -78,7 +79,11 @@ function New-BackupOpsScheduledTaskPlan {
         '-ConfigPath', ('"{0}"' -f $ConfigPath),
         '-SecretsPath', ('"{0}"' -f $SecretsPath),
         '-NonInteractive'
-    ) -join ' '
+    )
+    if (-not [string]::IsNullOrWhiteSpace($OperatorName)) {
+        $argumentParts += @('-OperatorName', ('"{0}"' -f $OperatorName))
+    }
+    $arguments = $argumentParts -join ' '
 
     return [pscustomobject]([ordered]@{
             taskName   = $TaskName
@@ -105,7 +110,8 @@ $rehearsalPlan = New-BackupOpsScheduledTaskPlan `
     -Mode 'rehearsal' `
     -ConfigPath $resolvedConfigPath `
     -SecretsPath $resolvedSecretsPath `
-    -Trigger (ConvertTo-BackupOpsWeeklyTrigger -Schedule ([string]$config.rehearsal.schedule))
+    -Trigger (ConvertTo-BackupOpsWeeklyTrigger -Schedule ([string]$config.rehearsal.schedule)) `
+    -OperatorName 'scheduler'
 
 $plans = @($backupPlan, $rehearsalPlan)
 if ($PlanOnly) {

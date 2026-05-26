@@ -201,6 +201,14 @@ function Write-BackupOpsRehearsalEvidence {
     Write-BackupOpsLog -Session $LogSession -Message "Wrote rehearsal evidence files for backup $BackupId."
 }
 
+function Test-RehearsalScheduledOperator {
+    param(
+        [string]$OperatorName
+    )
+
+    return ([string]$OperatorName).Trim().Equals('scheduler', [System.StringComparison]::OrdinalIgnoreCase)
+}
+
 function New-RehearsalFailureResult {
     param(
         [object]$Config,
@@ -262,7 +270,7 @@ function Invoke-RehearsalUseCase {
 
         [string]$SelectedBackupId,
 
-        [string]$OperatorName = 'scheduler'
+        [string]$OperatorName = ''
     )
 
     $startedAt = Get-Date
@@ -279,6 +287,9 @@ function Invoke-RehearsalUseCase {
 
         Show-BackupOpsProgress -Current 1 -Total 5 -Message '选择最近一次 nightly 备份...'
         if ([string]::IsNullOrWhiteSpace($SelectedBackupId)) {
+            if (-not (Test-RehearsalScheduledOperator -OperatorName $OperatorName)) {
+                throw (New-RehearsalEvidenceException -Code 'INTBK-7001' -Status 'blocked' -Message 'rehearsal requires explicit SelectedBackupId unless OperatorName is scheduler.')
+            }
             $latestBackup = Get-BackupOpsLatestBackup -Config $Config -LogSession $logSession
             $resultContext.backupId = $latestBackup.BackupId
             $resultContext.imageTag = $latestBackup.ImageTag

@@ -6,8 +6,11 @@ import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeC
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlOperationRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlOverviewRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlRestartReqVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlRollbackCandidateRespVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlRestoreCandidateRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlStatusRespVO;
 import cn.iocoder.yudao.module.infra.framework.runtimecontrol.config.RuntimeControlProperties;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
@@ -44,14 +47,29 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
     private final RuntimeControlProperties properties;
     private final RuntimeControlCommandExecutor commandExecutor;
     private final RuntimeControlOperationStore operationStore;
+    private final RuntimeOpsResponsibilityService responsibilityService;
+    private final RuntimeOpsCandidateService candidateService;
     private final ExecutorService operationExecutor = Executors.newCachedThreadPool();
 
+    @Autowired
     public RuntimeControlServiceImpl(RuntimeControlProperties properties,
                                      RuntimeControlCommandExecutor commandExecutor,
-                                     RuntimeControlOperationStore operationStore) {
+                                     RuntimeControlOperationStore operationStore,
+                                     RuntimeOpsResponsibilityService responsibilityService,
+                                     RuntimeOpsCandidateService candidateService) {
         this.properties = properties;
         this.commandExecutor = commandExecutor;
         this.operationStore = operationStore;
+        this.responsibilityService = responsibilityService;
+        this.candidateService = candidateService;
+    }
+
+    public RuntimeControlServiceImpl(RuntimeControlProperties properties,
+                                     RuntimeControlCommandExecutor commandExecutor,
+                                     RuntimeControlOperationStore operationStore,
+                                     RuntimeOpsResponsibilityService responsibilityService) {
+        this(properties, commandExecutor, operationStore, responsibilityService,
+                new RuntimeOpsCandidateServiceImpl(properties));
     }
 
     @Override
@@ -101,13 +119,14 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
 
     @Override
     public RuntimeControlOperationRespVO restart(RuntimeControlRestartReqVO reqVO, String requestedBy) {
+        String operator = requireOperator(requestedBy, "requestedBy");
         RuntimeControlProperties.Environment environment = properties.getEnvironments().get(reqVO.getEnvironment());
         RuntimeControlProperties.Target target = validateTarget(reqVO.getEnvironment(), reqVO.getComponent());
         validateRestartGuard(reqVO);
 
         RuntimeControlOperationRespVO operation = new RuntimeControlOperationRespVO();
         operation.setOperationId(UUID.randomUUID().toString());
-        operation.setRequestedBy(StrUtil.blankToDefault(requestedBy, "unknown"));
+        operation.setRequestedBy(operator);
         operation.setRequestedAt(LocalDateTime.now());
         operation.setEnvironment(reqVO.getEnvironment());
         operation.setComponent(reqVO.getComponent());
@@ -125,6 +144,7 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
 
     @Override
     public RuntimeControlOperationRespVO executeAction(RuntimeControlActionReqVO reqVO, String requestedBy) {
+        String operator = requireOperator(requestedBy, "requestedBy");
         RuntimeControlOperationAction action = RuntimeControlOperationAction.fromAction(reqVO.getAction());
         if (action == null) {
             throw exception(RUNTIME_CONTROL_INVALID_ACTION, reqVO.getAction());
@@ -133,7 +153,7 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
 
         RuntimeControlOperationRespVO operation = new RuntimeControlOperationRespVO();
         operation.setOperationId(UUID.randomUUID().toString());
-        operation.setRequestedBy(StrUtil.blankToDefault(requestedBy, "unknown"));
+        operation.setRequestedBy(operator);
         operation.setRequestedAt(LocalDateTime.now());
         operation.setEnvironment(action.getEnvironment());
         operation.setComponent("ops");
@@ -263,6 +283,13 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         return target;
     }
 
+    private String requireOperator(String operator, String fieldName) {
+        if (StrUtil.isBlank(operator)) {
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, fieldName);
+        }
+        return StrUtil.trim(operator);
+    }
+
     private void validateRestartGuard(RuntimeControlRestartReqVO reqVO) {
         if (!"prod".equals(reqVO.getEnvironment())) {
             if (StrUtil.isBlank(reqVO.getReason())) {
@@ -292,11 +319,30 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         } else if (StrUtil.isNotBlank(reqVO.getPublishScope())) {
             throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID, "publishScope");
         }
-        if (action.requiresSelectedImageTag() && StrUtil.isBlank(reqVO.getSelectedImageTag())) {
-            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "selectedImageTag");
+        if (action.requiresSelectedImageCandidateId() && StrUtil.isBlank(reqVO.getSelectedImageCandidateId())) {
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "selectedImageCandidateId");
         }
-        if (action.requiresSelectedBackupId() && StrUtil.isBlank(reqVO.getSelectedBackupId())) {
-            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "selectedBackupId");
+        if (action.requiresSelectedBackupCandidateId() && StrUtil.isBlank(reqVO.getSelectedBackupCandidateId())) {
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "selectedBackupCandidateId");
+        }
+        if (action == RuntimeControlOperationAction.ROLLBACK_APP && StrUtil.isNotBlank(reqVO.getSelectedImageTag())) {
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID, "selectedImageTag 只能由服务端候选解析");
+        }
+        if (action == RuntimeControlOperationAction.RESTORE_DATA && StrUtil.isNotBlank(reqVO.getSelectedBackupId())) {
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID, "selectedBackupId 只能由服务端候选解析");
+        }
+        if (action.requiresResponsibilityGate()) {
+            responsibilityService.validateRequiredOwners(action.getEnvironment(), action.getAction());
+        }
+        if (action == RuntimeControlOperationAction.ROLLBACK_APP) {
+            RuntimeControlRollbackCandidateRespVO candidate =
+                    candidateService.requireAvailableRollbackCandidate(reqVO.getSelectedImageCandidateId());
+            reqVO.setSelectedImageTag(candidate.getImageTag());
+        }
+        if (action == RuntimeControlOperationAction.RESTORE_DATA) {
+            RuntimeControlRestoreCandidateRespVO candidate =
+                    candidateService.requireAvailableRestoreCandidate(reqVO.getSelectedBackupCandidateId());
+            reqVO.setSelectedBackupId(candidate.getBackupId());
         }
     }
 

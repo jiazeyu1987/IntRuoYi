@@ -15,6 +15,8 @@ def test_schedule_registration_script_exists_and_registers_daily_and_weekly_task
     assert "rehearsal" in text
     assert "IntRuoyi Backup Scheduled" in text
     assert "IntRuoyi Rehearsal" in text
+    assert "-OperatorName" in text
+    assert "'scheduler'" in text
 
 
 def test_schedule_registration_script_supports_plan_only_preview() -> None:
