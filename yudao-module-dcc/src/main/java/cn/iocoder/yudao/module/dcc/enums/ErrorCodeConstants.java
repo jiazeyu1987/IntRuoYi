@@ -54,6 +54,10 @@ public interface ErrorCodeConstants {
     ErrorCode CONTROLLED_FILE_TASK_TARGET_INVALID = new ErrorCode(1_080_000_069, "Controlled file task target stage is invalid");
     ErrorCode CONTROLLED_FILE_DISTRIBUTION_RECEIPT_NOT_ALLOWED = new ErrorCode(1_080_000_070, "Current user cannot acknowledge this electronic distribution receipt");
     ErrorCode CONTROLLED_FILE_PROCESS_TYPE_INVALID = new ErrorCode(1_080_000_071, "Controlled file process type is invalid");
+    ErrorCode DCC_NAS_PRINCIPAL_SID_REQUIRED = new ErrorCode(1_080_000_072, "DCC NAS principal SID is required");
+    ErrorCode DCC_NAS_PRINCIPAL_TARGET_TYPE_INVALID = new ErrorCode(1_080_000_073, "DCC NAS mapping targetSubjectType is invalid: {}");
+    ErrorCode DCC_NAS_PRINCIPAL_TARGET_ID_REQUIRED = new ErrorCode(1_080_000_074, "DCC NAS mapping targetSubjectId is required");
+    ErrorCode DCC_NAS_PRINCIPAL_MAPPING_CONFLICT = new ErrorCode(1_080_000_075, "DCC NAS principal mapping conflict: {}");
     ErrorCode CONTROLLED_FILE_DISTRIBUTION_ACK_NOT_ALLOWED = new ErrorCode(1_080_000_049, "Current user cannot acknowledge this paper distribution");
     ErrorCode CONTROLLED_FILE_TRAINING_VIEW_SECONDS_NOT_ENOUGH = new ErrorCode(1_080_000_047, "Current user has not completed the required training view time");
     ErrorCode CONTROLLED_FILE_DISTRIBUTION_MEDIUM_INVALID = new ErrorCode(1_080_000_048, "Controlled file distribution medium is invalid");

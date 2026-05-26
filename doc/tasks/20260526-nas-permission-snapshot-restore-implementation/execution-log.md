@@ -255,3 +255,57 @@ REGRESSION: git diff --check -> PASS, 无 whitespace error；仅 PowerShell/Git 
 REVIEW: review-fix-loop round 3 independent reviewer -> PASS, logic_status=pass, usability_status=pass, ui_status=not_applicable, blocking_issues=[]；允许 T5/T6 service 采集与目录转移集成进入提交。
 
 REGRESSION: mvn -pl yudao-module-dcc -am test -> PASS, reactor 上游模块与 `yudao-module-dcc` 均 SUCCESS；`yudao-module-dcc` Tests run: 237, Failures: 0, Errors: 0, Skipped: 0。该命令使用 reactor 最新 `yudao-module-infra` 代码，覆盖直接单模块命令因本地 stale infra artifact 导致的 `NasAclReadResult` 发现问题。
+
+## 2026-05-27 正式开发第三波 T7 Identity Mapping RED
+
+BDD: BDD-NAS-ACL-03 显式身份映射创建 -> Given NAS ACL 中的 trustee SID/name 已由管理员明确选择映射到 DCC USER 主体 / When 保存身份映射 / Then 必须保存 SID hash、mappingStatus=MAPPED、mappingMethod=MANUAL、target subject、mappedByUserId 和 verifiedAt 等可审计字段，不得按名称模糊匹配或写入默认主体。
+
+BDD: BDD-NAS-ACL-03 身份映射 fail fast -> Given 同一 NAS SID 已 active 映射到一个 DCC 主体、或 targetSubjectType 不是 USER/DEPT/ROLE/POSITION、或目标 DCC 主体不存在/停用 / When 保存身份映射 / Then 必须抛出明确异常且不得写入新映射，不得 fallback 到名称匹配、默认主体或静默未映射。
+
+BDD: BDD-NAS-ACL-04 未映射主体清单 -> Given 一个快照任务已采集 ACE trustee SID，且部分 SID 已存在 active mapping / When 查询 `listUnmappedPrincipals(taskId)` / Then 只返回未映射 SID，并包含 aceCount 与 firstNasPath；已有 active mapping 的 SID 不得返回。
+
+SUBAGENT: T7 Identity Mapping RED test agent -> 已写入 BDD 场景；下一步仅新增身份映射 RED 测试并运行指定 Maven 命令，不写生产代码、不创建 service 实现、不改 SQL。
+
+RED: mvn -pl yudao-module-dcc -am -Dtest=DccNasPrincipalMappingServiceTest "-Dsurefire.failIfNoSpecifiedTests=false" test -> FAIL, reactor 中 `yudao-module-infra`、`yudao-module-system`、`yudao-module-bpm` 等上游模块均 SUCCESS，`yudao-module-dcc` testCompile 失败且仅 2 个错误：找不到 `DccNasPrincipalMappingServiceImpl` 与 `DccNasPrincipalMappingService`；证明当前缺少身份映射 service 契约/实现，尚未满足显式 SID 到 DCC USER/DEPT/ROLE/POSITION 映射、冲突/未知类型/目标缺失或停用 fail fast、以及未映射 SID 清单行为。
+
+SUBAGENT: T7 Identity Mapping RED test agent -> 新增 `yudao-module-dcc/src/test/java/cn/iocoder/yudao/module/dcc/service/permission/DccNasPrincipalMappingServiceTest.java` 并追加本执行日志；只写身份映射 RED 测试与日志，未写生产代码、未创建 service 实现、未改 SQL。
+
+## 2026-05-27 T7 RED reviewer contract fix
+
+REVIEW-FIX: T7 RED 契约边界修正 -> 根据 reviewer 反馈，将 `DccNasPrincipalMappingServiceTest` 中的 `AdminUserMapper/DeptMapper/RoleMapper/PostMapper` system DAL mock 修正为 `AdminUserApi/DeptApi/RoleApi/PostApi` system API mock；USER 正向映射验证 `adminUserApi.validateUserList`，ROLE/DEPT/POSITION 目标校验分别验证 `roleApi.validRoleList`、`deptApi.validateDeptList`、`postApi.validPostList`，API 抛错时断言不 insert；未知 `targetSubjectType` 仍要求在任何 API lookup/insert 前 fail fast。未写生产代码、未改 SQL、未创建 service。
+
+RED: mvn -pl yudao-module-dcc -am -Dtest=DccNasPrincipalMappingServiceTest "-Dsurefire.failIfNoSpecifiedTests=false" test -> FAIL, reactor 中 `yudao-module-infra`、`yudao-module-system`、`yudao-module-bpm` 等上游模块均 SUCCESS，`yudao-module-dcc` testCompile 失败且仅 2 个错误：找不到 `DccNasPrincipalMappingServiceImpl` 与 `DccNasPrincipalMappingService`；证明修正后 RED 仍聚焦于 DCC 缺少身份映射 service 契约/实现，且不再引入 system DAL 耦合。
+
+## 2026-05-27 正式开发第三波 T8 Identity Mapping GREEN implementation
+
+IMPLEMENTATION: T8 DCC NAS 主体映射 GREEN -> 新增 `cn.iocoder.yudao.module.dcc.service.permission.DccNasPrincipalMappingService` 契约和 `DccNasPrincipalMappingServiceImpl`；`saveMapping(...)` 对 SID trim 后 uppercase 并计算 SHA-256 sidHash，限定 targetSubjectType 只能为 USER/DEPT/ROLE/POSITION，分别通过 `AdminUserApi.validateUserList`、`DeptApi.validateDeptList`、`RoleApi.validRoleList`、`PostApi.validPostList` 验证目标主体；同 sidHash 已有 active MAPPED 且主体不同则抛出明确 conflict 异常并阻止 insert，同主体则返回既有映射；新映射写入 MAPPED/MANUAL、source SID/domain/account、DCC subject、mappedByUserId、verifiedAt。`listUnmappedPrincipals(taskId)` 基于 SUCCESS directory snapshot 与 ACE trusteeSidHash 汇总 SID、sidHash、aceCount、firstNasPath，并排除 active MAPPED mapping。
+
+GREEN: mvn -pl yudao-module-dcc -am -Dtest=DccNasPrincipalMappingServiceTest "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 6, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPrincipalMappingServiceTest,DccNasPermissionSnapshotCaptureServiceImplTest,DccControlledFileNasTransferServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 19, Failures: 0, Errors: 0, Skipped: 0。
+
+RISK: 未解决风险无；本轮按 sub agent 范围未改 SQL、controller、前端、恢复计划，未提交，由主 reviewer 继续放行。
+
+## 2026-05-27 review-fix-loop T7/T8 worker round 1
+
+BDD: BDD-NAS-ACL-04 shared descriptor 未映射主体计数 -> Given 两个 SUCCESS `DccNasAclDirectorySnapshotDO` 共享同一个 `descriptorId`，同一个未映射 SID 的 ACE 存在于该 descriptor，且另有一个 FAILED 目录快照引用同 descriptor、一个 active MAPPED SID 也存在于 ACE 中 / When 查询 `listUnmappedPrincipals(taskId)` / Then 未映射 SID 必须按每个 SUCCESS 目录引用累计 `aceCount = 2`，`firstNasPath` 取第一次出现的成功目录，FAILED 目录不计入，active MAPPED SID 不返回。
+
+RED: mvn -pl yudao-module-dcc -am -Dtest=DccNasPrincipalMappingServiceTest "-Dsurefire.failIfNoSpecifiedTests=false" test -> FAIL, Tests run: 7, Failures: 1, Errors: 0, Skipped: 0；新增 `listUnmappedPrincipals_countsSharedDescriptorAceForEachSuccessfulDirectorySnapshot` 失败，断言 `aceCount` 期望 2 实际为 1，证明当前 `listUnmappedPrincipals` 按 distinct descriptor 聚合后只计算了一次 ACE，未按两个 SUCCESS directory snapshot 引用累计。
+
+IMPLEMENTATION: review-fix-loop T7/T8 worker round 1 -> `listUnmappedPrincipals(taskId)` 保持按 SUCCESS directory snapshot 查询，读取 ACE 时仍按 distinct descriptorId 批量查询；聚合阶段改为按每个 SUCCESS directory snapshot 引用展开 descriptor ACE，并在内存中再次排除非 SUCCESS directory snapshot，确保共享 descriptor 的 ACE 按成功目录引用计数，FAILED 目录不计入，active MAPPED 过滤逻辑保持不变。
+
+GREEN: mvn -pl yudao-module-dcc -am -Dtest=DccNasPrincipalMappingServiceTest "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 7, Failures: 0, Errors: 0, Skipped: 0。
+
+GREEN: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPrincipalMappingServiceTest,DccNasPermissionSnapshotCaptureServiceImplTest,DccControlledFileNasTransferServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 20, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: git diff --check -> PASS, 无 whitespace error；仅 PowerShell/Git 提示任务文档文件下次 Git 触碰时 LF 会替换为 CRLF。
+
+REVIEW: review-fix-loop T7/T8 round 2 independent reviewer -> PASS, logic_status=pass, usability_status=pass, ui_status=pass, blocking_issues=[]；确认共享 descriptor 计数按 SUCCESS directory snapshot 引用累计、FAILED 目录被排除、active MAPPED SID 被过滤，`saveMapping(...)` 仍保持 SID/类型/目标主体/冲突 fail fast，允许 T7/T8 身份映射服务进入提交。
+
+REGRESSION: mvn -pl yudao-module-dcc -am -Dtest=DccNasPrincipalMappingServiceTest "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 7, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPrincipalMappingServiceTest,DccNasPermissionSnapshotCaptureServiceImplTest,DccControlledFileNasTransferServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 20, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: mvn -pl yudao-module-dcc -am test -> PASS, reactor 上游模块与 `yudao-module-dcc` 均 SUCCESS；`yudao-module-dcc` Tests run: 244, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: git diff --check -> PASS, 无 whitespace error；仅 PowerShell/Git 提示任务文档文件下次 Git 触碰时 LF 会替换为 CRLF。
