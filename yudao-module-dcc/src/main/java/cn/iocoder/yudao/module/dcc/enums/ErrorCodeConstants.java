@@ -58,6 +58,11 @@ public interface ErrorCodeConstants {
     ErrorCode DCC_NAS_PRINCIPAL_TARGET_TYPE_INVALID = new ErrorCode(1_080_000_073, "DCC NAS mapping targetSubjectType is invalid: {}");
     ErrorCode DCC_NAS_PRINCIPAL_TARGET_ID_REQUIRED = new ErrorCode(1_080_000_074, "DCC NAS mapping targetSubjectId is required");
     ErrorCode DCC_NAS_PRINCIPAL_MAPPING_CONFLICT = new ErrorCode(1_080_000_075, "DCC NAS principal mapping conflict: {}");
+    ErrorCode DCC_NAS_PERMISSION_SNAPSHOT_NOT_READY = new ErrorCode(1_080_000_076, "DCC NAS permission snapshot is not ready for task: {}");
+    ErrorCode DCC_NAS_PERMISSION_RESTORE_BLOCKED = new ErrorCode(1_080_000_077, "DCC NAS permission restore is blocked: {}");
+    ErrorCode DCC_NAS_PERMISSION_RESTORE_PLAN_STALE = new ErrorCode(1_080_000_078, "DCC NAS permission restore plan is stale");
+    ErrorCode DCC_NAS_PERMISSION_RESTORE_MODE_UNSUPPORTED = new ErrorCode(1_080_000_079, "DCC NAS permission restore mode is unsupported: {}");
+    ErrorCode DCC_NAS_PERMISSION_RESTORE_IDEMPOTENCY_CONFLICT = new ErrorCode(1_080_000_080, "DCC NAS permission restore idempotency conflict: {}");
     ErrorCode CONTROLLED_FILE_DISTRIBUTION_ACK_NOT_ALLOWED = new ErrorCode(1_080_000_049, "Current user cannot acknowledge this paper distribution");
     ErrorCode CONTROLLED_FILE_TRAINING_VIEW_SECONDS_NOT_ENOUGH = new ErrorCode(1_080_000_047, "Current user has not completed the required training view time");
     ErrorCode CONTROLLED_FILE_DISTRIBUTION_MEDIUM_INVALID = new ErrorCode(1_080_000_048, "Controlled file distribution medium is invalid");
