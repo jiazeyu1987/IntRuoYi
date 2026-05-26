@@ -39,4 +39,12 @@ public interface NasBrowserService {
      * @return 文件内容与类型
      */
     NasFileReadResult readFile(String path);
+
+    /**
+     * 读取 NAS 目录 ACL
+     *
+     * @param path 相对共享根目录的目录路径，允许为空
+     * @return 目录 ACL 信息
+     */
+    NasAclReadResult readDirectoryAcl(String path);
 }

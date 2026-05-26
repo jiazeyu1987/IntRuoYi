@@ -46,6 +46,7 @@ public interface ErrorCodeConstants {
     ErrorCode FILE_NAS_PATH_NOT_DIRECTORY = new ErrorCode(1_001_003_013, "NAS 路径不是目录：{}");
     ErrorCode FILE_NAS_READ_FAILED = new ErrorCode(1_001_003_014, "NAS 读取失败：{}");
     ErrorCode FILE_NAS_CONFIG_MISSING = new ErrorCode(1_001_003_015, "NAS 配置未完成，请先保存服务器、共享名、用户名和密码");
+    ErrorCode FILE_NAS_ACL_READ_FAILED = new ErrorCode(1_001_003_016, "NAS 权限读取失败：{}");
 
     // ========== 代码生成器 1-001-004-000 ==========
     ErrorCode CODEGEN_TABLE_EXISTS = new ErrorCode(1_001_004_002, "表定义已经存在");

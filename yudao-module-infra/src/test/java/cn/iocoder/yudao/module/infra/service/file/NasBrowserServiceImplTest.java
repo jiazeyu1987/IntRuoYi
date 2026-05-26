@@ -1,18 +1,36 @@
 package cn.iocoder.yudao.module.infra.service.file;
 
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.test.core.util.AssertUtils;
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasConfigTestRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasDirectoryTreeRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasListRespVO;
+import com.hierynomus.msdtyp.ACL;
+import com.hierynomus.msdtyp.AccessMask;
+import com.hierynomus.msdtyp.SID;
+import com.hierynomus.msdtyp.SecurityDescriptor;
+import com.hierynomus.msdtyp.ace.ACE;
+import com.hierynomus.msdtyp.ace.AceFlags;
+import com.hierynomus.msdtyp.ace.AceTypes;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Set;
 
+import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.FILE_NAS_ACL_READ_FAILED;
 import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.FILE_NAS_AUTH_FAILED;
 import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.FILE_NAS_PATH_NOT_EXISTS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class NasBrowserServiceImplTest {
+
+    private static final String OWNER_SID = "S-1-5-21-100-200-300-500";
+    private static final String GROUP_SID = "S-1-5-21-100-200-300-513";
+    private static final String ALLOW_SID = "S-1-5-21-100-200-300-1101";
+    private static final String DENY_SID = "S-1-5-21-100-200-300-1102";
 
     @Test
     void testListFiles_rootSuccess() {
@@ -49,6 +67,10 @@ class NasBrowserServiceImplTest {
 
                     @Override
                     public NasFileReadResult readFile(String normalizedRelativePath) {
+                        throw new UnsupportedOperationException();
+                    }
+
+                    public SecurityDescriptor readDirectoryAcl(String normalizedRelativePath) {
                         throw new UnsupportedOperationException();
                     }
 
@@ -136,6 +158,10 @@ class NasBrowserServiceImplTest {
                         throw new UnsupportedOperationException();
                     }
 
+                    public SecurityDescriptor readDirectoryAcl(String normalizedRelativePath) {
+                        throw new UnsupportedOperationException();
+                    }
+
                     @Override
                     public void close() {
                     }
@@ -179,6 +205,10 @@ class NasBrowserServiceImplTest {
                         );
                     }
 
+                    public SecurityDescriptor readDirectoryAcl(String normalizedRelativePath) {
+                        throw new UnsupportedOperationException();
+                    }
+
                     @Override
                     public void close() {
                     }
@@ -191,6 +221,125 @@ class NasBrowserServiceImplTest {
         assertEquals("3.DMR/设计转移方案和报告/spec.docx", result.path());
         assertEquals("application/vnd.openxmlformats-officedocument.wordprocessingml.document", result.contentType());
         assertEquals("docx-content", new String(result.bytes()));
+    }
+
+    @Test
+    void testReadDirectoryAcl_normalizesPathAndReturnsOwnerGroupAndAces() {
+        final String[] captured = new String[1];
+        NasSettingsService nasSettingsService = savedConfigService();
+        NasBrowserService service = new NasBrowserServiceImpl(
+                nasSettingsService,
+                config -> new NasBrowserServiceImpl.NasSession() {
+                    @Override
+                    public List<FileNasListRespVO.Item> list(String normalizedRelativePath) {
+                        throw new UnsupportedOperationException();
+                    }
+
+                    @Override
+                    public NasFileReadResult readFile(String normalizedRelativePath) {
+                        throw new UnsupportedOperationException();
+                    }
+
+                    public SecurityDescriptor readDirectoryAcl(String normalizedRelativePath) {
+                        captured[0] = normalizedRelativePath;
+                        return aclDescriptor(
+                                Set.of(SecurityDescriptor.Control.DP),
+                                List.of(
+                                        allowAce(Set.of(AceFlags.OBJECT_INHERIT_ACE), AccessMask.FILE_LIST_DIRECTORY, ALLOW_SID),
+                                        denyAce(Set.of(AceFlags.INHERITED_ACE), AccessMask.DELETE, DENY_SID)
+                                )
+                        );
+                    }
+
+                    @Override
+                    public void close() {
+                    }
+                }
+        );
+
+        NasAclReadResult result = service.readDirectoryAcl("\\QMS\\.\\1.QMS documents\\..\\2.DHF\\");
+
+        assertEquals("QMS/2.DHF", captured[0]);
+        assertEquals("QMS/2.DHF", result.path());
+        assertEquals(OWNER_SID, result.ownerSid());
+        assertEquals(GROUP_SID, result.groupSid());
+        assertTrue(result.controlFlags().contains("DP"));
+        assertTrue(result.daclPresent());
+        assertFalse(result.daclProtected());
+        assertEquals(2, result.aces().size());
+        assertEquals("ALLOW", result.aces().get(0).aceType());
+        assertEquals(ALLOW_SID, result.aces().get(0).trusteeSid());
+        assertEquals("DENY", result.aces().get(1).aceType());
+        assertEquals(DENY_SID, result.aces().get(1).trusteeSid());
+    }
+
+    @Test
+    void testToAclReadResult_preservesDescriptorFieldsAndAceOrder() {
+        SecurityDescriptor descriptor = aclDescriptor(
+                Set.of(SecurityDescriptor.Control.DP, SecurityDescriptor.Control.PD),
+                List.of(
+                        denyAce(Set.of(AceFlags.INHERITED_ACE), AccessMask.DELETE, DENY_SID),
+                        allowAce(Set.of(AceFlags.OBJECT_INHERIT_ACE), AccessMask.FILE_LIST_DIRECTORY, ALLOW_SID)
+                )
+        );
+
+        NasAclReadResult result = NasBrowserServiceImpl.toAclReadResult("QMS/2.DHF", descriptor);
+
+        assertEquals("QMS/2.DHF", result.path());
+        assertEquals(OWNER_SID, result.ownerSid());
+        assertEquals(GROUP_SID, result.groupSid());
+        assertTrue(result.controlFlags().contains("DP"));
+        assertTrue(result.controlFlags().contains("PD"));
+        assertTrue(result.daclPresent());
+        assertTrue(result.daclProtected());
+        assertEquals(2, result.aces().size());
+
+        NasAclAce denied = result.aces().get(0);
+        assertEquals(0, denied.index());
+        assertEquals("DENY", denied.aceType());
+        assertEquals(DENY_SID, denied.trusteeSid());
+        assertEquals(AccessMask.DELETE.getValue(), denied.accessMask());
+        assertTrue(denied.aceFlags().contains("INHERITED_ACE"));
+        assertTrue(denied.inherited());
+
+        NasAclAce allowed = result.aces().get(1);
+        assertEquals(1, allowed.index());
+        assertEquals("ALLOW", allowed.aceType());
+        assertEquals(ALLOW_SID, allowed.trusteeSid());
+        assertEquals(AccessMask.FILE_LIST_DIRECTORY.getValue(), allowed.accessMask());
+        assertTrue(allowed.aceFlags().contains("OBJECT_INHERIT_ACE"));
+        assertFalse(allowed.inherited());
+    }
+
+    @Test
+    void testReadDirectoryAcl_aclReadFailureMapsToAclReadFailedErrorCode() {
+        NasSettingsService nasSettingsService = savedConfigService();
+        NasBrowserService service = new NasBrowserServiceImpl(
+                nasSettingsService,
+                config -> new NasBrowserServiceImpl.NasSession() {
+                    @Override
+                    public List<FileNasListRespVO.Item> list(String normalizedRelativePath) {
+                        throw new UnsupportedOperationException();
+                    }
+
+                    @Override
+                    public NasFileReadResult readFile(String normalizedRelativePath) {
+                        throw new UnsupportedOperationException();
+                    }
+
+                    public SecurityDescriptor readDirectoryAcl(String normalizedRelativePath) {
+                        throw new IllegalStateException("STATUS_ACCESS_DENIED");
+                    }
+
+                    @Override
+                    public void close() {
+                    }
+                }
+        );
+
+        ServiceException exception = assertThrows(ServiceException.class, () -> service.readDirectoryAcl("QMS/2.DHF"));
+
+        assertEquals(FILE_NAS_ACL_READ_FAILED.getCode(), exception.getCode());
     }
 
     private static NasSettingsService savedConfigService() {
@@ -231,8 +380,30 @@ class NasBrowserServiceImplTest {
             throw new UnsupportedOperationException();
         }
 
+        public SecurityDescriptor readDirectoryAcl(String normalizedRelativePath) {
+            throw new UnsupportedOperationException();
+        }
+
         @Override
         public void close() {
         }
+    }
+
+    private static SecurityDescriptor aclDescriptor(Set<SecurityDescriptor.Control> controlFlags, List<ACE> aces) {
+        return new SecurityDescriptor(
+                controlFlags,
+                SID.fromString(OWNER_SID),
+                SID.fromString(GROUP_SID),
+                null,
+                new ACL(ACL.ACL_REVISION, aces)
+        );
+    }
+
+    private static ACE allowAce(Set<AceFlags> aceFlags, AccessMask accessMask, String trusteeSid) {
+        return AceTypes.accessAllowedAce(aceFlags, Set.of(accessMask), SID.fromString(trusteeSid));
+    }
+
+    private static ACE denyAce(Set<AceFlags> aceFlags, AccessMask accessMask, String trusteeSid) {
+        return AceTypes.accessDeniedAce(aceFlags, Set.of(accessMask), SID.fromString(trusteeSid));
     }
 }
