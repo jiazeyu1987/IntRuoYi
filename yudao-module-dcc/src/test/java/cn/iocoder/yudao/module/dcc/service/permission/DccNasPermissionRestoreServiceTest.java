@@ -31,6 +31,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -144,6 +145,24 @@ class DccNasPermissionRestoreServiceTest extends BaseMockitoUnitTest {
         verify(identityMappingMapper, never()).selectOne(anyMappingWrapper());
         verify(directoryAccessRuleMapper, times(1)).selectList(anyDirectoryAccessRuleWrapper());
         verify(directoryAccessRuleMapper, never()).selectListByDirectoryId(any());
+        assertNoWriteCalls(restorePlanMapper, restorePlanItemMapper, restoreLogMapper, directoryAccessRuleMapper);
+    }
+
+    @Test
+    void preview_planHashChangesWhenRuntimeDirectoryRuleChangeReasonChanges() {
+        mockSnapshot(List.of(allowAce(MAPPED_SID, MAPPED_SID_HASH, RESTORABLE_ACCESS_MASK)),
+                List.of(mappedIdentity(MAPPED_SID, MAPPED_SID_HASH)),
+                List.of(runtimeRule(7601L, DIRECTORY_ID, SUBJECT_ID, "原始目录授权原因")));
+
+        DccNasPermissionRestoreService.PreviewResult firstPreview = serviceContract.preview(TASK_ID);
+        when(directoryAccessRuleMapper.selectList(anyDirectoryAccessRuleWrapper()))
+                .thenReturn(List.of(runtimeRule(7601L, DIRECTORY_ID, SUBJECT_ID, "预览后调整目录授权原因")));
+
+        DccNasPermissionRestoreService.PreviewResult secondPreview = serviceContract.preview(TASK_ID);
+
+        assertTrue(firstPreview.canRestore());
+        assertTrue(secondPreview.canRestore());
+        assertNotEquals(firstPreview.planHash(), secondPreview.planHash());
         assertNoWriteCalls(restorePlanMapper, restorePlanItemMapper, restoreLogMapper, directoryAccessRuleMapper);
     }
 
@@ -381,6 +400,12 @@ class DccNasPermissionRestoreServiceTest extends BaseMockitoUnitTest {
         mockSnapshot(List.of(successDirectorySnapshot()), aces, mappings, List.of());
     }
 
+    private void mockSnapshot(List<DccNasAclAceDO> aces,
+                              List<DccNasAclIdentityMappingDO> mappings,
+                              List<DccDirectoryAccessRuleDO> runtimeRules) {
+        mockSnapshot(List.of(successDirectorySnapshot()), aces, mappings, runtimeRules);
+    }
+
     private void mockSnapshot(List<DccNasAclDirectorySnapshotDO> directorySnapshots,
                               List<DccNasAclAceDO> aces,
                               List<DccNasAclIdentityMappingDO> mappings,
@@ -485,6 +510,13 @@ class DccNasPermissionRestoreServiceTest extends BaseMockitoUnitTest {
     }
 
     private static DccDirectoryAccessRuleDO runtimeRule(Long id, Long directoryId, Long subjectId) {
+        return runtimeRule(id, directoryId, subjectId, null);
+    }
+
+    private static DccDirectoryAccessRuleDO runtimeRule(Long id,
+                                                        Long directoryId,
+                                                        Long subjectId,
+                                                        String changeReason) {
         return DccDirectoryAccessRuleDO.builder()
                 .id(id)
                 .directoryId(directoryId)
@@ -494,6 +526,7 @@ class DccNasPermissionRestoreServiceTest extends BaseMockitoUnitTest {
                 .canPreview(true)
                 .canDownload(true)
                 .active(true)
+                .changeReason(changeReason)
                 .build();
     }
 

@@ -142,16 +142,25 @@ public class DccNasPermissionRestoreServiceImpl implements DccNasPermissionResto
         requireNonNull(plan.getId(), "restore plan id");
 
         for (DirectoryPlanItem directoryPlanItem : toDirectoryPlanItems(restorePlan.rules())) {
-            String plannedOperationsJson = plannedOperationsJson(directoryPlanItem.rules(), command.changeReason());
+            Long directoryId = directoryPlanItem.directorySnapshot().getDccDirectoryId();
+            requireNonNull(directoryId, "dccDirectoryId");
+            List<DccDirectoryAccessRuleDO> targetRules = targetDirectoryRules(directoryPlanItem.rules(),
+                    command.changeReason());
+            String expectedCurrentRuleHash = DccDirectoryAccessRuleCanonicalHash.directoryRulesHash(
+                    restorePlan.runtimeRulesByDirectoryId().getOrDefault(directoryId, List.of()));
+            String expectedAfterHash = DccDirectoryAccessRuleCanonicalHash.directoryRulesHash(targetRules);
+            String plannedOperationsJson = plannedOperationsJson(directoryId, expectedCurrentRuleHash,
+                    expectedAfterHash, targetRules, command.changeReason());
             DccNasAclRestorePlanItemDO item = DccNasAclRestorePlanItemDO.builder()
                     .planId(plan.getId())
                     .directorySnapshotId(directoryPlanItem.directorySnapshot().getId())
                     .transferTaskItemId(directoryPlanItem.directorySnapshot().getTransferTaskItemId())
-                    .dccDirectoryId(directoryPlanItem.directorySnapshot().getDccDirectoryId())
+                    .dccDirectoryId(directoryId)
                     .sourceDescriptorId(directoryPlanItem.directorySnapshot().getDescriptorId())
                     .plannedOperationsHash(sha256Hex(plannedOperationsJson))
                     .plannedOperationsJson(plannedOperationsJson)
                     .status(PLAN_ITEM_STATUS_WAITING)
+                    .expectedAfterHash(expectedAfterHash)
                     .build();
             restorePlanItemMapper.insert(item);
         }
@@ -200,7 +209,8 @@ public class DccNasPermissionRestoreServiceImpl implements DccNasPermissionResto
 
         String planHash = planHash(snapshot, sortedDirectorySnapshots.size(), rules, blockers,
                 runtimeRulesByDirectoryId);
-        return new RestorePlan(snapshot, sortedDirectorySnapshots.size(), rules, blockers, planHash);
+        return new RestorePlan(snapshot, sortedDirectorySnapshots.size(), rules, blockers, planHash,
+                runtimeRulesByDirectoryId);
     }
 
     private void appendPreviewItem(DccNasAclDirectorySnapshotDO directorySnapshot,
@@ -383,20 +393,40 @@ public class DccNasPermissionRestoreServiceImpl implements DccNasPermissionResto
         return JsonUtils.toJsonString(summary);
     }
 
-    private String plannedOperationsJson(List<RulePlan> rules, String changeReason) {
+    private List<DccDirectoryAccessRuleDO> targetDirectoryRules(List<RulePlan> rules, String changeReason) {
+        String normalizedChangeReason = StrUtil.trimToNull(changeReason);
+        List<DccDirectoryAccessRuleDO> targetRules = new ArrayList<>();
+        for (RulePlan rule : rules) {
+            targetRules.add(DccDirectoryAccessRuleDO.builder()
+                    .directoryId(rule.directorySnapshot().getDccDirectoryId())
+                    .subjectType(rule.subjectType())
+                    .subjectId(rule.subjectId())
+                    .canQuery(rule.canQuery())
+                    .canPreview(rule.canPreview())
+                    .canDownload(rule.canDownload())
+                    .active(Boolean.TRUE)
+                    .changeReason(normalizedChangeReason)
+                    .build());
+        }
+        return targetRules;
+    }
+
+    private String plannedOperationsJson(Long directoryId,
+                                         String expectedCurrentRuleHash,
+                                         String expectedAfterHash,
+                                         List<DccDirectoryAccessRuleDO> targetRules,
+                                         String changeReason) {
         Map<String, Object> operations = new LinkedHashMap<>();
         operations.put("restoreMode", RESTORE_MODE_REPLACE_DIRECTORY_RULES);
+        operations.put("directoryId", directoryId);
+        operations.put("expectedCurrentRuleHash", expectedCurrentRuleHash);
+        operations.put("expectedAfterHash", expectedAfterHash);
         operations.put("changeReason", StrUtil.trimToNull(changeReason));
         List<Map<String, Object>> replaceRules = new ArrayList<>();
-        for (RulePlan rule : rules) {
-            Map<String, Object> replaceRule = new LinkedHashMap<>();
-            replaceRule.put("directoryId", rule.directorySnapshot().getDccDirectoryId());
-            replaceRule.put("subjectType", rule.subjectType());
-            replaceRule.put("subjectId", rule.subjectId());
-            replaceRule.put("canQuery", rule.canQuery());
-            replaceRule.put("canPreview", rule.canPreview());
-            replaceRule.put("canDownload", rule.canDownload());
-            replaceRules.add(replaceRule);
+        for (DccDirectoryAccessRuleDO targetRule : targetRules.stream()
+                .sorted(DccDirectoryAccessRuleCanonicalHash.ruleComparator())
+                .toList()) {
+            replaceRules.add(DccDirectoryAccessRuleCanonicalHash.rulePayload(targetRule));
         }
         operations.put("replaceDirectoryRules", replaceRules);
         return JsonUtils.toJsonString(operations);
@@ -470,6 +500,7 @@ public class DccNasPermissionRestoreServiceImpl implements DccNasPermissionResto
                 runtimeRule.put("canPreview", rule.getCanPreview());
                 runtimeRule.put("canDownload", rule.getCanDownload());
                 runtimeRule.put("active", rule.getActive());
+                runtimeRule.put("changeReason", rule.getChangeReason());
                 runtimeRules.add(runtimeRule);
             }
         }
@@ -560,7 +591,8 @@ public class DccNasPermissionRestoreServiceImpl implements DccNasPermissionResto
                                long directoryCount,
                                List<RulePlan> rules,
                                List<RestoreBlocker> blockers,
-                               String planHash) {
+                               String planHash,
+                               Map<Long, List<DccDirectoryAccessRuleDO>> runtimeRulesByDirectoryId) {
     }
 
     private record RulePlan(DccNasAclDirectorySnapshotDO directorySnapshot,
