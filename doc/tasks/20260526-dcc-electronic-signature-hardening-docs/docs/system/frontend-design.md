@@ -58,9 +58,25 @@
 1. File detail loads controlled file detail and current signature summaries.
 2. User opens signature dialog from current approval task.
 3. Frontend submits password, reason and task ID to the DCC task action endpoint.
-4. Backend returns success or explicit failure code.
-5. On success, frontend reloads file detail, approval tasks and signature summaries.
+4. Backend returns `CommonResult<DccSignatureActionRespVO>` or an explicit failure code.
+5. On success, frontend reads `taskActionResult`, `signatureId`, `controlledFileId`, `revisionId`, `versionNo`, `meaningCode`, `controlledCopyHashStatus`, `evidenceStatus`, `evidenceHashShort`, `signedAt` and `nextStatus`, then reloads file detail, approval tasks and signature summaries.
 6. On failure, frontend keeps the dialog open and displays field-specific or banner error.
+
+Action response field mapping:
+
+| Backend field | Frontend usage |
+| --- | --- |
+| `taskActionResult` | Decide approve/reject success copy and prevent boolean ambiguity. |
+| `signatureId` | Link success toast/detail refresh to the newly created signature row. |
+| `controlledFileId` | Validate response belongs to current detail page before refreshing. |
+| `revisionId` | Refresh and highlight the signed revision. |
+| `versionNo` | Show signed version in dialog success state and signature trace. |
+| `meaningCode` | Render signature meaning tag. |
+| `controlledCopyHashStatus` | Render whether controlled-copy hash is bound or not applicable; never infer status locally. |
+| `evidenceStatus` | Render `SignatureEvidenceTag`; action success expects `VALID`. |
+| `evidenceHashShort` | Show compact hash in signature trace; full hash only appears in detail dialog. |
+| `signedAt` | Show persisted signing time. |
+| `nextStatus` | Update local status label after reload completes. |
 
 Authorization flow:
 
@@ -75,9 +91,25 @@ Authorization flow:
 - Unauthorized: display backend message, keep dialog open, no optimistic success.
 - Locked: display lock reason and lock until time when returned.
 - Wrong password: mark password field and show inline error.
+- Reject reason missing: mark reason field and keep dialog open.
 - Missing file evidence: show banner error and keep task unchanged.
 - Evidence verification failure: show danger tag and prevent export if backend marks export blocked.
 - Authorization reason missing: block submit on frontend before API call.
+- Signature configuration missing: show backend fail-fast message; do not retry with alternate algorithm or local hash calculation.
+
+## API Field Contracts
+
+The frontend implementation may proceed with these phase-1 backend fields:
+
+- `approve-task` and `reject-task` return `CommonResult<DccSignatureActionRespVO>` with `taskActionResult`, `signatureId`, `controlledFileId`, `revisionId`, `versionNo`, `meaningCode`, `controlledCopyHashStatus`, `evidenceStatus`, `evidenceHashShort`, `signedAt`, `nextStatus`.
+- Signature list rows return `sourceFileHashShort`, `controlledCopyHashStatus`, `controlledCopyHashShort`, `evidenceHashShort`, `payloadVersion`, `hashAlgorithm`, `keyVersion`, `evidenceStatus` and `signedAt`.
+- Evidence detail returns immutable `canonicalPayload`, `canonicalPayloadFieldOrder`, `verificationStatus` and `verifiedAt`.
+- Authorization rows return `authorizationState`, `electronicSignatureEnabled`, `locked`, `lockedUntil`, `latestAuditReason`, `latestAuditAt`, `latestAuditOperatorId`, `latestAuditOperatorName`.
+- Authorization audit rows return `beforeState`, `afterState`, `reason`, `operatorName`, `operatedAt`.
+
+The frontend maps `controlledCopyHashStatus=BOUND` to a visible controlled-copy hash short code and `controlledCopyHashStatus=NOT_APPLICABLE` to an empty controlled-copy hash display. It must not compute a local controlled-copy hash or infer `BOUND` from local state.
+
+The frontend must not synthesize success, hash values, authorization state, controlled-copy hash status or evidence status when these fields are absent. Missing required response fields are integration failures and must be surfaced during testing.
 
 ## Accessibility and Responsive Behavior
 
@@ -92,7 +124,8 @@ Authorization flow:
 - Whether signature evidence verification should run automatically on page load or only on demand.
 - Whether authorization audit appears as drawer, dialog or separate tab.
 - Whether export evidence preview belongs in DCC detail or export dialog.
+- Exact production secret channel remains deployment-owned; it does not block frontend phase-1 implementation.
 
 ## Design Blockers
 
-- Backend must define exact response fields for evidence status, hash short codes, lock state and authorization audit before frontend implementation.
+- None for the phase-1 frontend implementation. Backend response fields, evidence status, hash short codes, lock state and authorization audit mappings are defined above.
