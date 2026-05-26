@@ -35,6 +35,6 @@
 ## 当前状态
 
 - 状态：in_progress。
-- 当前阶段：Gate2 已放行，允许进入正式开发拆分。
-- 已完成：后端 worktree、任务文档、主管状态文件初始化；Gate1 RED、GREEN、独立复核、infra 模块回归和测试服真实 NAS ACL 读取验证已完成；Gate2 DCC 运行时详情、预览、下载目录权限 enforcement RED/GREEN 与 reviewer 复核已完成。
+- 当前阶段：正式开发第一波 T4 持久化/schema 已由 reviewer 放行，准备进入 T5 快照采集 service RED。
+- 已完成：后端 worktree、任务文档、主管状态文件初始化；Gate1 RED、GREEN、独立复核、infra 模块回归和测试服真实 NAS ACL 读取验证已完成；Gate2 DCC 运行时详情、预览、下载目录权限 enforcement RED/GREEN 与 reviewer 复核已完成；T4 已补齐 NAS ACL 快照/恢复 8 张表、DO、Mapper、runtime/test schema，并通过 reviewer 复核。
 - 阻塞：无。

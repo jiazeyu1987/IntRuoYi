@@ -1,3 +1,11 @@
+DELETE FROM `dcc_nas_acl_restore_log`;
+DELETE FROM `dcc_nas_acl_restore_plan_item`;
+DELETE FROM `dcc_nas_acl_restore_plan`;
+DELETE FROM `dcc_nas_acl_directory_snapshot`;
+DELETE FROM `dcc_nas_acl_ace`;
+DELETE FROM `dcc_nas_acl_descriptor`;
+DELETE FROM `dcc_nas_acl_identity_mapping`;
+DELETE FROM `dcc_nas_acl_snapshot`;
 DELETE FROM `dcc_controlled_file_obsolete_audit`;
 DELETE FROM `dcc_electronic_signature_authorization`;
 DELETE FROM `dcc_controlled_file_training_view_session`;
