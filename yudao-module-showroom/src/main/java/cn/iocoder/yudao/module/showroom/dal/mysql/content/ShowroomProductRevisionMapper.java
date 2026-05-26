@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.showroom.dal.mysql.content;
 
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomProductRevisionDO;
 import org.apache.ibatis.annotations.Mapper;
 
@@ -13,6 +14,7 @@ public interface ShowroomProductRevisionMapper extends BaseMapperX<ShowroomProdu
 
     default ShowroomProductRevisionDO selectLatestByProductId(Long productId) {
         return selectOne(new LambdaQueryWrapperX<ShowroomProductRevisionDO>()
+                .eq(ShowroomProductRevisionDO::getTenantId, TenantContextHolder.getRequiredTenantId())
                 .eq(ShowroomProductRevisionDO::getProductId, productId)
                 .orderByDesc(ShowroomProductRevisionDO::getRevisionNo)
                 .orderByDesc(ShowroomProductRevisionDO::getId)
@@ -24,6 +26,7 @@ public interface ShowroomProductRevisionMapper extends BaseMapperX<ShowroomProdu
             return List.of();
         }
         return selectList(new LambdaQueryWrapperX<ShowroomProductRevisionDO>()
+                .eq(ShowroomProductRevisionDO::getTenantId, TenantContextHolder.getRequiredTenantId())
                 .in(ShowroomProductRevisionDO::getProductId, productIds)
                 .orderByAsc(ShowroomProductRevisionDO::getProductId)
                 .orderByDesc(ShowroomProductRevisionDO::getRevisionNo)
@@ -32,6 +35,7 @@ public interface ShowroomProductRevisionMapper extends BaseMapperX<ShowroomProdu
 
     default List<ShowroomProductRevisionDO> selectPublishedByProductId(Long productId) {
         return selectList(new LambdaQueryWrapperX<ShowroomProductRevisionDO>()
+                .eq(ShowroomProductRevisionDO::getTenantId, TenantContextHolder.getRequiredTenantId())
                 .eq(ShowroomProductRevisionDO::getProductId, productId)
                 .eq(ShowroomProductRevisionDO::getStatus, "PUBLISHED")
                 .orderByDesc(ShowroomProductRevisionDO::getRevisionNo)

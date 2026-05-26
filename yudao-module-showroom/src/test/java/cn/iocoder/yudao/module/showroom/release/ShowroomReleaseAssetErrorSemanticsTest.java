@@ -24,6 +24,9 @@ class ShowroomReleaseAssetErrorSemanticsTest extends AbstractShowroomReleaseDbTe
         assertEquals("SHOWROOM_ASSET_NOT_FOUND", castErrorCode(missing.getBody()));
 
         tombstoneMapper.insert(ShowroomReleaseTombstoneDO.builder()
+                .tenantId(DEFAULT_TENANT_ID)
+                .siteKey(DEFAULT_SITE_KEY)
+                .stage(DEFAULT_STAGE)
                 .resourceType("asset")
                 .resourceKey(asset.assetId() + ":" + asset.contentHash())
                 .purgedAt(LocalDateTime.now(ZoneOffset.UTC))

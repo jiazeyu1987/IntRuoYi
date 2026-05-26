@@ -13,4 +13,14 @@ public interface ShowroomReleasePointerMapper extends BaseMapperX<ShowroomReleas
                 .eq(ShowroomReleasePointerDO::getPointerKey, pointerKey)
                 .last("LIMIT 1"));
     }
+
+    default ShowroomReleasePointerDO selectByPointerScope(Long tenantId, String siteKey, String stage,
+                                                          String pointerKey) {
+        return selectOne(new LambdaQueryWrapperX<ShowroomReleasePointerDO>()
+                .eq(ShowroomReleasePointerDO::getTenantId, tenantId)
+                .eq(ShowroomReleasePointerDO::getSiteKey, siteKey)
+                .eq(ShowroomReleasePointerDO::getStage, stage)
+                .eq(ShowroomReleasePointerDO::getPointerKey, pointerKey)
+                .last("LIMIT 1"));
+    }
 }

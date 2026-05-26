@@ -17,8 +17,29 @@ public interface ShowroomReleaseAssetRefMapper extends BaseMapperX<ShowroomRelea
                 .orderByAsc(ShowroomReleaseAssetRefDO::getAssetId));
     }
 
+    default List<ShowroomReleaseAssetRefDO> selectListByReleaseScope(Long tenantId, String siteKey, String stage,
+                                                                     String releaseId) {
+        return selectList(new LambdaQueryWrapperX<ShowroomReleaseAssetRefDO>()
+                .eq(ShowroomReleaseAssetRefDO::getTenantId, tenantId)
+                .eq(ShowroomReleaseAssetRefDO::getSiteKey, siteKey)
+                .eq(ShowroomReleaseAssetRefDO::getStage, stage)
+                .eq(ShowroomReleaseAssetRefDO::getReleaseId, releaseId)
+                .orderByAsc(ShowroomReleaseAssetRefDO::getDocumentId)
+                .orderByAsc(ShowroomReleaseAssetRefDO::getAssetId));
+    }
+
     default long countRetainedByAsset(String assetId, String contentHash) {
         return selectCount(new LambdaQueryWrapperX<ShowroomReleaseAssetRefDO>()
+                .eq(ShowroomReleaseAssetRefDO::getAssetId, assetId)
+                .eq(ShowroomReleaseAssetRefDO::getContentHash, contentHash));
+    }
+
+    default long countRetainedByAssetScope(Long tenantId, String siteKey, String stage,
+                                           String assetId, String contentHash) {
+        return selectCount(new LambdaQueryWrapperX<ShowroomReleaseAssetRefDO>()
+                .eq(ShowroomReleaseAssetRefDO::getTenantId, tenantId)
+                .eq(ShowroomReleaseAssetRefDO::getSiteKey, siteKey)
+                .eq(ShowroomReleaseAssetRefDO::getStage, stage)
                 .eq(ShowroomReleaseAssetRefDO::getAssetId, assetId)
                 .eq(ShowroomReleaseAssetRefDO::getContentHash, contentHash));
     }

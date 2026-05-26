@@ -39,13 +39,19 @@ import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationTargetType;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationVersion;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomPersistentNarrationService;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomProductNarrationCodexService;
+import cn.iocoder.yudao.module.showroom.prompt.ShowroomImagePromptVersionService;
+import cn.iocoder.yudao.module.showroom.dal.dataobject.release.ShowroomPublicSiteBindingDO;
+import cn.iocoder.yudao.module.showroom.dal.mysql.release.ShowroomPublicSiteBindingMapper;
 import cn.iocoder.yudao.module.showroom.release.ShowroomLegacyWebsiteConfigProjector;
+import cn.iocoder.yudao.module.showroom.release.ShowroomPublicReleaseScopeResolver;
 import cn.iocoder.yudao.module.showroom.release.ShowroomReleaseAssembler;
 import cn.iocoder.yudao.module.showroom.release.ShowroomReleaseManifestQueryService;
 import cn.iocoder.yudao.module.showroom.release.ShowroomReleasePublisherService;
 import cn.iocoder.yudao.module.showroom.release.ShowroomReleasePurgeService;
 import cn.iocoder.yudao.module.showroom.release.ShowroomReleaseRegistryService;
+import cn.iocoder.yudao.module.showroom.release.ShowroomReleaseScope;
 import cn.iocoder.yudao.module.showroom.release.ShowroomReleaseSourceFileReader;
+import cn.iocoder.yudao.module.showroom.release.ShowroomVersionBundleService;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomApprovalActorResolver;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomAssignmentService;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomWorkflowFacade;
@@ -76,11 +82,16 @@ import static org.mockito.Mockito.when;
         ShowroomReleaseAssembler.class,
         ShowroomReleaseRegistryService.class,
         ShowroomReleaseManifestQueryService.class,
+        ShowroomPublicReleaseScopeResolver.class,
         ShowroomLegacyWebsiteConfigProjector.class,
         ShowroomReleasePurgeService.class,
         ShowroomReleasePublisherService.class
 })
 class ShowroomAppConfigCompanyFieldsContractTest extends BaseDbUnitTest {
+
+    private static final Long DEFAULT_TENANT_ID = 1L;
+    private static final String DEFAULT_SITE_KEY = "yingtai-showroom";
+    private static final String DEFAULT_STAGE = "TEST";
 
     @Resource
     private ShowroomDisplayController displayController;
@@ -95,6 +106,10 @@ class ShowroomAppConfigCompanyFieldsContractTest extends BaseDbUnitTest {
     private ShowroomPersistentNarrationService narrationService;
     @Resource
     private ShowroomReleasePublisherService releasePublisherService;
+    @Resource
+    private ShowroomLegacyWebsiteConfigProjector legacyWebsiteConfigProjector;
+    @Resource
+    private ShowroomPublicSiteBindingMapper siteBindingMapper;
 
     @MockBean
     private ShowroomWorkflowFacade workflowFacade;
@@ -110,6 +125,10 @@ class ShowroomAppConfigCompanyFieldsContractTest extends BaseDbUnitTest {
     private ShowroomProductCoverImageService productCoverImageService;
     @MockBean
     private ShowroomProductCoverBatchTaskService productCoverBatchTaskService;
+    @MockBean
+    private ShowroomImagePromptVersionService imagePromptVersionService;
+    @MockBean
+    private ShowroomVersionBundleService versionBundleService;
     @MockBean
     private ShowroomCompanyNarrationCodexService narrationCodexService;
     @MockBean
@@ -328,13 +347,35 @@ class ShowroomAppConfigCompanyFieldsContractTest extends BaseDbUnitTest {
     private Object getWebsiteConfigPayload() {
         try {
             ensureMinimalReleaseSupport();
-            releasePublisherService.publishRelease(900L, Instant.parse("2026-05-23T10:15:00Z"));
-            Method method = ShowroomDisplayController.class.getMethod("getWebsiteConfig");
-            CommonResult<?> result = (CommonResult<?>) method.invoke(displayController);
+            bindDefaultSiteStage();
+            releasePublisherService.publishRelease(900L, Instant.parse("2026-05-23T10:15:00Z"),
+                    DEFAULT_SITE_KEY, DEFAULT_STAGE);
+            CommonResult<?> result = legacyWebsiteConfigProjector.projectCurrentPayload(defaultReleaseScope());
             return result.getCheckedData();
         } catch (Exception exception) {
+            Throwable cause = exception.getCause();
+            if (cause instanceof RuntimeException runtimeException) {
+                throw runtimeException;
+            }
             throw new RuntimeException(exception);
         }
+    }
+
+    private void bindDefaultSiteStage() {
+        if (siteBindingMapper.selectEnabledBySiteStage(DEFAULT_SITE_KEY, DEFAULT_STAGE) != null) {
+            return;
+        }
+        siteBindingMapper.insert(ShowroomPublicSiteBindingDO.builder()
+                .siteKey(DEFAULT_SITE_KEY)
+                .stage(DEFAULT_STAGE)
+                .tenantId(DEFAULT_TENANT_ID)
+                .displayName("Yingtai TEST")
+                .enabled(true)
+                .build());
+    }
+
+    private ShowroomReleaseScope defaultReleaseScope() {
+        return new ShowroomReleaseScope(DEFAULT_TENANT_ID, DEFAULT_SITE_KEY, DEFAULT_STAGE);
     }
 
     private void ensureMinimalReleaseSupport() {
@@ -348,7 +389,14 @@ class ShowroomAppConfigCompanyFieldsContractTest extends BaseDbUnitTest {
 
         ShowroomProductRevision productRevision = contentService.publishProductRevision(contentService.saveProductDraft(
                 new ShowroomProductDraft(null, "YT-APPCFG-001", "公司字段占位产品", "Company Field Placeholder Product",
-                        Map.of("target_market", "占位市场", "core_selling_points", "占位卖点"))).revisionId(), 901L);
+                        Map.of(
+                                "owner_company_id", "124",
+                                "product_owner_type", "YINGTAI",
+                                "lifecycle_stage", "REGISTERED",
+                                "target_market", "占位市场",
+                                "core_selling_points", "占位卖点",
+                                "cover_image", "/admin-api/infra/file/28/get/showroom/preview/minimal-product.png")))
+                .revisionId(), 901L);
         publishPreviewAsset(ShowroomPreviewAssetTargetType.PRODUCT, productRevision.productId(),
                 productRevision.revisionId(), 981L);
         publishNarration(ShowroomNarrationTargetType.PRODUCT, productRevision.productId(), productRevision.revisionId(),

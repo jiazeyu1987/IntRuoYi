@@ -10,6 +10,8 @@ import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetFiles;
 import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetTargetType;
 import cn.iocoder.yudao.module.showroom.controller.display.ShowroomReleaseAssetController;
 import cn.iocoder.yudao.module.showroom.controller.display.ShowroomReleaseController;
+import cn.iocoder.yudao.module.showroom.controller.display.ShowroomScopedReleaseAssetController;
+import cn.iocoder.yudao.module.showroom.controller.display.ShowroomScopedReleaseController;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHall;
@@ -23,6 +25,8 @@ import cn.iocoder.yudao.module.showroom.dal.mysql.release.ShowroomReleaseDocumen
 import cn.iocoder.yudao.module.showroom.dal.mysql.release.ShowroomReleaseMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.release.ShowroomReleasePointerMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.release.ShowroomReleaseTombstoneMapper;
+import cn.iocoder.yudao.module.showroom.dal.mysql.release.ShowroomPublicSiteBindingMapper;
+import cn.iocoder.yudao.module.showroom.dal.dataobject.release.ShowroomPublicSiteBindingDO;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationAudienceType;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationDraftCommand;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationLanguage;
@@ -48,12 +52,19 @@ import static org.mockito.Mockito.when;
         ShowroomReleaseAssembler.class,
         ShowroomReleaseRegistryService.class,
         ShowroomReleaseManifestQueryService.class,
+        ShowroomPublicReleaseScopeResolver.class,
         ShowroomLegacyWebsiteConfigProjector.class,
         ShowroomReleasePurgeService.class,
         ShowroomReleaseController.class,
-        ShowroomReleaseAssetController.class
+        ShowroomReleaseAssetController.class,
+        ShowroomScopedReleaseController.class,
+        ShowroomScopedReleaseAssetController.class
 })
 abstract class AbstractShowroomReleaseDbTest extends BaseDbUnitTest {
+
+    protected static final Long DEFAULT_TENANT_ID = 1L;
+    protected static final String DEFAULT_SITE_KEY = "yingtai-showroom";
+    protected static final String DEFAULT_STAGE = "TEST";
 
     @Resource
     protected ShowroomPersistentContentService contentService;
@@ -70,6 +81,10 @@ abstract class AbstractShowroomReleaseDbTest extends BaseDbUnitTest {
     @Resource
     protected ShowroomReleaseAssetController assetController;
     @Resource
+    protected ShowroomScopedReleaseController scopedReleaseController;
+    @Resource
+    protected ShowroomScopedReleaseAssetController scopedAssetController;
+    @Resource
     protected ShowroomReleaseDocumentMapper releaseDocumentMapper;
     @Resource
     protected ShowroomReleaseAssetMapper releaseAssetMapper;
@@ -81,6 +96,8 @@ abstract class AbstractShowroomReleaseDbTest extends BaseDbUnitTest {
     protected ShowroomReleasePointerMapper releasePointerMapper;
     @Resource
     protected ShowroomReleaseTombstoneMapper tombstoneMapper;
+    @Resource
+    protected ShowroomPublicSiteBindingMapper siteBindingMapper;
 
     @MockBean
     protected FileMapper fileMapper;
@@ -177,10 +194,29 @@ abstract class AbstractShowroomReleaseDbTest extends BaseDbUnitTest {
 
     protected ShowroomMaterializedRelease publishReleaseFixture() throws Exception {
         PublishedFixture fixture = seedPublishedFixture();
-        return publisherService.publishRelease(900L, fixture.publishedAt());
+        bindDefaultSiteStage();
+        return publisherService.publishRelease(900L, fixture.publishedAt(), DEFAULT_SITE_KEY, DEFAULT_STAGE);
     }
 
     protected ShowroomMaterializedRelease publishReleaseFixture(Instant publishedAt) throws Exception {
-        return publisherService.publishRelease(900L, publishedAt);
+        bindDefaultSiteStage();
+        return publisherService.publishRelease(900L, publishedAt, DEFAULT_SITE_KEY, DEFAULT_STAGE);
+    }
+
+    protected void bindDefaultSiteStage() {
+        if (siteBindingMapper.selectEnabledBySiteStage(DEFAULT_SITE_KEY, DEFAULT_STAGE) != null) {
+            return;
+        }
+        siteBindingMapper.insert(ShowroomPublicSiteBindingDO.builder()
+                .siteKey(DEFAULT_SITE_KEY)
+                .stage(DEFAULT_STAGE)
+                .tenantId(DEFAULT_TENANT_ID)
+                .displayName("Yingtai TEST")
+                .enabled(true)
+                .build());
+    }
+
+    protected ShowroomReleaseScope defaultReleaseScope() {
+        return new ShowroomReleaseScope(DEFAULT_TENANT_ID, DEFAULT_SITE_KEY, DEFAULT_STAGE);
     }
 }

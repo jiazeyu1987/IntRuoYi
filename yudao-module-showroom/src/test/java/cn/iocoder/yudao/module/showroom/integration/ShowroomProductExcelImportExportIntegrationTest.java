@@ -26,7 +26,9 @@ import cn.iocoder.yudao.module.showroom.narration.ShowroomCompanyNarrationTransl
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationKey;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomPersistentNarrationService;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomProductNarrationCodexService;
+import cn.iocoder.yudao.module.showroom.prompt.ShowroomImagePromptVersionService;
 import cn.iocoder.yudao.module.showroom.release.ShowroomLegacyWebsiteConfigProjector;
+import cn.iocoder.yudao.module.showroom.release.ShowroomVersionBundleService;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomApprovalActorResolver;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomAssignmentService;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomWorkflowFacade;
@@ -83,6 +85,10 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     private ShowroomProductCoverImageService productCoverImageService;
     @MockBean
     private ShowroomProductCoverBatchTaskService productCoverBatchTaskService;
+    @MockBean
+    private ShowroomImagePromptVersionService imagePromptVersionService;
+    @MockBean
+    private ShowroomVersionBundleService versionBundleService;
     @MockBean
     private ShowroomPersistentNarrationService narrationService;
     @MockBean

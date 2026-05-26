@@ -25,6 +25,8 @@ public class ShowroomReleaseAssetDO extends BaseDO {
 
     @TableId
     private Long id;
+    private String siteKey;
+    private String stage;
     private String assetId;
     private String assetType;
     private String contentHash;
@@ -34,4 +36,5 @@ public class ShowroomReleaseAssetDO extends BaseDO {
     private LocalDateTime materializedAt;
     private String status;
     private byte[] binaryContent;
+    private Long tenantId;
 }
