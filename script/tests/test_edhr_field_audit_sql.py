@@ -136,3 +136,26 @@ def test_field_audit_schema_declares_indexes_permissions_and_append_only_trigger
         text,
         flags=re.IGNORECASE,
     )
+
+
+def test_field_audit_schema_merges_permissions_into_existing_edhr_tenant_roles() -> None:
+    text = read_sql()
+
+    assert "ensure_edhr_field_audit_tenant_package_menus" in text
+    assert "Invalid system_tenant_package.menu_ids JSON" in text
+    assert "JSON_TABLE" in text
+    assert "system_tenant_package" in text
+    assert "system_role_menu" in text
+    assert "tenant_admin" in text
+    assert "5700, 900002" in text
+    assert "Missing eDHR field audit system_menu permissions" in text
+    assert "CALL ensure_edhr_field_audit_tenant_package_menus();" in text
+
+    for menu_id in ["900027", "900028", "900029", "900030"]:
+        assert menu_id in text
+
+    for updater in [
+        "`package`.`updater` = 'edhr-field-audit-permission'",
+        "`role_menu`.`updater` = 'edhr-field-audit-permission'",
+    ]:
+        assert updater in text
