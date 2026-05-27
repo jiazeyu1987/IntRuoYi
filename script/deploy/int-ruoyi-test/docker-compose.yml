@@ -73,6 +73,8 @@ services:
         --spring.data.redis.host=redis
         --spring.data.redis.port=6379
         --yudao.web.admin-ui.url=http://${SERVER_HOST}:${FRONTEND_HOST_PORT}
+        --dcc.signature.evidence.hmac-secret=${DCC_SIGNATURE_EVIDENCE_HMAC_SECRET}
+        --dcc.signature.evidence.key-version=${DCC_SIGNATURE_EVIDENCE_KEY_VERSION}
         --yudao.runtime-control.repo-root=/opt/intruoyi/ops/backup-ops/linux-native
         --yudao.runtime-control.state-dir=/opt/intruoyi/ops/runtime-control
         --yudao.runtime-control.backup-ops.execution-mode=linux-local
