@@ -60,6 +60,26 @@ def test_publish_script_sets_backend_heap_for_showroom_release_publish() -> None
     assert "JAVA_OPTS=-Xms512m -Xmx512m -Djava.security.egd=file:/dev/./urandom" not in text
 
 
+def test_publish_script_requires_dcc_signature_evidence_configuration() -> None:
+    script_path = Path(__file__).resolve().parents[1] / "deploy" / "publish-int-ruoyi-to-test.ps1"
+    compose_path = (
+        Path(__file__).resolve().parents[1] / "deploy" / "int-ruoyi-test" / "docker-compose.yml"
+    )
+    script = script_path.read_text(encoding="utf-8")
+    compose = compose_path.read_text(encoding="utf-8")
+
+    assert "[string]$DccSignatureEvidenceHmacSecret = $env:DCC_SIGNATURE_EVIDENCE_HMAC_SECRET" in script
+    assert "[string]$DccSignatureEvidenceKeyVersion = $env:DCC_SIGNATURE_EVIDENCE_KEY_VERSION" in script
+    assert "Missing DCC_SIGNATURE_EVIDENCE_HMAC_SECRET" in script
+    assert "Missing DCC_SIGNATURE_EVIDENCE_KEY_VERSION" in script
+    assert "DCC_SIGNATURE_EVIDENCE_HMAC_SECRET=$DccSignatureEvidenceHmacSecret" in script
+    assert "DCC_SIGNATURE_EVIDENCE_KEY_VERSION=$DccSignatureEvidenceKeyVersion" in script
+    assert "--dcc.signature.evidence.hmac-secret=${DCC_SIGNATURE_EVIDENCE_HMAC_SECRET}" in compose
+    assert "--dcc.signature.evidence.key-version=${DCC_SIGNATURE_EVIDENCE_KEY_VERSION}" in compose
+    assert "DCC_SIGNATURE_EVIDENCE_HMAC_SECRET=changeme" not in script
+    assert "DCC_SIGNATURE_EVIDENCE_HMAC_SECRET=test" not in script
+
+
 def test_publish_compose_uses_isolated_test_runtime_names_and_ports() -> None:
     compose_path = (
         Path(__file__).resolve().parents[1] / "deploy" / "int-ruoyi-test" / "docker-compose.yml"
