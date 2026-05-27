@@ -26,6 +26,8 @@ public class ShowroomReleaseDocumentDO extends BaseDO {
     @TableId
     private Long id;
     private String releaseId;
+    private String siteKey;
+    private String stage;
     private String documentId;
     private String kind;
     private Long productId;
@@ -33,4 +35,5 @@ public class ShowroomReleaseDocumentDO extends BaseDO {
     private Long bytes;
     private LocalDateTime materializedAt;
     private String payloadJson;
+    private Long tenantId;
 }

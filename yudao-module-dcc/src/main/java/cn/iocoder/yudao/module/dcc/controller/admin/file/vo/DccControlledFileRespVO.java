@@ -53,6 +53,7 @@ public class DccControlledFileRespVO {
     private Boolean canObsolete;
     private Boolean canManualRelease;
     private Boolean hasPendingTrainingAcknowledgement;
+    private DccExternalFileReviewRespVO externalReview;
     private List<DccControlledFileRouteSnapshotRespVO> routeSnapshots;
     private List<DccControlledFileVersionHistoryRespVO> versionHistory;
     private List<DccControlledFileDistributionStatusRespVO> distributionStatuses;

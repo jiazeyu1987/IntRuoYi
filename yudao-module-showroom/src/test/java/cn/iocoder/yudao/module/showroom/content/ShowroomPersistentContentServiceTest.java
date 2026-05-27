@@ -186,6 +186,10 @@ class ShowroomPersistentContentServiceTest extends BaseDbUnitTest {
                 null, "P-102", "产品B", "Product B", Map.of()));
 
         var hall = contentService.createHall("hall_01", "心内介植入展厅", "Cardiology Implant Hall", "", "");
+        IllegalStateException emptyMappings = assertThrows(IllegalStateException.class,
+                () -> contentService.replaceHallProductMappings(hall.hallId(), List.of()));
+        assertTrue(emptyMappings.getMessage().contains("SHOWROOM_REQUIRED_FIELD_MISSING"));
+
         contentService.replaceHallProductMappings(hall.hallId(), List.of(
                 new ShowroomHallProductMapping(productB.productId(), 2),
                 new ShowroomHallProductMapping(productA.productId(), 1)

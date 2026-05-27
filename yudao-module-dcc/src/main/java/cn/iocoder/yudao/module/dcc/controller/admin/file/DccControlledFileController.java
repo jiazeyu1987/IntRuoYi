@@ -4,6 +4,7 @@ import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.tenant.core.aop.TenantIgnore;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccApprovalPrintHtmlRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledPreviewWatermarkRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileApproveTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileCreateSignTaskReqVO;
@@ -25,6 +26,8 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUpl
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadPreviewReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileWithdrawReqVO;
+import cn.iocoder.yudao.module.dcc.service.file.DccApprovalPrintRenderedWord;
+import cn.iocoder.yudao.module.dcc.service.file.DccApprovalPrintTemplateService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileFinalizationService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileObsoleteService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileQueryService;
@@ -41,6 +44,7 @@ import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -80,6 +84,8 @@ public class DccControlledFileController {
     private DccControlledFileUploadService uploadService;
     @Resource
     private DccControlledFileNasTransferService nasTransferService;
+    @Resource
+    private DccApprovalPrintTemplateService approvalPrintTemplateService;
 
     @PostMapping("/upload-preview")
     @Operation(summary = "Upload one controlled file before submit")
@@ -168,6 +174,21 @@ public class DccControlledFileController {
                                                         @Valid @RequestBody DccControlledFileWithdrawReqVO reqVO) {
         workflowService.withdrawControlledFile(getLoginUserId(), id, reqVO);
         return success(true);
+    }
+
+    @DeleteMapping("/{id}/withdrawn-flow")
+    @Operation(summary = "Delete one withdrawn controlled file workflow from business lists")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:submit')")
+    public CommonResult<Boolean> deleteWithdrawnControlledFile(@PathVariable("id") Long id) {
+        workflowService.deleteWithdrawnControlledFile(getLoginUserId(), id);
+        return success(true);
+    }
+
+    @PostMapping("/{id}/resubmit")
+    @Operation(summary = "Resubmit one withdrawn controlled file as a new BPM workflow")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:submit')")
+    public CommonResult<Long> resubmitWithdrawnControlledFile(@PathVariable("id") Long id) {
+        return success(workflowService.resubmitWithdrawnControlledFile(getLoginUserId(), id));
     }
 
     @PostMapping("/{id}/approve-task")
@@ -284,6 +305,28 @@ public class DccControlledFileController {
                 .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
                         org.springframework.http.ContentDisposition.attachment().filename(binary.fileName()).build().toString())
                 .body(binary.bytes());
+    }
+
+    @GetMapping("/{id}/approval-print/print-html")
+    @Operation(summary = "Build DCC approval process print HTML from the active template")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
+    public CommonResult<DccApprovalPrintHtmlRespVO> getApprovalPrintHtml(@PathVariable("id") Long id) {
+        return success(approvalPrintTemplateService.getApprovalPrintHtml(getLoginUserId(), id));
+    }
+
+    @GetMapping("/{id}/approval-print/export-word")
+    @Operation(summary = "Export DCC approval process Word from the active template")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
+    public ResponseEntity<byte[]> exportApprovalWord(@PathVariable("id") Long id) {
+        DccApprovalPrintRenderedWord word = approvalPrintTemplateService.exportApprovalWord(getLoginUserId(), id);
+        return ResponseEntity.ok()
+                .contentType(org.springframework.http.MediaType.parseMediaType(word.contentType()))
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
+                        org.springframework.http.ContentDisposition.attachment()
+                                .filename(word.fileName(), StandardCharsets.UTF_8)
+                                .build()
+                                .toString())
+                .body(word.bytes());
     }
 
     private String encodePreviewWatermark(DccControlledPreviewWatermarkRespVO watermark) {

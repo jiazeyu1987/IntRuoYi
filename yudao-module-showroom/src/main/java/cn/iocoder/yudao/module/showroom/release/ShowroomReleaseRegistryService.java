@@ -55,8 +55,16 @@ public class ShowroomReleaseRegistryService {
 
     @Transactional(rollbackFor = Exception.class)
     public void persistRelease(ShowroomMaterializedRelease release) {
+        throw ShowroomPublicReleaseScopeResolver.siteSelectorRequired();
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void persistRelease(ShowroomReleaseScope scope, ShowroomMaterializedRelease release) {
         releaseMapper.insert(ShowroomReleaseDO.builder()
                 .releaseId(release.releaseId())
+                .tenantId(scope.tenantId())
+                .siteKey(scope.siteKey())
+                .stage(scope.stage())
                 .schemaVersion(ShowroomReleaseConstants.SCHEMA_VERSION)
                 .manifestHash(release.manifestHash())
                 .rootDocumentId(release.rootDocumentId())
@@ -68,6 +76,9 @@ public class ShowroomReleaseRegistryService {
                 .build());
         snapshotMapper.insert(ShowroomReleaseSourceSnapshotDO.builder()
                 .releaseId(release.releaseId())
+                .tenantId(scope.tenantId())
+                .siteKey(scope.siteKey())
+                .stage(scope.stage())
                 .companyRevisionId(release.sourceSnapshot().companyRevisionId())
                 .hallSnapshotHash(release.sourceSnapshot().hallSnapshotHash())
                 .hallProductMappingHash(release.sourceSnapshot().hallProductMappingHash())
@@ -79,6 +90,9 @@ public class ShowroomReleaseRegistryService {
         for (ShowroomMaterializedRelease.MaterializedDocument document : release.documents()) {
             documentMapper.insert(ShowroomReleaseDocumentDO.builder()
                     .releaseId(release.releaseId())
+                    .tenantId(scope.tenantId())
+                    .siteKey(scope.siteKey())
+                    .stage(scope.stage())
                     .documentId(document.documentId())
                     .kind(document.kind())
                     .productId(document.productId())
@@ -89,11 +103,14 @@ public class ShowroomReleaseRegistryService {
                     .build());
         }
         for (ShowroomMaterializedRelease.MaterializedAsset asset : release.assets()) {
-            upsertAsset(asset);
+            upsertAsset(scope, asset);
         }
         for (ShowroomMaterializedRelease.MaterializedAssetRef ref : release.assetRefs()) {
             assetRefMapper.insert(ShowroomReleaseAssetRefDO.builder()
                     .releaseId(release.releaseId())
+                    .tenantId(scope.tenantId())
+                    .siteKey(scope.siteKey())
+                    .stage(scope.stage())
                     .documentId(ref.documentId())
                     .assetId(ref.assetId())
                     .contentHash(ref.contentHash())
@@ -102,6 +119,9 @@ public class ShowroomReleaseRegistryService {
         }
         legacyProjectionMapper.insert(ShowroomReleaseLegacyProjectionDO.builder()
                 .releaseId(release.releaseId())
+                .tenantId(scope.tenantId())
+                .siteKey(scope.siteKey())
+                .stage(scope.stage())
                 .projectionHash(release.legacyProjectionHash())
                 .publishedAt(LocalDateTime.ofInstant(release.publishedAt(), ZoneOffset.UTC))
                 .rootDocumentId(release.rootDocumentId())
@@ -112,20 +132,32 @@ public class ShowroomReleaseRegistryService {
 
     @Transactional(rollbackFor = Exception.class)
     public void switchCurrentRelease(String releaseId) {
-        ShowroomReleaseDO release = releaseMapper.selectByReleaseId(releaseId);
+        throw ShowroomPublicReleaseScopeResolver.siteSelectorRequired();
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void switchCurrentRelease(ShowroomReleaseScope scope, String releaseId) {
+        ShowroomReleaseDO release = releaseMapper.selectByReleaseScope(scope.tenantId(), scope.siteKey(),
+                scope.stage(), releaseId);
         if (release == null) {
             throw new IllegalStateException("SHOWROOM_RELEASE_NOT_FOUND: " + releaseId);
         }
-        if (legacyProjectionMapper.selectByReleaseId(releaseId) == null) {
+        if (legacyProjectionMapper.selectByReleaseScope(scope.tenantId(), scope.siteKey(), scope.stage(),
+                releaseId) == null) {
             throw new IllegalStateException("SHOWROOM_RELEASE_BROKEN: missing legacy projection");
         }
-        if (documentMapper.selectByReleaseIdAndDocumentId(releaseId, release.getRootDocumentId()) == null) {
+        if (documentMapper.selectByReleaseScopeAndDocumentId(scope.tenantId(), scope.siteKey(), scope.stage(),
+                releaseId, release.getRootDocumentId()) == null) {
             throw new IllegalStateException("SHOWROOM_RELEASE_BROKEN: missing root document");
         }
-        ShowroomReleasePointerDO pointer = pointerMapper.selectByPointerKey(ShowroomReleaseConstants.POINTER_KEY);
+        ShowroomReleasePointerDO pointer = pointerMapper.selectByPointerScope(scope.tenantId(), scope.siteKey(),
+                scope.stage(), ShowroomReleaseConstants.POINTER_KEY);
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
         if (pointer == null) {
             pointerMapper.insert(ShowroomReleasePointerDO.builder()
+                    .tenantId(scope.tenantId())
+                    .siteKey(scope.siteKey())
+                    .stage(scope.stage())
                     .pointerKey(ShowroomReleaseConstants.POINTER_KEY)
                     .releaseId(releaseId)
                     .manifestHash(release.getManifestHash())
@@ -139,38 +171,45 @@ public class ShowroomReleaseRegistryService {
         pointerMapper.updateById(pointer);
     }
 
-    private void upsertAsset(ShowroomMaterializedRelease.MaterializedAsset asset) {
-        ShowroomReleaseAssetDO candidate = buildAssetDO(asset);
-        ShowroomReleaseAssetDO existing = assetMapper.selectAnyByAssetIdAndContentHash(asset.assetId(), asset.contentHash());
+    private void upsertAsset(ShowroomReleaseScope scope, ShowroomMaterializedRelease.MaterializedAsset asset) {
+        ShowroomReleaseAssetDO candidate = buildAssetDO(scope, asset);
+        ShowroomReleaseAssetDO existing = assetMapper.selectAnyByScopeAssetIdAndContentHash(scope.tenantId(),
+                scope.siteKey(), scope.stage(), asset.assetId(), asset.contentHash());
         if (existing != null) {
             if (Boolean.TRUE.equals(existing.getDeleted())) {
                 assetMapper.reviveAssetById(existing.getId(), candidate);
             }
-            deleteAssetTombstone(asset);
+            deleteAssetTombstone(scope, asset);
             return;
         }
         try {
             assetMapper.insert(candidate);
-            deleteAssetTombstone(asset);
+            deleteAssetTombstone(scope, asset);
         } catch (DataIntegrityViolationException exception) {
-            ShowroomReleaseAssetDO conflicted = assetMapper.selectAnyByAssetIdAndContentHash(asset.assetId(), asset.contentHash());
+            ShowroomReleaseAssetDO conflicted = assetMapper.selectAnyByScopeAssetIdAndContentHash(scope.tenantId(),
+                    scope.siteKey(), scope.stage(), asset.assetId(), asset.contentHash());
             if (conflicted == null) {
                 throw exception;
             }
             if (Boolean.TRUE.equals(conflicted.getDeleted())) {
                 assetMapper.reviveAssetById(conflicted.getId(), candidate);
             }
-            deleteAssetTombstone(asset);
+            deleteAssetTombstone(scope, asset);
         }
     }
 
-    private void deleteAssetTombstone(ShowroomMaterializedRelease.MaterializedAsset asset) {
-        tombstoneMapper.deleteByResource(ShowroomReleaseConstants.RESOURCE_TYPE_ASSET,
+    private void deleteAssetTombstone(ShowroomReleaseScope scope, ShowroomMaterializedRelease.MaterializedAsset asset) {
+        tombstoneMapper.deleteByScopedResource(scope.tenantId(), scope.siteKey(), scope.stage(),
+                ShowroomReleaseConstants.RESOURCE_TYPE_ASSET,
                 asset.assetId() + ":" + asset.contentHash());
     }
 
-    private ShowroomReleaseAssetDO buildAssetDO(ShowroomMaterializedRelease.MaterializedAsset asset) {
+    private ShowroomReleaseAssetDO buildAssetDO(ShowroomReleaseScope scope,
+                                               ShowroomMaterializedRelease.MaterializedAsset asset) {
         return ShowroomReleaseAssetDO.builder()
+                .tenantId(scope.tenantId())
+                .siteKey(scope.siteKey())
+                .stage(scope.stage())
                 .assetId(asset.assetId())
                 .assetType(asset.assetType())
                 .contentHash(asset.contentHash())

@@ -12,45 +12,42 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class ShowroomProductExcelVO {
 
-    @ExcelProperty("产品编码")
+    @ExcelProperty("展品编码")
     private String productCode;
 
-    @ExcelProperty("中文名称")
+    @ExcelProperty("产品名-中文")
     private String nameCn;
 
-    @ExcelProperty("英文名称")
+    @ExcelProperty("产品名-英文")
     private String nameEn;
 
-    @ExcelProperty("所属公司")
+    @ExcelProperty("展柜名称")
+    private String hallName;
+
+    @ExcelProperty("持证公司")
     private String ownerCompanyName;
 
-    @ExcelProperty("持证人")
-    private String productOwnerType;
-
-    @ExcelProperty("生命周期")
+    @ExcelProperty("在售/在研")
     private String lifecycleStage;
 
-    @ExcelProperty("目标市场")
-    private String targetMarket;
-
-    @ExcelProperty("管线布局")
+    @ExcelProperty("BU")
     private String pipelineLayout;
+
+    @ExcelProperty("在售国家")
+    private String coreSellingPoints;
 
     @ExcelProperty("适应症")
     private String indicationContent;
 
-    @ExcelProperty("核心卖点")
-    private String coreSellingPoints;
-
     @ExcelProperty("型号规格")
     private String modelSpecification;
 
-    @ExcelProperty("注册证")
+    @ExcelProperty("注册证信息")
     private String registrationCertificate;
 
-    @ExcelProperty("临床效果")
-    private String clinicalEffect;
+    @ExcelProperty("奖项")
+    private String awards;
 
-    @ExcelProperty("FIM状态")
-    private String fimStatus;
+    @ExcelProperty("原材料表单")
+    private String rawMaterialSheet;
 }

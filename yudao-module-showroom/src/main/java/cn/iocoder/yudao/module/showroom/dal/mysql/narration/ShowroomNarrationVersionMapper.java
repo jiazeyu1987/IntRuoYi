@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.showroom.dal.mysql.narration;
 
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.narration.ShowroomNarrationVersionDO;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationStatus;
 import org.apache.ibatis.annotations.Mapper;
@@ -14,6 +15,7 @@ public interface ShowroomNarrationVersionMapper extends BaseMapperX<ShowroomNarr
     default ShowroomNarrationVersionDO selectLatestByKey(String targetType, Long targetId,
                                                          String audienceType, String language) {
         return selectOne(new LambdaQueryWrapperX<ShowroomNarrationVersionDO>()
+                .eq(ShowroomNarrationVersionDO::getTenantId, TenantContextHolder.getRequiredTenantId())
                 .eq(ShowroomNarrationVersionDO::getTargetType, targetType)
                 .eq(ShowroomNarrationVersionDO::getTargetId, targetId)
                 .eq(ShowroomNarrationVersionDO::getAudienceType, audienceType)
@@ -27,6 +29,7 @@ public interface ShowroomNarrationVersionMapper extends BaseMapperX<ShowroomNarr
                                                                           String audienceType, String language,
                                                                           Long sourceRevisionId) {
         return selectOne(new LambdaQueryWrapperX<ShowroomNarrationVersionDO>()
+                .eq(ShowroomNarrationVersionDO::getTenantId, TenantContextHolder.getRequiredTenantId())
                 .eq(ShowroomNarrationVersionDO::getTargetType, targetType)
                 .eq(ShowroomNarrationVersionDO::getTargetId, targetId)
                 .eq(ShowroomNarrationVersionDO::getAudienceType, audienceType)
@@ -40,6 +43,7 @@ public interface ShowroomNarrationVersionMapper extends BaseMapperX<ShowroomNarr
     default ShowroomNarrationVersionDO selectLatestPublishedByKey(String targetType, Long targetId,
                                                                   String audienceType, String language) {
         return selectOne(new LambdaQueryWrapperX<ShowroomNarrationVersionDO>()
+                .eq(ShowroomNarrationVersionDO::getTenantId, TenantContextHolder.getRequiredTenantId())
                 .eq(ShowroomNarrationVersionDO::getTargetType, targetType)
                 .eq(ShowroomNarrationVersionDO::getTargetId, targetId)
                 .eq(ShowroomNarrationVersionDO::getAudienceType, audienceType)
@@ -55,6 +59,7 @@ public interface ShowroomNarrationVersionMapper extends BaseMapperX<ShowroomNarr
                                                                                       String language,
                                                                                       Long sourceRevisionId) {
         return selectList(new LambdaQueryWrapperX<ShowroomNarrationVersionDO>()
+                .eq(ShowroomNarrationVersionDO::getTenantId, TenantContextHolder.getRequiredTenantId())
                 .eq(ShowroomNarrationVersionDO::getTargetType, targetType)
                 .eq(ShowroomNarrationVersionDO::getTargetId, targetId)
                 .eq(ShowroomNarrationVersionDO::getAudienceType, audienceType)
@@ -69,6 +74,7 @@ public interface ShowroomNarrationVersionMapper extends BaseMapperX<ShowroomNarr
                                                                                    String audienceType, String language,
                                                                                    Long sourceRevisionId) {
         return selectOne(new LambdaQueryWrapperX<ShowroomNarrationVersionDO>()
+                .eq(ShowroomNarrationVersionDO::getTenantId, TenantContextHolder.getRequiredTenantId())
                 .eq(ShowroomNarrationVersionDO::getTargetType, targetType)
                 .eq(ShowroomNarrationVersionDO::getTargetId, targetId)
                 .eq(ShowroomNarrationVersionDO::getAudienceType, audienceType)

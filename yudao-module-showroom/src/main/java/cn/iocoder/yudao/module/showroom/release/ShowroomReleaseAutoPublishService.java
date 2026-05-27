@@ -79,6 +79,10 @@ public class ShowroomReleaseAutoPublishService {
     }
 
     public ReleaseAutoPublishResult processDirtyReleaseIfDue() {
+        throw ShowroomPublicReleaseScopeResolver.siteSelectorRequired();
+    }
+
+    public ReleaseAutoPublishResult processDirtyReleaseIfDue(String siteKey, String stage) {
         if (!publishLock.tryLock()) {
             return new ReleaseAutoPublishResult(ReleaseAutoPublishAction.BUSY, inspectState(), "", "busy");
         }
@@ -101,7 +105,7 @@ public class ShowroomReleaseAutoPublishService {
             }
             try {
                 ShowroomMaterializedRelease release = releasePublisherService.publishRelease(operatorUserId,
-                        Instant.ofEpochMilli(now));
+                        Instant.ofEpochMilli(now), siteKey, stage);
                 ReleaseAutoPublishState published = new ReleaseAutoPublishState(
                         false,
                         current.lastDirtyAt(),
@@ -144,10 +148,16 @@ public class ShowroomReleaseAutoPublishService {
     }
 
     public ShowroomMaterializedRelease publishNow(Long operatorUserId, Instant publishedAt) {
+        throw ShowroomPublicReleaseScopeResolver.siteSelectorRequired();
+    }
+
+    public ShowroomMaterializedRelease publishNow(Long operatorUserId, Instant publishedAt, String siteKey,
+                                                  String stage) {
         publishLock.lock();
         try {
             Long resolvedOperatorUserId = operatorUserId == null ? SYSTEM_OPERATOR_ID : operatorUserId;
-            ShowroomMaterializedRelease release = releasePublisherService.publishRelease(resolvedOperatorUserId, publishedAt);
+            ShowroomMaterializedRelease release = releasePublisherService.publishRelease(resolvedOperatorUserId,
+                    publishedAt, siteKey, stage);
             ReleaseAutoPublishState current = loadState();
             ReleaseAutoPublishState next = new ReleaseAutoPublishState(
                     false,

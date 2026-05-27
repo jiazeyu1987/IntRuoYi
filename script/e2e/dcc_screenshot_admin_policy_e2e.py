@@ -38,6 +38,7 @@ RESET_USER_ID = 910241
 RESET_USERNAME = "codexe2ereset"
 EXPIRED_USER_ID = 910242
 EXPIRED_USERNAME = "codexe2eexpired"
+PASSWORD_POLICY_MESSAGE = "密码至少 8 位且必须包含英文和数字"
 
 
 class DccT4Blocker(AssertionError):
@@ -50,6 +51,7 @@ class T4DistributionFixture:
     master_id: int
     file_number: str
     file_name: str
+    version_no: str
     electronic_distribution_id: int
     electronic_recipient_id: int
     paper_distribution_id: int
@@ -213,6 +215,7 @@ def _create_distribution_fixture(scenario: str) -> T4DistributionFixture:
     tag = _now_tag()
     file_name = f"{T4_PREFIX}{scenario}_{tag}.pdf"
     file_number = f"CODEX-E2E-T4-{scenario}-{tag[-8:]}"
+    version_no = "V1.0"
     original_file_id = int(f"91{tag[-10:]}0")
     published_file_id = original_file_id + 1
     stamped_file_id = original_file_id + 2
@@ -268,7 +271,7 @@ VALUES
    {_sql_literal(E2E_DIRECTORY_PATH)}, {_sql_literal(E2E_DIRECTORY_PATH)}, {original_file_id},
    {original_file_id}, NULL, NULL, {published_file_id}, {stamped_file_id}, {_sql_literal(file_name)},
    {_sql_literal(file_name)}, {_sql_literal(file_number)}, 'CODEX-E2E', b'0', 'CONTROLLED_FILE',
-   'V1.0', CURDATE(), {_sql_literal('CODEX_E2E T4 ' + scenario)}, 'ACTIVE', {APPLICANT.user_id},
+   {_sql_literal(version_no)}, CURDATE(), {_sql_literal('CODEX_E2E T4 ' + scenario)}, 'ACTIVE', {APPLICANT.user_id},
    {APPLICANT.user_id}, NULL, 'dcc-controlled-file-approval', NOW(), NOW(), NOW(), NULL, NOW(),
    NULL, NULL, NULL, NULL, NULL, NULL, {TENANT_ID}, NOW(), NOW(), 'codex-e2e-t4',
    'codex-e2e-t4', 0);
@@ -383,6 +386,7 @@ LIMIT 1;
         master_id=master_id,
         file_number=file_number,
         file_name=file_name,
+        version_no=version_no,
         electronic_distribution_id=electronic_distribution_id,
         electronic_recipient_id=electronic_recipient_id,
         paper_distribution_id=paper_distribution_id,
@@ -396,7 +400,7 @@ def _open_dcc_detail(page: Page, file_id: int) -> None:
 
 
 def _dialog_by_title(page: Page, title: str) -> Any:
-    dialog = page.get_by_role("dialog", name=re.compile(title)).last
+    dialog = page.locator(".el-dialog").filter(has_text=re.compile(re.escape(title))).last
     dialog.wait_for(state="visible", timeout=15_000)
     return dialog
 
@@ -534,25 +538,81 @@ def _csv_text(path: Path) -> str:
 def _assert_receipt_fields(text: str, fixture: T4DistributionFixture) -> bool:
     required_markers = [
         "文件编号",
-        "文件名称",
         "版本",
-        "部门",
-        "发放方式",
-        "状态",
+        "名称",
+        "发放人",
         "接收人",
-        "确认人",
-        "确认时间",
+        "发放日期",
         "回收人",
-        "回收时间",
+        "回收日期",
         fixture.file_number,
+        fixture.version_no,
         fixture.file_name,
-        "纸质发放",
-        "已回收",
         "芋道1",
+        COMMON_USER.username,
     ]
     missing = [marker for marker in required_markers if marker not in text]
     if missing:
         raise AssertionError(f"receipt text is missing fields {missing}; text={text[:2000]}")
+    return True
+
+
+def _select_paper_distribution_recipient(page: Page, dialog: Any) -> None:
+    _form_item(dialog, "纸质接收人").locator(".el-input").first.click()
+    user_dialog = _dialog_by_title(page, "人员选择")
+    _fill_form_input(user_dialog, "用户名称", COMMON_USER.username)
+    user_dialog.get_by_role("button", name="搜索").click()
+    row = user_dialog.locator(".el-table__body tr").filter(has_text=COMMON_USER.username).first
+    row.wait_for(state="visible", timeout=15_000)
+    row.locator(".el-checkbox__input").first.click()
+    user_dialog.get_by_role("button", name=re.compile("确 定|确定")).click()
+    user_dialog.wait_for(state="hidden", timeout=15_000)
+
+
+def _is_paper_records_response(response: Any, file_id: int) -> bool:
+    return (
+        response.request.method == "GET"
+        and f"/admin-api/dcc/controlled-files/{file_id}/paper-distributions/records" in response.url
+    )
+
+
+def _assert_paper_records_payload(payload: dict[str, Any], fixture: T4DistributionFixture) -> bool:
+    if payload.get("code") != 0:
+        raise AssertionError(f"paper records endpoint failed: {payload}")
+    records = payload.get("data")
+    if not isinstance(records, list):
+        raise AssertionError(f"paper records endpoint did not return list data: {payload}")
+    matching = [
+        record for record in records
+        if str(record.get("distributionId")) == str(fixture.paper_distribution_id)
+    ]
+    if not matching:
+        raise AssertionError(f"paper records endpoint missing distribution {fixture.paper_distribution_id}: {payload}")
+    record = matching[0]
+    issuer_name = mysql_scalar(
+        f"SELECT nickname FROM system_users WHERE tenant_id={TENANT_ID} AND deleted=b'0' "
+        f"AND id={APPLICANT.user_id};"
+    )
+    recipient_name = mysql_scalar(
+        f"SELECT nickname FROM system_users WHERE tenant_id={TENANT_ID} AND deleted=b'0' "
+        f"AND id={COMMON_USER.user_id};"
+    )
+    if not issuer_name or not recipient_name:
+        raise AssertionError("paper records E2E users are missing nicknames")
+    expected_values = {
+        "fileNumber": fixture.file_number,
+        "versionNo": fixture.version_no,
+        "fileName": fixture.file_name,
+        "issuerName": issuer_name,
+        "recovererName": issuer_name,
+    }
+    for key, expected in expected_values.items():
+        if record.get(key) != expected:
+            raise AssertionError(f"paper records {key} mismatch: expected={expected}; record={record}")
+    if recipient_name not in (record.get("recipientNames") or []):
+        raise AssertionError(f"paper records missing recipient name: {record}")
+    if not record.get("issuedAt") or not record.get("recoveredAt"):
+        raise AssertionError(f"paper records missing issue/recovery dates: {record}")
     return True
 
 
@@ -565,7 +625,14 @@ def run_e2e_12_paper_distribution_recovery_export_print() -> dict[str, Any]:
         context = browser.new_context(viewport={"width": 1440, "height": 1000}, accept_downloads=True)
         page = _open_page(context)
         login(page, APPLICANT, f"/dcc/controlled-file/detail/{fixture.controlled_file_id}")
-        _open_dcc_detail(page, fixture.controlled_file_id)
+        with page.expect_response(
+            lambda response: _is_paper_records_response(response, fixture.controlled_file_id),
+            timeout=60_000,
+        ) as initial_records_response:
+            _open_dcc_detail(page, fixture.controlled_file_id)
+        initial_records_payload = _response_payload(initial_records_response.value)
+        if initial_records_payload.get("code") != 0:
+            raise AssertionError(f"E2E-12 initial paper records load failed: {initial_records_payload}")
 
         with page.expect_response(
             lambda response: response.request.method == "POST"
@@ -575,7 +642,9 @@ def run_e2e_12_paper_distribution_recovery_export_print() -> dict[str, Any]:
             timeout=60_000,
         ) as ack_response:
             page.locator("button, .el-button").filter(has_text="确认纸质发放").first.click()
-            _click_confirm_message_box(page)
+            dialog = _dialog_by_title(page, "纸质发放登记")
+            _select_paper_distribution_recipient(page, dialog)
+            dialog.get_by_role("button", name="确认发放").click()
         ack_payload = ack_response.value.json()
         if ack_payload.get("code") != 0:
             raise AssertionError(f"E2E-12 paper acknowledge failed: {ack_payload}")
@@ -585,6 +654,20 @@ def run_e2e_12_paper_distribution_recovery_export_print() -> dict[str, Any]:
             assert row["status"] == "ACKNOWLEDGED", row
             assert row["acknowledged_by"] == str(APPLICANT.user_id), row
             assert row["acknowledged_at"] != "NULL", row
+            recipient_count = int(mysql_scalar(
+                f"""
+SELECT COUNT(*)
+FROM dcc_controlled_file_distribution_recipient
+WHERE tenant_id={TENANT_ID}
+  AND deleted=0
+  AND distribution_id={fixture.paper_distribution_id}
+  AND user_id={COMMON_USER.user_id}
+  AND message_job_id IS NULL
+  AND read_at IS NULL
+  AND acknowledged_at IS NULL;
+"""
+            ) or "0")
+            assert recipient_count == 1, recipient_count
             return True
 
         _eventually(wait_ack, timeout=20)
@@ -612,8 +695,14 @@ def run_e2e_12_paper_distribution_recovery_export_print() -> dict[str, Any]:
             return True
 
         _eventually(wait_recover, timeout=20)
-        page.reload(wait_until="domcontentloaded")
+        with page.expect_response(
+            lambda response: _is_paper_records_response(response, fixture.controlled_file_id),
+            timeout=60_000,
+        ) as recovered_records_response:
+            page.reload(wait_until="domcontentloaded")
         _wait_quiet(page, 20_000)
+        records_payload = _response_payload(recovered_records_response.value)
+        records_endpoint_contains_required_fields = _assert_paper_records_payload(records_payload, fixture)
 
         download_dir = e2e_tmp_dir() / "downloads"
         download_dir.mkdir(parents=True, exist_ok=True)
@@ -641,6 +730,7 @@ def run_e2e_12_paper_distribution_recovery_export_print() -> dict[str, Any]:
         "paperDistributionId": fixture.paper_distribution_id,
         "paper_acknowledged": paper_row["acknowledged_at"] != "NULL",
         "paper_recovered": paper_row["recovered_at"] != "NULL",
+        "records_endpoint_contains_required_fields": records_endpoint_contains_required_fields,
         "csvPath": str(csv_path),
         "csv_contains_required_fields": csv_contains_required_fields,
         "print_contains_required_fields": print_contains_required_fields,
@@ -700,6 +790,28 @@ def _assert_password_policy_error(payload: dict[str, Any], action: str) -> bool:
     return True
 
 
+def _track_api_requests(page: Page, method: str, url_part: str) -> list[str]:
+    requests: list[str] = []
+
+    def on_request(request: Any) -> None:
+        if request.method == method and url_part in request.url:
+            requests.append(request.url)
+
+    page.on("request", on_request)
+    return requests
+
+
+def _assert_frontend_password_policy_blocks(page: Page, requests: list[str], action: str) -> bool:
+    expect(page.get_by_text(PASSWORD_POLICY_MESSAGE).first).to_be_visible(timeout=10_000)
+    page.wait_for_timeout(1_000)
+    if requests:
+        raise AssertionError(
+            f"{action} called backend even though frontend password policy should block weak input: "
+            f"{json.dumps(requests, ensure_ascii=False)}"
+        )
+    return True
+
+
 def _open_system_user_page(page: Page) -> None:
     page.goto(f"{FRONTEND_BASE_URL}/system/user", wait_until="domcontentloaded")
     _wait_quiet(page, 30_000)
@@ -726,14 +838,9 @@ WHERE tenant_id={TENANT_ID}
     _fill_form_input(dialog, "用户昵称", "CODEX_E2E弱密码新增")
     _fill_form_input(dialog, "用户名称", username)
     _fill_form_input(dialog, "用户密码", WEAK_PASSWORD)
-    with page.expect_response(
-        lambda response: response.request.method == "POST"
-        and "/admin-api/system/user/create" in response.url,
-        timeout=60_000,
-    ) as response_info:
-        dialog.get_by_role("button", name=re.compile(r"确\s*定")).click()
-    payload = _response_payload(response_info.value)
-    result = _assert_password_policy_error(payload, "create user")
+    requests = _track_api_requests(page, "POST", "/admin-api/system/user/create")
+    dialog.get_by_role("button", name=re.compile(r"确\s*定")).click()
+    result = _assert_frontend_password_policy_blocks(page, requests, "create user")
     after_count = int(
         mysql_scalar(
             f"""
@@ -777,14 +884,9 @@ WHERE tenant_id={TENANT_ID}
     box = page.locator(".el-message-box:visible").last
     box.wait_for(state="visible", timeout=10_000)
     box.locator("input").first.fill(WEAK_PASSWORD)
-    with page.expect_response(
-        lambda response: response.request.method == "PUT"
-        and "/admin-api/system/user/update-password" in response.url,
-        timeout=60_000,
-    ) as response_info:
-        box.get_by_role("button", name=re.compile("确定|确认")).click()
-    payload = _response_payload(response_info.value)
-    result = _assert_password_policy_error(payload, "reset user password")
+    requests = _track_api_requests(page, "PUT", "/admin-api/system/user/update-password")
+    box.get_by_role("button", name=re.compile("确定|确认")).click()
+    result = _assert_frontend_password_policy_blocks(page, requests, "reset user password")
     after_hash = mysql_scalar(
         f"""
 SELECT password
@@ -825,14 +927,9 @@ WHERE tenant_id={TENANT_ID}
     _fill_form_input(form, "旧密码", APPLICANT.password)
     _fill_form_input(form, "新密码", WEAK_PASSWORD)
     _fill_form_input(form, "确认密码", WEAK_PASSWORD)
-    with page.expect_response(
-        lambda response: response.request.method == "PUT"
-        and "/admin-api/system/user/profile/update-password" in response.url,
-        timeout=60_000,
-    ) as response_info:
-        form.get_by_role("button", name=re.compile("保存")).click()
-    payload = _response_payload(response_info.value)
-    result = _assert_password_policy_error(payload, "profile password change")
+    requests = _track_api_requests(page, "PUT", "/admin-api/system/user/profile/update-password")
+    form.get_by_role("button", name=re.compile("保存")).click()
+    result = _assert_frontend_password_policy_blocks(page, requests, "profile password change")
     after_hash = mysql_scalar(
         f"""
 SELECT password
@@ -847,12 +944,54 @@ WHERE tenant_id={TENANT_ID}
     return result
 
 
+def _register_with_weak_password(page: Page) -> bool:
+    page.goto(f"{FRONTEND_BASE_URL}/login?redirect=/index", wait_until="domcontentloaded")
+    page.evaluate("() => { localStorage.clear(); sessionStorage.clear(); }")
+    _wait_quiet(page, 10_000)
+    page.get_by_role("button", name=re.compile("注册")).last.click()
+    _wait_quiet(page, 10_000)
+    tenant_inputs = page.locator('input[placeholder*="租户"]:visible')
+    if tenant_inputs.count() > 0:
+        tenant_inputs.first.fill("测试租户")
+    page.locator('input[placeholder*="账号"]:visible, input[placeholder*="用户名"]:visible').first.fill(
+        "codexe2eregister"
+    )
+    page.locator('input[placeholder*="昵称"]:visible').first.fill("CODEX_E2E注册弱密码")
+    password_inputs = page.locator('input[type="password"]:visible')
+    password_inputs.nth(0).fill(WEAK_PASSWORD)
+    password_inputs.nth(1).fill(WEAK_PASSWORD)
+    requests = _track_api_requests(page, "POST", "/admin-api/system/auth/register")
+    page.get_by_role("button", name=re.compile("注册")).first.click()
+    return _assert_frontend_password_policy_blocks(page, requests, "register")
+
+
+def _forgot_password_with_weak_password(page: Page) -> bool:
+    page.goto(f"{FRONTEND_BASE_URL}/login?redirect=/index", wait_until="domcontentloaded")
+    page.evaluate("() => { localStorage.clear(); sessionStorage.clear(); }")
+    _wait_quiet(page, 10_000)
+    page.get_by_text("忘记密码").first.click()
+    _wait_quiet(page, 10_000)
+    tenant_inputs = page.locator('input[placeholder*="租户"]:visible')
+    if tenant_inputs.count() > 0:
+        tenant_inputs.first.fill("测试租户")
+    page.locator('input[placeholder*="手机"]:visible').first.fill("13800138000")
+    page.locator('input[placeholder*="验证码"]:visible').first.fill("123456")
+    password_inputs = page.locator('input[type="password"]:visible')
+    password_inputs.nth(0).fill(WEAK_PASSWORD)
+    password_inputs.nth(1).fill(WEAK_PASSWORD)
+    requests = _track_api_requests(page, "POST", "/admin-api/system/auth/reset-password")
+    page.get_by_role("button", name=re.compile("重置密码")).first.click()
+    return _assert_frontend_password_policy_blocks(page, requests, "forgot password")
+
+
 def run_e2e_14_weak_password_policy() -> dict[str, Any]:
     _ensure_t4_baseline()
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=_headless())
         context = browser.new_context(viewport={"width": 1440, "height": 1000}, accept_downloads=True)
         page = _open_page(context)
+        register_rejected = _register_with_weak_password(page)
+        forgot_rejected = _forgot_password_with_weak_password(page)
         login(page, APPLICANT, "/system/user")
         create_rejected = _create_user_with_weak_password(page)
         reset_rejected = _reset_user_with_weak_password(page)
@@ -860,6 +999,8 @@ def run_e2e_14_weak_password_policy() -> dict[str, Any]:
         context.close()
         browser.close()
     return {
+        "register_weak_password_rejected": register_rejected,
+        "forgot_weak_password_rejected": forgot_rejected,
         "create_weak_password_rejected": create_rejected,
         "reset_weak_password_rejected": reset_rejected,
         "profile_weak_password_rejected": profile_rejected,

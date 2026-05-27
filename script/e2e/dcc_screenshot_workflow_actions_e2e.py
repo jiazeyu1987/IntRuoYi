@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 import time
+import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -27,6 +28,7 @@ PENDING_STATUS_TO_STAGE = {
     "PENDING_DOC_CONTROL_REVIEW": "DOC_CONTROL_REVIEW",
     "PENDING_MATRIX_REVIEW": "MATRIX_REVIEW",
     "PENDING_MATRIX_APPROVAL": "MATRIX_APPROVAL",
+    "PENDING_APPLICANT_TRAINING_RECORD": "DOC_CONTROL_APPROVAL",
     "PENDING_DOC_CONTROL_APPROVAL": "DOC_CONTROL_APPROVAL",
 }
 
@@ -77,6 +79,7 @@ def _visible_messages(page: Page) -> list[str]:
 
 def _ensure_runtime_files() -> dict[str, Path]:
     tmp = e2e_tmp_dir()
+    source_docx_path = tmp / "codex-e2e-source.docx"
     pdf_path = tmp / "codex-e2e-source.pdf"
     stamp_pdf_path = tmp / "codex-e2e-stamped.pdf"
     text_path = tmp / "codex-e2e-not-pdf.txt"
@@ -90,11 +93,36 @@ def _ensure_runtime_files() -> dict[str, Path]:
         b"xref\n0 5\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n"
         b"0000000115 00000 n \n0000000201 00000 n \ntrailer<</Size 5/Root 1 0 R>>\nstartxref\n295\n%%EOF\n"
     )
+    with zipfile.ZipFile(source_docx_path, "w", zipfile.ZIP_DEFLATED) as docx:
+        docx.writestr(
+            "[Content_Types].xml",
+            """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+</Types>""",
+        )
+        docx.writestr(
+            "_rels/.rels",
+            """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>""",
+        )
+        docx.writestr(
+            "word/document.xml",
+            """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body><w:p><w:r><w:t>CODEX E2E SOURCE DOCX</w:t></w:r></w:p></w:body>
+</w:document>""",
+        )
     for path in (pdf_path, stamp_pdf_path):
         path.write_bytes(pdf_bytes)
     text_path.write_text("CODEX_E2E_NOT_PDF", encoding="utf-8")
     training_path.write_text("CODEX_E2E_TRAINING_RECORD", encoding="utf-8")
     return {
+        "source_docx": source_docx_path,
         "pdf": pdf_path,
         "stamp_pdf": stamp_pdf_path,
         "text": text_path,
@@ -222,7 +250,7 @@ def _submit_file(
     if selected_signoff_user:
         _select_user_in_form(page, "会签人员", selected_signoff_user, multiple=True)
     _fill_form_textarea(page, "提交备注", f"CODEX_E2E {scenario}")
-    _upload_preview(page, page, "受控文件", assets["pdf"])
+    _upload_preview(page, page, "受控文件", assets["source_docx"])
     _expect_route_preview(page)
 
     with page.expect_response(
@@ -284,7 +312,12 @@ def _current_action_dialog(page: Page) -> Any:
     return dialog
 
 
-def _submit_action_dialog(page: Page, endpoint: str) -> dict[str, Any]:
+def _submit_action_dialog(
+    page: Page,
+    endpoint: str,
+    *,
+    forbidden_request_fields: tuple[str, ...] = (),
+) -> dict[str, Any]:
     dialog = _current_action_dialog(page)
     with page.expect_response(
         lambda response: response.request.method == "POST"
@@ -300,6 +333,10 @@ def _submit_action_dialog(page: Page, endpoint: str) -> dict[str, Any]:
         raise DccE2EError(
             f"{endpoint} failed: status={response.status}; payload={payload}; dialog={dialog_text[:1000]}"
         )
+    request_post_data = response.request.post_data or ""
+    forbidden_fields = [field for field in forbidden_request_fields if field in request_post_data]
+    if forbidden_fields:
+        raise DccE2EError(f"{endpoint} request submitted forbidden fields: {forbidden_fields}")
     _wait_quiet(page, 20000)
     return payload
 
@@ -460,10 +497,44 @@ def _verify_applicant_return_blocker(page: Page, submitted: SubmittedFile) -> di
     }
 
 
+def _upload_applicant_training_record(page: Page, submitted: SubmittedFile, assets: dict[str, Path]) -> dict[str, Any]:
+    page.goto(
+        f"{FRONTEND_BASE_URL}/dcc/controlled-file/detail/{submitted.id}",
+        wait_until="domcontentloaded",
+        timeout=30000,
+    )
+    _wait_quiet(page, 20000)
+    body = _body_text(page)
+    if "上传培训记录" not in body:
+        raise DccE2EError(f"applicant training-record upload entry is not visible: {body[:2000]}")
+    page.locator("button, .el-button").filter(has_text="上传培训记录").first.click()
+    dialog = _visible_dialog_with_text(page, "上传培训记录")
+    _upload_preview(page, dialog, "培训记录", assets["training"])
+    with page.expect_response(
+        lambda response: response.request.method == "POST"
+        and f"/admin-api/dcc/controlled-files/{submitted.id}/training-record" in response.url,
+        timeout=60000,
+    ) as response_info:
+        dialog.get_by_role("button", name="确认上传").click()
+    response = response_info.value
+    payload = response.json()
+    if not response.ok or payload.get("code") != 0:
+        raise DccE2EError(f"training-record upload failed: status={response.status}; payload={payload}")
+    _wait_quiet(page, 20000)
+    consistency = _assert_dcc_bpm_consistent(submitted.id)
+    file_row = consistency["file"]
+    if file_row["status"] != "PENDING_DOC_CONTROL_APPROVAL" or not file_row.get("training_record_file_id"):
+        raise DccE2EError(f"training-record upload did not move to fourth node: {consistency}")
+    return {"payload": payload, "file": file_row, "runningTasks": consistency["runningTasks"]}
+
+
 def _verify_fourth_node_guards(page: Page, assets: dict[str, Path], submitted: SubmittedFile) -> dict[str, Any]:
     _open_approval_task(page, submitted)
     page.locator("button, .el-button").filter(has_text=re.compile("批准通过|审核通过")).first.click()
     dialog = _current_action_dialog(page)
+    dialog_text = re.sub(r"\s+", " ", dialog.inner_text()).strip()
+    if "培训记录" in dialog_text:
+        raise DccE2EError(f"fourth-node approval dialog still collects applicant training record: {dialog_text}")
     dialog.locator("input[type='password']").first.fill(APPLICANT.password)
 
     dialog.get_by_role("button", name="确认签名").click()
@@ -480,24 +551,18 @@ def _verify_fourth_node_guards(page: Page, assets: dict[str, Path], submitted: S
 
     _upload_preview(page, dialog, "盖章 PDF", assets["stamp_pdf"])
     dialog.locator("input[type='password']").first.fill(APPLICANT.password)
-    dialog.get_by_role("button", name="确认签名").click()
-    page.wait_for_timeout(700)
-    missing_training_text = re.sub(r"\s+", " ", dialog.inner_text()).strip()
-    if "请上传培训记录" not in missing_training_text:
-        raise DccE2EError(f"missing training record was not blocked: {missing_training_text[:1500]}")
-    if _controlled_file_row(submitted.id)["status"] != "PENDING_DOC_CONTROL_APPROVAL":
-        raise DccE2EError("missing training record changed the DCC status unexpectedly")
-
-    _upload_preview(page, dialog, "培训记录", assets["training"])
-    dialog.locator("input[type='password']").first.fill(APPLICANT.password)
-    payload = _submit_action_dialog(page, "approve-task")
+    payload = _submit_action_dialog(
+        page,
+        "approve-task",
+        forbidden_request_fields=("trainingRecordFileId", "training_record_file_id"),
+    )
     final_row = _wait_for_file_status_change(submitted.id, "PENDING_DOC_CONTROL_APPROVAL")
     if not final_row.get("stamped_file_id") or not final_row.get("training_record_file_id"):
         raise DccE2EError(f"fourth node artifacts were not persisted: {final_row}")
     return {
+        "dialogText": dialog_text,
         "missingStampedPdf": missing_stamp_text,
         "nonPdfStampedPdf": non_pdf_text,
-        "missingTrainingRecord": missing_training_text,
         "payload": payload,
         "finalFile": final_row,
     }
@@ -622,10 +687,16 @@ def run_t3_workflow_actions_e2e() -> dict[str, Any]:
         fourth_file = _submit_file(page, assets, scenario="FOURTH", need_training=True)
         for _ in range(3):
             _approve_current_task(page, fourth_file)
-        fourth_consistency = _assert_dcc_bpm_consistent(fourth_file.id)
-        if fourth_consistency["file"]["status"] != "PENDING_DOC_CONTROL_APPROVAL":
-            raise DccE2EError(f"fourth file did not reach DOC_CONTROL_APPROVAL: {fourth_consistency}")
+        fourth_gate = _assert_dcc_bpm_consistent(fourth_file.id)
+        if fourth_gate["file"]["status"] != "PENDING_APPLICANT_TRAINING_RECORD":
+            raise DccE2EError(f"fourth file did not enter applicant training-record gate: {fourth_gate}")
+        if fourth_gate["file"].get("training_record_file_id") not in (None, "", "NULL"):
+            raise DccE2EError(f"training record was persisted before applicant upload: {fourth_gate}")
+        if not any(task["TASK_DEF_KEY_"] == "DOC_CONTROL_APPROVAL" for task in fourth_gate["runningTasks"]):
+            raise DccE2EError(f"fourth Flowable task was not running during applicant gate: {fourth_gate}")
         result["files"]["fourth"] = fourth_file.__dict__
+        result["checks"]["trainingGate"] = fourth_gate
+        result["checks"]["trainingUpload"] = _upload_applicant_training_record(page, fourth_file, assets)
         result["checks"]["fourthNode"] = _verify_fourth_node_guards(page, assets, fourth_file)
         result["passed"].extend(["E2E-08", "E2E-09"])
 

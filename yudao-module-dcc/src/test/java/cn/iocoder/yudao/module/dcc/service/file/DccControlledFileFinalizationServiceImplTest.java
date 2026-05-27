@@ -281,6 +281,65 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void handleProcessInstanceStatusChanged_existingElectronicDistributionPlanDispatchesSelectedRecipientsAndActivates() throws Exception {
+        DccControlledFileDO file = buildFinalizingFile(908L, 708L, 18L, 108L);
+        when(controlledFileMapper.selectById(908L)).thenReturn(file, file);
+        when(controlledFileMasterMapper.selectById(708L)).thenReturn(DccControlledFileMasterDO.builder()
+                .id(708L)
+                .categoryId(18L)
+                .fileName("SOP-008")
+                .fileNumber("FI-008")
+                .status(DccControlledFileMasterStatusEnum.ACTIVE_CHAIN.getCode())
+                .build());
+        when(categoryMapper.selectById(18L)).thenReturn(category(18L, false, false));
+        when(distributionMapper.selectListByControlledFileId(908L)).thenReturn(List.of(
+                DccControlledFileDistributionDO.builder()
+                        .id(2100L)
+                        .controlledFileId(908L)
+                        .departmentId(300L)
+                        .distributionMedium(DccDistributionMediumEnum.PUBLIC_FOLDER.getCode())
+                        .status(DccControlledFileDistributionStatusEnum.PENDING.getCode())
+                        .build()));
+        when(distributionRecipientMapper.selectListByDistributionId(2100L)).thenReturn(List.of(
+                DccControlledFileDistributionRecipientDO.builder()
+                        .id(3100L)
+                        .distributionId(2100L)
+                        .userId(501L)
+                        .build(),
+                DccControlledFileDistributionRecipientDO.builder()
+                        .id(3101L)
+                        .distributionId(2100L)
+                        .userId(502L)
+                        .build()));
+        when(notifyMessageSendApi.sendSingleMessageToAdmin(any(NotifySendSingleToUserReqDTO.class)))
+                .thenReturn(8301L, 8302L);
+        stubStampedArtifact(108L, 608L);
+
+        finalizationService.handleProcessInstanceStatusChanged(approveEvent(908L));
+
+        verify(distributionMapper, never()).insert(any(DccControlledFileDistributionDO.class));
+        verify(messageJobMapper, org.mockito.Mockito.times(2)).insert(any(DccControlledFileMessageJobDO.class));
+        verify(messageJobMapper, org.mockito.Mockito.times(2)).updateById(any(DccControlledFileMessageJobDO.class));
+        ArgumentCaptor<NotifySendSingleToUserReqDTO> notifyCaptor =
+                ArgumentCaptor.forClass(NotifySendSingleToUserReqDTO.class);
+        verify(notifyMessageSendApi, org.mockito.Mockito.times(2)).sendSingleMessageToAdmin(notifyCaptor.capture());
+        assertEquals(List.of(501L, 502L),
+                notifyCaptor.getAllValues().stream().map(NotifySendSingleToUserReqDTO::getUserId).toList());
+
+        ArgumentCaptor<DccControlledFileDistributionRecipientDO> recipientUpdateCaptor =
+                ArgumentCaptor.forClass(DccControlledFileDistributionRecipientDO.class);
+        verify(distributionRecipientMapper, org.mockito.Mockito.times(2)).updateById(recipientUpdateCaptor.capture());
+        assertEquals(List.of(3100L, 3101L),
+                recipientUpdateCaptor.getAllValues().stream().map(DccControlledFileDistributionRecipientDO::getId).toList());
+        assertEquals(List.of(4000L, 4001L),
+                recipientUpdateCaptor.getAllValues().stream().map(DccControlledFileDistributionRecipientDO::getMessageJobId).toList());
+
+        ArgumentCaptor<DccControlledFileDO> fileCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
+        verify(controlledFileMapper).updateById(fileCaptor.capture());
+        assertEquals(DccControlledFileStatusEnum.ACTIVE.getStatus(), fileCaptor.getValue().getStatus());
+    }
+
+    @Test
     void activateWithoutApproval_skipGovernance_activatesWithoutDistributionOrTraining() throws Exception {
         DccControlledFileDO file = buildFinalizingFile(992L, 792L, 21L, 192L);
         DccControlledFileMasterDO master = DccControlledFileMasterDO.builder()

@@ -39,6 +39,8 @@ import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomFieldAssignme
 import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomChangeRequestMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomChangeRequestSignatureMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.version.ShowroomVersionBundleMapper;
+import cn.iocoder.yudao.module.showroom.dal.dataobject.release.ShowroomPublicSiteBindingDO;
+import cn.iocoder.yudao.module.showroom.dal.mysql.release.ShowroomPublicSiteBindingMapper;
 import cn.iocoder.yudao.module.showroom.foundation.contract.ShowroomRoleModelContract;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationAudienceType;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationAudioDraftCommand;
@@ -53,11 +55,13 @@ import cn.iocoder.yudao.module.showroom.narration.ShowroomCompanyNarrationTransl
 import cn.iocoder.yudao.module.showroom.narration.ShowroomProductNarrationCodexService;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomPersistentNarrationService;
 import cn.iocoder.yudao.module.showroom.release.ShowroomLegacyWebsiteConfigProjector;
+import cn.iocoder.yudao.module.showroom.release.ShowroomPublicReleaseScopeResolver;
 import cn.iocoder.yudao.module.showroom.release.ShowroomReleaseAssembler;
 import cn.iocoder.yudao.module.showroom.release.ShowroomReleaseManifestQueryService;
 import cn.iocoder.yudao.module.showroom.release.ShowroomReleasePublisherService;
 import cn.iocoder.yudao.module.showroom.release.ShowroomReleasePurgeService;
 import cn.iocoder.yudao.module.showroom.release.ShowroomReleaseRegistryService;
+import cn.iocoder.yudao.module.showroom.release.ShowroomReleaseScope;
 import cn.iocoder.yudao.module.showroom.release.ShowroomReleaseSourceFileReader;
 import cn.iocoder.yudao.module.showroom.release.ShowroomVersionBundleService;
 import cn.iocoder.yudao.module.showroom.prompt.ShowroomImagePromptVersionService;
@@ -155,6 +159,7 @@ import static org.mockito.Mockito.when;
         ShowroomReleaseAssembler.class,
         ShowroomReleaseRegistryService.class,
         ShowroomReleaseManifestQueryService.class,
+        ShowroomPublicReleaseScopeResolver.class,
         ShowroomLegacyWebsiteConfigProjector.class,
         ShowroomReleasePurgeService.class,
         ShowroomReleasePublisherService.class,
@@ -172,6 +177,10 @@ import static org.mockito.Mockito.when;
         NotifyTemplateServiceImpl.class
 })
 class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
+
+    private static final Long DEFAULT_TENANT_ID = 1L;
+    private static final String DEFAULT_SITE_KEY = "yingtai-showroom";
+    private static final String DEFAULT_STAGE = "TEST";
 
     private static final String BASELINE_PRODUCT_COVER_IMAGE =
             "/admin-api/infra/file/28/get/showroom/preview/baseline-product-cover.png";
@@ -203,6 +212,10 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
     private ShowroomImagePromptVersionService imagePromptVersionService;
     @Resource
     private ShowroomVersionBundleMapper versionBundleMapper;
+    @Resource
+    private ShowroomLegacyWebsiteConfigProjector legacyWebsiteConfigProjector;
+    @Resource
+    private ShowroomPublicSiteBindingMapper siteBindingMapper;
 
     private final Map<String, ConfigDO> configStore = new HashMap<>();
     private final AtomicLong configIdSequence = new AtomicLong(1L);
@@ -789,15 +802,15 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                 new ShowroomProductDraft(null, "YT-BI-001", "双语导管产品", "Bilingual Product",
                         Map.of(
                                 "target_market", "冠脉市场",
-                                "core_selling_points", "核心卖点中文",
+                                "core_selling_points", "中国;欧盟",
                                 "registration_certificate", "注册证中文"))).revisionId(), 901L);
 
         when(productNarrationCodexService.translateZhToEn("双语导管产品"))
                 .thenReturn("Bilingual Product");
         when(productNarrationCodexService.translateZhToEn("冠脉市场"))
                 .thenReturn("Coronary market");
-        when(productNarrationCodexService.translateZhToEn("核心卖点中文"))
-                .thenReturn("Core selling points in English");
+        when(productNarrationCodexService.translateZhToEn("中国;欧盟"))
+                .thenReturn("China; European Union");
         when(productNarrationCodexService.translateZhToEn("注册证中文"))
                 .thenReturn("Registration certificate in English");
         when(productNarrationCodexService.translateZhToEn("中文讲解稿"))
@@ -815,7 +828,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                     "双语导管产品",
                     Map.of(
                             "target_market", "冠脉市场",
-                            "core_selling_points", "核心卖点中文",
+                            "core_selling_points", "中国;欧盟",
                             "registration_certificate", "注册证中文"),
                     "中文讲解稿");
             @SuppressWarnings("unchecked")
@@ -835,7 +848,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         assertEquals(liveRevision.productId(), productId);
         assertEquals("Bilingual Product", nameEn);
         assertEquals("Coronary market", translatedFields.get("target_market_en"));
-        assertEquals("Core selling points in English", translatedFields.get("core_selling_points_en"));
+        assertEquals("China; European Union", translatedFields.get("core_selling_points_en"));
         assertEquals("Registration certificate in English", translatedFields.get("registration_certificate_en"));
         assertEquals("English narration script", narrationScriptEn);
     }
@@ -1062,7 +1075,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         var published = withLoginUser(300L, () -> adminController.publishProduct(
                 new ShowroomAdminController.ProductPublishReqVO(
                         liveRevision.productId(), "YT-GW-001", "企宣直发产品 V2", "Introducer Sheath Set",
-                        productFieldsWithBaselineCover(Map.of(
+                        productFieldsWithCoreAndBaselineCover(Map.of(
                                 "target_market", "企宣直发市场",
                                 "registration_certificate", "注册证 V1",
                                 "core_selling_points", "企宣直发卖点"
@@ -1142,7 +1155,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         var published = withLoginUser(300L, () -> adminController.publishProduct(
                 new ShowroomAdminController.ProductPublishReqVO(
                         liveRevision.productId(), "YT-GW-001", "企宣直发产品 V3", "Introducer Sheath Set",
-                        productFieldsWithBaselineCover(Map.of(
+                        productFieldsWithCoreAndBaselineCover(Map.of(
                                 "target_market", "企宣带讲解稿直发市场",
                                 "registration_certificate", "注册证 V1",
                                 "core_selling_points", "企宣带讲解稿直发卖点"
@@ -1205,11 +1218,11 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                 () -> withLoginUser(300L, () -> adminController.publishProduct(
                         new ShowroomAdminController.ProductPublishReqVO(
                                 liveRevision.productId(), "YT-GW-001", "缺英文讲解产品", "Introducer Sheath Set",
-                                Map.of(
+                                productFieldsWithCoreAndBaselineCover(Map.of(
                                         "target_market", "缺英文讲解市场",
                                         "registration_certificate", "注册证 V1",
                                         "core_selling_points", "缺英文讲解卖点"
-                                ),
+                                )),
                                 liveRevision.revisionId(),
                                 null,
                                 false))));
@@ -1232,7 +1245,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
 
         var latestDraft = contentService.saveProductDraft(new ShowroomProductDraft(
                 liveRevision.productId(), "YT-GW-001", "Introducer Sheath Set V2", "Introducer Sheath Set",
-                productFieldsWithBaselineCover(Map.of("target_market", "Batch publish updated market",
+                productFieldsWithCoreAndBaselineCover(Map.of("target_market", "Batch publish updated market",
                         "registration_certificate", "Certificate V2",
                         "core_selling_points", "Batch publish updated selling points"))));
 
@@ -1301,11 +1314,11 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                 () -> withLoginUser(300L, () -> adminController.publishProduct(
                         new ShowroomAdminController.ProductPublishReqVO(
                                 liveRevision.productId(), "YT-GW-001", "企宣直发失败产品", "Introducer Sheath Set",
-                                Map.of(
+                                productFieldsWithCoreAndBaselineCover(Map.of(
                                 "target_market", "失败市场",
                                 "registration_certificate", "注册证 V1",
                                 "core_selling_points", "失败卖点"
-                                ),
+                                )),
                                 liveRevision.revisionId(),
                                 null,
                                 false))));
@@ -3278,7 +3291,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                 () -> withLoginUser(300L, () -> adminController.generateProductNarrationAudio(
                         new ShowroomAdminController.ProductNarrationGenerateReqVO(liveRevision.productId(), liveRevision.revisionId()))));
 
-        assertTrue(exception.getMessage().contains("latest ZH narration"));
+        assertTrue(exception.getMessage().contains("SHOWROOM_SCRIPT_GENERATION_FAILED"));
     }
 
     @Test
@@ -3292,7 +3305,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                 () -> withLoginUser(300L, () -> adminController.generateProductNarrationAudio(
                         new ShowroomAdminController.ProductNarrationGenerateReqVO(liveRevision.productId(), liveRevision.revisionId()))));
 
-        assertTrue(exception.getMessage().contains("latest EN narration"));
+        assertTrue(exception.getMessage().contains("SHOWROOM_TRANSLATION_FAILED"));
     }
 
     @Test
@@ -3427,6 +3440,14 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
     private static Map<String, String> productFieldsWithBaselineCover(Map<String, String> fields) {
         Map<String, String> result = new HashMap<>(fields);
         result.put("cover_image", BASELINE_PRODUCT_COVER_IMAGE);
+        return result;
+    }
+
+    private static Map<String, String> productFieldsWithCoreAndBaselineCover(Map<String, String> fields) {
+        Map<String, String> result = productFieldsWithBaselineCover(fields);
+        result.putIfAbsent("owner_company_id", "124");
+        result.putIfAbsent("product_owner_type", "YINGTAI");
+        result.putIfAbsent("lifecycle_stage", "REGISTERED");
         return result;
     }
 
@@ -3717,9 +3738,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         try {
             ensureMinimalReleaseSupport();
             publishCurrentRelease();
-            Method method = ShowroomDisplayController.class.getMethod("getWebsiteConfig");
-            @SuppressWarnings("unchecked")
-            var result = (cn.iocoder.yudao.framework.common.pojo.CommonResult<Object>) method.invoke(displayController);
+            var result = legacyWebsiteConfigProjector.projectCurrentPayload(defaultReleaseScope());
             return result.getCheckedData();
         } catch (Exception exception) {
             Throwable cause = exception.getCause();
@@ -3731,7 +3750,26 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
     }
 
     private void publishCurrentRelease() {
-        releasePublisherService.publishRelease(900L, Instant.parse("2026-05-23T10:15:00Z"));
+        bindDefaultSiteStage();
+        releasePublisherService.publishRelease(900L, Instant.parse("2026-05-23T10:15:00Z"),
+                DEFAULT_SITE_KEY, DEFAULT_STAGE);
+    }
+
+    private void bindDefaultSiteStage() {
+        if (siteBindingMapper.selectEnabledBySiteStage(DEFAULT_SITE_KEY, DEFAULT_STAGE) != null) {
+            return;
+        }
+        siteBindingMapper.insert(ShowroomPublicSiteBindingDO.builder()
+                .siteKey(DEFAULT_SITE_KEY)
+                .stage(DEFAULT_STAGE)
+                .tenantId(DEFAULT_TENANT_ID)
+                .displayName("Yingtai TEST")
+                .enabled(true)
+                .build());
+    }
+
+    private ShowroomReleaseScope defaultReleaseScope() {
+        return new ShowroomReleaseScope(DEFAULT_TENANT_ID, DEFAULT_SITE_KEY, DEFAULT_STAGE);
     }
 
     private void ensureMinimalReleaseSupport() {
@@ -3745,7 +3783,11 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
 
         ShowroomProductRevision productRevision = contentService.publishProductRevision(contentService.saveProductDraft(
                 new ShowroomProductDraft(null, "YT-HTTPCFG-001", "HTTP 展示占位产品", "HTTP Placeholder Product",
-                        Map.of("target_market", "占位市场", "core_selling_points", "占位卖点",
+                        Map.of("owner_company_id", "124",
+                                "product_owner_type", "YINGTAI",
+                                "lifecycle_stage", "REGISTERED",
+                                "target_market", "占位市场",
+                                "core_selling_points", "占位卖点",
                                 "cover_image", "/admin-api/infra/file/28/get/showroom/preview/http-minimal-product.png"))).revisionId(), 901L);
         publishPreviewAsset(ShowroomPreviewAssetTargetType.PRODUCT, productRevision.productId(),
                 productRevision.revisionId(), 98001L);

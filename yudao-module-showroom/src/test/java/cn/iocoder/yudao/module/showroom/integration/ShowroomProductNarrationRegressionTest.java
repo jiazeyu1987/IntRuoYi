@@ -39,6 +39,7 @@ import cn.iocoder.yudao.module.showroom.narration.ShowroomPersistentNarrationSer
 import cn.iocoder.yudao.module.showroom.narration.ShowroomProductNarrationCodexService;
 import cn.iocoder.yudao.module.showroom.prompt.ShowroomImagePromptVersionService;
 import cn.iocoder.yudao.module.showroom.release.ShowroomLegacyWebsiteConfigProjector;
+import cn.iocoder.yudao.module.showroom.release.ShowroomVersionBundleService;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomApprovalActorResolver;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomAssignmentService;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomWorkflowFacade;
@@ -113,6 +114,8 @@ class ShowroomProductNarrationRegressionTest extends BaseDbUnitTest {
     private ShowroomProductCoverImageService productCoverImageService;
     @MockBean
     private ShowroomImagePromptVersionService imagePromptVersionService;
+    @MockBean
+    private ShowroomVersionBundleService versionBundleService;
     @MockBean
     private ShowroomProductCoverBatchTaskService productCoverBatchTaskService;
     @MockBean
@@ -265,6 +268,88 @@ class ShowroomProductNarrationRegressionTest extends BaseDbUnitTest {
     }
 
     @Test
+    void productRowGenerateNarrationAudioShouldCompleteEnglishDraftForLatestProductDraftBeforePublish() throws Exception {
+        var liveRevision = publishBaselineProduct();
+        when(securityFrameworkService.hasRole(anyString())).thenReturn(true);
+        var latestDraft = contentService.saveProductDraft(new ShowroomProductDraft(
+                liveRevision.productId(), "YT-GW-001", "导管鞘组 V2", "Edited Introducer Sheath Set",
+                Map.of("owner_company_id", "124",
+                        "product_owner_type", "YINGTAI",
+                        "lifecycle_stage", "REGISTERED",
+                        "target_market", "冠脉市场 V2",
+                        "target_market_en", "Coronary market V2",
+                        "registration_certificate", "注册证 V2",
+                        "registration_certificate_en", "Certificate V2",
+                        "core_selling_points", "草稿中文卖点",
+                        "core_selling_points_en", "Edited English selling points",
+                        "cover_image", "/admin-api/infra/file/28/get/showroom/preview/draft-product.png")));
+        ShowroomNarrationVersion zhDraft = adminController.saveNarrationDraft(new ShowroomAdminController.NarrationDraftReqVO(
+                "PRODUCT", liveRevision.productId(), latestDraft.revisionId(), "PUBLIC", "ZH",
+                "草稿中文讲解稿", null, null, true)).getCheckedData();
+        when(productNarrationCodexService.translateZhToEn("草稿中文讲解稿"))
+                .thenReturn("Edited English narration from latest draft");
+
+        YudaoAiProperties.Tts tts = new YudaoAiProperties.Tts();
+        tts.getAliyunNls().setFormat("wav");
+        when(yudaoAiProperties.getTts()).thenReturn(tts);
+        when(aliyunNlsCredentialService.resolveVoice(tts, null)).thenReturn("ruoxi");
+        when(aliyunNlsCredentialService.resolveAccessToken(tts)).thenReturn("saved-token");
+        when(aliyunNlsCredentialService.resolveAppKey(tts)).thenReturn("saved-appkey");
+        when(aliyunNlsTtsSynthesizer.synthesize("草稿中文讲解稿", tts, "ruoxi", "saved-token", "saved-appkey"))
+                .thenReturn(buildSilentWavBytes(2))
+                .thenReturn(buildSilentWavBytes(2));
+        when(aliyunNlsTtsSynthesizer.synthesize("Edited English narration from latest draft", tts, "ruoxi",
+                "saved-token", "saved-appkey"))
+                .thenReturn(buildSilentWavBytes(3))
+                .thenReturn(buildSilentWavBytes(3));
+        when(fileService.createFileAndReturnId(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.contains("product-" + liveRevision.productId()),
+                org.mockito.ArgumentMatchers.eq("showroom/narration"),
+                org.mockito.ArgumentMatchers.eq("audio/wav")))
+                .thenReturn(99311L)
+                .thenReturn(99312L)
+                .thenReturn(99313L)
+                .thenReturn(99314L);
+
+        var generated = withLoginUser(1131L, () -> adminController.generateProductNarrationAudio(
+                new ShowroomAdminController.ProductNarrationGenerateReqVO(liveRevision.productId(),
+                        latestDraft.revisionId())))
+                .getCheckedData();
+        var latestDraftZh = adminController.getNarration("PRODUCT", liveRevision.productId(), "PUBLIC", "ZH")
+                .getCheckedData();
+        var latestDraftEn = adminController.getNarration("PRODUCT", liveRevision.productId(), "PUBLIC", "EN")
+                .getCheckedData();
+
+        assertEquals(liveRevision.productId(), generated.productId());
+        assertEquals(zhDraft.id(), generated.zhNarrationVersionId());
+        assertEquals(latestDraft.revisionId(), latestDraftZh.sourceRevisionId());
+        assertEquals(latestDraft.revisionId(), latestDraftEn.sourceRevisionId());
+        assertEquals(99311L, latestDraftZh.audioFileId());
+        assertEquals(99312L, latestDraftEn.audioFileId());
+        assertEquals("Edited English narration from latest draft", latestDraftEn.scriptText());
+        assertEquals("ruoxi", latestDraftZh.voice());
+        assertEquals("ruoxi", latestDraftEn.voice());
+
+        var published = withLoginUser(1131L, () -> adminController.publishProduct(
+                new ShowroomAdminController.ProductPublishReqVO(
+                        liveRevision.productId(), "YT-GW-001", "导管鞘组 V2", "Edited Introducer Sheath Set",
+                        latestDraft.fields(), latestDraft.revisionId(), null, false)))
+                .getCheckedData();
+        var publishedZh = adminController.getNarration("PRODUCT", liveRevision.productId(), "PUBLIC", "ZH")
+                .getCheckedData();
+        var publishedEn = adminController.getNarration("PRODUCT", liveRevision.productId(), "PUBLIC", "EN")
+                .getCheckedData();
+
+        assertEquals("PUBLISHED", published.status());
+        assertEquals(published.revisionId(), publishedZh.sourceRevisionId());
+        assertEquals(published.revisionId(), publishedEn.sourceRevisionId());
+        assertEquals(99313L, publishedZh.audioFileId());
+        assertEquals(99314L, publishedEn.audioFileId());
+        assertEquals("草稿中文讲解稿", publishedZh.scriptText());
+        assertEquals("Edited English narration from latest draft", publishedEn.scriptText());
+    }
+
+    @Test
     void productGenerateNarrationAudioShouldFailWhenEnglishNarrationMissing() {
         var liveRevision = publishBaselineProduct();
         when(securityFrameworkService.hasRole(anyString())).thenReturn(true);
@@ -277,7 +362,7 @@ class ShowroomProductNarrationRegressionTest extends BaseDbUnitTest {
                         new ShowroomAdminController.ProductNarrationGenerateReqVO(liveRevision.productId(), liveRevision.revisionId())))
                         .getCheckedData());
 
-        assertTrue(exception.getMessage().contains("latest EN narration"));
+        assertTrue(exception.getMessage().contains("SHOWROOM_TRANSLATION_FAILED"));
     }
 
     @Test
@@ -571,26 +656,26 @@ class ShowroomProductNarrationRegressionTest extends BaseDbUnitTest {
     }
 
     @Test
-    void batchGenerateProductSellingPointsShouldSkipCompletedAndFillMissingLanguages() {
+    void batchGenerateProductSalesCountriesShouldSkipCompletedAndFillMissingLanguages() {
         when(securityFrameworkService.hasRole(anyString())).thenReturn(true);
-        var completedRevision = publishProductWithFields("BATCH-SELLING-COMPLETE", "卖点已齐全产品",
+        var completedRevision = publishProductWithFields("BATCH-COUNTRY-COMPLETE", "国家已齐全产品",
                 Map.of("target_market", "中国", "registration_certificate", "注册证",
-                        "core_selling_points", "现成中文卖点",
-                        "core_selling_points_en", "Existing english selling points"));
-        var zhOnlyRevision = publishProduct("BATCH-SELLING-ZH", "只有中文卖点产品");
-        var missingBothRevision = publishProductWithFields("BATCH-SELLING-MISS", "缺双语卖点产品",
+                        "core_selling_points", "中国",
+                        "core_selling_points_en", "China"));
+        var zhOnlyRevision = publishProduct("BATCH-COUNTRY-ZH", "只有中文国家产品");
+        var missingBothRevision = publishProductWithFields("BATCH-COUNTRY-MISS", "缺双语国家产品",
                 Map.of("target_market", "中国", "registration_certificate", "注册证"));
 
-        when(productNarrationCodexService.translateZhToEn("只有中文卖点产品卖点"))
-                .thenReturn("English selling points from existing zh");
-        when(productNarrationCodexService.generateCoreSellingPoints(
+        when(productNarrationCodexService.translateZhToEn("只有中文国家产品在售国家"))
+                .thenReturn("China from existing zh");
+        when(productNarrationCodexService.generateSalesCountries(
                 contentService.getProduct(missingBothRevision.productId()), missingBothRevision))
-                .thenReturn("AI生成中文卖点");
-        when(productNarrationCodexService.translateZhToEn("AI生成中文卖点"))
-                .thenReturn("AI generated english selling points");
+                .thenReturn("中国;欧盟");
+        when(productNarrationCodexService.translateZhToEn("中国;欧盟"))
+                .thenReturn("China; EU");
 
-        var summary = withLoginUser(300L, () -> adminController.batchGenerateProductSellingPoints(
-                new ShowroomAdminController.ProductBatchGenerateReqVO("BATCH-SELLING-", null, null, null)))
+        var summary = withLoginUser(300L, () -> adminController.batchGenerateProductSalesCountries(
+                new ShowroomAdminController.ProductBatchGenerateReqVO("BATCH-COUNTRY-", null, null, null)))
                 .getCheckedData();
 
         var completedLatestRevision = contentService.getLatestProductRevision(completedRevision.productId());
@@ -605,25 +690,25 @@ class ShowroomProductNarrationRegressionTest extends BaseDbUnitTest {
         assertTrue(summary.failures().isEmpty());
 
         assertEquals(completedRevision.revisionId(), completedLatestRevision.revisionId());
-        assertEquals("English selling points from existing zh",
+        assertEquals("China from existing zh",
                 zhOnlyLatestRevision.fields().get("core_selling_points_en"));
-        assertEquals("AI生成中文卖点", missingBothLatestRevision.fields().get("core_selling_points"));
-        assertEquals("AI generated english selling points",
+        assertEquals("中国;欧盟", missingBothLatestRevision.fields().get("core_selling_points"));
+        assertEquals("China; EU",
                 missingBothLatestRevision.fields().get("core_selling_points_en"));
     }
 
     @Test
-    void batchGenerateProductSellingPointsShouldExposeFailuresWithoutFallbackContent() {
+    void batchGenerateProductSalesCountriesShouldExposeFailuresWithoutFallbackContent() {
         when(securityFrameworkService.hasRole(anyString())).thenReturn(true);
-        var failedRevision = publishProductWithFields("BATCH-SELLING-FAIL", "卖点失败产品",
+        var failedRevision = publishProductWithFields("BATCH-COUNTRY-FAIL", "国家失败产品",
                 Map.of("target_market", "中国", "registration_certificate", "注册证"));
 
-        when(productNarrationCodexService.generateCoreSellingPoints(
+        when(productNarrationCodexService.generateSalesCountries(
                 contentService.getProduct(failedRevision.productId()), failedRevision))
-                .thenThrow(new IllegalStateException("SHOWROOM_SELLING_POINTS_GENERATION_FAILED: codex timeout"));
+                .thenThrow(new IllegalStateException("SHOWROOM_SALES_COUNTRIES_GENERATION_FAILED: codex timeout"));
 
-        var summary = withLoginUser(300L, () -> adminController.batchGenerateProductSellingPoints(
-                new ShowroomAdminController.ProductBatchGenerateReqVO("BATCH-SELLING-FAIL", null, null, null)))
+        var summary = withLoginUser(300L, () -> adminController.batchGenerateProductSalesCountries(
+                new ShowroomAdminController.ProductBatchGenerateReqVO("BATCH-COUNTRY-FAIL", null, null, null)))
                 .getCheckedData();
 
         var latestRevision = contentService.getLatestProductRevision(failedRevision.productId());
@@ -644,7 +729,7 @@ class ShowroomProductNarrationRegressionTest extends BaseDbUnitTest {
         var baseline = contentService.saveProductDraft(new ShowroomProductDraft(
                 null, "YT-GW-001", "导管鞘组 V1", "Introducer Sheath Set",
                 Map.of("target_market", "旧市场", "registration_certificate", "注册证 V1",
-                        "core_selling_points", "旧卖点")));
+                        "core_selling_points", "旧在售国家")));
         return contentService.publishProductRevision(baseline.revisionId(), 901L);
     }
 
@@ -652,7 +737,7 @@ class ShowroomProductNarrationRegressionTest extends BaseDbUnitTest {
         var draft = contentService.saveProductDraft(new ShowroomProductDraft(
                 null, productCode, nameCn, productCode + "-EN",
                 Map.of("target_market", "中国", "registration_certificate", "注册证",
-                        "core_selling_points", nameCn + "卖点")));
+                        "core_selling_points", nameCn + "在售国家")));
         return contentService.publishProductRevision(draft.revisionId(), 901L);
     }
 

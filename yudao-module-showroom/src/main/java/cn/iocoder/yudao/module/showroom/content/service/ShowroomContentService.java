@@ -273,6 +273,9 @@ public class ShowroomContentService implements ShowroomContentOperations {
     public ShowroomHall replaceHallProductMappings(Long hallId, List<ShowroomHallProductMapping> mappings) {
         ShowroomHall hall = requireHall(hallId);
         requireNonNull(mappings, "SHOWROOM_REQUIRED_FIELD_MISSING: hall product mappings are required");
+        if (mappings.isEmpty()) {
+            throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: hall must keep at least one product mapping");
+        }
         Set<Long> productIds = new HashSet<>();
         List<ShowroomHallProductMapping> ordered = new ArrayList<>();
         for (ShowroomHallProductMapping mapping : mappings) {

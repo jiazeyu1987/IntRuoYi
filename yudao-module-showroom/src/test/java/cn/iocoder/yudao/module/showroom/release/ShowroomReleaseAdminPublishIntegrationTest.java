@@ -54,7 +54,7 @@ class ShowroomReleaseAdminPublishIntegrationTest extends AbstractShowroomRelease
     @Resource
     private ShowroomAdminController adminController;
     @Resource
-    private ShowroomDisplayController displayController;
+    private ShowroomLegacyWebsiteConfigProjector legacyProjector;
 
     @MockBean
     private ShowroomWorkflowFacade workflowFacade;
@@ -102,22 +102,23 @@ class ShowroomReleaseAdminPublishIntegrationTest extends AbstractShowroomRelease
     @Test
     void publishReleaseEndpointShouldSwitchCurrentPointerAndExposeReadableContracts() throws Exception {
         seedPublishedFixture();
+        bindDefaultSiteStage();
 
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(300L);
 
-            var publish = adminController.publishRelease();
+            var publish = adminController.publishRelease(scopedPublishReq());
 
             assertEquals(0, publish.getCode());
             assertNotNull(publish.getData());
             assertNotNull(publish.getData().releaseId());
             assertNotNull(publish.getData().manifestHash());
 
-            var current = releaseController.getCurrent(new HttpHeaders());
+            var current = manifestQueryService.getCurrentResponse(DEFAULT_SITE_KEY, DEFAULT_STAGE, new HttpHeaders());
             assertEquals(HttpStatus.OK, current.getStatusCode());
             assertTrue(current.getBody().contains("\"releaseId\":\"" + publish.getData().releaseId() + "\""));
 
-            var websiteConfig = displayController.getWebsiteConfig();
+            var websiteConfig = legacyProjector.projectCurrentPayload(defaultReleaseScope());
             assertEquals(0, websiteConfig.getCode());
             assertEquals("盈泰医疗", websiteConfig.getData().company().name());
             assertEquals(1, websiteConfig.getData().showrooms().size());
@@ -141,6 +142,7 @@ class ShowroomReleaseAdminPublishIntegrationTest extends AbstractShowroomRelease
     @Test
     void publishReleaseShouldSkipProductsWithoutLiveRevisionAndDropEmptyHalls() throws Exception {
         var fixture = seedPublishedFixture();
+        bindDefaultSiteStage();
         var invalidProduct = contentService.saveProductDraft(new ShowroomProductDraft(
                 null, "P-SKIP-001", "跳过产品", "Skipped Product", java.util.Map.of("target_market", "skip-me")));
 
@@ -156,10 +158,10 @@ class ShowroomReleaseAdminPublishIntegrationTest extends AbstractShowroomRelease
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(300L);
 
-            var publish = adminController.publishRelease();
+            var publish = adminController.publishRelease(scopedPublishReq());
 
             assertEquals(0, publish.getCode());
-            var websiteConfig = displayController.getWebsiteConfig();
+            var websiteConfig = legacyProjector.projectCurrentPayload(defaultReleaseScope());
             assertEquals(0, websiteConfig.getCode());
             assertEquals(1, websiteConfig.getData().showrooms().size());
             assertEquals(1, websiteConfig.getData().showrooms().get(0).products().size());
@@ -171,7 +173,9 @@ class ShowroomReleaseAdminPublishIntegrationTest extends AbstractShowroomRelease
     @Test
     void publishReleaseShouldReuseLogicallyDeletedAssetRows() throws Exception {
         PublishedFixture fixture = seedPublishedFixture();
-        ShowroomMaterializedRelease firstRelease = publisherService.publishRelease(900L, fixture.publishedAt());
+        bindDefaultSiteStage();
+        ShowroomMaterializedRelease firstRelease = publisherService.publishRelease(900L, fixture.publishedAt(),
+                DEFAULT_SITE_KEY, DEFAULT_STAGE);
         ShowroomMaterializedRelease.MaterializedAsset productPreviewAsset = firstRelease.assets().stream()
                 .filter(asset -> ("product-" + fixture.productId() + "-preview").equals(asset.assetId()))
                 .findFirst()
@@ -184,7 +188,7 @@ class ShowroomReleaseAdminPublishIntegrationTest extends AbstractShowroomRelease
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(300L);
 
-            var publish = adminController.publishRelease();
+            var publish = adminController.publishRelease(scopedPublishReq());
 
             assertEquals(0, publish.getCode());
             assertNotNull(releaseAssetMapper.selectByAssetIdAndContentHash(
@@ -195,7 +199,9 @@ class ShowroomReleaseAdminPublishIntegrationTest extends AbstractShowroomRelease
     @Test
     void selectAnyByAssetIdAndContentHashShouldSeeLogicallyDeletedAssets() throws Exception {
         PublishedFixture fixture = seedPublishedFixture();
-        ShowroomMaterializedRelease firstRelease = publisherService.publishRelease(900L, fixture.publishedAt());
+        bindDefaultSiteStage();
+        ShowroomMaterializedRelease firstRelease = publisherService.publishRelease(900L, fixture.publishedAt(),
+                DEFAULT_SITE_KEY, DEFAULT_STAGE);
         ShowroomMaterializedRelease.MaterializedAsset productPreviewAsset = firstRelease.assets().stream()
                 .filter(asset -> ("product-" + fixture.productId() + "-preview").equals(asset.assetId()))
                 .findFirst()
@@ -210,5 +216,9 @@ class ShowroomReleaseAdminPublishIntegrationTest extends AbstractShowroomRelease
 
         assertNotNull(deletedAsset);
         assertTrue(Boolean.TRUE.equals(deletedAsset.getDeleted()));
+    }
+
+    private ShowroomAdminController.ReleasePublishReqVO scopedPublishReq() {
+        return new ShowroomAdminController.ReleasePublishReqVO(DEFAULT_SITE_KEY, DEFAULT_STAGE);
     }
 }

@@ -20,6 +20,10 @@ class ShowroomHallContentTest {
         Long hallId = contentService.createHall("main", "主展厅", "Main Hall", "主展厅描述", "Main Hall Description")
                 .hallId();
 
+        IllegalStateException emptyMappings = assertThrows(IllegalStateException.class,
+                () -> contentService.replaceHallProductMappings(hallId, List.of()));
+        assertTrue(emptyMappings.getMessage().contains("SHOWROOM_REQUIRED_FIELD_MISSING"));
+
         IllegalStateException missingOrder = assertThrows(IllegalStateException.class,
                 () -> contentService.replaceHallProductMappings(hallId, List.of(
                         new ShowroomHallProductMapping(1002L, null))));

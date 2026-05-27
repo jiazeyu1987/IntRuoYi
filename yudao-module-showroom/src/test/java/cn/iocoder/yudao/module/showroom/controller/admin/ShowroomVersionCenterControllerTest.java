@@ -31,6 +31,9 @@ import static org.mockito.Mockito.when;
 
 class ShowroomVersionCenterControllerTest extends BaseMockitoUnitTest {
 
+    private static final String SITE_KEY = "yingtai-showroom";
+    private static final String STAGE = "TEST";
+
     @Mock
     private ShowroomVersionCenterService versionCenterService;
     @Mock
@@ -51,7 +54,7 @@ class ShowroomVersionCenterControllerTest extends BaseMockitoUnitTest {
             when(securityFrameworkService.hasRole(eq(RoleCodeEnum.SUPER_ADMIN.getCode()))).thenReturn(false);
 
             ServiceException exception = assertThrows(ServiceException.class, () -> controller.republish(
-                    new ShowroomVersionCenterRepublishReqVO("PRODUCT", 1001L, 3001L)));
+                    new ShowroomVersionCenterRepublishReqVO("PRODUCT", 1001L, 3001L, SITE_KEY, STAGE)));
 
             assertEquals(403, exception.getCode());
             verify(versionCenterService, never()).republish(any(), any());
@@ -68,7 +71,7 @@ class ShowroomVersionCenterControllerTest extends BaseMockitoUnitTest {
             when(versionCenterService.republish(any(), eq(802L))).thenReturn(response);
 
             ShowroomVersionCenterRepublishRespVO result = controller.republish(
-                    new ShowroomVersionCenterRepublishReqVO("PRODUCT", 1001L, 3001L)).getCheckedData();
+                    new ShowroomVersionCenterRepublishReqVO("PRODUCT", 1001L, 3001L, SITE_KEY, STAGE)).getCheckedData();
 
             assertEquals(4001L, result.newRevisionId());
             verify(versionCenterService).republish(any(), eq(802L));
@@ -81,9 +84,11 @@ class ShowroomVersionCenterControllerTest extends BaseMockitoUnitTest {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(803L);
             when(securityFrameworkService.hasRole(ShowroomAdminController.SHOWROOM_PUBLICITY_ROLE_CODE)).thenReturn(false);
             when(securityFrameworkService.hasRole(eq(RoleCodeEnum.SUPER_ADMIN.getCode()))).thenReturn(false);
-            when(versionCenterService.getDetail("COMPANY", 1001L, 3001L)).thenReturn(detail(true, null));
+            when(versionCenterService.getDetail("COMPANY", 1001L, 3001L, SITE_KEY, STAGE))
+                    .thenReturn(detail(true, null));
 
-            ShowroomVersionCenterDetailRespVO result = controller.getDetail("COMPANY", 1001L, 3001L).getCheckedData();
+            ShowroomVersionCenterDetailRespVO result = controller.getDetail("COMPANY", 1001L, 3001L,
+                    SITE_KEY, STAGE).getCheckedData();
 
             assertFalse(result.permissions().canRepublish());
             assertEquals("SHOWROOM_VERSION_REPUBLISH_FORBIDDEN: 当前用户无权执行版本重发",
@@ -96,9 +101,11 @@ class ShowroomVersionCenterControllerTest extends BaseMockitoUnitTest {
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(804L);
             when(securityFrameworkService.hasRole(ShowroomAdminController.SHOWROOM_PUBLICITY_ROLE_CODE)).thenReturn(true);
-            when(versionCenterService.getDetail("COMPANY", 1001L, 3001L)).thenReturn(detail(true, null));
+            when(versionCenterService.getDetail("COMPANY", 1001L, 3001L, SITE_KEY, STAGE))
+                    .thenReturn(detail(true, null));
 
-            ShowroomVersionCenterDetailRespVO result = controller.getDetail("COMPANY", 1001L, 3001L).getCheckedData();
+            ShowroomVersionCenterDetailRespVO result = controller.getDetail("COMPANY", 1001L, 3001L,
+                    SITE_KEY, STAGE).getCheckedData();
 
             assertTrue(result.permissions().canRepublish());
         }

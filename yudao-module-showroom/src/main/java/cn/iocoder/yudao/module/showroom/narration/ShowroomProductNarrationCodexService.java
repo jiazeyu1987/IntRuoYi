@@ -15,15 +15,15 @@ import java.util.List;
 @Service
 public class ShowroomProductNarrationCodexService {
 
-    private static final String SELLING_POINTS_SYSTEM_MESSAGE = """
-            你是一名医疗器械企业产品卖点助手。
-            任务：根据用户提供的真实产品资料，生成适合填写在产品“核心卖点”字段中的中文卖点文案。
+    private static final String SALES_COUNTRIES_SYSTEM_MESSAGE = """
+            你是一名医疗器械企业产品在售国家资料助手。
+            任务：根据用户提供的真实产品资料，整理适合填写在产品“在售国家”字段中的中文国家/地区文本。
             约束：
-            1. 只能使用给定资料中的事实，不得编造参数、适应症、注册信息或临床结论
-            2. 缺失字段直接跳过，不要猜测，不要输出“未提供”
-            3. 输出 1 至 3 句简洁、专业、适合产品资料字段保存的中文短句
+            1. 只能使用给定资料中明确出现的国家或地区，不得根据适应症、注册信息或目标市场猜测
+            2. 缺少明确国家或地区时返回空内容，让调用方失败可见
+            3. 多个国家或地区用中文顿号或分号分隔
             4. 不要输出标题、编号、项目符号、引号或说明文字
-            5. 只返回中文卖点正文
+            5. 只返回在售国家/地区正文
             """;
 
     private static final String SCRIPT_SYSTEM_MESSAGE = """
@@ -55,13 +55,13 @@ public class ShowroomProductNarrationCodexService {
         this.codexCliChatModel = codexCliChatModel;
     }
 
-    public String generateCoreSellingPoints(ShowroomProductSnapshot snapshot, ShowroomProductRevision revision) {
+    public String generateSalesCountries(ShowroomProductSnapshot snapshot, ShowroomProductRevision revision) {
         if (snapshot == null || revision == null) {
-            throw new ShowroomNarrationException("SHOWROOM_SELLING_POINTS_GENERATION_FAILED",
+            throw new ShowroomNarrationException("SHOWROOM_SALES_COUNTRIES_GENERATION_FAILED",
                     "product snapshot and revision are required");
         }
-        return callCodex(SELLING_POINTS_SYSTEM_MESSAGE, buildProductSellingPointPrompt(snapshot, revision),
-                "SHOWROOM_SELLING_POINTS_GENERATION_FAILED", "generated product core selling points are empty");
+        return callCodex(SALES_COUNTRIES_SYSTEM_MESSAGE, buildProductSalesCountryPrompt(snapshot, revision),
+                "SHOWROOM_SALES_COUNTRIES_GENERATION_FAILED", "generated product sales countries are empty");
     }
 
     public String generateScript(ShowroomProductSnapshot snapshot, ShowroomProductRevision revision) {
@@ -103,9 +103,9 @@ public class ShowroomProductNarrationCodexService {
         appendLine(builder, "产品归属/类型", mapOwnerType(revision.fields().get("product_owner_type")));
         appendLine(builder, "生命周期", mapLifecycleStage(revision.fields().get("lifecycle_stage")));
         appendLine(builder, "目标市场", revision.fields().get("target_market"));
-        appendLine(builder, "管线布局", revision.fields().get("pipeline_layout"));
+        appendLine(builder, "BU", revision.fields().get("pipeline_layout"));
         appendLine(builder, "适应症", revision.fields().get("indication_content"));
-        appendLine(builder, "核心卖点", revision.fields().get("core_selling_points"));
+        appendLine(builder, "在售国家", revision.fields().get("core_selling_points"));
         appendLine(builder, "型号规格", revision.fields().get("model_specification"));
         appendLine(builder, "注册证", revision.fields().get("registration_certificate"));
         appendLine(builder, "临床效果", revision.fields().get("clinical_effect"));
@@ -113,17 +113,18 @@ public class ShowroomProductNarrationCodexService {
         return builder.toString().trim();
     }
 
-    private static String buildProductSellingPointPrompt(ShowroomProductSnapshot snapshot,
+    private static String buildProductSalesCountryPrompt(ShowroomProductSnapshot snapshot,
                                                          ShowroomProductRevision revision) {
         StringBuilder builder = new StringBuilder();
-        builder.append("请基于以下产品真实资料生成中文核心卖点：\n");
+        builder.append("请基于以下产品真实资料整理中文在售国家：\n");
         appendLine(builder, "产品编码", snapshot.productCode());
         appendLine(builder, "中文名称", revision.nameCn());
         appendLine(builder, "英文名称", revision.nameEn());
         appendLine(builder, "产品归属/类型", mapOwnerType(revision.fields().get("product_owner_type")));
         appendLine(builder, "生命周期", mapLifecycleStage(revision.fields().get("lifecycle_stage")));
         appendLine(builder, "目标市场", revision.fields().get("target_market"));
-        appendLine(builder, "管线布局", revision.fields().get("pipeline_layout"));
+        appendLine(builder, "BU", revision.fields().get("pipeline_layout"));
+        appendLine(builder, "在售国家", revision.fields().get("core_selling_points"));
         appendLine(builder, "适应症", revision.fields().get("indication_content"));
         appendLine(builder, "型号规格", revision.fields().get("model_specification"));
         appendLine(builder, "注册证", revision.fields().get("registration_certificate"));

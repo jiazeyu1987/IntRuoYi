@@ -4,6 +4,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
 
+import java.util.List;
+
 @Schema(description = "管理后台 - DCC 受控文件审批通过 Request VO")
 @Data
 public class DccControlledFileApproveTaskReqVO {
@@ -24,5 +26,8 @@ public class DccControlledFileApproveTaskReqVO {
 
     @Schema(description = "申请人培训记录文件编号", example = "1002")
     private Long trainingRecordFileId;
+
+    @Schema(description = "第四节点选择的电子发放接收人用户编号")
+    private List<Long> electronicDistributionRecipientUserIds;
 
 }

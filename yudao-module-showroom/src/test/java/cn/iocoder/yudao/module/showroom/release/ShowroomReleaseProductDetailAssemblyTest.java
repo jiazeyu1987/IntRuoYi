@@ -28,6 +28,16 @@ class ShowroomReleaseProductDetailAssemblyTest extends AbstractShowroomReleaseDb
         List<Map<String, Object>> bilingualFields = castList(body.get("bilingualPublicFields"));
         assertTrue(bilingualFields.stream().anyMatch(field -> "name".equals(field.get("fieldCode"))));
         assertTrue(bilingualFields.stream().anyMatch(field -> "target_market".equals(field.get("fieldCode"))));
+        Map<String, Object> bu = requireField(bilingualFields, "pipeline_layout");
+        assertEquals("BU", bu.get("labelZh"));
+        assertEquals("BU", bu.get("labelEn"));
+        assertEquals("心内介入BU", bu.get("valueZh"));
+        assertEquals("Cardiology BU", bu.get("valueEn"));
+        Map<String, Object> salesCountry = requireField(bilingualFields, "core_selling_points");
+        assertEquals("在售国家", salesCountry.get("labelZh"));
+        assertEquals("Countries on Sale", salesCountry.get("labelEn"));
+        assertEquals("中国", salesCountry.get("valueZh"));
+        assertEquals("China", salesCountry.get("valueEn"));
     }
 
     @SuppressWarnings("unchecked")
@@ -38,5 +48,12 @@ class ShowroomReleaseProductDetailAssemblyTest extends AbstractShowroomReleaseDb
     @SuppressWarnings("unchecked")
     private static List<Map<String, Object>> castList(Object value) {
         return (List<Map<String, Object>>) value;
+    }
+
+    private static Map<String, Object> requireField(List<Map<String, Object>> fields, String fieldCode) {
+        return fields.stream()
+                .filter(field -> fieldCode.equals(field.get("fieldCode")))
+                .findFirst()
+                .orElseThrow();
     }
 }

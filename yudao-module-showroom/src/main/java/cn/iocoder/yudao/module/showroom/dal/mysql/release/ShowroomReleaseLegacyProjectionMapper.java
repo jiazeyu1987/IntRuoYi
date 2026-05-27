@@ -13,4 +13,14 @@ public interface ShowroomReleaseLegacyProjectionMapper extends BaseMapperX<Showr
                 .eq(ShowroomReleaseLegacyProjectionDO::getReleaseId, releaseId)
                 .last("LIMIT 1"));
     }
+
+    default ShowroomReleaseLegacyProjectionDO selectByReleaseScope(Long tenantId, String siteKey, String stage,
+                                                                   String releaseId) {
+        return selectOne(new LambdaQueryWrapperX<ShowroomReleaseLegacyProjectionDO>()
+                .eq(ShowroomReleaseLegacyProjectionDO::getTenantId, tenantId)
+                .eq(ShowroomReleaseLegacyProjectionDO::getSiteKey, siteKey)
+                .eq(ShowroomReleaseLegacyProjectionDO::getStage, stage)
+                .eq(ShowroomReleaseLegacyProjectionDO::getReleaseId, releaseId)
+                .last("LIMIT 1"));
+    }
 }

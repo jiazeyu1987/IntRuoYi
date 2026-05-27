@@ -45,6 +45,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 })
 class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
 
+    private static final String SITE_KEY = "yingtai-showroom";
+    private static final String STAGE = "TEST";
+
     @Resource
     private ShowroomVersionCenterService versionCenterService;
 
@@ -60,7 +63,7 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
     @Test
     void historyShouldSeparateCurrentContentAndCurrentPublicForProduct() throws Exception {
         PublishedFixture fixture = seedPublishedFixture();
-        ShowroomMaterializedRelease release = publisherService.publishRelease(900L, fixture.publishedAt());
+        ShowroomMaterializedRelease release = publishScopedRelease(fixture.publishedAt());
         insertProductBundle(fixture.productId(), fixture.productRevisionId(), null);
 
         mockFile(203L, 11L, "showroom/product/preview-v2.png", "image/png", "product-preview-v2");
@@ -77,7 +80,8 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
         insertProductBundle(fixture.productId(), latestRevision.revisionId(), fixture.productRevisionId(),
                 fixture.publishedAt().plusSeconds(120));
 
-        ShowroomVersionCenterHistoryRespVO history = versionCenterService.getHistory("PRODUCT", fixture.productId());
+        ShowroomVersionCenterHistoryRespVO history = versionCenterService.getHistory("PRODUCT", fixture.productId(),
+                SITE_KEY, STAGE);
 
         assertEquals(latestRevision.revisionId(), history.currentContentRevisionId());
         assertEquals(fixture.productRevisionId(), history.currentPublicRevisionId());
@@ -92,7 +96,7 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
     @Test
     void historyShouldFailFastWhenPublishedRevisionIsMissingReadableBundle() throws Exception {
         PublishedFixture fixture = seedPublishedFixture();
-        publisherService.publishRelease(900L, fixture.publishedAt());
+        publishScopedRelease(fixture.publishedAt());
         insertProductBundle(fixture.productId(), fixture.productRevisionId(), null);
 
         mockFile(213L, 11L, "showroom/product/preview-v3.png", "image/png", "product-preview-v3");
@@ -108,7 +112,7 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
         publishProductMedia(newerRevision, 213L, 216L, 217L);
 
         IllegalStateException exception = assertThrows(IllegalStateException.class,
-                () -> versionCenterService.getHistory("PRODUCT", fixture.productId()));
+                () -> versionCenterService.getHistory("PRODUCT", fixture.productId(), SITE_KEY, STAGE));
 
         assertTrue(exception.getMessage().contains("SHOWROOM_VERSION_CENTER_NOT_READY"));
         assertTrue(exception.getMessage().contains(String.valueOf(newerRevision.revisionId())));
@@ -117,10 +121,10 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
     @Test
     void historyShouldReportMissingRevisionIdsWhenNoReadableBundleExists() throws Exception {
         PublishedFixture fixture = seedPublishedFixture();
-        publisherService.publishRelease(900L, fixture.publishedAt());
+        publishScopedRelease(fixture.publishedAt());
 
         IllegalStateException exception = assertThrows(IllegalStateException.class,
-                () -> versionCenterService.getHistory("PRODUCT", fixture.productId()));
+                () -> versionCenterService.getHistory("PRODUCT", fixture.productId(), SITE_KEY, STAGE));
 
         assertTrue(exception.getMessage().contains("SHOWROOM_VERSION_CENTER_NOT_READY"));
         assertTrue(exception.getMessage().contains(String.valueOf(fixture.productRevisionId())));
@@ -137,13 +141,61 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
     }
 
     @Test
+    void productHistoryAndDetailShouldKeepFieldDiffsWhenCoverAndNarrationMaterialsAreMissing() {
+        bindDefaultSiteStage();
+        ShowroomProductRevision selected = contentService.publishProductRevision(contentService.saveProductDraft(
+                new ShowroomProductDraft(null, "P-MATRIX", "矩阵产品一代", "Matrix Product V1",
+                        Map.of("owner_company_id", "124",
+                                "product_owner_type", "YINGTAI",
+                                "lifecycle_stage", "REGISTERED",
+                                "target_market", "一代市场",
+                                "target_market_en", "Market V1"))).revisionId(), 901L);
+        insertProductCoreBundle(selected.productId(), selected.revisionId(), null,
+                Instant.parse("2026-05-23T10:15:00Z"));
+        ShowroomProductRevision current = contentService.publishProductRevision(contentService.saveProductDraft(
+                new ShowroomProductDraft(selected.productId(), "P-MATRIX", "矩阵产品二代", "Matrix Product V2",
+                        Map.of("owner_company_id", "124",
+                                "product_owner_type", "YINGTAI",
+                                "lifecycle_stage", "REGISTERED",
+                                "target_market", "二代市场",
+                                "target_market_en", "Market V2"))).revisionId(), 902L);
+        insertProductCoreBundle(current.productId(), current.revisionId(), selected.revisionId(),
+                Instant.parse("2026-05-23T10:16:00Z"));
+
+        ShowroomVersionCenterHistoryRespVO history = versionCenterService.getHistory("PRODUCT", selected.productId(),
+                SITE_KEY, STAGE);
+        ShowroomVersionCenterHistoryRespVO.HistoryItemRespVO selectedHistory = history.items().stream()
+                .filter(item -> item.revisionId().equals(selected.revisionId()))
+                .findFirst()
+                .orElseThrow();
+
+        assertEquals(2, history.items().size());
+        assertTrue(selectedHistory.blockers().stream()
+                .anyMatch(blocker -> "PRODUCT_COVER_MISSING".equals(blocker.backendErrorCode())));
+        assertTrue(selectedHistory.blockers().stream()
+                .anyMatch(blocker -> "ZH".equals(blocker.language())
+                        && "PRODUCT_NARRATION_AUDIO_MISSING".equals(blocker.backendErrorCode())));
+
+        ShowroomVersionCenterDetailRespVO detail = versionCenterService.getDetail(
+                "PRODUCT", selected.productId(), selected.revisionId(), SITE_KEY, STAGE);
+
+        assertTrue(detail.fieldDiffs().stream()
+                .anyMatch(diff -> "target_market".equals(diff.fieldCode()) && diff.changed()));
+        assertTrue(detail.republishReadiness().blockers().stream()
+                .anyMatch(blocker -> "PRODUCT_COVER_MISSING".equals(blocker.backendErrorCode())));
+        assertTrue(detail.republishReadiness().blockers().stream()
+                .anyMatch(blocker -> "EN".equals(blocker.language())
+                        && "PRODUCT_NARRATION_AUDIO_MISSING".equals(blocker.backendErrorCode())));
+    }
+
+    @Test
     void detailShouldExposeCompanyPreviewBlockerWhenHistoricalPreviewLinkageIsUnproven() throws Exception {
         PublishedFixture fixture = seedPublishedFixture();
-        publisherService.publishRelease(900L, fixture.publishedAt());
+        publishScopedRelease(fixture.publishedAt());
         insertCompanyBundle(fixture.companyId(), fixture.companyRevisionId(), null, null);
 
         ShowroomVersionCenterDetailRespVO detail = versionCenterService.getDetail(
-                "COMPANY", fixture.companyId(), fixture.companyRevisionId());
+                "COMPANY", fixture.companyId(), fixture.companyRevisionId(), SITE_KEY, STAGE);
 
         assertEquals(fixture.companyRevisionId(), detail.selectedVersion().revisionId());
         assertEquals("/admin-api/infra/file/11/get/showroom/company/%E5%BC%80%E5%9B%AD%E6%B4%BB%E5%8A%A8%E5%9B%BE-%E5%8E%8B%E7%BC%A9%E7%89%88.jpg",
@@ -151,14 +203,14 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
         assertEquals(null, detail.selectedVersion().image().releasePreviewAsset());
         assertFalse(detail.republishReadiness().ready());
         assertTrue(detail.republishReadiness().blockers().stream()
-                .anyMatch(blocker -> "GLOBAL_RELEASE".equals(blocker.scope())
+                .anyMatch(blocker -> "PUBLIC_RELEASE".equals(blocker.scope())
                         || blocker.message().contains("preview linkage")));
     }
 
     @Test
     void detailShouldUseHistoricalCompanySnapshotForPreviewAlt() throws Exception {
         PublishedFixture fixture = seedPublishedFixture();
-        publisherService.publishRelease(900L, fixture.publishedAt());
+        publishScopedRelease(fixture.publishedAt());
         Long companyPreviewVersionId = previewAssetService.live(new ShowroomPreviewAssetKey(
                 ShowroomPreviewAssetTargetType.COMPANY, fixture.companyId())).orElseThrow().id();
         insertCompanyBundle(fixture.companyId(), fixture.companyRevisionId(), companyPreviewVersionId, null);
@@ -171,7 +223,7 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
                                 "cover_image", "/admin-api/infra/file/11/get/showroom/company/home.png")));
 
         ShowroomVersionCenterDetailRespVO detail = versionCenterService.getDetail(
-                "COMPANY", fixture.companyId(), fixture.companyRevisionId());
+                "COMPANY", fixture.companyId(), fixture.companyRevisionId(), SITE_KEY, STAGE);
 
         assertEquals("盈泰医疗", detail.selectedVersion().title());
         assertEquals("盈泰医疗", detail.selectedVersion().image().releasePreviewAsset().alt());
@@ -180,11 +232,12 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
     @Test
     void republishShouldCopyPublishedProductPackageAndSwitchCurrentRelease() throws Exception {
         PublishedFixture fixture = seedPublishedFixture();
-        ShowroomMaterializedRelease release = publisherService.publishRelease(900L, fixture.publishedAt());
+        ShowroomMaterializedRelease release = publishScopedRelease(fixture.publishedAt());
         insertProductBundle(fixture.productId(), fixture.productRevisionId(), null);
 
         ShowroomVersionCenterRepublishRespVO response = versionCenterService.republish(
-                new ShowroomVersionCenterRepublishReqVO("PRODUCT", fixture.productId(), fixture.productRevisionId()),
+                new ShowroomVersionCenterRepublishReqVO("PRODUCT", fixture.productId(), fixture.productRevisionId(),
+                        SITE_KEY, STAGE),
                 901L);
 
         assertEquals(fixture.productId(), response.targetId());
@@ -192,7 +245,7 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
         assertNotEquals(fixture.productRevisionId(), response.newRevisionId());
         assertNotEquals(release.releaseId(), response.releaseId());
         assertEquals(response.newRevisionId(), contentService.requireCurrentProductRevision(fixture.productId()).revisionId());
-        ShowroomReleasePointerDO pointer = releasePointerMapper.selectByPointerKey(ShowroomReleaseConstants.POINTER_KEY);
+        ShowroomReleasePointerDO pointer = currentScopedPointer();
         assertEquals(response.releaseId(), pointer.getReleaseId());
         ShowroomVersionBundleDO newBundle = versionBundleMapper.selectByTargetAndRevision(
                 "PRODUCT", fixture.productId(), response.newRevisionId());
@@ -204,7 +257,7 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
     @Test
     void republishShouldRepairSelectedTargetEvenWhenCurrentTargetStateIsBroken() throws Exception {
         PublishedFixture fixture = seedPublishedFixture();
-        publisherService.publishRelease(900L, fixture.publishedAt());
+        publishScopedRelease(fixture.publishedAt());
         insertProductBundle(fixture.productId(), fixture.productRevisionId(), null);
 
         contentService.publishProductRevision(contentService.saveProductDraft(
@@ -213,16 +266,17 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
                                 "target_market_en", "Broken market"))).revisionId(), 906L);
 
         ShowroomVersionCenterRepublishRespVO response = versionCenterService.republish(
-                new ShowroomVersionCenterRepublishReqVO("PRODUCT", fixture.productId(), fixture.productRevisionId()),
+                new ShowroomVersionCenterRepublishReqVO("PRODUCT", fixture.productId(), fixture.productRevisionId(),
+                        SITE_KEY, STAGE),
                 901L);
 
         assertEquals(response.newRevisionId(), contentService.requireCurrentProductRevision(fixture.productId()).revisionId());
     }
 
     @Test
-    void republishShouldSkipAnotherBrokenLiveSourceAndStillPublishGlobalRelease() throws Exception {
+    void republishShouldSkipAnotherBrokenLiveSourceAndStillPublishScopedRelease() throws Exception {
         PublishedFixture fixture = seedPublishedFixture();
-        publisherService.publishRelease(900L, fixture.publishedAt());
+        publishScopedRelease(fixture.publishedAt());
         insertProductBundle(fixture.productId(), fixture.productRevisionId(), null);
 
         ShowroomProductRevision blocked = contentService.publishProductRevision(contentService.saveProductDraft(
@@ -234,12 +288,22 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
         ));
 
         ShowroomVersionCenterRepublishRespVO response = versionCenterService.republish(
-                new ShowroomVersionCenterRepublishReqVO("PRODUCT", fixture.productId(), fixture.productRevisionId()),
+                new ShowroomVersionCenterRepublishReqVO("PRODUCT", fixture.productId(), fixture.productRevisionId(),
+                        SITE_KEY, STAGE),
                 901L);
 
         assertEquals(response.newRevisionId(), contentService.requireCurrentProductRevision(fixture.productId()).revisionId());
         assertEquals(response.releaseId(),
-                releasePointerMapper.selectByPointerKey(ShowroomReleaseConstants.POINTER_KEY).getReleaseId());
+                currentScopedPointer().getReleaseId());
+    }
+
+    private ShowroomMaterializedRelease publishScopedRelease(Instant publishedAt) throws Exception {
+        bindDefaultSiteStage();
+        return publisherService.publishRelease(900L, publishedAt, SITE_KEY, STAGE);
+    }
+
+    private ShowroomReleasePointerDO currentScopedPointer() {
+        return releasePointerMapper.selectByPointerScope(1L, SITE_KEY, STAGE, ShowroomReleaseConstants.POINTER_KEY);
     }
 
     private void insertProductBundle(Long productId, Long revisionId, Long copiedFromRevisionId) {
@@ -262,6 +326,23 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
                 .releasePreviewAssetVersionId(null)
                 .narrationZhVersionId(zhNarrationId)
                 .narrationEnVersionId(enNarrationId)
+                .copiedFromRevisionId(copiedFromRevisionId)
+                .publishedBy(901L)
+                .publishedAt(LocalDateTime.ofInstant(publishedAt, java.time.ZoneOffset.UTC))
+                .build());
+    }
+
+    private void insertProductCoreBundle(Long productId, Long revisionId, Long copiedFromRevisionId,
+                                         Instant publishedAt) {
+        ShowroomProductRevision revision = contentService.getProductRevision(revisionId);
+        versionBundleMapper.insert(ShowroomVersionBundleDO.builder()
+                .targetType("PRODUCT")
+                .targetId(productId)
+                .revisionId(revisionId)
+                .revisionNo(revision.revisionNo())
+                .releasePreviewAssetVersionId(null)
+                .narrationZhVersionId(null)
+                .narrationEnVersionId(null)
                 .copiedFromRevisionId(copiedFromRevisionId)
                 .publishedBy(901L)
                 .publishedAt(LocalDateTime.ofInstant(publishedAt, java.time.ZoneOffset.UTC))

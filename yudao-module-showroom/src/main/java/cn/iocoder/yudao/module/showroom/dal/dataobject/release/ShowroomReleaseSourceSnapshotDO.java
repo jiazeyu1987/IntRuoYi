@@ -26,6 +26,8 @@ public class ShowroomReleaseSourceSnapshotDO extends BaseDO {
     @TableId
     private Long id;
     private String releaseId;
+    private String siteKey;
+    private String stage;
     private Long companyRevisionId;
     private String hallSnapshotHash;
     private String hallProductMappingHash;
@@ -33,4 +35,5 @@ public class ShowroomReleaseSourceSnapshotDO extends BaseDO {
     private String previewAssetVersionIdsJson;
     private String narrationVersionIdsJson;
     private LocalDateTime resolvedAt;
+    private Long tenantId;
 }
