@@ -100,6 +100,18 @@ public record ShowroomVersionCenterDetailRespVO(TargetSummaryRespVO targetSummar
     public record BlockerRespVO(String blockerCode,
                                 String message,
                                 List<Long> affectedRevisionIds,
-                                String scope) {
+                                String scope,
+                                String targetType,
+                                Long targetId,
+                                String language,
+                                List<String> missingFields,
+                                Long fileId,
+                                String assetId,
+                                String contentHash,
+                                String backendErrorCode) {
+        public BlockerRespVO(String blockerCode, String message, List<Long> affectedRevisionIds, String scope) {
+            this(blockerCode, message, affectedRevisionIds, scope, null, null, null, List.of(), null, null, null,
+                    blockerCode);
+        }
     }
 }

@@ -26,9 +26,12 @@ public class ShowroomReleaseLegacyProjectionDO extends BaseDO {
     @TableId
     private Long id;
     private String releaseId;
+    private String siteKey;
+    private String stage;
     private String projectionHash;
     private LocalDateTime publishedAt;
     private String rootDocumentId;
     private String status;
     private String payloadJson;
+    private Long tenantId;
 }

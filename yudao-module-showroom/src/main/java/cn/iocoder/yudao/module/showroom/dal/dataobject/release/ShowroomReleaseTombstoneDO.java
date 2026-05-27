@@ -25,8 +25,11 @@ public class ShowroomReleaseTombstoneDO extends BaseDO {
 
     @TableId
     private Long id;
+    private String siteKey;
+    private String stage;
     private String resourceType;
     private String resourceKey;
     private LocalDateTime purgedAt;
     private String reason;
+    private Long tenantId;
 }

@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.showroom.foundation;
 import cn.iocoder.yudao.framework.mybatis.core.dataobject.BaseDO;
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.tenant.core.aop.TenantIgnore;
+import cn.iocoder.yudao.framework.tenant.core.db.TenantBaseDO;
 import cn.iocoder.yudao.module.showroom.foundation.contract.ShowroomApprovalRouteContract;
 import cn.iocoder.yudao.module.showroom.foundation.contract.ShowroomBackendRootContract;
 import cn.iocoder.yudao.module.showroom.foundation.contract.ShowroomNotifyPrerequisiteChecker;
@@ -103,9 +104,11 @@ class ShowroomFoundationContractTest {
                 "showroom_product_revision.clinical_effect_en must exist in schema baseline");
         assertTrue(schema.contains("`fim_status_en` varchar(255) DEFAULT NULL"),
                 "showroom_product_revision.fim_status_en must exist in schema baseline");
-        assertTrue(schema.contains("UNIQUE KEY `uk_showroom_version_bundle_revision` (`target_type`, `target_id`, `revision_id`)"));
-        assertTrue(schema.contains("UNIQUE KEY `uk_showroom_version_bundle_no` (`target_type`, `target_id`, `revision_no`)"));
-        assertTrue(schema.contains("UNIQUE KEY `uk_showroom_hall_product` (`hall_id`, `product_id`)"));
+        assertTrue(schema.contains("UNIQUE KEY `uk_showroom_product_code` (`tenant_id`, `product_code`)"));
+        assertTrue(schema.contains("UNIQUE KEY `uk_showroom_hall_code` (`tenant_id`, `hall_code`)"));
+        assertTrue(schema.contains("UNIQUE KEY `uk_showroom_version_bundle_revision` (`tenant_id`, `target_type`, `target_id`, `revision_id`)"));
+        assertTrue(schema.contains("UNIQUE KEY `uk_showroom_version_bundle_no` (`tenant_id`, `target_type`, `target_id`, `revision_no`)"));
+        assertTrue(schema.contains("UNIQUE KEY `uk_showroom_hall_product` (`tenant_id`, `hall_id`, `product_id`)"));
         assertTrue(schema.contains("KEY `idx_showroom_change_request_process` (`process_instance_id`)"));
         assertFalse(schema.contains("CREATE TABLE IF NOT EXISTS `system_notify_"));
         assertFalse(schema.contains("CREATE TABLE IF NOT EXISTS `bpm_"));
@@ -178,12 +181,22 @@ class ShowroomFoundationContractTest {
                 "showroom_product_revision.clinical_effect_en must exist in unit-test schema");
         assertTrue(schema.contains("\"fim_status_en\" varchar(255) DEFAULT NULL"),
                 "showroom_product_revision.fim_status_en must exist in unit-test schema");
-        assertTrue(schema.contains("CONSTRAINT \"uk_showroom_product_revision_relation\" UNIQUE (\"product_revision_id\", \"related_product_id\", \"relation_type\")"));
-        assertTrue(schema.contains("CONSTRAINT \"uk_showroom_cover_batch_task_item\" UNIQUE (\"task_id\", \"product_id\")"));
-        assertTrue(schema.contains("CONSTRAINT \"uk_showroom_version_bundle_revision\" UNIQUE (\"target_type\", \"target_id\", \"revision_id\")"));
-        assertTrue(schema.contains("CONSTRAINT \"uk_showroom_version_bundle_no\" UNIQUE (\"target_type\", \"target_id\", \"revision_no\")"));
-        assertTrue(schema.contains("CONSTRAINT \"uk_showroom_preview_asset_version_no\" UNIQUE (\"target_type\", \"target_id\", \"version_no\")"));
-        assertTrue(schema.contains("CONSTRAINT \"uk_showroom_narration_version_no\" UNIQUE (\"target_type\", \"target_id\", \"audience_type\", \"language\", \"version_no\")"));
+        assertTrue(schema.contains("\"password_update_time\" timestamp DEFAULT NULL"),
+                "system_users.password_update_time must exist in unit-test schema preflight");
+        assertTrue(schema.contains("CREATE TABLE IF NOT EXISTS \"showroom_public_site_binding\""),
+                "public site binding table must exist for siteKey/stage release scope");
+        assertTrue(schema.contains("\"site_key\" varchar(64) NOT NULL"),
+                "release schema must declare site_key for scoped public release");
+        assertTrue(schema.contains("\"stage\" varchar(16) NOT NULL"),
+                "release schema must declare stage for scoped public release");
+        assertTrue(schema.contains("CONSTRAINT \"uk_showroom_release_pointer_scope\" UNIQUE (\"tenant_id\", \"site_key\", \"stage\", \"pointer_key\")"),
+                "release pointer current uniqueness must be tenant + site_key + stage scoped");
+        assertTrue(schema.contains("CONSTRAINT \"uk_showroom_product_revision_relation\" UNIQUE (\"tenant_id\", \"product_revision_id\", \"related_product_id\", \"relation_type\")"));
+        assertTrue(schema.contains("CONSTRAINT \"uk_showroom_cover_batch_task_item\" UNIQUE (\"tenant_id\", \"task_id\", \"product_id\")"));
+        assertTrue(schema.contains("CONSTRAINT \"uk_showroom_version_bundle_revision\" UNIQUE (\"tenant_id\", \"target_type\", \"target_id\", \"revision_id\")"));
+        assertTrue(schema.contains("CONSTRAINT \"uk_showroom_version_bundle_no\" UNIQUE (\"tenant_id\", \"target_type\", \"target_id\", \"revision_no\")"));
+        assertTrue(schema.contains("CONSTRAINT \"uk_showroom_preview_asset_version_no\" UNIQUE (\"tenant_id\", \"target_type\", \"target_id\", \"version_no\")"));
+        assertTrue(schema.contains("CONSTRAINT \"uk_showroom_narration_version_no\" UNIQUE (\"tenant_id\", \"target_type\", \"target_id\", \"audience_type\", \"language\", \"version_no\")"));
     }
 
     @Test
@@ -333,8 +346,11 @@ class ShowroomFoundationContractTest {
         Class<?> dataObjectClass = Class.forName(contract.dataObjectClassName());
         assertTrue(BaseDO.class.isAssignableFrom(dataObjectClass),
                 () -> "Data object must extend BaseDO: " + contract.dataObjectClassName());
+        assertTrue(TenantBaseDO.class.isAssignableFrom(dataObjectClass),
+                () -> "Mutable showroom data object must be tenant managed: " + contract.dataObjectClassName());
         assertTrue(dataObjectClass.isAnnotationPresent(TenantIgnore.class),
-                () -> "Data object must ignore tenant scoping: " + contract.dataObjectClassName());
+                () -> "Data object keeps @TenantIgnore only for compatibility; TenantBaseDO takes precedence: "
+                        + contract.dataObjectClassName());
         TableName tableName = dataObjectClass.getAnnotation(TableName.class);
         assertNotNull(tableName, () -> "Missing @TableName on " + contract.dataObjectClassName());
         assertEquals(contract.tableName(), tableName.value());

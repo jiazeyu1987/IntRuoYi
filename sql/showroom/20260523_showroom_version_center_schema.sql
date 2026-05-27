@@ -14,8 +14,8 @@ CREATE TABLE IF NOT EXISTS `showroom_version_bundle` (
     `revision_id` bigint NOT NULL,
     `revision_no` int NOT NULL,
     `release_preview_asset_version_id` bigint DEFAULT NULL,
-    `narration_zh_version_id` bigint NOT NULL,
-    `narration_en_version_id` bigint NOT NULL,
+    `narration_zh_version_id` bigint DEFAULT NULL,
+    `narration_en_version_id` bigint DEFAULT NULL,
     `copied_from_revision_id` bigint DEFAULT NULL,
     `published_by` bigint DEFAULT NULL,
     `published_at` datetime DEFAULT NULL,
@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS `showroom_version_bundle` (
     `deleted` bit(1) NOT NULL DEFAULT b'0',
     `tenant_id` bigint NOT NULL DEFAULT 0,
     PRIMARY KEY (`id`),
-    UNIQUE KEY `uk_showroom_version_bundle_revision` (`target_type`, `target_id`, `revision_id`),
-    UNIQUE KEY `uk_showroom_version_bundle_no` (`target_type`, `target_id`, `revision_no`),
+    UNIQUE KEY `uk_showroom_version_bundle_revision` (`tenant_id`, `target_type`, `target_id`, `revision_id`),
+    UNIQUE KEY `uk_showroom_version_bundle_no` (`tenant_id`, `target_type`, `target_id`, `revision_no`),
     KEY `idx_showroom_version_bundle_published_at` (`target_type`, `target_id`, `published_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Showroom version center readable bundle';

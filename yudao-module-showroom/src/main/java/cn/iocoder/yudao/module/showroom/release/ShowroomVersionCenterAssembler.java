@@ -31,7 +31,9 @@ public class ShowroomVersionCenterAssembler {
 
     public ShowroomVersionCenterDetailRespVO.BlockerRespVO blocker(ShowroomVersionBundleService.ShowroomVersionBlocker blocker) {
         return new ShowroomVersionCenterDetailRespVO.BlockerRespVO(blocker.blockerCode(), blocker.message(),
-                blocker.affectedRevisionIds(), blocker.scope());
+                blocker.affectedRevisionIds(), blocker.scope(), blocker.targetType(), blocker.targetId(),
+                blocker.language(), blocker.missingFields(), blocker.fileId(), blocker.assetId(),
+                blocker.contentHash(), blocker.backendErrorCode());
     }
 
     public ShowroomVersionCenterRepublishRespVO republish(String targetType, Long targetId, Long sourceRevisionId,

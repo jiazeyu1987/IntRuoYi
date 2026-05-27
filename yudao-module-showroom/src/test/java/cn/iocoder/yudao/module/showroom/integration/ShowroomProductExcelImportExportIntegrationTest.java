@@ -102,6 +102,8 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     @MockBean
     private ShowroomProductCoverBatchTaskService productCoverBatchTaskService;
     @MockBean
+    private ShowroomImagePromptVersionService imagePromptVersionService;
+    @MockBean
     private ShowroomPersistentNarrationService narrationService;
     @MockBean
     private ShowroomCompanyNarrationCodexService narrationCodexService;
@@ -109,8 +111,6 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     private ShowroomCompanyNarrationTranslationService narrationTranslationService;
     @MockBean
     private ShowroomProductNarrationCodexService productNarrationCodexService;
-    @MockBean
-    private ShowroomImagePromptVersionService imagePromptVersionService;
     @MockBean
     private ShowroomPreviewAssetVersionMapper previewAssetVersionMapper;
     @MockBean
