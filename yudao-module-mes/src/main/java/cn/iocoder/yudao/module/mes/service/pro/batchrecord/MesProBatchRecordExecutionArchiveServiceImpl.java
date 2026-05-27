@@ -97,7 +97,7 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
 
         MesProBatchRecordExecutionArchiveDO sameSourceArchive = archiveMapper.selectSealedBySourceHashes(
                 execution.getId(), artifactType, sourceData.executionSnapshotHash,
-                sourceData.cellValuesHash, sourceData.signatureHash);
+                sourceData.cellValuesHash, sourceData.signatureHash, sourceData.approvalSnapshotHash);
         if (sameSourceArchive != null && !Boolean.TRUE.equals(reqVO.getRegenerate())) {
             return toRespVO(sameSourceArchive, Boolean.FALSE);
         }
@@ -213,6 +213,8 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
         respVO.setContentType(archive.getContentType());
         respVO.setFileSize(archive.getFileSize());
         respVO.setSha256(archive.getSha256());
+        respVO.setApprovalSnapshotId(archive.getApprovalSnapshotId());
+        respVO.setApprovalSnapshotHash(archive.getApprovalSnapshotHash());
         respVO.setContent(content);
         return respVO;
     }
@@ -267,12 +269,21 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
         if (!hasSubmitSignature || !hasApproveSignature) {
             throw exception(PRO_BATCH_RECORD_ARCHIVE_EXECUTION_NOT_CLOSED);
         }
+        MesProBatchRecordApprovalSnapshotDO approvalSnapshot = approvalSnapshotMapper.selectByExecutionId(execution.getId());
+        if (approvalSnapshot == null || approvalSnapshot.getId() == null
+                || StrUtil.isBlank(approvalSnapshot.getSnapshotHash())
+                || !"APPROVED".equals(approvalSnapshot.getApprovalStatus())
+                || !Objects.equals(approvalSnapshot.getProcessInstanceId(), execution.getProcessInstanceId())) {
+            throw exception(PRO_BATCH_RECORD_ARCHIVE_EXECUTION_NOT_CLOSED);
+        }
         return new SourceData(execution, executionSnapshot, cellValues, signatures,
                 sourceHashFromJson(execution.getExecutionSnapshotJson()),
                 execution.getCellValuesHash(),
                 execution.getFieldAuditRevision(),
                 execution.getFieldAuditHeadHash(),
-                sourceHashFromSignatures(signatures));
+                sourceHashFromSignatures(signatures),
+                approvalSnapshot.getId(),
+                approvalSnapshot.getSnapshotHash());
     }
 
     private MesProBatchRecordExecutionArchiveDO createGeneratingArchive(MesProBatchRecordExecutionDO execution,
@@ -293,6 +304,8 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
                 .fieldAuditRevision(sourceData.fieldAuditRevision)
                 .fieldAuditHeadHash(sourceData.fieldAuditHeadHash)
                 .signatureHash(sourceData.signatureHash)
+                .approvalSnapshotId(sourceData.approvalSnapshotId)
+                .approvalSnapshotHash(sourceData.approvalSnapshotHash)
                 .generatedBy(actorId)
                 .generatedAt(generatedAt)
                 .remark(StrUtil.blankToDefault(StrUtil.trim(comment), null))
@@ -325,6 +338,8 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
                     .fieldAuditRevision(sourceData.fieldAuditRevision)
                     .fieldAuditHeadHash(sourceData.fieldAuditHeadHash)
                     .signatureHash(sourceData.signatureHash)
+                    .approvalSnapshotId(sourceData.approvalSnapshotId)
+                    .approvalSnapshotHash(sourceData.approvalSnapshotHash)
                     .generatedBy(actorId)
                     .generatedAt(generatedAt)
                     .build());
@@ -431,6 +446,8 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
         respVO.setFieldAuditRevision(archive.getFieldAuditRevision());
         respVO.setFieldAuditHeadHash(archive.getFieldAuditHeadHash());
         respVO.setSignatureHash(archive.getSignatureHash());
+        respVO.setApprovalSnapshotId(archive.getApprovalSnapshotId());
+        respVO.setApprovalSnapshotHash(archive.getApprovalSnapshotHash());
         respVO.setGeneratedBy(archive.getGeneratedBy());
         respVO.setGeneratedAt(archive.getGeneratedAt());
         respVO.setSealedBy(archive.getSealedBy());
@@ -560,6 +577,8 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
                               String cellValuesHash,
                               Long fieldAuditRevision,
                               String fieldAuditHeadHash,
-                              String signatureHash) {
+                              String signatureHash,
+                              Long approvalSnapshotId,
+                              String approvalSnapshotHash) {
     }
 }
