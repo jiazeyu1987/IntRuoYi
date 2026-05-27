@@ -525,6 +525,16 @@ if ([string]::IsNullOrWhiteSpace($mySqlRootPassword)) {
     Fail "Missing MYSQL_ROOT_PASSWORD in source env: $SourceRemoteAppDir/.env"
 }
 
+$dccSignatureEvidenceHmacSecret = Get-DotEnvValue -Lines $sourceEnvLines -Key 'DCC_SIGNATURE_EVIDENCE_HMAC_SECRET'
+if ([string]::IsNullOrWhiteSpace($dccSignatureEvidenceHmacSecret)) {
+    Fail "Missing DCC_SIGNATURE_EVIDENCE_HMAC_SECRET in source env: $SourceRemoteAppDir/.env"
+}
+
+$dccSignatureEvidenceKeyVersion = Get-DotEnvValue -Lines $sourceEnvLines -Key 'DCC_SIGNATURE_EVIDENCE_KEY_VERSION'
+if ([string]::IsNullOrWhiteSpace($dccSignatureEvidenceKeyVersion)) {
+    Fail "Missing DCC_SIGNATURE_EVIDENCE_KEY_VERSION in source env: $SourceRemoteAppDir/.env"
+}
+
 $mySqlDatabase = Get-DotEnvValue -Lines $sourceEnvLines -Key 'MYSQL_DATABASE'
 if ([string]::IsNullOrWhiteSpace($mySqlDatabase)) {
     $mySqlDatabase = 'ruoyi-vue-pro'

@@ -60,6 +60,18 @@ def test_publish_script_sets_backend_heap_for_showroom_release_publish() -> None
     assert "JAVA_OPTS=-Xms512m -Xmx512m -Djava.security.egd=file:/dev/./urandom" not in text
 
 
+def test_publish_runtime_requires_dcc_signature_evidence_secret() -> None:
+    script_path = Path(__file__).resolve().parents[1] / "deploy" / "publish-int-ruoyi-to-test.ps1"
+    text = script_path.read_text(encoding="utf-8")
+
+    assert "[string]$DccSignatureEvidenceHmacSecret = $env:DCC_SIGNATURE_EVIDENCE_HMAC_SECRET" in text
+    assert "[string]$DccSignatureEvidenceKeyVersion = $env:DCC_SIGNATURE_EVIDENCE_KEY_VERSION" in text
+    assert "Missing DCC_SIGNATURE_EVIDENCE_HMAC_SECRET" in text
+    assert "Missing DCC_SIGNATURE_EVIDENCE_KEY_VERSION" in text
+    assert "DCC_SIGNATURE_EVIDENCE_HMAC_SECRET=$DccSignatureEvidenceHmacSecret" in text
+    assert "DCC_SIGNATURE_EVIDENCE_KEY_VERSION=$DccSignatureEvidenceKeyVersion" in text
+
+
 def test_publish_compose_uses_isolated_test_runtime_names_and_ports() -> None:
     compose_path = (
         Path(__file__).resolve().parents[1] / "deploy" / "int-ruoyi-test" / "docker-compose.yml"
@@ -80,6 +92,8 @@ def test_publish_compose_uses_isolated_test_runtime_names_and_ports() -> None:
     assert "host.docker.internal:host-gateway" in text, (
         "backend container should expose the host gateway alias for remote MinIO access"
     )
+    assert "--dcc.signature.evidence.hmac-secret=${DCC_SIGNATURE_EVIDENCE_HMAC_SECRET}" in text
+    assert "--dcc.signature.evidence.key-version=${DCC_SIGNATURE_EVIDENCE_KEY_VERSION}" in text
 
 
 def test_publish_frontend_nginx_proxies_admin_file_assets_to_backend() -> None:
@@ -268,6 +282,16 @@ def test_promote_script_supports_code_only_without_data_sync() -> None:
     assert "Invoke-SshCommand -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Command \"cat '$targetDbDumpRemote' | docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword\"" in text
     assert "Info 'Skipping database sync for code-only promotion'" in text
     assert "Info 'Skipping MinIO sync for code-only promotion'" in text
+
+
+def test_promote_script_fails_fast_when_dcc_signature_evidence_secret_is_missing() -> None:
+    script_path = Path(__file__).resolve().parents[1] / "deploy" / "promote-int-ruoyi-test-to-prod.ps1"
+    text = script_path.read_text(encoding="utf-8")
+
+    assert "Get-DotEnvValue -Lines $sourceEnvLines -Key 'DCC_SIGNATURE_EVIDENCE_HMAC_SECRET'" in text
+    assert "Get-DotEnvValue -Lines $sourceEnvLines -Key 'DCC_SIGNATURE_EVIDENCE_KEY_VERSION'" in text
+    assert "Missing DCC_SIGNATURE_EVIDENCE_HMAC_SECRET in source env" in text
+    assert "Missing DCC_SIGNATURE_EVIDENCE_KEY_VERSION in source env" in text
 
 
 def test_promote_script_rebuilds_frontend_for_target_backend_before_uploading_images() -> None:

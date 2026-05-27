@@ -9,6 +9,8 @@ param(
     [string]$LocalMinioContainer = 'docker-minio-1',
     [string]$RemoteMinioContainer = 'ragflow_compose-minio-1',
     [string]$Tag = '',
+    [string]$DccSignatureEvidenceHmacSecret = $env:DCC_SIGNATURE_EVIDENCE_HMAC_SECRET,
+    [string]$DccSignatureEvidenceKeyVersion = $env:DCC_SIGNATURE_EVIDENCE_KEY_VERSION,
     [switch]$SkipDatabaseSync,
     [switch]$SkipMinioSync
 )
@@ -389,6 +391,14 @@ Require-Command 'mvn'
 Require-Command 'node'
 Require-Command 'npm'
 
+if ([string]::IsNullOrWhiteSpace($DccSignatureEvidenceHmacSecret)) {
+    Fail 'Missing DCC_SIGNATURE_EVIDENCE_HMAC_SECRET; DCC electronic signature evidence is fail-fast and requires an explicit HMAC secret.'
+}
+
+if ([string]::IsNullOrWhiteSpace($DccSignatureEvidenceKeyVersion)) {
+    Fail 'Missing DCC_SIGNATURE_EVIDENCE_KEY_VERSION; DCC electronic signature evidence is fail-fast and requires an explicit key version.'
+}
+
 $mySqlRootPassword = Get-LocalContainerEnvValue -ContainerName $LocalMySqlContainer -Key 'MYSQL_ROOT_PASSWORD'
 if ([string]::IsNullOrWhiteSpace($mySqlRootPassword)) {
     Fail "Missing MYSQL_ROOT_PASSWORD in local container $LocalMySqlContainer"
@@ -565,6 +575,8 @@ WEBSITE_HOST_PORT=$WebsiteHostPort
 MYSQL_DATABASE=ruoyi-vue-pro
 MYSQL_ROOT_PASSWORD=$mySqlRootPassword
 JAVA_OPTS=-Xms1g -Xmx2g -Djava.security.egd=file:/dev/./urandom
+DCC_SIGNATURE_EVIDENCE_HMAC_SECRET=$DccSignatureEvidenceHmacSecret
+DCC_SIGNATURE_EVIDENCE_KEY_VERSION=$DccSignatureEvidenceKeyVersion
 "@
 $remoteEnvLocal = Join-Path $releaseDir '.env'
 [System.IO.File]::WriteAllText($remoteEnvLocal, $remoteEnvContent, [System.Text.UTF8Encoding]::new($false))
