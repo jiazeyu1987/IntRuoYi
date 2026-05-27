@@ -743,8 +743,10 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     void trackingAndSignatureQuery_returnMesOwnedExecutionAndSignatureData() {
         MesProBatchRecordExecutionDO execution = insertExecution(3, "BRE-TRACK-001", "BATCH-TRACK-001");
         MesProBatchRecordExecutionDO otherExecution = insertExecution(3, "BRE-OTHER-001", "BATCH-TRACK-001");
+        MesProBatchRecordExecutionDO rejectedExecution = insertExecution(2, "BRE-TRACK-REJECT-001", "BATCH-TRACK-REJECT");
         LocalDateTime submittedAt = LocalDateTime.of(2026, 5, 26, 9, 0);
         LocalDateTime approvedAt = LocalDateTime.of(2026, 5, 26, 10, 0);
+        LocalDateTime rejectedAt = LocalDateTime.of(2026, 5, 26, 11, 0);
         executionMapper.updateById(new MesProBatchRecordExecutionDO()
                 .setId(execution.getId())
                 .setProcessInstanceId("process-track")
@@ -757,6 +759,12 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                 .setApprovedBy(99L)
                 .setApprovedAt(approvedAt)
                 .setClosedAt(approvedAt));
+        executionMapper.updateById(new MesProBatchRecordExecutionDO()
+                .setId(rejectedExecution.getId())
+                .setProcessInstanceId("process-reject-track")
+                .setRejectedBy(66L)
+                .setRejectedAt(rejectedAt)
+                .setRejectReason("E2E-reject-material mismatch"));
         signatureMapper.insert(MesProBatchRecordExecutionSignatureDO.builder()
                 .executionId(execution.getId())
                 .actorId(77L)
@@ -794,6 +802,31 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                 .comment("其他")
                 .signedAt(approvedAt.plusMinutes(10))
                 .build());
+        signatureMapper.insert(MesProBatchRecordExecutionSignatureDO.builder()
+                .executionId(rejectedExecution.getId())
+                .actorId(77L)
+                .actorName("提交人")
+                .actionType("SUBMIT")
+                .signatureMode("PASSWORD")
+                .passwordVerified(Boolean.TRUE)
+                .processInstanceId("process-reject-track")
+                .comment("提交驳回路径")
+                .signedAt(submittedAt)
+                .build());
+        signatureMapper.insert(MesProBatchRecordExecutionSignatureDO.builder()
+                .executionId(rejectedExecution.getId())
+                .actorId(66L)
+                .actorName("驳回审批人")
+                .actionType("REJECT")
+                .signatureMode("PASSWORD")
+                .passwordVerified(Boolean.TRUE)
+                .processInstanceId("process-reject-track")
+                .bpmTaskId("task-reject-track")
+                .approvalResult("REJECT")
+                .reason("E2E-reject-material mismatch")
+                .comment("驳回意见备注")
+                .signedAt(rejectedAt)
+                .build());
 
         MesProBatchRecordExecutionTrackingPageReqVO trackingReqVO = new MesProBatchRecordExecutionTrackingPageReqVO();
         trackingReqVO.setPageNo(1);
@@ -807,6 +840,20 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         assertEquals(1L, trackingPage.getTotal());
         assertEquals(execution.getId(), trackingPage.getList().get(0).getExecutionId());
         assertEquals("BRE-TRACK-001", trackingPage.getList().get(0).getExecutionCode());
+        assertEquals("APPROVE", trackingPage.getList().get(0).getLastEventType());
+        assertEquals("同意", trackingPage.getList().get(0).getLastEventReason());
+
+        MesProBatchRecordExecutionTrackingPageReqVO rejectTrackingReqVO = new MesProBatchRecordExecutionTrackingPageReqVO();
+        rejectTrackingReqVO.setPageNo(1);
+        rejectTrackingReqVO.setPageSize(10);
+        rejectTrackingReqVO.setExecutionCode("BRE-TRACK-REJECT-001");
+        rejectTrackingReqVO.setProcessInstanceId("process-reject-track");
+        PageResult<MesProBatchRecordExecutionTrackingRespVO> rejectTrackingPage =
+                executionService.getTrackingPage(rejectTrackingReqVO);
+        assertEquals(1L, rejectTrackingPage.getTotal());
+        assertEquals(rejectedExecution.getId(), rejectTrackingPage.getList().get(0).getExecutionId());
+        assertEquals("REJECT", rejectTrackingPage.getList().get(0).getLastEventType());
+        assertEquals("E2E-reject-material mismatch", rejectTrackingPage.getList().get(0).getLastEventReason());
 
         MesProBatchRecordExecutionSignaturePageReqVO signatureReqVO = new MesProBatchRecordExecutionSignaturePageReqVO();
         signatureReqVO.setPageNo(1);
