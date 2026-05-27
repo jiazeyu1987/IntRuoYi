@@ -159,3 +159,13 @@ def test_field_audit_schema_merges_permissions_into_existing_edhr_tenant_roles()
         "`role_menu`.`updater` = 'edhr-field-audit-permission'",
     ]:
         assert updater in text
+
+
+def test_field_audit_permission_merge_resolves_existing_menu_ids_by_permission() -> None:
+    text = read_sql()
+
+    assert "Duplicate eDHR field audit system_menu permissions" in text
+    assert "COUNT(DISTINCT `permission`)" in text
+    assert "GROUP BY `permission`" in text
+    assert "UNIQUE KEY `uk_tmp_edhr_field_audit_permission_menu_id` (`id`)" in text
+    assert "AND `id` IN (900027, 900028, 900029, 900030)" not in text
