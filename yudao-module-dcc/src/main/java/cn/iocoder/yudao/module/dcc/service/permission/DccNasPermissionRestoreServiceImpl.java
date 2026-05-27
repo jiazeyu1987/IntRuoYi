@@ -50,8 +50,6 @@ public class DccNasPermissionRestoreServiceImpl implements DccNasPermissionResto
     private static final String SNAPSHOT_STATUS_CAPTURED = "CAPTURED";
     private static final String COLLECT_STATUS_SUCCESS = "SUCCESS";
     private static final String MAPPING_STATUS_MAPPED = "MAPPED";
-    private static final String ACE_TYPE_ALLOW = "ACCESS_ALLOWED_ACE_TYPE";
-    private static final String ACE_TYPE_DENY = "ACCESS_DENIED_ACE_TYPE";
     private static final String RESTORE_MODE_REPLACE_DIRECTORY_RULES = "REPLACE_DIRECTORY_RULES";
     private static final String TARGET_MODEL_DCC_PERMISSION_RULES = "DCC_PERMISSION_RULES";
     private static final String PLAN_STATUS_READY = "READY";
@@ -66,7 +64,6 @@ public class DccNasPermissionRestoreServiceImpl implements DccNasPermissionResto
     private static final String IDENTITY_MAPPING_VERSION = "DCC_NAS_IDENTITY_MAPPING_V1";
     private static final boolean RUNTIME_ENFORCEMENT_READY = true;
     private static final String RUNTIME_ENFORCEMENT_BLOCKER = null;
-    private static final long WINDOWS_FILE_ALL_ACCESS_MASK = 2_032_127L;
     private static final int SAMPLE_RULE_LIMIT = 20;
     private static final int RESTORE_QUERY_CHUNK_SIZE = 500;
     private static final TypeReference<Map<String, Object>> VALIDATION_SUMMARY_TYPE =
@@ -277,13 +274,15 @@ public class DccNasPermissionRestoreServiceImpl implements DccNasPermissionResto
                                    Map<String, DccNasAclIdentityMappingDO> mappingsBySidHash,
                                    List<RulePlan> rules,
                                    List<RestoreBlocker> blockers) {
-        if (ACE_TYPE_DENY.equals(ace.getAceType())) {
+        if (DccNasAclAceTypeMapper.isDeny(ace.getAceType())) {
             blockers.add(new RestoreBlocker("DCC_NAS_ACL_DENY_UNSUPPORTED",
                     "NAS ACL contains explicit DENY ACE and cannot be restored to allow-only DCC rules",
                     directorySnapshot.getId(), directorySnapshot.getNasPath(), ace.getTrusteeSid()));
             return;
         }
-        if (!ACE_TYPE_ALLOW.equals(ace.getAceType()) || !isRestorableAccessMask(ace.getAccessMask())) {
+        DccNasAclAccessMaskMapper.DccPermissions permissions =
+                DccNasAclAccessMaskMapper.toDccPermissions(ace.getAccessMask());
+        if (!DccNasAclAceTypeMapper.isAllow(ace.getAceType()) || permissions == null) {
             blockers.add(new RestoreBlocker("DCC_NAS_ACL_SPECIAL_MASK_UNSUPPORTED",
                     "NAS ACL accessMask cannot be restored to DCC query/preview/download: " + ace.getAccessMask(),
                     directorySnapshot.getId(), directorySnapshot.getNasPath(), ace.getTrusteeSid()));
@@ -303,7 +302,7 @@ public class DccNasPermissionRestoreServiceImpl implements DccNasPermissionResto
         }
 
         rules.add(new RulePlan(directorySnapshot, ace, mapping.getDccSubjectType(), mapping.getDccSubjectId(),
-                true, true, true));
+                permissions.canQuery(), permissions.canPreview(), permissions.canDownload()));
     }
 
     private Map<Long, List<DccNasAclAceDO>> selectAcesByDescriptorId(List<DccNasAclDirectorySnapshotDO> directorySnapshots) {
@@ -641,10 +640,6 @@ public class DccNasPermissionRestoreServiceImpl implements DccNasPermissionResto
 
     private String planKey(ApplyRestoreCommand command) {
         return sha256Hex("DCC_NAS_ACL_RESTORE_PLAN:" + command.taskId() + ":" + command.idempotencyKey());
-    }
-
-    private boolean isRestorableAccessMask(Long accessMask) {
-        return accessMask != null && accessMask == WINDOWS_FILE_ALL_ACCESS_MASK;
     }
 
     private void requireNonNull(Object value, String fieldName) {

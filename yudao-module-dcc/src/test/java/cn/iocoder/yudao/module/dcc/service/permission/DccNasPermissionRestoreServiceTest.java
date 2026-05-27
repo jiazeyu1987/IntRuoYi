@@ -59,6 +59,8 @@ class DccNasPermissionRestoreServiceTest extends BaseMockitoUnitTest {
     private static final String MAPPED_SID_HASH = "hash-mapped";
     private static final String UNMAPPED_SID = "S-1-5-21-1000-2000-3000-2202";
     private static final long RESTORABLE_ACCESS_MASK = 2032127L;
+    private static final long WINDOWS_READ_EXECUTE_MASK = 1179817L;
+    private static final long WINDOWS_MODIFY_MASK = 1245695L;
     private static final int SNAPSHOT_NOT_READY_CODE = 1_080_000_076;
     private static final int RESTORE_BLOCKED_CODE = 1_080_000_077;
     private static final int PLAN_STALE_CODE = 1_080_000_078;
@@ -116,6 +118,44 @@ class DccNasPermissionRestoreServiceTest extends BaseMockitoUnitTest {
         assertTrue(sampleRule.canQuery());
         assertTrue(sampleRule.canPreview());
         assertTrue(sampleRule.canDownload());
+        assertNoWriteCalls(restorePlanMapper, restorePlanItemMapper, restoreLogMapper, directoryAccessRuleMapper);
+    }
+
+    @Test
+    void preview_mapsWindowsReadExecuteAndModifyMasksToReadableDccRules() {
+        mockSnapshot(List.of(
+                        allowAce(7201L, DESCRIPTOR_ID, "S-1-5-21-1000-2000-3000-1101",
+                                "hash-read-execute", WINDOWS_READ_EXECUTE_MASK),
+                        allowAce(7202L, DESCRIPTOR_ID, "S-1-5-21-1000-2000-3000-1102",
+                                "hash-modify", WINDOWS_MODIFY_MASK)),
+                List.of(
+                        mappedIdentity(7401L, "S-1-5-21-1000-2000-3000-1101", "hash-read-execute", 901L),
+                        mappedIdentity(7402L, "S-1-5-21-1000-2000-3000-1102", "hash-modify", 902L)));
+
+        DccNasPermissionRestoreService.PreviewResult result = serviceContract.preview(TASK_ID);
+
+        assertTrue(result.canRestore());
+        assertEquals(2L, result.ruleCount());
+        assertEquals(0, result.blockers().size());
+        assertEquals(2, result.sampleRules().size());
+        for (DccNasPermissionRestoreService.RestoreRulePreview sampleRule : result.sampleRules()) {
+            assertTrue(sampleRule.canQuery());
+            assertTrue(sampleRule.canPreview());
+            assertTrue(sampleRule.canDownload());
+        }
+        assertNoWriteCalls(restorePlanMapper, restorePlanItemMapper, restoreLogMapper, directoryAccessRuleMapper);
+    }
+
+    @Test
+    void preview_mapsNormalizedAllowAceTypeToReadableDccRule() {
+        mockSnapshot(List.of(ace("ALLOW", MAPPED_SID, MAPPED_SID_HASH, WINDOWS_READ_EXECUTE_MASK)),
+                List.of(mappedIdentity(MAPPED_SID, MAPPED_SID_HASH)));
+
+        DccNasPermissionRestoreService.PreviewResult result = serviceContract.preview(TASK_ID);
+
+        assertTrue(result.canRestore());
+        assertEquals(1L, result.ruleCount());
+        assertEquals(0, result.blockers().size());
         assertNoWriteCalls(restorePlanMapper, restorePlanItemMapper, restoreLogMapper, directoryAccessRuleMapper);
     }
 
@@ -200,6 +240,21 @@ class DccNasPermissionRestoreServiceTest extends BaseMockitoUnitTest {
                 "DCC_NAS_ACL_DENY_UNSUPPORTED".equals(blocker.code())));
         assertTrue(result.blockers().stream().anyMatch(blocker ->
                 blocker.message().contains("DENY") || blocker.message().contains("不可恢复")));
+        assertNoWriteCalls(restorePlanMapper, restorePlanItemMapper, restoreLogMapper, directoryAccessRuleMapper);
+    }
+
+    @Test
+    void preview_blocksNormalizedDenyAceAsUnrecoverableSemantic() {
+        mockSnapshot(List.of(ace("DENY", MAPPED_SID, MAPPED_SID_HASH, RESTORABLE_ACCESS_MASK)),
+                List.of(mappedIdentity(MAPPED_SID, MAPPED_SID_HASH)));
+
+        DccNasPermissionRestoreService.PreviewResult result = serviceContract.preview(TASK_ID);
+
+        assertFalse(result.canRestore());
+        assertEquals(1L, result.directoryCount());
+        assertEquals(0L, result.ruleCount());
+        assertTrue(result.blockers().stream().anyMatch(blocker ->
+                "DCC_NAS_ACL_DENY_UNSUPPORTED".equals(blocker.code())));
         assertNoWriteCalls(restorePlanMapper, restorePlanItemMapper, restoreLogMapper, directoryAccessRuleMapper);
     }
 

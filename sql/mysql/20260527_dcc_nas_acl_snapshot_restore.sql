@@ -141,8 +141,8 @@ CREATE TABLE IF NOT EXISTS `dcc_nas_acl_restore_plan` (
   `plan_key` char(64) NOT NULL,
   `target_model` varchar(32) NOT NULL,
   `status` varchar(32) NOT NULL,
-  `semantic_policy_version` varchar(32) DEFAULT NULL,
-  `identity_mapping_version` varchar(32) DEFAULT NULL,
+  `semantic_policy_version` varchar(64) DEFAULT NULL,
+  `identity_mapping_version` varchar(64) DEFAULT NULL,
   `validation_summary_json` longtext DEFAULT NULL,
   `created_by_user_id` bigint NOT NULL,
   `started_at` datetime DEFAULT NULL,
@@ -174,8 +174,8 @@ CREATE TABLE IF NOT EXISTS `dcc_nas_acl_restore_plan_item` (
   `planned_operations_json` longtext DEFAULT NULL,
   `status` varchar(32) NOT NULL,
   `block_reason` varchar(1024) DEFAULT NULL,
-  `expected_after_hash` char(64) DEFAULT NULL,
-  `actual_after_hash` char(64) DEFAULT NULL,
+  `expected_after_hash` varchar(128) DEFAULT NULL,
+  `actual_after_hash` varchar(128) DEFAULT NULL,
   `verified_at` datetime DEFAULT NULL,
   `tenant_id` bigint NOT NULL DEFAULT 0,
   `creator` varchar(64) DEFAULT '',
@@ -197,9 +197,9 @@ CREATE TABLE IF NOT EXISTS `dcc_nas_acl_restore_log` (
   `attempt_no` int NOT NULL,
   `action_type` varchar(32) NOT NULL,
   `status` varchar(32) NOT NULL,
-  `before_hash` char(64) DEFAULT NULL,
-  `expected_after_hash` char(64) DEFAULT NULL,
-  `actual_after_hash` char(64) DEFAULT NULL,
+  `before_hash` varchar(128) DEFAULT NULL,
+  `expected_after_hash` varchar(128) DEFAULT NULL,
+  `actual_after_hash` varchar(128) DEFAULT NULL,
   `request_payload_hash` char(64) DEFAULT NULL,
   `error_code` varchar(64) DEFAULT NULL,
   `error_message` varchar(1024) DEFAULT NULL,
@@ -217,3 +217,16 @@ CREATE TABLE IF NOT EXISTS `dcc_nas_acl_restore_log` (
   KEY `idx_dcc_nas_acl_restore_log_plan` (`tenant_id`, `plan_id`, `id`),
   KEY `idx_dcc_nas_acl_restore_log_status` (`tenant_id`, `status`, `id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='NAS ACL restore execution log';
+
+ALTER TABLE `dcc_nas_acl_restore_plan`
+  MODIFY COLUMN `semantic_policy_version` varchar(64) DEFAULT NULL,
+  MODIFY COLUMN `identity_mapping_version` varchar(64) DEFAULT NULL;
+
+ALTER TABLE `dcc_nas_acl_restore_plan_item`
+  MODIFY COLUMN `expected_after_hash` varchar(128) DEFAULT NULL,
+  MODIFY COLUMN `actual_after_hash` varchar(128) DEFAULT NULL;
+
+ALTER TABLE `dcc_nas_acl_restore_log`
+  MODIFY COLUMN `before_hash` varchar(128) DEFAULT NULL,
+  MODIFY COLUMN `expected_after_hash` varchar(128) DEFAULT NULL,
+  MODIFY COLUMN `actual_after_hash` varchar(128) DEFAULT NULL;

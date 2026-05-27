@@ -79,15 +79,17 @@ public class DccNasPrincipalMappingServiceImpl implements DccNasPrincipalMapping
         String sidHash = sha256(sid);
         DccNasAclIdentityMappingDO existing = identityMappingMapper.selectOne(
                 new LambdaQueryWrapperX<DccNasAclIdentityMappingDO>()
-                        .eq(DccNasAclIdentityMappingDO::getSidHash, sidHash)
-                        .eq(DccNasAclIdentityMappingDO::getMappingStatus, MAPPING_STATUS_MAPPED));
+                        .eq(DccNasAclIdentityMappingDO::getSidHash, sidHash));
 
         validateTargetSubject(targetSubjectType, targetSubjectId);
 
         if (existing != null) {
-            if (!sameSubject(existing, targetSubjectType, targetSubjectId)) {
+            if (MAPPING_STATUS_MAPPED.equals(existing.getMappingStatus())
+                    && !sameSubject(existing, targetSubjectType, targetSubjectId)) {
                 throw exception(DCC_NAS_PRINCIPAL_MAPPING_CONFLICT, sid);
             }
+            refreshExistingMapping(existing, command, sid, accountType, targetSubjectType, targetSubjectId);
+            identityMappingMapper.updateById(existing);
             return existing;
         }
 
@@ -107,6 +109,27 @@ public class DccNasPrincipalMappingServiceImpl implements DccNasPrincipalMapping
                 .build();
         identityMappingMapper.insert(mapping);
         return mapping;
+    }
+
+    private void refreshExistingMapping(DccNasAclIdentityMappingDO existing,
+                                        SaveMappingCommand command,
+                                        String sid,
+                                        String accountType,
+                                        String targetSubjectType,
+                                        Long targetSubjectId) {
+        existing.setSid(sid);
+        existing.setSidHash(sha256(sid));
+        existing.setDomainName(StrUtil.trimToNull(command.sourceAuthority()));
+        existing.setAccountName(StrUtil.trimToNull(command.accountName()));
+        existing.setAccountDisplayName(StrUtil.trimToNull(command.sourceName()));
+        existing.setAccountType(accountType);
+        existing.setMappingStatus(Boolean.TRUE.equals(command.active()) ? MAPPING_STATUS_MAPPED : MAPPING_STATUS_INACTIVE);
+        existing.setDccSubjectType(targetSubjectType);
+        existing.setDccSubjectId(targetSubjectId);
+        existing.setMappingMethod(MAPPING_METHOD_MANUAL);
+        existing.setVerifiedAt(LocalDateTime.now());
+        existing.setMappedByUserId(command.operatorUserId());
+        existing.setBlockReason(null);
     }
 
     @Override

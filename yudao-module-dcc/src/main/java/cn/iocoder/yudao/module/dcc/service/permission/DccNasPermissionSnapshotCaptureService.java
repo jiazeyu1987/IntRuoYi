@@ -9,4 +9,6 @@ public interface DccNasPermissionSnapshotCaptureService {
                                   String nasPath,
                                   Long dccDirectoryId,
                                   NasAclReadResult acl);
+
+    void completeSnapshotForTask(Long transferTaskId);
 }

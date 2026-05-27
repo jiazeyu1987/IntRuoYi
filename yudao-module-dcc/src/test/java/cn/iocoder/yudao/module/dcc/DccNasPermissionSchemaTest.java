@@ -38,6 +38,21 @@ class DccNasPermissionSchemaTest {
             "dcc_nas_acl_restore_plan_item", "uk_dcc_nas_acl_restore_item_dir",
             "dcc_nas_acl_restore_log", "uk_dcc_nas_acl_restore_log_attempt"
     );
+    private static final Map<String, Integer> REQUIRED_RESTORE_PLAN_VERSION_COLUMNS = Map.of(
+            "semantic_policy_version", 64,
+            "identity_mapping_version", 64
+    );
+    private static final Map<String, Map<String, Integer>> REQUIRED_RESTORE_HASH_COLUMNS = Map.of(
+            "dcc_nas_acl_restore_plan_item", Map.of(
+                    "expected_after_hash", 128,
+                    "actual_after_hash", 128
+            ),
+            "dcc_nas_acl_restore_log", Map.of(
+                    "before_hash", 128,
+                    "expected_after_hash", 128,
+                    "actual_after_hash", 128
+            )
+    );
 
     @Test
     void mysqlRuntimeAndTestSchemaShouldContainNasAclSnapshotRestoreTables() throws Exception {
@@ -92,6 +107,23 @@ class DccNasPermissionSchemaTest {
             if (!containsKeyOrIndex(createBlock, keyName)) {
                 failures.add("Missing key/index " + keyName + " on " + tableName + " in " + schemaName + " schema");
             }
+            if ("dcc_nas_acl_restore_plan".equals(tableName)) {
+                for (Map.Entry<String, Integer> entry : REQUIRED_RESTORE_PLAN_VERSION_COLUMNS.entrySet()) {
+                    if (!hasVarcharLengthAtLeast(createBlock, entry.getKey(), entry.getValue())) {
+                        failures.add("Column " + tableName + "." + entry.getKey() + " must be varchar("
+                                + entry.getValue() + ") or wider in " + schemaName + " schema");
+                    }
+                }
+            }
+            Map<String, Integer> requiredHashColumns = REQUIRED_RESTORE_HASH_COLUMNS.get(tableName);
+            if (requiredHashColumns != null) {
+                for (Map.Entry<String, Integer> entry : requiredHashColumns.entrySet()) {
+                    if (!hasVarcharLengthAtLeast(createBlock, entry.getKey(), entry.getValue())) {
+                        failures.add("Column " + tableName + "." + entry.getKey() + " must be varchar("
+                                + entry.getValue() + ") or wider in " + schemaName + " schema");
+                    }
+                }
+            }
         }
         return failures;
     }
@@ -113,6 +145,13 @@ class DccNasPermissionSchemaTest {
     private static boolean containsKeyOrIndex(String createBlock, String keyName) {
         return Pattern.compile("`" + Pattern.quote(keyName) + "`", Pattern.CASE_INSENSITIVE)
                 .matcher(createBlock).find();
+    }
+
+    private static boolean hasVarcharLengthAtLeast(String createBlock, String column, int expectedLength) {
+        Matcher matcher = Pattern.compile("`" + Pattern.quote(column) + "`\\s+(?:var)?char\\((\\d+)\\)",
+                        Pattern.CASE_INSENSITIVE)
+                .matcher(createBlock);
+        return matcher.find() && Integer.parseInt(matcher.group(1)) >= expectedLength;
     }
 
     private static Path findProjectDir() {

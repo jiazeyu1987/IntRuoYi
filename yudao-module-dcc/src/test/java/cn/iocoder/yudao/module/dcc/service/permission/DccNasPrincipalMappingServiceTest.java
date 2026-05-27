@@ -125,6 +125,45 @@ class DccNasPrincipalMappingServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void saveMapping_reactivatesExistingInactiveSidInsteadOfInsertingDuplicate() {
+        when(identityMappingMapper.selectOne(anyMappingWrapper())).thenReturn(DccNasAclIdentityMappingDO.builder()
+                .id(7001L)
+                .sid(NAS_USER_SID)
+                .sidHash("existing-sid-hash")
+                .mappingStatus("INACTIVE")
+                .dccSubjectType("USER")
+                .dccSubjectId(901L)
+                .build());
+
+        DccNasAclIdentityMappingDO saved = serviceContract.saveMapping(mappingCommand(
+                NAS_USER_SID,
+                "INT",
+                "zhangsan",
+                "张三",
+                "USER",
+                "USER",
+                901L,
+                99L
+        ));
+
+        verify(adminUserApi).validateUserList(List.of(901L));
+        ArgumentCaptor<DccNasAclIdentityMappingDO> mappingCaptor =
+                ArgumentCaptor.forClass(DccNasAclIdentityMappingDO.class);
+        verify(identityMappingMapper).updateById(mappingCaptor.capture());
+        verify(identityMappingMapper, never()).insert(any(DccNasAclIdentityMappingDO.class));
+        DccNasAclIdentityMappingDO updated = mappingCaptor.getValue();
+        assertEquals(7001L, saved.getId());
+        assertEquals(7001L, updated.getId());
+        assertEquals(NAS_USER_SID, updated.getSid());
+        assertEquals("MAPPED", updated.getMappingStatus());
+        assertEquals("USER", updated.getDccSubjectType());
+        assertEquals(901L, updated.getDccSubjectId());
+        assertEquals("MANUAL", updated.getMappingMethod());
+        assertEquals(99L, updated.getMappedByUserId());
+        assertNotNull(updated.getVerifiedAt());
+    }
+
+    @Test
     void saveMapping_validatesRoleDeptAndPositionTargetsThroughSystemApis() {
         when(identityMappingMapper.selectOne(anyMappingWrapper())).thenReturn(null, null, null);
         doAnswer(invocation -> {
