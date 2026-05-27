@@ -13,6 +13,7 @@ import cn.iocoder.yudao.module.bpm.api.task.dto.BpmProcessInstanceCreateReqDTO;
 import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.task.BpmTaskApproveReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.task.BpmTaskRejectReqVO;
 import cn.iocoder.yudao.module.bpm.service.task.BpmTaskService;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordDomainTraceDetailRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionApproveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionApprovalPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionApprovalRespVO;
@@ -133,6 +134,8 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     private BpmProcessInstanceApi processInstanceApi;
     @MockitoBean
     private BpmTaskService bpmTaskService;
+    @MockitoBean
+    private MesProBatchRecordDomainTraceService domainTraceService;
 
     @BeforeEach
     void setUpFieldAuditVerification() {
@@ -141,6 +144,11 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                         MesProBatchRecordExecutionFieldAuditHasher.GENESIS_HEAD_HASH,
                         MesProBatchRecordExecutionFieldAuditHasher.GENESIS_HEAD_HASH,
                         0L, 0L));
+        lenient().when(domainTraceService.verifyForSubmit(anyLong()))
+                .thenReturn(new MesProBatchRecordDomainTraceDetailRespVO()
+                        .setDomainTraceSnapshotId(7001L)
+                        .setDomainTraceHash("domain-trace-hash")
+                        .setStatus("VERIFIED"));
     }
 
     @Test
