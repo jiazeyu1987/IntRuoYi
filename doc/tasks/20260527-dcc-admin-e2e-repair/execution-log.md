@@ -58,3 +58,9 @@ GREEN: `python -X utf8 -m pytest script\tests\test_publish_int_ruoyi_to_test_too
 GREEN: `node --test scripts\dcc-tenant-visit-header.test.mjs` on frontend `int_main` -> PASS, 2 tests passed.
 
 GREEN: `$env:DCC_ADMIN_E2E_REQUIRE_VALID_SIGNATURE='true'; node doc\tasks\20260527-dcc-admin-e2e-repair\scripts\dcc-admin-readonly-e2e.mjs` from backend `int_main` -> PASS, output `YUDAO_ADMIN_DCC_SIGNATURE_PASS`; `visitTenantId=122`，签名记录总数 69，首页第一条 `signatureId=128` / `VALID`，导出摘要 `allRequiredEvidenceValid=true`，`mutatingDccRequests=0`，`failedResponses=0`。
+
+GREEN: `git merge-base --is-ancestor f8c2bf7cbe int_main` after subsequent NAS fast-forward -> PASS, DCC backend closeout commit remains included in latest `int_main`.
+
+GREEN: `python -X utf8 -m pytest script\tests\test_publish_int_ruoyi_to_test_tooling.py -q` on latest backend `int_main` -> PASS, 28 passed.
+
+GREEN: latest backend `int_main` strict admin E2E `$env:DCC_ADMIN_E2E_REQUIRE_VALID_SIGNATURE='true'; node doc\tasks\20260527-dcc-admin-e2e-repair\scripts\dcc-admin-readonly-e2e.mjs` -> PASS, output `YUDAO_ADMIN_DCC_SIGNATURE_PASS`; `visitTenantId=122`，签名记录总数 69，首页第一条 `signatureId=128` / `VALID`，导出摘要 `allRequiredEvidenceValid=true`，`mutatingDccRequests=0`，`failedResponses=0`。
