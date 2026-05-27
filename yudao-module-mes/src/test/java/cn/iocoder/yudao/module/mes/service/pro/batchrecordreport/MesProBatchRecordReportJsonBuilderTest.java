@@ -459,6 +459,29 @@ class MesProBatchRecordReportJsonBuilderTest {
     }
 
     @Test
+    void build_shouldNotSynthesizeBlankCellsOutsideSourceCoverageBounds() {
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("generic-source-coverage")
+                .rowCount(1)
+                .columnCount(6)
+                .rows(List.of(List.of(
+                        MesProBatchRecordParsedCell.builder().text("标签").widthPx(80).build(),
+                        MesProBatchRecordParsedCell.builder().text("").widthPx(80).build()
+                )))
+                .build();
+
+        JSONObject row0 = JSON.parseObject(builder.build(table, REPORT_CODE))
+                .getJSONObject("rows")
+                .getJSONObject("0")
+                .getJSONObject("cells");
+
+        assertTrue(row0.getJSONObject("1").containsKey("fillForm"));
+        assertFalse(row0.containsKey("2"));
+        assertFalse(row0.containsKey("5"));
+    }
+
+    @Test
     void build_shouldRenderWhitespaceForSuppressedBlankFillableCells() {
         MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(1)
@@ -538,9 +561,8 @@ class MesProBatchRecordReportJsonBuilderTest {
         JSONObject row0 = JSON.parseObject(json).getJSONObject("rows").getJSONObject("0").getJSONObject("cells");
 
         assertEquals("", row0.getJSONObject("1").getString("text"));
-        assertEquals("", row0.getJSONObject("2").getString("text"));
         assertEquals("\u8bf7\u586b\u5199", row0.getJSONObject("1").getJSONObject("fillForm").getString("placeholder"));
-        assertTrue(!row0.getJSONObject("2").containsKey("fillForm"));
+        assertFalse(row0.containsKey("2"));
     }
 
     @Test
@@ -644,10 +666,10 @@ class MesProBatchRecordReportJsonBuilderTest {
 
         assertTrue(row1.getJSONObject("1").containsKey("fillForm"));
         assertTrue(row1.getJSONObject("3").containsKey("fillForm"));
-        assertTrue(!row1.getJSONObject("4").containsKey("fillForm"),
-                "trailing padding column 4 should not render an input control");
-        assertTrue(!row1.getJSONObject("5").containsKey("fillForm"),
-                "trailing padding column 5 should not render an input control");
+        assertFalse(row1.containsKey("4"),
+                "trailing padding column 4 should not synthesize a blank cell");
+        assertFalse(row1.containsKey("5"),
+                "trailing padding column 5 should not synthesize a blank cell");
     }
 
     @Test
@@ -1066,7 +1088,7 @@ class MesProBatchRecordReportJsonBuilderTest {
     }
 
     @Test
-    void build_shouldKeepOuterFrameHierarchyForAutoFilledBlankCells() {
+    void build_shouldKeepOuterFrameHierarchyForSourceBackedBlankCells() {
         MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(4)
                 .tableTitle("generic-fill")
@@ -1082,6 +1104,7 @@ class MesProBatchRecordReportJsonBuilderTest {
                                 .build()),
                         List.of(
                                 MesProBatchRecordParsedCell.builder().text("Label").widthPx(80).build(),
+                                MesProBatchRecordParsedCell.builder().text("").widthPx(80).build(),
                                 MesProBatchRecordParsedCell.builder().text("").widthPx(80).build()
                         )))
                 .build();
