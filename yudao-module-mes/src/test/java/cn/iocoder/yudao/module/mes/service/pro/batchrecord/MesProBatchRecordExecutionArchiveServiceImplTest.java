@@ -19,9 +19,12 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordEx
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionArchiveMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionSignatureMapper;
+import com.alibaba.fastjson.JSON;
+import com.alibaba.fastjson.JSONObject;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.mockito.MockedStatic;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -41,6 +44,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRec
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_FILE_PERSIST_FAILED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_RENDERER_UNAVAILABLE;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_SEAL_SIGNATURE_FAILED;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_SNAPSHOT_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_SOURCE_CHANGED_REGENERATE_REQUIRED;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -49,8 +53,10 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -70,6 +76,9 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
     private static final String CELL_VALUES_HASH =
             MesProBatchRecordExecutionFieldAuditHasher.hashCellValues("{\"source\":\"cell-values-v1\"}");
     private static final String SIGNATURE_HASH = sha256("legacy-existing-archive-signature-hash");
+    private static final Long DOMAIN_TRACE_SNAPSHOT_ID = 7001L;
+    private static final String DOMAIN_TRACE_HASH =
+            "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd";
 
     @Resource
     private MesProBatchRecordExecutionArchiveService archiveService;
@@ -90,6 +99,8 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
     private FileService fileService;
     @MockitoBean
     private MesProBatchRecordExecutionSignatureService signatureService;
+    @MockitoBean
+    private MesProBatchRecordDomainTraceService domainTraceService;
 
     @BeforeEach
     void setUp() {
@@ -145,6 +156,12 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         assertEquals(approvalSnapshot.getId(), archive.getApprovalSnapshotId());
         assertEquals(approvalSnapshot.getSnapshotHash(), archive.getApprovalSnapshotHash());
         assertEventTypes(response.getId(), "GENERATE_SUCCESS", "ARCHIVE_SEAL");
+        InOrder inOrder = inOrder(domainTraceService, renderer, fileService, signatureService);
+        inOrder.verify(domainTraceService).verifyForArchive(execution.getId(), DOMAIN_TRACE_HASH);
+        inOrder.verify(renderer).render(any());
+        inOrder.verify(fileService).createFileAndReturnId(eq(ARCHIVE_BYTES), eq("edhr-execution-v1.pdf"),
+                eq("mes/edhr/archive"), eq(CONTENT_TYPE));
+        inOrder.verify(signatureService).recordArchiveSealSignature(execution.getId(), "seal-secret", "seal note");
         verify(signatureService).recordArchiveSealSignature(execution.getId(), "seal-secret", "seal note");
         verify(signatureService).bindSignatureFieldAuditEvidence(8801L, execution.getId(),
                 execution.getFieldAuditRevision(), execution.getFieldAuditHeadHash(), execution.getCellValuesHash());
@@ -209,6 +226,50 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         assertEquals(approvalSnapshot.getSnapshotHash(), response.getApprovalSnapshotHash());
         assertEquals(Boolean.FALSE, response.getCreated());
         assertEquals(1L, countArchives(execution.getId()));
+        verify(renderer, never()).render(any());
+        verify(fileService, never()).createFileAndReturnId(any(), any(), any(), any());
+        verify(signatureService, never()).recordArchiveSealSignature(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("BDD: approved snapshot without locked DomainTrace hash is rejected before archive side effects")
+    void generateExecutionArchive_missingDomainTraceHashInApprovalSnapshot_rejectsBeforeArchiveSideEffects() {
+        MesProBatchRecordExecutionDO execution = insertApprovedClosedExecution("snapshot-v1", "cell-values-v1");
+        insertApprovalSnapshot(execution);
+        removeDomainTraceHashFromApprovalSnapshot(execution.getId());
+        insertSignature(execution.getId(), "SUBMIT", "submit-signature-v1");
+        insertSignature(execution.getId(), "APPROVE", "approve-signature-v1");
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
+            assertServiceException(() -> archiveService.generateExecutionArchive(generateReq(execution.getId(), false)),
+                    PRO_BATCH_RECORD_ARCHIVE_SNAPSHOT_INVALID);
+        }
+
+        assertEquals(0L, countArchives(execution.getId()));
+        assertEquals(0L, archiveEventMapper.selectCount());
+        verify(domainTraceService, never()).verifyForArchive(anyLong(), any());
+        verify(renderer, never()).render(any());
+        verify(fileService, never()).createFileAndReturnId(any(), any(), any(), any());
+        verify(signatureService, never()).recordArchiveSealSignature(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("BDD: changed DomainTrace between approval and archive blocks generation before renderer or file writes")
+    void generateExecutionArchive_changedDomainTraceRejectsBeforeArchiveSideEffects() {
+        MesProBatchRecordExecutionDO execution = insertApprovedClosedExecution("snapshot-v1", "cell-values-v1");
+        insertApprovalSnapshot(execution);
+        insertSignature(execution.getId(), "SUBMIT", "submit-signature-v1");
+        insertSignature(execution.getId(), "APPROVE", "approve-signature-v1");
+        doThrow(new IllegalStateException("domain trace changed"))
+                .when(domainTraceService).verifyForArchive(execution.getId(), DOMAIN_TRACE_HASH);
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
+            assertThrows(RuntimeException.class,
+                    () -> archiveService.generateExecutionArchive(generateReq(execution.getId(), false)));
+        }
+
+        assertEquals(0L, countArchives(execution.getId()));
+        assertEquals(0L, archiveEventMapper.selectCount());
         verify(renderer, never()).render(any());
         verify(fileService, never()).createFileAndReturnId(any(), any(), any(), any());
         verify(signatureService, never()).recordArchiveSealSignature(any(), any(), any());
@@ -508,7 +569,10 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
                 .processDefinitionId("edhr-def-v1")
                 .processInstanceId("edhr-pi-" + execution.getId())
                 .approvalStatus("APPROVED")
-                .snapshotJson("{\"executionId\":" + execution.getId() + "}")
+                .snapshotJson("{\"executionId\":" + execution.getId()
+                        + ",\"domainTraceSnapshotId\":" + DOMAIN_TRACE_SNAPSHOT_ID
+                        + ",\"domainTraceHash\":\"" + DOMAIN_TRACE_HASH + "\""
+                        + ",\"domainTraceStatus\":\"VERIFIED\"}")
                 .snapshotHash(SNAPSHOT_HASH)
                 .submitSignatureId(1L)
                 .approveSignatureId(2L)
@@ -520,6 +584,15 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
                 .build();
         approvalSnapshotMapper.insert(snapshot);
         return snapshot;
+    }
+
+    private void removeDomainTraceHashFromApprovalSnapshot(Long executionId) {
+        MesProBatchRecordApprovalSnapshotDO snapshot = approvalSnapshotMapper.selectByExecutionId(executionId);
+        JSONObject snapshotJson = JSON.parseObject(snapshot.getSnapshotJson());
+        snapshotJson.remove("domainTraceHash");
+        approvalSnapshotMapper.updateById(new MesProBatchRecordApprovalSnapshotDO()
+                .setId(snapshot.getId())
+                .setSnapshotJson(snapshotJson.toJSONString()));
     }
 
     private MesProBatchRecordExecutionArchiveDO insertSealedArchive(Long executionId, Integer version,

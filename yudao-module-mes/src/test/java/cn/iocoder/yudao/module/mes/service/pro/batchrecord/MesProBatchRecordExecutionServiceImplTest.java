@@ -75,6 +75,7 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_WORK_ORDE
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_BATCH_CODE_REQUIRED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_SNAPSHOT_SOURCE_UNAVAILABLE;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_NOT_EXISTS;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_APPROVAL_SNAPSHOT_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_APPROVAL_TASK_CONTEXT_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_APPROVAL_TASK_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_APPROVAL_SNAPSHOT_MISSING;
@@ -100,6 +101,9 @@ import static org.mockito.Mockito.when;
 
 @Import(MesProBatchRecordExecutionServiceImpl.class)
 class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
+
+    private static final String DOMAIN_TRACE_HASH =
+            "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd";
 
     @Resource
     private MesProBatchRecordExecutionService executionService;
@@ -147,7 +151,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         lenient().when(domainTraceService.verifyForSubmit(anyLong()))
                 .thenReturn(new MesProBatchRecordDomainTraceDetailRespVO()
                         .setDomainTraceSnapshotId(7001L)
-                        .setDomainTraceHash("domain-trace-hash")
+                        .setDomainTraceHash(DOMAIN_TRACE_HASH)
                         .setStatus("VERIFIED"));
     }
 
@@ -456,10 +460,13 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                     .setComment("同意"));
         }
 
-        verify(bpmTaskService).approveTask(eq(88L), any(BpmTaskApproveReqVO.class));
         ArgumentCaptor<MesProBatchRecordExecutionApprovalSignatureCommand> signatureCaptor =
                 ArgumentCaptor.forClass(MesProBatchRecordExecutionApprovalSignatureCommand.class);
-        verify(executionSignatureService).recordApprovalSignature(signatureCaptor.capture());
+        InOrder inOrder = inOrder(bpmTaskService, domainTraceService, executionSignatureService);
+        inOrder.verify(bpmTaskService).validateTask(88L, "task-approve");
+        inOrder.verify(domainTraceService).verifyForApproval(execution.getId(), DOMAIN_TRACE_HASH);
+        inOrder.verify(executionSignatureService).recordApprovalSignature(signatureCaptor.capture());
+        inOrder.verify(bpmTaskService).approveTask(eq(88L), any(BpmTaskApproveReqVO.class));
         assertEquals("APPROVE", signatureCaptor.getValue().getApprovalResult());
         assertEquals("task-approve", signatureCaptor.getValue().getBpmTaskId());
         assertEquals(execution.getCellValuesHash(), signatureCaptor.getValue().getCellValuesHash());
@@ -496,7 +503,9 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                             .setComment("同意")));
         }
 
-        InOrder inOrder = inOrder(executionSignatureService, bpmTaskService);
+        InOrder inOrder = inOrder(bpmTaskService, domainTraceService, executionSignatureService);
+        inOrder.verify(bpmTaskService).validateTask(88L, "task-approve-fail");
+        inOrder.verify(domainTraceService).verifyForApproval(execution.getId(), DOMAIN_TRACE_HASH);
         inOrder.verify(executionSignatureService)
                 .recordApprovalSignature(any(MesProBatchRecordExecutionApprovalSignatureCommand.class));
         inOrder.verify(bpmTaskService).approveTask(eq(88L), any(BpmTaskApproveReqVO.class));
@@ -534,6 +543,54 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void approveBatchRecordExecution_missingDomainTraceHashInSnapshot_failsFastBeforeSignatureAndBpm() {
+        MesProBatchRecordExecutionDO execution = insertSubmittedExecutionWithSnapshot(
+                "process-domain-trace-missing", "task-domain-trace-missing");
+        removeDomainTraceHashFromApprovalSnapshot(execution);
+        Task task = mockTask("task-domain-trace-missing", "process-domain-trace-missing", "approveNode", "审批");
+        when(bpmTaskService.validateTask(88L, "task-domain-trace-missing")).thenReturn(task);
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(88L);
+            assertServiceException(() -> executionService.approveBatchRecordExecution(
+                            approveReq(execution, "task-domain-trace-missing")
+                                    .setPassword("secret")
+                                    .setComment("同意")),
+                    PRO_BATCH_RECORD_EXECUTION_APPROVAL_SNAPSHOT_INVALID);
+        }
+
+        verify(executionSignatureService, never()).recordApprovalSignature(any(MesProBatchRecordExecutionApprovalSignatureCommand.class));
+        verify(domainTraceService, never()).verifyForApproval(anyLong(), any());
+        verify(bpmTaskService, never()).validateTask(any(Long.class), eq("task-domain-trace-missing"));
+        verify(bpmTaskService, never()).approveTask(any(Long.class), any(BpmTaskApproveReqVO.class));
+    }
+
+    @Test
+    void approveBatchRecordExecution_changedDomainTraceAfterSnapshot_failsFastBeforeSignatureAndBpm() {
+        MesProBatchRecordExecutionDO execution = insertSubmittedExecutionWithSnapshot(
+                "process-domain-trace-changed", "task-domain-trace-changed");
+        Task task = mockTask("task-domain-trace-changed", "process-domain-trace-changed", "approveNode", "审批");
+        when(bpmTaskService.validateTask(88L, "task-domain-trace-changed")).thenReturn(task);
+        doThrow(new IllegalStateException("domain trace changed"))
+                .when(domainTraceService).verifyForApproval(execution.getId(), DOMAIN_TRACE_HASH);
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(88L);
+            assertThrows(RuntimeException.class, () -> executionService.approveBatchRecordExecution(
+                    approveReq(execution, "task-domain-trace-changed")
+                            .setPassword("secret")
+                            .setComment("同意")));
+        }
+
+        MesProBatchRecordExecutionDO stillSubmitted = executionMapper.selectById(execution.getId());
+        assertEquals(1, stillSubmitted.getStatus());
+        MesProBatchRecordApprovalSnapshotDO snapshot = approvalSnapshotMapper.selectByExecutionId(execution.getId());
+        assertEquals("SUBMITTED", snapshot.getApprovalStatus());
+        verify(executionSignatureService, never()).recordApprovalSignature(any(MesProBatchRecordExecutionApprovalSignatureCommand.class));
+        verify(bpmTaskService, never()).approveTask(any(Long.class), any(BpmTaskApproveReqVO.class));
+    }
+
+    @Test
     void rejectBatchRecordExecution_matchingTask_keepsRejectReason() {
         MesProBatchRecordExecutionDO execution = insertSubmittedExecutionWithSnapshot("process-reject", "task-reject");
         Task task = mockTask("task-reject", "process-reject", "approveNode", "审批");
@@ -548,10 +605,13 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                     .setReason("批记录填写不完整"));
         }
 
-        verify(bpmTaskService).rejectTask(eq(88L), any(BpmTaskRejectReqVO.class));
         ArgumentCaptor<MesProBatchRecordExecutionApprovalSignatureCommand> signatureCaptor =
                 ArgumentCaptor.forClass(MesProBatchRecordExecutionApprovalSignatureCommand.class);
-        verify(executionSignatureService).recordApprovalSignature(signatureCaptor.capture());
+        InOrder inOrder = inOrder(bpmTaskService, domainTraceService, executionSignatureService);
+        inOrder.verify(bpmTaskService).validateTask(88L, "task-reject");
+        inOrder.verify(domainTraceService).verifyForApproval(execution.getId(), DOMAIN_TRACE_HASH);
+        inOrder.verify(executionSignatureService).recordApprovalSignature(signatureCaptor.capture());
+        inOrder.verify(bpmTaskService).rejectTask(eq(88L), any(BpmTaskRejectReqVO.class));
         assertEquals("REJECT", signatureCaptor.getValue().getApprovalResult());
         assertEquals("批记录填写不完整", signatureCaptor.getValue().getReason());
 
@@ -584,7 +644,9 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                             .setReason("批记录填写不完整")));
         }
 
-        InOrder inOrder = inOrder(executionSignatureService, bpmTaskService);
+        InOrder inOrder = inOrder(bpmTaskService, domainTraceService, executionSignatureService);
+        inOrder.verify(bpmTaskService).validateTask(88L, "task-reject-fail");
+        inOrder.verify(domainTraceService).verifyForApproval(execution.getId(), DOMAIN_TRACE_HASH);
         inOrder.verify(executionSignatureService)
                 .recordApprovalSignature(any(MesProBatchRecordExecutionApprovalSignatureCommand.class));
         inOrder.verify(bpmTaskService).rejectTask(eq(88L), any(BpmTaskRejectReqVO.class));
@@ -597,6 +659,56 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         assertNull(snapshot.getRejectSignatureId());
         assertNull(snapshot.getRejectedAt());
         assertNull(snapshot.getRejectReason());
+    }
+
+    @Test
+    void rejectBatchRecordExecution_missingDomainTraceHashInSnapshot_failsFastBeforeSignatureAndBpm() {
+        MesProBatchRecordExecutionDO execution = insertSubmittedExecutionWithSnapshot(
+                "process-domain-trace-reject-missing", "task-domain-trace-reject-missing");
+        removeDomainTraceHashFromApprovalSnapshot(execution);
+        Task task = mockTask("task-domain-trace-reject-missing", "process-domain-trace-reject-missing",
+                "approveNode", "审批");
+        when(bpmTaskService.validateTask(88L, "task-domain-trace-reject-missing")).thenReturn(task);
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(88L);
+            assertServiceException(() -> executionService.rejectBatchRecordExecution(
+                            rejectReq(execution, "task-domain-trace-reject-missing")
+                                    .setPassword("secret")
+                                    .setReason("批记录填写不完整")),
+                    PRO_BATCH_RECORD_EXECUTION_APPROVAL_SNAPSHOT_INVALID);
+        }
+
+        verify(executionSignatureService, never()).recordApprovalSignature(any(MesProBatchRecordExecutionApprovalSignatureCommand.class));
+        verify(domainTraceService, never()).verifyForApproval(anyLong(), any());
+        verify(bpmTaskService, never()).validateTask(any(Long.class), eq("task-domain-trace-reject-missing"));
+        verify(bpmTaskService, never()).rejectTask(any(Long.class), any(BpmTaskRejectReqVO.class));
+    }
+
+    @Test
+    void rejectBatchRecordExecution_changedDomainTraceAfterSnapshot_failsFastBeforeSignatureAndBpm() {
+        MesProBatchRecordExecutionDO execution = insertSubmittedExecutionWithSnapshot(
+                "process-domain-trace-reject-changed", "task-domain-trace-reject-changed");
+        Task task = mockTask("task-domain-trace-reject-changed", "process-domain-trace-reject-changed",
+                "approveNode", "审批");
+        when(bpmTaskService.validateTask(88L, "task-domain-trace-reject-changed")).thenReturn(task);
+        doThrow(new IllegalStateException("domain trace changed"))
+                .when(domainTraceService).verifyForApproval(execution.getId(), DOMAIN_TRACE_HASH);
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(88L);
+            assertThrows(RuntimeException.class, () -> executionService.rejectBatchRecordExecution(
+                    rejectReq(execution, "task-domain-trace-reject-changed")
+                            .setPassword("secret")
+                            .setReason("批记录填写不完整")));
+        }
+
+        MesProBatchRecordExecutionDO stillSubmitted = executionMapper.selectById(execution.getId());
+        assertEquals(1, stillSubmitted.getStatus());
+        MesProBatchRecordApprovalSnapshotDO snapshot = approvalSnapshotMapper.selectByExecutionId(execution.getId());
+        assertEquals("SUBMITTED", snapshot.getApprovalStatus());
+        verify(executionSignatureService, never()).recordApprovalSignature(any(MesProBatchRecordExecutionApprovalSignatureCommand.class));
+        verify(bpmTaskService, never()).rejectTask(any(Long.class), any(BpmTaskRejectReqVO.class));
     }
 
     @Test
@@ -1418,7 +1530,10 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                 .snapshotJson("{\"businessKey\":\"EDHR_EXECUTION:" + execution.getId()
                         + "\",\"cellValuesHash\":\"" + execution.getCellValuesHash()
                         + "\",\"fieldAuditRevision\":" + execution.getFieldAuditRevision()
-                        + ",\"fieldAuditHeadHash\":\"" + execution.getFieldAuditHeadHash() + "\"}")
+                        + ",\"fieldAuditHeadHash\":\"" + execution.getFieldAuditHeadHash()
+                        + "\",\"domainTraceSnapshotId\":7001"
+                        + ",\"domainTraceHash\":\"" + DOMAIN_TRACE_HASH + "\""
+                        + ",\"domainTraceStatus\":\"VERIFIED\"}")
                 .snapshotHash("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
                 .currentBpmTaskId(bpmTaskId)
                 .currentTaskDefinitionKey("approveNode")
@@ -1437,6 +1552,15 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                 .setApprovalSnapshotId(snapshot.getId())
                 .setApprovalSnapshotHash(snapshot.getSnapshotHash())
                 .setBpmTaskId(bpmTaskId);
+    }
+
+    private void removeDomainTraceHashFromApprovalSnapshot(MesProBatchRecordExecutionDO execution) {
+        MesProBatchRecordApprovalSnapshotDO snapshot = approvalSnapshotMapper.selectByExecutionId(execution.getId());
+        JSONObject snapshotJson = JSON.parseObject(snapshot.getSnapshotJson());
+        snapshotJson.remove("domainTraceHash");
+        approvalSnapshotMapper.updateById(new MesProBatchRecordApprovalSnapshotDO()
+                .setId(snapshot.getId())
+                .setSnapshotJson(snapshotJson.toJSONString()));
     }
 
     private MesProBatchRecordExecutionRejectReqVO rejectReq(MesProBatchRecordExecutionDO execution, String bpmTaskId) {
