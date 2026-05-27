@@ -78,6 +78,8 @@ services:
         --yudao.runtime-control.backup-ops.execution-mode=linux-local
         --yudao.runtime-control.backup-ops.linux-script-path=/opt/intruoyi/ops/backup-ops/linux-native/linux/backup-ops-linux.sh
         --yudao.runtime-control.backup-ops.linux-config-path=/opt/intruoyi/ops/backup-ops/linux-native/backup-ops.linux-local.runtime.json
+        --dcc.signature.evidence.hmac-secret=${DCC_SIGNATURE_EVIDENCE_HMAC_SECRET}
+        --dcc.signature.evidence.key-version=${DCC_SIGNATURE_EVIDENCE_KEY_VERSION}
     ports:
       - ${BACKEND_HOST_PORT}:48080
     volumes:
