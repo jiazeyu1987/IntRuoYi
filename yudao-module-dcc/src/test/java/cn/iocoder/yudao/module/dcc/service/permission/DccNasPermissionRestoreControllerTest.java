@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.DccNasPermissionRestore
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccNasPermissionRestoreApplyReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccNasPermissionRestoreApplyRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccNasPermissionRestorePreviewRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccNasPermissionRestoreStatusRespVO;
 import jakarta.validation.constraints.NotBlank;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -21,6 +22,7 @@ import java.lang.annotation.Annotation;
 import java.lang.reflect.Method;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
+import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Stream;
@@ -41,6 +43,9 @@ class DccNasPermissionRestoreControllerTest extends BaseMockitoUnitTest {
             "/dcc/controlled-files/nas-transfer/tasks/{taskId}/permission-restore/preview";
     private static final String APPLY_PATH =
             "/dcc/controlled-files/nas-transfer/tasks/{taskId}/permission-restore";
+    private static final Long RESTORE_ID = 7301L;
+    private static final String STATUS_PATH =
+            "/dcc/controlled-files/nas-transfer/tasks/{taskId}/permission-restore/{restoreId}";
 
     @Mock
     private DccNasPermissionRestoreService restoreService;
@@ -163,6 +168,42 @@ class DccNasPermissionRestoreControllerTest extends BaseMockitoUnitTest {
         assertFieldHasNotBlank("idempotencyKey");
         assertFieldHasNotBlank("planHash");
         assertFieldHasNotBlank("restoreMode");
+    }
+
+    @Test
+    void getPermissionRestoreStatus_mapsEndpointAndReturnsPollableStatusFields() throws Exception {
+        LocalDateTime startedAt = LocalDateTime.of(2026, 5, 26, 22, 0);
+        LocalDateTime completedAt = LocalDateTime.of(2026, 5, 26, 22, 10);
+        when(restoreService.getStatus(TASK_ID, RESTORE_ID))
+                .thenReturn(new DccNasPermissionRestoreService.RestoreStatusResult(
+                        RESTORE_ID,
+                        TASK_ID,
+                        "FAILED",
+                        2L,
+                        3L,
+                        1L,
+                        1L,
+                        "Directory rule hash changed after preview",
+                        startedAt,
+                        completedAt));
+
+        CommonResult<?> result = invokeMappedEndpoint(
+                GetMapping.class, STATUS_PATH, DccNasPermissionRestoreStatusRespVO.class, TASK_ID, RESTORE_ID);
+
+        assertTrue(Boolean.TRUE.equals(result.isSuccess()));
+        assertTrue(DccNasPermissionRestoreStatusRespVO.class.isInstance(result.getData()));
+        Object data = result.getData();
+        assertEquals(RESTORE_ID, readProperty(data, "restoreId"));
+        assertEquals(TASK_ID, readProperty(data, "taskId"));
+        assertEquals("FAILED", readProperty(data, "status"));
+        assertLongProperty(data, "directoryCount", 2L);
+        assertLongProperty(data, "ruleCount", 3L);
+        assertLongProperty(data, "completedDirectoryCount", 1L);
+        assertLongProperty(data, "failedDirectoryCount", 1L);
+        assertEquals("Directory rule hash changed after preview", readProperty(data, "lastFailureMessage"));
+        assertEquals(startedAt, readProperty(data, "startedAt"));
+        assertEquals(completedAt, readProperty(data, "completedAt"));
+        verify(restoreService).getStatus(TASK_ID, RESTORE_ID);
     }
 
     private CommonResult<?> invokeMappedEndpoint(Class<? extends Annotation> mappingAnnotationType,

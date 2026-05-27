@@ -42,6 +42,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.DCC_NAS_PRINC
 public class DccNasPrincipalMappingServiceImpl implements DccNasPrincipalMappingService {
 
     private static final String MAPPING_STATUS_MAPPED = "MAPPED";
+    private static final String MAPPING_STATUS_INACTIVE = "INACTIVE";
     private static final String MAPPING_METHOD_MANUAL = "MANUAL";
     private static final String COLLECT_STATUS_SUCCESS = "SUCCESS";
     private static final Set<String> TARGET_SUBJECT_TYPES = Set.of("USER", "DEPT", "ROLE", "POSITION");
@@ -67,7 +68,8 @@ public class DccNasPrincipalMappingServiceImpl implements DccNasPrincipalMapping
         if (command == null) {
             throw exception(DCC_NAS_PRINCIPAL_SID_REQUIRED);
         }
-        String sid = normalizeSid(command.sid());
+        String sid = normalizeSid(command.sourceSid());
+        String accountType = requireAccountType(command.accountType());
         String targetSubjectType = normalizeTargetSubjectType(command.targetSubjectType());
         Long targetSubjectId = command.targetSubjectId();
         if (targetSubjectId == null) {
@@ -92,16 +94,16 @@ public class DccNasPrincipalMappingServiceImpl implements DccNasPrincipalMapping
         DccNasAclIdentityMappingDO mapping = DccNasAclIdentityMappingDO.builder()
                 .sid(sid)
                 .sidHash(sidHash)
-                .domainName(StrUtil.trimToNull(command.domainName()))
+                .domainName(StrUtil.trimToNull(command.sourceAuthority()))
                 .accountName(StrUtil.trimToNull(command.accountName()))
-                .accountDisplayName(StrUtil.trimToNull(command.accountDisplayName()))
-                .accountType(StrUtil.trimToNull(command.accountType()))
-                .mappingStatus(MAPPING_STATUS_MAPPED)
+                .accountDisplayName(StrUtil.trimToNull(command.sourceName()))
+                .accountType(accountType)
+                .mappingStatus(Boolean.TRUE.equals(command.active()) ? MAPPING_STATUS_MAPPED : MAPPING_STATUS_INACTIVE)
                 .dccSubjectType(targetSubjectType)
                 .dccSubjectId(targetSubjectId)
                 .mappingMethod(MAPPING_METHOD_MANUAL)
                 .verifiedAt(LocalDateTime.now())
-                .mappedByUserId(command.mappedByUserId())
+                .mappedByUserId(command.operatorUserId())
                 .build();
         identityMappingMapper.insert(mapping);
         return mapping;
@@ -146,8 +148,8 @@ public class DccNasPrincipalMappingServiceImpl implements DccNasPrincipalMapping
         List<UnmappedPrincipal> result = new ArrayList<>();
         for (PrincipalAggregate aggregate : aggregates.values()) {
             if (!mappedSidHashes.contains(aggregate.sidHash())) {
-                result.add(new UnmappedPrincipal(aggregate.sid(), aggregate.sidHash(), aggregate.aceCount(),
-                        aggregate.firstNasPath()));
+                result.add(new UnmappedPrincipal(sourceAuthorityOf(aggregate.sid()), aggregate.sid(),
+                        aggregate.sid(), aggregate.sidHash(), aggregate.aceCount(), aggregate.firstNasPath()));
             }
         }
         return result;
@@ -233,6 +235,25 @@ public class DccNasPrincipalMappingServiceImpl implements DccNasPrincipalMapping
             throw exception(DCC_NAS_PRINCIPAL_TARGET_TYPE_INVALID, targetSubjectType);
         }
         return normalizedType;
+    }
+
+    private String requireAccountType(String accountType) {
+        String normalizedType = StrUtil.trimToNull(accountType);
+        if (normalizedType == null) {
+            throw new IllegalArgumentException("accountType required");
+        }
+        return normalizedType;
+    }
+
+    private String sourceAuthorityOf(String sid) {
+        if (sid == null) {
+            return null;
+        }
+        int separatorIndex = sid.indexOf('\\');
+        if (separatorIndex <= 0) {
+            return null;
+        }
+        return sid.substring(0, separatorIndex);
     }
 
     private void requireNonNull(Object value, String fieldName) {
