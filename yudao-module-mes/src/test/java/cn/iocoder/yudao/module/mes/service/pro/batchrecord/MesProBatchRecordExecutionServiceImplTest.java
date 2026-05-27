@@ -1566,7 +1566,9 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     }
 
     private String existingContextKey(Long workOrderId, Long taskId, Long routeProcessId, Long workstationId, String batchCode) {
-        return "0:" + workOrderId + ":" + taskId + ":" + routeProcessId + ":" + workstationId + ":" + batchCode;
+        Long tenantId = TenantContextHolder.getTenantId();
+        return (tenantId == null ? "0" : tenantId) + ":" + workOrderId + ":" + taskId + ":" + routeProcessId
+                + ":" + workstationId + ":" + batchCode;
     }
 
     private String sampleEditableReportJson() {
