@@ -132,7 +132,7 @@ class DccDirectoryAdminServiceImplTest extends BaseDbUnitTest {
 
         DccDirectoryAccessRuleSaveReqVO saveReqVO = new DccDirectoryAccessRuleSaveReqVO();
         saveReqVO.setDirectoryId(directory.getId());
-        saveReqVO.setSubjectType(DccAccessSubjectTypeEnum.USER.getType());
+        saveReqVO.setSubjectType(DccAccessSubjectTypeEnum.USER.name());
         saveReqVO.setSubjectId(100L);
         saveReqVO.setCanQuery(Boolean.TRUE);
         saveReqVO.setCanPreview(Boolean.TRUE);
@@ -145,6 +145,7 @@ class DccDirectoryAdminServiceImplTest extends BaseDbUnitTest {
         List<DccDirectoryAccessRuleDO> rules = accessRuleMapper.selectList(
                 DccDirectoryAccessRuleDO::getDirectoryId, directory.getId());
         assertEquals(1, rules.size());
+        assertEquals("USER", rules.get(0).getSubjectType());
         assertEquals(Boolean.TRUE, rules.get(0).getCanPreview());
         assertEquals(Boolean.FALSE, rules.get(0).getCanDownload());
     }

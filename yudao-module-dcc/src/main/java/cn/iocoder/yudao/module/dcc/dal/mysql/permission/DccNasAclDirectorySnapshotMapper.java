@@ -5,6 +5,8 @@ import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.permission.DccNasAclDirectorySnapshotDO;
 import org.apache.ibatis.annotations.Mapper;
 
+import java.util.List;
+
 @Mapper
 public interface DccNasAclDirectorySnapshotMapper extends BaseMapperX<DccNasAclDirectorySnapshotDO> {
 
@@ -12,5 +14,11 @@ public interface DccNasAclDirectorySnapshotMapper extends BaseMapperX<DccNasAclD
         return selectOne(new LambdaQueryWrapperX<DccNasAclDirectorySnapshotDO>()
                 .eq(DccNasAclDirectorySnapshotDO::getSnapshotId, snapshotId)
                 .eq(DccNasAclDirectorySnapshotDO::getPathHash, pathHash));
+    }
+
+    default List<DccNasAclDirectorySnapshotDO> selectListBySnapshotId(Long snapshotId) {
+        return selectList(new LambdaQueryWrapperX<DccNasAclDirectorySnapshotDO>()
+                .eq(DccNasAclDirectorySnapshotDO::getSnapshotId, snapshotId)
+                .orderByAsc(DccNasAclDirectorySnapshotDO::getId));
     }
 }

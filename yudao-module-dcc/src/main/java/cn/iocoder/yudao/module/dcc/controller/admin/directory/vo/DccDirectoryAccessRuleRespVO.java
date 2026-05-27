@@ -11,8 +11,8 @@ public class DccDirectoryAccessRuleRespVO {
     private Long id;
     @Schema(description = "目录编号", example = "1")
     private Long directoryId;
-    @Schema(description = "主体类型", example = "1")
-    private Integer subjectType;
+    @Schema(description = "主体类型", example = "USER")
+    private String subjectType;
     @Schema(description = "主体编号", example = "100")
     private Long subjectId;
     @Schema(description = "是否可查询", example = "true")

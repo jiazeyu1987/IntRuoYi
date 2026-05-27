@@ -29,6 +29,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -342,6 +343,100 @@ class DccNasPermissionSnapshotCaptureServiceImplTest extends BaseMockitoUnitTest
         assertEquals(1L, updatedSnapshot.getTotalDirectoryCount());
         assertEquals(1L, updatedSnapshot.getSnapshottedDirectoryCount());
         assertEquals(0L, updatedSnapshot.getFailedDirectoryCount());
+    }
+
+    @Test
+    void completeSnapshotForTask_marksSnapshotCapturedWhenAllDirectorySnapshotsSucceeded() {
+        Long taskId = 10L;
+        DccControlledFileNasTransferTaskDO task = sampleTask(taskId, "[\"3.DMR\"]");
+        DccNasAclSnapshotDO snapshot = DccNasAclSnapshotDO.builder()
+                .id(7001L)
+                .transferTaskId(taskId)
+                .status("RUNNING")
+                .totalDirectoryCount(1L)
+                .snapshottedDirectoryCount(1L)
+                .failedDirectoryCount(0L)
+                .build();
+        DccControlledFileNasTransferTaskItemDO firstItem =
+                sampleTaskItem(100L, taskId, "3.DMR", "3.DMR", 902634L);
+        DccControlledFileNasTransferTaskItemDO secondItem =
+                sampleTaskItem(101L, taskId, "3.DMR/01.图纸", "01.图纸", 902635L);
+        DccNasAclDirectorySnapshotDO firstDirectorySnapshot = DccNasAclDirectorySnapshotDO.builder()
+                .id(7301L)
+                .snapshotId(7001L)
+                .transferTaskId(taskId)
+                .transferTaskItemId(100L)
+                .collectStatus("SUCCESS")
+                .build();
+        DccNasAclDirectorySnapshotDO secondDirectorySnapshot = DccNasAclDirectorySnapshotDO.builder()
+                .id(7302L)
+                .snapshotId(7001L)
+                .transferTaskId(taskId)
+                .transferTaskItemId(101L)
+                .collectStatus("SUCCESS")
+                .build();
+
+        when(taskMapper.selectById(taskId)).thenReturn(task);
+        when(snapshotMapper.selectBySnapshotKey(any())).thenReturn(snapshot);
+        when(taskItemMapper.selectListByTaskId(taskId)).thenReturn(List.of(firstItem, secondItem));
+        when(directorySnapshotMapper.selectListBySnapshotId(7001L))
+                .thenReturn(List.of(firstDirectorySnapshot, secondDirectorySnapshot));
+
+        captureService.completeSnapshotForTask(taskId);
+
+        ArgumentCaptor<DccNasAclSnapshotDO> snapshotCaptor = ArgumentCaptor.forClass(DccNasAclSnapshotDO.class);
+        verify(snapshotMapper).updateById(snapshotCaptor.capture());
+        DccNasAclSnapshotDO completedSnapshot = snapshotCaptor.getValue();
+        assertEquals("CAPTURED", completedSnapshot.getStatus());
+        assertEquals(2L, completedSnapshot.getTotalDirectoryCount());
+        assertEquals(2L, completedSnapshot.getSnapshottedDirectoryCount());
+        assertEquals(0L, completedSnapshot.getFailedDirectoryCount());
+        assertNotNull(completedSnapshot.getCompletedAt());
+        assertNull(completedSnapshot.getFailureCode());
+        assertNull(completedSnapshot.getFailureMessage());
+    }
+
+    @Test
+    void completeSnapshotForTask_marksSnapshotFailedWhenDirectorySnapshotMissing() {
+        Long taskId = 10L;
+        DccControlledFileNasTransferTaskDO task = sampleTask(taskId, "[\"3.DMR\"]");
+        DccNasAclSnapshotDO snapshot = DccNasAclSnapshotDO.builder()
+                .id(7001L)
+                .transferTaskId(taskId)
+                .status("RUNNING")
+                .totalDirectoryCount(1L)
+                .snapshottedDirectoryCount(1L)
+                .failedDirectoryCount(0L)
+                .build();
+        DccControlledFileNasTransferTaskItemDO firstItem =
+                sampleTaskItem(100L, taskId, "3.DMR", "3.DMR", 902634L);
+        DccControlledFileNasTransferTaskItemDO secondItem =
+                sampleTaskItem(101L, taskId, "3.DMR/01.图纸", "01.图纸", 902635L);
+        DccNasAclDirectorySnapshotDO firstDirectorySnapshot = DccNasAclDirectorySnapshotDO.builder()
+                .id(7301L)
+                .snapshotId(7001L)
+                .transferTaskId(taskId)
+                .transferTaskItemId(100L)
+                .collectStatus("SUCCESS")
+                .build();
+
+        when(taskMapper.selectById(taskId)).thenReturn(task);
+        when(snapshotMapper.selectBySnapshotKey(any())).thenReturn(snapshot);
+        when(taskItemMapper.selectListByTaskId(taskId)).thenReturn(List.of(firstItem, secondItem));
+        when(directorySnapshotMapper.selectListBySnapshotId(7001L)).thenReturn(List.of(firstDirectorySnapshot));
+
+        captureService.completeSnapshotForTask(taskId);
+
+        ArgumentCaptor<DccNasAclSnapshotDO> snapshotCaptor = ArgumentCaptor.forClass(DccNasAclSnapshotDO.class);
+        verify(snapshotMapper).updateById(snapshotCaptor.capture());
+        DccNasAclSnapshotDO failedSnapshot = snapshotCaptor.getValue();
+        assertEquals("FAILED", failedSnapshot.getStatus());
+        assertEquals(2L, failedSnapshot.getTotalDirectoryCount());
+        assertEquals(1L, failedSnapshot.getSnapshottedDirectoryCount());
+        assertEquals(1L, failedSnapshot.getFailedDirectoryCount());
+        assertEquals("SNAPSHOT_INCOMPLETE", failedSnapshot.getFailureCode());
+        assertTrue(failedSnapshot.getFailureMessage().contains("expectedDirectoryCount=2"));
+        assertNotNull(failedSnapshot.getCompletedAt());
     }
 
     private void verifyNoPersistenceWrites() {

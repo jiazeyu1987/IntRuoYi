@@ -442,6 +442,7 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
         if (current == null) {
             return;
         }
+        snapshotCaptureService.completeSnapshotForTask(taskId);
         current.setStatus(TASK_STATUS_COMPLETED);
         current.setCompletedAt(LocalDateTime.now());
         current.setNextCheckAt(null);

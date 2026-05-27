@@ -36,9 +36,6 @@ public class DccNasPermissionSnapshotQueryServiceImpl implements DccNasPermissio
     private static final String COLLECT_STATUS_SUCCESS = "SUCCESS";
     private static final String ITEM_STATUS_BLOCKED = "BLOCKED";
     private static final String MAPPING_STATUS_MAPPED = "MAPPED";
-    private static final String ACE_TYPE_ALLOW = "ACCESS_ALLOWED_ACE_TYPE";
-    private static final String ACE_TYPE_DENY = "ACCESS_DENIED_ACE_TYPE";
-    private static final long WINDOWS_FILE_ALL_ACCESS_MASK = 2_032_127L;
     private static final int DEFAULT_PAGE_NO = 1;
     private static final int DEFAULT_PAGE_SIZE = 100;
 
@@ -146,12 +143,13 @@ public class DccNasPermissionSnapshotQueryServiceImpl implements DccNasPermissio
 
         List<DccNasAclAceDO> aces = acesFor(directorySnapshot, context);
         for (DccNasAclAceDO ace : sortedAces(aces)) {
-            if (ACE_TYPE_DENY.equals(ace.getAceType())) {
+            if (DccNasAclAceTypeMapper.isDeny(ace.getAceType())) {
                 blockers.add(new BlockerResult("DCC_NAS_ACL_DENY_UNSUPPORTED",
                         "NAS ACL contains explicit DENY ACE",
                         ace.getTrusteeSid(),
                         ace.getAceIndex()));
-            } else if (!ACE_TYPE_ALLOW.equals(ace.getAceType()) || !isRestorableAccessMask(ace.getAccessMask())) {
+            } else if (!DccNasAclAceTypeMapper.isAllow(ace.getAceType())
+                    || DccNasAclAccessMaskMapper.toDccPermissions(ace.getAccessMask()) == null) {
                 blockers.add(new BlockerResult("DCC_NAS_ACL_SPECIAL_MASK_UNSUPPORTED",
                         "NAS ACL accessMask cannot be restored to DCC query/preview/download: "
                                 + ace.getAccessMask(),
@@ -246,13 +244,9 @@ public class DccNasPermissionSnapshotQueryServiceImpl implements DccNasPermissio
     }
 
     private boolean isUnsupportedAce(DccNasAclAceDO ace) {
-        return ACE_TYPE_DENY.equals(ace.getAceType())
-                || !ACE_TYPE_ALLOW.equals(ace.getAceType())
-                || !isRestorableAccessMask(ace.getAccessMask());
-    }
-
-    private boolean isRestorableAccessMask(Long accessMask) {
-        return accessMask != null && accessMask == WINDOWS_FILE_ALL_ACCESS_MASK;
+        return DccNasAclAceTypeMapper.isDeny(ace.getAceType())
+                || !DccNasAclAceTypeMapper.isAllow(ace.getAceType())
+                || DccNasAclAccessMaskMapper.toDccPermissions(ace.getAccessMask()) == null;
     }
 
     private void requireNonNull(Object value, String fieldName) {

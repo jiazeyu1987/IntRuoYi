@@ -34,6 +34,8 @@ class DccNasPermissionSnapshotQueryServiceImplTest extends BaseMockitoUnitTest {
     private static final Long TASK_ID = 10L;
     private static final Long SNAPSHOT_ID = 7001L;
     private static final long RESTORABLE_ACCESS_MASK = 2_032_127L;
+    private static final long WINDOWS_READ_EXECUTE_MASK = 1_179_817L;
+    private static final long WINDOWS_MODIFY_MASK = 1_245_695L;
     private static final int SNAPSHOT_NOT_READY_CODE = 1_080_000_076;
 
     @Mock
@@ -114,8 +116,8 @@ class DccNasPermissionSnapshotQueryServiceImplTest extends BaseMockitoUnitTest {
                         successDirectorySnapshot(7302L, 7102L, 902635L, "Quality/SpecialMask")),
                 List.of(
                         denyAce(7201L, 7101L, "S-1-5-21-1000-2000-3000-1101", "hash-1101",
-                                RESTORABLE_ACCESS_MASK),
-                        allowAce(7202L, 7102L, "S-1-5-21-1000-2000-3000-1102", "hash-1102", 1L)),
+                        RESTORABLE_ACCESS_MASK),
+                        allowAce(7202L, 7102L, "S-1-5-21-1000-2000-3000-1102", "hash-1102", 0L)),
                 List.of(mappedIdentity("hash-1101"), mappedIdentity("hash-1102")));
 
         DccNasPermissionSnapshotQueryService.SummaryResult summary = serviceContract.getSummary(TASK_ID);
@@ -129,6 +131,65 @@ class DccNasPermissionSnapshotQueryServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(2L, items.getTotal());
         assertEquals("DCC_NAS_ACL_DENY_UNSUPPORTED", items.getList().get(0).blockers().get(0).code());
         assertEquals("DCC_NAS_ACL_SPECIAL_MASK_UNSUPPORTED", items.getList().get(1).blockers().get(0).code());
+    }
+
+    @Test
+    void getSummaryAndItems_treatWindowsReadExecuteAndModifyMasksAsRestorable() {
+        mockSnapshot(capturedSnapshot(null),
+                List.of(successDirectorySnapshot(7301L, 7101L, 902634L, "Quality/Readable")),
+                List.of(
+                        allowAce(7201L, 7101L, "S-1-5-21-1000-2000-3000-1101", "hash-1101",
+                                WINDOWS_READ_EXECUTE_MASK),
+                        allowAce(7202L, 7101L, "S-1-5-21-1000-2000-3000-1102", "hash-1102",
+                                WINDOWS_MODIFY_MASK)),
+                List.of(mappedIdentity("hash-1101"), mappedIdentity("hash-1102")));
+
+        DccNasPermissionSnapshotQueryService.SummaryResult summary = serviceContract.getSummary(TASK_ID);
+        PageResult<DccNasPermissionSnapshotQueryService.ItemResult> items =
+                serviceContract.getItems(TASK_ID, 1, 100, null);
+
+        assertEquals(0L, summary.unsupportedAceCount());
+        assertEquals(0L, summary.blockerCount());
+        assertTrue(summary.restoreSupported());
+        assertEquals(1L, items.getTotal());
+        assertEquals("CAPTURED", items.getList().get(0).snapshotStatus());
+        assertEquals(0, items.getList().get(0).blockers().size());
+    }
+
+    @Test
+    void getSummaryAndItems_treatNormalizedAllowTypeAsRestorable() {
+        mockSnapshot(capturedSnapshot(null),
+                List.of(successDirectorySnapshot(7301L, 7101L, 902634L, "Quality/Readable")),
+                List.of(ace(7201L, 7101L, "ALLOW", "S-1-5-21-1000-2000-3000-1101",
+                        "hash-1101", WINDOWS_READ_EXECUTE_MASK)),
+                List.of(mappedIdentity("hash-1101")));
+
+        DccNasPermissionSnapshotQueryService.SummaryResult summary = serviceContract.getSummary(TASK_ID);
+        PageResult<DccNasPermissionSnapshotQueryService.ItemResult> items =
+                serviceContract.getItems(TASK_ID, 1, 100, null);
+
+        assertEquals(0L, summary.unsupportedAceCount());
+        assertEquals(0L, summary.blockerCount());
+        assertTrue(summary.restoreSupported());
+        assertEquals("CAPTURED", items.getList().get(0).snapshotStatus());
+    }
+
+    @Test
+    void getSummaryAndItems_reportNormalizedDenyTypeAsDenyBlocker() {
+        mockSnapshot(capturedSnapshot(null),
+                List.of(successDirectorySnapshot(7301L, 7101L, 902634L, "Quality/Deny")),
+                List.of(ace(7201L, 7101L, "DENY", "S-1-5-21-1000-2000-3000-1101",
+                        "hash-1101", RESTORABLE_ACCESS_MASK)),
+                List.of(mappedIdentity("hash-1101")));
+
+        DccNasPermissionSnapshotQueryService.SummaryResult summary = serviceContract.getSummary(TASK_ID);
+        PageResult<DccNasPermissionSnapshotQueryService.ItemResult> items =
+                serviceContract.getItems(TASK_ID, 1, 100, "BLOCKED");
+
+        assertEquals(1L, summary.unsupportedAceCount());
+        assertEquals(1L, summary.blockerCount());
+        assertFalse(summary.restoreSupported());
+        assertEquals("DCC_NAS_ACL_DENY_UNSUPPORTED", items.getList().get(0).blockers().get(0).code());
     }
 
     @Test

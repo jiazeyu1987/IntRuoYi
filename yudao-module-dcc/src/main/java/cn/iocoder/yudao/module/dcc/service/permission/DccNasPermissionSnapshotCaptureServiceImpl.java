@@ -40,8 +40,12 @@ import java.util.Map;
 public class DccNasPermissionSnapshotCaptureServiceImpl implements DccNasPermissionSnapshotCaptureService {
 
     private static final String SNAPSHOT_STATUS_RUNNING = "RUNNING";
+    private static final String SNAPSHOT_STATUS_CAPTURED = "CAPTURED";
+    private static final String SNAPSHOT_STATUS_FAILED = "FAILED";
     private static final String COLLECT_STATUS_SUCCESS = "SUCCESS";
     private static final String COLLECT_STATUS_FAILED = "FAILED";
+    private static final String ITEM_TYPE_DIRECTORY = "DIRECTORY";
+    private static final String SNAPSHOT_FAILURE_INCOMPLETE = "SNAPSHOT_INCOMPLETE";
     private static final String NORMALIZATION_VERSION = "NAS_ACL_V1";
     private static final String PATH_KEY_SCOPE = "DCC_NAS_PATH_KEY_V1";
     private static final String CAPTURE_CAPABILITY = "SMBJ_SECURITY_DESCRIPTOR_DACL";
@@ -108,9 +112,63 @@ public class DccNasPermissionSnapshotCaptureServiceImpl implements DccNasPermiss
         updateSnapshotHeaderAfterDirectorySuccess(snapshot, change);
     }
 
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void completeSnapshotForTask(Long transferTaskId) {
+        requireNonNull(transferTaskId, "transferTaskId");
+        DccControlledFileNasTransferTaskDO task = taskMapper.selectById(transferTaskId);
+        if (task == null) {
+            throw new IllegalStateException("nas acl snapshot task missing: " + transferTaskId);
+        }
+        DccNasAclSnapshotDO snapshot = snapshotMapper.selectBySnapshotKey(snapshotKeyForTask(transferTaskId));
+        if (snapshot == null) {
+            throw new IllegalStateException("nas acl snapshot missing for completed task: " + transferTaskId);
+        }
+
+        List<DccControlledFileNasTransferTaskItemDO> taskItems = taskItemMapper.selectListByTaskId(transferTaskId);
+        requireNonNull(taskItems, "taskItems");
+        long expectedDirectoryCount = taskItems.stream()
+                .filter(item -> ITEM_TYPE_DIRECTORY.equals(item.getItemType()))
+                .count();
+        if (expectedDirectoryCount <= 0) {
+            throw new IllegalStateException("nas acl snapshot task directory items missing: " + transferTaskId);
+        }
+
+        List<DccNasAclDirectorySnapshotDO> directorySnapshots =
+                directorySnapshotMapper.selectListBySnapshotId(snapshot.getId());
+        requireNonNull(directorySnapshots, "directorySnapshots");
+        long successDirectoryCount = directorySnapshots.stream()
+                .filter(directorySnapshot -> COLLECT_STATUS_SUCCESS.equals(directorySnapshot.getCollectStatus()))
+                .count();
+        long nonSuccessDirectorySnapshotCount = directorySnapshots.size() - successDirectoryCount;
+        long failedDirectoryCount = Math.max(expectedDirectoryCount - successDirectoryCount,
+                nonSuccessDirectorySnapshotCount);
+
+        snapshot.setTotalDirectoryCount(expectedDirectoryCount);
+        snapshot.setSnapshottedDirectoryCount(successDirectoryCount);
+        snapshot.setFailedDirectoryCount(failedDirectoryCount);
+        snapshot.setCompletedAt(LocalDateTime.now());
+        if (directorySnapshots.size() == expectedDirectoryCount
+                && successDirectoryCount == expectedDirectoryCount
+                && failedDirectoryCount == 0L) {
+            snapshot.setStatus(SNAPSHOT_STATUS_CAPTURED);
+            snapshot.setFailureCode(null);
+            snapshot.setFailureMessage(null);
+        } else {
+            snapshot.setStatus(SNAPSHOT_STATUS_FAILED);
+            snapshot.setFailureCode(SNAPSHOT_FAILURE_INCOMPLETE);
+            snapshot.setFailureMessage("NAS ACL snapshot incomplete: expectedDirectoryCount="
+                    + expectedDirectoryCount
+                    + ", directorySnapshotCount=" + directorySnapshots.size()
+                    + ", successDirectoryCount=" + successDirectoryCount
+                    + ", failedDirectoryCount=" + failedDirectoryCount);
+        }
+        snapshotMapper.updateById(snapshot);
+    }
+
     private DccNasAclSnapshotDO getOrCreateSnapshot(DccControlledFileNasTransferTaskDO task,
                                                    NasConnectionConfig config) {
-        String snapshotKey = sha256("DCC_NAS_ACL_SNAPSHOT:" + task.getId());
+        String snapshotKey = snapshotKeyForTask(task.getId());
         DccNasAclSnapshotDO existing = snapshotMapper.selectBySnapshotKey(snapshotKey);
         if (existing != null) {
             return existing;
@@ -246,6 +304,10 @@ public class DccNasPermissionSnapshotCaptureServiceImpl implements DccNasPermiss
         snapshot.setSnapshottedDirectoryCount(snapshottedDirectoryCount);
         snapshot.setFailedDirectoryCount(failedDirectoryCount);
         snapshotMapper.updateById(snapshot);
+    }
+
+    private String snapshotKeyForTask(Long transferTaskId) {
+        return sha256("DCC_NAS_ACL_SNAPSHOT:" + transferTaskId);
     }
 
     private void validateAcl(NasAclReadResult acl) {

@@ -343,6 +343,7 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
         transferService.processWaitingTasks();
 
         verify(snapshotCaptureService).captureDirectorySnapshot(10L, directoryItem.getId(), "3.DMR", 902634L, acl);
+        verify(snapshotCaptureService).completeSnapshotForTask(10L);
         ArgumentCaptor<DccControlledFileNasTransferTaskItemDO> itemCaptor =
                 ArgumentCaptor.forClass(DccControlledFileNasTransferTaskItemDO.class);
         verify(taskItemMapper).updateById(itemCaptor.capture());

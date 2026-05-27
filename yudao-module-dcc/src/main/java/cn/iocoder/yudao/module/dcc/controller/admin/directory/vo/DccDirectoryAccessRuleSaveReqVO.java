@@ -1,7 +1,9 @@
 package cn.iocoder.yudao.module.dcc.controller.admin.directory.vo;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import lombok.Data;
 
 @Schema(description = "管理后台 - DCC 目录访问规则保存 Request VO")
@@ -12,9 +14,10 @@ public class DccDirectoryAccessRuleSaveReqVO {
     @NotNull(message = "目录编号不能为空")
     private Long directoryId;
 
-    @Schema(description = "主体类型", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")
-    @NotNull(message = "主体类型不能为空")
-    private Integer subjectType;
+    @Schema(description = "主体类型", requiredMode = Schema.RequiredMode.REQUIRED, example = "USER")
+    @NotBlank(message = "主体类型不能为空")
+    @Pattern(regexp = "USER|DEPT|ROLE|POSITION", message = "主体类型必须是 USER、DEPT、ROLE、POSITION")
+    private String subjectType;
 
     @Schema(description = "主体编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "100")
     @NotNull(message = "主体编号不能为空")
