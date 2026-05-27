@@ -33,3 +33,29 @@ def test_dcc_signature_menu_restore_script_keeps_signature_management_entry() ->
     assert "controlled-file/signatures" in text
     assert "dcc:controlled-file:signature:manage" in text
     assert "DccControlledFileSignatures" in text
+
+
+def test_dcc_electronic_signature_hardening_migration_is_fail_closed_and_tenant_scoped() -> None:
+    schema_path = REPO_ROOT / "sql" / "mysql" / "20260526_dcc_electronic_signature_hardening.sql"
+    text = schema_path.read_text(encoding="utf-8")
+
+    required_snippets = [
+        "CREATE PROCEDURE ensure_dcc_column",
+        "CREATE PROCEDURE ensure_dcc_index",
+        "CREATE TABLE IF NOT EXISTS `dcc_electronic_signature_authorization_audit`",
+        "CREATE TABLE IF NOT EXISTS `dcc_electronic_signature_failure_audit`",
+        "CREATE TABLE IF NOT EXISTS `dcc_electronic_signature_policy`",
+        "`authorization_state` varchar(32) NOT NULL DEFAULT ''UNAUTHORIZED''",
+        "`evidence_status` varchar(32) NOT NULL DEFAULT ''HISTORICAL_UNBOUND''",
+        "'PHASE1_FAIL_CLOSED_INITIALIZATION'",
+        "SELECT 15, 5, 30, 'v1', 'HMAC_SHA256', 0, tenant.`id`",
+        "FROM `system_tenant` tenant",
+        "CALL ensure_dcc_index('dcc_controlled_file_signature', 'idx_dcc_signature_evidence_status'",
+        "DROP PROCEDURE IF EXISTS ensure_dcc_index",
+        "DROP PROCEDURE IF EXISTS ensure_dcc_column",
+    ]
+
+    for snippet in required_snippets:
+        assert snippet in text
+
+    assert "VALUES (15, 5, 30, 'v1', 'HMAC_SHA256', 0, 0" not in text

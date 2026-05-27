@@ -11,6 +11,13 @@ public class DccControlledFileSignatureSummaryRespVO {
     private String taskId;
     private Long actorId;
     private String actionType;
+    private String taskActionResult;
+    private Long revisionId;
+    private String versionNo;
+    private String meaningCode;
+    private String controlledCopyHashStatus;
+    private String evidenceStatus;
+    private String evidenceHashShort;
     private String signatureMode;
     private String comment;
     private LocalDateTime signedAt;

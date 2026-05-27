@@ -2,9 +2,13 @@ package cn.iocoder.yudao.module.dcc.controller.admin.signature;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccElectronicSignatureAuthorizationAuditPageReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccElectronicSignatureAuthorizationAuditRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccElectronicSignatureAuthorizationPageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccElectronicSignatureAuthorizationRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccElectronicSignatureAuthorizationUnlockReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccElectronicSignatureAuthorizationUpdateReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccSignatureAuthorizationRespVO;
 import cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureManagementService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -14,12 +18,14 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
+import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserId;
 
 @Tag(name = "管理后台 - DCC电子签名授权")
 @RestController
@@ -41,9 +47,28 @@ public class DccElectronicSignatureAuthorizationController {
     @PutMapping("/{userId}")
     @Operation(summary = "更新DCC电子签名授权")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:signature:manage')")
-    public CommonResult<Boolean> updateAuthorization(@PathVariable("userId") Long userId,
-                                                     @Valid @RequestBody DccElectronicSignatureAuthorizationUpdateReqVO reqVO) {
-        managementService.updateAuthorization(userId, Boolean.TRUE.equals(reqVO.getElectronicSignatureEnabled()));
-        return success(true);
+    public CommonResult<DccSignatureAuthorizationRespVO> updateAuthorization(
+            @PathVariable("userId") Long userId,
+            @Valid @RequestBody DccElectronicSignatureAuthorizationUpdateReqVO reqVO) {
+        return success(managementService.updateAuthorization(userId, reqVO.getElectronicSignatureEnabled(),
+                getLoginUserId(), reqVO.getReason()));
+    }
+
+    @GetMapping("/{userId}/audits/page")
+    @Operation(summary = "获取DCC电子签名授权审计分页")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:signature:manage')")
+    public CommonResult<PageResult<DccElectronicSignatureAuthorizationAuditRespVO>> getAuthorizationAuditPage(
+            @PathVariable("userId") Long userId,
+            @Valid DccElectronicSignatureAuthorizationAuditPageReqVO reqVO) {
+        return success(managementService.getAuthorizationAuditPage(userId, reqVO));
+    }
+
+    @PostMapping("/{userId}/unlock")
+    @Operation(summary = "解锁DCC电子签名授权")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:signature:manage')")
+    public CommonResult<DccSignatureAuthorizationRespVO> unlockAuthorization(
+            @PathVariable("userId") Long userId,
+            @Valid @RequestBody DccElectronicSignatureAuthorizationUnlockReqVO reqVO) {
+        return success(managementService.unlockAuthorization(userId, getLoginUserId(), reqVO.getReason()));
     }
 }

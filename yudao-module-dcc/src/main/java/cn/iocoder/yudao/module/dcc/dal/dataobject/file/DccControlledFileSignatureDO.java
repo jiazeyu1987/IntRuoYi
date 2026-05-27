@@ -24,12 +24,33 @@ public class DccControlledFileSignatureDO extends BaseDO {
     @TableId
     private Long id;
     private Long controlledFileId;
+    private Long revisionId;
+    private String versionNo;
     private String taskId;
     private Long actorId;
+    private String actorUsernameSnapshot;
+    private String actorNicknameSnapshot;
+    private Long actorDeptIdSnapshot;
+    private String actorDeptNameSnapshot;
     private String actionType;
+    private String meaningCode;
+    private String meaningLabel;
     private String signatureMode;
     private Boolean passwordVerified;
     private String comment;
     private LocalDateTime signedAt;
+    private Long sourceFileId;
+    private String sourceFileHash;
+    private String sourceFileHashAlgorithm;
+    private String sourceFileHashStatus;
+    private Long controlledCopyFileId;
+    private String controlledCopyHash;
+    private String controlledCopyHashAlgorithm;
+    private String controlledCopyHashStatus;
+    private String evidencePayloadVersion;
+    private String evidenceKeyVersion;
+    private String evidenceHash;
+    private String evidenceHashAlgorithm;
+    private String evidenceStatus;
 
 }

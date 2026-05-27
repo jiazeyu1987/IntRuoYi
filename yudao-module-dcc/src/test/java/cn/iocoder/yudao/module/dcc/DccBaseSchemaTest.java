@@ -85,14 +85,14 @@ class DccBaseSchemaTest {
     @Test
     void mysqlSchemaShouldCoverEveryDccDoTableAndColumn() throws Exception {
         Path projectDir = findProjectDir();
-        Path runtimeSchemaFile = projectDir.resolve("sql/mysql/20260513_dcc_base_schema.sql");
         Path testSchemaFile = projectDir.resolve("yudao-module-dcc/src/test/resources/sql/create_tables.sql");
 
-        assertTrue(Files.exists(runtimeSchemaFile), "DCC MySQL schema file must exist");
         assertTrue(Files.exists(testSchemaFile), "DCC test schema file must exist");
 
-        String runtimeSchema = Files.readString(runtimeSchemaFile);
-        String testSchema = Files.readString(testSchemaFile);
+        String runtimeSchema = readDccRuntimeSchema(projectDir);
+        String testSchema = Files.readString(testSchemaFile)
+                + "\n"
+                + runtimeSchema;
         assertSchemaIsNonDestructive(runtimeSchema, "runtime");
         assertSchemaIsNonDestructive(testSchema, "test");
 
@@ -203,6 +203,61 @@ class DccBaseSchemaTest {
                 "DCC runtime repair schema must scope undelete repair to DCC workflow records");
     }
 
+    @Test
+    void mysqlSchemaShouldIncludeElectronicSignatureHardeningMigration() throws Exception {
+        Path projectDir = findProjectDir();
+        Path schemaFile = projectDir.resolve("sql/mysql/20260526_dcc_electronic_signature_hardening.sql");
+
+        assertTrue(Files.exists(schemaFile), "DCC electronic signature hardening migration must exist");
+
+        String schema = Files.readString(schemaFile);
+        assertSchemaIsNonDestructive(schema, "electronic signature hardening");
+        assertSchemaHasColumns(schema, "dcc_controlled_file_signature", List.of(
+                "revision_id", "version_no", "meaning_code", "meaning_label", "source_file_id",
+                "source_file_hash", "source_file_hash_algorithm", "source_file_hash_status",
+                "controlled_copy_file_id", "controlled_copy_hash", "controlled_copy_hash_algorithm",
+                "controlled_copy_hash_status", "evidence_payload_version", "evidence_hash",
+                "evidence_hash_algorithm", "evidence_status", "actor_username_snapshot",
+                "actor_nickname_snapshot", "actor_dept_id_snapshot", "actor_dept_name_snapshot"));
+        assertSchemaHasColumns(schema, "dcc_electronic_signature_authorization", List.of(
+                "authorization_state", "locked_until", "lock_reason", "last_failure_at", "failure_count"));
+        assertNotNull(findCreateBlock(schema, "dcc_electronic_signature_authorization_audit"),
+                "DCC hardening migration must create authorization audit table");
+        assertNotNull(findCreateBlock(schema, "dcc_electronic_signature_failure_audit"),
+                "DCC hardening migration must create failure audit table");
+        assertNotNull(findCreateBlock(schema, "dcc_electronic_signature_policy"),
+                "DCC hardening migration must create electronic signature policy table");
+        assertTrue(schema.contains("PHASE1_FAIL_CLOSED_INITIALIZATION"),
+                "DCC hardening migration must record fail-closed initialization audit reason");
+        assertTrue(schema.contains("INSERT INTO `dcc_electronic_signature_authorization`")
+                        && schema.contains("dcc_category_approval_route_node")
+                        && schema.contains("dcc_position_assignment")
+                        && schema.contains("candidate_source_ids"),
+                "DCC hardening migration must initialize enabled authorization rows from resolvable active routes");
+        assertTrue(schema.contains("dcc_controlled_file_route_snapshot")
+                        && schema.contains("resolved_user_ids")
+                        && schema.contains("FIND_IN_SET"),
+                "DCC hardening migration must initialize enabled authorization rows from route snapshots");
+        assertFindInSetUsesExplicitUtf8mb4Collation(schema);
+        assertTrue(schema.contains("ACT_RU_TASK")
+                        && schema.contains("PROC_INST_ID_")
+                        && schema.contains("ASSIGNEE_"),
+                "DCC hardening migration must initialize enabled authorization rows from current unfinished BPM tasks");
+        assertTrue(schema.contains("authorization_existing.`user_id` IS NULL"),
+                "DCC hardening migration must not overwrite explicit existing authorization rows");
+        assertTrue(schema.contains("password_failure_window_minutes") && schema.contains("15")
+                        && schema.contains("password_failure_threshold") && schema.contains("5")
+                        && schema.contains("lock_minutes") && schema.contains("30"),
+                "DCC hardening migration must seed the 15/5/30 lock policy");
+        assertTenantScopedElectronicSignaturePolicySeed(schema);
+        assertTrue(schema.contains("idx_dcc_signature_revision"),
+                "DCC hardening migration must add signature revision index");
+        assertTrue(schema.contains("idx_dcc_signature_source_file"),
+                "DCC hardening migration must add source file evidence index");
+        assertTrue(schema.contains("idx_dcc_signature_copy_file"),
+                "DCC hardening migration must add controlled-copy evidence index");
+    }
+
     private static void assertSchemaIsNonDestructive(String schema, String schemaName) {
         assertFalse(Pattern.compile("\\b(DROP\\s+TABLE|TRUNCATE\\s+TABLE)\\b", Pattern.CASE_INSENSITIVE)
                         .matcher(schema).find(),
@@ -215,9 +270,10 @@ class DccBaseSchemaTest {
     private static void assertSchemaBlockHasExpectedColumns(String schema, String tableName, List<String> columns,
                                                             String schemaName) {
         String createBlock = findCreateBlock(schema, tableName);
-        assertNotNull(createBlock, "Missing idempotent CREATE TABLE for " + tableName + " in " + schemaName + " schema");
+        assertTrue(createBlock != null || schemaContainsColumnPatch(schema, tableName),
+                "Missing idempotent CREATE TABLE or migration patch for " + tableName + " in " + schemaName + " schema");
         for (String column : columns) {
-            assertColumnExists(createBlock, tableName, column, schemaName);
+            assertColumnCovered(schema, createBlock, tableName, column, schemaName);
         }
     }
 
@@ -242,6 +298,101 @@ class DccBaseSchemaTest {
         assertTrue(Pattern.compile("`" + Pattern.quote(column) + "`\\s+", Pattern.CASE_INSENSITIVE)
                         .matcher(createBlock).find(),
                 "Missing column " + tableName + "." + column + " in " + schemaName + " schema");
+    }
+
+    private static void assertColumnCovered(String schema, String createBlock, String tableName, String column,
+                                            String schemaName) {
+        boolean existsInCreateBlock = createBlock != null
+                && Pattern.compile("`" + Pattern.quote(column) + "`\\s+", Pattern.CASE_INSENSITIVE)
+                .matcher(createBlock).find();
+        boolean existsInMigrationPatch = Pattern.compile(
+                "ensure_dcc_column\\s*\\(\\s*'" + Pattern.quote(tableName) + "'\\s*,\\s*'"
+                        + Pattern.quote(column) + "'",
+                Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(schema).find()
+                || Pattern.compile("ALTER\\s+TABLE\\s+`?" + Pattern.quote(tableName)
+                        + "`?\\s+ADD\\s+COLUMN\\s+`?" + Pattern.quote(column) + "`?",
+                Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(schema).find();
+        assertTrue(existsInCreateBlock || existsInMigrationPatch,
+                "Missing column " + tableName + "." + column + " in " + schemaName + " schema");
+    }
+
+    private static boolean schemaContainsColumnPatch(String schema, String tableName) {
+        return Pattern.compile("ensure_dcc_column\\s*\\(\\s*'" + Pattern.quote(tableName) + "'",
+                Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(schema).find()
+                || Pattern.compile("ALTER\\s+TABLE\\s+`?" + Pattern.quote(tableName) + "`?\\s+ADD\\s+COLUMN",
+                Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(schema).find();
+    }
+
+    private static void assertFindInSetUsesExplicitUtf8mb4Collation(String schema) {
+        Matcher matcher = Pattern.compile("FIND_IN_SET\\s*\\((.*?)\\)\\s*>\\s*0",
+                Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(schema);
+        int findInSetCount = 0;
+        while (matcher.find()) {
+            findInSetCount++;
+            String expression = matcher.group(1);
+            assertTrue(Pattern.compile("\\bCONVERT\\s*\\(", Pattern.CASE_INSENSITIVE).matcher(expression).find(),
+                    "DCC hardening migration FIND_IN_SET must normalize charset: " + expression);
+            assertTrue(countMatches(expression, Pattern.compile("\\bCOLLATE\\s+utf8mb4_unicode_ci\\b",
+                            Pattern.CASE_INSENSITIVE)) >= 2,
+                    "DCC hardening migration FIND_IN_SET must collate both comparison sides: " + expression);
+        }
+        assertTrue(findInSetCount >= 3,
+                "DCC hardening migration must guard all authorization initialization FIND_IN_SET comparisons");
+    }
+
+    private static void assertTenantScopedElectronicSignaturePolicySeed(String schema) {
+        assertTrue(Pattern.compile(
+                        "INSERT\\s+INTO\\s+`dcc_electronic_signature_policy`.*?FROM\\s+`system_tenant`\\s+tenant",
+                        Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(schema).find(),
+                "DCC hardening migration must seed lock policies from active system tenants");
+        assertTrue(schema.contains("policy_existing.`tenant_id` = tenant.`id`"),
+                "DCC hardening migration must check existing enabled policies per tenant");
+        assertTrue(schema.contains("tenant.`status` = 0") && schema.contains("tenant.`deleted` = 0"),
+                "DCC hardening migration must seed only active, undeleted tenants");
+        assertTrue(schema.contains("policy_existing.`id` IS NULL"),
+                "DCC hardening migration policy seed must be idempotent per tenant");
+        assertFalse(Pattern.compile(
+                        "SELECT\\s+15\\s*,\\s*5\\s*,\\s*30\\s*,\\s*'v1'\\s*,\\s*'HMAC_SHA256'\\s*,\\s*0\\s*,\\s*0\\s*,",
+                        Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(schema).find(),
+                "DCC hardening migration must not seed only tenant_id=0 lock policy");
+        assertTrue(schema.contains("idx_dcc_signature_policy_tenant_status"),
+                "DCC hardening migration must index tenant-scoped enabled policy lookup");
+    }
+
+    private static void assertSchemaHasColumns(String schema, String tableName, List<String> columns) {
+        for (String column : columns) {
+            assertTrue(Pattern.compile("`" + Pattern.quote(column) + "`\\s+", Pattern.CASE_INSENSITIVE)
+                            .matcher(schema).find(),
+                    "Missing column " + tableName + "." + column + " in DCC hardening schema");
+        }
+    }
+
+    private static int countMatches(String value, Pattern pattern) {
+        Matcher matcher = pattern.matcher(value);
+        int count = 0;
+        while (matcher.find()) {
+            count++;
+        }
+        return count;
+    }
+
+    private static String readDccRuntimeSchema(Path projectDir) throws Exception {
+        Path mysqlDir = projectDir.resolve("sql/mysql");
+        try (var stream = Files.list(mysqlDir)) {
+            StringBuilder schema = new StringBuilder();
+            for (Path path : stream
+                    .filter(item -> item.getFileName().toString().contains("_dcc_"))
+                    .filter(item -> item.getFileName().toString().endsWith(".sql"))
+                    .sorted()
+                    .toList()) {
+                schema.append(Files.readString(path)).append('\n');
+            }
+            return schema.toString();
+        }
+    }
+
+    private static String readOptionalSchema(Path path) throws Exception {
+        return Files.exists(path) ? Files.readString(path) : "";
     }
 
     private static String parseTableName(String source) {

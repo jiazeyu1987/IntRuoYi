@@ -83,6 +83,14 @@ public interface ErrorCodeConstants {
             "DCC approval print template render failed");
     ErrorCode APPROVAL_PRINT_TEMPLATE_PLACEHOLDER_UNSUPPORTED = new ErrorCode(1_080_000_085,
             "DCC approval print template contains unsupported placeholders");
+    ErrorCode CONTROLLED_FILE_SIGNATURE_CONFIG_MISSING = new ErrorCode(1_080_000_086, "DCC electronic signature evidence configuration is missing");
+    ErrorCode CONTROLLED_FILE_SIGNATURE_EVIDENCE_MISSING = new ErrorCode(1_080_000_087, "DCC electronic signature evidence prerequisite is missing");
+    ErrorCode CONTROLLED_FILE_SIGNATURE_EVIDENCE_INVALID = new ErrorCode(1_080_000_088, "DCC electronic signature evidence is invalid");
+    ErrorCode CONTROLLED_FILE_SIGNATURE_AUTH_REASON_REQUIRED = new ErrorCode(1_080_000_089, "DCC electronic signature authorization change reason is required");
+    ErrorCode CONTROLLED_FILE_SIGNATURE_LOCKED = new ErrorCode(1_080_000_090, "DCC electronic signature authorization is locked");
+    ErrorCode CONTROLLED_FILE_SIGNATURE_POLICY_MISSING = new ErrorCode(1_080_000_091, "DCC electronic signature lock policy is missing");
+    ErrorCode CONTROLLED_FILE_SIGNATURE_EXPORT_BLOCKED = new ErrorCode(1_080_000_092, "DCC electronic signature export is blocked by invalid evidence");
+    ErrorCode CONTROLLED_FILE_SIGNATURE_DISABLED = new ErrorCode(1_080_000_093, "DCC electronic signature authorization is disabled");
     ErrorCode FILE_CATEGORY_DELETE_CHILD_EXISTS = new ErrorCode(1_080_000_050, "Controlled file category cannot be deleted because child categories still exist");
     ErrorCode FILE_CATEGORY_DELETE_REFERENCED = new ErrorCode(1_080_000_051, "Controlled file category cannot be deleted because DCC files still reference it");
     ErrorCode CONTROLLED_FILE_SUBMIT_DIRECTORY_INVALID = new ErrorCode(1_080_000_052, "Submitted controlled file directory is invalid");

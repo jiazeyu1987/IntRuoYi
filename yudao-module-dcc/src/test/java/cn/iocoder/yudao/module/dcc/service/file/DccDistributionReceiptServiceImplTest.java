@@ -88,7 +88,7 @@ class DccDistributionReceiptServiceImplTest extends BaseMockitoUnitTest {
         receiptService.acknowledgeElectronicDistribution(99L, 900L, 301L, 501L, reqVO);
 
         verify(signatureVerificationService).verifyPasswordAndCreateSignature(99L, 900L,
-                "DISTRIBUTION:301:501", "DISTRIBUTION_ACK", "Pass1234", "已收到电子受控文件");
+                "DISTRIBUTION:301:501", "DISTRIBUTION", "DISTRIBUTION_ACK", "Pass1234", "已收到电子受控文件");
         ArgumentCaptor<DccControlledFileDistributionRecipientDO> recipientCaptor =
                 ArgumentCaptor.forClass(DccControlledFileDistributionRecipientDO.class);
         verify(distributionRecipientMapper).updateById(recipientCaptor.capture());
@@ -134,6 +134,7 @@ class DccDistributionReceiptServiceImplTest extends BaseMockitoUnitTest {
                 org.mockito.ArgumentMatchers.anyString(),
                 org.mockito.ArgumentMatchers.anyString(),
                 org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
                 org.mockito.ArgumentMatchers.any());
     }
 
@@ -158,6 +159,7 @@ class DccDistributionReceiptServiceImplTest extends BaseMockitoUnitTest {
         verify(signatureVerificationService, never()).verifyPasswordAndCreateSignature(
                 org.mockito.ArgumentMatchers.anyLong(),
                 org.mockito.ArgumentMatchers.anyLong(),
+                org.mockito.ArgumentMatchers.anyString(),
                 org.mockito.ArgumentMatchers.anyString(),
                 org.mockito.ArgumentMatchers.anyString(),
                 org.mockito.ArgumentMatchers.anyString(),
@@ -201,7 +203,7 @@ class DccDistributionReceiptServiceImplTest extends BaseMockitoUnitTest {
         receiptService.createDistributionRecipientSign(99L, 900L, 301L, 501L, reqVO);
 
         verify(signatureVerificationService).verifyPasswordAndCreateSignature(99L, 900L,
-                "DISTRIBUTION_SIGN:301:501", "DISTRIBUTION_SIGN", "Pass1234", "请同步接收");
+                "DISTRIBUTION_SIGN:301:501", "DISTRIBUTION", "DISTRIBUTION_SIGN", "Pass1234", "请同步接收");
         ArgumentCaptor<DccControlledFileMessageJobDO> messageJobCaptor =
                 ArgumentCaptor.forClass(DccControlledFileMessageJobDO.class);
         verify(messageJobMapper, times(2)).insert(messageJobCaptor.capture());
@@ -266,6 +268,7 @@ class DccDistributionReceiptServiceImplTest extends BaseMockitoUnitTest {
         verify(signatureVerificationService, never()).verifyPasswordAndCreateSignature(
                 org.mockito.ArgumentMatchers.anyLong(),
                 org.mockito.ArgumentMatchers.anyLong(),
+                org.mockito.ArgumentMatchers.anyString(),
                 org.mockito.ArgumentMatchers.anyString(),
                 org.mockito.ArgumentMatchers.anyString(),
                 org.mockito.ArgumentMatchers.anyString(),

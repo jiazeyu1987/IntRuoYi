@@ -24,6 +24,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileSub
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileTrainingRecordReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileTransferTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileWithdrawReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccSignatureActionRespVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccCategoryDirectoryBindingDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryPermissionRuleDO;
@@ -33,6 +34,7 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDistribu
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDistributionRecipientDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMasterDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRouteSnapshotDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileSignatureDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.position.DccPositionAssignmentDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.route.DccCategoryApprovalRouteDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.route.DccCategoryApprovalRouteNodeDO;
@@ -45,6 +47,7 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileDistributionR
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRouteSnapshotMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileSignatureMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.position.DccPositionAssignmentMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteNodeMapper;
@@ -137,6 +140,8 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
     private DccControlledFileDistributionMapper distributionMapper;
     @Mock
     private DccControlledFileDistributionRecipientMapper distributionRecipientMapper;
+    @Mock
+    private DccControlledFileSignatureMapper signatureMapper;
     @Mock
     private DccFileCategoryPermissionRuleMapper permissionRuleMapper;
     @Mock
@@ -1039,10 +1044,16 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setTaskId("task-1");
         reqVO.setPassword("secret");
         reqVO.setReason("approved");
+        mockActionSignature(900L, "task-1", 99L, "APPROVE",
+                actionSignature(1001L, "task-1", "APPROVE", "APPROVED", "MATRIX_REVIEW_APPROVE"));
 
-        workflowService.approveTask(99L, 900L, reqVO);
+        DccSignatureActionRespVO result = workflowService.approveTask(99L, 900L, reqVO);
 
-        verify(signatureVerificationService).verifyPasswordAndCreateSignature(99L, 900L, "task-1", "APPROVE", "secret", "approved");
+        assertEquals(1001L, result.getSignatureId());
+        assertEquals("APPROVED", result.getTaskActionResult());
+        assertEquals("PENDING_MATRIX_REVIEW", result.getNextStatus());
+        verify(signatureVerificationService).verifyPasswordAndCreateSignature(99L, 900L, "task-1",
+                DccControlledFileStageCodeEnum.MATRIX_REVIEW.getCode(), "APPROVE", "secret", "approved");
         verify(bpmTaskService).approveTask(eq(99L), any(BpmTaskApproveReqVO.class));
         verify(controlledFileMapper, never()).updateById(any(DccControlledFileDO.class));
     }
@@ -1088,10 +1099,15 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setTaskId("task-3");
         reqVO.setPassword("secret");
         reqVO.setReason("approved");
+        mockActionSignature(900L, "task-3", 99L, "APPROVE",
+                actionSignature(1003L, "task-3", "APPROVE", "APPROVED", "MATRIX_APPROVAL_APPROVE"));
 
-        workflowService.approveTask(99L, 900L, reqVO);
+        DccSignatureActionRespVO result = workflowService.approveTask(99L, 900L, reqVO);
 
-        verify(signatureVerificationService).verifyPasswordAndCreateSignature(99L, 900L, "task-3", "APPROVE", "secret", "approved");
+        assertEquals(1003L, result.getSignatureId());
+        assertEquals("PENDING_MATRIX_APPROVAL", result.getNextStatus());
+        verify(signatureVerificationService).verifyPasswordAndCreateSignature(99L, 900L, "task-3",
+                DccControlledFileStageCodeEnum.MATRIX_APPROVAL.getCode(), "APPROVE", "secret", "approved");
         verify(bpmTaskService).approveTask(eq(99L), any(BpmTaskApproveReqVO.class));
         verify(controlledFileMapper, never()).updateById(any(DccControlledFileDO.class));
     }
@@ -1161,9 +1177,12 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setTaskId("task-3");
         reqVO.setPassword("secret");
         reqVO.setReason("approved");
+        mockActionSignature(900L, "task-3", 99L, "APPROVE",
+                actionSignature(1004L, "task-3", "APPROVE", "APPROVED", "MATRIX_APPROVAL_APPROVE"));
 
-        workflowService.approveTask(99L, 900L, reqVO);
+        DccSignatureActionRespVO result = workflowService.approveTask(99L, 900L, reqVO);
 
+        assertEquals("PENDING_DOC_CONTROL_APPROVAL", result.getNextStatus());
         ArgumentCaptor<BpmTaskApproveReqVO> approveCaptor = ArgumentCaptor.forClass(BpmTaskApproveReqVO.class);
         verify(bpmTaskService).approveTask(eq(99L), approveCaptor.capture());
         assertEquals(List.of(101L),
@@ -1220,6 +1239,8 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setTaskId("task-3");
         reqVO.setPassword("secret");
         reqVO.setReason("approved");
+        mockActionSignature(900L, "task-3", 99L, "APPROVE",
+                actionSignature(1007L, "task-3", "APPROVE", "APPROVED", "MATRIX_APPROVAL_APPROVE"));
 
         workflowService.approveTask(99L, 900L, reqVO);
 
@@ -1426,7 +1447,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
 
         assertServiceException(() -> workflowService.approveTask(99L, 900L, reqVO),
                 CONTROLLED_FILE_TASK_ACTION_NOT_ALLOWED);
-        verify(signatureVerificationService, never()).verifyPasswordAndCreateSignature(any(), any(), any(), any(), any(), any());
+        verify(signatureVerificationService, never()).verifyPasswordAndCreateSignature(any(), any(), any(), any(), any(), any(), any());
         verify(bpmTaskService, never()).approveTask(eq(99L), any(BpmTaskApproveReqVO.class));
     }
 
@@ -1473,9 +1494,12 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setTaskId("task-1");
         reqVO.setPassword("secret");
         reqVO.setReason("approved");
+        mockActionSignature(900L, "task-1", 99L, "APPROVE",
+                actionSignature(1005L, "task-1", "APPROVE", "APPROVED", "DOC_CONTROL_REVIEW_APPROVE"));
 
-        workflowService.approveTask(99L, 900L, reqVO);
+        DccSignatureActionRespVO result = workflowService.approveTask(99L, 900L, reqVO);
 
+        assertEquals("PENDING_MATRIX_REVIEW", result.getNextStatus());
         verify(bpmTaskService).approveTask(eq(99L), any(BpmTaskApproveReqVO.class));
         ArgumentCaptor<DccControlledFileDO> updateCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
         verify(controlledFileMapper).updateById(updateCaptor.capture());
@@ -1544,9 +1568,12 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setReason("approved");
         reqVO.setStampedPdfFileId(800L);
         when(fileMapper.selectById(800L)).thenReturn(FileDO.builder().id(800L).name("controlled.pdf").type("application/pdf").build());
+        mockActionSignature(900L, "task-4", 99L, "APPROVE",
+                actionSignature(1006L, "task-4", "APPROVE", "APPROVED", "DOC_CONTROL_APPROVAL_APPROVE"));
 
-        workflowService.approveTask(99L, 900L, reqVO);
+        DccSignatureActionRespVO result = workflowService.approveTask(99L, 900L, reqVO);
 
+        assertEquals(DccControlledFileStatusEnum.PENDING_DOC_CONTROL_APPROVAL.getStatus(), result.getNextStatus());
         verify(bpmTaskService).approveTask(eq(99L), any(BpmTaskApproveReqVO.class));
         ArgumentCaptor<DccControlledFileDO> updateCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
         verify(controlledFileMapper).updateById(updateCaptor.capture());
@@ -1568,7 +1595,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         assertServiceException(() -> workflowService.approveTask(99L, 900L, reqVO),
                 CONTROLLED_FILE_STAMPED_PDF_REQUIRED);
 
-        verify(signatureVerificationService, never()).verifyPasswordAndCreateSignature(any(), any(), any(), any(), any(), any());
+        verify(signatureVerificationService, never()).verifyPasswordAndCreateSignature(any(), any(), any(), any(), any(), any(), any());
         verify(bpmTaskService, never()).approveTask(eq(99L), any(BpmTaskApproveReqVO.class));
     }
 
@@ -1587,7 +1614,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         assertServiceException(() -> workflowService.approveTask(99L, 900L, reqVO),
                 CONTROLLED_FILE_TRAINING_RECORD_REQUIRED);
 
-        verify(signatureVerificationService, never()).verifyPasswordAndCreateSignature(any(), any(), any(), any(), any(), any());
+        verify(signatureVerificationService, never()).verifyPasswordAndCreateSignature(any(), any(), any(), any(), any(), any(), any());
         verify(bpmTaskService, never()).approveTask(eq(99L), any(BpmTaskApproveReqVO.class));
     }
 
@@ -1614,6 +1641,8 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setPassword("secret");
         reqVO.setReason("approved");
         reqVO.setStampedPdfFileId(800L);
+        mockActionSignature(900L, "task-4", 99L, "APPROVE",
+                actionSignature(1008L, "task-4", "APPROVE", "APPROVED", "DOC_CONTROL_APPROVAL_APPROVE"));
 
         workflowService.approveTask(99L, 900L, reqVO);
 
@@ -1623,7 +1652,8 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(800L, updateCaptor.getValue().getStampedFileId());
         assertNull(updateCaptor.getValue().getTrainingRecordFileId());
         assertNotNull(updateCaptor.getValue().getStampedTime());
-        verify(signatureVerificationService).verifyPasswordAndCreateSignature(99L, 900L, "task-4", "APPROVE", "secret", "approved");
+        verify(signatureVerificationService).verifyPasswordAndCreateSignature(99L, 900L, "task-4",
+                DccControlledFileStageCodeEnum.DOC_CONTROL_APPROVAL.getCode(), "APPROVE", "secret", "approved");
         verify(bpmTaskService).approveTask(eq(99L), any(BpmTaskApproveReqVO.class));
     }
 
@@ -1652,7 +1682,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         assertServiceException(() -> workflowService.approveTask(99L, 900L, reqVO),
                 CONTROLLED_FILE_TRAINING_RECORD_REQUIRED);
 
-        verify(signatureVerificationService, never()).verifyPasswordAndCreateSignature(any(), any(), any(), any(), any(), any());
+        verify(signatureVerificationService, never()).verifyPasswordAndCreateSignature(any(), any(), any(), any(), any(), any(), any());
         verify(bpmTaskService, never()).approveTask(eq(99L), any(BpmTaskApproveReqVO.class));
     }
 
@@ -1678,6 +1708,8 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setReason("approved");
         reqVO.setStampedPdfFileId(800L);
         reqVO.setElectronicDistributionRecipientUserIds(List.of(120L, 121L));
+        mockActionSignature(900L, "task-4", 99L, "APPROVE",
+                actionSignature(1010L, "task-4", "APPROVE", "APPROVED", "DOC_CONTROL_APPROVAL_APPROVE"));
 
         workflowService.approveTask(99L, 900L, reqVO);
 
@@ -1711,7 +1743,8 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
 
         workflowService.returnTask(99L, 900L, reqVO);
 
-        verify(signatureVerificationService).verifyPasswordAndCreateSignature(99L, 900L, "task-3", "RETURN", "secret", "缺少会签意见");
+        verify(signatureVerificationService).verifyPasswordAndCreateSignature(99L, 900L, "task-3",
+                DccControlledFileStageCodeEnum.MATRIX_APPROVAL.getCode(), "RETURN", "secret", "缺少会签意见");
         ArgumentCaptor<BpmTaskReturnReqVO> bpmReqCaptor = ArgumentCaptor.forClass(BpmTaskReturnReqVO.class);
         verify(bpmTaskService).returnTask(eq(99L), bpmReqCaptor.capture());
         assertEquals("task-3", bpmReqCaptor.getValue().getId());
@@ -1737,7 +1770,8 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
 
         workflowService.transferTask(99L, 900L, reqVO);
 
-        verify(signatureVerificationService).verifyPasswordAndCreateSignature(99L, 900L, "task-2", "TRANSFER", "secret", "请代为评审");
+        verify(signatureVerificationService).verifyPasswordAndCreateSignature(99L, 900L, "task-2",
+                DccControlledFileStageCodeEnum.MATRIX_REVIEW.getCode(), "TRANSFER", "secret", "请代为评审");
         ArgumentCaptor<BpmTaskTransferReqVO> bpmReqCaptor = ArgumentCaptor.forClass(BpmTaskTransferReqVO.class);
         verify(bpmTaskService).transferTask(eq(99L), bpmReqCaptor.capture());
         assertEquals("task-2", bpmReqCaptor.getValue().getId());
@@ -1764,7 +1798,8 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
 
         workflowService.createSignTask(99L, 900L, reqVO);
 
-        verify(signatureVerificationService).verifyPasswordAndCreateSignature(99L, 900L, "task-2", "ADD_SIGN", "secret", "增加工艺确认");
+        verify(signatureVerificationService).verifyPasswordAndCreateSignature(99L, 900L, "task-2",
+                DccControlledFileStageCodeEnum.MATRIX_REVIEW.getCode(), "ADD_SIGN", "secret", "增加工艺确认");
         ArgumentCaptor<BpmTaskSignCreateReqVO> bpmReqCaptor = ArgumentCaptor.forClass(BpmTaskSignCreateReqVO.class);
         verify(bpmTaskService).createSignTask(eq(99L), bpmReqCaptor.capture());
         assertEquals("task-2", bpmReqCaptor.getValue().getId());
@@ -1804,10 +1839,16 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setTaskId("task-9");
         reqVO.setPassword("secret");
         reqVO.setReason("need changes");
+        mockActionSignature(900L, "task-9", 99L, "REJECT",
+                actionSignature(1009L, "task-9", "REJECT", "REJECTED", "DOC_CONTROL_APPROVAL_REJECT"));
 
-        workflowService.rejectTask(99L, 900L, reqVO);
+        DccSignatureActionRespVO result = workflowService.rejectTask(99L, 900L, reqVO);
 
-        verify(signatureVerificationService).verifyPasswordAndCreateSignature(99L, 900L, "task-9", "REJECT", "secret", "need changes");
+        assertEquals(1009L, result.getSignatureId());
+        assertEquals("REJECTED", result.getTaskActionResult());
+        assertEquals(DccControlledFileStatusEnum.REJECTED.getStatus(), result.getNextStatus());
+        verify(signatureVerificationService).verifyPasswordAndCreateSignature(99L, 900L, "task-9",
+                DccControlledFileStageCodeEnum.DOC_CONTROL_APPROVAL.getCode(), "REJECT", "secret", "need changes");
         verify(bpmTaskService).rejectTask(eq(99L), any(BpmTaskRejectReqVO.class));
         ArgumentCaptor<DccControlledFileDO> updateCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
         verify(controlledFileMapper).updateById(updateCaptor.capture());
@@ -1952,6 +1993,30 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
             case DOC_CONTROL_REVIEW, MATRIX_REVIEW -> DccFileCategoryPermissionActionEnum.REVIEW.getCode();
             case MATRIX_APPROVAL, DOC_CONTROL_APPROVAL -> DccFileCategoryPermissionActionEnum.APPROVE.getCode();
         };
+    }
+
+    private void mockActionSignature(Long controlledFileId, String taskId, Long actorId, String actionType,
+                                     DccControlledFileSignatureDO signature) {
+        when(signatureMapper.selectActionSignature(controlledFileId, taskId, actorId, actionType))
+                .thenReturn(signature);
+    }
+
+    private DccControlledFileSignatureDO actionSignature(Long id, String taskId, String actionType,
+                                                        String taskActionResult, String meaningCode) {
+        return DccControlledFileSignatureDO.builder()
+                .id(id)
+                .controlledFileId(900L)
+                .revisionId(900L)
+                .versionNo("A.1")
+                .taskId(taskId)
+                .actorId(99L)
+                .actionType(actionType)
+                .meaningCode(meaningCode)
+                .controlledCopyHashStatus("NOT_APPLICABLE")
+                .evidenceHash("6f2c91ab03d4aabbcc")
+                .evidenceStatus("VALID")
+                .signedAt(LocalDateTime.of(2026, 5, 26, 14, 32, 18))
+                .build();
     }
 
     private void assertWithdrawAllowed(String status) {

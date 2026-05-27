@@ -38,6 +38,7 @@ public class DccDistributionReceiptServiceImpl implements DccDistributionReceipt
 
     private static final String ACTION_TYPE_DISTRIBUTION_ACK = "DISTRIBUTION_ACK";
     private static final String ACTION_TYPE_DISTRIBUTION_SIGN = "DISTRIBUTION_SIGN";
+    private static final String SIGNATURE_STAGE_DISTRIBUTION = "DISTRIBUTION";
     private static final String MESSAGE_BUSINESS_TYPE_DISTRIBUTION = "DISTRIBUTION";
     private static final String MESSAGE_TEMPLATE_DISTRIBUTION = "dcc_distribution";
     private static final Set<String> ACK_ALLOWED_FILE_STATUSES = Set.of(
@@ -90,7 +91,8 @@ public class DccDistributionReceiptServiceImpl implements DccDistributionReceipt
         String comment = StrUtil.trimToEmpty(reqVO.getComment());
         String signatureTaskId = buildDistributionSignatureTaskId(distributionId, recipientId);
         signatureVerificationService.verifyPasswordAndCreateSignature(userId, controlledFileId,
-                signatureTaskId, ACTION_TYPE_DISTRIBUTION_ACK, reqVO.getPassword(), comment);
+                signatureTaskId, SIGNATURE_STAGE_DISTRIBUTION, ACTION_TYPE_DISTRIBUTION_ACK,
+                reqVO.getPassword(), comment);
 
         LocalDateTime acknowledgedAt = LocalDateTime.now();
         distributionRecipientMapper.updateById(DccControlledFileDistributionRecipientDO.builder()
@@ -152,7 +154,8 @@ public class DccDistributionReceiptServiceImpl implements DccDistributionReceipt
 
         String comment = StrUtil.trimToEmpty(reqVO.getComment());
         signatureVerificationService.verifyPasswordAndCreateSignature(userId, controlledFileId,
-                buildDistributionSignTaskId(distributionId, recipientId), ACTION_TYPE_DISTRIBUTION_SIGN,
+                buildDistributionSignTaskId(distributionId, recipientId), SIGNATURE_STAGE_DISTRIBUTION,
+                ACTION_TYPE_DISTRIBUTION_SIGN,
                 reqVO.getPassword(), comment);
 
         signUserIds.forEach(signUserId -> {

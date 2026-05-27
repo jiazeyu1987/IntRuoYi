@@ -19,6 +19,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRet
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRoutePreviewReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRoutePreviewRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileSignatureExportSummaryRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileSubmitReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileTransferTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadDirectoryTreeRespVO;
@@ -28,6 +29,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUpl
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileWithdrawReqVO;
 import cn.iocoder.yudao.module.dcc.service.file.DccApprovalPrintRenderedWord;
 import cn.iocoder.yudao.module.dcc.service.file.DccApprovalPrintTemplateService;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccSignatureActionRespVO;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileFinalizationService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileObsoleteService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileQueryService;
@@ -35,6 +37,8 @@ import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileMessageReplaySe
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileNasTransferService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileUploadService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileWorkflowService;
+import cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureManagementService;
+import cn.iocoder.yudao.module.dcc.service.file.DccSignatureEvidenceExportArtifact;
 import cn.iocoder.yudao.module.dcc.service.file.DccTrainingAssignmentAckService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -70,6 +74,8 @@ public class DccControlledFileController {
 
     @Resource
     private DccControlledFileWorkflowService workflowService;
+    @Resource
+    private DccElectronicSignatureManagementService signatureManagementService;
     @Resource
     private DccControlledFileFinalizationService finalizationService;
     @Resource
@@ -194,19 +200,42 @@ public class DccControlledFileController {
     @PostMapping("/{id}/approve-task")
     @Operation(summary = "Approve one DCC workflow task with password signature")
     @PreAuthorize("@ss.hasAnyPermissions('dcc:controlled-file:review','dcc:controlled-file:approve')")
-    public CommonResult<Boolean> approveTask(@PathVariable("id") Long id,
-                                             @Valid @RequestBody DccControlledFileApproveTaskReqVO reqVO) {
-        workflowService.approveTask(getLoginUserId(), id, reqVO);
-        return success(true);
+    public CommonResult<DccSignatureActionRespVO> approveTask(@PathVariable("id") Long id,
+                                                              @Valid @RequestBody DccControlledFileApproveTaskReqVO reqVO) {
+        return success(workflowService.approveTask(getLoginUserId(), id, reqVO));
     }
 
     @PostMapping("/{id}/reject-task")
     @Operation(summary = "Reject one DCC workflow task with password signature")
     @PreAuthorize("@ss.hasAnyPermissions('dcc:controlled-file:review','dcc:controlled-file:approve')")
-    public CommonResult<Boolean> rejectTask(@PathVariable("id") Long id,
-                                            @Valid @RequestBody DccControlledFileRejectTaskReqVO reqVO) {
-        workflowService.rejectTask(getLoginUserId(), id, reqVO);
-        return success(true);
+    public CommonResult<DccSignatureActionRespVO> rejectTask(@PathVariable("id") Long id,
+                                                             @Valid @RequestBody DccControlledFileRejectTaskReqVO reqVO) {
+        return success(workflowService.rejectTask(getLoginUserId(), id, reqVO));
+    }
+
+    @GetMapping("/{id}/signature-export-summary")
+    @Operation(summary = "Get controlled file signature evidence export summary")
+    @PreAuthorize("@ss.hasAnyPermissions('dcc:controlled-file:query','dcc:controlled-file:download')")
+    public CommonResult<DccControlledFileSignatureExportSummaryRespVO> getSignatureExportSummary(
+            @PathVariable("id") Long id) {
+        return success(signatureManagementService.getSignatureExportSummary(id));
+    }
+
+    @GetMapping("/{id}/signature-evidence-export")
+    @Operation(summary = "Download controlled file signature evidence artifact")
+    @PreAuthorize("@ss.hasAnyPermissions('dcc:controlled-file:query','dcc:controlled-file:download')")
+    public ResponseEntity<byte[]> downloadSignatureEvidenceExport(@PathVariable("id") Long id) {
+        DccSignatureEvidenceExportArtifact artifact = signatureManagementService.exportSignatureEvidence(id);
+        return ResponseEntity.ok()
+                .contentType(org.springframework.http.MediaType.parseMediaType(artifact.contentType()))
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
+                        org.springframework.http.ContentDisposition.attachment()
+                                .filename(artifact.fileName(), StandardCharsets.UTF_8)
+                                .build()
+                                .toString())
+                .header(org.springframework.http.HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS,
+                        org.springframework.http.HttpHeaders.CONTENT_DISPOSITION)
+                .body(artifact.bytes());
     }
 
     @PostMapping("/{id}/return-task")
