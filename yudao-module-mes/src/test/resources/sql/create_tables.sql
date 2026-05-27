@@ -1190,7 +1190,9 @@ CREATE TABLE IF NOT EXISTS "mes_pro_batch_record_execution" (
     "update_time" timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "deleted" bit NOT NULL DEFAULT FALSE,
     "tenant_id" bigint NOT NULL DEFAULT 0,
-    PRIMARY KEY ("id")
+    PRIMARY KEY ("id"),
+    CONSTRAINT "uk_execution_active_context" UNIQUE ("tenant_id", "active_context_key"),
+    CONSTRAINT "uk_execution_process_instance" UNIQUE ("tenant_id", "process_instance_id")
 );
 
 CREATE TABLE IF NOT EXISTS "mes_pro_batch_record_execution_signature" (
@@ -1246,7 +1248,9 @@ CREATE TABLE IF NOT EXISTS "mes_pro_batch_record_approval_snapshot" (
     "update_time" timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "deleted" bit NOT NULL DEFAULT FALSE,
     "tenant_id" bigint NOT NULL DEFAULT 0,
-    PRIMARY KEY ("id")
+    PRIMARY KEY ("id"),
+    CONSTRAINT "uk_edhr_approval_execution" UNIQUE ("tenant_id", "execution_id"),
+    CONSTRAINT "uk_edhr_approval_process_instance" UNIQUE ("tenant_id", "process_instance_id")
 );
 
 CREATE TABLE IF NOT EXISTS "mes_pro_batch_record_execution_archive" (
