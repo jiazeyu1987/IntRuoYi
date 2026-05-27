@@ -89,3 +89,21 @@ RED: merged-task `node tests\e2e\runtime-control-real-data-all-features.e2e.js` 
 GREEN: E2E setup hardening -> PASS, change: 当测试租户无告警时，脚本使用真实登录 token 调用 `POST /infra/runtime-control/alerts` 创建 `RUNTIME_OPS_ALERT` 站内信告警数据，再通过页面断言 AC-01；不使用 mock 或静态替代。
 
 GREEN: merged-task `node tests\e2e\runtime-control-real-data-all-features.e2e.js` -> PASS, evidence: `SETUP alert created=1`, `AC-01 PASS alerts=1`, `AC-02 PASS ownerRows=3`, `AC-03 PASS scenarios=6`, `AC-04 PASS rollbackCandidates=1`, `AC-05 PASS restoreCandidates=1`, `AC-06 PASS checks=4`, `AC-07 PASS items=7`, `AC-08 PASS probes=9`, `AC-09 PASS status=BLOCKED`, `AC-10 PASS backupPoints=1`, `AC-11 PASS incident=E2E事故-1779870533303`, `TEST_TENANT_PASS`, `YUDAO_ADMIN_VERIFY_PASS`, `PASS: runtime control real-data E2E covers AC-01 through AC-11`.
+
+## 2026-05-27 int_main 融合后复验
+
+GREEN: backend int_main `python -X utf8 -m pytest script\tests\test_runtime_control_notify_sql.py -q` -> PASS, 2 passed.
+
+GREEN: backend int_main `mvn -pl yudao-module-infra "-Dtest=RuntimeControlNotifyTemplateSeedTest,RuntimeStorageGuardServiceImplTest,RuntimeProbeServiceImplTest" test` -> PASS, 6 tests passed.
+
+GREEN: frontend int_main `node --check tests\e2e\runtime-control-real-data-all-features.e2e.js; node tests\e2e\runtime-control-foolproof-static.spec.js; node --check tests\e2e\runtime-control-rollback-app.e2e.js; node --check tests\e2e\runtime-control-restore-data.e2e.js` -> PASS.
+
+GREEN: backend int_main `mvn -pl yudao-server -am -DskipTests package` -> PASS, `yudao-server\target\yudao-server.jar` rebuilt from main worktree.
+
+RED: frontend int_main `node tests\e2e\runtime-control-real-data-all-features.e2e.js` -> FAIL, actual reason: 主前端工作区合并后尚未安装新增 `playwright` 依赖，Node 抛出 `Cannot find module 'playwright'`。
+
+GREEN: frontend int_main `pnpm install --frozen-lockfile` -> PASS, lockfile unchanged and installed `playwright 1.60.0`.
+
+GREEN: int_main services -> PASS, evidence: backend process command line points to `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\yudao-server\target\yudao-server.jar`, frontend Vite process command line points to `D:\ProjectPackage\Int\IntRuoyi\yudao-ui-admin-vue3`, health `http://127.0.0.1:48098/actuator/health` HTTP 200, frontend `http://127.0.0.1:8098/` HTTP 200.
+
+GREEN: int_main `node tests\e2e\runtime-control-real-data-all-features.e2e.js` -> PASS, evidence: `SETUP ownerMatrix created=3`, `SETUP alert created=1`, `AC-01 PASS alerts=1`, `AC-02 PASS ownerRows=3`, `AC-03 PASS scenarios=6`, `AC-04 PASS rollbackCandidates=1`, `AC-05 PASS restoreCandidates=1`, `AC-06 PASS checks=4`, `AC-07 PASS items=7`, `AC-08 PASS probes=9`, `AC-09 PASS status=BLOCKED`, `AC-10 PASS backupPoints=1`, `AC-11 PASS incident=E2E事故-1779871222493`, `TEST_TENANT_PASS`, `YUDAO_ADMIN_VERIFY_PASS`, `PASS: runtime control real-data E2E covers AC-01 through AC-11`.

@@ -34,7 +34,7 @@
 
 - 状态：completed
 - 当前阶段：M7
-- 当前结论：AC-01 到 AC-11 均已有真实数据 Playwright E2E 覆盖，并在测试租户通过；`芋道源码/admin` 复核通过且脚本断言复核阶段未调用运行控制台非 GET 请求；融合前复验已补齐清洁运行态下的真实告警准备。
+- 当前结论：AC-01 到 AC-11 均已有真实数据 Playwright E2E 覆盖，并在测试租户通过；`芋道源码/admin` 复核通过且脚本断言复核阶段未调用运行控制台非 GET 请求；已融合进前后端 `int_main` 并在主工作区服务上完成最终 E2E。
 - 注意：真实 destructive DR 未执行，仍不能声明 `REAL_DR_VERIFIED`。
 - 注意：`GET /capacity/status` 当前会保存采样快照，超阈值时还可能生成容量告警；严格零副作用读模型不在本任务范围内。
 
@@ -48,6 +48,7 @@
 - `mvn -pl yudao-module-infra -Dtest=RuntimeControlNotifyTemplateSeedTest test` -> PASS，2 tests passed；确认 `RUNTIME_OPS_ALERT` seed 存在且不会覆盖、启用或复活已有模板。
 - `python -X utf8 -m pytest script\tests\test_runtime_control_notify_sql.py -q` -> PASS，2 tests passed；满足 SQL 变更脚本级 TDD 门禁。
 - `mvn -pl yudao-module-infra "-Dtest=RuntimeControlNotifyTemplateSeedTest,RuntimeStorageGuardServiceImplTest,RuntimeProbeServiceImplTest" test` -> PASS，6 tests passed。
+- `int_main` 合并后复验：`mvn -pl yudao-server -am -DskipTests package` -> PASS；主工作区 48098/8098 服务启动通过；`node tests\e2e\runtime-control-real-data-all-features.e2e.js` -> PASS，最终事故证据为 `E2E事故-1779871222493`。
 
 ## 放行标准
 
