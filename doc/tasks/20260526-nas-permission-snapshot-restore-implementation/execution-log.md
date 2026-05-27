@@ -502,6 +502,12 @@ REGRESSION: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPermissionRestoreExecutio
 
 REGRESSION: git diff --check -> PASS, 无 whitespace error；仅提示部分已修改文本文件下次 Git 触碰时 LF 会替换为 CRLF。
 
+## 2026-05-27 后端提交与收尾
+
+COMMIT: git commit -m "任务: 补齐NAS权限恢复API接口" -> PASS, commit `91c31a4457`。
+
+CLOSEOUT-PREVIEW: python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260526-nas-permission-snapshot-restore-implementation --mode preview -> BLOCKED, preview 保留 `task.md` 与 `execution-log.md`，列出历史任务附属文档为可清理项，但因当前任务分支不能 fast-forward merge 到 `int_main` 且主后端 worktree 有脏改动而阻塞；未执行 apply、未删除任何文件。
+
 ## 2026-05-27 T10c review-fix-loop round 1 lease refresh RED
 
 BDD: BDD-NAS-ACL-17 长时间 EXECUTING restore plan 必须在 item 边界刷新执行 lease -> Given 一个包含多个 WAITING/APPLIED item 的 restore plan 已被当前调度实例 claim/reclaim 为 EXECUTING / When 后台逐个处理可执行 item / Then 每个可执行 item 边界必须通过 `refreshExecutingPlanLease(planId, currentLeaseStartedAt, refreshedAt)` 原子 CAS 刷新 lease，避免活跃执行者超过 stale 阈值后被下一轮调度误 reclaim。
