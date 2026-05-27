@@ -4,10 +4,20 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SQL_PATH = REPO_ROOT / "sql" / "mysql" / "20260526_edhr_approval_archive_schema_contract.sql"
+TEST_SCHEMA_PATH = REPO_ROOT / "yudao-module-mes" / "src" / "test" / "resources" / "sql" / "create_tables.sql"
+MES_JAVA_ROOT = REPO_ROOT / "yudao-module-mes" / "src" / "main" / "java" / "cn" / "iocoder" / "yudao" / "module" / "mes"
 
 
 def read_sql() -> str:
     return SQL_PATH.read_text(encoding="utf-8")
+
+
+def read_test_schema() -> str:
+    return TEST_SCHEMA_PATH.read_text(encoding="utf-8")
+
+
+def read_mes_java(relative_path: str) -> str:
+    return (MES_JAVA_ROOT / relative_path).read_text(encoding="utf-8")
 
 
 def test_edhr_approval_archive_contract_sql_declares_required_execution_fields() -> None:
@@ -31,6 +41,120 @@ def test_edhr_approval_archive_contract_sql_declares_required_execution_fields()
     assert "UNIQUE KEY `uk_execution_active_context` (`tenant_id`, `active_context_key`)" in text
     assert "UNIQUE KEY `uk_execution_process_instance` (`tenant_id`, `process_instance_id`)" in text
     assert "KEY `idx_execution_tracking`" in text
+
+
+def test_edhr_execution_signature_snapshot_contract_is_frozen_in_do_and_vo() -> None:
+    execution_do = read_mes_java(
+        "dal/dataobject/pro/batchrecord/MesProBatchRecordExecutionDO.java"
+    )
+    execution_resp_vo = read_mes_java(
+        "controller/admin/pro/batchrecord/vo/MesProBatchRecordExecutionRespVO.java"
+    )
+    signature_do = read_mes_java(
+        "dal/dataobject/pro/batchrecord/MesProBatchRecordExecutionSignatureDO.java"
+    )
+    signature_resp_vo = read_mes_java(
+        "controller/admin/pro/batchrecord/vo/MesProBatchRecordExecutionSignatureRespVO.java"
+    )
+    approval_snapshot_do = read_mes_java(
+        "dal/dataobject/pro/batchrecord/MesProBatchRecordApprovalSnapshotDO.java"
+    )
+
+    for field in [
+        "private String processInstanceId;",
+        "private String processDefinitionKey;",
+        "private LocalDateTime submittedAt;",
+        "private LocalDateTime approvedAt;",
+        "private LocalDateTime rejectedAt;",
+        "private LocalDateTime closedAt;",
+    ]:
+        assert field in execution_do
+        assert field in execution_resp_vo
+
+    for field in [
+        "private String processInstanceId;",
+        "private String bpmTaskId;",
+        "private String bpmTaskDefinitionKey;",
+        "private String bpmTaskName;",
+        "private String approvalResult;",
+        "private String reason;",
+        "private String actorName;",
+    ]:
+        assert field in signature_do
+        assert field in signature_resp_vo
+
+    for field in [
+        "private Long executionId;",
+        "private String processDefinitionKey;",
+        "private String processInstanceId;",
+        "private String approvalStatus;",
+        "private String snapshotJson;",
+        "private String snapshotHash;",
+        "private String currentBpmTaskId;",
+        "private String currentTaskDefinitionKey;",
+        "private LocalDateTime submittedAt;",
+        "private LocalDateTime approvedAt;",
+        "private LocalDateTime rejectedAt;",
+        "private LocalDateTime closedAt;",
+    ]:
+        assert field in approval_snapshot_do
+
+
+def test_edhr_test_resource_schema_freezes_required_fields_and_unique_constraints() -> None:
+    text = read_test_schema()
+    execution_table = table_definition(text, "mes_pro_batch_record_execution")
+    signature_table = table_definition(text, "mes_pro_batch_record_execution_signature")
+    approval_snapshot_table = table_definition(text, "mes_pro_batch_record_approval_snapshot")
+
+    for column in [
+        '"active_context_key" varchar(255) DEFAULT NULL',
+        '"process_definition_key" varchar(128) DEFAULT NULL',
+        '"process_instance_id" varchar(64) DEFAULT NULL',
+        '"submitted_by" bigint DEFAULT NULL',
+        '"submitted_at" timestamp DEFAULT NULL',
+        '"approved_by" bigint DEFAULT NULL',
+        '"approved_at" timestamp DEFAULT NULL',
+        '"rejected_by" bigint DEFAULT NULL',
+        '"rejected_at" timestamp DEFAULT NULL',
+        '"reject_reason" varchar(500) DEFAULT NULL',
+        '"closed_at" timestamp DEFAULT NULL',
+    ]:
+        assert column in execution_table
+
+    for column in [
+        '"process_instance_id" varchar(64) DEFAULT NULL',
+        '"bpm_task_id" varchar(64) DEFAULT NULL',
+        '"bpm_task_definition_key" varchar(128) DEFAULT NULL',
+        '"bpm_task_name" varchar(255) DEFAULT NULL',
+        '"approval_result" varchar(32) DEFAULT NULL',
+        '"reason" varchar(500) DEFAULT NULL',
+        '"actor_name" varchar(64) DEFAULT NULL',
+    ]:
+        assert column in signature_table
+
+    assert re.search(
+        r'CONSTRAINT "uk_execution_active_context" UNIQUE \("tenant_id", "active_context_key"\)',
+        execution_table,
+    )
+    assert re.search(
+        r'CONSTRAINT "uk_execution_process_instance" UNIQUE \("tenant_id", "process_instance_id"\)',
+        execution_table,
+    )
+    assert re.search(
+        r'CONSTRAINT "uk_edhr_approval_execution" UNIQUE \("tenant_id", "execution_id"\)',
+        approval_snapshot_table,
+    )
+    assert re.search(
+        r'CONSTRAINT "uk_edhr_approval_process_instance" UNIQUE \("tenant_id", "process_instance_id"\)',
+        approval_snapshot_table,
+    )
+
+
+def table_definition(sql: str, table_name: str) -> str:
+    pattern = rf'CREATE TABLE IF NOT EXISTS "{re.escape(table_name)}" \((?P<body>.*?)\n\);'
+    match = re.search(pattern, sql, flags=re.DOTALL)
+    assert match is not None, f"{table_name} must exist in test resource schema"
+    return match.group("body")
 
 
 def test_edhr_approval_archive_contract_sql_declares_snapshot_signature_and_archive_evidence() -> None:
