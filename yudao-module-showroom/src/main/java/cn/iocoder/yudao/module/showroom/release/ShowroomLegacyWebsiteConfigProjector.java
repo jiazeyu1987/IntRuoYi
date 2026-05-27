@@ -39,36 +39,55 @@ public class ShowroomLegacyWebsiteConfigProjector {
     }
 
     public LegacyProjectionView queryCurrentLegacyProjection() {
-        ShowroomReleasePointerDO pointer = pointerMapper.selectByPointerKey(ShowroomReleaseConstants.POINTER_KEY);
+        throw ShowroomPublicReleaseScopeResolver.siteSelectorRequired();
+    }
+
+    public LegacyProjectionView queryCurrentLegacyProjection(ShowroomReleaseScope scope) {
+        ShowroomReleasePointerDO pointer = pointerMapper.selectByPointerScope(scope.tenantId(), scope.siteKey(),
+                scope.stage(), ShowroomReleaseConstants.POINTER_KEY);
         if (pointer == null) {
             throw new ShowroomReleaseApiException(HttpStatus.SERVICE_UNAVAILABLE,
-                    "SHOWROOM_RELEASE_UNAVAILABLE", "Current release is unavailable.", false, Map.of());
+                    "SHOWROOM_RELEASE_UNAVAILABLE", "Current release is unavailable.", false,
+                    Map.of("siteKey", scope.siteKey(), "stage", scope.stage()));
         }
-        if (tombstoneMapper.selectByResource(ShowroomReleaseConstants.RESOURCE_TYPE_RELEASE, pointer.getReleaseId())
-                != null) {
+        if (tombstoneMapper.selectByScopedResource(scope.tenantId(), scope.siteKey(), scope.stage(),
+                ShowroomReleaseConstants.RESOURCE_TYPE_RELEASE, pointer.getReleaseId()) != null) {
             throw new ShowroomReleaseApiException(HttpStatus.INTERNAL_SERVER_ERROR,
                     "SHOWROOM_RELEASE_BROKEN", "Current release is broken.", false,
-                    Map.of("releaseId", pointer.getReleaseId()));
+                    Map.of("releaseId", pointer.getReleaseId(), "siteKey", scope.siteKey(), "stage", scope.stage()));
         }
-        if (documentMapper.selectByReleaseIdAndDocumentId(pointer.getReleaseId(),
+        if (documentMapper.selectByReleaseScopeAndDocumentId(scope.tenantId(), scope.siteKey(), scope.stage(),
+                pointer.getReleaseId(),
                 ShowroomReleaseConstants.DOCUMENT_ID_WEBSITE_INDEX) == null) {
             throw new ShowroomReleaseApiException(HttpStatus.INTERNAL_SERVER_ERROR,
                     "SHOWROOM_RELEASE_BROKEN", "Current release root document is unreadable.", false,
-                    Map.of("releaseId", pointer.getReleaseId()));
+                    Map.of("releaseId", pointer.getReleaseId(), "siteKey", scope.siteKey(), "stage", scope.stage()));
         }
-        ShowroomReleaseLegacyProjectionDO projection = legacyProjectionMapper.selectByReleaseId(pointer.getReleaseId());
+        ShowroomReleaseLegacyProjectionDO projection = legacyProjectionMapper.selectByReleaseScope(scope.tenantId(),
+                scope.siteKey(), scope.stage(), pointer.getReleaseId());
         if (projection == null || !ShowroomReleaseConstants.LEGACY_STATUS_READY.equals(projection.getStatus())) {
             throw new ShowroomReleaseApiException(HttpStatus.INTERNAL_SERVER_ERROR,
                     "SHOWROOM_RELEASE_BROKEN", "Legacy website-config projection is broken.", false,
-                    Map.of("releaseId", pointer.getReleaseId()));
+                    Map.of("releaseId", pointer.getReleaseId(), "siteKey", scope.siteKey(), "stage", scope.stage()));
         }
         return new LegacyProjectionView(projection.getPayloadJson(),
-                "\"" + pointer.getReleaseId() + ":" + pointer.getManifestHash() + ":legacy-website-config\"",
+                "\"" + scope.siteKey() + ":" + scope.stage() + ":" + pointer.getReleaseId() + ":"
+                        + pointer.getManifestHash() + ":legacy-website-config\"",
                 projection.getPublishedAt().toInstant(java.time.ZoneOffset.UTC));
     }
 
     public CommonResult<ShowroomDisplayController.WebsiteConfigPayload> projectCurrentPayload() {
         LegacyProjectionView view = queryCurrentLegacyProjection();
+        return projectPayload(view);
+    }
+
+    public CommonResult<ShowroomDisplayController.WebsiteConfigPayload> projectCurrentPayload(
+            ShowroomReleaseScope scope) {
+        LegacyProjectionView view = queryCurrentLegacyProjection(scope);
+        return projectPayload(view);
+    }
+
+    private CommonResult<ShowroomDisplayController.WebsiteConfigPayload> projectPayload(LegacyProjectionView view) {
         Map<String, Object> wrapper = JsonUtils.parseObject(view.payloadJson(), Map.class);
         Map<String, Object> data = castMap(wrapper.get("data"));
         return CommonResult.success(JsonUtils.parseObject(JsonUtils.toJsonString(data),
@@ -77,6 +96,15 @@ public class ShowroomLegacyWebsiteConfigProjector {
 
     public ResponseEntity<String> getCurrentResponse(HttpHeaders headers) {
         LegacyProjectionView view = queryCurrentLegacyProjection();
+        return responseFromView(headers, view);
+    }
+
+    public ResponseEntity<String> getCurrentResponse(ShowroomReleaseScope scope, HttpHeaders headers) {
+        LegacyProjectionView view = queryCurrentLegacyProjection(scope);
+        return responseFromView(headers, view);
+    }
+
+    private ResponseEntity<String> responseFromView(HttpHeaders headers, LegacyProjectionView view) {
         CacheControl cacheControl = CacheControl.maxAge(15, TimeUnit.SECONDS).cachePublic().mustRevalidate();
         if (ShowroomReleaseHttpSupport.matchesEtag(headers, view.etag())
                 || ShowroomReleaseHttpSupport.matchesLastModified(headers, view.publishedAt())) {

@@ -268,6 +268,88 @@ class ShowroomProductNarrationRegressionTest extends BaseDbUnitTest {
     }
 
     @Test
+    void productRowGenerateNarrationAudioShouldCompleteEnglishDraftForLatestProductDraftBeforePublish() throws Exception {
+        var liveRevision = publishBaselineProduct();
+        when(securityFrameworkService.hasRole(anyString())).thenReturn(true);
+        var latestDraft = contentService.saveProductDraft(new ShowroomProductDraft(
+                liveRevision.productId(), "YT-GW-001", "导管鞘组 V2", "Edited Introducer Sheath Set",
+                Map.of("owner_company_id", "124",
+                        "product_owner_type", "YINGTAI",
+                        "lifecycle_stage", "REGISTERED",
+                        "target_market", "冠脉市场 V2",
+                        "target_market_en", "Coronary market V2",
+                        "registration_certificate", "注册证 V2",
+                        "registration_certificate_en", "Certificate V2",
+                        "core_selling_points", "草稿中文卖点",
+                        "core_selling_points_en", "Edited English selling points",
+                        "cover_image", "/admin-api/infra/file/28/get/showroom/preview/draft-product.png")));
+        ShowroomNarrationVersion zhDraft = adminController.saveNarrationDraft(new ShowroomAdminController.NarrationDraftReqVO(
+                "PRODUCT", liveRevision.productId(), latestDraft.revisionId(), "PUBLIC", "ZH",
+                "草稿中文讲解稿", null, null, true)).getCheckedData();
+        when(productNarrationCodexService.translateZhToEn("草稿中文讲解稿"))
+                .thenReturn("Edited English narration from latest draft");
+
+        YudaoAiProperties.Tts tts = new YudaoAiProperties.Tts();
+        tts.getAliyunNls().setFormat("wav");
+        when(yudaoAiProperties.getTts()).thenReturn(tts);
+        when(aliyunNlsCredentialService.resolveVoice(tts, null)).thenReturn("ruoxi");
+        when(aliyunNlsCredentialService.resolveAccessToken(tts)).thenReturn("saved-token");
+        when(aliyunNlsCredentialService.resolveAppKey(tts)).thenReturn("saved-appkey");
+        when(aliyunNlsTtsSynthesizer.synthesize("草稿中文讲解稿", tts, "ruoxi", "saved-token", "saved-appkey"))
+                .thenReturn(buildSilentWavBytes(2))
+                .thenReturn(buildSilentWavBytes(2));
+        when(aliyunNlsTtsSynthesizer.synthesize("Edited English narration from latest draft", tts, "ruoxi",
+                "saved-token", "saved-appkey"))
+                .thenReturn(buildSilentWavBytes(3))
+                .thenReturn(buildSilentWavBytes(3));
+        when(fileService.createFileAndReturnId(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.contains("product-" + liveRevision.productId()),
+                org.mockito.ArgumentMatchers.eq("showroom/narration"),
+                org.mockito.ArgumentMatchers.eq("audio/wav")))
+                .thenReturn(99311L)
+                .thenReturn(99312L)
+                .thenReturn(99313L)
+                .thenReturn(99314L);
+
+        var generated = withLoginUser(1131L, () -> adminController.generateProductNarrationAudio(
+                new ShowroomAdminController.ProductNarrationGenerateReqVO(liveRevision.productId(),
+                        latestDraft.revisionId())))
+                .getCheckedData();
+        var latestDraftZh = adminController.getNarration("PRODUCT", liveRevision.productId(), "PUBLIC", "ZH")
+                .getCheckedData();
+        var latestDraftEn = adminController.getNarration("PRODUCT", liveRevision.productId(), "PUBLIC", "EN")
+                .getCheckedData();
+
+        assertEquals(liveRevision.productId(), generated.productId());
+        assertEquals(zhDraft.id(), generated.zhNarrationVersionId());
+        assertEquals(latestDraft.revisionId(), latestDraftZh.sourceRevisionId());
+        assertEquals(latestDraft.revisionId(), latestDraftEn.sourceRevisionId());
+        assertEquals(99311L, latestDraftZh.audioFileId());
+        assertEquals(99312L, latestDraftEn.audioFileId());
+        assertEquals("Edited English narration from latest draft", latestDraftEn.scriptText());
+        assertEquals("ruoxi", latestDraftZh.voice());
+        assertEquals("ruoxi", latestDraftEn.voice());
+
+        var published = withLoginUser(1131L, () -> adminController.publishProduct(
+                new ShowroomAdminController.ProductPublishReqVO(
+                        liveRevision.productId(), "YT-GW-001", "导管鞘组 V2", "Edited Introducer Sheath Set",
+                        latestDraft.fields(), latestDraft.revisionId(), null, false)))
+                .getCheckedData();
+        var publishedZh = adminController.getNarration("PRODUCT", liveRevision.productId(), "PUBLIC", "ZH")
+                .getCheckedData();
+        var publishedEn = adminController.getNarration("PRODUCT", liveRevision.productId(), "PUBLIC", "EN")
+                .getCheckedData();
+
+        assertEquals("PUBLISHED", published.status());
+        assertEquals(published.revisionId(), publishedZh.sourceRevisionId());
+        assertEquals(published.revisionId(), publishedEn.sourceRevisionId());
+        assertEquals(99313L, publishedZh.audioFileId());
+        assertEquals(99314L, publishedEn.audioFileId());
+        assertEquals("草稿中文讲解稿", publishedZh.scriptText());
+        assertEquals("Edited English narration from latest draft", publishedEn.scriptText());
+    }
+
+    @Test
     void productGenerateNarrationAudioShouldFailWhenEnglishNarrationMissing() {
         var liveRevision = publishBaselineProduct();
         when(securityFrameworkService.hasRole(anyString())).thenReturn(true);
@@ -280,7 +362,7 @@ class ShowroomProductNarrationRegressionTest extends BaseDbUnitTest {
                         new ShowroomAdminController.ProductNarrationGenerateReqVO(liveRevision.productId(), liveRevision.revisionId())))
                         .getCheckedData());
 
-        assertTrue(exception.getMessage().contains("latest EN narration"));
+        assertTrue(exception.getMessage().contains("SHOWROOM_TRANSLATION_FAILED"));
     }
 
     @Test

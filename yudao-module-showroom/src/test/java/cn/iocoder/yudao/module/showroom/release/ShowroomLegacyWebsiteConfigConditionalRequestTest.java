@@ -20,7 +20,7 @@ class ShowroomLegacyWebsiteConfigConditionalRequestTest extends AbstractShowroom
     void shouldReturnNotModifiedAndProjectReleaseOnlyUrls() throws Exception {
         publishReleaseFixture();
         HttpHeaders firstHeaders = new HttpHeaders();
-        var ok = legacyProjector.getCurrentResponse(firstHeaders);
+        var ok = legacyProjector.getCurrentResponse(defaultReleaseScope(), firstHeaders);
         assertEquals(HttpStatus.OK, ok.getStatusCode());
         String etag = ok.getHeaders().getETag();
         Map<String, Object> wrapper = JsonUtils.parseObject(ok.getBody(), Map.class);
@@ -37,7 +37,7 @@ class ShowroomLegacyWebsiteConfigConditionalRequestTest extends AbstractShowroom
 
         HttpHeaders headers = new HttpHeaders();
         headers.add(HttpHeaders.IF_NONE_MATCH, etag);
-        var notModified = legacyProjector.getCurrentResponse(headers);
+        var notModified = legacyProjector.getCurrentResponse(defaultReleaseScope(), headers);
         assertEquals(HttpStatus.NOT_MODIFIED, notModified.getStatusCode());
     }
 }

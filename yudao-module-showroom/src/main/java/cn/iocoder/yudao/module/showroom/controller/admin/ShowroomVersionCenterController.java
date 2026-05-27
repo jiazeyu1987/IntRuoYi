@@ -52,12 +52,15 @@ public class ShowroomVersionCenterController {
 
     @GetMapping("/history")
     public CommonResult<ShowroomVersionCenterHistoryRespVO> getHistory(@RequestParam("targetType") String targetType,
-                                                                       @RequestParam("targetId") Long targetId) {
+                                                                       @RequestParam("targetId") Long targetId,
+                                                                       @RequestParam("siteKey") String siteKey,
+                                                                       @RequestParam("stage") String stage) {
         long startedAt = System.nanoTime();
         Long operatorUserId = requireOperatorUserId();
         requireReadAccess(operatorUserId, targetType, targetId);
         try {
-            ShowroomVersionCenterHistoryRespVO response = versionCenterService.getHistory(targetType, targetId);
+            ShowroomVersionCenterHistoryRespVO response = versionCenterService.getHistory(targetType, targetId,
+                    siteKey, stage);
             log.info("SHOWROOM_VERSION_CENTER_HISTORY targetType={} targetId={} sourceRevisionId={} selectedRevisionId={} currentContentRevisionId={} currentPublicRevisionId={} releaseId={} operatorUserId={} durationMs={}",
                     targetType, targetId, null, null, response.currentContentRevisionId(), response.currentPublicRevisionId(),
                     response.currentReleaseId(), operatorUserId, durationMs(startedAt));
@@ -73,12 +76,15 @@ public class ShowroomVersionCenterController {
     @GetMapping("/detail")
     public CommonResult<ShowroomVersionCenterDetailRespVO> getDetail(@RequestParam("targetType") String targetType,
                                                                      @RequestParam("targetId") Long targetId,
-                                                                     @RequestParam("revisionId") Long revisionId) {
+                                                                     @RequestParam("revisionId") Long revisionId,
+                                                                     @RequestParam("siteKey") String siteKey,
+                                                                     @RequestParam("stage") String stage) {
         long startedAt = System.nanoTime();
         Long operatorUserId = requireOperatorUserId();
         requireReadAccess(operatorUserId, targetType, targetId);
         try {
-            ShowroomVersionCenterDetailRespVO detail = versionCenterService.getDetail(targetType, targetId, revisionId);
+            ShowroomVersionCenterDetailRespVO detail = versionCenterService.getDetail(targetType, targetId,
+                    revisionId, siteKey, stage);
             ShowroomVersionCenterDetailRespVO response = detail;
             if (!isShowroomPublicity(operatorUserId)) {
                 response = new ShowroomVersionCenterDetailRespVO(
@@ -135,7 +141,7 @@ public class ShowroomVersionCenterController {
         } catch (RuntimeException exception) {
             log.warn("SHOWROOM_VERSION_CENTER_BLOCKER targetType={} targetId={} sourceRevisionId={} selectedRevisionId={} currentContentRevisionId={} currentPublicRevisionId={} releaseId={} operatorUserId={} durationMs={} blockerScope={} blockerCode={}",
                     reqVO.targetType(), reqVO.targetId(), reqVO.sourceRevisionId(), reqVO.sourceRevisionId(),
-                    null, null, null, operatorUserId, durationMs(startedAt), "GLOBAL_RELEASE",
+                    null, null, null, operatorUserId, durationMs(startedAt), "PUBLIC_RELEASE",
                     blockerCode(exception));
             throw exception;
         }

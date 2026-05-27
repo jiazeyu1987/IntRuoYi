@@ -29,8 +29,9 @@ class ShowroomReleasePublisherServiceTest extends AbstractShowroomReleaseDbTest 
     @Test
     void shouldPublishImmutableReleaseFromPublishedSourceSnapshot() throws Exception {
         PublishedFixture fixture = seedPublishedFixture();
+        bindDefaultSiteStage();
 
-        var release = publisherService.publishRelease(900L, fixture.publishedAt());
+        var release = publisherService.publishRelease(900L, fixture.publishedAt(), DEFAULT_SITE_KEY, DEFAULT_STAGE);
 
         assertNotNull(release);
     }
@@ -60,8 +61,9 @@ class ShowroomReleasePublisherServiceTest extends AbstractShowroomReleaseDbTest 
         publishNarration(ShowroomNarrationTargetType.PRODUCT, previewOnlyProduct.productId(),
                 previewOnlyProduct.revisionId(), ShowroomNarrationLanguage.EN, "Preview-only product narration", 110L);
 
+        bindDefaultSiteStage();
         IllegalStateException exception = assertThrows(IllegalStateException.class,
-                () -> publisherService.publishRelease(900L, fixture.publishedAt()));
+                () -> publisherService.publishRelease(900L, fixture.publishedAt(), DEFAULT_SITE_KEY, DEFAULT_STAGE));
 
         assertTrue(exception.getMessage().contains("product cover_image is required"));
     }
@@ -95,7 +97,9 @@ class ShowroomReleasePublisherServiceTest extends AbstractShowroomReleaseDbTest 
             publishNarration(ShowroomNarrationTargetType.PRODUCT, httpCoverProduct.productId(),
                     httpCoverProduct.revisionId(), ShowroomNarrationLanguage.EN, "HTTP cover product narration", 112L);
 
-            var release = publisherService.publishRelease(900L, fixture.publishedAt());
+            bindDefaultSiteStage();
+            var release = publisherService.publishRelease(900L, fixture.publishedAt(), DEFAULT_SITE_KEY,
+                    DEFAULT_STAGE);
 
             assertNotNull(release);
         } finally {

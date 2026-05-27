@@ -36,8 +36,14 @@ public class ShowroomReleasePurgeService {
 
     @Transactional(rollbackFor = Exception.class)
     public void purgeExpiredReleases() {
+        throw ShowroomPublicReleaseScopeResolver.siteSelectorRequired();
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void purgeExpiredReleases(ShowroomReleaseScope scope) {
         List<cn.iocoder.yudao.module.showroom.dal.dataobject.release.ShowroomReleaseDO> releases =
-                releaseMapper.selectPublishedOrderByPublishedAtDesc();
+                releaseMapper.selectPublishedByScopeOrderByPublishedAtDesc(scope.tenantId(), scope.siteKey(),
+                        scope.stage());
         if (releases.size() <= ShowroomReleaseConstants.RETAIN_COUNT) {
             return;
         }
@@ -45,19 +51,23 @@ public class ShowroomReleasePurgeService {
                 releases.subList(ShowroomReleaseConstants.RETAIN_COUNT, releases.size());
         for (var release : toPurge) {
             LocalDateTime purgedAt = LocalDateTime.now(ZoneOffset.UTC);
-            insertTombstone(ShowroomReleaseConstants.RESOURCE_TYPE_RELEASE, release.getReleaseId(),
+            insertTombstone(scope, ShowroomReleaseConstants.RESOURCE_TYPE_RELEASE, release.getReleaseId(),
                     "retention-window", purgedAt);
-            for (var document : documentMapper.selectListByReleaseId(release.getReleaseId())) {
-                insertTombstone(ShowroomReleaseConstants.RESOURCE_TYPE_DOCUMENT,
+            for (var document : documentMapper.selectListByReleaseScope(scope.tenantId(), scope.siteKey(),
+                    scope.stage(), release.getReleaseId())) {
+                insertTombstone(scope, ShowroomReleaseConstants.RESOURCE_TYPE_DOCUMENT,
                         release.getReleaseId() + ":" + document.getDocumentId(), "retention-window", purgedAt);
                 documentMapper.deleteById(document.getId());
             }
-            for (var ref : assetRefMapper.selectListByReleaseId(release.getReleaseId())) {
+            for (var ref : assetRefMapper.selectListByReleaseScope(scope.tenantId(), scope.siteKey(), scope.stage(),
+                    release.getReleaseId())) {
                 assetRefMapper.deleteById(ref.getId());
-                if (assetRefMapper.countRetainedByAsset(ref.getAssetId(), ref.getContentHash()) == 0) {
-                    insertTombstone(ShowroomReleaseConstants.RESOURCE_TYPE_ASSET,
+                if (assetRefMapper.countRetainedByAssetScope(scope.tenantId(), scope.siteKey(), scope.stage(),
+                        ref.getAssetId(), ref.getContentHash()) == 0) {
+                    insertTombstone(scope, ShowroomReleaseConstants.RESOURCE_TYPE_ASSET,
                             ref.getAssetId() + ":" + ref.getContentHash(), "retention-window", purgedAt);
-                    var asset = assetMapper.selectByAssetIdAndContentHash(ref.getAssetId(), ref.getContentHash());
+                    var asset = assetMapper.selectByScopeAssetIdAndContentHash(scope.tenantId(), scope.siteKey(),
+                            scope.stage(), ref.getAssetId(), ref.getContentHash());
                     if (asset != null) {
                         assetMapper.deleteById(asset.getId());
                     }
@@ -68,11 +78,16 @@ public class ShowroomReleasePurgeService {
         }
     }
 
-    private void insertTombstone(String resourceType, String resourceKey, String reason, LocalDateTime purgedAt) {
-        if (tombstoneMapper.selectByResource(resourceType, resourceKey) != null) {
+    private void insertTombstone(ShowroomReleaseScope scope, String resourceType, String resourceKey, String reason,
+                                 LocalDateTime purgedAt) {
+        if (tombstoneMapper.selectByScopedResource(scope.tenantId(), scope.siteKey(), scope.stage(), resourceType,
+                resourceKey) != null) {
             return;
         }
         tombstoneMapper.insert(ShowroomReleaseTombstoneDO.builder()
+                .tenantId(scope.tenantId())
+                .siteKey(scope.siteKey())
+                .stage(scope.stage())
                 .resourceType(resourceType)
                 .resourceKey(resourceKey)
                 .purgedAt(purgedAt)

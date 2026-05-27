@@ -7,12 +7,16 @@ import cn.iocoder.yudao.framework.test.config.SqlInitializationTestConfiguration
 import com.alibaba.druid.spring.boot3.autoconfigure.DruidDataSourceAutoConfigure;
 import com.baomidou.mybatisplus.autoconfigure.MybatisPlusAutoConfiguration;
 import com.github.yulichang.autoconfigure.MybatisPlusJoinAutoConfiguration;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
 import org.springframework.boot.autoconfigure.jdbc.DataSourceTransactionManagerAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.jdbc.Sql;
+
+import java.lang.reflect.InvocationTargetException;
 
 /**
  * 依赖内存 DB 的单元测试
@@ -25,6 +29,34 @@ import org.springframework.test.context.jdbc.Sql;
 @ActiveProfiles("unit-test") // 设置使用 application-unit-test 配置文件
 @Sql(scripts = "/sql/clean.sql", executionPhase = Sql.ExecutionPhase.AFTER_TEST_METHOD) // 每个单元测试结束后，清理 DB
 public class BaseDbUnitTest {
+
+    @BeforeEach
+    protected void setDefaultTenantContext() {
+        invokeTenantContext("setTenantId", new Class<?>[]{Long.class}, new Object[]{1L});
+        invokeTenantContext("setIgnore", new Class<?>[]{Boolean.class}, new Object[]{false});
+    }
+
+    @AfterEach
+    protected void clearDefaultTenantContext() {
+        invokeTenantContext("clear", new Class<?>[0], new Object[0]);
+    }
+
+    private void invokeTenantContext(String methodName, Class<?>[] parameterTypes, Object[] args) {
+        try {
+            Class<?> holderClass = Class.forName("cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder");
+            holderClass.getMethod(methodName, parameterTypes).invoke(null, args);
+        } catch (ClassNotFoundException ignored) {
+            // BaseDbUnitTest is shared by modules that do not depend on tenant support.
+        } catch (NoSuchMethodException | IllegalAccessException exception) {
+            throw new IllegalStateException("TenantContextHolder." + methodName + " is unavailable", exception);
+        } catch (InvocationTargetException exception) {
+            Throwable cause = exception.getCause();
+            if (cause instanceof RuntimeException runtimeException) {
+                throw runtimeException;
+            }
+            throw new IllegalStateException("TenantContextHolder." + methodName + " failed", cause);
+        }
+    }
 
     @Import({
             // DB 配置类

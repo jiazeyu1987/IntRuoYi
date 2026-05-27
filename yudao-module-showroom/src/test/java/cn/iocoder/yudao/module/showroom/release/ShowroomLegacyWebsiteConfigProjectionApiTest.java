@@ -15,7 +15,7 @@ class ShowroomLegacyWebsiteConfigProjectionApiTest extends AbstractShowroomRelea
     void shouldProjectWebsiteConfigOnlyFromActiveRelease() throws Exception {
         publishReleaseFixture();
 
-        var payload = legacyProjector.projectCurrentPayload().getCheckedData();
+        var payload = legacyProjector.projectCurrentPayload(defaultReleaseScope()).getCheckedData();
 
         assertEquals("盈泰医疗", payload.company().name());
         assertTrue(payload.company().homeImageUrl().startsWith("/showroom/assets/"));

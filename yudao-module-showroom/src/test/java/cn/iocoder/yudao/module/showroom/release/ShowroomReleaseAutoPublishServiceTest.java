@@ -19,6 +19,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -29,6 +30,9 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class ShowroomReleaseAutoPublishServiceTest {
+
+    private static final String SITE_KEY = "yingtai-showroom";
+    private static final String STAGE = "TEST";
 
     @Mock
     private ConfigService configService;
@@ -43,7 +47,8 @@ class ShowroomReleaseAutoPublishServiceTest {
         ShowroomReleaseAutoPublishService service = new ShowroomReleaseAutoPublishService(
                 configService, publisherService, clock);
 
-        ShowroomReleaseAutoPublishService.ReleaseAutoPublishResult result = service.processDirtyReleaseIfDue();
+        ShowroomReleaseAutoPublishService.ReleaseAutoPublishResult result =
+                service.processDirtyReleaseIfDue(SITE_KEY, STAGE);
 
         assertEquals(ShowroomReleaseAutoPublishService.ReleaseAutoPublishAction.IDLE, result.action());
         assertFalse(result.state().dirty());
@@ -55,7 +60,7 @@ class ShowroomReleaseAutoPublishServiceTest {
         stubConfigService();
         ShowroomReleaseAutoPublishService service = new ShowroomReleaseAutoPublishService(
                 configService, publisherService, clock);
-        when(publisherService.publishRelease(902L, Instant.parse("2026-05-24T07:02:31Z")))
+        when(publisherService.publishRelease(902L, Instant.parse("2026-05-24T07:02:31Z"), SITE_KEY, STAGE))
                 .thenReturn(materializedRelease("release-merged", Instant.parse("2026-05-24T07:02:31Z")));
 
         service.markDirty("PRODUCT_REVISION_PUBLISHED", 901L);
@@ -63,17 +68,19 @@ class ShowroomReleaseAutoPublishServiceTest {
         service.markDirty("PRODUCT_REVISION_PUBLISHED", 902L);
 
         clock.setInstant(Instant.parse("2026-05-24T07:01:40Z"));
-        ShowroomReleaseAutoPublishService.ReleaseAutoPublishResult waiting = service.processDirtyReleaseIfDue();
+        ShowroomReleaseAutoPublishService.ReleaseAutoPublishResult waiting =
+                service.processDirtyReleaseIfDue(SITE_KEY, STAGE);
         assertEquals(ShowroomReleaseAutoPublishService.ReleaseAutoPublishAction.WAITING_DEBOUNCE, waiting.action());
         assertTrue(waiting.state().dirty());
 
         clock.setInstant(Instant.parse("2026-05-24T07:02:31Z"));
-        ShowroomReleaseAutoPublishService.ReleaseAutoPublishResult published = service.processDirtyReleaseIfDue();
+        ShowroomReleaseAutoPublishService.ReleaseAutoPublishResult published =
+                service.processDirtyReleaseIfDue(SITE_KEY, STAGE);
 
         assertEquals(ShowroomReleaseAutoPublishService.ReleaseAutoPublishAction.PUBLISHED, published.action());
         assertFalse(published.state().dirty());
         assertEquals("release-merged", published.state().lastPublishedReleaseId());
-        verify(publisherService).publishRelease(902L, Instant.parse("2026-05-24T07:02:31Z"));
+        verify(publisherService).publishRelease(902L, Instant.parse("2026-05-24T07:02:31Z"), SITE_KEY, STAGE);
     }
 
     @Test
@@ -82,17 +89,29 @@ class ShowroomReleaseAutoPublishServiceTest {
         stubConfigService();
         ShowroomReleaseAutoPublishService service = new ShowroomReleaseAutoPublishService(
                 configService, publisherService, clock);
-        when(publisherService.publishRelease(903L, Instant.parse("2026-05-24T07:06:00Z")))
+        when(publisherService.publishRelease(903L, Instant.parse("2026-05-24T07:06:00Z"), SITE_KEY, STAGE))
                 .thenReturn(materializedRelease("release-manual", Instant.parse("2026-05-24T07:06:00Z")));
 
         service.markDirty("COMPANY_REVISION_PUBLISHED", 901L);
         clock.setInstant(Instant.parse("2026-05-24T07:06:00Z"));
 
-        ShowroomMaterializedRelease release = service.publishNow(903L, Instant.parse("2026-05-24T07:06:00Z"));
+        ShowroomMaterializedRelease release = service.publishNow(903L, Instant.parse("2026-05-24T07:06:00Z"),
+                SITE_KEY, STAGE);
 
         assertEquals("release-manual", release.releaseId());
         assertFalse(service.inspectState().dirty());
         assertEquals("release-manual", service.inspectState().lastPublishedReleaseId());
+    }
+
+    @Test
+    void unscopedAutoPublishEntrypointsShouldFailFast() {
+        AdjustableClock clock = new AdjustableClock(Instant.parse("2026-05-24T07:05:00Z"));
+        ShowroomReleaseAutoPublishService service = new ShowroomReleaseAutoPublishService(
+                configService, publisherService, clock);
+
+        assertThrows(ShowroomReleaseApiException.class, service::processDirtyReleaseIfDue);
+        assertThrows(ShowroomReleaseApiException.class,
+                () -> service.publishNow(903L, Instant.parse("2026-05-24T07:06:00Z")));
     }
 
     private final Map<String, ConfigDO> configStore = new HashMap<>();

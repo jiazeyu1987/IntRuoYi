@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.showroom.asset;
 
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.asset.ShowroomPreviewAssetVersionDO;
 import cn.iocoder.yudao.module.showroom.dal.mysql.asset.ShowroomPreviewAssetVersionMapper;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -47,6 +48,7 @@ public class ShowroomPersistentPreviewAssetService implements ShowroomPreviewAss
                 .status(ShowroomPreviewAssetStatus.DRAFT.name())
                 .generatedByAi(Boolean.FALSE)
                 .build();
+        version.setTenantId(TenantContextHolder.getRequiredTenantId());
         previewAssetVersionMapper.insert(version);
         return toDomain(version, false, command.files());
     }
@@ -137,6 +139,10 @@ public class ShowroomPersistentPreviewAssetService implements ShowroomPreviewAss
     private ShowroomPreviewAssetVersionDO requireVersionDO(Long previewAssetVersionId) {
         ShowroomPreviewAssetVersionDO version = previewAssetVersionMapper.selectById(previewAssetVersionId);
         if (version == null) {
+            throw new ShowroomPreviewAssetException("SHOWROOM_TARGET_NOT_FOUND",
+                    "preview asset version does not exist: " + previewAssetVersionId);
+        }
+        if (!TenantContextHolder.getRequiredTenantId().equals(version.getTenantId())) {
             throw new ShowroomPreviewAssetException("SHOWROOM_TARGET_NOT_FOUND",
                     "preview asset version does not exist: " + previewAssetVersionId);
         }

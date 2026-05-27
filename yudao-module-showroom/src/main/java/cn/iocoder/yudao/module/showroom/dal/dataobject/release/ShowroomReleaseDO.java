@@ -26,6 +26,8 @@ public class ShowroomReleaseDO extends BaseDO {
     @TableId
     private Long id;
     private String releaseId;
+    private String siteKey;
+    private String stage;
     private Integer schemaVersion;
     private String manifestHash;
     private String rootDocumentId;
@@ -34,4 +36,5 @@ public class ShowroomReleaseDO extends BaseDO {
     private Long installBytes;
     private LocalDateTime publishedAt;
     private String status;
+    private Long tenantId;
 }
