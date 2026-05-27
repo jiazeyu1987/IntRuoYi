@@ -69,6 +69,7 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
     private static final String EVENT_DOWNLOAD_SUCCESS = "DOWNLOAD_SUCCESS";
     private static final String EVENT_DOWNLOAD_FAILED = "DOWNLOAD_FAILED";
     private static final String ARCHIVE_DIRECTORY = "mes/edhr/archive";
+    private static final String DOMAIN_TRACE_STATUS_VERIFIED = "VERIFIED";
     private static final DateTimeFormatter ARCHIVE_CODE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS");
 
     @Resource
@@ -87,6 +88,8 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
     private FileService fileService;
     @Resource
     private MesProBatchRecordExecutionSignatureService signatureService;
+    @Resource
+    private MesProBatchRecordDomainTraceService domainTraceService;
 
     @Override
     public MesProBatchRecordExecutionArchiveRespVO generateExecutionArchive(
@@ -276,6 +279,8 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
                 || !Objects.equals(approvalSnapshot.getProcessInstanceId(), execution.getProcessInstanceId())) {
             throw exception(PRO_BATCH_RECORD_ARCHIVE_EXECUTION_NOT_CLOSED);
         }
+        String domainTraceHash = requireLockedDomainTraceHash(approvalSnapshot);
+        domainTraceService.verifyForArchive(execution.getId(), domainTraceHash);
         return new SourceData(execution, executionSnapshot, cellValues, signatures,
                 sourceHashFromJson(execution.getExecutionSnapshotJson()),
                 execution.getCellValuesHash(),
@@ -284,6 +289,21 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
                 sourceHashFromSignatures(signatures),
                 approvalSnapshot.getId(),
                 approvalSnapshot.getSnapshotHash());
+    }
+
+    private String requireLockedDomainTraceHash(MesProBatchRecordApprovalSnapshotDO snapshot) {
+        JSONObject snapshotJson;
+        try {
+            snapshotJson = JSON.parseObject(snapshot.getSnapshotJson());
+        } catch (RuntimeException ex) {
+            throw exception(PRO_BATCH_RECORD_ARCHIVE_SNAPSHOT_INVALID);
+        }
+        if (snapshotJson == null || snapshotJson.getLong("domainTraceSnapshotId") == null
+                || StrUtil.isBlank(snapshotJson.getString("domainTraceHash"))
+                || !DOMAIN_TRACE_STATUS_VERIFIED.equals(snapshotJson.getString("domainTraceStatus"))) {
+            throw exception(PRO_BATCH_RECORD_ARCHIVE_SNAPSHOT_INVALID);
+        }
+        return snapshotJson.getString("domainTraceHash");
     }
 
     private MesProBatchRecordExecutionArchiveDO createGeneratingArchive(MesProBatchRecordExecutionDO execution,

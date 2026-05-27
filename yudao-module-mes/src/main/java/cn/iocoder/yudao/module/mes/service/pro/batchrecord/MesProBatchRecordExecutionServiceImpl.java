@@ -114,6 +114,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     private static final String APPROVAL_STATUS_SUBMITTED = "SUBMITTED";
     private static final String APPROVAL_STATUS_APPROVED = "APPROVED";
     private static final String APPROVAL_STATUS_REJECTED = "REJECTED";
+    private static final String DOMAIN_TRACE_STATUS_VERIFIED = "VERIFIED";
     private static final String SNAPSHOT_VERSION = "EDHR_EXECUTION_V1";
     private static final DateTimeFormatter EXECUTION_CODE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS");
     private static final String LEGACY_SNAPSHOT_PLACEHOLDER = "{}";
@@ -367,8 +368,10 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         validateActionRequestContract(reqVO.getProcessInstanceId(), reqVO.getApprovalSnapshotId(),
                 reqVO.getApprovalSnapshotHash(), execution, snapshot);
         FieldAuditEvidence fieldAuditEvidence = validateSubmittedSnapshotFieldAuditEvidence(execution, snapshot);
+        String domainTraceHash = requireLockedDomainTraceHash(snapshot);
         Task task = validateApprovalTask(execution, snapshot, reqVO.getBpmTaskId());
         Long userId = requireLoginUserId();
+        domainTraceService.verifyForApproval(execution.getId(), domainTraceHash);
         Long signatureId = executionSignatureService.recordApprovalSignature(new MesProBatchRecordExecutionApprovalSignatureCommand()
                 .setExecutionId(execution.getId())
                 .setPassword(reqVO.getPassword())
@@ -424,8 +427,10 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         validateActionRequestContract(reqVO.getProcessInstanceId(), reqVO.getApprovalSnapshotId(),
                 reqVO.getApprovalSnapshotHash(), execution, snapshot);
         FieldAuditEvidence fieldAuditEvidence = validateSubmittedSnapshotFieldAuditEvidence(execution, snapshot);
+        String domainTraceHash = requireLockedDomainTraceHash(snapshot);
         Task task = validateApprovalTask(execution, snapshot, reqVO.getBpmTaskId());
         Long userId = requireLoginUserId();
+        domainTraceService.verifyForApproval(execution.getId(), domainTraceHash);
         Long signatureId = executionSignatureService.recordApprovalSignature(new MesProBatchRecordExecutionApprovalSignatureCommand()
                 .setExecutionId(execution.getId())
                 .setPassword(reqVO.getPassword())
@@ -795,6 +800,21 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
             throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_CONFLICT);
         }
         return current;
+    }
+
+    private String requireLockedDomainTraceHash(MesProBatchRecordApprovalSnapshotDO snapshot) {
+        JSONObject snapshotJson;
+        try {
+            snapshotJson = JSON.parseObject(snapshot.getSnapshotJson());
+        } catch (RuntimeException ex) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_SNAPSHOT_INVALID);
+        }
+        if (snapshotJson == null || snapshotJson.getLong("domainTraceSnapshotId") == null
+                || StrUtil.isBlank(snapshotJson.getString("domainTraceHash"))
+                || !DOMAIN_TRACE_STATUS_VERIFIED.equals(snapshotJson.getString("domainTraceStatus"))) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_SNAPSHOT_INVALID);
+        }
+        return snapshotJson.getString("domainTraceHash");
     }
 
     private String validateApprovalEvidenceJson(String json) {
