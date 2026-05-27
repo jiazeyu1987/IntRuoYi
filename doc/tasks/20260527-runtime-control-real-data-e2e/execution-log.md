@@ -77,3 +77,15 @@ GREEN: dependency recovery -> PASS, restarted Docker Desktop engine and `int-ruo
 GREEN: final `node tests\e2e\runtime-control-real-data-all-features.e2e.js` -> PASS, evidence: `AC-01 PASS alerts=20`, `AC-02 PASS ownerRows=3`, `AC-03 PASS scenarios=6`, `AC-04 PASS rollbackCandidates=1`, `AC-05 PASS restoreCandidates=1`, `AC-06 PASS checks=4`, `AC-07 PASS items=7`, `AC-08 PASS probes=9`, `AC-09 PASS status=WARN`, `AC-10 PASS backupPoints=1`, `AC-11 PASS incident=E2E事故-1779866553908`, `TEST_TENANT_PASS`, `YUDAO_ADMIN_VERIFY_PASS`, `PASS: runtime control real-data E2E covers AC-01 through AC-11`.
 
 STATUS: 真实数据 E2E 已覆盖 AC-01 到 AC-11；测试租户功能路径通过；芋道源码/admin 复核通过且脚本断言未调用运行控制台非 GET 请求；真实 destructive DR 未执行。
+
+## 2026-05-27 int_main 融合前复验
+
+RED: merged-task `node tests\e2e\runtime-control-real-data-all-features.e2e.js` -> FAIL, actual reason: 本地任务运行态 `alerts.json` 和 `capacity-status.json` 含全 `0x00` 非法 JSON，导致 `/alerts/page` 与 `/capacity/status` 返回业务码 500。
+
+GREEN: non-destructive runtime-state recovery -> PASS, evidence: 仅将本次任务目录 `output\runtime\20260526-foolproof-ops-implementation\runtime-control\runtime-ops\alerts.json` 与 `capacity-status.json` 重命名为 `.corrupt-20260527-*`，其余运行态 JSON 校验通过。
+
+RED: merged-task `node tests\e2e\runtime-control-real-data-all-features.e2e.js` -> FAIL, actual reason: 清洁运行态下 AC-01 告警列表为空，原 E2E 依赖历史告警数据；容量采样不保证在当前磁盘状态下生成告警。
+
+GREEN: E2E setup hardening -> PASS, change: 当测试租户无告警时，脚本使用真实登录 token 调用 `POST /infra/runtime-control/alerts` 创建 `RUNTIME_OPS_ALERT` 站内信告警数据，再通过页面断言 AC-01；不使用 mock 或静态替代。
+
+GREEN: merged-task `node tests\e2e\runtime-control-real-data-all-features.e2e.js` -> PASS, evidence: `SETUP alert created=1`, `AC-01 PASS alerts=1`, `AC-02 PASS ownerRows=3`, `AC-03 PASS scenarios=6`, `AC-04 PASS rollbackCandidates=1`, `AC-05 PASS restoreCandidates=1`, `AC-06 PASS checks=4`, `AC-07 PASS items=7`, `AC-08 PASS probes=9`, `AC-09 PASS status=BLOCKED`, `AC-10 PASS backupPoints=1`, `AC-11 PASS incident=E2E事故-1779870533303`, `TEST_TENANT_PASS`, `YUDAO_ADMIN_VERIFY_PASS`, `PASS: runtime control real-data E2E covers AC-01 through AC-11`.
