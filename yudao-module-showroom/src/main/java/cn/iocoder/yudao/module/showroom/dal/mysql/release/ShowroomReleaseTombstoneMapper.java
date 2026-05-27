@@ -15,8 +15,29 @@ public interface ShowroomReleaseTombstoneMapper extends BaseMapperX<ShowroomRele
                 .last("LIMIT 1"));
     }
 
+    default ShowroomReleaseTombstoneDO selectByScopedResource(Long tenantId, String siteKey, String stage,
+                                                             String resourceType, String resourceKey) {
+        return selectOne(new LambdaQueryWrapperX<ShowroomReleaseTombstoneDO>()
+                .eq(ShowroomReleaseTombstoneDO::getTenantId, tenantId)
+                .eq(ShowroomReleaseTombstoneDO::getSiteKey, siteKey)
+                .eq(ShowroomReleaseTombstoneDO::getStage, stage)
+                .eq(ShowroomReleaseTombstoneDO::getResourceType, resourceType)
+                .eq(ShowroomReleaseTombstoneDO::getResourceKey, resourceKey)
+                .last("LIMIT 1"));
+    }
+
     default int deleteByResource(String resourceType, String resourceKey) {
         return delete(new LambdaQueryWrapperX<ShowroomReleaseTombstoneDO>()
+                .eq(ShowroomReleaseTombstoneDO::getResourceType, resourceType)
+                .eq(ShowroomReleaseTombstoneDO::getResourceKey, resourceKey));
+    }
+
+    default int deleteByScopedResource(Long tenantId, String siteKey, String stage, String resourceType,
+                                       String resourceKey) {
+        return delete(new LambdaQueryWrapperX<ShowroomReleaseTombstoneDO>()
+                .eq(ShowroomReleaseTombstoneDO::getTenantId, tenantId)
+                .eq(ShowroomReleaseTombstoneDO::getSiteKey, siteKey)
+                .eq(ShowroomReleaseTombstoneDO::getStage, stage)
                 .eq(ShowroomReleaseTombstoneDO::getResourceType, resourceType)
                 .eq(ShowroomReleaseTombstoneDO::getResourceKey, resourceKey));
     }

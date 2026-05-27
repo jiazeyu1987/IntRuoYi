@@ -5,6 +5,7 @@ import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import com.baomidou.mybatisplus.core.handlers.MetaObjectHandler;
 import org.apache.ibatis.reflection.MetaObject;
 
+import java.lang.reflect.InvocationTargetException;
 import java.time.LocalDateTime;
 import java.util.Objects;
 
@@ -42,6 +43,28 @@ public class DefaultDBFieldHandler implements MetaObjectHandler {
             if (Objects.nonNull(userId) && Objects.isNull(baseDO.getUpdater())) {
                 baseDO.setUpdater(userId.toString());
             }
+
+            if (metaObject.hasSetter("tenantId") && metaObject.hasGetter("tenantId")
+                    && Objects.isNull(getFieldValByName("tenantId", metaObject))) {
+                setFieldValByName("tenantId", getRequiredTenantId(), metaObject);
+            }
+        }
+    }
+
+    private Long getRequiredTenantId() {
+        try {
+            Class<?> holderClass = Class.forName("cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder");
+            return (Long) holderClass.getMethod("getRequiredTenantId").invoke(null);
+        } catch (ClassNotFoundException exception) {
+            throw new IllegalStateException("TenantContextHolder is required to fill tenant_id", exception);
+        } catch (NoSuchMethodException | IllegalAccessException exception) {
+            throw new IllegalStateException("TenantContextHolder.getRequiredTenantId is unavailable", exception);
+        } catch (InvocationTargetException exception) {
+            Throwable cause = exception.getCause();
+            if (cause instanceof RuntimeException runtimeException) {
+                throw runtimeException;
+            }
+            throw new IllegalStateException("TenantContextHolder.getRequiredTenantId failed", cause);
         }
     }
 

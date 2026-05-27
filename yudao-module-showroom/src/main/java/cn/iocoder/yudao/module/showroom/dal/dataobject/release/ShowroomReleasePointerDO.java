@@ -25,8 +25,11 @@ public class ShowroomReleasePointerDO extends BaseDO {
 
     @TableId
     private Long id;
+    private String siteKey;
+    private String stage;
     private String pointerKey;
     private String releaseId;
     private String manifestHash;
     private LocalDateTime updatedAt;
+    private Long tenantId;
 }

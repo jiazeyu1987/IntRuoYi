@@ -18,6 +18,13 @@ public record ShowroomVersionCenterHistoryRespVO(String targetType,
                                     boolean currentPublic,
                                     boolean selectable,
                                     String previewSummaryImageUrl,
-                                    List<String> diffSummary) {
+                                    List<String> diffSummary,
+                                    List<ShowroomVersionCenterDetailRespVO.BlockerRespVO> blockers) {
+        public HistoryItemRespVO(Long revisionId, Integer revisionNo, String publishedAt, Long publishedBy,
+                                 Long copiedFromRevisionId, boolean currentContent, boolean currentPublic,
+                                 boolean selectable, String previewSummaryImageUrl, List<String> diffSummary) {
+            this(revisionId, revisionNo, publishedAt, publishedBy, copiedFromRevisionId, currentContent,
+                    currentPublic, selectable, previewSummaryImageUrl, diffSummary, List.of());
+        }
     }
 }

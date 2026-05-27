@@ -108,7 +108,8 @@ class ShowroomVersionCenterBackfillContractTest extends BaseDbUnitTest {
     }
 
     private void executeNormalizedBackfill() throws Exception {
-        String sql = Files.readString(Path.of("sql/showroom/20260523_showroom_version_center_backfill.sql"))
+        String sql = Files.readString(Path.of("..", "sql", "showroom",
+                        "20260523_showroom_version_center_backfill.sql"))
                 .replace('`', '"')
                 .replace("b'0'", "FALSE");
         try (Connection connection = dataSource.getConnection();

@@ -24,8 +24,11 @@ public class ShowroomReleaseAssetRefDO extends BaseDO {
     @TableId
     private Long id;
     private String releaseId;
+    private String siteKey;
+    private String stage;
     private String documentId;
     private String assetId;
     private String contentHash;
     private String usageCode;
+    private Long tenantId;
 }

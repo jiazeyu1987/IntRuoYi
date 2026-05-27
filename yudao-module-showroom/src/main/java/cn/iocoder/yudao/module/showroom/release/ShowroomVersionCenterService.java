@@ -89,7 +89,8 @@ public class ShowroomVersionCenterService {
             "model_specification",
             "registration_certificate",
             "clinical_effect",
-            "fim_status"
+            "fim_status",
+            "cover_image"
     );
 
     private final ShowroomVersionBundleService bundleService;
@@ -110,6 +111,7 @@ public class ShowroomVersionCenterService {
     private final ShowroomReleaseMapper releaseMapper;
     private final ShowroomReleaseSourceSnapshotMapper releaseSourceSnapshotMapper;
     private final ShowroomReleaseDocumentMapper releaseDocumentMapper;
+    private final ShowroomPublicReleaseScopeResolver scopeResolver;
 
     public ShowroomVersionCenterService(ShowroomVersionBundleService bundleService,
                                         ShowroomVersionCenterAssembler assembler,
@@ -128,7 +130,8 @@ public class ShowroomVersionCenterService {
                                         ShowroomReleasePointerMapper releasePointerMapper,
                                         ShowroomReleaseMapper releaseMapper,
                                         ShowroomReleaseSourceSnapshotMapper releaseSourceSnapshotMapper,
-                                        ShowroomReleaseDocumentMapper releaseDocumentMapper) {
+                                        ShowroomReleaseDocumentMapper releaseDocumentMapper,
+                                        ShowroomPublicReleaseScopeResolver scopeResolver) {
         this.bundleService = bundleService;
         this.assembler = assembler;
         this.contentService = contentService;
@@ -148,21 +151,24 @@ public class ShowroomVersionCenterService {
         this.releaseMapper = releaseMapper;
         this.releaseSourceSnapshotMapper = releaseSourceSnapshotMapper;
         this.releaseDocumentMapper = releaseDocumentMapper;
+        this.scopeResolver = scopeResolver;
     }
 
-    public ShowroomVersionCenterHistoryRespVO getHistory(String targetType, Long targetId) {
+    public ShowroomVersionCenterHistoryRespVO getHistory(String targetType, Long targetId, String siteKey,
+                                                         String stage) {
+        ShowroomReleaseScope scope = scopeResolver.resolve(siteKey, stage);
         String normalizedTargetType = bundleService.normalizeTargetType(targetType);
         requirePositiveId(targetId, "SHOWROOM_TARGET_NOT_FOUND: target id is required");
         List<ShowroomVersionBundleDO> bundles = bundleService.listBundles(normalizedTargetType, targetId);
         assertPublishedHistoryReadable(normalizedTargetType, targetId, bundles);
-        ReleaseState releaseState = resolveCurrentReleaseState();
+        ReleaseState releaseState = resolveCurrentReleaseState(scope);
         Long currentContentRevisionId = resolveCurrentContentRevisionId(normalizedTargetType, targetId);
         Long currentPublicRevisionId = resolveCurrentPublicRevisionId(normalizedTargetType, targetId, releaseState);
         List<ShowroomVersionCenterHistoryRespVO.HistoryItemRespVO> items = new ArrayList<>();
         for (ShowroomVersionBundleDO bundle : bundles) {
             List<ShowroomVersionBundleService.ShowroomVersionBlocker> bundleBlockers =
                     bundleService.diagnoseBundleIntegrity(normalizedTargetType, targetId, bundle);
-            if (!bundleBlockers.isEmpty()) {
+            if (bundleBlockers.stream().anyMatch(this::isCoreHistoryBlocker)) {
                 throw historyBundleIntegrityException(bundleBlockers);
             }
             items.add(new ShowroomVersionCenterHistoryRespVO.HistoryItemRespVO(
@@ -175,14 +181,17 @@ public class ShowroomVersionCenterService {
                     bundle.getRevisionId().equals(currentPublicRevisionId),
                     true,
                     resolveSummaryImageUrl(normalizedTargetType, bundle),
-                    List.of()
+                    List.of(),
+                    bundleBlockers.stream().map(assembler::blocker).toList()
             ));
         }
         return assembler.history(normalizedTargetType, targetId, currentContentRevisionId, currentPublicRevisionId,
                 releaseState == null ? null : releaseState.releaseId(), items);
     }
 
-    public ShowroomVersionCenterDetailRespVO getDetail(String targetType, Long targetId, Long revisionId) {
+    public ShowroomVersionCenterDetailRespVO getDetail(String targetType, Long targetId, Long revisionId,
+                                                       String siteKey, String stage) {
+        ShowroomReleaseScope scope = scopeResolver.resolve(siteKey, stage);
         String normalizedTargetType = bundleService.normalizeTargetType(targetType);
         requirePositiveId(targetId, "SHOWROOM_TARGET_NOT_FOUND: target id is required");
         requirePositiveId(revisionId, "SHOWROOM_TARGET_NOT_FOUND: revision id is required");
@@ -191,13 +200,13 @@ public class ShowroomVersionCenterService {
         List<ShowroomVersionBundleService.ShowroomVersionBlocker> blockers = new ArrayList<>();
         blockers.addAll(bundleService.diagnoseBundleIntegrity(normalizedTargetType, targetId, selectedBundle));
         try {
-            releaseState = resolveCurrentReleaseState();
+            releaseState = resolveCurrentReleaseState(scope);
         } catch (IllegalStateException exception) {
             blockers.add(new ShowroomVersionBundleService.ShowroomVersionBlocker(
-                    "SHOWROOM_VERSION_REPUBLISH_GLOBAL_RELEASE_BLOCKED",
+                    "SHOWROOM_VERSION_REPUBLISH_PUBLIC_RELEASE_BLOCKED",
                     exception.getMessage(),
                     List.of(revisionId),
-                    "GLOBAL_RELEASE"));
+                    "PUBLIC_RELEASE"));
         }
         appendBundleSpecificBlockers(blockers, normalizedTargetType, targetId, revisionId, selectedBundle);
         Long currentContentRevisionId = resolveCurrentContentRevisionId(normalizedTargetType, targetId);
@@ -254,17 +263,19 @@ public class ShowroomVersionCenterService {
         Long targetId = requirePositiveId(req.targetId(), "SHOWROOM_TARGET_NOT_FOUND: target id is required");
         Long sourceRevisionId = requirePositiveId(req.sourceRevisionId(),
                 "SHOWROOM_TARGET_NOT_FOUND: source revision id is required");
+        ShowroomReleaseScope scope = scopeResolver.resolve(req.siteKey(), req.stage());
         ShowroomVersionBundleDO sourceBundle = bundleService.requireBundle(normalizedTargetType, targetId, sourceRevisionId);
         if (ShowroomVersionBundleService.TARGET_COMPANY.equals(normalizedTargetType)) {
-            return republishCompany(targetId, sourceRevisionId, sourceBundle, operatorUserId);
+            return republishCompany(targetId, sourceRevisionId, sourceBundle, operatorUserId, scope);
         }
-        return republishProduct(targetId, sourceRevisionId, sourceBundle, operatorUserId);
+        return republishProduct(targetId, sourceRevisionId, sourceBundle, operatorUserId, scope);
     }
 
     private ShowroomVersionCenterRepublishRespVO republishProduct(Long productId,
                                                                   Long sourceRevisionId,
                                                                   ShowroomVersionBundleDO sourceBundle,
-                                                                  Long operatorUserId) {
+                                                                  Long operatorUserId,
+                                                                  ShowroomReleaseScope scope) {
         ShowroomProductDO product = requireProduct(productId);
         ShowroomProductRevisionDO sourceRevision = requireProductRevision(sourceRevisionId);
         if (!productId.equals(sourceRevision.getProductId())) {
@@ -280,11 +291,11 @@ public class ShowroomVersionCenterService {
         ShowroomProductRevision published = contentService.publishProductRevision(draft.revisionId(), operatorUserId);
         ShowroomVersionBundleDO newBundle = buildBundleForPublishedProduct(sourceBundle, published, productId, operatorUserId);
         bundleService.insertBundle(newBundle);
-        assertGlobalReleasePublishable(ShowroomVersionBundleService.TARGET_PRODUCT, productId, published.revisionId());
+        assertScopedReleasePublishable(ShowroomVersionBundleService.TARGET_PRODUCT, productId, published.revisionId());
         try {
             ShowroomMaterializedRelease release = releaseAutoPublishService == null
-                    ? releasePublisherService.publishRelease(operatorUserId, Instant.now())
-                    : releaseAutoPublishService.publishNow(operatorUserId, Instant.now());
+                    ? releasePublisherService.publishRelease(operatorUserId, Instant.now(), scope.siteKey(), scope.stage())
+                    : releaseAutoPublishService.publishNow(operatorUserId, Instant.now(), scope.siteKey(), scope.stage());
             return assembler.republish(ShowroomVersionBundleService.TARGET_PRODUCT, productId, sourceRevisionId,
                     published.revisionId(), published.revisionNo(), release);
         } catch (RuntimeException exception) {
@@ -295,7 +306,8 @@ public class ShowroomVersionCenterService {
     private ShowroomVersionCenterRepublishRespVO republishCompany(Long companyId,
                                                                   Long sourceRevisionId,
                                                                   ShowroomVersionBundleDO sourceBundle,
-                                                                  Long operatorUserId) {
+                                                                  Long operatorUserId,
+                                                                  ShowroomReleaseScope scope) {
         ShowroomCompanyRevisionDO sourceRevision = requireCompanyRevision(sourceRevisionId);
         if (!companyId.equals(sourceRevision.getCompanyId())) {
             throw new IllegalStateException("SHOWROOM_VERSION_REPUBLISH_SOURCE_MISMATCH: company revision mismatch");
@@ -320,11 +332,11 @@ public class ShowroomVersionCenterService {
         ShowroomCompanyRevision published = contentService.publishCompanyRevision(draft.revisionId(), operatorUserId);
         ShowroomVersionBundleDO newBundle = buildBundleForPublishedCompany(sourceBundle, published, companyId, operatorUserId);
         bundleService.insertBundle(newBundle);
-        assertGlobalReleasePublishable(ShowroomVersionBundleService.TARGET_COMPANY, companyId, published.revisionId());
+        assertScopedReleasePublishable(ShowroomVersionBundleService.TARGET_COMPANY, companyId, published.revisionId());
         try {
             ShowroomMaterializedRelease release = releaseAutoPublishService == null
-                    ? releasePublisherService.publishRelease(operatorUserId, Instant.now())
-                    : releaseAutoPublishService.publishNow(operatorUserId, Instant.now());
+                    ? releasePublisherService.publishRelease(operatorUserId, Instant.now(), scope.siteKey(), scope.stage())
+                    : releaseAutoPublishService.publishNow(operatorUserId, Instant.now(), scope.siteKey(), scope.stage());
             return assembler.republish(ShowroomVersionBundleService.TARGET_COMPANY, companyId, sourceRevisionId,
                     published.revisionId(), published.revisionNo(), release);
         } catch (RuntimeException exception) {
@@ -490,14 +502,24 @@ public class ShowroomVersionCenterService {
     }
 
     private List<ShowroomVersionCenterDetailRespVO.NarrationRespVO> buildNarrations(ShowroomVersionBundleDO bundle) {
-        ShowroomNarrationVersion zh = narrationService.version(bundle.getNarrationZhVersionId());
-        ShowroomNarrationVersion en = narrationService.version(bundle.getNarrationEnVersionId());
+        ShowroomNarrationVersion zh = bundle.getNarrationZhVersionId() == null ? null
+                : narrationService.version(bundle.getNarrationZhVersionId());
+        ShowroomNarrationVersion en = bundle.getNarrationEnVersionId() == null ? null
+                : narrationService.version(bundle.getNarrationEnVersionId());
         return List.of(
-                new ShowroomVersionCenterDetailRespVO.NarrationRespVO("ZH", zh.id(), zh.scriptText(),
-                        zh.audioFileId() == null ? null : fileUrl(zh.audioFileId()), zh.audioDurationSeconds(), zh.voice()),
-                new ShowroomVersionCenterDetailRespVO.NarrationRespVO("EN", en.id(), en.scriptText(),
-                        en.audioFileId() == null ? null : fileUrl(en.audioFileId()), en.audioDurationSeconds(), en.voice())
+                toNarrationResp("ZH", zh),
+                toNarrationResp("EN", en)
         );
+    }
+
+    private ShowroomVersionCenterDetailRespVO.NarrationRespVO toNarrationResp(String language,
+                                                                              ShowroomNarrationVersion narration) {
+        if (narration == null) {
+            return new ShowroomVersionCenterDetailRespVO.NarrationRespVO(language, null, null, null, null, null);
+        }
+        return new ShowroomVersionCenterDetailRespVO.NarrationRespVO(language, narration.id(), narration.scriptText(),
+                narration.audioFileId() == null ? null : fileUrl(narration.audioFileId()),
+                narration.audioDurationSeconds(), narration.voice());
     }
 
     private ShowroomVersionCenterDetailRespVO.ReleasePreviewAssetRespVO buildReleasePreviewAsset(
@@ -519,38 +541,41 @@ public class ShowroomVersionCenterService {
         );
     }
 
-    private ReleaseState resolveCurrentReleaseState() {
-        ShowroomReleasePointerDO pointer = releasePointerMapper.selectByPointerKey(ShowroomReleaseConstants.POINTER_KEY);
-        if (pointer == null) {
-            return null;
-        }
-        ShowroomReleaseDO release = releaseMapper.selectByReleaseId(pointer.getReleaseId());
-        if (release == null) {
-            throw new IllegalStateException("SHOWROOM_RELEASE_UNAVAILABLE: current release record is missing");
-        }
-        ShowroomReleaseSourceSnapshotDO snapshot = releaseSourceSnapshotMapper.selectByReleaseId(pointer.getReleaseId());
-        if (snapshot == null) {
-            throw new IllegalStateException("SHOWROOM_RELEASE_BROKEN: current release source snapshot is missing");
-        }
-        Map<Long, Long> productRevisionByProductId = new LinkedHashMap<>();
-        Set<Long> productIdsInDocuments = new LinkedHashSet<>();
-        for (Long previewVersionId : JsonUtils.parseArray(snapshot.getPreviewAssetVersionIdsJson(), Long.class)) {
-            ShowroomPreviewAssetVersionDO preview = previewAssetVersionMapper.selectById(previewVersionId);
-            if (preview == null) {
-                throw new IllegalStateException("SHOWROOM_RELEASE_BROKEN: preview asset version is missing");
+    private ReleaseState resolveCurrentReleaseState(ShowroomReleaseScope scope) {
+        return scopeResolver.executeInTenant(scope, () -> {
+            ShowroomReleasePointerDO pointer = releasePointerMapper.selectByPointerScope(scope.tenantId(),
+                    scope.siteKey(), scope.stage(), ShowroomReleaseConstants.POINTER_KEY);
+            if (pointer == null) {
+                return null;
             }
-            if (ShowroomPreviewAssetTargetType.PRODUCT.name().equals(preview.getTargetType())) {
-                productRevisionByProductId.put(preview.getTargetId(), preview.getSourceRevisionId());
+            ShowroomReleaseDO release = releaseMapper.selectByReleaseId(pointer.getReleaseId());
+            if (release == null) {
+                throw new IllegalStateException("SHOWROOM_RELEASE_UNAVAILABLE: current release record is missing");
             }
-        }
-        for (ShowroomReleaseDocumentDO document : releaseDocumentMapper.selectListByReleaseId(pointer.getReleaseId())) {
-            if (document.getProductId() != null) {
-                productIdsInDocuments.add(document.getProductId());
+            ShowroomReleaseSourceSnapshotDO snapshot = releaseSourceSnapshotMapper.selectByReleaseId(pointer.getReleaseId());
+            if (snapshot == null) {
+                throw new IllegalStateException("SHOWROOM_RELEASE_BROKEN: current release source snapshot is missing");
             }
-        }
-        return new ReleaseState(pointer.getReleaseId(), pointer.getManifestHash(),
-                release.getPublishedAt().toInstant(ZoneOffset.UTC), snapshot.getCompanyRevisionId(),
-                Map.copyOf(productRevisionByProductId), Set.copyOf(productIdsInDocuments));
+            Map<Long, Long> productRevisionByProductId = new LinkedHashMap<>();
+            Set<Long> productIdsInDocuments = new LinkedHashSet<>();
+            for (Long previewVersionId : JsonUtils.parseArray(snapshot.getPreviewAssetVersionIdsJson(), Long.class)) {
+                ShowroomPreviewAssetVersionDO preview = previewAssetVersionMapper.selectById(previewVersionId);
+                if (preview == null) {
+                    throw new IllegalStateException("SHOWROOM_RELEASE_BROKEN: preview asset version is missing");
+                }
+                if (ShowroomPreviewAssetTargetType.PRODUCT.name().equals(preview.getTargetType())) {
+                    productRevisionByProductId.put(preview.getTargetId(), preview.getSourceRevisionId());
+                }
+            }
+            for (ShowroomReleaseDocumentDO document : releaseDocumentMapper.selectListByReleaseId(pointer.getReleaseId())) {
+                if (document.getProductId() != null) {
+                    productIdsInDocuments.add(document.getProductId());
+                }
+            }
+            return new ReleaseState(pointer.getReleaseId(), pointer.getManifestHash(),
+                    release.getPublishedAt().toInstant(ZoneOffset.UTC), snapshot.getCompanyRevisionId(),
+                    Map.copyOf(productRevisionByProductId), Set.copyOf(productIdsInDocuments));
+        });
     }
 
     private Long resolveCurrentContentRevisionId(String targetType, Long targetId) {
@@ -629,6 +654,12 @@ public class ShowroomVersionCenterService {
         return new IllegalStateException(blocker.blockerCode() + ": " + blocker.message());
     }
 
+    private boolean isCoreHistoryBlocker(ShowroomVersionBundleService.ShowroomVersionBlocker blocker) {
+        return "SHOWROOM_VERSION_BUNDLE_NOT_FOUND".equals(blocker.blockerCode())
+                || "SHOWROOM_VERSION_COMPANY_SNAPSHOT_MISSING".equals(blocker.blockerCode())
+                || "SHOWROOM_VERSION_CENTER_NOT_READY".equals(blocker.blockerCode());
+    }
+
     private List<Long> publishedRevisionIds(String targetType, Long targetId) {
         if (ShowroomVersionBundleService.TARGET_COMPANY.equals(targetType)) {
             return companyRevisionMapper.selectPublishedByCompanyId(targetId).stream()
@@ -640,12 +671,12 @@ public class ShowroomVersionCenterService {
                 .toList();
     }
 
-    private void assertGlobalReleasePublishable(String targetType, Long targetId, Long stagedRevisionId) {
+    private void assertScopedReleasePublishable(String targetType, Long targetId, Long stagedRevisionId) {
         try {
             ShowroomReleaseSourceSnapshot snapshot = releaseAssembler.resolveSourceSnapshot();
             assertSnapshotUsesStagedTargetState(snapshot, targetType, targetId, stagedRevisionId);
         } catch (RuntimeException exception) {
-            throw new IllegalStateException("SHOWROOM_VERSION_REPUBLISH_GLOBAL_RELEASE_BLOCKED: GLOBAL_RELEASE: "
+            throw new IllegalStateException("SHOWROOM_VERSION_REPUBLISH_PUBLIC_RELEASE_BLOCKED: PUBLIC_RELEASE: "
                     + exception.getMessage() + "; targetType=" + targetType + "; targetId=" + targetId
                     + "; stagedRevisionId=" + stagedRevisionId, exception);
         }
@@ -858,6 +889,7 @@ public class ShowroomVersionCenterService {
             case "registration_certificate" -> english ? revision.getRegistrationCertificateEn() : revision.getRegistrationCertificate();
             case "clinical_effect" -> english ? revision.getClinicalEffectEn() : revision.getClinicalEffect();
             case "fim_status" -> english ? revision.getFimStatusEn() : revision.getFimStatus();
+            case "cover_image" -> english ? null : revision.getCoverImage();
             default -> null;
         };
         return raw == null ? null : ShowroomFieldDisplaySupport.formatStoredFieldValue(

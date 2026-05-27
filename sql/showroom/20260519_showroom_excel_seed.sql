@@ -29,6 +29,7 @@ BEGIN
   DECLARE v_hall_rows BIGINT DEFAULT 0;
   DECLARE v_hall_product_diff BIGINT DEFAULT 0;
   DECLARE v_hall_product_rows BIGINT DEFAULT 0;
+  DECLARE v_seed_tenant_id BIGINT DEFAULT 1;
 
   CREATE TEMPORARY TABLE tmp_showroom_seed_company LIKE showroom_company;
   CREATE TEMPORARY TABLE tmp_showroom_seed_product LIKE showroom_product;
@@ -930,61 +931,76 @@ VALUES
   (2165, 8, 165, 26, 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0),
   (2166, 8, 166, 27, 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0);
 
+  UPDATE tmp_showroom_seed_company SET tenant_id = v_seed_tenant_id;
+  UPDATE tmp_showroom_seed_product SET tenant_id = v_seed_tenant_id;
+  UPDATE tmp_showroom_seed_product_revision SET tenant_id = v_seed_tenant_id;
+  UPDATE tmp_showroom_seed_hall SET tenant_id = v_seed_tenant_id;
+  UPDATE tmp_showroom_seed_hall_product SET tenant_id = v_seed_tenant_id;
+
   SELECT COUNT(*) INTO v_live_products
   FROM showroom_product
-  WHERE deleted = b'0' AND current_revision_id IS NOT NULL;
+  WHERE tenant_id = v_seed_tenant_id AND deleted = b'0' AND current_revision_id IS NOT NULL;
   IF v_live_products > 0 THEN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'SHOWROOM_SEED_BLOCKED: live product revisions already exist';
   END IF;
 
   SELECT COUNT(*) INTO v_revision_advanced
   FROM showroom_product
-  WHERE deleted = b'0' AND current_revision_no > 1;
+  WHERE tenant_id = v_seed_tenant_id AND deleted = b'0' AND current_revision_no > 1;
   IF v_revision_advanced > 0 THEN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'SHOWROOM_SEED_BLOCKED: product revisions already advanced beyond initialization';
   END IF;
 
-  SELECT COUNT(*) INTO v_company_revision_rows FROM showroom_company_revision WHERE deleted = b'0';
+  SELECT COUNT(*) INTO v_company_revision_rows FROM showroom_company_revision
+  WHERE tenant_id = v_seed_tenant_id AND deleted = b'0';
   IF v_company_revision_rows > 0 THEN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'SHOWROOM_SEED_BLOCKED: company revisions already exist';
   END IF;
 
-  SELECT COUNT(*) INTO v_relation_rows FROM showroom_product_revision_relation WHERE deleted = b'0';
+  SELECT COUNT(*) INTO v_relation_rows FROM showroom_product_revision_relation
+  WHERE tenant_id = v_seed_tenant_id AND deleted = b'0';
   IF v_relation_rows > 0 THEN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'SHOWROOM_SEED_BLOCKED: product relations already exist';
   END IF;
 
-  SELECT COUNT(*) INTO v_change_request_rows FROM showroom_change_request WHERE deleted = b'0';
+  SELECT COUNT(*) INTO v_change_request_rows FROM showroom_change_request
+  WHERE tenant_id = v_seed_tenant_id AND deleted = b'0';
   IF v_change_request_rows > 0 THEN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'SHOWROOM_SEED_BLOCKED: change requests already exist';
   END IF;
 
-  SELECT COUNT(*) INTO v_change_request_item_rows FROM showroom_change_request_item WHERE deleted = b'0';
+  SELECT COUNT(*) INTO v_change_request_item_rows FROM showroom_change_request_item
+  WHERE tenant_id = v_seed_tenant_id AND deleted = b'0';
   IF v_change_request_item_rows > 0 THEN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'SHOWROOM_SEED_BLOCKED: change request items already exist';
   END IF;
 
-  SELECT COUNT(*) INTO v_assignment_rows FROM showroom_field_assignment WHERE deleted = b'0';
+  SELECT COUNT(*) INTO v_assignment_rows FROM showroom_field_assignment
+  WHERE tenant_id = v_seed_tenant_id AND deleted = b'0';
   IF v_assignment_rows > 0 THEN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'SHOWROOM_SEED_BLOCKED: assignments already exist';
   END IF;
 
-  SELECT COUNT(*) INTO v_comment_rows FROM showroom_product_comment WHERE deleted = b'0';
+  SELECT COUNT(*) INTO v_comment_rows FROM showroom_product_comment
+  WHERE tenant_id = v_seed_tenant_id AND deleted = b'0';
   IF v_comment_rows > 0 THEN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'SHOWROOM_SEED_BLOCKED: product comments already exist';
   END IF;
 
-  SELECT COUNT(*) INTO v_narration_rows FROM showroom_narration_version WHERE deleted = b'0';
+  SELECT COUNT(*) INTO v_narration_rows FROM showroom_narration_version
+  WHERE tenant_id = v_seed_tenant_id AND deleted = b'0';
   IF v_narration_rows > 0 THEN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'SHOWROOM_SEED_BLOCKED: narration versions already exist';
   END IF;
 
-  SELECT COUNT(*) INTO v_preview_rows FROM showroom_preview_asset_version WHERE deleted = b'0';
+  SELECT COUNT(*) INTO v_preview_rows FROM showroom_preview_asset_version
+  WHERE tenant_id = v_seed_tenant_id AND deleted = b'0';
   IF v_preview_rows > 0 THEN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'SHOWROOM_SEED_BLOCKED: preview asset versions already exist';
   END IF;
 
-  SELECT COUNT(*) INTO v_company_rows FROM showroom_company WHERE deleted = b'0';
+  SELECT COUNT(*) INTO v_company_rows FROM showroom_company
+  WHERE tenant_id = v_seed_tenant_id AND deleted = b'0';
   IF v_company_rows > 0 THEN
     SELECT COUNT(*) INTO v_company_diff FROM (
     SELECT c.id
@@ -998,13 +1014,15 @@ VALUES
      AND IFNULL(c.current_revision_no, 0) = IFNULL(s.current_revision_no, 0)
      AND c.incomplete_flag = s.incomplete_flag
      AND c.status = s.status
-    WHERE c.deleted = b'0' AND s.id IS NULL
+     AND c.tenant_id = s.tenant_id
+    WHERE c.tenant_id = v_seed_tenant_id AND c.deleted = b'0' AND s.id IS NULL
     UNION ALL
     SELECT s.id
     FROM tmp_showroom_seed_company s
     LEFT JOIN showroom_company c
       ON c.id = s.id
      AND c.deleted = b'0'
+     AND c.tenant_id = s.tenant_id
     WHERE c.id IS NULL
     ) diff_company;
     IF v_company_diff > 0 THEN
@@ -1012,7 +1030,8 @@ VALUES
     END IF;
   END IF;
 
-  SELECT COUNT(*) INTO v_product_rows FROM showroom_product WHERE deleted = b'0';
+  SELECT COUNT(*) INTO v_product_rows FROM showroom_product
+  WHERE tenant_id = v_seed_tenant_id AND deleted = b'0';
   IF v_product_rows > 0 THEN
     SELECT COUNT(*) INTO v_product_diff FROM (
     SELECT p.id
@@ -1024,13 +1043,15 @@ VALUES
      AND IFNULL(p.current_revision_no, 0) = IFNULL(s.current_revision_no, 0)
      AND p.incomplete_flag = s.incomplete_flag
      AND p.status = s.status
-    WHERE p.deleted = b'0' AND s.id IS NULL
+     AND p.tenant_id = s.tenant_id
+    WHERE p.tenant_id = v_seed_tenant_id AND p.deleted = b'0' AND s.id IS NULL
     UNION ALL
     SELECT s.id
     FROM tmp_showroom_seed_product s
     LEFT JOIN showroom_product p
       ON p.id = s.id
      AND p.deleted = b'0'
+     AND p.tenant_id = s.tenant_id
     WHERE p.id IS NULL
     ) diff_product;
     IF v_product_diff > 0 THEN
@@ -1038,7 +1059,8 @@ VALUES
     END IF;
   END IF;
 
-  SELECT COUNT(*) INTO v_product_revision_rows FROM showroom_product_revision WHERE deleted = b'0';
+  SELECT COUNT(*) INTO v_product_revision_rows FROM showroom_product_revision
+  WHERE tenant_id = v_seed_tenant_id AND deleted = b'0';
   IF v_product_revision_rows > 0 THEN
     SELECT COUNT(*) INTO v_product_revision_diff FROM (
     SELECT r.id
@@ -1055,13 +1077,15 @@ VALUES
      AND IFNULL(r.lifecycle_stage, '') = IFNULL(s.lifecycle_stage, '')
      AND IFNULL(r.registration_certificate, '') = IFNULL(s.registration_certificate, '')
      AND IFNULL(r.indication_content, '') = IFNULL(s.indication_content, '')
-    WHERE r.deleted = b'0' AND s.id IS NULL
+     AND r.tenant_id = s.tenant_id
+    WHERE r.tenant_id = v_seed_tenant_id AND r.deleted = b'0' AND s.id IS NULL
     UNION ALL
     SELECT s.id
     FROM tmp_showroom_seed_product_revision s
     LEFT JOIN showroom_product_revision r
       ON r.id = s.id
      AND r.deleted = b'0'
+     AND r.tenant_id = s.tenant_id
     WHERE r.id IS NULL
     ) diff_product_revision;
     IF v_product_revision_diff > 0 THEN
@@ -1069,7 +1093,8 @@ VALUES
     END IF;
   END IF;
 
-  SELECT COUNT(*) INTO v_hall_rows FROM showroom_hall WHERE deleted = b'0';
+  SELECT COUNT(*) INTO v_hall_rows FROM showroom_hall
+  WHERE tenant_id = v_seed_tenant_id AND deleted = b'0';
   IF v_hall_rows > 0 THEN
     SELECT COUNT(*) INTO v_hall_diff FROM (
     SELECT h.id
@@ -1081,13 +1106,15 @@ VALUES
      AND IFNULL(h.description, '') = IFNULL(s.description, '')
      AND h.display_order = s.display_order
      AND h.status = s.status
-    WHERE h.deleted = b'0' AND s.id IS NULL
+     AND h.tenant_id = s.tenant_id
+    WHERE h.tenant_id = v_seed_tenant_id AND h.deleted = b'0' AND s.id IS NULL
     UNION ALL
     SELECT s.id
     FROM tmp_showroom_seed_hall s
     LEFT JOIN showroom_hall h
       ON h.id = s.id
      AND h.deleted = b'0'
+     AND h.tenant_id = s.tenant_id
     WHERE h.id IS NULL
     ) diff_hall;
     IF v_hall_diff > 0 THEN
@@ -1095,7 +1122,8 @@ VALUES
     END IF;
   END IF;
 
-  SELECT COUNT(*) INTO v_hall_product_rows FROM showroom_hall_product WHERE deleted = b'0';
+  SELECT COUNT(*) INTO v_hall_product_rows FROM showroom_hall_product
+  WHERE tenant_id = v_seed_tenant_id AND deleted = b'0';
   IF v_hall_product_rows > 0 THEN
     SELECT COUNT(*) INTO v_hall_product_diff FROM (
     SELECT hp.id
@@ -1105,13 +1133,15 @@ VALUES
      AND hp.hall_id = s.hall_id
      AND hp.product_id = s.product_id
      AND hp.display_order = s.display_order
-    WHERE hp.deleted = b'0' AND s.id IS NULL
+     AND hp.tenant_id = s.tenant_id
+    WHERE hp.tenant_id = v_seed_tenant_id AND hp.deleted = b'0' AND s.id IS NULL
     UNION ALL
     SELECT s.id
     FROM tmp_showroom_seed_hall_product s
     LEFT JOIN showroom_hall_product hp
       ON hp.id = s.id
      AND hp.deleted = b'0'
+     AND hp.tenant_id = s.tenant_id
     WHERE hp.id IS NULL
     ) diff_hall_product;
     IF v_hall_product_diff > 0 THEN
@@ -1120,11 +1150,11 @@ VALUES
   END IF;
 
   START TRANSACTION;
-    DELETE FROM showroom_hall_product;
-    DELETE FROM showroom_product_revision;
-    DELETE FROM showroom_hall;
-    DELETE FROM showroom_product;
-    DELETE FROM showroom_company;
+    DELETE FROM showroom_hall_product WHERE tenant_id = v_seed_tenant_id;
+    DELETE FROM showroom_product_revision WHERE tenant_id = v_seed_tenant_id;
+    DELETE FROM showroom_hall WHERE tenant_id = v_seed_tenant_id;
+    DELETE FROM showroom_product WHERE tenant_id = v_seed_tenant_id;
+    DELETE FROM showroom_company WHERE tenant_id = v_seed_tenant_id;
 
     INSERT INTO showroom_company (id, company_code, display_name, company_type, current_revision_id,
         current_revision_no, incomplete_flag, status, creator, create_time, updater, update_time, deleted, tenant_id)

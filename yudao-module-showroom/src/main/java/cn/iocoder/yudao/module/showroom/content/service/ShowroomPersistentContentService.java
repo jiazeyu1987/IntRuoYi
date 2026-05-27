@@ -28,6 +28,8 @@ import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomVersionAuditM
 import cn.iocoder.yudao.module.showroom.foundation.contract.ShowroomPublishContract;
 import cn.iocoder.yudao.module.showroom.release.ShowroomReleaseAutoPublishService;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomVersionAudit;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.framework.tenant.core.db.TenantBaseDO;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.ObjectProvider;
@@ -145,7 +147,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
                 .displayNameEnSnapshot(company.getDisplayNameEn())
                 .companyTypeSnapshot(company.getCompanyType())
                 .build();
-        companyRevisionMapper.insert(revision);
+        companyRevisionMapper.insert(assignTenant(revision));
 
         company.setCurrentRevisionNo(nextRevisionNo);
         company.setStatus(company.getCurrentRevisionId() == null ? MASTER_STATUS_DRAFT_ONLY : MASTER_STATUS_LIVE);
@@ -258,7 +260,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
                 .fimStatus(nullableText(fields.get("fim_status")))
                 .fimStatusEn(nullableText(fields.get("fim_status_en")))
                 .build();
-        productRevisionMapper.insert(revision);
+        productRevisionMapper.insert(assignTenant(revision));
 
         product.setCurrentRevisionNo(nextRevisionNo);
         product.setIncompleteFlag(incomplete);
@@ -399,7 +401,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
                 .displayOrder(nextHallDisplayOrder())
                 .status(HALL_STATUS_ACTIVE)
                 .build();
-        hallMapper.insert(hall);
+        hallMapper.insert(assignTenant(hall));
         markReleaseDirty("HALL_CREATED", null);
         return toHall(hall, List.of());
     }
@@ -422,6 +424,9 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
     public ShowroomHall replaceHallProductMappings(Long hallId, List<ShowroomHallProductMapping> mappings) {
         ShowroomHallDO hall = requireHallDO(hallId);
         requireNonNull(mappings, "SHOWROOM_REQUIRED_FIELD_MISSING: hall product mappings are required");
+        if (mappings.isEmpty()) {
+            throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: hall must keep at least one product mapping");
+        }
         LinkedHashSet<Long> productIds = new LinkedHashSet<>();
         LinkedHashSet<Integer> displayOrders = new LinkedHashSet<>();
         List<ShowroomHallProductMapping> orderedMappings = new ArrayList<>();
@@ -440,13 +445,13 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         orderedMappings.sort(Comparator.comparing(ShowroomHallProductMapping::displayOrder));
         // hall-product relation has a unique key on (hall_id, product_id), so replace must
         // physically clear the old rows instead of relying on BaseDO logical delete.
-        hallProductMapper.deleteByHallIdForce(hall.getId());
+        hallProductMapper.deleteByHallIdForce(currentTenantId(), hall.getId());
         for (ShowroomHallProductMapping mapping : orderedMappings) {
-            hallProductMapper.insert(ShowroomHallProductDO.builder()
+            hallProductMapper.insert(assignTenant(ShowroomHallProductDO.builder()
                     .hallId(hall.getId())
                     .productId(mapping.productId())
                     .displayOrder(mapping.displayOrder())
-                    .build());
+                    .build()));
         }
         markReleaseDirty("HALL_PRODUCT_MAPPINGS_REPLACED", null);
         return toHall(hall, orderedMappings);
@@ -512,6 +517,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         }
         String companyCode = generateCompanyCode(normalizedDisplayName);
         ShowroomCompanyDO existing = companyMapper.selectOne(new LambdaQueryWrapper<ShowroomCompanyDO>()
+                .eq(ShowroomCompanyDO::getTenantId, currentTenantId())
                 .eq(ShowroomCompanyDO::getCompanyCode, companyCode)
                 .last("LIMIT 1"));
         if (existing != null) {
@@ -527,7 +533,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
                 .incompleteFlag(Boolean.FALSE)
                 .status(MASTER_STATUS_DRAFT_ONLY)
                 .build();
-        companyMapper.insert(company);
+        companyMapper.insert(assignTenant(company));
         return company;
     }
 
@@ -539,7 +545,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
                 .incompleteFlag(Boolean.TRUE)
                 .status(MASTER_STATUS_DRAFT_ONLY)
                 .build();
-        productMapper.insert(product);
+        productMapper.insert(assignTenant(product));
         return product;
     }
 
@@ -549,6 +555,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         if (company == null) {
             throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: company not found");
         }
+        requireTenant(company.getTenantId(), "SHOWROOM_TARGET_NOT_FOUND: company not found");
         return company;
     }
 
@@ -558,6 +565,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         if (revision == null) {
             throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: company revision not found");
         }
+        requireTenant(revision.getTenantId(), "SHOWROOM_TARGET_NOT_FOUND: company revision not found");
         return revision;
     }
 
@@ -567,6 +575,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         if (product == null) {
             throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: product not found");
         }
+        requireTenant(product.getTenantId(), "SHOWROOM_TARGET_NOT_FOUND: product not found");
         return product;
     }
 
@@ -576,6 +585,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         if (revision == null) {
             throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: product revision not found");
         }
+        requireTenant(revision.getTenantId(), "SHOWROOM_TARGET_NOT_FOUND: product revision not found");
         return revision;
     }
 
@@ -584,7 +594,18 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         if (hall == null) {
             throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: hall not found");
         }
+        requireTenant(hall.getTenantId(), "SHOWROOM_TARGET_NOT_FOUND: hall not found");
         return hall;
+    }
+
+    private Long currentTenantId() {
+        return TenantContextHolder.getRequiredTenantId();
+    }
+
+    private void requireTenant(Long rowTenantId, String notFoundMessage) {
+        if (!currentTenantId().equals(rowTenantId)) {
+            throw new IllegalStateException(notFoundMessage);
+        }
     }
 
     private Map<Long, List<ShowroomHallProductMapping>> loadMappings(Collection<Long> hallIds) {
@@ -641,7 +662,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
     private void appendAudits(String targetType, Long targetId, Long revisionId, Map<String, String> fields,
                               Long operatorId, String operatorAction) {
         for (Map.Entry<String, String> entry : fields.entrySet()) {
-            versionAuditMapper.insert(ShowroomVersionAuditDO.builder()
+            versionAuditMapper.insert(assignTenant(ShowroomVersionAuditDO.builder()
                     .targetType(targetType)
                     .targetId(targetId)
                     .revisionId(revisionId)
@@ -651,8 +672,13 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
                     .operatorId(operatorId)
                     .operatorAction(operatorAction)
                     .createdAt(LocalDateTime.now())
-                    .build());
+                    .build()));
         }
+    }
+
+    private <T extends TenantBaseDO> T assignTenant(T entity) {
+        entity.setTenantId(currentTenantId());
+        return entity;
     }
 
     private static String jsonAuditValue(String value) {

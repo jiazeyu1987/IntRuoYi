@@ -152,12 +152,16 @@ public class ShowroomAdminController {
     }
 
     @PostMapping("/release/publish")
-    public CommonResult<ReleasePublishRespVO> publishRelease() {
+    public CommonResult<ReleasePublishRespVO> publishRelease(@RequestBody ReleasePublishReqVO reqVO) {
         Long operatorUserId = requireOperatorUserId();
         if (!isShowroomPublicity(operatorUserId)) {
             throw exception0(FORBIDDEN.getCode(), "当前用户无权执行发布展厅release");
         }
-        return success(runtime.publishRelease(operatorUserId));
+        return success(runtime.publishRelease(reqVO, operatorUserId));
+    }
+
+    public CommonResult<ReleasePublishRespVO> publishRelease() {
+        throw new IllegalStateException("SHOWROOM_SITE_SELECTOR_REQUIRED: siteKey and stage are required");
     }
 
     @GetMapping("/company/history")
@@ -318,12 +322,12 @@ public class ShowroomAdminController {
         return success(runtime.batchPublishProducts(reqVO, operatorUserId));
     }
 
-    @PostMapping("/product/batch-generate-selling-points")
-    public CommonResult<ProductSellingPointBatchGenerateRespVO> batchGenerateProductSellingPoints(
+    @PostMapping("/product/batch-generate-sales-countries")
+    public CommonResult<ProductSalesCountryBatchGenerateRespVO> batchGenerateProductSalesCountries(
             @RequestBody ProductBatchGenerateReqVO reqVO) {
         requireOperatorUserId();
-        requirePublicityRole("批量生成产品卖点");
-        return success(runtime.batchGenerateProductSellingPoints(reqVO));
+        requirePublicityRole("批量补齐产品在售国家");
+        return success(runtime.batchGenerateProductSalesCountries(reqVO));
     }
 
     @DeleteMapping("/product/delete")
@@ -714,7 +718,7 @@ public class ShowroomAdminController {
     public record ProductBatchGenerateFailureRespVO(Long productId, String productCode, String nameCn, String reason) {
     }
 
-    public record ProductSellingPointBatchGenerateRespVO(int matchedCount, int skippedCompletedCount,
+    public record ProductSalesCountryBatchGenerateRespVO(int matchedCount, int skippedCompletedCount,
                                                          int updatedProductCount, int generatedLanguageCount,
                                                          int failedCount,
                                                          List<ProductBatchGenerateFailureRespVO> failures) {
@@ -889,6 +893,11 @@ public class ShowroomAdminController {
                                               String status, boolean live, boolean audioReady) {
     }
 
+    public record MaterialBlockerRespVO(String blockerCode, String message, String targetType, Long targetId,
+                                        String language, List<String> missingFields, Long fileId, String assetId,
+                                        String contentHash, String backendErrorCode) {
+    }
+
     public record LatestNarrationRespVO(Long narrationVersionId, String language, String audienceType,
                                         String status, boolean live, boolean audioReady, String audioUrl,
                                         String voice) {
@@ -903,7 +912,19 @@ public class ShowroomAdminController {
                                       DiscussionSummaryRespVO discussionSummary,
                                       List<NarrationAvailabilityRespVO> narrations,
                                       ProductAssignmentRespVO activeAssignment,
-                                      boolean editable) {
+                                      boolean editable,
+                                      List<MaterialBlockerRespVO> materialBlockers) {
+        public ProductDetailRespVO(Long productId, String productCode, Long currentRevisionId, boolean incomplete,
+                                   boolean live, Long revisionId, int revisionNo, String status, String nameCn,
+                                   String nameEn, Map<String, String> fields, List<Long> relatedProductIds,
+                                   DiscussionSummaryRespVO discussionSummary,
+                                   List<NarrationAvailabilityRespVO> narrations,
+                                   ProductAssignmentRespVO activeAssignment,
+                                   boolean editable) {
+            this(productId, productCode, currentRevisionId, incomplete, live, revisionId, revisionNo, status,
+                    nameCn, nameEn, fields, relatedProductIds, discussionSummary, narrations, activeAssignment,
+                    editable, List.of());
+        }
     }
 
     public record ProductPageRespVO(Long productId, String productCode, Long currentRevisionId, boolean incomplete,
@@ -932,6 +953,9 @@ public class ShowroomAdminController {
     public record ReleasePublishRespVO(String releaseId, String manifestHash, String rootDocumentId,
                                        int documentCount, int assetCount, long installBytes,
                                        Instant publishedAt) {
+    }
+
+    public record ReleasePublishReqVO(String siteKey, String stage) {
     }
 
     public record ProductCommentCreateReqVO(Long productId, Long targetRevisionId, Long changeRequestId,

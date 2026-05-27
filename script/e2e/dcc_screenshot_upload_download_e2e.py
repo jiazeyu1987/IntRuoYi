@@ -87,8 +87,10 @@ def _sample_files() -> dict[str, Path]:
     files = {
         "dwg": sample_dir / "CODEX_E2E_T2_drawing.dwg",
         "pdf": sample_dir / "CODEX_E2E_T2_drawing.pdf",
+        "zip": sample_dir / "CODEX_E2E_T2_archive.zip",
     }
     files["dwg"].write_bytes(b"CODEX_E2E_T2_DWG_SAMPLE\n")
+    files["zip"].write_bytes(b"CODEX_E2E_T2_ZIP_SAMPLE\n")
     files["pdf"].write_bytes(
         b"%PDF-1.4\n"
         b"1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n"
@@ -477,6 +479,40 @@ def _submit_invalid_product_code(page: Page, suffix: str) -> str:
     return file_name
 
 
+def _reject_unsupported_source_file(page: Page, sample_zip: Path, suffix: str) -> str:
+    file_name = f"{T2_PREFIX}UNSUPPORTED_{suffix}.zip"
+    upload_preview_requests: list[str] = []
+
+    def on_request(request: Any) -> None:
+        if request.method == "POST" and "/admin-api/dcc/controlled-files/upload-preview" in request.url:
+            upload_preview_requests.append(request.url)
+
+    page.on("request", on_request)
+    _goto_upload(page)
+    _fill_upload_metadata(
+        page,
+        category_name="技术文件-DMR",
+        file_name=file_name,
+        file_number=f"CODEX_E2E-T2-UNSUPPORTED-{suffix}",
+        product_code=_product_code(),
+        remark="CODEX_E2E_T2 unsupported source negative path",
+    )
+    form_item = page.locator(".el-form-item", has_text="受控文件").first
+    form_item.locator("input[type=file]").set_input_files(str(sample_zip))
+    expect(page.get_by_text("仅支持 doc、docx、xls、xlsx、dwg、sldprt、sldasm、slddrw").first).to_be_visible(
+        timeout=10_000
+    )
+    page.wait_for_timeout(1_000)
+    if upload_preview_requests:
+        raise AssertionError(
+            "R01 unsupported source file called upload-preview unexpectedly: "
+            f"{json.dumps(upload_preview_requests, ensure_ascii=False)}"
+        )
+    if _controlled_file_count(file_name) != 0:
+        raise AssertionError("R01 unsupported source path created a controlled file unexpectedly")
+    return file_name
+
+
 def _submit_drawing_with_pdf(page: Page, sample_dwg: Path, sample_pdf: Path, suffix: str) -> SubmittedUpload:
     file_name = f"{T2_PREFIX}WITH_PDF_{suffix}.dwg"
     _goto_upload(page)
@@ -602,6 +638,7 @@ def run_t2_upload_download_e2e(*, headless: bool = True) -> dict[str, Any]:
         console_errors = collect_console_errors(page)
 
         login(page, APPLICANT, "/index")
+        evidence["unsupportedSourceFileName"] = _reject_unsupported_source_file(page, samples["zip"], suffix)
         evidence["missingPdfFileName"] = _submit_drawing_without_pdf(page, samples["dwg"], suffix)
         evidence["invalidProductFileName"] = _submit_invalid_product_code(page, suffix)
         submitted = _submit_drawing_with_pdf(page, samples["dwg"], samples["pdf"], suffix)

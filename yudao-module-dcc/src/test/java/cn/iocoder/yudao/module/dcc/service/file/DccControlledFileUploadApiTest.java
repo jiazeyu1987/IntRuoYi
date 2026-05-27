@@ -16,6 +16,8 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_DRAWING_PDF_FILE_INVALID;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SOURCE_FILE_TYPE_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_UPLOAD_PREVIEW_SINGLE_FILE_REQUIRED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -39,20 +41,25 @@ class DccControlledFileUploadApiTest extends BaseMockitoUnitTest {
     private DccControlledFileUploadServiceImpl uploadService;
 
     @Test
-    void uploadPreviewFile_success() throws Exception {
+    void uploadPreviewFile_sourceDocx_success() throws Exception {
+        ReflectionTestUtils.setField(uploadService, "onlyOfficePreviewProperties", new DccOnlyOfficePreviewProperties());
         DccControlledFileUploadPreviewReqVO reqVO = new DccControlledFileUploadPreviewReqVO();
+        reqVO.setPurpose("SOURCE");
         reqVO.setFiles(new MockMultipartFile[]{
-                new MockMultipartFile("files", "sample.pdf", "application/pdf", "pdf".getBytes())
+                new MockMultipartFile("files", "sample.docx",
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        "docx".getBytes())
         });
-        when(fileService.createFile(eq("pdf".getBytes()), eq("sample.pdf"), eq("dcc/original"), eq("application/pdf")))
-                .thenReturn("http://test.yudao.iocoder.cn/dcc/original/sample.pdf");
-        doReturn(FileDO.builder().id(100L).name("sample.pdf").url("http://test.yudao.iocoder.cn/dcc/original/sample.pdf").build())
+        when(fileService.createFile(eq("docx".getBytes()), eq("sample.docx"), eq("dcc/original"),
+                eq("application/vnd.openxmlformats-officedocument.wordprocessingml.document")))
+                .thenReturn("http://test.yudao.iocoder.cn/dcc/original/sample.docx");
+        doReturn(FileDO.builder().id(100L).name("sample.docx").url("http://test.yudao.iocoder.cn/dcc/original/sample.docx").build())
                 .when(fileMapper).selectFirstOne(org.mockito.ArgumentMatchers.<SFunction<FileDO, ?>>any(),
-                        eq("http://test.yudao.iocoder.cn/dcc/original/sample.pdf"));
-        when(watermarkService.build(99L, "preview", "sample.pdf"))
+                        eq("http://test.yudao.iocoder.cn/dcc/original/sample.docx"));
+        when(watermarkService.build(99L, "preview", "sample.docx"))
                 .thenReturn(DccControlledPreviewWatermarkRespVO.builder()
                         .label("受控预览")
-                        .text("受控预览 | sample.pdf")
+                        .text("受控预览 | sample.docx")
                         .actorName("Quality User")
                         .actorAccount("quality.user")
                         .timestamp("2026-05-16 12:00:00")
@@ -70,64 +77,99 @@ class DccControlledFileUploadApiTest extends BaseMockitoUnitTest {
         DccControlledFileUploadRespVO respVO = uploadService.uploadPreviewFile(99L, reqVO);
 
         assertEquals(100L, respVO.getFileId());
-        assertEquals("sample.pdf", respVO.getFileName());
-        assertEquals("application/pdf", respVO.getContentType());
-        assertEquals("PDF", respVO.getPreviewKind());
-        assertEquals(3L, respVO.getFileSize());
+        assertEquals("sample.docx", respVO.getFileName());
+        assertEquals("application/vnd.openxmlformats-officedocument.wordprocessingml.document", respVO.getContentType());
+        assertEquals("OFFICE", respVO.getPreviewKind());
+        assertEquals(4L, respVO.getFileSize());
         assertEquals("preview", respVO.getWatermark().getPurpose());
         assertEquals("quality.user", respVO.getWatermark().getActorAccount());
     }
 
     @Test
-    void uploadPreviewFile_unknownBinary_successAsDownloadOnly() throws Exception {
+    void uploadPreviewFile_sourceZip_throws() {
         DccControlledFileUploadPreviewReqVO reqVO = new DccControlledFileUploadPreviewReqVO();
+        reqVO.setPurpose("SOURCE");
         reqVO.setFiles(new MockMultipartFile[]{
                 new MockMultipartFile("files", "archive.zip", "application/octet-stream", "zip".getBytes())
         });
-        when(fileService.createFile(eq("zip".getBytes()), eq("archive.zip"), eq("dcc/original"),
-                eq("application/octet-stream")))
-                .thenReturn("http://test.yudao.iocoder.cn/dcc/original/archive.zip");
-        doReturn(FileDO.builder().id(102L).name("archive.zip").url("http://test.yudao.iocoder.cn/dcc/original/archive.zip").build())
+
+        assertServiceException(() -> uploadService.uploadPreviewFile(99L, reqVO),
+                CONTROLLED_FILE_SOURCE_FILE_TYPE_INVALID);
+    }
+
+    @Test
+    void uploadPreviewFile_drawingPdf_success() throws Exception {
+        DccControlledFileUploadPreviewReqVO reqVO = new DccControlledFileUploadPreviewReqVO();
+        reqVO.setPurpose("DRAWING_PDF");
+        reqVO.setFiles(new MockMultipartFile[]{
+                new MockMultipartFile("files", "drawing.pdf", "application/pdf", "%PDF-1.4".getBytes())
+        });
+        when(fileService.createFile(eq("%PDF-1.4".getBytes()), eq("drawing.pdf"), eq("dcc/original"), eq("application/pdf")))
+                .thenReturn("http://test.yudao.iocoder.cn/dcc/original/drawing.pdf");
+        doReturn(FileDO.builder().id(102L).name("drawing.pdf").url("http://test.yudao.iocoder.cn/dcc/original/drawing.pdf").build())
                 .when(fileMapper).selectFirstOne(org.mockito.ArgumentMatchers.<SFunction<FileDO, ?>>any(),
-                        eq("http://test.yudao.iocoder.cn/dcc/original/archive.zip"));
-        when(watermarkService.build(99L, "preview", "archive.zip"))
+                        eq("http://test.yudao.iocoder.cn/dcc/original/drawing.pdf"));
+        when(watermarkService.build(99L, "preview", "drawing.pdf"))
                 .thenReturn(DccControlledPreviewWatermarkRespVO.builder().purpose("preview").build());
 
         DccControlledFileUploadRespVO respVO = uploadService.uploadPreviewFile(99L, reqVO);
 
         assertEquals(102L, respVO.getFileId());
-        assertEquals("archive.zip", respVO.getFileName());
-        assertEquals("application/octet-stream", respVO.getContentType());
-        assertEquals("DOWNLOAD_ONLY", respVO.getPreviewKind());
-        assertNull(respVO.getOnlyofficeBaseUrl());
-        assertNull(respVO.getOnlyofficeDocumentUrl());
-        assertNull(respVO.getPreviewUnavailableReason());
+        assertEquals("drawing.pdf", respVO.getFileName());
+        assertEquals("application/pdf", respVO.getContentType());
+        assertEquals("PDF", respVO.getPreviewKind());
     }
 
     @Test
-    void uploadPreviewFile_video_success() throws Exception {
+    void uploadPreviewFile_drawingPdfTxt_throws() {
+        DccControlledFileUploadPreviewReqVO reqVO = new DccControlledFileUploadPreviewReqVO();
+        reqVO.setPurpose("DRAWING_PDF");
+        reqVO.setFiles(new MockMultipartFile[]{
+                new MockMultipartFile("files", "drawing.txt", "text/plain", "txt".getBytes())
+        });
+
+        assertServiceException(() -> uploadService.uploadPreviewFile(99L, reqVO),
+                CONTROLLED_FILE_DRAWING_PDF_FILE_INVALID);
+    }
+
+    @Test
+    void uploadPreviewFile_existingGenericPdfWithoutPurpose_success() throws Exception {
+        ReflectionTestUtils.setField(uploadService, "onlyOfficePreviewProperties", new DccOnlyOfficePreviewProperties());
         DccControlledFileUploadPreviewReqVO reqVO = new DccControlledFileUploadPreviewReqVO();
         reqVO.setFiles(new MockMultipartFile[]{
-                new MockMultipartFile("files", "training.mp4", "video/mp4", "mp4".getBytes())
+                new MockMultipartFile("files", "stamped.pdf", "application/pdf", "%PDF-1.4".getBytes())
         });
-        when(fileService.createFile(eq("mp4".getBytes()), eq("training.mp4"), eq("dcc/original"),
-                eq("video/mp4")))
-                .thenReturn("http://test.yudao.iocoder.cn/dcc/original/training.mp4");
-        doReturn(FileDO.builder().id(103L).name("training.mp4").url("http://test.yudao.iocoder.cn/dcc/original/training.mp4").build())
+        when(fileService.createFile(eq("%PDF-1.4".getBytes()), eq("stamped.pdf"), eq("dcc/original"), eq("application/pdf")))
+                .thenReturn("http://test.yudao.iocoder.cn/dcc/original/stamped.pdf");
+        doReturn(FileDO.builder().id(103L).name("stamped.pdf").url("http://test.yudao.iocoder.cn/dcc/original/stamped.pdf").build())
                 .when(fileMapper).selectFirstOne(org.mockito.ArgumentMatchers.<SFunction<FileDO, ?>>any(),
-                        eq("http://test.yudao.iocoder.cn/dcc/original/training.mp4"));
-        when(watermarkService.build(99L, "preview", "training.mp4"))
+                        eq("http://test.yudao.iocoder.cn/dcc/original/stamped.pdf"));
+        when(watermarkService.build(99L, "preview", "stamped.pdf"))
                 .thenReturn(DccControlledPreviewWatermarkRespVO.builder().purpose("preview").build());
 
         DccControlledFileUploadRespVO respVO = uploadService.uploadPreviewFile(99L, reqVO);
 
-        assertEquals("VIDEO", respVO.getPreviewKind());
-        assertEquals(3L, respVO.getFileSize());
+        assertEquals(103L, respVO.getFileId());
+        assertEquals("stamped.pdf", respVO.getFileName());
+        assertEquals("PDF", respVO.getPreviewKind());
+    }
+
+    @Test
+    void uploadPreviewFile_sourceVideo_throws() {
+        DccControlledFileUploadPreviewReqVO reqVO = new DccControlledFileUploadPreviewReqVO();
+        reqVO.setPurpose("SOURCE");
+        reqVO.setFiles(new MockMultipartFile[]{
+                new MockMultipartFile("files", "training.mp4", "video/mp4", "mp4".getBytes())
+        });
+
+        assertServiceException(() -> uploadService.uploadPreviewFile(99L, reqVO),
+                CONTROLLED_FILE_SOURCE_FILE_TYPE_INVALID);
     }
 
     @Test
     void uploadPreviewFile_multipleFiles_throws() {
         DccControlledFileUploadPreviewReqVO reqVO = new DccControlledFileUploadPreviewReqVO();
+        reqVO.setPurpose("SOURCE");
         reqVO.setFiles(new MockMultipartFile[]{
                 new MockMultipartFile("files", "sample-a.pdf", "application/pdf", "a".getBytes()),
                 new MockMultipartFile("files", "sample-b.pdf", "application/pdf", "b".getBytes())
@@ -140,6 +182,7 @@ class DccControlledFileUploadApiTest extends BaseMockitoUnitTest {
     @Test
     void uploadPreviewFile_missingOriginalFilename_throws() {
         DccControlledFileUploadPreviewReqVO reqVO = new DccControlledFileUploadPreviewReqVO();
+        reqVO.setPurpose("SOURCE");
         reqVO.setFiles(new MockMultipartFile[]{
                 new MockMultipartFile("files", "",
                         "application/octet-stream",
@@ -158,6 +201,7 @@ class DccControlledFileUploadApiTest extends BaseMockitoUnitTest {
         properties.setPublicFileBaseUrl("http://127.0.0.1:48081");
         ReflectionTestUtils.setField(uploadService, "onlyOfficePreviewProperties", properties);
         DccControlledFileUploadPreviewReqVO reqVO = new DccControlledFileUploadPreviewReqVO();
+        reqVO.setPurpose("SOURCE");
         reqVO.setFiles(new MockMultipartFile[]{
                 new MockMultipartFile("files", "sample.docx",
                         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -205,6 +249,7 @@ class DccControlledFileUploadApiTest extends BaseMockitoUnitTest {
     void uploadPreviewFile_docx_missingOnlyOfficeConfig_doesNotBlockUpload() throws Exception {
         ReflectionTestUtils.setField(uploadService, "onlyOfficePreviewProperties", new DccOnlyOfficePreviewProperties());
         DccControlledFileUploadPreviewReqVO reqVO = new DccControlledFileUploadPreviewReqVO();
+        reqVO.setPurpose("SOURCE");
         reqVO.setFiles(new MockMultipartFile[]{
                 new MockMultipartFile("files", "sample.docx",
                         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -240,13 +285,17 @@ class DccControlledFileUploadApiTest extends BaseMockitoUnitTest {
     @Test
     void uploadPreviewFile_fileRecordMissing_throws() {
         DccControlledFileUploadPreviewReqVO reqVO = new DccControlledFileUploadPreviewReqVO();
+        reqVO.setPurpose("SOURCE");
         reqVO.setFiles(new MockMultipartFile[]{
-                new MockMultipartFile("files", "sample.pdf", "application/pdf", "pdf".getBytes())
+                new MockMultipartFile("files", "sample.docx",
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        "docx".getBytes())
         });
-        when(fileService.createFile(eq("pdf".getBytes()), eq("sample.pdf"), eq("dcc/original"), eq("application/pdf")))
-                .thenReturn("http://test.yudao.iocoder.cn/dcc/original/sample.pdf");
+        when(fileService.createFile(eq("docx".getBytes()), eq("sample.docx"), eq("dcc/original"),
+                eq("application/vnd.openxmlformats-officedocument.wordprocessingml.document")))
+                .thenReturn("http://test.yudao.iocoder.cn/dcc/original/sample.docx");
         doReturn(null).when(fileMapper).selectFirstOne(org.mockito.ArgumentMatchers.<SFunction<FileDO, ?>>any(),
-                eq("http://test.yudao.iocoder.cn/dcc/original/sample.pdf"));
+                eq("http://test.yudao.iocoder.cn/dcc/original/sample.docx"));
 
         assertThrows(Exception.class, () -> uploadService.uploadPreviewFile(99L, reqVO));
     }

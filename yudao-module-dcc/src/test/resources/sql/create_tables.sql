@@ -278,6 +278,26 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_route_snapshot` (
   PRIMARY KEY (`id`)
 );
 
+CREATE TABLE IF NOT EXISTS `dcc_external_file_review` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `controlled_file_id` BIGINT NOT NULL,
+  `external_source` VARCHAR(128) NOT NULL,
+  `external_owner` VARCHAR(128) NOT NULL,
+  `review_reason` VARCHAR(500) NOT NULL,
+  `participant_user_ids` VARCHAR(500) NOT NULL,
+  `review_conclusion` VARCHAR(64) NULL,
+  `conclusion_comment` VARCHAR(1000) NULL,
+  `output_file_id` BIGINT NULL,
+  `closed_time` DATETIME NULL,
+  `tenant_id` BIGINT NOT NULL DEFAULT 0,
+  `create_time` DATETIME NULL,
+  `update_time` DATETIME NULL,
+  `creator` VARCHAR(64) NULL,
+  `updater` VARCHAR(64) NULL,
+  `deleted` TINYINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`)
+);
+
 CREATE TABLE IF NOT EXISTS `dcc_controlled_file_signature` (
   `id` BIGINT NOT NULL AUTO_INCREMENT,
   `controlled_file_id` BIGINT NOT NULL,
@@ -288,6 +308,22 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_signature` (
   `password_verified` TINYINT NOT NULL DEFAULT 0,
   `comment` VARCHAR(500) NULL,
   `signed_at` DATETIME NULL,
+  `tenant_id` BIGINT NOT NULL DEFAULT 0,
+  `create_time` DATETIME NULL,
+  `update_time` DATETIME NULL,
+  `creator` VARCHAR(64) NULL,
+  `updater` VARCHAR(64) NULL,
+  `deleted` TINYINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`)
+);
+
+CREATE TABLE IF NOT EXISTS `dcc_approval_print_template` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `template_file_id` BIGINT NOT NULL,
+  `template_file_name` VARCHAR(255) NOT NULL,
+  `template_file_content_type` VARCHAR(255) NULL,
+  `active` TINYINT NOT NULL DEFAULT 1,
+  `remark` VARCHAR(500) NULL,
   `tenant_id` BIGINT NOT NULL DEFAULT 0,
   `create_time` DATETIME NULL,
   `update_time` DATETIME NULL,

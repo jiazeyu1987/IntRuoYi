@@ -10,9 +10,13 @@ import org.springframework.web.multipart.MultipartFile;
 @Data
 public class DccControlledFileUploadPreviewReqVO {
 
-    @Schema(description = "Exactly one controlled file of any type", requiredMode = Schema.RequiredMode.REQUIRED)
+    @Schema(description = "Exactly one controlled source file or drawing PDF", requiredMode = Schema.RequiredMode.REQUIRED)
     @NotNull(message = "files is required")
     private MultipartFile[] files;
+
+    @Schema(description = "Upload purpose for controlled source validation: SOURCE or DRAWING_PDF",
+            example = "SOURCE")
+    private String purpose;
 
     @AssertTrue(message = "exactly one file is required")
     @JsonIgnore

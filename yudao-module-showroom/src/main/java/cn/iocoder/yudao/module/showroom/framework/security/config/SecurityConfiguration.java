@@ -22,6 +22,7 @@ public class SecurityConfiguration {
                 registry.requestMatchers("/showroom/display/website-config").permitAll();
                 registry.requestMatchers("/showroom/release/**").permitAll();
                 registry.requestMatchers("/showroom/assets/**").permitAll();
+                registry.requestMatchers("/showroom/sites/**").permitAll();
             }
 
         };
