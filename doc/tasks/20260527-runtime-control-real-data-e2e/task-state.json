@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "task_id": "20260527-runtime-control-real-data-e2e",
+  "status": "completed",
+  "current_phase": "M7",
+  "goal": "为 AC-01 到 AC-11 每个功能点增加真实数据 Playwright E2E，在测试租户执行功能，在芋道源码/admin 只读验证，失败回测试租户或实现层修复。",
+  "worktrees": {
+    "backend": "D:\\ProjectPackage\\Int\\IntRuoyi\\worktrees\\20260526-foolproof-ops-implementation\\ruoyi-vue-pro",
+    "frontend": "D:\\ProjectPackage\\Int\\IntRuoyi\\worktrees\\20260526-foolproof-ops-implementation\\yudao-ui-admin-vue3"
+  },
+  "acceptance": [
+    "AC-01 到 AC-11 每项至少一个真实 Playwright 用户路径断言",
+    "测试租户执行功能路径",
+    "芋道源码/admin 只读复核",
+    "真实 DR 不执行且不声明已验证",
+    "BDD/RED/GREEN 证据完整记录"
+  ],
+  "coverage": {
+    "AC-01": "covered_passed",
+    "AC-02": "covered_passed",
+    "AC-03": "covered_passed",
+    "AC-04": "covered_passed",
+    "AC-05": "covered_passed",
+    "AC-06": "covered_passed",
+    "AC-07": "covered_passed",
+    "AC-08": "covered_passed",
+    "AC-09": "covered_passed",
+    "AC-10": "covered_passed",
+    "AC-11": "covered_passed"
+  },
+  "verification": {
+    "frontend_e2e": "PASS: AC-01 through AC-11, TEST_TENANT_PASS, YUDAO_ADMIN_VERIFY_PASS, final incident E2E事故-1779866553908",
+    "frontend_static": "PASS",
+    "backend_seed_and_runtime_tests": "PASS: 6 tests",
+    "backend_sql_script_test": "PASS: script/tests/test_runtime_control_notify_sql.py",
+    "subagent_review": "frontend PASS; backend initial FAIL addressed by insert-only seed and no-overwrite test",
+    "real_dr": "not_executed_by_scope_waiver"
+  },
+  "blocking_prereqs": [],
+  "created_at": "2026-05-27T00:00:00+08:00",
+  "updated_at": "2026-05-27T15:25:00+08:00"
+}
