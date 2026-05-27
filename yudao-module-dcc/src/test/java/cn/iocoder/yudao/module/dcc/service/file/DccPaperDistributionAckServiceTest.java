@@ -1,27 +1,39 @@
 package cn.iocoder.yudao.module.dcc.service.file;
 
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccPaperDistributionRecordRespVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDistributionDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDistributionRecipientDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileDistributionMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileDistributionRecipientMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileDistributionStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccDistributionMediumEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum;
+import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
+import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 
 import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_DISTRIBUTION_ACK_NOT_ALLOWED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_NOT_EXISTS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -32,13 +44,17 @@ class DccPaperDistributionAckServiceTest extends BaseMockitoUnitTest {
     @Mock
     private DccControlledFileDistributionMapper distributionMapper;
     @Mock
+    private DccControlledFileDistributionRecipientMapper distributionRecipientMapper;
+    @Mock
     private DccControlledFileCategoryPermissionSupport permissionSupport;
+    @Mock
+    private AdminUserApi adminUserApi;
 
     @InjectMocks
     private DccPaperDistributionAckServiceImpl ackService;
 
     @Test
-    void acknowledgePaperDistribution_success_updatesStatus() {
+    void acknowledgePaperDistribution_success_updatesStatusAndPaperRecipients() {
         when(controlledFileMapper.selectById(900L)).thenReturn(DccControlledFileDO.builder()
                 .id(900L)
                 .categoryId(10L)
@@ -54,8 +70,9 @@ class DccPaperDistributionAckServiceTest extends BaseMockitoUnitTest {
         when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.DISTRIBUTE))
                 .thenReturn(true);
 
-        ackService.acknowledgePaperDistribution(99L, 900L, 301L);
+        ackService.acknowledgePaperDistribution(99L, 900L, 301L, List.of(120L, 121L, 120L));
 
+        verify(adminUserApi).validateUserList(List.of(120L, 121L));
         ArgumentCaptor<DccControlledFileDistributionDO> captor =
                 ArgumentCaptor.forClass(DccControlledFileDistributionDO.class);
         verify(distributionMapper).updateById(captor.capture());
@@ -63,6 +80,111 @@ class DccPaperDistributionAckServiceTest extends BaseMockitoUnitTest {
         assertEquals(DccControlledFileDistributionStatusEnum.ACKNOWLEDGED.getCode(), captor.getValue().getStatus());
         assertEquals(Long.valueOf(99L), captor.getValue().getAcknowledgedBy());
         assertNotNull(captor.getValue().getAcknowledgedAt());
+        ArgumentCaptor<DccControlledFileDistributionRecipientDO> recipientCaptor =
+                ArgumentCaptor.forClass(DccControlledFileDistributionRecipientDO.class);
+        verify(distributionRecipientMapper, times(2)).insert(recipientCaptor.capture());
+        assertEquals(List.of(120L, 121L), recipientCaptor.getAllValues().stream()
+                .map(DccControlledFileDistributionRecipientDO::getUserId)
+                .toList());
+        assertEquals(List.of(301L, 301L), recipientCaptor.getAllValues().stream()
+                .map(DccControlledFileDistributionRecipientDO::getDistributionId)
+                .toList());
+        assertNull(recipientCaptor.getAllValues().get(0).getMessageJobId());
+        assertNull(recipientCaptor.getAllValues().get(0).getReadAt());
+        assertNull(recipientCaptor.getAllValues().get(0).getAcknowledgedAt());
+    }
+
+    @Test
+    void acknowledgePaperDistribution_emptyRecipients_throwsWithoutUpdating() {
+        when(controlledFileMapper.selectById(906L)).thenReturn(DccControlledFileDO.builder()
+                .id(906L)
+                .categoryId(10L)
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .build());
+
+        assertServiceException(() -> ackService.acknowledgePaperDistribution(99L, 906L, 307L, List.<Long>of()),
+                CONTROLLED_FILE_DISTRIBUTION_ACK_NOT_ALLOWED);
+        verify(distributionMapper, never()).updateById(any(DccControlledFileDistributionDO.class));
+        verify(distributionRecipientMapper, never()).insert(any(DccControlledFileDistributionRecipientDO.class));
+    }
+
+    @Test
+    void acknowledgePaperDistribution_invalidRecipient_propagatesValidationFailure() {
+        when(controlledFileMapper.selectById(907L)).thenReturn(DccControlledFileDO.builder()
+                .id(907L)
+                .categoryId(10L)
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .build());
+        doThrow(new IllegalArgumentException("用户不存在")).when(adminUserApi).validateUserList(List.of(120L));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> ackService.acknowledgePaperDistribution(99L, 907L, 308L, List.of(120L)));
+        verify(distributionMapper, never()).updateById(any(DccControlledFileDistributionDO.class));
+        verify(distributionRecipientMapper, never()).insert(any(DccControlledFileDistributionRecipientDO.class));
+    }
+
+    @Test
+    void getPaperDistributionRecords_success_returnsDedicatedScreenshotFields() {
+        LocalDateTime issuedAt = LocalDateTime.of(2026, 5, 26, 9, 30);
+        LocalDateTime recoveredAt = LocalDateTime.of(2026, 5, 26, 18, 10);
+        when(controlledFileMapper.selectById(910L)).thenReturn(DccControlledFileDO.builder()
+                .id(910L)
+                .fileNumber("DCC-QP-001")
+                .title("外来文件控制程序")
+                .versionNo("A")
+                .build());
+        when(distributionMapper.selectListByControlledFileId(910L)).thenReturn(List.of(
+                DccControlledFileDistributionDO.builder()
+                        .id(401L)
+                        .controlledFileId(910L)
+                        .distributionMedium(DccDistributionMediumEnum.PAPER.getCode())
+                        .status(DccControlledFileDistributionStatusEnum.RECOVERED.getCode())
+                        .acknowledgedBy(99L)
+                        .acknowledgedAt(issuedAt)
+                        .recoveredBy(100L)
+                        .recoveredAt(recoveredAt)
+                        .build(),
+                DccControlledFileDistributionDO.builder()
+                        .id(402L)
+                        .controlledFileId(910L)
+                        .distributionMedium(DccDistributionMediumEnum.PUBLIC_FOLDER.getCode())
+                        .status(DccControlledFileDistributionStatusEnum.SENT.getCode())
+                        .build()));
+        when(distributionRecipientMapper.selectListByDistributionId(401L)).thenReturn(List.of(
+                DccControlledFileDistributionRecipientDO.builder()
+                        .id(501L)
+                        .distributionId(401L)
+                        .userId(120L)
+                        .build(),
+                DccControlledFileDistributionRecipientDO.builder()
+                        .id(502L)
+                        .distributionId(401L)
+                        .userId(121L)
+                        .build()));
+        when(adminUserApi.getUserMap(any())).thenReturn(Map.of(
+                99L, user(99L, "文控"),
+                100L, user(100L, "回收人"),
+                120L, user(120L, "接收人A"),
+                121L, user(121L, "接收人B")));
+
+        List<DccPaperDistributionRecordRespVO> records = ackService.getPaperDistributionRecords(910L);
+
+        assertEquals(1, records.size());
+        DccPaperDistributionRecordRespVO record = records.get(0);
+        assertEquals(401L, record.getDistributionId());
+        assertEquals(910L, record.getControlledFileId());
+        assertEquals("DCC-QP-001", record.getFileNumber());
+        assertEquals("外来文件控制程序", record.getFileName());
+        assertEquals("A", record.getVersionNo());
+        assertEquals(99L, record.getIssuerUserId());
+        assertEquals("文控", record.getIssuerName());
+        assertEquals(List.of(120L, 121L), record.getRecipientUserIds());
+        assertEquals(List.of("接收人A", "接收人B"), record.getRecipientNames());
+        assertEquals(issuedAt, record.getIssuedAt());
+        assertEquals(100L, record.getRecovererUserId());
+        assertEquals("回收人", record.getRecovererName());
+        assertEquals(recoveredAt, record.getRecoveredAt());
+        assertEquals(DccControlledFileDistributionStatusEnum.RECOVERED.getCode(), record.getStatus());
     }
 
     @Test
@@ -82,7 +204,7 @@ class DccPaperDistributionAckServiceTest extends BaseMockitoUnitTest {
         when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.DISTRIBUTE))
                 .thenReturn(true);
 
-        assertServiceException(() -> ackService.acknowledgePaperDistribution(99L, 901L, 302L),
+        assertServiceException(() -> ackService.acknowledgePaperDistribution(99L, 901L, 302L, List.of(120L)),
                 CONTROLLED_FILE_DISTRIBUTION_ACK_NOT_ALLOWED);
         verify(distributionMapper, never()).updateById(org.mockito.ArgumentMatchers.any(DccControlledFileDistributionDO.class));
     }
@@ -97,7 +219,7 @@ class DccPaperDistributionAckServiceTest extends BaseMockitoUnitTest {
         when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.DISTRIBUTE))
                 .thenReturn(false);
 
-        assertServiceException(() -> ackService.acknowledgePaperDistribution(99L, 902L, 303L),
+        assertServiceException(() -> ackService.acknowledgePaperDistribution(99L, 902L, 303L, List.of(120L)),
                 CONTROLLED_FILE_DISTRIBUTION_ACK_NOT_ALLOWED);
     }
 
@@ -105,7 +227,7 @@ class DccPaperDistributionAckServiceTest extends BaseMockitoUnitTest {
     void acknowledgePaperDistribution_fileMissing_throws() {
         when(controlledFileMapper.selectById(903L)).thenReturn(null);
 
-        assertServiceException(() -> ackService.acknowledgePaperDistribution(99L, 903L, 304L),
+        assertServiceException(() -> ackService.acknowledgePaperDistribution(99L, 903L, 304L, List.of(120L)),
                 CONTROLLED_FILE_NOT_EXISTS);
     }
 
@@ -158,5 +280,12 @@ class DccPaperDistributionAckServiceTest extends BaseMockitoUnitTest {
 
         assertServiceException(() -> ackService.recoverPaperDistribution(99L, 905L, 306L),
                 CONTROLLED_FILE_DISTRIBUTION_ACK_NOT_ALLOWED);
+    }
+
+    private static AdminUserRespDTO user(Long id, String nickname) {
+        AdminUserRespDTO user = new AdminUserRespDTO();
+        user.setId(id);
+        user.setNickname(nickname);
+        return user;
     }
 }

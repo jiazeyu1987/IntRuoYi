@@ -141,6 +141,21 @@ SET @tenant_id := 122;
 SET @user_id := 113;
 SET @common_user_id := 910204;
 SET @dir_id := 906200;
+SET @dept_id := 906400;
+
+INSERT INTO system_dept
+  (id, name, parent_id, sort, leader_user_id, phone, email, status,
+   tenant_id, create_time, update_time, creator, updater, deleted)
+VALUES
+  (@dept_id, 'DCC E2E Department', 111, 1, @user_id, NULL, NULL, 0,
+   @tenant_id, NOW(), NOW(), 'codex-e2e', 'codex-e2e', 0)
+ON DUPLICATE KEY UPDATE status=0, deleted=0, updater='codex-e2e', update_time=NOW();
+
+UPDATE system_users
+SET dept_id=@dept_id, updater='codex-e2e', update_time=NOW()
+WHERE tenant_id=@tenant_id
+  AND id IN (@user_id, @common_user_id)
+  AND deleted=0;
 
 INSERT INTO dcc_file_directory
   (id, parent_id, code, name, active, sort, remark, tenant_id, create_time, update_time, creator, updater, deleted)
@@ -233,8 +248,10 @@ ON DUPLICATE KEY UPDATE electronic_signature_enabled=1, deleted=0, updater='code
 
 
 def login(page: Any, user: E2EUser, redirect: str = "/index") -> None:
-    page.goto(f"{FRONTEND_BASE_URL}/login?redirect={redirect}", wait_until="networkidle")
+    page.context.clear_cookies()
+    page.goto(f"{FRONTEND_BASE_URL}/", wait_until="domcontentloaded")
     page.evaluate("() => { localStorage.clear(); sessionStorage.clear(); }")
+    page.goto(f"{FRONTEND_BASE_URL}/login?redirect={redirect}", wait_until="networkidle")
     tenant_input = page.locator("input.el-select__input:visible").first
     tenant_input.click()
     page.keyboard.press("Control+A")

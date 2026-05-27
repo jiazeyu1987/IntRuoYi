@@ -6,10 +6,13 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileDis
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDistributionDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDistributionRecipientDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMessageJobDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileDistributionMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileDistributionRecipientMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMessageJobMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileDistributionStatusEnum;
+import cn.iocoder.yudao.module.dcc.enums.DccControlledFileMessageJobStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccDistributionMediumEnum;
 import org.junit.jupiter.api.Test;
@@ -17,12 +20,17 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 
+import java.time.LocalDate;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_DISTRIBUTION_RECEIPT_NOT_ALLOWED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -37,6 +45,10 @@ class DccDistributionReceiptServiceImplTest extends BaseMockitoUnitTest {
     @Mock
     private DccControlledFileDistributionRecipientMapper distributionRecipientMapper;
     @Mock
+    private DccControlledFileMessageJobMapper messageJobMapper;
+    @Mock
+    private DccControlledFileMessageDeliveryService messageDeliveryService;
+    @Mock
     private DccSignatureVerificationService signatureVerificationService;
 
     @InjectMocks
@@ -49,6 +61,10 @@ class DccDistributionReceiptServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setComment("已收到电子受控文件");
         when(controlledFileMapper.selectById(900L)).thenReturn(DccControlledFileDO.builder()
                 .id(900L)
+                .title("CODEX DCC Spec")
+                .fileName("codex-spec.pdf")
+                .versionNo("A")
+                .effectiveDate(LocalDate.of(2026, 5, 27))
                 .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
                 .build());
         when(distributionMapper.selectById(301L)).thenReturn(DccControlledFileDistributionDO.builder()
@@ -175,16 +191,35 @@ class DccDistributionReceiptServiceImplTest extends BaseMockitoUnitTest {
                         .distributionId(301L)
                         .userId(99L)
                         .build()));
+        AtomicLong messageId = new AtomicLong(910L);
+        doAnswer(invocation -> {
+            DccControlledFileMessageJobDO messageJob = invocation.getArgument(0);
+            messageJob.setId(messageId.getAndIncrement());
+            return 1;
+        }).when(messageJobMapper).insert(any(DccControlledFileMessageJobDO.class));
 
         receiptService.createDistributionRecipientSign(99L, 900L, 301L, 501L, reqVO);
 
         verify(signatureVerificationService).verifyPasswordAndCreateSignature(99L, 900L,
                 "DISTRIBUTION_SIGN:301:501", "DISTRIBUTION_SIGN", "Pass1234", "请同步接收");
+        ArgumentCaptor<DccControlledFileMessageJobDO> messageJobCaptor =
+                ArgumentCaptor.forClass(DccControlledFileMessageJobDO.class);
+        verify(messageJobMapper, times(2)).insert(messageJobCaptor.capture());
+        assertEquals(List.of(120L, 121L), messageJobCaptor.getAllValues().stream()
+                .map(DccControlledFileMessageJobDO::getRecipientUserId)
+                .toList());
+        assertEquals(List.of(DccControlledFileMessageJobStatusEnum.PENDING.getCode(),
+                        DccControlledFileMessageJobStatusEnum.PENDING.getCode()),
+                messageJobCaptor.getAllValues().stream().map(DccControlledFileMessageJobDO::getStatus).toList());
+        verify(messageDeliveryService, times(2)).dispatchMessageJob(any(DccControlledFileMessageJobDO.class), anyMap());
         ArgumentCaptor<DccControlledFileDistributionRecipientDO> recipientCaptor =
                 ArgumentCaptor.forClass(DccControlledFileDistributionRecipientDO.class);
         verify(distributionRecipientMapper, times(2)).insert(recipientCaptor.capture());
         assertEquals(List.of(120L, 121L), recipientCaptor.getAllValues().stream()
                 .map(DccControlledFileDistributionRecipientDO::getUserId)
+                .toList());
+        assertEquals(List.of(910L, 911L), recipientCaptor.getAllValues().stream()
+                .map(DccControlledFileDistributionRecipientDO::getMessageJobId)
                 .toList());
         ArgumentCaptor<DccControlledFileDistributionDO> distributionCaptor =
                 ArgumentCaptor.forClass(DccControlledFileDistributionDO.class);

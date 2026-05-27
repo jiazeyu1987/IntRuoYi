@@ -16,6 +16,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileTra
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileTrainingStatusRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadDirectoryTreeRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileVersionHistoryRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccExternalFileReviewRespVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccCategoryDirectoryBindingDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccFileDirectoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileAccessLogDO;
@@ -26,6 +27,7 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMasterDO
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTrainingAssignmentDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTrainingDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTrainingProgressDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccExternalFileReviewDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccCategoryDirectoryBindingMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
@@ -39,6 +41,7 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileSignatureMapp
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingAssignmentMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingProgressMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccExternalFileReviewMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccAccessResultEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccAccessTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFilePreviewKindEnum;
@@ -103,6 +106,8 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     private DccControlledFileTrainingProgressMapper trainingProgressMapper;
     @Resource
     private DccControlledFileSignatureMapper signatureMapper;
+    @Resource
+    private DccExternalFileReviewMapper externalReviewMapper;
     @Resource
     private DccControlledFileAccessLogMapper accessLogMapper;
     @Resource
@@ -582,6 +587,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                         DccFileCategoryPermissionActionEnum.DISTRIBUTE)
                         && allTrainingStatusesAcknowledged(trainingStatuses));
         respVO.setSignatureSummaries(buildSignatureSummaries(file.getId()));
+        respVO.setExternalReview(toExternalReviewRespVO(externalReviewMapper.selectByControlledFileId(file.getId())));
         respVO.setHasPendingTrainingAcknowledgement(respVO.getTrainingStatuses().stream()
                 .flatMap(status -> status.getAssignments().stream())
                 .anyMatch(assignment -> userId != null
@@ -591,6 +597,29 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         respVO.setRouteSnapshots(includeRouteSnapshots
                 ? convertList(routeSnapshotMapper.selectListByControlledFileId(file.getId()), this::toSnapshotRespVO)
                 : List.of());
+        return respVO;
+    }
+
+    private DccExternalFileReviewRespVO toExternalReviewRespVO(DccExternalFileReviewDO review) {
+        if (review == null) {
+            return null;
+        }
+        DccExternalFileReviewRespVO respVO = new DccExternalFileReviewRespVO();
+        respVO.setControlledFileId(review.getControlledFileId());
+        respVO.setExternalSource(review.getExternalSource());
+        respVO.setExternalOwner(review.getExternalOwner());
+        respVO.setReviewReason(review.getReviewReason());
+        respVO.setParticipantUserIds(StrUtil.isBlank(review.getParticipantUserIds())
+                ? List.of()
+                : Arrays.stream(review.getParticipantUserIds().split(","))
+                .filter(StrUtil::isNotBlank)
+                .map(String::trim)
+                .map(Long::valueOf)
+                .toList());
+        respVO.setReviewConclusion(review.getReviewConclusion());
+        respVO.setConclusionComment(review.getConclusionComment());
+        respVO.setOutputFileId(review.getOutputFileId());
+        respVO.setClosedTime(review.getClosedTime());
         return respVO;
     }
 
