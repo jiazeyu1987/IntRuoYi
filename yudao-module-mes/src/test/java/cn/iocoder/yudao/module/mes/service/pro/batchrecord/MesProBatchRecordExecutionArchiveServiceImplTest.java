@@ -101,7 +101,7 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
     void generateExecutionArchive_approvedClosedExecution_createsSealedArchiveWithMetadataHashesSignatureAndEvents()
             throws Exception {
         MesProBatchRecordExecutionDO execution = insertApprovedClosedExecution("snapshot-v1", "cell-values-v1");
-        insertApprovalSnapshot(execution);
+        MesProBatchRecordApprovalSnapshotDO approvalSnapshot = insertApprovalSnapshot(execution);
         insertSignature(execution.getId(), "SUBMIT", "submit-signature-v1");
         insertSignature(execution.getId(), "APPROVE", "approve-signature-v1");
         String expectedSignatureHash = approvedSignatureHash(execution.getId());
@@ -130,6 +130,8 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         assertEquals(execution.getFieldAuditRevision(), response.getFieldAuditRevision());
         assertEquals(execution.getFieldAuditHeadHash(), response.getFieldAuditHeadHash());
         assertEquals(expectedSignatureHash, response.getSignatureHash());
+        assertEquals(approvalSnapshot.getId(), response.getApprovalSnapshotId());
+        assertEquals(approvalSnapshot.getSnapshotHash(), response.getApprovalSnapshotHash());
         assertFalse(response.getSignatureHash().equals(sha256("submit-signature-v1\napprove-signature-v1")));
         assertEquals(8801L, response.getSealSignatureId());
         assertEquals(Boolean.TRUE, response.getCreated());
@@ -140,6 +142,8 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         assertEquals(8801L, archive.getSealSignatureId());
         assertEquals(execution.getFieldAuditRevision(), archive.getFieldAuditRevision());
         assertEquals(execution.getFieldAuditHeadHash(), archive.getFieldAuditHeadHash());
+        assertEquals(approvalSnapshot.getId(), archive.getApprovalSnapshotId());
+        assertEquals(approvalSnapshot.getSnapshotHash(), archive.getApprovalSnapshotHash());
         assertEventTypes(response.getId(), "GENERATE_SUCCESS", "ARCHIVE_SEAL");
         verify(signatureService).recordArchiveSealSignature(execution.getId(), "seal-secret", "seal note");
         verify(signatureService).bindSignatureFieldAuditEvidence(8801L, execution.getId(),
@@ -188,7 +192,7 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
     void generateExecutionArchive_sameSourceAndRegenerateFalse_returnsExistingArchiveWithoutRendererOrFileCall()
             throws Exception {
         MesProBatchRecordExecutionDO execution = insertApprovedClosedExecution("snapshot-v1", "cell-values-v1");
-        insertApprovalSnapshot(execution);
+        MesProBatchRecordApprovalSnapshotDO approvalSnapshot = insertApprovalSnapshot(execution);
         insertSignature(execution.getId(), "SUBMIT", "submit-signature-v1");
         insertSignature(execution.getId(), "APPROVE", "approve-signature-v1");
         MesProBatchRecordExecutionArchiveDO existing = insertSealedArchive(execution.getId(), 1,
@@ -201,6 +205,8 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
 
         assertEquals(existing.getId(), response.getId());
         assertEquals(1, response.getArchiveVersion());
+        assertEquals(approvalSnapshot.getId(), response.getApprovalSnapshotId());
+        assertEquals(approvalSnapshot.getSnapshotHash(), response.getApprovalSnapshotHash());
         assertEquals(Boolean.FALSE, response.getCreated());
         assertEquals(1L, countArchives(execution.getId()));
         verify(renderer, never()).render(any());
@@ -271,6 +277,8 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         assertEquals(archive.getContentType(), response.getContentType());
         assertEquals(archive.getFileSize(), response.getFileSize());
         assertEquals(archive.getSha256(), response.getSha256());
+        assertEquals(archive.getApprovalSnapshotId(), response.getApprovalSnapshotId());
+        assertEquals(archive.getApprovalSnapshotHash(), response.getApprovalSnapshotHash());
         assertArrayEquals(ARCHIVE_BYTES, response.getContent());
         assertEventTypes(archive.getId(), "DOWNLOAD_SUCCESS");
     }
@@ -517,6 +525,7 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
     private MesProBatchRecordExecutionArchiveDO insertSealedArchive(Long executionId, Integer version,
                                                                     String snapshotHash, String cellValuesHash,
                                                                     String signatureHash) {
+        MesProBatchRecordApprovalSnapshotDO approvalSnapshot = approvalSnapshotMapper.selectByExecutionId(executionId);
         MesProBatchRecordExecutionArchiveDO archive = MesProBatchRecordExecutionArchiveDO.builder()
                 .executionId(executionId)
                 .archiveCode("EDHRA-" + System.nanoTime())
@@ -534,6 +543,8 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
                 .fieldAuditRevision(0L)
                 .fieldAuditHeadHash(MesProBatchRecordExecutionFieldAuditHasher.GENESIS_HEAD_HASH)
                 .signatureHash(signatureHash)
+                .approvalSnapshotId(approvalSnapshot == null ? 9900L + version : approvalSnapshot.getId())
+                .approvalSnapshotHash(approvalSnapshot == null ? SNAPSHOT_HASH : approvalSnapshot.getSnapshotHash())
                 .sealSignatureId(8800L + version)
                 .generatedBy(ACTOR_ID)
                 .generatedAt(LocalDateTime.now().minusMinutes(10))

@@ -109,6 +109,8 @@ public class ExcelExecutionArchiveRenderer implements MesProBatchRecordExecution
         row = writePair(sheet, row, "Execution Snapshot Hash", data.context().getExecutionSnapshotHash());
         row = writePair(sheet, row, "Cell Values Hash", data.context().getCellValuesHash());
         row = writePair(sheet, row, "Signature Hash", data.context().getSignatureHash());
+        row = writePair(sheet, row, "Approval Snapshot ID", data.context().getApprovalSnapshotId());
+        row = writePair(sheet, row, "Approval Snapshot Hash", data.context().getApprovalSnapshotHash());
         row = writePair(sheet, row, "Source Payload Hash", sha256(utf8(sourceJson(data))));
         row = writePair(sheet, row, "Artifact Type", ARTIFACT_TYPE);
         row = writePair(sheet, row, "Content Type", CONTENT_TYPE);

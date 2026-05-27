@@ -1377,6 +1377,8 @@ CREATE TABLE IF NOT EXISTS "mes_pro_batch_record_execution_archive" (
     "field_audit_revision" bigint DEFAULT NULL,
     "field_audit_head_hash" char(64) DEFAULT NULL,
     "signature_hash" char(64) DEFAULT NULL,
+    "approval_snapshot_id" bigint DEFAULT NULL,
+    "approval_snapshot_hash" char(64) DEFAULT NULL,
     "seal_signature_id" bigint DEFAULT NULL,
     "generated_by" bigint NOT NULL,
     "generated_at" timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
