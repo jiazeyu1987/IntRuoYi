@@ -6,7 +6,7 @@ Current delivery target is the isolated IntRuoyi production runtime on `172.30.3
 
 ## Commands
 
-This production release used the dedicated production `.bat` wrapper, the shared PowerShell publish script, local build and image packaging, remote transfer, remote compose start, database import, and MinIO mirror commands.
+This production release used the dedicated production `.bat` wrapper and the shared promotion script to promote the current tested release from `172.30.30.58` to production `172.30.30.57`. The flow rebuilt the frontend for the production backend origin, transferred backend/frontend images, synchronized MySQL and MinIO `yudao` data, recreated production containers, and verified live URLs.
 
 ## Secrets
 
@@ -15,11 +15,11 @@ This release requires runtime-only SSH, MySQL, and MinIO credentials. The reposi
 ## Pipeline
 
 The effective production release pipeline is:
-local package -> local image build -> image tar export -> remote transfer -> remote image load -> remote data sync -> remote compose start -> remote verification.
+test runtime verification -> test image and database export -> production-target frontend rebuild -> image transfer and load -> MinIO mirror -> MySQL reset/import -> production compose start -> remote and external verification.
 
 ## Verification
 
-Verification covered wrapper execution success, remote service startup, remote HTTP health, synchronized MinIO file access, and live production container state.
+Verification covered promotion execution, a recovered MinIO object transfer, remote service startup, remote and external HTTP health, synchronized MinIO file access, database row-count probes, production backend URL baked into the frontend, real production login, and live production container state.
 
 ## Rollback
 
@@ -34,7 +34,7 @@ Verification covered wrapper execution success, remote service startup, remote H
 
 ## Blockers
 
-All blockers are currently resolved. The wrapper-driven production path required script hardening for Windows launcher resolution and remote MySQL import readiness before the final successful release.
+All blockers are currently resolved. During the 2026-05-27 promotion, the wrapper failed at one MinIO object transfer before MySQL reset/import. The failed object was copied with the same source and target MinIO credentials, matching ETag `886d4806fe00ab0aafaa907211d5ff0d`, and the remaining publish steps were continued in the original order.
 
 ## Production Target
 
@@ -51,19 +51,35 @@ All blockers are currently resolved. The wrapper-driven production path required
 - Remote exposed ports:
   frontend `8081`, backend `48081`
 - Remote runtime units:
-  `intruoyi-mysql`, `intruoyi-redis`, `intruoyi-backend`, `intruoyi-frontend`
+  `intruoyi-mysql`, `intruoyi-redis`, `intruoyi-backend`, `intruoyi-frontend`, `intruoyi-website`
 
 ## Green Evidence
 
-- `cmd /c D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\deploy\publish-int-ruoyi-to-prod.bat default --yes` completed successfully.
+- Source test release:
+  `IMAGE_TAG=20260526_234128`
+- Production release result:
+  `IMAGE_TAG=20260526_234128`
+- `cmd /c D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\deploy\publish-int-ruoyi-to-prod.bat default --yes` ran through image transfer and MinIO mirror, then failed on one MinIO object before database reset/import. The failed object was copied successfully, and the remaining script steps were continued manually in the same order.
 - Production backend health:
   `http://172.30.30.57:48081/actuator/health` -> `{"status":"UP"}`
 - Production frontend:
   `http://172.30.30.57:8081/` -> HTTP `200`
+- Production Website:
+  `http://172.30.30.57:8083/` -> HTTP `200`
+  `http://172.30.30.57:8083/showroom` -> HTTP `200`
 - Production file-object proof:
-  `http://172.30.30.57:9000/yudao/dcc/original/20260518/审核会签.pdf` -> HTTP `200`
+  `http://172.30.30.57:9000/yudao/dcc/original/20260523/INT%E2%88%95RE%E2%88%954.2.4-02%EF%BC%88E%E2%88%950%EF%BC%89%E6%96%87%E4%BB%B6%E5%8F%91%E6%94%BE%E2%88%95%E5%9B%9E%E6%94%B6%E8%AE%B0%E5%BD%95%E8%A1%A8%20-%20%E7%91%9B%E6%B3%B0.xls` -> HTTP `200`, size `60928`.
+- Production database probes:
+  `system_tenant=4`, `infra_file=5735`, `showroom_product=191`.
+- Production frontend backend target:
+  generated JS contains `172.30.30.57:48081` and does not contain `172.30.30.58`.
+- Playwright production login:
+  `芋道源码/admin/admin123` reached `http://172.30.30.57:8081/index`; login and permission requests used `172.30.30.57:48081`.
+- Playwright production Website:
+  `/showroom` title `瑛泰展厅`, release documents and audio assets returned HTTP `200`, console error count `0`.
 - Production container state:
-  - `intruoyi-backend:20260518_225505`
-  - `intruoyi-frontend:20260518_225505`
+  - `intruoyi-backend:20260526_234128`
+  - `intruoyi-frontend:20260526_234128`
   - `intruoyi-mysql` healthy
   - `intruoyi-redis` healthy
+  - `intruoyi-website` running

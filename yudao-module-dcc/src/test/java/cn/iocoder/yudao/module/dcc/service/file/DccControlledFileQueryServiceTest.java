@@ -32,6 +32,7 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileSignatureMapp
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingAssignmentMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingProgressMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccExternalFileReviewMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileProcessTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileTrainingStatusEnum;
@@ -89,6 +90,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     private DccControlledFileTrainingProgressMapper trainingProgressMapper;
     @Mock
     private DccControlledFileSignatureMapper signatureMapper;
+    @Mock
+    private DccExternalFileReviewMapper externalReviewMapper;
     @Mock
     private DccControlledFileAccessLogMapper accessLogMapper;
     @Mock
