@@ -1,0 +1,105 @@
+{
+  "task_id": "20260528-signature-governance-docs",
+  "goal": "在独立 worktree 中通过 4 个子 agent 编写电子签名治理增强文档，并由主 reviewer 放行。",
+  "status": "completed",
+  "current_stage": "closeout",
+  "planner_review_status": "approved",
+  "plan_review_status": "approved",
+  "blocking_prereqs": [],
+  "iteration_counts": {
+    "planner_revisions": 0,
+    "plan_revisions": 0,
+    "executor_loops": 0,
+    "test_loops": 0
+  },
+  "tasks": [
+    {
+      "task_id": "T1",
+      "title": "长期防篡改留存证据文档",
+      "status": "completed",
+      "dependency_ids": [],
+      "write_scope": [
+        "doc/tasks/20260528-signature-governance-docs/docs/system/retention-recovery-design.md",
+        "doc/tasks/20260528-signature-governance-docs/subagent-output/retention-recovery-worker.md"
+      ],
+      "acceptance_ids": [
+        "AC-01",
+        "AC-05"
+      ],
+      "owner_agent": "019e6a4f-877e-78c0-8d50-64c3a69585ca",
+      "last_outcome": "worker Mill completed; reviewer gate PASS for documentation"
+    },
+    {
+      "task_id": "T2",
+      "title": "签名周期性审阅文档",
+      "status": "completed",
+      "dependency_ids": [],
+      "write_scope": [
+        "doc/tasks/20260528-signature-governance-docs/docs/system/signature-periodic-review-design.md",
+        "doc/tasks/20260528-signature-governance-docs/subagent-output/periodic-review-worker.md"
+      ],
+      "acceptance_ids": [
+        "AC-02",
+        "AC-05"
+      ],
+      "owner_agent": "019e6a4f-9b75-7330-b135-33775f452e1e",
+      "last_outcome": "worker Meitner completed; reviewer gate PASS for documentation"
+    },
+    {
+      "task_id": "T3",
+      "title": "CSV/质量体系材料文档",
+      "status": "completed",
+      "dependency_ids": [],
+      "write_scope": [
+        "doc/tasks/20260528-signature-governance-docs/docs/quality/csv-quality-system-package.md",
+        "doc/tasks/20260528-signature-governance-docs/subagent-output/csv-quality-worker.md"
+      ],
+      "acceptance_ids": [
+        "AC-03",
+        "AC-05"
+      ],
+      "owner_agent": "019e6a4f-af7b-79e1-adf0-242cef890738",
+      "last_outcome": "worker Franklin completed; reviewer gate PASS for documentation"
+    },
+    {
+      "task_id": "T4",
+      "title": "跨模块统一签名策略文档",
+      "status": "completed",
+      "dependency_ids": [],
+      "write_scope": [
+        "doc/tasks/20260528-signature-governance-docs/docs/system/cross-module-signature-policy.md",
+        "doc/tasks/20260528-signature-governance-docs/subagent-output/cross-module-policy-worker.md"
+      ],
+      "acceptance_ids": [
+        "AC-04",
+        "AC-05"
+      ],
+      "owner_agent": "019e6a4f-c376-7ac1-a19e-e8110f95be38",
+      "last_outcome": "worker Fermat completed; reviewer gate PASS for documentation"
+    },
+    {
+      "task_id": "T5",
+      "title": "主 reviewer 集成审查",
+      "status": "completed",
+      "dependency_ids": [
+        "T1",
+        "T2",
+        "T3",
+        "T4"
+      ],
+      "write_scope": [
+        "doc/tasks/20260528-signature-governance-docs/test-report.md",
+        "doc/tasks/20260528-signature-governance-docs/reviewer-gate.md",
+        "doc/tasks/20260528-signature-governance-docs/task-state.json"
+      ],
+      "acceptance_ids": [
+        "AC-06"
+      ],
+      "owner_agent": "main-reviewer",
+      "last_outcome": "reviewer gate PASS for documentation and implementation-plan gate only"
+    }
+  ],
+  "reviewer_gate_status": "passed_for_documentation",
+  "final_verification": "product/system/acceptance validators PASS; key evidence rg PASS",
+  "updated_at": "2026-05-28T01:00:00+08:00"
+}
