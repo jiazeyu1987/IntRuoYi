@@ -23,4 +23,28 @@ GREEN: `node doc\tasks\20260527-dcc-admin-e2e-repair\scripts\assert-dcc-deploy-c
 
 GREEN: `python -X utf8 -m pytest script\tests\test_publish_int_ruoyi_to_test_tooling.py -q` -> PASS, 27 passed.
 
-NOTE: 2026-05-27 用户要求提交当前残留改动后删除 `worktrees/20260527-dcc-admin-e2e-repair`。本日志记录保存点；测试环境 schema/健康恢复、测试租户 E2E 与芋道源码/admin DCC 只读验证仍需在后续任务或保留分支上继续。
+GREEN: `mvn -pl yudao-module-dcc "-Dtest=DccElectronicSignatureManagementServiceTest,DccElectronicSignatureAuthorizationServiceTest,DccControlledFileSignatureEvidenceServiceTest" test` -> PASS, 42 tests.
+
+GREEN: `mvn -f pom.xml -pl yudao-server -am -DskipTests package` -> PASS.
+
+GREEN: 测试环境部署 `intruoyi-backend:20260527_dcc_admin_e2e_repair` 与 `intruoyi-frontend:20260527_dcc_admin_e2e_repair` -> PASS，`http://172.30.30.58:48081/actuator/health` 返回 `{"status":"UP"}`。
+
+RED: `$env:DCC_ADMIN_E2E_REQUIRE_VALID_SIGNATURE='true'; node doc\tasks\20260527-dcc-admin-e2e-repair\scripts\dcc-admin-readonly-e2e.mjs` -> FAIL, expected reason: 测试租户只有历史 `HISTORICAL_UNBOUND` 签名，`NO_VALID_SIGNATURE_EVIDENCE` 与 `SIGNATURE_EXPORT_SUMMARY_NOT_VALID` 阻塞严格导出验证。
+
+RED: `node doc\tasks\20260527-dcc-admin-e2e-repair\scripts\dcc-test-tenant-signature-e2e.mjs` -> FAIL, expected reason: 登录页默认租户仍为 `芋道源码`，`aoteman` 在错误租户下登录失败。
+
+FIX: `dcc-test-tenant-signature-e2e.mjs` 显式选择 `测试租户`，再使用真实前端打开测试租户 DCC 审批任务、填写当前登录密码、点击 `审核通过` / `确认签名`，最后只用 GET 校验签名记录与导出摘要。
+
+RED: 测试租户真实前端详情页 -> FAIL, expected reason: 测试库缺少 `dcc_external_file_review`，页面暴露 SQL 错误，无法渲染审批动作。
+
+FIX: 在测试库应用仓库 SQL `sql/mysql/20260527_dcc_external_file_review.sql` 的 schema，验证 `information_schema.tables` 中 `dcc_external_file_review` 计数为 1。
+
+RED: 测试租户真实前端详情页 -> FAIL, expected reason: 测试库缺少 `dcc_approval_print_template`，页面暴露 SQL 错误，无法渲染审批动作。
+
+FIX: 在测试库应用仓库 SQL `sql/mysql/20260527_dcc_approval_print_template.sql` 的建表部分，验证 `information_schema.tables` 中 `dcc_approval_print_template` 计数为 1；未执行菜单插入，避免本次测试环境 schema 修复扩散到无关权限数据。
+
+RED: `node doc\tasks\20260527-dcc-admin-e2e-repair\scripts\dcc-test-tenant-signature-e2e.mjs` with file `2054545668044046013` -> FAIL, expected reason: 真实前端已生成 `signatureId=127` 且 `evidenceStatus=VALID`，但该旧文件仍含历史 `HISTORICAL_UNBOUND` 签名，导出摘要 `allRequiredEvidenceValid=false`。
+
+GREEN: `node doc\tasks\20260527-dcc-admin-e2e-repair\scripts\dcc-test-tenant-signature-e2e.mjs` with file `2054545668044045914` -> PASS, output `TEST_TENANT_DCC_SIGNATURE_PASS`;真实前端生成 `signatureId=128`、`evidenceStatus=VALID`、`evidenceHashShort=2505c5cf3c7a`，导出摘要 `allRequiredEvidenceValid=true`。
+
+GREEN: `$env:DCC_ADMIN_E2E_REQUIRE_VALID_SIGNATURE='true'; node doc\tasks\20260527-dcc-admin-e2e-repair\scripts\dcc-admin-readonly-e2e.mjs` -> PASS, output `YUDAO_ADMIN_DCC_SIGNATURE_PASS`; `芋道源码/admin` 登录后选择 `visitTenantId=122`，签名记录总数 69，首页第一条为 `signatureId=128` / `VALID`，导出摘要 `allRequiredEvidenceValid=true`，`mutatingDccRequests=0`，`failedResponses=0`。
