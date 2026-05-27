@@ -538,6 +538,9 @@ public class MesProBatchRecordReportJsonBuilder {
             if (occupied[columnIndex] || cellsObject.containsKey(String.valueOf(columnIndex))) {
                 continue;
             }
+            if (populatedRow && (columnIndex < firstContentColumn || columnIndex > lastContentColumn)) {
+                continue;
+            }
             int blankStyle = resolveStyleIndex(blankCell, styles, styleIndexes,
                     rowIndex, columnIndex, parsedTable.getRowCount(), parsedTable.getColumnCount(),
                     sourceRow,

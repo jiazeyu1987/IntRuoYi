@@ -1,0 +1,28 @@
+{
+  "task_id": "20260527-automation-2-ebr-visual-fidelity-round6",
+  "goal": "让清除后通过 A 直接 doc 重新生成的 Route A Jimu 报表在视觉结构上尽量逼近源 Word 批记录模板.doc，且所有优化来自通用规则而非单报表硬编码。",
+  "status": "completed",
+  "current_stage": "commit",
+  "planner_review_status": "approved",
+  "plan_review_status": "approved",
+  "blocking_prereqs": [],
+  "iteration_counts": {
+    "planner_revisions": 0,
+    "plan_revisions": 0,
+    "executor_loops": 0,
+    "test_loops": 0
+  },
+  "tasks": [
+    {
+      "task_id": "R6-IMPL-JSON-BLANK-CELLS",
+      "owner_agent": "019e6927-cae0-7f22-b8bb-b46c23301122",
+      "status": "accepted",
+      "write_scope": [
+        "yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/service/pro/batchrecordreport/MesProBatchRecordReportJsonBuilder.java",
+        "yudao-module-mes/src/test/java/cn/iocoder/yudao/module/mes/service/pro/batchrecordreport/MesProBatchRecordReportJsonBuilderTest.java"
+      ],
+      "shared_rule": "Do not synthesize Jimu blank cells for source Word row regions that are not source cell origins and are not covered by source merges."
+    }
+  ],
+  "updated_at": "2026-05-27T19:55:00+08:00"
+}
