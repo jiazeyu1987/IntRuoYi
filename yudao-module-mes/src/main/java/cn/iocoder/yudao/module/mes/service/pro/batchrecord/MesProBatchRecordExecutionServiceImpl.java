@@ -909,10 +909,19 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         MesProBatchRecordExecutionSignatureDO lastSignature = signatureMapper.selectListByExecutionId(execution.getId())
                 .stream().findFirst().orElse(null);
         respVO.setLastEventType(lastSignature == null ? null : lastSignature.getActionType());
+        respVO.setLastEventReason(resolveLastEventReason(lastSignature));
         respVO.setLastEventAt(lastSignature == null ? execution.getUpdateTime() : lastSignature.getSignedAt());
         MesProBatchRecordExecutionArchiveDO archive = archiveMapper.selectLatestByExecutionId(execution.getId());
         respVO.setArchiveStatus(archive == null ? null : archive.getArchiveStatus());
         return respVO;
+    }
+
+    private String resolveLastEventReason(MesProBatchRecordExecutionSignatureDO signature) {
+        if (signature == null) {
+            return null;
+        }
+        String reason = StrUtil.trim(signature.getReason());
+        return StrUtil.isNotBlank(reason) ? reason : StrUtil.blankToDefault(StrUtil.trim(signature.getComment()), null);
     }
 
     private MesProBatchRecordExecutionSignatureRespVO buildSignatureResp(MesProBatchRecordExecutionSignatureDO signature) {
