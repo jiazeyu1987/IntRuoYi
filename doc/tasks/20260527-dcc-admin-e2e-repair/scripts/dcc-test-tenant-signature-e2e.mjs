@@ -1,13 +1,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 
-const frontendPackage = 'D:/ProjectPackage/Int/IntRuoyi/worktrees/20260527-dcc-admin-e2e-repair/yudao-ui-admin-vue3/package.json';
+const scriptDir = path.dirname(fileURLToPath(import.meta.url));
+const backendRoot = path.resolve(scriptDir, '..', '..', '..', '..');
+const rootDir = path.resolve(backendRoot, '..');
+const frontendPackage = path.join(rootDir, 'yudao-ui-admin-vue3', 'package.json');
 const require = createRequire(frontendPackage);
 const { chromium } = require('playwright');
 
 const taskId = '20260527-dcc-admin-e2e-repair';
-const rootDir = 'D:/ProjectPackage/Int/IntRuoyi';
 const artifactDir = path.join(rootDir, 'output', 'playwright', taskId);
 
 const baseUrl = process.env.DCC_TEST_E2E_BASE_URL || 'http://172.30.30.58:8081';

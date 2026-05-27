@@ -48,3 +48,13 @@ RED: `node doc\tasks\20260527-dcc-admin-e2e-repair\scripts\dcc-test-tenant-signa
 GREEN: `node doc\tasks\20260527-dcc-admin-e2e-repair\scripts\dcc-test-tenant-signature-e2e.mjs` with file `2054545668044045914` -> PASS, output `TEST_TENANT_DCC_SIGNATURE_PASS`;真实前端生成 `signatureId=128`、`evidenceStatus=VALID`、`evidenceHashShort=2505c5cf3c7a`，导出摘要 `allRequiredEvidenceValid=true`。
 
 GREEN: `$env:DCC_ADMIN_E2E_REQUIRE_VALID_SIGNATURE='true'; node doc\tasks\20260527-dcc-admin-e2e-repair\scripts\dcc-admin-readonly-e2e.mjs` -> PASS, output `YUDAO_ADMIN_DCC_SIGNATURE_PASS`; `芋道源码/admin` 登录后选择 `visitTenantId=122`，签名记录总数 69，首页第一条为 `signatureId=128` / `VALID`，导出摘要 `allRequiredEvidenceValid=true`，`mutatingDccRequests=0`，`failedResponses=0`。
+
+GREEN: `git merge --ff-only codex/20260527-dcc-admin-e2e-repair` on backend `int_main` -> PASS, backend main reached `4871b0f02c`; frontend `int_main` reached `fd0d1be9` after matching fast-forward merge.
+
+FIX: `dcc-admin-readonly-e2e.mjs` and `dcc-test-tenant-signature-e2e.mjs` now resolve the adjacent frontend repo from the current backend repo path, so post-merge E2E runs from `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro` instead of the temporary worktree path.
+
+GREEN: `python -X utf8 -m pytest script\tests\test_publish_int_ruoyi_to_test_tooling.py -q` on backend `int_main` -> PASS, 28 passed.
+
+GREEN: `node --test scripts\dcc-tenant-visit-header.test.mjs` on frontend `int_main` -> PASS, 2 tests passed.
+
+GREEN: `$env:DCC_ADMIN_E2E_REQUIRE_VALID_SIGNATURE='true'; node doc\tasks\20260527-dcc-admin-e2e-repair\scripts\dcc-admin-readonly-e2e.mjs` from backend `int_main` -> PASS, output `YUDAO_ADMIN_DCC_SIGNATURE_PASS`; `visitTenantId=122`，签名记录总数 69，首页第一条 `signatureId=128` / `VALID`，导出摘要 `allRequiredEvidenceValid=true`，`mutatingDccRequests=0`，`failedResponses=0`。
