@@ -191,14 +191,49 @@ BEGIN
       SET MESSAGE_TEXT = 'Invalid system_tenant_package.menu_ids JSON; cannot merge eDHR field audit permissions';
   END IF;
 
+  IF EXISTS (
+      SELECT 1
+      FROM (
+          SELECT `permission`
+          FROM `system_menu`
+          WHERE `deleted` = b'0'
+            AND `permission` IN (
+                'mes:pro-batch-record-execution:field-audit-update',
+                'mes:pro-batch-record-execution:field-audit-query',
+                'mes:pro-batch-record-execution:field-audit-verify',
+                'mes:pro-batch-record-execution:field-audit-export'
+            )
+          GROUP BY `permission`
+          HAVING COUNT(*) > 1
+      ) AS `duplicate_permission`
+  ) THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'Duplicate eDHR field audit system_menu permissions; cannot merge tenant package menu_ids';
+  END IF;
+
   DROP TEMPORARY TABLE IF EXISTS `tmp_edhr_field_audit_permission_menu_ids`;
-  CREATE TEMPORARY TABLE `tmp_edhr_field_audit_permission_menu_ids` AS
-  SELECT `id`
+  CREATE TEMPORARY TABLE `tmp_edhr_field_audit_permission_menu_ids` (
+      `permission` varchar(128) NOT NULL,
+      `id` BIGINT NOT NULL,
+      PRIMARY KEY (`permission`),
+      UNIQUE KEY `uk_tmp_edhr_field_audit_permission_menu_id` (`id`)
+  );
+
+  INSERT INTO `tmp_edhr_field_audit_permission_menu_ids` (`permission`, `id`)
+  SELECT
+      `permission`,
+      MIN(`id`) AS `id`
   FROM `system_menu`
   WHERE `deleted` = b'0'
-    AND `id` IN (900027, 900028, 900029, 900030);
+    AND `permission` IN (
+        'mes:pro-batch-record-execution:field-audit-update',
+        'mes:pro-batch-record-execution:field-audit-query',
+        'mes:pro-batch-record-execution:field-audit-verify',
+        'mes:pro-batch-record-execution:field-audit-export'
+    )
+  GROUP BY `permission`;
 
-  IF (SELECT COUNT(*) FROM `tmp_edhr_field_audit_permission_menu_ids`) <> 4 THEN
+  IF (SELECT COUNT(DISTINCT `permission`) FROM `tmp_edhr_field_audit_permission_menu_ids`) <> 4 THEN
     SIGNAL SQLSTATE '45000'
       SET MESSAGE_TEXT = 'Missing eDHR field audit system_menu permissions; cannot merge tenant package menu_ids';
   END IF;
