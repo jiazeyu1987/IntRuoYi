@@ -119,7 +119,13 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
         MesProBatchRecordExecutionArchiveRenderer renderer = requireRendererWithFailureEvent(archive, actorId, artifactType);
         MesProBatchRecordExecutionArchiveRenderResult renderResult = renderArchive(archive, renderer, sourceData, actorId, now);
         Long fileId = persistArchiveFile(archive, actorId, renderResult);
-        Long sealSignatureId = recordSealSignature(archive, actorId, reqVO.getSealPassword(), reqVO.getComment());
+        Long sealSignatureId;
+        try {
+            sealSignatureId = recordSealSignature(archive, actorId, reqVO.getSealPassword(), reqVO.getComment());
+        } catch (RuntimeException ex) {
+            deleteCreatedArchiveFile(fileId, ex);
+            throw ex;
+        }
 
         archive.setArchiveStatus(ARCHIVE_STATUS_SEALED)
                 .setFileId(fileId)
@@ -253,7 +259,8 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
             throw exception(PRO_BATCH_RECORD_ARCHIVE_SNAPSHOT_INVALID);
         }
         boolean hasSubmitSignature = signatures.stream()
-                .anyMatch(signature -> "SUBMIT".equals(signature.getActionType()));
+                .anyMatch(signature -> "SUBMIT".equals(signature.getActionType())
+                        && Objects.equals(signature.getProcessInstanceId(), execution.getProcessInstanceId()));
         boolean hasApproveSignature = signatures.stream()
                 .anyMatch(signature -> "APPROVE".equals(signature.getActionType())
                         && Objects.equals(signature.getProcessInstanceId(), execution.getProcessInstanceId()));
@@ -367,6 +374,18 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
         } catch (Exception ex) {
             markArchiveFailedAndRecordEvent(archive, actorId, PRO_BATCH_RECORD_ARCHIVE_SEAL_SIGNATURE_FAILED);
             throw exception(PRO_BATCH_RECORD_ARCHIVE_SEAL_SIGNATURE_FAILED);
+        }
+    }
+
+    private void deleteCreatedArchiveFile(Long fileId, RuntimeException sealFailure) {
+        try {
+            fileService.deleteFile(fileId);
+        } catch (Exception cleanupFailure) {
+            cleanupFailure.addSuppressed(sealFailure);
+            if (cleanupFailure instanceof RuntimeException runtimeException) {
+                throw runtimeException;
+            }
+            throw new IllegalStateException(cleanupFailure.getMessage(), cleanupFailure);
         }
     }
 

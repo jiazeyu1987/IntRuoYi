@@ -191,7 +191,7 @@ class MesProBatchRecordExecutionControllerTest {
         assertArrayEquals(new String[]{"/approval-detail"}, approvalDetailMethod.getAnnotation(GetMapping.class).value());
         assertEquals("id", approvalDetailMethod.getParameters()[0].getAnnotation(RequestParam.class).value());
         assertEquals("bpmTaskId", approvalDetailMethod.getParameters()[1].getAnnotation(RequestParam.class).value());
-        assertEquals(false, approvalDetailMethod.getParameters()[1].getAnnotation(RequestParam.class).required());
+        assertEquals(true, approvalDetailMethod.getParameters()[1].getAnnotation(RequestParam.class).required());
         assertEquals("@ss.hasPermission('mes:pro-batch-record-execution:approve')",
                 approvalDetailMethod.getAnnotation(PreAuthorize.class).value());
 

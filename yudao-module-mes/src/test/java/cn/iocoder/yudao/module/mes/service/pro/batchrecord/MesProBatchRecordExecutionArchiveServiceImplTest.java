@@ -46,9 +46,11 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -345,6 +347,56 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
 
         assertEquals(0L, countSealedArchives(execution.getId()));
         assertFailureEvent(execution.getId(), PRO_BATCH_RECORD_ARCHIVE_SEAL_SIGNATURE_FAILED);
+        verify(fileService).deleteFile(5003L);
+    }
+
+    @Test
+    @DisplayName("BDD: seal signature failure cleanup failure is not swallowed")
+    void generateExecutionArchive_signatureFailureAndFileCleanupFailure_failsFastWithCleanupError() throws Exception {
+        MesProBatchRecordExecutionDO execution = insertApprovedClosedExecution("snapshot-v1", "cell-values-v1");
+        insertApprovalSnapshot(execution);
+        insertSignature(execution.getId(), "SUBMIT", "submit-signature-v1");
+        insertSignature(execution.getId(), "APPROVE", "approve-signature-v1");
+        when(renderer.render(any())).thenReturn(renderResult());
+        when(fileService.createFileAndReturnId(eq(ARCHIVE_BYTES), eq("edhr-execution-v1.pdf"),
+                eq("mes/edhr/archive"), eq(CONTENT_TYPE))).thenReturn(5004L);
+        when(signatureService.recordArchiveSealSignature(execution.getId(), "seal-secret", "seal note"))
+                .thenThrow(new IllegalArgumentException("bad signature"));
+        doThrow(new IllegalStateException("delete file failed")).when(fileService).deleteFile(5004L);
+
+        RuntimeException thrown;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
+            thrown = assertThrows(RuntimeException.class,
+                    () -> archiveService.generateExecutionArchive(generateReq(execution.getId(), false)));
+        }
+
+        assertTrue(thrown.getMessage().contains("delete file failed"));
+        assertEquals(0L, countSealedArchives(execution.getId()));
+        assertFailureEvent(execution.getId(), PRO_BATCH_RECORD_ARCHIVE_SEAL_SIGNATURE_FAILED);
+        verify(fileService).deleteFile(5004L);
+    }
+
+    @Test
+    @DisplayName("BDD: archive requires SUBMIT and APPROVE signatures to bind the same process instance")
+    void generateExecutionArchive_submitSignatureDifferentProcess_rejectsBeforeArchiveSideEffects() {
+        MesProBatchRecordExecutionDO execution = insertApprovedClosedExecution("snapshot-v1", "cell-values-v1");
+        insertApprovalSnapshot(execution);
+        MesProBatchRecordExecutionSignatureDO submitSignature =
+                insertSignature(execution.getId(), "SUBMIT", "submit-signature-v1");
+        signatureMapper.updateById(new MesProBatchRecordExecutionSignatureDO()
+                .setId(submitSignature.getId())
+                .setProcessInstanceId("edhr-pi-other"));
+        insertSignature(execution.getId(), "APPROVE", "approve-signature-v1");
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
+            assertServiceException(() -> archiveService.generateExecutionArchive(generateReq(execution.getId(), false)),
+                    PRO_BATCH_RECORD_ARCHIVE_EXECUTION_NOT_CLOSED);
+        }
+
+        assertEquals(0L, countArchives(execution.getId()));
+        verify(renderer, never()).render(any());
+        verify(fileService, never()).createFileAndReturnId(any(), any(), any(), any());
+        verify(signatureService, never()).recordArchiveSealSignature(any(), any(), any());
     }
 
     private void mockSuccessfulRenderAndSeal(Long executionId, Long sealSignatureId) throws Exception {
