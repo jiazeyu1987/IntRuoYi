@@ -177,6 +177,153 @@ DELIMITER ;
 CALL ensure_edhr_field_audit_schema();
 DROP PROCEDURE IF EXISTS ensure_edhr_field_audit_schema;
 
+DROP PROCEDURE IF EXISTS ensure_edhr_field_audit_tenant_package_menus;
+DELIMITER $$
+CREATE PROCEDURE ensure_edhr_field_audit_tenant_package_menus()
+BEGIN
+  IF EXISTS (
+      SELECT 1
+      FROM `system_tenant_package` AS `package`
+      WHERE `package`.`deleted` = b'0'
+        AND NOT JSON_VALID(`package`.`menu_ids`)
+  ) THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'Invalid system_tenant_package.menu_ids JSON; cannot merge eDHR field audit permissions';
+  END IF;
+
+  DROP TEMPORARY TABLE IF EXISTS `tmp_edhr_field_audit_permission_menu_ids`;
+  CREATE TEMPORARY TABLE `tmp_edhr_field_audit_permission_menu_ids` AS
+  SELECT `id`
+  FROM `system_menu`
+  WHERE `deleted` = b'0'
+    AND `id` IN (900027, 900028, 900029, 900030);
+
+  IF (SELECT COUNT(*) FROM `tmp_edhr_field_audit_permission_menu_ids`) <> 4 THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'Missing eDHR field audit system_menu permissions; cannot merge tenant package menu_ids';
+  END IF;
+
+  DROP TEMPORARY TABLE IF EXISTS `tmp_edhr_field_audit_permission_target_packages`;
+  CREATE TEMPORARY TABLE `tmp_edhr_field_audit_permission_target_packages` AS
+  SELECT DISTINCT
+      `package`.`id` AS `package_id`
+  FROM `system_tenant_package` AS `package`
+  INNER JOIN JSON_TABLE(
+      `package`.`menu_ids`,
+      '$[*]' COLUMNS (`menu_id` BIGINT PATH '$')
+  ) AS `existing_menu`
+  WHERE `package`.`deleted` = b'0'
+    AND JSON_VALID(`package`.`menu_ids`)
+    AND `existing_menu`.`menu_id` IN (5700, 900002);
+
+  DROP TEMPORARY TABLE IF EXISTS `tmp_edhr_field_audit_permission_package_menu_ids`;
+  CREATE TEMPORARY TABLE `tmp_edhr_field_audit_permission_package_menu_ids` (
+      `package_id` BIGINT NOT NULL,
+      `menu_id` BIGINT NOT NULL,
+      PRIMARY KEY (`package_id`, `menu_id`)
+  );
+
+  INSERT IGNORE INTO `tmp_edhr_field_audit_permission_package_menu_ids` (`package_id`, `menu_id`)
+  SELECT DISTINCT
+      `target`.`package_id`,
+      CAST(`existing_menu`.`menu_id` AS UNSIGNED) AS `menu_id`
+  FROM `tmp_edhr_field_audit_permission_target_packages` AS `target`
+  INNER JOIN `system_tenant_package` AS `package`
+          ON `package`.`id` = `target`.`package_id`
+         AND `package`.`deleted` = b'0'
+         AND JSON_VALID(`package`.`menu_ids`)
+  INNER JOIN JSON_TABLE(
+      `package`.`menu_ids`,
+      '$[*]' COLUMNS (`menu_id` BIGINT PATH '$')
+  ) AS `existing_menu`;
+
+  INSERT IGNORE INTO `tmp_edhr_field_audit_permission_package_menu_ids` (`package_id`, `menu_id`)
+  SELECT DISTINCT
+      `target`.`package_id`,
+      `permission_menu`.`id` AS `menu_id`
+  FROM `tmp_edhr_field_audit_permission_target_packages` AS `target`
+  CROSS JOIN `tmp_edhr_field_audit_permission_menu_ids` AS `permission_menu`;
+
+  DROP TEMPORARY TABLE IF EXISTS `tmp_edhr_field_audit_permission_package_menu_json`;
+  CREATE TEMPORARY TABLE `tmp_edhr_field_audit_permission_package_menu_json` AS
+  SELECT
+      `package_id`,
+      JSON_ARRAYAGG(`menu_id`) AS `menu_ids`
+  FROM (
+      SELECT `package_id`, `menu_id`
+      FROM `tmp_edhr_field_audit_permission_package_menu_ids`
+      ORDER BY `package_id`, `menu_id`
+  ) AS `merged_menu_ids`
+  GROUP BY `package_id`;
+
+  UPDATE `system_tenant_package` AS `package`
+  INNER JOIN `tmp_edhr_field_audit_permission_package_menu_json` AS `merged`
+          ON `merged`.`package_id` = `package`.`id`
+  SET `package`.`menu_ids` = `merged`.`menu_ids`,
+      `package`.`updater` = 'edhr-field-audit-permission',
+      `package`.`update_time` = NOW()
+  WHERE `package`.`deleted` = b'0';
+
+  DROP TEMPORARY TABLE IF EXISTS `tmp_edhr_field_audit_permission_target_roles`;
+  CREATE TEMPORARY TABLE `tmp_edhr_field_audit_permission_target_roles` AS
+  SELECT DISTINCT
+      `tenant`.`id` AS `tenant_id`,
+      `role`.`id` AS `role_id`
+  FROM `system_tenant` AS `tenant`
+  INNER JOIN `tmp_edhr_field_audit_permission_target_packages` AS `target_package`
+          ON `target_package`.`package_id` = `tenant`.`package_id`
+  INNER JOIN `system_role` AS `role`
+          ON `role`.`tenant_id` = `tenant`.`id`
+         AND `role`.`code` = 'tenant_admin'
+         AND `role`.`deleted` = b'0'
+  WHERE `tenant`.`deleted` = b'0'
+    AND `tenant`.`package_id` <> 0;
+
+  UPDATE `system_role_menu` AS `role_menu`
+  INNER JOIN `tmp_edhr_field_audit_permission_target_roles` AS `target_role`
+          ON `target_role`.`tenant_id` = `role_menu`.`tenant_id`
+         AND `target_role`.`role_id` = `role_menu`.`role_id`
+  INNER JOIN `tmp_edhr_field_audit_permission_menu_ids` AS `permission_menu`
+          ON `permission_menu`.`id` = `role_menu`.`menu_id`
+  SET `role_menu`.`deleted` = b'0',
+      `role_menu`.`updater` = 'edhr-field-audit-permission',
+      `role_menu`.`update_time` = NOW()
+  WHERE `role_menu`.`deleted` = b'1';
+
+  INSERT INTO `system_role_menu`
+  (`role_id`, `menu_id`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`)
+  SELECT
+      `target_role`.`role_id`,
+      `permission_menu`.`id`,
+      'edhr-field-audit-permission',
+      NOW(),
+      'edhr-field-audit-permission',
+      NOW(),
+      b'0',
+      `target_role`.`tenant_id`
+  FROM `tmp_edhr_field_audit_permission_target_roles` AS `target_role`
+  CROSS JOIN `tmp_edhr_field_audit_permission_menu_ids` AS `permission_menu`
+  WHERE NOT EXISTS (
+      SELECT 1
+      FROM `system_role_menu` AS `existing`
+      WHERE `existing`.`tenant_id` = `target_role`.`tenant_id`
+        AND `existing`.`role_id` = `target_role`.`role_id`
+        AND `existing`.`menu_id` = `permission_menu`.`id`
+        AND `existing`.`deleted` = b'0'
+  );
+
+  DROP TEMPORARY TABLE IF EXISTS `tmp_edhr_field_audit_permission_target_roles`;
+  DROP TEMPORARY TABLE IF EXISTS `tmp_edhr_field_audit_permission_package_menu_json`;
+  DROP TEMPORARY TABLE IF EXISTS `tmp_edhr_field_audit_permission_package_menu_ids`;
+  DROP TEMPORARY TABLE IF EXISTS `tmp_edhr_field_audit_permission_target_packages`;
+  DROP TEMPORARY TABLE IF EXISTS `tmp_edhr_field_audit_permission_menu_ids`;
+END$$
+DELIMITER ;
+
+CALL ensure_edhr_field_audit_tenant_package_menus();
+
+DROP PROCEDURE IF EXISTS ensure_edhr_field_audit_tenant_package_menus;
+
 DROP TRIGGER IF EXISTS `trg_field_audit_batch_no_update`;
 DROP TRIGGER IF EXISTS `trg_field_audit_batch_no_delete`;
 DROP TRIGGER IF EXISTS `trg_field_audit_item_no_update`;
