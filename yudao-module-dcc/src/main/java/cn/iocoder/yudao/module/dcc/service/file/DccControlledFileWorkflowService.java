@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileSub
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileTrainingRecordReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileTransferTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileWithdrawReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccSignatureActionRespVO;
 
 import java.util.List;
 
@@ -35,9 +36,9 @@ public interface DccControlledFileWorkflowService {
 
     void uploadTrainingRecord(Long userId, Long id, DccControlledFileTrainingRecordReqVO reqVO);
 
-    void approveTask(Long userId, Long id, DccControlledFileApproveTaskReqVO reqVO);
+    DccSignatureActionRespVO approveTask(Long userId, Long id, DccControlledFileApproveTaskReqVO reqVO);
 
-    void rejectTask(Long userId, Long id, DccControlledFileRejectTaskReqVO reqVO);
+    DccSignatureActionRespVO rejectTask(Long userId, Long id, DccControlledFileRejectTaskReqVO reqVO);
 
     void returnTask(Long userId, Long id, DccControlledFileReturnTaskReqVO reqVO);
 

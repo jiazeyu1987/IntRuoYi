@@ -10,6 +10,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileMes
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRejectTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileReturnTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileTransferTaskReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccSignatureActionRespVO;
 import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -18,6 +19,7 @@ import org.mockito.MockedStatic;
 import java.util.List;
 import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
@@ -46,10 +48,24 @@ class DccControlledFileTaskActionApiTest extends BaseMockitoUnitTest {
 
         try (MockedStatic<SecurityFrameworkUtils> securityFrameworkUtilsMock = mockStatic(SecurityFrameworkUtils.class)) {
             securityFrameworkUtilsMock.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            DccSignatureActionRespVO actionResp = new DccSignatureActionRespVO();
+            actionResp.setTaskActionResult("APPROVED");
+            actionResp.setSignatureId(1001L);
+            actionResp.setControlledFileId(900L);
+            actionResp.setRevisionId(900L);
+            actionResp.setVersionNo("A.1");
+            actionResp.setMeaningCode("REVIEW_APPROVE");
+            actionResp.setControlledCopyHashStatus("NOT_APPLICABLE");
+            actionResp.setEvidenceStatus("VALID");
+            actionResp.setEvidenceHashShort("6f2c91ab03d4");
+            actionResp.setNextStatus("PENDING_MATRIX_REVIEW");
+            when(workflowService.approveTask(99L, 900L, reqVO)).thenReturn(actionResp);
 
-            CommonResult<Boolean> result = controller.approveTask(900L, reqVO);
+            CommonResult<DccSignatureActionRespVO> result = controller.approveTask(900L, reqVO);
 
-            assertTrue(Boolean.TRUE.equals(result.getData()));
+            assertEquals("APPROVED", result.getData().getTaskActionResult());
+            assertEquals(1001L, result.getData().getSignatureId());
+            assertEquals("VALID", result.getData().getEvidenceStatus());
             verify(workflowService).approveTask(99L, 900L, reqVO);
         }
     }
@@ -63,10 +79,24 @@ class DccControlledFileTaskActionApiTest extends BaseMockitoUnitTest {
 
         try (MockedStatic<SecurityFrameworkUtils> securityFrameworkUtilsMock = mockStatic(SecurityFrameworkUtils.class)) {
             securityFrameworkUtilsMock.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            DccSignatureActionRespVO actionResp = new DccSignatureActionRespVO();
+            actionResp.setTaskActionResult("REJECTED");
+            actionResp.setSignatureId(1002L);
+            actionResp.setControlledFileId(900L);
+            actionResp.setRevisionId(900L);
+            actionResp.setVersionNo("A.1");
+            actionResp.setMeaningCode("REVIEW_REJECT");
+            actionResp.setControlledCopyHashStatus("NOT_APPLICABLE");
+            actionResp.setEvidenceStatus("VALID");
+            actionResp.setEvidenceHashShort("52c91ab03d46");
+            actionResp.setNextStatus("REJECTED");
+            when(workflowService.rejectTask(99L, 900L, reqVO)).thenReturn(actionResp);
 
-            CommonResult<Boolean> result = controller.rejectTask(900L, reqVO);
+            CommonResult<DccSignatureActionRespVO> result = controller.rejectTask(900L, reqVO);
 
-            assertTrue(Boolean.TRUE.equals(result.getData()));
+            assertEquals("REJECTED", result.getData().getTaskActionResult());
+            assertEquals(1002L, result.getData().getSignatureId());
+            assertEquals("REJECTED", result.getData().getNextStatus());
             verify(workflowService).rejectTask(99L, 900L, reqVO);
         }
     }

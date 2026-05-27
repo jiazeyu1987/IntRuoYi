@@ -1,10 +1,16 @@
 package cn.iocoder.yudao.module.dcc.service.file;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileSignatureExportSummaryRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccElectronicSignatureAuthorizationAuditPageReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccElectronicSignatureAuthorizationAuditRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccElectronicSignatureAuthorizationPageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccElectronicSignatureAuthorizationRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccElectronicSignaturePageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccElectronicSignatureRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccSignatureAuthorizationRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccSignatureEvidenceRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccSignatureVerifyRespVO;
 
 public interface DccElectronicSignatureManagementService {
 
@@ -13,5 +19,18 @@ public interface DccElectronicSignatureManagementService {
     PageResult<DccElectronicSignatureAuthorizationRespVO> getAuthorizationPage(
             DccElectronicSignatureAuthorizationPageReqVO reqVO);
 
-    void updateAuthorization(Long userId, boolean enabled);
+    DccSignatureAuthorizationRespVO updateAuthorization(Long userId, Boolean enabled, Long operatorId, String reason);
+
+    DccSignatureAuthorizationRespVO unlockAuthorization(Long userId, Long operatorId, String reason);
+
+    PageResult<DccElectronicSignatureAuthorizationAuditRespVO> getAuthorizationAuditPage(
+            Long userId, DccElectronicSignatureAuthorizationAuditPageReqVO reqVO);
+
+    DccSignatureEvidenceRespVO getSignatureEvidenceDetail(Long signatureId);
+
+    DccSignatureVerifyRespVO verifySignatureEvidence(Long signatureId);
+
+    DccControlledFileSignatureExportSummaryRespVO getSignatureExportSummary(Long controlledFileId);
+
+    DccSignatureEvidenceExportArtifact exportSignatureEvidence(Long controlledFileId);
 }

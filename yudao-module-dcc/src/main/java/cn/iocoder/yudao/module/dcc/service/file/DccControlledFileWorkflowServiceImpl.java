@@ -27,6 +27,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileSub
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileTrainingRecordReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileTransferTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileWithdrawReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccSignatureActionRespVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccCategoryDirectoryBindingDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryPermissionRuleDO;
@@ -36,6 +37,7 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDistribu
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDistributionRecipientDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMasterDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRouteSnapshotDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileSignatureDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.position.DccPositionAssignmentDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.route.DccCategoryApprovalRouteDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.route.DccCategoryApprovalRouteNodeDO;
@@ -48,6 +50,7 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileDistributionR
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRouteSnapshotMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileSignatureMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.position.DccPositionAssignmentMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteNodeMapper;
@@ -102,6 +105,9 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ROUTE_NOT_CONFIGURED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SOURCE_FILE_TYPE_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_STAMPED_PDF_REQUIRED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SIGNATURE_EVIDENCE_INVALID;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SIGNATURE_EVIDENCE_MISSING;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SIGNATURE_PERSIST_FAILED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SUBMIT_DIRECTORY_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SUBMIT_DIRECTORY_NOT_LEAF;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SUBMIT_REQUIRED_METADATA_MISSING;
@@ -154,6 +160,8 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     private DccControlledFileDistributionMapper distributionMapper;
     @Resource
     private DccControlledFileDistributionRecipientMapper distributionRecipientMapper;
+    @Resource
+    private DccControlledFileSignatureMapper signatureMapper;
     @Resource
     private DccFileCategoryPermissionRuleMapper permissionRuleMapper;
     @Resource
@@ -371,12 +379,12 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void approveTask(Long userId, Long id, DccControlledFileApproveTaskReqVO reqVO) {
-        approveTaskWithProcessDefinitionKey(userId, id, reqVO, BPM_PROCESS_DEFINITION_KEY, true);
+    public DccSignatureActionRespVO approveTask(Long userId, Long id, DccControlledFileApproveTaskReqVO reqVO) {
+        return approveTaskWithProcessDefinitionKey(userId, id, reqVO, BPM_PROCESS_DEFINITION_KEY, true);
     }
 
-    void approveTaskWithProcessDefinitionKey(Long userId, Long id, DccControlledFileApproveTaskReqVO reqVO,
-                                             String processDefinitionKey, boolean collectDocControlArtifacts) {
+    DccSignatureActionRespVO approveTaskWithProcessDefinitionKey(Long userId, Long id, DccControlledFileApproveTaskReqVO reqVO,
+                                                                 String processDefinitionKey, boolean collectDocControlArtifacts) {
         ValidatedTaskActionContext context = validateTaskAction(userId, id, reqVO.getTaskId(), processDefinitionKey);
         DocControlApprovalArtifacts docControlArtifacts = collectDocControlApprovalArtifactsIfRequired(context, reqVO,
                 collectDocControlArtifacts);
@@ -386,7 +394,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 .map(Task::getId)
                 .collect(Collectors.toSet());
         signatureVerificationService.verifyPasswordAndCreateSignature(userId, id, reqVO.getTaskId(),
-                "APPROVE", reqVO.getPassword(), reqVO.getReason());
+                context.stageCode().getCode(), "APPROVE", reqVO.getPassword(), reqVO.getReason());
         if (collectDocControlArtifacts) {
             persistDocControlApprovalArtifacts(context, docControlArtifacts);
         }
@@ -395,21 +403,23 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 .setId(reqVO.getTaskId())
                 .setReason(reqVO.getReason())
                 .setNextAssignees(buildStageAssigneeMapFromSnapshots(routeSnapshots)));
-        syncStatusAfterApprove(context.file(), context.stageCode(), beforeRunningTaskIds,
+        String nextStatus = syncStatusAfterApprove(context.file(), context.stageCode(), beforeRunningTaskIds,
                 reqVO.getTaskId(), context.taskDefinitionKey());
+        return buildActionRespVO(requireActionSignature(id, reqVO.getTaskId(), userId, "APPROVE"),
+                "APPROVED", nextStatus);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void rejectTask(Long userId, Long id, DccControlledFileRejectTaskReqVO reqVO) {
-        rejectTaskWithProcessDefinitionKey(userId, id, reqVO, BPM_PROCESS_DEFINITION_KEY);
+    public DccSignatureActionRespVO rejectTask(Long userId, Long id, DccControlledFileRejectTaskReqVO reqVO) {
+        return rejectTaskWithProcessDefinitionKey(userId, id, reqVO, BPM_PROCESS_DEFINITION_KEY);
     }
 
-    void rejectTaskWithProcessDefinitionKey(Long userId, Long id, DccControlledFileRejectTaskReqVO reqVO,
-                                            String processDefinitionKey) {
-        validateTaskAction(userId, id, reqVO.getTaskId(), processDefinitionKey);
+    DccSignatureActionRespVO rejectTaskWithProcessDefinitionKey(Long userId, Long id, DccControlledFileRejectTaskReqVO reqVO,
+                                                                String processDefinitionKey) {
+        ValidatedTaskActionContext context = validateTaskAction(userId, id, reqVO.getTaskId(), processDefinitionKey);
         signatureVerificationService.verifyPasswordAndCreateSignature(userId, id, reqVO.getTaskId(),
-                "REJECT", reqVO.getPassword(), reqVO.getReason());
+                context.stageCode().getCode(), "REJECT", reqVO.getPassword(), reqVO.getReason());
         bpmTaskService.rejectTask(userId, new BpmTaskRejectReqVO()
                 .setId(reqVO.getTaskId())
                 .setReason(reqVO.getReason()));
@@ -419,6 +429,57 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 .rejectedTime(LocalDateTime.now())
                 .rejectReason(reqVO.getReason())
                 .build());
+        return buildActionRespVO(requireActionSignature(id, reqVO.getTaskId(), userId, "REJECT"),
+                "REJECTED", DccControlledFileStatusEnum.REJECTED.getStatus());
+    }
+
+    private DccControlledFileSignatureDO requireActionSignature(Long controlledFileId, String taskId,
+                                                                Long actorId, String actionType) {
+        DccControlledFileSignatureDO signature =
+                signatureMapper.selectActionSignature(controlledFileId, taskId, actorId, actionType);
+        if (signature == null) {
+            throw exception(CONTROLLED_FILE_SIGNATURE_PERSIST_FAILED);
+        }
+        return signature;
+    }
+
+    private DccSignatureActionRespVO buildActionRespVO(DccControlledFileSignatureDO signature,
+                                                       String taskActionResult,
+                                                       String nextStatus) {
+        if (signature.getId() == null
+                || signature.getControlledFileId() == null
+                || signature.getRevisionId() == null
+                || StrUtil.isBlank(signature.getVersionNo())
+                || StrUtil.isBlank(signature.getMeaningCode())
+                || StrUtil.isBlank(signature.getControlledCopyHashStatus())
+                || StrUtil.isBlank(signature.getEvidenceHash())
+                || signature.getSignedAt() == null
+                || StrUtil.isBlank(nextStatus)) {
+            throw exception(CONTROLLED_FILE_SIGNATURE_EVIDENCE_MISSING);
+        }
+        if (!"VALID".equals(signature.getEvidenceStatus())) {
+            throw exception(CONTROLLED_FILE_SIGNATURE_EVIDENCE_INVALID);
+        }
+        DccSignatureActionRespVO respVO = new DccSignatureActionRespVO();
+        respVO.setTaskActionResult(taskActionResult);
+        respVO.setSignatureId(signature.getId());
+        respVO.setControlledFileId(signature.getControlledFileId());
+        respVO.setRevisionId(signature.getRevisionId());
+        respVO.setVersionNo(signature.getVersionNo());
+        respVO.setMeaningCode(signature.getMeaningCode());
+        respVO.setControlledCopyHashStatus(signature.getControlledCopyHashStatus());
+        respVO.setEvidenceStatus(signature.getEvidenceStatus());
+        respVO.setEvidenceHashShort(shortHash(signature.getEvidenceHash()));
+        respVO.setSignedAt(signature.getSignedAt());
+        respVO.setNextStatus(nextStatus);
+        return respVO;
+    }
+
+    private String shortHash(String hash) {
+        if (StrUtil.isBlank(hash) || hash.length() < 12) {
+            throw exception(CONTROLLED_FILE_SIGNATURE_EVIDENCE_MISSING);
+        }
+        return hash.substring(0, 12).toLowerCase();
     }
 
     @Override
@@ -432,7 +493,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         ValidatedTaskActionContext context = validateTaskAction(userId, id, reqVO.getTaskId(), processDefinitionKey);
         DccControlledFileRouteSnapshotDO targetSnapshot = validateReturnTarget(context, reqVO.getTargetTaskDefinitionKey());
         signatureVerificationService.verifyPasswordAndCreateSignature(userId, id, reqVO.getTaskId(),
-                "RETURN", reqVO.getPassword(), reqVO.getReason());
+                context.stageCode().getCode(), "RETURN", reqVO.getPassword(), reqVO.getReason());
         bpmTaskService.returnTask(userId, new BpmTaskReturnReqVO()
                 .setId(reqVO.getTaskId())
                 .setTargetTaskDefinitionKey(reqVO.getTargetTaskDefinitionKey())
@@ -455,7 +516,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         ValidatedTaskActionContext context = validateTaskAction(userId, id, reqVO.getTaskId(), processDefinitionKey);
         requireExistingUsers(List.of(reqVO.getAssigneeUserId()));
         signatureVerificationService.verifyPasswordAndCreateSignature(userId, id, reqVO.getTaskId(),
-                "TRANSFER", reqVO.getPassword(), reqVO.getReason());
+                context.stageCode().getCode(), "TRANSFER", reqVO.getPassword(), reqVO.getReason());
         bpmTaskService.transferTask(userId, new BpmTaskTransferReqVO()
                 .setId(reqVO.getTaskId())
                 .setAssigneeUserId(reqVO.getAssigneeUserId())
@@ -478,7 +539,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         }
         requireExistingUsers(reqVO.getUserIds());
         signatureVerificationService.verifyPasswordAndCreateSignature(userId, id, reqVO.getTaskId(),
-                "ADD_SIGN", reqVO.getPassword(), reqVO.getReason());
+                context.stageCode().getCode(), "ADD_SIGN", reqVO.getPassword(), reqVO.getReason());
         bpmTaskService.createSignTask(userId, new BpmTaskSignCreateReqVO()
                 .setId(reqVO.getTaskId())
                 .setUserIds(reqVO.getUserIds())
@@ -1119,9 +1180,9 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 || StrUtil.equalsIgnoreCase(actual, expected.name());
     }
 
-    private void syncStatusAfterApprove(DccControlledFileDO file, DccControlledFileStageCodeEnum currentStageCode,
-                                        Set<String> beforeRunningTaskIds, String currentTaskId,
-                                        String currentTaskDefinitionKey) {
+    private String syncStatusAfterApprove(DccControlledFileDO file, DccControlledFileStageCodeEnum currentStageCode,
+                                          Set<String> beforeRunningTaskIds, String currentTaskId,
+                                          String currentTaskDefinitionKey) {
         List<DccControlledFileStageCodeEnum> configuredStageCodes = routeSnapshotMapper.selectListByControlledFileId(file.getId()).stream()
                 .sorted(Comparator.comparing(DccControlledFileRouteSnapshotDO::getStageOrder,
                                 Comparator.nullsLast(Integer::compareTo))
@@ -1143,7 +1204,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
             }
             // The publish listener owns the terminal status transition. Persisting FINALIZING here
             // can win the commit race and overwrite the listener's later ACTIVE update.
-            return;
+            return resolveLatestStatus(file);
         }
         boolean explicitStageTasks = runningTasks.stream()
                 .map(Task::getTaskDefinitionKey)
@@ -1173,7 +1234,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                         .status(nextStatus)
                         .build());
             }
-            return;
+            return nextStatus;
         }
         Set<String> previousSiblingTaskIds = beforeRunningTaskIds.stream()
                 .filter(taskId -> !StrUtil.equals(taskId, currentTaskId))
@@ -1182,7 +1243,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 .map(Task::getId)
                 .anyMatch(previousSiblingTaskIds::contains);
         if (stillInCurrentStage) {
-            return;
+            return file.getStatus();
         }
         DccControlledFileStageCodeEnum nextStageCode = resolveNextConfiguredStage(configuredStageCodes, currentStageIndex);
         String nextStatus = resolveNextStatusAfterApprove(file, currentStageCode, nextStageCode);
@@ -1195,6 +1256,15 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                     .status(nextStatus)
                     .build());
         }
+        return nextStatus;
+    }
+
+    private String resolveLatestStatus(DccControlledFileDO file) {
+        DccControlledFileDO latest = controlledFileMapper.selectById(file.getId());
+        if (latest == null || StrUtil.isBlank(latest.getStatus())) {
+            throw exception(CONTROLLED_FILE_TASK_STAGE_UNSUPPORTED);
+        }
+        return latest.getStatus();
     }
 
     private String resolveNextStatusAfterApprove(DccControlledFileDO file,
