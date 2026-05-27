@@ -768,6 +768,16 @@ GREEN: `node --check doc\tasks\20260526-dcc-electronic-signature-hardening-imple
 
 GREEN: backend `git diff --check` -> PASS, LF-to-CRLF warnings only.
 
+## 2026-05-27 Main Worktree Merge Verification
+
+BDD: 合并后的主后端必须保持 DCC 电子签名证据链和主线新增动作可用 -> Given task worktree 已快进合并到后端 `int_main` / When 在主 worktree 运行受影响后端测试 / Then 审批、驳回、回退、转办、加签、发放签收/签发、签名证据、授权、失败审计和 SQL 脚本验证全部通过。
+
+GREEN: `mvn --% -f pom.xml -pl yudao-module-dcc,yudao-module-bpm -Dtest=DccBaseSchemaTest,DccControlledFileSignatureServiceTest,DccControlledFileSignatureEvidenceServiceTest,DccElectronicSignatureAuthorizationServiceTest,DccElectronicSignatureAuthorizationAuditServiceTest,DccElectronicSignatureFailureAuditServiceTest,DccElectronicSignatureManagementServiceTest,DccDistributionReceiptServiceImplTest,DccControlledFileTaskActionApiTest,DccControlledFileWorkflowServiceImplTest,BpmTaskExternalSignatureGuardTest test` from `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro` -> PASS, 137 tests, 0 failures, 0 errors, 0 skipped.
+
+GREEN: `python -m pytest script\tests\test_dcc_sql_scripts.py` from `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro` -> PASS, 4 tests.
+
+CLOSEOUT: task worktree was fast-forward merged into backend `int_main`; `task-closeout-cleanup` removed Git worktree registration and task evidence artifacts. The remaining empty directory was removed after verifying it was the expected task path.
+
 BLOCKED (cleanup preview only): `python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260526-dcc-electronic-signature-hardening-implementation --mode preview` from backend worktree -> blocked because the linked branch cannot fast-forward merge into `int_main` at preview time and the worktree still had uncommitted implementation changes. No cleanup apply or deletion was performed.
 
 RED: backend scoped commit -> FAIL, repository hook required `TDD_TASK_DIR` and a changed `script/tests/` regression because this task adds `sql/mysql/20260526_dcc_electronic_signature_hardening.sql`.
