@@ -49,6 +49,8 @@
 - 当前阶段：M6
 - 当前结论：测试环境部署配置、DCC 电子签名 schema、测试租户真实签名数据与 `芋道源码/admin` 严格只读验证均已通过。测试租户通过真实前端审批任务生成 `signatureId=128`，证据状态 `VALID`，导出摘要 `allRequiredEvidenceValid=true`；随后 `芋道源码/admin` 访问测试租户 `visitTenantId=122` 的只读 E2E 输出 `YUDAO_ADMIN_DCC_SIGNATURE_PASS`，且 DCC 写请求数为 0。
 - 收尾说明：测试环境额外补齐缺失 schema 表 `dcc_external_file_review` 和 `dcc_approval_print_template`；未修改 `芋道源码` 租户数据，最终 admin 验证仅做只读访问。
+- `int_main` 融合：后端 `int_main` 已融合 `codex/20260527-dcc-admin-e2e-repair` 至 `4871b0f02c`；前端 `int_main` 已融合至 `fd0d1be9`。合入后后端 E2E 脚本改为从当前后端仓库解析相邻 `yudao-ui-admin-vue3`，不再依赖临时 worktree 固定路径。
+- `int_main` 复验：从 `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro` 运行 `芋道源码/admin` 严格只读 E2E，通过并输出 `YUDAO_ADMIN_DCC_SIGNATURE_PASS`，`mutatingDccRequests=0`。
 
 ## Cleanup Keep
 
