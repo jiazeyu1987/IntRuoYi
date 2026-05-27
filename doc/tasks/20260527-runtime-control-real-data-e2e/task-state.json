@@ -29,7 +29,7 @@
     "AC-11": "covered_passed"
   },
   "verification": {
-    "frontend_e2e": "PASS: AC-01 through AC-11, TEST_TENANT_PASS, YUDAO_ADMIN_VERIFY_PASS, final incident E2E事故-1779866553908",
+    "frontend_e2e": "PASS: AC-01 through AC-11, TEST_TENANT_PASS, YUDAO_ADMIN_VERIFY_PASS, merge reverify final incident E2E事故-1779870533303",
     "frontend_static": "PASS",
     "backend_seed_and_runtime_tests": "PASS: 6 tests",
     "backend_sql_script_test": "PASS: script/tests/test_runtime_control_notify_sql.py",
@@ -38,5 +38,5 @@
   },
   "blocking_prereqs": [],
   "created_at": "2026-05-27T00:00:00+08:00",
-  "updated_at": "2026-05-27T15:25:00+08:00"
+  "updated_at": "2026-05-27T16:29:17+08:00"
 }

@@ -34,13 +34,13 @@
 
 - 状态：completed
 - 当前阶段：M7
-- 当前结论：AC-01 到 AC-11 均已有真实数据 Playwright E2E 覆盖，并在测试租户通过；`芋道源码/admin` 复核通过且脚本断言复核阶段未调用运行控制台非 GET 请求。
+- 当前结论：AC-01 到 AC-11 均已有真实数据 Playwright E2E 覆盖，并在测试租户通过；`芋道源码/admin` 复核通过且脚本断言复核阶段未调用运行控制台非 GET 请求；融合前复验已补齐清洁运行态下的真实告警准备。
 - 注意：真实 destructive DR 未执行，仍不能声明 `REAL_DR_VERIFIED`。
 - 注意：`GET /capacity/status` 当前会保存采样快照，超阈值时还可能生成容量告警；严格零副作用读模型不在本任务范围内。
 
 ## 最终验证
 
-- `node tests\e2e\runtime-control-real-data-all-features.e2e.js` -> PASS，输出 `AC-01 PASS` 到 `AC-11 PASS`、`TEST_TENANT_PASS`、`YUDAO_ADMIN_VERIFY_PASS`；最终事故证据为 `E2E事故-1779866553908`。
+- `node tests\e2e\runtime-control-real-data-all-features.e2e.js` -> PASS，输出 `AC-01 PASS` 到 `AC-11 PASS`、`TEST_TENANT_PASS`、`YUDAO_ADMIN_VERIFY_PASS`；融合前复验最终事故证据为 `E2E事故-1779870533303`，并在清洁运行态下通过真实 `POST /infra/runtime-control/alerts` 准备 AC-01 告警。
 - `node tests\e2e\runtime-control-foolproof-static.spec.js` -> PASS。
 - `node --check tests\e2e\runtime-control-real-data-all-features.e2e.js` -> PASS。
 - `node --check tests\e2e\runtime-control-rollback-app.e2e.js` -> PASS。
