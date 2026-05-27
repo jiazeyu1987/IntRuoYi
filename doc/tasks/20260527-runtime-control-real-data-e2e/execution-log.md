@@ -107,3 +107,17 @@ GREEN: frontend int_main `pnpm install --frozen-lockfile` -> PASS, lockfile unch
 GREEN: int_main services -> PASS, evidence: backend process command line points to `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\yudao-server\target\yudao-server.jar`, frontend Vite process command line points to `D:\ProjectPackage\Int\IntRuoyi\yudao-ui-admin-vue3`, health `http://127.0.0.1:48098/actuator/health` HTTP 200, frontend `http://127.0.0.1:8098/` HTTP 200.
 
 GREEN: int_main `node tests\e2e\runtime-control-real-data-all-features.e2e.js` -> PASS, evidence: `SETUP ownerMatrix created=3`, `SETUP alert created=1`, `AC-01 PASS alerts=1`, `AC-02 PASS ownerRows=3`, `AC-03 PASS scenarios=6`, `AC-04 PASS rollbackCandidates=1`, `AC-05 PASS restoreCandidates=1`, `AC-06 PASS checks=4`, `AC-07 PASS items=7`, `AC-08 PASS probes=9`, `AC-09 PASS status=BLOCKED`, `AC-10 PASS backupPoints=1`, `AC-11 PASS incident=E2E事故-1779871222493`, `TEST_TENANT_PASS`, `YUDAO_ADMIN_VERIFY_PASS`, `PASS: runtime control real-data E2E covers AC-01 through AC-11`.
+
+## 2026-05-27 芋道源码/admin 专用只读复验
+
+BDD: 芋道源码/admin 当前 `int_main` 只读复验 -> Given 后端由当前 `int_main` 构建的 `yudao-server.jar` 在 48098 启动且前端静态预览在 8098, When 使用 `芋道源码/admin` 登录运行控制台, Then AC-01 到 AC-11 必须通过真实页面和后端 GET 响应可见，且不得调用运行控制台非 GET 请求。
+
+GREEN: backend int_main `mvn -pl yudao-server -am -DskipTests package` -> PASS，`yudao-server\target\yudao-server.jar` 已从当前主工作区构建。
+
+GREEN: services for admin readonly verification -> PASS，backend `http://127.0.0.1:48098/actuator/health` 返回 `status=UP`，frontend preview `http://127.0.0.1:8098/` 返回 HTTP 200。
+
+RED: admin readonly E2E first run -> FAIL, actual reason: `/admin-api/infra/runtime-control/overview` 在当前真实状态查询中约 41 秒完成，前端脚本 30 秒等待过短；后端日志记录 `/overview` 完成耗时约 `41058 ms`。
+
+GREEN: admin readonly E2E final run -> PASS, evidence: `AC-01 ADMIN_READONLY_PASS alerts=0`, `AC-02 ADMIN_READONLY_PASS ownerRows=0`, `AC-03 ADMIN_READONLY_PASS scenarios=6`, `AC-04 ADMIN_READONLY_PASS rollbackCandidates=1`, `AC-05 ADMIN_READONLY_PASS restoreCandidates=1`, `AC-06 ADMIN_READONLY_PASS inspectionEntry=visible`, `AC-07 ADMIN_READONLY_PASS items=7`, `AC-08 ADMIN_READONLY_PASS probes=1`, `AC-09 ADMIN_READONLY_PASS status=BLOCKED`, `AC-10 ADMIN_READONLY_PASS backupPoints=1`, `AC-11 ADMIN_READONLY_PASS incidents=0`, `YUDAO_ADMIN_READONLY_PASS`, `PASS: yudao/admin readonly runtime-control E2E covers AC-01 through AC-11`。
+
+STATUS: 当前 `int_main` 可用 `芋道源码/admin` 完成专用只读复验；复验未执行真实 DR、未提交回滚/恢复/巡检/探针/事故/告警写动作。风险记录：`/overview` 聚合响应偏慢，功能可用但后续应单独优化状态脚本超时和聚合策略。
