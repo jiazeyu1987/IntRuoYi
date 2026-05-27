@@ -27,12 +27,12 @@
 
 ## 里程碑
 
-- [ ] M1：记录现有失败、补齐任务文档和 RED 检查。
-- [ ] M2：修复部署配置并完成本地 GREEN 验证。
-- [ ] M3：在测试环境应用 schema/config，恢复后端健康。
-- [ ] M4：只在测试租户完成数据准备与测试租户 E2E。
-- [ ] M5：推广到 `芋道源码/admin` 验证环境后做只读 E2E，直到通过。
-- [ ] M6：整理证据、提交当前任务直接改动。
+- [x] M1：记录现有失败、补齐任务文档和 RED 检查。
+- [x] M2：修复部署配置并完成本地 GREEN 验证。
+- [x] M3：在测试环境应用 schema/config，恢复后端健康。
+- [x] M4：只在测试租户完成数据准备与测试租户 E2E。
+- [x] M5：推广到 `芋道源码/admin` 验证环境后做只读 E2E，直到通过。
+- [x] M6：整理证据、提交当前任务直接改动。
 
 ## 预期验证
 
@@ -40,11 +40,21 @@
 - `python -X utf8 -m pytest script\tests\test_dcc_sql_scripts.py -q`
 - `mvn -pl yudao-module-dcc "-Dtest=DccControlledFileSignatureEvidenceServiceTest,DccElectronicSignatureManagementServiceTest" test`
 - 测试环境：`http://172.30.30.58:48081/actuator/health` 返回健康。
+- 测试租户真实前端：Playwright 输出 `TEST_TENANT_DCC_SIGNATURE_PASS`，并断言目标文件签名导出摘要 `allRequiredEvidenceValid=true`。
 - 芋道源码/admin：Playwright 只读 E2E 输出 `YUDAO_ADMIN_DCC_SIGNATURE_PASS`，并断言无 DCC 非 GET 请求。
 
 ## 当前状态
 
-- 状态：saved_before_worktree_delete
-- 当前阶段：M2
-- 当前结论：已用 RED/GREEN 修复部署模板和发布脚本的 DCC 签名证据配置传递；`assert-dcc-deploy-config.mjs` 已通过。目标数据库 schema 迁移、测试环境健康恢复、测试租户 E2E 与芋道源码/admin DCC 只读验证仍未在本 worktree 内完成。
-- 收尾说明：2026-05-27 用户要求“提交完然后删除”该已合并候选 worktree。本提交用于保存当前后端残留改动与证据，删除 worktree 不代表本 DCC 电子签名端到端修复已完整放行。
+- 状态：completed
+- 当前阶段：M6
+- 当前结论：测试环境部署配置、DCC 电子签名 schema、测试租户真实签名数据与 `芋道源码/admin` 严格只读验证均已通过。测试租户通过真实前端审批任务生成 `signatureId=128`，证据状态 `VALID`，导出摘要 `allRequiredEvidenceValid=true`；随后 `芋道源码/admin` 访问测试租户 `visitTenantId=122` 的只读 E2E 输出 `YUDAO_ADMIN_DCC_SIGNATURE_PASS`，且 DCC 写请求数为 0。
+- 收尾说明：测试环境额外补齐缺失 schema 表 `dcc_external_file_review` 和 `dcc_approval_print_template`；未修改 `芋道源码` 租户数据，最终 admin 验证仅做只读访问。
+
+## Cleanup Keep
+
+- doc/tasks/20260527-dcc-admin-e2e-repair/backend-api-evidence.md
+- doc/tasks/20260527-dcc-admin-e2e-repair/bug-regression-evidence.md
+- doc/tasks/20260527-dcc-admin-e2e-repair/database-schema-evidence.md
+- doc/tasks/20260527-dcc-admin-e2e-repair/scripts/assert-dcc-deploy-config.mjs
+- doc/tasks/20260527-dcc-admin-e2e-repair/scripts/dcc-admin-readonly-e2e.mjs
+- doc/tasks/20260527-dcc-admin-e2e-repair/scripts/dcc-test-tenant-signature-e2e.mjs
