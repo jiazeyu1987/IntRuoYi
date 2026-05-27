@@ -55,7 +55,12 @@ public class DccNasPermissionRestoreServiceImpl implements DccNasPermissionResto
     private static final String RESTORE_MODE_REPLACE_DIRECTORY_RULES = "REPLACE_DIRECTORY_RULES";
     private static final String TARGET_MODEL_DCC_PERMISSION_RULES = "DCC_PERMISSION_RULES";
     private static final String PLAN_STATUS_READY = "READY";
+    private static final String PLAN_STATUS_COMPLETED = "COMPLETED";
+    private static final String PLAN_STATUS_FAILED = "FAILED";
     private static final String PLAN_ITEM_STATUS_WAITING = "WAITING";
+    private static final String PLAN_ITEM_STATUS_VERIFIED = "VERIFIED";
+    private static final String PLAN_ITEM_STATUS_FAILED = "FAILED";
+    private static final String PLAN_ITEM_STATUS_BLOCKED = "BLOCKED";
     private static final String APPLY_STATUS_WAITING = "WAITING";
     private static final String SEMANTIC_POLICY_VERSION = "DCC_NAS_ACL_TO_DIRECTORY_RULES_V1";
     private static final String IDENTITY_MAPPING_VERSION = "DCC_NAS_IDENTITY_MAPPING_V1";
@@ -167,6 +172,60 @@ public class DccNasPermissionRestoreServiceImpl implements DccNasPermissionResto
 
         return new ApplyResult(plan.getId(), restorePlan.snapshot().getTransferTaskId(), APPLY_STATUS_WAITING,
                 restorePlan.directoryCount(), restorePlan.rules().size(), 0L, 0L);
+    }
+
+    @Override
+    public RestoreStatusResult getStatus(Long taskId, Long restoreId) {
+        requireNonNull(taskId, "taskId");
+        requireNonNull(restoreId, "restoreId");
+        DccNasAclRestorePlanDO plan = restorePlanMapper.selectById(restoreId);
+        if (plan == null || !Objects.equals(taskId, plan.getTransferTaskId())) {
+            throw new IllegalArgumentException("restore plan not found: " + restoreId);
+        }
+        Map<String, Object> summary = validationSummary(plan);
+        long directoryCount = requiredSummaryLong(summary, "directoryCount", restoreId);
+        long ruleCount = requiredSummaryLong(summary, "ruleCount", restoreId);
+        RestoreProgressCounts progressCounts = restoreProgressCounts(plan, summary, restoreId);
+        return new RestoreStatusResult(
+                plan.getId(),
+                plan.getTransferTaskId(),
+                plan.getStatus(),
+                directoryCount,
+                ruleCount,
+                progressCounts.completedDirectoryCount(),
+                progressCounts.failedDirectoryCount(),
+                plan.getFailureMessage(),
+                plan.getStartedAt(),
+                plan.getCompletedAt());
+    }
+
+    private RestoreProgressCounts restoreProgressCounts(DccNasAclRestorePlanDO plan,
+                                                        Map<String, Object> summary,
+                                                        Long restoreId) {
+        if (isFinalPlanStatus(plan.getStatus())) {
+            return new RestoreProgressCounts(
+                    requiredSummaryLong(summary, "completedDirectoryCount", restoreId),
+                    requiredSummaryLong(summary, "failedDirectoryCount", restoreId));
+        }
+        List<DccNasAclRestorePlanItemDO> items = restorePlanItemMapper.selectList(
+                new LambdaQueryWrapperX<DccNasAclRestorePlanItemDO>()
+                        .eq(DccNasAclRestorePlanItemDO::getPlanId, plan.getId()));
+        requireNonNull(items, "restorePlanItems");
+        long completedDirectoryCount = 0L;
+        long failedDirectoryCount = 0L;
+        for (DccNasAclRestorePlanItemDO item : items) {
+            if (PLAN_ITEM_STATUS_VERIFIED.equals(item.getStatus())) {
+                completedDirectoryCount++;
+            } else if (PLAN_ITEM_STATUS_FAILED.equals(item.getStatus())
+                    || PLAN_ITEM_STATUS_BLOCKED.equals(item.getStatus())) {
+                failedDirectoryCount++;
+            }
+        }
+        return new RestoreProgressCounts(completedDirectoryCount, failedDirectoryCount);
+    }
+
+    private boolean isFinalPlanStatus(String status) {
+        return PLAN_STATUS_COMPLETED.equals(status) || PLAN_STATUS_FAILED.equals(status);
     }
 
     private RestorePlan buildRestorePlan(Long taskId) {
@@ -388,6 +447,8 @@ public class DccNasPermissionRestoreServiceImpl implements DccNasPermissionResto
         summary.put("restoreMode", RESTORE_MODE_REPLACE_DIRECTORY_RULES);
         summary.put("directoryCount", restorePlan.directoryCount());
         summary.put("ruleCount", restorePlan.rules().size());
+        summary.put("completedDirectoryCount", 0L);
+        summary.put("failedDirectoryCount", 0L);
         summary.put("blockerCount", restorePlan.blockers().size());
         summary.put("idempotencyRequestHash", idempotencyRequestHash);
         return JsonUtils.toJsonString(summary);
@@ -537,12 +598,32 @@ public class DccNasPermissionRestoreServiceImpl implements DccNasPermissionResto
         return summary;
     }
 
+    private Map<String, Object> validationSummary(DccNasAclRestorePlanDO plan) {
+        Map<String, Object> summary =
+                JsonUtils.parseObject(plan.getValidationSummaryJson(), VALIDATION_SUMMARY_TYPE);
+        if (summary == null) {
+            throw new IllegalStateException("restore plan validationSummaryJson required: " + plan.getId());
+        }
+        return summary;
+    }
+
     private long requiredSummaryLong(Map<String, Object> summary,
                                      String fieldName,
                                      ApplyRestoreCommand command) {
         Object value = summary.get(fieldName);
         if (!(value instanceof Number number)) {
             throw exception(DCC_NAS_PERMISSION_RESTORE_IDEMPOTENCY_CONFLICT, command.idempotencyKey());
+        }
+        return number.longValue();
+    }
+
+    private long requiredSummaryLong(Map<String, Object> summary,
+                                     String fieldName,
+                                     Long restoreId) {
+        Object value = summary.get(fieldName);
+        if (!(value instanceof Number number)) {
+            throw new IllegalStateException("restore plan " + restoreId + " validationSummaryJson."
+                    + fieldName + " required");
         }
         return number.longValue();
     }
@@ -615,4 +696,9 @@ public class DccNasPermissionRestoreServiceImpl implements DccNasPermissionResto
             this(directorySnapshot, new ArrayList<>());
         }
     }
+
+    private record RestoreProgressCounts(long completedDirectoryCount,
+                                         long failedDirectoryCount) {
+    }
+
 }

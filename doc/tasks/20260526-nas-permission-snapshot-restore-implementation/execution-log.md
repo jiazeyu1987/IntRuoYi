@@ -619,3 +619,129 @@ REGRESSION: mvn -pl yudao-module-dcc -am test -> PASS, reactor 上游模块与 `
 REGRESSION: git diff --check -> PASS, 无 whitespace error；仅提示部分已修改文本文件下次 Git 触碰时 LF 会替换为 CRLF。
 
 CLOSEOUT-PREVIEW: python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260526-nas-permission-snapshot-restore-implementation --mode preview -> BLOCKED as expected before commit/merge；preview 保留 `task.md` 与 `execution-log.md`，列出可清理的任务附属文档，并因当前 linked worktree 尚未提交本轮 production/test 改动且无法 fast-forward merge 到 `int_main` 而阻塞；未执行 apply、未删除任何文件。
+
+COMMIT: git commit -m "任务: 完成NAS权限恢复执行服务" -> PASS, commit `76050bd2a8`；TDD compliance hook passed。
+
+## 2026-05-27 T10d backend API surface RED setup
+
+BDD: BDD-NAS-ACL-22 权限快照摘要和明细必须有真实后端接口 -> Given NAS 转移任务已有权限快照批次、目录快照和 ACE / When 前端或 reviewer 查询 `permission-snapshot` 摘要与 `permission-snapshot/items` 明细 / Then 后端必须返回真实 taskId、snapshotStatus、目录快照数、ACE 数、blocker 明细和 restoreSupported，不得返回 mock、空成功或让前端自行拼接数据。
+
+BDD: BDD-NAS-ACL-23 NAS 主体映射必须通过后端接口显式查询和保存 -> Given 已保存 raw ACL 中存在未映射 SID / When 前端查询未映射主体或保存 `sourceSid -> DCC USER/DEPT/ROLE/POSITION` 映射 / Then controller 必须委托 `DccNasPrincipalMappingService`，保留真实 SID、影响 ACE 数和首个 NAS 路径，保存时携带当前登录用户，不得按名称猜测或默认映射。
+
+BDD: BDD-NAS-ACL-24 恢复任务必须可查询执行状态 -> Given 恢复 POST 已创建 READY/EXECUTING/COMPLETED/FAILED restore plan / When 前端查询 `permission-restore/{restoreId}` / Then 后端必须返回 restoreId、taskId、status、directoryCount、ruleCount、completed/failedDirectoryCount、failureMessage、startedAt、completedAt，供 UI 轮询展示，不得只返回创建响应后失联。
+
+SUBAGENT: T10d backend API RED/test agent -> 准备启动；写入 controller/service 契约 RED 测试和本日志，不写生产代码、不改 SQL/schema、不提交。
+
+## 2026-05-27 T10d backend API surface RED
+
+BDD: BDD-NAS-ACL-22 权限快照摘要和明细必须有真实后端接口 -> Given NAS 转移任务已有权限快照批次、目录快照和 ACE / When 前端或 reviewer 查询 `GET /dcc/controlled-files/nas-transfer/tasks/{taskId}/permission-snapshot` 与 `GET /dcc/controlled-files/nas-transfer/tasks/{taskId}/permission-snapshot/items?pageNo&pageSize&status` / Then controller 必须有权限注解并委托 `DccNasPermissionSnapshotQueryService`，响应 VO 必须包含摘要计数字段、restoreSupported、分页 item 和 blocker 明细。
+
+BDD: BDD-NAS-ACL-23 NAS 主体映射必须通过后端接口显式查询和保存 -> Given 已保存 raw ACL 中存在未映射主体 / When 前端查询 `GET /dcc/nas-permission/principals/unmapped?taskId=...` 或保存 `PUT /dcc/nas-permission/principal-mappings` / Then controller 必须返回 sourceAuthority/sourceSid/sourceName/aceCount/firstNasPath，保存时必须把当前登录用户、active 与 changeReason 放入 `SaveMappingCommand`，不得默认映射或按名称猜测。
+
+BDD: BDD-NAS-ACL-24 恢复任务必须可查询执行状态 -> Given 恢复 POST 已创建 restore plan / When 前端轮询 `GET /dcc/controlled-files/nas-transfer/tasks/{taskId}/permission-restore/{restoreId}` / Then controller 必须返回 restoreId、taskId、status、directoryCount、ruleCount、completedDirectoryCount、failedDirectoryCount、lastFailureMessage、startedAt 和 completedAt。
+
+SUBAGENT: T10d backend API surface RED/test agent -> 新增 `DccNasPermissionSnapshotControllerTest`、`DccNasPrincipalMappingControllerTest`，并扩展 `DccNasPermissionRestoreControllerTest`；仅修改测试与任务文档，未写 `src/main`、SQL/schema、前端或 pom，未提交。
+
+RED: mvn -pl yudao-module-dcc -am -Dtest=DccNasPermissionSnapshotControllerTest,DccNasPrincipalMappingControllerTest,DccNasPermissionRestoreControllerTest "-Dsurefire.failIfNoSpecifiedTests=false" test -> FAIL, PowerShell 未加引号的逗号参数首先被解析器拦截为 `Missing argument in parameter list`，未进入 Maven；随后使用等价 Maven 参数 `mvn -pl yudao-module-dcc -am "-Dtest=DccNasPermissionSnapshotControllerTest,DccNasPrincipalMappingControllerTest,DccNasPermissionRestoreControllerTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` 进入 reactor。
+
+RED: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPermissionSnapshotControllerTest,DccNasPrincipalMappingControllerTest,DccNasPermissionRestoreControllerTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> FAIL, reactor 上游模块均 SUCCESS，`yudao-module-dcc` 在 testCompile 阶段失败且失败聚焦于后端 API surface 缺口：找不到 `DccNasPermissionSnapshotController`、`DccNasPermissionSnapshotSummaryRespVO`、`DccNasPermissionSnapshotItemRespVO`、`DccNasPermissionSnapshotQueryService`、`DccNasPrincipalMappingController`、`DccNasUnmappedPrincipalRespVO`、`DccNasPrincipalMappingSaveReqVO`、`DccNasPrincipalMappingRespVO`、`DccNasPermissionRestoreStatusRespVO`。该 RED 明确要求实现 snapshot summary/items、unmapped principal 查询、principal mapping 保存，以及 restore status 查询接口。
+
+REGRESSION: git diff --check -> PASS, 无 whitespace error；仅提示任务文档和 `DccNasPermissionRestoreControllerTest.java` 下次 Git 触碰时 LF 会替换为 CRLF。
+
+CLOSEOUT-PREVIEW: python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260526-nas-permission-snapshot-restore-implementation --mode preview -> BLOCKED as expected；preview 保留 `task.md` 与 `execution-log.md`，但当前仅完成 T10d RED 且用户要求不提交、不清理，未执行 apply、未删除任何文件。
+
+## 2026-05-27 T10d backend API surface GREEN
+
+IMPLEMENTATION: T10d backend API surface GREEN -> 新增 `DccNasPermissionSnapshotController`、`DccNasPrincipalMappingController`、snapshot summary/item VO、principal mapping req/resp VO、unmapped principal VO 和 restore status VO；`DccNasPermissionRestoreController` 增加 `GET /{restoreId}` 并委托 `DccNasPermissionRestoreService.getStatus(taskId, restoreId)`。新增 `DccNasPermissionSnapshotQueryService`/Impl 只读查询现有 snapshot、directory snapshot、ACE、identity mapping 表，按真实 collect failure、DENY ACE、unsupported accessMask 和 unmapped SID 构造 blocker；未返回 mock/固定成功，未改 SQL/schema、前端或 pom，未提交。
+
+IMPLEMENTATION: T10d principal mapping command GREEN -> `DccNasPrincipalMappingService.SaveMappingCommand` 扩展 `sourceAuthority/sourceSid/sourceName/active/changeReason/operatorUserId`，保留旧构造器以兼容既有 service 契约；controller 保存映射时传入当前登录用户。`UnmappedPrincipal` 扩展 `sourceAuthority/sourceSid/sourceName`，服务仍从真实 ACE trustee SID 与 SID hash 聚合影响 ACE 数和首个 NAS 路径，不按名称猜测或默认映射。
+
+GREEN: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPermissionSnapshotControllerTest,DccNasPrincipalMappingControllerTest,DccNasPermissionRestoreControllerTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 9, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPermissionSnapshotControllerTest,DccNasPrincipalMappingControllerTest,DccNasPermissionRestoreControllerTest,DccNasPermissionRestoreServiceTest,DccNasPrincipalMappingServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 26, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: git diff --check -> PASS, 无 whitespace error；仅提示本轮修改文本文件下次 Git 触碰时 LF 会替换为 CRLF。
+
+CLOSEOUT-PREVIEW: python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260526-nas-permission-snapshot-restore-implementation --mode preview -> BLOCKED as expected；preview 保留 `task.md` 与 `execution-log.md`，列出历史任务附属文档为可清理项，但因当前 worktree 仍有本轮 production/test/doc 待 reviewer 集成改动且用户要求禁止提交/清理，未执行 apply、未删除任何文件。
+
+## 2026-05-27 T10d main reviewer no-fallback repair RED
+
+BDD: BDD-NAS-ACL-25 principal mapping command 不得保留兼容构造器 -> Given 前端保存 NAS principal mapping 只使用当前设计的 sourceAuthority/sourceSid/sourceName/active/changeReason/operatorUserId 契约 / When reviewer 检查 service record command / Then `SaveMappingCommand` 与 `UnmappedPrincipal` 只能暴露 canonical constructor，不得保留旧参数顺序的兼容 shim，避免后续调用方误用旧语义。
+
+BDD: BDD-NAS-ACL-26 restore status 必须读取审计摘要计数 -> Given restore plan 的 `validationSummaryJson` 缺少 `completedDirectoryCount` 或 `failedDirectoryCount` / When 查询 restore status / Then service 必须 fail fast 报告缺失审计字段，不得用 plan item 当前状态临时补数或静默返回成功。
+
+RED: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPrincipalMappingControllerTest,DccNasPermissionRestoreServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> FAIL, Tests run: 15, Failures: 3, Errors: 0, Skipped: 0。失败集中在三点：restore apply 新建 plan 的 `validationSummaryJson` 未写入 `"completedDirectoryCount":0`；`getStatus` 缺少 completed/failed 审计计数时未抛异常；`SaveMappingCommand` 暴露 3 个 constructor 而不是 1 个 canonical constructor。
+
+## 2026-05-27 T10d main reviewer no-fallback repair GREEN
+
+IMPLEMENTATION: T10d no-fallback repair GREEN -> 删除 `DccNasPrincipalMappingService.SaveMappingCommand` 与 `UnmappedPrincipal` 的旧兼容构造器和旧别名 accessor；controller 改为显式构造当前 canonical command，service impl 直接读取 `sourceAuthority/sourceSid/sourceName/accountName/accountType/operatorUserId`。restore apply 新建 `validationSummaryJson` 时写入 `completedDirectoryCount=0` 与 `failedDirectoryCount=0`；restore status 查询改为只读取审计摘要中的 directory/rule/completed/failed count，缺字段立即抛 `IllegalStateException`，不再从 plan item 状态补默认值。未改 SQL/schema、前端或 pom，未提交。
+
+GREEN: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPrincipalMappingControllerTest,DccNasPermissionRestoreServiceTest,DccNasPrincipalMappingServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 22, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPermissionSnapshotControllerTest,DccNasPrincipalMappingControllerTest,DccNasPermissionRestoreControllerTest,DccNasPermissionRestoreServiceTest,DccNasPrincipalMappingServiceTest,DccNasPermissionRestoreExecutionServiceTest,DccNasPermissionSnapshotCaptureServiceImplTest,DccControlledFileNasTransferServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 58, Failures: 0, Errors: 0, Skipped: 0；`DccControlledFileNasTransferServiceTest.processWaitingTasks_truncatesLongTaskFailureMessage` 仍会打印预期 ERROR 日志，但 Surefire 结果为 PASS。
+
+REGRESSION: git diff --check -> PASS, 无 whitespace error；仅提示部分已修改文本文件下次 Git 触碰时 LF 会替换为 CRLF。
+
+REGRESSION: python C:\Users\BJB110\.codex\skills\backend-api-delivery\scripts\validate_backend_api.py --evidence doc\tasks\20260526-nas-permission-snapshot-restore-implementation\backend-api-evidence.md -> PASS, Backend API evidence is valid。
+
+SUBAGENT: review-fix-loop round 1 independent reviewer -> 已启动，run id `20260527T002924Z-704d69`，reviewer agent `019e66d6-ea21-71c1-ba74-6e2a679e43b4`，等待放行单。
+
+## 2026-05-27 T10d review-fix-loop round 1 worker repair
+
+REVIEW: review-fix-loop round 1 independent reviewer -> FAIL。阻塞项：`PUT /dcc/nas-permission/principal-mappings` 会把 `accountType=null` 写入 NOT NULL schema；restore status 对执行中 plan 只读 summary，无法返回真实 item 进度；snapshot query service 缺少 mapper-derived 服务级 TDD 证据。
+
+BDD: BDD-NAS-ACL-27 principal mapping save 必须携带 schema-required accountType -> Given 管理员显式保存 NAS SID 到 DCC subject 的映射 / When controller 构造 `SaveMappingCommand` 且 service 即将 insert `dcc_nas_acl_identity_mapping` / Then command 必须包含非空 `accountType`，service 在持久化前 fail fast，不能把 null 写入 `account_type`。
+
+BDD: BDD-NAS-ACL-28 restore status 对非最终 plan 必须返回当前 item 进度 -> Given restore plan 处于 `EXECUTING` 且 plan items 已有 `VERIFIED/FAILED/WAITING` / When 前端轮询 `GET /permission-restore/{restoreId}` / Then 返回的 completed/failed count 必须来自当前 item 状态，不能只返回创建时 summary 的 `0/0`。
+
+BDD: BDD-NAS-ACL-29 snapshot query service 必须由真实 mapper 数据推导摘要和明细 -> Given snapshot、directory snapshot、ACE、identity mapping mapper 返回 CAPTURED、collect failure、DENY、unsupported mask 和 unmapped principal 数据 / When 查询 summary/items / Then 结果必须包含真实计数、blocker、分页和 fail-fast 行为，不依赖 controller mock。
+
+RED: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPermissionSnapshotQueryServiceImplTest,DccNasPermissionSnapshotControllerTest,DccNasPrincipalMappingControllerTest,DccNasPrincipalMappingServiceTest,DccNasPermissionRestoreControllerTest,DccNasPermissionRestoreServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> FAIL, testCompile 缺少 `DccNasPrincipalMappingSaveReqVO#setAccountName(String)` 与 `setAccountType(String)`，证明当前 API request/command 尚未携带 schema-required account type。
+
+IMPLEMENTATION: T10d review-fix-loop round 1 worker GREEN -> `DccNasPrincipalMappingSaveReqVO` 新增 `accountName` 与 `@NotBlank accountType`，controller 显式传入 canonical `SaveMappingCommand`，`DccNasPrincipalMappingServiceImpl` 在查询目标主体和 insert 前用 `requireAccountType(...)` fail fast；restore status 对 `COMPLETED/FAILED` final plan 继续读取 summary 审计计数，对非最终 plan 查询当前 restore plan item 并统计 `VERIFIED` 为 completed、`FAILED/BLOCKED` 为 failed；新增 `DccNasPermissionSnapshotQueryServiceImplTest` 覆盖 CAPTURED happy path、collect failure blocker、DENY/unsupported mask blocker、unmapped principal blocker、pagination/status filter、snapshot-not-ready fail-fast，并修复 descriptorId 为空目录 item 查询的 NPE 风险。未改 SQL/schema、前端或 pom，未提交。
+
+GREEN: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPermissionSnapshotQueryServiceImplTest,DccNasPermissionSnapshotControllerTest,DccNasPrincipalMappingControllerTest,DccNasPrincipalMappingServiceTest,DccNasPermissionRestoreControllerTest,DccNasPermissionRestoreServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 36, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPermissionSnapshotQueryServiceImplTest,DccNasPermissionSnapshotControllerTest,DccNasPrincipalMappingControllerTest,DccNasPrincipalMappingServiceTest,DccNasPermissionRestoreControllerTest,DccNasPermissionRestoreServiceTest,DccNasPermissionRestoreExecutionServiceTest,DccNasPermissionSnapshotCaptureServiceImplTest,DccControlledFileNasTransferServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 66, Failures: 0, Errors: 0, Skipped: 0；`DccControlledFileNasTransferServiceTest.processWaitingTasks_truncatesLongTaskFailureMessage` 仍会打印预期 ERROR 日志，但 Surefire 结果为 PASS。
+
+REGRESSION: git diff --check -> PASS, 无 whitespace error；仅提示本轮修改文本文件下次 Git 触碰时 LF 会替换为 CRLF。
+
+REGRESSION: python C:\Users\BJB110\.codex\skills\backend-api-delivery\scripts\validate_backend_api.py --evidence doc\tasks\20260526-nas-permission-snapshot-restore-implementation\backend-api-evidence.md -> PASS, Backend API evidence is valid。
+
+SUBAGENT: review-fix-loop round 1 worker -> 已完成并写入 `.review-fix-loop/runs/20260527T002924Z-704d69/worker/result-round-1.md`；主 reviewer 已复跑 66-test 宽回归和 backend API evidence 校验，准备进入 round 2 independent review。
+
+## 2026-05-27 T10d review-fix-loop round 2 PASS
+
+REVIEW: review-fix-loop round 2 independent reviewer -> PASS。`logic_status=pass`、`usability_status=pass`、`ui_status=pass`、`blocking_issues=None`、`required_changes=None`、`final_decision=pass`。reviewer 确认 round 1 三个 blocker 均关闭：principal mapping save 已通过 `@NotBlank accountType` 与 service `requireAccountType(...)` 避免写入 NOT NULL null；restore status 对非最终 plan 从当前 item 状态统计 completed/failed，对 final plan 继续保持 summary fail-fast；snapshot query service 已有 mapper-derived 服务级测试覆盖 summary/items/blockers/pagination/fail-fast。
+
+GREEN: review-fix-loop round 2 reviewer command `mvn -pl yudao-module-dcc -am "-Dtest=DccNasPermissionSnapshotQueryServiceImplTest,DccNasPermissionSnapshotControllerTest,DccNasPrincipalMappingControllerTest,DccNasPrincipalMappingServiceTest,DccNasPermissionRestoreControllerTest,DccNasPermissionRestoreServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS, Tests run: 36, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: review-fix-loop round 2 reviewer `git diff --check` -> PASS, 无 whitespace error；仅提示 LF/CRLF working-copy warnings。
+
+SUBAGENT: review-fix-loop round 2 independent reviewer -> 已完成并写入 `.review-fix-loop/runs/20260527T002924Z-704d69/review/report-round-2.md`；run 状态已更新为 `passed`。
+
+## 2026-05-27 T10d final main verification
+
+REGRESSION: mvn -pl yudao-module-dcc -am test -> PASS, reactor 上游模块与 `yudao-module-dcc` 均 SUCCESS；整体 Tests run: 290, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: python C:\Users\BJB110\.codex\skills\backend-api-delivery\scripts\validate_backend_api.py --evidence doc\tasks\20260526-nas-permission-snapshot-restore-implementation\backend-api-evidence.md -> PASS, Backend API evidence is valid。
+
+REGRESSION: git diff --check -> PASS, 无 whitespace error；仅提示本轮修改文本文件下次 Git 触碰时 LF 会替换为 CRLF。
+
+CLOSEOUT-PREVIEW: python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260526-nas-permission-snapshot-restore-implementation --mode preview -> BLOCKED as expected；preview 保留 `task.md` 与 `execution-log.md`，列出历史任务附属文档为可清理项，但因当前 linked worktree 不能 fast-forward merge 到 `int_main` 且当前 T10d 改动尚未提交而阻塞；未执行 apply、未删除任何文件。
+
+## 2026-05-27 T10d review-fix-loop round 1 worker RED/GREEN
+
+BDD: BDD-NAS-ACL-27 principal mapping save 不得写入缺失 accountType -> Given `dcc_nas_acl_identity_mapping.account_type` 为 NOT NULL / When 管理端调用 `PUT /dcc/nas-permission/principal-mappings` 保存显式 SID 映射 / Then 请求与 command 必须携带 `accountType`，service 在持久化前 fail fast 校验，不得把 null 写入 schema。
+
+BDD: BDD-NAS-ACL-28 restore status 对非最终计划必须暴露真实轮询进度 -> Given restore plan 仍为 EXECUTING 且当前 plan item 已有 VERIFIED/FAILED/WAITING 状态 / When 前端轮询 `GET /dcc/controlled-files/nas-transfer/tasks/{taskId}/permission-restore/{restoreId}` / Then status API 必须从当前 item 状态返回 completed/failed directory counts，不得沿用 stale summary 造成 0/0 假进度。
+
+BDD: BDD-NAS-ACL-29 snapshot query service 必须从 mapper 数据推导 summary/items -> Given mapper 返回 snapshot、directory snapshot、ACE 与 identity mapping 数据 / When 查询 summary 或 items / Then service 必须基于真实 mapper 数据计算 CAPTURED、collect failure、DENY/unsupported mask、unmapped principal、分页/status filter 和 snapshot-not-ready fail fast。
+
+RED: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPermissionSnapshotQueryServiceImplTest,DccNasPermissionSnapshotControllerTest,DccNasPrincipalMappingControllerTest,DccNasPrincipalMappingServiceTest,DccNasPermissionRestoreControllerTest,DccNasPermissionRestoreServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> FAIL, `yudao-module-dcc` testCompile 失败且聚焦于 `DccNasPrincipalMappingSaveReqVO` 缺少 `setAccountName(String)` 与 `setAccountType(String)`；该 RED 证明 principal mapping save API 尚不能携带 schema-required `accountType`，未进入生产实现。
+
+IMPLEMENTATION: T10d review-fix-loop round 1 worker GREEN -> `DccNasPrincipalMappingSaveReqVO` 新增 `accountName` 与 `@NotBlank accountType`，controller 将二者放入 canonical `SaveMappingCommand`，`DccNasPrincipalMappingServiceImpl` 在持久化前显式校验 `accountType`，缺失时抛 `IllegalArgumentException("accountType required")` 且不调用目标主体校验或 insert。`DccNasPermissionRestoreServiceImpl#getStatus(...)` 先 fail fast 校验 `directoryCount/ruleCount`，最终 plan 继续读取 summary 中的 completed/failed counts，非最终 plan 从当前 plan item 状态计算 VERIFIED 为 completed、FAILED/BLOCKED 为 failed。`DccNasPermissionSnapshotQueryServiceImpl` 补齐 descriptorId 缺失目录的 ACE 空列表处理，并新增 service-level 测试覆盖 CAPTURED happy path、collect failure、DENY/unsupported mask、unmapped principal、pagination/status filter 和 snapshot-not-ready。
+
+GREEN: mvn -pl yudao-module-dcc -am "-Dtest=DccNasPermissionSnapshotQueryServiceImplTest,DccNasPermissionSnapshotControllerTest,DccNasPrincipalMappingControllerTest,DccNasPrincipalMappingServiceTest,DccNasPermissionRestoreControllerTest,DccNasPermissionRestoreServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS, Tests run: 36, Failures: 0, Errors: 0, Skipped: 0。
+
+REGRESSION: git diff --check -> PASS, 无 whitespace error；仅提示部分已修改文本文件下次 Git 触碰时 LF 会替换为 CRLF。

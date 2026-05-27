@@ -277,6 +277,8 @@ class DccNasPermissionRestoreServiceTest extends BaseMockitoUnitTest {
         assertEquals(OPERATOR_USER_ID, plan.getCreatedByUserId());
         assertNotNull(plan.getPlanKey());
         assertTrue(plan.getValidationSummaryJson().contains(preview.planHash()));
+        assertTrue(plan.getValidationSummaryJson().contains("\"completedDirectoryCount\":0"));
+        assertTrue(plan.getValidationSummaryJson().contains("\"failedDirectoryCount\":0"));
 
         DccNasAclRestorePlanItemDO item = itemCaptor.getValue();
         assertEquals(DIRECTORY_SNAPSHOT_ID, item.getDirectorySnapshotId());
@@ -301,6 +303,49 @@ class DccNasPermissionRestoreServiceTest extends BaseMockitoUnitTest {
                 "按 NAS 转移权限快照恢复",
                 OPERATOR_USER_ID)), PLAN_STALE_CODE);
         assertNoWriteCalls(restorePlanMapper, restorePlanItemMapper, restoreLogMapper, directoryAccessRuleMapper);
+    }
+
+    @Test
+    void getStatus_failsFastWhenAuditCountsAreMissingFromValidationSummary() {
+        DccNasAclRestorePlanDO plan = DccNasAclRestorePlanDO.builder()
+                .id(8001L)
+                .transferTaskId(TASK_ID)
+                .status("EXECUTING")
+                .validationSummaryJson("{\"ruleCount\":3}")
+                .build();
+        when(restorePlanMapper.selectById(8001L)).thenReturn(plan);
+
+        IllegalStateException ex = assertThrows(IllegalStateException.class,
+                () -> serviceContract.getStatus(TASK_ID, 8001L));
+
+        assertTrue(ex.getMessage().contains("directoryCount"));
+        verify(restorePlanItemMapper, never()).selectList(anyPlanItemWrapper());
+    }
+
+    @Test
+    void getStatus_returnsPollableProgressCountsFromCurrentItemsForExecutingPlan() {
+        DccNasAclRestorePlanDO plan = DccNasAclRestorePlanDO.builder()
+                .id(8001L)
+                .transferTaskId(TASK_ID)
+                .status("EXECUTING")
+                .validationSummaryJson("{\"directoryCount\":4,\"ruleCount\":7,"
+                        + "\"completedDirectoryCount\":0,\"failedDirectoryCount\":0}")
+                .build();
+        when(restorePlanMapper.selectById(8001L)).thenReturn(plan);
+        when(restorePlanItemMapper.selectList(anyPlanItemWrapper())).thenReturn(List.of(
+                DccNasAclRestorePlanItemDO.builder().id(8101L).planId(8001L).status("VERIFIED").build(),
+                DccNasAclRestorePlanItemDO.builder().id(8102L).planId(8001L).status("FAILED").build(),
+                DccNasAclRestorePlanItemDO.builder().id(8103L).planId(8001L).status("WAITING").build(),
+                DccNasAclRestorePlanItemDO.builder().id(8104L).planId(8001L).status("VERIFIED").build()));
+
+        DccNasPermissionRestoreService.RestoreStatusResult result = serviceContract.getStatus(TASK_ID, 8001L);
+
+        assertEquals(8001L, result.restoreId());
+        assertEquals("EXECUTING", result.status());
+        assertEquals(4L, result.directoryCount());
+        assertEquals(7L, result.ruleCount());
+        assertEquals(2L, result.completedDirectoryCount());
+        assertEquals(1L, result.failedDirectoryCount());
     }
 
     @Test
@@ -547,6 +592,10 @@ class DccNasPermissionRestoreServiceTest extends BaseMockitoUnitTest {
     }
 
     private static Wrapper<DccNasAclRestorePlanDO> anyPlanWrapper() {
+        return org.mockito.ArgumentMatchers.any();
+    }
+
+    private static Wrapper<DccNasAclRestorePlanItemDO> anyPlanItemWrapper() {
         return org.mockito.ArgumentMatchers.any();
     }
 

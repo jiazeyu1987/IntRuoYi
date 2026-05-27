@@ -10,19 +10,27 @@ public interface DccNasPrincipalMappingService {
 
     List<UnmappedPrincipal> listUnmappedPrincipals(Long taskId);
 
-    record SaveMappingCommand(String sid,
-                              String domainName,
+    record SaveMappingCommand(String sourceAuthority,
+                              String sourceSid,
+                              String sourceName,
                               String accountName,
-                              String accountDisplayName,
                               String accountType,
                               String targetSubjectType,
                               Long targetSubjectId,
-                              Long mappedByUserId) {
+                              Boolean active,
+                              String changeReason,
+                              Long operatorUserId) {
     }
 
-    record UnmappedPrincipal(String sid,
+    record UnmappedPrincipal(String sourceAuthority,
+                             String sourceSid,
+                             String sourceName,
                              String sidHash,
                              int aceCount,
                              String firstNasPath) {
+
+        public String sid() {
+            return sourceSid;
+        }
     }
 }

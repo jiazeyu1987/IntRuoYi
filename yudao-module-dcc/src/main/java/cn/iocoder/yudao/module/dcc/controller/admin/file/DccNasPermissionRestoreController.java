@@ -4,6 +4,7 @@ import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccNasPermissionRestoreApplyReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccNasPermissionRestoreApplyRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccNasPermissionRestorePreviewRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccNasPermissionRestoreStatusRespVO;
 import cn.iocoder.yudao.module.dcc.service.permission.DccNasPermissionRestoreService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -53,5 +54,14 @@ public class DccNasPermissionRestoreController {
                         reqVO.getChangeReason(),
                         getLoginUserId());
         return success(DccNasPermissionRestoreApplyRespVO.of(restoreService.apply(command)));
+    }
+
+    @GetMapping("/{restoreId}")
+    @Operation(summary = "Get one NAS permission restore task status")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:access-rule:manage')")
+    public CommonResult<DccNasPermissionRestoreStatusRespVO> getPermissionRestoreStatus(
+            @PathVariable("taskId") Long taskId,
+            @PathVariable("restoreId") Long restoreId) {
+        return success(DccNasPermissionRestoreStatusRespVO.of(restoreService.getStatus(taskId, restoreId)));
     }
 }

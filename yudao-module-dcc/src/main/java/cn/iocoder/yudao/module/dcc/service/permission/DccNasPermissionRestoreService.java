@@ -1,12 +1,15 @@
 package cn.iocoder.yudao.module.dcc.service.permission;
 
 import java.util.List;
+import java.time.LocalDateTime;
 
 public interface DccNasPermissionRestoreService {
 
     PreviewResult preview(Long taskId);
 
     ApplyResult apply(ApplyRestoreCommand command);
+
+    RestoreStatusResult getStatus(Long taskId, Long restoreId);
 
     record PreviewResult(Long taskId,
                          boolean canRestore,
@@ -51,5 +54,17 @@ public interface DccNasPermissionRestoreService {
                        long ruleCount,
                        long completedDirectoryCount,
                        long failedDirectoryCount) {
+    }
+
+    record RestoreStatusResult(Long restoreId,
+                               Long taskId,
+                               String status,
+                               long directoryCount,
+                               long ruleCount,
+                               long completedDirectoryCount,
+                               long failedDirectoryCount,
+                               String lastFailureMessage,
+                               LocalDateTime startedAt,
+                               LocalDateTime completedAt) {
     }
 }

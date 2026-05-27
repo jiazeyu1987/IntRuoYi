@@ -72,7 +72,7 @@ class DccNasPrincipalMappingServiceTest extends BaseMockitoUnitTest {
             return 1;
         }).when(identityMappingMapper).insert(any(DccNasAclIdentityMappingDO.class));
 
-        DccNasAclIdentityMappingDO saved = serviceContract.saveMapping(new DccNasPrincipalMappingService.SaveMappingCommand(
+        DccNasAclIdentityMappingDO saved = serviceContract.saveMapping(mappingCommand(
                 NAS_USER_SID,
                 "INT",
                 "zhangsan",
@@ -116,7 +116,7 @@ class DccNasPrincipalMappingServiceTest extends BaseMockitoUnitTest {
                 .build());
 
         RuntimeException ex = assertThrows(RuntimeException.class,
-                () -> serviceContract.saveMapping(new DccNasPrincipalMappingService.SaveMappingCommand(
+                () -> serviceContract.saveMapping(mappingCommand(
                         NAS_USER_SID, "INT", "zhangsan", "张三", "USER", "ROLE", 3001L, 99L)));
 
         verify(roleApi).validRoleList(List.of(3001L));
@@ -133,11 +133,11 @@ class DccNasPrincipalMappingServiceTest extends BaseMockitoUnitTest {
             return 1;
         }).when(identityMappingMapper).insert(any(DccNasAclIdentityMappingDO.class));
 
-        serviceContract.saveMapping(new DccNasPrincipalMappingService.SaveMappingCommand(
+        serviceContract.saveMapping(mappingCommand(
                 NAS_ROLE_SID, "INT", "dcc-viewer", "DCC Viewer", "GROUP", "ROLE", 3001L, 99L));
-        serviceContract.saveMapping(new DccNasPrincipalMappingService.SaveMappingCommand(
+        serviceContract.saveMapping(mappingCommand(
                 "S-1-5-21-1000-2000-3000-3303", "INT", "dcc-rd", "研发部", "GROUP", "DEPT", 4001L, 99L));
-        serviceContract.saveMapping(new DccNasPrincipalMappingService.SaveMappingCommand(
+        serviceContract.saveMapping(mappingCommand(
                 "S-1-5-21-1000-2000-3000-4404", "INT", "dcc-engineer", "工程师", "GROUP", "POSITION", 5001L, 99L));
 
         verify(roleApi).validRoleList(List.of(3001L));
@@ -148,7 +148,7 @@ class DccNasPrincipalMappingServiceTest extends BaseMockitoUnitTest {
     @Test
     void saveMapping_rejectsUnknownTargetSubjectTypeBeforeLookupOrInsert() {
         RuntimeException ex = assertThrows(RuntimeException.class,
-                () -> serviceContract.saveMapping(new DccNasPrincipalMappingService.SaveMappingCommand(
+                () -> serviceContract.saveMapping(mappingCommand(
                         NAS_USER_SID, "INT", "zhangsan", "张三", "USER", "GROUP", 901L, 99L)));
 
         assertTrue(ex.getMessage().contains("targetSubjectType") || ex.getMessage().contains("主体类型"));
@@ -165,14 +165,25 @@ class DccNasPrincipalMappingServiceTest extends BaseMockitoUnitTest {
                 .when(roleApi).validRoleList(List.of(3001L));
 
         RuntimeException missingUser = assertThrows(RuntimeException.class,
-                () -> serviceContract.saveMapping(new DccNasPrincipalMappingService.SaveMappingCommand(
+                () -> serviceContract.saveMapping(mappingCommand(
                         NAS_USER_SID, "INT", "zhangsan", "张三", "USER", "USER", 901L, 99L)));
         RuntimeException disabledTarget = assertThrows(RuntimeException.class,
-                () -> serviceContract.saveMapping(new DccNasPrincipalMappingService.SaveMappingCommand(
+                () -> serviceContract.saveMapping(mappingCommand(
                         NAS_ROLE_SID, "INT", "dcc-viewer", "DCC Viewer", "GROUP", "ROLE", 3001L, 99L)));
 
         assertTrue(missingUser.getMessage().contains("target") || missingUser.getMessage().contains("目标"));
         assertTrue(disabledTarget.getMessage().contains("disabled") || disabledTarget.getMessage().contains("停用"));
+        verify(identityMappingMapper, never()).insert(any(DccNasAclIdentityMappingDO.class));
+    }
+
+    @Test
+    void saveMapping_rejectsMissingSchemaRequiredAccountTypeBeforeInsert() {
+        RuntimeException ex = assertThrows(RuntimeException.class,
+                () -> serviceContract.saveMapping(mappingCommand(
+                        NAS_USER_SID, "INT", "zhangsan", "张三", null, "USER", 901L, 99L)));
+
+        assertTrue(ex.getMessage().contains("accountType"));
+        verify(adminUserApi, never()).validateUserList(any());
         verify(identityMappingMapper, never()).insert(any(DccNasAclIdentityMappingDO.class));
     }
 
@@ -250,6 +261,27 @@ class DccNasPrincipalMappingServiceTest extends BaseMockitoUnitTest {
 
     private static Wrapper<DccNasAclDirectorySnapshotDO> anyDirectorySnapshotWrapper() {
         return org.mockito.ArgumentMatchers.any();
+    }
+
+    private static DccNasPrincipalMappingService.SaveMappingCommand mappingCommand(String sid,
+                                                                                  String domainName,
+                                                                                  String accountName,
+                                                                                  String accountDisplayName,
+                                                                                  String accountType,
+                                                                                  String targetSubjectType,
+                                                                                  Long targetSubjectId,
+                                                                                  Long mappedByUserId) {
+        return new DccNasPrincipalMappingService.SaveMappingCommand(
+                domainName,
+                sid,
+                accountDisplayName,
+                accountName,
+                accountType,
+                targetSubjectType,
+                targetSubjectId,
+                Boolean.TRUE,
+                null,
+                mappedByUserId);
     }
 
     private static DccNasAclAceDO ace(Long descriptorId, String trusteeSid, String trusteeSidHash) {
