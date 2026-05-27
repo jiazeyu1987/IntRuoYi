@@ -311,31 +311,36 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         if (StrUtil.isBlank(processInstanceId)) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_PROCESS_DEFINITION_NOT_EXISTS);
         }
-        Task currentTask = getSingleRunningTask(processInstanceId);
-        executionSignatureService.attachSubmitSignatureProcessInstance(submitSignatureId, execution.getId(), processInstanceId);
-        MesProBatchRecordApprovalSnapshotDO snapshot = MesProBatchRecordApprovalSnapshotDO.builder()
-                .executionId(execution.getId())
-                .processDefinitionKey(EDHR_PROCESS_DEFINITION_KEY)
-                .processInstanceId(processInstanceId)
-                .approvalStatus(APPROVAL_STATUS_SUBMITTED)
-                .snapshotJson(snapshotJson)
-                .snapshotHash(DigestUtil.sha256Hex(snapshotJson))
-                .currentBpmTaskId(currentTask.getId())
-                .currentTaskDefinitionKey(currentTask.getTaskDefinitionKey())
-                .submitSignatureId(submitSignatureId)
-                .submittedBy(userId)
-                .submittedAt(now)
-                .build();
-        approvalSnapshotMapper.insert(snapshot);
-        executionMapper.updateById(new MesProBatchRecordExecutionDO()
-                .setId(execution.getId())
-                .setStatus(EXECUTION_STATUS_SUBMITTED)
-                .setProcessDefinitionKey(EDHR_PROCESS_DEFINITION_KEY)
-                .setProcessInstanceId(processInstanceId)
-                .setSubmittedBy(userId)
-                .setSubmittedAt(now)
-                .setActiveContextKey(buildActiveContextKey(execution.getWorkOrderId(), execution.getTaskId(),
-                        execution.getRouteProcessId(), execution.getWorkstationId(), execution.getBatchCode())));
+        try {
+            Task currentTask = getSingleRunningTask(processInstanceId);
+            executionSignatureService.attachSubmitSignatureProcessInstance(submitSignatureId, execution.getId(), processInstanceId);
+            MesProBatchRecordApprovalSnapshotDO snapshot = MesProBatchRecordApprovalSnapshotDO.builder()
+                    .executionId(execution.getId())
+                    .processDefinitionKey(EDHR_PROCESS_DEFINITION_KEY)
+                    .processInstanceId(processInstanceId)
+                    .approvalStatus(APPROVAL_STATUS_SUBMITTED)
+                    .snapshotJson(snapshotJson)
+                    .snapshotHash(DigestUtil.sha256Hex(snapshotJson))
+                    .currentBpmTaskId(currentTask.getId())
+                    .currentTaskDefinitionKey(currentTask.getTaskDefinitionKey())
+                    .submitSignatureId(submitSignatureId)
+                    .submittedBy(userId)
+                    .submittedAt(now)
+                    .build();
+            approvalSnapshotMapper.insert(snapshot);
+            executionMapper.updateById(new MesProBatchRecordExecutionDO()
+                    .setId(execution.getId())
+                    .setStatus(EXECUTION_STATUS_SUBMITTED)
+                    .setProcessDefinitionKey(EDHR_PROCESS_DEFINITION_KEY)
+                    .setProcessInstanceId(processInstanceId)
+                    .setSubmittedBy(userId)
+                    .setSubmittedAt(now)
+                    .setActiveContextKey(buildActiveContextKey(execution.getWorkOrderId(), execution.getTaskId(),
+                            execution.getRouteProcessId(), execution.getWorkstationId(), execution.getBatchCode())));
+        } catch (RuntimeException ex) {
+            cancelCreatedProcessInstance(userId, processInstanceId, execution.getId(), ex);
+            throw ex;
+        }
     }
 
     @Override
@@ -477,8 +482,10 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         MesProBatchRecordApprovalSnapshotDO snapshot = getApprovalSnapshot(execution.getId());
         MesProBatchRecordExecutionApprovalRespVO respVO = buildApprovalResp(execution, snapshot);
         if (Integer.valueOf(EXECUTION_STATUS_SUBMITTED).equals(execution.getStatus())) {
-            Task task = validateApprovalTask(execution, snapshot,
-                    StrUtil.blankToDefault(bpmTaskId, snapshot.getCurrentBpmTaskId()));
+            if (StrUtil.isBlank(bpmTaskId)) {
+                throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_TASK_CONTEXT_INVALID);
+            }
+            Task task = validateApprovalTask(execution, snapshot, bpmTaskId);
             fillTaskFields(respVO, task);
             respVO.setCanApprove(Boolean.TRUE);
             respVO.setCanReject(Boolean.TRUE);
@@ -487,6 +494,17 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
             respVO.setCanReject(Boolean.FALSE);
         }
         return respVO;
+    }
+
+    private void cancelCreatedProcessInstance(Long userId, String processInstanceId, Long executionId,
+                                              RuntimeException submitFailure) {
+        try {
+            processInstanceApi.cancelProcessInstance(userId, processInstanceId,
+                    "eDHR submit compensation: executionId=" + executionId);
+        } catch (RuntimeException compensationFailure) {
+            compensationFailure.addSuppressed(submitFailure);
+            throw compensationFailure;
+        }
     }
 
     @Override

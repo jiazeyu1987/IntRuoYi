@@ -19,6 +19,13 @@ public interface BpmProcessInstanceApi {
      */
     String createProcessInstance(Long userId, @Valid BpmProcessInstanceCreateReqDTO reqDTO);
 
-
+    /**
+     * 取消流程实例（提供给内部补偿）
+     *
+     * @param userId 用户编号
+     * @param processInstanceId 流程实例编号
+     * @param reason 取消原因
+     */
+    void cancelProcessInstance(Long userId, String processInstanceId, String reason);
 
 }

@@ -55,6 +55,7 @@ import org.junit.jupiter.api.Test;
 import org.flowable.task.api.Task;
 import org.flowable.task.api.history.HistoricTaskInstance;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.MockedStatic;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -73,6 +74,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRec
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_SNAPSHOT_SOURCE_UNAVAILABLE;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_APPROVAL_TASK_CONTEXT_INVALID;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_APPROVAL_TASK_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_APPROVAL_SNAPSHOT_MISSING;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -82,6 +84,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -300,6 +304,67 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void submitBatchRecordExecution_afterBpmCreatedAttachSignatureFailure_cancelsBpmAndKeepsLocalDraft() {
+        MesProBatchRecordExecutionDO execution = insertExecution(0, "BRE-SUBMIT-COMPENSATE", "BATCH-SUBMIT-COMPENSATE");
+        Task task = mockTask("task-submit-compensate", "process-submit-compensate", "approveNode", "审批");
+        when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "提交审批")).thenReturn(1201L);
+        when(processInstanceApi.createProcessInstance(eq(99L), any(BpmProcessInstanceCreateReqDTO.class)))
+                .thenReturn("process-submit-compensate");
+        when(bpmTaskService.getRunningTaskListByProcessInstanceId("process-submit-compensate", true, null))
+                .thenReturn(List.of(task));
+        doThrow(new IllegalStateException("attach submit signature failed"))
+                .when(executionSignatureService)
+                .attachSubmitSignatureProcessInstance(1201L, execution.getId(), "process-submit-compensate");
+
+        TenantContextHolder.setTenantId(122L);
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            assertThrows(RuntimeException.class, () -> executionService.submitBatchRecordExecution(
+                    new MesProBatchRecordExecutionSubmitReqVO()
+                            .setId(execution.getId())
+                            .setPassword("secret")
+                            .setComment("提交审批")));
+        } finally {
+            TenantContextHolder.clear();
+        }
+
+        verify(processInstanceApi).cancelProcessInstance(99L, "process-submit-compensate",
+                "eDHR submit compensation: executionId=" + execution.getId());
+        MesProBatchRecordExecutionDO draft = executionMapper.selectById(execution.getId());
+        assertEquals(0, draft.getStatus());
+        assertNull(draft.getProcessInstanceId());
+        assertNull(approvalSnapshotMapper.selectByExecutionId(execution.getId()));
+    }
+
+    @Test
+    void submitBatchRecordExecution_afterBpmCreatedCurrentTaskMissing_cancelsBpmAndKeepsLocalDraft() {
+        MesProBatchRecordExecutionDO execution = insertExecution(0, "BRE-SUBMIT-NO-TASK", "BATCH-SUBMIT-NO-TASK");
+        when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "提交审批")).thenReturn(1202L);
+        when(processInstanceApi.createProcessInstance(eq(99L), any(BpmProcessInstanceCreateReqDTO.class)))
+                .thenReturn("process-submit-no-task");
+        when(bpmTaskService.getRunningTaskListByProcessInstanceId("process-submit-no-task", true, null))
+                .thenReturn(List.of());
+
+        TenantContextHolder.setTenantId(122L);
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            assertServiceException(() -> executionService.submitBatchRecordExecution(
+                            new MesProBatchRecordExecutionSubmitReqVO()
+                                    .setId(execution.getId())
+                                    .setPassword("secret")
+                                    .setComment("提交审批")),
+                    PRO_BATCH_RECORD_EXECUTION_APPROVAL_TASK_NOT_EXISTS);
+        } finally {
+            TenantContextHolder.clear();
+        }
+
+        verify(processInstanceApi).cancelProcessInstance(99L, "process-submit-no-task",
+                "eDHR submit compensation: executionId=" + execution.getId());
+        assertEquals(0, executionMapper.selectById(execution.getId()).getStatus());
+        assertNull(approvalSnapshotMapper.selectByExecutionId(execution.getId()));
+    }
+
+    @Test
     void submitBatchRecordExecution_missingExecutionSnapshot_failsFastWithoutSubmitSignatureOrBpm() {
         MesProBatchRecordExecutionDO execution = insertExecution(0, "BRE-MISSING-SNAPSHOT", "BATCH-MISSING-SNAPSHOT");
         executionMapper.updateById(new MesProBatchRecordExecutionDO()
@@ -374,6 +439,38 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void approveBatchRecordExecution_bpmApproveFailure_doesNotPersistLocalClosureFields() {
+        MesProBatchRecordExecutionDO execution = insertSubmittedExecutionWithSnapshot("process-approve-fail", "task-approve-fail");
+        Task task = mockTask("task-approve-fail", "process-approve-fail", "approveNode", "审批");
+        when(bpmTaskService.validateTask(88L, "task-approve-fail")).thenReturn(task);
+        when(executionSignatureService.recordApprovalSignature(any(MesProBatchRecordExecutionApprovalSignatureCommand.class)))
+                .thenReturn(2201L);
+        doThrow(new IllegalStateException("bpm approve failed"))
+                .when(bpmTaskService).approveTask(eq(88L), any(BpmTaskApproveReqVO.class));
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(88L);
+            assertThrows(RuntimeException.class, () -> executionService.approveBatchRecordExecution(
+                    approveReq(execution, "task-approve-fail")
+                            .setPassword("secret")
+                            .setComment("同意")));
+        }
+
+        InOrder inOrder = inOrder(executionSignatureService, bpmTaskService);
+        inOrder.verify(executionSignatureService)
+                .recordApprovalSignature(any(MesProBatchRecordExecutionApprovalSignatureCommand.class));
+        inOrder.verify(bpmTaskService).approveTask(eq(88L), any(BpmTaskApproveReqVO.class));
+        MesProBatchRecordExecutionDO stillSubmitted = executionMapper.selectById(execution.getId());
+        assertEquals(1, stillSubmitted.getStatus());
+        assertNull(stillSubmitted.getApprovedAt());
+        assertNull(stillSubmitted.getClosedAt());
+        MesProBatchRecordApprovalSnapshotDO snapshot = approvalSnapshotMapper.selectByExecutionId(execution.getId());
+        assertEquals("SUBMITTED", snapshot.getApprovalStatus());
+        assertNull(snapshot.getApproveSignatureId());
+        assertNull(snapshot.getClosedAt());
+    }
+
+    @Test
     void rejectBatchRecordExecution_matchingTask_keepsRejectReason() {
         MesProBatchRecordExecutionDO execution = insertSubmittedExecutionWithSnapshot("process-reject", "task-reject");
         Task task = mockTask("task-reject", "process-reject", "approveNode", "审批");
@@ -404,6 +501,39 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         MesProBatchRecordApprovalSnapshotDO snapshot = approvalSnapshotMapper.selectByExecutionId(execution.getId());
         assertEquals("REJECTED", snapshot.getApprovalStatus());
         assertEquals(3101L, snapshot.getRejectSignatureId());
+    }
+
+    @Test
+    void rejectBatchRecordExecution_bpmRejectFailure_doesNotPersistLocalRejectFields() {
+        MesProBatchRecordExecutionDO execution = insertSubmittedExecutionWithSnapshot("process-reject-fail", "task-reject-fail");
+        Task task = mockTask("task-reject-fail", "process-reject-fail", "approveNode", "审批");
+        when(bpmTaskService.validateTask(88L, "task-reject-fail")).thenReturn(task);
+        when(executionSignatureService.recordApprovalSignature(any(MesProBatchRecordExecutionApprovalSignatureCommand.class)))
+                .thenReturn(3201L);
+        doThrow(new IllegalStateException("bpm reject failed"))
+                .when(bpmTaskService).rejectTask(eq(88L), any(BpmTaskRejectReqVO.class));
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(88L);
+            assertThrows(RuntimeException.class, () -> executionService.rejectBatchRecordExecution(
+                    rejectReq(execution, "task-reject-fail")
+                            .setPassword("secret")
+                            .setReason("批记录填写不完整")));
+        }
+
+        InOrder inOrder = inOrder(executionSignatureService, bpmTaskService);
+        inOrder.verify(executionSignatureService)
+                .recordApprovalSignature(any(MesProBatchRecordExecutionApprovalSignatureCommand.class));
+        inOrder.verify(bpmTaskService).rejectTask(eq(88L), any(BpmTaskRejectReqVO.class));
+        MesProBatchRecordExecutionDO stillSubmitted = executionMapper.selectById(execution.getId());
+        assertEquals(1, stillSubmitted.getStatus());
+        assertNull(stillSubmitted.getRejectedAt());
+        assertNull(stillSubmitted.getRejectReason());
+        MesProBatchRecordApprovalSnapshotDO snapshot = approvalSnapshotMapper.selectByExecutionId(execution.getId());
+        assertEquals("SUBMITTED", snapshot.getApprovalStatus());
+        assertNull(snapshot.getRejectSignatureId());
+        assertNull(snapshot.getRejectedAt());
+        assertNull(snapshot.getRejectReason());
     }
 
     @Test
@@ -515,7 +645,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         MesProBatchRecordExecutionApprovalRespVO detail;
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(88L);
-            detail = executionService.getApprovalDetail(execution.getId(), null);
+            detail = executionService.getApprovalDetail(execution.getId(), "task-detail");
         }
 
         MesProBatchRecordApprovalSnapshotDO snapshot = approvalSnapshotMapper.selectByExecutionId(execution.getId());
@@ -551,6 +681,19 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         verify(bpmTaskService, never()).validateTask(88L, "task-other");
         verify(executionSignatureService, never()).recordApprovalSignature(any(MesProBatchRecordExecutionApprovalSignatureCommand.class));
         verify(bpmTaskService, never()).approveTask(any(Long.class), any(BpmTaskApproveReqVO.class));
+    }
+
+    @Test
+    void approvalDetail_missingTaskId_failsFastWithoutDefaultingToSnapshotCurrentTask() {
+        MesProBatchRecordExecutionDO execution = insertSubmittedExecutionWithSnapshot("process-detail-required", "task-required");
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(88L);
+            assertServiceException(() -> executionService.getApprovalDetail(execution.getId(), null),
+                    PRO_BATCH_RECORD_EXECUTION_APPROVAL_TASK_CONTEXT_INVALID);
+        }
+
+        verify(bpmTaskService, never()).validateTask(88L, "task-required");
     }
 
     @Test

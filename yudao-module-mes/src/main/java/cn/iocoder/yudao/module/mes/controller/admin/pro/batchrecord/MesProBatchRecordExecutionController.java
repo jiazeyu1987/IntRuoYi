@@ -106,7 +106,7 @@ public class MesProBatchRecordExecutionController {
     @PreAuthorize("@ss.hasPermission('mes:pro-batch-record-execution:approve')")
     public CommonResult<MesProBatchRecordExecutionApprovalRespVO> getApprovalDetail(
             @RequestParam("id") Long id,
-            @RequestParam(value = "bpmTaskId", required = false) String bpmTaskId) {
+            @RequestParam("bpmTaskId") String bpmTaskId) {
         return success(executionService.getApprovalDetail(id, bpmTaskId));
     }
 
