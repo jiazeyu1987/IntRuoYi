@@ -1,6 +1,6 @@
 -- Seed real DCC template categories used by NAS transfer when users choose "其他".
--- Safe to run repeatedly: for each tenant with one active "产品技术要求", create or update one active "其他"
--- category and insert only missing governance rows copied from that tenant's source template.
+-- Safe to run repeatedly: for each enabled real tenant with one active "产品技术要求", create or update
+-- one active "其他" category and insert only missing governance rows copied from that tenant's source template.
 
 SET NAMES utf8mb4;
 
@@ -17,14 +17,18 @@ BEGIN
   DROP TEMPORARY TABLE IF EXISTS tmp_dcc_other_template_source;
   CREATE TEMPORARY TABLE tmp_dcc_other_template_source AS
   SELECT
-    `tenant_id`,
-    MIN(`id`) AS `source_category_id`,
+    source_category.`tenant_id`,
+    MIN(source_category.`id`) AS `source_category_id`,
     COUNT(*) AS `source_count`
-  FROM `dcc_file_category`
-  WHERE `name` = '产品技术要求'
-    AND `active` = 1
-    AND `deleted` = 0
-  GROUP BY `tenant_id`;
+  FROM `dcc_file_category` source_category
+  JOIN `system_tenant` tenant
+    ON tenant.`id` = source_category.`tenant_id`
+   AND tenant.`status` = 0
+   AND tenant.`deleted` = 0
+  WHERE source_category.`name` = '产品技术要求'
+    AND source_category.`active` = 1
+    AND source_category.`deleted` = 0
+  GROUP BY source_category.`tenant_id`;
 
   SELECT COUNT(*)
     INTO source_total
