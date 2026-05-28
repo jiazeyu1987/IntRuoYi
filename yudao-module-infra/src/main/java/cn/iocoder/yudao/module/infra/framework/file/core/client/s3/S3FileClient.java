@@ -6,16 +6,32 @@ import cn.hutool.core.util.StrUtil;
 import cn.hutool.http.HttpUtil;
 import cn.iocoder.yudao.framework.common.util.http.HttpUtils;
 import cn.iocoder.yudao.module.infra.framework.file.core.client.AbstractFileClient;
+import cn.iocoder.yudao.module.infra.framework.file.core.client.StorageRetentionEvidence;
+import cn.iocoder.yudao.module.infra.framework.file.core.client.StorageRetentionPolicy;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
+import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.S3Configuration;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectLegalHoldRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectLegalHoldResponse;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectResponse;
+import software.amazon.awssdk.services.s3.model.GetObjectRetentionRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectRetentionResponse;
+import software.amazon.awssdk.services.s3.model.ObjectLockLegalHold;
+import software.amazon.awssdk.services.s3.model.ObjectLockLegalHoldStatus;
+import software.amazon.awssdk.services.s3.model.ObjectLockMode;
+import software.amazon.awssdk.services.s3.model.ObjectLockRetention;
+import software.amazon.awssdk.services.s3.model.ObjectLockRetentionMode;
+import software.amazon.awssdk.services.s3.model.PutObjectLegalHoldRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.model.PutObjectResponse;
+import software.amazon.awssdk.services.s3.model.PutObjectRetentionRequest;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
 import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest;
@@ -23,6 +39,8 @@ import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignReques
 import java.net.URI;
 import java.net.URL;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 
 /**
  * 基于 S3 协议的文件客户端，实现 MinIO、阿里云、腾讯云、七牛云、华为云等云服务
@@ -88,6 +106,41 @@ public class S3FileClient extends AbstractFileClient<S3FileClientConfig> {
     }
 
     @Override
+    public StorageRetentionEvidence uploadWithStorageRetention(byte[] content, String path, String type,
+                                                              StorageRetentionPolicy policy) {
+        StorageRetentionPolicy effectivePolicy = requireStorageRetentionPolicy(policy);
+        Instant retainUntil = resolveRetainUntil(effectivePolicy);
+        PutObjectRequest.Builder putRequestBuilder = PutObjectRequest.builder()
+                .bucket(config.getBucket())
+                .key(path)
+                .contentType(type)
+                .contentLength((long) content.length);
+        if (Boolean.TRUE.equals(effectivePolicy.getObjectLockRequired())) {
+            putRequestBuilder.objectLockMode(toObjectLockMode(effectivePolicy.getRetentionMode()))
+                    .objectLockRetainUntilDate(retainUntil);
+            if (Boolean.TRUE.equals(effectivePolicy.getLegalHoldRequired())) {
+                putRequestBuilder.objectLockLegalHoldStatus(ObjectLockLegalHoldStatus.ON);
+            }
+        }
+
+        PutObjectResponse putResponse = client.putObject(putRequestBuilder.build(), RequestBody.fromBytes(content));
+        String versionId = putResponse.versionId();
+        if (Boolean.TRUE.equals(effectivePolicy.getObjectLockRequired()) && StrUtil.isEmpty(versionId)) {
+            throw new IllegalStateException("S3 Object Lock 上传后未返回 object versionId，无法形成存储保留证据");
+        }
+
+        StorageRetentionPolicy verificationPolicy = copyPolicy(effectivePolicy)
+                .setObjectVersionId(versionId)
+                .setRetainUntil(retainUntil);
+        putObjectRetention(path, verificationPolicy);
+        putObjectLegalHold(path, verificationPolicy);
+        return requireStorageRetentionEvidence(path, verificationPolicy)
+                .setUrl(presignGetUrl(path, null))
+                .setETag(putResponse.eTag())
+                .setChecksumSha256(putResponse.checksumSHA256());
+    }
+
+    @Override
     public void delete(String path) {
         DeleteObjectRequest deleteRequest = DeleteObjectRequest.builder()
                 .bucket(config.getBucket())
@@ -103,6 +156,67 @@ public class S3FileClient extends AbstractFileClient<S3FileClientConfig> {
                 .key(path)
                 .build();
         return IoUtil.readBytes(client.getObject(getRequest));
+    }
+
+    @Override
+    public byte[] getContentWithStorageRetention(String path, StorageRetentionPolicy policy) throws Exception {
+        StorageRetentionPolicy effectivePolicy = requireStorageRetentionPolicy(policy);
+        requireStorageRetentionEvidence(path, effectivePolicy);
+        GetObjectRequest getRequest = GetObjectRequest.builder()
+                .bucket(config.getBucket())
+                .key(path)
+                .versionId(effectivePolicy.getObjectVersionId())
+                .build();
+        try (ResponseInputStream<GetObjectResponse> response = client.getObject(getRequest)) {
+            String returnedVersionId = response.response().versionId();
+            if (!StrUtil.equals(effectivePolicy.getObjectVersionId(), returnedVersionId)) {
+                throw new IllegalStateException("S3 Object Lock 内容读取 versionId 与存储保留证据不一致");
+            }
+            return IoUtil.readBytes(response);
+        }
+    }
+
+    @Override
+    public StorageRetentionEvidence requireStorageRetentionEvidence(String path, StorageRetentionPolicy policy) {
+        StorageRetentionPolicy effectivePolicy = requireStorageRetentionPolicy(policy);
+        if (Boolean.TRUE.equals(effectivePolicy.getObjectLockRequired())
+                && StrUtil.isEmpty(effectivePolicy.getObjectVersionId())) {
+            throw new IllegalArgumentException("S3 Object Lock 证据验证必须提供 object versionId");
+        }
+
+        GetObjectRetentionRequest retentionRequest = GetObjectRetentionRequest.builder()
+                .bucket(config.getBucket())
+                .key(path)
+                .versionId(effectivePolicy.getObjectVersionId())
+                .build();
+        GetObjectRetentionResponse retentionResponse = client.getObjectRetention(retentionRequest);
+        ObjectLockRetention retention = retentionResponse.retention();
+
+        GetObjectLegalHoldRequest legalHoldRequest = GetObjectLegalHoldRequest.builder()
+                .bucket(config.getBucket())
+                .key(path)
+                .versionId(effectivePolicy.getObjectVersionId())
+                .build();
+        GetObjectLegalHoldResponse legalHoldResponse = client.getObjectLegalHold(legalHoldRequest);
+        ObjectLockLegalHold legalHold = legalHoldResponse.legalHold();
+
+        String retentionMode = retention != null ? retention.modeAsString() : null;
+        Instant retainUntil = retention != null ? retention.retainUntilDate() : null;
+        String legalHoldStatus = legalHold != null ? legalHold.statusAsString() : null;
+        validateRetentionEvidence(effectivePolicy, retentionMode, retainUntil, legalHoldStatus);
+        return new StorageRetentionEvidence()
+                .setClientId(getId())
+                .setProvider("S3")
+                .setStorageType("S3")
+                .setBucket(config.getBucket())
+                .setPath(path)
+                .setKey(path)
+                .setObjectVersionId(effectivePolicy.getObjectVersionId())
+                .setRetentionMode(retentionMode)
+                .setRetainUntil(retainUntil)
+                .setLegalHoldStatus(legalHoldStatus)
+                .setVerifiedAt(Instant.now())
+                .setChecksumSha256(effectivePolicy.getChecksumSha256());
     }
 
     @Override
@@ -133,6 +247,118 @@ public class S3FileClient extends AbstractFileClient<S3FileClientConfig> {
                 .getObjectRequest(b -> b.bucket(config.getBucket()).key(finalPath)).build())
                 .url();
         return signedUrl.toString();
+    }
+
+    private StorageRetentionPolicy requireStorageRetentionPolicy(StorageRetentionPolicy policy) {
+        StorageRetentionPolicy effectivePolicy = policy != null ? policy : config.buildStorageRetentionPolicy();
+        if (effectivePolicy == null) {
+            throw new IllegalArgumentException("存储保留策略不能为空");
+        }
+        if (!Boolean.TRUE.equals(effectivePolicy.getObjectLockRequired())) {
+            throw new IllegalArgumentException("S3 Object Lock 必须显式启用");
+        }
+        if (StrUtil.isEmpty(effectivePolicy.getRetentionMode())) {
+            throw new IllegalArgumentException("S3 Object Lock retentionMode 不能为空");
+        }
+        if (effectivePolicy.getRetentionDays() == null && effectivePolicy.getRetainUntil() == null) {
+            throw new IllegalArgumentException("S3 Object Lock retentionDays 或 retainUntil 必须至少填写一个");
+        }
+        if (effectivePolicy.getRetentionDays() != null && effectivePolicy.getRetentionDays() <= 0) {
+            throw new IllegalArgumentException("S3 Object Lock retentionDays 必须大于 0");
+        }
+        if (effectivePolicy.getLegalHoldRequired() == null) {
+            throw new IllegalArgumentException("S3 Object Lock legalHoldRequired 不能为空");
+        }
+        return effectivePolicy;
+    }
+
+    private StorageRetentionPolicy copyPolicy(StorageRetentionPolicy policy) {
+        return new StorageRetentionPolicy()
+                .setObjectLockRequired(policy.getObjectLockRequired())
+                .setRetentionMode(policy.getRetentionMode())
+                .setRetentionDays(policy.getRetentionDays())
+                .setRetainUntil(policy.getRetainUntil())
+                .setLegalHoldRequired(policy.getLegalHoldRequired())
+                .setObjectVersionId(policy.getObjectVersionId())
+                .setChecksumSha256(policy.getChecksumSha256());
+    }
+
+    private Instant resolveRetainUntil(StorageRetentionPolicy policy) {
+        if (policy.getRetainUntil() != null) {
+            return ceilToSecond(policy.getRetainUntil());
+        }
+        if (policy.getRetentionDays() == null) {
+            throw new IllegalArgumentException("S3 Object Lock retainUntil 不能为空");
+        }
+        return ceilToSecond(Instant.now().plus(Duration.ofDays(policy.getRetentionDays())));
+    }
+
+    private Instant ceilToSecond(Instant instant) {
+        Instant truncated = instant.truncatedTo(ChronoUnit.SECONDS);
+        return truncated.equals(instant) ? truncated : truncated.plusSeconds(1);
+    }
+
+    private void putObjectRetention(String path, StorageRetentionPolicy policy) {
+        ObjectLockRetention retention = ObjectLockRetention.builder()
+                .mode(toObjectLockRetentionMode(policy.getRetentionMode()))
+                .retainUntilDate(resolveRetainUntil(policy))
+                .build();
+        PutObjectRetentionRequest request = PutObjectRetentionRequest.builder()
+                .bucket(config.getBucket())
+                .key(path)
+                .versionId(policy.getObjectVersionId())
+                .retention(retention)
+                .build();
+        client.putObjectRetention(request);
+    }
+
+    private void putObjectLegalHold(String path, StorageRetentionPolicy policy) {
+        if (!Boolean.TRUE.equals(policy.getLegalHoldRequired())) {
+            return;
+        }
+        ObjectLockLegalHold legalHold = ObjectLockLegalHold.builder()
+                .status(ObjectLockLegalHoldStatus.ON)
+                .build();
+        PutObjectLegalHoldRequest request = PutObjectLegalHoldRequest.builder()
+                .bucket(config.getBucket())
+                .key(path)
+                .versionId(policy.getObjectVersionId())
+                .legalHold(legalHold)
+                .build();
+        client.putObjectLegalHold(request);
+    }
+
+    private void validateRetentionEvidence(StorageRetentionPolicy policy, String retentionMode,
+                                           Instant retainUntil, String legalHoldStatus) {
+        if (!StrUtil.equals(policy.getRetentionMode(), retentionMode)) {
+            throw new IllegalStateException("S3 Object Lock retentionMode 与策略不一致");
+        }
+        if (retainUntil == null || !retainUntil.isAfter(Instant.now())) {
+            throw new IllegalStateException("S3 Object Lock retainUntil 缺失或已过期");
+        }
+        if (policy.getRetainUntil() != null && retainUntil.isBefore(ceilToSecond(policy.getRetainUntil()))) {
+            throw new IllegalStateException("S3 Object Lock retainUntil 早于策略要求");
+        }
+        if (Boolean.TRUE.equals(policy.getLegalHoldRequired())
+                && !StrUtil.equals(ObjectLockLegalHoldStatus.ON.toString(), legalHoldStatus)) {
+            throw new IllegalStateException("S3 Object Lock legal hold 未开启");
+        }
+    }
+
+    private ObjectLockMode toObjectLockMode(String retentionMode) {
+        ObjectLockMode mode = ObjectLockMode.fromValue(retentionMode);
+        if (ObjectLockMode.UNKNOWN_TO_SDK_VERSION.equals(mode)) {
+            throw new IllegalArgumentException("未知的 S3 Object Lock retentionMode：" + retentionMode);
+        }
+        return mode;
+    }
+
+    private ObjectLockRetentionMode toObjectLockRetentionMode(String retentionMode) {
+        ObjectLockRetentionMode mode = ObjectLockRetentionMode.fromValue(retentionMode);
+        if (ObjectLockRetentionMode.UNKNOWN_TO_SDK_VERSION.equals(mode)) {
+            throw new IllegalArgumentException("未知的 S3 Object Lock retentionMode：" + retentionMode);
+        }
+        return mode;
     }
 
     /**

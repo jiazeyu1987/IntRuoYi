@@ -4,7 +4,8 @@ import cn.iocoder.yudao.framework.common.exception.ErrorCode;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
-import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
+import cn.iocoder.yudao.module.infra.framework.file.core.client.StorageRetentionEvidence;
+import cn.iocoder.yudao.module.infra.framework.file.core.client.StorageRetentionPolicy;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionArchiveDownloadRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionArchiveGenerateReqVO;
@@ -32,6 +33,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import jakarta.annotation.Resource;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.HexFormat;
 import java.util.List;
@@ -46,6 +48,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRec
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_SEAL_SIGNATURE_FAILED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_SNAPSHOT_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_SOURCE_CHANGED_REGENERATE_REQUIRED;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_STORAGE_RETENTION_GATE_FAILED;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -54,7 +57,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mockStatic;
@@ -79,6 +84,12 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
     private static final Long DOMAIN_TRACE_SNAPSHOT_ID = 7001L;
     private static final String DOMAIN_TRACE_HASH =
             "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd";
+    private static final String STORAGE_BUCKET = "edhr-lock-bucket";
+    private static final String STORAGE_PATH = "mes/edhr/archive/edhr-execution-v1.pdf";
+    private static final String STORAGE_RETENTION_MODE = "COMPLIANCE";
+    private static final Instant STORAGE_RETAIN_UNTIL = Instant.parse("2036-05-28T00:00:00Z");
+    private static final Instant STORAGE_VERIFIED_AT = Instant.parse("2026-05-28T02:30:00Z");
+    private static final String STORAGE_LEGAL_HOLD_STATUS = "ON";
 
     @Resource
     private MesProBatchRecordExecutionArchiveService archiveService;
@@ -117,8 +128,8 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         insertSignature(execution.getId(), "APPROVE", "approve-signature-v1");
         String expectedSignatureHash = approvedSignatureHash(execution.getId());
         mockSuccessfulRenderAndSeal(execution.getId(), 8801L);
-        when(fileService.createFileAndReturnId(eq(ARCHIVE_BYTES), eq("edhr-execution-v1.pdf"),
-                eq("mes/edhr/archive"), eq(CONTENT_TYPE))).thenReturn(5001L);
+        StorageRetentionEvidence storageEvidence = storageEvidence(5001L);
+        mockArchiveStorageRetention(storageEvidence);
 
         MesProBatchRecordExecutionArchiveRespVO response;
         try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
@@ -156,11 +167,29 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         assertEquals(approvalSnapshot.getId(), archive.getApprovalSnapshotId());
         assertEquals(approvalSnapshot.getSnapshotHash(), archive.getApprovalSnapshotHash());
         assertEventTypes(response.getId(), "GENERATE_SUCCESS", "ARCHIVE_SEAL");
+        MesProBatchRecordExecutionArchiveEventDO generateSuccess =
+                requireArchiveEvent(response.getId(), "GENERATE_SUCCESS");
+        JSONObject storageRetention =
+                JSON.parseObject(generateSuccess.getMetadataJson()).getJSONObject("storageRetention");
+        assertEquals(5001L, storageRetention.getLong("fileId"));
+        assertEquals(STORAGE_BUCKET, storageRetention.getString("bucket"));
+        assertEquals(STORAGE_PATH, storageRetention.getString("path"));
+        assertEquals(STORAGE_PATH, storageRetention.getString("key"));
+        assertEquals(storageEvidence.getObjectVersionId(), storageRetention.getString("objectVersionId"));
+        assertEquals(STORAGE_RETENTION_MODE, storageRetention.getString("retentionMode"));
+        assertEquals(STORAGE_RETAIN_UNTIL.toString(), storageRetention.getString("retainUntil"));
+        assertEquals(STORAGE_LEGAL_HOLD_STATUS, storageRetention.getString("legalHoldStatus"));
+        assertEquals(STORAGE_VERIFIED_AT.toString(), storageRetention.getString("verifiedAt"));
+        assertEquals(ARCHIVE_SHA256, storageRetention.getString("sha256"));
+        assertEquals(Boolean.TRUE, storageRetention.getBoolean("objectLock"));
+        assertEquals(Boolean.TRUE, storageRetention.getBoolean("legalHold"));
+        assertFalse(generateSuccess.getMetadataJson().toLowerCase().contains("secret"));
+        assertFalse(generateSuccess.getMetadataJson().toLowerCase().contains("presigned"));
         InOrder inOrder = inOrder(domainTraceService, renderer, fileService, signatureService);
         inOrder.verify(domainTraceService).verifyForArchive(execution.getId(), DOMAIN_TRACE_HASH);
         inOrder.verify(renderer).render(any());
-        inOrder.verify(fileService).createFileAndReturnId(eq(ARCHIVE_BYTES), eq("edhr-execution-v1.pdf"),
-                eq("mes/edhr/archive"), eq(CONTENT_TYPE));
+        inOrder.verify(fileService).createFileWithStorageRetention(eq(ARCHIVE_BYTES), eq("edhr-execution-v1.pdf"),
+                eq("mes/edhr/archive"), eq(CONTENT_TYPE), isNull());
         inOrder.verify(signatureService).recordArchiveSealSignature(execution.getId(), "seal-secret", "seal note");
         verify(signatureService).recordArchiveSealSignature(execution.getId(), "seal-secret", "seal note");
         verify(signatureService).bindSignatureFieldAuditEvidence(8801L, execution.getId(),
@@ -214,6 +243,10 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         insertSignature(execution.getId(), "APPROVE", "approve-signature-v1");
         MesProBatchRecordExecutionArchiveDO existing = insertSealedArchive(execution.getId(), 1,
                 SNAPSHOT_HASH, CELL_VALUES_HASH, approvedSignatureHash(execution.getId()));
+        StorageRetentionEvidence storageEvidence = storageEvidence(existing.getFileId());
+        insertStorageRetentionMetadataEvent(existing, storageEvidence);
+        when(fileService.requireStorageRetentionEvidence(eq(existing.getFileId()), any(StorageRetentionPolicy.class)))
+                .thenReturn(storageEvidence);
 
         MesProBatchRecordExecutionArchiveRespVO response;
         try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
@@ -226,8 +259,33 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         assertEquals(approvalSnapshot.getSnapshotHash(), response.getApprovalSnapshotHash());
         assertEquals(Boolean.FALSE, response.getCreated());
         assertEquals(1L, countArchives(execution.getId()));
+        verify(fileService).requireStorageRetentionEvidence(eq(existing.getFileId()),
+                argThat(policy -> matchesStoragePolicy(policy, storageEvidence)));
         verify(renderer, never()).render(any());
-        verify(fileService, never()).createFileAndReturnId(any(), any(), any(), any());
+        verify(fileService, never()).createFileWithStorageRetention(any(), any(), any(), any(), any());
+        verify(signatureService, never()).recordArchiveSealSignature(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("BDD: same-source existing SEALED archive without storage retention metadata is rejected")
+    void generateExecutionArchive_sameSourceWithoutStorageRetentionMetadata_rejectsExistingArchive() throws Exception {
+        MesProBatchRecordExecutionDO execution = insertApprovedClosedExecution("snapshot-v1", "cell-values-v1");
+        insertApprovalSnapshot(execution);
+        insertSignature(execution.getId(), "SUBMIT", "submit-signature-v1");
+        insertSignature(execution.getId(), "APPROVE", "approve-signature-v1");
+        MesProBatchRecordExecutionArchiveDO existing = insertSealedArchive(execution.getId(), 1,
+                SNAPSHOT_HASH, CELL_VALUES_HASH, approvedSignatureHash(execution.getId()));
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
+            assertServiceException(() -> archiveService.generateExecutionArchive(generateReq(execution.getId(), false)),
+                    PRO_BATCH_RECORD_ARCHIVE_STORAGE_RETENTION_GATE_FAILED);
+        }
+
+        assertEquals(1L, countArchives(execution.getId()));
+        assertEventTypes(existing.getId(), "GENERATE_FAILED");
+        verify(fileService, never()).requireStorageRetentionEvidence(anyLong(), any(StorageRetentionPolicy.class));
+        verify(renderer, never()).render(any());
+        verify(fileService, never()).createFileWithStorageRetention(any(), any(), any(), any(), any());
         verify(signatureService, never()).recordArchiveSealSignature(any(), any(), any());
     }
 
@@ -249,7 +307,7 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         assertEquals(0L, archiveEventMapper.selectCount());
         verify(domainTraceService, never()).verifyForArchive(anyLong(), any());
         verify(renderer, never()).render(any());
-        verify(fileService, never()).createFileAndReturnId(any(), any(), any(), any());
+        verify(fileService, never()).createFileWithStorageRetention(any(), any(), any(), any(), any());
         verify(signatureService, never()).recordArchiveSealSignature(any(), any(), any());
     }
 
@@ -271,7 +329,7 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         assertEquals(0L, countArchives(execution.getId()));
         assertEquals(0L, archiveEventMapper.selectCount());
         verify(renderer, never()).render(any());
-        verify(fileService, never()).createFileAndReturnId(any(), any(), any(), any());
+        verify(fileService, never()).createFileWithStorageRetention(any(), any(), any(), any(), any());
         verify(signatureService, never()).recordArchiveSealSignature(any(), any(), any());
     }
 
@@ -291,7 +349,7 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
 
         assertEquals(1L, countArchives(execution.getId()));
         verify(renderer, never()).render(any());
-        verify(fileService, never()).createFileAndReturnId(any(), any(), any(), any());
+        verify(fileService, never()).createFileWithStorageRetention(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -304,8 +362,7 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         MesProBatchRecordExecutionArchiveDO existing = insertSealedArchive(execution.getId(), 1,
                 SNAPSHOT_HASH, CELL_VALUES_HASH, SIGNATURE_HASH);
         mockSuccessfulRenderAndSeal(execution.getId(), 8802L);
-        when(fileService.createFileAndReturnId(eq(ARCHIVE_BYTES), eq("edhr-execution-v1.pdf"),
-                eq("mes/edhr/archive"), eq(CONTENT_TYPE))).thenReturn(5002L);
+        mockArchiveStorageRetention(storageEvidence(5002L));
 
         MesProBatchRecordExecutionArchiveRespVO response;
         try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
@@ -320,14 +377,17 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
-    @DisplayName("BDD: SEALED archive download reads FileService bytes, verifies SHA-256 and records DOWNLOAD_SUCCESS")
+    @DisplayName("BDD: SEALED archive download reads the same protected object version, verifies SHA-256 and records DOWNLOAD_SUCCESS")
     void downloadExecutionArchive_sealedArchiveWithMatchingChecksum_returnsBytesAndRecordsSuccess() throws Exception {
         MesProBatchRecordExecutionDO execution = insertApprovedClosedExecution("snapshot-v1", "cell-values-v1");
         MesProBatchRecordExecutionArchiveDO archive = insertSealedArchive(execution.getId(), 1,
                 SNAPSHOT_HASH, CELL_VALUES_HASH, SIGNATURE_HASH);
-        when(fileService.getFile(archive.getFileId())).thenReturn(FileDO.builder()
-                .id(archive.getFileId()).configId(61L).path("mes/edhr/archive/edhr-execution-v1.pdf").build());
-        when(fileService.getFileContent(61L, "mes/edhr/archive/edhr-execution-v1.pdf")).thenReturn(ARCHIVE_BYTES);
+        StorageRetentionEvidence storageEvidence = storageEvidence(archive.getFileId());
+        insertStorageRetentionMetadataEvent(archive, storageEvidence);
+        when(fileService.requireStorageRetentionEvidence(eq(archive.getFileId()), any(StorageRetentionPolicy.class)))
+                .thenReturn(storageEvidence);
+        when(fileService.getFileContentWithStorageRetention(eq(archive.getFileId()), any(StorageRetentionPolicy.class)))
+                .thenReturn(ARCHIVE_BYTES);
 
         MesProBatchRecordExecutionArchiveDownloadRespVO response;
         try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
@@ -342,6 +402,80 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         assertEquals(archive.getApprovalSnapshotHash(), response.getApprovalSnapshotHash());
         assertArrayEquals(ARCHIVE_BYTES, response.getContent());
         assertEventTypes(archive.getId(), "DOWNLOAD_SUCCESS");
+        InOrder inOrder = inOrder(fileService);
+        inOrder.verify(fileService).requireStorageRetentionEvidence(eq(archive.getFileId()),
+                any(StorageRetentionPolicy.class));
+        inOrder.verify(fileService).getFileContentWithStorageRetention(eq(archive.getFileId()),
+                any(StorageRetentionPolicy.class));
+        verify(fileService).requireStorageRetentionEvidence(eq(archive.getFileId()),
+                argThat(policy -> matchesStoragePolicy(policy, storageEvidence)));
+        verify(fileService).getFileContentWithStorageRetention(eq(archive.getFileId()),
+                argThat(policy -> matchesStoragePolicy(policy, storageEvidence)));
+        verify(fileService, never()).getFileContent(anyLong(), any());
+    }
+
+    @Test
+    @DisplayName("BDD: SEALED archive download without storage retention metadata is rejected before content is returned")
+    void downloadExecutionArchive_missingStorageRetentionMetadata_rejectsAndRecordsFailure() throws Exception {
+        MesProBatchRecordExecutionDO execution = insertApprovedClosedExecution("snapshot-v1", "cell-values-v1");
+        MesProBatchRecordExecutionArchiveDO archive = insertSealedArchive(execution.getId(), 1,
+                SNAPSHOT_HASH, CELL_VALUES_HASH, SIGNATURE_HASH);
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
+            assertServiceException(() -> archiveService.downloadExecutionArchive(archive.getId()),
+                    PRO_BATCH_RECORD_ARCHIVE_STORAGE_RETENTION_GATE_FAILED);
+        }
+
+        assertEventTypes(archive.getId(), "DOWNLOAD_FAILED");
+        verify(fileService, never()).requireStorageRetentionEvidence(anyLong(), any(StorageRetentionPolicy.class));
+        verify(fileService, never()).getFileContentWithStorageRetention(anyLong(), any(StorageRetentionPolicy.class));
+        verify(fileService, never()).getFileContent(anyLong(), any());
+    }
+
+    @Test
+    @DisplayName("BDD: SEALED archive download re-reads storage retention evidence and rejects verifier failure")
+    void downloadExecutionArchive_storageRetentionVerifierFailure_rejectsAndRecordsFailure() throws Exception {
+        MesProBatchRecordExecutionDO execution = insertApprovedClosedExecution("snapshot-v1", "cell-values-v1");
+        MesProBatchRecordExecutionArchiveDO archive = insertSealedArchive(execution.getId(), 1,
+                SNAPSHOT_HASH, CELL_VALUES_HASH, SIGNATURE_HASH);
+        insertStorageRetentionMetadataEvent(archive, storageEvidence(archive.getFileId()));
+        when(fileService.requireStorageRetentionEvidence(eq(archive.getFileId()), any(StorageRetentionPolicy.class)))
+                .thenThrow(new IllegalStateException("retention evidence lost"));
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
+            assertServiceException(() -> archiveService.downloadExecutionArchive(archive.getId()),
+                    PRO_BATCH_RECORD_ARCHIVE_STORAGE_RETENTION_GATE_FAILED);
+        }
+
+        assertEventTypes(archive.getId(), "DOWNLOAD_FAILED");
+        verify(fileService).requireStorageRetentionEvidence(eq(archive.getFileId()),
+                any(StorageRetentionPolicy.class));
+        verify(fileService, never()).getFileContentWithStorageRetention(anyLong(), any(StorageRetentionPolicy.class));
+        verify(fileService, never()).getFileContent(anyLong(), any());
+    }
+
+    @Test
+    @DisplayName("BDD: SEALED archive download rejects version-bound content read failure before checksum")
+    void downloadExecutionArchive_versionBoundContentReadFailure_rejectsAndRecordsFailure() throws Exception {
+        MesProBatchRecordExecutionDO execution = insertApprovedClosedExecution("snapshot-v1", "cell-values-v1");
+        MesProBatchRecordExecutionArchiveDO archive = insertSealedArchive(execution.getId(), 1,
+                SNAPSHOT_HASH, CELL_VALUES_HASH, SIGNATURE_HASH);
+        StorageRetentionEvidence storageEvidence = storageEvidence(archive.getFileId());
+        insertStorageRetentionMetadataEvent(archive, storageEvidence);
+        when(fileService.requireStorageRetentionEvidence(eq(archive.getFileId()), any(StorageRetentionPolicy.class)))
+                .thenReturn(storageEvidence);
+        when(fileService.getFileContentWithStorageRetention(eq(archive.getFileId()), any(StorageRetentionPolicy.class)))
+                .thenThrow(new IllegalStateException("object version mismatch"));
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
+            assertServiceException(() -> archiveService.downloadExecutionArchive(archive.getId()),
+                    PRO_BATCH_RECORD_ARCHIVE_STORAGE_RETENTION_GATE_FAILED);
+        }
+
+        assertEventTypes(archive.getId(), "DOWNLOAD_FAILED");
+        verify(fileService).getFileContentWithStorageRetention(eq(archive.getFileId()),
+                argThat(policy -> matchesStoragePolicy(policy, storageEvidence)));
+        verify(fileService, never()).getFileContent(anyLong(), any());
     }
 
     @Test
@@ -350,9 +484,11 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         MesProBatchRecordExecutionDO execution = insertApprovedClosedExecution("snapshot-v1", "cell-values-v1");
         MesProBatchRecordExecutionArchiveDO archive = insertSealedArchive(execution.getId(), 1,
                 SNAPSHOT_HASH, CELL_VALUES_HASH, SIGNATURE_HASH);
-        when(fileService.getFile(archive.getFileId())).thenReturn(FileDO.builder()
-                .id(archive.getFileId()).configId(61L).path("mes/edhr/archive/edhr-execution-v1.pdf").build());
-        when(fileService.getFileContent(61L, "mes/edhr/archive/edhr-execution-v1.pdf"))
+        StorageRetentionEvidence storageEvidence = storageEvidence(archive.getFileId());
+        insertStorageRetentionMetadataEvent(archive, storageEvidence);
+        when(fileService.requireStorageRetentionEvidence(eq(archive.getFileId()), any(StorageRetentionPolicy.class)))
+                .thenReturn(storageEvidence);
+        when(fileService.getFileContentWithStorageRetention(eq(archive.getFileId()), any(StorageRetentionPolicy.class)))
                 .thenReturn("tampered".getBytes(StandardCharsets.UTF_8));
 
         try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
@@ -361,6 +497,9 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         }
 
         assertEventTypes(archive.getId(), "DOWNLOAD_FAILED");
+        verify(fileService).getFileContentWithStorageRetention(eq(archive.getFileId()),
+                argThat(policy -> matchesStoragePolicy(policy, storageEvidence)));
+        verify(fileService, never()).getFileContent(anyLong(), any());
     }
 
     @Test
@@ -379,6 +518,31 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
 
         assertEquals(0L, countSealedArchives(execution.getId()));
         assertFailureEvent(execution.getId(), PRO_BATCH_RECORD_ARCHIVE_RENDERER_UNAVAILABLE);
+        verify(fileService, never()).createFileWithStorageRetention(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("BDD: generation rejects missing storage retention evidence before SEALED or GENERATE_SUCCESS")
+    void generateExecutionArchive_missingStorageRetentionEvidence_failsFastBeforeSealedOrSuccessEvent()
+            throws Exception {
+        MesProBatchRecordExecutionDO execution = insertApprovedClosedExecution("snapshot-v1", "cell-values-v1");
+        insertApprovalSnapshot(execution);
+        insertSignature(execution.getId(), "SUBMIT", "submit-signature-v1");
+        insertSignature(execution.getId(), "APPROVE", "approve-signature-v1");
+        when(renderer.render(any())).thenReturn(renderResult());
+        when(fileService.createFileWithStorageRetention(eq(ARCHIVE_BYTES), eq("edhr-execution-v1.pdf"),
+                eq("mes/edhr/archive"), eq(CONTENT_TYPE), isNull()))
+                .thenReturn(storageEvidence(5005L).setObjectVersionId(null));
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
+            assertServiceException(() -> archiveService.generateExecutionArchive(generateReq(execution.getId(), false)),
+                    PRO_BATCH_RECORD_ARCHIVE_STORAGE_RETENTION_GATE_FAILED);
+        }
+
+        assertEquals(0L, countSealedArchives(execution.getId()));
+        assertFailureEvent(execution.getId(), PRO_BATCH_RECORD_ARCHIVE_STORAGE_RETENTION_GATE_FAILED);
+        assertNoEventType(execution.getId(), "GENERATE_SUCCESS");
+        verify(signatureService, never()).recordArchiveSealSignature(any(), any(), any());
         verify(fileService, never()).createFileAndReturnId(any(), any(), any(), any());
     }
 
@@ -390,8 +554,9 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         insertSignature(execution.getId(), "SUBMIT", "submit-signature-v1");
         insertSignature(execution.getId(), "APPROVE", "approve-signature-v1");
         when(renderer.render(any())).thenReturn(renderResult());
-        when(fileService.createFileAndReturnId(eq(ARCHIVE_BYTES), eq("edhr-execution-v1.pdf"),
-                eq("mes/edhr/archive"), eq(CONTENT_TYPE))).thenThrow(new IllegalStateException("storage down"));
+        when(fileService.createFileWithStorageRetention(eq(ARCHIVE_BYTES), eq("edhr-execution-v1.pdf"),
+                eq("mes/edhr/archive"), eq(CONTENT_TYPE), isNull()))
+                .thenThrow(new IllegalStateException("storage down"));
 
         try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
             assertServiceException(() -> archiveService.generateExecutionArchive(generateReq(execution.getId(), false)),
@@ -411,8 +576,7 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         insertSignature(execution.getId(), "SUBMIT", "submit-signature-v1");
         insertSignature(execution.getId(), "APPROVE", "approve-signature-v1");
         when(renderer.render(any())).thenReturn(renderResult());
-        when(fileService.createFileAndReturnId(eq(ARCHIVE_BYTES), eq("edhr-execution-v1.pdf"),
-                eq("mes/edhr/archive"), eq(CONTENT_TYPE))).thenReturn(5003L);
+        mockArchiveStorageRetention(storageEvidence(5003L));
         when(signatureService.recordArchiveSealSignature(execution.getId(), "seal-secret", "seal note"))
                 .thenThrow(new IllegalArgumentException("bad signature"));
 
@@ -434,8 +598,7 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         insertSignature(execution.getId(), "SUBMIT", "submit-signature-v1");
         insertSignature(execution.getId(), "APPROVE", "approve-signature-v1");
         when(renderer.render(any())).thenReturn(renderResult());
-        when(fileService.createFileAndReturnId(eq(ARCHIVE_BYTES), eq("edhr-execution-v1.pdf"),
-                eq("mes/edhr/archive"), eq(CONTENT_TYPE))).thenReturn(5004L);
+        mockArchiveStorageRetention(storageEvidence(5004L));
         when(signatureService.recordArchiveSealSignature(execution.getId(), "seal-secret", "seal note"))
                 .thenThrow(new IllegalArgumentException("bad signature"));
         doThrow(new IllegalStateException("delete file failed")).when(fileService).deleteFile(5004L);
@@ -471,7 +634,7 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
 
         assertEquals(0L, countArchives(execution.getId()));
         verify(renderer, never()).render(any());
-        verify(fileService, never()).createFileAndReturnId(any(), any(), any(), any());
+        verify(fileService, never()).createFileWithStorageRetention(any(), any(), any(), any(), any());
         verify(signatureService, never()).recordArchiveSealSignature(any(), any(), any());
     }
 
@@ -479,6 +642,53 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         when(renderer.render(any())).thenReturn(renderResult());
         when(signatureService.recordArchiveSealSignature(executionId, "seal-secret", "seal note"))
                 .thenReturn(sealSignatureId);
+    }
+
+    private void mockArchiveStorageRetention(StorageRetentionEvidence storageEvidence) {
+        when(fileService.createFileWithStorageRetention(eq(ARCHIVE_BYTES), eq("edhr-execution-v1.pdf"),
+                eq("mes/edhr/archive"), eq(CONTENT_TYPE), isNull())).thenReturn(storageEvidence);
+    }
+
+    private StorageRetentionEvidence storageEvidence(Long fileId) {
+        return new StorageRetentionEvidence()
+                .setFileId(fileId)
+                .setBucket(STORAGE_BUCKET)
+                .setPath(STORAGE_PATH)
+                .setKey(STORAGE_PATH)
+                .setObjectVersionId("object-version-" + fileId)
+                .setRetentionMode(STORAGE_RETENTION_MODE)
+                .setRetainUntil(STORAGE_RETAIN_UNTIL)
+                .setLegalHoldStatus(STORAGE_LEGAL_HOLD_STATUS)
+                .setVerifiedAt(STORAGE_VERIFIED_AT)
+                .setChecksumSha256(ARCHIVE_SHA256);
+    }
+
+    private void insertStorageRetentionMetadataEvent(MesProBatchRecordExecutionArchiveDO archive,
+                                                     StorageRetentionEvidence storageEvidence) {
+        JSONObject storageRetention = new JSONObject();
+        storageRetention.put("objectLock", true);
+        storageRetention.put("legalHold", true);
+        storageRetention.put("fileId", storageEvidence.getFileId());
+        storageRetention.put("bucket", storageEvidence.getBucket());
+        storageRetention.put("path", storageEvidence.getPath());
+        storageRetention.put("key", storageEvidence.getKey());
+        storageRetention.put("objectVersionId", storageEvidence.getObjectVersionId());
+        storageRetention.put("retentionMode", storageEvidence.getRetentionMode());
+        storageRetention.put("retainUntil", storageEvidence.getRetainUntil().toString());
+        storageRetention.put("legalHoldStatus", storageEvidence.getLegalHoldStatus());
+        storageRetention.put("verifiedAt", storageEvidence.getVerifiedAt().toString());
+        storageRetention.put("sha256", storageEvidence.getChecksumSha256());
+        JSONObject metadata = new JSONObject();
+        metadata.put("storageRetention", storageRetention);
+        archiveEventMapper.insert(MesProBatchRecordExecutionArchiveEventDO.builder()
+                .archiveId(archive.getId())
+                .executionId(archive.getExecutionId())
+                .eventType("GENERATE_SUCCESS")
+                .actorId(ACTOR_ID)
+                .eventTime(LocalDateTime.now())
+                .message("archive generated with storage retention evidence")
+                .metadataJson(metadata.toJSONString())
+                .build());
     }
 
     private MesProBatchRecordExecutionArchiveRenderResult renderResult() {
@@ -636,6 +846,30 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         for (String expectedType : expectedTypes) {
             assertTrue(actualTypes.contains(expectedType), "Expected archive event type: " + expectedType);
         }
+    }
+
+    private MesProBatchRecordExecutionArchiveEventDO requireArchiveEvent(Long archiveId, String eventType) {
+        return archiveEventMapper.selectListByArchiveId(archiveId).stream()
+                .filter(event -> eventType.equals(event.getEventType()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("Expected archive event type: " + eventType));
+    }
+
+    private void assertNoEventType(Long executionId, String eventType) {
+        Long count = archiveEventMapper.selectCount(new LambdaQueryWrapperX<MesProBatchRecordExecutionArchiveEventDO>()
+                .eq(MesProBatchRecordExecutionArchiveEventDO::getExecutionId, executionId)
+                .eq(MesProBatchRecordExecutionArchiveEventDO::getEventType, eventType));
+        assertEquals(0L, count, "Expected no archive event type: " + eventType);
+    }
+
+    private boolean matchesStoragePolicy(StorageRetentionPolicy policy, StorageRetentionEvidence storageEvidence) {
+        return policy != null
+                && Boolean.TRUE.equals(policy.getObjectLockRequired())
+                && STORAGE_RETENTION_MODE.equals(policy.getRetentionMode())
+                && STORAGE_RETAIN_UNTIL.equals(policy.getRetainUntil())
+                && Boolean.TRUE.equals(policy.getLegalHoldRequired())
+                && storageEvidence.getObjectVersionId().equals(policy.getObjectVersionId())
+                && ARCHIVE_SHA256.equals(policy.getChecksumSha256());
     }
 
     private Long countArchives(Long executionId) {
