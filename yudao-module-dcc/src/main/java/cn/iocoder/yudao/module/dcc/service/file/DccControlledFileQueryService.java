@@ -26,4 +26,6 @@ public interface DccControlledFileQueryService {
     DccControlledFileBinary readDownloadFile(Long userId, Long id, Boolean nonControlledWarningConfirmed);
 
     DccControlledFileBinary readOnlyOfficePreviewFile(Long id, String token) throws Exception;
+
+    DccControlledFileScope identifyControlledFileScope(Long infraFileId);
 }

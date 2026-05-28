@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.dcc.service.file;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePreviewMetadataRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadNameOptionRespVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO;
@@ -56,6 +57,7 @@ import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.validation.annotation.Validated;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Comparator;
@@ -286,6 +288,56 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         FileDO binaryFile = resolveBinaryFileRecord(file, DccAccessTypeEnum.PREVIEW);
         byte[] content = fileService.getFileContent(binaryFile.getConfigId(), binaryFile.getPath());
         return new DccControlledFileBinary(binaryFile.getName(), binaryFile.getType(), content, null);
+    }
+
+    @Override
+    public DccControlledFileScope identifyControlledFileScope(Long infraFileId) {
+        if (infraFileId == null) {
+            throw new IllegalArgumentException("infraFileId is required");
+        }
+        List<DccControlledFileArtifactReference> references = new ArrayList<>();
+        List<DccControlledFileDO> controlledFiles = Objects.requireNonNull(
+                controlledFileMapper.selectList(new LambdaQueryWrapperX<DccControlledFileDO>()
+                        .and(query -> query.eq(DccControlledFileDO::getSourceFileId, infraFileId)
+                                .or().eq(DccControlledFileDO::getOriginalFileId, infraFileId)
+                                .or().eq(DccControlledFileDO::getDrawingPdfFileId, infraFileId)
+                                .or().eq(DccControlledFileDO::getTrainingRecordFileId, infraFileId)
+                                .or().eq(DccControlledFileDO::getPublishedFileId, infraFileId)
+                                .or().eq(DccControlledFileDO::getStampedFileId, infraFileId))),
+                "controlledFiles");
+        for (DccControlledFileDO file : controlledFiles) {
+            Long controlledFileId = Objects.requireNonNull(file.getId(), "controlledFileId");
+            appendArtifactReference(references, infraFileId, controlledFileId,
+                    file.getSourceFileId(), DccControlledFileArtifactRole.SOURCE);
+            appendArtifactReference(references, infraFileId, controlledFileId,
+                    file.getOriginalFileId(), DccControlledFileArtifactRole.ORIGINAL);
+            appendArtifactReference(references, infraFileId, controlledFileId,
+                    file.getDrawingPdfFileId(), DccControlledFileArtifactRole.DRAWING_PDF);
+            appendArtifactReference(references, infraFileId, controlledFileId,
+                    file.getTrainingRecordFileId(), DccControlledFileArtifactRole.TRAINING_RECORD);
+            appendArtifactReference(references, infraFileId, controlledFileId,
+                    file.getPublishedFileId(), DccControlledFileArtifactRole.PUBLISHED);
+            appendArtifactReference(references, infraFileId, controlledFileId,
+                    file.getStampedFileId(), DccControlledFileArtifactRole.STAMPED);
+        }
+        List<DccExternalFileReviewDO> externalReviews = Objects.requireNonNull(
+                externalReviewMapper.selectList(new LambdaQueryWrapperX<DccExternalFileReviewDO>()
+                        .eq(DccExternalFileReviewDO::getOutputFileId, infraFileId)),
+                "externalReviews");
+        for (DccExternalFileReviewDO review : externalReviews) {
+            appendArtifactReference(references, infraFileId,
+                    Objects.requireNonNull(review.getControlledFileId(), "externalReviewControlledFileId"),
+                    review.getOutputFileId(), DccControlledFileArtifactRole.EXTERNAL_REVIEW_OUTPUT);
+        }
+        return new DccControlledFileScope(infraFileId, references);
+    }
+
+    private void appendArtifactReference(List<DccControlledFileArtifactReference> references, Long infraFileId,
+                                         Long controlledFileId, Long artifactFileId,
+                                         DccControlledFileArtifactRole role) {
+        if (Objects.equals(infraFileId, artifactFileId)) {
+            references.add(new DccControlledFileArtifactReference(controlledFileId, role));
+        }
     }
 
     private DccControlledFileBinary readBinary(Long userId, Long id, DccAccessTypeEnum accessType) {
@@ -551,12 +603,6 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         respVO.setMasterId(file.getMasterId());
         respVO.setCategoryId(file.getCategoryId());
         respVO.setDirectoryId(file.getDirectoryId());
-        respVO.setSourceFileId(file.getSourceFileId());
-        respVO.setOriginalFileId(file.getOriginalFileId());
-        respVO.setDrawingPdfFileId(file.getDrawingPdfFileId());
-        respVO.setTrainingRecordFileId(file.getTrainingRecordFileId());
-        respVO.setPublishedFileId(file.getPublishedFileId());
-        respVO.setStampedFileId(file.getStampedFileId());
         respVO.setTitle(file.getTitle());
         respVO.setFileName(file.getFileName());
         FileDO previewFile = resolvePreviewFileForSummary(file);
@@ -637,7 +683,6 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                 .toList());
         respVO.setReviewConclusion(review.getReviewConclusion());
         respVO.setConclusionComment(review.getConclusionComment());
-        respVO.setOutputFileId(review.getOutputFileId());
         respVO.setClosedTime(review.getClosedTime());
         return respVO;
     }
@@ -881,4 +926,5 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
             return left.compareTo(right);
         }
     }
+
 }

@@ -1375,11 +1375,6 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         respVO.setId(file.getId());
         respVO.setCategoryId(file.getCategoryId());
         respVO.setDirectoryId(file.getDirectoryId());
-        respVO.setSourceFileId(file.getSourceFileId());
-        respVO.setOriginalFileId(file.getOriginalFileId());
-        respVO.setDrawingPdfFileId(file.getDrawingPdfFileId());
-        respVO.setTrainingRecordFileId(file.getTrainingRecordFileId());
-        respVO.setStampedFileId(file.getStampedFileId());
         respVO.setTitle(file.getTitle());
         respVO.setVersionNo(file.getVersionNo());
         respVO.setProductCode(file.getProductCode());
