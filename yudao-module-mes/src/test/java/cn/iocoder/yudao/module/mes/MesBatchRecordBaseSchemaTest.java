@@ -29,14 +29,26 @@ class MesBatchRecordBaseSchemaTest {
         Path projectDir = findProjectDir();
         Path runtimeSchemaFile = projectDir.resolve("sql/mysql/20260512_mes_base_schema.sql");
         Path archiveSchemaFile = projectDir.resolve("sql/mysql/20260525_edhr_archive_schema.sql");
+        Path fieldAuditSchemaFile = projectDir.resolve("sql/mysql/20260526_edhr_field_audit_schema.sql");
+        Path approvalArchiveSchemaFile = projectDir.resolve("sql/mysql/20260526_edhr_approval_archive_schema_contract.sql");
+        Path domainTraceSchemaFile = projectDir.resolve("sql/mysql/20260528_edhr_domain_trace_schema.sql");
+        Path archiveWormGuardSchemaFile = projectDir.resolve("sql/mysql/20260528_edhr_archive_worm_guard.sql");
         Path testSchemaFile = projectDir.resolve("yudao-module-mes/src/test/resources/sql/create_tables.sql");
 
         assertTrue(Files.exists(runtimeSchemaFile), "MES MySQL base schema file must exist");
         assertTrue(Files.exists(archiveSchemaFile), "MES archive schema file must exist");
+        assertTrue(Files.exists(fieldAuditSchemaFile), "MES field audit schema file must exist");
+        assertTrue(Files.exists(approvalArchiveSchemaFile), "MES approval archive schema file must exist");
+        assertTrue(Files.exists(domainTraceSchemaFile), "MES domain trace schema file must exist");
+        assertTrue(Files.exists(archiveWormGuardSchemaFile), "MES archive WORM guard schema file must exist");
         assertTrue(Files.exists(testSchemaFile), "MES test schema file must exist");
 
         String runtimeSchema = Files.readString(runtimeSchemaFile, StandardCharsets.UTF_8)
-                + "\n" + Files.readString(archiveSchemaFile, StandardCharsets.UTF_8);
+                + "\n" + Files.readString(archiveSchemaFile, StandardCharsets.UTF_8)
+                + "\n" + Files.readString(fieldAuditSchemaFile, StandardCharsets.UTF_8)
+                + "\n" + Files.readString(approvalArchiveSchemaFile, StandardCharsets.UTF_8)
+                + "\n" + Files.readString(domainTraceSchemaFile, StandardCharsets.UTF_8)
+                + "\n" + Files.readString(archiveWormGuardSchemaFile, StandardCharsets.UTF_8);
         String testSchema = Files.readString(testSchemaFile, StandardCharsets.UTF_8);
         assertSchemaIsNonDestructive(runtimeSchema, "runtime");
         assertSchemaIsNonDestructive(testSchema, "test");
@@ -49,8 +61,8 @@ class MesBatchRecordBaseSchemaTest {
             assertTrue(tableName.startsWith("mes_pro_batch_record_"),
                     "Batch-record DO must map to mes_pro_batch_record_* table: " + doFile);
 
-            assertSchemaBlockHasExpectedColumns(runtimeSchema, tableName, expectedColumns(source), "runtime");
-            assertSchemaBlockHasExpectedColumns(testSchema, tableName, expectedColumns(source), "test");
+            assertSchemaHasExpectedColumns(runtimeSchema, tableName, expectedColumns(source), "runtime");
+            assertSchemaHasExpectedColumns(testSchema, tableName, expectedColumns(source), "test");
         }
     }
 
@@ -79,16 +91,28 @@ class MesBatchRecordBaseSchemaTest {
                 "MES " + schemaName + " schema must not delete MES data");
     }
 
-    private static void assertSchemaBlockHasExpectedColumns(String schema, String tableName, List<String> columns,
-                                                            String schemaName) {
+    private static void assertSchemaHasExpectedColumns(String schema, String tableName, List<String> columns,
+                                                       String schemaName) {
         String createBlock = findCreateBlock(schema, tableName);
         assertNotNull(createBlock, "Missing CREATE TABLE for " + tableName + " in " + schemaName + " schema");
         for (String column : columns) {
-            assertTrue(Pattern.compile("(?:[`\"])" + Pattern.quote(column) + "(?:[`\"])\\s+|"
-                            + Pattern.quote(column) + "\\s+", Pattern.CASE_INSENSITIVE)
-                            .matcher(createBlock).find(),
+            assertTrue(columnExistsInCreateBlock(createBlock, column) || columnExistsInAlterTable(schema, tableName, column),
                     "Missing column " + tableName + "." + column + " in " + schemaName + " schema");
         }
+    }
+
+    private static boolean columnExistsInCreateBlock(String createBlock, String column) {
+        return Pattern.compile("(?:[`\"])" + Pattern.quote(column) + "(?:[`\"])\\s+|"
+                        + Pattern.quote(column) + "\\s+", Pattern.CASE_INSENSITIVE)
+                .matcher(createBlock).find();
+    }
+
+    private static boolean columnExistsInAlterTable(String schema, String tableName, String column) {
+        Pattern pattern = Pattern.compile(
+                "ALTER\\s+TABLE\\s+[`\"]?" + Pattern.quote(tableName) + "[`\"]?\\s+ADD\\s+COLUMN\\s+[`\"]?"
+                        + Pattern.quote(column) + "[`\"]?\\s+",
+                Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+        return pattern.matcher(schema).find();
     }
 
     private static String parseTableName(String source) {
