@@ -10,6 +10,9 @@ param(
     [string]$TargetRemoteAppDir = '/opt/intruoyi/runtime',
     [string]$SourceReleaseRoot = '/var/lib/docker/intruoyi-releases',
     [string]$TargetReleaseRoot = '/var/lib/docker/intruoyi-releases',
+    [string]$TargetDataRoot = '/var/lib/docker/intruoyi-data/runtime-data',
+    [string]$TargetDataDiskMount = '/var/lib/docker',
+    [string]$TargetDataDiskDevice = '/dev/vdb',
     [int]$TargetFrontendPort = 8081,
     [int]$TargetBackendPort = 48081,
     [int]$TargetWebsitePort = 8083,
@@ -380,6 +383,59 @@ function Wait-RemoteHttpOk {
     Fail "Remote URL did not become ready within $TimeoutSeconds seconds on ${ServerHost}: $Url`n$lastStatus"
 }
 
+function Assert-TargetRuntimeDataOnDataDisk {
+    if ([string]::IsNullOrWhiteSpace($TargetReleaseRoot)) {
+        Fail 'Missing TargetReleaseRoot'
+    }
+    if ([string]::IsNullOrWhiteSpace($TargetDataRoot)) {
+        Fail 'Missing TargetDataRoot'
+    }
+    if ([string]::IsNullOrWhiteSpace($TargetDataDiskMount)) {
+        Fail 'Missing TargetDataDiskMount'
+    }
+    if ([string]::IsNullOrWhiteSpace($TargetDataDiskDevice)) {
+        Fail 'Missing TargetDataDiskDevice'
+    }
+
+    $command = @"
+set -eu
+data_disk_source=`$(findmnt -n -o SOURCE --target '$TargetDataDiskMount' 2>/dev/null || true)
+if [ "`$data_disk_source" != '$TargetDataDiskDevice' ]; then
+  echo "Expected $TargetDataDiskMount to be mounted from $TargetDataDiskDevice, got: `$data_disk_source" >&2
+  exit 1
+fi
+mkdir -p '$TargetDataRoot' '$TargetReleaseRoot' '$TargetRemoteAppDir'
+release_source=`$(df -P '$TargetReleaseRoot' | awk 'NR==2 {print `$1}')
+if [ "`$release_source" != '$TargetDataDiskDevice' ]; then
+  echo "Expected $TargetReleaseRoot to be stored on $TargetDataDiskDevice, got: `$release_source" >&2
+  exit 1
+fi
+if [ -e '$TargetRemoteAppDir/data' ] && [ ! -d '$TargetRemoteAppDir/data' ]; then
+  echo "Target runtime data path exists but is not a directory: $TargetRemoteAppDir/data" >&2
+  exit 1
+fi
+mkdir -p '$TargetRemoteAppDir/data'
+if ! mountpoint -q '$TargetRemoteAppDir/data'; then
+  if [ -n "`$(find '$TargetRemoteAppDir/data' -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)" ]; then
+    echo "Target runtime data dir is not mounted and is not empty: $TargetRemoteAppDir/data" >&2
+    exit 1
+  fi
+  mount --bind '$TargetDataRoot' '$TargetRemoteAppDir/data'
+fi
+data_dir_source=`$(df -P '$TargetRemoteAppDir/data' | awk 'NR==2 {print `$1}')
+if [ "`$data_dir_source" != '$TargetDataDiskDevice' ]; then
+  echo "Expected $TargetRemoteAppDir/data to be stored on $TargetDataDiskDevice, got: `$data_dir_source" >&2
+  exit 1
+fi
+fstab_line='$TargetDataRoot $TargetRemoteAppDir/data none bind 0 0'
+if ! grep -Fqs "`$fstab_line" /etc/fstab; then
+  printf '%s\n' "`$fstab_line" >> /etc/fstab
+fi
+mkdir -p '$TargetRemoteAppDir/data/mysql' '$TargetRemoteAppDir/data/redis' '$TargetRemoteAppDir/data/backend-logs' '$TargetRemoteAppDir/data/minio'
+"@
+    Invoke-SshCommand -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Command $command
+}
+
 function Get-RemoteContainerEnvValue {
     param(
         [Parameter(Mandatory = $true)]
@@ -696,6 +752,9 @@ if (-not $SkipMinioSync) {
 } else {
     Info 'Skipping MinIO sync for code-only promotion'
 }
+
+Info 'Preparing target runtime data disk'
+Assert-TargetRuntimeDataOnDataDisk
 
 Info "Preparing target runtime directories on $TargetServerHost"
 Invoke-SshCommand -ServerHost $TargetServerHost -ServerUser $TargetServerUser -Command "mkdir -p '$TargetRemoteAppDir' '$targetReleaseDir' '$TargetRemoteAppDir/data/mysql' '$TargetRemoteAppDir/data/redis' '$TargetRemoteAppDir/data/backend-logs'"
