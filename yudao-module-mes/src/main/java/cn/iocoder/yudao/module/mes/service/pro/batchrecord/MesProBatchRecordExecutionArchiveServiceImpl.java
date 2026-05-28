@@ -7,7 +7,8 @@ import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
-import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
+import cn.iocoder.yudao.module.infra.framework.file.core.client.StorageRetentionEvidence;
+import cn.iocoder.yudao.module.infra.framework.file.core.client.StorageRetentionPolicy;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionArchiveDownloadRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionArchiveGenerateReqVO;
@@ -30,6 +31,7 @@ import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Collections;
@@ -44,7 +46,6 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRec
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_EXECUTION_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_EXECUTION_NOT_CLOSED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_FILE_PERSIST_FAILED;
-import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_FILE_STORAGE_UNAVAILABLE;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_RENDER_FAILED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_RENDERER_UNAVAILABLE;
@@ -52,6 +53,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRec
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_SNAPSHOT_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_SNAPSHOT_MISSING;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_SOURCE_CHANGED_REGENERATE_REQUIRED;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_STORAGE_RETENTION_GATE_FAILED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_TYPE_UNSUPPORTED;
 
 @Service
@@ -69,6 +71,8 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
     private static final String EVENT_DOWNLOAD_SUCCESS = "DOWNLOAD_SUCCESS";
     private static final String EVENT_DOWNLOAD_FAILED = "DOWNLOAD_FAILED";
     private static final String ARCHIVE_DIRECTORY = "mes/edhr/archive";
+    private static final String METADATA_STORAGE_RETENTION = "storageRetention";
+    private static final String STORAGE_LEGAL_HOLD_ON = "ON";
     private static final String DOMAIN_TRACE_STATUS_VERIFIED = "VERIFIED";
     private static final DateTimeFormatter ARCHIVE_CODE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS");
 
@@ -97,11 +101,13 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
         String artifactType = normalizeArtifactType(reqVO.getArtifactType());
         MesProBatchRecordExecutionDO execution = validateClosedExecution(reqVO.getExecutionId());
         SourceData sourceData = buildSourceData(execution);
+        Long actorId = SecurityFrameworkUtils.getLoginUserId();
 
         MesProBatchRecordExecutionArchiveDO sameSourceArchive = archiveMapper.selectSealedBySourceHashes(
                 execution.getId(), artifactType, sourceData.executionSnapshotHash,
                 sourceData.cellValuesHash, sourceData.signatureHash, sourceData.approvalSnapshotHash);
         if (sameSourceArchive != null && !Boolean.TRUE.equals(reqVO.getRegenerate())) {
+            requireExistingArchiveStorageRetentionEvidence(sameSourceArchive, actorId);
             return toRespVO(sameSourceArchive, Boolean.FALSE);
         }
 
@@ -111,7 +117,6 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
             throw exception(PRO_BATCH_RECORD_ARCHIVE_SOURCE_CHANGED_REGENERATE_REQUIRED);
         }
 
-        Long actorId = SecurityFrameworkUtils.getLoginUserId();
         LocalDateTime now = LocalDateTime.now();
         Integer nextVersion = latestArchive == null ? 1 : latestArchive.getArchiveVersion() + 1;
         MesProBatchRecordExecutionArchiveDO archive = createGeneratingArchive(execution, artifactType, sourceData,
@@ -121,7 +126,9 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
 
         MesProBatchRecordExecutionArchiveRenderer renderer = requireRendererWithFailureEvent(archive, actorId, artifactType);
         MesProBatchRecordExecutionArchiveRenderResult renderResult = renderArchive(archive, renderer, sourceData, actorId, now);
-        Long fileId = persistArchiveFile(archive, actorId, renderResult);
+        StorageRetentionEvidence retentionEvidence = persistArchiveFile(archive, actorId, renderResult);
+        requireStorageRetentionEvidenceGate(archive, actorId, retentionEvidence);
+        Long fileId = retentionEvidence.getFileId();
         Long sealSignatureId;
         try {
             sealSignatureId = recordSealSignature(archive, actorId, reqVO.getSealPassword(), reqVO.getComment());
@@ -137,13 +144,21 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
                 .setFileSize(renderResult.getFileSize())
                 .setSha256(renderResult.getSha256())
                 .setRenderSourceVersion(renderResult.getRenderSourceVersion())
+                .setApprovalSnapshotId(sourceData.approvalSnapshotId)
+                .setApprovalSnapshotHash(sourceData.approvalSnapshotHash)
                 .setSealSignatureId(sealSignatureId)
                 .setSealedBy(actorId)
                 .setSealedAt(LocalDateTime.now())
                 .setFailureReason(null);
         archiveMapper.updateById(archive);
+        String storageRetentionMetadata = storageRetentionMetadataJson(retentionEvidence, renderResult.getSha256());
+        if (StrUtil.isBlank(storageRetentionMetadata)) {
+            markArchiveFailedAndRecordEvent(archive, actorId, PRO_BATCH_RECORD_ARCHIVE_STORAGE_RETENTION_GATE_FAILED);
+            throw exception(PRO_BATCH_RECORD_ARCHIVE_STORAGE_RETENTION_GATE_FAILED);
+        }
         recordEvent(archive.getId(), execution.getId(), EVENT_GENERATE_SUCCESS, actorId,
-                "archive generated: fileId=" + fileId + ", sha256=" + renderResult.getSha256(), null);
+                "archive generated: fileId=" + fileId + ", sha256=" + renderResult.getSha256(),
+                storageRetentionMetadata);
         recordEvent(archive.getId(), execution.getId(), EVENT_ARCHIVE_SEAL, actorId,
                 "archive sealed: sealSignatureId=" + sealSignatureId, null);
         return toRespVO(archive, Boolean.TRUE);
@@ -191,19 +206,16 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
             throw exception(PRO_BATCH_RECORD_ARCHIVE_NOT_EXISTS);
         }
         Long actorId = SecurityFrameworkUtils.getLoginUserId();
+        StorageRetentionMetadata metadata = requireDownloadStorageRetentionEvidence(archive, actorId);
         byte[] content;
         try {
-            FileDO file = fileService.getFile(archive.getFileId());
-            if (file == null || file.getConfigId() == null || StrUtil.isBlank(file.getPath())) {
-                recordDownloadFailure(archive, actorId, PRO_BATCH_RECORD_ARCHIVE_FILE_STORAGE_UNAVAILABLE);
-                throw exception(PRO_BATCH_RECORD_ARCHIVE_FILE_STORAGE_UNAVAILABLE);
-            }
-            content = fileService.getFileContent(file.getConfigId(), file.getPath());
+            content = fileService.getFileContentWithStorageRetention(archive.getFileId(),
+                    storageRetentionPolicy(metadata));
         } catch (ServiceException ex) {
             throw ex;
         } catch (Exception ex) {
-            recordDownloadFailure(archive, actorId, PRO_BATCH_RECORD_ARCHIVE_FILE_STORAGE_UNAVAILABLE);
-            throw exception(PRO_BATCH_RECORD_ARCHIVE_FILE_STORAGE_UNAVAILABLE);
+            recordDownloadFailure(archive, actorId, PRO_BATCH_RECORD_ARCHIVE_STORAGE_RETENTION_GATE_FAILED);
+            throw exception(PRO_BATCH_RECORD_ARCHIVE_STORAGE_RETENTION_GATE_FAILED);
         }
         if (content == null || !Objects.equals(archive.getSha256(), sha256(content))) {
             recordDownloadFailure(archive, actorId, PRO_BATCH_RECORD_ARCHIVE_CHECKSUM_MISMATCH);
@@ -382,21 +394,24 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
         }
     }
 
-    private Long persistArchiveFile(MesProBatchRecordExecutionArchiveDO archive, Long actorId,
-                                    MesProBatchRecordExecutionArchiveRenderResult renderResult) {
+    private StorageRetentionEvidence persistArchiveFile(MesProBatchRecordExecutionArchiveDO archive, Long actorId,
+                                                        MesProBatchRecordExecutionArchiveRenderResult renderResult) {
         try {
-            Long fileId = fileService.createFileAndReturnId(renderResult.getContent(), renderResult.getFileName(),
-                    ARCHIVE_DIRECTORY, renderResult.getContentType());
-            if (fileId == null) {
-                markArchiveFailedAndRecordEvent(archive, actorId, PRO_BATCH_RECORD_ARCHIVE_FILE_PERSIST_FAILED);
-                throw exception(PRO_BATCH_RECORD_ARCHIVE_FILE_PERSIST_FAILED);
-            }
-            return fileId;
+            return fileService.createFileWithStorageRetention(renderResult.getContent(),
+                    renderResult.getFileName(), ARCHIVE_DIRECTORY, renderResult.getContentType(), null);
         } catch (ServiceException ex) {
             throw ex;
         } catch (Exception ex) {
             markArchiveFailedAndRecordEvent(archive, actorId, PRO_BATCH_RECORD_ARCHIVE_FILE_PERSIST_FAILED);
             throw exception(PRO_BATCH_RECORD_ARCHIVE_FILE_PERSIST_FAILED);
+        }
+    }
+
+    private void requireStorageRetentionEvidenceGate(MesProBatchRecordExecutionArchiveDO archive, Long actorId,
+                                                     StorageRetentionEvidence evidence) {
+        if (!isStorageRetentionEvidenceComplete(evidence)) {
+            markArchiveFailedAndRecordEvent(archive, actorId, PRO_BATCH_RECORD_ARCHIVE_STORAGE_RETENTION_GATE_FAILED);
+            throw exception(PRO_BATCH_RECORD_ARCHIVE_STORAGE_RETENTION_GATE_FAILED);
         }
     }
 
@@ -477,6 +492,163 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
         respVO.setRemark(archive.getRemark());
         respVO.setCreated(created);
         return respVO;
+    }
+
+    private StorageRetentionMetadata requireDownloadStorageRetentionEvidence(
+            MesProBatchRecordExecutionArchiveDO archive, Long actorId) {
+        try {
+            return requireStoredArchiveStorageRetentionEvidence(archive);
+        } catch (Exception ex) {
+            recordDownloadFailure(archive, actorId, PRO_BATCH_RECORD_ARCHIVE_STORAGE_RETENTION_GATE_FAILED);
+            throw exception(PRO_BATCH_RECORD_ARCHIVE_STORAGE_RETENTION_GATE_FAILED);
+        }
+    }
+
+    private void requireExistingArchiveStorageRetentionEvidence(MesProBatchRecordExecutionArchiveDO archive, Long actorId) {
+        try {
+            requireStoredArchiveStorageRetentionEvidence(archive);
+        } catch (Exception ex) {
+            recordEvent(archive.getId(), archive.getExecutionId(), EVENT_GENERATE_FAILED, actorId,
+                    failureMessage(PRO_BATCH_RECORD_ARCHIVE_STORAGE_RETENTION_GATE_FAILED), null);
+            throw exception(PRO_BATCH_RECORD_ARCHIVE_STORAGE_RETENTION_GATE_FAILED);
+        }
+    }
+
+    private StorageRetentionMetadata requireStoredArchiveStorageRetentionEvidence(
+            MesProBatchRecordExecutionArchiveDO archive) {
+        StorageRetentionMetadata metadata = requireLatestStorageRetentionMetadata(archive);
+        try {
+            StorageRetentionEvidence evidence = fileService.requireStorageRetentionEvidence(archive.getFileId(),
+                    storageRetentionPolicy(metadata));
+            if (!matchesStorageRetentionMetadata(evidence, metadata)) {
+                throw new IllegalStateException("archive storage retention evidence mismatch");
+            }
+        } catch (ServiceException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new IllegalStateException("archive storage retention evidence verification failed", ex);
+        }
+        return metadata;
+    }
+
+    private StorageRetentionMetadata requireLatestStorageRetentionMetadata(
+            MesProBatchRecordExecutionArchiveDO archive) {
+        for (MesProBatchRecordExecutionArchiveEventDO event : archiveEventMapper.selectListByArchiveId(archive.getId())) {
+            if (StrUtil.isBlank(event.getMetadataJson())) {
+                continue;
+            }
+            JSONObject metadataJson = JSON.parseObject(event.getMetadataJson());
+            if (metadataJson == null || !metadataJson.containsKey(METADATA_STORAGE_RETENTION)) {
+                continue;
+            }
+            JSONObject storageRetention = metadataJson.getJSONObject(METADATA_STORAGE_RETENTION);
+            StorageRetentionMetadata metadata = toStorageRetentionMetadata(storageRetention);
+            if (!Objects.equals(archive.getFileId(), metadata.fileId())) {
+                throw new IllegalStateException("archive storage retention metadata fileId mismatch");
+            }
+            if (!Objects.equals(archive.getSha256(), metadata.sha256())) {
+                throw new IllegalStateException("archive storage retention metadata sha256 mismatch");
+            }
+            return metadata;
+        }
+        throw new IllegalStateException("archive storage retention metadata missing");
+    }
+
+    private StorageRetentionMetadata toStorageRetentionMetadata(JSONObject storageRetention) {
+        if (storageRetention == null) {
+            throw new IllegalStateException("archive storage retention metadata missing");
+        }
+        Long fileId = storageRetention.getLong("fileId");
+        String bucket = storageRetention.getString("bucket");
+        String path = storageRetention.getString("path");
+        String key = storageRetention.getString("key");
+        String objectVersionId = storageRetention.getString("objectVersionId");
+        String retentionMode = storageRetention.getString("retentionMode");
+        Instant retainUntil = instantValue(storageRetention, "retainUntil");
+        String legalHoldStatus = storageRetention.getString("legalHoldStatus");
+        Instant verifiedAt = instantValue(storageRetention, "verifiedAt");
+        String sha256 = storageRetention.getString("sha256");
+        StorageRetentionMetadata metadata = new StorageRetentionMetadata(fileId, bucket, path, key, objectVersionId,
+                retentionMode, retainUntil, legalHoldStatus, verifiedAt, sha256);
+        if (!isStorageRetentionMetadataComplete(metadata)) {
+            throw new IllegalStateException("archive storage retention metadata incomplete");
+        }
+        return metadata;
+    }
+
+    private Instant instantValue(JSONObject jsonObject, String fieldName) {
+        String value = jsonObject.getString(fieldName);
+        if (StrUtil.isBlank(value)) {
+            throw new IllegalStateException("archive storage retention metadata " + fieldName + " missing");
+        }
+        return Instant.parse(value);
+    }
+
+    private StorageRetentionPolicy storageRetentionPolicy(StorageRetentionMetadata metadata) {
+        return new StorageRetentionPolicy()
+                .setObjectLockRequired(Boolean.TRUE)
+                .setRetentionMode(metadata.retentionMode())
+                .setRetainUntil(metadata.retainUntil())
+                .setLegalHoldRequired(STORAGE_LEGAL_HOLD_ON.equalsIgnoreCase(metadata.legalHoldStatus()))
+                .setObjectVersionId(metadata.objectVersionId())
+                .setChecksumSha256(metadata.sha256());
+    }
+
+    private boolean matchesStorageRetentionMetadata(StorageRetentionEvidence evidence,
+                                                   StorageRetentionMetadata metadata) {
+        return isStorageRetentionEvidenceComplete(evidence)
+                && Objects.equals(metadata.fileId(), evidence.getFileId())
+                && Objects.equals(metadata.bucket(), evidence.getBucket())
+                && Objects.equals(metadata.path(), evidence.getPath())
+                && Objects.equals(metadata.key(), evidence.getKey())
+                && Objects.equals(metadata.objectVersionId(), evidence.getObjectVersionId())
+                && Objects.equals(metadata.retentionMode(), evidence.getRetentionMode())
+                && Objects.equals(metadata.retainUntil(), evidence.getRetainUntil())
+                && Objects.equals(metadata.legalHoldStatus(), evidence.getLegalHoldStatus())
+                && Objects.equals(metadata.sha256(), evidence.getChecksumSha256());
+    }
+
+    private String storageRetentionMetadataJson(StorageRetentionEvidence evidence, String sha256) {
+        JSONObject storageRetention = new JSONObject();
+        storageRetention.put("objectLock", Boolean.TRUE);
+        storageRetention.put("legalHold", STORAGE_LEGAL_HOLD_ON.equalsIgnoreCase(evidence.getLegalHoldStatus()));
+        storageRetention.put("fileId", evidence.getFileId());
+        storageRetention.put("bucket", evidence.getBucket());
+        storageRetention.put("path", evidence.getPath());
+        storageRetention.put("key", evidence.getKey());
+        storageRetention.put("objectVersionId", evidence.getObjectVersionId());
+        storageRetention.put("retentionMode", evidence.getRetentionMode());
+        storageRetention.put("retainUntil", evidence.getRetainUntil().toString());
+        storageRetention.put("legalHoldStatus", evidence.getLegalHoldStatus());
+        storageRetention.put("verifiedAt", evidence.getVerifiedAt().toString());
+        storageRetention.put("sha256", sha256);
+        JSONObject metadata = new JSONObject();
+        metadata.put(METADATA_STORAGE_RETENTION, storageRetention);
+        return metadata.toJSONString();
+    }
+
+    private boolean isStorageRetentionEvidenceComplete(StorageRetentionEvidence evidence) {
+        return evidence != null
+                && evidence.getFileId() != null
+                && StrUtil.isNotBlank(evidence.getBucket())
+                && (StrUtil.isNotBlank(evidence.getPath()) || StrUtil.isNotBlank(evidence.getKey()))
+                && StrUtil.isNotBlank(evidence.getObjectVersionId())
+                && StrUtil.isNotBlank(evidence.getRetentionMode())
+                && evidence.getRetainUntil() != null
+                && StrUtil.isNotBlank(evidence.getLegalHoldStatus())
+                && evidence.getVerifiedAt() != null;
+    }
+
+    private boolean isStorageRetentionMetadataComplete(StorageRetentionMetadata metadata) {
+        return metadata.fileId() != null
+                && StrUtil.isNotBlank(metadata.bucket())
+                && (StrUtil.isNotBlank(metadata.path()) || StrUtil.isNotBlank(metadata.key()))
+                && StrUtil.isNotBlank(metadata.objectVersionId())
+                && StrUtil.isNotBlank(metadata.retentionMode())
+                && metadata.retainUntil() != null
+                && StrUtil.isNotBlank(metadata.legalHoldStatus())
+                && metadata.verifiedAt() != null
+                && StrUtil.isNotBlank(metadata.sha256());
     }
 
     private void recordDownloadFailure(MesProBatchRecordExecutionArchiveDO archive, Long actorId, ErrorCode errorCode) {
@@ -587,6 +759,18 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
             return null;
         }
         return normalizeArtifactType(artifactType);
+    }
+
+    private record StorageRetentionMetadata(Long fileId,
+                                            String bucket,
+                                            String path,
+                                            String key,
+                                            String objectVersionId,
+                                            String retentionMode,
+                                            Instant retainUntil,
+                                            String legalHoldStatus,
+                                            Instant verifiedAt,
+                                            String sha256) {
     }
 
     private record SourceData(MesProBatchRecordExecutionDO execution,

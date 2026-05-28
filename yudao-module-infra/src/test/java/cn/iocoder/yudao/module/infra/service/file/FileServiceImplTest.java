@@ -9,6 +9,8 @@ import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FilePageReqVO
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.framework.file.core.client.FileClient;
+import cn.iocoder.yudao.module.infra.framework.file.core.client.StorageRetentionEvidence;
+import cn.iocoder.yudao.module.infra.framework.file.core.client.StorageRetentionPolicy;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -215,6 +217,106 @@ public class FileServiceImplTest extends BaseDbUnitTest {
         byte[] result = fileService.getFileContent(configId, path);
         // 断言
         assertSame(result, content);
+    }
+
+    @Test
+    public void testGetFileContentWithStorageRetentionByFileId_delegatesToFileClient() throws Exception {
+        // mock 数据
+        FileDO dbFile = randomPojo(FileDO.class, o -> o.setConfigId(20L).setPath("archive/eDHR.pdf"));
+        fileMapper.insert(dbFile);
+        StorageRetentionPolicy policy = buildRetentionPolicy();
+        byte[] content = new byte[]{1, 2, 3};
+        // mock 方法
+        FileClient client = mock(FileClient.class);
+        when(fileConfigService.getFileClient(eq(20L))).thenReturn(client);
+        when(client.getContentWithStorageRetention(eq("archive/eDHR.pdf"), same(policy))).thenReturn(content);
+
+        // 调用
+        byte[] result = fileService.getFileContentWithStorageRetention(dbFile.getId(), policy);
+
+        // 断言
+        assertSame(content, result);
+        verify(client).getContentWithStorageRetention(eq("archive/eDHR.pdf"), same(policy));
+    }
+
+    @Test
+    public void testFileClientDefaultGetContentWithStorageRetention_unsupportedFailFast() {
+        FileClient client = new FileClient() {
+
+            @Override
+            public Long getId() {
+                return 20L;
+            }
+
+            @Override
+            public String upload(byte[] content, String path, String type) {
+                return path;
+            }
+
+            @Override
+            public void delete(String path) {
+            }
+
+            @Override
+            public byte[] getContent(String path) {
+                return new byte[0];
+            }
+        };
+
+        assertThrows(UnsupportedOperationException.class,
+                () -> client.getContentWithStorageRetention("archive/eDHR.pdf", buildRetentionPolicy()));
+    }
+
+    @Test
+    public void testRequireStorageRetentionEvidenceByFileId_delegatesToFileClient() throws Exception {
+        // mock 数据
+        FileDO dbFile = randomPojo(FileDO.class, o -> o.setConfigId(20L).setPath("archive/eDHR.pdf"));
+        fileMapper.insert(dbFile);
+        StorageRetentionPolicy policy = buildRetentionPolicy();
+        StorageRetentionEvidence evidence = new StorageRetentionEvidence()
+                .setClientId(20L).setBucket("edhr-archive").setPath("archive/eDHR.pdf")
+                .setObjectVersionId("version-1").setRetentionMode("COMPLIANCE")
+                .setLegalHoldStatus("ON");
+        // mock 方法
+        FileClient client = mock(FileClient.class);
+        when(fileConfigService.getFileClient(eq(20L))).thenReturn(client);
+        when(client.requireStorageRetentionEvidence(eq("archive/eDHR.pdf"), same(policy))).thenReturn(evidence);
+
+        // 调用
+        StorageRetentionEvidence result = fileService.requireStorageRetentionEvidence(dbFile.getId(), policy);
+
+        // 断言
+        assertSame(evidence, result);
+        assertEquals(dbFile.getId(), result.getFileId());
+        verify(client).requireStorageRetentionEvidence(eq("archive/eDHR.pdf"), same(policy));
+    }
+
+    @Test
+    public void testRequireStorageRetentionEvidenceByConfigPath_unsupportedExceptionPassThrough() throws Exception {
+        // 准备参数
+        Long configId = 11L;
+        String path = "archive/no-retention.pdf";
+        StorageRetentionPolicy policy = buildRetentionPolicy();
+        UnsupportedOperationException unsupported = new UnsupportedOperationException("当前文件客户端不支持存储保留证据");
+        // mock 方法
+        FileClient client = mock(FileClient.class);
+        when(fileConfigService.getFileClient(eq(configId))).thenReturn(client);
+        when(client.requireStorageRetentionEvidence(eq(path), same(policy))).thenThrow(unsupported);
+
+        // 调用，并断言异常透出
+        UnsupportedOperationException result = assertThrows(UnsupportedOperationException.class,
+                () -> fileService.requireStorageRetentionEvidence(configId, path, policy));
+        assertSame(unsupported, result);
+    }
+
+    private StorageRetentionPolicy buildRetentionPolicy() {
+        return new StorageRetentionPolicy()
+                .setObjectLockRequired(true)
+                .setRetentionMode("COMPLIANCE")
+                .setRetentionDays(365)
+                .setLegalHoldRequired(true)
+                .setObjectVersionId("version-1")
+                .setChecksumSha256("sha256");
     }
 
     @Test
