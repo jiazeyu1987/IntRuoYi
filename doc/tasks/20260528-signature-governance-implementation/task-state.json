@@ -9,8 +9,8 @@
   "iteration_counts": {
     "planner_revisions": 1,
     "plan_revisions": 1,
-    "executor_loops": 2,
-    "test_loops": 1
+    "executor_loops": 4,
+    "test_loops": 2
   },
   "tasks": [
     {
@@ -58,7 +58,7 @@
     {
       "task_id": "SG-GOV-F1-FE",
       "title": "F1 留存与恢复前端",
-      "status": "pending",
+      "status": "verified_service_contract",
       "dependency_ids": [
         "SG-GOV-F1-BE"
       ],
@@ -136,13 +136,13 @@
         "AC-PR-005",
         "AC-PR-006"
       ],
-      "owner_agent": null,
-      "last_outcome": "waiting for policy API/controller or explicit service-contract slice start"
+      "owner_agent": "019e6c54-7346-74f1-a5c6-7df88a12f909 Meitner",
+      "last_outcome": "service contract verified: review Maven PASS 5 tests; API/controller/frontend/E2E pending"
     },
     {
       "task_id": "SG-GOV-F2-FE",
       "title": "F2 周期性审阅前端",
-      "status": "pending",
+      "status": "verified_service_contract",
       "dependency_ids": [
         "SG-GOV-F2-BE"
       ],
@@ -194,8 +194,8 @@
         "AC-CSV-003",
         "AC-CSV-004"
       ],
-      "owner_agent": null,
-      "last_outcome": "waiting for retention API/controller or explicit service-contract slice start"
+      "owner_agent": "019e6c61-f98c-7ae1-8996-e04b25839fa2 Lagrange",
+      "last_outcome": "service contract verified: CSV Maven PASS 9 tests; API/controller/frontend/E2E pending"
     },
     {
       "task_id": "SG-GOV-F3-FE",
@@ -314,5 +314,5 @@
       "last_outcome": "waiting for reviewer integration"
     }
   ],
-  "updated_at": "2026-05-28T10:01:08+08:00"
+  "updated_at": "2026-05-28T10:27:48+08:00"
 }
