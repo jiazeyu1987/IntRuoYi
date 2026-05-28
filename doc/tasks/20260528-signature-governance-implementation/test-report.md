@@ -2,7 +2,7 @@
 
 ## Current Status
 
-In progress. SG-GOV-00 共享契约已完成 RED/GREEN；四个业务功能点仍待 worker 实施与 E2E。
+In progress. SG-GOV-00 共享契约、F1 留存恢复服务契约、F4 统一策略服务契约已完成 RED/GREEN；四个业务功能点仍待 API/前端/E2E 完整实施。
 
 ## Evidence
 
@@ -14,11 +14,15 @@ In progress. SG-GOV-00 共享契约已完成 RED/GREEN；四个业务功能点�
 | Frontend dependency prerequisite | `pnpm install --node-linker=hoisted` | PASS, worktree-local dependencies installed |
 | Frontend shared contract GREEN | `node scripts\signature-governance-shared-contract.test.mjs` | PASS, 1 test |
 | Frontend type check | `npm run ts:check` | PASS |
+| F1 retention service GREEN | `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*SignatureGovernanceRetention* test` | PASS, 9 tests |
+| F1 retention regression | `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*DccControlledFileSignatureEvidence*,*SignatureGovernanceRetention* test` | PASS, 14 tests |
+| F4 policy service GREEN | `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*SignatureGovernancePolicy* test` | PASS, 8 tests |
+| Governance backend regression | `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*SignatureGovernance* test` | PASS, 21 tests |
 
 ## Remaining Verification
 
-- F1 retention/recovery backend, frontend and E2E.
+- F1 retention/recovery API/controller, frontend and E2E.
 - F2 periodic review backend, frontend and E2E.
 - F3 CSV/quality package backend, frontend and E2E.
-- F4 cross-module policy backend, frontend and E2E.
+- F4 cross-module policy API/controller, frontend and E2E.
 - Reviewer integration, no-fallback audit and independent regression gate.
