@@ -16,6 +16,14 @@ param(
     [string]$SourceMySqlContainer = 'intruoyi-mysql',
     [string]$SourceMinioContainer = 'ragflow_compose-minio-1',
     [string]$TargetMinioContainer = 'ragflow_compose-minio-1',
+    [string]$EdhrS3Endpoint = $env:EDHR_S3_ENDPOINT,
+    [string]$EdhrS3Bucket = $env:EDHR_S3_BUCKET,
+    [string]$EdhrS3Region = $env:EDHR_S3_REGION,
+    [string]$EdhrS3AccessKey = $env:EDHR_S3_ACCESS_KEY,
+    [string]$EdhrS3SecretKey = $env:EDHR_S3_SECRET_KEY,
+    [string]$EdhrS3RetentionMode = $env:EDHR_S3_RETENTION_MODE,
+    [string]$EdhrS3RetainUntilDays = $env:EDHR_S3_RETAIN_UNTIL_DAYS,
+    [string]$EdhrS3RequireLegalHold = $env:EDHR_S3_REQUIRE_LEGAL_HOLD,
     [switch]$SkipDatabaseSync,
     [switch]$SkipMinioSync
 )
@@ -443,6 +451,174 @@ function Set-DotEnvValue {
     return $updated.ToArray()
 }
 
+function Get-EdhrProtectedStorageSettings {
+    return @{
+        EDHR_S3_ENDPOINT = $EdhrS3Endpoint
+        EDHR_S3_BUCKET = $EdhrS3Bucket
+        EDHR_S3_REGION = $EdhrS3Region
+        EDHR_S3_ACCESS_KEY = $EdhrS3AccessKey
+        EDHR_S3_SECRET_KEY = $EdhrS3SecretKey
+        EDHR_S3_RETENTION_MODE = $EdhrS3RetentionMode
+        EDHR_S3_RETAIN_UNTIL_DAYS = $EdhrS3RetainUntilDays
+        EDHR_S3_REQUIRE_LEGAL_HOLD = $EdhrS3RequireLegalHold
+    }
+}
+
+function Assert-EdhrProtectedStorageConfig {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Context,
+        [Parameter(Mandatory = $true)]
+        [hashtable]$Settings
+    )
+
+    foreach ($key in @(
+        'EDHR_S3_ENDPOINT',
+        'EDHR_S3_BUCKET',
+        'EDHR_S3_REGION',
+        'EDHR_S3_ACCESS_KEY',
+        'EDHR_S3_SECRET_KEY',
+        'EDHR_S3_RETENTION_MODE',
+        'EDHR_S3_RETAIN_UNTIL_DAYS',
+        'EDHR_S3_REQUIRE_LEGAL_HOLD'
+    )) {
+        if ([string]::IsNullOrWhiteSpace([string]$Settings[$key])) {
+            Fail "Missing $key for $Context; eDHR protected storage/Object Lock is fail-fast and cannot be bypassed."
+        }
+    }
+
+    $mode = ([string]$Settings['EDHR_S3_RETENTION_MODE']).Trim().ToUpperInvariant()
+    if ($mode -notin @('GOVERNANCE', 'COMPLIANCE')) {
+        Fail 'Invalid EDHR_S3_RETENTION_MODE; expected GOVERNANCE or COMPLIANCE for eDHR protected storage/Object Lock.'
+    }
+
+    $days = 0
+    if (-not [int]::TryParse(([string]$Settings['EDHR_S3_RETAIN_UNTIL_DAYS']).Trim(), [ref]$days) -or $days -le 0) {
+        Fail 'Invalid EDHR_S3_RETAIN_UNTIL_DAYS; expected a positive integer for eDHR protected storage/Object Lock.'
+    }
+
+    $legalHold = ([string]$Settings['EDHR_S3_REQUIRE_LEGAL_HOLD']).Trim().ToLowerInvariant()
+    if ($legalHold -notin @('1', 'true', 'yes', 'y', 'on', '0', 'false', 'no', 'n', 'off')) {
+        Fail 'Invalid EDHR_S3_REQUIRE_LEGAL_HOLD; expected true or false for eDHR protected storage/Object Lock.'
+    }
+}
+
+function Set-EdhrStorageVerifierEnvironment {
+    param(
+        [Parameter(Mandatory = $true)]
+        [hashtable]$Settings
+    )
+
+    foreach ($key in $Settings.Keys) {
+        [System.Environment]::SetEnvironmentVariable($key, [string]$Settings[$key], 'Process')
+    }
+}
+
+function Invoke-EdhrStorageRetentionVerifier {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$BackendRepo
+    )
+
+    $verifier = Join-Path $BackendRepo 'tool\edhr-storage-retention-verifier\verify.py'
+    if (-not (Test-Path -LiteralPath $verifier)) {
+        Fail "Missing eDHR storage retention verifier: $verifier"
+    }
+
+    Info 'Verifying eDHR protected storage/Object Lock target before production promotion'
+    $result = Invoke-ProcessCapture -FilePath 'python' -ArgumentList @('-X', 'utf8', $verifier) -WorkingDirectory $BackendRepo
+    $output = Remove-SshNoise ((($result.StdOut + "`n" + $result.StdErr)).Trim())
+    if ($output) {
+        Write-Host $output
+    }
+    if ($result.ExitCode -ne 0) {
+        Fail "eDHR protected storage verifier failed with exit code $($result.ExitCode)."
+    }
+    try {
+        $json = $result.StdOut | ConvertFrom-Json
+    } catch {
+        Fail "eDHR protected storage verifier did not return valid JSON: $($_.Exception.Message)"
+    }
+    if ($json.status -ne 'PASS') {
+        Fail "eDHR protected storage verifier status is $($json.status), expected PASS."
+    }
+}
+
+function ConvertTo-SqlStringLiteral {
+    param(
+        [AllowNull()]
+        [string]$Value
+    )
+
+    if ($null -eq $Value) {
+        return 'NULL'
+    }
+    return "'" + $Value.Replace("'", "''") + "'"
+}
+
+function ConvertTo-JsonBooleanExpression {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Value
+    )
+
+    $normalized = $Value.Trim().ToLowerInvariant()
+    if ($normalized -in @('1', 'true', 'yes', 'y', 'on')) {
+        return "JSON_EXTRACT('true', '$')"
+    }
+    if ($normalized -in @('0', 'false', 'no', 'n', 'off')) {
+        return "JSON_EXTRACT('false', '$')"
+    }
+    Fail 'Invalid EDHR_S3_REQUIRE_LEGAL_HOLD while building eDHR protected storage SQL.'
+}
+
+function Update-EdhrProtectedStorageSql {
+    $endpoint = ConvertTo-SqlStringLiteral $EdhrS3Endpoint
+    $domain = ConvertTo-SqlStringLiteral (([string]$EdhrS3Endpoint).TrimEnd('/') + '/' + $EdhrS3Bucket)
+    $bucket = ConvertTo-SqlStringLiteral $EdhrS3Bucket
+    $region = ConvertTo-SqlStringLiteral $EdhrS3Region
+    $accessKey = ConvertTo-SqlStringLiteral $EdhrS3AccessKey
+    $accessSecret = ConvertTo-SqlStringLiteral $EdhrS3SecretKey
+    $retentionMode = ConvertTo-SqlStringLiteral (([string]$EdhrS3RetentionMode).Trim().ToUpperInvariant())
+    $retentionDays = [int](([string]$EdhrS3RetainUntilDays).Trim())
+    $legalHoldRequired = ConvertTo-JsonBooleanExpression $EdhrS3RequireLegalHold
+    $configClass = ConvertTo-SqlStringLiteral 'cn.iocoder.yudao.module.infra.framework.file.core.client.s3.S3FileClientConfig'
+
+    return @"
+UPDATE infra_file_config
+SET master = b'0'
+WHERE deleted = b'0';
+
+SET @edhr_s3_config = JSON_OBJECT(
+    '@class', $configClass,
+    'endpoint', $endpoint,
+    'domain', $domain,
+    'bucket', $bucket,
+    'accessKey', $accessKey,
+    'accessSecret', $accessSecret,
+    'enablePathStyleAccess', JSON_EXTRACT('true', '$'),
+    'enablePublicAccess', JSON_EXTRACT('false', '$'),
+    'region', $region,
+    'objectLockRequired', JSON_EXTRACT('true', '$'),
+    'retentionMode', $retentionMode,
+    'retentionDays', $retentionDays,
+    'legalHoldRequired', $legalHoldRequired
+);
+
+INSERT INTO infra_file_config (id, name, storage, remark, master, config, creator, create_time, updater, update_time, deleted)
+VALUES (28, 'eDHR protected S3 storage', 20, 'Managed by promote script after verifier PASS', b'1', CAST(@edhr_s3_config AS CHAR), 'deploy', NOW(), 'deploy', NOW(), b'0')
+ON DUPLICATE KEY UPDATE
+    name = VALUES(name),
+    storage = VALUES(storage),
+    remark = VALUES(remark),
+    master = b'1',
+    config = VALUES(config),
+    updater = 'deploy',
+    update_time = NOW(),
+    deleted = b'0';
+"@
+}
+
 function New-WebsiteNginxConfig {
     param(
         [Parameter(Mandatory = $true)]
@@ -466,6 +642,7 @@ Require-Command 'docker'
 Require-Command 'node'
 Require-Command 'ssh'
 Require-Command 'scp'
+Require-Command 'python'
 
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $backendRepo = (Resolve-Path (Join-Path $scriptDir '..\..')).Path
@@ -488,6 +665,11 @@ if (-not (Test-Path -LiteralPath (Join-Path $frontendDir 'package.json'))) {
 if (-not (Test-Path -LiteralPath $frontendDockerfile)) {
     Fail "Missing frontend Dockerfile: $frontendDockerfile"
 }
+
+$edhrProtectedStorageSettings = Get-EdhrProtectedStorageSettings
+Assert-EdhrProtectedStorageConfig -Context 'target production environment' -Settings $edhrProtectedStorageSettings
+Set-EdhrStorageVerifierEnvironment -Settings $edhrProtectedStorageSettings
+Invoke-EdhrStorageRetentionVerifier -BackendRepo $backendRepo
 
 New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
 
@@ -643,12 +825,21 @@ $targetEnvLines = Set-DotEnvValue -Lines $targetEnvLines -Key 'SERVER_HOST' -Val
 $targetEnvLines = Set-DotEnvValue -Lines $targetEnvLines -Key 'FRONTEND_HOST_PORT' -Value $TargetFrontendPort
 $targetEnvLines = Set-DotEnvValue -Lines $targetEnvLines -Key 'BACKEND_HOST_PORT' -Value $TargetBackendPort
 $targetEnvLines = Set-DotEnvValue -Lines $targetEnvLines -Key 'WEBSITE_HOST_PORT' -Value $TargetWebsitePort
+$targetEnvLines = Set-DotEnvValue -Lines $targetEnvLines -Key 'EDHR_S3_ENDPOINT' -Value $EdhrS3Endpoint
+$targetEnvLines = Set-DotEnvValue -Lines $targetEnvLines -Key 'EDHR_S3_BUCKET' -Value $EdhrS3Bucket
+$targetEnvLines = Set-DotEnvValue -Lines $targetEnvLines -Key 'EDHR_S3_REGION' -Value $EdhrS3Region
+$targetEnvLines = Set-DotEnvValue -Lines $targetEnvLines -Key 'EDHR_S3_ACCESS_KEY' -Value $EdhrS3AccessKey
+$targetEnvLines = Set-DotEnvValue -Lines $targetEnvLines -Key 'EDHR_S3_SECRET_KEY' -Value $EdhrS3SecretKey
+$targetEnvLines = Set-DotEnvValue -Lines $targetEnvLines -Key 'EDHR_S3_RETENTION_MODE' -Value $EdhrS3RetentionMode
+$targetEnvLines = Set-DotEnvValue -Lines $targetEnvLines -Key 'EDHR_S3_RETAIN_UNTIL_DAYS' -Value $EdhrS3RetainUntilDays
+$targetEnvLines = Set-DotEnvValue -Lines $targetEnvLines -Key 'EDHR_S3_REQUIRE_LEGAL_HOLD' -Value $EdhrS3RequireLegalHold
 [System.IO.File]::WriteAllText($targetEnvLocal, (($targetEnvLines -join "`n") + "`n"), [System.Text.UTF8Encoding]::new($false))
 
 $resetDbSql = @'
 DROP DATABASE IF EXISTS `ruoyi-vue-pro`;
 CREATE DATABASE `ruoyi-vue-pro` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
 '@
+$edhrProtectedStorageSql = Update-EdhrProtectedStorageSql
 $postImportSql = @"
 UPDATE infra_file
 SET url = REPLACE(url, 'http://${SourceServerHost}:9000', 'http://${TargetServerHost}:9000')
@@ -661,6 +852,8 @@ SET config = REPLACE(
     'http://host.docker.internal:9000'
 )
 WHERE id = 28;
+
+$edhrProtectedStorageSql
 "@
 if (-not $SkipDatabaseSync) {
     [System.IO.File]::WriteAllText($targetResetDbSqlLocal, $resetDbSql, [System.Text.UTF8Encoding]::new($false))
