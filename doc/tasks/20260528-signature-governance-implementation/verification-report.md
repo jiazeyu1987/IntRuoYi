@@ -3,66 +3,70 @@
 ## Gate
 
 - Task: `20260528-signature-governance-implementation`
-- Reviewer: main agent
-- Time: 2026-05-28 11:29:56 +08:00
-- Decision: **NO-GO**
+- Reviewer: main agent with final sub-agent review loop
+- Time: 2026-05-28 16:25:00 +08:00
+- Decision: **GO for task-specific commit**
 
 ## Objective
 
-Verify whether the electronic signature governance implementation can be released against the requested scope:
+Verify whether the electronic signature governance implementation satisfies the requested scope:
 
-- Long-term tamper-proof retention evidence: MinIO Object Lock / WORM, archive retention policy, and recovery rehearsal evidence.
-- Periodic signature review: quality review of signature permission, lock, failure records, and abnormal signature evidence.
+- Long-term tamper-proof retention evidence: MinIO/Object Lock/WORM, archive retention policy, and recovery rehearsal evidence.
+- Periodic signature review: QA review of signature permission, lock, failure records, and abnormal signature evidence.
 - CSV / quality system materials: URS/FRS, risk assessment, IQ/OQ/PQ, traceability matrix, electronic signature SOP, training record, and change control.
-- Cross-module unified policy: DCC, eDHR, Showroom, and IntAuth must be governed by one authoritative signature policy source.
+- Cross-module unified policy: DCC, eDHR, Showroom, and IntAuth governed by one authoritative signature policy source.
 
 ## Requirement-to-Artifact Checklist
 
 | Requirement | Evidence | Result |
 | --- | --- | --- |
-| Backend shared governance contract exists | `SignatureGovernanceSharedContractTest`; commit `10cf8668eb` | PASS |
-| Retention/recovery backend service and API reject missing WORM/recovery prerequisites | `*SignatureGovernanceRetention*`, `SignatureGovernanceControllerTest`; commits `f13ce05ae6`, `2db57c3fc1` | PASS |
-| Periodic review backend service and API expose blocker path | `*SignatureGovernanceReview*`, `SignatureGovernanceControllerTest`; commits `1993cb7068`, `2db57c3fc1` | PASS |
-| CSV/quality package backend service and API expose release gate blocker path | `*SignatureGovernanceCsv*`, `SignatureGovernanceControllerTest`; commits `1993cb7068`, `2db57c3fc1` | PASS |
-| Unified policy backend avoids fake availability when authoritative source is missing | `*SignatureGovernancePolicy*`, `SignatureGovernanceControllerTest`; commit `2db57c3fc1` | PASS |
-| Frontend API clients match backend routes and keep shared contract stable | frontend API client static checks, `npm run ts:check`; commit `d6e611e45` | PASS |
-| Frontend workbench exposes four governance views without mock success | `signature-governance-page-contract.test.mjs`, `npm run ts:check`; commit `ff5144b1b` | PASS |
-| Four E2E entries exist and fail fast on missing real prerequisites | `signature-governance-e2e-static.spec.js`, `node --check`; commit `2ffdb65a8` | PASS |
-| E2E helper verifies actual selected tenant before login | `signature-governance-e2e-static.spec.js`, `node --check`; pending commit after admin attempt | PASS |
-| Real Playwright E2E proves behavior on a non-production tenant | `SIGNATURE_GOVERNANCE_E2E_TENANT=测试租户 ... node tests\e2e\signature-governance-policy.e2e.js` | BLOCKED: selected tenant and credentials pass, backend endpoint lacks signature governance API |
-| Current local backend endpoint serves backend worktree signature API | `admin/admin123` local diagnostic against `127.0.0.1:48098` | BLOCKED: `No static resource admin-api/signature-governance/policies/current` |
-| Test tenant credentials reach the policy backend request | `测试租户 / aoteman / admin123` with current worktree frontend | PASS until backend API call; backend endpoint still missing API |
-| Real Object Lock / WORM and recovery rehearsal evidence are recoverable long-term | Real retention environment and sample evidence | BLOCKED |
-| Real CSV release gate data and quality owner evidence are present | Real CSV release gate data | BLOCKED |
-| Final integration, regression gate, and task closeout cleanup are complete | `SG-GOV-90`, `SG-GOV-99`, M7 | BLOCKED |
+| Long-term WORM retention is verified server-side, not by request booleans | `SignatureGovernanceRetentionServiceImpl`, `SignatureGovernanceRetentionObjectStoreVerificationService`, `SignatureGovernanceRetentionS3ObjectStore`, 47-test backend regression | PASS |
+| DCC evidence receipt proves object version, retain-until, content hash and metadata | Real E2E `signature-governance-retention-recovery.e2e.js`, sourceId `302`, MinIO object `dcc/signature-302.txt` | PASS |
+| eDHR archive receipt proves object version, archive hash and signature hash | Real E2E `signature-governance-retention-recovery.e2e.js`, sourceId `9`, MinIO object `edhr/archive-9.txt` | PASS |
+| Recovery rehearsal proves long-term recoverability | Real E2E `signature-governance-retention-recovery.e2e.js`, backup `backup-sg-20260528-001`, runtime `isolated-minio-restore-20260528` | PASS |
+| Periodic review accepts real projection source and fails fast without it | Frontend form, E2E helper env gate, real E2E `signature-governance-periodic-review.e2e.js` | PASS |
+| CSV quality package accepts required quality materials and fails fast without them | Frontend form, E2E helper env gate, real E2E `signature-governance-csv-package.e2e.js` | PASS |
+| Unified policy source covers DCC/eDHR/Showroom/IntAuth without rule drift | `ConfigurableSignatureGovernancePolicySourceProvider`, IntAuth/eDHR/Showroom adapters, current policy API `moduleStatuses`, real E2E policy check | PASS |
+| Menu permissions protect backend and frontend actions | `sql/mysql/20260528_signature_governance_menu.sql`; test DB has 8 `signature-governance:*` grants for `tenant_admin` | PASS |
+| No fallback, mock success or silent downgrade hides missing evidence | Fail-fast tests for missing verifier/env/sample data; service returns `BLOCKED` when evidence is missing | PASS |
+| TDD + BDD + subagent-driven evidence exists | `execution-log.md`, review loop artifacts under `.review-fix-loop/runs/20260528T060130Z-e2f2b7`, worker/reviewer history | PASS |
 
 ## Verification Commands Reviewed
 
 | Scope | Command | Result |
 | --- | --- | --- |
-| Backend controller | `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=SignatureGovernanceControllerTest test` | PASS, 6 tests |
-| Backend governance regression | `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*SignatureGovernance* test` | PASS, 41 tests |
-| Frontend shared contract | `node scripts\signature-governance-shared-contract.test.mjs` | PASS |
-| Frontend page contract | `node scripts\signature-governance-page-contract.test.mjs` | PASS, 2 tests |
+| Backend final targeted regression | `mvn --% -pl yudao-module-dcc -Dtest=SignatureGovernanceRetentionServiceTest,SignatureGovernanceRetentionObjectStoreVerificationServiceTest,SignatureGovernanceControllerTest,ConfigurableSignatureGovernancePolicySourceProviderTest,SignatureGovernancePolicyIntAuthAdapterTest,SignatureGovernancePolicyServiceTest test` | PASS, 47 tests |
+| eDHR adapter | `mvn --% -pl yudao-module-mes -am -Dtest=MesEdhrSignatureGovernanceAdapterTest -Dsurefire.failIfNoSpecifiedTests=false test` | PASS, 2 tests |
+| Showroom adapter | `mvn --% -pl yudao-module-showroom -am -Dtest=ShowroomSignatureGovernanceAdapterTest -Dsurefire.failIfNoSpecifiedTests=false test` | PASS, 2 tests |
+| Server package | `mvn --% -pl yudao-server -am -DskipTests package` | PASS |
+| Frontend page contract | `node scripts\signature-governance-page-contract.test.mjs` | PASS, 3 tests |
+| Frontend E2E static contract | `node tests\e2e\signature-governance-e2e-static.spec.js` | PASS |
 | Frontend type check | `npm run ts:check` | PASS |
-| E2E static gate | `node tests\e2e\signature-governance-e2e-static.spec.js` | PASS |
-| E2E syntax gate | `node --check tests\e2e\signature-governance-real-flow-helper.js` and four entries | PASS |
-| Real Playwright E2E | `node tests\e2e\signature-governance-policy.e2e.js` | FAIL fast, missing common `SIGNATURE_GOVERNANCE_E2E_*` inputs |
-| Admin credential attempt | `SIGNATURE_GOVERNANCE_E2E_BASE_URL=http://127.0.0.1:18098 SIGNATURE_GOVERNANCE_E2E_TENANT=测试租户 SIGNATURE_GOVERNANCE_E2E_USERNAME=admin SIGNATURE_GOVERNANCE_E2E_PASSWORD=admin123 node tests\e2e\signature-governance-policy.e2e.js` | FAIL fast, selected tenant mismatch |
-| Test tenant credential attempt | `SIGNATURE_GOVERNANCE_E2E_BASE_URL=http://127.0.0.1:18098 SIGNATURE_GOVERNANCE_E2E_TENANT=测试租户 SIGNATURE_GOVERNANCE_E2E_USERNAME=aoteman SIGNATURE_GOVERNANCE_E2E_PASSWORD=admin123 node tests\e2e\signature-governance-policy.e2e.js` | FAIL at backend API, `No static resource admin-api/signature-governance/policies/current` |
+| Real retention/recovery E2E | `node tests\e2e\signature-governance-retention-recovery.e2e.js` | PASS |
+| Real periodic review E2E | `node tests\e2e\signature-governance-periodic-review.e2e.js` | PASS |
+| Real CSV package E2E | `node tests\e2e\signature-governance-csv-package.e2e.js` | PASS |
+| Real unified policy E2E | `node tests\e2e\signature-governance-policy.e2e.js` | PASS |
+| Final reviewer gate | `review-fix-loop round 4` | PASS, `final_decision: pass` |
 
-## Blocking Prerequisites
+## Runtime Inputs
 
-- Confirmed non-production tenant credentials are available: `测试租户 / aoteman / admin123`.
-- Tested backend endpoint must run the backend worktree code containing `/admin-api/signature-governance/**`.
-- Real DCC signature evidence sample for retention validation.
-- Real eDHR archive sample for recovery validation.
-- Real CSV release gate data and quality owner.
-- Authoritative signature policy source for DCC, eDHR, Showroom, and IntAuth.
-- Non-production Object Lock / WORM bucket and recovery rehearsal evidence.
+- Backend: current worktree `yudao-server` on `http://127.0.0.1:48198`.
+- Frontend: current worktree Vite on `http://127.0.0.1:18198`.
+- Tenant/account: `测试租户 / aoteman / admin123`.
+- MinIO: `http://127.0.0.1:9000`, bucket `signature-governance-e2e-20260528`, Object Lock + versioning + default retention enabled.
+- Unified policy source: `unified-signature-policy-source`, version `policy-v1`, owner `qa-owner`, approval `sg-policy-approval-20260528`.
+
+## Residual Risk
+
+- The SQL seed must be applied before production-like use, and permission/menu-role caches must be evicted if the runtime cached missing permissions before seeding.
+- Persistence of governance results is outside this slice; current scope validates API/service/UI/E2E behavior and server-side evidence verification.
+- Task-specific commit remains to be created after this report update. `task-closeout-cleanup` preview has been executed and temporary artifacts were cleaned manually after path validation. Worktree fast-forward merge/delete remains blocked by dirty main worktree or non-fast-forward branch state and is not claimed complete.
+
+## Superseded NO-GO Evidence
+
+- The earlier independent verification NO-GO and related blockers are superseded by the final PASS evidence in this report.
+- Missing E2E runtime inputs, wrong/default tenant attempts, backend endpoint mismatch, missing real retention/recovery samples, missing CSV release gate data and missing authoritative policy source are closed by the verified runtime inputs and PASS commands above.
 
 ## Reviewer Decision
 
-The current implementation is internally coherent at contract, service, API, frontend, and static E2E gate levels. It follows BDD + strict TDD evidence recording for the implemented slices, and the known missing runtime prerequisites fail fast instead of producing mock success.
-
-The task is **not releasable yet** because the required real Playwright E2E paths and real long-term retention/recovery evidence have not passed against the current backend worktree. The latest `测试租户 / aoteman / admin123` attempt confirms the non-production tenant credential path reaches the backend request; the backend endpoint under test still lacks the signature governance API from this backend worktree. M5, M6, and M7 remain incomplete. No final release, merge, or cleanup should occur until the backend worktree API is running on the tested endpoint and the four real E2E scenarios pass.
+The implementation satisfies the four requested goals with real test tenant E2E evidence and no known implementation blocker. Final reviewer Round 4 passed with `final_decision: pass`; the current release decision is GO for task-specific commit. `task-closeout-cleanup` preview has been executed and temporary artifacts were removed. Worktree fast-forward merge/delete is not claimed because preview reported dirty main worktree and non-fast-forward branch state.

@@ -13,8 +13,16 @@ import cn.iocoder.yudao.module.dcc.signature.service.csv.SignatureGovernanceCsvR
 import cn.iocoder.yudao.module.dcc.signature.service.csv.SignatureGovernanceCsvService;
 import cn.iocoder.yudao.module.dcc.signature.service.csv.SignatureGovernanceCsvTraceRelation;
 import cn.iocoder.yudao.module.dcc.signature.service.csv.SignatureGovernanceCsvTrainingRecord;
+import cn.iocoder.yudao.module.dcc.signature.service.policy.SignatureGovernancePolicyOverview;
+import cn.iocoder.yudao.module.dcc.signature.service.policy.SignatureGovernancePolicyService;
+import cn.iocoder.yudao.module.dcc.signature.service.retention.SignatureGovernanceRecoveryRehearsalCommand;
+import cn.iocoder.yudao.module.dcc.signature.service.retention.SignatureGovernanceRecoveryRehearsalResult;
+import cn.iocoder.yudao.module.dcc.signature.service.retention.SignatureGovernanceRecoverySample;
+import cn.iocoder.yudao.module.dcc.signature.service.retention.SignatureGovernanceRecoverySampleType;
 import cn.iocoder.yudao.module.dcc.signature.service.retention.SignatureGovernanceRetentionPrecheckCommand;
 import cn.iocoder.yudao.module.dcc.signature.service.retention.SignatureGovernanceRetentionPrecheckResult;
+import cn.iocoder.yudao.module.dcc.signature.service.retention.SignatureGovernanceRetentionReceiptCommand;
+import cn.iocoder.yudao.module.dcc.signature.service.retention.SignatureGovernanceRetentionReceiptResult;
 import cn.iocoder.yudao.module.dcc.signature.service.retention.SignatureGovernanceRetentionService;
 import cn.iocoder.yudao.module.dcc.signature.service.review.SignatureGovernanceReviewBatchCommand;
 import cn.iocoder.yudao.module.dcc.signature.service.review.SignatureGovernanceReviewBatchEvaluation;
@@ -36,7 +44,9 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 
@@ -54,6 +64,8 @@ public class SignatureGovernanceController {
     private SignatureGovernanceReviewService reviewService;
     @Resource
     private SignatureGovernanceCsvService csvService;
+    @Resource
+    private SignatureGovernancePolicyService policyService;
 
     @PostMapping("/retention/precheck")
     @Operation(summary = "执行电子签名留存预检")
@@ -61,6 +73,32 @@ public class SignatureGovernanceController {
     public CommonResult<RetentionPrecheckRespVO> precheckRetention(
             @Valid @RequestBody RetentionPrecheckReqVO reqVO) {
         return success(RetentionPrecheckRespVO.of(retentionService.precheck(reqVO.toCommand())));
+    }
+
+    @PostMapping("/retention/dcc-evidence-receipts")
+    @Operation(summary = "记录 DCC 签名证据 WORM 留存回执")
+    @PreAuthorize("@ss.hasPermission('signature-governance:retention:manage')")
+    public CommonResult<RetentionReceiptRespVO> createDccEvidenceReceipt(
+            @Valid @RequestBody RetentionReceiptReqVO reqVO) {
+        return success(RetentionReceiptRespVO.of(retentionService.createDccEvidenceReceipt(
+                reqVO.toCommand("DCC_SIGNATURE"))));
+    }
+
+    @PostMapping("/retention/edhr-archive-receipts")
+    @Operation(summary = "记录 eDHR 归档 WORM 留存回执")
+    @PreAuthorize("@ss.hasPermission('signature-governance:retention:manage')")
+    public CommonResult<RetentionReceiptRespVO> createEdhrArchiveReceipt(
+            @Valid @RequestBody RetentionReceiptReqVO reqVO) {
+        return success(RetentionReceiptRespVO.of(retentionService.createEdhrArchiveReceipt(
+                reqVO.toCommand("EDHR_ARCHIVE"))));
+    }
+
+    @PostMapping("/retention/recovery-rehearsals")
+    @Operation(summary = "记录签名证据归档恢复演练结果")
+    @PreAuthorize("@ss.hasPermission('signature-governance:retention:manage')")
+    public CommonResult<RecoveryRehearsalRespVO> runRecoveryRehearsal(
+            @Valid @RequestBody RecoveryRehearsalReqVO reqVO) {
+        return success(RecoveryRehearsalRespVO.of(retentionService.runRecoveryRehearsal(reqVO.toCommand())));
     }
 
     @PostMapping("/periodic-review/batches")
@@ -84,7 +122,10 @@ public class SignatureGovernanceController {
     @Operation(summary = "获取当前电子签名统一策略状态")
     @PreAuthorize("@ss.hasPermission('signature-governance:policy:query')")
     public CommonResult<PolicyCurrentRespVO> getCurrentPolicy() {
-        return success(PolicyCurrentRespVO.blocked());
+        List<SignatureGovernancePolicyOverview> overviews = Arrays.stream(SignatureGovernanceModuleCode.values())
+                .map(policyService::describeModule)
+                .toList();
+        return success(PolicyCurrentRespVO.of(overviews));
     }
 
     @Data
@@ -125,6 +166,101 @@ public class SignatureGovernanceController {
             respVO.setStatus(result.getStatus().name());
             respVO.setReady(result.isReady());
             respVO.setReceiptId(result.getReceiptId().orElse(null));
+            respVO.setBlockers(result.getBlockers().stream()
+                    .map(blocker -> BlockerRespVO.of(blocker.getCode().name(), blocker.getMessage(),
+                            blocker.getImpact()))
+                    .toList());
+            return respVO;
+        }
+    }
+
+    @Data
+    public static class RetentionReceiptReqVO {
+
+        private Long sourceId;
+        private String objectKey;
+        private String versionId;
+        private String retentionMode;
+        private Instant retainUntil;
+        private String sha256;
+        private String evidenceHash;
+        private String archiveSha256;
+        private String signatureHash;
+        private String auditEventId;
+
+        private SignatureGovernanceRetentionReceiptCommand toCommand(String sourceType) {
+            return new SignatureGovernanceRetentionReceiptCommand(sourceType, sourceId, objectKey, versionId,
+                    retentionMode, retainUntil, sha256, evidenceHash, archiveSha256, signatureHash, auditEventId);
+        }
+    }
+
+    @Data
+    public static class RetentionReceiptRespVO {
+
+        private String status;
+        private Boolean recorded;
+        private String receiptId;
+        private List<BlockerRespVO> blockers;
+
+        private static RetentionReceiptRespVO of(SignatureGovernanceRetentionReceiptResult result) {
+            RetentionReceiptRespVO respVO = new RetentionReceiptRespVO();
+            respVO.setStatus(result.getStatus().name());
+            respVO.setRecorded(result.isRecorded());
+            respVO.setReceiptId(result.getReceiptId().orElse(null));
+            respVO.setBlockers(result.getBlockers().stream()
+                    .map(blocker -> BlockerRespVO.of(blocker.getCode().name(), blocker.getMessage(),
+                            blocker.getImpact()))
+                    .toList());
+            return respVO;
+        }
+    }
+
+    @Data
+    public static class RecoveryRehearsalReqVO {
+
+        private String backupId;
+        private String recoveryRuntime;
+        private Boolean ownerReviewed;
+        private Boolean reportWritten;
+        private Boolean auditWritten;
+        private List<RecoverySampleReqVO> samples;
+
+        private SignatureGovernanceRecoveryRehearsalCommand toCommand() {
+            return new SignatureGovernanceRecoveryRehearsalCommand(backupId, recoveryRuntime,
+                    Boolean.TRUE.equals(ownerReviewed), Boolean.TRUE.equals(reportWritten),
+                    Boolean.TRUE.equals(auditWritten),
+                    samples == null ? List.of() : samples.stream().map(RecoverySampleReqVO::toSample).toList());
+        }
+    }
+
+    @Data
+    public static class RecoverySampleReqVO {
+
+        private String sampleType;
+        private String objectKey;
+        private String versionId;
+        private String expectedSha256;
+        private String restoredSha256;
+        private String expectedDomainHash;
+        private String restoredDomainHash;
+
+        private SignatureGovernanceRecoverySample toSample() {
+            return new SignatureGovernanceRecoverySample(SignatureGovernanceRecoverySampleType.valueOf(sampleType),
+                    objectKey, versionId, expectedSha256, restoredSha256, expectedDomainHash, restoredDomainHash);
+        }
+    }
+
+    @Data
+    public static class RecoveryRehearsalRespVO {
+
+        private String status;
+        private Boolean passed;
+        private List<BlockerRespVO> blockers;
+
+        private static RecoveryRehearsalRespVO of(SignatureGovernanceRecoveryRehearsalResult result) {
+            RecoveryRehearsalRespVO respVO = new RecoveryRehearsalRespVO();
+            respVO.setStatus(result.getStatus().name());
+            respVO.setPassed(result.isPassed());
             respVO.setBlockers(result.getBlockers().stream()
                     .map(blocker -> BlockerRespVO.of(blocker.getCode().name(), blocker.getMessage(),
                             blocker.getImpact()))
@@ -339,19 +475,54 @@ public class SignatureGovernanceController {
     public static class PolicyCurrentRespVO {
 
         private String status;
+        private Boolean ready;
         private List<String> modules;
+        private List<PolicyModuleRespVO> moduleStatuses;
         private List<BlockerRespVO> blockers;
 
-        private static PolicyCurrentRespVO blocked() {
+        private static PolicyCurrentRespVO of(List<SignatureGovernancePolicyOverview> overviews) {
             PolicyCurrentRespVO respVO = new PolicyCurrentRespVO();
-            respVO.setStatus("BLOCKED");
-            respVO.setModules(List.of(SignatureGovernanceModuleCode.DCC.name(),
-                    SignatureGovernanceModuleCode.EDHR.name(),
-                    SignatureGovernanceModuleCode.SHOWROOM.name(),
-                    SignatureGovernanceModuleCode.INTAUTH.name()));
-            respVO.setBlockers(List.of(BlockerRespVO.of("POLICY_SOURCE_MISSING",
-                    "Signature governance authoritative policy source is not configured",
-                    "Production signing cannot switch to the unified policy until the source is approved")));
+            boolean ready = overviews.stream().allMatch(overview -> overview.blockers().isEmpty());
+            respVO.setStatus(ready ? "READY" : "BLOCKED");
+            respVO.setReady(ready);
+            respVO.setModules(overviews.stream().map(overview -> overview.moduleCode().name()).toList());
+            respVO.setModuleStatuses(overviews.stream().map(PolicyModuleRespVO::of).toList());
+            respVO.setBlockers(overviews.stream()
+                    .flatMap(overview -> overview.blockers().stream())
+                    .map(blocker -> BlockerRespVO.of(blocker.code().name(), blocker.message(), blocker.impact()))
+                    .toList());
+            return respVO;
+        }
+    }
+
+    @Data
+    public static class PolicyModuleRespVO {
+
+        private String moduleCode;
+        private Boolean policySourcePresent;
+        private Boolean authorityConfirmed;
+        private Boolean adapterRegistered;
+        private String policyVersion;
+        private String policySourceCode;
+        private String adapterCode;
+        private String adapterVersion;
+        private String evidenceSchemaVersion;
+        private List<BlockerRespVO> blockers;
+
+        private static PolicyModuleRespVO of(SignatureGovernancePolicyOverview overview) {
+            PolicyModuleRespVO respVO = new PolicyModuleRespVO();
+            respVO.setModuleCode(overview.moduleCode().name());
+            respVO.setPolicySourcePresent(overview.policySourcePresent());
+            respVO.setAuthorityConfirmed(overview.authorityConfirmed());
+            respVO.setAdapterRegistered(overview.adapterRegistered());
+            respVO.setPolicyVersion(overview.policyVersion());
+            respVO.setPolicySourceCode(overview.policySourceCode());
+            respVO.setAdapterCode(overview.adapterCode());
+            respVO.setAdapterVersion(overview.adapterVersion());
+            respVO.setEvidenceSchemaVersion(overview.evidenceSchemaVersion());
+            respVO.setBlockers(overview.blockers().stream()
+                    .map(blocker -> BlockerRespVO.of(blocker.code().name(), blocker.message(), blocker.impact()))
+                    .toList());
             return respVO;
         }
     }

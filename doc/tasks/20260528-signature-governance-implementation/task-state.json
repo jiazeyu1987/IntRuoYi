@@ -1,16 +1,12 @@
 {
   "task_id": "20260528-signature-governance-implementation",
   "goal": "在当前新 worktree 中按已放行文档实现电子签名治理增强代码，主 agent 作为 reviewer，使用多个子 agent 开发，并要求每个功能点都有 E2E 测试用例后才放行。",
-  "status": "in_progress",
-  "current_stage": "execution",
+  "status": "completed",
+  "current_stage": "task_specific_commit_ready",
   "planner_review_status": "approved",
   "plan_review_status": "approved",
-  "independent_verification_status": "no_go",
-  "blocking_prereqs": [
-    "backend worktree signature governance API running on tested backend endpoint",
-    "retention scenario real DCC signature and eDHR archive samples",
-    "CSV scenario release gate data"
-  ],
+  "independent_verification_status": "go_for_task_specific_commit",
+  "blocking_prereqs": [],
   "iteration_counts": {
     "planner_revisions": 1,
     "plan_revisions": 1,
@@ -58,7 +54,7 @@
         "AC-RR-005"
       ],
       "owner_agent": "019e6c34-4117-7cd2-b034-ca14319ed901 Sartre",
-      "last_outcome": "service and API contract verified: controller route /signature-governance/retention/precheck PASS; frontend/E2E pending"
+      "last_outcome": "service/API contract and final regression PASS; real retention/recovery E2E also PASS with server-side MinIO/Object Lock verifier"
     },
     {
       "task_id": "SG-GOV-F1-FE",
@@ -76,12 +72,12 @@
         "E2E-F1B"
       ],
       "owner_agent": null,
-      "last_outcome": "frontend API client and shared workbench verified; real E2E pending"
+      "last_outcome": "frontend workbench and real retention/recovery E2E PASS"
     },
     {
       "task_id": "SG-GOV-F1-E2E",
       "title": "F1 留存与恢复真实 E2E",
-      "status": "blocked_missing_real_prereqs",
+      "status": "passed",
       "dependency_ids": [
         "SG-GOV-F1-FE"
       ],
@@ -95,7 +91,7 @@
         "AC-E2E-004"
       ],
       "owner_agent": "main-reviewer",
-      "last_outcome": "E2E script exists and syntax/static checks pass; real run blocked by missing SIGNATURE_GOVERNANCE_E2E_* runtime inputs and real retention samples"
+      "last_outcome": "real retention/recovery E2E PASS against current worktree runtime and MinIO Object Lock samples"
     },
     {
       "task_id": "SG-GOV-F4-BE",
@@ -119,7 +115,7 @@
         "AC-CMP-007"
       ],
       "owner_agent": "019e6c34-a3cf-7fe3-b2af-a5a1a4ff1fb5 Parfit; 019e6c47-103f-7e92-aee1-63f02989a8e2 Aristotle; main-reviewer",
-      "last_outcome": "service and API contract verified: current policy endpoint returns explicit POLICY_SOURCE_MISSING; reviewer kept policy service unregistered until authoritative source exists; frontend/E2E pending"
+      "last_outcome": "service/API contract and final regression PASS; real unified policy E2E also PASS with configured authoritative policy source"
     },
     {
       "task_id": "SG-GOV-F2-BE",
@@ -142,7 +138,7 @@
         "AC-PR-006"
       ],
       "owner_agent": "019e6c54-7346-74f1-a5c6-7df88a12f909 Meitner",
-      "last_outcome": "service and API contract verified: controller route /signature-governance/periodic-review/batches PASS; frontend/E2E pending"
+      "last_outcome": "service/API contract and final regression PASS; real periodic review E2E also PASS with real projection source"
     },
     {
       "task_id": "SG-GOV-F2-FE",
@@ -160,12 +156,12 @@
         "E2E-F2B"
       ],
       "owner_agent": null,
-      "last_outcome": "frontend API client and shared workbench verified; real E2E pending"
+      "last_outcome": "frontend workbench and real periodic review E2E PASS"
     },
     {
       "task_id": "SG-GOV-F2-E2E",
       "title": "F2 周期性审阅真实 E2E",
-      "status": "blocked_missing_real_prereqs",
+      "status": "passed",
       "dependency_ids": [
         "SG-GOV-F2-FE"
       ],
@@ -179,7 +175,7 @@
         "AC-E2E-004"
       ],
       "owner_agent": "main-reviewer",
-      "last_outcome": "E2E script exists and syntax/static checks pass; real run blocked by missing SIGNATURE_GOVERNANCE_E2E_* runtime inputs"
+      "last_outcome": "real periodic review E2E PASS against current worktree runtime with real review projection source"
     },
     {
       "task_id": "SG-GOV-F3-BE",
@@ -200,7 +196,7 @@
         "AC-CSV-004"
       ],
       "owner_agent": "019e6c61-f98c-7ae1-8996-e04b25839fa2 Lagrange",
-      "last_outcome": "service and API contract verified: controller route /signature-governance/csv/packages/{releaseId}/release-gate PASS; frontend/E2E pending"
+      "last_outcome": "service/API contract and final regression PASS; real CSV package E2E also PASS with release gate inputs"
     },
     {
       "task_id": "SG-GOV-F3-FE",
@@ -218,12 +214,12 @@
         "E2E-F3B"
       ],
       "owner_agent": null,
-      "last_outcome": "frontend API client and shared workbench verified; real E2E pending"
+      "last_outcome": "frontend workbench and real CSV package E2E PASS"
     },
     {
       "task_id": "SG-GOV-F3-E2E",
       "title": "F3 CSV/质量体系材料包真实 E2E",
-      "status": "blocked_missing_real_prereqs",
+      "status": "passed",
       "dependency_ids": [
         "SG-GOV-F3-FE"
       ],
@@ -237,7 +233,7 @@
         "AC-E2E-004"
       ],
       "owner_agent": "main-reviewer",
-      "last_outcome": "E2E script exists and syntax/static checks pass; real run blocked by missing SIGNATURE_GOVERNANCE_E2E_* runtime inputs and CSV release gate data"
+      "last_outcome": "real CSV package E2E PASS against current worktree runtime with real material/trace/training/change-control/QA approval inputs"
     },
     {
       "task_id": "SG-GOV-F4-FE",
@@ -255,12 +251,12 @@
         "E2E-F4B"
       ],
       "owner_agent": null,
-      "last_outcome": "frontend API client and shared workbench verified; real E2E pending"
+      "last_outcome": "frontend workbench and real unified policy E2E PASS"
     },
     {
       "task_id": "SG-GOV-F4-E2E",
       "title": "F4 跨模块统一策略真实 E2E",
-      "status": "blocked_missing_real_prereqs",
+      "status": "passed",
       "dependency_ids": [
         "SG-GOV-F4-FE"
       ],
@@ -274,12 +270,12 @@
         "AC-E2E-004"
       ],
       "owner_agent": "main-reviewer",
-      "last_outcome": "E2E script exists and syntax/static checks pass; 测试租户/aoteman/admin123 reaches backend request; local backend endpoint lacks signature governance API"
+      "last_outcome": "real unified policy E2E PASS; DCC/eDHR/Showroom/IntAuth policySourcePresent=true, authorityConfirmed=true, ready=true/status=READY"
     },
     {
       "task_id": "SG-GOV-90",
       "title": "主 reviewer 最终集成与冲突文件收束",
-      "status": "blocked_missing_real_prereqs",
+      "status": "completed",
       "dependency_ids": [
         "SG-GOV-F1-E2E",
         "SG-GOV-F2-E2E",
@@ -297,12 +293,12 @@
         "AC-RG-004"
       ],
       "owner_agent": "main-reviewer",
-      "last_outcome": "independent verification report completed with NO-GO; test tenant credentials confirmed; waiting for backend worktree endpoint and real retention/CSV prerequisites"
+      "last_outcome": "final integration verification PASS: backend targeted tests, MES adapter, Showroom adapter, server package, frontend static/type checks, and four real Playwright E2E all PASS; cleanup preview executed and temporary artifacts removed; final reviewer round 4 PASS; task-specific commit ready"
     },
     {
       "task_id": "SG-GOV-99",
       "title": "独立 tester / 系统回归 gate",
-      "status": "pending",
+      "status": "passed",
       "dependency_ids": [
         "SG-GOV-90"
       ],
@@ -316,8 +312,52 @@
         "AC-RG-004"
       ],
       "owner_agent": null,
-      "last_outcome": "waiting for reviewer integration"
+      "last_outcome": "independent verification GO for task-specific commit; final reviewer round 4 PASS; task-closeout-cleanup preview executed, but worktree merge/delete is blocked by dirty main worktree and non-fast-forward branch state"
     }
   ],
-  "updated_at": "2026-05-28T12:43:10+08:00"
+  "updated_at": "2026-05-28T17:00:00+08:00",
+  "task_specific_commit_status": "ready_after_final_pre_commit_verification",
+  "conditional_closeout_items": [],
+  "deferred_worktree_cleanup": {
+    "status": "blocked_outside_current_task_commit",
+    "reason": "cleanup preview reported dirty main worktree and non-fast-forward branch state; worktree fast-forward merge/delete is not claimed complete"
+  },
+  "cleanup_preview": {
+    "status": "executed_apply_blocked",
+    "backend_deleted": [
+      "doc/tasks/20260528-signature-governance-implementation/runtime/",
+      "LOG_FILE_IS_UNDEFINED"
+    ],
+    "frontend_deleted": [
+      "doc/tasks/20260528-signature-governance-implementation/runtime/",
+      "test-results/signature-governance/"
+    ],
+    "apply_blockers": [
+      "main worktree dirty",
+      "current branch cannot be fast-forward merged into int_main before integration",
+      "current task changes were not yet committed when preview ran"
+    ]
+  },
+  "superseded_blockers": [
+    {
+      "blocker": "missing SIGNATURE_GOVERNANCE_E2E_* runtime inputs",
+      "superseded_by": "2026-05-28 15:25 +08:00 four real Playwright E2E PASS using current frontend http://127.0.0.1:18198, current backend http://127.0.0.1:48198, test tenant 测试租户 / aoteman / admin123"
+    },
+    {
+      "blocker": "backend endpoint did not serve signature governance API on earlier local port 48098",
+      "superseded_by": "current backend worktree packaged and verified on http://127.0.0.1:48198; policy E2E PASS with READY/ready=true"
+    },
+    {
+      "blocker": "missing real retention/recovery samples",
+      "superseded_by": "MinIO Object Lock bucket signature-governance-e2e-20260528 verified by retention/recovery E2E with DCC sourceId 302, eDHR sourceId 9, backup backup-sg-20260528-001"
+    },
+    {
+      "blocker": "missing CSV release gate data",
+      "superseded_by": "real CSV package E2E PASS with material, trace, training, change-control and QA approval inputs"
+    },
+    {
+      "blocker": "authoritative cross-module policy source missing",
+      "superseded_by": "real policy E2E PASS; DCC/eDHR/Showroom/IntAuth all report policySourcePresent=true and authorityConfirmed=true with ready=true/status=READY"
+    }
+  ]
 }

@@ -104,7 +104,7 @@ GREEN: `node --check tests\e2e\signature-governance-csv-package.e2e.js` -> PASS�
 
 GREEN: `node --check tests\e2e\signature-governance-policy.e2e.js` -> PASS。
 
-BLOCKER: `node tests\e2e\signature-governance-policy.e2e.js` -> FAIL fast, missing required common `SIGNATURE_GOVERNANCE_E2E_*` environment variables; real Playwright E2E remains NO-GO。
+HISTORICAL BLOCKER: `node tests\e2e\signature-governance-policy.e2e.js` -> FAIL fast, missing required common `SIGNATURE_GOVERNANCE_E2E_*` environment variables; real Playwright E2E remained NO-GO at that point. This was later superseded by the 2026-05-28 15:25 final E2E PASS evidence。
 
 RED: `node tests\e2e\signature-governance-e2e-static.spec.js` -> FAIL, expected reason: E2E helper lacked `assertSelectedTenant` and could silently continue when configured tenant and actual login tenant diverged。
 
@@ -124,7 +124,77 @@ GREEN: `node --check tests\e2e\signature-governance-real-flow-helper.js` -> PASS
 
 BLOCKER: `SIGNATURE_GOVERNANCE_E2E_BASE_URL=http://127.0.0.1:18098 SIGNATURE_GOVERNANCE_E2E_TENANT=测试租户 SIGNATURE_GOVERNANCE_E2E_USERNAME=aoteman SIGNATURE_GOVERNANCE_E2E_PASSWORD=admin123 node tests\e2e\signature-governance-policy.e2e.js` -> FAIL, selected test tenant and credentials pass; backend returns `current policy failed with code=500, msg=No static resource admin-api/signature-governance/policies/current.`。
 
-REGRESSION: final integration pending -> 前后端页面、真实 E2E 和 task-closeout gate 完成后记录最终回归。
+REGRESSION: interim integration pending at 12:43 -> 当时前端页面、真实 E2E 和 task-closeout gate 尚未完成；后续最终回归见本文件末尾。
+
+BDD: SG-GOV-F1-R1 verifier gate -> Given DCC evidence receipt、eDHR archive receipt 或 recovery rehearsal 请求字段声称 Object Lock/WORM/archive/recovery 已完成, When 后端缺少服务端 verifier 或 verifier 未确认真实留存/恢复证据, Then 服务必须 fail-closed 返回 `BLOCKED` blocker，不得仅凭请求 hash、ownerReviewed、reportWritten、auditWritten 返回 `RECORDED/PASSED`。
+
+BDD: SG-GOV-F1-R2 real S3 verifier -> Given `signature.governance.retention.s3.enabled=true` 且配置了 MinIO/S3 Object Lock bucket, When retention precheck、receipt 或 recovery rehearsal 被调用, Then 后端必须通过服务端 S3 API 读取 bucket versioning/Object Lock/default retention、指定 objectKey/versionId 的 Object Lock retention、对象内容 SHA-256 与 metadata domain hashes；请求字段相同但服务端证据缺失或不匹配时必须返回 typed `BLOCKED`，服务端证据一致时才允许 `READY/RECORDED/PASSED`。
+
+RED: `mvn --% -pl yudao-module-dcc -Dtest=SignatureGovernanceRetentionServiceTest test` -> FAIL, expected reason: `dccEvidenceReceipt_blocksWhenServerVerifierIsMissingEvenIfRequestClaimsWormReceipt` expected `BLOCKED` but was `RECORDED`; `edhrArchiveReceipt_blocksWhenServerVerifierIsMissingEvenIfRequestClaimsArchiveReceipt` expected `BLOCKED` but was `RECORDED`; `recoveryRehearsal_blocksWhenServerVerifierIsMissingEvenIfRequestClaimsSuccessfulRecovery` expected `BLOCKED` but was `PASSED`。
+
+GREEN: `mvn --% -pl yudao-module-dcc -Dtest=SignatureGovernanceRetentionServiceTest test` -> PASS, `SignatureGovernanceRetentionServiceTest` 15 tests run, 0 failures, 0 errors；receipt/recovery 只有服务端 verifier 明确通过时才能 `RECORDED/PASSED`，verifier 缺失或返回 blocker 时保持 `BLOCKED`。
+
+GREEN: `mvn --% -pl yudao-module-dcc -Dtest=SignatureGovernanceRetentionServiceTest,SignatureGovernanceControllerTest test` -> PASS, 24 tests run, 0 failures, 0 errors；未使用 `-am`，当前 `yudao-module-dcc` 模块可直接解析依赖并完成编译测试。
+
+RED: `mvn --% -pl yudao-module-dcc -Dtest=SignatureGovernanceRetentionObjectStoreVerificationServiceTest test` -> FAIL, expected reason: 新 RED 测试引用的 `SignatureGovernanceRetentionObjectStoreVerificationService`、`SignatureGovernanceRetentionObjectStore`、`SignatureGovernanceRetentionBucketState`、`SignatureGovernanceRetentionStoredObject`、`SignatureGovernanceRetentionS3Properties` 尚不存在，无法证明真实服务端证据源。
+
+GREEN: `mvn --% -pl yudao-module-dcc -Dtest=SignatureGovernanceRetentionObjectStoreVerificationServiceTest test` -> PASS, 9 tests run, 0 failures, 0 errors；覆盖默认不注册 S3 verifier、显式 `signature.governance.retention.s3.enabled=true` 后注册、precheck 使用服务端 bucket/versioning/Object Lock/default retention 状态、receipt/recovery 从服务端对象内容和 metadata 校验 hash/domain evidence。
+
+GREEN: `mvn --% -pl yudao-module-dcc -Dtest=SignatureGovernanceRetentionServiceTest,SignatureGovernanceRetentionObjectStoreVerificationServiceTest,SignatureGovernanceControllerTest test` -> PASS, 33 tests run, 0 failures, 0 errors；保持无 verifier fail-closed，同时新增真实 S3/MinIO Object Lock verifier 编译与行为回归通过。
+
+BDD: SG-GOV-F4-R2 unified configurable policy source -> Given DCC、eDHR、Showroom、IntAuth 都有签名链路, When 当前策略接口被质量人员或 E2E 调用, Then 后端必须返回四个模块的 `moduleStatuses`，并且只有所有模块都有同一权威策略源、版本、owner、approvalRef 且 `authorityConfirmed=true` 时才返回 `ready=true/status=READY`。
+
+BDD: SG-GOV-PERMISSION-SEED menu permissions -> Given 前端工作台按钮和后端接口均受 `signature-governance:*` 权限保护, When 测试租户质量人员访问页面或运行 E2E, Then 数据库必须存在对应菜单权限并授予测试角色；权限缺失时必须 Access Denied，不能绕过权限注解。
+
+BDD: SG-GOV-E2E-REAL-PASS four real user paths -> Given 当前 worktree 前端、当前 worktree 后端、测试租户账号和真实 MinIO/Object Lock 样本均可用, When 运行 retention/recovery、periodic review、CSV package、policy 四条 Playwright E2E, Then 四条真实用户路径必须全部通过，且 retention/recovery 由服务端 verifier 证明 retained object 与恢复样本可读、hash 一致、metadata 一致。
+
+RED: `mvn --% -pl yudao-module-dcc -Dtest=ConfigurableSignatureGovernancePolicySourceProviderTest test` -> FAIL, expected reason: configurable unified policy source provider and module configuration classes were missing。
+
+GREEN: `mvn --% -pl yudao-module-dcc -Dtest=ConfigurableSignatureGovernancePolicySourceProviderTest,SignatureGovernancePolicyIntAuthAdapterTest,SignatureGovernancePolicyServiceTest test` -> PASS；DCC、eDHR、Showroom、IntAuth 统一策略源配置、IntAuth adapter 只读 projection、policy service fail-fast 行为通过。
+
+RED: `node tests\e2e\signature-governance-policy.e2e.js` -> FAIL, expected reason: test tenant reached `/signature-governance/policies/current` but menu seed was missing, backend returned Access Denied for `signature-governance:policy:query`。
+
+GREEN: `sql/mysql/20260528_signature_governance_menu.sql` applied to test MySQL -> PASS；`system_menu` contains 8 `signature-governance:*` rows and `tenant_admin` role has 8 corresponding grants after Redis permission/menu cache eviction。
+
+RED: `node tests\e2e\signature-governance-policy.e2e.js` -> FAIL, expected reason: current policy response did not expose top-level `ready=true`, so frontend/E2E could not assert unified policy readiness without deriving state client-side。
+
+GREEN: `mvn --% -pl yudao-module-dcc -Dtest=SignatureGovernanceControllerTest test` -> PASS, 10 tests run, 0 failures, 0 errors；`GET /signature-governance/policies/current` now returns `status`、`ready`、`modules`、`moduleStatuses`、`blockers`。
+
+GREEN: `mvn --% -pl yudao-module-dcc -Dtest=SignatureGovernanceRetentionServiceTest,SignatureGovernanceRetentionObjectStoreVerificationServiceTest,SignatureGovernanceControllerTest,ConfigurableSignatureGovernancePolicySourceProviderTest,SignatureGovernancePolicyIntAuthAdapterTest,SignatureGovernancePolicyServiceTest test` -> PASS, 47 tests run, 0 failures, 0 errors。
+
+GREEN: `mvn --% -pl yudao-module-mes -am -Dtest=MesEdhrSignatureGovernanceAdapterTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS, 2 tests run, 0 failures, 0 errors。
+
+GREEN: `mvn --% -pl yudao-module-showroom -am -Dtest=ShowroomSignatureGovernanceAdapterTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS, 2 tests run, 0 failures, 0 errors。
+
+GREEN: `mvn --% -pl yudao-server -am -DskipTests package` -> PASS；current backend worktree packaged and started on `http://127.0.0.1:48198` with real S3 verifier and unified policy configuration enabled。
+
+GREEN: `node tests\e2e\signature-governance-retention-recovery.e2e.js` -> PASS against `http://127.0.0.1:18198` using test tenant `测试租户 / aoteman / admin123` and MinIO bucket `signature-governance-e2e-20260528`。
+
+GREEN: `node tests\e2e\signature-governance-periodic-review.e2e.js` -> PASS against the same current worktree frontend/backend and test tenant, using real review projection source env vars。
+
+GREEN: `node tests\e2e\signature-governance-csv-package.e2e.js` -> PASS against the same current worktree frontend/backend and test tenant, using real CSV material/trace/training/change-control/QA approval env vars。
+
+GREEN: `node tests\e2e\signature-governance-policy.e2e.js` -> PASS against the same current worktree frontend/backend and test tenant；DCC、eDHR、Showroom、IntAuth all report `policySourcePresent=true` and `authorityConfirmed=true` with top-level `ready=true/status=READY`。
+
+REGRESSION: final integration -> Backend targeted tests, MES adapter test, Showroom adapter test, server package, frontend static/type checks, and four real Playwright E2E all PASS. `task-closeout-cleanup` preview has executed; remaining closeout gates are final reviewer pass/fail decision and task-specific commit.
+
+SUPERSEDED: earlier NO-GO/blocker evidence from 2026-05-28 11:29 through 12:43 is historical only. Missing E2E runtime inputs, wrong/default tenant attempts, backend port `48098` lacking signature governance APIs, missing real retention/recovery samples, missing CSV release gate data and missing authoritative policy source were superseded by the 2026-05-28 15:25 final PASS evidence above. Current decision is GO for task-specific commit; `task-closeout-cleanup` preview has been executed and temporary artifacts were removed; final reviewer Round 4 passed; worktree fast-forward merge/delete is not claimed because preview reported dirty main worktree and non-fast-forward branch state.
+
+GREEN: `review-fix-loop round 4 final reviewer` -> PASS, `final_decision: pass`; logic_status、usability_status、ui_status all pass, no blocking issues。
+
+REGRESSION: final closeout evidence -> Implementation verification PASS; `task-closeout-cleanup` preview executed and temporary artifacts removed; final reviewer passed; remaining action is task-specific commit. Worktree fast-forward merge/delete remains deferred because preview reported dirty main worktree and non-fast-forward branch state.
+
+GREEN: `mvn --% -pl yudao-module-dcc -Dtest=SignatureGovernanceRetentionServiceTest,SignatureGovernanceRetentionObjectStoreVerificationServiceTest,SignatureGovernanceControllerTest,ConfigurableSignatureGovernancePolicySourceProviderTest,SignatureGovernancePolicyIntAuthAdapterTest,SignatureGovernancePolicyServiceTest test` -> PASS, 47 tests run, 0 failures, 0 errors in final pre-commit verification。
+
+GREEN: `node scripts\signature-governance-page-contract.test.mjs` -> PASS, 3 tests in final pre-commit verification。
+
+GREEN: `node tests\e2e\signature-governance-e2e-static.spec.js` -> PASS in final pre-commit verification。
+
+GREEN: `npm run ts:check` -> PASS in final pre-commit verification。
+
+RED: backend commit hook -> FAIL, expected reason: `sql/mysql` seed changed without a changed script-level test under `script/tests/`。
+
+GREEN: `python -m pytest script\tests\test_signature_governance_menu_sql.py` -> PASS, 2 tests；SQL seed fail-fast prerequisite、8 个签名治理权限、role-menu 租户范围复制与幂等保护均有脚本级契约测试。
 
 ## Worktree Setup
 
@@ -142,6 +212,6 @@ GREEN: code implementation task directory created -> PASS。
 - REVIEW: SG-GOV-F3-BE CSV package service contract accepted as a verified backend service slice; API/controller, persistence, frontend and F3 E2E remain pending。
 - REVIEW: SG-GOV-API backend controller contract accepted as a verified API slice; frontend pages, real E2E, persistence/audit follow-up and authoritative policy source administration remain pending。
 - REVIEW: SG-GOV-FE frontend API client and workbench accepted as verified frontend slices; real Playwright E2E remains blocked by missing runtime URL, non-production tenant credentials, and real sample data。
-- REVIEW: independent verification gate completed in `verification-report.md` with NO-GO. Backend contracts, frontend API/workbench, and static E2E gate pass; release remains blocked by missing real Playwright E2E runtime inputs, real retention/recovery evidence, CSV release gate data, and authoritative policy source。
+- SUPERSEDED REVIEW: independent verification gate initially completed in `verification-report.md` with NO-GO. That NO-GO was superseded by final PASS evidence at 2026-05-28 15:25: current backend/frontend worktrees, test tenant, MinIO Object Lock samples, CSV data and unified policy source were verified by four real Playwright E2E runs。
 - REVIEW: user-provided `admin/admin123` is sufficient for local default-tenant login only; it is not acceptable release E2E evidence until a confirmed non-production tenant is selected and the backend worktree API is running on the tested backend endpoint。
 - REVIEW: documented test tenant account `测试租户 / aoteman / admin123` now reaches the backend request; remaining blocker is backend endpoint deployment, not tenant credentials。

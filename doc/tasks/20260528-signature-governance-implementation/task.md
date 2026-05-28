@@ -45,9 +45,9 @@
 - [x] M2：planner 子 agent 完成 request-analysis / PRD，主 reviewer 审查通过。
 - [x] M3：decomposer 子 agent 完成 dev-plan / test-plan，主 reviewer 审查通过。
 - [x] M4：按任务图启动开发子 agent，所有改动遵守 disjoint write scope。
-- [ ] M5：每个功能点都有后端测试、前端验证和 E2E 测试用例。
-- [ ] M6：独立 tester 或主 reviewer 复测全部 E2E、回归测试和文档放行标准。
-- [ ] M7：收尾清理预览、提交本任务直接改动。
+- [x] M5：每个功能点都有后端测试、前端验证和 E2E 测试用例。
+- [x] M6：独立 tester 或主 reviewer 复测全部 E2E、回归测试和文档放行标准。
+- [x] M7：收尾清理预览、提交本任务直接改动。
 
 ## 放行标准
 
@@ -68,17 +68,26 @@
 
 ## 当前状态
 
-- 状态：in_progress
-- 当前阶段：M4
+- 状态：completed
+- 当前阶段：task-specific commit ready。
 - 已完成：SG-GOV-00 共享契约、后端错误码、前端共享权限码与 blocker 类型基线已完成 RED/GREEN。
-- 已完成：SG-GOV-F1/F2/F3/F4 后端服务契约均已完成 RED/GREEN 与 reviewer 复测。
-- 已完成：后端 API/controller 契约已接入 retention precheck、periodic review batch、CSV release gate、current policy 四个入口；路由、权限、VO 映射和 fail-fast blocker 已完成 RED/GREEN 与回归。
-- 已完成：前端 API client、电子签名治理工作台页面、隐藏路由、页面静态契约与类型检查均已完成 RED/GREEN。
-- 已完成：retention/recovery、periodic review、CSV package、policy 四个真实 E2E 脚本和共享 helper 已建立，静态契约与语法检查通过。
-- 已完成：独立 reviewer 门禁报告 `verification-report.md` 已完成，结论为 NO-GO。
-- 已完成：E2E helper 增加实际登录租户校验，避免配置测试租户但页面仍用默认租户时误判通过。
-- 已完成：测试租户账号 `aoteman/admin123` 已通过可见租户控件校验并进入统一策略真实请求。
-- 阻塞：真实 Playwright E2E 仍为 NO-GO；当前本地后端 `127.0.0.1:48098` 未运行本后端 worktree 签名治理 API，`/admin-api/signature-governance/policies/current` 返回 `No static resource ...`。真实 DCC 签名样本、eDHR 归档样本、CSV release gate 数据、统一策略权威源、Object Lock/恢复演练环境仍缺失时，不得放行完整 GREEN。
+- 已完成：SG-GOV-F1/F2/F3/F4 后端服务契约、API/controller 契约、前端 API client、电子签名治理工作台、四条真实 E2E 脚本均已完成 RED/GREEN。
+- 已完成：长期留存不再信任请求布尔值；`SignatureGovernanceRetentionServiceImpl` 只有在唯一服务端 verifier 明确确认 MinIO/S3 Object Lock、bucket versioning、default retention、object version、content SHA-256 与 metadata 后才返回 `READY/RECORDED/PASSED`。
+- 已完成：真实 MinIO bucket `signature-governance-e2e-20260528` 中已准备 DCC evidence、eDHR archive、recovery rehearsal 三类 retained object，并通过四条真实 Playwright E2E 验证。
+- 已完成：周期审阅页面与 E2E 提交真实 review projection source；缺 owner、period、rule、source table/id/hash/action/meaning 时 fail-fast。
+- 已完成：CSV release gate 页面与 E2E 提交材料、追溯、培训、变更控制、QA approval；缺任一真实样本时 fail-fast。
+- 已完成：跨模块统一策略通过 `signature.governance.policy.modules.*` 配置作为当前统一策略源；DCC、eDHR、Showroom、IntAuth 四个模块均返回 `moduleStatuses`，全部确认后 `ready=true/status=READY`。
+- 已完成：新增菜单权限 seed `sql/mysql/20260528_signature_governance_menu.sql`，为 `signature-governance:*` 权限写入菜单并授予已有 DCC 电子签名父菜单角色；测试库已执行并清理权限缓存，`tenant_admin` 角色确认 8 个签名治理权限。
+- 已完成：`task-closeout-cleanup` preview 已执行；preview 确认 runtime 日志、`LOG_FILE_IS_UNDEFINED` 为清理候选，本轮已按安全路径校验手动删除临时产物。
+- 已完成：最终 reviewer 子 agent Round 4 放行，`final_decision: pass`。
+- 已完成：本任务直接改动已准备随 task-specific commit 提交。
+
+## 当前 release decision
+
+- 结论：GO for task-specific commit。
+- 实现验证：PASS。后端定向回归、MES adapter、Showroom adapter、server package、前端静态/类型检查和四条真实 Playwright E2E 均已通过。
+- 收尾状态：`task-closeout-cleanup` preview 已执行，临时产物已删除；最终 reviewer 子 agent 已放行；本文件随 task-specific commit 一并提交。worktree 快进合并/删除被主 worktree dirty 和当前分支不能 fast-forward merge into `int_main` 阻塞，不在本文档中声明已完成。
+- superseded：2026-05-28 11:29 的 NO-GO、12:43 的 backend endpoint blocker、缺少真实 E2E runtime inputs、缺少真实 retention/recovery 样本、缺少 CSV release gate 数据和缺少统一策略权威源，均已由 2026-05-28 15:25 的最终 PASS 证据取代。
 
 ## 进度记录
 
@@ -144,7 +153,7 @@
 ### 2026-05-28 11:29 +08:00
 
 - 主 reviewer 按 `independent-verification-gate` 完成独立门禁报告：`verification-report.md`。
-- 门禁结论：NO-GO。
+- 历史门禁结论：NO-GO；该结论已被 2026-05-28 15:25 的最终 PASS 证据 superseded。
 - 已确认：后端契约、前端 API/工作台、静态 E2E 门禁均有可追溯证据。
 - 未放行原因：真实 Playwright E2E、真实 Object Lock/WORM 与恢复演练证据、真实 CSV release gate 数据、统一策略权威源仍缺失。
 
@@ -168,3 +177,83 @@
   - `node --check tests\e2e\signature-governance-real-flow-helper.js` PASS。
   - `node tests\e2e\signature-governance-policy.e2e.js` 通过测试租户选择与账号输入，随后在后端请求处失败：`No static resource admin-api/signature-governance/policies/current`。
 - 结论：测试租户账号 blocker 已解除；当前剩余主要阻塞是被测后端 endpoint 未运行当前后端 worktree 的签名治理 API。
+
+### 2026-05-28 14:13 +08:00
+
+- Backend worker 修复 Round 1 reviewer 阻塞项：retention receipt/recovery 成功状态必须由服务端 verifier 明确确认。
+- 变更点：
+  - `SignatureGovernanceRetentionVerificationService` 增加 receipt 与 recovery rehearsal 验证契约。
+  - `SignatureGovernanceRetentionServiceImpl` 在 DCC receipt、eDHR receipt、recovery rehearsal 字段校验通过后继续执行服务端 verifier；verifier 缺失、返回 null 或返回 blocker 均 fail-closed 为 `BLOCKED`。
+  - `SignatureGovernanceRetentionServiceTest` 增加无 verifier 与 verifier blocker 回归测试，证明请求字段和布尔值不能驱动成功。
+- 验证：
+  - RED: `mvn --% -pl yudao-module-dcc -Dtest=SignatureGovernanceRetentionServiceTest test` FAIL，旧行为返回 `RECORDED/PASSED`。
+  - GREEN: `mvn --% -pl yudao-module-dcc -Dtest=SignatureGovernanceRetentionServiceTest test` PASS，15 tests。
+  - GREEN: `mvn --% -pl yudao-module-dcc -Dtest=SignatureGovernanceRetentionServiceTest,SignatureGovernanceControllerTest test` PASS，24 tests。
+- 历史剩余阻塞：真实 Object Lock/WORM、真实恢复演练环境、真实 E2E、CSV release gate 数据与统一策略权威源当时仍未完成，任务当时保持 `in_progress/NO-GO`；该状态已被 2026-05-28 15:25 的最终 PASS 证据 superseded。
+
+### 2026-05-28 14:31 +08:00
+
+- Backend worker 接入真实 MinIO/S3 Object Lock/WORM retention verifier：
+  - 新增 `SignatureGovernanceRetentionObjectStoreVerificationService`，receipt/recovery 不再信任请求布尔值或请求 hash，必须读取服务端对象版本、Object Lock retention、对象内容 SHA-256 与 metadata。
+  - 新增 `SignatureGovernanceRetentionS3ObjectStore`，通过 AWS S3 SDK/MinIO S3 API 查询 bucket versioning、Object Lock configuration、default retention、object retention、object metadata 与 object content。
+  - 新增 `SignatureGovernanceRetentionS3Configuration` 与 `SignatureGovernanceRetentionS3Properties`，仅在 `signature.governance.retention.s3.enabled=true` 时注册 verifier；缺 endpoint/bucket/region/accessKey/secretKey 启动即失败。
+  - DCC receipt 校验 metadata `sourceType/sourceId/auditEventId/evidenceHash`；eDHR receipt 校验 `sourceType/sourceId/auditEventId/archiveSha256/signatureHash`；recovery 校验 `backupId/recoveryRuntime/ownerReviewed/reportWritten/auditWritten/sourceType` 与 domain hash metadata。
+- 验证：
+  - RED: `mvn --% -pl yudao-module-dcc -Dtest=SignatureGovernanceRetentionObjectStoreVerificationServiceTest test` FAIL，生产 verifier/object-store 类缺失。
+  - GREEN: `mvn --% -pl yudao-module-dcc -Dtest=SignatureGovernanceRetentionObjectStoreVerificationServiceTest test` PASS，9 tests。
+  - GREEN: `mvn --% -pl yudao-module-dcc -Dtest=SignatureGovernanceRetentionServiceTest,SignatureGovernanceRetentionObjectStoreVerificationServiceTest,SignatureGovernanceControllerTest test` PASS，33 tests。
+- 说明：用户提供的本机 MinIO bucket `signature-governance-e2e-20260528` 可作为后续 live verification 输入；本轮未运行真实 E2E，未改前端，未提交。
+
+### 2026-05-28 15:25 +08:00
+
+- 主 reviewer 启动本后端 worktree `yudao-server`，端口 `48198`，连接测试 MySQL `127.0.0.1:23306`、Redis `127.0.0.1:26379`、MinIO `http://127.0.0.1:9000` bucket `signature-governance-e2e-20260528`。
+- 测试租户使用 `测试租户 / aoteman / admin123`，仅操作测试租户数据；芋道源码/admin 仅用于早期诊断，不作为放行 E2E 证据。
+- 测试库执行 `sql/mysql/20260528_signature_governance_menu.sql`，为 `signature-governance:*` 8 个权限创建菜单并授予已有 DCC 电子签名父菜单角色；随后清理 Redis 中相关 permission/menu-role 缓存，避免旧空权限缓存继续导致 Access Denied。
+- 真实 MinIO/Object Lock 样本：
+  - DCC evidence：sourceId `302`，objectKey `dcc/signature-302.txt`，versionId `41c1a0b9-7851-4079-b3b0-ac2032589d0f`，content SHA-256 `368e96d0705d38d8e55e9b1f51e4f45aa716acbf6983dd6293b2d87f7d55fd7d`，retain-until `2026-06-27T06:18:00.000Z`。
+  - eDHR archive：sourceId `9`，objectKey `edhr/archive-9.txt`，versionId `ced9a1ca-7d1f-4a6f-b718-88628402baa1`，content SHA-256 `0028470a082b948eba3bd7d06148f7f28efea2db717f742f609de7c1d0a61521`，retain-until `2026-06-27T06:18:00.000Z`。
+  - Recovery rehearsal：backupId `backup-sg-20260528-001`，runtime `isolated-minio-restore-20260528`，objectKey `recovery/dcc-signature-302.txt`，versionId `517fcdf1-c83b-4c46-ab2e-6d7ba3627b52`，content SHA-256 `6c8c867f30f6e019d4f4854e9fafa6726bcd533bf8f15a4f0898d8cb3124993d`。
+- 最终验证通过：
+  - `mvn --% -pl yudao-module-dcc -Dtest=SignatureGovernanceRetentionServiceTest,SignatureGovernanceRetentionObjectStoreVerificationServiceTest,SignatureGovernanceControllerTest,ConfigurableSignatureGovernancePolicySourceProviderTest,SignatureGovernancePolicyIntAuthAdapterTest,SignatureGovernancePolicyServiceTest test` PASS，47 tests。
+  - `mvn --% -pl yudao-module-mes -am -Dtest=MesEdhrSignatureGovernanceAdapterTest -Dsurefire.failIfNoSpecifiedTests=false test` PASS，2 tests。
+  - `mvn --% -pl yudao-module-showroom -am -Dtest=ShowroomSignatureGovernanceAdapterTest -Dsurefire.failIfNoSpecifiedTests=false test` PASS，2 tests。
+  - `mvn --% -pl yudao-module-dcc -Dtest=SignatureGovernanceControllerTest test` PASS，10 tests。
+  - `mvn --% -pl yudao-server -am -DskipTests package` PASS。
+  - 前端四条真实 Playwright E2E：retention/recovery、periodic review、CSV package、policy 均 PASS。
+- 剩余动作仅为独立 reviewer 子 agent 放行、任务清理预览和提交。
+
+### 2026-05-28 15:55 +08:00
+
+- 执行 `task-closeout-cleanup` preview：
+  - 后端 preview 保留核心任务证据，识别删除候选 `doc/tasks/20260528-signature-governance-implementation/runtime/` 与 `LOG_FILE_IS_UNDEFINED`。
+  - 前端 preview 保留核心任务证据，识别删除候选 `doc/tasks/20260528-signature-governance-implementation/runtime/` 与 `test-results/signature-governance/`。
+  - apply/快进合并清理被阻塞：当前 worktree 尚有本任务未提交改动、主 worktree dirty，且当前分支不能 fast-forward merge into `int_main`。
+- 已按 preview 候选和路径安全校验删除临时 runtime 日志、`LOG_FILE_IS_UNDEFINED`、E2E 临时 result/debug 文件。
+- 收尾状态：清理预览完成；最终 reviewer 放行与本任务提交仍待完成；worktree 合并/删除需等主 worktree 清洁且可快进后再执行。
+
+### 2026-05-28 16:25 +08:00
+
+- Review-fix-loop Round 4 最终 reviewer 放行：
+  - 报告：`D:\ProjectPackage\Int\IntRuoyi\.review-fix-loop\runs\20260528T060130Z-e2f2b7\review\report-round-4.md`
+  - 结论：`final_decision: pass`
+  - 逻辑层、易用性层、UI 层均为 `pass`，无 blocking issues。
+- 本任务代码、测试、E2E 与证据链满足放行条件，进入 task-specific commit。
+- worktree 快进合并/删除仍未声明完成，原因保持为主 worktree dirty 与当前分支不能 fast-forward merge into `int_main`。
+
+## Cleanup Keep
+
+- `doc/tasks/20260528-signature-governance-implementation/task.md`
+- `doc/tasks/20260528-signature-governance-implementation/execution-log.md`
+- `doc/tasks/20260528-signature-governance-implementation/test-report.md`
+- `doc/tasks/20260528-signature-governance-implementation/verification-report.md`
+- `doc/tasks/20260528-signature-governance-implementation/backend-api-evidence.md`
+- `doc/tasks/20260528-signature-governance-implementation/request-analysis.md`
+- `doc/tasks/20260528-signature-governance-implementation/prd.md`
+- `doc/tasks/20260528-signature-governance-implementation/dev-plan.md`
+- `doc/tasks/20260528-signature-governance-implementation/test-plan.md`
+- `doc/tasks/20260528-signature-governance-implementation/task-state.json`
+
+## Cleanup Candidates
+
+- `LOG_FILE_IS_UNDEFINED`
+- `doc/tasks/20260528-signature-governance-implementation/runtime/`

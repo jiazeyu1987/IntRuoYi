@@ -12,6 +12,8 @@ import cn.iocoder.yudao.module.dcc.signature.service.retention.SignatureGovernan
 import cn.iocoder.yudao.module.dcc.signature.service.retention.SignatureGovernanceRetentionService;
 import cn.iocoder.yudao.module.dcc.signature.service.retention.SignatureGovernanceRetentionServiceImpl;
 import cn.iocoder.yudao.module.dcc.signature.service.retention.SignatureGovernanceRetentionStatus;
+import cn.iocoder.yudao.module.dcc.signature.service.retention.SignatureGovernanceRetentionVerificationResult;
+import cn.iocoder.yudao.module.dcc.signature.service.retention.SignatureGovernanceRetentionVerificationService;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
@@ -26,7 +28,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SignatureGovernanceRetentionServiceTest {
 
-    private final SignatureGovernanceRetentionService service = new SignatureGovernanceRetentionServiceImpl();
+    private final SignatureGovernanceRetentionService service = new SignatureGovernanceRetentionServiceImpl(
+            List.of(new PassingRetentionVerificationService()));
 
     @Test
     void precheck_exposesEveryRetentionPreconditionBlockerWithoutDefaultReceipt() {
@@ -59,7 +62,32 @@ class SignatureGovernanceRetentionServiceTest {
     }
 
     @Test
-    void precheck_marksReadyOnlyWhenEveryRequiredPreconditionIsExplicitlyPresent() {
+    void precheck_blocksReadyWhenVerificationSourceIsMissingEvenIfClientClaimsReady() {
+        SignatureGovernanceRetentionService serviceWithoutVerifier = new SignatureGovernanceRetentionServiceImpl(
+                List.of());
+
+        SignatureGovernanceRetentionPrecheckResult result = serviceWithoutVerifier.precheck(
+                new SignatureGovernanceRetentionPrecheckCommand(
+                        "https://minio.test.local",
+                        "dcc-signature-worm",
+                        true,
+                        true,
+                        true,
+                        "COMPLIANCE",
+                        true,
+                        101L,
+                        710088L,
+                        810099L));
+
+        assertEquals(SignatureGovernanceRetentionStatus.BLOCKED, result.getStatus());
+        assertFalse(result.isReady());
+        assertEquals(Set.of(SignatureGovernanceRetentionBlockerCode.RETENTION_VERIFICATION_SOURCE_MISSING),
+                blockerCodes(result));
+        assertTrue(result.getReceiptId().isEmpty());
+    }
+
+    @Test
+    void precheck_marksReadyOnlyWhenServerVerifierConfirmsEveryRequiredPrecondition() {
         SignatureGovernanceRetentionPrecheckResult result = service.precheck(new SignatureGovernanceRetentionPrecheckCommand(
                 "https://minio.test.local",
                 "dcc-signature-worm",
@@ -132,6 +160,37 @@ class SignatureGovernanceRetentionServiceTest {
     }
 
     @Test
+    void dccEvidenceReceipt_blocksWhenServerVerifierIsMissingEvenIfRequestClaimsWormReceipt() {
+        SignatureGovernanceRetentionService serviceWithoutVerifier = new SignatureGovernanceRetentionServiceImpl(
+                List.of());
+
+        SignatureGovernanceRetentionReceiptResult result = serviceWithoutVerifier.createDccEvidenceReceipt(
+                validDccReceiptCommand());
+
+        assertEquals(SignatureGovernanceRetentionStatus.BLOCKED, result.getStatus());
+        assertFalse(result.isRecorded());
+        assertEquals(Set.of(SignatureGovernanceRetentionBlockerCode.RETENTION_VERIFICATION_SOURCE_MISSING),
+                receiptBlockerCodes(result));
+        assertTrue(result.getReceiptId().isEmpty());
+    }
+
+    @Test
+    void dccEvidenceReceipt_blocksWhenServerVerifierDoesNotConfirmRealWormReceipt() {
+        SignatureGovernanceRetentionService serviceWithBlockedVerifier = new SignatureGovernanceRetentionServiceImpl(
+                List.of(new BlockingReceiptVerificationService()));
+
+        SignatureGovernanceRetentionReceiptResult result = serviceWithBlockedVerifier.createDccEvidenceReceipt(
+                validDccReceiptCommand());
+
+        assertEquals(SignatureGovernanceRetentionStatus.BLOCKED, result.getStatus());
+        assertFalse(result.isRecorded());
+        assertEquals(Set.of(SignatureGovernanceRetentionBlockerCode.OBJECT_LOCK_MISSING),
+                receiptBlockerCodes(result));
+        assertTrue(result.getReceiptId().isEmpty());
+    }
+
+
+    @Test
     void edhrArchiveReceipt_requiresArchiveHashSignatureHashVersionAndAuditEvent() {
         SignatureGovernanceRetentionReceiptResult result = service.createEdhrArchiveReceipt(
                 new SignatureGovernanceRetentionReceiptCommand(
@@ -182,6 +241,21 @@ class SignatureGovernanceRetentionServiceTest {
     }
 
     @Test
+    void edhrArchiveReceipt_blocksWhenServerVerifierIsMissingEvenIfRequestClaimsArchiveReceipt() {
+        SignatureGovernanceRetentionService serviceWithoutVerifier = new SignatureGovernanceRetentionServiceImpl(
+                List.of());
+
+        SignatureGovernanceRetentionReceiptResult result = serviceWithoutVerifier.createEdhrArchiveReceipt(
+                validEdhrReceiptCommand());
+
+        assertEquals(SignatureGovernanceRetentionStatus.BLOCKED, result.getStatus());
+        assertFalse(result.isRecorded());
+        assertEquals(Set.of(SignatureGovernanceRetentionBlockerCode.RETENTION_VERIFICATION_SOURCE_MISSING),
+                receiptBlockerCodes(result));
+        assertTrue(result.getReceiptId().isEmpty());
+    }
+
+    @Test
     void recoveryRehearsal_exposesRuntimeOwnerVersionHashReportAndAuditBlockers() {
         SignatureGovernanceRecoveryRehearsalResult result = service.runRecoveryRehearsal(
                 new SignatureGovernanceRecoveryRehearsalCommand(
@@ -213,33 +287,96 @@ class SignatureGovernanceRetentionServiceTest {
     @Test
     void recoveryRehearsal_passesOnlyWhenRuntimeHashesReportAuditAndOwnerReviewArePresent() {
         SignatureGovernanceRecoveryRehearsalResult result = service.runRecoveryRehearsal(
-                new SignatureGovernanceRecoveryRehearsalCommand(
-                        "backup-20260528-001",
-                        "isolated-restore-runtime-01",
-                        true,
-                        true,
-                        true,
-                        List.of(
-                                new SignatureGovernanceRecoverySample(
-                                        SignatureGovernanceRecoverySampleType.DCC_SIGNATURE,
-                                        "dcc/signature/710088.json",
-                                        "v-0001",
-                                        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-                                        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-                                        "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-                                        "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"),
-                                new SignatureGovernanceRecoverySample(
-                                        SignatureGovernanceRecoverySampleType.EDHR_ARCHIVE,
-                                        "edhr/archive/880077.pdf",
-                                        "v-0002",
-                                        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-                                        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-                                        "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-                                        "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"))));
+                validRecoveryRehearsalCommand());
 
         assertEquals(SignatureGovernanceRetentionStatus.PASSED, result.getStatus());
         assertTrue(result.isPassed());
         assertTrue(result.getBlockers().isEmpty());
+    }
+
+    @Test
+    void recoveryRehearsal_blocksWhenServerVerifierIsMissingEvenIfRequestClaimsSuccessfulRecovery() {
+        SignatureGovernanceRetentionService serviceWithoutVerifier = new SignatureGovernanceRetentionServiceImpl(
+                List.of());
+
+        SignatureGovernanceRecoveryRehearsalResult result = serviceWithoutVerifier.runRecoveryRehearsal(
+                validRecoveryRehearsalCommand());
+
+        assertEquals(SignatureGovernanceRetentionStatus.BLOCKED, result.getStatus());
+        assertFalse(result.isPassed());
+        assertEquals(Set.of(SignatureGovernanceRetentionBlockerCode.RETENTION_VERIFICATION_SOURCE_MISSING),
+                rehearsalBlockerCodes(result));
+    }
+
+    @Test
+    void recoveryRehearsal_blocksWhenServerVerifierDoesNotConfirmRealRecoveryEvidence() {
+        SignatureGovernanceRetentionService serviceWithBlockedVerifier = new SignatureGovernanceRetentionServiceImpl(
+                List.of(new BlockingRecoveryVerificationService()));
+
+        SignatureGovernanceRecoveryRehearsalResult result = serviceWithBlockedVerifier.runRecoveryRehearsal(
+                validRecoveryRehearsalCommand());
+
+        assertEquals(SignatureGovernanceRetentionStatus.BLOCKED, result.getStatus());
+        assertFalse(result.isPassed());
+        assertEquals(Set.of(SignatureGovernanceRetentionBlockerCode.AUDIT_WRITE_FAILED),
+                rehearsalBlockerCodes(result));
+    }
+
+
+    private static SignatureGovernanceRetentionReceiptCommand validDccReceiptCommand() {
+        return new SignatureGovernanceRetentionReceiptCommand(
+                "DCC_SIGNATURE",
+                710088L,
+                "dcc/signature/710088.json",
+                "v-0001",
+                "COMPLIANCE",
+                Instant.parse("2036-05-28T00:00:00Z"),
+                "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+                "dcc-evidence-hash",
+                "",
+                "",
+                "audit-1001");
+    }
+
+    private static SignatureGovernanceRetentionReceiptCommand validEdhrReceiptCommand() {
+        return new SignatureGovernanceRetentionReceiptCommand(
+                "EDHR_ARCHIVE",
+                880077L,
+                "edhr/archive/880077.pdf",
+                "v-0002",
+                "COMPLIANCE",
+                Instant.parse("2036-05-28T00:00:00Z"),
+                "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+                "",
+                "edhr-archive-sha256",
+                "edhr-signature-hash",
+                "audit-1002");
+    }
+
+    private static SignatureGovernanceRecoveryRehearsalCommand validRecoveryRehearsalCommand() {
+        return new SignatureGovernanceRecoveryRehearsalCommand(
+                "backup-20260528-001",
+                "isolated-restore-runtime-01",
+                true,
+                true,
+                true,
+                List.of(
+                        new SignatureGovernanceRecoverySample(
+                                SignatureGovernanceRecoverySampleType.DCC_SIGNATURE,
+                                "dcc/signature/710088.json",
+                                "v-0001",
+                                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                                "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                                "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"),
+                        new SignatureGovernanceRecoverySample(
+                                SignatureGovernanceRecoverySampleType.EDHR_ARCHIVE,
+                                "edhr/archive/880077.pdf",
+                                "v-0002",
+                                "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                                "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                                "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                                "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd")));
     }
 
     private static Set<SignatureGovernanceRetentionBlockerCode> blockerCodes(
@@ -256,4 +393,53 @@ class SignatureGovernanceRetentionServiceTest {
             SignatureGovernanceRecoveryRehearsalResult result) {
         return result.getBlockers().stream().map(blocker -> blocker.getCode()).collect(Collectors.toSet());
     }
+
+    private static class PassingRetentionVerificationService implements SignatureGovernanceRetentionVerificationService {
+
+        @Override
+        public SignatureGovernanceRetentionVerificationResult verify(SignatureGovernanceRetentionPrecheckCommand command) {
+            return SignatureGovernanceRetentionVerificationResult.fromVerifiedBucketState(command);
+        }
+
+        @Override
+        public SignatureGovernanceRetentionVerificationResult verifyReceipt(
+                SignatureGovernanceRetentionReceiptCommand command) {
+            return SignatureGovernanceRetentionVerificationResult.passed();
+        }
+
+        @Override
+        public SignatureGovernanceRetentionVerificationResult verifyRecoveryRehearsal(
+                SignatureGovernanceRecoveryRehearsalCommand command) {
+            return SignatureGovernanceRetentionVerificationResult.passed();
+        }
+    }
+
+    private static final class BlockingReceiptVerificationService extends PassingRetentionVerificationService {
+
+        @Override
+        public SignatureGovernanceRetentionVerificationResult verifyReceipt(
+                SignatureGovernanceRetentionReceiptCommand command) {
+            return SignatureGovernanceRetentionVerificationResult.blocked(List.of(
+                    blocker(SignatureGovernanceRetentionBlockerCode.OBJECT_LOCK_MISSING)));
+        }
+    }
+
+    private static final class BlockingRecoveryVerificationService extends PassingRetentionVerificationService {
+
+        @Override
+        public SignatureGovernanceRetentionVerificationResult verifyRecoveryRehearsal(
+                SignatureGovernanceRecoveryRehearsalCommand command) {
+            return SignatureGovernanceRetentionVerificationResult.blocked(List.of(
+                    blocker(SignatureGovernanceRetentionBlockerCode.AUDIT_WRITE_FAILED)));
+        }
+    }
+
+    private static cn.iocoder.yudao.module.dcc.signature.service.retention.SignatureGovernanceRetentionBlocker blocker(
+            SignatureGovernanceRetentionBlockerCode code) {
+        return new cn.iocoder.yudao.module.dcc.signature.service.retention.SignatureGovernanceRetentionBlocker(
+                code,
+                "server verifier did not confirm " + code.name(),
+                "Receipt and recovery success must remain blocked until server-side evidence is verified.");
+    }
+
 }
