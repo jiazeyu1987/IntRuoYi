@@ -22,8 +22,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordDomainTraceErrorCodeConstants.PRO_BATCH_RECORD_DOMAIN_TRACE_BLOCKED;
@@ -60,8 +63,11 @@ public class MesProBatchRecordDomainTraceServiceImpl implements MesProBatchRecor
     @Override
     public PageResult<MesProBatchRecordDomainTracePageRespVO> getTracePage(MesProBatchRecordDomainTracePageReqVO pageReqVO) {
         PageResult<MesProBatchRecordExecutionDO> pageResult = executionMapper.selectDomainTracePage(pageReqVO);
-        return new PageResult<>(pageResult.getList().stream()
-                .map(this::toPageRow)
+        List<MesProBatchRecordExecutionDO> executions = pageResult.getList();
+        Map<Long, MesProBatchRecordDomainTraceSnapshotDO> snapshotMap = selectLatestSnapshotsByExecutionId(executions);
+        Map<Long, Integer> itemCountMap = selectItemCountsBySnapshotId(snapshotMap.values());
+        return new PageResult<>(executions.stream()
+                .map(execution -> toPageRow(execution, snapshotMap.get(execution.getId()), itemCountMap))
                 .toList(), pageResult.getTotal());
     }
 
@@ -359,9 +365,42 @@ public class MesProBatchRecordDomainTraceServiceImpl implements MesProBatchRecor
         return detail;
     }
 
-    private MesProBatchRecordDomainTracePageRespVO toPageRow(MesProBatchRecordExecutionDO execution) {
-        MesProBatchRecordDomainTraceSnapshotDO snapshot = execution.getDomainTraceSnapshotId() == null
-                ? null : snapshotMapper.selectLatestByExecutionId(execution.getId());
+    private Map<Long, MesProBatchRecordDomainTraceSnapshotDO> selectLatestSnapshotsByExecutionId(
+            List<MesProBatchRecordExecutionDO> executions) {
+        List<Long> executionIds = executions.stream()
+                .filter(execution -> execution.getDomainTraceSnapshotId() != null)
+                .map(MesProBatchRecordExecutionDO::getId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (executionIds.isEmpty()) {
+            return Map.of();
+        }
+        return snapshotMapper.selectListByExecutionIds(executionIds).stream()
+                .collect(Collectors.toMap(MesProBatchRecordDomainTraceSnapshotDO::getExecutionId,
+                        snapshot -> snapshot,
+                        (current, ignoredOlderSnapshot) -> current));
+    }
+
+    private Map<Long, Integer> selectItemCountsBySnapshotId(
+            Collection<MesProBatchRecordDomainTraceSnapshotDO> snapshots) {
+        List<Long> snapshotIds = snapshots.stream()
+                .map(MesProBatchRecordDomainTraceSnapshotDO::getId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (snapshotIds.isEmpty()) {
+            return Map.of();
+        }
+        return itemMapper.selectListBySnapshotIds(snapshotIds).stream()
+                .collect(Collectors.groupingBy(MesProBatchRecordDomainTraceItemDO::getSnapshotId,
+                        Collectors.collectingAndThen(Collectors.counting(), Math::toIntExact)));
+    }
+
+    private MesProBatchRecordDomainTracePageRespVO toPageRow(MesProBatchRecordExecutionDO execution,
+                                                             MesProBatchRecordDomainTraceSnapshotDO snapshot,
+                                                             Map<Long, Integer> itemCountMap) {
+        Integer itemCount = snapshot == null ? null : itemCountMap.getOrDefault(snapshot.getId(), 0);
         return new MesProBatchRecordDomainTracePageRespVO()
                 .setExecutionId(execution.getId())
                 .setExecutionCode(execution.getExecutionCode())
@@ -370,7 +409,8 @@ public class MesProBatchRecordDomainTraceServiceImpl implements MesProBatchRecor
                 .setStatus(StrUtil.blankToDefault(execution.getDomainTraceStatus(), STATUS_BLOCKED))
                 .setDomainTraceHash(execution.getDomainTraceHash())
                 .setVerifiedAt(execution.getDomainTraceVerifiedAt())
-                .setBlockerCount(snapshot == null ? null : snapshot.getBlockerCount());
+                .setBlockerCount(snapshot == null ? null : snapshot.getBlockerCount())
+                .setItemCount(itemCount);
     }
 
     private MesProBatchRecordDomainTraceDetailRespVO.Item toItem(MesProBatchRecordDomainTraceItemDO item) {
