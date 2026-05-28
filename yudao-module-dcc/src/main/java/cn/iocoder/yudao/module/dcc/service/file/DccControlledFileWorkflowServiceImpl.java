@@ -66,6 +66,10 @@ import cn.iocoder.yudao.module.dcc.enums.DccDistributionMediumEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum;
 import cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryAccessPermissionService;
 import cn.iocoder.yudao.module.dcc.service.position.DccApprovalPositionRuntimeResolver;
+import cn.iocoder.yudao.module.dcc.service.upload.DccUploadTicketBoundFile;
+import cn.iocoder.yudao.module.dcc.service.upload.DccUploadTicketMarkBoundCommand;
+import cn.iocoder.yudao.module.dcc.service.upload.DccUploadTicketResolveCommand;
+import cn.iocoder.yudao.module.dcc.service.upload.DccUploadTicketService;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
@@ -115,6 +119,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_TASK_STAGE_UNSUPPORTED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_TASK_TARGET_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_TRAINING_RECORD_REQUIRED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_UPLOAD_TICKET_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_VERSION_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_VERSION_NOT_GREATER;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_WITHDRAW_NOT_ALLOWED;
@@ -186,6 +191,8 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     private DccApprovalPositionRuntimeResolver positionRuntimeResolver;
     @Resource
     private DccControlledFileFinalizationService finalizationService;
+    @Resource
+    private DccUploadTicketService uploadTicketService;
 
     @Override
     public List<DccControlledFileRoutePreviewRespVO> previewRoute(Long userId, Long categoryId) {
@@ -199,21 +206,23 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         if (StrUtil.equals(reqVO.getProcessType(), DccControlledFileProcessTypeEnum.EXTERNAL_REVIEW.getCode())) {
             throw exception(EXTERNAL_FILE_REVIEW_ENDPOINT_REQUIRED);
         }
-        return submitControlledFile(userId, reqVO, null, BPM_PROCESS_DEFINITION_KEY);
+        return submitControlledFile(userId, reqVO, null, BPM_PROCESS_DEFINITION_KEY, true);
     }
 
     Long submitControlledFileWithProcessDefinitionKey(Long userId, DccControlledFileSubmitReqVO reqVO,
                                                       String processDefinitionKey) {
-        return submitControlledFile(userId, reqVO, null, processDefinitionKey);
+        return submitControlledFile(userId, reqVO, null, processDefinitionKey, true);
     }
 
     private Long submitControlledFile(Long userId, DccControlledFileSubmitReqVO reqVO, Long ignoredControlledFileId,
-                                      String processDefinitionKey) {
-        PreparedSubmitContext context = prepareSubmitContext(reqVO, true, true, ignoredControlledFileId);
+                                      String processDefinitionKey, boolean requireUploadTickets) {
+        PreparedSubmitContext context = prepareSubmitContext(userId, reqVO, true, true, ignoredControlledFileId,
+                requireUploadTickets);
         ResolvedRoute resolvedRoute = applySelectedSignoffUsers(
                 resolveRoute(context.category().getId(), userId), reqVO.getSelectedSignoffUserIds());
         DccControlledFileDO file = insertControlledFile(context, userId,
                 toPendingStatus(resolvedRoute.nodes().get(0).stageNo()), processDefinitionKey);
+        bindSubmitTickets(context, userId, file.getId());
 
         for (ResolvedRouteNode routeNode : resolvedRoute.nodes()) {
             routeSnapshotMapper.insert(DccControlledFileRouteSnapshotDO.builder()
@@ -258,9 +267,10 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     @Transactional(rollbackFor = Exception.class)
     public Long submitControlledFileWithoutApproval(Long userId, DccControlledFileSubmitReqVO reqVO) {
         replaceExistingVersionOneForNasTransfer(reqVO);
-        PreparedSubmitContext context = prepareSubmitContext(reqVO, false, false, null);
+        PreparedSubmitContext context = prepareSubmitContext(userId, reqVO, false, false, null, false);
         DccControlledFileDO file = insertControlledFile(context, userId,
                 DccControlledFileStatusEnum.FINALIZING.getStatus(), null);
+        bindSubmitTickets(context, userId, file.getId());
         finalizationService.activateWithoutApproval(file.getId(), true);
         return file.getId();
     }
@@ -347,7 +357,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     public Long resubmitWithdrawnControlledFile(Long userId, Long id) {
         DccControlledFileDO file = controlledFileMapper.selectById(id);
         validateWithdrawnApplicantAction(userId, file);
-        Long newFileId = submitControlledFile(userId, toResubmitReqVO(file), id, BPM_PROCESS_DEFINITION_KEY);
+        Long newFileId = submitControlledFile(userId, toResubmitReqVO(file), id, BPM_PROCESS_DEFINITION_KEY, false);
         controlledFileMapper.updateById(DccControlledFileDO.builder()
                 .id(file.getId())
                 .supersededByFileId(newFileId)
@@ -369,10 +379,20 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 || !DccControlledFileStatusEnum.PENDING_APPLICANT_TRAINING_RECORD.getStatus().equals(file.getStatus())) {
             throw exception(CONTROLLED_FILE_TASK_ACTION_NOT_ALLOWED);
         }
-        validateFileExists(reqVO.getTrainingRecordFileId(), CONTROLLED_FILE_TRAINING_RECORD_REQUIRED);
+        if (reqVO == null) {
+            throw exception(CONTROLLED_FILE_TRAINING_RECORD_REQUIRED);
+        }
+        DccUploadTicketBoundFile trainingRecord = uploadTicketService.resolveForBinding(
+                new DccUploadTicketResolveCommand(reqVO.getUploadTicket(), userId, reqVO.getSessionId(),
+                        DccControlledFileUploadTypePolicy.PURPOSE_TRAINING_RECORD));
+        if (trainingRecord == null || trainingRecord.storageFileId() == null) {
+            throw exception(CONTROLLED_FILE_UPLOAD_TICKET_INVALID);
+        }
+        uploadTicketService.markBound(new DccUploadTicketMarkBoundCommand(reqVO.getUploadTicket(), userId,
+                reqVO.getSessionId(), DccControlledFileUploadTypePolicy.PURPOSE_TRAINING_RECORD, id));
         controlledFileMapper.updateById(DccControlledFileDO.builder()
                 .id(id)
-                .trainingRecordFileId(reqVO.getTrainingRecordFileId())
+                .trainingRecordFileId(trainingRecord.storageFileId())
                 .status(DccControlledFileStatusEnum.PENDING_DOC_CONTROL_APPROVAL.getStatus())
                 .build());
     }
@@ -699,15 +719,25 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 .build());
     }
 
-    private void validateSubmitRequest(DccControlledFileSubmitReqVO reqVO) {
+    private void validateSubmitRequest(DccControlledFileSubmitReqVO reqVO, boolean requireUploadTickets) {
         if (reqVO == null
                 || reqVO.getCategoryId() == null
-                || reqVO.getOriginalFileId() == null
                 || StrUtil.isBlank(reqVO.getFileName())
                 || StrUtil.isBlank(reqVO.getFileNumber())
                 || reqVO.getDirectoryId() == null
                 || StrUtil.isBlank(reqVO.getVersionNo())
                 || reqVO.getEffectiveDate() == null) {
+            throw exception(CONTROLLED_FILE_SUBMIT_REQUIRED_METADATA_MISSING);
+        }
+        boolean hasUploadTicket = hasAnyUploadTicket(reqVO);
+        if (requireUploadTickets && hasAnyRawFileId(reqVO)) {
+            throw exception(CONTROLLED_FILE_UPLOAD_TICKET_INVALID);
+        }
+        if (requireUploadTickets || hasUploadTicket) {
+            if (StrUtil.isBlank(reqVO.getSessionId()) || StrUtil.isBlank(reqVO.getOriginalUploadTicket())) {
+                throw exception(CONTROLLED_FILE_UPLOAD_TICKET_INVALID);
+            }
+        } else if (reqVO.getOriginalFileId() == null) {
             throw exception(CONTROLLED_FILE_SUBMIT_REQUIRED_METADATA_MISSING);
         }
         normalizeProcessType(reqVO.getProcessType());
@@ -719,16 +749,16 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         }
     }
 
-    private void validateScreenshotSourceFiles(DccControlledFileSubmitReqVO reqVO) {
-        FileDO sourceFile = loadSourceFile(reqVO);
+    private void validateScreenshotSourceFiles(ResolvedSubmitFiles submitFiles) {
+        FileDO sourceFile = loadSourceFile(submitFiles);
         if (!DccControlledFileUploadTypePolicy.isAllowedEditableSourceName(sourceFile.getName())) {
             throw exception(CONTROLLED_FILE_SOURCE_FILE_TYPE_INVALID);
         }
-        if (DccControlledFileUploadTypePolicy.isDrawingSourceName(sourceFile.getName()) && reqVO.getDrawingPdfFileId() == null) {
+        if (DccControlledFileUploadTypePolicy.isDrawingSourceName(sourceFile.getName()) && submitFiles.drawingPdfFileId() == null) {
             throw exception(CONTROLLED_FILE_DRAWING_PDF_REQUIRED);
         }
         if (DccControlledFileUploadTypePolicy.isDrawingSourceName(sourceFile.getName())) {
-            validateDrawingPdfFile(reqVO.getDrawingPdfFileId());
+            validateDrawingPdfFile(submitFiles.drawingPdfFileId());
         }
     }
 
@@ -750,9 +780,79 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         return selectedDirectoryId;
     }
 
-    private PreparedSubmitContext prepareSubmitContext(DccControlledFileSubmitReqVO reqVO, boolean requireLeafDirectory,
-                                                       boolean requireScreenshotMetadata, Long ignoredControlledFileId) {
-        validateSubmitRequest(reqVO);
+    private boolean hasAnyUploadTicket(DccControlledFileSubmitReqVO reqVO) {
+        return reqVO != null && (StrUtil.isNotBlank(reqVO.getOriginalUploadTicket())
+                || StrUtil.isNotBlank(reqVO.getSourceUploadTicket())
+                || StrUtil.isNotBlank(reqVO.getDrawingPdfUploadTicket()));
+    }
+
+    private boolean hasAnyRawFileId(DccControlledFileSubmitReqVO reqVO) {
+        return reqVO != null && (reqVO.getOriginalFileId() != null
+                || reqVO.getSourceFileId() != null
+                || reqVO.getDrawingPdfFileId() != null);
+    }
+
+    private ResolvedSubmitFiles resolveSubmitFiles(Long userId, DccControlledFileSubmitReqVO reqVO,
+                                                   boolean requireUploadTickets) {
+        if (requireUploadTickets || hasAnyUploadTicket(reqVO)) {
+            if (StrUtil.isBlank(reqVO.getSessionId()) || StrUtil.isBlank(reqVO.getOriginalUploadTicket())) {
+                throw exception(CONTROLLED_FILE_UPLOAD_TICKET_INVALID);
+            }
+            List<SubmitTicketBinding> bindings = new ArrayList<>();
+            DccUploadTicketBoundFile original = resolveUploadTicket(userId, reqVO.getSessionId(),
+                    reqVO.getOriginalUploadTicket(), DccControlledFileUploadTypePolicy.PURPOSE_SOURCE);
+            bindings.add(new SubmitTicketBinding(reqVO.getOriginalUploadTicket(),
+                    DccControlledFileUploadTypePolicy.PURPOSE_SOURCE));
+            DccUploadTicketBoundFile source = original;
+            if (StrUtil.isNotBlank(reqVO.getSourceUploadTicket())) {
+                source = resolveUploadTicket(userId, reqVO.getSessionId(), reqVO.getSourceUploadTicket(),
+                        DccControlledFileUploadTypePolicy.PURPOSE_SOURCE);
+                bindings.add(new SubmitTicketBinding(reqVO.getSourceUploadTicket(),
+                        DccControlledFileUploadTypePolicy.PURPOSE_SOURCE));
+            }
+            DccUploadTicketBoundFile drawingPdf = null;
+            if (StrUtil.isNotBlank(reqVO.getDrawingPdfUploadTicket())) {
+                drawingPdf = resolveUploadTicket(userId, reqVO.getSessionId(), reqVO.getDrawingPdfUploadTicket(),
+                        DccControlledFileUploadTypePolicy.PURPOSE_DRAWING_PDF);
+                bindings.add(new SubmitTicketBinding(reqVO.getDrawingPdfUploadTicket(),
+                        DccControlledFileUploadTypePolicy.PURPOSE_DRAWING_PDF));
+            }
+            return new ResolvedSubmitFiles(original.storageFileId(), source.storageFileId(),
+                    drawingPdf == null ? null : drawingPdf.storageFileId(), bindings);
+        }
+        Long sourceFileId = reqVO.getSourceFileId() == null ? reqVO.getOriginalFileId() : reqVO.getSourceFileId();
+        return new ResolvedSubmitFiles(reqVO.getOriginalFileId(), sourceFileId, reqVO.getDrawingPdfFileId(), List.of());
+    }
+
+    private DccUploadTicketBoundFile resolveUploadTicket(Long userId, String sessionId,
+                                                        String uploadTicket, String purpose) {
+        DccUploadTicketBoundFile file = uploadTicketService.resolveForBinding(
+                new DccUploadTicketResolveCommand(uploadTicket, userId, sessionId, purpose));
+        if (file == null || file.storageFileId() == null) {
+            throw exception(CONTROLLED_FILE_UPLOAD_TICKET_INVALID);
+        }
+        return file;
+    }
+
+    private void bindSubmitTickets(PreparedSubmitContext context, Long userId, Long controlledFileId) {
+        if (context.submitFiles().ticketBindings().isEmpty()) {
+            return;
+        }
+        Map<String, SubmitTicketBinding> distinctBindings = new LinkedHashMap<>();
+        for (SubmitTicketBinding binding : context.submitFiles().ticketBindings()) {
+            distinctBindings.put(binding.purpose() + "\u0000" + StrUtil.trim(binding.uploadTicket()), binding);
+        }
+        for (SubmitTicketBinding binding : distinctBindings.values()) {
+            uploadTicketService.markBound(new DccUploadTicketMarkBoundCommand(binding.uploadTicket(), userId,
+                    context.reqVO().getSessionId(), binding.purpose(), controlledFileId));
+        }
+    }
+
+    private PreparedSubmitContext prepareSubmitContext(Long userId, DccControlledFileSubmitReqVO reqVO,
+                                                       boolean requireLeafDirectory,
+                                                       boolean requireScreenshotMetadata, Long ignoredControlledFileId,
+                                                       boolean requireUploadTickets) {
+        validateSubmitRequest(reqVO, requireUploadTickets);
         if (requireScreenshotMetadata) {
             validateScreenshotProductCode(reqVO);
         }
@@ -765,10 +865,11 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         Long selectedDirectoryId = validateSelectedDirectory(binding.getDirectoryId(), reqVO.getDirectoryId(), requireLeafDirectory);
         DccControlledFileMasterDO master = loadOrCreateMaster(reqVO);
         validateVersionChain(master.getId(), requestedVersion, ignoredControlledFileId);
+        ResolvedSubmitFiles submitFiles = resolveSubmitFiles(userId, reqVO, requireUploadTickets);
         if (requireScreenshotMetadata) {
-            validateScreenshotSourceFiles(reqVO);
+            validateScreenshotSourceFiles(submitFiles);
         }
-        return new PreparedSubmitContext(category, master, selectedDirectoryId, reqVO);
+        return new PreparedSubmitContext(category, master, selectedDirectoryId, reqVO, submitFiles);
     }
 
     private void validateWithdrawnApplicantAction(Long userId, DccControlledFileDO file) {
@@ -808,11 +909,9 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 .masterId(context.master().getId())
                 .categoryId(context.category().getId())
                 .directoryId(context.selectedDirectoryId())
-                .sourceFileId(context.reqVO().getSourceFileId() == null
-                        ? context.reqVO().getOriginalFileId()
-                        : context.reqVO().getSourceFileId())
-                .originalFileId(context.reqVO().getOriginalFileId())
-                .drawingPdfFileId(context.reqVO().getDrawingPdfFileId())
+                .sourceFileId(context.submitFiles().sourceFileId())
+                .originalFileId(context.submitFiles().originalFileId())
+                .drawingPdfFileId(context.submitFiles().drawingPdfFileId())
                 .fileName(context.reqVO().getFileName())
                 .title(context.reqVO().getFileName())
                 .fileNumber(context.reqVO().getFileNumber())
@@ -865,9 +964,8 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         return StrUtil.isNotBlank(productCode) && productCode.matches("[A-Za-z0-9]{14}");
     }
 
-    private FileDO loadSourceFile(DccControlledFileSubmitReqVO reqVO) {
-        Long sourceFileId = reqVO.getSourceFileId() == null ? reqVO.getOriginalFileId() : reqVO.getSourceFileId();
-        FileDO sourceFile = fileMapper.selectById(sourceFileId);
+    private FileDO loadSourceFile(ResolvedSubmitFiles submitFiles) {
+        FileDO sourceFile = fileMapper.selectById(submitFiles.sourceFileId());
         if (sourceFile == null) {
             throw exception(CONTROLLED_FILE_NOT_EXISTS);
         }
@@ -941,7 +1039,17 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     private record PreparedSubmitContext(DccFileCategoryDO category,
                                          DccControlledFileMasterDO master,
                                          Long selectedDirectoryId,
-                                         DccControlledFileSubmitReqVO reqVO) {
+                                         DccControlledFileSubmitReqVO reqVO,
+                                         ResolvedSubmitFiles submitFiles) {
+    }
+
+    private record ResolvedSubmitFiles(Long originalFileId,
+                                       Long sourceFileId,
+                                       Long drawingPdfFileId,
+                                       List<SubmitTicketBinding> ticketBindings) {
+    }
+
+    private record SubmitTicketBinding(String uploadTicket, String purpose) {
     }
 
     private DccFileCategoryDO validateCategory(Long categoryId) {

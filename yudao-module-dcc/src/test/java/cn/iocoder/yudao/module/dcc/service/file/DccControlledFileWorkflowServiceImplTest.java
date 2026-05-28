@@ -60,12 +60,17 @@ import cn.iocoder.yudao.module.dcc.enums.DccDistributionMediumEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum;
 import cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryAccessPermissionService;
 import cn.iocoder.yudao.module.dcc.service.position.DccApprovalPositionRuntimeResolver;
+import cn.iocoder.yudao.module.dcc.service.upload.DccUploadTicketBoundFile;
+import cn.iocoder.yudao.module.dcc.service.upload.DccUploadTicketMarkBoundCommand;
+import cn.iocoder.yudao.module.dcc.service.upload.DccUploadTicketResolveCommand;
+import cn.iocoder.yudao.module.dcc.service.upload.DccUploadTicketService;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
@@ -95,6 +100,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_TASK_ACTION_NOT_ALLOWED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_TASK_STAGE_UNSUPPORTED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_TRAINING_RECORD_REQUIRED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_UPLOAD_TICKET_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_VERSION_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_VERSION_NOT_GREATER;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_WITHDRAW_NOT_ALLOWED;
@@ -164,9 +170,26 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
     private DccApprovalPositionRuntimeResolver positionRuntimeResolver;
     @Mock
     private DccControlledFileFinalizationService finalizationService;
+    @Mock
+    private DccUploadTicketService uploadTicketService;
 
     @InjectMocks
     private DccControlledFileWorkflowServiceImpl workflowService;
+
+    @BeforeEach
+    void setDefaultUploadTicketBindings() {
+        lenient().when(uploadTicketService.resolveForBinding(any(DccUploadTicketResolveCommand.class)))
+                .thenAnswer(invocation -> {
+                    DccUploadTicketResolveCommand command = invocation.getArgument(0);
+                    if ("DRAWING_PDF".equals(command.purpose())) {
+                        return new DccUploadTicketBoundFile(command.uploadTicket(), 101L,
+                                "SOP-001.pdf", "application/pdf", 8L);
+                    }
+                    return new DccUploadTicketBoundFile(command.uploadTicket(), 100L,
+                            "SOP-001.docx",
+                            "application/vnd.openxmlformats-officedocument.wordprocessingml.document", 4L);
+                });
+    }
 
     @Test
     void submitControlledFile_success() {
@@ -251,6 +274,77 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(List.of(203L, 204L), nextAssignees.get(DccControlledFileStageCodeEnum.MATRIX_APPROVAL.getCode()));
         assertEquals(List.of(205L), nextAssignees.get(DccControlledFileStageCodeEnum.DOC_CONTROL_APPROVAL.getCode()));
         verify(controlledFileMapper).updateById(any(DccControlledFileDO.class));
+        verify(uploadTicketService).markBound(new DccUploadTicketMarkBoundCommand(
+                "UT-ORIGINAL", 99L, "session-1", "SOURCE", 900L));
+        verify(uploadTicketService).markBound(new DccUploadTicketMarkBoundCommand(
+                "UT-DRAWING", 99L, "session-1", "DRAWING_PDF", 900L));
+    }
+
+    @Test
+    void submitControlledFile_rejectsRawFileIdsWithoutUploadTicket() {
+        DccControlledFileSubmitReqVO reqVO = buildRawFileIdSubmitReqVO("V1.0");
+
+        assertServiceException(() -> workflowService.submitControlledFile(99L, reqVO),
+                CONTROLLED_FILE_UPLOAD_TICKET_INVALID);
+
+        verify(uploadTicketService, never()).resolveForBinding(any(DccUploadTicketResolveCommand.class));
+        verify(controlledFileMapper, never()).insert(any(DccControlledFileDO.class));
+    }
+
+    @Test
+    void submitControlledFile_explicitSourceTicketBindsSourceSeparately() {
+        DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("V1.0");
+        reqVO.setSourceUploadTicket("UT-SOURCE");
+        mockCommonSubmitDependencies();
+        when(uploadTicketService.resolveForBinding(any(DccUploadTicketResolveCommand.class)))
+                .thenAnswer(invocation -> {
+                    DccUploadTicketResolveCommand command = invocation.getArgument(0);
+                    if ("UT-SOURCE".equals(command.uploadTicket())) {
+                        return new DccUploadTicketBoundFile(command.uploadTicket(), 102L,
+                                "SOP-source.docx",
+                                "application/vnd.openxmlformats-officedocument.wordprocessingml.document", 4L);
+                    }
+                    if ("DRAWING_PDF".equals(command.purpose())) {
+                        return new DccUploadTicketBoundFile(command.uploadTicket(), 101L,
+                                "SOP-001.pdf", "application/pdf", 8L);
+                    }
+                    return new DccUploadTicketBoundFile(command.uploadTicket(), 100L,
+                            "SOP-original.docx",
+                            "application/vnd.openxmlformats-officedocument.wordprocessingml.document", 4L);
+                });
+        when(fileMapper.selectById(102L)).thenReturn(FileDO.builder()
+                .id(102L)
+                .name("SOP-source.docx")
+                .type("application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+                .build());
+        when(routeNodeMapper.selectListByRouteId(30L)).thenReturn(List.of(
+                routeNode(1, DccControlledFileStageCodeEnum.DOC_CONTROL_REVIEW.getCode(), "Doc Control Review", "POSITION", 50L)));
+        when(positionAssignmentMapper.selectActiveListByPositionId(50L)).thenReturn(List.of(
+                DccPositionAssignmentDO.builder().id(60L).positionId(50L).assignmentType("POST").systemPostId(500L).active(Boolean.TRUE).build()));
+        when(adminUserApi.getUserListByPostIds(List.of(500L))).thenReturn(List.of(new AdminUserRespDTO().setId(200L)));
+        doAnswer(invocation -> {
+            DccControlledFileMasterDO master = invocation.getArgument(0);
+            master.setId(700L);
+            return 1;
+        }).when(controlledFileMasterMapper).insert(any(DccControlledFileMasterDO.class));
+        doAnswer(invocation -> {
+            DccControlledFileDO file = invocation.getArgument(0);
+            file.setId(900L);
+            return 1;
+        }).when(controlledFileMapper).insert(any(DccControlledFileDO.class));
+        when(bpmProcessInstanceApi.createProcessInstance(any(Long.class), any())).thenReturn("proc-1");
+
+        Long fileId = workflowService.submitControlledFile(99L, reqVO);
+
+        assertEquals(900L, fileId);
+        ArgumentCaptor<DccControlledFileDO> fileCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
+        verify(controlledFileMapper).insert(fileCaptor.capture());
+        assertEquals(100L, fileCaptor.getValue().getOriginalFileId());
+        assertEquals(102L, fileCaptor.getValue().getSourceFileId());
+        verify(uploadTicketService).markBound(new DccUploadTicketMarkBoundCommand(
+                "UT-ORIGINAL", 99L, "session-1", "SOURCE", 900L));
+        verify(uploadTicketService).markBound(new DccUploadTicketMarkBoundCommand(
+                "UT-SOURCE", 99L, "session-1", "SOURCE", 900L));
     }
 
     @Test
@@ -313,7 +407,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
     void submitControlledFile_rejectsDrawingSourceWithoutPdf() {
         DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("V1.0");
         reqVO.setSourceFileName("pump-housing.dwg");
-        reqVO.setDrawingPdfFileId(null);
+        reqVO.setDrawingPdfUploadTicket(null);
         mockCommonSubmitDependencies();
         when(fileMapper.selectById(100L)).thenReturn(FileDO.builder()
                 .id(100L).name("pump-housing.dwg").type("application/acad").build());
@@ -1261,13 +1355,14 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
                 .processInstanceId("proc-1")
                 .processDefinitionKey(DccControlledFileWorkflowServiceImpl.BPM_PROCESS_DEFINITION_KEY)
                 .build());
-        when(fileMapper.selectById(810L)).thenReturn(FileDO.builder()
-                .id(810L)
-                .name("training-record.xlsx")
-                .type("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-                .build());
+        when(uploadTicketService.resolveForBinding(new DccUploadTicketResolveCommand(
+                "UT-TRAINING", 113L, "session-training", "TRAINING_RECORD")))
+                .thenReturn(new DccUploadTicketBoundFile("UT-TRAINING", 810L,
+                        "training-record.xlsx",
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", 128L));
         DccControlledFileTrainingRecordReqVO reqVO = new DccControlledFileTrainingRecordReqVO();
-        reqVO.setTrainingRecordFileId(810L);
+        reqVO.setSessionId("session-training");
+        reqVO.setUploadTicket("UT-TRAINING");
 
         workflowService.uploadTrainingRecord(113L, 901L, reqVO);
 
@@ -1276,6 +1371,8 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(901L, updateCaptor.getValue().getId());
         assertEquals(810L, updateCaptor.getValue().getTrainingRecordFileId());
         assertEquals(DccControlledFileStatusEnum.PENDING_DOC_CONTROL_APPROVAL.getStatus(), updateCaptor.getValue().getStatus());
+        verify(uploadTicketService).markBound(new DccUploadTicketMarkBoundCommand(
+                "UT-TRAINING", 113L, "session-training", "TRAINING_RECORD", 901L));
     }
 
     @Test
@@ -1290,7 +1387,8 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
                 .processDefinitionKey(DccControlledFileWorkflowServiceImpl.BPM_PROCESS_DEFINITION_KEY)
                 .build());
         DccControlledFileTrainingRecordReqVO reqVO = new DccControlledFileTrainingRecordReqVO();
-        reqVO.setTrainingRecordFileId(810L);
+        reqVO.setSessionId("session-training");
+        reqVO.setUploadTicket("UT-TRAINING");
 
         assertServiceException(() -> workflowService.uploadTrainingRecord(113L, 901L, reqVO),
                 CONTROLLED_FILE_TASK_ACTION_NOT_ALLOWED);
@@ -1871,9 +1969,40 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
                 .type("application/vnd.openxmlformats-officedocument.wordprocessingml.document").build());
         lenient().when(fileMapper.selectById(101L)).thenReturn(FileDO.builder()
                 .id(101L).name("SOP-001.pdf").type("application/pdf").build());
+        lenient().when(uploadTicketService.resolveForBinding(any(DccUploadTicketResolveCommand.class)))
+                .thenAnswer(invocation -> {
+                    DccUploadTicketResolveCommand command = invocation.getArgument(0);
+                    if ("DRAWING_PDF".equals(command.purpose())) {
+                        return new DccUploadTicketBoundFile(command.uploadTicket(), 101L,
+                                "SOP-001.pdf", "application/pdf", 8L);
+                    }
+                    return new DccUploadTicketBoundFile(command.uploadTicket(), 100L,
+                            "SOP-001.docx",
+                            "application/vnd.openxmlformats-officedocument.wordprocessingml.document", 4L);
+                });
     }
 
     private DccControlledFileSubmitReqVO buildSubmitReqVO(String versionNo) {
+        DccControlledFileSubmitReqVO reqVO = new DccControlledFileSubmitReqVO();
+        reqVO.setCategoryId(10L);
+        reqVO.setSessionId("session-1");
+        reqVO.setOriginalUploadTicket("UT-ORIGINAL");
+        reqVO.setSourceUploadTicket(null);
+        reqVO.setSourceFileName("SOP-001.docx");
+        reqVO.setDrawingPdfUploadTicket("UT-DRAWING");
+        reqVO.setProductCode("PRD20260525001");
+        reqVO.setNeedTraining(Boolean.FALSE);
+        reqVO.setProcessType("CONTROLLED_FILE");
+        reqVO.setFileName("SOP-001");
+        reqVO.setFileNumber("SOP-001");
+        reqVO.setDirectoryId(21L);
+        reqVO.setVersionNo(versionNo);
+        reqVO.setEffectiveDate(LocalDate.of(2026, 5, 13));
+        reqVO.setRemark("initial release");
+        return reqVO;
+    }
+
+    private DccControlledFileSubmitReqVO buildRawFileIdSubmitReqVO(String versionNo) {
         DccControlledFileSubmitReqVO reqVO = new DccControlledFileSubmitReqVO();
         reqVO.setCategoryId(10L);
         reqVO.setOriginalFileId(100L);
