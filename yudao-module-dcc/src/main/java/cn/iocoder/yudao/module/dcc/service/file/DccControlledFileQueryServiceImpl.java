@@ -55,6 +55,13 @@ import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileTrainingStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum;
 import cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryAccessPermissionService;
+import cn.iocoder.yudao.module.dcc.service.download.DccDownloadEncryptionContractValidator;
+import cn.iocoder.yudao.module.dcc.service.download.DccDownloadEncryptionGateway;
+import cn.iocoder.yudao.module.dcc.service.download.DccDownloadEncryptionRequest;
+import cn.iocoder.yudao.module.dcc.service.download.DccDownloadEncryptionResult;
+import cn.iocoder.yudao.module.dcc.service.download.DccDownloadPolicyContext;
+import cn.iocoder.yudao.module.dcc.service.download.DccDownloadPolicyDecision;
+import cn.iocoder.yudao.module.dcc.service.download.DccDownloadPolicyService;
 import cn.iocoder.yudao.module.dcc.service.preview.DccControlledPreviewAccessService;
 import cn.iocoder.yudao.module.dcc.service.preview.DccPreviewAccessRequest;
 import cn.iocoder.yudao.module.dcc.service.preview.DccPreviewAccessResult;
@@ -64,6 +71,7 @@ import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
 import jakarta.annotation.Resource;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.validation.annotation.Validated;
 
@@ -88,6 +96,8 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ONLYOFFICE_PREVIEW_CONFIG_MISSING;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_VIEWER_TOKEN_CONTEXT_MISMATCH;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_VIEWER_TOKEN_INVALID;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.DCC_DOWNLOAD_ENCRYPTION_CONTRACT_MISSING;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.DCC_DOWNLOAD_ENCRYPTION_EVIDENCE_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_DIRECTORY_BINDING_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_DIRECTORY_NOT_EXISTS;
@@ -152,6 +162,12 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     private DccOnlyOfficePreviewProperties onlyOfficePreviewProperties;
     @Resource
     private DccOnlyOfficePreviewTokenService onlyOfficePreviewTokenService;
+    @Resource
+    private DccDownloadPolicyService downloadPolicyService;
+    @Resource
+    private DccDownloadEncryptionContractValidator downloadEncryptionContractValidator;
+    @Autowired(required = false)
+    private DccDownloadEncryptionGateway downloadEncryptionGateway;
 
     @Override
     public PageResult<DccControlledFileRespVO> getControlledFilePage(Long userId, DccControlledFilePageReqVO reqVO) {
@@ -495,6 +511,9 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
             throw ex;
         }
         try {
+            if (accessType == DccAccessTypeEnum.DOWNLOAD) {
+                return readEncryptedDownloadBinary(userId, file, binaryFile);
+            }
             byte[] content = fileService.getFileContent(binaryFile.getConfigId(), binaryFile.getPath());
             recordAccess(file.getId(), userId, accessType, true, "OK");
             return new DccControlledFileBinary(
@@ -504,9 +523,47 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                     accessType == DccAccessTypeEnum.PREVIEW
                             ? watermarkService.build(userId, "preview", binaryFile.getName())
                             : null);
+        } catch (ServiceException ex) {
+            throw ex;
         } catch (Exception ex) {
             recordAccess(file.getId(), userId, accessType, false, StrUtil.blankToDefault(ex.getMessage(), "READ_FAILED"));
             throw exception(CONTROLLED_FILE_ACCESS_DENIED);
+        }
+    }
+
+    private DccControlledFileBinary readEncryptedDownloadBinary(Long userId, DccControlledFileDO file,
+                                                                FileDO sourceFile) {
+        if (downloadEncryptionGateway == null) {
+            recordAccess(file.getId(), userId, DccAccessTypeEnum.DOWNLOAD, false, "ENCRYPTION_CONTRACT_MISSING");
+            throw exception(DCC_DOWNLOAD_ENCRYPTION_CONTRACT_MISSING);
+        }
+        try {
+            DccDownloadEncryptionResult encryptionResult = downloadEncryptionGateway.encrypt(
+                    new DccDownloadEncryptionRequest(
+                            TenantContextHolder.getRequiredTenantId(),
+                            userId,
+                            file.getId(),
+                            file.getVersionNo(),
+                            sourceFile.getId(),
+                            sourceFile.getConfigId(),
+                            sourceFile.getPath(),
+                            sourceFile.getName(),
+                            sourceFile.getType()));
+            DccDownloadEncryptionResult readyArtifact =
+                    downloadEncryptionContractValidator.requireReturnableArtifact(encryptionResult);
+            recordAccess(file.getId(), userId, DccAccessTypeEnum.DOWNLOAD, true, "OK");
+            return new DccControlledFileBinary(
+                    readyArtifact.cipherFileName(),
+                    readyArtifact.contentType(),
+                    readyArtifact.cipherBytes(),
+                    null);
+        } catch (ServiceException ex) {
+            recordAccess(file.getId(), userId, DccAccessTypeEnum.DOWNLOAD, false, "ENCRYPTION_EVIDENCE_INVALID");
+            throw ex;
+        } catch (Exception ex) {
+            recordAccess(file.getId(), userId, DccAccessTypeEnum.DOWNLOAD, false,
+                    StrUtil.blankToDefault(ex.getMessage(), "ENCRYPTION_CONTRACT_FAILED"));
+            throw exception(DCC_DOWNLOAD_ENCRYPTION_EVIDENCE_INVALID);
         }
     }
 
@@ -561,12 +618,24 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
             }
             return false;
         }
-        allowed = file.getPublishedFileId() != null
-                && DccControlledFileStatusEnum.ACTIVE.getStatus().equals(file.getStatus())
-                && (isSystemRecordDownloadOpen(file)
-                || permissionSupport.hasCategoryPermission(file.getCategoryId(), userId,
-                DccFileCategoryPermissionActionEnum.DOWNLOAD));
-        return allowed && hasDirectoryAccess(userId, file, accessType);
+        return canDownloadBinary(userId, file);
+    }
+
+    private boolean canDownloadBinary(Long userId, DccControlledFileDO file) {
+        boolean candidate = file.getPublishedFileId() != null
+                && DccControlledFileStatusEnum.ACTIVE.getStatus().equals(file.getStatus());
+        boolean categoryDownloadAllowed = candidate
+                && permissionSupport.hasCategoryPermission(file.getCategoryId(), userId,
+                DccFileCategoryPermissionActionEnum.DOWNLOAD);
+        boolean directoryDownloadAllowed = categoryDownloadAllowed
+                && hasDirectoryAccess(userId, file, DccAccessTypeEnum.DOWNLOAD);
+        DccDownloadPolicyDecision decision = downloadPolicyService.decide(new DccDownloadPolicyContext(
+                file.getId(),
+                file.getStatus(),
+                file.getPublishedFileId(),
+                categoryDownloadAllowed,
+                directoryDownloadAllowed));
+        return decision.allowed();
     }
 
     private boolean hasDirectoryAccess(Long userId, DccControlledFileDO file, DccAccessTypeEnum accessType) {
@@ -577,16 +646,13 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     }
 
     private boolean hasAuthorizedDirectoryAccess(Long userId, DccControlledFileDO file, DccAccessTypeEnum accessType) {
+        if (file.getDirectoryId() == null) {
+            return false;
+        }
         Set<Long> authorizedDirectoryIds = Objects.requireNonNull(
                 directoryAccessPermissionService.getAuthorizedDirectoryIds(userId, accessType),
                 "authorizedDirectoryIds");
         return authorizedDirectoryIds.contains(file.getDirectoryId());
-    }
-
-    private boolean isSystemRecordDownloadOpen(DccControlledFileDO file) {
-        return file.getPublishedFileId() != null
-                && DccControlledFileStatusEnum.ACTIVE.getStatus().equals(file.getStatus())
-                && StrUtil.startWithIgnoreCase(StrUtil.nullToEmpty(file.getFileNumber()), "INT/RE");
     }
 
     private Long resolveBinaryFileId(DccControlledFileDO file, DccAccessTypeEnum accessType) {
@@ -762,7 +828,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         respVO.setFinalizationError(file.getFinalizationError());
         respVO.setCanPreview(canReadBinary(userId, file, DccAccessTypeEnum.PREVIEW));
         respVO.setCanDownload(canReadBinary(userId, file, DccAccessTypeEnum.DOWNLOAD));
-        respVO.setSystemRecordDownloadOpen(isSystemRecordDownloadOpen(file));
+        respVO.setSystemRecordDownloadOpen(Boolean.FALSE);
         List<DccControlledFileDO> chainFiles = file.getMasterId() == null
                 ? List.of()
                 : controlledFileMapper.selectListByMasterId(file.getMasterId());
