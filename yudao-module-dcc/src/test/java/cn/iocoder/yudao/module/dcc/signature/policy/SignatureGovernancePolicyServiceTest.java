@@ -15,12 +15,12 @@ import cn.iocoder.yudao.module.dcc.signature.service.policy.SignatureGovernanceP
 import cn.iocoder.yudao.module.dcc.signature.service.policy.SignatureGovernancePolicyEvaluationCommand;
 import cn.iocoder.yudao.module.dcc.signature.service.policy.SignatureGovernancePolicyExpectedState;
 import cn.iocoder.yudao.module.dcc.signature.service.policy.SignatureGovernancePolicyOverview;
+import cn.iocoder.yudao.module.dcc.signature.service.policy.SignatureGovernancePolicyConfiguration;
 import cn.iocoder.yudao.module.dcc.signature.service.policy.SignatureGovernancePolicyService;
 import cn.iocoder.yudao.module.dcc.signature.service.policy.SignatureGovernancePolicyServiceImpl;
 import cn.iocoder.yudao.module.dcc.signature.service.policy.SignatureGovernancePolicySourceProvider;
 import cn.iocoder.yudao.module.dcc.signature.service.policy.SignatureGovernancePolicySourceStatus;
 import org.junit.jupiter.api.Test;
-import org.springframework.stereotype.Service;
 
 import java.util.List;
 import java.util.Map;
@@ -170,8 +170,26 @@ class SignatureGovernancePolicyServiceTest {
     }
 
     @Test
-    void policyServiceImplementation_isNotRegisteredAsSpringBeanWithoutAuthoritativeSourceProvider() {
-        assertFalse(SignatureGovernancePolicyServiceImpl.class.isAnnotationPresent(Service.class));
+    void policyConfiguration_registersServiceWithInjectedAuthoritativeSourceProviderAndAdapters() {
+        SignatureGovernancePolicyConfiguration configuration = new SignatureGovernancePolicyConfiguration();
+        SignatureGovernanceAdapter adapter = testAdapter(SignatureGovernanceModuleCode.DCC,
+                "dcc-adapter-v1", "dcc-evidence-v1");
+        SignatureGovernanceAdapterRegistry registry = configuration.signatureGovernanceAdapterRegistry(
+                List.of(adapter));
+        SignatureGovernancePolicySourceProvider provider = moduleCode -> Optional.ofNullable(Map.of(
+                SignatureGovernanceModuleCode.DCC, confirmedSource(SignatureGovernanceModuleCode.DCC,
+                        "dcc-current-chain", "policy-v1")).get(moduleCode));
+
+        SignatureGovernancePolicyService service = configuration.signatureGovernancePolicyService(provider,
+                registry);
+
+        SignatureGovernancePolicyDecision decision = service.evaluate(command(
+                SignatureGovernanceModuleCode.DCC,
+                "DCC_DOC_CONTROL_REVIEW_APPROVE",
+                SignatureGovernanceOperationMode.READ_ONLY_PROJECTION));
+
+        assertEquals(SignatureGovernancePolicyDecisionStatus.ALLOWED, decision.status());
+        assertTrue(service instanceof SignatureGovernancePolicyServiceImpl);
     }
 
     private static SignatureGovernancePolicyService policyService(

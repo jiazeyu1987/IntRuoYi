@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.dcc.signature.service.retention;
 
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 
@@ -10,6 +11,20 @@ public class SignatureGovernanceRetentionServiceImpl implements SignatureGoverna
 
     private static final String SOURCE_TYPE_DCC_SIGNATURE = "DCC_SIGNATURE";
     private static final String SOURCE_TYPE_EDHR_ARCHIVE = "EDHR_ARCHIVE";
+
+    private final SignatureGovernanceRetentionVerificationService verificationService;
+
+    public SignatureGovernanceRetentionServiceImpl(
+            List<SignatureGovernanceRetentionVerificationService> verificationServices) {
+        if (verificationServices == null || verificationServices.isEmpty()) {
+            this.verificationService = null;
+            return;
+        }
+        if (verificationServices.size() > 1) {
+            throw new IllegalStateException("Exactly one signature retention verification service is required");
+        }
+        this.verificationService = verificationServices.get(0);
+    }
 
     @Override
     public SignatureGovernanceRetentionPrecheckResult precheck(SignatureGovernanceRetentionPrecheckCommand command) {
@@ -24,21 +39,6 @@ public class SignatureGovernanceRetentionServiceImpl implements SignatureGoverna
         if (isBlank(command.bucketName())) {
             codes.add(SignatureGovernanceRetentionBlockerCode.BUCKET_MISSING);
         }
-        if (!command.objectLockEnabled()) {
-            codes.add(SignatureGovernanceRetentionBlockerCode.OBJECT_LOCK_MISSING);
-        }
-        if (!command.versioningEnabled()) {
-            codes.add(SignatureGovernanceRetentionBlockerCode.VERSIONING_MISSING);
-        }
-        if (!command.defaultRetentionEnabled()) {
-            codes.add(SignatureGovernanceRetentionBlockerCode.DEFAULT_RETENTION_MISSING);
-        }
-        if (isBlank(command.retentionMode())) {
-            codes.add(SignatureGovernanceRetentionBlockerCode.RETENTION_MODE_MISSING);
-        }
-        if (!command.permissionsVerified()) {
-            codes.add(SignatureGovernanceRetentionBlockerCode.PERMISSION_MISSING);
-        }
         if (command.ownerUserId() == null) {
             codes.add(SignatureGovernanceRetentionBlockerCode.OWNER_MISSING);
         }
@@ -48,8 +48,15 @@ public class SignatureGovernanceRetentionServiceImpl implements SignatureGoverna
         if (command.sampleEdhrArchiveId() == null) {
             codes.add(SignatureGovernanceRetentionBlockerCode.SAMPLE_EDHR_ARCHIVE_MISSING);
         }
-        if (!codes.isEmpty()) {
-            return SignatureGovernanceRetentionPrecheckResult.blocked(toBlockers(codes));
+        List<SignatureGovernanceRetentionBlocker> blockers = new ArrayList<>(toBlockers(codes));
+        if (verificationService == null) {
+            blockers.add(toBlocker(SignatureGovernanceRetentionBlockerCode.RETENTION_VERIFICATION_SOURCE_MISSING));
+        } else {
+            SignatureGovernanceRetentionVerificationResult verification = verificationService.verify(command);
+            blockers.addAll(verification.blockers());
+        }
+        if (!blockers.isEmpty()) {
+            return SignatureGovernanceRetentionPrecheckResult.blocked(blockers);
         }
         return SignatureGovernanceRetentionPrecheckResult.ready();
     }
@@ -64,6 +71,10 @@ public class SignatureGovernanceRetentionServiceImpl implements SignatureGoverna
         }
         if (!codes.isEmpty()) {
             return SignatureGovernanceRetentionReceiptResult.blocked(toBlockers(codes));
+        }
+        List<SignatureGovernanceRetentionBlocker> verificationBlockers = verifyReceipt(command);
+        if (!verificationBlockers.isEmpty()) {
+            return SignatureGovernanceRetentionReceiptResult.blocked(verificationBlockers);
         }
         return SignatureGovernanceRetentionReceiptResult.recorded(receiptId(command));
     }
@@ -81,6 +92,10 @@ public class SignatureGovernanceRetentionServiceImpl implements SignatureGoverna
         }
         if (!codes.isEmpty()) {
             return SignatureGovernanceRetentionReceiptResult.blocked(toBlockers(codes));
+        }
+        List<SignatureGovernanceRetentionBlocker> verificationBlockers = verifyReceipt(command);
+        if (!verificationBlockers.isEmpty()) {
+            return SignatureGovernanceRetentionReceiptResult.blocked(verificationBlockers);
         }
         return SignatureGovernanceRetentionReceiptResult.recorded(receiptId(command));
     }
@@ -117,7 +132,39 @@ public class SignatureGovernanceRetentionServiceImpl implements SignatureGoverna
         if (!codes.isEmpty()) {
             return SignatureGovernanceRecoveryRehearsalResult.blocked(toBlockers(codes));
         }
+        List<SignatureGovernanceRetentionBlocker> verificationBlockers = verifyRecoveryRehearsal(command);
+        if (!verificationBlockers.isEmpty()) {
+            return SignatureGovernanceRecoveryRehearsalResult.blocked(verificationBlockers);
+        }
         return SignatureGovernanceRecoveryRehearsalResult.passed();
+    }
+
+    private List<SignatureGovernanceRetentionBlocker> verifyReceipt(
+            SignatureGovernanceRetentionReceiptCommand command) {
+        if (verificationService == null) {
+            return List.of(toBlocker(SignatureGovernanceRetentionBlockerCode.RETENTION_VERIFICATION_SOURCE_MISSING));
+        }
+        SignatureGovernanceRetentionVerificationResult verification = verificationService.verifyReceipt(command);
+        if (verification == null || !verification.verified()) {
+            return verification == null
+                    ? List.of(toBlocker(SignatureGovernanceRetentionBlockerCode.RETENTION_VERIFICATION_SOURCE_MISSING))
+                    : verification.blockers();
+        }
+        return List.of();
+    }
+
+    private List<SignatureGovernanceRetentionBlocker> verifyRecoveryRehearsal(
+            SignatureGovernanceRecoveryRehearsalCommand command) {
+        if (verificationService == null) {
+            return List.of(toBlocker(SignatureGovernanceRetentionBlockerCode.RETENTION_VERIFICATION_SOURCE_MISSING));
+        }
+        SignatureGovernanceRetentionVerificationResult verification = verificationService.verifyRecoveryRehearsal(command);
+        if (verification == null || !verification.verified()) {
+            return verification == null
+                    ? List.of(toBlocker(SignatureGovernanceRetentionBlockerCode.RETENTION_VERIFICATION_SOURCE_MISSING))
+                    : verification.blockers();
+        }
+        return List.of();
     }
 
     private static EnumSet<SignatureGovernanceRetentionBlockerCode> validateCommonReceiptCommand(
@@ -211,6 +258,8 @@ public class SignatureGovernanceRetentionServiceImpl implements SignatureGoverna
             case OBJECT_LOCK_MISSING -> "Object Lock is not enabled for the retention bucket";
             case VERSIONING_MISSING -> "Bucket versioning is not enabled";
             case DEFAULT_RETENTION_MISSING -> "Default retention is not configured";
+            case RETENTION_VERIFICATION_SOURCE_MISSING ->
+                    "Server-side retention verification source is not configured";
             case RETENTION_MODE_MISSING -> "Retention mode is missing";
             case PERMISSION_MISSING -> "Retention permissions are not verified";
             case OWNER_MISSING -> "Retention owner is missing";
@@ -221,6 +270,9 @@ public class SignatureGovernanceRetentionServiceImpl implements SignatureGoverna
             case BACKUP_ID_MISSING -> "Recovery backupId is missing";
             case OBJECT_KEY_MISSING -> "Retention object key is missing";
             case VERSION_ID_MISSING -> "Object version id is missing";
+            case RETENTION_OBJECT_MISSING -> "Retained object version is missing";
+            case RETENTION_METADATA_MISSING -> "Retained object metadata is missing";
+            case RETENTION_VERIFICATION_FAILED -> "Server-side retention verification failed";
             case RETAIN_UNTIL_MISSING -> "Retain-until timestamp is missing";
             case SHA256_MISSING -> "SHA-256 hash is missing";
             case DCC_EVIDENCE_HASH_MISSING -> "DCC evidenceHash is missing";
@@ -237,7 +289,8 @@ public class SignatureGovernanceRetentionServiceImpl implements SignatureGoverna
     private static String impact(SignatureGovernanceRetentionBlockerCode code) {
         return switch (code) {
             case ENDPOINT_MISSING, BUCKET_MISSING, OBJECT_LOCK_MISSING, VERSIONING_MISSING,
-                    DEFAULT_RETENTION_MISSING, RETENTION_MODE_MISSING, PERMISSION_MISSING ->
+                    DEFAULT_RETENTION_MISSING, RETENTION_VERIFICATION_SOURCE_MISSING, RETENTION_MODE_MISSING,
+                    PERMISSION_MISSING ->
                     "Long-term tamper-resistant retention cannot be enabled for signature evidence.";
             case OWNER_MISSING ->
                     "Retention governance cannot assign accountability or complete precheck approval.";
@@ -247,7 +300,8 @@ public class SignatureGovernanceRetentionServiceImpl implements SignatureGoverna
                     "Precheck cannot prove real DCC and eDHR evidence coverage.";
             case RECOVERY_RUNTIME_MISSING, BACKUP_ID_MISSING ->
                     "Recovery rehearsal cannot start in an independent verification runtime.";
-            case OBJECT_KEY_MISSING, VERSION_ID_MISSING, RETAIN_UNTIL_MISSING ->
+            case OBJECT_KEY_MISSING, VERSION_ID_MISSING, RETENTION_OBJECT_MISSING, RETENTION_METADATA_MISSING,
+                    RETENTION_VERIFICATION_FAILED, RETAIN_UNTIL_MISSING ->
                     "WORM receipt is incomplete and cannot prove object immutability.";
             case SHA256_MISSING, DCC_EVIDENCE_HASH_MISSING, EDHR_ARCHIVE_HASH_MISSING, SIGNATURE_HASH_MISSING,
                     SOURCE_TYPE_MISMATCH, HASH_MISMATCH ->

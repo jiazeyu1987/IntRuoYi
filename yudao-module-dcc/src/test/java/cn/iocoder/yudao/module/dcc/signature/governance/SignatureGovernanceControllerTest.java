@@ -11,9 +11,15 @@ import cn.iocoder.yudao.module.dcc.signature.service.csv.SignatureGovernanceCsvR
 import cn.iocoder.yudao.module.dcc.signature.service.csv.SignatureGovernanceCsvReleaseGateStatus;
 import cn.iocoder.yudao.module.dcc.signature.service.csv.SignatureGovernanceCsvService;
 import cn.iocoder.yudao.module.dcc.signature.service.csv.SignatureGovernanceCsvServiceImpl;
+import cn.iocoder.yudao.module.dcc.signature.service.policy.SignatureGovernancePolicyBlocker;
+import cn.iocoder.yudao.module.dcc.signature.service.policy.SignatureGovernancePolicyBlockerCode;
+import cn.iocoder.yudao.module.dcc.signature.service.policy.SignatureGovernancePolicyOverview;
+import cn.iocoder.yudao.module.dcc.signature.service.policy.SignatureGovernancePolicyService;
+import cn.iocoder.yudao.module.dcc.signature.service.retention.SignatureGovernanceRecoveryRehearsalResult;
 import cn.iocoder.yudao.module.dcc.signature.service.retention.SignatureGovernanceRetentionBlocker;
 import cn.iocoder.yudao.module.dcc.signature.service.retention.SignatureGovernanceRetentionBlockerCode;
 import cn.iocoder.yudao.module.dcc.signature.service.retention.SignatureGovernanceRetentionPrecheckResult;
+import cn.iocoder.yudao.module.dcc.signature.service.retention.SignatureGovernanceRetentionReceiptResult;
 import cn.iocoder.yudao.module.dcc.signature.service.retention.SignatureGovernanceRetentionService;
 import cn.iocoder.yudao.module.dcc.signature.service.review.SignatureGovernanceReviewBatchEvaluation;
 import cn.iocoder.yudao.module.dcc.signature.service.review.SignatureGovernanceReviewBlocker;
@@ -38,6 +44,7 @@ import java.util.Set;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -53,6 +60,8 @@ class SignatureGovernanceControllerTest extends BaseMockitoUnitTest {
     private SignatureGovernanceReviewService reviewService;
     @Mock
     private SignatureGovernanceCsvService csvService;
+    @Mock
+    private SignatureGovernancePolicyService policyService;
     @InjectMocks
     private SignatureGovernanceController controller;
 
@@ -87,6 +96,92 @@ class SignatureGovernanceControllerTest extends BaseMockitoUnitTest {
         verify(retentionService).precheck((cn.iocoder.yudao.module.dcc.signature.service.retention.SignatureGovernanceRetentionPrecheckCommand) commandCaptor.capture());
         Object command = commandCaptor.getValue();
         assertNotNull(command);
+    }
+
+    @Test
+    void dccRetentionReceipt_mapsRequestToServiceAndReturnsRecordedReceipt() {
+        when(retentionService.createDccEvidenceReceipt(any()))
+                .thenReturn(SignatureGovernanceRetentionReceiptResult.recorded("DCC_SIGNATURE:710088:v-0001"));
+
+        SignatureGovernanceController.RetentionReceiptReqVO reqVO =
+                new SignatureGovernanceController.RetentionReceiptReqVO();
+        reqVO.setSourceId(710088L);
+        reqVO.setObjectKey("dcc/signature/710088.json");
+        reqVO.setVersionId("v-0001");
+        reqVO.setRetentionMode("COMPLIANCE");
+        reqVO.setRetainUntil(java.time.Instant.parse("2036-05-28T00:00:00Z"));
+        reqVO.setSha256("9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08");
+        reqVO.setEvidenceHash("dcc-evidence-hash");
+        reqVO.setAuditEventId("audit-1001");
+
+        CommonResult<SignatureGovernanceController.RetentionReceiptRespVO> result =
+                controller.createDccEvidenceReceipt(reqVO);
+
+        assertEquals("RECORDED", result.getData().getStatus());
+        assertTrue(result.getData().getRecorded());
+        assertEquals("DCC_SIGNATURE:710088:v-0001", result.getData().getReceiptId());
+        verify(retentionService).createDccEvidenceReceipt(any());
+    }
+
+    @Test
+    void edhrRetentionReceipt_mapsRequestToServiceAndReturnsTypedBlockers() {
+        when(retentionService.createEdhrArchiveReceipt(any()))
+                .thenReturn(SignatureGovernanceRetentionReceiptResult.blocked(List.of(
+                        new SignatureGovernanceRetentionBlocker(
+                                SignatureGovernanceRetentionBlockerCode.SIGNATURE_HASH_MISSING,
+                                "signature hash is missing",
+                                "recovery cannot prove archive signature"))));
+
+        SignatureGovernanceController.RetentionReceiptReqVO reqVO =
+                new SignatureGovernanceController.RetentionReceiptReqVO();
+        reqVO.setSourceId(880077L);
+        reqVO.setObjectKey("edhr/archive/880077.pdf");
+        reqVO.setVersionId("v-0002");
+        reqVO.setRetentionMode("COMPLIANCE");
+        reqVO.setRetainUntil(java.time.Instant.parse("2036-05-28T00:00:00Z"));
+        reqVO.setSha256("9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08");
+        reqVO.setArchiveSha256("edhr-archive-sha256");
+        reqVO.setAuditEventId("audit-1002");
+
+        CommonResult<SignatureGovernanceController.RetentionReceiptRespVO> result =
+                controller.createEdhrArchiveReceipt(reqVO);
+
+        assertEquals("BLOCKED", result.getData().getStatus());
+        assertEquals(Boolean.FALSE, result.getData().getRecorded());
+        assertEquals("SIGNATURE_HASH_MISSING", result.getData().getBlockers().get(0).getCode());
+        verify(retentionService).createEdhrArchiveReceipt(any());
+    }
+
+    @Test
+    void recoveryRehearsal_mapsRequestToServiceAndReturnsRecoveryGate() {
+        when(retentionService.runRecoveryRehearsal(any()))
+                .thenReturn(SignatureGovernanceRecoveryRehearsalResult.passed());
+
+        SignatureGovernanceController.RecoveryRehearsalReqVO reqVO =
+                new SignatureGovernanceController.RecoveryRehearsalReqVO();
+        reqVO.setBackupId("backup-20260528-001");
+        reqVO.setRecoveryRuntime("isolated-restore-runtime-01");
+        reqVO.setOwnerReviewed(true);
+        reqVO.setReportWritten(true);
+        reqVO.setAuditWritten(true);
+        SignatureGovernanceController.RecoverySampleReqVO sample =
+                new SignatureGovernanceController.RecoverySampleReqVO();
+        sample.setSampleType("DCC_SIGNATURE");
+        sample.setObjectKey("dcc/signature/710088.json");
+        sample.setVersionId("v-0001");
+        sample.setExpectedSha256("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+        sample.setRestoredSha256("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+        sample.setExpectedDomainHash("cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc");
+        sample.setRestoredDomainHash("cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc");
+        reqVO.setSamples(List.of(sample));
+
+        CommonResult<SignatureGovernanceController.RecoveryRehearsalRespVO> result =
+                controller.runRecoveryRehearsal(reqVO);
+
+        assertEquals("PASSED", result.getData().getStatus());
+        assertTrue(result.getData().getPassed());
+        assertTrue(result.getData().getBlockers().isEmpty());
+        verify(retentionService).runRecoveryRehearsal(any());
     }
 
     @Test
@@ -152,18 +247,53 @@ class SignatureGovernanceControllerTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void currentPolicy_returnsExplicitMissingSourceBlockerWithoutDefaultCompliance() {
+    void currentPolicy_usesPolicyServiceForEverySignatureModuleWithoutHardcodedDefaultCompliance() {
+        when(policyService.describeModule(SignatureGovernanceModuleCode.DCC)).thenReturn(readyOverview(
+                SignatureGovernanceModuleCode.DCC));
+        when(policyService.describeModule(SignatureGovernanceModuleCode.EDHR)).thenReturn(blockedOverview(
+                SignatureGovernanceModuleCode.EDHR, SignatureGovernancePolicyBlockerCode.POLICY_SOURCE_MISSING));
+        when(policyService.describeModule(SignatureGovernanceModuleCode.SHOWROOM)).thenReturn(readyOverview(
+                SignatureGovernanceModuleCode.SHOWROOM));
+        when(policyService.describeModule(SignatureGovernanceModuleCode.INTAUTH)).thenReturn(blockedOverview(
+                SignatureGovernanceModuleCode.INTAUTH,
+                SignatureGovernancePolicyBlockerCode.AUTHORITY_SOURCE_UNCONFIRMED));
+
         CommonResult<SignatureGovernanceController.PolicyCurrentRespVO> result = controller.getCurrentPolicy();
 
         assertEquals("BLOCKED", result.getData().getStatus());
+        assertFalse(result.getData().getReady());
         assertEquals(SignatureGovernanceModuleCode.DCC.name(), result.getData().getModules().get(0));
         assertEquals("POLICY_SOURCE_MISSING", result.getData().getBlockers().get(0).getCode());
+        assertEquals(4, result.getData().getModuleStatuses().size());
+        verify(policyService).describeModule(SignatureGovernanceModuleCode.DCC);
+        verify(policyService).describeModule(SignatureGovernanceModuleCode.EDHR);
+        verify(policyService).describeModule(SignatureGovernanceModuleCode.SHOWROOM);
+        verify(policyService).describeModule(SignatureGovernanceModuleCode.INTAUTH);
+    }
+
+    @Test
+    void currentPolicyMarksReadyWhenEveryModuleHasConfirmedPolicySourceAndAdapter() {
+        Arrays.stream(SignatureGovernanceModuleCode.values()).forEach(moduleCode ->
+                when(policyService.describeModule(moduleCode)).thenReturn(readyOverview(moduleCode)));
+
+        CommonResult<SignatureGovernanceController.PolicyCurrentRespVO> result = controller.getCurrentPolicy();
+
+        assertEquals("READY", result.getData().getStatus());
+        assertTrue(result.getData().getReady());
+        assertTrue(result.getData().getBlockers().isEmpty());
+        assertEquals(4, result.getData().getModuleStatuses().size());
     }
 
     @Test
     void endpointsExposeGovernanceRoutesAndPermissions() {
         assertEndpoint(PostMapping.class, "/signature-governance/retention/precheck",
                 "signature-governance:retention:query");
+        assertEndpoint(PostMapping.class, "/signature-governance/retention/dcc-evidence-receipts",
+                "signature-governance:retention:manage");
+        assertEndpoint(PostMapping.class, "/signature-governance/retention/edhr-archive-receipts",
+                "signature-governance:retention:manage");
+        assertEndpoint(PostMapping.class, "/signature-governance/retention/recovery-rehearsals",
+                "signature-governance:retention:manage");
         assertEndpoint(PostMapping.class, "/signature-governance/periodic-review/batches",
                 "signature-governance:periodic-review:manage");
         assertEndpoint(PostMapping.class, "/signature-governance/csv/packages/{releaseId}/release-gate",
@@ -176,6 +306,27 @@ class SignatureGovernanceControllerTest extends BaseMockitoUnitTest {
     void controllerDependenciesAreRegisteredAsSpringServices() {
         assertTrue(SignatureGovernanceReviewServiceImpl.class.isAnnotationPresent(Service.class));
         assertTrue(SignatureGovernanceCsvServiceImpl.class.isAnnotationPresent(Service.class));
+    }
+
+    private static SignatureGovernancePolicyOverview readyOverview(SignatureGovernanceModuleCode moduleCode) {
+        return new SignatureGovernancePolicyOverview(moduleCode, true, true, true,
+                "policy-v1", moduleCode.name().toLowerCase() + "-policy-source",
+                moduleCode.name().toLowerCase() + "-governance-adapter",
+                moduleCode.name().toLowerCase() + "-adapter-v1",
+                moduleCode.name().toLowerCase() + "-evidence-v1",
+                List.of());
+    }
+
+    private static SignatureGovernancePolicyOverview blockedOverview(SignatureGovernanceModuleCode moduleCode,
+            SignatureGovernancePolicyBlockerCode blockerCode) {
+        return new SignatureGovernancePolicyOverview(moduleCode, true, false, true,
+                "policy-v1", moduleCode.name().toLowerCase() + "-policy-source",
+                moduleCode.name().toLowerCase() + "-governance-adapter",
+                moduleCode.name().toLowerCase() + "-adapter-v1",
+                moduleCode.name().toLowerCase() + "-evidence-v1",
+                List.of(SignatureGovernancePolicyBlocker.of(blockerCode,
+                        moduleCode + " policy is blocked",
+                        "Production signing must remain blocked until the policy owner resolves this module")));
     }
 
     private void assertEndpoint(Class<? extends Annotation> mappingAnnotationType, String fullPath,
