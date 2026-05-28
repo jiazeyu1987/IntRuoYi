@@ -8,6 +8,9 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePag
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePreviewMetadataRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadDirectoryTreeRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileVersionHistoryRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccExternalFileReviewRespVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccCategoryDirectoryBindingDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccFileDirectoryDO;
@@ -20,6 +23,7 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileSignatur
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTrainingAssignmentDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTrainingProgressDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTrainingDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccExternalFileReviewDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccCategoryDirectoryBindingMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
@@ -43,6 +47,7 @@ import cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryAccessPermissio
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
+import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -50,10 +55,15 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.beans.IntrospectionException;
+import java.beans.Introspector;
+import java.beans.PropertyDescriptor;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ACCESS_DENIED;
@@ -70,6 +80,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
+
+    private static final Set<String> ORDINARY_RESPONSE_FORBIDDEN_CAPABILITY_FIELDS = Set.of(
+            "originalFileId", "sourceFileId", "drawingPdfFileId", "publishedFileId", "stampedFileId",
+            "trainingRecordFileId", "outputFileId", "fileUrl", "configId", "path");
 
     @Mock
     private DccFileCategoryMapper categoryMapper;
@@ -121,6 +135,54 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .thenReturn(Set.of(20L));
         lenient().when(directoryAccessPermissionService.getAuthorizedDirectoryIds(99L, DccAccessTypeEnum.DOWNLOAD))
                 .thenReturn(Set.of(20L));
+    }
+
+    @Test
+    void ordinaryResponseVoTypes_doNotExposeUnderlyingFileCapabilities() throws Exception {
+        assertNoForbiddenProperties(DccControlledFileRespVO.class);
+        assertNoForbiddenProperties(DccControlledFileVersionHistoryRespVO.class);
+        assertNoForbiddenProperties(DccExternalFileReviewRespVO.class);
+        assertNoForbiddenProperties(DccControlledFilePreviewMetadataRespVO.class);
+        assertNoForbiddenProperties(DccControlledFileUploadRespVO.class);
+    }
+
+    @Test
+    void identifyControlledFileScope_recognizesKnownDccArtifactsWithoutPathPrefix() {
+        when(controlledFileMapper.selectList(org.mockito.ArgumentMatchers.<Wrapper<DccControlledFileDO>>any()))
+                .thenReturn(List.of(DccControlledFileDO.builder()
+                        .id(902L)
+                        .sourceFileId(700L)
+                        .originalFileId(700L)
+                        .drawingPdfFileId(700L)
+                        .trainingRecordFileId(700L)
+                        .publishedFileId(700L)
+                        .stampedFileId(700L)
+                        .build()));
+        when(externalReviewMapper.selectList(org.mockito.ArgumentMatchers.<Wrapper<DccExternalFileReviewDO>>any()))
+                .thenReturn(List.of(DccExternalFileReviewDO.builder()
+                        .controlledFileId(902L)
+                        .outputFileId(700L)
+                        .build()));
+
+        DccControlledFileQueryService serviceContract = queryService;
+        DccControlledFileScope scope = serviceContract.identifyControlledFileScope(700L);
+
+        assertTrue(scope.controlled());
+        assertEquals(700L, scope.infraFileId());
+        assertEquals(Set.of(902L), scope.references().stream()
+                .map(DccControlledFileArtifactReference::controlledFileId)
+                .collect(Collectors.toSet()));
+        assertEquals(Set.of(
+                DccControlledFileArtifactRole.SOURCE,
+                DccControlledFileArtifactRole.ORIGINAL,
+                DccControlledFileArtifactRole.DRAWING_PDF,
+                DccControlledFileArtifactRole.TRAINING_RECORD,
+                DccControlledFileArtifactRole.PUBLISHED,
+                DccControlledFileArtifactRole.STAMPED,
+                DccControlledFileArtifactRole.EXTERNAL_REVIEW_OUTPUT),
+                scope.references().stream()
+                        .map(DccControlledFileArtifactReference::role)
+                        .collect(Collectors.toSet()));
     }
 
     @Test
@@ -1004,7 +1066,6 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
 
         DccControlledFileRespVO respVO = queryService.getControlledFile(99L, 902L);
 
-        assertEquals(600L, respVO.getTrainingRecordFileId());
         assertEquals(2, respVO.getVersionHistory().size());
         assertEquals(1, respVO.getRouteSnapshots().size());
         assertEquals(1, respVO.getDistributionStatuses().size());
@@ -1086,5 +1147,16 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         lenient().when(distributionMapper.selectListByControlledFileId(controlledFileId)).thenReturn(List.of());
         lenient().when(trainingMapper.selectListByControlledFileId(controlledFileId)).thenReturn(List.of());
         lenient().when(signatureMapper.selectListByControlledFileId(controlledFileId)).thenReturn(List.of());
+    }
+
+    private void assertNoForbiddenProperties(Class<?> responseType) throws IntrospectionException {
+        Set<String> propertyNames = Arrays.stream(Introspector.getBeanInfo(responseType, Object.class).getPropertyDescriptors())
+                .map(PropertyDescriptor::getName)
+                .collect(Collectors.toSet());
+        Set<String> exposedForbidden = ORDINARY_RESPONSE_FORBIDDEN_CAPABILITY_FIELDS.stream()
+                .filter(propertyNames::contains)
+                .collect(Collectors.toSet());
+        assertTrue(exposedForbidden.isEmpty(),
+                () -> responseType.getSimpleName() + " exposes forbidden file capability fields " + exposedForbidden);
     }
 }
