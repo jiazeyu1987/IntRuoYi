@@ -67,6 +67,7 @@ import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
 import com.baomidou.mybatisplus.core.conditions.Wrapper;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -77,6 +78,8 @@ import org.mockito.Mock;
 import org.mockito.Spy;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 
 import java.beans.IntrospectionException;
 import java.beans.Introspector;
@@ -86,6 +89,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.Objects;
 import java.util.Arrays;
 import java.util.List;
@@ -110,11 +114,13 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -179,6 +185,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     private DccControlledFileDownloadRecordMapper downloadRecordMapper;
     @Mock
     private DccControlledFileWatermarkTraceMapper watermarkTraceMapper;
+    @Mock
+    private PlatformTransactionManager transactionManager;
     @Spy
     private DccDownloadPolicyService downloadPolicyService = new DccDownloadPolicyService();
     @Spy
@@ -201,6 +209,10 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .thenReturn(previewAccessResult());
         lenient().when(accessEventMapper.selectOne(any())).thenAnswer(invocation -> accessEvent(900L, "1.0"));
         lenient().when(watermarkTraceMapper.selectOne(any())).thenAnswer(invocation -> watermarkTrace(900L, "1.0"));
+        lenient().when(downloadRecordMapper.updateById(any(DccControlledFileDownloadRecordDO.class))).thenReturn(1);
+        lenient().when(downloadRecordMapper.update(isNull(), any(UpdateWrapper.class))).thenReturn(1);
+        lenient().when(accessLogMapper.insert(any(DccControlledFileAccessLogDO.class))).thenReturn(1);
+        lenient().when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
         lenient().when(viewerTokenService.verify(eq(VIEWER_TOKEN), any(DccViewerTokenExpectedContext.class)))
                 .thenReturn(DccViewerTokenPayload.builder()
                         .tokenId(VIEWER_TOKEN_ID)
@@ -776,6 +788,90 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void readDownloadFile_failsClosedWhenAllowedAccessLogInsertReturnsZero() throws Exception {
+        byte[] cipherBytes = "allowed-log-zero-cipher".getBytes(StandardCharsets.UTF_8);
+        String cipherSha256 = sha256Hex(cipherBytes);
+        DccDownloadEncryptionGateway gateway = mock(DccDownloadEncryptionGateway.class);
+        ReflectionTestUtils.setField(queryService, "downloadEncryptionGateway", gateway);
+        stubActiveDownloadFile(916L, 517L, "allowed-log-zero.pdf");
+        stubDownloadAccessEventInsert(88016L);
+        stubDownloadRecordInsert(98016L);
+        when(gateway.encrypt(any(DccDownloadEncryptionRequest.class))).thenReturn(new DccDownloadEncryptionResult(
+                "READY",
+                "ART-20260528-0016",
+                "infra-file:18016",
+                "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                cipherSha256,
+                "dcc-encryption-policy-v1",
+                "allowed-log-zero.pdf.dcc",
+                "application/octet-stream",
+                cipherBytes));
+        when(accessLogMapper.insert(any(DccControlledFileAccessLogDO.class))).thenAnswer(invocation -> {
+            DccControlledFileAccessLogDO log = invocation.getArgument(0);
+            if ("DOWNLOAD".equals(log.getActionType()) && "ALLOWED".equals(log.getResult())) {
+                return 0;
+            }
+            return 1;
+        });
+
+        assertServiceException(() -> queryService.readDownloadFile(99L, 916L, true, DOWNLOAD_REQUEST_ID),
+                DCC_DOWNLOAD_AUDIT_RECORD_FAILED);
+
+        verify(downloadRecordMapper).updateById(org.mockito.ArgumentMatchers.<DccControlledFileDownloadRecordDO>argThat(record ->
+                Long.valueOf(98016L).equals(record.getId())
+                        && "READY".equals(record.getEncryptionStatus())
+                        && "ART-20260528-0016".equals(record.getArtifactId())));
+        assertFailureUpdateClearsReturnableEvidence("AUDIT_RECORD_FAILED");
+        verify(transactionManager).rollback(any());
+        verify(accessLogMapper).insert(org.mockito.ArgumentMatchers.<DccControlledFileAccessLogDO>argThat(log ->
+                "DOWNLOAD".equals(log.getActionType())
+                        && "ALLOWED".equals(log.getResult())
+                        && "OK".equals(log.getReason())));
+        verify(accessLogMapper).insert(org.mockito.ArgumentMatchers.<DccControlledFileAccessLogDO>argThat(log ->
+                "DOWNLOAD".equals(log.getActionType())
+                        && "DENIED".equals(log.getResult())
+                        && "AUDIT_RECORD_FAILED".equals(log.getReason())));
+    }
+
+    @Test
+    void readDownloadFile_failsClosedWhenReadyAuditUpdateReturnsZero() throws Exception {
+        byte[] cipherBytes = "ready-update-zero-cipher".getBytes(StandardCharsets.UTF_8);
+        String cipherSha256 = sha256Hex(cipherBytes);
+        DccDownloadEncryptionGateway gateway = mock(DccDownloadEncryptionGateway.class);
+        ReflectionTestUtils.setField(queryService, "downloadEncryptionGateway", gateway);
+        stubActiveDownloadFile(915L, 516L, "ready-update-zero.pdf");
+        stubDownloadAccessEventInsert(88015L);
+        stubDownloadRecordInsert(98015L);
+        when(gateway.encrypt(any(DccDownloadEncryptionRequest.class))).thenReturn(new DccDownloadEncryptionResult(
+                "READY",
+                "ART-20260528-0015",
+                "infra-file:18015",
+                "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                cipherSha256,
+                "dcc-encryption-policy-v1",
+                "ready-update-zero.pdf.dcc",
+                "application/octet-stream",
+                cipherBytes));
+        when(downloadRecordMapper.updateById(any(DccControlledFileDownloadRecordDO.class))).thenAnswer(invocation -> {
+            DccControlledFileDownloadRecordDO record = invocation.getArgument(0);
+            if ("READY".equals(record.getEncryptionStatus())) {
+                return 0;
+            }
+            return 1;
+        });
+
+        assertServiceException(() -> queryService.readDownloadFile(99L, 915L, true, DOWNLOAD_REQUEST_ID),
+                DCC_DOWNLOAD_AUDIT_RECORD_FAILED);
+
+        verify(accessLogMapper).insert(org.mockito.ArgumentMatchers.<DccControlledFileAccessLogDO>argThat(log ->
+                "DOWNLOAD".equals(log.getActionType())
+                        && "DENIED".equals(log.getResult())
+                        && "AUDIT_RECORD_FAILED".equals(log.getReason())));
+        assertFailureUpdateClearsReturnableEvidence("AUDIT_RECORD_FAILED");
+        verify(transactionManager).rollback(any());
+    }
+
+    @Test
     void readDownloadFile_categoryAndDirectoryAllowedFailsClosedWhenEncryptionContractMissing() throws Exception {
         when(controlledFileMapper.selectById(906L)).thenReturn(DccControlledFileDO.builder()
                 .id(906L)
@@ -806,11 +902,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 "DOWNLOAD".equals(log.getActionType())
                         && "DENIED".equals(log.getResult())
                         && "ENCRYPTION_CONTRACT_MISSING".equals(log.getReason())));
-        verify(downloadRecordMapper).updateById(org.mockito.ArgumentMatchers.<DccControlledFileDownloadRecordDO>argThat(record ->
-                Long.valueOf(98006L).equals(record.getId())
-                        && "FAILED".equals(record.getEncryptionStatus())
-                        && "ENCRYPTION_CONTRACT_MISSING".equals(record.getFailureCode())
-                        && record.getReturnedAt() == null));
+        assertFailureUpdateClearsReturnableEvidence("ENCRYPTION_CONTRACT_MISSING");
     }
 
     @Test
@@ -855,11 +947,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 "DOWNLOAD".equals(log.getActionType())
                         && "DENIED".equals(log.getResult())
                         && "ENCRYPTION_EVIDENCE_INVALID".equals(log.getReason())));
-        verify(downloadRecordMapper).updateById(org.mockito.ArgumentMatchers.<DccControlledFileDownloadRecordDO>argThat(record ->
-                Long.valueOf(98007L).equals(record.getId())
-                        && "FAILED".equals(record.getEncryptionStatus())
-                        && "ENCRYPTION_EVIDENCE_INVALID".equals(record.getFailureCode())
-                        && record.getReturnedAt() == null));
+        assertFailureUpdateClearsReturnableEvidence("ENCRYPTION_EVIDENCE_INVALID");
     }
 
     @Test
@@ -875,12 +963,9 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 DCC_DOWNLOAD_ENCRYPTION_EVIDENCE_INVALID);
 
         verify(fileService, never()).getFileContent(anyLong(), anyString());
-        verify(downloadRecordMapper).updateById(org.mockito.ArgumentMatchers.<DccControlledFileDownloadRecordDO>argThat(record ->
-                Long.valueOf(98009L).equals(record.getId())
-                        && "FAILED".equals(record.getEncryptionStatus())
-                        && "ENCRYPTION_CONTRACT_FAILED".equals(record.getFailureCode())
-                        && "encrypt down".equals(record.getFailureReason())
-                        && record.getReturnedAt() == null));
+        UpdateWrapper failureUpdate = assertFailureUpdateClearsReturnableEvidence("ENCRYPTION_CONTRACT_FAILED");
+        assertTrue(failureUpdate.getParamNameValuePairs().values().contains("encrypt down"),
+                failureUpdate.getParamNameValuePairs().values()::toString);
     }
 
     @Test
@@ -1631,6 +1716,24 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
             record.setId(recordId);
             return 1;
         }).when(downloadRecordMapper).insert(any(DccControlledFileDownloadRecordDO.class));
+    }
+
+    private UpdateWrapper assertFailureUpdateClearsReturnableEvidence(String failureCode) {
+        ArgumentCaptor<UpdateWrapper> updateCaptor = ArgumentCaptor.forClass(UpdateWrapper.class);
+        verify(downloadRecordMapper, atLeastOnce()).update(isNull(), updateCaptor.capture());
+        UpdateWrapper failureUpdate = updateCaptor.getValue();
+        String sqlSet = failureUpdate.getSqlSet();
+        assertTrue(sqlSet.contains("encryption_policy_version="), sqlSet);
+        assertTrue(sqlSet.contains("artifact_id="), sqlSet);
+        assertTrue(sqlSet.contains("cipher_file_ref="), sqlSet);
+        assertTrue(sqlSet.contains("plain_sha256="), sqlSet);
+        assertTrue(sqlSet.contains("cipher_sha256="), sqlSet);
+        assertTrue(sqlSet.contains("returned_at="), sqlSet);
+        Collection<Object> values = failureUpdate.getParamNameValuePairs().values();
+        assertTrue(values.stream().filter(Objects::isNull).count() >= 6, values::toString);
+        assertTrue(values.contains("FAILED"), values::toString);
+        assertTrue(values.contains(failureCode), values::toString);
+        return failureUpdate;
     }
 
     private String sha256Hex(byte[] bytes) {
