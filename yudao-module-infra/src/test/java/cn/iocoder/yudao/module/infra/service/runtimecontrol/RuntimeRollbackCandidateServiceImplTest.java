@@ -36,37 +36,37 @@ class RuntimeRollbackCandidateServiceImplTest extends BaseMockitoUnitTest {
     private Path backupPointsRoot;
 
     @BeforeEach
-    void setUp() {
+    void setUp() throws Exception {
         properties = RuntimeControlProperties.createDefaultForTests(tempDir);
         properties.setRepoRoot(tempDir.toString());
         properties.getBackupOps().setExecutionMode("linux-local");
         properties.getBackupOps().setLinuxScriptPath("/opt/intruoyi/ops/backup-ops/linux-native/linux/backup-ops-linux.sh");
         backupPointsRoot = tempDir.resolve("nas-backup-points");
-        properties.getBackupOps().setLinuxConfigPath(writeBackupOpsConfig(backupPointsRoot).toString());
-        candidateService = new RuntimeOpsCandidateServiceImpl(properties);
+        java.nio.file.Files.createDirectories(backupPointsRoot);
+        properties.getBackupOps().setNasBackupPointsRoot("nas-backup-points");
+        candidateService = new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir));
     }
 
     @Test
-    void listRollbackCandidatesShouldReadBackupPointsRootFromBackupOpsConfig() throws Exception {
+    void listRollbackCandidatesShouldReadBackupPointsRootFromNasConfig() throws Exception {
         createBackupPoint("20260526-010203", "20260526_010203", true);
         java.nio.file.Files.createDirectories(tempDir.resolve("backup-points"));
 
         List<RuntimeControlRollbackCandidateRespVO> candidates = candidateService.listRollbackCandidates();
 
         assertEquals(1, candidates.size());
-        assertEquals(backupPointsRoot.resolve("20260526-010203").resolve("manifest").resolve("manifest.json").toString(),
+        assertEquals("nas-backup-points/20260526-010203/manifest/manifest.json",
                 candidates.get(0).getManifestPath());
     }
 
     @Test
-    void listRollbackCandidatesShouldFailWhenBackupOpsConfigIsMissing() {
-        properties.getBackupOps().setLinuxConfigPath(tempDir.resolve("missing-config.json").toString());
+    void listRollbackCandidatesShouldFailWhenNasBackupPointsRootConfigIsMissing() {
+        properties.getBackupOps().setNasBackupPointsRoot("");
 
         ServiceException exception = assertThrows(ServiceException.class,
                 () -> candidateService.listRollbackCandidates());
 
-        assertTrue(exception.getMessage().contains("backup-ops"));
-        assertTrue(exception.getMessage().contains("配置"));
+        assertTrue(exception.getMessage().contains("nasBackupPointsRoot"));
     }
 
     @Test

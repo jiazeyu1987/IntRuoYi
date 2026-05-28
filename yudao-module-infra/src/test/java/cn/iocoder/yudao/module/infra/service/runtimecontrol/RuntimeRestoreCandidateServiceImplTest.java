@@ -36,36 +36,37 @@ class RuntimeRestoreCandidateServiceImplTest extends BaseMockitoUnitTest {
     private Path backupPointsRoot;
 
     @BeforeEach
-    void setUp() {
+    void setUp() throws Exception {
         properties = RuntimeControlProperties.createDefaultForTests(tempDir);
         properties.setRepoRoot(tempDir.toString());
         properties.getBackupOps().setExecutionMode("linux-local");
         properties.getBackupOps().setLinuxScriptPath("/opt/intruoyi/ops/backup-ops/linux-native/linux/backup-ops-linux.sh");
         backupPointsRoot = tempDir.resolve("nas-backup-points");
-        properties.getBackupOps().setLinuxConfigPath(writeBackupOpsConfig(backupPointsRoot).toString());
-        candidateService = new RuntimeOpsCandidateServiceImpl(properties);
+        java.nio.file.Files.createDirectories(backupPointsRoot);
+        properties.getBackupOps().setNasBackupPointsRoot("nas-backup-points");
+        candidateService = new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir));
     }
 
     @Test
-    void listRestoreCandidatesShouldReadBackupPointsRootFromBackupOpsConfig() throws Exception {
+    void listRestoreCandidatesShouldReadBackupPointsRootFromNasConfig() throws Exception {
         createRestorePoint("20260526-010203", true, true, true, true);
         java.nio.file.Files.createDirectories(tempDir.resolve("backup-points"));
 
         List<RuntimeControlRestoreCandidateRespVO> candidates = candidateService.listRestoreCandidates();
 
         assertEquals(1, candidates.size());
-        assertEquals(backupPointsRoot.resolve("20260526-010203").resolve("manifest").resolve("manifest.json").toString(),
+        assertEquals("nas-backup-points/20260526-010203/manifest/manifest.json",
                 candidates.get(0).getManifestPath());
     }
 
     @Test
-    void listRestoreCandidatesShouldFailWhenBackupPointsRootIsMissingInConfig() {
-        writeBackupOpsConfigWithoutBackupPointsRoot();
+    void listRestoreCandidatesShouldFailWhenNasBackupPointsRootIsMissingInConfig() {
+        properties.getBackupOps().setNasBackupPointsRoot("");
 
         ServiceException exception = assertThrows(ServiceException.class,
                 () -> candidateService.listRestoreCandidates());
 
-        assertTrue(exception.getMessage().contains("backupPointsRoot"));
+        assertTrue(exception.getMessage().contains("nasBackupPointsRoot"));
     }
 
     @Test

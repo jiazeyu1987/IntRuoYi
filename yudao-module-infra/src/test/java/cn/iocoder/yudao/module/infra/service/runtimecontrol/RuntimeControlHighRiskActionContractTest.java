@@ -37,10 +37,13 @@ class RuntimeControlHighRiskActionContractTest extends BaseMockitoUnitTest {
         properties.getBackupOps().setExecutionMode("linux-local");
         properties.getBackupOps().setLinuxScriptPath("/opt/intruoyi/ops/backup-ops/linux-native/linux/backup-ops-linux.sh");
         properties.getBackupOps().setLinuxConfigPath(writeBackupOpsConfig(tempDir.resolve("nas-backup-points")).toString());
+        properties.getBackupOps().setNasBackupPointsRoot("nas-backup-points");
         RuntimeControlOperationStore operationStore = new RuntimeControlOperationStore(properties);
         RuntimeOpsResponsibilityService responsibilityService =
                 new RuntimeOpsResponsibilityServiceImpl(new RuntimeOpsOwnerMatrixStore(properties));
-        runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor, operationStore, responsibilityService);
+        runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor, operationStore,
+                responsibilityService,
+                new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir)));
     }
 
     @Test
@@ -77,7 +80,7 @@ class RuntimeControlHighRiskActionContractTest extends BaseMockitoUnitTest {
     void rollbackShouldRejectFreeTextImageTagEvenWhenCandidateIdIsPresent() {
         createRollbackCandidateFixture("20260525_215449", "20260525_200033");
         RuntimeControlActionReqVO reqVO = highRiskAction("rollback-app");
-        reqVO.setSelectedImageCandidateId(new RuntimeOpsCandidateServiceImpl(properties)
+        reqVO.setSelectedImageCandidateId(new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir))
                 .listRollbackCandidates().get(0).getCandidateId());
         reqVO.setSelectedImageTag("manual-injected-tag");
 
@@ -95,7 +98,7 @@ class RuntimeControlHighRiskActionContractTest extends BaseMockitoUnitTest {
     void restoreShouldRejectFreeTextBackupIdEvenWhenCandidateIdIsPresent() {
         createRestorePoint("20260526-010203");
         RuntimeControlActionReqVO reqVO = highRiskAction("restore-data");
-        reqVO.setSelectedBackupCandidateId(new RuntimeOpsCandidateServiceImpl(properties)
+        reqVO.setSelectedBackupCandidateId(new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir))
                 .listRestoreCandidates().get(0).getCandidateId());
         reqVO.setSelectedBackupId("manual-injected-backup");
 
@@ -113,7 +116,7 @@ class RuntimeControlHighRiskActionContractTest extends BaseMockitoUnitTest {
     void missingOwnerMatrixShouldBlockHighRiskRollbackBeforeDispatch() {
         createRollbackCandidateFixture("20260525_215449", "20260525_200033");
         RuntimeControlActionReqVO reqVO = highRiskAction("rollback-app");
-        setPropertyIfPresent(reqVO, "selectedImageCandidateId", new RuntimeOpsCandidateServiceImpl(properties)
+        setPropertyIfPresent(reqVO, "selectedImageCandidateId", new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir))
                 .listRollbackCandidates().get(0).getCandidateId());
 
         ServiceException exception = assertThrows(ServiceException.class,
