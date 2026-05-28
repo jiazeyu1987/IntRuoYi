@@ -66,6 +66,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -836,6 +837,59 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         assertEquals(List.of(930L, 931L), result.getList().stream().map(DccControlledFileRespVO::getId).toList());
         assertEquals(2, result.getList().get(0).getVersionHistory().size());
         assertEquals("2.0", result.getList().get(0).getVersionNo());
+    }
+
+    @Test
+    void getControlledFilePage_latestVersionOnly_mapsOnlyCurrentPageRows() {
+        DccControlledFilePageReqVO reqVO = new DccControlledFilePageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(1);
+        reqVO.setDirectoryId(20L);
+        reqVO.setLatestVersionOnly(Boolean.TRUE);
+        when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(true);
+        when(controlledFileMapper.selectWorkflowList(reqVO)).thenReturn(List.of(
+                DccControlledFileDO.builder()
+                        .id(932L)
+                        .masterId(702L)
+                        .categoryId(10L)
+                        .directoryId(20L)
+                        .requesterId(11L)
+                        .title("Page Row")
+                        .fileNumber("FI-003")
+                        .versionNo("1.0")
+                        .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                        .effectiveDate(LocalDate.of(2026, 5, 16))
+                        .build(),
+                DccControlledFileDO.builder()
+                        .id(933L)
+                        .masterId(703L)
+                        .categoryId(10L)
+                        .directoryId(20L)
+                        .requesterId(12L)
+                        .title("Off Page Row")
+                        .fileNumber("FI-004")
+                        .versionNo("1.0")
+                        .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                        .effectiveDate(LocalDate.of(2026, 5, 17))
+                        .build()));
+        when(controlledFileMapper.selectListByMasterId(702L)).thenReturn(List.of(
+                DccControlledFileDO.builder()
+                        .id(932L)
+                        .masterId(702L)
+                        .categoryId(10L)
+                        .title("Page Row")
+                        .fileNumber("FI-003")
+                        .versionNo("1.0")
+                        .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                        .effectiveDate(LocalDate.of(2026, 5, 16))
+                        .build()));
+
+        PageResult<DccControlledFileRespVO> result = queryService.getControlledFilePage(99L, reqVO);
+
+        assertEquals(2L, result.getTotal());
+        assertEquals(List.of(932L), result.getList().stream().map(DccControlledFileRespVO::getId).toList());
+        verify(controlledFileMapper).selectListByMasterId(702L);
+        verify(controlledFileMapper, never()).selectListByMasterId(703L);
     }
 
     @Test

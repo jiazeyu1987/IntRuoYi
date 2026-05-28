@@ -145,6 +145,53 @@ class DccBaseSchemaTest {
     }
 
     @Test
+    void mysqlSchemaShouldSeedReadableTrainingMineMenuAndRestoreRoleCoverage() throws Exception {
+        Path projectDir = findProjectDir();
+        Path schemaFile = projectDir.resolve("sql/mysql/20260513_dcc_base_schema.sql");
+        String schema = Files.readString(schemaFile);
+
+        assertTrue(schema.contains("SELECT 'DCC我的培训', 'dcc:controlled-file:training:mine'"),
+                "DCC base schema must seed my-training menu with readable Chinese copy");
+        assertFalse(schema.contains("DCC鎴戠殑鍩硅"),
+                "DCC base schema must not contain mojibake for the my-training menu");
+        assertFalse(schema.contains("WHERE `id` = 6816 OR `path` = 'controlled-file/training-mine'"),
+                "DCC my-training menu seed must not be blocked by an unrelated runtime menu id collision");
+
+        Path closedLoopMenuFile = projectDir.resolve("sql/mysql/20260516_dcc_training_closed_loop_menu.sql");
+        assertTrue(Files.exists(closedLoopMenuFile), "DCC closed-loop training menu seed must exist");
+        String closedLoopMenuSchema = Files.readString(closedLoopMenuFile);
+        assertSchemaIsNonDestructive(closedLoopMenuSchema, "closed-loop training menu seed");
+        assertTrue(closedLoopMenuSchema.contains("SELECT 'DCC我的培训', 'dcc:controlled-file:training:mine'"),
+                "DCC closed-loop menu seed must use readable Chinese copy");
+        assertFalse(closedLoopMenuSchema.contains("`id`, `name`, `permission`"),
+                "DCC closed-loop menu seed must not hard-code a runtime menu id");
+        assertFalse(closedLoopMenuSchema.contains("WHERE `id` = 6816 OR `path` = 'controlled-file/training-mine'"),
+                "DCC closed-loop menu seed must not be blocked by an unrelated runtime menu id collision");
+
+        Path restoreFile = projectDir.resolve("sql/mysql/20260529_dcc_training_mine_menu_restore.sql");
+        assertTrue(Files.exists(restoreFile), "DCC my-training menu restore migration must exist");
+
+        String restoreSchema = Files.readString(restoreFile);
+        assertSchemaIsNonDestructive(restoreSchema, "my-training menu restore");
+        assertTrue(restoreSchema.contains("controlled-file/training-mine"),
+                "DCC my-training restore must insert the menu path");
+        assertTrue(restoreSchema.contains("dcc:controlled-file:training:mine"),
+                "DCC my-training restore must insert the permission");
+        assertTrue(restoreSchema.contains("FROM `system_role_menu` src"),
+                "DCC my-training restore must mirror existing DCC role coverage");
+        assertFalse(restoreSchema.contains("src.`menu_id` = 6809"),
+                "DCC my-training restore must not hard-code the runtime DCC training menu id");
+        assertTrue(restoreSchema.contains("training_menu.`path` = 'controlled-file/training'"),
+                "DCC my-training restore must mirror from the DCC training menu resolved by path");
+        assertTrue(restoreSchema.contains("src.`menu_id` = training_menu.`id`"),
+                "DCC my-training restore must mirror role coverage from the resolved DCC training menu id");
+        assertTrue(restoreSchema.contains("mine_menu.`path` = 'controlled-file/training-mine'"),
+                "DCC my-training restore must resolve the runtime menu id by path");
+        assertTrue(restoreSchema.contains("existing.`menu_id` = mine_menu.`id`"),
+                "DCC my-training restore must be idempotent per resolved role/menu pair");
+    }
+
+    @Test
     void mysqlRuntimeRepairSchemaShouldUpgradeLegacyDccTables() throws Exception {
         Path projectDir = findProjectDir();
         Path repairSchemaFile = projectDir.resolve("sql/mysql/20260515_dcc_runtime_schema_repair.sql");

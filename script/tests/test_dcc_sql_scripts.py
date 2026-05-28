@@ -25,6 +25,26 @@ def test_dcc_base_schema_seeds_controlled_file_menu_entries() -> None:
     assert "dcc/controlled-file/mine/index" in text
 
 
+def test_dcc_training_mine_menu_sql_stays_readable_and_path_scoped() -> None:
+    base_schema_path = REPO_ROOT / "sql" / "mysql" / "20260513_dcc_base_schema.sql"
+    closed_loop_path = REPO_ROOT / "sql" / "mysql" / "20260516_dcc_training_closed_loop_menu.sql"
+    restore_path = REPO_ROOT / "sql" / "mysql" / "20260529_dcc_training_mine_menu_restore.sql"
+    base_text = base_schema_path.read_text(encoding="utf-8")
+    closed_loop_text = closed_loop_path.read_text(encoding="utf-8")
+    restore_text = restore_path.read_text(encoding="utf-8")
+
+    assert "DCC我的培训" in base_text
+    assert "DCC鎴戠殑鍩硅" not in base_text
+    assert "id, name, permission, type, sort, parent_id, path, icon" not in base_text
+    assert "controlled-file/training-mine" in closed_loop_text
+    assert "id, name, permission, type, sort, parent_id, path, icon" not in closed_loop_text
+    assert "dcc:controlled-file:training:mine" in restore_text
+    assert "WHERE `path` = 'controlled-file/training-mine'" in restore_text
+    assert "training_menu.`path` = 'controlled-file/training'" in restore_text
+    assert "src.`menu_id` = training_menu.`id`" in restore_text
+    assert "src.`menu_id` = 6809" not in restore_text
+
+
 def test_dcc_signature_menu_restore_script_keeps_signature_management_entry() -> None:
     schema_path = REPO_ROOT / "sql" / "mysql" / "20260520_dcc_signature_menu_restore.sql"
     text = schema_path.read_text(encoding="utf-8")
