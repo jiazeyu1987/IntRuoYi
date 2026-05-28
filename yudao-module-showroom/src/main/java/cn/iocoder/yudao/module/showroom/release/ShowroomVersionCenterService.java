@@ -396,8 +396,16 @@ public class ShowroomVersionCenterService {
 
     private List<ShowroomVersionBundleService.ShowroomVersionBlocker> diagnoseSnapshotUnavailable(
             String targetType, Long targetId, Long revisionId, String scope) {
-        List<ShowroomVersionBundleService.ShowroomVersionBlocker> diagnosed =
-                bundleService.diagnoseMissingBundle(targetType, targetId, revisionId);
+        List<ShowroomVersionBundleService.ShowroomVersionBlocker> diagnosed;
+        try {
+            diagnosed = bundleService.diagnoseMissingBundle(targetType, targetId, revisionId);
+        } catch (IllegalStateException exception) {
+            return List.of(new ShowroomVersionBundleService.ShowroomVersionBlocker(
+                    blockerCode(exception),
+                    exception.getMessage(),
+                    List.of(revisionId),
+                    scope));
+        }
         if (diagnosed.isEmpty()) {
             return List.of(new ShowroomVersionBundleService.ShowroomVersionBlocker(
                     "SHOWROOM_VERSION_BUNDLE_NOT_FOUND",
@@ -408,6 +416,15 @@ public class ShowroomVersionCenterService {
         return diagnosed.stream()
                 .map(blocker -> relabelBlockerScope(blocker, scope))
                 .toList();
+    }
+
+    private String blockerCode(IllegalStateException exception) {
+        String message = exception.getMessage();
+        if (message == null || message.isBlank()) {
+            return "SHOWROOM_VERSION_CENTER_NOT_READY";
+        }
+        int delimiter = message.indexOf(':');
+        return delimiter > 0 ? message.substring(0, delimiter) : message;
     }
 
     private boolean isMissingBundleException(IllegalStateException exception) {
