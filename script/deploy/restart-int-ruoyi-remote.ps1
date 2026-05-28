@@ -2,6 +2,9 @@ param(
     [string]$ServerHost,
     [string]$ServerUser = 'root',
     [string]$RemoteAppDir,
+    [string]$RemoteDataRoot = '/var/lib/docker/intruoyi-data/runtime-data',
+    [string]$RemoteDataDiskMount = '/var/lib/docker',
+    [string]$RemoteDataDiskDevice = '/dev/vdb',
     [ValidateSet('backend', 'frontend', 'full', 'website')]
     [string]$Component = 'full',
     [int]$FrontendPort = 8081,
@@ -51,6 +54,23 @@ function Invoke-SshCommand {
     }
 }
 
+function Assert-RemoteRuntimeDataOnDataDisk {
+    $command = @"
+set -eu
+data_disk_source=`$(findmnt -n -o SOURCE --target '$RemoteDataDiskMount' 2>/dev/null || true)
+data_dir_source=`$(df -P '$RemoteAppDir/data' 2>/dev/null | awk 'NR==2 {print `$1}')
+if [ "`$data_disk_source" != '$RemoteDataDiskDevice' ]; then
+  echo "Expected $RemoteDataDiskMount to be mounted from $RemoteDataDiskDevice, got: `$data_disk_source" >&2
+  exit 1
+fi
+if [ "`$data_dir_source" != '$RemoteDataDiskDevice' ]; then
+  echo "Expected $RemoteAppDir/data to be stored on $RemoteDataDiskDevice via $RemoteDataRoot, got: `$data_dir_source" >&2
+  exit 1
+fi
+"@
+    Invoke-SshCommand $command
+}
+
 function Wait-HttpOk {
     param(
         [string]$Url,
@@ -83,6 +103,7 @@ if ([string]::IsNullOrWhiteSpace($RemoteAppDir)) {
 
 Require-Command 'ssh'
 Invoke-SshCommand "if [ -d '$RemoteAppDir' ]; then true; else echo 'Missing remote runtime dir: $RemoteAppDir' >&2; exit 1; fi"
+Assert-RemoteRuntimeDataOnDataDisk
 Invoke-SshCommand "command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1"
 
 $serviceNames = switch ($Component) {
