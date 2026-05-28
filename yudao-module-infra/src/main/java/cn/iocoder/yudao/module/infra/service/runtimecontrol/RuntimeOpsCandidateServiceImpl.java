@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeC
 import cn.iocoder.yudao.module.infra.service.file.NasBrowserService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
@@ -28,6 +29,7 @@ public class RuntimeOpsCandidateServiceImpl implements RuntimeOpsCandidateServic
     private final RuntimeBackupNasRepository backupRepository;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
+    @Autowired
     public RuntimeOpsCandidateServiceImpl(RuntimeBackupNasRepository backupRepository) {
         this.backupRepository = backupRepository;
     }
