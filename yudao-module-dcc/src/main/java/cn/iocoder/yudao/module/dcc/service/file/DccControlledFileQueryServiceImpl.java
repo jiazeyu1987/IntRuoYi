@@ -165,10 +165,14 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         if (Boolean.TRUE.equals(reqVO.getLatestVersionOnly())) {
             visibleFiles = aggregateLatestVisibleFiles(visibleFiles);
         }
-        List<DccControlledFileRespVO> visibleRows = visibleFiles.stream()
+        if (visibleFiles.isEmpty()) {
+            return PageResult.empty(0L);
+        }
+        long total = visibleFiles.size();
+        List<DccControlledFileRespVO> visibleRows = sliceFiles(reqVO, visibleFiles).stream()
                 .map(file -> toRespVO(userId, file, false))
                 .toList();
-        return slicePage(reqVO, visibleRows);
+        return new PageResult<>(visibleRows, total);
     }
 
     @Override
@@ -862,15 +866,15 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                 .build());
     }
 
-    private PageResult<DccControlledFileRespVO> slicePage(DccControlledFilePageReqVO reqVO, List<DccControlledFileRespVO> rows) {
+    private List<DccControlledFileDO> sliceFiles(DccControlledFilePageReqVO reqVO, List<DccControlledFileDO> rows) {
         if (rows.isEmpty()) {
-            return PageResult.empty(0L);
+            return List.of();
         }
         int pageNo = Math.max(reqVO.getPageNo(), 1);
         int pageSize = Math.max(reqVO.getPageSize(), 1);
         int fromIndex = Math.min((pageNo - 1) * pageSize, rows.size());
         int toIndex = Math.min(fromIndex + pageSize, rows.size());
-        return new PageResult<>(rows.subList(fromIndex, toIndex), (long) rows.size());
+        return rows.subList(fromIndex, toIndex);
     }
 
     private static final class LocalDateTimeComparator implements Comparator<java.time.LocalDateTime> {
