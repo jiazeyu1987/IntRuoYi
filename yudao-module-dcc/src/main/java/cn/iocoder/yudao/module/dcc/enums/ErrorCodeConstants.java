@@ -100,6 +100,16 @@ public interface ErrorCodeConstants {
     ErrorCode CONTROLLED_FILE_SIGNATURE_POLICY_MISSING = new ErrorCode(1_080_000_091, "DCC electronic signature lock policy is missing");
     ErrorCode CONTROLLED_FILE_SIGNATURE_EXPORT_BLOCKED = new ErrorCode(1_080_000_092, "DCC electronic signature export is blocked by invalid evidence");
     ErrorCode CONTROLLED_FILE_SIGNATURE_DISABLED = new ErrorCode(1_080_000_093, "DCC electronic signature authorization is disabled");
+    ErrorCode SIGNATURE_GOVERNANCE_OWNER_MISSING = new ErrorCode(1_080_000_094, "Signature governance owner is missing");
+    ErrorCode SIGNATURE_GOVERNANCE_POLICY_SOURCE_MISSING = new ErrorCode(1_080_000_095, "Signature governance policy source is missing");
+    ErrorCode SIGNATURE_GOVERNANCE_RETENTION_PRECHECK_FAILED = new ErrorCode(1_080_000_096, "Signature governance retention precheck failed");
+    ErrorCode SIGNATURE_GOVERNANCE_RECOVERY_HASH_MISMATCH = new ErrorCode(1_080_000_097, "Signature governance recovery hash mismatch");
+    ErrorCode SIGNATURE_GOVERNANCE_OPEN_REMEDIATION_EXISTS = new ErrorCode(1_080_000_098, "Signature governance open remediation exists");
+    ErrorCode SIGNATURE_GOVERNANCE_CSV_APPROVAL_MISSING = new ErrorCode(1_080_000_099, "Signature governance CSV approval is missing");
+    ErrorCode SIGNATURE_GOVERNANCE_MODULE_ADAPTER_MISSING = new ErrorCode(1_080_000_100, "Signature governance module adapter is missing");
+    ErrorCode SIGNATURE_GOVERNANCE_AUDIT_PERSIST_FAILED = new ErrorCode(1_080_000_101, "Signature governance audit persist failed");
+    ErrorCode SIGNATURE_GOVERNANCE_BLOCKED_PRECONDITION = new ErrorCode(1_080_000_102, "Signature governance blocked precondition");
+    ErrorCode SIGNATURE_GOVERNANCE_ACTION_UNDEFINED = new ErrorCode(1_080_000_103, "Signature governance action is undefined");
     ErrorCode FILE_CATEGORY_DELETE_CHILD_EXISTS = new ErrorCode(1_080_000_050, "Controlled file category cannot be deleted because child categories still exist");
     ErrorCode FILE_CATEGORY_DELETE_REFERENCED = new ErrorCode(1_080_000_051, "Controlled file category cannot be deleted because DCC files still reference it");
     ErrorCode CONTROLLED_FILE_SUBMIT_DIRECTORY_INVALID = new ErrorCode(1_080_000_052, "Submitted controlled file directory is invalid");
