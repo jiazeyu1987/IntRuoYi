@@ -12,6 +12,10 @@ BDD: SG-GOV-F1-BE 留存恢复服务契约 -> Given 留存预检、receipt 或�
 
 BDD: SG-GOV-F4-BE 统一策略服务契约 -> Given 策略权威源、模块 adapter 或 action 字典缺失, When DCC/eDHR/Showroom/IntAuth 签名策略被评估, Then 生产签名必须 fail fast，IntAuth 未确认来源只能做只读 projection，DCC adapter 只包装现有验签链路。
 
+BDD: SG-GOV-F2-BE 周期审阅服务契约 -> Given 签名权限、锁定、失败记录或异常签名证据进入定期复核范围, When 创建审阅批次、签字或关闭批次, Then 缺 owner、周期规则、数据源权限、样例投影、审阅签字策略或开放整改时返回 typed `BLOCKED`，不得默认关闭或默认合格。
+
+BDD: SG-GOV-F3-BE CSV 质量包服务契约 -> Given URS/FRS、风险评估、IQ/OQ/PQ、追溯矩阵、电子签名 SOP、培训记录、变更控制或 QA approval 缺失, When 评估 CSV 包或 release gate, Then 返回 typed `BLOCKED`，工程验证不得自动替代 QA 批准。
+
 ## TDD Evidence
 
 RED: `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=SignatureGovernanceSharedContractTest test` -> FAIL, expected reason: 后端缺少 `SignatureGovernanceBlocker`、`SignatureGovernanceBlockerCode`、`SignatureGovernanceModuleCode`、`SignatureGovernancePermissionCode` 与签名治理错误码。
@@ -44,6 +48,16 @@ GREEN: `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*SignatureGovernancePolic
 
 REGRESSION: `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*SignatureGovernance* test` -> PASS, 21 tests run, 0 failures, 0 errors。
 
+RED: `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*SignatureGovernanceReview* test` -> FAIL, expected reason: `signature.service.review` 服务包和审阅契约不存在。
+
+GREEN: `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*SignatureGovernanceReview* test` -> PASS, 5 tests run, 0 failures, 0 errors。
+
+RED: `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*SignatureGovernanceCsv* test` -> FAIL, expected reason: CSV 包返回集合可被修改，无法证明证据包快照不可变。
+
+GREEN: `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*SignatureGovernanceCsv* test` -> PASS, 9 tests run, 0 failures, 0 errors。
+
+REGRESSION: `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*SignatureGovernance* test` -> PASS, 35 tests run, 0 failures, 0 errors。
+
 REGRESSION: final integration pending -> 前后端页面、真实 E2E 和 task-closeout gate 完成后记录最终回归。
 
 ## Worktree Setup
@@ -58,3 +72,5 @@ GREEN: code implementation task directory created -> PASS。
 - DISPATCH: SG-GOV-F4-BE -> worker `019e6c34-a3cf-7fe3-b2af-a5a1a4ff1fb5 Parfit`, write scope limited to policy/adapter backend/test paths。
 - REVIEW: SG-GOV-F1-BE service contract accepted as a verified backend service slice; API/controller, persistence and F1 E2E remain pending。
 - REVIEW: SG-GOV-F4-BE policy/adapter service contract accepted after reviewer fix for premature Spring registration; policy source persistence/API and F4 E2E remain pending。
+- REVIEW: SG-GOV-F2-BE review service contract accepted as a verified backend service slice; data source adapter, API/controller, persistence, frontend and F2 E2E remain pending。
+- REVIEW: SG-GOV-F3-BE CSV package service contract accepted as a verified backend service slice; API/controller, persistence, frontend and F3 E2E remain pending。

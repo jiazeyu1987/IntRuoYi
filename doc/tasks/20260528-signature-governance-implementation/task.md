@@ -71,8 +71,8 @@
 - 状态：in_progress
 - 当前阶段：M4
 - 已完成：SG-GOV-00 共享契约、后端错误码、前端共享权限码与 blocker 类型基线已完成 RED/GREEN。
-- 已完成：SG-GOV-F1-BE 留存恢复服务契约和 SG-GOV-F4-BE 统一策略服务契约已完成 RED/GREEN 与 reviewer 复测。
-- 阻塞：F1/F4 尚未完成 controller/API、前端页面与真实 E2E；F2/F3 尚未实施。若 Object Lock、恢复环境、质量 owner、统一策略源或真实测试租户数据缺失，只能记录 fail-fast blocker 证据，不得放行完整 GREEN。
+- 已完成：SG-GOV-F1/F2/F3/F4 后端服务契约均已完成 RED/GREEN 与 reviewer 复测。
+- 阻塞：四个功能点尚未完成 controller/API、前端页面与真实 E2E。若 Object Lock、恢复环境、质量 owner、统一策略源或真实测试租户数据缺失，只能记录 fail-fast blocker 证据，不得放行完整 GREEN。
 
 ## 进度记录
 
@@ -95,3 +95,13 @@
   - `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*DccControlledFileSignatureEvidence*,*SignatureGovernanceRetention* test` PASS，14 tests。
   - `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*SignatureGovernance* test` PASS，21 tests。
 - 未放行项：API/controller、前端页面、四个功能点真实 E2E、F2 周期审阅、F3 CSV/质量包仍待实施。
+
+### 2026-05-28 10:27 +08:00
+
+- Worker Meitner 完成 F2 周期审阅服务契约，主 reviewer 复跑通过。
+- Worker Lagrange 完成 F3 CSV/质量体系材料包服务契约，主 reviewer 复跑通过，并确认 CSV 包返回集合不可变。
+- 验证：
+  - `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*SignatureGovernanceReview* test` PASS，5 tests。
+  - `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*SignatureGovernanceCsv* test` PASS，9 tests。
+  - `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*SignatureGovernance* test` PASS，35 tests。
+- 未放行项：四个功能点的 API/controller、前端页面、真实 E2E 仍未完成；当前只是服务契约层通过。
