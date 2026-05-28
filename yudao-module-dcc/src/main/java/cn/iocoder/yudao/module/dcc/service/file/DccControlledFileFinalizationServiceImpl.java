@@ -58,6 +58,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_STAMP_GENERATION_FAILED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_STAMP_RETRY_NOT_ALLOWED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_VIEWER_TOKEN_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_NOT_EXISTS;
 
 @Service
@@ -202,7 +203,7 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
 
     @Override
     public DccControlledFileBinary readPreviewFile(Long userId, Long id) {
-        return queryService.readPreviewFile(userId, id);
+        throw exception(CONTROLLED_FILE_VIEWER_TOKEN_INVALID);
     }
 
     @Override

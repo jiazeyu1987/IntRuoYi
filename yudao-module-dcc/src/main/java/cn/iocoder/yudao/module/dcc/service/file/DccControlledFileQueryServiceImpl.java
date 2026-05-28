@@ -4,6 +4,7 @@ import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePreviewMetadataRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadNameOptionRespVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO;
@@ -29,6 +30,8 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTraining
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTrainingDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTrainingProgressDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccExternalFileReviewDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.protection.DccControlledFileAccessEventDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.protection.DccControlledFileWatermarkTraceDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccCategoryDirectoryBindingMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
@@ -43,6 +46,8 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingAssig
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingProgressMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccExternalFileReviewMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.protection.DccControlledFileAccessEventMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.protection.DccControlledFileWatermarkTraceMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccAccessResultEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccAccessTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFilePreviewKindEnum;
@@ -50,6 +55,11 @@ import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileTrainingStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum;
 import cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryAccessPermissionService;
+import cn.iocoder.yudao.module.dcc.service.preview.DccControlledPreviewAccessService;
+import cn.iocoder.yudao.module.dcc.service.preview.DccPreviewAccessRequest;
+import cn.iocoder.yudao.module.dcc.service.preview.DccPreviewAccessResult;
+import cn.iocoder.yudao.module.dcc.service.token.DccViewerTokenExpectedContext;
+import cn.iocoder.yudao.module.dcc.service.token.DccViewerTokenService;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
@@ -76,6 +86,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_DOWNLOAD_WARNING_UNCONFIRMED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ONLYOFFICE_PREVIEW_CONFIG_MISSING;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_VIEWER_TOKEN_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_DIRECTORY_BINDING_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_DIRECTORY_NOT_EXISTS;
@@ -83,6 +94,11 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_DIRECTOR
 @Service
 @Validated
 public class DccControlledFileQueryServiceImpl implements DccControlledFileQueryService {
+
+    private static final String PREVIEW_ACCESS_TYPE = "PREVIEW";
+    private static final String CONTROLLED_PREVIEW_PURPOSE = "CONTROLLED_PREVIEW";
+    private static final String ACCESS_RESULT_SUCCESS = "SUCCESS";
+    private static final long PREVIEW_VIEWER_TOKEN_TTL_SECONDS = 900L;
 
     @Resource
     private DccFileCategoryMapper categoryMapper;
@@ -113,6 +129,10 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     @Resource
     private DccControlledFileAccessLogMapper accessLogMapper;
     @Resource
+    private DccControlledFileAccessEventMapper accessEventMapper;
+    @Resource
+    private DccControlledFileWatermarkTraceMapper watermarkTraceMapper;
+    @Resource
     private DccControlledFileCategoryPermissionSupport permissionSupport;
     @Resource
     private DccDirectoryAccessPermissionService directoryAccessPermissionService;
@@ -122,6 +142,10 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     private FileService fileService;
     @Resource
     private DccControlledPreviewWatermarkService watermarkService;
+    @Resource
+    private DccControlledPreviewAccessService previewAccessService;
+    @Resource
+    private DccViewerTokenService viewerTokenService;
     @Resource
     private DccOnlyOfficePreviewProperties onlyOfficePreviewProperties;
     @Resource
@@ -255,9 +279,33 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         DccControlledFilePreviewMetadataRespVO respVO = new DccControlledFilePreviewMetadataRespVO();
         DccControlledFilePreviewKindEnum previewKind =
                 DccControlledFilePreviewKindEnum.resolve(binaryFile.getName(), binaryFile.getType());
+        DccPreviewAccessResult accessResult = previewAccessService.prepareAccess(new DccPreviewAccessRequest(
+                TenantContextHolder.getRequiredTenantId(),
+                userId,
+                file.getId(),
+                file.getVersionNo(),
+                file.getFileNumber(),
+                PREVIEW_ACCESS_TYPE,
+                CONTROLLED_PREVIEW_PURPOSE,
+                PREVIEW_VIEWER_TOKEN_TTL_SECONDS,
+                userId == null ? null : String.valueOf(userId),
+                userId == null ? null : String.valueOf(userId),
+                null,
+                null,
+                String.valueOf(TenantContextHolder.getRequiredTenantId()),
+                "TRACE_CODE_ONLY",
+                null,
+                null,
+                null));
+        requirePreviewAccessResult(accessResult);
         respVO.setPreviewKind(previewKind.getCode());
         respVO.setFileName(binaryFile.getName());
         respVO.setContentType(binaryFile.getType());
+        respVO.setViewerToken(accessResult.viewerToken());
+        respVO.setViewerTokenId(accessResult.viewerTokenId());
+        respVO.setViewerTokenNonce(accessResult.viewerTokenNonce());
+        respVO.setAccessEventCode(accessResult.accessEventCode());
+        respVO.setWatermarkTraceCode(accessResult.watermarkTraceCode());
         respVO.setWatermark(watermarkService.build(userId, "preview", binaryFile.getName()));
         if (previewKind == DccControlledFilePreviewKindEnum.OFFICE) {
             applyOnlyOfficePreview(respVO,
@@ -267,8 +315,11 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     }
 
     @Override
-    public DccControlledFileBinary readPreviewFile(Long userId, Long id) {
-        return readBinary(userId, id, DccAccessTypeEnum.PREVIEW);
+    public DccControlledFileBinary readPreviewFile(Long userId, Long id, String viewerToken,
+                                                   String accessEventCode, String watermarkTraceCode,
+                                                   String viewerTokenId, String viewerTokenNonce) {
+        return readPreviewBinary(userId, id, viewerToken, accessEventCode, watermarkTraceCode,
+                viewerTokenId, viewerTokenNonce);
     }
 
     @Override
@@ -342,6 +393,51 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
 
     private DccControlledFileBinary readBinary(Long userId, Long id, DccAccessTypeEnum accessType) {
         return readBinary(userId, id, accessType, null);
+    }
+
+    private DccControlledFileBinary readPreviewBinary(Long userId, Long id, String viewerToken,
+                                                      String accessEventCode, String watermarkTraceCode,
+                                                      String viewerTokenId, String viewerTokenNonce) {
+        requirePreviewContext(viewerToken, accessEventCode, watermarkTraceCode, viewerTokenId, viewerTokenNonce);
+        DccControlledFileDO file = controlledFileMapper.selectById(id);
+        if (file == null) {
+            throw exception(CONTROLLED_FILE_NOT_EXISTS);
+        }
+        if (!canReadBinary(userId, file, DccAccessTypeEnum.PREVIEW)) {
+            recordAccess(file.getId(), userId, DccAccessTypeEnum.PREVIEW, false, "ACCESS_DENIED");
+            throw exception(CONTROLLED_FILE_ACCESS_DENIED);
+        }
+        DccControlledFileAccessEventDO accessEvent = selectAccessEvent(accessEventCode);
+        DccControlledFileWatermarkTraceDO watermarkTrace = selectWatermarkTrace(watermarkTraceCode);
+        requireMatchingPreviewEvidence(userId, file, accessEvent, watermarkTrace);
+        viewerTokenService.verify(viewerToken, new DccViewerTokenExpectedContext(
+                TenantContextHolder.getRequiredTenantId(),
+                userId,
+                file.getId(),
+                file.getVersionNo(),
+                accessEvent.getId(),
+                CONTROLLED_PREVIEW_PURPOSE,
+                PREVIEW_VIEWER_TOKEN_TTL_SECONDS,
+                viewerTokenNonce,
+                viewerTokenId));
+
+        FileDO binaryFile;
+        try {
+            binaryFile = resolveBinaryFileRecord(file, DccAccessTypeEnum.PREVIEW);
+        } catch (ServiceException ex) {
+            recordAccess(file.getId(), userId, DccAccessTypeEnum.PREVIEW, false, "PUBLISHED_FILE_MISSING");
+            throw ex;
+        }
+        try {
+            byte[] content = fileService.getFileContent(binaryFile.getConfigId(), binaryFile.getPath());
+            recordAccess(file.getId(), userId, DccAccessTypeEnum.PREVIEW, true, "OK");
+            return new DccControlledFileBinary(binaryFile.getName(), binaryFile.getType(), content,
+                    watermarkService.build(userId, "preview", binaryFile.getName()));
+        } catch (Exception ex) {
+            recordAccess(file.getId(), userId, DccAccessTypeEnum.PREVIEW, false,
+                    StrUtil.blankToDefault(ex.getMessage(), "READ_FAILED"));
+            throw exception(CONTROLLED_FILE_ACCESS_DENIED);
+        }
     }
 
     private DccControlledFileBinary readBinary(Long userId, Long id, DccAccessTypeEnum accessType,
@@ -852,6 +948,68 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         if (!onlyOfficePreviewProperties.isConfigured()) {
             throw exception(CONTROLLED_FILE_ONLYOFFICE_PREVIEW_CONFIG_MISSING,
                     onlyOfficePreviewProperties.missingReason());
+        }
+    }
+
+    private void requirePreviewAccessResult(DccPreviewAccessResult accessResult) {
+        if (accessResult == null
+                || accessResult.accessEventId() == null
+                || StrUtil.isBlank(accessResult.accessEventCode())
+                || accessResult.watermarkTraceId() == null
+                || StrUtil.isBlank(accessResult.watermarkTraceCode())
+                || StrUtil.isBlank(accessResult.viewerToken())
+                || StrUtil.isBlank(accessResult.viewerTokenId())
+                || StrUtil.isBlank(accessResult.viewerTokenNonce())) {
+            throw exception(CONTROLLED_FILE_VIEWER_TOKEN_INVALID);
+        }
+    }
+
+    private void requirePreviewContext(String viewerToken, String accessEventCode, String watermarkTraceCode,
+                                       String viewerTokenId, String viewerTokenNonce) {
+        if (StrUtil.isBlank(viewerToken)
+                || StrUtil.isBlank(accessEventCode)
+                || StrUtil.isBlank(watermarkTraceCode)
+                || StrUtil.isBlank(viewerTokenId)
+                || StrUtil.isBlank(viewerTokenNonce)) {
+            throw exception(CONTROLLED_FILE_VIEWER_TOKEN_INVALID);
+        }
+    }
+
+    private DccControlledFileAccessEventDO selectAccessEvent(String accessEventCode) {
+        DccControlledFileAccessEventDO accessEvent = accessEventMapper.selectOne(
+                new LambdaQueryWrapperX<DccControlledFileAccessEventDO>()
+                        .eq(DccControlledFileAccessEventDO::getAccessEventCode, accessEventCode));
+        if (accessEvent == null) {
+            throw exception(CONTROLLED_FILE_VIEWER_TOKEN_INVALID);
+        }
+        return accessEvent;
+    }
+
+    private DccControlledFileWatermarkTraceDO selectWatermarkTrace(String watermarkTraceCode) {
+        DccControlledFileWatermarkTraceDO watermarkTrace = watermarkTraceMapper.selectOne(
+                new LambdaQueryWrapperX<DccControlledFileWatermarkTraceDO>()
+                        .eq(DccControlledFileWatermarkTraceDO::getTraceCode, watermarkTraceCode));
+        if (watermarkTrace == null) {
+            throw exception(CONTROLLED_FILE_VIEWER_TOKEN_INVALID);
+        }
+        return watermarkTrace;
+    }
+
+    private void requireMatchingPreviewEvidence(Long userId, DccControlledFileDO file,
+                                                DccControlledFileAccessEventDO accessEvent,
+                                                DccControlledFileWatermarkTraceDO watermarkTrace) {
+        if (!Objects.equals(accessEvent.getControlledFileId(), file.getId())
+                || !Objects.equals(accessEvent.getUserId(), userId)
+                || !Objects.equals(accessEvent.getFileVersionNo(), file.getVersionNo())
+                || !PREVIEW_ACCESS_TYPE.equals(accessEvent.getAccessType())
+                || !CONTROLLED_PREVIEW_PURPOSE.equals(accessEvent.getPurpose())
+                || !ACCESS_RESULT_SUCCESS.equals(accessEvent.getResult())
+                || !Objects.equals(watermarkTrace.getAccessEventId(), accessEvent.getId())
+                || !Objects.equals(watermarkTrace.getAccessEventCode(), accessEvent.getAccessEventCode())
+                || !Objects.equals(watermarkTrace.getControlledFileId(), file.getId())
+                || !Objects.equals(watermarkTrace.getUserId(), userId)
+                || !Objects.equals(watermarkTrace.getFileVersionNo(), file.getVersionNo())) {
+            throw exception(CONTROLLED_FILE_VIEWER_TOKEN_INVALID);
         }
     }
 

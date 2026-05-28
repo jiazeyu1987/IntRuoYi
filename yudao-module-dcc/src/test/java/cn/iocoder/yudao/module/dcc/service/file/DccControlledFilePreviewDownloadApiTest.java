@@ -23,6 +23,7 @@ import static org.mockito.Mockito.when;
 class DccControlledFilePreviewDownloadApiTest extends BaseMockitoUnitTest {
 
     private static final String PREVIEW_WATERMARK_HEADER = "X-DCC-Preview-Watermark";
+    private static final String ACCESS_EVENT_CODE_HEADER = "X-DCC-Access-Event-Code";
 
     @Mock
     private DccControlledFileWorkflowService workflowService;
@@ -42,7 +43,8 @@ class DccControlledFilePreviewDownloadApiTest extends BaseMockitoUnitTest {
 
     @Test
     void previewControlledFile_delegatesToQueryService() {
-        when(queryService.readPreviewFile(99L, 900L))
+        when(queryService.readPreviewFile(99L, 900L,
+                "viewer-token", "AE-20260528-0001", "WM-20260528-0001", "VT-1", "VN-1"))
                 .thenReturn(new DccControlledFileBinary(
                         "sample.pdf",
                         "application/pdf",
@@ -67,15 +69,18 @@ class DccControlledFilePreviewDownloadApiTest extends BaseMockitoUnitTest {
         try (MockedStatic<SecurityFrameworkUtils> securityFrameworkUtilsMock = mockStatic(SecurityFrameworkUtils.class)) {
             securityFrameworkUtilsMock.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
 
-            ResponseEntity<byte[]> response = controller.previewControlledFile(900L);
+            ResponseEntity<byte[]> response = controller.previewControlledFile(900L,
+                    "viewer-token", "AE-20260528-0001", "WM-20260528-0001", "VT-1", "VN-1");
 
             assertEquals("application/pdf", response.getHeaders().getContentType().toString());
             assertTrue(response.getHeaders().getFirst(HttpHeaders.CONTENT_DISPOSITION).contains("inline"));
             assertTrue(response.getHeaders().containsKey(PREVIEW_WATERMARK_HEADER));
+            assertEquals("AE-20260528-0001", response.getHeaders().getFirst(ACCESS_EVENT_CODE_HEADER));
             assertEquals(
-                    PREVIEW_WATERMARK_HEADER,
+                    PREVIEW_WATERMARK_HEADER + "," + ACCESS_EVENT_CODE_HEADER,
                     response.getHeaders().getFirst(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS));
-            verify(queryService).readPreviewFile(99L, 900L);
+            verify(queryService).readPreviewFile(99L, 900L,
+                    "viewer-token", "AE-20260528-0001", "WM-20260528-0001", "VT-1", "VN-1");
         }
     }
 
