@@ -100,6 +100,13 @@ public interface ErrorCodeConstants {
     ErrorCode CONTROLLED_FILE_SIGNATURE_POLICY_MISSING = new ErrorCode(1_080_000_091, "DCC electronic signature lock policy is missing");
     ErrorCode CONTROLLED_FILE_SIGNATURE_EXPORT_BLOCKED = new ErrorCode(1_080_000_092, "DCC electronic signature export is blocked by invalid evidence");
     ErrorCode CONTROLLED_FILE_SIGNATURE_DISABLED = new ErrorCode(1_080_000_093, "DCC electronic signature authorization is disabled");
+    ErrorCode DCC_UPLOAD_SIZE_POLICY_MISSING = new ErrorCode(1_080_000_094, "DCC upload size policy is missing or invalid");
+    ErrorCode DCC_UPLOAD_SIZE_EXCEEDED = new ErrorCode(1_080_000_095, "DCC upload size exceeds policy limit: fileSize={}, maxBytes={}");
+    ErrorCode DCC_UPLOAD_SIZE_POLICY_INVALID = new ErrorCode(1_080_000_096, "DCC upload size policy is invalid: {}");
+    ErrorCode CONTROLLED_FILE_VIEWER_TOKEN_CONFIG_MISSING = new ErrorCode(1_080_000_104, "DCC viewer token config is missing: {}");
+    ErrorCode CONTROLLED_FILE_VIEWER_TOKEN_INVALID = new ErrorCode(1_080_000_105, "DCC viewer token is invalid");
+    ErrorCode CONTROLLED_FILE_VIEWER_TOKEN_EXPIRED = new ErrorCode(1_080_000_106, "DCC viewer token expired");
+    ErrorCode CONTROLLED_FILE_VIEWER_TOKEN_CONTEXT_MISMATCH = new ErrorCode(1_080_000_107, "DCC viewer token context mismatch");
     ErrorCode FILE_CATEGORY_DELETE_CHILD_EXISTS = new ErrorCode(1_080_000_050, "Controlled file category cannot be deleted because child categories still exist");
     ErrorCode FILE_CATEGORY_DELETE_REFERENCED = new ErrorCode(1_080_000_051, "Controlled file category cannot be deleted because DCC files still reference it");
     ErrorCode CONTROLLED_FILE_SUBMIT_DIRECTORY_INVALID = new ErrorCode(1_080_000_052, "Submitted controlled file directory is invalid");
