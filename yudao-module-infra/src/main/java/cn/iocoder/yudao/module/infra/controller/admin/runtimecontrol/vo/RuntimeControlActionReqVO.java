@@ -21,6 +21,9 @@ public class RuntimeControlActionReqVO {
     @Schema(description = "发布范围：code-only 只发布代码，with-data 同步数据库和文件对象", example = "code-only")
     private String publishScope;
 
+    @Schema(description = "发布包编号", example = "20260528_220000")
+    private String releaseTag;
+
     @Schema(description = "回滚目标镜像标签，内部脚本参数，由服务端候选解析；请求传入将被拒绝")
     private String selectedImageTag;
 

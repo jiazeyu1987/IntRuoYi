@@ -10,6 +10,8 @@ import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeC
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlStatusRespVO;
 import cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants;
 import cn.iocoder.yudao.module.infra.framework.runtimecontrol.config.RuntimeControlProperties;
+import cn.iocoder.yudao.module.infra.service.file.NasConnectionConfig;
+import cn.iocoder.yudao.module.infra.service.file.NasSettingsService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -38,6 +40,9 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     @Mock
     private RuntimeControlCommandExecutor commandExecutor;
 
+    @Mock
+    private NasSettingsService nasSettingsService;
+
     private RuntimeControlServiceImpl runtimeControlService;
 
     @BeforeEach
@@ -47,7 +52,8 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         RuntimeControlOperationStore operationStore = new RuntimeControlOperationStore(properties);
         runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor, operationStore,
                 createSeededResponsibilityService(properties),
-                new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir)));
+                new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir)),
+                nasSettingsService);
     }
 
     @Test
@@ -134,11 +140,46 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void executePublishTestShouldDispatchWhitelistedScriptAndPersistAudit() throws Exception {
+    void executeBuildReleaseShouldUseNasConfigSnapshotAndPersistAudit() throws Exception {
+        stubNasReleaseConfig();
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("build-release");
+        reqVO.setReason("构建发布包验证");
+        reqVO.setPublishScope("with-data");
+        reqVO.setReleaseTag("20260528_220000");
+
+        RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
+
+        assertNotNull(result.getOperationId());
+        assertEquals("build-release", result.getAction());
+        assertEquals("release", result.getEnvironment());
+        assertEquals("ops", result.getComponent());
+        assertEquals("running", result.getStatus());
+        assertEquals("with-data", result.getParameters().get("publishScope"));
+        assertEquals("20260528_220000", result.getParameters().get("releaseTag"));
+        verify(nasSettingsService).getRequiredNasConfig();
+        verify(commandExecutor, timeout(1000)).executeOperation(argThat(command -> "release".equals(command.getEnvironment())
+                && "ops".equals(command.getComponent())
+                && "script/deploy/publish-int-ruoyi.ps1".equals(command.getScriptPath())
+                && command.getArguments().contains("-Mode")
+                && command.getArguments().contains("build-release")
+                && command.getArguments().contains("-ReleaseTag")
+                && command.getArguments().contains("20260528_220000")
+                && command.getArguments().contains("-NasConfigPath")
+                && command.getArguments().contains("-NasReleaseRoot")
+                && !String.join(" ", command.getArguments()).contains("nas-secret")), any());
+        waitOperationStatus(result.getOperationId(), "succeeded");
+        assertTrue(java.nio.file.Files.notExists(
+                tempDir.resolve("nas-release-config").resolve(result.getOperationId() + ".json")));
+    }
+
+    @Test
+    void executePublishTestShouldDeploySelectedReleasePackageToTest() throws Exception {
+        stubNasReleaseConfig();
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("publish-test");
         reqVO.setReason("发布测试服验证");
-        reqVO.setPublishScope("code-only");
+        reqVO.setReleaseTag("20260528_220000");
 
         RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
 
@@ -148,14 +189,17 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         assertEquals("ops", result.getComponent());
         assertEquals("running", result.getStatus());
         assertNotNull(result.getResultLogPath());
-        assertEquals("code-only", result.getParameters().get("publishScope"));
+        assertEquals("20260528_220000", result.getParameters().get("releaseTag"));
         verify(commandExecutor, timeout(1000)).executeOperation(argThat(command -> "test".equals(command.getEnvironment())
                 && "ops".equals(command.getComponent())
                 && "script/deploy/publish-int-ruoyi.ps1".equals(command.getScriptPath())
+                && command.getArguments().contains("-Mode")
+                && command.getArguments().contains("deploy-release")
                 && command.getArguments().contains("-Environment")
                 && command.getArguments().contains("test")
-                && command.getArguments().contains("-SkipDatabaseSync")
-                && command.getArguments().contains("-SkipMinioSync")), any());
+                && command.getArguments().contains("-ReleaseTag")
+                && command.getArguments().contains("20260528_220000")
+                && command.getArguments().contains("-NasConfigPath")), any());
         waitOperationStatus(result.getOperationId(), "succeeded");
     }
 
@@ -164,7 +208,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("publish-test");
         reqVO.setReason("发布测试服验证");
-        reqVO.setPublishScope("code-only");
+        reqVO.setReleaseTag("20260528_220000");
 
         assertServiceException(() -> runtimeControlService.executeAction(reqVO, " "),
                 ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "requestedBy");
@@ -174,31 +218,34 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void executePublishTestShouldRequirePublishScope() {
+    void executePublishTestShouldRequireReleaseTag() {
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("publish-test");
         reqVO.setReason("发布测试服验证");
 
         assertServiceException(() -> runtimeControlService.executeAction(reqVO, "1001"),
-                ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "publishScope");
+                ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "releaseTag");
     }
 
     @Test
-    void executePublishTestWithDataShouldNotSkipDataSync() throws Exception {
+    void executeMarkReleaseTestedShouldWriteTestedMarkerThroughScript() throws Exception {
+        stubNasReleaseConfig();
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
-        reqVO.setAction("publish-test");
-        reqVO.setReason("发布测试服带数据验证");
-        reqVO.setPublishScope("with-data");
+        reqVO.setAction("mark-release-tested");
+        reqVO.setReason("测试服验证通过");
+        reqVO.setReleaseTag("20260528_220000");
 
         RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
 
-        assertEquals("with-data", result.getParameters().get("publishScope"));
+        assertEquals("mark-release-tested", result.getAction());
+        assertEquals("20260528_220000", result.getParameters().get("releaseTag"));
         verify(commandExecutor, timeout(1000)).executeOperation(argThat(command ->
                 "script/deploy/publish-int-ruoyi.ps1".equals(command.getScriptPath())
-                        && command.getArguments().contains("-Environment")
-                        && command.getArguments().contains("test")
-                        && !command.getArguments().contains("-SkipDatabaseSync")
-                        && !command.getArguments().contains("-SkipMinioSync")), any());
+                        && command.getArguments().contains("-Mode")
+                        && command.getArguments().contains("mark-tested")
+                        && command.getArguments().contains("-ReleaseTag")
+                        && command.getArguments().contains("20260528_220000")
+                        && command.getArguments().contains("-NasConfigPath")), any());
         waitOperationStatus(result.getOperationId(), "succeeded");
     }
 
@@ -208,7 +255,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setAction("promote-prod");
         reqVO.setReason("");
         reqVO.setProdConfirmText("PROD");
-        reqVO.setPublishScope("code-only");
+        reqVO.setReleaseTag("20260528_220000");
 
         assertServiceException(() -> runtimeControlService.executeAction(reqVO, "1001"),
                 ErrorCodeConstants.RUNTIME_CONTROL_PROD_GUARD_REQUIRED);
@@ -220,49 +267,42 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void executePromoteProdCodeOnlyShouldSkipDataSyncAndKeepProdGuard() throws Exception {
+    void executePromoteProdShouldDeployOnlyVerifiedReleasePackageAndKeepProdGuard() throws Exception {
+        stubNasReleaseConfig();
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("promote-prod");
-        reqVO.setReason("提升正式服只发代码");
+        reqVO.setReason("上线正式服");
         reqVO.setProdConfirmText("PROD");
-        reqVO.setPublishScope("code-only");
+        reqVO.setReleaseTag("20260528_220000");
 
         RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
 
         assertEquals("promote-prod", result.getAction());
         assertEquals("prod", result.getEnvironment());
-        assertEquals("code-only", result.getParameters().get("publishScope"));
+        assertEquals("20260528_220000", result.getParameters().get("releaseTag"));
         verify(commandExecutor, timeout(1000)).executeOperation(argThat(command ->
                 "script/deploy/publish-int-ruoyi.ps1".equals(command.getScriptPath())
+                        && command.getArguments().contains("-Mode")
+                        && command.getArguments().contains("deploy-release")
                         && command.getArguments().contains("-Environment")
                         && command.getArguments().contains("prod")
                         && command.getArguments().contains("-ConfirmText")
                         && command.getArguments().contains("PROD")
-                        && command.getArguments().contains("-SkipDatabaseSync")
-                        && command.getArguments().contains("-SkipMinioSync")), any());
+                        && command.getArguments().contains("-RequireTested")
+                        && command.getArguments().contains("-ReleaseTag")
+                        && command.getArguments().contains("20260528_220000")), any());
         waitOperationStatus(result.getOperationId(), "succeeded");
     }
 
     @Test
-    void executePromoteProdWithDataShouldNotSkipDataSync() throws Exception {
+    void executePromoteProdShouldRequireReleaseTag() {
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("promote-prod");
-        reqVO.setReason("提升正式服带数据");
+        reqVO.setReason("上线正式服");
         reqVO.setProdConfirmText("PROD");
-        reqVO.setPublishScope("with-data");
 
-        RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
-
-        assertEquals("with-data", result.getParameters().get("publishScope"));
-        verify(commandExecutor, timeout(1000)).executeOperation(argThat(command ->
-                "script/deploy/publish-int-ruoyi.ps1".equals(command.getScriptPath())
-                        && command.getArguments().contains("-Environment")
-                        && command.getArguments().contains("prod")
-                        && command.getArguments().contains("-ConfirmText")
-                        && command.getArguments().contains("PROD")
-                        && !command.getArguments().contains("-SkipDatabaseSync")
-                        && !command.getArguments().contains("-SkipMinioSync")), any());
-        waitOperationStatus(result.getOperationId(), "succeeded");
+        assertServiceException(() -> runtimeControlService.executeAction(reqVO, "1001"),
+                ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "releaseTag");
     }
 
     @Test
@@ -384,10 +424,12 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
 
     @Test
     void getOperationLogShouldReadOnlyRegisteredOperationLog() throws Exception {
+        stubNasReleaseConfig();
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
-        reqVO.setAction("publish-test");
-        reqVO.setReason("发布测试服验证");
+        reqVO.setAction("build-release");
+        reqVO.setReason("构建发布包验证");
         reqVO.setPublishScope("code-only");
+        reqVO.setReleaseTag("20260528_220001");
 
         RuntimeControlOperationRespVO operation = runtimeControlService.executeAction(reqVO, "1001");
         waitOperationStatus(operation.getOperationId(), "succeeded");
@@ -411,6 +453,11 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
             Thread.sleep(50);
         }
         assertTrue(false, "operation did not reach status " + status);
+    }
+
+    private void stubNasReleaseConfig() {
+        doReturn(new NasConnectionConfig("172.30.30.4", "IT共享", "nas-user", "nas-secret"))
+                .when(nasSettingsService).getRequiredNasConfig();
     }
 
     private RuntimeControlProperties createLinuxLocalRuntimeControlProperties() {

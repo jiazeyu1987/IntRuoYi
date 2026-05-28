@@ -1,4 +1,11 @@
 param(
+    [ValidateSet('direct', 'build-release', 'deploy-release', 'mark-tested')]
+    [string]$Mode = 'direct',
+    [string]$ReleaseTag = '',
+    [string]$NasConfigPath = '',
+    [string]$NasReleaseRoot = 'int-ruoyi/releases',
+    [switch]$RequireTested,
+    [string]$OperatorName = '',
     [ValidateSet('test', 'prod')]
     [string]$Environment = 'test',
     [string]$ConfirmText = '',
@@ -451,8 +458,216 @@ mkdir -p '$RemoteAppDir/data/mysql' '$RemoteAppDir/data/redis' '$RemoteAppDir/da
     Invoke-SshCommand $command
 }
 
+function Read-NasReleaseConfig {
+    if ([string]::IsNullOrWhiteSpace($NasConfigPath)) {
+        Fail 'Missing NasConfigPath; release package modes must use NAS Management configuration.'
+    }
+    if (-not (Test-Path -LiteralPath $NasConfigPath)) {
+        Fail "NAS release config file not found: $NasConfigPath"
+    }
+    $text = [System.IO.File]::ReadAllText($NasConfigPath, [System.Text.UTF8Encoding]::new($false))
+    $config = $text | ConvertFrom-Json
+    foreach ($field in @('server', 'share', 'username', 'password')) {
+        if ([string]::IsNullOrWhiteSpace([string]$config.$field)) {
+            Fail "NAS release config missing field: $field"
+        }
+    }
+    return $config
+}
+
+function Join-NasRelativePath {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string[]]$Parts
+    )
+    $normalized = New-Object System.Collections.Generic.List[string]
+    foreach ($part in $Parts) {
+        $raw = ([string]$part).Trim().Replace('\', '/')
+        if ([string]::IsNullOrWhiteSpace($raw)) {
+            continue
+        }
+        foreach ($token in ($raw -split '/')) {
+            $clean = $token.Trim()
+            if ([string]::IsNullOrWhiteSpace($clean) -or $clean -eq '.') {
+                continue
+            }
+            if ($clean -eq '..') {
+                Fail "NAS release path must not contain '..': $part"
+            }
+            $normalized.Add($clean)
+        }
+    }
+    if ($normalized.Count -eq 0) {
+        Fail 'NAS release path is blank'
+    }
+    return ($normalized -join '\')
+}
+
+function Mount-NasReleaseShare {
+    param(
+        [Parameter(Mandatory = $true)]
+        $NasConfig
+    )
+    $driveName = 'IR' + ([System.Guid]::NewGuid().ToString('N').Substring(0, 8))
+    $securePassword = ConvertTo-SecureString ([string]$NasConfig.password) -AsPlainText -Force
+    $credential = [System.Management.Automation.PSCredential]::new([string]$NasConfig.username, $securePassword)
+    $root = "\\$($NasConfig.server)\$($NasConfig.share)"
+    Info "Mounting NAS release repository: \\$($NasConfig.server)\$($NasConfig.share)\$NasReleaseRoot"
+    New-PSDrive -Name $driveName -PSProvider FileSystem -Root $root -Credential $credential -ErrorAction Stop | Out-Null
+    return @{
+        Name = $driveName
+        Root = "${driveName}:\"
+    }
+}
+
+function Dismount-NasReleaseShare {
+    param($MountInfo)
+    if ($MountInfo -and $MountInfo.Name) {
+        Remove-PSDrive -Name $MountInfo.Name -ErrorAction SilentlyContinue
+    }
+}
+
+function Get-NasReleasePackagePath {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$NasRoot,
+        [Parameter(Mandatory = $true)]
+        [string]$PackageTag
+    )
+    $relativeRoot = Join-NasRelativePath -Parts @($NasReleaseRoot)
+    return Join-Path (Join-Path $NasRoot $relativeRoot) $PackageTag
+}
+
+function Copy-ReleasePackageToNas {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$PackageTag
+    )
+    $nasConfig = Read-NasReleaseConfig
+    $mountInfo = $null
+    try {
+        $mountInfo = Mount-NasReleaseShare -NasConfig $nasConfig
+        $targetRoot = Join-Path $mountInfo.Root (Join-NasRelativePath -Parts @($NasReleaseRoot))
+        $targetPath = Join-Path $targetRoot $PackageTag
+        if (Test-Path -LiteralPath $targetPath) {
+            Fail "NAS release package already exists: $NasReleaseRoot/$PackageTag"
+        }
+        New-Item -ItemType Directory -Force -Path $targetRoot | Out-Null
+        Copy-Item -LiteralPath $releaseDir -Destination $targetRoot -Recurse -Force
+        Info "Release package uploaded to NAS: $NasReleaseRoot/$PackageTag"
+    } finally {
+        Dismount-NasReleaseShare -MountInfo $mountInfo
+    }
+}
+
+function Copy-ReleasePackageFromNas {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$PackageTag
+    )
+    $nasConfig = Read-NasReleaseConfig
+    $mountInfo = $null
+    try {
+        $mountInfo = Mount-NasReleaseShare -NasConfig $nasConfig
+        $sourcePath = Get-NasReleasePackagePath -NasRoot $mountInfo.Root -PackageTag $PackageTag
+        if (-not (Test-Path -LiteralPath $sourcePath)) {
+            Fail "NAS release package not found: $NasReleaseRoot/$PackageTag"
+        }
+        if ($RequireTested) {
+            Assert-NasReleaseTested -MountedPackagePath $sourcePath -PackageTag $PackageTag
+        }
+        if (Test-Path -LiteralPath $releaseDir) {
+            Remove-Item -LiteralPath $releaseDir -Recurse -Force
+        }
+        New-Item -ItemType Directory -Force -Path $localTempRoot | Out-Null
+        Copy-Item -LiteralPath $sourcePath -Destination $localTempRoot -Recurse -Force
+        Info "Release package downloaded from NAS: $NasReleaseRoot/$PackageTag"
+    } finally {
+        Dismount-NasReleaseShare -MountInfo $mountInfo
+    }
+}
+
+function Mark-NasReleaseTested {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$PackageTag
+    )
+    $nasConfig = Read-NasReleaseConfig
+    $mountInfo = $null
+    try {
+        $mountInfo = Mount-NasReleaseShare -NasConfig $nasConfig
+        $packagePath = Get-NasReleasePackagePath -NasRoot $mountInfo.Root -PackageTag $PackageTag
+        if (-not (Test-Path -LiteralPath $packagePath)) {
+            Fail "NAS release package not found: $NasReleaseRoot/$PackageTag"
+        }
+        $tested = [ordered]@{
+            releaseTag = $PackageTag
+            testedAt = (Get-Date).ToUniversalTime().ToString('o')
+            operatorName = $OperatorName
+        } | ConvertTo-Json -Depth 4
+        [System.IO.File]::WriteAllText((Join-Path $packagePath 'tested.json'), $tested, [System.Text.UTF8Encoding]::new($false))
+        Info "Release package marked as tested: $NasReleaseRoot/$PackageTag"
+    } finally {
+        Dismount-NasReleaseShare -MountInfo $mountInfo
+    }
+}
+
+function Assert-NasReleaseTested {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$MountedPackagePath,
+        [Parameter(Mandatory = $true)]
+        [string]$PackageTag
+    )
+    $testedPath = Join-Path $MountedPackagePath 'tested.json'
+    if (-not (Test-Path -LiteralPath $testedPath)) {
+        Fail "Release package has not been marked as tested: $NasReleaseRoot/$PackageTag"
+    }
+}
+
+function Write-ReleaseManifest {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$PackageTag
+    )
+    $gitCommit = (& git -C $backendRepo rev-parse HEAD 2>$null)
+    if ($LASTEXITCODE -ne 0) {
+        $gitCommit = ''
+    }
+    $files = @()
+    foreach ($path in Get-ChildItem -LiteralPath $releaseDir -File -Recurse) {
+        if ($path.Name -eq 'release-manifest.json') {
+            continue
+        }
+        $hash = Get-FileHash -Algorithm SHA256 -LiteralPath $path.FullName
+        $files += [ordered]@{
+            path = $path.FullName.Substring($releaseDir.Length).TrimStart('\', '/').Replace('\', '/')
+            sha256 = $hash.Hash.ToLowerInvariant()
+            bytes = $path.Length
+        }
+    }
+    $manifest = [ordered]@{
+        releaseTag = $PackageTag
+        builtAt = (Get-Date).ToUniversalTime().ToString('o')
+        gitCommit = ([string]$gitCommit).Trim()
+        publishScope = if ($SkipDatabaseSync -and $SkipMinioSync) { 'code-only' } else { 'with-data' }
+        artifacts = $files
+    } | ConvertTo-Json -Depth 8
+    [System.IO.File]::WriteAllText((Join-Path $releaseDir 'release-manifest.json'), $manifest, [System.Text.UTF8Encoding]::new($false))
+}
+
 if ([string]::IsNullOrWhiteSpace($Tag)) {
-    $Tag = Get-Date -Format 'yyyyMMdd_HHmmss'
+    if ([string]::IsNullOrWhiteSpace($ReleaseTag)) {
+        $Tag = Get-Date -Format 'yyyyMMdd_HHmmss'
+    } else {
+        $Tag = $ReleaseTag
+    }
+}
+if ([string]::IsNullOrWhiteSpace($ReleaseTag)) {
+    $ReleaseTag = $Tag
+}
+if ($ReleaseTag.Contains('..') -or $ReleaseTag.Contains('/') -or $ReleaseTag.Contains('\')) {
+    Fail "Invalid ReleaseTag: $ReleaseTag"
 }
 
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -481,18 +696,41 @@ $remoteCompose = "$RemoteAppDir/docker-compose.yml"
 $remoteEnv = "$RemoteAppDir/.env"
 $remoteWebsiteDir = "$RemoteAppDir/website"
 
-Require-Command 'docker'
-Require-Command 'ssh'
-Require-Command 'scp'
-Require-Command 'mvn'
-Require-Command 'node'
-Require-Command 'npm'
+if ($Mode -eq 'mark-tested') {
+    Mark-NasReleaseTested -PackageTag $ReleaseTag
+    Write-Host "Release package marked as tested: $ReleaseTag"
+    exit 0
+}
 
-if ([string]::IsNullOrWhiteSpace($DccSignatureEvidenceHmacSecret)) {
+if ($Mode -eq 'deploy-release') {
+    Info "Deploying release package: $ReleaseTag"
+    Copy-ReleasePackageFromNas -PackageTag $ReleaseTag
+    if (-not (Test-Path -LiteralPath $dbDump)) {
+        $SkipDatabaseSync = $true
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $releaseDir 'minio\yudao'))) {
+        $SkipMinioSync = $true
+    }
+}
+
+if ($Mode -ne 'mark-tested') {
+    Require-Command 'docker'
+}
+if ($Mode -ne 'build-release') {
+    Require-Command 'ssh'
+    Require-Command 'scp'
+}
+if ($Mode -ne 'deploy-release') {
+    Require-Command 'mvn'
+    Require-Command 'node'
+    Require-Command 'npm'
+}
+
+if ($Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccSignatureEvidenceHmacSecret)) {
     Fail 'Missing DCC_SIGNATURE_EVIDENCE_HMAC_SECRET; DCC electronic signature evidence is fail-fast and requires an explicit HMAC secret.'
 }
 
-if ([string]::IsNullOrWhiteSpace($DccSignatureEvidenceKeyVersion)) {
+if ($Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccSignatureEvidenceKeyVersion)) {
     Fail 'Missing DCC_SIGNATURE_EVIDENCE_KEY_VERSION; DCC electronic signature evidence is fail-fast and requires an explicit key version.'
 }
 
@@ -501,55 +739,72 @@ if ([string]::IsNullOrWhiteSpace($mySqlRootPassword)) {
     Fail "Missing MYSQL_ROOT_PASSWORD in local container $LocalMySqlContainer"
 }
 
-$localMinioAccessKey = Get-LocalContainerEnvValue -ContainerName $LocalMinioContainer -Key 'MINIO_ROOT_USER'
-if ([string]::IsNullOrWhiteSpace($localMinioAccessKey)) {
-    $localMinioAccessKey = Get-LocalContainerEnvValue -ContainerName $LocalMinioContainer -Key 'MINIO_USER'
-}
-$localMinioSecretKey = Get-LocalContainerEnvValue -ContainerName $LocalMinioContainer -Key 'MINIO_ROOT_PASSWORD'
-if ([string]::IsNullOrWhiteSpace($localMinioSecretKey)) {
-    $localMinioSecretKey = Get-LocalContainerEnvValue -ContainerName $LocalMinioContainer -Key 'MINIO_PASSWORD'
-}
-
-$remoteMinioAccessKey = Get-RemoteContainerEnvValue -ContainerName $RemoteMinioContainer -Key 'MINIO_ROOT_USER'
-if ([string]::IsNullOrWhiteSpace($remoteMinioAccessKey)) {
-    $remoteMinioAccessKey = Get-RemoteContainerEnvValue -ContainerName $RemoteMinioContainer -Key 'MINIO_USER'
-}
-$remoteMinioSecretKey = Get-RemoteContainerEnvValue -ContainerName $RemoteMinioContainer -Key 'MINIO_ROOT_PASSWORD'
-if ([string]::IsNullOrWhiteSpace($remoteMinioSecretKey)) {
-    $remoteMinioSecretKey = Get-RemoteContainerEnvValue -ContainerName $RemoteMinioContainer -Key 'MINIO_PASSWORD'
+$localMinioAccessKey = ''
+$localMinioSecretKey = ''
+if ($Mode -ne 'deploy-release' -and -not $SkipMinioSync) {
+    $localMinioAccessKey = Get-LocalContainerEnvValue -ContainerName $LocalMinioContainer -Key 'MINIO_ROOT_USER'
+    if ([string]::IsNullOrWhiteSpace($localMinioAccessKey)) {
+        $localMinioAccessKey = Get-LocalContainerEnvValue -ContainerName $LocalMinioContainer -Key 'MINIO_USER'
+    }
+    $localMinioSecretKey = Get-LocalContainerEnvValue -ContainerName $LocalMinioContainer -Key 'MINIO_ROOT_PASSWORD'
+    if ([string]::IsNullOrWhiteSpace($localMinioSecretKey)) {
+        $localMinioSecretKey = Get-LocalContainerEnvValue -ContainerName $LocalMinioContainer -Key 'MINIO_PASSWORD'
+    }
 }
 
-if (-not $SkipMinioSync -and (
+$remoteMinioAccessKey = ''
+$remoteMinioSecretKey = ''
+if ($Mode -ne 'build-release' -and -not $SkipMinioSync) {
+    $remoteMinioAccessKey = Get-RemoteContainerEnvValue -ContainerName $RemoteMinioContainer -Key 'MINIO_ROOT_USER'
+    if ([string]::IsNullOrWhiteSpace($remoteMinioAccessKey)) {
+        $remoteMinioAccessKey = Get-RemoteContainerEnvValue -ContainerName $RemoteMinioContainer -Key 'MINIO_USER'
+    }
+    $remoteMinioSecretKey = Get-RemoteContainerEnvValue -ContainerName $RemoteMinioContainer -Key 'MINIO_ROOT_PASSWORD'
+    if ([string]::IsNullOrWhiteSpace($remoteMinioSecretKey)) {
+        $remoteMinioSecretKey = Get-RemoteContainerEnvValue -ContainerName $RemoteMinioContainer -Key 'MINIO_PASSWORD'
+    }
+}
+
+if ($Mode -ne 'deploy-release' -and -not $SkipMinioSync -and (
     [string]::IsNullOrWhiteSpace($localMinioAccessKey) -or
-    [string]::IsNullOrWhiteSpace($localMinioSecretKey) -or
+    [string]::IsNullOrWhiteSpace($localMinioSecretKey)
+)) {
+    Fail 'Missing local MinIO credentials from running containers'
+}
+
+if ($Mode -ne 'build-release' -and -not $SkipMinioSync -and (
     [string]::IsNullOrWhiteSpace($remoteMinioAccessKey) -or
     [string]::IsNullOrWhiteSpace($remoteMinioSecretKey)
 )) {
-    Fail 'Missing local or remote MinIO credentials from running containers'
+    Fail 'Missing remote MinIO credentials from running containers'
 }
 
 Info 'Checking local Docker daemon'
 Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @('info')
 
-Info "Checking SSH access to $ServerHost"
-Invoke-CheckedCommand -FilePath 'ssh' -ArgumentList @(
-    '-o', 'BatchMode=yes',
-    '-o', 'StrictHostKeyChecking=no',
-    "$ServerUser@$ServerHost",
-    'echo SSH_OK'
-)
+if ($Mode -ne 'build-release') {
+    Info "Checking SSH access to $ServerHost"
+    Invoke-CheckedCommand -FilePath 'ssh' -ArgumentList @(
+        '-o', 'BatchMode=yes',
+        '-o', 'StrictHostKeyChecking=no',
+        "$ServerUser@$ServerHost",
+        'echo SSH_OK'
+    )
 
-Info "Checking docker compose on $ServerHost"
-Invoke-SshCommand 'docker compose version'
+    Info "Checking docker compose on $ServerHost"
+    Invoke-SshCommand 'docker compose version'
+}
 
 New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
 
+if ($Mode -ne 'deploy-release') {
 Info 'Building backend jar'
 Invoke-CheckedCommand -FilePath 'mvn' -ArgumentList @(
     '-f', (Join-Path $backendRepo 'pom.xml'),
     '-pl', 'yudao-server',
     '-am',
     '-DskipTests',
+    'clean',
     'package'
 )
 
@@ -561,7 +816,11 @@ $oldOutDir = $env:VITE_OUT_DIR
 $viteCacheDir = Join-Path $frontendDir 'node_modules\.vite'
 try {
     $env:NODE_OPTIONS = '--max-old-space-size=8192'
-    $env:VITE_BASE_URL = "http://${ServerHost}:$BackendPort"
+    if ($Mode -eq 'build-release') {
+        $env:VITE_BASE_URL = ''
+    } else {
+        $env:VITE_BASE_URL = "http://${ServerHost}:$BackendPort"
+    }
     $env:VITE_BASE_PATH = '/'
     $env:VITE_OUT_DIR = 'dist-intruoyi-test'
     if (Test-Path -LiteralPath $viteCacheDir) {
@@ -586,13 +845,18 @@ if (-not (Test-Path -LiteralPath $websiteDistSource)) {
 New-Item -ItemType Directory -Force -Path $websiteRuntimeLocal | Out-Null
 Copy-Item -LiteralPath $websiteDistSource -Destination $websiteRuntimeLocal -Recurse -Force
 
-$websiteNginxTemplateText = [System.IO.File]::ReadAllText($websiteNginxTemplate, [System.Text.UTF8Encoding]::new($false))
-$websiteNginxText = $websiteNginxTemplateText.Replace('__BACKEND_ORIGIN__', "${ServerHost}:$BackendPort")
-[System.IO.File]::WriteAllText($websiteNginxLocal, $websiteNginxText, [System.Text.UTF8Encoding]::new($false))
+if ($Mode -eq 'build-release') {
+    Copy-Item -LiteralPath $websiteNginxTemplate -Destination (Join-Path $websiteRuntimeLocal 'nginx.template.conf') -Force
+} else {
+    $websiteNginxTemplateText = [System.IO.File]::ReadAllText($websiteNginxTemplate, [System.Text.UTF8Encoding]::new($false))
+    $websiteNginxText = $websiteNginxTemplateText.Replace('__BACKEND_ORIGIN__', "${ServerHost}:$BackendPort")
+    [System.IO.File]::WriteAllText($websiteNginxLocal, $websiteNginxText, [System.Text.UTF8Encoding]::new($false))
+}
 
 Info 'Building backend image'
 Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @(
     'build',
+    '--no-cache',
     '-t', "intruoyi-backend:$Tag",
     '-f', $backendDockerfile,
     $workspaceRoot
@@ -601,6 +865,7 @@ Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @(
 Info 'Building frontend image'
 Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @(
     'build',
+    '--no-cache',
     '-t', "intruoyi-frontend:$Tag",
     '-f', $frontendDockerfile,
     $workspaceRoot
@@ -657,6 +922,37 @@ WHERE id = 28;
     [System.IO.File]::WriteAllText($postImportSqlLocal, $postImportSql, [System.Text.UTF8Encoding]::new($false))
 }
 
+if ($Mode -eq 'build-release' -and -not $SkipMinioSync) {
+    Info 'Exporting local MinIO yudao bucket into release package'
+    $minioSnapshotLocal = Join-Path $releaseDir 'minio\yudao'
+    New-Item -ItemType Directory -Force -Path $minioSnapshotLocal | Out-Null
+    $minioExportCommand = "docker run --rm --add-host host.docker.internal:host-gateway -v `"${minioSnapshotLocal}:/snapshot/yudao`" --entrypoint /bin/sh minio/mc -c 'mc alias set src http://host.docker.internal:9000 $localMinioAccessKey $localMinioSecretKey && mc mirror --overwrite --disable-multipart --retry src/yudao /snapshot/yudao'"
+    Invoke-CheckedShell -Command $minioExportCommand -DisplayCommand 'docker run --rm --add-host host.docker.internal:host-gateway -v "<release>/minio/yudao:/snapshot/yudao" --entrypoint /bin/sh minio/mc -c "mc alias set src <redacted> && mc mirror --overwrite --disable-multipart --retry src/yudao /snapshot/yudao"'
+}
+
+Copy-Item -LiteralPath $composeTemplate -Destination (Join-Path $releaseDir 'docker-compose.yml') -Force
+Write-ReleaseManifest -PackageTag $ReleaseTag
+
+if ($Mode -eq 'build-release') {
+    Copy-ReleasePackageToNas -PackageTag $ReleaseTag
+    Write-Host ''
+    Write-Host "Release package built: $ReleaseTag"
+    Write-Host "NAS release path: $NasReleaseRoot/$ReleaseTag"
+    exit 0
+}
+}
+
+if ($Mode -eq 'deploy-release') {
+    $websiteTemplateInPackage = Join-Path $websiteRuntimeLocal 'nginx.template.conf'
+    if (Test-Path -LiteralPath $websiteTemplateInPackage) {
+        $websiteNginxTemplateText = [System.IO.File]::ReadAllText($websiteTemplateInPackage, [System.Text.UTF8Encoding]::new($false))
+    } else {
+        $websiteNginxTemplateText = [System.IO.File]::ReadAllText($websiteNginxTemplate, [System.Text.UTF8Encoding]::new($false))
+    }
+    $websiteNginxText = $websiteNginxTemplateText.Replace('__BACKEND_ORIGIN__', "${ServerHost}:$BackendPort")
+    [System.IO.File]::WriteAllText($websiteNginxLocal, $websiteNginxText, [System.Text.UTF8Encoding]::new($false))
+}
+
 Info 'Preparing remote runtime data disk'
 Assert-RemoteRuntimeDataOnDataDisk
 
@@ -682,7 +978,11 @@ $remoteEnvLocal = Join-Path $releaseDir '.env'
 [System.IO.File]::WriteAllText($remoteEnvLocal, $remoteEnvContent, [System.Text.UTF8Encoding]::new($false))
 
 Info "Copying compose and environment files to the $PublishTargetName server"
-Copy-ToServer -LocalPath $composeTemplate -RemotePath $remoteCompose
+$composeLocal = Join-Path $releaseDir 'docker-compose.yml'
+if (-not (Test-Path -LiteralPath $composeLocal)) {
+    $composeLocal = $composeTemplate
+}
+Copy-ToServer -LocalPath $composeLocal -RemotePath $remoteCompose
 Copy-ToServer -LocalPath $remoteEnvLocal -RemotePath $remoteEnv
 Copy-ToServer -LocalPath $imageTar -RemotePath $remoteImageTar
 Copy-ToServer -LocalPath $websiteRuntimeLocal -RemotePath $RemoteAppDir -Recursive
@@ -697,9 +997,19 @@ Info "Loading release images on the $PublishTargetName server"
 Invoke-SshCommand "docker load -i '$remoteImageTar'"
 
 if (-not $SkipMinioSync) {
-    Info "Syncing MinIO bucket yudao from local host to the $PublishTargetName server"
-    $minioSyncCommand = "docker run --rm --add-host host.docker.internal:host-gateway --entrypoint /bin/sh minio/mc -c 'mc alias set src http://host.docker.internal:9000 $localMinioAccessKey $localMinioSecretKey && mc alias set dst http://${ServerHost}:9000 $remoteMinioAccessKey $remoteMinioSecretKey && mc mb --ignore-existing dst/yudao && mc mirror --overwrite --disable-multipart --retry src/yudao dst/yudao && mc anonymous set download dst/yudao'"
-    Invoke-CheckedShell -Command $minioSyncCommand -DisplayCommand 'docker run --rm --add-host host.docker.internal:host-gateway --entrypoint /bin/sh minio/mc -c "mc alias set src <redacted> && mc alias set dst <redacted> && mc mb --ignore-existing dst/yudao && mc mirror --overwrite --disable-multipart --retry src/yudao dst/yudao && mc anonymous set download dst/yudao"'
+    if ($Mode -eq 'deploy-release') {
+        $minioSnapshotLocal = Join-Path $releaseDir 'minio\yudao'
+        if (-not (Test-Path -LiteralPath $minioSnapshotLocal)) {
+            Fail "Release package MinIO snapshot missing: $minioSnapshotLocal"
+        }
+        Info "Syncing MinIO bucket yudao from release package to the $PublishTargetName server"
+        $minioSyncCommand = "docker run --rm -v `"${minioSnapshotLocal}:/snapshot/yudao:ro`" --entrypoint /bin/sh minio/mc -c 'mc alias set dst http://${ServerHost}:9000 $remoteMinioAccessKey $remoteMinioSecretKey && mc mb --ignore-existing dst/yudao && mc mirror --overwrite --disable-multipart --retry /snapshot/yudao dst/yudao && mc anonymous set download dst/yudao'"
+        Invoke-CheckedShell -Command $minioSyncCommand -DisplayCommand 'docker run --rm -v "<release>/minio/yudao:/snapshot/yudao:ro" --entrypoint /bin/sh minio/mc -c "mc alias set dst <redacted> && mc mb --ignore-existing dst/yudao && mc mirror --overwrite --disable-multipart --retry /snapshot/yudao dst/yudao && mc anonymous set download dst/yudao"'
+    } else {
+        Info "Syncing MinIO bucket yudao from local host to the $PublishTargetName server"
+        $minioSyncCommand = "docker run --rm --add-host host.docker.internal:host-gateway --entrypoint /bin/sh minio/mc -c 'mc alias set src http://host.docker.internal:9000 $localMinioAccessKey $localMinioSecretKey && mc alias set dst http://${ServerHost}:9000 $remoteMinioAccessKey $remoteMinioSecretKey && mc mb --ignore-existing dst/yudao && mc mirror --overwrite --disable-multipart --retry src/yudao dst/yudao && mc anonymous set download dst/yudao'"
+        Invoke-CheckedShell -Command $minioSyncCommand -DisplayCommand 'docker run --rm --add-host host.docker.internal:host-gateway --entrypoint /bin/sh minio/mc -c "mc alias set src <redacted> && mc alias set dst <redacted> && mc mb --ignore-existing dst/yudao && mc mirror --overwrite --disable-multipart --retry src/yudao dst/yudao && mc anonymous set download dst/yudao"'
+    }
 }
 
 if (-not $SkipDatabaseSync) {

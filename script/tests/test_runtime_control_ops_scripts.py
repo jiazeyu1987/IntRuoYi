@@ -25,15 +25,25 @@ def read_text(path: Path) -> str:
 def test_runtime_control_ops_are_whitelisted_to_existing_scripts():
     action_source = read_text(RUNTIME_CONTROL_DIR / "RuntimeControlOperationAction.java")
 
+    assert "build-release" in action_source
+    assert "构建发布包" in action_source
     assert "publish-test" in action_source
-    assert action_source.count('"script/deploy/publish-int-ruoyi.ps1"') == 2
+    assert "部署发布包到测试服" in action_source
+    assert action_source.count('"script/deploy/publish-int-ruoyi.ps1"') == 4
     assert "script/deploy/publish-int-ruoyi-to-test.ps1" not in action_source
+    assert "mark-release-tested" in action_source
+    assert "标记测试通过" in action_source
     assert "promote-prod" in action_source
+    assert "上线已验证发布包" in action_source
     assert "script/deploy/promote-int-ruoyi-test-to-prod.ps1" not in action_source
-    assert 'publishArguments("test", reqVO)' in action_source
-    assert 'publishArguments("prod", reqVO)' in action_source
+    assert "buildReleaseArguments" in action_source
+    assert "deployReleaseArguments" in action_source
+    assert "markReleaseTestedArguments" in action_source
     assert 'args.add("-Environment")' in action_source
     assert 'args.add("-ConfirmText")' in action_source
+    assert 'args.add("-RequireTested")' in action_source
+    assert "requiresNasReleaseRepository" in action_source
+    assert "requiresReleaseTag" in action_source
     assert "publishScope" in action_source
     assert "code-only" in action_source
     assert "with-data" in action_source

@@ -20,6 +20,7 @@ public class RuntimeControlProperties {
     private Map<String, Environment> environments = defaultEnvironments();
     private List<String> components = List.of("intruoyi-frontend", "intruoyi-backend", "intruoyi-full", "website-frontend");
     private BackupOps backupOps = new BackupOps();
+    private ReleasePackage releasePackage = new ReleasePackage();
     private StorageGuard storageGuard = new StorageGuard();
 
     public static RuntimeControlProperties createDefaultForTests(Path stateDir) {
@@ -172,6 +173,11 @@ public class RuntimeControlProperties {
         public boolean isLinuxLocal() {
             return "linux-local".equals(executionMode);
         }
+    }
+
+    @Data
+    public static class ReleasePackage {
+        private String nasReleaseRoot = "int-ruoyi/releases";
     }
 
     @Data

@@ -10,6 +10,9 @@ import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeC
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlRestoreCandidateRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlStatusRespVO;
 import cn.iocoder.yudao.module.infra.framework.runtimecontrol.config.RuntimeControlProperties;
+import cn.iocoder.yudao.module.infra.service.file.NasConnectionConfig;
+import cn.iocoder.yudao.module.infra.service.file.NasSettingsService;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -49,6 +52,8 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
     private final RuntimeControlOperationStore operationStore;
     private final RuntimeOpsResponsibilityService responsibilityService;
     private final RuntimeOpsCandidateService candidateService;
+    private final NasSettingsService nasSettingsService;
+    private final ObjectMapper objectMapper = new ObjectMapper();
     private final ExecutorService operationExecutor = Executors.newCachedThreadPool();
 
     @Autowired
@@ -56,12 +61,22 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
                                      RuntimeControlCommandExecutor commandExecutor,
                                      RuntimeControlOperationStore operationStore,
                                      RuntimeOpsResponsibilityService responsibilityService,
-                                     RuntimeOpsCandidateService candidateService) {
+                                     RuntimeOpsCandidateService candidateService,
+                                     NasSettingsService nasSettingsService) {
         this.properties = properties;
         this.commandExecutor = commandExecutor;
         this.operationStore = operationStore;
         this.responsibilityService = responsibilityService;
         this.candidateService = candidateService;
+        this.nasSettingsService = nasSettingsService;
+    }
+
+    RuntimeControlServiceImpl(RuntimeControlProperties properties,
+                              RuntimeControlCommandExecutor commandExecutor,
+                              RuntimeControlOperationStore operationStore,
+                              RuntimeOpsResponsibilityService responsibilityService,
+                              RuntimeOpsCandidateService candidateService) {
+        this(properties, commandExecutor, operationStore, responsibilityService, candidateService, null);
     }
 
     @Override
@@ -162,10 +177,13 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
 
         RuntimeControlCommand command = new RuntimeControlCommand(action.getEnvironment(), "ops",
                 action.resolveScriptPath(properties), action.buildArguments(reqVO, operation.getRequestedBy(), properties));
+        Path nasConfigPath = appendNasReleaseArguments(action, command, operation.getOperationId());
         if (action.requiresDetachedLinuxLocalRunner(properties)) {
-            operationExecutor.submit(() -> executeDetachedActionCommand(operation.getOperationId(), action, command, logPath));
+            operationExecutor.submit(() -> executeDetachedActionCommand(operation.getOperationId(), action, command, logPath,
+                    nasConfigPath));
         } else {
-            operationExecutor.submit(() -> executeActionCommand(operation.getOperationId(), action, command, logPath));
+            operationExecutor.submit(() -> executeActionCommand(operation.getOperationId(), action, command, logPath,
+                    nasConfigPath));
         }
         return operation;
     }
@@ -197,29 +215,93 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         }
     }
 
+    private Path appendNasReleaseArguments(RuntimeControlOperationAction action, RuntimeControlCommand command,
+                                           String operationId) {
+        if (!action.requiresNasReleaseRepository()) {
+            return null;
+        }
+        Path nasConfigPath = writeNasReleaseConfig(operationId);
+        command.getArguments().add("-NasConfigPath");
+        command.getArguments().add(nasConfigPath.toString());
+        command.getArguments().add("-NasReleaseRoot");
+        command.getArguments().add(properties.getReleasePackage().getNasReleaseRoot());
+        return nasConfigPath;
+    }
+
+    private Path writeNasReleaseConfig(String operationId) {
+        if (nasSettingsService == null) {
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "nasSettingsService");
+        }
+        NasConnectionConfig config = nasSettingsService.getRequiredNasConfig();
+        Path configPath = Path.of(properties.getStateDir()).normalize()
+                .resolve("nas-release-config")
+                .resolve(operationId + ".json");
+        Map<String, String> payload = new LinkedHashMap<>();
+        payload.put("server", config.server());
+        payload.put("share", config.share());
+        payload.put("username", config.username());
+        payload.put("password", config.password());
+        try {
+            Files.createDirectories(configPath.getParent());
+            objectMapper.writeValue(configPath.toFile(), payload);
+            return configPath;
+        } catch (IOException ex) {
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID,
+                    "写入 NAS 发布包配置失败：" + ex.getMessage());
+        }
+    }
+
     @Override
     public List<RuntimeControlOperationRespVO> getOperations() {
         return operationStore.listLatest(OPERATION_HISTORY_LIMIT);
     }
 
     private void executeActionCommand(String operationId, RuntimeControlOperationAction action,
-                                      RuntimeControlCommand command, Path logPath) {
+                                      RuntimeControlCommand command, Path logPath, Path nasConfigPath) {
+        RuntimeException failure = null;
         try {
             commandExecutor.executeOperation(command, logPath);
-            operationStore.updateStatus(operationId, "succeeded", action.getLabel() + " completed");
         } catch (RuntimeException ex) {
-            operationStore.updateStatus(operationId, "failed", StrUtil.blankToDefault(ex.getMessage(), "Operation failed"));
-            throw ex;
+            failure = ex;
         }
+        failure = cleanupNasReleaseConfig(nasConfigPath, failure);
+        if (failure != null) {
+            operationStore.updateStatus(operationId, "failed", StrUtil.blankToDefault(failure.getMessage(), "Operation failed"));
+            throw failure;
+        }
+        operationStore.updateStatus(operationId, "succeeded", action.getLabel() + " completed");
     }
 
     private void executeDetachedActionCommand(String operationId, RuntimeControlOperationAction action,
-                                             RuntimeControlCommand command, Path logPath) {
+                                             RuntimeControlCommand command, Path logPath, Path nasConfigPath) {
+        RuntimeException failure = null;
         try {
             commandExecutor.executeDetachedOperation(command, logPath, operationId, action.getLabel() + " completed");
         } catch (RuntimeException ex) {
-            operationStore.updateStatus(operationId, "failed", StrUtil.blankToDefault(ex.getMessage(), "Operation failed"));
-            throw ex;
+            failure = ex;
+        }
+        failure = cleanupNasReleaseConfig(nasConfigPath, failure);
+        if (failure != null) {
+            operationStore.updateStatus(operationId, "failed", StrUtil.blankToDefault(failure.getMessage(), "Operation failed"));
+            throw failure;
+        }
+    }
+
+    private RuntimeException cleanupNasReleaseConfig(Path nasConfigPath, RuntimeException existingFailure) {
+        if (nasConfigPath == null) {
+            return existingFailure;
+        }
+        try {
+            Files.deleteIfExists(nasConfigPath);
+            return existingFailure;
+        } catch (IOException ex) {
+            IllegalStateException cleanupFailure = new IllegalStateException(
+                    "删除 NAS 发布包临时配置失败：" + nasConfigPath, ex);
+            if (existingFailure != null) {
+                existingFailure.addSuppressed(cleanupFailure);
+                return existingFailure;
+            }
+            return cleanupFailure;
         }
     }
 
@@ -311,6 +393,11 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         } else if (StrUtil.isNotBlank(reqVO.getPublishScope())) {
             throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID, "publishScope");
         }
+        if (action.requiresReleaseTag()) {
+            validateReleaseTag(reqVO.getReleaseTag());
+        } else if (StrUtil.isNotBlank(reqVO.getReleaseTag())) {
+            validateReleaseTag(reqVO.getReleaseTag());
+        }
         if (action.requiresSelectedImageCandidateId() && StrUtil.isBlank(reqVO.getSelectedImageCandidateId())) {
             throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "selectedImageCandidateId");
         }
@@ -335,6 +422,16 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
             RuntimeControlRestoreCandidateRespVO candidate =
                     candidateService.requireAvailableRestoreCandidate(reqVO.getSelectedBackupCandidateId());
             reqVO.setSelectedBackupId(candidate.getBackupId());
+        }
+    }
+
+    private void validateReleaseTag(String releaseTag) {
+        if (StrUtil.isBlank(releaseTag)) {
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "releaseTag");
+        }
+        String trimmed = StrUtil.trim(releaseTag);
+        if (trimmed.contains("..") || trimmed.contains("/") || trimmed.contains("\\")) {
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID, "releaseTag 不合法：" + trimmed);
         }
     }
 

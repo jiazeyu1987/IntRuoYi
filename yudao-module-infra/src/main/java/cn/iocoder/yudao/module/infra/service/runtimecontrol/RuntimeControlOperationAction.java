@@ -13,13 +13,21 @@ import java.util.function.Function;
 @Getter
 public enum RuntimeControlOperationAction {
 
-    PUBLISH_TEST("publish-test", "发布测试服", "test", false,
+    BUILD_RELEASE("build-release", "构建发布包", "release", false,
             "script/deploy/publish-int-ruoyi.ps1",
-            reqVO -> publishArguments("test", reqVO)),
+            RuntimeControlOperationAction::buildReleaseArguments),
 
-    PROMOTE_PROD("promote-prod", "发布正式服", "prod", true,
+    PUBLISH_TEST("publish-test", "部署发布包到测试服", "test", false,
             "script/deploy/publish-int-ruoyi.ps1",
-            reqVO -> publishArguments("prod", reqVO)),
+            reqVO -> deployReleaseArguments("test", reqVO, false)),
+
+    MARK_RELEASE_TESTED("mark-release-tested", "标记测试通过", "test", false,
+            "script/deploy/publish-int-ruoyi.ps1",
+            RuntimeControlOperationAction::markReleaseTestedArguments),
+
+    PROMOTE_PROD("promote-prod", "上线已验证发布包", "prod", true,
+            "script/deploy/publish-int-ruoyi.ps1",
+            reqVO -> deployReleaseArguments("prod", reqVO, true)),
 
     BACKUP_NOW("backup-now", "立即备份", "prod", true,
             "script/backup-ops/scripts/backup-ops.ps1",
@@ -83,7 +91,11 @@ public enum RuntimeControlOperationAction {
 
     public Map<String, String> safeParameters(RuntimeControlActionReqVO reqVO) {
         return switch (this) {
-            case PUBLISH_TEST, PROMOTE_PROD -> Map.of("publishScope", StrUtil.blankToDefault(reqVO.getPublishScope(), ""));
+            case BUILD_RELEASE -> Map.of(
+                    "publishScope", StrUtil.blankToDefault(reqVO.getPublishScope(), ""),
+                    "releaseTag", StrUtil.blankToDefault(reqVO.getReleaseTag(), ""));
+            case PUBLISH_TEST, MARK_RELEASE_TESTED, PROMOTE_PROD ->
+                    Map.of("releaseTag", StrUtil.blankToDefault(reqVO.getReleaseTag(), ""));
             case ROLLBACK_APP -> Map.of("selectedImageCandidateId", StrUtil.blankToDefault(reqVO.getSelectedImageCandidateId(), ""),
                     "selectedImageTag", StrUtil.blankToDefault(reqVO.getSelectedImageTag(), ""));
             case RESTORE_DATA -> Map.of("selectedBackupCandidateId", StrUtil.blankToDefault(reqVO.getSelectedBackupCandidateId(), ""),
@@ -93,7 +105,7 @@ public enum RuntimeControlOperationAction {
     }
 
     public boolean requiresPublishScope() {
-        return this == PUBLISH_TEST || this == PROMOTE_PROD;
+        return this == BUILD_RELEASE;
     }
 
     public boolean supportsPublishScope(String publishScope) {
@@ -102,6 +114,14 @@ public enum RuntimeControlOperationAction {
 
     private boolean isBackupAction() {
         return this == BACKUP_NOW || this == ROLLBACK_APP || this == RESTORE_DATA;
+    }
+
+    public boolean requiresNasReleaseRepository() {
+        return this == BUILD_RELEASE || this == PUBLISH_TEST || this == MARK_RELEASE_TESTED || this == PROMOTE_PROD;
+    }
+
+    public boolean requiresReleaseTag() {
+        return this == PUBLISH_TEST || this == MARK_RELEASE_TESTED || this == PROMOTE_PROD;
     }
 
     public boolean requiresSelectedImageTag() {
@@ -128,13 +148,13 @@ public enum RuntimeControlOperationAction {
         return properties.getBackupOps().isLinuxLocal() && (this == RESTORE_DATA || this == ROLLBACK_APP);
     }
 
-    private static List<String> publishArguments(String environment, RuntimeControlActionReqVO reqVO) {
+    private static List<String> buildReleaseArguments(RuntimeControlActionReqVO reqVO) {
         List<String> args = new ArrayList<>();
-        args.add("-Environment");
-        args.add(environment);
-        if ("prod".equals(environment)) {
-            args.add("-ConfirmText");
-            args.add("PROD");
+        args.add("-Mode");
+        args.add("build-release");
+        if (StrUtil.isNotBlank(reqVO.getReleaseTag())) {
+            args.add("-ReleaseTag");
+            args.add(StrUtil.trim(reqVO.getReleaseTag()));
         }
         if (PUBLISH_SCOPE_CODE_ONLY.equals(reqVO.getPublishScope())) {
             args.add("-SkipDatabaseSync");
@@ -145,6 +165,34 @@ public enum RuntimeControlOperationAction {
             return args;
         }
         throw new IllegalArgumentException("Invalid publishScope: " + reqVO.getPublishScope());
+    }
+
+    private static List<String> deployReleaseArguments(String environment, RuntimeControlActionReqVO reqVO,
+                                                       boolean requireTested) {
+        List<String> args = new ArrayList<>();
+        args.add("-Mode");
+        args.add("deploy-release");
+        args.add("-Environment");
+        args.add(environment);
+        args.add("-ReleaseTag");
+        args.add(StrUtil.trim(reqVO.getReleaseTag()));
+        if ("prod".equals(environment)) {
+            args.add("-ConfirmText");
+            args.add("PROD");
+        }
+        if (requireTested) {
+            args.add("-RequireTested");
+        }
+        return args;
+    }
+
+    private static List<String> markReleaseTestedArguments(RuntimeControlActionReqVO reqVO) {
+        List<String> args = new ArrayList<>();
+        args.add("-Mode");
+        args.add("mark-tested");
+        args.add("-ReleaseTag");
+        args.add(StrUtil.trim(reqVO.getReleaseTag()));
+        return args;
     }
 
     private static List<String> backupArguments(String mode, RuntimeControlActionReqVO reqVO) {

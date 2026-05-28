@@ -25,6 +25,12 @@ def test_only_one_publish_script_entrypoint_remains() -> None:
 def test_unified_publish_script_targets_test_and_production_with_explicit_confirmation() -> None:
     text = read_publish_script()
 
+    assert "[ValidateSet('direct', 'build-release', 'deploy-release', 'mark-tested')]" in text
+    assert "[string]$Mode = 'direct'" in text
+    assert "[string]$ReleaseTag = ''" in text
+    assert "[string]$NasConfigPath = ''" in text
+    assert "[string]$NasReleaseRoot = 'int-ruoyi/releases'" in text
+    assert "[switch]$RequireTested" in text
     assert "[ValidateSet('test', 'prod')]" in text
     assert "[string]$Environment = 'test'" in text
     assert "[string]$ConfirmText = ''" in text
@@ -36,6 +42,43 @@ def test_unified_publish_script_targets_test_and_production_with_explicit_confir
     assert "Current local workspace" not in text
     assert "promote-int-ruoyi-test-to-prod" not in text
     assert "FRONTEND-ONLY PROD" not in text
+
+
+def test_publish_script_stores_release_packages_in_nas_without_logging_password() -> None:
+    text = read_publish_script()
+
+    assert "function Read-NasReleaseConfig" in text
+    assert "function Mount-NasReleaseShare" in text
+    assert "function Copy-ReleasePackageToNas" in text
+    assert "function Copy-ReleasePackageFromNas" in text
+    assert "function Mark-NasReleaseTested" in text
+    assert "function Assert-NasReleaseTested" in text
+    assert "New-PSDrive" in text
+    assert "PSCredential" in text
+    assert "ConvertFrom-Json" in text
+    assert "NasConfigPath" in text
+    assert "password" in text
+    assert "Write-Host $nasConfig.password" not in text
+    assert "DisplayCommand" in text
+
+
+def test_release_package_mode_builds_once_and_deploys_without_rebuild() -> None:
+    text = read_publish_script()
+
+    assert "$Mode -eq 'build-release'" in text
+    assert "$Mode -eq 'deploy-release'" in text
+    assert "$Mode -eq 'mark-tested'" in text
+    assert "Copy-ReleasePackageToNas" in text
+    assert "Copy-ReleasePackageFromNas" in text
+    assert "Release package built" in text
+    assert "Deploying release package" in text
+    assert "Release package marked as tested" in text
+    assert "VITE_BASE_URL = ''" in text
+    assert "release-manifest.json" in text
+    assert "tested.json" in text
+    assert "Exporting release images" in text
+    assert "'save'," in text
+    assert "docker load -i '$remoteImageTar'" in text
 
 
 def test_publish_script_reads_runtime_credentials_instead_of_hardcoding() -> None:
@@ -139,6 +182,7 @@ def test_publish_compose_uses_isolated_runtime_names_ports_and_dcc_config() -> N
 def test_publish_frontend_nginx_proxies_admin_file_assets_to_backend() -> None:
     text = (DEPLOY_ROOT / "int-ruoyi-test" / "nginx.conf").read_text(encoding="utf-8")
 
+    assert "location /admin-api/" in text
     assert "location /admin-api/infra/file/" in text
     assert "proxy_pass http://backend:48080;" in text
     assert "try_files $uri $uri/ /index.html;" in text
@@ -153,6 +197,7 @@ def test_publish_website_nginx_config_supports_scoped_showroom_media_routes() ->
     assert "location /showroom/release/" in text
     assert "location /showroom/assets/" in text
     assert "location /showroom/display/" in text
+    assert "location /admin-api/" in text
     assert "proxy_pass http://__BACKEND_ORIGIN__;" in text
     assert "try_files $uri $uri/ /index.html;" in text
 
