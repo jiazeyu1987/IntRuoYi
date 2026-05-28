@@ -44,7 +44,7 @@
 - [x] M1：创建代码实施任务文档骨架。
 - [x] M2：planner 子 agent 完成 request-analysis / PRD，主 reviewer 审查通过。
 - [x] M3：decomposer 子 agent 完成 dev-plan / test-plan，主 reviewer 审查通过。
-- [ ] M4：按任务图启动开发子 agent，所有改动遵守 disjoint write scope。
+- [x] M4：按任务图启动开发子 agent，所有改动遵守 disjoint write scope。
 - [ ] M5：每个功能点都有后端测试、前端验证和 E2E 测试用例。
 - [ ] M6：独立 tester 或主 reviewer 复测全部 E2E、回归测试和文档放行标准。
 - [ ] M7：收尾清理预览、提交本任务直接改动。
@@ -73,7 +73,9 @@
 - 已完成：SG-GOV-00 共享契约、后端错误码、前端共享权限码与 blocker 类型基线已完成 RED/GREEN。
 - 已完成：SG-GOV-F1/F2/F3/F4 后端服务契约均已完成 RED/GREEN 与 reviewer 复测。
 - 已完成：后端 API/controller 契约已接入 retention precheck、periodic review batch、CSV release gate、current policy 四个入口；路由、权限、VO 映射和 fail-fast blocker 已完成 RED/GREEN 与回归。
-- 阻塞：四个功能点尚未完成前端页面与真实 E2E；统一策略权威源、Object Lock/恢复演练环境、质量 owner、真实测试租户数据仍不可用时，只能记录 fail-fast blocker 证据，不得放行完整 GREEN。
+- 已完成：前端 API client、电子签名治理工作台页面、隐藏路由、页面静态契约与类型检查均已完成 RED/GREEN。
+- 已完成：retention/recovery、periodic review、CSV package、policy 四个真实 E2E 脚本和共享 helper 已建立，静态契约与语法检查通过。
+- 阻塞：真实 Playwright E2E 仍为 NO-GO；缺少当前 worktree 前后端部署入口、测试租户、账号、真实 DCC 签名样本、eDHR 归档样本、CSV release gate 数据。统一策略权威源、Object Lock/恢复演练环境、质量 owner、真实测试租户数据仍不可用时，只能记录 fail-fast blocker 证据，不得放行完整 GREEN。
 
 ## 进度记录
 
@@ -120,3 +122,18 @@
   - `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=SignatureGovernanceControllerTest test` PASS，6 tests。
   - `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*SignatureGovernance* test` PASS，41 tests。
 - 未放行项：前端页面、真实 E2E、策略源持久化/API、真实 Object Lock 与恢复演练证据仍待完成。
+
+### 2026-05-28 11:24 +08:00
+
+- Frontend API worker Raman 完成并提交 `d6e611e45 任务: 实现电子签名治理API客户端`，覆盖四个后端入口，`shared.ts` 未漂移。
+- 主 reviewer 完成并提交 `ff5144b1b 任务: 实现电子签名治理工作台`，提供 `/signature-governance` 隐藏路由和长期留存、周期审阅、CSV质量包、统一策略四个页签。
+- 主 reviewer 完成并提交 `2ffdb65a8 任务: 建立签名治理真实E2E门禁`，四个 E2E 文件与共享 helper 已建立。
+- 前端验证：
+  - `node scripts\signature-governance-shared-contract.test.mjs` PASS。
+  - `node scripts\signature-governance-page-contract.test.mjs` PASS，2 tests。
+  - `npm run ts:check` PASS。
+  - `node tests\e2e\signature-governance-e2e-static.spec.js` PASS。
+  - `node --check tests\e2e\signature-governance-real-flow-helper.js` 和四个 E2E 入口 PASS。
+- E2E 阻塞：
+  - `node tests\e2e\signature-governance-policy.e2e.js` FAIL fast，缺少 `SIGNATURE_GOVERNANCE_E2E_BASE_URL`、`SIGNATURE_GOVERNANCE_E2E_TENANT`、`SIGNATURE_GOVERNANCE_E2E_USERNAME`、`SIGNATURE_GOVERNANCE_E2E_PASSWORD`。
+  - 影响：真实 Playwright E2E 未放行，整体验收和收尾清理不得执行为完成。

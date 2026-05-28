@@ -2,7 +2,7 @@
 
 ## Current Status
 
-In progress. SG-GOV-00 共享契约、F1/F2/F3/F4 后端服务契约、后端 API/controller 契约已完成 RED/GREEN；四个业务功能点仍待前端页面与真实 E2E 完整实施。
+In progress. SG-GOV-00 共享契约、F1/F2/F3/F4 后端服务契约、后端 API/controller 契约、前端 API client、前端工作台和 E2E 门禁脚本已完成 RED/GREEN/静态验证；真实 Playwright E2E 仍为 NO-GO。
 
 ## Evidence
 
@@ -26,12 +26,20 @@ In progress. SG-GOV-00 共享契约、F1/F2/F3/F4 后端服务契约、后端 AP
 | Backend API no-placeholder RED | `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=SignatureGovernanceControllerTest test` | FAIL as expected, blocked retention response used empty receipt id placeholder |
 | Backend API no-placeholder GREEN | `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=SignatureGovernanceControllerTest test` | PASS, 6 tests |
 | Governance backend regression | `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*SignatureGovernance* test` | PASS, 41 tests |
+| Frontend API client GREEN | frontend API export static check | PASS |
+| Frontend workbench GREEN | `node scripts\signature-governance-page-contract.test.mjs` | PASS, 2 tests |
+| Frontend type check after workbench | `npm run ts:check` | PASS |
+| E2E gate static RED | `node tests\e2e\signature-governance-e2e-static.spec.js` | FAIL as expected, helper and E2E entries missing |
+| E2E gate static GREEN | `node tests\e2e\signature-governance-e2e-static.spec.js` | PASS |
+| E2E syntax check | `node --check tests\e2e\signature-governance-real-flow-helper.js` and four entries | PASS |
+| Real E2E blocker | `node tests\e2e\signature-governance-policy.e2e.js` | FAIL fast, missing common `SIGNATURE_GOVERNANCE_E2E_*` runtime inputs |
 
 ## Remaining Verification
 
-- F1 retention/recovery frontend and E2E.
-- F2 periodic review frontend and E2E.
-- F3 CSV/quality package frontend and E2E.
-- F4 cross-module policy frontend and E2E.
+- F1 retention/recovery real Playwright E2E.
+- F2 periodic review real Playwright E2E.
+- F3 CSV/quality package real Playwright E2E.
+- F4 cross-module policy real Playwright E2E.
+- Current worktree frontend/backend deployment URL, non-production tenant credentials, real DCC signature sample, eDHR archive sample and CSV release gate data.
 - Policy source persistence/API, production audit evidence and recovery rehearsal persistence follow-up.
 - Reviewer integration, no-fallback audit and independent regression gate.

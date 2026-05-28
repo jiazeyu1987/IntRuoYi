@@ -18,6 +18,10 @@ BDD: SG-GOV-F3-BE CSV 质量包服务契约 -> Given URS/FRS、风险评估、IQ
 
 BDD: SG-GOV-API 后端 API 契约 -> Given 前端或质量人员调用留存预检、周期审阅、CSV release gate 或当前统一策略接口, When 业务前置条件缺失, Then API 返回 typed blocker 和受保护权限边界，不返回默认成功、不绕过统一策略源缺失。
 
+BDD: SG-GOV-WORKBENCH-FE 前端工作台 -> Given 质量人员进入电子签名治理工作台, When 页面加载或触发四个治理操作, Then 页面展示长期留存、周期审阅、CSV质量包、统一策略入口，并原样呈现后端 blocker，不伪造成功态。
+
+BDD: SG-GOV-E2E-GATE 真实 E2E 门禁 -> Given 当前 worktree 前后端入口、测试租户、账号或真实样本数据缺失, When 运行任一签名治理真实 E2E, Then 脚本必须 fail fast 写出 blocker，不能跳过或 mock 成功。
+
 ## TDD Evidence
 
 RED: `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=SignatureGovernanceSharedContractTest test` -> FAIL, expected reason: 后端缺少 `SignatureGovernanceBlocker`、`SignatureGovernanceBlockerCode`、`SignatureGovernanceModuleCode`、`SignatureGovernancePermissionCode` 与签名治理错误码。
@@ -74,6 +78,34 @@ GREEN: `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=SignatureGovernanceContro
 
 REGRESSION: `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*SignatureGovernance* test` -> PASS, 41 tests run, 0 failures, 0 errors。
 
+GREEN: `node scripts\signature-governance-shared-contract.test.mjs` -> PASS, frontend shared contract still aligned after API client/page integration。
+
+RED: frontend API client export check -> FAIL, expected reason: `src/api/signature-governance/retention.ts` missing。
+
+GREEN: frontend API client export check -> PASS, four API client files export the expected TypeScript contracts and functions。
+
+RED: `node scripts\signature-governance-page-contract.test.mjs` -> FAIL, expected reason: `src/views/signature-governance/index.vue` and `/signature-governance` route were missing。
+
+GREEN: `node scripts\signature-governance-page-contract.test.mjs` -> PASS, 2 tests run, 0 failures。
+
+GREEN: `npm run ts:check` -> PASS after frontend API client and workbench page integration。
+
+RED: `node tests\e2e\signature-governance-e2e-static.spec.js` -> FAIL, expected reason: E2E helper and four E2E entry files were missing。
+
+GREEN: `node tests\e2e\signature-governance-e2e-static.spec.js` -> PASS。
+
+GREEN: `node --check tests\e2e\signature-governance-real-flow-helper.js` -> PASS。
+
+GREEN: `node --check tests\e2e\signature-governance-retention-recovery.e2e.js` -> PASS。
+
+GREEN: `node --check tests\e2e\signature-governance-periodic-review.e2e.js` -> PASS。
+
+GREEN: `node --check tests\e2e\signature-governance-csv-package.e2e.js` -> PASS。
+
+GREEN: `node --check tests\e2e\signature-governance-policy.e2e.js` -> PASS。
+
+BLOCKER: `node tests\e2e\signature-governance-policy.e2e.js` -> FAIL fast, missing required common `SIGNATURE_GOVERNANCE_E2E_*` environment variables; real Playwright E2E remains NO-GO。
+
 REGRESSION: final integration pending -> 前后端页面、真实 E2E 和 task-closeout gate 完成后记录最终回归。
 
 ## Worktree Setup
@@ -91,3 +123,4 @@ GREEN: code implementation task directory created -> PASS。
 - REVIEW: SG-GOV-F2-BE review service contract accepted as a verified backend service slice; data source adapter, API/controller, persistence, frontend and F2 E2E remain pending。
 - REVIEW: SG-GOV-F3-BE CSV package service contract accepted as a verified backend service slice; API/controller, persistence, frontend and F3 E2E remain pending。
 - REVIEW: SG-GOV-API backend controller contract accepted as a verified API slice; frontend pages, real E2E, persistence/audit follow-up and authoritative policy source administration remain pending。
+- REVIEW: SG-GOV-FE frontend API client and workbench accepted as verified frontend slices; real Playwright E2E remains blocked by missing runtime URL, non-production tenant credentials, and real sample data。

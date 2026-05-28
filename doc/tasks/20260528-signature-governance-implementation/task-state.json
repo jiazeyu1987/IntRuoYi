@@ -5,12 +5,19 @@
   "current_stage": "execution",
   "planner_review_status": "approved",
   "plan_review_status": "approved",
-  "blocking_prereqs": [],
+  "blocking_prereqs": [
+    "SIGNATURE_GOVERNANCE_E2E_BASE_URL",
+    "SIGNATURE_GOVERNANCE_E2E_TENANT",
+    "SIGNATURE_GOVERNANCE_E2E_USERNAME",
+    "SIGNATURE_GOVERNANCE_E2E_PASSWORD",
+    "retention scenario real DCC signature and eDHR archive samples",
+    "CSV scenario release gate data"
+  ],
   "iteration_counts": {
     "planner_revisions": 1,
     "plan_revisions": 1,
-    "executor_loops": 5,
-    "test_loops": 3
+    "executor_loops": 7,
+    "test_loops": 5
   },
   "tasks": [
     {
@@ -58,7 +65,7 @@
     {
       "task_id": "SG-GOV-F1-FE",
       "title": "F1 留存与恢复前端",
-      "status": "ready_for_frontend",
+      "status": "verified_frontend_workbench",
       "dependency_ids": [
         "SG-GOV-F1-BE"
       ],
@@ -71,12 +78,12 @@
         "E2E-F1B"
       ],
       "owner_agent": null,
-      "last_outcome": "backend API contract verified; waiting for frontend implementation"
+      "last_outcome": "frontend API client and shared workbench verified; real E2E pending"
     },
     {
       "task_id": "SG-GOV-F1-E2E",
       "title": "F1 留存与恢复真实 E2E",
-      "status": "pending",
+      "status": "blocked_missing_real_prereqs",
       "dependency_ids": [
         "SG-GOV-F1-FE"
       ],
@@ -89,8 +96,8 @@
         "AC-E2E-003",
         "AC-E2E-004"
       ],
-      "owner_agent": null,
-      "last_outcome": "waiting for frontend"
+      "owner_agent": "main-reviewer",
+      "last_outcome": "E2E script exists and syntax/static checks pass; real run blocked by missing SIGNATURE_GOVERNANCE_E2E_* runtime inputs and real retention samples"
     },
     {
       "task_id": "SG-GOV-F4-BE",
@@ -142,7 +149,7 @@
     {
       "task_id": "SG-GOV-F2-FE",
       "title": "F2 周期性审阅前端",
-      "status": "ready_for_frontend",
+      "status": "verified_frontend_workbench",
       "dependency_ids": [
         "SG-GOV-F2-BE"
       ],
@@ -155,12 +162,12 @@
         "E2E-F2B"
       ],
       "owner_agent": null,
-      "last_outcome": "backend API contract verified; waiting for frontend implementation"
+      "last_outcome": "frontend API client and shared workbench verified; real E2E pending"
     },
     {
       "task_id": "SG-GOV-F2-E2E",
       "title": "F2 周期性审阅真实 E2E",
-      "status": "pending",
+      "status": "blocked_missing_real_prereqs",
       "dependency_ids": [
         "SG-GOV-F2-FE"
       ],
@@ -173,8 +180,8 @@
         "AC-E2E-003",
         "AC-E2E-004"
       ],
-      "owner_agent": null,
-      "last_outcome": "waiting for frontend"
+      "owner_agent": "main-reviewer",
+      "last_outcome": "E2E script exists and syntax/static checks pass; real run blocked by missing SIGNATURE_GOVERNANCE_E2E_* runtime inputs"
     },
     {
       "task_id": "SG-GOV-F3-BE",
@@ -200,7 +207,7 @@
     {
       "task_id": "SG-GOV-F3-FE",
       "title": "F3 CSV/质量体系材料包前端",
-      "status": "ready_for_frontend",
+      "status": "verified_frontend_workbench",
       "dependency_ids": [
         "SG-GOV-F3-BE"
       ],
@@ -213,12 +220,12 @@
         "E2E-F3B"
       ],
       "owner_agent": null,
-      "last_outcome": "backend API contract verified; waiting for frontend implementation"
+      "last_outcome": "frontend API client and shared workbench verified; real E2E pending"
     },
     {
       "task_id": "SG-GOV-F3-E2E",
       "title": "F3 CSV/质量体系材料包真实 E2E",
-      "status": "pending",
+      "status": "blocked_missing_real_prereqs",
       "dependency_ids": [
         "SG-GOV-F3-FE"
       ],
@@ -231,13 +238,13 @@
         "AC-E2E-003",
         "AC-E2E-004"
       ],
-      "owner_agent": null,
-      "last_outcome": "waiting for frontend"
+      "owner_agent": "main-reviewer",
+      "last_outcome": "E2E script exists and syntax/static checks pass; real run blocked by missing SIGNATURE_GOVERNANCE_E2E_* runtime inputs and CSV release gate data"
     },
     {
       "task_id": "SG-GOV-F4-FE",
       "title": "F4 跨模块统一策略前端",
-      "status": "ready_for_frontend",
+      "status": "verified_frontend_workbench",
       "dependency_ids": [
         "SG-GOV-F4-BE"
       ],
@@ -250,12 +257,12 @@
         "E2E-F4B"
       ],
       "owner_agent": null,
-      "last_outcome": "backend API contract verified; waiting for frontend implementation"
+      "last_outcome": "frontend API client and shared workbench verified; real E2E pending"
     },
     {
       "task_id": "SG-GOV-F4-E2E",
       "title": "F4 跨模块统一策略真实 E2E",
-      "status": "pending",
+      "status": "blocked_missing_real_prereqs",
       "dependency_ids": [
         "SG-GOV-F4-FE"
       ],
@@ -268,8 +275,8 @@
         "AC-E2E-003",
         "AC-E2E-004"
       ],
-      "owner_agent": null,
-      "last_outcome": "waiting for frontend"
+      "owner_agent": "main-reviewer",
+      "last_outcome": "E2E script exists and syntax/static checks pass; real run blocked by missing SIGNATURE_GOVERNANCE_E2E_BASE_URL, TENANT, USERNAME and PASSWORD"
     },
     {
       "task_id": "SG-GOV-90",
@@ -292,7 +299,7 @@
         "AC-RG-004"
       ],
       "owner_agent": "main-reviewer",
-      "last_outcome": "waiting for all E2E tasks"
+      "last_outcome": "waiting for real Playwright E2E prerequisites and rerun"
     },
     {
       "task_id": "SG-GOV-99",
@@ -314,5 +321,5 @@
       "last_outcome": "waiting for reviewer integration"
     }
   ],
-  "updated_at": "2026-05-28T10:41:09+08:00"
+  "updated_at": "2026-05-28T11:24:02+08:00"
 }
