@@ -35,11 +35,12 @@
 ## 当前状态
 
 - 状态：completed
-- 当前阶段：后端实现、review 门禁和验证已完成；真实测试服 E2E 仍由根任务记录为环境/数据阻塞。
+- 当前阶段：后端实现、review 门禁、测试服运行配置和启动回归修复已完成；真实测试服 E2E 仍由根任务记录为环境/数据阻塞。
 
 ## 当前验证
 
-- `mvn -pl yudao-module-dcc -am "-Dtest=DccAesGcmDownloadEncryptionGatewayTest,DccControlledFileQueryServiceTest,DccDownloadEncryptionContractValidatorTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS, 41 tests passed.
+- `mvn -pl yudao-module-dcc -am "-Dtest=DccAesGcmDownloadEncryptionGatewayTest#springContextWiresGatewayThroughProductionConstructor" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> RED FAIL then GREEN PASS, fixed Spring constructor wiring regression.
+- `mvn -pl yudao-module-dcc -am "-Dtest=DccAesGcmDownloadEncryptionGatewayTest,DccControlledFileQueryServiceTest,DccDownloadEncryptionContractValidatorTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS, 42 tests passed.
 - `powershell -ExecutionPolicy Bypass -File .\script\tests\test_dcc_download_encryption_runtime_config.ps1` -> PASS.
 - `powershell -ExecutionPolicy Bypass -File .\script\tests\test_restart_ruoyi_script_onlyoffice.ps1` -> PASS.
 - `node tests\e2e\dcc-controlled-file-protection.contract.test.js` -> PASS.
@@ -47,4 +48,5 @@
 - `node tests\e2e\dcc-controlled-file-protection.e2e.js; Write-Output "EXIT:$LASTEXITCODE"` -> EXIT:2, expected BLOCKED because real test tenant, runtime env and E2E input prerequisites are missing.
 - `python C:\Users\BJB110\.codex\skills\backend-api-delivery\scripts\validate_backend_api.py --evidence doc/tasks/20260528-dcc-download-encryption-gateway/backend-api-evidence.md` -> PASS.
 - `mvn -pl yudao-server -am -DskipTests package` -> PASS.
+- 测试服 `172.30.30.58` backend-only deploy -> PASS；`http://172.30.30.58:48081/actuator/health` -> `{"status":"UP"}`；`DCC_DOWNLOAD_ENCRYPTION_*` 已配置到测试服 `.env` 和 compose，密钥未写入 Git。
 - Popper reviewer final result -> PASS, current blocker closed; nonblocking residual risk is real database/E2E failure-path verification before production release.

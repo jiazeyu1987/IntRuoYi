@@ -28,3 +28,17 @@
 - GREEN: `git diff --check` -> PASS，无 whitespace error；仅 CRLF 工作区提示。
 - REVIEW: Popper final review -> PASS, READY 残留 blocker 已关闭；建议发布前仍用真实数据库/E2E 再跑一次下载失败审计路径。
 - BLOCKED: `python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260528-dcc-download-encryption-gateway --mode preview` -> BLOCKED, expected reason: cleanup 脚本只归属 task docs，当前代码/脚本改动被识别为非 cleanup pending changes；主 worktree `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro` 非干净且当前分支不能 ff-only 合入 `int_main`。本轮不执行自动 cleanup/merge/remove worktree。
+
+## 2026-05-28 测试服配置与启动回归
+
+- BDD: Spring 生产构造器必须可装配 -> Given 测试服已配置 `DCC_DOWNLOAD_ENCRYPTION_*` 并加载 DCC 模块 / When Spring 创建 `DccAesGcmDownloadEncryptionGateway` / Then 必须选择生产构造器注入 `FileService`、`DccDownloadEncryptionProperties`、`ObjectMapper`，不得尝试不存在的无参构造器。
+- RED: `mvn -pl yudao-module-dcc -am "-Dtest=DccAesGcmDownloadEncryptionGatewayTest#springContextWiresGatewayThroughProductionConstructor" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> FAIL, expected reason: Spring 报 `No default constructor found`，复现测试服 backend 重启循环根因。
+- GREEN: `mvn -pl yudao-module-dcc -am "-Dtest=DccAesGcmDownloadEncryptionGatewayTest#springContextWiresGatewayThroughProductionConstructor" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS, 1 test passed；生产构造器显式 `@Autowired` 后 Spring context 可创建网关 bean。
+- GREEN: `mvn -pl yudao-module-dcc -am "-Dtest=DccAesGcmDownloadEncryptionGatewayTest,DccControlledFileQueryServiceTest,DccDownloadEncryptionContractValidatorTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS, 42 tests passed。
+- GREEN: `mvn -pl yudao-server -am -DskipTests package` -> PASS。
+- CONFIG: 测试服 `172.30.30.58` `/opt/intruoyi/runtime/.env` 已写入测试专用 `DCC_DOWNLOAD_ENCRYPTION_POLICY_VERSION`、`DCC_DOWNLOAD_ENCRYPTION_KEY_ID`、`DCC_DOWNLOAD_ENCRYPTION_BASE64_KEY`、`DCC_DOWNLOAD_ENCRYPTION_ARTIFACT_DIRECTORY`；密钥值只在测试服 `.env` 中保存，未写入 Git、任务文档或日志。
+- CONFIG: 已复制当前 `script/deploy/int-ruoyi-test/docker-compose.yml` 到测试服 runtime，backend 启动参数包含四项 `yudao.dcc.download.encryption.*`。
+- GREEN: backend-only 镜像部署并重建测试服 `intruoyi-backend` -> PASS；健康检查 `curl.exe -s http://172.30.30.58:48081/actuator/health` 返回 `{"status":"UP"}`。
+- GREEN: 测试库执行 `sql/mysql/20260527_dcc_nas_acl_snapshot_restore.sql` -> PASS；补齐 8 张 NAS ACL snapshot/restore 表，最近日志不再出现 `dcc_nas_acl_restore_plan` 缺表错误。
+- GREEN: `powershell -ExecutionPolicy Bypass -File .\script\tests\test_dcc_download_encryption_runtime_config.ps1` -> PASS。
+- BLOCKED: `node tests\e2e\dcc-controlled-file-protection.e2e.js` with test env/account and `DCC_E2E_RG01_ENCRYPTION_READY=true` -> EXIT:2, expected reason: 真实 DCC 页面路径、选择器、样本文件、审计校验 URL、OnlyOffice、水印追溯验收标准、审计/普通账号权限等 `DCC_E2E_*` 前置仍未齐备；未用 mock 或接口捷径伪造通过。
