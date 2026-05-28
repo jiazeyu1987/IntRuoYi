@@ -3,26 +3,14 @@ setlocal
 chcp 65001 >nul
 
 set "ROOT=%~dp0"
-set "TEST_BAT=%ROOT%script\deploy\publish-int-ruoyi-to-test.bat"
-set "PROD_BAT=%ROOT%script\deploy\publish-int-ruoyi-to-prod.bat"
-set "DIRECT_PROD_BAT=%ROOT%script\deploy\publish-int-ruoyi-direct-to-prod.bat"
+set "PUBLISH_PS1=%ROOT%script\deploy\publish-int-ruoyi.ps1"
 set "TEST_RESTART_BAT=%ROOT%script\deploy\restart-int-ruoyi-to-test.bat"
 set "PROD_RESTART_BAT=%ROOT%script\deploy\restart-int-ruoyi-to-prod.bat"
 set "TEST_STATUS_BAT=%ROOT%script\deploy\show-int-ruoyi-test-status.bat"
 set "PROD_STATUS_BAT=%ROOT%script\deploy\show-int-ruoyi-prod-status.bat"
 
-if not exist "%TEST_BAT%" (
-  echo [FAIL] Missing test publish wrapper: %TEST_BAT%
-  exit /b 1
-)
-
-if not exist "%PROD_BAT%" (
-  echo [FAIL] Missing production publish wrapper: %PROD_BAT%
-  exit /b 1
-)
-
-if not exist "%DIRECT_PROD_BAT%" (
-  echo [FAIL] Missing direct production publish wrapper: %DIRECT_PROD_BAT%
+if not exist "%PUBLISH_PS1%" (
+  echo [FAIL] Missing unified publish script: %PUBLISH_PS1%
   exit /b 1
 )
 
@@ -48,7 +36,6 @@ if not exist "%PROD_STATUS_BAT%" (
 
 if /i "%~1"=="test" goto route_test
 if /i "%~1"=="prod" goto route_prod
-if /i "%~1"=="prod-direct" goto route_prod_direct
 if /i "%~1"=="test-restart" goto route_test_restart
 if /i "%~1"=="prod-restart" goto route_prod_restart
 if /i "%~1"=="test-status" goto route_test_status
@@ -82,15 +69,13 @@ exit /b 1
 echo.
 echo [Publish]
 echo 1. Test publish
-echo 2. Promote test release to production
-echo 3. Direct publish current local workspace to production
-echo 4. Cancel
+echo 2. Production publish
+echo 3. Cancel
 echo.
 set /p SUB_CHOICE=Choose publish target:
 if "%SUB_CHOICE%"=="1" goto route_test
 if "%SUB_CHOICE%"=="2" goto route_prod
-if "%SUB_CHOICE%"=="3" goto route_prod_direct
-if "%SUB_CHOICE%"=="4" goto cancel
+if "%SUB_CHOICE%"=="3" goto cancel
 echo [FAIL] Invalid publish option: %SUB_CHOICE%
 exit /b 1
 
@@ -130,7 +115,6 @@ echo ==============================
 echo Direct commands:
 echo   %~nx0 test
 echo   %~nx0 prod
-echo   %~nx0 prod-direct
 echo   %~nx0 test-restart
 echo   %~nx0 prod-restart
 echo   %~nx0 test-status
@@ -138,7 +122,7 @@ echo   %~nx0 prod-status
 echo   %~nx0 cancel
 echo.
 echo Menu flow:
-echo   1. Publish  -^> Test publish / Promote test release to production / Direct publish current local workspace to production / Cancel
+echo   1. Publish  -^> Test publish / Production publish / Cancel
 echo   2. Restart  -^> Test / Production / Cancel
 echo   3. Status   -^> Test / Production / Cancel
 echo   4. Help
@@ -146,17 +130,18 @@ echo   5. Cancel
 exit /b 0
 
 :route_test
-call "%TEST_BAT%" %2 %3 %4 %5 %6 %7 %8 %9
+powershell -NoProfile -ExecutionPolicy Bypass -File "%PUBLISH_PS1%" -Environment test %2 %3 %4 %5 %6 %7 %8 %9
 set "EXIT_CODE=%ERRORLEVEL%"
 exit /b %EXIT_CODE%
 
 :route_prod
-call "%PROD_BAT%" %2 %3 %4 %5 %6 %7 %8 %9
-set "EXIT_CODE=%ERRORLEVEL%"
-exit /b %EXIT_CODE%
-
-:route_prod_direct
-call "%DIRECT_PROD_BAT%" %2 %3 %4 %5 %6 %7 %8 %9
+if /i "%~2"=="PROD" (
+  powershell -NoProfile -ExecutionPolicy Bypass -File "%PUBLISH_PS1%" -Environment prod -ConfirmText PROD %3 %4 %5 %6 %7 %8 %9
+) else (
+  echo [WARN] This action publishes the current local workspace directly to production.
+  set /p PROD_CONFIRM=Type PROD to continue:
+  powershell -NoProfile -ExecutionPolicy Bypass -File "%PUBLISH_PS1%" -Environment prod -ConfirmText "%PROD_CONFIRM%" %2 %3 %4 %5 %6 %7 %8 %9
+)
 set "EXIT_CODE=%ERRORLEVEL%"
 exit /b %EXIT_CODE%
 

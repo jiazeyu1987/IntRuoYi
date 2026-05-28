@@ -26,9 +26,14 @@ def test_runtime_control_ops_are_whitelisted_to_existing_scripts():
     action_source = read_text(RUNTIME_CONTROL_DIR / "RuntimeControlOperationAction.java")
 
     assert "publish-test" in action_source
-    assert "script/deploy/publish-int-ruoyi-to-test.ps1" in action_source
+    assert action_source.count('"script/deploy/publish-int-ruoyi.ps1"') == 2
+    assert "script/deploy/publish-int-ruoyi-to-test.ps1" not in action_source
     assert "promote-prod" in action_source
-    assert "script/deploy/promote-int-ruoyi-test-to-prod.ps1" in action_source
+    assert "script/deploy/promote-int-ruoyi-test-to-prod.ps1" not in action_source
+    assert 'publishArguments("test", reqVO)' in action_source
+    assert 'publishArguments("prod", reqVO)' in action_source
+    assert 'args.add("-Environment")' in action_source
+    assert 'args.add("-ConfirmText")' in action_source
     assert "publishScope" in action_source
     assert "code-only" in action_source
     assert "with-data" in action_source

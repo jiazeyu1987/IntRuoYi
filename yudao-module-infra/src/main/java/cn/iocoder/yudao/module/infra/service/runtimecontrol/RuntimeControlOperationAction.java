@@ -14,12 +14,12 @@ import java.util.function.Function;
 public enum RuntimeControlOperationAction {
 
     PUBLISH_TEST("publish-test", "发布测试服", "test", false,
-            "script/deploy/publish-int-ruoyi-to-test.ps1",
-            RuntimeControlOperationAction::publishArguments),
+            "script/deploy/publish-int-ruoyi.ps1",
+            reqVO -> publishArguments("test", reqVO)),
 
-    PROMOTE_PROD("promote-prod", "提升正式服", "prod", true,
-            "script/deploy/promote-int-ruoyi-test-to-prod.ps1",
-            RuntimeControlOperationAction::publishArguments),
+    PROMOTE_PROD("promote-prod", "发布正式服", "prod", true,
+            "script/deploy/publish-int-ruoyi.ps1",
+            reqVO -> publishArguments("prod", reqVO)),
 
     BACKUP_NOW("backup-now", "立即备份", "prod", true,
             "script/backup-ops/scripts/backup-ops.ps1",
@@ -128,12 +128,21 @@ public enum RuntimeControlOperationAction {
         return properties.getBackupOps().isLinuxLocal() && (this == RESTORE_DATA || this == ROLLBACK_APP);
     }
 
-    private static List<String> publishArguments(RuntimeControlActionReqVO reqVO) {
+    private static List<String> publishArguments(String environment, RuntimeControlActionReqVO reqVO) {
+        List<String> args = new ArrayList<>();
+        args.add("-Environment");
+        args.add(environment);
+        if ("prod".equals(environment)) {
+            args.add("-ConfirmText");
+            args.add("PROD");
+        }
         if (PUBLISH_SCOPE_CODE_ONLY.equals(reqVO.getPublishScope())) {
-            return List.of("-SkipDatabaseSync", "-SkipMinioSync");
+            args.add("-SkipDatabaseSync");
+            args.add("-SkipMinioSync");
+            return args;
         }
         if (PUBLISH_SCOPE_WITH_DATA.equals(reqVO.getPublishScope())) {
-            return List.of();
+            return args;
         }
         throw new IllegalArgumentException("Invalid publishScope: " + reqVO.getPublishScope());
     }
