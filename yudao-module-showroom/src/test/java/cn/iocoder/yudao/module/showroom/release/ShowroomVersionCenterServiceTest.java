@@ -12,8 +12,10 @@ import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
+import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomCompanyDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.release.ShowroomReleasePointerDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.version.ShowroomVersionBundleDO;
+import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomCompanyMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.release.ShowroomReleasePointerMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.version.ShowroomVersionBundleMapper;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationAudioDraftCommand;
@@ -60,6 +62,9 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
 
     @Resource
     private ShowroomVersionBundleService versionBundleService;
+
+    @Resource
+    private ShowroomCompanyMapper companyMapper;
 
     @Test
     void historyShouldSeparateCurrentContentAndCurrentPublicForProduct() throws Exception {
@@ -270,6 +275,31 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
                 .anyMatch(blocker -> "CURRENT_CONTENT".equals(blocker.scope())
                         && blocker.affectedRevisionIds().contains(current.revisionId())
                         && blocker.message().contains("multiple published candidates")));
+    }
+
+    @Test
+    void detailShouldKeepSelectedCompanyReadableWhenCurrentContentRevisionIsMissing() throws Exception {
+        PublishedFixture fixture = seedPublishedFixture();
+        publishScopedRelease(fixture.publishedAt());
+        insertCompanyBundle(fixture.companyId(), fixture.companyRevisionId(), null, null);
+
+        Long missingRevisionId = 999_001L;
+        ShowroomCompanyDO company = companyMapper.selectById(fixture.companyId());
+        company.setCurrentRevisionId(missingRevisionId);
+        company.setCurrentRevisionNo(999);
+        companyMapper.updateById(company);
+
+        ShowroomVersionCenterDetailRespVO detail = versionCenterService.getDetail(
+                "COMPANY", fixture.companyId(), fixture.companyRevisionId(), SITE_KEY, STAGE);
+
+        assertEquals(fixture.companyRevisionId(), detail.selectedVersion().revisionId());
+        assertEquals(missingRevisionId, detail.targetSummary().currentContentRevisionId());
+        assertEquals(null, detail.currentContentVersion());
+        assertTrue(detail.republishReadiness().blockers().stream()
+                .anyMatch(blocker -> "CURRENT_CONTENT".equals(blocker.scope())
+                        && "SHOWROOM_TARGET_NOT_FOUND".equals(blocker.backendErrorCode())
+                        && blocker.affectedRevisionIds().contains(missingRevisionId)
+                        && blocker.message().contains("company revision not found")));
     }
 
     @Test
