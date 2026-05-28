@@ -21,7 +21,9 @@ public interface DccControlledFileQueryService {
 
     DccControlledFilePreviewMetadataRespVO getPreviewMetadata(Long userId, Long id);
 
-    DccControlledFileBinary readPreviewFile(Long userId, Long id);
+    DccControlledFileBinary readPreviewFile(Long userId, Long id, String viewerToken, String accessEventCode,
+                                            String watermarkTraceCode, String viewerTokenId,
+                                            String viewerTokenNonce);
 
     DccControlledFileBinary readDownloadFile(Long userId, Long id, Boolean nonControlledWarningConfirmed);
 

@@ -71,6 +71,7 @@ import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUti
 public class DccControlledFileController {
 
     public static final String PREVIEW_WATERMARK_HEADER = "X-DCC-Preview-Watermark";
+    public static final String ACCESS_EVENT_CODE_HEADER = "X-DCC-Access-Event-Code";
 
     @Resource
     private DccControlledFileWorkflowService workflowService;
@@ -291,14 +292,22 @@ public class DccControlledFileController {
     @GetMapping("/{id}/preview")
     @Operation(summary = "Preview controlled file")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:preview')")
-    public ResponseEntity<byte[]> previewControlledFile(@PathVariable("id") Long id) {
-        var binary = queryService.readPreviewFile(getLoginUserId(), id);
+    public ResponseEntity<byte[]> previewControlledFile(@PathVariable("id") Long id,
+                                                        @RequestParam("viewerToken") String viewerToken,
+                                                        @RequestParam("accessEventCode") String accessEventCode,
+                                                        @RequestParam("watermarkTraceCode") String watermarkTraceCode,
+                                                        @RequestParam("viewerTokenId") String viewerTokenId,
+                                                        @RequestParam("viewerTokenNonce") String viewerTokenNonce) {
+        var binary = queryService.readPreviewFile(getLoginUserId(), id, viewerToken, accessEventCode,
+                watermarkTraceCode, viewerTokenId, viewerTokenNonce);
         return ResponseEntity.ok()
                 .contentType(org.springframework.http.MediaType.parseMediaType(binary.contentType()))
                 .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
                         org.springframework.http.ContentDisposition.inline().filename(binary.fileName()).build().toString())
-                .header(org.springframework.http.HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, PREVIEW_WATERMARK_HEADER)
+                .header(org.springframework.http.HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS,
+                        PREVIEW_WATERMARK_HEADER + "," + ACCESS_EVENT_CODE_HEADER)
                 .header(PREVIEW_WATERMARK_HEADER, encodePreviewWatermark(binary.watermark()))
+                .header(ACCESS_EVENT_CODE_HEADER, accessEventCode)
                 .body(binary.bytes());
     }
 

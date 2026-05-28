@@ -62,9 +62,9 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
-import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ACCESS_DENIED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_STAMP_GENERATION_FAILED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_STAMP_RETRY_NOT_ALLOWED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_VIEWER_TOKEN_INVALID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -489,12 +489,10 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void readPreviewFile_activePublishedRevision_staysDeniedUntilReadSideTask() {
-        when(queryService.readPreviewFile(99L, 904L))
-                .thenThrow(new ServiceException(CONTROLLED_FILE_ACCESS_DENIED.getCode(),
-                        CONTROLLED_FILE_ACCESS_DENIED.getMsg()));
-
-        assertServiceException(() -> finalizationService.readPreviewFile(99L, 904L), CONTROLLED_FILE_ACCESS_DENIED);
+    void readPreviewFile_legacyFinalizationEntryFailsClosedWithoutReadSideEffects() {
+        assertServiceException(() -> finalizationService.readPreviewFile(99L, 904L),
+                CONTROLLED_FILE_VIEWER_TOKEN_INVALID);
+        verify(queryService, never()).readPreviewFile(any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test

@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.dcc.service.file;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledPreviewWatermarkOverlayRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledPreviewWatermarkRespVO;
@@ -24,6 +25,8 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTraining
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTrainingProgressDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTrainingDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccExternalFileReviewDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.protection.DccControlledFileAccessEventDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.protection.DccControlledFileWatermarkTraceDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccCategoryDirectoryBindingMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
@@ -37,6 +40,8 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingAssig
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingProgressMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccExternalFileReviewMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.protection.DccControlledFileAccessEventMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.protection.DccControlledFileWatermarkTraceMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccAccessTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileProcessTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
@@ -44,10 +49,17 @@ import cn.iocoder.yudao.module.dcc.enums.DccControlledFileTrainingStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccDistributionMediumEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum;
 import cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryAccessPermissionService;
+import cn.iocoder.yudao.module.dcc.service.preview.DccControlledPreviewAccessService;
+import cn.iocoder.yudao.module.dcc.service.preview.DccPreviewAccessRequest;
+import cn.iocoder.yudao.module.dcc.service.preview.DccPreviewAccessResult;
+import cn.iocoder.yudao.module.dcc.service.token.DccViewerTokenExpectedContext;
+import cn.iocoder.yudao.module.dcc.service.token.DccViewerTokenPayload;
+import cn.iocoder.yudao.module.dcc.service.token.DccViewerTokenService;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
 import com.baomidou.mybatisplus.core.conditions.Wrapper;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -60,6 +72,7 @@ import java.beans.Introspector;
 import java.beans.PropertyDescriptor;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Objects;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
@@ -80,6 +93,12 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
+
+    private static final String VIEWER_TOKEN = "viewer-token";
+    private static final String VIEWER_TOKEN_ID = "VT-20260528-0001";
+    private static final String VIEWER_TOKEN_NONCE = "VN-20260528-0001";
+    private static final String ACCESS_EVENT_CODE = "AE-20260528-0001";
+    private static final String WATERMARK_TRACE_CODE = "WM-20260528-0001";
 
     private static final Set<String> ORDINARY_RESPONSE_FORBIDDEN_CAPABILITY_FIELDS = Set.of(
             "originalFileId", "sourceFileId", "drawingPdfFileId", "publishedFileId", "stampedFileId",
@@ -123,18 +142,50 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     private DccControlledPreviewWatermarkService watermarkService;
     @Mock
     private DccOnlyOfficePreviewTokenService onlyOfficePreviewTokenService;
+    @Mock
+    private DccControlledPreviewAccessService previewAccessService;
+    @Mock
+    private DccViewerTokenService viewerTokenService;
+    @Mock
+    private DccControlledFileAccessEventMapper accessEventMapper;
+    @Mock
+    private DccControlledFileWatermarkTraceMapper watermarkTraceMapper;
 
     @InjectMocks
     private DccControlledFileQueryServiceImpl queryService;
 
     @BeforeEach
     void setUpDirectoryAccessDefaults() {
+        TenantContextHolder.setTenantId(31L);
         lenient().when(directoryAccessPermissionService.getAuthorizedDirectoryIds(99L, DccAccessTypeEnum.QUERY))
                 .thenReturn(Set.of(20L));
         lenient().when(directoryAccessPermissionService.getAuthorizedDirectoryIds(99L, DccAccessTypeEnum.PREVIEW))
                 .thenReturn(Set.of(20L));
         lenient().when(directoryAccessPermissionService.getAuthorizedDirectoryIds(99L, DccAccessTypeEnum.DOWNLOAD))
                 .thenReturn(Set.of(20L));
+        lenient().when(previewAccessService.prepareAccess(any(DccPreviewAccessRequest.class)))
+                .thenReturn(previewAccessResult());
+        lenient().when(accessEventMapper.selectOne(any())).thenAnswer(invocation -> accessEvent(900L, "1.0"));
+        lenient().when(watermarkTraceMapper.selectOne(any())).thenAnswer(invocation -> watermarkTrace(900L, "1.0"));
+        lenient().when(viewerTokenService.verify(eq(VIEWER_TOKEN), any(DccViewerTokenExpectedContext.class)))
+                .thenReturn(DccViewerTokenPayload.builder()
+                        .tokenId(VIEWER_TOKEN_ID)
+                        .nonce(VIEWER_TOKEN_NONCE)
+                        .tenantId(31L)
+                        .userId(99L)
+                        .fileId(900L)
+                        .versionId("1.0")
+                        .accessEventId(88001L)
+                        .purpose("CONTROLLED_PREVIEW")
+                        .ttlSeconds(900L)
+                        .issuedAtEpochSecond(1L)
+                        .expiresAtEpochSecond(901L)
+                        .build());
+    }
+
+    @AfterEach
+    void clearTenantContext() {
+        TenantContextHolder.clear();
     }
 
     @Test
@@ -366,10 +417,14 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                     .categoryId(10L)
                     .directoryId(20L)
                     .publishedFileId(501L)
+                    .versionNo("1.0")
                     .status(status)
                     .build());
+            when(accessEventMapper.selectOne(any())).thenReturn(accessEvent(900L, "1.0"));
+            when(watermarkTraceMapper.selectOne(any())).thenReturn(watermarkTrace(900L, "1.0"));
 
-            DccControlledFileBinary binary = queryService.readPreviewFile(99L, 900L);
+            DccControlledFileBinary binary = queryService.readPreviewFile(99L, 900L,
+                    VIEWER_TOKEN, ACCESS_EVENT_CODE, WATERMARK_TRACE_CODE, VIEWER_TOKEN_ID, VIEWER_TOKEN_NONCE);
 
             assertEquals("sample.pdf", binary.fileName());
             assertEquals("application/pdf", binary.contentType());
@@ -411,10 +466,14 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .directoryId(20L)
                 .requesterId(99L)
                 .originalFileId(601L)
+                .versionNo("1.0")
                 .status(DccControlledFileStatusEnum.PENDING_DOC_CONTROL_REVIEW.getStatus())
                 .build());
+        when(accessEventMapper.selectOne(any())).thenReturn(accessEvent(905L, "1.0"));
+        when(watermarkTraceMapper.selectOne(any())).thenReturn(watermarkTrace(905L, "1.0"));
 
-        DccControlledFileBinary binary = queryService.readPreviewFile(99L, 905L);
+        DccControlledFileBinary binary = queryService.readPreviewFile(99L, 905L,
+                VIEWER_TOKEN, ACCESS_EVENT_CODE, WATERMARK_TRACE_CODE, VIEWER_TOKEN_ID, VIEWER_TOKEN_NONCE);
 
         assertEquals("pending.pdf", binary.fileName());
         assertArrayEquals("pending".getBytes(), binary.bytes());
@@ -516,6 +575,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .requesterId(88L)
                 .publishedFileId(511L)
                 .fileNumber("SOP-951")
+                .versionNo("1.0")
                 .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
                 .build());
         lenient().when(directoryAccessPermissionService.getAuthorizedDirectoryIds(99L, DccAccessTypeEnum.PREVIEW))
@@ -534,7 +594,9 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         lenient().when(watermarkService.build(99L, "preview", "directory-denied-preview.pdf"))
                 .thenReturn(DccControlledPreviewWatermarkRespVO.builder().purpose("preview").build());
 
-        assertServiceException(() -> queryService.readPreviewFile(99L, 951L), CONTROLLED_FILE_ACCESS_DENIED);
+        assertServiceException(() -> queryService.readPreviewFile(99L, 951L,
+                VIEWER_TOKEN, ACCESS_EVENT_CODE, WATERMARK_TRACE_CODE, VIEWER_TOKEN_ID, VIEWER_TOKEN_NONCE),
+                CONTROLLED_FILE_ACCESS_DENIED);
 
         verify(accessLogMapper).insert(org.mockito.ArgumentMatchers.<DccControlledFileAccessLogDO>argThat(log ->
                 Long.valueOf(951L).equals(log.getControlledFileId())
@@ -1147,6 +1209,45 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         lenient().when(distributionMapper.selectListByControlledFileId(controlledFileId)).thenReturn(List.of());
         lenient().when(trainingMapper.selectListByControlledFileId(controlledFileId)).thenReturn(List.of());
         lenient().when(signatureMapper.selectListByControlledFileId(controlledFileId)).thenReturn(List.of());
+    }
+
+    private DccPreviewAccessResult previewAccessResult() {
+        return new DccPreviewAccessResult(
+                88001L,
+                ACCESS_EVENT_CODE,
+                99001L,
+                WATERMARK_TRACE_CODE,
+                VIEWER_TOKEN,
+                VIEWER_TOKEN_ID,
+                VIEWER_TOKEN_NONCE,
+                LocalDateTime.of(2026, 5, 28, 3, 30),
+                LocalDateTime.of(2026, 5, 28, 3, 45),
+                "{\"traceCode\":\"" + WATERMARK_TRACE_CODE + "\"}");
+    }
+
+    private DccControlledFileAccessEventDO accessEvent(Long controlledFileId, String versionNo) {
+        return DccControlledFileAccessEventDO.builder()
+                .id(88001L)
+                .accessEventCode(ACCESS_EVENT_CODE)
+                .controlledFileId(controlledFileId)
+                .fileVersionNo(versionNo)
+                .userId(99L)
+                .accessType("PREVIEW")
+                .purpose("CONTROLLED_PREVIEW")
+                .result("SUCCESS")
+                .build();
+    }
+
+    private DccControlledFileWatermarkTraceDO watermarkTrace(Long controlledFileId, String versionNo) {
+        return DccControlledFileWatermarkTraceDO.builder()
+                .id(99001L)
+                .traceCode(WATERMARK_TRACE_CODE)
+                .accessEventId(88001L)
+                .accessEventCode(ACCESS_EVENT_CODE)
+                .controlledFileId(controlledFileId)
+                .fileVersionNo(versionNo)
+                .userId(99L)
+                .build();
     }
 
     private void assertNoForbiddenProperties(Class<?> responseType) throws IntrospectionException {
