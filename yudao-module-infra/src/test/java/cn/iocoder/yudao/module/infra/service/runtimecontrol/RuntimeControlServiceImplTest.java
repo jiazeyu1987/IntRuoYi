@@ -43,9 +43,11 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     @BeforeEach
     void setUp() {
         RuntimeControlProperties properties = RuntimeControlProperties.createDefaultForTests(tempDir);
+        properties.getBackupOps().setNasBackupPointsRoot("nas-backup-points");
         RuntimeControlOperationStore operationStore = new RuntimeControlOperationStore(properties);
         runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor, operationStore,
-                createSeededResponsibilityService(properties));
+                createSeededResponsibilityService(properties),
+                new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir)));
     }
 
     @Test
@@ -284,7 +286,8 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         properties.getBackupOps().setLinuxConfigPath("/opt/intruoyi/ops/backup-ops/linux-native/backup-ops.linux-local.runtime.json");
         RuntimeControlOperationStore operationStore = new RuntimeControlOperationStore(properties);
         runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor, operationStore,
-                createSeededResponsibilityService(properties));
+                createSeededResponsibilityService(properties),
+                new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir)));
 
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("backup-now");
@@ -309,15 +312,17 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     void executeRestoreDataShouldUseDetachedLinuxLocalRunnerWhenConfigured() {
         RuntimeControlProperties properties = createLinuxLocalRuntimeControlProperties();
         createRestoreCandidateFixture(properties, "20260525_215449", "20260525_200033");
+        RuntimeOpsCandidateService candidateService =
+                new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir));
         RuntimeControlOperationStore operationStore = new RuntimeControlOperationStore(properties);
         runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor, operationStore,
-                createSeededResponsibilityService(properties));
+                createSeededResponsibilityService(properties), candidateService);
 
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("restore-data");
         reqVO.setReason("测试服恢复数据");
         reqVO.setProdConfirmText("PROD");
-        reqVO.setSelectedBackupCandidateId(new RuntimeOpsCandidateServiceImpl(properties)
+        reqVO.setSelectedBackupCandidateId(candidateService
                 .listRestoreCandidates().get(0).getCandidateId());
 
         RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
@@ -338,15 +343,17 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     void executeRollbackAppShouldUseDetachedLinuxLocalRunnerWhenConfigured() {
         RuntimeControlProperties properties = createLinuxLocalRuntimeControlProperties();
         createRollbackCandidateFixture(properties, "20260525_215449", "20260525_200033");
+        RuntimeOpsCandidateService candidateService =
+                new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir));
         RuntimeControlOperationStore operationStore = new RuntimeControlOperationStore(properties);
         runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor, operationStore,
-                createSeededResponsibilityService(properties));
+                createSeededResponsibilityService(properties), candidateService);
 
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("rollback-app");
         reqVO.setReason("测试服回滚版本");
         reqVO.setProdConfirmText("PROD");
-        reqVO.setSelectedImageCandidateId(new RuntimeOpsCandidateServiceImpl(properties)
+        reqVO.setSelectedImageCandidateId(candidateService
                 .listRollbackCandidates().get(0).getCandidateId());
 
         RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
@@ -412,6 +419,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         properties.getBackupOps().setExecutionMode("linux-local");
         properties.getBackupOps().setLinuxScriptPath("/opt/intruoyi/ops/backup-ops/linux-native/linux/backup-ops-linux.sh");
         properties.getBackupOps().setLinuxConfigPath(writeBackupOpsConfig(tempDir.resolve("nas-backup-points")).toString());
+        properties.getBackupOps().setNasBackupPointsRoot("nas-backup-points");
         return properties;
     }
 

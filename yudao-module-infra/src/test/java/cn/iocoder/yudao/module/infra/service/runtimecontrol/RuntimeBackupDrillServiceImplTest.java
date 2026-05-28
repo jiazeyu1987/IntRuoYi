@@ -1,8 +1,11 @@
 package cn.iocoder.yudao.module.infra.service.runtimecontrol;
 
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasListRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlBackupPointRespVO;
 import cn.iocoder.yudao.module.infra.framework.runtimecontrol.config.RuntimeControlProperties;
+import cn.iocoder.yudao.module.infra.service.file.NasBrowserService;
+import cn.iocoder.yudao.module.infra.service.file.NasFileReadResult;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -18,6 +21,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class RuntimeBackupDrillServiceImplTest {
 
@@ -34,12 +40,40 @@ class RuntimeBackupDrillServiceImplTest {
         properties.setRepoRoot(tempDir.toString());
         properties.getBackupOps().setExecutionMode("linux-local");
         backupPointsRoot = tempDir.resolve("nas-backup-points");
-        properties.getBackupOps().setLinuxConfigPath(writeBackupOpsConfig(backupPointsRoot).toString());
-        backupDrillService = new RuntimeBackupDrillServiceImpl(properties);
+        properties.getBackupOps().setNasBackupPointsRoot("nas-backup-points");
+        backupDrillService = new RuntimeBackupDrillServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir));
     }
 
     @Test
-    void listBackupPointsShouldReadBackupOpsRootAndExposeRecoverableEvidence() throws Exception {
+    void listBackupPointsShouldReadBackupFolderThroughNasBrowserService() {
+        NasBrowserService nasBrowserService = mock(NasBrowserService.class);
+        properties.getBackupOps().setNasBackupPointsRoot("备份");
+        RuntimeBackupDrillServiceImpl service = new RuntimeBackupDrillServiceImpl(properties, nasBrowserService);
+        when(nasBrowserService.listFiles("备份")).thenReturn(nasList("备份",
+                dir("20260526-010203", "备份/20260526-010203")));
+        when(nasBrowserService.listFiles("备份/20260526-010203/manifest")).thenReturn(nasList(
+                "备份/20260526-010203/manifest",
+                file("manifest.json", "备份/20260526-010203/manifest/manifest.json"),
+                file("checksums.txt", "备份/20260526-010203/manifest/checksums.txt"),
+                file("rehearsal-report.json", "备份/20260526-010203/manifest/rehearsal-report.json"),
+                file("现场快照.md", "备份/20260526-010203/manifest/现场快照.md")));
+        when(nasBrowserService.readFile("备份/20260526-010203/manifest/manifest.json"))
+                .thenReturn(textFile("manifest.json", "{\"backupId\":\"20260526-010203\"}"));
+        when(nasBrowserService.readFile("备份/20260526-010203/manifest/checksums.txt"))
+                .thenReturn(textFile("checksums.txt", "sha256  manifest.json"));
+        when(nasBrowserService.readFile("备份/20260526-010203/manifest/rehearsal-report.json"))
+                .thenReturn(textFile("rehearsal-report.json", "{\"status\":\"PASSED\",\"verifiedAt\":\"2026-05-26T01:02:03\"}"));
+
+        List<RuntimeControlBackupPointRespVO> backupPoints = service.listBackupPoints();
+
+        assertEquals(1, backupPoints.size());
+        assertEquals("20260526-010203", backupPoints.get(0).getBackupId());
+        assertEquals("备份/20260526-010203/manifest/manifest.json", backupPoints.get(0).getManifestPath());
+        verify(nasBrowserService).listFiles("备份");
+    }
+
+    @Test
+    void listBackupPointsShouldReadNasRootAndExposeRecoverableEvidence() throws Exception {
         createBackupPoint("20260526-010203", true, true, true, true, true);
         Files.createDirectories(tempDir.resolve("stateDir-backup-points"));
 
@@ -49,7 +83,7 @@ class RuntimeBackupDrillServiceImplTest {
         RuntimeControlBackupPointRespVO backupPoint = backupPoints.get(0);
         assertEquals("20260526-010203", backupPoint.getBackupId());
         assertEquals("RECOVERABLE", backupPoint.getRecoverabilityStatus());
-        assertEquals(backupPointsRoot.resolve("20260526-010203").resolve("manifest").resolve("manifest.json").toString(),
+        assertEquals("nas-backup-points/20260526-010203/manifest/manifest.json",
                 backupPoint.getManifestPath());
         assertNotNull(backupPoint.getLastVerifiedAt());
         assertTrue(backupPoint.getUnrecoverableReasons().isEmpty());
@@ -121,5 +155,31 @@ class RuntimeBackupDrillServiceImplTest {
         } catch (java.io.IOException ex) {
             throw new IllegalStateException(ex);
         }
+    }
+
+    private static FileNasListRespVO nasList(String currentPath, FileNasListRespVO.Item... items) {
+        return new FileNasListRespVO()
+                .setCurrentPath(currentPath)
+                .setItems(List.of(items));
+    }
+
+    private static FileNasListRespVO.Item dir(String name, String path) {
+        return new FileNasListRespVO.Item()
+                .setName(name)
+                .setPath(path)
+                .setDir(true)
+                .setSize(0L);
+    }
+
+    private static FileNasListRespVO.Item file(String name, String path) {
+        return new FileNasListRespVO.Item()
+                .setName(name)
+                .setPath(path)
+                .setDir(false)
+                .setSize(1L);
+    }
+
+    private static NasFileReadResult textFile(String name, String text) {
+        return new NasFileReadResult(name, name, "text/plain", text.getBytes(StandardCharsets.UTF_8));
     }
 }

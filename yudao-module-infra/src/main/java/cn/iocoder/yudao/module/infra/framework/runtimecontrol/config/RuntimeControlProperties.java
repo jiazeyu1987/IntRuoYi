@@ -159,6 +159,7 @@ public class RuntimeControlProperties {
         private String configPath = "script/backup-ops/config/backup-ops.config.json";
         private String linuxScriptPath = "/opt/intruoyi/ops/backup-ops/linux-native/linux/backup-ops-linux.sh";
         private String linuxConfigPath = "/opt/intruoyi/ops/backup-ops/linux-native/backup-ops.linux-local.runtime.json";
+        private String nasBackupPointsRoot = "备份";
         private String linuxRuntimeEnvPath = "/opt/intruoyi/runtime/.env";
         private String linuxRunnerImageRepository = "intruoyi-backend";
         private List<String> linuxRunnerMounts = List.of(

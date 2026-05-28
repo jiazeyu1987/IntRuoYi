@@ -282,6 +282,8 @@ yudao:
   runtime-control:
     repo-root: ${INTRUOYI_RUNTIME_CONTROL_REPO_ROOT:D:/ProjectPackage/Int/IntRuoyi/ruoyi-vue-pro}
     state-dir: ${INTRUOYI_RUNTIME_CONTROL_STATE_DIR:D:/ProjectPackage/Int/IntRuoyi/ruoyi-vue-pro/runtime/runtime-control}
+    backup-ops:
+      nas-backup-points-root: ${INTRUOYI_RUNTIME_CONTROL_NAS_BACKUP_POINTS_ROOT:备份}
 
 justauth:
   enabled: true

@@ -74,8 +74,8 @@ class RuntimeOpsGuideServiceImplTest {
     private RuntimeOpsCandidateService candidateService() {
         RuntimeControlProperties properties = RuntimeControlProperties.createDefaultForTests(tempDir);
         properties.setRepoRoot(tempDir.toString());
-        properties.getBackupOps().setConfigPath(writeBackupOpsConfig(tempDir.resolve("backup-points")).toString());
-        return new RuntimeOpsCandidateServiceImpl(properties);
+        properties.getBackupOps().setNasBackupPointsRoot("backup-points");
+        return new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir));
     }
 
     private void createRestoreCandidate(String backupId, boolean manifest, boolean rehearsal, boolean snapshot) throws Exception {

@@ -64,14 +64,6 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         this.candidateService = candidateService;
     }
 
-    public RuntimeControlServiceImpl(RuntimeControlProperties properties,
-                                     RuntimeControlCommandExecutor commandExecutor,
-                                     RuntimeControlOperationStore operationStore,
-                                     RuntimeOpsResponsibilityService responsibilityService) {
-        this(properties, commandExecutor, operationStore, responsibilityService,
-                new RuntimeOpsCandidateServiceImpl(properties));
-    }
-
     @Override
     public RuntimeControlOverviewRespVO getOverview() {
         RuntimeControlOverviewRespVO respVO = new RuntimeControlOverviewRespVO();

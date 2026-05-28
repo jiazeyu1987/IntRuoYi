@@ -62,7 +62,8 @@ class RuntimeOpsResponsibilityServiceImplTest extends BaseMockitoUnitTest {
         RuntimeControlProperties properties = RuntimeControlProperties.createDefaultForTests(tempDir);
         RuntimeControlOperationStore operationStore = new RuntimeControlOperationStore(properties);
         RuntimeControlServiceImpl runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor,
-                operationStore, responsibilityService);
+                operationStore, responsibilityService,
+                new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir)));
 
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("promote-prod");
@@ -84,7 +85,8 @@ class RuntimeOpsResponsibilityServiceImplTest extends BaseMockitoUnitTest {
         RuntimeControlProperties properties = RuntimeControlProperties.createDefaultForTests(tempDir);
         RuntimeControlOperationStore operationStore = new RuntimeControlOperationStore(properties);
         RuntimeControlServiceImpl runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor,
-                operationStore, responsibilityService);
+                operationStore, responsibilityService,
+                new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir)));
 
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("promote-prod");
