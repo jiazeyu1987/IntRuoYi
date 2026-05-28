@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.showroom.controller.admin.vo.versioncenter.Showro
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.versioncenter.ShowroomVersionCenterHistoryRespVO;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.versioncenter.ShowroomVersionCenterRepublishReqVO;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.versioncenter.ShowroomVersionCenterRepublishRespVO;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
@@ -227,6 +228,48 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
 
         assertEquals("盈泰医疗", detail.selectedVersion().title());
         assertEquals("盈泰医疗", detail.selectedVersion().image().releasePreviewAsset().alt());
+    }
+
+    @Test
+    void detailShouldKeepSelectedCompanyReadableWhenCurrentContentBundleIsMissing() throws Exception {
+        PublishedFixture fixture = seedPublishedFixture();
+        publishScopedRelease(fixture.publishedAt());
+        insertCompanyBundle(fixture.companyId(), fixture.companyRevisionId(), null, null);
+
+        mockFile(214L, 12L, "showroom/audio/company-v2-zh.mp3", "audio/mpeg", "company-v2-audio-zh");
+        mockFile(215L, 12L, "showroom/audio/company-v2-en.mp3", "audio/mpeg", "company-v2-audio-en");
+        mockFile(216L, 12L, "showroom/audio/company-v2-zh-duplicate.mp3", "audio/mpeg",
+                "company-v2-audio-zh-duplicate");
+        mockFile(217L, 12L, "showroom/audio/company-v2-en-duplicate.mp3", "audio/mpeg",
+                "company-v2-audio-en-duplicate");
+        ShowroomCompanyRevision current = contentService.publishCompanyRevision(contentService.saveCompanyDraft(
+                new cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyDraft(
+                        fixture.companyId(), "MAIN", "盈泰医疗二代", "Yingtai Medical V2",
+                        Map.of("development_history", "二代发展历程",
+                                "development_history_en", "Second history",
+                                "park_introduction", "二代园区介绍",
+                                "park_introduction_en", "Second park",
+                                "cover_image",
+                                "/admin-api/infra/file/11/get/showroom/company/%E5%BC%80%E5%9B%AD%E6%B4%BB%E5%8A%A8%E5%9B%BE-%E5%8E%8B%E7%BC%A9%E7%89%88.jpg"))).revisionId(), 904L);
+        publishNarration(ShowroomNarrationTargetType.COMPANY, fixture.companyId(), current.revisionId(),
+                ShowroomNarrationLanguage.ZH, "公司二代中文讲解", 214L);
+        publishNarration(ShowroomNarrationTargetType.COMPANY, fixture.companyId(), current.revisionId(),
+                ShowroomNarrationLanguage.EN, "English company v2 narration", 215L);
+        publishNarration(ShowroomNarrationTargetType.COMPANY, fixture.companyId(), current.revisionId(),
+                ShowroomNarrationLanguage.ZH, "公司二代中文讲解重复候选", 216L);
+        publishNarration(ShowroomNarrationTargetType.COMPANY, fixture.companyId(), current.revisionId(),
+                ShowroomNarrationLanguage.EN, "English company v2 narration duplicate", 217L);
+
+        ShowroomVersionCenterDetailRespVO detail = versionCenterService.getDetail(
+                "COMPANY", fixture.companyId(), fixture.companyRevisionId(), SITE_KEY, STAGE);
+
+        assertEquals(fixture.companyRevisionId(), detail.selectedVersion().revisionId());
+        assertEquals(current.revisionId(), detail.targetSummary().currentContentRevisionId());
+        assertEquals(null, detail.currentContentVersion());
+        assertTrue(detail.republishReadiness().blockers().stream()
+                .anyMatch(blocker -> "CURRENT_CONTENT".equals(blocker.scope())
+                        && blocker.affectedRevisionIds().contains(current.revisionId())
+                        && blocker.message().contains("multiple published candidates")));
     }
 
     @Test

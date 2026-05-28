@@ -381,8 +381,55 @@ public class ShowroomVersionCenterService {
                                                                           Long currentPublicRevisionId,
                                                                           List<ShowroomVersionBundleService.ShowroomVersionBlocker> blockers,
                                                                           String scope) {
-        ShowroomVersionBundleDO bundle = bundleService.requireBundle(targetType, targetId, revisionId);
+        ShowroomVersionBundleDO bundle;
+        try {
+            bundle = bundleService.requireBundle(targetType, targetId, revisionId);
+        } catch (IllegalStateException exception) {
+            if (!isMissingBundleException(exception)) {
+                throw exception;
+            }
+            blockers.addAll(diagnoseSnapshotUnavailable(targetType, targetId, revisionId, scope));
+            return null;
+        }
         return buildSnapshot(targetType, targetId, bundle, currentContentRevisionId, currentPublicRevisionId);
+    }
+
+    private List<ShowroomVersionBundleService.ShowroomVersionBlocker> diagnoseSnapshotUnavailable(
+            String targetType, Long targetId, Long revisionId, String scope) {
+        List<ShowroomVersionBundleService.ShowroomVersionBlocker> diagnosed =
+                bundleService.diagnoseMissingBundle(targetType, targetId, revisionId);
+        if (diagnosed.isEmpty()) {
+            return List.of(new ShowroomVersionBundleService.ShowroomVersionBlocker(
+                    "SHOWROOM_VERSION_BUNDLE_NOT_FOUND",
+                    "readable version bundle is missing",
+                    List.of(revisionId),
+                    scope));
+        }
+        return diagnosed.stream()
+                .map(blocker -> relabelBlockerScope(blocker, scope))
+                .toList();
+    }
+
+    private boolean isMissingBundleException(IllegalStateException exception) {
+        return exception.getMessage() != null
+                && exception.getMessage().startsWith("SHOWROOM_VERSION_BUNDLE_NOT_FOUND:");
+    }
+
+    private ShowroomVersionBundleService.ShowroomVersionBlocker relabelBlockerScope(
+            ShowroomVersionBundleService.ShowroomVersionBlocker blocker, String scope) {
+        return new ShowroomVersionBundleService.ShowroomVersionBlocker(
+                blocker.blockerCode(),
+                blocker.message(),
+                blocker.affectedRevisionIds(),
+                scope,
+                blocker.targetType(),
+                blocker.targetId(),
+                blocker.language(),
+                blocker.missingFields(),
+                blocker.fileId(),
+                blocker.assetId(),
+                blocker.contentHash(),
+                blocker.backendErrorCode());
     }
 
     private ShowroomVersionCenterDetailRespVO.SnapshotRespVO buildSnapshot(String targetType, Long targetId,
