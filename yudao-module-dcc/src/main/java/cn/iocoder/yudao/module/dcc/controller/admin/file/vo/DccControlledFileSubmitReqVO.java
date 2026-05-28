@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.dcc.controller.admin.file.vo;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
@@ -13,13 +15,26 @@ public class DccControlledFileSubmitReqVO {
     @NotNull(message = "categoryId is required")
     private Long categoryId;
 
-    @NotNull(message = "originalFileId is required")
+    private String sessionId;
+
+    private String originalUploadTicket;
+
+    private String sourceUploadTicket;
+
+    private String drawingPdfUploadTicket;
+
+    @JsonIgnore
+    @Schema(hidden = true)
     private Long originalFileId;
 
+    @JsonIgnore
+    @Schema(hidden = true)
     private Long sourceFileId;
 
     private String sourceFileName;
 
+    @JsonIgnore
+    @Schema(hidden = true)
     private Long drawingPdfFileId;
 
     private String productCode;

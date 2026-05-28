@@ -5,6 +5,10 @@ import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadPreviewReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadRespVO;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFilePreviewKindEnum;
+import cn.iocoder.yudao.module.dcc.service.upload.DccUploadSizePolicyService;
+import cn.iocoder.yudao.module.dcc.service.upload.DccUploadTicketCreateCommand;
+import cn.iocoder.yudao.module.dcc.service.upload.DccUploadTicketCreated;
+import cn.iocoder.yudao.module.dcc.service.upload.DccUploadTicketService;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
@@ -19,6 +23,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SOURCE_FILE_TYPE_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_UPLOAD_PURPOSE_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_UPLOAD_PREVIEW_SINGLE_FILE_REQUIRED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_UPLOAD_SESSION_INVALID;
 
 @Service
 public class DccControlledFileUploadServiceImpl implements DccControlledFileUploadService {
@@ -35,19 +40,34 @@ public class DccControlledFileUploadServiceImpl implements DccControlledFileUplo
     private DccOnlyOfficePreviewProperties onlyOfficePreviewProperties;
     @Resource
     private DccOnlyOfficePreviewTokenService onlyOfficePreviewTokenService;
+    @Resource
+    private DccUploadSizePolicyService uploadSizePolicyService;
+    @Resource
+    private DccUploadTicketService uploadTicketService;
 
     @Override
     public DccControlledFileUploadRespVO uploadPreviewFile(Long userId, DccControlledFileUploadPreviewReqVO reqVO) throws Exception {
         MultipartFile file = validatePreviewFile(reqVO);
+        validatePreviewSession(reqVO.getSessionId());
         byte[] content = IoUtil.readBytes(file.getInputStream());
         validatePreviewPurpose(reqVO.getPurpose(), file.getOriginalFilename(), content);
+        uploadSizePolicyService.validateUploadSize(reqVO.getCategoryId(),
+                DccControlledFileUploadTypePolicy.normalizePurpose(reqVO.getPurpose()), file.getSize(), null);
         String url = fileService.createFile(content, file.getOriginalFilename(), ORIGINAL_DIRECTORY, file.getContentType());
         FileDO storedFile = fileMapper.selectFirstOne(FileDO::getUrl, url);
         if (storedFile == null) {
             throw exception(CONTROLLED_FILE_NOT_EXISTS);
         }
+        DccUploadTicketCreated uploadTicket = uploadTicketService.createTicket(new DccUploadTicketCreateCommand(
+                userId, reqVO.getCategoryId(), reqVO.getSessionId(),
+                DccControlledFileUploadTypePolicy.normalizePurpose(reqVO.getPurpose()), storedFile.getId(),
+                storedFile.getName(), file.getContentType(), file.getSize(), content, null));
         DccControlledFileUploadRespVO respVO = new DccControlledFileUploadRespVO();
-        respVO.setFileId(storedFile.getId());
+        respVO.setUploadTicket(uploadTicket.uploadTicket());
+        respVO.setSessionId(uploadTicket.sessionId());
+        respVO.setPurpose(uploadTicket.purpose());
+        respVO.setStatus(uploadTicket.status());
+        respVO.setExpireTime(uploadTicket.expireTime());
         respVO.setFileName(storedFile.getName());
         respVO.setContentType(file.getContentType());
         DccControlledFilePreviewKindEnum previewKind =
@@ -86,7 +106,7 @@ public class DccControlledFileUploadServiceImpl implements DccControlledFileUplo
 
     private void validatePreviewPurpose(String purpose, String fileName, byte[] content) {
         if (StrUtil.isBlank(purpose)) {
-            return;
+            throw exception(CONTROLLED_FILE_UPLOAD_PURPOSE_INVALID);
         }
         if (!DccControlledFileUploadTypePolicy.isSupportedPurpose(purpose)) {
             throw exception(CONTROLLED_FILE_UPLOAD_PURPOSE_INVALID);
@@ -111,12 +131,13 @@ public class DccControlledFileUploadServiceImpl implements DccControlledFileUplo
             respVO.setPreviewUnavailableReason(buildOnlyOfficeMissingReason());
             return;
         }
-        String token = onlyOfficePreviewTokenService.issue(
-                DccOnlyOfficePreviewTokenService.RESOURCE_UPLOAD_PREVIEW, storedFile.getId());
         respVO.setOnlyofficeBaseUrl(trimTrailingSlash(onlyOfficePreviewProperties.getBaseUrl()));
-        respVO.setOnlyofficeDocumentUrl(trimTrailingSlash(onlyOfficePreviewProperties.getPublicFileBaseUrl())
-                + "/admin-api/dcc/controlled-files/upload-preview/" + storedFile.getId()
-                + "/onlyoffice-file?token=" + token);
+    }
+
+    private void validatePreviewSession(String sessionId) {
+        if (StrUtil.isBlank(sessionId)) {
+            throw exception(CONTROLLED_FILE_UPLOAD_SESSION_INVALID);
+        }
     }
 
     private void requireOnlyOfficeConfigured() {

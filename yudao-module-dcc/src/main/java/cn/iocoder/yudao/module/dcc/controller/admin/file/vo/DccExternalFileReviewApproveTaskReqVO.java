@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.dcc.controller.admin.file.vo;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 
@@ -11,5 +13,11 @@ public class DccExternalFileReviewApproveTaskReqVO extends DccControlledFileAppr
 
     private String conclusionComment;
 
+    private String sessionId;
+
+    private String outputUploadTicket;
+
+    @JsonIgnore
+    @Schema(hidden = true)
     private Long outputFileId;
 }
