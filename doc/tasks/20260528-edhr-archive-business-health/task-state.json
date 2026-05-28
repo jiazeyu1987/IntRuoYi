@@ -1,0 +1,196 @@
+{
+  "task_id": "20260528-edhr-archive-business-health",
+  "goal": "为 eDHR 归档新增 runtime-control business health collector，暴露 edhr-archive-integrity，只读 DB 检查 SEALED 归档、归档事件、storageRetention metadata 和失败归档，并通过运行控制台真实用户路径可见。",
+  "status": "completed",
+  "current_stage": "completed_closeout_apply_blocked_by_unrelated_worktree_state",
+  "planner_review_status": "approved",
+  "plan_review_status": "approved",
+  "implementation_status": "t3_frontend_e2e_green",
+  "verification_status": "passed",
+  "created_at": "2026-05-28T12:57:20+08:00",
+  "updated_at": "2026-05-28T15:34:30+08:00",
+  "reviewer_decision": {
+    "status": "passed",
+    "updated_at": "2026-05-28T15:34:30+08:00",
+    "notes": [
+      "Planning documents now align with the actual archive event model: ARCHIVE_SEAL proves seal evidence, and storageRetention is read from the latest or corresponding append-only metadata source event, currently GENERATE_SUCCESS.metadataJson.",
+      "T1 RED tests and static contracts were reviewed by the main reviewer and fail for the expected missing implementation/E2E prerequisites only.",
+      "T2 backend implementation and reviewer blocker repair passed main reviewer reruns: Maven collector tests 10/10, static no-coupling tests 5/5, and diff check passed.",
+      "T3 frontend real user E2E passed after the local 48098 backend was restarted with current-code MES module installed.",
+      "T4 independent verification initially failed on AC-03, AC-08, and AC-11; repair worker addressed those blockers with strict RED/GREEN evidence.",
+      "Main reviewer rechecked the repair on 2026-05-28T15:16:30+08:00: MES collector tests 14/14, infra aggregation tests 2/2, static no-coupling tests 5/5, frontend static contract PASS, current-code backend restart PASS, real E2E PASS with writes=0.",
+      "Independent re-verification passed on 2026-05-28T15:25:01+08:00.",
+      "Task-closeout cleanup preview was run. Apply/fast-forward merge/worktree removal is blocked by unrelated storage-retention dirty files, dirty main worktree, and non-ff merge guard; no cleanup deletion was applied."
+    ]
+  },
+  "final_verification": {
+    "status": "passed",
+    "verified_at": "2026-05-28T15:25:01+08:00",
+    "evidence": [
+      "Independent re-verification PASS: AC-01..AC-12 satisfied.",
+      "mvn -pl yudao-module-mes \"-Dtest=MesProBatchRecordExecutionArchiveBusinessHealthCollectorTest\" \"-Dsurefire.failIfNoSpecifiedTests=false\" test -> PASS, 14 tests.",
+      "mvn -pl yudao-module-infra \"-Dtest=RuntimeBusinessHealthServiceImplTest\" \"-Dsurefire.failIfNoSpecifiedTests=false\" test -> PASS, 2 tests.",
+      "$env:PYTHONUTF8='1'; python -X utf8 -m pytest script\\tests\\test_edhr_archive_business_health_contract.py -q -> PASS, 5 passed.",
+      "node tests\\e2e\\runtime-control-edhr-archive-health-static.spec.js -> PASS.",
+      "Real E2E -> PASS, edhr-archive-integrity/eDHR 归档完整性 visible, status=BLOCKED, writes=0."
+    ]
+  },
+  "closeout": {
+    "preview_status": "blocked",
+    "preview_at": "2026-05-28T15:39:30+08:00",
+    "apply_status": "not_run",
+    "blocked_reasons": [
+      "Current linked worktree has unrelated storage-retention dirty files from the previous blocked task.",
+      "Main worktree D:/ProjectPackage/Int/IntRuoyi/ruoyi-vue-pro is dirty and cannot receive ff-only merge.",
+      "Current branch codex/20260527-edhr-prod-doc-code-subagent-review cannot be fast-forward merged into int_main according to cleanup preview.",
+      "After adding Cleanup Keep, preview delete set is <none> and requested docs/code are preserved, but the cleanup script still conservatively reports uncommitted kept task files as pending changes; no apply was run."
+    ]
+  },
+  "planning_revision": {
+    "status": "reviewer_blocker_repaired",
+    "updated_at": "2026-05-28T13:21:55+08:00",
+    "event_responsibilities": {
+      "archive_seal": "Required for each evaluated SEALED archive as seal evidence only; metadataJson may be null and must not be required to contain storageRetention.",
+      "storage_retention_source_event": "Required separately as persisted storage evidence from the latest or corresponding append-only archive event metadataJson containing storageRetention; current known source is GENERATE_SUCCESS.metadataJson."
+    },
+    "warn_factory_note": "RuntimeOpsBusinessHealthCheckResult currently has pass(...) and blocked(...) factories only; WARN must be directly constructed or implemented through an explicit worker-added factory.",
+    "test_class_name": "MesProBatchRecordExecutionArchiveBusinessHealthCollectorTest"
+  },
+  "previous_task": {
+    "task_id": "20260528-edhr-storage-retention-gate",
+    "status": "blocked",
+    "policy": "Do not modify previous task artifacts or mix its uncommitted storage-retention changes into this task."
+  },
+  "blocking_prereqs": [
+    "REAL_E2E_PREREQ: Final E2E requires frontend current-code server at http://localhost:8081 and a current-code backend service reachable through /admin-api/infra/runtime-control/business-health.",
+    "TEST_TENANT_PREREQ: E2E requires test tenant credentials and infra:runtime-control:query permission; no writes to the 芋道源码 tenant.",
+    "GIT_HYGIENE_PREREQ: Current worktree has unrelated storage-retention dirty files; future staging and commits must exclude them."
+  ],
+  "write_scope": [
+    "doc/tasks/20260528-edhr-archive-business-health/request-analysis.md",
+    "doc/tasks/20260528-edhr-archive-business-health/prd.md",
+    "doc/tasks/20260528-edhr-archive-business-health/dev-plan.md",
+    "doc/tasks/20260528-edhr-archive-business-health/test-plan.md",
+    "doc/tasks/20260528-edhr-archive-business-health/execution-log.md",
+    "doc/tasks/20260528-edhr-archive-business-health/test-report.md",
+    "doc/tasks/20260528-edhr-archive-business-health/task.md",
+    "doc/tasks/20260528-edhr-archive-business-health/task-state.json",
+    "script/tests/test_edhr_archive_business_health_contract.py",
+    "yudao-module-mes/src/test/java/cn/iocoder/yudao/module/mes/service/pro/batchrecord/MesProBatchRecordExecutionArchiveBusinessHealthCollectorTest.java",
+    "yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/service/pro/batchrecord/MesProBatchRecordExecutionArchiveBusinessHealthCollector.java",
+    "D:/ProjectPackage/Int/IntRuoyi/worktrees/20260527-edhr-prod-doc-code-subagent-review/yudao-ui-admin-vue3/tests/e2e/runtime-control-edhr-archive-health.e2e.js",
+    "D:/ProjectPackage/Int/IntRuoyi/worktrees/20260527-edhr-prod-doc-code-subagent-review/yudao-ui-admin-vue3/tests/e2e/runtime-control-edhr-archive-health-static.spec.js"
+  ],
+  "acceptance_ids": [
+    "AC-01",
+    "AC-02",
+    "AC-03",
+    "AC-04",
+    "AC-05",
+    "AC-06",
+    "AC-07",
+    "AC-08",
+    "AC-09",
+    "AC-10",
+    "AC-11",
+    "AC-12"
+  ],
+  "tasks": [
+    {
+      "task_id": "T1",
+      "title": "RED contract/test",
+      "status": "completed",
+      "dependency_ids": [],
+      "owner_agent": "019e6d0f-b67b-77d3-87ec-d1fcc7d7df84",
+      "acceptance_ids": [
+        "AC-01",
+        "AC-02",
+        "AC-03",
+        "AC-04",
+        "AC-05",
+        "AC-06",
+        "AC-08",
+        "AC-09",
+        "AC-11",
+        "AC-12"
+      ],
+      "last_outcome": "RED accepted by main reviewer: Maven fails only because collector class is missing; pytest fails only because production collector file is missing; frontend static contract fails only because real E2E script is missing."
+    },
+    {
+      "task_id": "T2",
+      "title": "backend collector",
+      "status": "completed",
+      "dependency_ids": [
+        "T1"
+      ],
+      "owner_agent": "T2 backend worker",
+      "acceptance_ids": [
+        "AC-01",
+        "AC-02",
+        "AC-03",
+        "AC-04",
+        "AC-05",
+        "AC-06",
+        "AC-07",
+        "AC-08"
+      ],
+      "last_outcome": "GREEN after reviewer blocker repair: collector exposes objectVersionId/retainUntil/verifiedAt in PASS/WARN/mismatch signals and returns BLOCKED for invalid source metadata; Maven collector test passed 10/10; static no-coupling contract passed 5/5; no storage-retention/FileService/S3 files touched."
+    },
+    {
+      "task_id": "T3",
+      "title": "frontend and real user E2E",
+      "status": "completed",
+      "dependency_ids": [
+        "T2"
+      ],
+      "owner_agent": "frontend-e2e-worker-after-backend-green",
+      "acceptance_ids": [
+        "AC-01",
+        "AC-09",
+        "AC-10",
+        "AC-11"
+      ],
+      "last_outcome": "Real Playwright user-path script added; static contract passed; current-code 48098 backend restarted after installing MES module; real E2E passed with edhr-archive-integrity/eDHR 归档完整性 visible, status=BLOCKED, writes=0."
+    },
+    {
+      "task_id": "T4",
+      "title": "independent verification",
+      "status": "completed",
+      "dependency_ids": [
+        "T3"
+      ],
+      "owner_agent": "review-fix-loop repair worker",
+      "acceptance_ids": [
+        "AC-01",
+        "AC-02",
+        "AC-03",
+        "AC-04",
+        "AC-05",
+        "AC-06",
+        "AC-07",
+        "AC-08",
+        "AC-09",
+        "AC-10",
+        "AC-11",
+        "AC-12"
+      ],
+      "last_outcome": "Independent re-verification passed after T4 blocking repair: MES collector tests 14/14, infra aggregation tests 2/2, static no-coupling 5/5, frontend static contract PASS, current-code backend health PASS, real E2E PASS with edhr-archive-integrity/eDHR 归档完整性 visible, status=BLOCKED, writes=0. Cleanup preview was blocked by unrelated worktree state; no cleanup apply was performed."
+    }
+  ],
+  "notes": [
+    "Planning pass only. No production code, test code, E2E code, Maven test, Playwright test, API call, DB mutation, or commit was performed.",
+    "Reviewer revision repaired event responsibility wording: ARCHIVE_SEAL proves seal event existence; storageRetention is read from the latest or corresponding append-only source event metadata, currently GENERATE_SUCCESS.metadataJson.",
+    "Do not require ARCHIVE_SEAL.metadataJson.storageRetention in AC, BDD, tests, or implementation.",
+    "T1/T2 tests must use MesProBatchRecordExecutionArchiveBusinessHealthCollectorTest as the single collector test class name.",
+    "Final E2E must use /infra/monitors/runtime-control and /admin-api/infra/runtime-control/business-health through a real frontend session.",
+    "If localhost:8081 or backend service is unavailable, record BLOCKED; do not substitute API-only verification.",
+    "T3 real E2E used explicit env values for http://localhost:8081, 测试租户, aoteman, and admin123; the script itself keeps those values mandatory and contains no defaults.",
+    "T3 initially blocked because the 48098 backend had not loaded the T2 collector; reviewer installed the MES module into the local Maven repository, restarted 48098 with current-code local DB/Redis args, and reran E2E successfully.",
+    "T2 backend worker added only the MES collector and current task docs; no staging or commit was performed.",
+    "T2 reviewer blocker repaired: retention evidence fields are visible and invalid source metadata returns BLOCKED instead of throwing collector exceptions.",
+    "T4 blocking repair: AC-08 mapper query failure and mapper missing paths now return collector-owned edhr-archive-integrity BLOCKED reasons instead of escaping to runtime-control generic business-health-collector-failed; AC-03 missing ARCHIVE_SEAL reason now includes missingCount/missingSummary with archiveId.",
+    "T4 reviewer recheck installed the repaired MES module into the local Maven repository, restarted the current-code backend on 127.0.0.1:48098, and reran the real frontend E2E successfully.",
+    "T4 independent re-verification passed and superseded the prior FAIL report.",
+    "Task-closeout cleanup preview was blocked by unrelated storage-retention dirty files and dirty/non-ff main worktree state; task-specific commit can still be created with explicit path staging."
+  ]
+}
