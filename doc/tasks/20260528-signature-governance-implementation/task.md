@@ -77,7 +77,8 @@
 - 已完成：retention/recovery、periodic review、CSV package、policy 四个真实 E2E 脚本和共享 helper 已建立，静态契约与语法检查通过。
 - 已完成：独立 reviewer 门禁报告 `verification-report.md` 已完成，结论为 NO-GO。
 - 已完成：E2E helper 增加实际登录租户校验，避免配置测试租户但页面仍用默认租户时误判通过。
-- 阻塞：真实 Playwright E2E 仍为 NO-GO；`admin/admin123` 可登录当前本地默认租户并打开工作台，但显式测试租户 E2E 失败为 `Login tenant mismatch: expected 测试租户, actual 芋道源码`。当前本地后端 `127.0.0.1:48098` 未运行本后端 worktree 签名治理 API，`/admin-api/signature-governance/policies/current` 返回 `No static resource ...`。真实 DCC 签名样本、eDHR 归档样本、CSV release gate 数据、统一策略权威源、Object Lock/恢复演练环境仍缺失时，不得放行完整 GREEN。
+- 已完成：测试租户账号 `aoteman/admin123` 已通过可见租户控件校验并进入统一策略真实请求。
+- 阻塞：真实 Playwright E2E 仍为 NO-GO；当前本地后端 `127.0.0.1:48098` 未运行本后端 worktree 签名治理 API，`/admin-api/signature-governance/policies/current` 返回 `No static resource ...`。真实 DCC 签名样本、eDHR 归档样本、CSV release gate 数据、统一策略权威源、Object Lock/恢复演练环境仍缺失时，不得放行完整 GREEN。
 
 ## 进度记录
 
@@ -154,3 +155,16 @@
   - 默认租户登录成功并进入 `/signature-governance`，但统一策略接口返回 `No static resource admin-api/signature-governance/policies/current`，说明本地后端端口不是当前后端 worktree 代码。
   - 显式要求非生产 `测试租户` 后，E2E helper fail-fast：`Login tenant mismatch: expected 测试租户, actual 芋道源码`。
 - Reviewer 追加 E2E helper 租户校验 RED/GREEN，避免后续配置测试租户却实际使用默认租户。
+
+### 2026-05-28 12:43 +08:00
+
+- 按用户授权使用测试租户账号继续真实路径尝试：
+  - `SIGNATURE_GOVERNANCE_E2E_TENANT=测试租户`
+  - `SIGNATURE_GOVERNANCE_E2E_USERNAME=aoteman`
+  - `SIGNATURE_GOVERNANCE_E2E_PASSWORD=admin123`
+- Reviewer 修复 E2E helper 的租户读取范围，改为读取可见 Element Plus 租户选择控件，避免隐藏表单值干扰。
+- 验证：
+  - `node tests\e2e\signature-governance-e2e-static.spec.js` PASS。
+  - `node --check tests\e2e\signature-governance-real-flow-helper.js` PASS。
+  - `node tests\e2e\signature-governance-policy.e2e.js` 通过测试租户选择与账号输入，随后在后端请求处失败：`No static resource admin-api/signature-governance/policies/current`。
+- 结论：测试租户账号 blocker 已解除；当前剩余主要阻塞是被测后端 endpoint 未运行当前后端 worktree 的签名治理 API。
