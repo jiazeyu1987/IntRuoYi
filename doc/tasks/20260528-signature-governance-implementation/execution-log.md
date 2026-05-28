@@ -16,6 +16,8 @@ BDD: SG-GOV-F2-BE 周期审阅服务契约 -> Given 签名权限、锁定、失�
 
 BDD: SG-GOV-F3-BE CSV 质量包服务契约 -> Given URS/FRS、风险评估、IQ/OQ/PQ、追溯矩阵、电子签名 SOP、培训记录、变更控制或 QA approval 缺失, When 评估 CSV 包或 release gate, Then 返回 typed `BLOCKED`，工程验证不得自动替代 QA 批准。
 
+BDD: SG-GOV-API 后端 API 契约 -> Given 前端或质量人员调用留存预检、周期审阅、CSV release gate 或当前统一策略接口, When 业务前置条件缺失, Then API 返回 typed blocker 和受保护权限边界，不返回默认成功、不绕过统一策略源缺失。
+
 ## TDD Evidence
 
 RED: `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=SignatureGovernanceSharedContractTest test` -> FAIL, expected reason: 后端缺少 `SignatureGovernanceBlocker`、`SignatureGovernanceBlockerCode`、`SignatureGovernanceModuleCode`、`SignatureGovernancePermissionCode` 与签名治理错误码。
@@ -58,6 +60,20 @@ GREEN: `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*SignatureGovernanceCsv* 
 
 REGRESSION: `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*SignatureGovernance* test` -> PASS, 35 tests run, 0 failures, 0 errors。
 
+RED: `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=SignatureGovernanceControllerTest test` -> FAIL, expected reason: `cn.iocoder.yudao.module.dcc.controller.admin.signature.governance.SignatureGovernanceController` package and class were missing。
+
+GREEN: `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=SignatureGovernanceControllerTest test` -> PASS, 5 tests run, 0 failures, 0 errors。
+
+RED: `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=SignatureGovernanceControllerTest test` -> FAIL, expected reason: reviewer Bean registration assertion proved `SignatureGovernanceReviewServiceImpl` and `SignatureGovernanceCsvServiceImpl` were not Spring services for controller injection。
+
+GREEN: `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=SignatureGovernanceControllerTest test` -> PASS, 6 tests run, 0 failures, 0 errors。
+
+RED: `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=SignatureGovernanceControllerTest test` -> FAIL, expected reason: blocked retention precheck response used an empty-string receipt id placeholder。
+
+GREEN: `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=SignatureGovernanceControllerTest test` -> PASS, 6 tests run, 0 failures, 0 errors after returning null for absent receipt id。
+
+REGRESSION: `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*SignatureGovernance* test` -> PASS, 41 tests run, 0 failures, 0 errors。
+
 REGRESSION: final integration pending -> 前后端页面、真实 E2E 和 task-closeout gate 完成后记录最终回归。
 
 ## Worktree Setup
@@ -74,3 +90,4 @@ GREEN: code implementation task directory created -> PASS。
 - REVIEW: SG-GOV-F4-BE policy/adapter service contract accepted after reviewer fix for premature Spring registration; policy source persistence/API and F4 E2E remain pending。
 - REVIEW: SG-GOV-F2-BE review service contract accepted as a verified backend service slice; data source adapter, API/controller, persistence, frontend and F2 E2E remain pending。
 - REVIEW: SG-GOV-F3-BE CSV package service contract accepted as a verified backend service slice; API/controller, persistence, frontend and F3 E2E remain pending。
+- REVIEW: SG-GOV-API backend controller contract accepted as a verified API slice; frontend pages, real E2E, persistence/audit follow-up and authoritative policy source administration remain pending。

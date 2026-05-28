@@ -9,8 +9,8 @@
   "iteration_counts": {
     "planner_revisions": 1,
     "plan_revisions": 1,
-    "executor_loops": 4,
-    "test_loops": 2
+    "executor_loops": 5,
+    "test_loops": 3
   },
   "tasks": [
     {
@@ -37,7 +37,7 @@
     {
       "task_id": "SG-GOV-F1-BE",
       "title": "F1 留存与恢复后端",
-      "status": "verified_service_contract",
+      "status": "verified_api_contract",
       "dependency_ids": [
         "SG-GOV-00"
       ],
@@ -53,12 +53,12 @@
         "AC-RR-005"
       ],
       "owner_agent": "019e6c34-4117-7cd2-b034-ca14319ed901 Sartre",
-      "last_outcome": "service contract verified: retention Maven PASS 9 tests; DCC signature evidence regression PASS 14 tests; API/controller/frontend/E2E pending"
+      "last_outcome": "service and API contract verified: controller route /signature-governance/retention/precheck PASS; frontend/E2E pending"
     },
     {
       "task_id": "SG-GOV-F1-FE",
       "title": "F1 留存与恢复前端",
-      "status": "verified_service_contract",
+      "status": "ready_for_frontend",
       "dependency_ids": [
         "SG-GOV-F1-BE"
       ],
@@ -71,12 +71,12 @@
         "E2E-F1B"
       ],
       "owner_agent": null,
-      "last_outcome": "waiting for backend"
+      "last_outcome": "backend API contract verified; waiting for frontend implementation"
     },
     {
       "task_id": "SG-GOV-F1-E2E",
       "title": "F1 留存与恢复真实 E2E",
-      "status": "verified_service_contract",
+      "status": "pending",
       "dependency_ids": [
         "SG-GOV-F1-FE"
       ],
@@ -95,7 +95,7 @@
     {
       "task_id": "SG-GOV-F4-BE",
       "title": "F4 跨模块统一策略后端",
-      "status": "pending",
+      "status": "verified_api_contract",
       "dependency_ids": [
         "SG-GOV-00"
       ],
@@ -114,12 +114,12 @@
         "AC-CMP-007"
       ],
       "owner_agent": "019e6c34-a3cf-7fe3-b2af-a5a1a4ff1fb5 Parfit; 019e6c47-103f-7e92-aee1-63f02989a8e2 Aristotle; main-reviewer",
-      "last_outcome": "service contract verified: policy Maven PASS 8 tests; reviewer removed premature Spring service registration; API/controller/frontend/E2E pending"
+      "last_outcome": "service and API contract verified: current policy endpoint returns explicit POLICY_SOURCE_MISSING; reviewer kept policy service unregistered until authoritative source exists; frontend/E2E pending"
     },
     {
       "task_id": "SG-GOV-F2-BE",
       "title": "F2 周期性审阅后端",
-      "status": "pending",
+      "status": "verified_api_contract",
       "dependency_ids": [
         "SG-GOV-00",
         "SG-GOV-F4-BE"
@@ -137,12 +137,12 @@
         "AC-PR-006"
       ],
       "owner_agent": "019e6c54-7346-74f1-a5c6-7df88a12f909 Meitner",
-      "last_outcome": "service contract verified: review Maven PASS 5 tests; API/controller/frontend/E2E pending"
+      "last_outcome": "service and API contract verified: controller route /signature-governance/periodic-review/batches PASS; frontend/E2E pending"
     },
     {
       "task_id": "SG-GOV-F2-FE",
       "title": "F2 周期性审阅前端",
-      "status": "verified_service_contract",
+      "status": "ready_for_frontend",
       "dependency_ids": [
         "SG-GOV-F2-BE"
       ],
@@ -155,7 +155,7 @@
         "E2E-F2B"
       ],
       "owner_agent": null,
-      "last_outcome": "waiting for backend"
+      "last_outcome": "backend API contract verified; waiting for frontend implementation"
     },
     {
       "task_id": "SG-GOV-F2-E2E",
@@ -179,7 +179,7 @@
     {
       "task_id": "SG-GOV-F3-BE",
       "title": "F3 CSV/质量体系材料包后端",
-      "status": "pending",
+      "status": "verified_api_contract",
       "dependency_ids": [
         "SG-GOV-00",
         "SG-GOV-F1-BE"
@@ -195,12 +195,12 @@
         "AC-CSV-004"
       ],
       "owner_agent": "019e6c61-f98c-7ae1-8996-e04b25839fa2 Lagrange",
-      "last_outcome": "service contract verified: CSV Maven PASS 9 tests; API/controller/frontend/E2E pending"
+      "last_outcome": "service and API contract verified: controller route /signature-governance/csv/packages/{releaseId}/release-gate PASS; frontend/E2E pending"
     },
     {
       "task_id": "SG-GOV-F3-FE",
       "title": "F3 CSV/质量体系材料包前端",
-      "status": "pending",
+      "status": "ready_for_frontend",
       "dependency_ids": [
         "SG-GOV-F3-BE"
       ],
@@ -213,7 +213,7 @@
         "E2E-F3B"
       ],
       "owner_agent": null,
-      "last_outcome": "waiting for backend"
+      "last_outcome": "backend API contract verified; waiting for frontend implementation"
     },
     {
       "task_id": "SG-GOV-F3-E2E",
@@ -237,7 +237,7 @@
     {
       "task_id": "SG-GOV-F4-FE",
       "title": "F4 跨模块统一策略前端",
-      "status": "pending",
+      "status": "ready_for_frontend",
       "dependency_ids": [
         "SG-GOV-F4-BE"
       ],
@@ -250,7 +250,7 @@
         "E2E-F4B"
       ],
       "owner_agent": null,
-      "last_outcome": "waiting for backend"
+      "last_outcome": "backend API contract verified; waiting for frontend implementation"
     },
     {
       "task_id": "SG-GOV-F4-E2E",
@@ -314,5 +314,5 @@
       "last_outcome": "waiting for reviewer integration"
     }
   ],
-  "updated_at": "2026-05-28T10:27:48+08:00"
+  "updated_at": "2026-05-28T10:41:09+08:00"
 }

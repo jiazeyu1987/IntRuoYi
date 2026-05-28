@@ -2,7 +2,7 @@
 
 ## Current Status
 
-In progress. SG-GOV-00 共享契约、F1/F2/F3/F4 后端服务契约已完成 RED/GREEN；四个业务功能点仍待 API/前端/E2E 完整实施。
+In progress. SG-GOV-00 共享契约、F1/F2/F3/F4 后端服务契约、后端 API/controller 契约已完成 RED/GREEN；四个业务功能点仍待前端页面与真实 E2E 完整实施。
 
 ## Evidence
 
@@ -19,12 +19,19 @@ In progress. SG-GOV-00 共享契约、F1/F2/F3/F4 后端服务契约已完成 RE
 | F4 policy service GREEN | `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*SignatureGovernancePolicy* test` | PASS, 8 tests |
 | F2 review service GREEN | `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*SignatureGovernanceReview* test` | PASS, 5 tests |
 | F3 CSV service GREEN | `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*SignatureGovernanceCsv* test` | PASS, 9 tests |
-| Governance backend regression | `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*SignatureGovernance* test` | PASS, 35 tests |
+| Backend API controller RED | `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=SignatureGovernanceControllerTest test` | FAIL as expected, missing `SignatureGovernanceController` |
+| Backend API controller GREEN | `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=SignatureGovernanceControllerTest test` | PASS, 5 tests |
+| Backend API Bean registration RED | `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=SignatureGovernanceControllerTest test` | FAIL as expected, review/CSV service impls not registered as Spring services |
+| Backend API Bean registration GREEN | `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=SignatureGovernanceControllerTest test` | PASS, 6 tests |
+| Backend API no-placeholder RED | `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=SignatureGovernanceControllerTest test` | FAIL as expected, blocked retention response used empty receipt id placeholder |
+| Backend API no-placeholder GREEN | `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=SignatureGovernanceControllerTest test` | PASS, 6 tests |
+| Governance backend regression | `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*SignatureGovernance* test` | PASS, 41 tests |
 
 ## Remaining Verification
 
-- F1 retention/recovery API/controller, frontend and E2E.
-- F2 periodic review API/controller, frontend and E2E.
-- F3 CSV/quality package API/controller, frontend and E2E.
-- F4 cross-module policy API/controller, frontend and E2E.
+- F1 retention/recovery frontend and E2E.
+- F2 periodic review frontend and E2E.
+- F3 CSV/quality package frontend and E2E.
+- F4 cross-module policy frontend and E2E.
+- Policy source persistence/API, production audit evidence and recovery rehearsal persistence follow-up.
 - Reviewer integration, no-fallback audit and independent regression gate.
