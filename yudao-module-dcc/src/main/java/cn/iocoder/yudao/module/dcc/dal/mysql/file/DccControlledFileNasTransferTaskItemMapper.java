@@ -5,6 +5,8 @@ import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileNasTransferTaskItemDO;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 
 import java.util.List;
 
@@ -38,6 +40,60 @@ public interface DccControlledFileNasTransferTaskItemMapper extends BaseMapperX<
                 .eq(DccControlledFileNasTransferTaskItemDO::getStatus, "FAILED")
                 .orderByAsc(DccControlledFileNasTransferTaskItemDO::getId));
     }
+
+    @Select("""
+            SELECT COUNT(1)
+            FROM dcc_controlled_file_nas_transfer_task_item
+            WHERE task_id = #{taskId}
+              AND item_type = #{itemType}
+              AND directory_outcome = #{directoryOutcome}
+              AND deleted = b'0'
+            """)
+    long selectCountByTaskIdAndItemTypeAndDirectoryOutcome(@Param("taskId") Long taskId,
+                                                           @Param("itemType") String itemType,
+                                                           @Param("directoryOutcome") String directoryOutcome);
+
+    @Select("""
+            SELECT COUNT(1)
+            FROM dcc_controlled_file_nas_transfer_task_item
+            WHERE task_id = #{taskId}
+              AND item_type = #{itemType}
+              AND category_outcome = #{categoryOutcome}
+              AND deleted = b'0'
+            """)
+    long selectCountByTaskIdAndItemTypeAndCategoryOutcome(@Param("taskId") Long taskId,
+                                                          @Param("itemType") String itemType,
+                                                          @Param("categoryOutcome") String categoryOutcome);
+
+    @Select("""
+            SELECT COUNT(1)
+            FROM dcc_controlled_file_nas_transfer_task_item
+            WHERE task_id = #{taskId}
+              AND item_type = 'FILE'
+              AND status = 'COMPLETED'
+              AND deleted = b'0'
+            """)
+    long selectCompletedFileCountByTaskId(@Param("taskId") Long taskId);
+
+    @Select("""
+            SELECT COUNT(1)
+            FROM dcc_controlled_file_nas_transfer_task_item
+            WHERE task_id = #{taskId}
+              AND item_type = 'FILE'
+              AND status = 'COMPLETED'
+              AND preview_download_only = b'1'
+              AND deleted = b'0'
+            """)
+    long selectPreviewDownloadOnlyCompletedFileCountByTaskId(@Param("taskId") Long taskId);
+
+    @Select("""
+            SELECT COUNT(1)
+            FROM dcc_controlled_file_nas_transfer_task_item
+            WHERE task_id = #{taskId}
+              AND status IN ('WAITING', 'RUNNING')
+              AND deleted = b'0'
+            """)
+    long selectPendingItemCountByTaskId(@Param("taskId") Long taskId);
 
     default int claimWaitingItem(Long itemId) {
         return update(null, new LambdaUpdateWrapper<DccControlledFileNasTransferTaskItemDO>()

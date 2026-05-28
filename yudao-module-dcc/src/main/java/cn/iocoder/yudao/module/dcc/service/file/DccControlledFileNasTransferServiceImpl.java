@@ -515,39 +515,46 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
         response.setFailureReportGeneratedAt(task.getFailureReportGeneratedAt());
         response.setFailureReportError(task.getFailureReportError());
 
-        for (DccControlledFileNasTransferTaskItemDO item : taskItemMapper.selectListByTaskId(task.getId())) {
-            if (ITEM_TYPE_DIRECTORY.equals(item.getItemType())) {
-                if (OUTCOME_CREATED.equals(item.getDirectoryOutcome())) {
-                    response.setCreatedDirectoryCount(response.getCreatedDirectoryCount() + 1);
-                } else if (OUTCOME_REUSED.equals(item.getDirectoryOutcome())) {
-                    response.setReusedDirectoryCount(response.getReusedDirectoryCount() + 1);
-                }
-                if (OUTCOME_CREATED.equals(item.getCategoryOutcome())) {
-                    response.setCreatedCategoryCount(response.getCreatedCategoryCount() + 1);
-                } else if (OUTCOME_REUSED.equals(item.getCategoryOutcome())) {
-                    response.setReusedCategoryCount(response.getReusedCategoryCount() + 1);
-                }
-            }
-            if (ITEM_TYPE_FILE.equals(item.getItemType()) && ITEM_STATUS_COMPLETED.equals(item.getStatus())) {
-                response.setCreatedFileCount(response.getCreatedFileCount() + 1);
-                if (Boolean.TRUE.equals(item.getPreviewDownloadOnly())) {
-                    response.setSkippedPreviewOnlyCount(response.getSkippedPreviewOnlyCount() + 1);
-                }
-            }
-            if (ITEM_STATUS_FAILED.equals(item.getStatus())) {
-                DccControlledFileNasTransferRespVO.FailureItem failureItem =
-                        new DccControlledFileNasTransferRespVO.FailureItem();
-                failureItem.setNasPath(item.getNasPath());
-                failureItem.setStage(StrUtil.blankToDefault(item.getFailureStage(), "task"));
-                failureItem.setReason(StrUtil.blankToDefault(item.getLastError(), "unknown error"));
-                response.getFailures().add(failureItem);
-                response.setFailedFileCount(response.getFailedFileCount() + 1);
-            }
-            if (ITEM_STATUS_WAITING.equals(item.getStatus()) || ITEM_STATUS_RUNNING.equals(item.getStatus())) {
-                response.setRemainingPendingCount(response.getRemainingPendingCount() + 1);
-            }
+        Long taskId = task.getId();
+        response.setCreatedDirectoryCount(toIntegerCount(
+                taskItemMapper.selectCountByTaskIdAndItemTypeAndDirectoryOutcome(taskId, ITEM_TYPE_DIRECTORY, OUTCOME_CREATED),
+                "createdDirectoryCount"));
+        response.setReusedDirectoryCount(toIntegerCount(
+                taskItemMapper.selectCountByTaskIdAndItemTypeAndDirectoryOutcome(taskId, ITEM_TYPE_DIRECTORY, OUTCOME_REUSED),
+                "reusedDirectoryCount"));
+        response.setCreatedCategoryCount(toIntegerCount(
+                taskItemMapper.selectCountByTaskIdAndItemTypeAndCategoryOutcome(taskId, ITEM_TYPE_DIRECTORY, OUTCOME_CREATED),
+                "createdCategoryCount"));
+        response.setReusedCategoryCount(toIntegerCount(
+                taskItemMapper.selectCountByTaskIdAndItemTypeAndCategoryOutcome(taskId, ITEM_TYPE_DIRECTORY, OUTCOME_REUSED),
+                "reusedCategoryCount"));
+        response.setCreatedFileCount(toIntegerCount(
+                taskItemMapper.selectCompletedFileCountByTaskId(taskId), "createdFileCount"));
+        response.setSkippedPreviewOnlyCount(toIntegerCount(
+                taskItemMapper.selectPreviewDownloadOnlyCompletedFileCountByTaskId(taskId), "skippedPreviewOnlyCount"));
+        response.setRemainingPendingCount(toIntegerCount(
+                taskItemMapper.selectPendingItemCountByTaskId(taskId), "remainingPendingCount"));
+
+        List<DccControlledFileNasTransferTaskItemDO> failedItems = taskItemMapper.selectFailedItemsByTaskId(taskId);
+        for (DccControlledFileNasTransferTaskItemDO item : failedItems) {
+            DccControlledFileNasTransferRespVO.FailureItem failureItem =
+                    new DccControlledFileNasTransferRespVO.FailureItem();
+            failureItem.setNasPath(item.getNasPath());
+            failureItem.setStage(StrUtil.blankToDefault(item.getFailureStage(), "task"));
+            failureItem.setReason(StrUtil.blankToDefault(item.getLastError(), "unknown error"));
+            response.getFailures().add(failureItem);
         }
+        response.setFailedFileCount(toIntegerCount(failedItems.size(), "failedFileCount"));
         return response;
+    }
+
+    private Integer toIntegerCount(long value, String fieldName) {
+        try {
+            return Math.toIntExact(value);
+        } catch (ArithmeticException exception) {
+            throw new IllegalStateException("nas transfer " + fieldName + " exceeds integer range: " + value,
+                    exception);
+        }
     }
 
     private DccControlledFileNasTransferTaskDO requireOwnedTask(Long userId, Long taskId) {
