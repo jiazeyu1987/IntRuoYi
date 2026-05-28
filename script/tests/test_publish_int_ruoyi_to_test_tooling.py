@@ -401,6 +401,22 @@ def test_promote_script_uses_docker_data_disk_for_remote_release_bundles() -> No
     assert '$targetReleaseDir = "/opt/intruoyi/releases/$imageTag"' not in text
 
 
+def test_promote_script_places_target_runtime_data_on_remote_vdb_disk() -> None:
+    script_path = Path(__file__).resolve().parents[1] / "deploy" / "promote-int-ruoyi-test-to-prod.ps1"
+    text = script_path.read_text(encoding="utf-8")
+
+    assert "[string]$TargetDataRoot = '/var/lib/docker/intruoyi-data/runtime-data'" in text
+    assert "[string]$TargetDataDiskMount = '/var/lib/docker'" in text
+    assert "[string]$TargetDataDiskDevice = '/dev/vdb'" in text
+    assert "function Assert-TargetRuntimeDataOnDataDisk" in text
+    assert "findmnt -n -o SOURCE --target '$TargetDataDiskMount'" in text
+    assert "Expected $TargetDataDiskMount to be mounted from $TargetDataDiskDevice" in text
+    assert "mount --bind '$TargetDataRoot' '$TargetRemoteAppDir/data'" in text
+    assert "df -P '$TargetRemoteAppDir/data'" in text
+    assert "mkdir -p '$TargetRemoteAppDir/data/mysql' '$TargetRemoteAppDir/data/redis' '$TargetRemoteAppDir/data/backend-logs' '$TargetRemoteAppDir/data/minio'" in text
+    assert text.index("Info 'Preparing target runtime data disk'") < text.index("Info \"Preparing target runtime directories on $TargetServerHost\"")
+
+
 def test_unified_ops_bat_routes_to_test_and_prod_wrappers() -> None:
     bat_path = Path(__file__).resolve().parents[2] / "运维工具.bat"
     text = bat_path.read_text(encoding="utf-8")
