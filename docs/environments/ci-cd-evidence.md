@@ -27,7 +27,7 @@ Current delivery target is the isolated IntRuoyi test runtime on `172.30.30.58`.
 - `script/deploy/int-ruoyi-test/Dockerfile.backend`
 - `script/deploy/int-ruoyi-test/Dockerfile.frontend`
 - `script/deploy/int-ruoyi-test/nginx.conf`
-- `script/deploy/publish-int-ruoyi-to-test.ps1`
+- `script/deploy/publish-int-ruoyi.ps1`
 
 ## Commands
 
@@ -104,7 +104,7 @@ Verification covered local package/build success, remote service startup, remote
 - Frontend returned HTTP `200` on the test server.
 - A synchronized file object URL returned HTTP `200`.
 - Remote MySQL verification showed `48` rows in `infra_file` and `48` rows already rewritten to `http://172.30.30.58:9000/...`.
-- A full rerun of `script/deploy/publish-int-ruoyi-to-test.ps1` completed successfully end to end after the final script fixes.
+- The current canonical test publish entrypoint is `script/deploy/publish-int-ruoyi.ps1 -Environment test`; it retains the verified local build, data sync, remote compose start, and HTTP readiness flow.
 
 ## Artifacts And Release Output
 

@@ -18,7 +18,7 @@ This guide summarizes the currently verified operations toolkit for IntRuoyi.
 | Menu Level | Options |
 |---|---|
 | Root menu | `Publish`, `Restart`, `Status`, `Help`, `Cancel` |
-| Publish submenu | `Test publish`, `Promote test release to production`, `Direct publish current local workspace to production`, `Cancel` |
+| Publish submenu | `Test publish`, `Production publish`, `Cancel` |
 | Restart submenu | `Test`, `Production`, `Cancel` |
 | Status submenu | `Test`, `Production`, `Cancel` |
 
@@ -27,8 +27,7 @@ This guide summarizes the currently verified operations toolkit for IntRuoyi.
 | Command | Meaning |
 |---|---|
 | `运维工具.bat test` | Publish current local workspace to the test server |
-| `运维工具.bat prod` | Promote the current tested runtime from the test server to production |
-| `运维工具.bat prod-direct` | Publish the current local workspace directly to the production server |
+| `运维工具.bat prod` | Publish current local workspace to the production server after explicit `PROD` confirmation |
 | `运维工具.bat test-restart` | Test restart |
 | `运维工具.bat prod-restart` | Production restart |
 | `运维工具.bat test-status` | Test status |
@@ -47,11 +46,7 @@ This guide summarizes the currently verified operations toolkit for IntRuoyi.
 
 | Script | Purpose | Modes / Notes |
 |---|---|---|
-| `script\deploy\publish-int-ruoyi-to-test.bat` | Test publish wrapper | `default`, `skip-db`, `skip-minio`, `skip-data`, `cancel` |
-| `script\deploy\publish-int-ruoyi-to-prod.bat` | Production promotion wrapper | Promotes the current tested runtime from `172.30.30.58` to `172.30.30.57`, requires `PROD` confirmation unless `default --yes` is used |
-| `script\deploy\publish-int-ruoyi-direct-to-prod.bat` | Direct production publish wrapper | Publishes the current local workspace directly to `172.30.30.57`, requires explicit `PROD` confirmation |
-| `script\deploy\publish-int-ruoyi-to-test.ps1` | Test publish implementation | Builds backend/frontend from the local workspace, builds `D:\ProjectPackage\Website`, exports images, syncs MinIO, resets/imports MySQL, deploys `backend/frontend/website`, and prints both IntRuoyi + Website URLs |
-| `script\deploy\promote-int-ruoyi-test-to-prod.ps1` | Test-to-production promotion implementation | Reads the current tested release from `172.30.30.58`, exports that tested image/database bundle, copies the tested Website runtime, mirrors MinIO, deploys the exact tested runtime to `172.30.30.57`, and prints both IntRuoyi + Website URLs |
+| `script\deploy\publish-int-ruoyi.ps1` | Unified publish implementation | Use `-Environment test` for `172.30.30.58`; use `-Environment prod -ConfirmText PROD` for `172.30.30.57`; builds backend/frontend from the local workspace, builds `D:\ProjectPackage\Website`, exports images, syncs MinIO, resets/imports MySQL, deploys `backend/frontend/website`, and prints both IntRuoyi + Website URLs |
 
 ## Restart Toolkit
 
@@ -73,8 +68,7 @@ This guide summarizes the currently verified operations toolkit for IntRuoyi.
 
 | Rule | Explanation |
 |---|---|
-| Production publish is guarded | `publish-int-ruoyi-to-prod.bat` requires explicit `PROD` confirmation unless `--yes` is supplied |
-| Direct production publish is guarded | `publish-int-ruoyi-direct-to-prod.bat` requires explicit `PROD` confirmation |
+| Production publish is guarded | `publish-int-ruoyi.ps1 -Environment prod` requires explicit `-ConfirmText PROD` |
 | Production restart is guarded | `restart-int-ruoyi-to-prod.bat` requires explicit `PROD` confirmation unless `cancel` is used |
 | Use `cancel` for dry navigation | Wrappers and the unified launcher expose `cancel` for safe validation |
 | Use status before mutation | `test-status` and `prod-status` provide quick read-only checks before publish or restart |

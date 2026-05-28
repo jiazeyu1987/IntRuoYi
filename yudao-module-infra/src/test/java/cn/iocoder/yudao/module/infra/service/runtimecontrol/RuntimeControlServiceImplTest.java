@@ -149,7 +149,9 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         assertEquals("code-only", result.getParameters().get("publishScope"));
         verify(commandExecutor, timeout(1000)).executeOperation(argThat(command -> "test".equals(command.getEnvironment())
                 && "ops".equals(command.getComponent())
-                && "script/deploy/publish-int-ruoyi-to-test.ps1".equals(command.getScriptPath())
+                && "script/deploy/publish-int-ruoyi.ps1".equals(command.getScriptPath())
+                && command.getArguments().contains("-Environment")
+                && command.getArguments().contains("test")
                 && command.getArguments().contains("-SkipDatabaseSync")
                 && command.getArguments().contains("-SkipMinioSync")), any());
         waitOperationStatus(result.getOperationId(), "succeeded");
@@ -190,7 +192,9 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
 
         assertEquals("with-data", result.getParameters().get("publishScope"));
         verify(commandExecutor, timeout(1000)).executeOperation(argThat(command ->
-                "script/deploy/publish-int-ruoyi-to-test.ps1".equals(command.getScriptPath())
+                "script/deploy/publish-int-ruoyi.ps1".equals(command.getScriptPath())
+                        && command.getArguments().contains("-Environment")
+                        && command.getArguments().contains("test")
                         && !command.getArguments().contains("-SkipDatabaseSync")
                         && !command.getArguments().contains("-SkipMinioSync")), any());
         waitOperationStatus(result.getOperationId(), "succeeded");
@@ -227,7 +231,11 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         assertEquals("prod", result.getEnvironment());
         assertEquals("code-only", result.getParameters().get("publishScope"));
         verify(commandExecutor, timeout(1000)).executeOperation(argThat(command ->
-                "script/deploy/promote-int-ruoyi-test-to-prod.ps1".equals(command.getScriptPath())
+                "script/deploy/publish-int-ruoyi.ps1".equals(command.getScriptPath())
+                        && command.getArguments().contains("-Environment")
+                        && command.getArguments().contains("prod")
+                        && command.getArguments().contains("-ConfirmText")
+                        && command.getArguments().contains("PROD")
                         && command.getArguments().contains("-SkipDatabaseSync")
                         && command.getArguments().contains("-SkipMinioSync")), any());
         waitOperationStatus(result.getOperationId(), "succeeded");
@@ -245,7 +253,11 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
 
         assertEquals("with-data", result.getParameters().get("publishScope"));
         verify(commandExecutor, timeout(1000)).executeOperation(argThat(command ->
-                "script/deploy/promote-int-ruoyi-test-to-prod.ps1".equals(command.getScriptPath())
+                "script/deploy/publish-int-ruoyi.ps1".equals(command.getScriptPath())
+                        && command.getArguments().contains("-Environment")
+                        && command.getArguments().contains("prod")
+                        && command.getArguments().contains("-ConfirmText")
+                        && command.getArguments().contains("PROD")
                         && !command.getArguments().contains("-SkipDatabaseSync")
                         && !command.getArguments().contains("-SkipMinioSync")), any());
         waitOperationStatus(result.getOperationId(), "succeeded");

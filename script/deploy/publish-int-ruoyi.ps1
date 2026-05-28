@@ -1,5 +1,8 @@
 param(
-    [string]$ServerHost = '172.30.30.58',
+    [ValidateSet('test', 'prod')]
+    [string]$Environment = 'test',
+    [string]$ConfirmText = '',
+    [string]$ServerHost = '',
     [string]$ServerUser = 'root',
     [string]$RemoteAppDir = '/opt/intruoyi/runtime',
     [string]$RemoteReleaseRoot = '/var/lib/docker/intruoyi-releases',
@@ -31,6 +34,41 @@ function Fail([string]$Message) {
 
 function Info([string]$Message) {
     Write-Host "[INFO] $Message"
+}
+
+function Resolve-PublishTarget {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$TargetEnvironment
+    )
+
+    switch ($TargetEnvironment) {
+        'test' {
+            return @{
+                ServerHost = '172.30.30.58'
+                DisplayName = 'test'
+            }
+        }
+        'prod' {
+            return @{
+                ServerHost = '172.30.30.57'
+                DisplayName = 'production'
+            }
+        }
+        default {
+            Fail "Unsupported publish environment: $TargetEnvironment"
+        }
+    }
+}
+
+$publishTarget = Resolve-PublishTarget -TargetEnvironment $Environment
+if ([string]::IsNullOrWhiteSpace($ServerHost)) {
+    $ServerHost = $publishTarget.ServerHost
+}
+$PublishTargetName = $publishTarget.DisplayName
+
+if ($Environment -eq 'prod' -and $ConfirmText -ne 'PROD') {
+    Fail "Explicit confirmation required for production publish: -ConfirmText PROD"
 }
 
 function Remove-SshNoise([string]$Text) {
@@ -426,7 +464,7 @@ $backendDockerfile = Join-Path $backendRepo 'script\deploy\int-ruoyi-test\Docker
 $frontendDockerfile = Join-Path $backendRepo 'script\deploy\int-ruoyi-test\Dockerfile.frontend'
 $composeTemplate = Join-Path $backendRepo 'script\deploy\int-ruoyi-test\docker-compose.yml'
 $websiteNginxTemplate = Join-Path $backendRepo 'script\deploy\int-ruoyi-test\website.nginx.conf'
-$localTempRoot = Join-Path $backendRepo 'tmp\publish-int-ruoyi-to-test'
+$localTempRoot = Join-Path $backendRepo 'tmp\publish-int-ruoyi'
 $releaseDir = Join-Path $localTempRoot $Tag
 $imageTar = Join-Path $releaseDir "intruoyi-images_$Tag.tar"
 $dbDump = Join-Path $releaseDir 'ruoyi-vue-pro-current.sql'
@@ -515,7 +553,7 @@ Invoke-CheckedCommand -FilePath 'mvn' -ArgumentList @(
     'package'
 )
 
-Info 'Building frontend static assets for the test server'
+Info "Building frontend static assets for the $PublishTargetName server"
 $oldNodeOptions = $env:NODE_OPTIONS
 $oldBaseUrl = $env:VITE_BASE_URL
 $oldBasePath = $env:VITE_BASE_PATH
@@ -643,7 +681,7 @@ DCC_SIGNATURE_EVIDENCE_KEY_VERSION=$DccSignatureEvidenceKeyVersion
 $remoteEnvLocal = Join-Path $releaseDir '.env'
 [System.IO.File]::WriteAllText($remoteEnvLocal, $remoteEnvContent, [System.Text.UTF8Encoding]::new($false))
 
-Info 'Copying compose and environment files to the test server'
+Info "Copying compose and environment files to the $PublishTargetName server"
 Copy-ToServer -LocalPath $composeTemplate -RemotePath $remoteCompose
 Copy-ToServer -LocalPath $remoteEnvLocal -RemotePath $remoteEnv
 Copy-ToServer -LocalPath $imageTar -RemotePath $remoteImageTar
@@ -655,11 +693,11 @@ if (-not $SkipDatabaseSync) {
     Copy-ToServer -LocalPath $postImportSqlLocal -RemotePath $remotePostImportSql
 }
 
-Info 'Loading release images on the test server'
+Info "Loading release images on the $PublishTargetName server"
 Invoke-SshCommand "docker load -i '$remoteImageTar'"
 
 if (-not $SkipMinioSync) {
-    Info 'Syncing MinIO bucket yudao from local host to the test server'
+    Info "Syncing MinIO bucket yudao from local host to the $PublishTargetName server"
     $minioSyncCommand = "docker run --rm --add-host host.docker.internal:host-gateway --entrypoint /bin/sh minio/mc -c 'mc alias set src http://host.docker.internal:9000 $localMinioAccessKey $localMinioSecretKey && mc alias set dst http://${ServerHost}:9000 $remoteMinioAccessKey $remoteMinioSecretKey && mc mb --ignore-existing dst/yudao && mc mirror --overwrite --disable-multipart --retry src/yudao dst/yudao && mc anonymous set download dst/yudao'"
     Invoke-CheckedShell -Command $minioSyncCommand -DisplayCommand 'docker run --rm --add-host host.docker.internal:host-gateway --entrypoint /bin/sh minio/mc -c "mc alias set src <redacted> && mc alias set dst <redacted> && mc mb --ignore-existing dst/yudao && mc mirror --overwrite --disable-multipart --retry src/yudao dst/yudao && mc anonymous set download dst/yudao"'
 }
@@ -670,7 +708,7 @@ if (-not $SkipDatabaseSync) {
     Invoke-SshCommand "rm -rf '$RemoteAppDir/data/mysql' && mkdir -p '$RemoteAppDir/data/mysql'"
 }
 
-Info 'Starting MySQL and Redis on the test server'
+Info "Starting MySQL and Redis on the $PublishTargetName server"
 Invoke-SshCommand "cd '$RemoteAppDir' && docker compose up -d mysql redis"
 
 Info 'Waiting for remote MySQL health'
@@ -684,7 +722,7 @@ if (-not $SkipDatabaseSync) {
     Invoke-SshCommand "cat '$remotePostImportSql' | docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword -D ruoyi-vue-pro"
 }
 
-Info 'Starting backend, frontend, and Website on the test server'
+Info "Starting backend, frontend, and Website on the $PublishTargetName server"
 Invoke-SshCommand "cd '$RemoteAppDir' && docker compose up -d backend frontend website"
 
 Info 'Waiting for remote HTTP readiness'
@@ -701,7 +739,7 @@ Info 'Cleaning remote release temp files'
 Invoke-SshCommand "rm -f '$remoteImageTar' '$remoteDbDump' '$remoteResetDbSql' '$remotePostImportSql'"
 
 Write-Host ''
-Write-Host 'Publish completed.'
+Write-Host "Publish completed for $PublishTargetName."
 Write-Host "IntRuoyi frontend: http://${ServerHost}:$FrontendPort"
 Write-Host "Backend health: http://${ServerHost}:$BackendPort/actuator/health"
 Write-Host "Website root: http://${ServerHost}:$WebsiteHostPort/"

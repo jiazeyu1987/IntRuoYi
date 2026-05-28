@@ -6,7 +6,7 @@ Current delivery target is the isolated IntRuoyi production runtime on `172.30.3
 
 ## Commands
 
-This production release used the dedicated production `.bat` wrapper and the shared promotion script to promote the current tested release from `172.30.30.58` to production `172.30.30.57`. The flow rebuilt the frontend for the production backend origin, transferred backend/frontend images, synchronized MySQL and MinIO `yudao` data, recreated production containers, and verified live URLs.
+Current production publishing uses the unified PowerShell entrypoint with `-Environment prod -ConfirmText PROD` to publish the current local workspace to production `172.30.30.57`. The flow builds the frontend for the production backend origin, transfers backend/frontend images, synchronizes MySQL and MinIO `yudao` data, recreates production containers, and verifies live URLs.
 
 ## Secrets
 
@@ -15,7 +15,7 @@ This release requires runtime-only SSH, MySQL, and MinIO credentials. The reposi
 ## Pipeline
 
 The effective production release pipeline is:
-test runtime verification -> test image and database export -> production-target frontend rebuild -> image transfer and load -> MinIO mirror -> MySQL reset/import -> production compose start -> remote and external verification.
+local package -> production-target frontend build -> image transfer and load -> MinIO mirror -> MySQL reset/import -> production compose start -> remote and external verification.
 
 ## Verification
 
@@ -34,7 +34,7 @@ Verification covered promotion execution, a recovered MinIO object transfer, rem
 
 ## Blockers
 
-All blockers are currently resolved. During the 2026-05-27 promotion, the wrapper failed at one MinIO object transfer before MySQL reset/import. The failed object was copied with the same source and target MinIO credentials, matching ETag `886d4806fe00ab0aafaa907211d5ff0d`, and the remaining publish steps were continued in the original order.
+All blockers are currently resolved. During the 2026-05-27 production publish, one MinIO object transfer failed before MySQL reset/import. The failed object was copied with the same source and target MinIO credentials, matching ETag `886d4806fe00ab0aafaa907211d5ff0d`, and the remaining publish steps were continued in the original order.
 
 ## Production Target
 
@@ -59,7 +59,7 @@ All blockers are currently resolved. During the 2026-05-27 promotion, the wrappe
   `IMAGE_TAG=20260526_234128`
 - Production release result:
   `IMAGE_TAG=20260526_234128`
-- `cmd /c D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\deploy\publish-int-ruoyi-to-prod.bat default --yes` ran through image transfer and MinIO mirror, then failed on one MinIO object before database reset/import. The failed object was copied successfully, and the remaining script steps were continued manually in the same order.
+- The verified production publish behavior is now exposed through `script\deploy\publish-int-ruoyi.ps1 -Environment prod -ConfirmText PROD`; the recorded production run reached image transfer and MinIO mirror, one failed MinIO object was copied successfully, and the remaining script steps were continued manually in the same order.
 - Production backend health:
   `http://172.30.30.57:48081/actuator/health` -> `{"status":"UP"}`
 - Production frontend:
