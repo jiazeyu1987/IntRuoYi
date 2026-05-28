@@ -1,8 +1,11 @@
 package cn.iocoder.yudao.module.showroom.narration;
 
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.showroom.dal.mysql.narration.ShowroomNarrationVersionMapper;
 import jakarta.annotation.Resource;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Bean;
@@ -15,11 +18,23 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @Import({ShowroomPersistentNarrationService.class, ShowroomPersistentNarrationServiceTest.AudioAdapterConfig.class})
 class ShowroomPersistentNarrationServiceTest extends BaseDbUnitTest {
 
+    private static final Long TEST_TENANT_ID = 1L;
+
     @Resource
     private ShowroomPersistentNarrationService narrationService;
 
     @Resource
     private ShowroomNarrationVersionMapper narrationVersionMapper;
+
+    @BeforeEach
+    void setUpTenantContext() {
+        TenantContextHolder.setTenantId(TEST_TENANT_ID);
+    }
+
+    @AfterEach
+    void clearTenantContext() {
+        TenantContextHolder.clear();
+    }
 
     @TestConfiguration
     static class AudioAdapterConfig {

@@ -274,10 +274,11 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
     }
 
     @Test
-    void republishShouldSkipAnotherBrokenLiveSourceAndStillPublishScopedRelease() throws Exception {
+    void republishShouldFailFastWhenAnotherMappedLiveSourceIsBroken() throws Exception {
         PublishedFixture fixture = seedPublishedFixture();
         publishScopedRelease(fixture.publishedAt());
         insertProductBundle(fixture.productId(), fixture.productRevisionId(), null);
+        String originalReleaseId = currentScopedPointer().getReleaseId();
 
         ShowroomProductRevision blocked = contentService.publishProductRevision(contentService.saveProductDraft(
                 new ShowroomProductDraft(null, "P-BLOCKER", "阻断产品", "Blocking Product",
@@ -287,14 +288,16 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
                 new ShowroomHallProductMapping(blocked.productId(), 2)
         ));
 
-        ShowroomVersionCenterRepublishRespVO response = versionCenterService.republish(
-                new ShowroomVersionCenterRepublishReqVO("PRODUCT", fixture.productId(), fixture.productRevisionId(),
-                        SITE_KEY, STAGE),
-                901L);
+        IllegalStateException exception = assertThrows(IllegalStateException.class,
+                () -> versionCenterService.republish(
+                        new ShowroomVersionCenterRepublishReqVO("PRODUCT", fixture.productId(),
+                                fixture.productRevisionId(), SITE_KEY, STAGE),
+                        901L));
 
-        assertEquals(response.newRevisionId(), contentService.requireCurrentProductRevision(fixture.productId()).revisionId());
-        assertEquals(response.releaseId(),
-                currentScopedPointer().getReleaseId());
+        assertTrue(exception.getMessage().contains("SHOWROOM_VERSION_REPUBLISH_PUBLIC_RELEASE_BLOCKED"));
+        assertTrue(exception.getMessage().contains("SHOWROOM_RELEASE_PRODUCT_BLOCKED"));
+        assertTrue(exception.getMessage().contains("P-BLOCKER"));
+        assertEquals(originalReleaseId, currentScopedPointer().getReleaseId());
     }
 
     private ShowroomMaterializedRelease publishScopedRelease(Instant publishedAt) throws Exception {

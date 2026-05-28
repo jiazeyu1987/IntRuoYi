@@ -82,13 +82,11 @@ public class ShowroomReleaseAssembler {
         }
         List<ShowroomReleaseSourceSnapshot.ResolvedHall> resolvedHalls = new ArrayList<>();
         Map<Long, ShowroomReleaseSourceSnapshot.ResolvedProduct> productsById = new LinkedHashMap<>();
-        Map<Long, String> skippedProductReasons = new LinkedHashMap<>();
         List<Long> productRevisionIds = new ArrayList<>();
         for (ShowroomHall hall : hallList) {
             if (hall.productMappings().isEmpty()) {
-                log.warn("SHOWROOM_RELEASE_SKIP_HALL hallId={} hallCode={} reason={}", hall.hallId(), hall.hallCode(),
-                        "hall has no product mappings");
-                continue;
+                throw new IllegalStateException("SHOWROOM_RELEASE_HALL_BLOCKED: hallId=" + hall.hallId()
+                        + " hallCode=" + hall.hallCode() + " reason=hall has no product mappings");
             }
             ShowroomPreviewAssetVersionDO hallPreview;
             ResolvedBinarySource hallPreviewImage;
@@ -98,9 +96,9 @@ public class ShowroomReleaseAssembler {
                         ShowroomReleaseConstants.ASSET_TYPE_IMAGE,
                         hallPreview.getImageFileId(), hallPreview.getId(), null);
             } catch (RuntimeException exception) {
-                log.warn("SHOWROOM_RELEASE_SKIP_HALL hallId={} hallCode={} reason={}", hall.hallId(), hall.hallCode(),
-                        summarizeSkipReason(exception));
-                continue;
+                throw new IllegalStateException("SHOWROOM_RELEASE_HALL_BLOCKED: hallId=" + hall.hallId()
+                        + " hallCode=" + hall.hallCode() + " reason=" + summarizeFailureReason(exception),
+                        exception);
             }
             List<ShowroomHallProductMapping> retainedMappings = new ArrayList<>();
             for (ShowroomHallProductMapping mapping : hall.productMappings()) {
@@ -109,27 +107,21 @@ public class ShowroomReleaseAssembler {
                     retainedMappings.add(mapping);
                     continue;
                 }
-                if (skippedProductReasons.containsKey(productId)) {
-                    continue;
-                }
                 try {
                     productsById.put(productId, resolveProduct(productId,
                             productRevisionIds, previewAssetVersionIds, narrationVersionIds));
                     retainedMappings.add(mapping);
                 } catch (RuntimeException exception) {
-                    if (isProductCoverMissing(exception)) {
-                        throw exception;
-                    }
-                    skippedProductReasons.put(productId, summarizeSkipReason(exception));
-                    log.warn("SHOWROOM_RELEASE_SKIP_PRODUCT hallId={} hallCode={} productId={} productCode={} reason={}",
-                            hall.hallId(), hall.hallCode(), productId, resolveProductCode(productId),
-                            summarizeSkipReason(exception));
+                    throw new IllegalStateException("SHOWROOM_RELEASE_PRODUCT_BLOCKED: hallId=" + hall.hallId()
+                            + " hallCode=" + hall.hallCode() + " productId=" + productId + " productCode="
+                            + resolveProductCode(productId) + " reason=" + summarizeFailureReason(exception),
+                            exception);
                 }
             }
             if (retainedMappings.isEmpty()) {
-                log.warn("SHOWROOM_RELEASE_SKIP_HALL hallId={} hallCode={} reason={}", hall.hallId(), hall.hallCode(),
-                        "hall has no publishable products after filtering");
-                continue;
+                throw new IllegalStateException("SHOWROOM_RELEASE_HALL_BLOCKED: hallId=" + hall.hallId()
+                        + " hallCode=" + hall.hallCode()
+                        + " reason=hall has no publishable products after validation");
             }
             previewAssetVersionIds.add(hallPreview.getId());
             resolvedHalls.add(new ShowroomReleaseSourceSnapshot.ResolvedHall(
@@ -621,14 +613,9 @@ public class ShowroomReleaseAssembler {
         }
     }
 
-    private static String summarizeSkipReason(RuntimeException exception) {
+    private static String summarizeFailureReason(RuntimeException exception) {
         String message = exception.getMessage();
         return hasText(message) ? message.trim() : exception.getClass().getSimpleName();
-    }
-
-    private static boolean isProductCoverMissing(RuntimeException exception) {
-        return exception.getMessage() != null
-                && exception.getMessage().contains("SHOWROOM_REQUIRED_FIELD_MISSING: product cover_image is required");
     }
 
     private static String requireText(String value, String message) {
