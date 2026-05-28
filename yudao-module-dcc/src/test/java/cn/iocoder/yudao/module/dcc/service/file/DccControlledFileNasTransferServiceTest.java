@@ -29,6 +29,7 @@ import cn.iocoder.yudao.module.infra.service.file.NasAclReadResult;
 import cn.iocoder.yudao.module.infra.service.file.NasBrowserService;
 import cn.iocoder.yudao.module.infra.service.file.NasFileReadResult;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
@@ -47,11 +48,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.lenient;
@@ -97,6 +100,18 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
     @InjectMocks
     private DccControlledFileNasTransferServiceImpl transferService;
 
+    @BeforeEach
+    void stubEmptyTaskSummary() {
+        lenient().when(taskItemMapper.selectCountByTaskIdAndItemTypeAndDirectoryOutcome(anyLong(), anyString(), anyString()))
+                .thenReturn(0L);
+        lenient().when(taskItemMapper.selectCountByTaskIdAndItemTypeAndCategoryOutcome(anyLong(), anyString(), anyString()))
+                .thenReturn(0L);
+        lenient().when(taskItemMapper.selectCompletedFileCountByTaskId(anyLong())).thenReturn(0L);
+        lenient().when(taskItemMapper.selectPreviewDownloadOnlyCompletedFileCountByTaskId(anyLong())).thenReturn(0L);
+        lenient().when(taskItemMapper.selectPendingItemCountByTaskId(anyLong())).thenReturn(0L);
+        lenient().when(taskItemMapper.selectFailedItemsByTaskId(anyLong())).thenReturn(List.of());
+    }
+
     @AfterEach
     void clearTenantContext() {
         TenantContextHolder.clear();
@@ -128,11 +143,7 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
         }).when(taskItemMapper).insert(any(DccControlledFileNasTransferTaskItemDO.class));
         when(taskMapper.selectById(anyLong())).thenAnswer(invocation ->
                 storedTasks.get(invocation.getArgument(0)));
-        when(taskItemMapper.selectListByTaskId(anyLong())).thenAnswer(invocation -> storedItems.stream()
-                .filter(item -> item.getTaskId().equals(invocation.getArgument(0)))
-                .sorted(Comparator.comparingLong(DccControlledFileNasTransferTaskItemDO::getId))
-                .map(DccControlledFileNasTransferServiceTest::copyItem)
-                .toList());
+        stubAggregatedTaskItemSummary(() -> storedItems);
 
         DccControlledFileNasTransferRespVO response = transferService.transfer(99L, buildReq());
 
@@ -143,6 +154,26 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
         verify(nasBrowserService, never()).listFiles(any());
         verify(nasBrowserService, never()).readFile(any());
         verify(workflowService, never()).submitControlledFileWithoutApproval(anyLong(), any(DccControlledFileSubmitReqVO.class));
+    }
+
+    @Test
+    void nasTransferTaskStateShouldUseAggregatedSummaryWithoutLoadingAllItems() {
+        DccControlledFileNasTransferTaskDO task = DccControlledFileNasTransferTaskDO.builder()
+                .id(43L)
+                .operatorUserId(99L)
+                .templateCategoryId(900250L)
+                .effectiveDate(LocalDate.now())
+                .selectedNasPathsJson("[\"9. 其他\"]")
+                .status(DccControlledFileNasTransferServiceImpl.TASK_STATUS_RUNNING)
+                .build();
+        when(taskMapper.selectById(43L)).thenReturn(task);
+        when(taskItemMapper.selectFailedItemsByTaskId(43L)).thenReturn(List.of());
+
+        DccControlledFileNasTransferRespVO response = transferService.getTask(99L, 43L);
+
+        assertEquals(43L, response.getTaskId());
+        assertEquals(DccControlledFileNasTransferServiceImpl.TASK_STATUS_RUNNING, response.getStatus());
+        verify(taskItemMapper, never()).selectListByTaskId(43L);
     }
 
     @Test
@@ -238,6 +269,7 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
                 .sorted(Comparator.comparingLong(DccControlledFileNasTransferTaskItemDO::getId))
                 .map(DccControlledFileNasTransferServiceTest::copyItem)
                 .toList());
+        stubAggregatedTaskItemSummary(() -> items.values().stream().toList());
         when(taskItemMapper.selectFirstWaitingItemByTaskId(anyLong())).thenAnswer(invocation -> items.values().stream()
                 .filter(item -> item.getTaskId().equals(invocation.getArgument(0)))
                 .filter(item -> DccControlledFileNasTransferServiceImpl.ITEM_STATUS_WAITING.equals(item.getStatus()))
@@ -525,6 +557,7 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
         when(taskItemMapper.selectListByTaskId(10L)).thenAnswer(invocation -> items.values().stream()
                 .map(DccControlledFileNasTransferServiceTest::copyItem)
                 .toList());
+        stubAggregatedTaskItemSummary(() -> items.values().stream().toList());
         when(taskItemMapper.selectFirstWaitingItemByTaskId(10L)).thenAnswer(invocation -> items.values().stream()
                 .filter(item -> DccControlledFileNasTransferServiceImpl.ITEM_STATUS_WAITING.equals(item.getStatus()))
                 .map(DccControlledFileNasTransferServiceTest::copyItem)
@@ -597,6 +630,49 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
                 .sort(sort)
                 .remark("test")
                 .build();
+    }
+
+    private void stubAggregatedTaskItemSummary(Supplier<List<DccControlledFileNasTransferTaskItemDO>> itemsSupplier) {
+        when(taskItemMapper.selectCountByTaskIdAndItemTypeAndDirectoryOutcome(anyLong(), anyString(), anyString()))
+                .thenAnswer(invocation -> itemsSupplier.get().stream()
+                        .filter(item -> item.getTaskId().equals(invocation.getArgument(0)))
+                        .filter(item -> item.getItemType().equals(invocation.getArgument(1)))
+                        .filter(item -> item.getDirectoryOutcome() != null
+                                && item.getDirectoryOutcome().equals(invocation.getArgument(2)))
+                        .count());
+        when(taskItemMapper.selectCountByTaskIdAndItemTypeAndCategoryOutcome(anyLong(), anyString(), anyString()))
+                .thenAnswer(invocation -> itemsSupplier.get().stream()
+                        .filter(item -> item.getTaskId().equals(invocation.getArgument(0)))
+                        .filter(item -> item.getItemType().equals(invocation.getArgument(1)))
+                        .filter(item -> item.getCategoryOutcome() != null
+                                && item.getCategoryOutcome().equals(invocation.getArgument(2)))
+                        .count());
+        when(taskItemMapper.selectCompletedFileCountByTaskId(anyLong()))
+                .thenAnswer(invocation -> itemsSupplier.get().stream()
+                        .filter(item -> item.getTaskId().equals(invocation.getArgument(0)))
+                        .filter(item -> DccControlledFileNasTransferServiceImpl.ITEM_TYPE_FILE.equals(item.getItemType()))
+                        .filter(item -> DccControlledFileNasTransferServiceImpl.ITEM_STATUS_COMPLETED.equals(item.getStatus()))
+                        .count());
+        when(taskItemMapper.selectPreviewDownloadOnlyCompletedFileCountByTaskId(anyLong()))
+                .thenAnswer(invocation -> itemsSupplier.get().stream()
+                        .filter(item -> item.getTaskId().equals(invocation.getArgument(0)))
+                        .filter(item -> DccControlledFileNasTransferServiceImpl.ITEM_TYPE_FILE.equals(item.getItemType()))
+                        .filter(item -> DccControlledFileNasTransferServiceImpl.ITEM_STATUS_COMPLETED.equals(item.getStatus()))
+                        .filter(item -> Boolean.TRUE.equals(item.getPreviewDownloadOnly()))
+                        .count());
+        when(taskItemMapper.selectPendingItemCountByTaskId(anyLong()))
+                .thenAnswer(invocation -> itemsSupplier.get().stream()
+                        .filter(item -> item.getTaskId().equals(invocation.getArgument(0)))
+                        .filter(item -> DccControlledFileNasTransferServiceImpl.ITEM_STATUS_WAITING.equals(item.getStatus())
+                                || DccControlledFileNasTransferServiceImpl.ITEM_STATUS_RUNNING.equals(item.getStatus()))
+                        .count());
+        when(taskItemMapper.selectFailedItemsByTaskId(anyLong()))
+                .thenAnswer(invocation -> itemsSupplier.get().stream()
+                        .filter(item -> item.getTaskId().equals(invocation.getArgument(0)))
+                        .filter(item -> DccControlledFileNasTransferServiceImpl.ITEM_STATUS_FAILED.equals(item.getStatus()))
+                        .sorted(Comparator.comparingLong(DccControlledFileNasTransferTaskItemDO::getId))
+                        .map(DccControlledFileNasTransferServiceTest::copyItem)
+                        .toList());
     }
 
     private static DccControlledFileNasTransferTaskDO copyTask(DccControlledFileNasTransferTaskDO source) {
