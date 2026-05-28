@@ -25,10 +25,18 @@ public class DccControlledFileAccessLogDO extends BaseDO {
     @TableId
     private Long id;
     private Long controlledFileId;
+    private Long accessEventId;
+    private String accessEventCode;
+    private String watermarkTraceCode;
+    private String fileVersionNo;
     private Long userId;
     private String actionType;
+    private String purpose;
     private String result;
+    private String failureCode;
     private String reason;
     private String sourceIp;
+    private String requestId;
+    private String userAgent;
 
 }
