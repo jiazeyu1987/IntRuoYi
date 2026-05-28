@@ -69,6 +69,40 @@ class ShowroomReleasePublisherServiceTest extends AbstractShowroomReleaseDbTest 
     }
 
     @Test
+    void shouldFailFastWhenMappedProductNarrationIsMissing() throws Exception {
+        PublishedFixture fixture = seedPublishedFixture();
+        mockFile(113L, 11L, "showroom/product/missing-narration-cover.png", "image/png",
+                "missing-narration-cover");
+        mockFile(114L, 12L, "showroom/audio/product-missing-narration-zh.mp3", "audio/mpeg",
+                "product-missing-narration-zh");
+
+        ShowroomProductRevision missingNarrationProduct = contentService.publishProductRevision(
+                contentService.saveProductDraft(new ShowroomProductDraft(null, "P-104", "缺少英文讲解产品",
+                        "Missing English Narration Product",
+                        Map.of(
+                                "target_market", "冠脉介入",
+                                "target_market_en", "Coronary intervention",
+                                "core_selling_points", "用于验证缺失英文讲解必须阻断发布",
+                                "core_selling_points_en", "Verifies missing English narration blocks release",
+                                "cover_image", "/admin-api/infra/file/11/get/showroom/product/missing-narration-cover.png")))
+                        .revisionId(), 905L);
+
+        contentService.replaceHallProductMappings(fixture.hallId(), List.of(
+                new ShowroomHallProductMapping(fixture.productId(), 1),
+                new ShowroomHallProductMapping(missingNarrationProduct.productId(), 2)));
+        publishNarration(ShowroomNarrationTargetType.PRODUCT, missingNarrationProduct.productId(),
+                missingNarrationProduct.revisionId(), ShowroomNarrationLanguage.ZH, "缺少英文讲解产品中文讲解", 114L);
+
+        bindDefaultSiteStage();
+        IllegalStateException exception = assertThrows(IllegalStateException.class,
+                () -> publisherService.publishRelease(900L, fixture.publishedAt(), DEFAULT_SITE_KEY, DEFAULT_STAGE));
+
+        assertTrue(exception.getMessage().contains("SHOWROOM_RELEASE_PRODUCT_BLOCKED"));
+        assertTrue(exception.getMessage().contains("P-104"));
+        assertTrue(exception.getMessage().contains("live product EN narration not found"));
+    }
+
+    @Test
     void shouldPublishReleaseWhenProductCoverImageUsesAbsoluteHttpUrl() throws Exception {
         PublishedFixture fixture = seedPublishedFixture();
         HttpServer server = HttpServer.create(new InetSocketAddress(0), 0);

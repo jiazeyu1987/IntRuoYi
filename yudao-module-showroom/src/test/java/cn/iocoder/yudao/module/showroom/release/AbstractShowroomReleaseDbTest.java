@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.showroom.release;
 
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
@@ -32,6 +33,8 @@ import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationDraftCommand;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationLanguage;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationTargetType;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomPersistentNarrationService;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 
@@ -103,6 +106,16 @@ abstract class AbstractShowroomReleaseDbTest extends BaseDbUnitTest {
     protected FileMapper fileMapper;
     @MockBean
     protected FileService fileService;
+
+    @BeforeEach
+    void setUpTenantContext() {
+        TenantContextHolder.setTenantId(DEFAULT_TENANT_ID);
+    }
+
+    @AfterEach
+    void clearTenantContext() {
+        TenantContextHolder.clear();
+    }
 
     protected PublishedFixture seedPublishedFixture() throws Exception {
         mockFile(101L, 11L, "showroom/company/开园活动图-压缩版.jpg", "image/png", "company-home");

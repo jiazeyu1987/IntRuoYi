@@ -35,6 +35,7 @@ import org.springframework.http.HttpStatus;
 import static cn.iocoder.yudao.module.showroom.release.ShowroomReleaseAutoPublishService.AUTO_PUBLISH_STATE_KEY;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -140,11 +141,12 @@ class ShowroomReleaseAdminPublishIntegrationTest extends AbstractShowroomRelease
     }
 
     @Test
-    void publishReleaseShouldSkipProductsWithoutLiveRevisionAndDropEmptyHalls() throws Exception {
+    void publishReleaseShouldFailFastWhenMappedProductHasNoLiveRevision() throws Exception {
         var fixture = seedPublishedFixture();
         bindDefaultSiteStage();
         var invalidProduct = contentService.saveProductDraft(new ShowroomProductDraft(
-                null, "P-SKIP-001", "跳过产品", "Skipped Product", java.util.Map.of("target_market", "skip-me")));
+                null, "P-SKIP-001", "缺少发布版本产品", "Product Without Live Revision",
+                java.util.Map.of("target_market", "must-block")));
 
         contentService.replaceHallProductMappings(fixture.hallId(), java.util.List.of(
                 new ShowroomHallProductMapping(fixture.productId(), 1),
@@ -158,15 +160,12 @@ class ShowroomReleaseAdminPublishIntegrationTest extends AbstractShowroomRelease
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(300L);
 
-            var publish = adminController.publishRelease(scopedPublishReq());
+            IllegalStateException exception = assertThrows(IllegalStateException.class,
+                    () -> adminController.publishRelease(scopedPublishReq()));
 
-            assertEquals(0, publish.getCode());
-            var websiteConfig = legacyProjector.projectCurrentPayload(defaultReleaseScope());
-            assertEquals(0, websiteConfig.getCode());
-            assertEquals(1, websiteConfig.getData().showrooms().size());
-            assertEquals(1, websiteConfig.getData().showrooms().get(0).products().size());
-            assertEquals(fixture.productId(),
-                    websiteConfig.getData().showrooms().get(0).products().get(0).productId());
+            assertTrue(exception.getMessage().contains("SHOWROOM_RELEASE_PRODUCT_BLOCKED"));
+            assertTrue(exception.getMessage().contains("P-SKIP-001"));
+            assertTrue(exception.getMessage().contains("live product revision not found"));
         }
     }
 
