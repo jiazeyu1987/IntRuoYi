@@ -1,6 +1,9 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordDomainTraceDetailRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordDomainTracePageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordDomainTracePageRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordDomainTraceVerifyReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordDomainTraceItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordDomainTraceSnapshotDO;
@@ -29,6 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -51,6 +55,86 @@ class MesProBatchRecordDomainTraceServiceTest {
 
     @InjectMocks
     private MesProBatchRecordDomainTraceServiceImpl domainTraceService;
+
+    @Test
+    void getTracePage_existingSnapshotReturnsItemCountFromPersistedItemsAndBlockerCountFromSnapshot() {
+        LocalDateTime verifiedAt = LocalDateTime.of(2026, 5, 28, 20, 50);
+        MesProBatchRecordExecutionDO execution = baseExecution()
+                .setDomainTraceSnapshotId(11L)
+                .setDomainTraceHash("hash-11")
+                .setDomainTraceStatus("BLOCKED")
+                .setDomainTraceVerifiedAt(verifiedAt);
+        MesProBatchRecordExecutionDO secondExecution = baseExecution()
+                .setId(2L)
+                .setExecutionCode("BRE-002")
+                .setDomainTraceSnapshotId(22L)
+                .setDomainTraceHash("hash-22")
+                .setDomainTraceStatus("VERIFIED")
+                .setDomainTraceVerifiedAt(verifiedAt);
+        when(executionMapper.selectDomainTracePage(any(MesProBatchRecordDomainTracePageReqVO.class)))
+                .thenReturn(new PageResult<>(List.of(execution, secondExecution), 2L));
+        when(snapshotMapper.selectListByExecutionIds(eq(List.of(1L, 2L)))).thenReturn(List.of(
+                MesProBatchRecordDomainTraceSnapshotDO.builder()
+                        .id(11L)
+                        .executionId(1L)
+                        .snapshotVersion("EDHR_DOMAIN_TRACE_V1")
+                        .snapshotHash("hash-11")
+                        .completenessStatus("BLOCKED")
+                        .blockerCount(1)
+                        .verifiedAt(verifiedAt)
+                        .build(),
+                MesProBatchRecordDomainTraceSnapshotDO.builder()
+                        .id(22L)
+                        .executionId(2L)
+                        .snapshotVersion("EDHR_DOMAIN_TRACE_V1")
+                        .snapshotHash("hash-22")
+                        .completenessStatus("VERIFIED")
+                        .blockerCount(0)
+                        .verifiedAt(verifiedAt)
+                        .build()));
+        when(itemMapper.selectListBySnapshotIds(eq(List.of(11L, 22L)))).thenReturn(List.of(
+                MesProBatchRecordDomainTraceItemDO.builder().snapshotId(11L).build(),
+                MesProBatchRecordDomainTraceItemDO.builder().snapshotId(11L).build(),
+                MesProBatchRecordDomainTraceItemDO.builder().snapshotId(22L).build()));
+
+        PageResult<MesProBatchRecordDomainTracePageRespVO> page =
+                domainTraceService.getTracePage(new MesProBatchRecordDomainTracePageReqVO());
+
+        assertEquals(2L, page.getTotal());
+        assertEquals(2, page.getList().size());
+        MesProBatchRecordDomainTracePageRespVO row = page.getList().get(0);
+        assertEquals(1L, row.getExecutionId());
+        assertEquals("BLOCKED", row.getStatus());
+        assertEquals("hash-11", row.getDomainTraceHash());
+        assertEquals(verifiedAt, row.getVerifiedAt());
+        assertEquals(1, row.getBlockerCount());
+        assertEquals(2, row.getItemCount());
+        MesProBatchRecordDomainTracePageRespVO secondRow = page.getList().get(1);
+        assertEquals(2L, secondRow.getExecutionId());
+        assertEquals("VERIFIED", secondRow.getStatus());
+        assertEquals("hash-22", secondRow.getDomainTraceHash());
+        assertEquals(0, secondRow.getBlockerCount());
+        assertEquals(1, secondRow.getItemCount());
+        verify(snapshotMapper, never()).selectLatestByExecutionId(any());
+    }
+
+    @Test
+    void getTracePage_withoutSnapshotKeepsItemCountNullAndDoesNotFakeZeroEvidence() {
+        MesProBatchRecordExecutionDO execution = baseExecution();
+        when(executionMapper.selectDomainTracePage(any(MesProBatchRecordDomainTracePageReqVO.class)))
+                .thenReturn(new PageResult<>(List.of(execution), 1L));
+
+        PageResult<MesProBatchRecordDomainTracePageRespVO> page =
+                domainTraceService.getTracePage(new MesProBatchRecordDomainTracePageReqVO());
+
+        MesProBatchRecordDomainTracePageRespVO row = page.getList().get(0);
+        assertEquals("BLOCKED", row.getStatus());
+        assertNull(row.getBlockerCount());
+        assertNull(row.getItemCount());
+        verify(snapshotMapper, never()).selectLatestByExecutionId(1L);
+        verify(snapshotMapper, never()).selectListByExecutionIds(any());
+        verify(itemMapper, never()).selectListBySnapshotIds(any());
+    }
 
     @Test
     void getTraceDetail_latestSnapshot_returnsBlockersAndItemsWithoutRecomputingSuccess() {

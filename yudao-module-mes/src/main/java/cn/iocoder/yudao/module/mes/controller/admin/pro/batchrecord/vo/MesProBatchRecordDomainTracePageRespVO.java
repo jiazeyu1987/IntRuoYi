@@ -19,4 +19,5 @@ public class MesProBatchRecordDomainTracePageRespVO {
     private String domainTraceHash;
     private LocalDateTime verifiedAt;
     private Integer blockerCount;
+    private Integer itemCount;
 }

@@ -5,6 +5,9 @@ import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordDomainTraceSnapshotDO;
 import org.apache.ibatis.annotations.Mapper;
 
+import java.util.Collection;
+import java.util.List;
+
 @Mapper
 public interface MesProBatchRecordDomainTraceSnapshotMapper extends BaseMapperX<MesProBatchRecordDomainTraceSnapshotDO> {
 
@@ -21,5 +24,13 @@ public interface MesProBatchRecordDomainTraceSnapshotMapper extends BaseMapperX<
                 .orderByDesc(MesProBatchRecordDomainTraceSnapshotDO::getVerifiedAt)
                 .orderByDesc(MesProBatchRecordDomainTraceSnapshotDO::getId)
                 .last("LIMIT 1"));
+    }
+
+    default List<MesProBatchRecordDomainTraceSnapshotDO> selectListByExecutionIds(Collection<Long> executionIds) {
+        return selectList(new LambdaQueryWrapperX<MesProBatchRecordDomainTraceSnapshotDO>()
+                .in(MesProBatchRecordDomainTraceSnapshotDO::getExecutionId, executionIds)
+                .orderByAsc(MesProBatchRecordDomainTraceSnapshotDO::getExecutionId)
+                .orderByDesc(MesProBatchRecordDomainTraceSnapshotDO::getVerifiedAt)
+                .orderByDesc(MesProBatchRecordDomainTraceSnapshotDO::getId));
     }
 }
