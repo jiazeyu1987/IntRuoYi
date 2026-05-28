@@ -39,6 +39,9 @@ In progress. SG-GOV-00 共享契约、F1/F2/F3/F4 后端服务契约、后端 AP
 | E2E tenant guard syntax | `node --check tests\e2e\signature-governance-real-flow-helper.js` | PASS |
 | Admin credential attempt | `SIGNATURE_GOVERNANCE_E2E_BASE_URL=http://127.0.0.1:18098 SIGNATURE_GOVERNANCE_E2E_TENANT=测试租户 SIGNATURE_GOVERNANCE_E2E_USERNAME=admin SIGNATURE_GOVERNANCE_E2E_PASSWORD=admin123 node tests\e2e\signature-governance-policy.e2e.js` | FAIL fast, `Login tenant mismatch: expected 测试租户, actual 芋道源码` |
 | Local default-tenant diagnostic | current worktree frontend `http://127.0.0.1:18098` + local backend `http://127.0.0.1:48098` + `admin/admin123` | Login succeeds on default local tenant, `/signature-governance` opens, backend returns `No static resource admin-api/signature-governance/policies/current` |
+| E2E visible tenant guard RED | `node tests\e2e\signature-governance-e2e-static.spec.js` | FAIL as expected, helper read hidden login-form tenant values |
+| E2E visible tenant guard GREEN | `node tests\e2e\signature-governance-e2e-static.spec.js` | PASS, helper reads visible `.login-form .el-form-item` containing `.el-select` |
+| Test tenant credential attempt | `SIGNATURE_GOVERNANCE_E2E_BASE_URL=http://127.0.0.1:18098 SIGNATURE_GOVERNANCE_E2E_TENANT=测试租户 SIGNATURE_GOVERNANCE_E2E_USERNAME=aoteman SIGNATURE_GOVERNANCE_E2E_PASSWORD=admin123 node tests\e2e\signature-governance-policy.e2e.js` | FAIL at backend API, selected tenant and credentials pass; backend returns `No static resource admin-api/signature-governance/policies/current` |
 
 ## Remaining Verification
 
@@ -47,7 +50,7 @@ In progress. SG-GOV-00 共享契约、F1/F2/F3/F4 后端服务契约、后端 AP
 - F3 CSV/quality package real Playwright E2E.
 - F4 cross-module policy real Playwright E2E.
 - Current worktree frontend/backend deployment URL, non-production tenant credentials, real DCC signature sample, eDHR archive sample and CSV release gate data.
-- Confirmed non-production tenant credentials that the login page actually selects and submits.
+- Confirmed non-production tenant credentials are available: `测试租户 / aoteman / admin123`.
 - Backend endpoint under test must run the backend worktree code containing `/admin-api/signature-governance/**`.
 - Policy source persistence/API, production audit evidence and recovery rehearsal persistence follow-up.
 - Reviewer integration, no-fallback audit and independent regression gate.

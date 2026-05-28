@@ -7,11 +7,6 @@
   "plan_review_status": "approved",
   "independent_verification_status": "no_go",
   "blocking_prereqs": [
-    "SIGNATURE_GOVERNANCE_E2E_BASE_URL",
-    "SIGNATURE_GOVERNANCE_E2E_TENANT",
-    "SIGNATURE_GOVERNANCE_E2E_USERNAME",
-    "SIGNATURE_GOVERNANCE_E2E_PASSWORD",
-    "confirmed non-production tenant selection for admin/admin123",
     "backend worktree signature governance API running on tested backend endpoint",
     "retention scenario real DCC signature and eDHR archive samples",
     "CSV scenario release gate data"
@@ -19,8 +14,8 @@
   "iteration_counts": {
     "planner_revisions": 1,
     "plan_revisions": 1,
-    "executor_loops": 8,
-    "test_loops": 6
+    "executor_loops": 9,
+    "test_loops": 7
   },
   "tasks": [
     {
@@ -279,7 +274,7 @@
         "AC-E2E-004"
       ],
       "owner_agent": "main-reviewer",
-      "last_outcome": "E2E script exists and syntax/static checks pass; admin/admin123 attempt fails fast for configured 测试租户 because actual login tenant remains 芋道源码; local backend endpoint also lacks signature governance API"
+      "last_outcome": "E2E script exists and syntax/static checks pass; 测试租户/aoteman/admin123 reaches backend request; local backend endpoint lacks signature governance API"
     },
     {
       "task_id": "SG-GOV-90",
@@ -302,7 +297,7 @@
         "AC-RG-004"
       ],
       "owner_agent": "main-reviewer",
-      "last_outcome": "independent verification report completed with NO-GO; admin/admin123 local attempt confirmed login only on default tenant; waiting for confirmed non-production tenant selection, backend worktree endpoint and real Playwright E2E prerequisites"
+      "last_outcome": "independent verification report completed with NO-GO; test tenant credentials confirmed; waiting for backend worktree endpoint and real retention/CSV prerequisites"
     },
     {
       "task_id": "SG-GOV-99",
@@ -324,5 +319,5 @@
       "last_outcome": "waiting for reviewer integration"
     }
   ],
-  "updated_at": "2026-05-28T12:33:11+08:00"
+  "updated_at": "2026-05-28T12:43:10+08:00"
 }

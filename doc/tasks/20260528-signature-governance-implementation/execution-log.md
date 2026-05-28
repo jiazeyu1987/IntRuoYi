@@ -116,6 +116,14 @@ BLOCKER: `SIGNATURE_GOVERNANCE_E2E_BASE_URL=http://127.0.0.1:18098 SIGNATURE_GOV
 
 DIAGNOSTIC: `admin/admin123` on current worktree frontend `http://127.0.0.1:18098` and local backend `http://127.0.0.1:48098` -> login succeeds on default local tenant, `/signature-governance` opens, but backend returns `No static resource admin-api/signature-governance/policies/current`; impact: local backend port is not serving this backend worktree's signature governance API。
 
+RED: `node tests\e2e\signature-governance-e2e-static.spec.js` -> FAIL, expected reason: tenant guard read hidden login-form tenant inputs instead of the visible Element Plus tenant select field。
+
+GREEN: `node tests\e2e\signature-governance-e2e-static.spec.js` -> PASS after scoping selected-tenant reading to the visible `.login-form .el-form-item` that contains `.el-select`。
+
+GREEN: `node --check tests\e2e\signature-governance-real-flow-helper.js` -> PASS after visible tenant select guard。
+
+BLOCKER: `SIGNATURE_GOVERNANCE_E2E_BASE_URL=http://127.0.0.1:18098 SIGNATURE_GOVERNANCE_E2E_TENANT=测试租户 SIGNATURE_GOVERNANCE_E2E_USERNAME=aoteman SIGNATURE_GOVERNANCE_E2E_PASSWORD=admin123 node tests\e2e\signature-governance-policy.e2e.js` -> FAIL, selected test tenant and credentials pass; backend returns `current policy failed with code=500, msg=No static resource admin-api/signature-governance/policies/current.`。
+
 REGRESSION: final integration pending -> 前后端页面、真实 E2E 和 task-closeout gate 完成后记录最终回归。
 
 ## Worktree Setup
@@ -136,3 +144,4 @@ GREEN: code implementation task directory created -> PASS。
 - REVIEW: SG-GOV-FE frontend API client and workbench accepted as verified frontend slices; real Playwright E2E remains blocked by missing runtime URL, non-production tenant credentials, and real sample data。
 - REVIEW: independent verification gate completed in `verification-report.md` with NO-GO. Backend contracts, frontend API/workbench, and static E2E gate pass; release remains blocked by missing real Playwright E2E runtime inputs, real retention/recovery evidence, CSV release gate data, and authoritative policy source。
 - REVIEW: user-provided `admin/admin123` is sufficient for local default-tenant login only; it is not acceptable release E2E evidence until a confirmed non-production tenant is selected and the backend worktree API is running on the tested backend endpoint。
+- REVIEW: documented test tenant account `测试租户 / aoteman / admin123` now reaches the backend request; remaining blocker is backend endpoint deployment, not tenant credentials。
