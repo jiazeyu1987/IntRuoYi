@@ -131,6 +131,9 @@ def test_publish_website_nginx_config_supports_spa_showroom_route() -> None:
 
     assert "listen 80;" in text
     assert "root /usr/share/nginx/html;" in text
+    assert "location /showroom/sites/" in text, (
+        "website nginx must proxy scoped showroom release/assets routes used by the current Website runtime"
+    )
     assert "location /showroom/release/" in text
     assert "location /showroom/assets/" in text
     assert "proxy_pass http://__BACKEND_ORIGIN__;" in text
