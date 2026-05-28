@@ -1,0 +1,318 @@
+{
+  "task_id": "20260528-signature-governance-implementation",
+  "goal": "在当前新 worktree 中按已放行文档实现电子签名治理增强代码，主 agent 作为 reviewer，使用多个子 agent 开发，并要求每个功能点都有 E2E 测试用例后才放行。",
+  "status": "in_progress",
+  "current_stage": "execution",
+  "planner_review_status": "approved",
+  "plan_review_status": "approved",
+  "blocking_prereqs": [],
+  "iteration_counts": {
+    "planner_revisions": 1,
+    "plan_revisions": 1,
+    "executor_loops": 0,
+    "test_loops": 0
+  },
+  "tasks": [
+    {
+      "task_id": "SG-GOV-00",
+      "title": "主 reviewer 集成共享契约、错误码、SQL、权限和路由基线",
+      "status": "completed",
+      "dependency_ids": [],
+      "write_scope": [
+        "yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/signature/**",
+        "yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/enums/ErrorCodeConstants.java",
+        "yudao-ui-admin-vue3/src/api/signature-governance/**",
+        "yudao-ui-admin-vue3/src/router/**",
+        "yudao-ui-admin-vue3/package.json"
+      ],
+      "acceptance_ids": [
+        "AC-NF-001",
+        "AC-NF-002",
+        "AC-RG-001",
+        "AC-RG-002"
+      ],
+      "owner_agent": "main-reviewer",
+      "last_outcome": "completed: backend Maven shared contract PASS, frontend shared contract PASS, npm run ts:check PASS"
+    },
+    {
+      "task_id": "SG-GOV-F1-BE",
+      "title": "F1 留存与恢复后端",
+      "status": "in_progress",
+      "dependency_ids": [
+        "SG-GOV-00"
+      ],
+      "write_scope": [
+        "yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/signature/**/retention/**",
+        "yudao-module-dcc/src/test/java/cn/iocoder/yudao/module/dcc/signature/retention/**"
+      ],
+      "acceptance_ids": [
+        "AC-RR-001",
+        "AC-RR-002",
+        "AC-RR-003",
+        "AC-RR-004",
+        "AC-RR-005"
+      ],
+      "owner_agent": "019e6c34-4117-7cd2-b034-ca14319ed901 Sartre",
+      "last_outcome": "worker started after SG-GOV-00 shared contract GREEN"
+    },
+    {
+      "task_id": "SG-GOV-F1-FE",
+      "title": "F1 留存与恢复前端",
+      "status": "in_progress",
+      "dependency_ids": [
+        "SG-GOV-F1-BE"
+      ],
+      "write_scope": [
+        "yudao-ui-admin-vue3/src/api/signature-governance/retention.ts",
+        "yudao-ui-admin-vue3/src/views/signature-governance/retention-recovery/**"
+      ],
+      "acceptance_ids": [
+        "E2E-F1",
+        "E2E-F1B"
+      ],
+      "owner_agent": null,
+      "last_outcome": "waiting for backend"
+    },
+    {
+      "task_id": "SG-GOV-F1-E2E",
+      "title": "F1 留存与恢复真实 E2E",
+      "status": "pending",
+      "dependency_ids": [
+        "SG-GOV-F1-FE"
+      ],
+      "write_scope": [
+        "yudao-ui-admin-vue3/tests/e2e/signature-governance-retention-recovery.e2e.js"
+      ],
+      "acceptance_ids": [
+        "AC-E2E-001",
+        "AC-E2E-002",
+        "AC-E2E-003",
+        "AC-E2E-004"
+      ],
+      "owner_agent": null,
+      "last_outcome": "waiting for frontend"
+    },
+    {
+      "task_id": "SG-GOV-F4-BE",
+      "title": "F4 跨模块统一策略后端",
+      "status": "pending",
+      "dependency_ids": [
+        "SG-GOV-00"
+      ],
+      "write_scope": [
+        "yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/signature/**/policy/**",
+        "yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/signature/**/adapter/**",
+        "yudao-module-dcc/src/test/java/cn/iocoder/yudao/module/dcc/signature/policy/**"
+      ],
+      "acceptance_ids": [
+        "AC-CMP-001",
+        "AC-CMP-002",
+        "AC-CMP-003",
+        "AC-CMP-004",
+        "AC-CMP-005",
+        "AC-CMP-006",
+        "AC-CMP-007"
+      ],
+      "owner_agent": "019e6c34-a3cf-7fe3-b2af-a5a1a4ff1fb5 Parfit",
+      "last_outcome": "worker started after SG-GOV-00 shared contract GREEN"
+    },
+    {
+      "task_id": "SG-GOV-F2-BE",
+      "title": "F2 周期性审阅后端",
+      "status": "pending",
+      "dependency_ids": [
+        "SG-GOV-00",
+        "SG-GOV-F4-BE"
+      ],
+      "write_scope": [
+        "yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/signature/**/review/**",
+        "yudao-module-dcc/src/test/java/cn/iocoder/yudao/module/dcc/signature/review/**"
+      ],
+      "acceptance_ids": [
+        "AC-PR-001",
+        "AC-PR-002",
+        "AC-PR-003",
+        "AC-PR-004",
+        "AC-PR-005",
+        "AC-PR-006"
+      ],
+      "owner_agent": null,
+      "last_outcome": "waiting for policy backend"
+    },
+    {
+      "task_id": "SG-GOV-F2-FE",
+      "title": "F2 周期性审阅前端",
+      "status": "pending",
+      "dependency_ids": [
+        "SG-GOV-F2-BE"
+      ],
+      "write_scope": [
+        "yudao-ui-admin-vue3/src/api/signature-governance/periodicReview.ts",
+        "yudao-ui-admin-vue3/src/views/signature-governance/periodic-review/**"
+      ],
+      "acceptance_ids": [
+        "E2E-F2",
+        "E2E-F2B"
+      ],
+      "owner_agent": null,
+      "last_outcome": "waiting for backend"
+    },
+    {
+      "task_id": "SG-GOV-F2-E2E",
+      "title": "F2 周期性审阅真实 E2E",
+      "status": "pending",
+      "dependency_ids": [
+        "SG-GOV-F2-FE"
+      ],
+      "write_scope": [
+        "yudao-ui-admin-vue3/tests/e2e/signature-governance-periodic-review.e2e.js"
+      ],
+      "acceptance_ids": [
+        "AC-E2E-001",
+        "AC-E2E-002",
+        "AC-E2E-003",
+        "AC-E2E-004"
+      ],
+      "owner_agent": null,
+      "last_outcome": "waiting for frontend"
+    },
+    {
+      "task_id": "SG-GOV-F3-BE",
+      "title": "F3 CSV/质量体系材料包后端",
+      "status": "pending",
+      "dependency_ids": [
+        "SG-GOV-00",
+        "SG-GOV-F1-BE"
+      ],
+      "write_scope": [
+        "yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/signature/**/csv/**",
+        "yudao-module-dcc/src/test/java/cn/iocoder/yudao/module/dcc/signature/csv/**"
+      ],
+      "acceptance_ids": [
+        "AC-CSV-001",
+        "AC-CSV-002",
+        "AC-CSV-003",
+        "AC-CSV-004"
+      ],
+      "owner_agent": null,
+      "last_outcome": "waiting for retention backend"
+    },
+    {
+      "task_id": "SG-GOV-F3-FE",
+      "title": "F3 CSV/质量体系材料包前端",
+      "status": "pending",
+      "dependency_ids": [
+        "SG-GOV-F3-BE"
+      ],
+      "write_scope": [
+        "yudao-ui-admin-vue3/src/api/signature-governance/csvPackage.ts",
+        "yudao-ui-admin-vue3/src/views/signature-governance/csv-package/**"
+      ],
+      "acceptance_ids": [
+        "E2E-F3",
+        "E2E-F3B"
+      ],
+      "owner_agent": null,
+      "last_outcome": "waiting for backend"
+    },
+    {
+      "task_id": "SG-GOV-F3-E2E",
+      "title": "F3 CSV/质量体系材料包真实 E2E",
+      "status": "pending",
+      "dependency_ids": [
+        "SG-GOV-F3-FE"
+      ],
+      "write_scope": [
+        "yudao-ui-admin-vue3/tests/e2e/signature-governance-csv-package.e2e.js"
+      ],
+      "acceptance_ids": [
+        "AC-E2E-001",
+        "AC-E2E-002",
+        "AC-E2E-003",
+        "AC-E2E-004"
+      ],
+      "owner_agent": null,
+      "last_outcome": "waiting for frontend"
+    },
+    {
+      "task_id": "SG-GOV-F4-FE",
+      "title": "F4 跨模块统一策略前端",
+      "status": "pending",
+      "dependency_ids": [
+        "SG-GOV-F4-BE"
+      ],
+      "write_scope": [
+        "yudao-ui-admin-vue3/src/api/signature-governance/policy.ts",
+        "yudao-ui-admin-vue3/src/views/signature-governance/policy/**"
+      ],
+      "acceptance_ids": [
+        "E2E-F4",
+        "E2E-F4B"
+      ],
+      "owner_agent": null,
+      "last_outcome": "waiting for backend"
+    },
+    {
+      "task_id": "SG-GOV-F4-E2E",
+      "title": "F4 跨模块统一策略真实 E2E",
+      "status": "pending",
+      "dependency_ids": [
+        "SG-GOV-F4-FE"
+      ],
+      "write_scope": [
+        "yudao-ui-admin-vue3/tests/e2e/signature-governance-policy.e2e.js"
+      ],
+      "acceptance_ids": [
+        "AC-E2E-001",
+        "AC-E2E-002",
+        "AC-E2E-003",
+        "AC-E2E-004"
+      ],
+      "owner_agent": null,
+      "last_outcome": "waiting for frontend"
+    },
+    {
+      "task_id": "SG-GOV-90",
+      "title": "主 reviewer 最终集成与冲突文件收束",
+      "status": "pending",
+      "dependency_ids": [
+        "SG-GOV-F1-E2E",
+        "SG-GOV-F2-E2E",
+        "SG-GOV-F3-E2E",
+        "SG-GOV-F4-E2E"
+      ],
+      "write_scope": [
+        "reviewer-only conflict files",
+        "doc/tasks/20260528-signature-governance-implementation/**"
+      ],
+      "acceptance_ids": [
+        "AC-RG-001",
+        "AC-RG-002",
+        "AC-RG-003",
+        "AC-RG-004"
+      ],
+      "owner_agent": "main-reviewer",
+      "last_outcome": "waiting for all E2E tasks"
+    },
+    {
+      "task_id": "SG-GOV-99",
+      "title": "独立 tester / 系统回归 gate",
+      "status": "pending",
+      "dependency_ids": [
+        "SG-GOV-90"
+      ],
+      "write_scope": [
+        "doc/tasks/20260528-signature-governance-implementation/test-report.md"
+      ],
+      "acceptance_ids": [
+        "AC-RG-001",
+        "AC-RG-002",
+        "AC-RG-003",
+        "AC-RG-004"
+      ],
+      "owner_agent": null,
+      "last_outcome": "waiting for reviewer integration"
+    }
+  ],
+  "updated_at": "2026-05-28T09:27:52+08:00"
+}
