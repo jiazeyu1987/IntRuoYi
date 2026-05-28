@@ -107,6 +107,40 @@ def test_publish_script_synchronizes_database_and_minio_without_silent_skip() ->
     assert "http://$ServerHost:9000" not in text
 
 
+def test_publish_script_packages_and_applies_required_dcc_sql_for_all_deploys() -> None:
+    text = read_publish_script()
+
+    required_sql_files = [
+        "sql/mysql/20260527_dcc_nas_acl_snapshot_restore.sql",
+        "sql/mysql/20260526_dcc_other_template_category.sql",
+    ]
+
+    assert "$requiredDatabaseSqlScripts = @(" in text
+    for sql_file in required_sql_files:
+        assert f"'{sql_file}'" in text
+
+    assert "$requiredSqlLocalDir = Join-Path $releaseDir 'required-sql'" in text
+    assert '$remoteRequiredSqlDir = "$remoteReleaseDir/required-sql"' in text
+    assert "function Copy-RequiredDatabaseSqlScripts" in text
+    assert "function Assert-RequiredDatabaseSqlScriptsInRelease" in text
+    assert "function Copy-RequiredDatabaseSqlScriptsToServer" in text
+    assert "function Invoke-RequiredDatabaseSqlScripts" in text
+    assert "Required database SQL script missing" in text
+    assert "Release package required SQL missing" in text
+    assert "Copy-RequiredDatabaseSqlScripts" in text
+    assert "Assert-RequiredDatabaseSqlScriptsInRelease" in text
+    assert "Copy-RequiredDatabaseSqlScriptsToServer" in text
+    assert "Applying required database SQL scripts" in text
+    assert "docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword --default-character-set=utf8mb4 ruoyi-vue-pro" in text
+    assert "rm -rf '$remoteRequiredSqlDir'" in text
+
+    import_idx = text.index("Replacing remote MySQL database")
+    required_sql_idx = text.rindex("Invoke-RequiredDatabaseSqlScripts")
+    backend_idx = text.index("Starting backend, frontend, and Website")
+
+    assert import_idx < required_sql_idx < backend_idx
+
+
 def test_publish_runtime_requires_dcc_signature_evidence_secret() -> None:
     text = read_publish_script()
     compose = (DEPLOY_ROOT / "int-ruoyi-test" / "docker-compose.yml").read_text(encoding="utf-8")

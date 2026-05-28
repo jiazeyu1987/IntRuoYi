@@ -685,6 +685,11 @@ $imageTar = Join-Path $releaseDir "intruoyi-images_$Tag.tar"
 $dbDump = Join-Path $releaseDir 'ruoyi-vue-pro-current.sql'
 $resetDbSqlLocal = Join-Path $releaseDir 'reset-db.sql'
 $postImportSqlLocal = Join-Path $releaseDir 'post-import.sql'
+$requiredDatabaseSqlScripts = @(
+    'sql/mysql/20260527_dcc_nas_acl_snapshot_restore.sql',
+    'sql/mysql/20260526_dcc_other_template_category.sql'
+)
+$requiredSqlLocalDir = Join-Path $releaseDir 'required-sql'
 $websiteRuntimeLocal = Join-Path $releaseDir 'website'
 $websiteNginxLocal = Join-Path $websiteRuntimeLocal 'nginx.conf'
 $remoteReleaseDir = "$RemoteReleaseRoot/$Tag"
@@ -692,9 +697,62 @@ $remoteImageTar = "$remoteReleaseDir/intruoyi-images_$Tag.tar"
 $remoteDbDump = "$remoteReleaseDir/ruoyi-vue-pro-current.sql"
 $remoteResetDbSql = "$remoteReleaseDir/reset-db.sql"
 $remotePostImportSql = "$remoteReleaseDir/post-import.sql"
+$remoteRequiredSqlDir = "$remoteReleaseDir/required-sql"
 $remoteCompose = "$RemoteAppDir/docker-compose.yml"
 $remoteEnv = "$RemoteAppDir/.env"
 $remoteWebsiteDir = "$RemoteAppDir/website"
+
+function Get-RequiredDatabaseSqlFileName {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$RelativePath
+    )
+    return [System.IO.Path]::GetFileName($RelativePath)
+}
+
+function Copy-RequiredDatabaseSqlScripts {
+    if (Test-Path -LiteralPath $requiredSqlLocalDir) {
+        Remove-Item -LiteralPath $requiredSqlLocalDir -Recurse -Force
+    }
+    New-Item -ItemType Directory -Force -Path $requiredSqlLocalDir | Out-Null
+
+    foreach ($relativePath in $requiredDatabaseSqlScripts) {
+        $sourceRelativePath = $relativePath.Replace('/', [System.IO.Path]::DirectorySeparatorChar)
+        $sourcePath = Join-Path $backendRepo $sourceRelativePath
+        if (-not (Test-Path -LiteralPath $sourcePath)) {
+            Fail "Required database SQL script missing: $sourcePath"
+        }
+
+        $targetPath = Join-Path $requiredSqlLocalDir (Get-RequiredDatabaseSqlFileName -RelativePath $relativePath)
+        Copy-Item -LiteralPath $sourcePath -Destination $targetPath -Force
+    }
+}
+
+function Assert-RequiredDatabaseSqlScriptsInRelease {
+    foreach ($relativePath in $requiredDatabaseSqlScripts) {
+        $packageSqlPath = Join-Path $requiredSqlLocalDir (Get-RequiredDatabaseSqlFileName -RelativePath $relativePath)
+        if (-not (Test-Path -LiteralPath $packageSqlPath)) {
+            Fail "Release package required SQL missing: $packageSqlPath"
+        }
+    }
+}
+
+function Copy-RequiredDatabaseSqlScriptsToServer {
+    Assert-RequiredDatabaseSqlScriptsInRelease
+    Invoke-SshCommand "rm -rf '$remoteRequiredSqlDir'"
+    Copy-ToServer -LocalPath $requiredSqlLocalDir -RemotePath $remoteReleaseDir -Recursive
+}
+
+function Invoke-RequiredDatabaseSqlScripts {
+    Info 'Applying required database SQL scripts'
+    foreach ($relativePath in $requiredDatabaseSqlScripts) {
+        $fileName = Get-RequiredDatabaseSqlFileName -RelativePath $relativePath
+        $remoteSqlPath = "$remoteRequiredSqlDir/$fileName"
+        Info "Applying required database SQL: $fileName"
+        Invoke-SshCommand "test -f '$remoteSqlPath'"
+        Invoke-SshCommand "cat '$remoteSqlPath' | docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword --default-character-set=utf8mb4 ruoyi-vue-pro"
+    }
+}
 
 if ($Mode -eq 'mark-tested') {
     Mark-NasReleaseTested -PackageTag $ReleaseTag
@@ -705,6 +763,7 @@ if ($Mode -eq 'mark-tested') {
 if ($Mode -eq 'deploy-release') {
     Info "Deploying release package: $ReleaseTag"
     Copy-ReleasePackageFromNas -PackageTag $ReleaseTag
+    Assert-RequiredDatabaseSqlScriptsInRelease
     if (-not (Test-Path -LiteralPath $dbDump)) {
         $SkipDatabaseSync = $true
     }
@@ -798,6 +857,8 @@ if ($Mode -ne 'build-release') {
 New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
 
 if ($Mode -ne 'deploy-release') {
+Copy-RequiredDatabaseSqlScripts
+
 Info 'Building backend jar'
 Invoke-CheckedCommand -FilePath 'mvn' -ArgumentList @(
     '-f', (Join-Path $backendRepo 'pom.xml'),
@@ -986,6 +1047,7 @@ Copy-ToServer -LocalPath $composeLocal -RemotePath $remoteCompose
 Copy-ToServer -LocalPath $remoteEnvLocal -RemotePath $remoteEnv
 Copy-ToServer -LocalPath $imageTar -RemotePath $remoteImageTar
 Copy-ToServer -LocalPath $websiteRuntimeLocal -RemotePath $RemoteAppDir -Recursive
+Copy-RequiredDatabaseSqlScriptsToServer
 
 if (-not $SkipDatabaseSync) {
     Copy-ToServer -LocalPath $dbDump -RemotePath $remoteDbDump
@@ -1032,6 +1094,8 @@ if (-not $SkipDatabaseSync) {
     Invoke-SshCommand "cat '$remotePostImportSql' | docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword -D ruoyi-vue-pro"
 }
 
+Invoke-RequiredDatabaseSqlScripts
+
 Info "Starting backend, frontend, and Website on the $PublishTargetName server"
 Invoke-SshCommand "cd '$RemoteAppDir' && docker compose up -d backend frontend website"
 
@@ -1047,6 +1111,7 @@ Wait-HttpOk -Url "http://${ServerHost}:$WebsiteHostPort/showroom" -TimeoutSecond
 
 Info 'Cleaning remote release temp files'
 Invoke-SshCommand "rm -f '$remoteImageTar' '$remoteDbDump' '$remoteResetDbSql' '$remotePostImportSql'"
+Invoke-SshCommand "rm -rf '$remoteRequiredSqlDir'"
 
 Write-Host ''
 Write-Host "Publish completed for $PublishTargetName."
