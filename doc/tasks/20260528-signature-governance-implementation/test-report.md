@@ -33,6 +33,7 @@ In progress. SG-GOV-00 共享契约、F1/F2/F3/F4 后端服务契约、后端 AP
 | E2E gate static GREEN | `node tests\e2e\signature-governance-e2e-static.spec.js` | PASS |
 | E2E syntax check | `node --check tests\e2e\signature-governance-real-flow-helper.js` and four entries | PASS |
 | Real E2E blocker | `node tests\e2e\signature-governance-policy.e2e.js` | FAIL fast, missing common `SIGNATURE_GOVERNANCE_E2E_*` runtime inputs |
+| Independent verification gate | `doc/tasks/20260528-signature-governance-implementation/verification-report.md` | NO-GO, real E2E and real retention evidence blocked |
 
 ## Remaining Verification
 

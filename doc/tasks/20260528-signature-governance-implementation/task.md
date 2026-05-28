@@ -75,6 +75,7 @@
 - 已完成：后端 API/controller 契约已接入 retention precheck、periodic review batch、CSV release gate、current policy 四个入口；路由、权限、VO 映射和 fail-fast blocker 已完成 RED/GREEN 与回归。
 - 已完成：前端 API client、电子签名治理工作台页面、隐藏路由、页面静态契约与类型检查均已完成 RED/GREEN。
 - 已完成：retention/recovery、periodic review、CSV package、policy 四个真实 E2E 脚本和共享 helper 已建立，静态契约与语法检查通过。
+- 已完成：独立 reviewer 门禁报告 `verification-report.md` 已完成，结论为 NO-GO。
 - 阻塞：真实 Playwright E2E 仍为 NO-GO；缺少当前 worktree 前后端部署入口、测试租户、账号、真实 DCC 签名样本、eDHR 归档样本、CSV release gate 数据。统一策略权威源、Object Lock/恢复演练环境、质量 owner、真实测试租户数据仍不可用时，只能记录 fail-fast blocker 证据，不得放行完整 GREEN。
 
 ## 进度记录
@@ -137,3 +138,10 @@
 - E2E 阻塞：
   - `node tests\e2e\signature-governance-policy.e2e.js` FAIL fast，缺少 `SIGNATURE_GOVERNANCE_E2E_BASE_URL`、`SIGNATURE_GOVERNANCE_E2E_TENANT`、`SIGNATURE_GOVERNANCE_E2E_USERNAME`、`SIGNATURE_GOVERNANCE_E2E_PASSWORD`。
   - 影响：真实 Playwright E2E 未放行，整体验收和收尾清理不得执行为完成。
+
+### 2026-05-28 11:29 +08:00
+
+- 主 reviewer 按 `independent-verification-gate` 完成独立门禁报告：`verification-report.md`。
+- 门禁结论：NO-GO。
+- 已确认：后端契约、前端 API/工作台、静态 E2E 门禁均有可追溯证据。
+- 未放行原因：真实 Playwright E2E、真实 Object Lock/WORM 与恢复演练证据、真实 CSV release gate 数据、统一策略权威源仍缺失。
