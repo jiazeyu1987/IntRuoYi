@@ -706,7 +706,8 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_download_record` (
   `creator` VARCHAR(64) NULL,
   `updater` VARCHAR(64) NULL,
   `deleted` TINYINT NOT NULL DEFAULT 0,
-  PRIMARY KEY (`id`)
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_dcc_protection_download_request` (`tenant_id`, `download_request_id`)
 );
 
 CREATE TABLE IF NOT EXISTS `dcc_nas_acl_snapshot` (

@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePre
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadDirectoryTreeRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadNameOptionRespVO;
+import cn.iocoder.yudao.module.dcc.service.download.DccDownloadFileBinary;
 
 import java.util.List;
 
@@ -25,7 +26,8 @@ public interface DccControlledFileQueryService {
                                             String watermarkTraceCode, String viewerTokenId,
                                             String viewerTokenNonce);
 
-    DccControlledFileBinary readDownloadFile(Long userId, Long id, Boolean nonControlledWarningConfirmed);
+    DccDownloadFileBinary readDownloadFile(Long userId, Long id, Boolean nonControlledWarningConfirmed,
+                                           String downloadRequestId);
 
     DccControlledFileBinary readOnlyOfficePreviewFile(Long id, String token) throws Exception;
 

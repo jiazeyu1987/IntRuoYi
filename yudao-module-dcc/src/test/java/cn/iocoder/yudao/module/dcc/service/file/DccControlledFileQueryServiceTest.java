@@ -26,6 +26,7 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTraining
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTrainingDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccExternalFileReviewDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.protection.DccControlledFileAccessEventDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.protection.DccControlledFileDownloadRecordDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.protection.DccControlledFileWatermarkTraceDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccCategoryDirectoryBindingMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
@@ -41,6 +42,7 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingProgr
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccExternalFileReviewMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.protection.DccControlledFileAccessEventMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.protection.DccControlledFileDownloadRecordMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.protection.DccControlledFileWatermarkTraceMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccAccessTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileProcessTypeEnum;
@@ -51,7 +53,9 @@ import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum;
 import cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryAccessPermissionService;
 import cn.iocoder.yudao.module.dcc.service.download.DccDownloadEncryptionContractValidator;
 import cn.iocoder.yudao.module.dcc.service.download.DccDownloadEncryptionGateway;
+import cn.iocoder.yudao.module.dcc.service.download.DccDownloadEncryptionRequest;
 import cn.iocoder.yudao.module.dcc.service.download.DccDownloadEncryptionResult;
+import cn.iocoder.yudao.module.dcc.service.download.DccDownloadFileBinary;
 import cn.iocoder.yudao.module.dcc.service.download.DccDownloadPolicyService;
 import cn.iocoder.yudao.module.dcc.service.preview.DccControlledPreviewAccessService;
 import cn.iocoder.yudao.module.dcc.service.preview.DccPreviewAccessRequest;
@@ -67,14 +71,19 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.beans.IntrospectionException;
 import java.beans.Introspector;
 import java.beans.PropertyDescriptor;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Objects;
@@ -86,16 +95,25 @@ import java.util.stream.Collectors;
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ACCESS_DENIED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_DOWNLOAD_WARNING_UNCONFIRMED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.DCC_DOWNLOAD_AUDIT_RECORD_FAILED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.DCC_DOWNLOAD_ENCRYPTION_CONTRACT_MISSING;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.DCC_DOWNLOAD_ENCRYPTION_EVIDENCE_INVALID;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.DCC_DOWNLOAD_REQUEST_ID_REQUIRED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.DCC_DOWNLOAD_REQUEST_ID_REUSED;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -107,6 +125,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     private static final String VIEWER_TOKEN_NONCE = "VN-20260528-0001";
     private static final String ACCESS_EVENT_CODE = "AE-20260528-0001";
     private static final String WATERMARK_TRACE_CODE = "WM-20260528-0001";
+    private static final String DOWNLOAD_REQUEST_ID = "DR-20260528-0001";
 
     private static final Set<String> ORDINARY_RESPONSE_FORBIDDEN_CAPABILITY_FIELDS = Set.of(
             "originalFileId", "sourceFileId", "drawingPdfFileId", "publishedFileId", "stampedFileId",
@@ -156,6 +175,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     private DccViewerTokenService viewerTokenService;
     @Mock
     private DccControlledFileAccessEventMapper accessEventMapper;
+    @Mock
+    private DccControlledFileDownloadRecordMapper downloadRecordMapper;
     @Mock
     private DccControlledFileWatermarkTraceMapper watermarkTraceMapper;
     @Spy
@@ -508,7 +529,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .status(DccControlledFileStatusEnum.SUPERSEDED.getStatus())
                 .build());
 
-        assertServiceException(() -> queryService.readDownloadFile(99L, 901L, true), CONTROLLED_FILE_ACCESS_DENIED);
+        assertServiceException(() -> queryService.readDownloadFile(99L, 901L, true, DOWNLOAD_REQUEST_ID),
+                CONTROLLED_FILE_ACCESS_DENIED);
 
         verify(accessLogMapper).insert(org.mockito.ArgumentMatchers.any(DccControlledFileAccessLogDO.class));
     }
@@ -523,11 +545,122 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
                 .build());
 
-        assertServiceException(() -> queryService.readDownloadFile(99L, 904L, false),
+        assertServiceException(() -> queryService.readDownloadFile(99L, 904L, false, DOWNLOAD_REQUEST_ID),
                 CONTROLLED_FILE_DOWNLOAD_WARNING_UNCONFIRMED);
 
         verify(accessLogMapper).insert(org.mockito.ArgumentMatchers.<DccControlledFileAccessLogDO>argThat(log ->
                 "WARNING_UNCONFIRMED".equals(log.getReason())));
+    }
+
+    @Test
+    void readDownloadFile_rejectsMissingDownloadRequestIdBeforeSourceReadOrEncryption() throws Exception {
+        DccDownloadEncryptionGateway gateway = mock(DccDownloadEncryptionGateway.class);
+        ReflectionTestUtils.setField(queryService, "downloadEncryptionGateway", gateway);
+
+        assertServiceException(() -> queryService.readDownloadFile(99L, 904L, true, " "),
+                DCC_DOWNLOAD_REQUEST_ID_REQUIRED);
+
+        verify(downloadRecordMapper, never()).selectOne(any());
+        verify(controlledFileMapper, never()).selectById(any());
+        verify(accessEventMapper, never()).insert(any(DccControlledFileAccessEventDO.class));
+        verify(downloadRecordMapper, never()).insert(any(DccControlledFileDownloadRecordDO.class));
+        verify(gateway, never()).encrypt(any(DccDownloadEncryptionRequest.class));
+        verify(fileService, never()).getFileContent(anyLong(), anyString());
+    }
+
+    @Test
+    void readDownloadFile_rejectsReusedDownloadRequestIdBeforeSourceReadOrEncryption() throws Exception {
+        DccDownloadEncryptionGateway gateway = mock(DccDownloadEncryptionGateway.class);
+        ReflectionTestUtils.setField(queryService, "downloadEncryptionGateway", gateway);
+        when(downloadRecordMapper.selectOne(any())).thenReturn(DccControlledFileDownloadRecordDO.builder()
+                .id(1001L)
+                .downloadRequestId(DOWNLOAD_REQUEST_ID)
+                .build());
+
+        assertServiceException(() -> queryService.readDownloadFile(99L, 904L, true, DOWNLOAD_REQUEST_ID),
+                DCC_DOWNLOAD_REQUEST_ID_REUSED);
+
+        verify(controlledFileMapper, never()).selectById(any());
+        verify(accessEventMapper, never()).insert(any(DccControlledFileAccessEventDO.class));
+        verify(downloadRecordMapper, never()).insert(any(DccControlledFileDownloadRecordDO.class));
+        verify(gateway, never()).encrypt(any(DccDownloadEncryptionRequest.class));
+        verify(fileService, never()).getFileContent(anyLong(), anyString());
+    }
+
+    @Test
+    void readDownloadFile_failsClosedWhenAccessEventInsertReturnsZero() throws Exception {
+        DccDownloadEncryptionGateway gateway = mock(DccDownloadEncryptionGateway.class);
+        ReflectionTestUtils.setField(queryService, "downloadEncryptionGateway", gateway);
+        stubActiveDownloadFile(910L, 511L, "audit-event-zero.pdf");
+        when(accessEventMapper.insert(any(DccControlledFileAccessEventDO.class))).thenReturn(0);
+
+        assertServiceException(() -> queryService.readDownloadFile(99L, 910L, true, DOWNLOAD_REQUEST_ID),
+                DCC_DOWNLOAD_AUDIT_RECORD_FAILED);
+
+        verify(downloadRecordMapper, never()).insert(any(DccControlledFileDownloadRecordDO.class));
+        verify(gateway, never()).encrypt(any(DccDownloadEncryptionRequest.class));
+        verify(fileService, never()).getFileContent(anyLong(), anyString());
+    }
+
+    @Test
+    void readDownloadFile_failsClosedWhenAccessEventIdIsNotBackfilled() throws Exception {
+        DccDownloadEncryptionGateway gateway = mock(DccDownloadEncryptionGateway.class);
+        ReflectionTestUtils.setField(queryService, "downloadEncryptionGateway", gateway);
+        stubActiveDownloadFile(911L, 512L, "audit-event-id-null.pdf");
+        when(accessEventMapper.insert(any(DccControlledFileAccessEventDO.class))).thenReturn(1);
+
+        assertServiceException(() -> queryService.readDownloadFile(99L, 911L, true, DOWNLOAD_REQUEST_ID),
+                DCC_DOWNLOAD_AUDIT_RECORD_FAILED);
+
+        verify(downloadRecordMapper, never()).insert(any(DccControlledFileDownloadRecordDO.class));
+        verify(gateway, never()).encrypt(any(DccDownloadEncryptionRequest.class));
+        verify(fileService, never()).getFileContent(anyLong(), anyString());
+    }
+
+    @Test
+    void readDownloadFile_failsClosedWhenDownloadRecordInsertReturnsZero() throws Exception {
+        DccDownloadEncryptionGateway gateway = mock(DccDownloadEncryptionGateway.class);
+        ReflectionTestUtils.setField(queryService, "downloadEncryptionGateway", gateway);
+        stubActiveDownloadFile(912L, 513L, "download-record-zero.pdf");
+        stubDownloadAccessEventInsert(88012L);
+        when(downloadRecordMapper.insert(any(DccControlledFileDownloadRecordDO.class))).thenReturn(0);
+
+        assertServiceException(() -> queryService.readDownloadFile(99L, 912L, true, DOWNLOAD_REQUEST_ID),
+                DCC_DOWNLOAD_AUDIT_RECORD_FAILED);
+
+        verify(gateway, never()).encrypt(any(DccDownloadEncryptionRequest.class));
+        verify(fileService, never()).getFileContent(anyLong(), anyString());
+    }
+
+    @Test
+    void readDownloadFile_failsClosedWhenDownloadRecordIdIsNotBackfilled() throws Exception {
+        DccDownloadEncryptionGateway gateway = mock(DccDownloadEncryptionGateway.class);
+        ReflectionTestUtils.setField(queryService, "downloadEncryptionGateway", gateway);
+        stubActiveDownloadFile(913L, 514L, "download-record-id-null.pdf");
+        stubDownloadAccessEventInsert(88013L);
+        when(downloadRecordMapper.insert(any(DccControlledFileDownloadRecordDO.class))).thenReturn(1);
+
+        assertServiceException(() -> queryService.readDownloadFile(99L, 913L, true, DOWNLOAD_REQUEST_ID),
+                DCC_DOWNLOAD_AUDIT_RECORD_FAILED);
+
+        verify(gateway, never()).encrypt(any(DccDownloadEncryptionRequest.class));
+        verify(fileService, never()).getFileContent(anyLong(), anyString());
+    }
+
+    @Test
+    void readDownloadFile_concurrentDuplicateDownloadRecordInsertReturnsRequestIdReused() throws Exception {
+        DccDownloadEncryptionGateway gateway = mock(DccDownloadEncryptionGateway.class);
+        ReflectionTestUtils.setField(queryService, "downloadEncryptionGateway", gateway);
+        stubActiveDownloadFile(914L, 515L, "download-record-duplicate.pdf");
+        stubDownloadAccessEventInsert(88014L);
+        when(downloadRecordMapper.insert(any(DccControlledFileDownloadRecordDO.class)))
+                .thenThrow(new DuplicateKeyException("duplicate download_request_id"));
+
+        assertServiceException(() -> queryService.readDownloadFile(99L, 914L, true, DOWNLOAD_REQUEST_ID),
+                DCC_DOWNLOAD_REQUEST_ID_REUSED);
+
+        verify(gateway, never()).encrypt(any(DccDownloadEncryptionRequest.class));
+        verify(fileService, never()).getFileContent(anyLong(), anyString());
     }
 
     @Test
@@ -540,7 +673,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .fileNumber("INT/RE-001")
                 .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
                 .build());
-        assertServiceException(() -> queryService.readDownloadFile(99L, 905L, true), CONTROLLED_FILE_ACCESS_DENIED);
+        assertServiceException(() -> queryService.readDownloadFile(99L, 905L, true, DOWNLOAD_REQUEST_ID),
+                CONTROLLED_FILE_ACCESS_DENIED);
 
         verify(permissionSupport).hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.DOWNLOAD);
         verify(fileService, never()).getFileContent(1L, "dcc/published/system-record.pdf");
@@ -548,6 +682,97 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 "DOWNLOAD".equals(log.getActionType())
                         && "DENIED".equals(log.getResult())
                         && "ACCESS_DENIED".equals(log.getReason())));
+    }
+
+    @Test
+    void readDownloadFile_createsEventAndRecordBeforeEncryptionAndReturnsOnlyEncryptedArtifact() throws Exception {
+        byte[] cipherBytes = "contract-cipher-bytes".getBytes(StandardCharsets.UTF_8);
+        String cipherSha256 = sha256Hex(cipherBytes);
+        DccDownloadEncryptionGateway gateway = mock(DccDownloadEncryptionGateway.class);
+        ReflectionTestUtils.setField(queryService, "downloadEncryptionGateway", gateway);
+        stubActiveDownloadFile(908L, 509L, "contract-source.pdf");
+        stubDownloadAccessEventInsert(88008L);
+        stubDownloadRecordInsert(98008L);
+        when(gateway.encrypt(any(DccDownloadEncryptionRequest.class))).thenReturn(new DccDownloadEncryptionResult(
+                "READY",
+                "ART-20260528-0008",
+                "cipher://dcc-download/ART-20260528-0008",
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                cipherSha256,
+                "dcc-encryption-policy-v1",
+                "contract-source.dcc",
+                "application/octet-stream",
+                cipherBytes));
+
+        DccDownloadFileBinary result = queryService.readDownloadFile(99L, 908L, true, DOWNLOAD_REQUEST_ID);
+
+        assertEquals("contract-source.dcc", result.fileName());
+        assertEquals("application/octet-stream", result.contentType());
+        assertArrayEquals(cipherBytes, result.bytes());
+        assertEquals(DOWNLOAD_REQUEST_ID, result.downloadRequestId());
+        assertEquals("dcc-encryption-policy-v1", result.encryptionPolicyVersion());
+        assertEquals("ART-20260528-0008", result.artifactId());
+        assertEquals("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", result.plainSha256());
+        assertEquals(cipherSha256, result.cipherSha256());
+        verify(fileService, never()).getFileContent(anyLong(), anyString());
+
+        ArgumentCaptor<DccControlledFileAccessEventDO> eventCaptor =
+                ArgumentCaptor.forClass(DccControlledFileAccessEventDO.class);
+        ArgumentCaptor<DccControlledFileDownloadRecordDO> insertedRecordCaptor =
+                ArgumentCaptor.forClass(DccControlledFileDownloadRecordDO.class);
+        ArgumentCaptor<DccDownloadEncryptionRequest> encryptionRequestCaptor =
+                ArgumentCaptor.forClass(DccDownloadEncryptionRequest.class);
+        ArgumentCaptor<DccControlledFileDownloadRecordDO> updatedRecordCaptor =
+                ArgumentCaptor.forClass(DccControlledFileDownloadRecordDO.class);
+        InOrder order = inOrder(accessEventMapper, downloadRecordMapper, gateway);
+        order.verify(accessEventMapper).insert(eventCaptor.capture());
+        order.verify(downloadRecordMapper).insert(insertedRecordCaptor.capture());
+        order.verify(gateway).encrypt(encryptionRequestCaptor.capture());
+        order.verify(downloadRecordMapper).updateById(updatedRecordCaptor.capture());
+
+        DccControlledFileAccessEventDO event = eventCaptor.getValue();
+        assertEquals(908L, event.getControlledFileId());
+        assertEquals("1.0", event.getFileVersionNo());
+        assertEquals(99L, event.getUserId());
+        assertEquals("DOWNLOAD", event.getAccessType());
+        assertEquals("CONTROLLED_DOWNLOAD", event.getPurpose());
+        assertEquals("SUCCESS", event.getResult());
+        assertNotNull(event.getAccessEventCode());
+
+        DccControlledFileDownloadRecordDO insertedRecord = insertedRecordCaptor.getValue();
+        assertEquals(DOWNLOAD_REQUEST_ID, insertedRecord.getDownloadRequestId());
+        assertEquals(88008L, insertedRecord.getAccessEventId());
+        assertEquals(event.getAccessEventCode(), insertedRecord.getAccessEventCode());
+        assertEquals(908L, insertedRecord.getControlledFileId());
+        assertEquals("1.0", insertedRecord.getFileVersionNo());
+        assertEquals(99L, insertedRecord.getUserId());
+        assertEquals("dcc-download-policy-v1", insertedRecord.getPolicyVersion());
+        assertEquals("REQUESTED", insertedRecord.getEncryptionStatus());
+        assertNotNull(insertedRecord.getRequestedAt());
+        assertNull(insertedRecord.getEncryptedAt());
+        assertNull(insertedRecord.getReturnedAt());
+
+        DccDownloadEncryptionRequest encryptionRequest = encryptionRequestCaptor.getValue();
+        assertEquals(DOWNLOAD_REQUEST_ID, encryptionRequest.downloadRequestId());
+        assertEquals(88008L, encryptionRequest.accessEventId());
+        assertEquals(event.getAccessEventCode(), encryptionRequest.accessEventCode());
+        assertEquals("dcc-download-policy-v1", encryptionRequest.policyVersion());
+        assertEquals(509L, encryptionRequest.sourceFileId());
+        assertEquals("dcc/published/contract-source.pdf", encryptionRequest.sourcePath());
+
+        DccControlledFileDownloadRecordDO updatedRecord = updatedRecordCaptor.getValue();
+        assertEquals(98008L, updatedRecord.getId());
+        assertEquals("READY", updatedRecord.getEncryptionStatus());
+        assertEquals("dcc-encryption-policy-v1", updatedRecord.getEncryptionPolicyVersion());
+        assertEquals("ART-20260528-0008", updatedRecord.getArtifactId());
+        assertEquals("cipher://dcc-download/ART-20260528-0008", updatedRecord.getCipherFileRef());
+        assertEquals("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                updatedRecord.getPlainSha256());
+        assertEquals(cipherSha256, updatedRecord.getCipherSha256());
+        assertNotNull(updatedRecord.getEncryptedAt());
+        assertNotNull(updatedRecord.getReturnedAt());
+        assertNull(updatedRecord.getFailureCode());
+        assertNull(updatedRecord.getFailureReason());
     }
 
     @Test
@@ -570,7 +795,10 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .name("allowed-download.pdf")
                 .type("application/pdf")
                 .build());
-        assertServiceException(() -> queryService.readDownloadFile(99L, 906L, true),
+        stubDownloadAccessEventInsert(88006L);
+        stubDownloadRecordInsert(98006L);
+
+        assertServiceException(() -> queryService.readDownloadFile(99L, 906L, true, DOWNLOAD_REQUEST_ID),
                 DCC_DOWNLOAD_ENCRYPTION_CONTRACT_MISSING);
 
         verify(fileService, never()).getFileContent(1L, "dcc/published/allowed-download.pdf");
@@ -578,6 +806,11 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 "DOWNLOAD".equals(log.getActionType())
                         && "DENIED".equals(log.getResult())
                         && "ENCRYPTION_CONTRACT_MISSING".equals(log.getReason())));
+        verify(downloadRecordMapper).updateById(org.mockito.ArgumentMatchers.<DccControlledFileDownloadRecordDO>argThat(record ->
+                Long.valueOf(98006L).equals(record.getId())
+                        && "FAILED".equals(record.getEncryptionStatus())
+                        && "ENCRYPTION_CONTRACT_MISSING".equals(record.getFailureCode())
+                        && record.getReturnedAt() == null));
     }
 
     @Test
@@ -600,6 +833,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .name("invalid-evidence-download.pdf")
                 .type("application/pdf")
                 .build());
+        stubDownloadAccessEventInsert(88007L);
+        stubDownloadRecordInsert(98007L);
         ReflectionTestUtils.setField(queryService, "downloadEncryptionGateway",
                 (DccDownloadEncryptionGateway) request -> new DccDownloadEncryptionResult(
                         "READY",
@@ -612,7 +847,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                         "application/octet-stream",
                         "cipher".getBytes()));
 
-        assertServiceException(() -> queryService.readDownloadFile(99L, 907L, true),
+        assertServiceException(() -> queryService.readDownloadFile(99L, 907L, true, DOWNLOAD_REQUEST_ID),
                 DCC_DOWNLOAD_ENCRYPTION_EVIDENCE_INVALID);
 
         verify(fileService, never()).getFileContent(1L, "dcc/published/invalid-evidence-download.pdf");
@@ -620,6 +855,32 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 "DOWNLOAD".equals(log.getActionType())
                         && "DENIED".equals(log.getResult())
                         && "ENCRYPTION_EVIDENCE_INVALID".equals(log.getReason())));
+        verify(downloadRecordMapper).updateById(org.mockito.ArgumentMatchers.<DccControlledFileDownloadRecordDO>argThat(record ->
+                Long.valueOf(98007L).equals(record.getId())
+                        && "FAILED".equals(record.getEncryptionStatus())
+                        && "ENCRYPTION_EVIDENCE_INVALID".equals(record.getFailureCode())
+                        && record.getReturnedAt() == null));
+    }
+
+    @Test
+    void readDownloadFile_encryptionExceptionMarksRecordFailedAndDoesNotReturnPlaintext() throws Exception {
+        DccDownloadEncryptionGateway gateway = mock(DccDownloadEncryptionGateway.class);
+        ReflectionTestUtils.setField(queryService, "downloadEncryptionGateway", gateway);
+        stubActiveDownloadFile(909L, 510L, "encryption-exception.pdf");
+        stubDownloadAccessEventInsert(88009L);
+        stubDownloadRecordInsert(98009L);
+        when(gateway.encrypt(any(DccDownloadEncryptionRequest.class))).thenThrow(new IllegalStateException("encrypt down"));
+
+        assertServiceException(() -> queryService.readDownloadFile(99L, 909L, true, DOWNLOAD_REQUEST_ID),
+                DCC_DOWNLOAD_ENCRYPTION_EVIDENCE_INVALID);
+
+        verify(fileService, never()).getFileContent(anyLong(), anyString());
+        verify(downloadRecordMapper).updateById(org.mockito.ArgumentMatchers.<DccControlledFileDownloadRecordDO>argThat(record ->
+                Long.valueOf(98009L).equals(record.getId())
+                        && "FAILED".equals(record.getEncryptionStatus())
+                        && "ENCRYPTION_CONTRACT_FAILED".equals(record.getFailureCode())
+                        && "encrypt down".equals(record.getFailureReason())
+                        && record.getReturnedAt() == null));
     }
 
     @Test
@@ -715,7 +976,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         lenient().when(fileService.getFileContent(1L, "dcc/published/directory-denied-download.pdf"))
                 .thenReturn("download".getBytes());
 
-        assertServiceException(() -> queryService.readDownloadFile(99L, 952L, true), CONTROLLED_FILE_ACCESS_DENIED);
+        assertServiceException(() -> queryService.readDownloadFile(99L, 952L, true, DOWNLOAD_REQUEST_ID),
+                CONTROLLED_FILE_ACCESS_DENIED);
 
         verify(accessLogMapper).insert(org.mockito.ArgumentMatchers.<DccControlledFileAccessLogDO>argThat(log ->
                 Long.valueOf(952L).equals(log.getControlledFileId())
@@ -1332,6 +1594,56 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .fileVersionNo(versionNo)
                 .userId(99L)
                 .build();
+    }
+
+    private void stubActiveDownloadFile(Long controlledFileId, Long publishedFileId, String fileName) {
+        when(controlledFileMapper.selectById(controlledFileId)).thenReturn(DccControlledFileDO.builder()
+                .id(controlledFileId)
+                .categoryId(10L)
+                .directoryId(20L)
+                .publishedFileId(publishedFileId)
+                .fileNumber("SOP-" + controlledFileId)
+                .versionNo("1.0")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .build());
+        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.DOWNLOAD))
+                .thenReturn(true);
+        when(fileMapper.selectById(publishedFileId)).thenReturn(FileDO.builder()
+                .id(publishedFileId)
+                .configId(1L)
+                .path("dcc/published/" + fileName)
+                .name(fileName)
+                .type("application/pdf")
+                .build());
+    }
+
+    private void stubDownloadAccessEventInsert(Long accessEventId) {
+        doAnswer(invocation -> {
+            DccControlledFileAccessEventDO event = invocation.getArgument(0);
+            event.setId(accessEventId);
+            return 1;
+        }).when(accessEventMapper).insert(any(DccControlledFileAccessEventDO.class));
+    }
+
+    private void stubDownloadRecordInsert(Long recordId) {
+        doAnswer(invocation -> {
+            DccControlledFileDownloadRecordDO record = invocation.getArgument(0);
+            record.setId(recordId);
+            return 1;
+        }).when(downloadRecordMapper).insert(any(DccControlledFileDownloadRecordDO.class));
+    }
+
+    private String sha256Hex(byte[] bytes) {
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(bytes);
+            StringBuilder builder = new StringBuilder(hash.length * 2);
+            for (byte value : hash) {
+                builder.append(String.format("%02x", value));
+            }
+            return builder.toString();
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 digest is unavailable", ex);
+        }
     }
 
     private void assertNoForbiddenProperties(Class<?> responseType) throws IntrospectionException {
