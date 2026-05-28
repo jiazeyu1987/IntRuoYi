@@ -28,7 +28,9 @@ Verify whether the electronic signature governance implementation can be release
 | Frontend API clients match backend routes and keep shared contract stable | frontend API client static checks, `npm run ts:check`; commit `d6e611e45` | PASS |
 | Frontend workbench exposes four governance views without mock success | `signature-governance-page-contract.test.mjs`, `npm run ts:check`; commit `ff5144b1b` | PASS |
 | Four E2E entries exist and fail fast on missing real prerequisites | `signature-governance-e2e-static.spec.js`, `node --check`; commit `2ffdb65a8` | PASS |
-| Real Playwright E2E proves behavior on a non-production tenant | `node tests\e2e\signature-governance-policy.e2e.js` | BLOCKED |
+| E2E helper verifies actual selected tenant before login | `signature-governance-e2e-static.spec.js`, `node --check`; pending commit after admin attempt | PASS |
+| Real Playwright E2E proves behavior on a non-production tenant | `SIGNATURE_GOVERNANCE_E2E_TENANT=测试租户 ... node tests\e2e\signature-governance-policy.e2e.js` | BLOCKED: `Login tenant mismatch: expected 测试租户, actual 芋道源码` |
+| Current local backend endpoint serves backend worktree signature API | `admin/admin123` local diagnostic against `127.0.0.1:48098` | BLOCKED: `No static resource admin-api/signature-governance/policies/current` |
 | Real Object Lock / WORM and recovery rehearsal evidence are recoverable long-term | Real retention environment and sample evidence | BLOCKED |
 | Real CSV release gate data and quality owner evidence are present | Real CSV release gate data | BLOCKED |
 | Final integration, regression gate, and task closeout cleanup are complete | `SG-GOV-90`, `SG-GOV-99`, M7 | BLOCKED |
@@ -45,6 +47,7 @@ Verify whether the electronic signature governance implementation can be release
 | E2E static gate | `node tests\e2e\signature-governance-e2e-static.spec.js` | PASS |
 | E2E syntax gate | `node --check tests\e2e\signature-governance-real-flow-helper.js` and four entries | PASS |
 | Real Playwright E2E | `node tests\e2e\signature-governance-policy.e2e.js` | FAIL fast, missing common `SIGNATURE_GOVERNANCE_E2E_*` inputs |
+| Admin credential attempt | `SIGNATURE_GOVERNANCE_E2E_BASE_URL=http://127.0.0.1:18098 SIGNATURE_GOVERNANCE_E2E_TENANT=测试租户 SIGNATURE_GOVERNANCE_E2E_USERNAME=admin SIGNATURE_GOVERNANCE_E2E_PASSWORD=admin123 node tests\e2e\signature-governance-policy.e2e.js` | FAIL fast, selected tenant mismatch |
 
 ## Blocking Prerequisites
 
@@ -52,6 +55,8 @@ Verify whether the electronic signature governance implementation can be release
 - `SIGNATURE_GOVERNANCE_E2E_TENANT`
 - `SIGNATURE_GOVERNANCE_E2E_USERNAME`
 - `SIGNATURE_GOVERNANCE_E2E_PASSWORD`
+- Confirmed non-production tenant credentials that the login page actually selects and submits.
+- Tested backend endpoint must run the backend worktree code containing `/admin-api/signature-governance/**`.
 - Real DCC signature evidence sample for retention validation.
 - Real eDHR archive sample for recovery validation.
 - Real CSV release gate data and quality owner.
@@ -62,4 +67,4 @@ Verify whether the electronic signature governance implementation can be release
 
 The current implementation is internally coherent at contract, service, API, frontend, and static E2E gate levels. It follows BDD + strict TDD evidence recording for the implemented slices, and the known missing runtime prerequisites fail fast instead of producing mock success.
 
-The task is **not releasable yet** because the required real Playwright E2E paths and real long-term retention/recovery evidence have not been executed against a non-production environment. M5, M6, and M7 remain incomplete. No final release, merge, or cleanup should occur until the blocking prerequisites are supplied and the four real E2E scenarios pass.
+The task is **not releasable yet** because the required real Playwright E2E paths and real long-term retention/recovery evidence have not been executed against a confirmed non-production environment. The latest `admin/admin123` attempt proves the credentials can log in on the current local default tenant, but not that the configured `测试租户` is selected; the backend endpoint under test also lacks the signature governance API from this backend worktree. M5, M6, and M7 remain incomplete. No final release, merge, or cleanup should occur until the blocking prerequisites are supplied and the four real E2E scenarios pass.

@@ -76,7 +76,8 @@
 - 已完成：前端 API client、电子签名治理工作台页面、隐藏路由、页面静态契约与类型检查均已完成 RED/GREEN。
 - 已完成：retention/recovery、periodic review、CSV package、policy 四个真实 E2E 脚本和共享 helper 已建立，静态契约与语法检查通过。
 - 已完成：独立 reviewer 门禁报告 `verification-report.md` 已完成，结论为 NO-GO。
-- 阻塞：真实 Playwright E2E 仍为 NO-GO；缺少当前 worktree 前后端部署入口、测试租户、账号、真实 DCC 签名样本、eDHR 归档样本、CSV release gate 数据。统一策略权威源、Object Lock/恢复演练环境、质量 owner、真实测试租户数据仍不可用时，只能记录 fail-fast blocker 证据，不得放行完整 GREEN。
+- 已完成：E2E helper 增加实际登录租户校验，避免配置测试租户但页面仍用默认租户时误判通过。
+- 阻塞：真实 Playwright E2E 仍为 NO-GO；`admin/admin123` 可登录当前本地默认租户并打开工作台，但显式测试租户 E2E 失败为 `Login tenant mismatch: expected 测试租户, actual 芋道源码`。当前本地后端 `127.0.0.1:48098` 未运行本后端 worktree 签名治理 API，`/admin-api/signature-governance/policies/current` 返回 `No static resource ...`。真实 DCC 签名样本、eDHR 归档样本、CSV release gate 数据、统一策略权威源、Object Lock/恢复演练环境仍缺失时，不得放行完整 GREEN。
 
 ## 进度记录
 
@@ -145,3 +146,11 @@
 - 门禁结论：NO-GO。
 - 已确认：后端契约、前端 API/工作台、静态 E2E 门禁均有可追溯证据。
 - 未放行原因：真实 Playwright E2E、真实 Object Lock/WORM 与恢复演练证据、真实 CSV release gate 数据、统一策略权威源仍缺失。
+
+### 2026-05-28 12:33 +08:00
+
+- 按用户要求用 `admin/admin123` 尝试当前本地路径：
+  - 当前 worktree 前端启动在 `http://127.0.0.1:18098`，后端使用已在线 `http://127.0.0.1:48098`。
+  - 默认租户登录成功并进入 `/signature-governance`，但统一策略接口返回 `No static resource admin-api/signature-governance/policies/current`，说明本地后端端口不是当前后端 worktree 代码。
+  - 显式要求非生产 `测试租户` 后，E2E helper fail-fast：`Login tenant mismatch: expected 测试租户, actual 芋道源码`。
+- Reviewer 追加 E2E helper 租户校验 RED/GREEN，避免后续配置测试租户却实际使用默认租户。
