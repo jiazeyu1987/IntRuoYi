@@ -43,6 +43,18 @@ def test_publish_script_reads_runtime_credentials_instead_of_hardcoding() -> Non
     assert "ChangeExtension($resolvedSource, '.cmd')" in text, (
         "publish script should prefer a sibling .cmd launcher when a PowerShell tool shim also exposes one"
     )
+    assert "DisplayCommand" in text, (
+        "publish script should allow sensitive shell commands to use a redacted display command"
+    )
+    assert "Invoke-CheckedShell -Command $minioSyncCommand -DisplayCommand" in text, (
+        "MinIO sync should not print runtime credentials in the command log"
+    )
+    assert "mc mirror --overwrite --disable-multipart --retry src/yudao dst/yudao" in text, (
+        "MinIO sync should avoid multipart upload truncation and retry object copies without skipping failed objects"
+    )
+    assert "--skip-errors" not in text, (
+        "MinIO sync must not silently skip failed objects during data publish"
+    )
     assert "docker rm -f intruoyi-mysql 2>/dev/null || true" in text
     assert "rm -rf '$RemoteAppDir/data/mysql' && mkdir -p '$RemoteAppDir/data/mysql'" in text, (
         "full database sync should rebuild the remote MySQL data directory to avoid stale password/data drift"
@@ -168,6 +180,42 @@ def test_publish_script_builds_and_deploys_website_runtime_and_reports_urls() ->
     assert "docker compose up -d backend frontend website" in text
     assert "http://${ServerHost}:$WebsiteHostPort/" in text
     assert "http://${ServerHost}:$WebsiteHostPort/showroom" in text
+
+
+def test_publish_script_places_release_and_runtime_data_on_remote_vdb_disk() -> None:
+    script_path = Path(__file__).resolve().parents[1] / "deploy" / "publish-int-ruoyi-to-test.ps1"
+    text = script_path.read_text(encoding="utf-8")
+
+    assert "[string]$RemoteReleaseRoot = '/var/lib/docker/intruoyi-releases'" in text
+    assert "[string]$RemoteDataRoot = '/var/lib/docker/intruoyi-data/runtime-data'" in text
+    assert "[string]$RemoteDataDiskMount = '/var/lib/docker'" in text
+    assert "[string]$RemoteDataDiskDevice = '/dev/vdb'" in text
+    assert '$remoteReleaseDir = "$RemoteReleaseRoot/$Tag"' in text
+    assert '$remoteReleaseDir = "/opt/intruoyi/releases/$Tag"' not in text
+    assert "function Assert-RemoteRuntimeDataOnDataDisk" in text
+    assert "findmnt -n -o SOURCE --target '$RemoteDataDiskMount'" in text
+    assert "Expected $RemoteDataDiskMount to be mounted from $RemoteDataDiskDevice" in text
+    assert "mount --bind '$RemoteDataRoot' '$RemoteAppDir/data'" in text
+    assert "df -P '$RemoteAppDir/data'" in text
+    assert "mkdir -p '$RemoteAppDir/data/mysql' '$RemoteAppDir/data/redis' '$RemoteAppDir/data/backend-logs' '$RemoteAppDir/data/minio'" in text
+    assert text.index("Info 'Preparing remote runtime data disk'") < text.index("Info 'Preparing remote release directories'")
+
+
+def test_restart_and_status_scripts_check_remote_runtime_data_disk() -> None:
+    deploy_root = Path(__file__).resolve().parents[1] / "deploy"
+    restart_text = (deploy_root / "restart-int-ruoyi-remote.ps1").read_text(encoding="utf-8")
+    status_text = (deploy_root / "show-int-ruoyi-remote-status.ps1").read_text(encoding="utf-8")
+
+    for text in (restart_text, status_text):
+        assert "[string]$RemoteDataRoot = '/var/lib/docker/intruoyi-data/runtime-data'" in text
+        assert "[string]$RemoteDataDiskMount = '/var/lib/docker'" in text
+        assert "[string]$RemoteDataDiskDevice = '/dev/vdb'" in text
+        assert "findmnt -n -o SOURCE --target '$RemoteDataDiskMount'" in text
+        assert "df -P '$RemoteAppDir/data'" in text
+
+    assert "Assert-RemoteRuntimeDataOnDataDisk" in restart_text
+    assert "Runtime data directory:" in status_text
+    assert "dataDiskState" in status_text
 
 
 def test_publish_bat_wrapper_delegates_to_verified_powershell_script() -> None:

@@ -2,6 +2,10 @@ param(
     [string]$ServerHost = '172.30.30.58',
     [string]$ServerUser = 'root',
     [string]$RemoteAppDir = '/opt/intruoyi/runtime',
+    [string]$RemoteReleaseRoot = '/var/lib/docker/intruoyi-releases',
+    [string]$RemoteDataRoot = '/var/lib/docker/intruoyi-data/runtime-data',
+    [string]$RemoteDataDiskMount = '/var/lib/docker',
+    [string]$RemoteDataDiskDevice = '/dev/vdb',
     [int]$FrontendPort = 8081,
     [int]$BackendPort = 48081,
     [int]$WebsiteHostPort = 8083,
@@ -136,10 +140,12 @@ function Invoke-CheckedShell {
     param(
         [Parameter(Mandatory = $true)]
         [string]$Command,
+        [string]$DisplayCommand = $null,
         [string]$WorkingDirectory = $null
     )
 
-    Info "Run shell: $Command"
+    $safeDisplayCommand = if ([string]::IsNullOrWhiteSpace($DisplayCommand)) { $Command } else { $DisplayCommand }
+    Info "Run shell: $safeDisplayCommand"
     $previous = Get-Location
     try {
         if ($WorkingDirectory) {
@@ -354,6 +360,59 @@ function Wait-RemoteHttpOk {
     Fail "Remote URL did not become ready within $TimeoutSeconds seconds: $Url`n$lastStatus"
 }
 
+function Assert-RemoteRuntimeDataOnDataDisk {
+    if ([string]::IsNullOrWhiteSpace($RemoteReleaseRoot)) {
+        Fail 'Missing RemoteReleaseRoot'
+    }
+    if ([string]::IsNullOrWhiteSpace($RemoteDataRoot)) {
+        Fail 'Missing RemoteDataRoot'
+    }
+    if ([string]::IsNullOrWhiteSpace($RemoteDataDiskMount)) {
+        Fail 'Missing RemoteDataDiskMount'
+    }
+    if ([string]::IsNullOrWhiteSpace($RemoteDataDiskDevice)) {
+        Fail 'Missing RemoteDataDiskDevice'
+    }
+
+    $command = @"
+set -eu
+data_disk_source=`$(findmnt -n -o SOURCE --target '$RemoteDataDiskMount' 2>/dev/null || true)
+if [ "`$data_disk_source" != '$RemoteDataDiskDevice' ]; then
+  echo "Expected $RemoteDataDiskMount to be mounted from $RemoteDataDiskDevice, got: `$data_disk_source" >&2
+  exit 1
+fi
+mkdir -p '$RemoteDataRoot' '$RemoteReleaseRoot' '$RemoteAppDir'
+release_source=`$(df -P '$RemoteReleaseRoot' | awk 'NR==2 {print `$1}')
+if [ "`$release_source" != '$RemoteDataDiskDevice' ]; then
+  echo "Expected $RemoteReleaseRoot to be stored on $RemoteDataDiskDevice, got: `$release_source" >&2
+  exit 1
+fi
+if [ -e '$RemoteAppDir/data' ] && [ ! -d '$RemoteAppDir/data' ]; then
+  echo "Remote runtime data path exists but is not a directory: $RemoteAppDir/data" >&2
+  exit 1
+fi
+mkdir -p '$RemoteAppDir/data'
+if ! mountpoint -q '$RemoteAppDir/data'; then
+  if [ -n "`$(find '$RemoteAppDir/data' -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)" ]; then
+    echo "Remote runtime data dir is not mounted and is not empty: $RemoteAppDir/data" >&2
+    exit 1
+  fi
+  mount --bind '$RemoteDataRoot' '$RemoteAppDir/data'
+fi
+data_dir_source=`$(df -P '$RemoteAppDir/data' | awk 'NR==2 {print `$1}')
+if [ "`$data_dir_source" != '$RemoteDataDiskDevice' ]; then
+  echo "Expected $RemoteAppDir/data to be stored on $RemoteDataDiskDevice, got: `$data_dir_source" >&2
+  exit 1
+fi
+fstab_line='$RemoteDataRoot $RemoteAppDir/data none bind 0 0'
+if ! grep -Fqs "`$fstab_line" /etc/fstab; then
+  printf '%s\n' "`$fstab_line" >> /etc/fstab
+fi
+mkdir -p '$RemoteAppDir/data/mysql' '$RemoteAppDir/data/redis' '$RemoteAppDir/data/backend-logs' '$RemoteAppDir/data/minio'
+"@
+    Invoke-SshCommand $command
+}
+
 if ([string]::IsNullOrWhiteSpace($Tag)) {
     $Tag = Get-Date -Format 'yyyyMMdd_HHmmss'
 }
@@ -375,7 +434,7 @@ $resetDbSqlLocal = Join-Path $releaseDir 'reset-db.sql'
 $postImportSqlLocal = Join-Path $releaseDir 'post-import.sql'
 $websiteRuntimeLocal = Join-Path $releaseDir 'website'
 $websiteNginxLocal = Join-Path $websiteRuntimeLocal 'nginx.conf'
-$remoteReleaseDir = "/opt/intruoyi/releases/$Tag"
+$remoteReleaseDir = "$RemoteReleaseRoot/$Tag"
 $remoteImageTar = "$remoteReleaseDir/intruoyi-images_$Tag.tar"
 $remoteDbDump = "$remoteReleaseDir/ruoyi-vue-pro-current.sql"
 $remoteResetDbSql = "$remoteReleaseDir/reset-db.sql"
@@ -560,8 +619,11 @@ WHERE id = 28;
     [System.IO.File]::WriteAllText($postImportSqlLocal, $postImportSql, [System.Text.UTF8Encoding]::new($false))
 }
 
+Info 'Preparing remote runtime data disk'
+Assert-RemoteRuntimeDataOnDataDisk
+
 Info 'Preparing remote release directories'
-Invoke-SshCommand "mkdir -p '$RemoteAppDir' '$remoteReleaseDir' '$RemoteAppDir/data/mysql' '$RemoteAppDir/data/redis' '$RemoteAppDir/data/backend-logs'"
+Invoke-SshCommand "mkdir -p '$RemoteAppDir' '$remoteReleaseDir'"
 Invoke-SshCommand "rm -rf '$remoteWebsiteDir'"
 Invoke-SshCommand "mkdir -p '$remoteWebsiteDir'"
 
@@ -598,8 +660,8 @@ Invoke-SshCommand "docker load -i '$remoteImageTar'"
 
 if (-not $SkipMinioSync) {
     Info 'Syncing MinIO bucket yudao from local host to the test server'
-    $minioSyncCommand = "docker run --rm --add-host host.docker.internal:host-gateway --entrypoint /bin/sh minio/mc -c 'mc alias set src http://host.docker.internal:9000 $localMinioAccessKey $localMinioSecretKey && mc alias set dst http://${ServerHost}:9000 $remoteMinioAccessKey $remoteMinioSecretKey && mc mb --ignore-existing dst/yudao && mc mirror --overwrite src/yudao dst/yudao && mc anonymous set download dst/yudao'"
-    Invoke-CheckedShell -Command $minioSyncCommand
+    $minioSyncCommand = "docker run --rm --add-host host.docker.internal:host-gateway --entrypoint /bin/sh minio/mc -c 'mc alias set src http://host.docker.internal:9000 $localMinioAccessKey $localMinioSecretKey && mc alias set dst http://${ServerHost}:9000 $remoteMinioAccessKey $remoteMinioSecretKey && mc mb --ignore-existing dst/yudao && mc mirror --overwrite --disable-multipart --retry src/yudao dst/yudao && mc anonymous set download dst/yudao'"
+    Invoke-CheckedShell -Command $minioSyncCommand -DisplayCommand 'docker run --rm --add-host host.docker.internal:host-gateway --entrypoint /bin/sh minio/mc -c "mc alias set src <redacted> && mc alias set dst <redacted> && mc mb --ignore-existing dst/yudao && mc mirror --overwrite --disable-multipart --retry src/yudao dst/yudao && mc anonymous set download dst/yudao"'
 }
 
 if (-not $SkipDatabaseSync) {
