@@ -86,6 +86,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_DOWNLOAD_WARNING_UNCONFIRMED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ONLYOFFICE_PREVIEW_CONFIG_MISSING;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_VIEWER_TOKEN_CONTEXT_MISMATCH;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_VIEWER_TOKEN_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_DIRECTORY_BINDING_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_NOT_EXISTS;
@@ -98,6 +99,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     private static final String PREVIEW_ACCESS_TYPE = "PREVIEW";
     private static final String CONTROLLED_PREVIEW_PURPOSE = "CONTROLLED_PREVIEW";
     private static final String ACCESS_RESULT_SUCCESS = "SUCCESS";
+    private static final String OFFICE_READ_ACTION_TYPE = "OFFICE_READ";
     private static final long PREVIEW_VIEWER_TOKEN_TTL_SECONDS = 900L;
 
     @Resource
@@ -308,8 +310,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         respVO.setWatermarkTraceCode(accessResult.watermarkTraceCode());
         respVO.setWatermark(watermarkService.build(userId, "preview", binaryFile.getName()));
         if (previewKind == DccControlledFilePreviewKindEnum.OFFICE) {
-            applyOnlyOfficePreview(respVO,
-                    DccOnlyOfficePreviewTokenService.RESOURCE_CONTROLLED_FILE, id);
+            applyOnlyOfficePreview(respVO, userId, file, accessResult);
         }
         return respVO;
     }
@@ -330,15 +331,47 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     @Override
     public DccControlledFileBinary readOnlyOfficePreviewFile(Long id, String token) throws Exception {
         requireOnlyOfficeConfigured();
-        onlyOfficePreviewTokenService.verify(token,
-                DccOnlyOfficePreviewTokenService.RESOURCE_CONTROLLED_FILE, id);
+        DccOnlyOfficePreviewTokenService.PreviewTokenPayload tokenPayload =
+                onlyOfficePreviewTokenService.verifyControlledFile(token, id);
+        Long oldTenantId = TenantContextHolder.getTenantId();
+        boolean oldIgnore = TenantContextHolder.isIgnore();
+        if (!oldIgnore && oldTenantId != null && !Objects.equals(oldTenantId, tokenPayload.getTenantId())) {
+            throw exception(CONTROLLED_FILE_VIEWER_TOKEN_CONTEXT_MISMATCH);
+        }
+        try {
+            TenantContextHolder.setTenantId(tokenPayload.getTenantId());
+            TenantContextHolder.setIgnore(false);
+            return readOnlyOfficePreviewBinary(id, tokenPayload);
+        } finally {
+            restoreTenantContext(oldTenantId, oldIgnore);
+        }
+    }
+
+    private DccControlledFileBinary readOnlyOfficePreviewBinary(Long id,
+                                                               DccOnlyOfficePreviewTokenService.PreviewTokenPayload tokenPayload)
+            throws Exception {
         DccControlledFileDO file = controlledFileMapper.selectById(id);
         if (file == null) {
             throw exception(CONTROLLED_FILE_NOT_EXISTS);
         }
+        requireMatchingOnlyOfficeToken(tokenPayload, file);
+        DccControlledFileAccessEventDO accessEvent = selectAccessEvent(tokenPayload.getAccessEventId());
+        DccControlledFileWatermarkTraceDO watermarkTrace = selectWatermarkTraceByAccessEventId(accessEvent.getId());
+        requireMatchingOnlyOfficeEvidence(tokenPayload, file, accessEvent, watermarkTrace);
+        if (!canReadBinary(tokenPayload.getUserId(), file, DccAccessTypeEnum.PREVIEW)) {
+            recordOnlyOfficeReadAccess(file, tokenPayload.getUserId(), accessEvent, watermarkTrace, false, "ACCESS_DENIED");
+            throw exception(CONTROLLED_FILE_ACCESS_DENIED);
+        }
         FileDO binaryFile = resolveBinaryFileRecord(file, DccAccessTypeEnum.PREVIEW);
-        byte[] content = fileService.getFileContent(binaryFile.getConfigId(), binaryFile.getPath());
-        return new DccControlledFileBinary(binaryFile.getName(), binaryFile.getType(), content, null);
+        try {
+            byte[] content = fileService.getFileContent(binaryFile.getConfigId(), binaryFile.getPath());
+            recordOnlyOfficeReadAccess(file, tokenPayload.getUserId(), accessEvent, watermarkTrace, true, "OK");
+            return new DccControlledFileBinary(binaryFile.getName(), binaryFile.getType(), content, null);
+        } catch (Exception ex) {
+            recordOnlyOfficeReadAccess(file, tokenPayload.getUserId(), accessEvent, watermarkTrace, false,
+                    StrUtil.blankToDefault(ex.getMessage(), "READ_FAILED"));
+            throw exception(CONTROLLED_FILE_ACCESS_DENIED);
+        }
     }
 
     @Override
@@ -932,16 +965,20 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         return previewFileId == null ? null : fileMapper.selectById(previewFileId);
     }
 
-    private void applyOnlyOfficePreview(DccControlledFilePreviewMetadataRespVO respVO,
-                                        String resourceType, Long resourceId) {
+    private void applyOnlyOfficePreview(DccControlledFilePreviewMetadataRespVO respVO, Long userId,
+                                        DccControlledFileDO file, DccPreviewAccessResult accessResult) {
         if (!onlyOfficePreviewProperties.isConfigured()) {
             respVO.setPreviewUnavailableReason(buildOnlyOfficeMissingReason());
             return;
         }
         respVO.setOnlyofficeBaseUrl(trimTrailingSlash(onlyOfficePreviewProperties.getBaseUrl()));
-        String token = onlyOfficePreviewTokenService.issue(resourceType, resourceId);
+        DccOnlyOfficePreviewTokenService.IssuedPreviewToken issuedToken =
+                onlyOfficePreviewTokenService.issueControlledFile(TenantContextHolder.getRequiredTenantId(),
+                        userId, file.getId(), file.getVersionNo(), accessResult.accessEventId(),
+                        DccOnlyOfficePreviewTokenService.PURPOSE_CONTROLLED_PREVIEW,
+                        PREVIEW_VIEWER_TOKEN_TTL_SECONDS);
         respVO.setOnlyofficeDocumentUrl(trimTrailingSlash(onlyOfficePreviewProperties.getPublicFileBaseUrl())
-                + "/admin-api/dcc/controlled-files/" + resourceId + "/onlyoffice-file?token=" + token);
+                + "/admin-api/dcc/controlled-files/" + file.getId() + "/onlyoffice-file?token=" + issuedToken.token());
     }
 
     private void requireOnlyOfficeConfigured() {
@@ -985,6 +1022,17 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         return accessEvent;
     }
 
+    private DccControlledFileAccessEventDO selectAccessEvent(Long accessEventId) {
+        if (accessEventId == null) {
+            throw exception(CONTROLLED_FILE_VIEWER_TOKEN_INVALID);
+        }
+        DccControlledFileAccessEventDO accessEvent = accessEventMapper.selectById(accessEventId);
+        if (accessEvent == null) {
+            throw exception(CONTROLLED_FILE_VIEWER_TOKEN_INVALID);
+        }
+        return accessEvent;
+    }
+
     private DccControlledFileWatermarkTraceDO selectWatermarkTrace(String watermarkTraceCode) {
         DccControlledFileWatermarkTraceDO watermarkTrace = watermarkTraceMapper.selectOne(
                 new LambdaQueryWrapperX<DccControlledFileWatermarkTraceDO>()
@@ -993,6 +1041,28 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
             throw exception(CONTROLLED_FILE_VIEWER_TOKEN_INVALID);
         }
         return watermarkTrace;
+    }
+
+    private DccControlledFileWatermarkTraceDO selectWatermarkTraceByAccessEventId(Long accessEventId) {
+        if (accessEventId == null) {
+            throw exception(CONTROLLED_FILE_VIEWER_TOKEN_INVALID);
+        }
+        DccControlledFileWatermarkTraceDO watermarkTrace = watermarkTraceMapper.selectOne(
+                new LambdaQueryWrapperX<DccControlledFileWatermarkTraceDO>()
+                        .eq(DccControlledFileWatermarkTraceDO::getAccessEventId, accessEventId));
+        if (watermarkTrace == null) {
+            throw exception(CONTROLLED_FILE_VIEWER_TOKEN_INVALID);
+        }
+        return watermarkTrace;
+    }
+
+    private void requireMatchingOnlyOfficeToken(DccOnlyOfficePreviewTokenService.PreviewTokenPayload tokenPayload,
+                                                DccControlledFileDO file) {
+        if (!Objects.equals(tokenPayload.getFileId(), file.getId())
+                || !Objects.equals(tokenPayload.getVersionId(), StrUtil.trim(file.getVersionNo()))
+                || !DccOnlyOfficePreviewTokenService.PURPOSE_CONTROLLED_PREVIEW.equals(tokenPayload.getPurpose())) {
+            throw exception(CONTROLLED_FILE_VIEWER_TOKEN_CONTEXT_MISMATCH);
+        }
     }
 
     private void requireMatchingPreviewEvidence(Long userId, DccControlledFileDO file,
@@ -1010,6 +1080,56 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                 || !Objects.equals(watermarkTrace.getUserId(), userId)
                 || !Objects.equals(watermarkTrace.getFileVersionNo(), file.getVersionNo())) {
             throw exception(CONTROLLED_FILE_VIEWER_TOKEN_INVALID);
+        }
+    }
+
+    private void requireMatchingOnlyOfficeEvidence(DccOnlyOfficePreviewTokenService.PreviewTokenPayload tokenPayload,
+                                                   DccControlledFileDO file,
+                                                   DccControlledFileAccessEventDO accessEvent,
+                                                   DccControlledFileWatermarkTraceDO watermarkTrace) {
+        if (!Objects.equals(accessEvent.getId(), tokenPayload.getAccessEventId())
+                || !Objects.equals(accessEvent.getControlledFileId(), tokenPayload.getFileId())
+                || !Objects.equals(accessEvent.getControlledFileId(), file.getId())
+                || !Objects.equals(accessEvent.getUserId(), tokenPayload.getUserId())
+                || !Objects.equals(accessEvent.getFileVersionNo(), tokenPayload.getVersionId())
+                || !PREVIEW_ACCESS_TYPE.equals(accessEvent.getAccessType())
+                || !DccOnlyOfficePreviewTokenService.PURPOSE_CONTROLLED_PREVIEW.equals(accessEvent.getPurpose())
+                || !Objects.equals(accessEvent.getPurpose(), tokenPayload.getPurpose())
+                || !ACCESS_RESULT_SUCCESS.equals(accessEvent.getResult())
+                || !Objects.equals(watermarkTrace.getAccessEventId(), accessEvent.getId())
+                || !Objects.equals(watermarkTrace.getAccessEventCode(), accessEvent.getAccessEventCode())
+                || !Objects.equals(watermarkTrace.getControlledFileId(), file.getId())
+                || !Objects.equals(watermarkTrace.getUserId(), tokenPayload.getUserId())
+                || !Objects.equals(watermarkTrace.getFileVersionNo(), tokenPayload.getVersionId())) {
+            throw exception(CONTROLLED_FILE_VIEWER_TOKEN_CONTEXT_MISMATCH);
+        }
+    }
+
+    private void recordOnlyOfficeReadAccess(DccControlledFileDO file, Long userId,
+                                            DccControlledFileAccessEventDO accessEvent,
+                                            DccControlledFileWatermarkTraceDO watermarkTrace,
+                                            boolean allowed, String reason) {
+        accessLogMapper.insert(DccControlledFileAccessLogDO.builder()
+                .controlledFileId(file.getId())
+                .accessEventId(accessEvent.getId())
+                .accessEventCode(accessEvent.getAccessEventCode())
+                .watermarkTraceCode(watermarkTrace.getTraceCode())
+                .fileVersionNo(file.getVersionNo())
+                .userId(userId)
+                .actionType(OFFICE_READ_ACTION_TYPE)
+                .purpose(CONTROLLED_PREVIEW_PURPOSE)
+                .result(allowed ? DccAccessResultEnum.ALLOWED.name() : DccAccessResultEnum.DENIED.name())
+                .reason(reason)
+                .build());
+    }
+
+    private void restoreTenantContext(Long tenantId, boolean ignore) {
+        TenantContextHolder.clear();
+        if (tenantId != null) {
+            TenantContextHolder.setTenantId(tenantId);
+        }
+        if (ignore) {
+            TenantContextHolder.setIgnore(true);
         }
     }
 

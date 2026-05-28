@@ -275,6 +275,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .categoryId(10L)
                 .directoryId(20L)
                 .publishedFileId(7001L)
+                .versionNo("1.0")
                 .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
                 .build());
         when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.VIEW))
@@ -286,8 +287,13 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .name("Spec.docx")
                 .type("application/vnd.openxmlformats-officedocument.wordprocessingml.document")
                 .build());
-        when(onlyOfficePreviewTokenService.issue(DccOnlyOfficePreviewTokenService.RESOURCE_CONTROLLED_FILE, 990L))
-                .thenReturn("office-token");
+        DccOnlyOfficePreviewTokenService.PreviewTokenPayload officeTokenPayload =
+                new DccOnlyOfficePreviewTokenService.PreviewTokenPayload();
+        officeTokenPayload.setTokenId("OT-20260528-0001");
+        officeTokenPayload.setNonce("ON-20260528-0001");
+        when(onlyOfficePreviewTokenService.issueControlledFile(eq(31L), eq(99L), eq(990L), eq("1.0"),
+                eq(88001L), eq("CONTROLLED_PREVIEW"), eq(900L)))
+                .thenReturn(new DccOnlyOfficePreviewTokenService.IssuedPreviewToken("office-token", officeTokenPayload));
         when(watermarkService.build(99L, "preview", "Spec.docx"))
                 .thenReturn(DccControlledPreviewWatermarkRespVO.builder()
                         .label("受控预览")
