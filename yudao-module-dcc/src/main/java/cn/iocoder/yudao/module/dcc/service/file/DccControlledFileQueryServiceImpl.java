@@ -73,10 +73,13 @@ import cn.iocoder.yudao.module.dcc.service.token.DccViewerTokenService;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import jakarta.annotation.Resource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.validation.annotation.Validated;
 
 import java.time.LocalDateTime;
@@ -130,6 +133,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     private static final String FAILURE_ENCRYPTION_CONTRACT_MISSING = "ENCRYPTION_CONTRACT_MISSING";
     private static final String FAILURE_ENCRYPTION_EVIDENCE_INVALID = "ENCRYPTION_EVIDENCE_INVALID";
     private static final String FAILURE_ENCRYPTION_CONTRACT_FAILED = "ENCRYPTION_CONTRACT_FAILED";
+    private static final String FAILURE_AUDIT_RECORD_FAILED = "AUDIT_RECORD_FAILED";
     private static final long PREVIEW_VIEWER_TOKEN_TTL_SECONDS = 900L;
     private static final DateTimeFormatter DOWNLOAD_EVENT_CODE_DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMdd")
             .withZone(ZoneOffset.UTC);
@@ -168,6 +172,8 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     private DccControlledFileDownloadRecordMapper downloadRecordMapper;
     @Resource
     private DccControlledFileWatermarkTraceMapper watermarkTraceMapper;
+    @Resource
+    private PlatformTransactionManager transactionManager;
     @Resource
     private DccControlledFileCategoryPermissionSupport permissionSupport;
     @Resource
@@ -574,8 +580,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
             DccDownloadEncryptionResult readyArtifact =
                     downloadEncryptionContractValidator.requireReturnableArtifact(encryptionResult);
             LocalDateTime returnedAt = LocalDateTime.now(ZoneOffset.UTC);
-            markDownloadRecordReady(downloadRecord, readyArtifact, returnedAt);
-            recordDownloadAccess(file, userId, accessEvent, true, "OK");
+            recordSuccessfulDownloadAudit(downloadRecord, readyArtifact, returnedAt, file, userId, accessEvent);
             return new DccDownloadFileBinary(
                     readyArtifact.cipherFileName(),
                     readyArtifact.contentType(),
@@ -587,9 +592,10 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                     readyArtifact.plainSha256(),
                     readyArtifact.cipherSha256());
         } catch (ServiceException ex) {
-            markDownloadRecordFailed(downloadRecord, FAILURE_ENCRYPTION_EVIDENCE_INVALID,
-                    DCC_DOWNLOAD_ENCRYPTION_EVIDENCE_INVALID.getMsg());
-            recordDownloadAccess(file, userId, accessEvent, false, FAILURE_ENCRYPTION_EVIDENCE_INVALID);
+            String failureCode = encryptionFailureCode(ex);
+            markDownloadRecordFailed(downloadRecord, failureCode,
+                    StrUtil.blankToDefault(ex.getMessage(), failureCode));
+            recordDownloadAccess(file, userId, accessEvent, false, failureCode);
             throw ex;
         } catch (Exception ex) {
             markDownloadRecordFailed(downloadRecord, FAILURE_ENCRYPTION_CONTRACT_FAILED,
@@ -597,6 +603,18 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
             recordDownloadAccess(file, userId, accessEvent, false, FAILURE_ENCRYPTION_CONTRACT_FAILED);
             throw exception(DCC_DOWNLOAD_ENCRYPTION_EVIDENCE_INVALID);
         }
+    }
+
+    private void recordSuccessfulDownloadAudit(DccControlledFileDownloadRecordDO downloadRecord,
+                                               DccDownloadEncryptionResult readyArtifact,
+                                               LocalDateTime returnedAt,
+                                               DccControlledFileDO file,
+                                               Long userId,
+                                               DccControlledFileAccessEventDO accessEvent) {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            markDownloadRecordReady(downloadRecord, readyArtifact, returnedAt);
+            recordDownloadAccess(file, userId, accessEvent, true, "OK");
+        });
     }
 
     private String requireDownloadRequestId(String downloadRequestId) {
@@ -667,7 +685,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     private void markDownloadRecordReady(DccControlledFileDownloadRecordDO downloadRecord,
                                          DccDownloadEncryptionResult readyArtifact,
                                          LocalDateTime returnedAt) {
-        downloadRecordMapper.updateById(DccControlledFileDownloadRecordDO.builder()
+        int updatedRows = downloadRecordMapper.updateById(DccControlledFileDownloadRecordDO.builder()
                 .id(downloadRecord.getId())
                 .encryptionStatus(DOWNLOAD_ENCRYPTION_STATUS_READY)
                 .encryptionPolicyVersion(readyArtifact.encryptionPolicyVersion())
@@ -678,18 +696,36 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                 .encryptedAt(returnedAt)
                 .returnedAt(returnedAt)
                 .build());
+        if (updatedRows <= 0) {
+            throw exception(DCC_DOWNLOAD_AUDIT_RECORD_FAILED);
+        }
     }
 
     private void markDownloadRecordFailed(DccControlledFileDownloadRecordDO downloadRecord,
                                           String failureCode,
                                           String failureReason) {
-        downloadRecordMapper.updateById(DccControlledFileDownloadRecordDO.builder()
-                .id(downloadRecord.getId())
-                .encryptionStatus(DOWNLOAD_ENCRYPTION_STATUS_FAILED)
-                .failureCode(failureCode)
-                .failureReason(StrUtil.trim(failureReason))
-                .encryptedAt(LocalDateTime.now(ZoneOffset.UTC))
-                .build());
+        int updatedRows = downloadRecordMapper.update(null, new UpdateWrapper<DccControlledFileDownloadRecordDO>()
+                .eq("id", downloadRecord.getId())
+                .set("encryption_status", DOWNLOAD_ENCRYPTION_STATUS_FAILED)
+                .set("encryption_policy_version", null)
+                .set("artifact_id", null)
+                .set("cipher_file_ref", null)
+                .set("plain_sha256", null)
+                .set("cipher_sha256", null)
+                .set("failure_code", failureCode)
+                .set("failure_reason", StrUtil.trim(failureReason))
+                .set("encrypted_at", LocalDateTime.now(ZoneOffset.UTC))
+                .set("returned_at", null));
+        if (updatedRows <= 0) {
+            throw exception(DCC_DOWNLOAD_AUDIT_RECORD_FAILED);
+        }
+    }
+
+    private String encryptionFailureCode(ServiceException ex) {
+        if (Objects.equals(ex.getCode(), DCC_DOWNLOAD_AUDIT_RECORD_FAILED.getCode())) {
+            return FAILURE_AUDIT_RECORD_FAILED;
+        }
+        return FAILURE_ENCRYPTION_EVIDENCE_INVALID;
     }
 
     private String newAccessEventCode() {
@@ -1307,7 +1343,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     private void recordDownloadAccess(DccControlledFileDO file, Long userId,
                                       DccControlledFileAccessEventDO accessEvent,
                                       boolean allowed, String reason) {
-        accessLogMapper.insert(DccControlledFileAccessLogDO.builder()
+        int insertedRows = accessLogMapper.insert(DccControlledFileAccessLogDO.builder()
                 .controlledFileId(file.getId())
                 .accessEventId(accessEvent.getId())
                 .accessEventCode(accessEvent.getAccessEventCode())
@@ -1319,6 +1355,9 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                 .failureCode(allowed ? null : reason)
                 .reason(reason)
                 .build());
+        if (insertedRows <= 0) {
+            throw exception(DCC_DOWNLOAD_AUDIT_RECORD_FAILED);
+        }
     }
 
     private void recordOnlyOfficeReadAccess(DccControlledFileDO file, Long userId,

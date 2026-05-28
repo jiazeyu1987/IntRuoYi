@@ -32,6 +32,12 @@ $RequiredLocalMySqlMigrations = @(
         ScriptPath = Join-Path $RepoRoot 'sql\mysql\20260523_dcc_nas_transfer_task.sql'
     }
 )
+$RequiredDccDownloadEncryptionEnv = @(
+    'DCC_DOWNLOAD_ENCRYPTION_POLICY_VERSION',
+    'DCC_DOWNLOAD_ENCRYPTION_KEY_ID',
+    'DCC_DOWNLOAD_ENCRYPTION_BASE64_KEY',
+    'DCC_DOWNLOAD_ENCRYPTION_ARTIFACT_DIRECTORY'
+)
 
 function Fail([string]$Message) {
     Update-OperationRecord -Status 'failed' -Summary $Message
@@ -70,6 +76,13 @@ function Require-Command([string]$Name) {
             Fail 'Missing pnpm command'
         }
         Fail "Missing $Name command"
+    }
+}
+
+function Require-EnvironmentVariable([string]$Name) {
+    $value = [Environment]::GetEnvironmentVariable($Name)
+    if ([string]::IsNullOrWhiteSpace($value)) {
+        Fail "Missing $Name; DCC controlled download encryption is fail-fast and requires explicit runtime configuration."
     }
 }
 
@@ -236,6 +249,9 @@ pnpm dev -- --strictPort
 function Start-Backend {
     Require-Command 'java'
     Require-Command 'mvn'
+    foreach ($requiredEnv in $RequiredDccDownloadEncryptionEnv) {
+        Require-EnvironmentVariable $requiredEnv
+    }
     if (-not (Test-Path -LiteralPath (Join-Path $BackendDir 'pom.xml'))) {
         Fail "Missing backend workspace: $BackendDir"
     }

@@ -11,6 +11,10 @@ param(
     [string]$Tag = '',
     [string]$DccSignatureEvidenceHmacSecret = $env:DCC_SIGNATURE_EVIDENCE_HMAC_SECRET,
     [string]$DccSignatureEvidenceKeyVersion = $env:DCC_SIGNATURE_EVIDENCE_KEY_VERSION,
+    [string]$DccDownloadEncryptionPolicyVersion = $env:DCC_DOWNLOAD_ENCRYPTION_POLICY_VERSION,
+    [string]$DccDownloadEncryptionKeyId = $env:DCC_DOWNLOAD_ENCRYPTION_KEY_ID,
+    [string]$DccDownloadEncryptionBase64Key = $env:DCC_DOWNLOAD_ENCRYPTION_BASE64_KEY,
+    [string]$DccDownloadEncryptionArtifactDirectory = $env:DCC_DOWNLOAD_ENCRYPTION_ARTIFACT_DIRECTORY,
     [switch]$SkipDatabaseSync,
     [switch]$SkipMinioSync
 )
@@ -399,6 +403,22 @@ if ([string]::IsNullOrWhiteSpace($DccSignatureEvidenceKeyVersion)) {
     Fail 'Missing DCC_SIGNATURE_EVIDENCE_KEY_VERSION; DCC electronic signature evidence is fail-fast and requires an explicit key version.'
 }
 
+if ([string]::IsNullOrWhiteSpace($DccDownloadEncryptionPolicyVersion)) {
+    Fail 'Missing DCC_DOWNLOAD_ENCRYPTION_POLICY_VERSION; DCC controlled download encryption is fail-fast and requires an explicit policy version.'
+}
+
+if ([string]::IsNullOrWhiteSpace($DccDownloadEncryptionKeyId)) {
+    Fail 'Missing DCC_DOWNLOAD_ENCRYPTION_KEY_ID; DCC controlled download encryption is fail-fast and requires an explicit key id.'
+}
+
+if ([string]::IsNullOrWhiteSpace($DccDownloadEncryptionBase64Key)) {
+    Fail 'Missing DCC_DOWNLOAD_ENCRYPTION_BASE64_KEY; DCC controlled download encryption is fail-fast and requires an explicit AES key.'
+}
+
+if ([string]::IsNullOrWhiteSpace($DccDownloadEncryptionArtifactDirectory)) {
+    Fail 'Missing DCC_DOWNLOAD_ENCRYPTION_ARTIFACT_DIRECTORY; DCC controlled download encryption is fail-fast and requires an explicit artifact directory.'
+}
+
 $mySqlRootPassword = Get-LocalContainerEnvValue -ContainerName $LocalMySqlContainer -Key 'MYSQL_ROOT_PASSWORD'
 if ([string]::IsNullOrWhiteSpace($mySqlRootPassword)) {
     Fail "Missing MYSQL_ROOT_PASSWORD in local container $LocalMySqlContainer"
@@ -577,6 +597,10 @@ MYSQL_ROOT_PASSWORD=$mySqlRootPassword
 JAVA_OPTS=-Xms1g -Xmx2g -Djava.security.egd=file:/dev/./urandom
 DCC_SIGNATURE_EVIDENCE_HMAC_SECRET=$DccSignatureEvidenceHmacSecret
 DCC_SIGNATURE_EVIDENCE_KEY_VERSION=$DccSignatureEvidenceKeyVersion
+DCC_DOWNLOAD_ENCRYPTION_POLICY_VERSION=$DccDownloadEncryptionPolicyVersion
+DCC_DOWNLOAD_ENCRYPTION_KEY_ID=$DccDownloadEncryptionKeyId
+DCC_DOWNLOAD_ENCRYPTION_BASE64_KEY=$DccDownloadEncryptionBase64Key
+DCC_DOWNLOAD_ENCRYPTION_ARTIFACT_DIRECTORY=$DccDownloadEncryptionArtifactDirectory
 "@
 $remoteEnvLocal = Join-Path $releaseDir '.env'
 [System.IO.File]::WriteAllText($remoteEnvLocal, $remoteEnvContent, [System.Text.UTF8Encoding]::new($false))

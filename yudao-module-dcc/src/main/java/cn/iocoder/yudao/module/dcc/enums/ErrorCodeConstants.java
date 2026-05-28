@@ -114,6 +114,7 @@ public interface ErrorCodeConstants {
     ErrorCode DCC_DOWNLOAD_REQUEST_ID_REQUIRED = new ErrorCode(1_080_000_112, "DCC download request id is required");
     ErrorCode DCC_DOWNLOAD_REQUEST_ID_REUSED = new ErrorCode(1_080_000_113, "DCC download request id has already been used");
     ErrorCode DCC_DOWNLOAD_AUDIT_RECORD_FAILED = new ErrorCode(1_080_000_114, "DCC download audit record failed");
+    ErrorCode DCC_DOWNLOAD_ENCRYPTION_CONFIG_MISSING = new ErrorCode(1_080_000_115, "DCC download encryption config is missing or invalid: {}");
     ErrorCode FILE_CATEGORY_DELETE_CHILD_EXISTS = new ErrorCode(1_080_000_050, "Controlled file category cannot be deleted because child categories still exist");
     ErrorCode FILE_CATEGORY_DELETE_REFERENCED = new ErrorCode(1_080_000_051, "Controlled file category cannot be deleted because DCC files still reference it");
     ErrorCode CONTROLLED_FILE_SUBMIT_DIRECTORY_INVALID = new ErrorCode(1_080_000_052, "Submitted controlled file directory is invalid");
