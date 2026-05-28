@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.dcc.controller.admin.file;
 
+import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
@@ -62,7 +63,9 @@ import java.util.Base64;
 import java.util.List;
 
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserId;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.DCC_DOWNLOAD_REQUEST_ID_REQUIRED;
 
 @Tag(name = "Admin - DCC Controlled Files")
 @RestController
@@ -72,6 +75,11 @@ public class DccControlledFileController {
 
     public static final String PREVIEW_WATERMARK_HEADER = "X-DCC-Preview-Watermark";
     public static final String ACCESS_EVENT_CODE_HEADER = "X-DCC-Access-Event-Code";
+    public static final String DOWNLOAD_REQUEST_ID_HEADER = "X-DCC-Download-Request-Id";
+    public static final String ENCRYPTION_POLICY_VERSION_HEADER = "X-DCC-Encryption-Policy-Version";
+    public static final String DOWNLOAD_ARTIFACT_ID_HEADER = "X-DCC-Artifact-Id";
+    public static final String DOWNLOAD_PLAIN_SHA256_HEADER = "X-DCC-Plain-SHA256";
+    public static final String DOWNLOAD_CIPHER_SHA256_HEADER = "X-DCC-Cipher-SHA256";
 
     @Resource
     private DccControlledFileWorkflowService workflowService;
@@ -335,13 +343,29 @@ public class DccControlledFileController {
     @GetMapping("/{id}/download")
     @Operation(summary = "Download controlled file")
     public ResponseEntity<byte[]> downloadControlledFile(@PathVariable("id") Long id,
-                                                         @RequestParam("nonControlledWarningConfirmed")
-                                                         Boolean nonControlledWarningConfirmed) {
-        var binary = queryService.readDownloadFile(getLoginUserId(), id, nonControlledWarningConfirmed);
+                                                          @RequestParam("nonControlledWarningConfirmed")
+                                                          Boolean nonControlledWarningConfirmed,
+                                                          @RequestParam("downloadRequestId")
+                                                          String downloadRequestId) {
+        if (StrUtil.isBlank(downloadRequestId)) {
+            throw exception(DCC_DOWNLOAD_REQUEST_ID_REQUIRED);
+        }
+        var binary = queryService.readDownloadFile(getLoginUserId(), id, nonControlledWarningConfirmed,
+                StrUtil.trim(downloadRequestId));
         return ResponseEntity.ok()
                 .contentType(org.springframework.http.MediaType.parseMediaType(binary.contentType()))
                 .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
                         org.springframework.http.ContentDisposition.attachment().filename(binary.fileName()).build().toString())
+                .header(org.springframework.http.HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS,
+                        ACCESS_EVENT_CODE_HEADER + "," + DOWNLOAD_REQUEST_ID_HEADER + ","
+                                + ENCRYPTION_POLICY_VERSION_HEADER + "," + DOWNLOAD_ARTIFACT_ID_HEADER + ","
+                                + DOWNLOAD_PLAIN_SHA256_HEADER + "," + DOWNLOAD_CIPHER_SHA256_HEADER)
+                .header(ACCESS_EVENT_CODE_HEADER, binary.accessEventCode())
+                .header(DOWNLOAD_REQUEST_ID_HEADER, binary.downloadRequestId())
+                .header(ENCRYPTION_POLICY_VERSION_HEADER, binary.encryptionPolicyVersion())
+                .header(DOWNLOAD_ARTIFACT_ID_HEADER, binary.artifactId())
+                .header(DOWNLOAD_PLAIN_SHA256_HEADER, binary.plainSha256())
+                .header(DOWNLOAD_CIPHER_SHA256_HEADER, binary.cipherSha256())
                 .body(binary.bytes());
     }
 

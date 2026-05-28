@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.DccControlledFileContro
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledPreviewWatermarkOverlayRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledPreviewWatermarkRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileObsoleteReqVO;
+import cn.iocoder.yudao.module.dcc.service.download.DccDownloadFileBinary;
 import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -14,9 +15,13 @@ import org.mockito.MockedStatic;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 
+import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.DCC_DOWNLOAD_REQUEST_ID_REQUIRED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -85,18 +90,45 @@ class DccControlledFilePreviewDownloadApiTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void downloadControlledFile_delegatesToQueryService() {
-        when(queryService.readDownloadFile(99L, 901L, true))
-                .thenReturn(new DccControlledFileBinary("sample.pdf", "application/pdf", "pdf".getBytes(), null));
+    void downloadControlledFile_requiresDownloadRequestIdBeforeDelegating() {
+        assertServiceException(() -> controller.downloadControlledFile(901L, true, " "),
+                DCC_DOWNLOAD_REQUEST_ID_REQUIRED);
+
+        verify(queryService, never()).readDownloadFile(any(), any(), any(), any());
+    }
+
+    @Test
+    void downloadControlledFile_delegatesDownloadRequestIdToQueryServiceAndExposesEvidenceHeaders() {
+        when(queryService.readDownloadFile(99L, 901L, true, "DR-20260528-0001"))
+                .thenReturn(new DccDownloadFileBinary(
+                        "sample.dcc",
+                        "application/octet-stream",
+                        "cipher".getBytes(),
+                        "DR-20260528-0001",
+                        "AE-20260528-0001",
+                        "dcc-download-policy-v1",
+                        "ART-20260528-0001",
+                        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"));
 
         try (MockedStatic<SecurityFrameworkUtils> securityFrameworkUtilsMock = mockStatic(SecurityFrameworkUtils.class)) {
             securityFrameworkUtilsMock.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
 
-            ResponseEntity<byte[]> response = controller.downloadControlledFile(901L, true);
+            ResponseEntity<byte[]> response = controller.downloadControlledFile(901L, true, "DR-20260528-0001");
 
-            assertEquals("application/pdf", response.getHeaders().getContentType().toString());
+            assertEquals("application/octet-stream", response.getHeaders().getContentType().toString());
             assertTrue(response.getHeaders().getFirst(HttpHeaders.CONTENT_DISPOSITION).contains("attachment"));
-            verify(queryService).readDownloadFile(99L, 901L, true);
+            assertEquals("AE-20260528-0001", response.getHeaders().getFirst("X-DCC-Access-Event-Code"));
+            assertEquals("DR-20260528-0001", response.getHeaders().getFirst("X-DCC-Download-Request-Id"));
+            assertEquals("dcc-download-policy-v1", response.getHeaders().getFirst("X-DCC-Encryption-Policy-Version"));
+            assertEquals("ART-20260528-0001", response.getHeaders().getFirst("X-DCC-Artifact-Id"));
+            assertEquals("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    response.getHeaders().getFirst("X-DCC-Plain-SHA256"));
+            assertEquals("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    response.getHeaders().getFirst("X-DCC-Cipher-SHA256"));
+            assertTrue(response.getHeaders().getFirst(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS)
+                    .contains("X-DCC-Download-Request-Id"));
+            verify(queryService).readDownloadFile(99L, 901L, true, "DR-20260528-0001");
         }
     }
 

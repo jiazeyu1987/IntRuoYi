@@ -34,6 +34,7 @@ import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileTrainingStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccDistributionMediumEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum;
+import cn.iocoder.yudao.module.dcc.service.download.DccDownloadFileBinary;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
@@ -207,8 +208,9 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
     }
 
     @Override
-    public DccControlledFileBinary readDownloadFile(Long userId, Long id, Boolean nonControlledWarningConfirmed) {
-        return queryService.readDownloadFile(userId, id, nonControlledWarningConfirmed);
+    public DccDownloadFileBinary readDownloadFile(Long userId, Long id, Boolean nonControlledWarningConfirmed,
+                                                  String downloadRequestId) {
+        return queryService.readDownloadFile(userId, id, nonControlledWarningConfirmed, downloadRequestId);
     }
 
     private void runFinalizationWithFailureHandling(Long fileId) {
