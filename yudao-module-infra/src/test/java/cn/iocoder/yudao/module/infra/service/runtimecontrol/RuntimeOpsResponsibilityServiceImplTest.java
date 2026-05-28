@@ -6,6 +6,8 @@ import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeC
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlOwnerMatrixRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlOwnerMatrixSaveReqVO;
 import cn.iocoder.yudao.module.infra.framework.runtimecontrol.config.RuntimeControlProperties;
+import cn.iocoder.yudao.module.infra.service.file.NasConnectionConfig;
+import cn.iocoder.yudao.module.infra.service.file.NasSettingsService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -19,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.verify;
 
 class RuntimeOpsResponsibilityServiceImplTest extends BaseMockitoUnitTest {
@@ -28,6 +31,9 @@ class RuntimeOpsResponsibilityServiceImplTest extends BaseMockitoUnitTest {
 
     @Mock
     private RuntimeControlCommandExecutor commandExecutor;
+
+    @Mock
+    private NasSettingsService nasSettingsService;
 
     private RuntimeOpsResponsibilityServiceImpl responsibilityService;
 
@@ -67,9 +73,9 @@ class RuntimeOpsResponsibilityServiceImplTest extends BaseMockitoUnitTest {
 
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("promote-prod");
-        reqVO.setReason("提升正式服");
+        reqVO.setReason("上线正式服");
         reqVO.setProdConfirmText("PROD");
-        reqVO.setPublishScope("code-only");
+        reqVO.setReleaseTag("20260528_220000");
 
         ServiceException exception = assertThrows(ServiceException.class,
                 () -> runtimeControlService.executeAction(reqVO, "1001"));
@@ -84,15 +90,18 @@ class RuntimeOpsResponsibilityServiceImplTest extends BaseMockitoUnitTest {
         responsibilityService.createOwner(owner("prod", "promote-prod", "release-owner", 1001L));
         RuntimeControlProperties properties = RuntimeControlProperties.createDefaultForTests(tempDir);
         RuntimeControlOperationStore operationStore = new RuntimeControlOperationStore(properties);
+        doReturn(new NasConnectionConfig("172.30.30.4", "IT共享", "nas-user", "nas-secret"))
+                .when(nasSettingsService).getRequiredNasConfig();
         RuntimeControlServiceImpl runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor,
                 operationStore, responsibilityService,
-                new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir)));
+                new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir)),
+                nasSettingsService);
 
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("promote-prod");
-        reqVO.setReason("提升正式服");
+        reqVO.setReason("上线正式服");
         reqVO.setProdConfirmText("PROD");
-        reqVO.setPublishScope("code-only");
+        reqVO.setReleaseTag("20260528_220000");
 
         runtimeControlService.executeAction(reqVO, "1001");
 
