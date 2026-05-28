@@ -128,6 +128,7 @@ public class FileController {
         path = URLUtil.decode(path, StandardCharsets.UTF_8, false);
 
         // 读取内容
+        fileService.validateDirectLinkAllowed(configId, path);
         byte[] content = fileService.getFileContent(configId, path);
         if (content == null) {
             log.warn("[getFileContent][configId({}) path({}) 文件不存在]", configId, path);

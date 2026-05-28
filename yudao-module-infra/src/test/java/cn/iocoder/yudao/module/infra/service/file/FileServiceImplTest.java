@@ -9,6 +9,7 @@ import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FilePageReqVO
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.framework.file.core.client.FileClient;
+import cn.iocoder.yudao.module.infra.service.file.access.FileDirectLinkAccessGuard;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -21,6 +22,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import static cn.iocoder.yudao.framework.common.util.date.LocalDateTimeUtils.buildTime;
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.framework.test.core.util.RandomUtils.*;
+import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.FILE_DIRECT_LINK_BLOCKED_BY_DCC;
 import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.FILE_NOT_EXISTS;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.same;
@@ -37,6 +39,8 @@ public class FileServiceImplTest extends BaseDbUnitTest {
 
     @MockitoBean
     private FileConfigService fileConfigService;
+    @MockitoBean
+    private FileDirectLinkAccessGuard fileDirectLinkAccessGuard;
 
     @BeforeEach
     public void setUp() {
@@ -215,6 +219,45 @@ public class FileServiceImplTest extends BaseDbUnitTest {
         byte[] result = fileService.getFileContent(configId, path);
         // 断言
         assertSame(result, content);
+    }
+
+    @Test
+    public void testValidateDirectLinkAllowed_whenDccControlledFile_failClosed() {
+        FileDO dbFile = randomPojo(FileDO.class, o -> o.setConfigId(10L).setPath("quality/spec.pdf"));
+        fileMapper.insert(dbFile);
+        doThrow(new FileDirectLinkAccessGuard.ControlledFileDirectLinkBlockedException(dbFile.getId()))
+                .when(fileDirectLinkAccessGuard).assertAllowed(dbFile);
+
+        assertServiceException(() -> fileService.validateDirectLinkAllowed(10L, "quality/spec.pdf"),
+                FILE_DIRECT_LINK_BLOCKED_BY_DCC, dbFile.getId());
+    }
+
+    @Test
+    public void testGetFileContent_whenDccControlledFile_internalReadNotBlockedByDirectLinkGuard() throws Exception {
+        FileDO dbFile = randomPojo(FileDO.class, o -> o.setConfigId(10L).setPath("quality/internal.pdf"));
+        fileMapper.insert(dbFile);
+        doThrow(new FileDirectLinkAccessGuard.ControlledFileDirectLinkBlockedException(dbFile.getId()))
+                .when(fileDirectLinkAccessGuard).assertAllowed(dbFile);
+        FileClient client = mock(FileClient.class);
+        byte[] content = "controlled".getBytes();
+        when(fileConfigService.getFileClient(eq(10L))).thenReturn(client);
+        when(client.getContent(eq("quality/internal.pdf"))).thenReturn(content);
+
+        byte[] result = fileService.getFileContent(10L, "quality/internal.pdf");
+
+        assertSame(content, result);
+        verify(fileDirectLinkAccessGuard, never()).assertAllowed(any());
+        verify(client).getContent("quality/internal.pdf");
+    }
+
+    @Test
+    public void testValidateDirectLinkAllowed_whenOrdinaryFile_allows() {
+        FileDO dbFile = randomPojo(FileDO.class, o -> o.setConfigId(10L).setPath("ordinary/spec.pdf"));
+        fileMapper.insert(dbFile);
+
+        fileService.validateDirectLinkAllowed(10L, "ordinary/spec.pdf");
+
+        verify(fileDirectLinkAccessGuard).assertAllowed(dbFile);
     }
 
     @Test

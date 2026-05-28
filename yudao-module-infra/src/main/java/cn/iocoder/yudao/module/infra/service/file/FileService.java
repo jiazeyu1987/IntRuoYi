@@ -98,4 +98,12 @@ public interface FileService {
      */
     byte[] getFileContent(Long configId, String path) throws Exception;
 
+    /**
+     * 校验通用直链访问是否允许。
+     *
+     * @param configId 配置编号
+     * @param path     文件路径
+     */
+    void validateDirectLinkAllowed(Long configId, String path);
+
 }
