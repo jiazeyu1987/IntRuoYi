@@ -9,8 +9,8 @@
   "iteration_counts": {
     "planner_revisions": 1,
     "plan_revisions": 1,
-    "executor_loops": 0,
-    "test_loops": 0
+    "executor_loops": 2,
+    "test_loops": 1
   },
   "tasks": [
     {
@@ -37,7 +37,7 @@
     {
       "task_id": "SG-GOV-F1-BE",
       "title": "F1 留存与恢复后端",
-      "status": "in_progress",
+      "status": "verified_service_contract",
       "dependency_ids": [
         "SG-GOV-00"
       ],
@@ -53,12 +53,12 @@
         "AC-RR-005"
       ],
       "owner_agent": "019e6c34-4117-7cd2-b034-ca14319ed901 Sartre",
-      "last_outcome": "worker started after SG-GOV-00 shared contract GREEN"
+      "last_outcome": "service contract verified: retention Maven PASS 9 tests; DCC signature evidence regression PASS 14 tests; API/controller/frontend/E2E pending"
     },
     {
       "task_id": "SG-GOV-F1-FE",
       "title": "F1 留存与恢复前端",
-      "status": "in_progress",
+      "status": "pending",
       "dependency_ids": [
         "SG-GOV-F1-BE"
       ],
@@ -76,7 +76,7 @@
     {
       "task_id": "SG-GOV-F1-E2E",
       "title": "F1 留存与恢复真实 E2E",
-      "status": "pending",
+      "status": "verified_service_contract",
       "dependency_ids": [
         "SG-GOV-F1-FE"
       ],
@@ -113,8 +113,8 @@
         "AC-CMP-006",
         "AC-CMP-007"
       ],
-      "owner_agent": "019e6c34-a3cf-7fe3-b2af-a5a1a4ff1fb5 Parfit",
-      "last_outcome": "worker started after SG-GOV-00 shared contract GREEN"
+      "owner_agent": "019e6c34-a3cf-7fe3-b2af-a5a1a4ff1fb5 Parfit; 019e6c47-103f-7e92-aee1-63f02989a8e2 Aristotle; main-reviewer",
+      "last_outcome": "service contract verified: policy Maven PASS 8 tests; reviewer removed premature Spring service registration; API/controller/frontend/E2E pending"
     },
     {
       "task_id": "SG-GOV-F2-BE",
@@ -137,7 +137,7 @@
         "AC-PR-006"
       ],
       "owner_agent": null,
-      "last_outcome": "waiting for policy backend"
+      "last_outcome": "waiting for policy API/controller or explicit service-contract slice start"
     },
     {
       "task_id": "SG-GOV-F2-FE",
@@ -195,7 +195,7 @@
         "AC-CSV-004"
       ],
       "owner_agent": null,
-      "last_outcome": "waiting for retention backend"
+      "last_outcome": "waiting for retention API/controller or explicit service-contract slice start"
     },
     {
       "task_id": "SG-GOV-F3-FE",
@@ -314,5 +314,5 @@
       "last_outcome": "waiting for reviewer integration"
     }
   ],
-  "updated_at": "2026-05-28T09:27:52+08:00"
+  "updated_at": "2026-05-28T10:01:08+08:00"
 }

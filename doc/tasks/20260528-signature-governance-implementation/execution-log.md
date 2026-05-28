@@ -8,6 +8,10 @@ BDD: 缺少真实前置条件时失败关闭 -> Given Object Lock、恢复环境
 
 BDD: SG-GOV-00 共享契约 -> Given 四个治理功能由多个 worker 分工开发, When worker 需要模块码、权限码、阻断原因和错误码, Then 后端与前端必须使用同一签名治理命名空间，并在缺少前置条件时返回明确 blocker。
 
+BDD: SG-GOV-F1-BE 留存恢复服务契约 -> Given 留存预检、receipt 或恢复演练缺 Object Lock、Versioning、Default Retention、owner、样例对象、version id、hash、审计或恢复 runtime, When 后端服务被调用, Then 返回 typed `BLOCKED` blocker，不写入成功 receipt，不标记恢复演练通过。
+
+BDD: SG-GOV-F4-BE 统一策略服务契约 -> Given 策略权威源、模块 adapter 或 action 字典缺失, When DCC/eDHR/Showroom/IntAuth 签名策略被评估, Then 生产签名必须 fail fast，IntAuth 未确认来源只能做只读 projection，DCC adapter 只包装现有验签链路。
+
 ## TDD Evidence
 
 RED: `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=SignatureGovernanceSharedContractTest test` -> FAIL, expected reason: 后端缺少 `SignatureGovernanceBlocker`、`SignatureGovernanceBlockerCode`、`SignatureGovernanceModuleCode`、`SignatureGovernancePermissionCode` 与签名治理错误码。
@@ -24,7 +28,23 @@ GREEN: `pnpm install --node-linker=hoisted` -> PASS, restored frontend verificat
 
 GREEN: `npm run ts:check` -> PASS。
 
-REGRESSION: pending -> 集成回归后记录。
+RED: `mvn -pl yudao-module-dcc -Dtest=*SignatureGovernanceRetention* test` -> FAIL, expected reason: `signature.service.retention` 服务包和契约类不存在。
+
+GREEN: `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*SignatureGovernanceRetention* test` -> PASS, `SignatureGovernanceRetentionServiceTest` 9 tests run, 0 failures, 0 errors。
+
+REGRESSION: `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*DccControlledFileSignatureEvidence*,*SignatureGovernanceRetention* test` -> PASS, 14 tests run, 0 failures, 0 errors。
+
+RED: `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*SignatureGovernancePolicy* test` -> FAIL, expected reason: policy RED tests referenced missing `service.adapter` and `service.policy` classes。
+
+GREEN: `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*SignatureGovernancePolicy* test` -> PASS, 7 tests run, 0 failures, 0 errors。
+
+RED: `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*SignatureGovernancePolicy* test` -> FAIL, expected reason: reviewer regression proved `SignatureGovernancePolicyServiceImpl` was registered as Spring `@Service` before authoritative `SignatureGovernancePolicySourceProvider` exists, creating startup side effect risk。
+
+GREEN: `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*SignatureGovernancePolicy* test` -> PASS, 8 tests run, 0 failures, 0 errors after removing premature Spring service registration。
+
+REGRESSION: `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*SignatureGovernance* test` -> PASS, 21 tests run, 0 failures, 0 errors。
+
+REGRESSION: final integration pending -> 前后端页面、真实 E2E 和 task-closeout gate 完成后记录最终回归。
 
 ## Worktree Setup
 
@@ -36,3 +56,5 @@ GREEN: code implementation task directory created -> PASS。
 - F1/F4 后端 worker 可开始读取共享契约；SQL、菜单、路由、`package.json` 等 reviewer-only 冲突文件仍由主 reviewer 统一收束。
 - DISPATCH: SG-GOV-F1-BE -> worker `019e6c34-4117-7cd2-b034-ca14319ed901 Sartre`, write scope limited to retention backend/test paths。
 - DISPATCH: SG-GOV-F4-BE -> worker `019e6c34-a3cf-7fe3-b2af-a5a1a4ff1fb5 Parfit`, write scope limited to policy/adapter backend/test paths。
+- REVIEW: SG-GOV-F1-BE service contract accepted as a verified backend service slice; API/controller, persistence and F1 E2E remain pending。
+- REVIEW: SG-GOV-F4-BE policy/adapter service contract accepted after reviewer fix for premature Spring registration; policy source persistence/API and F4 E2E remain pending。

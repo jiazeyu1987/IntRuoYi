@@ -71,7 +71,8 @@
 - 状态：in_progress
 - 当前阶段：M4
 - 已完成：SG-GOV-00 共享契约、后端错误码、前端共享权限码与 blocker 类型基线已完成 RED/GREEN。
-- 阻塞：完整功能点仍待 F1/F4/F2/F3 worker 实施与真实 E2E；若 Object Lock、恢复环境、质量 owner、统一策略源或真实测试租户数据缺失，只能记录 fail-fast blocker 证据，不得放行完整 GREEN。
+- 已完成：SG-GOV-F1-BE 留存恢复服务契约和 SG-GOV-F4-BE 统一策略服务契约已完成 RED/GREEN 与 reviewer 复测。
+- 阻塞：F1/F4 尚未完成 controller/API、前端页面与真实 E2E；F2/F3 尚未实施。若 Object Lock、恢复环境、质量 owner、统一策略源或真实测试租户数据缺失，只能记录 fail-fast blocker 证据，不得放行完整 GREEN。
 
 ## 进度记录
 
@@ -83,3 +84,14 @@
   - 后端：签名治理错误码、模块枚举、blocker 模型、权限码。
   - 前端：`src/api/signature-governance/shared.ts` 共享模块码、blocker 类型和权限码。
   - 验证：后端定向 Maven 测试、前端共享契约静态测试、前端 `npm run ts:check` 均通过。
+
+### 2026-05-28 10:01 +08:00
+
+- Worker Sartre 完成 F1 留存恢复服务契约，主 reviewer 要求补充 sourceType mismatch RED/GREEN 后通过。
+- Worker Parfit/Aristotle 完成 F4 统一策略 policy/adapter 服务契约；主 reviewer 发现并修复 `PolicyServiceImpl` 过早注册 Spring `@Service` 的启动副作用风险。
+- 验证：
+  - `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*SignatureGovernanceRetention* test` PASS，9 tests。
+  - `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*SignatureGovernancePolicy* test` PASS，8 tests。
+  - `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*DccControlledFileSignatureEvidence*,*SignatureGovernanceRetention* test` PASS，14 tests。
+  - `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*SignatureGovernance* test` PASS，21 tests。
+- 未放行项：API/controller、前端页面、四个功能点真实 E2E、F2 周期审阅、F3 CSV/质量包仍待实施。
