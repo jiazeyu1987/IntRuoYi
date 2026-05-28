@@ -6,6 +6,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 
 import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
@@ -98,6 +99,21 @@ class DccAesGcmDownloadEncryptionGatewayTest {
         DccDownloadEncryptionProperties missingArtifactDirectory = properties();
         missingArtifactDirectory.setArtifactDirectory("");
         assertConfigException(missingArtifactDirectory, "artifact-directory");
+    }
+
+    @Test
+    void springContextWiresGatewayThroughProductionConstructor() {
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+            context.registerBean(FileService.class, () -> mock(FileService.class));
+            context.registerBean(DccDownloadEncryptionProperties.class, this::properties);
+            context.registerBean(ObjectMapper.class, () -> objectMapper);
+            context.register(DccAesGcmDownloadEncryptionGateway.class);
+
+            context.refresh();
+
+            assertTrue(context.getBean(DccDownloadEncryptionGateway.class)
+                    instanceof DccAesGcmDownloadEncryptionGateway);
+        }
     }
 
     private DccDownloadEncryptionProperties properties() {

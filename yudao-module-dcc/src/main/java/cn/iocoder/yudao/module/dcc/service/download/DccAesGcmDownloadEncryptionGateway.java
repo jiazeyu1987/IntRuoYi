@@ -4,6 +4,7 @@ import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import javax.crypto.Cipher;
@@ -37,9 +38,10 @@ public class DccAesGcmDownloadEncryptionGateway implements DccDownloadEncryption
     private final ObjectMapper objectMapper;
     private final SecureRandom secureRandom;
 
+    @Autowired
     public DccAesGcmDownloadEncryptionGateway(FileService fileService,
-                                              DccDownloadEncryptionProperties properties,
-                                              ObjectMapper objectMapper) {
+                                               DccDownloadEncryptionProperties properties,
+                                               ObjectMapper objectMapper) {
         this(fileService, properties, objectMapper, new SecureRandom());
     }
 
