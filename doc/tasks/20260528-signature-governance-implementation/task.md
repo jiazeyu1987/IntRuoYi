@@ -72,7 +72,8 @@
 - 当前阶段：M4
 - 已完成：SG-GOV-00 共享契约、后端错误码、前端共享权限码与 blocker 类型基线已完成 RED/GREEN。
 - 已完成：SG-GOV-F1/F2/F3/F4 后端服务契约均已完成 RED/GREEN 与 reviewer 复测。
-- 阻塞：四个功能点尚未完成 controller/API、前端页面与真实 E2E。若 Object Lock、恢复环境、质量 owner、统一策略源或真实测试租户数据缺失，只能记录 fail-fast blocker 证据，不得放行完整 GREEN。
+- 已完成：后端 API/controller 契约已接入 retention precheck、periodic review batch、CSV release gate、current policy 四个入口；路由、权限、VO 映射和 fail-fast blocker 已完成 RED/GREEN 与回归。
+- 阻塞：四个功能点尚未完成前端页面与真实 E2E；统一策略权威源、Object Lock/恢复演练环境、质量 owner、真实测试租户数据仍不可用时，只能记录 fail-fast blocker 证据，不得放行完整 GREEN。
 
 ## 进度记录
 
@@ -105,3 +106,17 @@
   - `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*SignatureGovernanceCsv* test` PASS，9 tests。
   - `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*SignatureGovernance* test` PASS，35 tests。
 - 未放行项：四个功能点的 API/controller、前端页面、真实 E2E 仍未完成；当前只是服务契约层通过。
+
+### 2026-05-28 10:41 +08:00
+
+- 主 reviewer 完成后端 API/controller 契约：
+  - `POST /signature-governance/retention/precheck`
+  - `POST /signature-governance/periodic-review/batches`
+  - `POST /signature-governance/csv/packages/{releaseId}/release-gate`
+  - `GET /signature-governance/policies/current`
+- Reviewer 追加 Bean 注册 RED/GREEN：`SignatureGovernanceReviewServiceImpl` 和 `SignatureGovernanceCsvServiceImpl` 注册为 Spring service；`SignatureGovernancePolicyServiceImpl` 继续保持未注册，避免缺少统一策略权威源时产生启动副作用或伪可用状态。
+- 证据文档：`backend-api-evidence.md`。
+- 验证：
+  - `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=SignatureGovernanceControllerTest test` PASS，6 tests。
+  - `mvn --% -f pom.xml -pl yudao-module-dcc -Dtest=*SignatureGovernance* test` PASS，41 tests。
+- 未放行项：前端页面、真实 E2E、策略源持久化/API、真实 Object Lock 与恢复演练证据仍待完成。
