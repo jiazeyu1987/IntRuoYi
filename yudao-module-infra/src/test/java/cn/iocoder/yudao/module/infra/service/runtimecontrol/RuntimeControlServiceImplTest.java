@@ -96,6 +96,21 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void getOverviewShouldExposeCurrentReleaseTagFromRemoteStatusPayload() {
+        doReturn(RuntimeControlStatusResult.error("unavailable")).when(commandExecutor).queryStatus(any());
+        RuntimeControlStatusResult fullStatus = RuntimeControlStatusResult.running("backend=HTTP 200; frontend=HTTP 200",
+                "backend=running; frontend=running");
+        fullStatus.setCurrentReleaseTag("26-05-29_21-05-42");
+        doReturn(fullStatus).when(commandExecutor).queryStatus(argThat(command -> "test".equals(command.getEnvironment())
+                && "intruoyi-full".equals(command.getComponent())));
+
+        RuntimeControlOverviewRespVO result = runtimeControlService.getOverview();
+
+        RuntimeControlStatusRespVO full = result.getStatuses().get("test").get("intruoyi-full");
+        assertEquals("26-05-29_21-05-42", full.getCurrentReleaseTag());
+    }
+
+    @Test
     void getReleasePackagesShouldListDirectoriesFromReleaseRepositoryInDescendingOrder() {
         stubNasReleaseConfig();
         FileNasListRespVO response = new FileNasListRespVO()

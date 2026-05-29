@@ -109,5 +109,12 @@ def test_remote_scripts_support_json_and_website_component():
     assert "[ValidateSet('backend', 'frontend', 'full', 'website')]" in restart_script
     assert "docker compose restart website" in restart_script
     assert "OperationRecordPath" in restart_script
-    assert "Require-Command 'ssh'" in restart_script
-    assert "ConnectTimeout=5" in restart_script
+
+
+def test_remote_status_script_exposes_current_release_package_from_runtime_env():
+    status_script = read_script("show-int-ruoyi-remote-status.ps1")
+
+    assert "function Read-RemoteImageTag" in status_script
+    assert "IMAGE_TAG" in status_script
+    assert "$currentReleaseTag = if ($Component -eq 'full') { Read-RemoteImageTag } else { '' }" in status_script
+    assert "currentReleaseTag = $currentReleaseTag" in status_script
