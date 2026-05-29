@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
+import java.util.regex.Pattern;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.FILE_NAS_PATH_NOT_DIRECTORY;
@@ -27,6 +28,8 @@ import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.RUNTIME_CON
 
 @Component
 public class RuntimeBackupNasRepository {
+
+    private static final Pattern BACKUP_POINT_NAME_PATTERN = Pattern.compile("\\d{8}-\\d{6}");
 
     private final RuntimeControlProperties properties;
     private final NasBrowserService nasBrowserService;
@@ -73,7 +76,7 @@ public class RuntimeBackupNasRepository {
         String root = backupPointsRoot();
         FileNasListRespVO response = nasBrowserService.listFiles(backupNasConfig(), root);
         return response.getItems().stream()
-                .filter(item -> Boolean.TRUE.equals(item.getDir()))
+                .filter(item -> Boolean.TRUE.equals(item.getDir()) && isBackupPointName(item.getName()))
                 .map(item -> new BackupPointDir(item.getName(), itemPath(root, item)))
                 .sorted(Comparator.comparing(BackupPointDir::backupId).reversed())
                 .toList();
@@ -159,6 +162,10 @@ public class RuntimeBackupNasRepository {
             return normalizedPath;
         }
         return normalizedPath.substring(index + 1);
+    }
+
+    private boolean isBackupPointName(String name) {
+        return BACKUP_POINT_NAME_PATTERN.matcher(StrUtil.trimToEmpty(name)).matches();
     }
 
     private String normalizeNasPath(String pathText, String fieldName) {

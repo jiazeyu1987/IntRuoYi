@@ -118,6 +118,19 @@ class RuntimeRollbackCandidateServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void listRollbackCandidatesShouldIgnoreNonBackupPointDirectories() throws Exception {
+        createNonBackupPointDirectory("reference");
+        createNonBackupPointDirectory("26-05-30_00-11-31");
+        createBackupPoint("20260530-001131", "20260530_001131", true);
+
+        List<RuntimeControlRollbackCandidateRespVO> candidates = candidateService.listRollbackCandidates();
+
+        assertEquals(1, candidates.size());
+        assertEquals("rollback:20260530-001131", candidates.get(0).getCandidateId());
+        assertEquals("AVAILABLE", candidates.get(0).getStatus());
+    }
+
+    @Test
     void executeRollbackShouldResolveImageTagFromCandidateBeforeDispatch() throws Exception {
         createBackupPoint("20260526-010203", "20260526_010203", true);
         RuntimeControlServiceImpl service = new RuntimeControlServiceImpl(properties, commandExecutor,
@@ -182,6 +195,10 @@ class RuntimeRollbackCandidateServiceImplTest extends BaseMockitoUnitTest {
         }
         java.nio.file.Files.writeString(root.resolve("manifest").resolve("manifest.json"),
                 "{\"backupId\":\"" + backupId + "\",\"deploy\":{\"imageTag\":\"" + manifestImageTag + "\"}}");
+    }
+
+    private void createNonBackupPointDirectory(String name) throws Exception {
+        java.nio.file.Files.createDirectories(backupPointsRoot.resolve(name));
     }
 
     private Path writeBackupOpsConfig(Path backupPointsRoot) {
