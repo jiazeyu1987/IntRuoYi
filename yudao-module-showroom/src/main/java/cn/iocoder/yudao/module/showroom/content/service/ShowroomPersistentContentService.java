@@ -163,12 +163,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
 
     @Override
     public ShowroomCompanyRevision getCompanyRevision(Long revisionId) {
-        ShowroomCompanyRevisionDO revision = companyRevisionMapper.selectById(requireId(revisionId,
-                "SHOWROOM_TARGET_NOT_FOUND: company revision id is required"));
-        if (revision == null) {
-            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: company revision not found");
-        }
-        return toCompanyRevision(revision);
+        return toCompanyRevision(requireCompanyRevisionDO(revisionId));
     }
 
     @Override
@@ -190,7 +185,11 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
             return Optional.of(getCompanyRevision(company.getCurrentRevisionId()));
         }
         ShowroomCompanyRevisionDO latest = companyRevisionMapper.selectLatestByCompanyId(company.getId());
-        return latest == null ? Optional.empty() : Optional.of(toCompanyRevision(latest));
+        if (latest == null) {
+            return Optional.empty();
+        }
+        requireTenant(latest.getTenantId(), "SHOWROOM_TARGET_NOT_FOUND: company revision not found");
+        return Optional.of(toCompanyRevision(latest));
     }
 
     @Override
