@@ -22,6 +22,7 @@ import cn.iocoder.yudao.module.showroom.cover.ShowroomProductCoverBatchTaskServi
 import cn.iocoder.yudao.module.showroom.cover.ShowroomProductCoverImageService;
 import cn.iocoder.yudao.module.showroom.controller.admin.ShowroomAdminController;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.product.ShowroomProductExcelVO;
+import cn.iocoder.yudao.module.showroom.controller.admin.vo.product.ShowroomProductImportExtra;
 import cn.iocoder.yudao.module.showroom.controller.display.ShowroomDisplayController;
 import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetKey;
 import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetOperations;
@@ -167,7 +168,8 @@ public class ShowroomApiRuntime {
             "model_specification",
             "registration_certificate",
             "clinical_effect",
-            "fim_status"
+            "fim_status",
+            "cover_image"
     );
 
     private record ProductBatchCoverTaskResult(boolean succeeded,
@@ -991,9 +993,17 @@ public class ShowroomApiRuntime {
     @Transactional(rollbackFor = Exception.class)
     public ShowroomAdminController.ShowroomProductImportRespVO importProductExcel(List<ShowroomProductExcelVO> rows,
                                                                                   Long operatorUserId) {
+        return importProductExcel(rows, Map.of(), operatorUserId);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public ShowroomAdminController.ShowroomProductImportRespVO importProductExcel(List<ShowroomProductExcelVO> rows,
+                                                                                  Map<Integer, ShowroomProductImportExtra> extrasByRowNo,
+                                                                                  Long operatorUserId) {
         if (rows == null || rows.isEmpty()) {
             throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: 产品导入文件不能为空");
         }
+        Map<Integer, ShowroomProductImportExtra> safeExtrasByRowNo = extrasByRowNo == null ? Map.of() : extrasByRowNo;
         Map<String, ShowroomProductSnapshot> productsByCode = new LinkedHashMap<>();
         for (ShowroomProductSnapshot snapshot : contentService.listProducts()) {
             productsByCode.put(snapshot.productCode(), snapshot);
@@ -1010,7 +1020,8 @@ public class ShowroomApiRuntime {
             int rowNo = index + 2;
             String productCode = normalizeExcelCell(row == null ? null : row.getProductCode());
             try {
-                validateImportRow(row, rowNo);
+                ShowroomProductImportExtra rowExtra = safeExtrasByRowNo.get(rowNo);
+                validateImportRow(row, rowExtra, rowNo);
                 ShowroomProductSnapshot snapshot = productsByCode.get(productCode);
                 if (snapshot == null) {
                     throw new IllegalStateException("产品编码不存在，无法导入发布");
@@ -1022,7 +1033,7 @@ public class ShowroomApiRuntime {
                 ShowroomProductRevision displayRevision = resolveDisplayProductRevision(snapshot, latestRevision);
                 ShowroomAdminController.ProductDetailRespVO currentDetail = buildProductDetail(snapshot,
                         displayRevision, latestRevision.revisionId().equals(displayRevision.revisionId()));
-                ShowroomAdminController.ProductDraftReqVO importDraft = buildImportDraft(row, currentDetail, rowNo);
+                ShowroomAdminController.ProductDraftReqVO importDraft = buildImportDraft(row, rowExtra, currentDetail, rowNo);
                 if (!hasImportChanges(currentDetail, importDraft)) {
                     skippedProductCodes.add(productCode);
                     continue;
@@ -1420,6 +1431,7 @@ public class ShowroomApiRuntime {
     }
 
     private ShowroomAdminController.ProductDraftReqVO buildImportDraft(ShowroomProductExcelVO row,
+                                                                       ShowroomProductImportExtra rowExtra,
                                                                        ShowroomAdminController.ProductDetailRespVO currentDetail,
                                                                        int rowNo) {
         String ownerCompanyId = normalizeExcelCell(currentDetail.fields().get("owner_company_id"));
@@ -1445,9 +1457,27 @@ public class ShowroomApiRuntime {
                 fields.put(englishFieldKey, normalizeExcelCell(currentDetail.fields().get(englishFieldKey)));
             }
         }
-        fields.put("cover_image", normalizeExcelCell(currentDetail.fields().get("cover_image")));
+        fields.put("cover_image", resolveImportCoverImage(row, rowExtra, currentDetail));
         return new ShowroomAdminController.ProductDraftReqVO(currentDetail.productId(), currentDetail.productCode(),
-                normalizeExcelCell(row.getNameCn()), normalizeExcelCell(row.getNameEn()), fields);
+                resolveImportNameCn(row, rowExtra), normalizeExcelCell(row.getNameEn()), fields);
+    }
+
+    private String resolveImportNameCn(ShowroomProductExcelVO row, ShowroomProductImportExtra rowExtra) {
+        String productName = normalizeExcelCell(rowExtra == null ? null : rowExtra.productName());
+        if (hasText(productName)) {
+            return productName;
+        }
+        return normalizeExcelCell(row.getNameCn());
+    }
+
+    private String resolveImportCoverImage(ShowroomProductExcelVO row, ShowroomProductImportExtra rowExtra,
+                                           ShowroomAdminController.ProductDetailRespVO currentDetail) {
+        if (rowExtra == null || rowExtra.coverImage() == null) {
+            return normalizeExcelCell(currentDetail.fields().get("cover_image"));
+        }
+        ShowroomProductImportExtra.ImportedCoverImage coverImage = rowExtra.coverImage();
+        return productCoverImageService.uploadImportedCoverImage(normalizeExcelCell(row.getProductCode()),
+                coverImage.content(), coverImage.fileExtension(), coverImage.mimeType());
     }
 
     private boolean hasImportChanges(ShowroomAdminController.ProductDetailRespVO currentDetail,
@@ -1467,12 +1497,12 @@ public class ShowroomApiRuntime {
         return false;
     }
 
-    private void validateImportRow(ShowroomProductExcelVO row, int rowNo) {
+    private void validateImportRow(ShowroomProductExcelVO row, ShowroomProductImportExtra rowExtra, int rowNo) {
         if (row == null) {
             throw new IllegalStateException("第 " + rowNo + " 行为空，无法导入");
         }
         requireExcelText(row.getProductCode(), "展品编码", rowNo);
-        requireExcelText(row.getNameCn(), "产品名-中文", rowNo);
+        requireExcelText(resolveImportNameCn(row, rowExtra), "产品/产品名-中文", rowNo);
         requireExcelText(row.getNameEn(), "产品名-英文", rowNo);
         requireExcelText(row.getOwnerCompanyName(), "持证公司", rowNo);
         requireExcelText(row.getLifecycleStage(), "在售/在研", rowNo);

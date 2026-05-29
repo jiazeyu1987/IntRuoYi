@@ -12,7 +12,9 @@ import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductComment;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomProductCommentService;
 import cn.iocoder.yudao.module.showroom.controller.ShowroomApiRuntime;
+import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomProductExcelImportExtras;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.product.ShowroomProductExcelVO;
+import cn.iocoder.yudao.module.showroom.controller.admin.vo.product.ShowroomProductImportExtra;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationVersion;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomAssignmentDetail;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomAssignmentSubmitResult;
@@ -38,6 +40,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import jakarta.servlet.http.HttpServletResponse;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.LinkedHashSet;
@@ -303,8 +306,10 @@ public class ShowroomAdminController {
             throws Exception {
         Long operatorUserId = requireOperatorUserId();
         requireProductManageAccess(operatorUserId, "导入产品 Excel");
-        List<ShowroomProductExcelVO> rows = ExcelUtils.read(file, ShowroomProductExcelVO.class);
-        return success(runtime.importProductExcel(rows, operatorUserId));
+        byte[] content = file.getBytes();
+        List<ShowroomProductExcelVO> rows = ExcelUtils.read(new ByteArrayInputStream(content), ShowroomProductExcelVO.class);
+        Map<Integer, ShowroomProductImportExtra> extrasByRowNo = ShowroomProductExcelImportExtras.read(content);
+        return success(runtime.importProductExcel(rows, extrasByRowNo, operatorUserId));
     }
 
     @PutMapping("/product/publish")
