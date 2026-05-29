@@ -1,4 +1,7 @@
 from pathlib import Path
+import re
+
+import yaml
 
 
 def test_publish_script_reads_runtime_credentials_instead_of_hardcoding() -> None:
@@ -78,6 +81,104 @@ def test_publish_runtime_requires_dcc_signature_evidence_secret() -> None:
     assert "--dcc.signature.evidence.key-version=${DCC_SIGNATURE_EVIDENCE_KEY_VERSION}" in compose
     assert "DCC_SIGNATURE_EVIDENCE_HMAC_SECRET=changeme" not in text
     assert "DCC_SIGNATURE_EVIDENCE_HMAC_SECRET=test" not in text
+
+
+def test_publish_runtime_requires_onlyoffice_configuration_for_real_preview_validation() -> None:
+    script_path = Path(__file__).resolve().parents[1] / "deploy" / "publish-int-ruoyi-to-test.ps1"
+    compose_path = (
+        Path(__file__).resolve().parents[1] / "deploy" / "int-ruoyi-test" / "docker-compose.yml"
+    )
+    status_path = Path(__file__).resolve().parents[1] / "deploy" / "show-int-ruoyi-remote-status.ps1"
+    text = script_path.read_text(encoding="utf-8")
+    compose = compose_path.read_text(encoding="utf-8")
+    status = status_path.read_text(encoding="utf-8")
+
+    assert "[string]$DccOnlyOfficeJwtSecret = $env:DCC_ONLYOFFICE_JWT_SECRET" in text
+    assert "[string]$DccOnlyOfficeBaseUrl = $env:DCC_ONLYOFFICE_BASE_URL" in text
+    assert "[string]$DccOnlyOfficePublicFileBaseUrl = $env:DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL" in text
+    assert "Missing DCC_ONLYOFFICE_JWT_SECRET" in text
+    assert "Missing DCC_ONLYOFFICE_BASE_URL" in text
+    assert "Missing DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL" in text
+    assert "DCC_ONLYOFFICE_JWT_SECRET=$DccOnlyOfficeJwtSecret" in text
+    assert "DCC_ONLYOFFICE_BASE_URL=$DccOnlyOfficeBaseUrl" in text
+    assert "DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL=$DccOnlyOfficePublicFileBaseUrl" in text
+    assert "$onlyOfficeImage = 'onlyoffice/documentserver:latest'" in text
+    assert "onlyoffice/documentserver:latest" in text
+    assert "--yudao.dcc.preview.onlyoffice.base-url=${DCC_ONLYOFFICE_BASE_URL}" in compose
+    assert "--yudao.dcc.preview.onlyoffice.jwt-secret=${DCC_ONLYOFFICE_JWT_SECRET}" in compose
+    assert "--yudao.dcc.preview.onlyoffice.public-file-base-url=${DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL}" in compose
+    assert "onlyoffice:" in compose
+    assert "onlyoffice/documentserver:latest" in compose
+    assert "OnlyOffice" in status
+    assert "8080" in status
+
+
+def test_publish_onlyoffice_compose_contract_is_structural_and_backend_token_owned() -> None:
+    compose_path = (
+        Path(__file__).resolve().parents[1] / "deploy" / "int-ruoyi-test" / "docker-compose.yml"
+    )
+    compose = yaml.safe_load(compose_path.read_text(encoding="utf-8"))
+    services = compose["services"]
+
+    backend = services["backend"]
+    onlyoffice = services["onlyoffice"]
+    backend_args = backend["environment"]["ARGS"]
+    onlyoffice_environment = onlyoffice["environment"]
+
+    assert backend["depends_on"]["onlyoffice"]["condition"] == "service_healthy"
+    assert onlyoffice["image"] == "onlyoffice/documentserver:latest"
+    assert onlyoffice["container_name"] == "intruoyi-onlyoffice"
+    assert "${ONLYOFFICE_HOST_PORT}:80" in onlyoffice["ports"]
+    assert onlyoffice_environment["JWT_ENABLED"] == "false"
+    assert "JWT_SECRET" not in onlyoffice_environment, (
+        "DCC_ONLYOFFICE_JWT_SECRET signs backend URL tokens; it must not be wired as a disabled "
+        "OnlyOffice Document Server JWT secret."
+    )
+    assert onlyoffice["healthcheck"]["test"] == [
+        "CMD-SHELL",
+        "curl -fsS http://127.0.0.1/healthcheck >/dev/null || exit 1",
+    ]
+    assert "--yudao.dcc.preview.onlyoffice.base-url=${DCC_ONLYOFFICE_BASE_URL}" in backend_args
+    assert "--yudao.dcc.preview.onlyoffice.jwt-secret=${DCC_ONLYOFFICE_JWT_SECRET}" in backend_args
+    assert (
+        "--yudao.dcc.preview.onlyoffice.public-file-base-url="
+        "${DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL}"
+    ) in backend_args
+    assert "--yudao.dcc.download.encryption.base64-key=${DCC_DOWNLOAD_ENCRYPTION_BASE64_KEY}" in backend_args
+
+
+def test_publish_onlyoffice_script_flow_uses_real_image_startup_and_health_gates() -> None:
+    script_path = Path(__file__).resolve().parents[1] / "deploy" / "publish-int-ruoyi-to-test.ps1"
+    text = script_path.read_text(encoding="utf-8")
+    compact = re.sub(r"\s+", " ", text)
+
+    assert "$onlyOfficeImage = 'onlyoffice/documentserver:latest'" in text
+    assert "Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @( 'image', 'inspect', $onlyOfficeImage )" in compact
+    assert (
+        'Invoke-CheckedCommand -FilePath \'docker\' -ArgumentList @( \'save\', \'-o\', $imageTar, '
+        '"intruoyi-backend:$Tag", "intruoyi-frontend:$Tag", $onlyOfficeImage )'
+    ) in compact
+    assert "ONLYOFFICE_HOST_PORT=$OnlyOfficeHostPort" in text
+    assert "DCC_ONLYOFFICE_JWT_SECRET=$DccOnlyOfficeJwtSecret" in text
+    assert "DCC_ONLYOFFICE_BASE_URL=$DccOnlyOfficeBaseUrl" in text
+    assert "DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL=$DccOnlyOfficePublicFileBaseUrl" in text
+    assert "docker compose up -d onlyoffice backend frontend website" in text
+    assert 'Wait-RemoteHttpOk -Url "http://127.0.0.1:$OnlyOfficeHostPort/healthcheck"' in text
+    assert 'Wait-HttpOk -Url "http://${ServerHost}:$OnlyOfficeHostPort/healthcheck"' in text
+    assert 'Write-Host "OnlyOffice health: http://${ServerHost}:$OnlyOfficeHostPort/healthcheck"' in text
+
+
+def test_status_script_reports_onlyoffice_in_component_and_full_modes() -> None:
+    status_path = Path(__file__).resolve().parents[1] / "deploy" / "show-int-ruoyi-remote-status.ps1"
+    text = status_path.read_text(encoding="utf-8")
+
+    assert "[ValidateSet('backend', 'frontend', 'full', 'website', 'onlyoffice')]" in text
+    assert "[int]$OnlyOfficeHostPort = 8080" in text
+    assert "'onlyoffice' {" in text
+    assert "http://${ServerHost}:$OnlyOfficeHostPort/healthcheck" in text
+    assert "onlyoffice=$(Get-ContainerRuntimeState -Name 'onlyoffice')" in text
+    assert "OnlyOffice=$onlyOfficeProbe" in text
+    assert 'Write-Host "OnlyOffice status: $onlyOfficeProbe"' in text
 
 
 def test_publish_compose_uses_isolated_test_runtime_names_and_ports() -> None:
@@ -165,7 +266,7 @@ def test_publish_script_builds_and_deploys_website_runtime_and_reports_urls() ->
     assert "mkdir -p '$remoteWebsiteDir'" in text, (
         "publish script should recreate the remote website runtime directory before copying website assets"
     )
-    assert "docker compose up -d backend frontend website" in text
+    assert "docker compose up -d onlyoffice backend frontend website" in text
     assert "http://${ServerHost}:$WebsiteHostPort/" in text
     assert "http://${ServerHost}:$WebsiteHostPort/showroom" in text
 

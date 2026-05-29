@@ -2,11 +2,12 @@ param(
     [string]$ServerHost,
     [string]$ServerUser = 'root',
     [string]$RemoteAppDir,
-    [ValidateSet('backend', 'frontend', 'full', 'website')]
+    [ValidateSet('backend', 'frontend', 'full', 'website', 'onlyoffice')]
     [string]$Component = 'full',
     [int]$FrontendPort = 8081,
     [int]$BackendPort = 48081,
     [int]$WebsiteHostPort = 8083,
+    [int]$OnlyOfficeHostPort = 8080,
     [switch]$Json
 )
 
@@ -171,12 +172,19 @@ if ($Json) {
             $status = if ($websiteProbe -like 'HTTP 2*' -or $websiteProbe -like 'HTTP 3*') { 'running' } else { 'degraded' }
             New-JsonStatus -Status $status -HttpStatus $websiteProbe -RuntimeState $runtime -BlockedReason $null | ConvertTo-Json -Depth 5
         }
+        'onlyoffice' {
+            $onlyOfficeProbe = Probe-HttpStatus -Url "http://${ServerHost}:$OnlyOfficeHostPort/healthcheck"
+            $runtime = Get-ContainerRuntimeState -Name 'onlyoffice'
+            $status = if ($onlyOfficeProbe -like 'HTTP 2*' -or $onlyOfficeProbe -like 'HTTP 3*') { 'running' } else { 'degraded' }
+            New-JsonStatus -Status $status -HttpStatus $onlyOfficeProbe -RuntimeState $runtime -BlockedReason $null | ConvertTo-Json -Depth 5
+        }
         'full' {
             $backendProbe = Probe-HttpStatus -Url "http://${ServerHost}:$BackendPort/actuator/health"
             $frontendProbe = Probe-HttpStatus -Url "http://${ServerHost}:$FrontendPort/"
-            $runtime = "backend=$(Get-ContainerRuntimeState -Name 'backend'); frontend=$(Get-ContainerRuntimeState -Name 'frontend')"
-            $status = if (($backendProbe -like 'HTTP 2*' -or $backendProbe -like 'HTTP 3*') -and ($frontendProbe -like 'HTTP 2*' -or $frontendProbe -like 'HTTP 3*')) { 'running' } else { 'degraded' }
-            New-JsonStatus -Status $status -HttpStatus "backend=$backendProbe; frontend=$frontendProbe" -RuntimeState $runtime -BlockedReason $null | ConvertTo-Json -Depth 5
+            $onlyOfficeProbe = Probe-HttpStatus -Url "http://${ServerHost}:$OnlyOfficeHostPort/healthcheck"
+            $runtime = "backend=$(Get-ContainerRuntimeState -Name 'backend'); frontend=$(Get-ContainerRuntimeState -Name 'frontend'); onlyoffice=$(Get-ContainerRuntimeState -Name 'onlyoffice')"
+            $status = if (($backendProbe -like 'HTTP 2*' -or $backendProbe -like 'HTTP 3*') -and ($frontendProbe -like 'HTTP 2*' -or $frontendProbe -like 'HTTP 3*') -and ($onlyOfficeProbe -like 'HTTP 2*' -or $onlyOfficeProbe -like 'HTTP 3*')) { 'running' } else { 'degraded' }
+            New-JsonStatus -Status $status -HttpStatus "backend=$backendProbe; frontend=$frontendProbe; OnlyOffice=$onlyOfficeProbe" -RuntimeState $runtime -BlockedReason $null | ConvertTo-Json -Depth 5
         }
     }
     exit 0
@@ -196,6 +204,10 @@ if ($Component -eq 'backend' -or $Component -eq 'full') {
 if ($Component -eq 'frontend' -or $Component -eq 'full') {
     $frontendProbe = Probe-HttpStatus -Url "http://${ServerHost}:$FrontendPort/"
     Write-Host "Frontend status: $frontendProbe"
+}
+if ($Component -eq 'onlyoffice' -or $Component -eq 'full') {
+    $onlyOfficeProbe = Probe-HttpStatus -Url "http://${ServerHost}:$OnlyOfficeHostPort/healthcheck"
+    Write-Host "OnlyOffice status: $onlyOfficeProbe"
 }
 if ($Component -eq 'website') {
     $websiteProbe = Probe-HttpStatus -Url "http://${ServerHost}:$WebsiteHostPort/"

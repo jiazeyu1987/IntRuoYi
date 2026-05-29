@@ -5,12 +5,16 @@ param(
     [int]$FrontendPort = 8081,
     [int]$BackendPort = 48081,
     [int]$WebsiteHostPort = 8083,
+    [int]$OnlyOfficeHostPort = 8080,
     [string]$LocalMySqlContainer = 'int-ruoyi-mysql',
     [string]$LocalMinioContainer = 'docker-minio-1',
     [string]$RemoteMinioContainer = 'ragflow_compose-minio-1',
     [string]$Tag = '',
     [string]$DccSignatureEvidenceHmacSecret = $env:DCC_SIGNATURE_EVIDENCE_HMAC_SECRET,
     [string]$DccSignatureEvidenceKeyVersion = $env:DCC_SIGNATURE_EVIDENCE_KEY_VERSION,
+    [string]$DccOnlyOfficeJwtSecret = $env:DCC_ONLYOFFICE_JWT_SECRET,
+    [string]$DccOnlyOfficeBaseUrl = $env:DCC_ONLYOFFICE_BASE_URL,
+    [string]$DccOnlyOfficePublicFileBaseUrl = $env:DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL,
     [string]$DccDownloadEncryptionPolicyVersion = $env:DCC_DOWNLOAD_ENCRYPTION_POLICY_VERSION,
     [string]$DccDownloadEncryptionKeyId = $env:DCC_DOWNLOAD_ENCRYPTION_KEY_ID,
     [string]$DccDownloadEncryptionBase64Key = $env:DCC_DOWNLOAD_ENCRYPTION_BASE64_KEY,
@@ -374,6 +378,7 @@ $websiteNginxTemplate = Join-Path $backendRepo 'script\deploy\int-ruoyi-test\web
 $localTempRoot = Join-Path $backendRepo 'tmp\publish-int-ruoyi-to-test'
 $releaseDir = Join-Path $localTempRoot $Tag
 $imageTar = Join-Path $releaseDir "intruoyi-images_$Tag.tar"
+$onlyOfficeImage = 'onlyoffice/documentserver:latest'
 $dbDump = Join-Path $releaseDir 'ruoyi-vue-pro-current.sql'
 $resetDbSqlLocal = Join-Path $releaseDir 'reset-db.sql'
 $postImportSqlLocal = Join-Path $releaseDir 'post-import.sql'
@@ -401,6 +406,18 @@ if ([string]::IsNullOrWhiteSpace($DccSignatureEvidenceHmacSecret)) {
 
 if ([string]::IsNullOrWhiteSpace($DccSignatureEvidenceKeyVersion)) {
     Fail 'Missing DCC_SIGNATURE_EVIDENCE_KEY_VERSION; DCC electronic signature evidence is fail-fast and requires an explicit key version.'
+}
+
+if ([string]::IsNullOrWhiteSpace($DccOnlyOfficeJwtSecret)) {
+    Fail 'Missing DCC_ONLYOFFICE_JWT_SECRET; DCC OnlyOffice preview URL tokens are fail-fast and require an explicit signing secret.'
+}
+
+if ([string]::IsNullOrWhiteSpace($DccOnlyOfficeBaseUrl)) {
+    Fail 'Missing DCC_ONLYOFFICE_BASE_URL; DCC OnlyOffice preview requires an explicit browser-accessible document server URL.'
+}
+
+if ([string]::IsNullOrWhiteSpace($DccOnlyOfficePublicFileBaseUrl)) {
+    Fail 'Missing DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL; DCC OnlyOffice preview requires an explicit document-server-accessible backend URL.'
 }
 
 if ([string]::IsNullOrWhiteSpace($DccDownloadEncryptionPolicyVersion)) {
@@ -529,12 +546,20 @@ Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @(
     $workspaceRoot
 )
 
+Info 'Checking OnlyOffice image for the test runtime'
+Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @(
+    'image',
+    'inspect',
+    $onlyOfficeImage
+)
+
 Info 'Exporting release images'
 Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @(
     'save',
     '-o', $imageTar,
     "intruoyi-backend:$Tag",
-    "intruoyi-frontend:$Tag"
+    "intruoyi-frontend:$Tag",
+    $onlyOfficeImage
 )
 
 if (-not $SkipDatabaseSync) {
@@ -592,11 +617,15 @@ SERVER_HOST=$ServerHost
 FRONTEND_HOST_PORT=$FrontendPort
 BACKEND_HOST_PORT=$BackendPort
 WEBSITE_HOST_PORT=$WebsiteHostPort
+ONLYOFFICE_HOST_PORT=$OnlyOfficeHostPort
 MYSQL_DATABASE=ruoyi-vue-pro
 MYSQL_ROOT_PASSWORD=$mySqlRootPassword
 JAVA_OPTS=-Xms1g -Xmx2g -Djava.security.egd=file:/dev/./urandom
 DCC_SIGNATURE_EVIDENCE_HMAC_SECRET=$DccSignatureEvidenceHmacSecret
 DCC_SIGNATURE_EVIDENCE_KEY_VERSION=$DccSignatureEvidenceKeyVersion
+DCC_ONLYOFFICE_JWT_SECRET=$DccOnlyOfficeJwtSecret
+DCC_ONLYOFFICE_BASE_URL=$DccOnlyOfficeBaseUrl
+DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL=$DccOnlyOfficePublicFileBaseUrl
 DCC_DOWNLOAD_ENCRYPTION_POLICY_VERSION=$DccDownloadEncryptionPolicyVersion
 DCC_DOWNLOAD_ENCRYPTION_KEY_ID=$DccDownloadEncryptionKeyId
 DCC_DOWNLOAD_ENCRYPTION_BASE64_KEY=$DccDownloadEncryptionBase64Key
@@ -646,16 +675,18 @@ if (-not $SkipDatabaseSync) {
     Invoke-SshCommand "cat '$remotePostImportSql' | docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword -D ruoyi-vue-pro"
 }
 
-Info 'Starting backend, frontend, and Website on the test server'
-Invoke-SshCommand "cd '$RemoteAppDir' && docker compose up -d backend frontend website"
+Info 'Starting backend, frontend, OnlyOffice, and Website on the test server'
+Invoke-SshCommand "cd '$RemoteAppDir' && docker compose up -d onlyoffice backend frontend website"
 
 Info 'Waiting for remote HTTP readiness'
 Wait-RemoteHttpOk -Url "http://127.0.0.1:$BackendPort/actuator/health" -TimeoutSeconds 180
 Wait-RemoteHttpOk -Url "http://127.0.0.1:$FrontendPort/" -TimeoutSeconds 180
+Wait-RemoteHttpOk -Url "http://127.0.0.1:$OnlyOfficeHostPort/healthcheck" -TimeoutSeconds 180
 Wait-RemoteHttpOk -Url "http://127.0.0.1:$WebsiteHostPort/showroom" -TimeoutSeconds 180
 
 Wait-HttpOk -Url "http://${ServerHost}:$BackendPort/actuator/health" -TimeoutSeconds 180
 Wait-HttpOk -Url "http://${ServerHost}:$FrontendPort/" -TimeoutSeconds 180
+Wait-HttpOk -Url "http://${ServerHost}:$OnlyOfficeHostPort/healthcheck" -TimeoutSeconds 180
 Wait-HttpOk -Url "http://${ServerHost}:$WebsiteHostPort/" -TimeoutSeconds 180
 Wait-HttpOk -Url "http://${ServerHost}:$WebsiteHostPort/showroom" -TimeoutSeconds 180
 
@@ -666,5 +697,6 @@ Write-Host ''
 Write-Host 'Publish completed.'
 Write-Host "IntRuoyi frontend: http://${ServerHost}:$FrontendPort"
 Write-Host "Backend health: http://${ServerHost}:$BackendPort/actuator/health"
+Write-Host "OnlyOffice health: http://${ServerHost}:$OnlyOfficeHostPort/healthcheck"
 Write-Host "Website root: http://${ServerHost}:$WebsiteHostPort/"
 Write-Host "Website showroom: http://${ServerHost}:$WebsiteHostPort/showroom"
