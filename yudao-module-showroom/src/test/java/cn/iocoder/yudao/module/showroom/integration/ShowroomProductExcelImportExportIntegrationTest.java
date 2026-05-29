@@ -398,7 +398,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         assertEquals("Import Image Product", current.nameEn());
         assertEquals("新BU", current.fields().get("pipeline_layout"));
         assertEquals("新适应症", current.fields().get("indication_content"));
-        assertEquals("卖点文案", current.fields().get("core_selling_points"));
+        assertEquals("中国\n卖点文案", current.fields().get("core_selling_points"));
         assertEquals("/admin-api/infra/file/28/get/showroom/product/imported-cover.png",
                 current.fields().get("cover_image"));
         verify(productCoverImageService).uploadImportedCoverImage(eq("IMPORT-IMAGE"), any(byte[].class),
@@ -461,7 +461,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
 
         assertEquals(1, response.successCount(), response.failures().toString());
         assertEquals(0, response.failureCount());
-        assertEquals("新的卖点文案",
+        assertEquals("中国\n新的卖点文案",
                 contentService.requireCurrentProductRevision(product.productId()).fields().get("core_selling_points"));
     }
 
