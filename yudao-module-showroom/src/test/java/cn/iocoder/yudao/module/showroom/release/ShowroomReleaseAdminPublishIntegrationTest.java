@@ -1,20 +1,29 @@
 package cn.iocoder.yudao.module.showroom.release;
 
+import cn.iocoder.yudao.framework.tenant.core.util.TenantUtils;
 import cn.iocoder.yudao.framework.security.core.service.SecurityFrameworkService;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.module.ai.framework.ai.config.YudaoAiProperties;
 import cn.iocoder.yudao.module.ai.service.tts.AiTtsAliyunNlsCredentialService;
 import cn.iocoder.yudao.module.infra.service.config.ConfigService;
+import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetTargetType;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyDraft;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyRevision;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomHall;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomProductCommentService;
 import cn.iocoder.yudao.module.showroom.controller.ShowroomApiRuntime;
 import cn.iocoder.yudao.module.showroom.controller.admin.ShowroomAdminController;
 import cn.iocoder.yudao.module.showroom.controller.display.ShowroomDisplayController;
 import cn.iocoder.yudao.module.showroom.cover.ShowroomProductCoverBatchTaskService;
 import cn.iocoder.yudao.module.showroom.cover.ShowroomProductCoverImageService;
+import cn.iocoder.yudao.module.showroom.dal.dataobject.release.ShowroomPublicSiteBindingDO;
 import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomProductRevisionRelationMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomChangeRequestMapper;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationLanguage;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationTargetType;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomCompanyNarrationCodexService;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomCompanyNarrationTranslationService;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomProductNarrationCodexService;
@@ -31,6 +40,8 @@ import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+
+import java.util.Map;
 
 import static cn.iocoder.yudao.module.showroom.release.ShowroomReleaseAutoPublishService.AUTO_PUBLISH_STATE_KEY;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -53,6 +64,8 @@ import static org.mockito.Mockito.when;
         ShowroomReleaseAutoPublishService.class
 })
 class ShowroomReleaseAdminPublishIntegrationTest extends AbstractShowroomReleaseDbTest {
+
+    private static final Long TEST_TENANT_ID = 122L;
 
     @Resource
     private ShowroomAdminController adminController;
@@ -195,6 +208,49 @@ class ShowroomReleaseAdminPublishIntegrationTest extends AbstractShowroomRelease
     }
 
     @Test
+    void publishReleaseShouldUseCurrentLoginTenantInsteadOfExistingBindingTenant() throws Exception {
+        seedDistinctReleaseReadyContentForCurrentTenant("product_001", "芋道源码产品", "Yudao Product", "hall_01");
+        TenantUtils.execute(TEST_TENANT_ID, () -> {
+            try {
+                seedDistinctReleaseReadyContentForCurrentTenant("product_001", "测试租户产品", "Test Tenant Product",
+                        "hall_01");
+            } catch (Exception exception) {
+                throw new RuntimeException(exception);
+            }
+        });
+        bindSiteStageToTenant(TEST_TENANT_ID);
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(300L);
+
+            var publish = adminController.publishRelease(scopedPublishReq());
+
+            assertEquals(0, publish.getCode());
+            assertEquals(DEFAULT_TENANT_ID,
+                    siteBindingMapper.selectEnabledBySiteStage(DEFAULT_SITE_KEY, DEFAULT_STAGE).getTenantId());
+            String publicDocument = manifestQueryService.queryDocumentJson(defaultReleaseScope(),
+                    publish.getData().releaseId(), ShowroomReleaseConstants.DOCUMENT_ID_WEBSITE_INDEX);
+            assertTrue(publicDocument.contains("芋道源码产品"));
+            assertTrue(!publicDocument.contains("测试租户产品"));
+        }
+    }
+
+    @Test
+    void publishReleaseShouldCreateBindingForCurrentLoginTenantWhenMissing() throws Exception {
+        seedDistinctReleaseReadyContentForCurrentTenant("product_001", "芋道源码产品", "Yudao Product", "hall_01");
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(300L);
+
+            var publish = adminController.publishRelease(scopedPublishReq());
+
+            assertEquals(0, publish.getCode());
+            assertEquals(DEFAULT_TENANT_ID,
+                    siteBindingMapper.selectEnabledBySiteStage(DEFAULT_SITE_KEY, DEFAULT_STAGE).getTenantId());
+        }
+    }
+
+    @Test
     void publishReleaseShouldReuseLogicallyDeletedAssetRows() throws Exception {
         PublishedFixture fixture = seedPublishedFixture();
         bindDefaultSiteStage();
@@ -244,5 +300,70 @@ class ShowroomReleaseAdminPublishIntegrationTest extends AbstractShowroomRelease
 
     private ShowroomAdminController.ReleasePublishReqVO scopedPublishReq() {
         return new ShowroomAdminController.ReleasePublishReqVO(DEFAULT_SITE_KEY, DEFAULT_STAGE);
+    }
+
+    private void bindSiteStageToTenant(Long tenantId) {
+        ShowroomPublicSiteBindingDO binding = siteBindingMapper.selectEnabledBySiteStage(DEFAULT_SITE_KEY, DEFAULT_STAGE);
+        if (binding == null) {
+            siteBindingMapper.insert(ShowroomPublicSiteBindingDO.builder()
+                    .siteKey(DEFAULT_SITE_KEY)
+                    .stage(DEFAULT_STAGE)
+                    .tenantId(tenantId)
+                    .displayName("Yingtai TEST")
+                    .enabled(true)
+                    .build());
+            return;
+        }
+        binding.setTenantId(tenantId);
+        binding.setEnabled(true);
+        siteBindingMapper.updateById(binding);
+    }
+
+    private void seedDistinctReleaseReadyContentForCurrentTenant(String productCode, String nameCn, String nameEn,
+                                                                 String hallCode) throws Exception {
+        mockFile(101L, 11L, "showroom/company/company.png", "image/png", "company-home");
+        mockFile(102L, 11L, "showroom/hall/hall.png", "image/png", "hall-preview");
+        mockFile(103L, 11L, "showroom/product/product.png", "image/png", "product-cover");
+        mockFile(104L, 12L, "showroom/audio/company-zh.mp3", "audio/mpeg", "company-audio-zh");
+        mockFile(105L, 12L, "showroom/audio/company-en.mp3", "audio/mpeg", "company-audio-en");
+        mockFile(106L, 12L, "showroom/audio/product-zh.mp3", "audio/mpeg", "product-audio-zh");
+        mockFile(107L, 12L, "showroom/audio/product-en.mp3", "audio/mpeg", "product-audio-en");
+
+        ShowroomCompanyRevision company = contentService.publishCompanyRevision(contentService.saveCompanyDraft(
+                new ShowroomCompanyDraft(null, "MAIN", "盈泰医疗", "Yingtai Medical", Map.of(
+                        "development_history", "发展历程",
+                        "development_history_en", "History",
+                        "park_introduction", "园区介绍",
+                        "park_introduction_en", "Park",
+                        "cover_image", "/admin-api/infra/file/11/get/showroom/company/company.png")))
+                .revisionId(), 901L);
+
+        ShowroomProductRevision product = contentService.publishProductRevision(contentService.saveProductDraft(
+                new ShowroomProductDraft(null, productCode, nameCn, nameEn, Map.of(
+                        "owner_company_id", String.valueOf(company.companyId()),
+                        "product_owner_type", "YINGTAI",
+                        "lifecycle_stage", "REGISTERED",
+                        "target_market", "冠脉介入",
+                        "target_market_en", "Coronary intervention",
+                        "core_selling_points", "更顺滑",
+                        "core_selling_points_en", "Smoother",
+                        "cover_image", "/admin-api/infra/file/11/get/showroom/product/product.png")))
+                .revisionId(), 902L);
+        ShowroomHall hall = contentService.createHall(hallCode, "心内介入展厅", "Cardiology Hall", "展厅简介", "Hall summary");
+        contentService.replaceHallProductMappings(hall.hallId(), java.util.List.of(new ShowroomHallProductMapping(
+                product.productId(), 1)));
+
+        publishPreviewAsset(ShowroomPreviewAssetTargetType.COMPANY, company.companyId(), company.revisionId(), 101L);
+        publishPreviewAsset(ShowroomPreviewAssetTargetType.HALL, hall.hallId(), hall.hallId(), 102L);
+        publishPreviewAsset(ShowroomPreviewAssetTargetType.PRODUCT, product.productId(), product.revisionId(), 103L);
+
+        publishNarration(ShowroomNarrationTargetType.COMPANY, company.companyId(), company.revisionId(),
+                ShowroomNarrationLanguage.ZH, "公司中文讲解", 104L);
+        publishNarration(ShowroomNarrationTargetType.COMPANY, company.companyId(), company.revisionId(),
+                ShowroomNarrationLanguage.EN, "English company narration", 105L);
+        publishNarration(ShowroomNarrationTargetType.PRODUCT, product.productId(), product.revisionId(),
+                ShowroomNarrationLanguage.ZH, "产品中文讲解", 106L);
+        publishNarration(ShowroomNarrationTargetType.PRODUCT, product.productId(), product.revisionId(),
+                ShowroomNarrationLanguage.EN, "English product narration", 107L);
     }
 }
