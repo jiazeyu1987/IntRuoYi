@@ -53,6 +53,8 @@ class RuntimeProbeServiceImplTest {
         assertProbe(result.getProbes(), "intruoyi-frontend", RuntimeOpsInspectionStatus.NO_GO, null, "connect timed out");
         assertProbe(result.getProbes(), "website-frontend", RuntimeOpsInspectionStatus.NO_GO, 503, "HTTP 503");
         assertNotNull(result.getAlert());
+        assertTrue(result.getAlert().getContent().contains("目标=http://frontend.test/"));
+        assertTrue(result.getAlert().getContent().contains("目标=http://website.test/"));
         assertEquals(RuntimeControlSiteMessageStatus.SENT, result.getAlert().getSiteMessageStatus());
         assertEquals(1, siteMessageSender.callCount.get());
 
@@ -130,7 +132,10 @@ class RuntimeProbeServiceImplTest {
             assertEquals(1001L, userId);
             assertEquals("RUNTIME_OPS_ALERT", templateCode);
             assertEquals("探针失败", templateParams.get("title"));
-            assertTrue(String.valueOf(templateParams.get("content")).contains("website-frontend"));
+            String content = String.valueOf(templateParams.get("content"));
+            assertTrue(content.contains("website-frontend"));
+            assertTrue(content.contains("目标=http://frontend.test/"));
+            assertTrue(content.contains("目标=http://website.test/"));
             return 9001L;
         }
     }
