@@ -18,7 +18,7 @@ def test_runtime_backup_ops_real_config_exists_with_real_hosts() -> None:
     assert '"host": "172.30.30.57"' in config_text
     assert '"host": "172.30.30.58"' in config_text
     assert '"/opt/intruoyi/runtime"' in config_text
-    assert '"/mnt/nas/备份"' in config_text
+    assert '"/mnt/nas/Backup"' in config_text
     assert '"/mnt/nas/int-ruoyi/backups"' not in config_text
     assert '"minio": "ragflow_compose-minio-1"' in config_text
     assert '"sshKeyPath"' in secrets_text

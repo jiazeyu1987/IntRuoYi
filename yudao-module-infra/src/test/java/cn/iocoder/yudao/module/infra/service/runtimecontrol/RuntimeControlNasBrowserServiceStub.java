@@ -52,6 +52,11 @@ final class RuntimeControlNasBrowserServiceStub implements NasBrowserService {
     }
 
     @Override
+    public FileNasListRespVO listFiles(NasConnectionConfig config, String path) {
+        return listFiles(path);
+    }
+
+    @Override
     public FileNasConfigTestRespVO testConnection(NasConnectionConfig config) {
         throw new UnsupportedOperationException();
     }
@@ -74,6 +79,11 @@ final class RuntimeControlNasBrowserServiceStub implements NasBrowserService {
         } catch (IOException ex) {
             throw exception(FILE_NAS_READ_FAILED, ex.getMessage());
         }
+    }
+
+    @Override
+    public NasFileReadResult readFile(NasConnectionConfig config, String path) {
+        return readFile(path);
     }
 
     @Override

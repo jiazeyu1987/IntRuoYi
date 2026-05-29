@@ -14,8 +14,8 @@ def test_runtime_control_uses_nas_backup_points_root_config():
 
     assert (
         "--yudao.runtime-control.backup-ops.nas-backup-points-root="
-        "${RUNTIME_CONTROL_NAS_BACKUP_POINTS_ROOT:-备份}"
+        "${RUNTIME_CONTROL_NAS_BACKUP_POINTS_ROOT:-Backup}"
     ) in compose_text
     assert (
-        "nas-backup-points-root: ${INTRUOYI_RUNTIME_CONTROL_NAS_BACKUP_POINTS_ROOT:备份}"
+        "nas-backup-points-root: ${INTRUOYI_RUNTIME_CONTROL_NAS_BACKUP_POINTS_ROOT:Backup}"
     ) in local_yaml

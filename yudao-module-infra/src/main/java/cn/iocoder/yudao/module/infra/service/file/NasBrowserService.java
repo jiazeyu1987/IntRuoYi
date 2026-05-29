@@ -18,6 +18,15 @@ public interface NasBrowserService {
     FileNasListRespVO listFiles(String path);
 
     /**
+     * 使用指定 NAS 配置浏览共享目录
+     *
+     * @param config NAS 连接配置
+     * @param path 相对共享根目录的路径，允许为空
+     * @return 目录列表
+     */
+    FileNasListRespVO listFiles(NasConnectionConfig config, String path);
+
+    /**
      * 使用指定配置测试 NAS 连接
      *
      * @param config NAS 连接配置
@@ -39,6 +48,15 @@ public interface NasBrowserService {
      * @return 文件内容与类型
      */
     NasFileReadResult readFile(String path);
+
+    /**
+     * 使用指定 NAS 配置读取 NAS 文件字节和元信息
+     *
+     * @param config NAS 连接配置
+     * @param path 相对共享根目录的文件路径
+     * @return 文件内容与类型
+     */
+    NasFileReadResult readFile(NasConnectionConfig config, String path);
 
     /**
      * 读取 NAS 目录 ACL

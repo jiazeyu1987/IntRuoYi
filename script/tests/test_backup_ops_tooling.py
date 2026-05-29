@@ -172,8 +172,8 @@ def test_backup_ops_example_configs_exist_without_inline_secrets() -> None:
     assert '"objectBucket": "yudao"' in config_text
     assert '"keepDaysRemote": 30' in config_text
     assert '"keepDaysLocal": 3' in config_text
-    assert '"backupRoot": "/mnt/nas/备份"' in config_text
-    assert '"backupPointsRoot": "/mnt/nas/备份"' in config_text
+    assert '"backupRoot": "/mnt/nas/Backup"' in config_text
+    assert '"backupPointsRoot": "/mnt/nas/Backup"' in config_text
     assert "/mnt/nas/int-ruoyi/backups" not in config_text
 
     assert '"sshKeyPath"' in secrets_text
@@ -262,7 +262,7 @@ $config = [pscustomobject]@{{
     servers = [pscustomobject]@{{
         test = [pscustomobject]@{{
             host = '172.30.30.58'
-            backupPointsRoot = '/mnt/nas/备份'
+            backupPointsRoot = '/mnt/nas/Backup'
         }}
     }}
     ssh = [pscustomobject]@{{
@@ -289,8 +289,8 @@ $result = Invoke-BackupOpsRemoteRetention -Config $config -LogSession $session
     payload = json.loads(completed.stdout)
     command = payload["commands"][0]
 
-    assert payload["result"]["rootPath"] == "/mnt/nas/备份"
-    assert "'/mnt/nas/备份'" in command
+    assert payload["result"]["rootPath"] == "/mnt/nas/Backup"
+    assert "'/mnt/nas/Backup'" in command
     assert "-regextype posix-extended" in command
     assert r"[0-9]{8}-[0-9]{6}" in command
 
@@ -334,7 +334,7 @@ $config = [pscustomobject]@{{
     servers = [pscustomobject]@{{
         test = [pscustomobject]@{{
             host = '172.30.30.58'
-            backupPointsRoot = '/mnt/nas/备份'
+            backupPointsRoot = '/mnt/nas/Backup'
         }}
     }}
     ssh = [pscustomobject]@{{
@@ -366,12 +366,12 @@ $result = Sync-BackupOpsBackupToTestServer -Config $config -Workspace $workspace
         assert completed.returncode == 0, completed.stdout + completed.stderr
         payload = json.loads(completed.stdout)
 
-    assert payload["result"]["remoteRoot"] == "/mnt/nas/备份/20260520-010203"
-    assert any("'/mnt/nas/备份/20260520-010203'" in command for command in payload["commands"])
+    assert payload["result"]["remoteRoot"] == "/mnt/nas/Backup/20260520-010203"
+    assert any("'/mnt/nas/Backup/20260520-010203'" in command for command in payload["commands"])
     upload_paths = {upload["remotePath"] for upload in payload["uploads"]}
-    assert "/mnt/nas/备份/20260520-010203/deploy/" in upload_paths
-    assert "/mnt/nas/备份/20260520-010203/manifest/" in upload_paths
-    assert "/mnt/nas/备份/20260520-010203/mysql/" in upload_paths
+    assert "/mnt/nas/Backup/20260520-010203/deploy/" in upload_paths
+    assert "/mnt/nas/Backup/20260520-010203/manifest/" in upload_paths
+    assert "/mnt/nas/Backup/20260520-010203/mysql/" in upload_paths
 
 
 def test_backup_console_launcher_routes_to_powershell_entry() -> None:

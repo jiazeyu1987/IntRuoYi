@@ -3,7 +3,9 @@ param(
     [string]$Mode = 'direct',
     [string]$ReleaseTag = '',
     [string]$NasConfigPath = '',
-    [string]$NasReleaseRoot = 'int-ruoyi/releases',
+    [string]$NasReleaseRoot = 'Backup',
+    [string]$NasServer = '172.30.30.4',
+    [string]$NasShare = 'IT共享',
     [switch]$RequireTested,
     [string]$OperatorName = '',
     [ValidateSet('test', 'prod')]
@@ -526,6 +528,12 @@ function Read-NasReleaseConfig {
             Fail "NAS release config missing field: $field"
         }
     }
+    if (-not [string]::IsNullOrWhiteSpace($NasServer)) {
+        $config.server = $NasServer
+    }
+    if (-not [string]::IsNullOrWhiteSpace($NasShare)) {
+        $config.share = $NasShare
+    }
     return $config
 }
 
@@ -585,27 +593,27 @@ function Assert-ReleasePackageDirectoryNameSafe {
     }
 }
 
-function Mount-NasReleaseShare {
+function Connect-NasReleaseShare {
     param(
         [Parameter(Mandatory = $true)]
         $NasConfig
     )
-    $driveName = 'IR' + ([System.Guid]::NewGuid().ToString('N').Substring(0, 8))
-    $securePassword = ConvertTo-SecureString ([string]$NasConfig.password) -AsPlainText -Force
-    $credential = [System.Management.Automation.PSCredential]::new([string]$NasConfig.username, $securePassword)
     $root = "\\$($NasConfig.server)\$($NasConfig.share)"
     Info "Mounting NAS release repository: \\$($NasConfig.server)\$($NasConfig.share)\$NasReleaseRoot"
-    New-PSDrive -Name $driveName -PSProvider FileSystem -Root $root -Credential $credential -Scope Script -ErrorAction Stop | Out-Null
+    $connectCommand = 'net use "{0}" /user:{1} {2}' -f $root, ([string]$NasConfig.username), ([string]$NasConfig.password)
+    $displayCommand = 'net use "\\' + $NasConfig.server + '\' + $NasConfig.share + '" /user:' + $NasConfig.username + ' <redacted>'
+    Invoke-CheckedShell -Command $connectCommand -DisplayCommand $displayCommand
     return @{
-        Name = $driveName
-        Root = "${driveName}:\"
+        Root = $root
     }
 }
 
-function Dismount-NasReleaseShare {
+function Disconnect-NasReleaseShare {
     param($MountInfo)
-    if ($MountInfo -and $MountInfo.Name) {
-        Remove-PSDrive -Name $MountInfo.Name -Scope Script -ErrorAction SilentlyContinue
+    if ($MountInfo -and $MountInfo.Root) {
+        $disconnectCommand = 'net use "{0}" /delete /y' -f ([string]$MountInfo.Root)
+        $displayCommand = 'net use "' + [string]$MountInfo.Root + '" /delete /y'
+        Invoke-CheckedShell -Command $disconnectCommand -DisplayCommand $displayCommand
     }
 }
 
@@ -629,7 +637,7 @@ function Copy-ReleasePackageToNas {
     $nasConfig = Read-NasReleaseConfig
     $mountInfo = $null
     try {
-        $mountInfo = Mount-NasReleaseShare -NasConfig $nasConfig
+        $mountInfo = Connect-NasReleaseShare -NasConfig $nasConfig
         $targetRoot = Join-Path $mountInfo.Root (Join-NasRelativePath -Parts @($NasReleaseRoot))
         $packageDirectoryName = ConvertTo-ReleasePackageDirectoryName -ReleaseTagValue $PackageTag
         $targetPath = Join-Path $targetRoot $packageDirectoryName
@@ -640,7 +648,7 @@ function Copy-ReleasePackageToNas {
         Copy-Item -LiteralPath $releaseDir -Destination $targetRoot -Recurse -Force
         Info "Release package uploaded to NAS: $NasReleaseRoot/$packageDirectoryName (releaseTag=$PackageTag)"
     } finally {
-        Dismount-NasReleaseShare -MountInfo $mountInfo
+        Disconnect-NasReleaseShare -MountInfo $mountInfo
     }
 }
 
@@ -652,7 +660,7 @@ function Copy-ReleasePackageFromNas {
     $nasConfig = Read-NasReleaseConfig
     $mountInfo = $null
     try {
-        $mountInfo = Mount-NasReleaseShare -NasConfig $nasConfig
+        $mountInfo = Connect-NasReleaseShare -NasConfig $nasConfig
         $sourcePath = Get-NasReleasePackagePath -NasRoot $mountInfo.Root -PackageTag $PackageTag
         if (-not (Test-Path -LiteralPath $sourcePath)) {
             $packageDirectoryName = ConvertTo-ReleasePackageDirectoryName -ReleaseTagValue $PackageTag
@@ -669,7 +677,7 @@ function Copy-ReleasePackageFromNas {
         $packageDirectoryName = ConvertTo-ReleasePackageDirectoryName -ReleaseTagValue $PackageTag
         Info "Release package downloaded from NAS: $NasReleaseRoot/$packageDirectoryName (releaseTag=$PackageTag)"
     } finally {
-        Dismount-NasReleaseShare -MountInfo $mountInfo
+        Disconnect-NasReleaseShare -MountInfo $mountInfo
     }
 }
 
@@ -681,7 +689,7 @@ function Mark-NasReleaseTested {
     $nasConfig = Read-NasReleaseConfig
     $mountInfo = $null
     try {
-        $mountInfo = Mount-NasReleaseShare -NasConfig $nasConfig
+        $mountInfo = Connect-NasReleaseShare -NasConfig $nasConfig
         $packagePath = Get-NasReleasePackagePath -NasRoot $mountInfo.Root -PackageTag $PackageTag
         if (-not (Test-Path -LiteralPath $packagePath)) {
             $packageDirectoryName = ConvertTo-ReleasePackageDirectoryName -ReleaseTagValue $PackageTag
@@ -697,7 +705,7 @@ function Mark-NasReleaseTested {
         [System.IO.File]::WriteAllText((Join-Path $packagePath 'tested.json'), $tested, [System.Text.UTF8Encoding]::new($false))
         Info "Release package marked as tested: $NasReleaseRoot/$packageDirectoryName (releaseTag=$PackageTag)"
     } finally {
-        Dismount-NasReleaseShare -MountInfo $mountInfo
+        Disconnect-NasReleaseShare -MountInfo $mountInfo
     }
 }
 

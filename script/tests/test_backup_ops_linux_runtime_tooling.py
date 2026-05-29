@@ -18,7 +18,7 @@ def test_linux_runtime_config_example_exists_with_linux_paths() -> None:
     text = (_backup_root() / "config" / "backup-ops.linux-local.example.json").read_text(encoding="utf-8")
 
     assert '"/opt/intruoyi/runtime"' in text
-    assert '"/mnt/nas/备份"' in text
+    assert '"/mnt/nas/Backup"' in text
     assert '"/mnt/nas/int-ruoyi/backups"' not in text
     assert '"/opt/intruoyi/ops/backup/logs"' in text
     assert '"mode": "linux-local"' in text

@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.showroom.release;
 
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -21,6 +22,7 @@ public class ShowroomPublicReleaseReadbackVerifier {
     private final String publicWebsiteOrigin;
     private final HttpClient httpClient;
 
+    @Autowired
     public ShowroomPublicReleaseReadbackVerifier(
             @Value("${showroom.release.public-website-origin:}") String publicWebsiteOrigin) {
         this(publicWebsiteOrigin, HttpClient.newBuilder()
