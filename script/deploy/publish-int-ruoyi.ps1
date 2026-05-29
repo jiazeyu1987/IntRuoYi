@@ -19,6 +19,8 @@ param(
     [int]$FrontendPort = 8081,
     [int]$BackendPort = 48081,
     [int]$WebsiteHostPort = 8083,
+    [string]$ShowroomSiteKey = 'yingtai-showroom',
+    [string]$ShowroomStage = 'TEST',
     [string]$LocalMySqlContainer = 'int-ruoyi-mysql',
     [string]$LocalMinioContainer = 'docker-minio-1',
     [string]$RemoteMinioContainer = 'ragflow_compose-minio-1',
@@ -342,6 +344,55 @@ function Wait-HttpOk {
     } while ((Get-Date) -lt $deadline)
 
     Fail "$Url did not become ready within $TimeoutSeconds seconds. Last error: $lastError"
+}
+
+function Read-JsonEndpoint {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Url,
+        [Parameter(Mandatory = $true)]
+        [string]$Purpose
+    )
+
+    try {
+        $response = Invoke-WebRequest -UseBasicParsing -Uri $Url -TimeoutSec 10 -Headers @{
+            Accept = 'application/json'
+            'Cache-Control' = 'no-cache'
+        }
+        if ($response.StatusCode -ne 200) {
+            Fail "SHOWROOM_WEBSITE_CURRENT_READBACK_FAILED: $Purpose returned HTTP $($response.StatusCode): $Url"
+        }
+        $contentType = [string]$response.Headers['Content-Type']
+        if ($contentType -notmatch 'application/json') {
+            Fail "SHOWROOM_WEBSITE_CURRENT_READBACK_FAILED: $Purpose returned non-JSON content-type '$contentType': $Url"
+        }
+        return $response.Content | ConvertFrom-Json
+    } catch {
+        Fail "SHOWROOM_WEBSITE_CURRENT_READBACK_FAILED: $Purpose request failed: $Url. $($_.Exception.Message)"
+    }
+}
+
+function Assert-PublicWebsiteScopedReleaseCurrent {
+    $backendCurrentUrl = "http://${ServerHost}:$BackendPort/showroom/sites/$ShowroomSiteKey/stages/$ShowroomStage/release/current"
+    $websiteCurrentUrl = "http://${ServerHost}:$WebsiteHostPort/showroom/sites/$ShowroomSiteKey/stages/$ShowroomStage/release/current"
+
+    $backendCurrent = Read-JsonEndpoint -Url $backendCurrentUrl -Purpose 'backend scoped current release'
+    $websiteCurrent = Read-JsonEndpoint -Url $websiteCurrentUrl -Purpose 'Website scoped current release'
+
+    if ([string]::IsNullOrWhiteSpace([string]$backendCurrent.releaseId)) {
+        Fail "SHOWROOM_WEBSITE_CURRENT_READBACK_FAILED: backend current releaseId is missing"
+    }
+    if ([string]::IsNullOrWhiteSpace([string]$backendCurrent.manifestHash)) {
+        Fail "SHOWROOM_WEBSITE_CURRENT_READBACK_FAILED: backend current manifestHash is missing"
+    }
+    if ($backendCurrent.releaseId -ne $websiteCurrent.releaseId) {
+        Fail "SHOWROOM_WEBSITE_CURRENT_READBACK_FAILED: Website releaseId '$($websiteCurrent.releaseId)' does not match backend '$($backendCurrent.releaseId)'"
+    }
+    if ($backendCurrent.manifestHash -ne $websiteCurrent.manifestHash) {
+        Fail "SHOWROOM_WEBSITE_CURRENT_READBACK_FAILED: Website manifestHash '$($websiteCurrent.manifestHash)' does not match backend '$($backendCurrent.manifestHash)'"
+    }
+
+    Info "Website scoped current release verified: $($websiteCurrent.releaseId)"
 }
 
 function Wait-RemoteContainerHealth {
@@ -1174,6 +1225,7 @@ Wait-HttpOk -Url "http://${ServerHost}:$BackendPort/actuator/health" -TimeoutSec
 Wait-HttpOk -Url "http://${ServerHost}:$FrontendPort/" -TimeoutSeconds 180
 Wait-HttpOk -Url "http://${ServerHost}:$WebsiteHostPort/" -TimeoutSeconds 180
 Wait-HttpOk -Url "http://${ServerHost}:$WebsiteHostPort/showroom" -TimeoutSeconds 180
+Assert-PublicWebsiteScopedReleaseCurrent
 
 Info 'Cleaning remote release temp files'
 Invoke-SshCommand "rm -f '$remoteImageTar' '$remoteDbDump' '$remoteResetDbSql' '$remotePostImportSql'"

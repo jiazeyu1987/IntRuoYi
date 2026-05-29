@@ -50,6 +50,7 @@ import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationVersion;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomPersistentNarrationService;
 import cn.iocoder.yudao.module.showroom.release.ShowroomReleaseAutoPublishService;
 import cn.iocoder.yudao.module.showroom.release.ShowroomLegacyWebsiteConfigProjector;
+import cn.iocoder.yudao.module.showroom.release.ShowroomPublicReleaseReadbackVerifier;
 import cn.iocoder.yudao.module.showroom.release.ShowroomReleasePublisherService;
 import cn.iocoder.yudao.module.showroom.release.ShowroomVersionBundleService;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomProductNarrationCodexService;
@@ -274,6 +275,7 @@ public class ShowroomApiRuntime {
     private final ShowroomLegacyWebsiteConfigProjector legacyWebsiteConfigProjector;
     private final ShowroomReleasePublisherService releasePublisherService;
     private final ShowroomReleaseAutoPublishService releaseAutoPublishService;
+    private final ShowroomPublicReleaseReadbackVerifier publicReleaseReadbackVerifier;
     private final ReentrantLock productBatchNarrationAutoCheckLock = new ReentrantLock();
     private final ReentrantLock productBatchNarrationScriptTaskLock = new ReentrantLock();
 
@@ -299,7 +301,8 @@ public class ShowroomApiRuntime {
                               ShowroomVersionBundleService versionBundleService,
                               ShowroomLegacyWebsiteConfigProjector legacyWebsiteConfigProjector,
                               ObjectProvider<ShowroomReleasePublisherService> releasePublisherServiceProvider,
-                              ObjectProvider<ShowroomReleaseAutoPublishService> releaseAutoPublishServiceProvider) {
+                              ObjectProvider<ShowroomReleaseAutoPublishService> releaseAutoPublishServiceProvider,
+                              ObjectProvider<ShowroomPublicReleaseReadbackVerifier> publicReleaseReadbackVerifierProvider) {
         this.contentService = contentService;
         this.commentService = commentService;
         this.productCoverBatchTaskService = productCoverBatchTaskService;
@@ -324,6 +327,8 @@ public class ShowroomApiRuntime {
                 : releasePublisherServiceProvider.getIfAvailable();
         this.releaseAutoPublishService = releaseAutoPublishServiceProvider == null ? null
                 : releaseAutoPublishServiceProvider.getIfAvailable();
+        this.publicReleaseReadbackVerifier = publicReleaseReadbackVerifierProvider == null ? null
+                : publicReleaseReadbackVerifierProvider.getIfAvailable();
     }
 
     public ShowroomApiRuntime(ShowroomPersistentContentService contentService,
@@ -350,7 +355,7 @@ public class ShowroomApiRuntime {
                 narrationService, narrationCodexService, narrationTranslationService, productNarrationCodexService,
                 previewAssetService, previewAssetVersionMapper, fileMapper, configService,
                 aliyunNlsCredentialService, yudaoAiProperties, productRevisionRelationMapper,
-                changeRequestMapper, assignmentService, versionBundleService, null, null, null);
+                changeRequestMapper, assignmentService, versionBundleService, null, null, null, null);
     }
 
     public ShowroomCompanyRevision saveCompanyDraft(ShowroomAdminController.CompanyDraftReqVO req) {
@@ -411,9 +416,15 @@ public class ShowroomApiRuntime {
             throw new IllegalStateException(
                     "SHOWROOM_RELEASE_PUBLISHER_UNAVAILABLE: release publisher bean is required");
         }
+        if (publicReleaseReadbackVerifier == null) {
+            throw new IllegalStateException(
+                    "SHOWROOM_RELEASE_PUBLIC_READBACK_UNAVAILABLE: public readback verifier bean is required");
+        }
         var release = releaseAutoPublishService == null
                 ? releasePublisherService.publishRelease(operatorUserId, Instant.now(), req.siteKey(), req.stage())
                 : releaseAutoPublishService.publishNow(operatorUserId, Instant.now(), req.siteKey(), req.stage());
+        publicReleaseReadbackVerifier.verify(req.siteKey(), req.stage(), release.releaseId(), release.manifestHash(),
+                release.rootDocumentId());
         return new ShowroomAdminController.ReleasePublishRespVO(
                 release.releaseId(),
                 release.manifestHash(),

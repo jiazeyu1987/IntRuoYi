@@ -309,6 +309,18 @@ def test_publish_website_nginx_config_supports_scoped_showroom_media_routes() ->
     assert "try_files $uri $uri/ /index.html;" in text
 
 
+def test_publish_script_smoke_checks_public_website_scoped_current_release() -> None:
+    text = read_publish_script()
+
+    assert "[string]$ShowroomSiteKey = 'yingtai-showroom'" in text
+    assert "[string]$ShowroomStage = 'TEST'" in text
+    assert "function Assert-PublicWebsiteScopedReleaseCurrent" in text
+    assert "$backendCurrentUrl = \"http://${ServerHost}:$BackendPort/showroom/sites/$ShowroomSiteKey/stages/$ShowroomStage/release/current\"" in text
+    assert "$websiteCurrentUrl = \"http://${ServerHost}:$WebsiteHostPort/showroom/sites/$ShowroomSiteKey/stages/$ShowroomStage/release/current\"" in text
+    assert "SHOWROOM_WEBSITE_CURRENT_READBACK_FAILED" in text
+    assert "Assert-PublicWebsiteScopedReleaseCurrent" in text[text.index("Wait-HttpOk -Url \"http://${ServerHost}:$WebsiteHostPort/showroom\""):]
+
+
 def test_unified_ops_bat_routes_publish_to_single_powershell_script() -> None:
     text = (REPO_ROOT / "运维工具.bat").read_text(encoding="utf-8")
 
