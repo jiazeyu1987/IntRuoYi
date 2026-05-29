@@ -37,7 +37,7 @@ public class ShowroomReleasePublisherService {
     @Transactional(rollbackFor = Exception.class)
     public ShowroomMaterializedRelease publishRelease(Long operatorUserId, Instant publishedAt,
                                                       String siteKey, String stage) {
-        ShowroomReleaseScope scope = scopeResolver.resolve(siteKey, stage);
+        ShowroomReleaseScope scope = scopeResolver.resolvePublishScope(siteKey, stage);
         return scopeResolver.executeInTenant(scope, () -> {
             ShowroomReleaseSourceSnapshot snapshot = assembler.resolveSourceSnapshot();
             ShowroomMaterializedRelease release = assembler.materializeRelease(snapshot, publishedAt);

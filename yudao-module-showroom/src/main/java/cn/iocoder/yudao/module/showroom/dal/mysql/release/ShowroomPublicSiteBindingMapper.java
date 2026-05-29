@@ -18,6 +18,14 @@ public interface ShowroomPublicSiteBindingMapper extends BaseMapperX<ShowroomPub
                 .last("LIMIT 1"));
     }
 
+    default ShowroomPublicSiteBindingDO selectAnyBySiteStage(String siteKey, String stage) {
+        return selectOne(new LambdaQueryWrapperX<ShowroomPublicSiteBindingDO>()
+                .eq(ShowroomPublicSiteBindingDO::getSiteKey, siteKey)
+                .eq(ShowroomPublicSiteBindingDO::getStage, stage)
+                .orderByAsc(ShowroomPublicSiteBindingDO::getId)
+                .last("LIMIT 1"));
+    }
+
     default List<ShowroomPublicSiteBindingDO> selectEnabledByTenantId(Long tenantId) {
         return selectList(new LambdaQueryWrapperX<ShowroomPublicSiteBindingDO>()
                 .eq(ShowroomPublicSiteBindingDO::getTenantId, tenantId)
