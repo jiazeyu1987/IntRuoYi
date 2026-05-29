@@ -21,6 +21,16 @@ def test_local_status_script_has_json_contract_and_required_components():
     assert "$statusMap" not in script
 
 
+def test_local_status_script_defaults_to_int_main_without_global_worktree_pair_sync():
+    script = read_script("show-int-ruoyi-local-status.ps1")
+    port_map = read_script("worktree-port-map.ps1")
+
+    assert "$EffectiveWorktreeName = if ([string]::IsNullOrWhiteSpace($WorktreeName)) { 'int_main' } else { $WorktreeName }" in script
+    assert "Get-IntRuoyiWorktreePortContext -WorktreeName $EffectiveWorktreeName" in script
+    assert "function New-IntRuoyiMainPortContext" in port_map
+    assert "if ($WorktreeName -eq 'int_main')" in port_map
+
+
 def test_local_restart_script_is_component_scoped_and_fail_fast():
     script = read_script("restart-int-ruoyi-local.ps1")
 
@@ -56,6 +66,13 @@ def test_local_restart_script_is_component_scoped_and_fail_fast():
     assert "SELECT COUNT(*) FROM information_schema.tables" in script
     assert "Ensure-RequiredLocalMySqlSchema" in script
     assert "Invoke-LocalSqlScript" in script
+
+
+def test_local_restart_script_defaults_to_int_main_without_global_worktree_pair_sync():
+    script = read_script("restart-int-ruoyi-local.ps1")
+
+    assert "$EffectiveWorktreeName = if ([string]::IsNullOrWhiteSpace($WorktreeName)) { 'int_main' } else { $WorktreeName }" in script
+    assert "Get-IntRuoyiWorktreePortContext -WorktreeName $EffectiveWorktreeName -CurrentBackendRepoRoot $InitialRepoRoot" in script
 
 
 def test_local_restart_backend_uses_java_argument_array_instead_of_powershell_line_continuation():

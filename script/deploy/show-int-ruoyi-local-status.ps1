@@ -9,6 +9,8 @@ $ErrorActionPreference = 'Stop'
 
 . (Join-Path $PSScriptRoot 'worktree-port-map.ps1')
 
+$EffectiveWorktreeName = if ([string]::IsNullOrWhiteSpace($WorktreeName)) { 'int_main' } else { $WorktreeName }
+
 function Probe-HttpStatus {
     param([string]$Url)
     try {
@@ -72,7 +74,7 @@ function New-OnlyOfficeStatus {
 }
 
 if ($Component -eq 'full') {
-    $portContext = Get-IntRuoyiWorktreePortContext -WorktreeName $WorktreeName
+    $portContext = Get-IntRuoyiWorktreePortContext -WorktreeName $EffectiveWorktreeName
     $frontend = New-Status -Name 'intruoyi-frontend' -Port $portContext.FrontendPort -Url "http://127.0.0.1:$($portContext.FrontendPort)/"
     $backend = New-Status -Name 'intruoyi-backend' -Port $portContext.BackendPort -Url "http://127.0.0.1:$($portContext.BackendPort)/actuator/health"
     $onlyOffice = New-OnlyOfficeStatus
@@ -89,7 +91,7 @@ if ($Component -eq 'full') {
     }
 } else {
     if ($Component -ne 'website') {
-        $portContext = Get-IntRuoyiWorktreePortContext -WorktreeName $WorktreeName
+        $portContext = Get-IntRuoyiWorktreePortContext -WorktreeName $EffectiveWorktreeName
     }
     $result = switch ($Component) {
         'frontend' { New-Status -Name 'intruoyi-frontend' -Port $portContext.FrontendPort -Url "http://127.0.0.1:$($portContext.FrontendPort)/" }
