@@ -420,6 +420,9 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         if (action.isProdConfirmRequired() && !"PROD".equals(reqVO.getProdConfirmText())) {
             throw exception(RUNTIME_CONTROL_PROD_GUARD_REQUIRED);
         }
+        if (action == RuntimeControlOperationAction.MARK_RELEASE_TESTED) {
+            reqVO.setReleaseTag(resolveCurrentReleaseTag("test"));
+        }
         if (action.requiresPublishScope()) {
             if (StrUtil.isBlank(reqVO.getPublishScope())) {
                 throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "publishScope");
@@ -470,6 +473,24 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         if (trimmed.contains("..") || trimmed.contains("/") || trimmed.contains("\\")) {
             throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID, "releaseTag 不合法：" + trimmed);
         }
+    }
+
+    private String resolveCurrentReleaseTag(String environment) {
+        RuntimeControlProperties.Environment runtimeEnvironment = properties.getEnvironments().get(environment);
+        if (runtimeEnvironment == null) {
+            throw exception(RUNTIME_CONTROL_INVALID_TARGET, environment, "current-release-tag");
+        }
+        for (String component : List.of("intruoyi-full", "intruoyi-backend", "intruoyi-frontend", "website-frontend")) {
+            RuntimeControlProperties.Target target = validateTarget(environment, component);
+            RuntimeControlCommand command = new RuntimeControlCommand(environment, component,
+                    target.getStatusScript(), target.buildStatusArguments(runtimeEnvironment));
+            RuntimeControlStatusResult statusResult = commandExecutor.queryStatus(command);
+            String currentReleaseTag = StrUtil.trimToNull(statusResult.getCurrentReleaseTag());
+            if (currentReleaseTag != null) {
+                return currentReleaseTag;
+            }
+        }
+        throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "testCurrentReleaseTag");
     }
 
     private NasConnectionConfig releaseNasConfig() {
