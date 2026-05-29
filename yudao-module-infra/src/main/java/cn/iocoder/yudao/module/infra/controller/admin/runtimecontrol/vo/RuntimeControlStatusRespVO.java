@@ -22,6 +22,9 @@ public class RuntimeControlStatusRespVO {
     @Schema(description = "端口", example = "8081")
     private Integer port;
 
+    @Schema(description = "当前运行发布包", example = "26-05-29_21-05-42")
+    private String currentReleaseTag;
+
     @Schema(description = "最近操作")
     private RuntimeControlOperationRespVO lastOperation;
 

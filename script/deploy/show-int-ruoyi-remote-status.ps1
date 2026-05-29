@@ -104,6 +104,11 @@ function Probe-HttpStatus {
     }
 }
 
+function Read-RemoteImageTag {
+    $imageTag = Invoke-SshCapture "if [ -f '$RemoteAppDir/.env' ]; then sed -n 's/^IMAGE_TAG=//p' '$RemoteAppDir/.env' | head -n 1; fi"
+    return $imageTag.Trim()
+}
+
 if ([string]::IsNullOrWhiteSpace($ServerHost)) {
     Fail 'Missing ServerHost'
 }
@@ -117,6 +122,7 @@ $runtimeDirState = Invoke-SshCapture "if [ -d '$RemoteAppDir' ]; then echo PRESE
 $dataDiskState = Invoke-SshCapture "data_disk_source=`$(findmnt -n -o SOURCE --target '$RemoteDataDiskMount' 2>/dev/null || true); data_dir_source=`$(df -P '$RemoteAppDir/data' 2>/dev/null | awk 'NR==2 {print `$1}'); if [ `"`$data_disk_source`" = '$RemoteDataDiskDevice' ] && [ `"`$data_dir_source`" = '$RemoteDataDiskDevice' ]; then echo READY; else echo `"INVALID data-disk=`$data_disk_source runtime-data=`$data_dir_source expected=$RemoteDataDiskDevice root=$RemoteDataRoot`"; fi"
 $dockerState = Invoke-SshCapture "if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then echo PRESENT; else echo MISSING; fi"
 $containerState = Invoke-SshCapture "docker ps -a --format '{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}' | grep intruoyi || true"
+$currentReleaseTag = if ($Component -eq 'full') { Read-RemoteImageTag } else { '' }
 
 $WEBSITE_HOST_PORT = $WebsiteHostPort
 
@@ -143,6 +149,7 @@ function New-JsonStatus {
         httpStatus = $HttpStatus
         runtimeState = $RuntimeState
         blockedReason = $BlockedReason
+        currentReleaseTag = $currentReleaseTag
     }
 }
 
@@ -192,6 +199,7 @@ if ($Json) {
 
 Write-Host "Runtime directory: $RemoteAppDir -> $runtimeDirState"
 Write-Host "Runtime data directory: $RemoteAppDir/data -> $dataDiskState"
+Write-Host "Current release package: $(if ($currentReleaseTag) { $currentReleaseTag } else { '<none>' })"
 Write-Host "Container status:"
 if ($containerState) {
     Write-Host $containerState

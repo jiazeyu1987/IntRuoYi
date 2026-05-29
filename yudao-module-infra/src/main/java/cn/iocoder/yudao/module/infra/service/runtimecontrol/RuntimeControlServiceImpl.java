@@ -350,6 +350,7 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         respVO.setRuntimeState(statusResult.getRuntimeState());
         respVO.setUrl(resolveStatusUrl(environment, component, target, statusResult));
         respVO.setPort(resolveStatusPort(environment, component, target, statusResult));
+        respVO.setCurrentReleaseTag(StrUtil.trimToNull(statusResult.getCurrentReleaseTag()));
         respVO.setActionEnabled(target.isActionEnabled() && StrUtil.isBlank(statusResult.getBlockedReason()));
         respVO.setBlockedReason(StrUtil.blankToDefault(target.getBlockedReason(), statusResult.getBlockedReason()));
         respVO.setLastOperation(operationStore.findLatest(environment, component));

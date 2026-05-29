@@ -39,3 +39,13 @@ def test_publish_test_operation_defaults_reason_to_default_backup():
     assert "DEFAULT_PUBLISH_TEST_REASON = '默认备份'" in vue_text
     assert "action.action === 'publish-test'" in vue_text
     assert "DEFAULT_PUBLISH_TEST_REASON" in vue_text
+
+
+def test_runtime_status_header_displays_current_release_package_or_none():
+    vue_text = read_text(FRONTEND_RUNTIME_CONTROL)
+    api_text = read_text(FRONTEND_RUNTIME_API)
+
+    assert "currentReleaseTag?: string" in api_text
+    assert "当前发布包：" in vue_text
+    assert "currentReleaseTagText(environment.key)" in vue_text
+    assert "return tag || '无'" in vue_text

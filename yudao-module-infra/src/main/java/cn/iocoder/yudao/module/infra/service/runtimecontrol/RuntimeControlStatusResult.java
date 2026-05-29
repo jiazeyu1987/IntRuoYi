@@ -18,6 +18,7 @@ public class RuntimeControlStatusResult {
     private String worktree;
     private Integer frontendPort;
     private Integer backendPort;
+    private String currentReleaseTag;
 
     public RuntimeControlStatusResult(String status, String httpStatus, String runtimeState, String blockedReason) {
         this.status = status;
