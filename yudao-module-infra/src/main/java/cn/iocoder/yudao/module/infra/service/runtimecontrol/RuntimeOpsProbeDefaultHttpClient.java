@@ -20,6 +20,7 @@ public class RuntimeOpsProbeDefaultHttpClient implements RuntimeOpsProbeHttpClie
     public RuntimeOpsProbeHttpResult probe(String url, Duration timeout) {
         long startNanos = System.nanoTime();
         HttpRequest request = HttpRequest.newBuilder(URI.create(url))
+                .version(HttpClient.Version.HTTP_1_1)
                 .timeout(timeout)
                 .GET()
                 .build();
