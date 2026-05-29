@@ -816,6 +816,34 @@ $remoteWebsiteDir = "$RemoteAppDir/website"
 $remoteWebsiteStagingDir = "$remoteReleaseDir/website"
 $remoteWebsitePreviousDir = "$RemoteAppDir/website.previous"
 
+function Join-ShellQuotedPathList {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string[]]$Paths
+    )
+
+    return (($Paths | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique | ForEach-Object {
+        "'$_'"
+    }) -join ' ')
+}
+
+function Prepare-RemoteReleaseTree {
+    $directories = @(
+        $RemoteAppDir,
+        $remoteReleaseDir,
+        $remoteWebsiteStagingDir,
+        $remoteRequiredSqlDir
+    )
+    $cleanupTargets = @(
+        $remoteWebsiteStagingDir,
+        $remoteRequiredSqlDir,
+        $remoteWebsitePreviousDir
+    )
+    $mkdirArgs = Join-ShellQuotedPathList -Paths $directories
+    $cleanupArgs = Join-ShellQuotedPathList -Paths $cleanupTargets
+    Invoke-SshCommand "rm -rf $cleanupArgs && mkdir -p $mkdirArgs"
+}
+
 function Get-RequiredDatabaseSqlFileName {
     param(
         [Parameter(Mandatory = $true)]
@@ -853,7 +881,6 @@ function Assert-RequiredDatabaseSqlScriptsInRelease {
 
 function Copy-RequiredDatabaseSqlScriptsToServer {
     Assert-RequiredDatabaseSqlScriptsInRelease
-    Invoke-SshCommand "rm -rf '$remoteRequiredSqlDir' && mkdir -p '$remoteRequiredSqlDir'"
     foreach ($relativePath in $requiredDatabaseSqlScripts) {
         $fileName = Get-RequiredDatabaseSqlFileName -RelativePath $relativePath
         $packageSqlPath = Join-Path $requiredSqlLocalDir $fileName
@@ -1137,8 +1164,7 @@ Info 'Preparing remote runtime data disk'
 Assert-RemoteRuntimeDataOnDataDisk
 
 Info 'Preparing remote release directories'
-Invoke-SshCommand "mkdir -p '$RemoteAppDir' '$remoteReleaseDir'"
-Invoke-SshCommand "rm -rf '$remoteWebsiteStagingDir' '$remoteWebsitePreviousDir' && mkdir -p '$remoteWebsiteStagingDir'"
+Prepare-RemoteReleaseTree
 
 Info 'Writing remote compose environment file locally'
 $remoteEnvContent = @"
