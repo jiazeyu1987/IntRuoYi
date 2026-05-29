@@ -516,7 +516,7 @@ function Mount-NasReleaseShare {
     $credential = [System.Management.Automation.PSCredential]::new([string]$NasConfig.username, $securePassword)
     $root = "\\$($NasConfig.server)\$($NasConfig.share)"
     Info "Mounting NAS release repository: \\$($NasConfig.server)\$($NasConfig.share)\$NasReleaseRoot"
-    New-PSDrive -Name $driveName -PSProvider FileSystem -Root $root -Credential $credential -ErrorAction Stop | Out-Null
+    New-PSDrive -Name $driveName -PSProvider FileSystem -Root $root -Credential $credential -Scope Script -ErrorAction Stop | Out-Null
     return @{
         Name = $driveName
         Root = "${driveName}:\"
@@ -526,7 +526,7 @@ function Mount-NasReleaseShare {
 function Dismount-NasReleaseShare {
     param($MountInfo)
     if ($MountInfo -and $MountInfo.Name) {
-        Remove-PSDrive -Name $MountInfo.Name -ErrorAction SilentlyContinue
+        Remove-PSDrive -Name $MountInfo.Name -Scope Script -ErrorAction SilentlyContinue
     }
 }
 
