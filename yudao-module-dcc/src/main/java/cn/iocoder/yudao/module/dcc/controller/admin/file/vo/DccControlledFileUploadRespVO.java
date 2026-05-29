@@ -10,6 +10,7 @@ public class DccControlledFileUploadRespVO {
     private String purpose;
     private String status;
     private java.time.LocalDateTime expireTime;
+    private String requestId;
     private String fileName;
     private String contentType;
     private String previewKind;

@@ -48,7 +48,9 @@ public class DccControlledFileAuditQueryServiceImpl implements DccControlledFile
                                 StrUtil.trimToNull(query.getActionType()))
                         .eqIfPresent(DccControlledFileAccessLogDO::getResult, StrUtil.trimToNull(query.getResult()))
                         .eqIfPresent(DccControlledFileAccessLogDO::getFailureCode,
-                                StrUtil.trimToNull(query.getFailureCode()));
+                                StrUtil.trimToNull(query.getFailureCode()))
+                        .eqIfPresent(DccControlledFileAccessLogDO::getRequestId,
+                                StrUtil.trimToNull(query.getRequestId()));
         if (query.getOccurredAt() != null) {
             applyOccurredAtFilter(wrapper, query.getOccurredAt());
         }

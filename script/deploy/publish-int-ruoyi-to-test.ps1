@@ -12,6 +12,7 @@ param(
     [string]$Tag = '',
     [string]$DccSignatureEvidenceHmacSecret = $env:DCC_SIGNATURE_EVIDENCE_HMAC_SECRET,
     [string]$DccSignatureEvidenceKeyVersion = $env:DCC_SIGNATURE_EVIDENCE_KEY_VERSION,
+    [string]$DccViewerTokenHmacSecret = $env:DCC_VIEWER_TOKEN_HMAC_SECRET,
     [string]$DccOnlyOfficeJwtSecret = $env:DCC_ONLYOFFICE_JWT_SECRET,
     [string]$DccOnlyOfficeBaseUrl = $env:DCC_ONLYOFFICE_BASE_URL,
     [string]$DccOnlyOfficePublicFileBaseUrl = $env:DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL,
@@ -177,6 +178,44 @@ function Invoke-FrontendViteBuild {
     Invoke-CheckedCommand -FilePath 'node' -ArgumentList @($viteCli, 'build', '--mode', 'test') -WorkingDirectory $FrontendDir
 }
 
+function Assert-FrontendBuildStaticAssetContract {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$FrontendDir
+    )
+
+    $distDir = Join-Path $FrontendDir 'dist-intruoyi-test'
+    $indexPath = Join-Path $distDir 'index.html'
+    if (-not (Test-Path -LiteralPath $indexPath)) {
+        Fail "Frontend build output missing: $indexPath"
+    }
+
+    $html = [System.IO.File]::ReadAllText($indexPath, [System.Text.UTF8Encoding]::new($false))
+    if ($html.Contains('/admin-ui-vue3/assets/') -or $html.Contains('/admin-ui-vue3/pdfjs/') -or $html.Contains('/admin-ui-vue3/favicon.ico') -or $html.Contains('/admin-ui-vue3/logo.gif')) {
+        Fail 'Frontend build index must use VITE_BASE_PATH=/ for this Nginx root deployment; found /admin-ui-vue3/ static asset references.'
+    }
+
+    $references = [regex]::Matches($html, '(?:src|href)="([^"]+\.(?:js|mjs|css|ico|gif|png|svg))"')
+    if ($references.Count -eq 0) {
+        Fail "Frontend build index references no static JS/CSS assets: $indexPath"
+    }
+
+    foreach ($reference in $references) {
+        $assetUri = $reference.Groups[1].Value
+        if ($assetUri -match '^https?://') {
+            continue
+        }
+        if (-not $assetUri.StartsWith('/')) {
+            Fail "Frontend static asset reference must be root-relative: $assetUri"
+        }
+        $assetRelativePath = $assetUri.TrimStart('/').Replace('/', [System.IO.Path]::DirectorySeparatorChar)
+        $assetPath = Join-Path $distDir $assetRelativePath
+        if (-not (Test-Path -LiteralPath $assetPath)) {
+            Fail "Referenced frontend static asset missing: $assetUri ($assetPath)"
+        }
+    }
+}
+
 function Invoke-SshCommand {
     param(
         [Parameter(Mandatory = $true)]
@@ -253,6 +292,27 @@ function Get-RemoteContainerEnvValue {
         }
     }
     return ''
+}
+
+function Resolve-MySqlRootPassword {
+    param(
+        [Parameter(Mandatory = $true)]
+        [bool]$UseRemoteExistingDatabase
+    )
+
+    if ($UseRemoteExistingDatabase) {
+        $password = Get-RemoteContainerEnvValue -ContainerName 'intruoyi-mysql' -Key 'MYSQL_ROOT_PASSWORD'
+        if ([string]::IsNullOrWhiteSpace($password)) {
+            Fail 'Missing MYSQL_ROOT_PASSWORD in remote container intruoyi-mysql; code-only publish with -SkipDatabaseSync cannot rewrite .env with a local database password.'
+        }
+        return $password
+    }
+
+    $password = Get-LocalContainerEnvValue -ContainerName $LocalMySqlContainer -Key 'MYSQL_ROOT_PASSWORD'
+    if ([string]::IsNullOrWhiteSpace($password)) {
+        Fail "Missing MYSQL_ROOT_PASSWORD in local container $LocalMySqlContainer"
+    }
+    return $password
 }
 
 function Copy-ToServer {
@@ -370,7 +430,7 @@ $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $backendRepo = (Resolve-Path (Join-Path $scriptDir '..\..')).Path
 $workspaceRoot = (Resolve-Path (Join-Path $backendRepo '..')).Path
 $frontendDir = Join-Path $workspaceRoot 'yudao-ui-admin-vue3'
-$websiteRepo = (Resolve-Path (Join-Path $workspaceRoot '..\..\Website')).Path
+$websiteRepo = (Resolve-Path 'D:\ProjectPackage\Website').Path
 $backendDockerfile = Join-Path $backendRepo 'script\deploy\int-ruoyi-test\Dockerfile.backend'
 $frontendDockerfile = Join-Path $backendRepo 'script\deploy\int-ruoyi-test\Dockerfile.frontend'
 $composeTemplate = Join-Path $backendRepo 'script\deploy\int-ruoyi-test\docker-compose.yml'
@@ -408,6 +468,10 @@ if ([string]::IsNullOrWhiteSpace($DccSignatureEvidenceKeyVersion)) {
     Fail 'Missing DCC_SIGNATURE_EVIDENCE_KEY_VERSION; DCC electronic signature evidence is fail-fast and requires an explicit key version.'
 }
 
+if ([string]::IsNullOrWhiteSpace($DccViewerTokenHmacSecret) -or $DccViewerTokenHmacSecret.Trim().Length -lt 32) {
+    Fail 'Missing DCC_VIEWER_TOKEN_HMAC_SECRET; DCC viewer tokens are fail-fast and require an explicit HMAC secret of at least 32 characters.'
+}
+
 if ([string]::IsNullOrWhiteSpace($DccOnlyOfficeJwtSecret)) {
     Fail 'Missing DCC_ONLYOFFICE_JWT_SECRET; DCC OnlyOffice preview URL tokens are fail-fast and require an explicit signing secret.'
 }
@@ -436,36 +500,41 @@ if ([string]::IsNullOrWhiteSpace($DccDownloadEncryptionArtifactDirectory)) {
     Fail 'Missing DCC_DOWNLOAD_ENCRYPTION_ARTIFACT_DIRECTORY; DCC controlled download encryption is fail-fast and requires an explicit artifact directory.'
 }
 
-$mySqlRootPassword = Get-LocalContainerEnvValue -ContainerName $LocalMySqlContainer -Key 'MYSQL_ROOT_PASSWORD'
-if ([string]::IsNullOrWhiteSpace($mySqlRootPassword)) {
-    Fail "Missing MYSQL_ROOT_PASSWORD in local container $LocalMySqlContainer"
-}
+$mySqlRootPassword = Resolve-MySqlRootPassword -UseRemoteExistingDatabase:$SkipDatabaseSync
 
-$localMinioAccessKey = Get-LocalContainerEnvValue -ContainerName $LocalMinioContainer -Key 'MINIO_ROOT_USER'
-if ([string]::IsNullOrWhiteSpace($localMinioAccessKey)) {
-    $localMinioAccessKey = Get-LocalContainerEnvValue -ContainerName $LocalMinioContainer -Key 'MINIO_USER'
-}
-$localMinioSecretKey = Get-LocalContainerEnvValue -ContainerName $LocalMinioContainer -Key 'MINIO_ROOT_PASSWORD'
-if ([string]::IsNullOrWhiteSpace($localMinioSecretKey)) {
-    $localMinioSecretKey = Get-LocalContainerEnvValue -ContainerName $LocalMinioContainer -Key 'MINIO_PASSWORD'
-}
+$localMinioAccessKey = ''
+$localMinioSecretKey = ''
+$remoteMinioAccessKey = ''
+$remoteMinioSecretKey = ''
+if (-not $SkipMinioSync) {
+    $localMinioAccessKey = Get-LocalContainerEnvValue -ContainerName $LocalMinioContainer -Key 'MINIO_ROOT_USER'
+    if ([string]::IsNullOrWhiteSpace($localMinioAccessKey)) {
+        $localMinioAccessKey = Get-LocalContainerEnvValue -ContainerName $LocalMinioContainer -Key 'MINIO_USER'
+    }
+    $localMinioSecretKey = Get-LocalContainerEnvValue -ContainerName $LocalMinioContainer -Key 'MINIO_ROOT_PASSWORD'
+    if ([string]::IsNullOrWhiteSpace($localMinioSecretKey)) {
+        $localMinioSecretKey = Get-LocalContainerEnvValue -ContainerName $LocalMinioContainer -Key 'MINIO_PASSWORD'
+    }
 
-$remoteMinioAccessKey = Get-RemoteContainerEnvValue -ContainerName $RemoteMinioContainer -Key 'MINIO_ROOT_USER'
-if ([string]::IsNullOrWhiteSpace($remoteMinioAccessKey)) {
-    $remoteMinioAccessKey = Get-RemoteContainerEnvValue -ContainerName $RemoteMinioContainer -Key 'MINIO_USER'
-}
-$remoteMinioSecretKey = Get-RemoteContainerEnvValue -ContainerName $RemoteMinioContainer -Key 'MINIO_ROOT_PASSWORD'
-if ([string]::IsNullOrWhiteSpace($remoteMinioSecretKey)) {
-    $remoteMinioSecretKey = Get-RemoteContainerEnvValue -ContainerName $RemoteMinioContainer -Key 'MINIO_PASSWORD'
-}
+    $remoteMinioAccessKey = Get-RemoteContainerEnvValue -ContainerName $RemoteMinioContainer -Key 'MINIO_ROOT_USER'
+    if ([string]::IsNullOrWhiteSpace($remoteMinioAccessKey)) {
+        $remoteMinioAccessKey = Get-RemoteContainerEnvValue -ContainerName $RemoteMinioContainer -Key 'MINIO_USER'
+    }
+    $remoteMinioSecretKey = Get-RemoteContainerEnvValue -ContainerName $RemoteMinioContainer -Key 'MINIO_ROOT_PASSWORD'
+    if ([string]::IsNullOrWhiteSpace($remoteMinioSecretKey)) {
+        $remoteMinioSecretKey = Get-RemoteContainerEnvValue -ContainerName $RemoteMinioContainer -Key 'MINIO_PASSWORD'
+    }
 
-if (-not $SkipMinioSync -and (
-    [string]::IsNullOrWhiteSpace($localMinioAccessKey) -or
-    [string]::IsNullOrWhiteSpace($localMinioSecretKey) -or
-    [string]::IsNullOrWhiteSpace($remoteMinioAccessKey) -or
-    [string]::IsNullOrWhiteSpace($remoteMinioSecretKey)
-)) {
-    Fail 'Missing local or remote MinIO credentials from running containers'
+    if (
+        [string]::IsNullOrWhiteSpace($localMinioAccessKey) -or
+        [string]::IsNullOrWhiteSpace($localMinioSecretKey) -or
+        [string]::IsNullOrWhiteSpace($remoteMinioAccessKey) -or
+        [string]::IsNullOrWhiteSpace($remoteMinioSecretKey)
+    ) {
+        Fail 'Missing local or remote MinIO credentials from running containers'
+    }
+} else {
+    Info 'Skipping MinIO credential discovery for code-only publish'
 }
 
 Info 'Checking local Docker daemon'
@@ -509,6 +578,7 @@ try {
         Remove-Item -LiteralPath $viteCacheDir -Recurse -Force
     }
     Invoke-FrontendViteBuild -FrontendDir $frontendDir
+    Assert-FrontendBuildStaticAssetContract -FrontendDir $frontendDir
 } finally {
     $env:NODE_OPTIONS = $oldNodeOptions
     $env:VITE_BASE_URL = $oldBaseUrl
@@ -623,6 +693,7 @@ MYSQL_ROOT_PASSWORD=$mySqlRootPassword
 JAVA_OPTS=-Xms1g -Xmx2g -Djava.security.egd=file:/dev/./urandom
 DCC_SIGNATURE_EVIDENCE_HMAC_SECRET=$DccSignatureEvidenceHmacSecret
 DCC_SIGNATURE_EVIDENCE_KEY_VERSION=$DccSignatureEvidenceKeyVersion
+DCC_VIEWER_TOKEN_HMAC_SECRET=$DccViewerTokenHmacSecret
 DCC_ONLYOFFICE_JWT_SECRET=$DccOnlyOfficeJwtSecret
 DCC_ONLYOFFICE_BASE_URL=$DccOnlyOfficeBaseUrl
 DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL=$DccOnlyOfficePublicFileBaseUrl

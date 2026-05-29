@@ -23,6 +23,7 @@ public class DccExternalFileReviewDO extends BaseDO {
 
     @TableId
     private Long id;
+    private Long tenantId;
     private Long controlledFileId;
     private String externalSource;
     private String externalOwner;

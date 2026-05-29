@@ -36,6 +36,9 @@ public class DccControlledFileAuditPageReqVO extends PageParam {
     @Schema(description = "失败码")
     private String failureCode;
 
+    @Schema(description = "请求编号")
+    private String requestId;
+
     @Schema(description = "发生时间")
     @DateTimeFormat(pattern = FORMAT_YEAR_MONTH_DAY_HOUR_MINUTE_SECOND)
     private LocalDateTime[] occurredAt;

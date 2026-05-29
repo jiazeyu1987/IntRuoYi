@@ -591,7 +591,7 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_stamp` (
 
 CREATE TABLE IF NOT EXISTS `dcc_controlled_file_access_log` (
   `id` bigint NOT NULL AUTO_INCREMENT,
-  `controlled_file_id` bigint NOT NULL,
+  `controlled_file_id` bigint DEFAULT NULL,
   `access_event_id` bigint DEFAULT NULL,
   `access_event_code` varchar(64) DEFAULT NULL,
   `watermark_trace_code` varchar(64) DEFAULT NULL,
@@ -728,6 +728,7 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_temporary_file` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_dcc_protection_upload_ticket` (`tenant_id`, `upload_ticket`),
   KEY `idx_dcc_protection_temp_session` (`tenant_id`, `session_id`, `purpose`, `uploader_id`),
+  KEY `idx_dcc_protection_temp_request` (`tenant_id`, `request_id`, `uploader_id`),
   KEY `idx_dcc_protection_temp_status` (`tenant_id`, `status`, `expire_time`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC controlled file temporary upload file';
 

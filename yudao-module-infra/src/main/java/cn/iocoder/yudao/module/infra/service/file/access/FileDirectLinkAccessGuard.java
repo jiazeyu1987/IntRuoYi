@@ -4,7 +4,7 @@ import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 
 public interface FileDirectLinkAccessGuard {
 
-    void assertAllowed(FileDO file);
+    void assertAllowed(FileDO file, FileDirectLinkAccessContext context);
 
     final class ControlledFileDirectLinkBlockedException extends RuntimeException {
 

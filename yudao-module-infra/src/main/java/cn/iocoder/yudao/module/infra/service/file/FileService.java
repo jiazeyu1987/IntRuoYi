@@ -5,6 +5,7 @@ import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileCreateReq
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FilePageReqVO;
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FilePresignedUrlRespVO;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
+import cn.iocoder.yudao.module.infra.service.file.access.FileDirectLinkAccessContext;
 import jakarta.validation.constraints.NotEmpty;
 
 import java.util.List;
@@ -103,7 +104,8 @@ public interface FileService {
      *
      * @param configId 配置编号
      * @param path     文件路径
+     * @param context  访问上下文
      */
-    void validateDirectLinkAllowed(Long configId, String path);
+    void validateDirectLinkAllowed(Long configId, String path, FileDirectLinkAccessContext context);
 
 }

@@ -136,6 +136,14 @@ class DccControlledFileAuditQueryServiceTest extends BaseDbUnitTest {
         assertEquals("req-office-001", failed.getRequestId());
         assertEquals("CONTROLLED_FILE_VIEWER_TOKEN_INVALID", failed.getFailureCode());
 
+        DccControlledFileAuditQuery requestId = new DccControlledFileAuditQuery();
+        requestId.setRequestId("req-direct-001");
+        PageResult<DccControlledFileAuditRecord> requestPage = auditQueryService.getAuditPage(requestId);
+
+        assertEquals(1L, requestPage.getTotal());
+        assertEquals("DIRECT_LINK", requestPage.getList().get(0).getActionType());
+        assertEquals("DCC_DIRECT_LINK_BLOCKED", requestPage.getList().get(0).getFailureCode());
+
         DccControlledFileAuditQuery timeRange = new DccControlledFileAuditQuery();
         timeRange.setOccurredAt(new LocalDateTime[]{
                 LocalDateTime.of(2026, 5, 28, 10, 0),

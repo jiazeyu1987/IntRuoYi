@@ -1362,7 +1362,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
                         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", 128L));
         DccControlledFileTrainingRecordReqVO reqVO = new DccControlledFileTrainingRecordReqVO();
         reqVO.setSessionId("session-training");
-        reqVO.setUploadTicket("UT-TRAINING");
+        reqVO.setTrainingRecordUploadTicket("UT-TRAINING");
 
         workflowService.uploadTrainingRecord(113L, 901L, reqVO);
 
@@ -1388,7 +1388,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
                 .build());
         DccControlledFileTrainingRecordReqVO reqVO = new DccControlledFileTrainingRecordReqVO();
         reqVO.setSessionId("session-training");
-        reqVO.setUploadTicket("UT-TRAINING");
+        reqVO.setTrainingRecordUploadTicket("UT-TRAINING");
 
         assertServiceException(() -> workflowService.uploadTrainingRecord(113L, 901L, reqVO),
                 CONTROLLED_FILE_TASK_ACTION_NOT_ALLOWED);
@@ -1664,8 +1664,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setTaskId("task-4");
         reqVO.setPassword("secret");
         reqVO.setReason("approved");
-        reqVO.setStampedPdfFileId(800L);
-        when(fileMapper.selectById(800L)).thenReturn(FileDO.builder().id(800L).name("controlled.pdf").type("application/pdf").build());
+        useStampedPdfTicket(reqVO);
         mockActionSignature(900L, "task-4", 99L, "APPROVE",
                 actionSignature(1006L, "task-4", "APPROVE", "APPROVED", "DOC_CONTROL_APPROVAL_APPROVE"));
 
@@ -1706,8 +1705,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setTaskId("task-4");
         reqVO.setPassword("secret");
         reqVO.setReason("approved");
-        reqVO.setStampedPdfFileId(800L);
-        when(fileMapper.selectById(800L)).thenReturn(FileDO.builder().id(800L).name("controlled.pdf").type("application/pdf").build());
+        useStampedPdfTicket(reqVO);
 
         assertServiceException(() -> workflowService.approveTask(99L, 900L, reqVO),
                 CONTROLLED_FILE_TRAINING_RECORD_REQUIRED);
@@ -1733,12 +1731,11 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         when(bpmTaskService.getRunningTaskListByProcessInstanceId("proc-1", null, null))
                 .thenReturn(List.of(currentTask))
                 .thenReturn(List.of());
-        when(fileMapper.selectById(800L)).thenReturn(FileDO.builder().id(800L).name("controlled.pdf").type("application/pdf").build());
         DccControlledFileApproveTaskReqVO reqVO = new DccControlledFileApproveTaskReqVO();
         reqVO.setTaskId("task-4");
         reqVO.setPassword("secret");
         reqVO.setReason("approved");
-        reqVO.setStampedPdfFileId(800L);
+        useStampedPdfTicket(reqVO);
         mockActionSignature(900L, "task-4", 99L, "APPROVE",
                 actionSignature(1008L, "task-4", "APPROVE", "APPROVED", "DOC_CONTROL_APPROVAL_APPROVE"));
 
@@ -1753,6 +1750,8 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         verify(signatureVerificationService).verifyPasswordAndCreateSignature(99L, 900L, "task-4",
                 DccControlledFileStageCodeEnum.DOC_CONTROL_APPROVAL.getCode(), "APPROVE", "secret", "approved");
         verify(bpmTaskService).approveTask(eq(99L), any(BpmTaskApproveReqVO.class));
+        verify(uploadTicketService).markBound(new DccUploadTicketMarkBoundCommand(
+                "UT-STAMPED", 99L, "session-stamped", "DRAWING_PDF", 900L));
     }
 
     @Test
@@ -1769,12 +1768,11 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
                 .status(DccControlledFileStatusEnum.PENDING_DOC_CONTROL_APPROVAL.getStatus())
                 .needTraining(Boolean.TRUE)
                 .build());
-        when(fileMapper.selectById(800L)).thenReturn(FileDO.builder().id(800L).name("controlled.pdf").type("application/pdf").build());
         DccControlledFileApproveTaskReqVO reqVO = new DccControlledFileApproveTaskReqVO();
         reqVO.setTaskId("task-4");
         reqVO.setPassword("secret");
         reqVO.setReason("approved");
-        reqVO.setStampedPdfFileId(800L);
+        useStampedPdfTicket(reqVO);
         reqVO.setTrainingRecordFileId(801L);
 
         assertServiceException(() -> workflowService.approveTask(99L, 900L, reqVO),
@@ -1792,7 +1790,6 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         when(bpmTaskService.getRunningTaskListByProcessInstanceId("proc-1", null, null))
                 .thenReturn(List.of(currentTask))
                 .thenReturn(List.of());
-        when(fileMapper.selectById(800L)).thenReturn(FileDO.builder().id(800L).name("controlled.pdf").type("application/pdf").build());
         when(adminUserApi.getUser(120L)).thenReturn(new AdminUserRespDTO().setId(120L).setDeptId(300L));
         when(adminUserApi.getUser(121L)).thenReturn(new AdminUserRespDTO().setId(121L).setDeptId(300L));
         doAnswer(invocation -> {
@@ -1804,7 +1801,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setTaskId("task-4");
         reqVO.setPassword("secret");
         reqVO.setReason("approved");
-        reqVO.setStampedPdfFileId(800L);
+        useStampedPdfTicket(reqVO);
         reqVO.setElectronicDistributionRecipientUserIds(List.of(120L, 121L));
         mockActionSignature(900L, "task-4", 99L, "APPROVE",
                 actionSignature(1010L, "task-4", "APPROVE", "APPROVED", "DOC_CONTROL_APPROVAL_APPROVE"));
@@ -1980,6 +1977,15 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
                             "SOP-001.docx",
                             "application/vnd.openxmlformats-officedocument.wordprocessingml.document", 4L);
                 });
+    }
+
+    private void useStampedPdfTicket(DccControlledFileApproveTaskReqVO reqVO) {
+        reqVO.setSessionId("session-stamped");
+        reqVO.setStampedPdfUploadTicket("UT-STAMPED");
+        when(uploadTicketService.resolveForBinding(new DccUploadTicketResolveCommand(
+                "UT-STAMPED", 99L, "session-stamped", "DRAWING_PDF")))
+                .thenReturn(new DccUploadTicketBoundFile("UT-STAMPED", 800L,
+                        "controlled.pdf", "application/pdf", 128L));
     }
 
     private DccControlledFileSubmitReqVO buildSubmitReqVO(String versionNo) {

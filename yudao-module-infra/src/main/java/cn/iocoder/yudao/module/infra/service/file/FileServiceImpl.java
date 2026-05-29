@@ -17,6 +17,7 @@ import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.framework.file.core.client.FileClient;
 import cn.iocoder.yudao.module.infra.framework.file.core.utils.FileTypeUtils;
+import cn.iocoder.yudao.module.infra.service.file.access.FileDirectLinkAccessContext;
 import cn.iocoder.yudao.module.infra.service.file.access.FileDirectLinkAccessGuard;
 import com.google.common.annotations.VisibleForTesting;
 import jakarta.annotation.Resource;
@@ -235,14 +236,14 @@ public class FileServiceImpl implements FileService {
     }
 
     @Override
-    public void validateDirectLinkAllowed(Long configId, String path) {
+    public void validateDirectLinkAllowed(Long configId, String path, FileDirectLinkAccessContext context) {
         List<FileDO> files = fileMapper.selectList(new LambdaQueryWrapperX<FileDO>()
                 .eq(FileDO::getConfigId, configId)
                 .eq(FileDO::getPath, path));
         for (FileDO file : files) {
             for (FileDirectLinkAccessGuard guard : fileDirectLinkAccessGuards) {
                 try {
-                    guard.assertAllowed(file);
+                    guard.assertAllowed(file, context);
                 } catch (FileDirectLinkAccessGuard.ControlledFileDirectLinkBlockedException ex) {
                     throw exception(FILE_DIRECT_LINK_BLOCKED_BY_DCC, ex.getFileId());
                 }

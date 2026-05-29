@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasDirect
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasDirectoryTreeRespVO;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
+import cn.iocoder.yudao.module.infra.service.file.access.FileDirectLinkAccessContext;
 import cn.iocoder.yudao.module.infra.service.file.NasConnectionConfig;
 import cn.iocoder.yudao.module.infra.service.file.NasBrowserService;
 import cn.iocoder.yudao.module.infra.service.file.NasDirectoryService;
@@ -33,6 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
@@ -204,15 +206,20 @@ class FileControllerTest extends BaseMockitoUnitTest {
     void getFileContent_whenDccControlledFile_failClosedBeforeServiceRead() throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest("GET",
                 "/admin-api/infra/file/10/get/quality/spec.pdf");
+        request.addHeader("User-Agent", "Playwright-E2E");
+        request.addHeader("X-DCC-Request-Id", "REQ-DIRECT-001");
         MockHttpServletResponse response = new MockHttpServletResponse();
         doThrow(exception(FILE_DIRECT_LINK_BLOCKED_BY_DCC, 700L))
-                .when(fileService).validateDirectLinkAllowed(10L, "quality/spec.pdf");
+                .when(fileService).validateDirectLinkAllowed(eq(10L), eq("quality/spec.pdf"),
+                        argThat(context -> "Playwright-E2E".equals(context.userAgent())
+                                && "REQ-DIRECT-001".equals(context.requestId())));
 
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> fileController.getFileContent(request, response, 10L));
 
         assertEquals(FILE_DIRECT_LINK_BLOCKED_BY_DCC.getCode(), ex.getCode());
-        verify(fileService).validateDirectLinkAllowed(10L, "quality/spec.pdf");
+        verify(fileService).validateDirectLinkAllowed(eq(10L), eq("quality/spec.pdf"),
+                any(FileDirectLinkAccessContext.class));
         verify(fileService, never()).getFileContent(any(), any());
     }
 
@@ -220,13 +227,16 @@ class FileControllerTest extends BaseMockitoUnitTest {
     void getFileContent_whenOrdinaryFile_writesContentAsBefore() throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest("GET",
                 "/admin-api/infra/file/10/get/ordinary/spec.txt");
+        request.addHeader("User-Agent", "Playwright-E2E");
+        request.addHeader("X-DCC-Request-Id", "REQ-DIRECT-002");
         MockHttpServletResponse response = new MockHttpServletResponse();
         byte[] content = "ordinary".getBytes(StandardCharsets.UTF_8);
         when(fileService.getFileContent(10L, "ordinary/spec.txt")).thenReturn(content);
 
         fileController.getFileContent(request, response, 10L);
 
-        verify(fileService).validateDirectLinkAllowed(10L, "ordinary/spec.txt");
+        verify(fileService).validateDirectLinkAllowed(eq(10L), eq("ordinary/spec.txt"),
+                any(FileDirectLinkAccessContext.class));
         verify(fileService).getFileContent(10L, "ordinary/spec.txt");
         assertArrayEquals(content, response.getContentAsByteArray());
     }

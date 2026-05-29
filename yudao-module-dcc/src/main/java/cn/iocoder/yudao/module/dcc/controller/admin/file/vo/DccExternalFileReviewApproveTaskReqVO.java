@@ -13,8 +13,6 @@ public class DccExternalFileReviewApproveTaskReqVO extends DccControlledFileAppr
 
     private String conclusionComment;
 
-    private String sessionId;
-
     private String outputUploadTicket;
 
     @JsonIgnore

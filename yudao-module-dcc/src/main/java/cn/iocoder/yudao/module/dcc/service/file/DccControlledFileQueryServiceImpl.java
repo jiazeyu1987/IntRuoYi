@@ -453,18 +453,19 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                 "controlledFiles");
         for (DccControlledFileDO file : controlledFiles) {
             Long controlledFileId = Objects.requireNonNull(file.getId(), "controlledFileId");
+            Long tenantId = Objects.requireNonNull(file.getTenantId(), "controlledFileTenantId");
             appendArtifactReference(references, infraFileId, controlledFileId,
-                    file.getSourceFileId(), DccControlledFileArtifactRole.SOURCE);
+                    tenantId, file.getSourceFileId(), DccControlledFileArtifactRole.SOURCE);
             appendArtifactReference(references, infraFileId, controlledFileId,
-                    file.getOriginalFileId(), DccControlledFileArtifactRole.ORIGINAL);
+                    tenantId, file.getOriginalFileId(), DccControlledFileArtifactRole.ORIGINAL);
             appendArtifactReference(references, infraFileId, controlledFileId,
-                    file.getDrawingPdfFileId(), DccControlledFileArtifactRole.DRAWING_PDF);
+                    tenantId, file.getDrawingPdfFileId(), DccControlledFileArtifactRole.DRAWING_PDF);
             appendArtifactReference(references, infraFileId, controlledFileId,
-                    file.getTrainingRecordFileId(), DccControlledFileArtifactRole.TRAINING_RECORD);
+                    tenantId, file.getTrainingRecordFileId(), DccControlledFileArtifactRole.TRAINING_RECORD);
             appendArtifactReference(references, infraFileId, controlledFileId,
-                    file.getPublishedFileId(), DccControlledFileArtifactRole.PUBLISHED);
+                    tenantId, file.getPublishedFileId(), DccControlledFileArtifactRole.PUBLISHED);
             appendArtifactReference(references, infraFileId, controlledFileId,
-                    file.getStampedFileId(), DccControlledFileArtifactRole.STAMPED);
+                    tenantId, file.getStampedFileId(), DccControlledFileArtifactRole.STAMPED);
         }
         List<DccExternalFileReviewDO> externalReviews = Objects.requireNonNull(
                 externalReviewMapper.selectList(new LambdaQueryWrapperX<DccExternalFileReviewDO>()
@@ -473,16 +474,17 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         for (DccExternalFileReviewDO review : externalReviews) {
             appendArtifactReference(references, infraFileId,
                     Objects.requireNonNull(review.getControlledFileId(), "externalReviewControlledFileId"),
+                    Objects.requireNonNull(review.getTenantId(), "externalReviewTenantId"),
                     review.getOutputFileId(), DccControlledFileArtifactRole.EXTERNAL_REVIEW_OUTPUT);
         }
         return new DccControlledFileScope(infraFileId, references);
     }
 
     private void appendArtifactReference(List<DccControlledFileArtifactReference> references, Long infraFileId,
-                                         Long controlledFileId, Long artifactFileId,
+                                         Long controlledFileId, Long tenantId, Long artifactFileId,
                                          DccControlledFileArtifactRole role) {
         if (Objects.equals(infraFileId, artifactFileId)) {
-            references.add(new DccControlledFileArtifactReference(controlledFileId, role));
+            references.add(new DccControlledFileArtifactReference(controlledFileId, tenantId, role));
         }
     }
 

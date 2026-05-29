@@ -20,6 +20,10 @@ class UploadMultipartLimitConfigTest {
             Pattern.compile("(?m)^\\s*max-file-size:\\s*100MB\\s*(#.*)?$");
     private static final Pattern MAX_REQUEST_SIZE_LIMITED =
             Pattern.compile("(?m)^\\s*max-request-size:\\s*120MB\\s*(#.*)?$");
+    private static final Pattern FORCE_RESPONSE_DISABLED =
+            Pattern.compile("(?m)^\\s*force-response:\\s*false\\s*(#.*)?$");
+    private static final Pattern FORCE_ENCODING_ENABLED =
+            Pattern.compile("(?m)^\\s*force:\\s*true\\s*(#.*)?$");
 
     private final Path projectDir = findProjectDir();
 
@@ -35,6 +39,16 @@ class UploadMultipartLimitConfigTest {
                 "application.yaml must set spring.servlet.multipart.max-file-size to 100MB");
         assertTrue(MAX_REQUEST_SIZE_LIMITED.matcher(content).find(),
                 "application.yaml must set spring.servlet.multipart.max-request-size to 120MB");
+    }
+
+    @Test
+    void applicationYamlShouldNotForceUtf8CharsetOntoBinaryResponses() throws IOException {
+        String content = Files.readString(projectDir.resolve("yudao-server/src/main/resources/application.yaml"));
+
+        assertFalse(FORCE_ENCODING_ENABLED.matcher(content).find(),
+                "application.yaml must not force UTF-8 onto every response because DCC encrypted downloads are binary");
+        assertTrue(FORCE_RESPONSE_DISABLED.matcher(content).find(),
+                "application.yaml must set server.servlet.encoding.force-response=false for binary download integrity");
     }
 
     private static Path findProjectDir() {

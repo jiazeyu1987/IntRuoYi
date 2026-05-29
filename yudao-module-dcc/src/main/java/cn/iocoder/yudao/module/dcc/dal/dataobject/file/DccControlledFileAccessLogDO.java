@@ -24,6 +24,7 @@ public class DccControlledFileAccessLogDO extends BaseDO {
 
     @TableId
     private Long id;
+    private Long tenantId;
     private Long controlledFileId;
     private Long accessEventId;
     private String accessEventCode;

@@ -251,6 +251,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         when(controlledFileMapper.selectList(org.mockito.ArgumentMatchers.<Wrapper<DccControlledFileDO>>any()))
                 .thenReturn(List.of(DccControlledFileDO.builder()
                         .id(902L)
+                        .tenantId(122L)
                         .sourceFileId(700L)
                         .originalFileId(700L)
                         .drawingPdfFileId(700L)
@@ -260,6 +261,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                         .build()));
         when(externalReviewMapper.selectList(org.mockito.ArgumentMatchers.<Wrapper<DccExternalFileReviewDO>>any()))
                 .thenReturn(List.of(DccExternalFileReviewDO.builder()
+                        .tenantId(122L)
                         .controlledFileId(902L)
                         .outputFileId(700L)
                         .build()));
@@ -271,6 +273,9 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         assertEquals(700L, scope.infraFileId());
         assertEquals(Set.of(902L), scope.references().stream()
                 .map(DccControlledFileArtifactReference::controlledFileId)
+                .collect(Collectors.toSet()));
+        assertEquals(Set.of(122L), scope.references().stream()
+                .map(DccControlledFileArtifactReference::tenantId)
                 .collect(Collectors.toSet()));
         assertEquals(Set.of(
                 DccControlledFileArtifactRole.SOURCE,

@@ -34,6 +34,7 @@ public class DccUploadTicketServiceImpl implements DccUploadTicketService {
     public static final String CLEANUP_BOUND = "BOUND";
     public static final String CLEANUP_CLEANED = "CLEANED";
     public static final String CLEANUP_REASON_EXPIRED_UNBOUND = "EXPIRED_UNBOUND";
+    public static final String CLEANUP_REASON_USER_DISCARDED = "USER_DISCARDED";
 
     private static final long TICKET_TTL_MINUTES = 30L;
 
@@ -126,23 +127,86 @@ public class DccUploadTicketServiceImpl implements DccUploadTicketService {
             if (!isExpiredUnboundCleanupCandidate(temporaryFile, cleanupTime)) {
                 continue;
             }
-            fileService.deleteFile(temporaryFile.getStorageFileId());
-            int updated = temporaryFileMapper.update(null, new UpdateWrapper<DccControlledFileTemporaryFileDO>()
-                    .eq("id", temporaryFile.getId())
-                    .eq("status", STATUS_AVAILABLE)
-                    .eq("cleanup_status", CLEANUP_ACTIVE)
-                    .eq("storage_file_id", temporaryFile.getStorageFileId())
-                    .isNull("bound_controlled_file_id")
-                    .le("expire_time", cleanupTime)
-                    .set("cleanup_status", CLEANUP_CLEANED)
-                    .set("cleanup_reason", CLEANUP_REASON_EXPIRED_UNBOUND)
-                    .set("cleanup_time", cleanupTime));
-            if (updated != 1) {
-                throw exception(CONTROLLED_FILE_UPLOAD_TICKET_INVALID);
-            }
+            cleanTemporaryFile(temporaryFile, cleanupTime, CLEANUP_REASON_EXPIRED_UNBOUND, true);
             cleaned++;
         }
         return cleaned;
+    }
+
+    @Override
+    public int cleanupSessionTemporaryFiles(Long userId, String sessionId, LocalDateTime cleanupTime,
+                                            String cleanupReason) throws Exception {
+        requireTenantContext();
+        requirePositiveUser(userId);
+        String normalizedSessionId = normalizeSession(sessionId);
+        String normalizedReason = normalizeCleanupReason(cleanupReason);
+        if (cleanupTime == null) {
+            throw new IllegalArgumentException("DCC upload temporary cleanup time must not be null");
+        }
+        List<DccControlledFileTemporaryFileDO> temporaryFiles = temporaryFileMapper.selectList(
+                new LambdaQueryWrapperX<DccControlledFileTemporaryFileDO>()
+                        .eq(DccControlledFileTemporaryFileDO::getUploaderId, userId)
+                        .eq(DccControlledFileTemporaryFileDO::getSessionId, normalizedSessionId)
+                        .eq(DccControlledFileTemporaryFileDO::getStatus, STATUS_AVAILABLE)
+                        .eq(DccControlledFileTemporaryFileDO::getCleanupStatus, CLEANUP_ACTIVE)
+                        .isNull(DccControlledFileTemporaryFileDO::getBoundControlledFileId)
+                        .isNotNull(DccControlledFileTemporaryFileDO::getStorageFileId)
+                        .orderByAsc(DccControlledFileTemporaryFileDO::getCreateTime));
+        int cleaned = 0;
+        for (DccControlledFileTemporaryFileDO temporaryFile : temporaryFiles) {
+            if (!isSessionCleanupCandidate(temporaryFile, userId, normalizedSessionId)) {
+                continue;
+            }
+            cleanTemporaryFile(temporaryFile, cleanupTime, normalizedReason, false);
+            cleaned++;
+        }
+        return cleaned;
+    }
+
+    @Override
+    public DccUploadTemporaryFileStatus getTemporaryFileStatusByRequestId(Long userId, String requestId) {
+        requireTenantContext();
+        requirePositiveUser(userId);
+        String normalizedRequestId = StrUtil.trim(requestId);
+        if (StrUtil.isBlank(normalizedRequestId)) {
+            throw exception(CONTROLLED_FILE_UPLOAD_TICKET_INVALID);
+        }
+        List<DccControlledFileTemporaryFileDO> temporaryFiles = temporaryFileMapper.selectList(
+                new LambdaQueryWrapperX<DccControlledFileTemporaryFileDO>()
+                        .eq(DccControlledFileTemporaryFileDO::getUploaderId, userId)
+                        .eq(DccControlledFileTemporaryFileDO::getRequestId, normalizedRequestId)
+                        .orderByDesc(DccControlledFileTemporaryFileDO::getCreateTime)
+                        .last("LIMIT 1"));
+        if (temporaryFiles.isEmpty()) {
+            return new DccUploadTemporaryFileStatus(normalizedRequestId, 0, false, null, null, null,
+                    null, null, null, null);
+        }
+        DccControlledFileTemporaryFileDO temporaryFile = temporaryFiles.get(0);
+        return new DccUploadTemporaryFileStatus(normalizedRequestId, temporaryFiles.size(),
+                isBindableNow(temporaryFile), temporaryFile.getSessionId(), temporaryFile.getPurpose(),
+                temporaryFile.getStatus(), temporaryFile.getExpireTime(), temporaryFile.getCleanupStatus(),
+                temporaryFile.getCleanupReason(), temporaryFile.getCleanupTime());
+    }
+
+    private void cleanTemporaryFile(DccControlledFileTemporaryFileDO temporaryFile, LocalDateTime cleanupTime,
+                                    String cleanupReason, boolean requireExpired) throws Exception {
+        fileService.deleteFile(temporaryFile.getStorageFileId());
+        UpdateWrapper<DccControlledFileTemporaryFileDO> wrapper = new UpdateWrapper<DccControlledFileTemporaryFileDO>()
+                .eq("id", temporaryFile.getId())
+                .eq("status", STATUS_AVAILABLE)
+                .eq("cleanup_status", CLEANUP_ACTIVE)
+                .eq("storage_file_id", temporaryFile.getStorageFileId())
+                .isNull("bound_controlled_file_id")
+                .set("cleanup_status", CLEANUP_CLEANED)
+                .set("cleanup_reason", cleanupReason)
+                .set("cleanup_time", cleanupTime);
+        if (requireExpired) {
+            wrapper.le("expire_time", cleanupTime);
+        }
+        int updated = temporaryFileMapper.update(null, wrapper);
+        if (updated != 1) {
+            throw exception(CONTROLLED_FILE_UPLOAD_TICKET_INVALID);
+        }
     }
 
     private DccControlledFileTemporaryFileDO requireBindableTemporaryFile(DccUploadTicketResolveCommand command) {
@@ -179,6 +243,28 @@ public class DccUploadTicketServiceImpl implements DccUploadTicketService {
                 && !temporaryFile.getExpireTime().isAfter(cleanupTime);
     }
 
+    private boolean isSessionCleanupCandidate(DccControlledFileTemporaryFileDO temporaryFile, Long userId,
+                                              String sessionId) {
+        return temporaryFile != null
+                && temporaryFile.getId() != null
+                && Objects.equals(userId, temporaryFile.getUploaderId())
+                && StrUtil.equals(sessionId, temporaryFile.getSessionId())
+                && STATUS_AVAILABLE.equals(temporaryFile.getStatus())
+                && CLEANUP_ACTIVE.equals(temporaryFile.getCleanupStatus())
+                && temporaryFile.getBoundControlledFileId() == null
+                && temporaryFile.getStorageFileId() != null;
+    }
+
+    private boolean isBindableNow(DccControlledFileTemporaryFileDO temporaryFile) {
+        return temporaryFile != null
+                && STATUS_AVAILABLE.equals(temporaryFile.getStatus())
+                && CLEANUP_ACTIVE.equals(temporaryFile.getCleanupStatus())
+                && temporaryFile.getBoundControlledFileId() == null
+                && temporaryFile.getStorageFileId() != null
+                && temporaryFile.getExpireTime() != null
+                && temporaryFile.getExpireTime().isAfter(LocalDateTime.now());
+    }
+
     private void requireTenantContext() {
         try {
             TenantContextHolder.getRequiredTenantId();
@@ -199,6 +285,21 @@ public class DccUploadTicketServiceImpl implements DccUploadTicketService {
         }
         normalizeSession(command.sessionId());
         normalizePurpose(command.purpose());
+    }
+
+    private void requirePositiveUser(Long userId) {
+        if (userId == null || userId <= 0) {
+            throw exception(CONTROLLED_FILE_UPLOAD_TICKET_INVALID);
+        }
+    }
+
+    private String normalizeCleanupReason(String cleanupReason) {
+        String normalized = StrUtil.trimToEmpty(cleanupReason).toUpperCase(Locale.ROOT);
+        if (!CLEANUP_REASON_USER_DISCARDED.equals(normalized)
+                && !CLEANUP_REASON_EXPIRED_UNBOUND.equals(normalized)) {
+            throw exception(CONTROLLED_FILE_UPLOAD_TICKET_INVALID);
+        }
+        return normalized;
     }
 
     private String normalizeSession(String sessionId) {

@@ -49,6 +49,7 @@ public class DccControlledFileAuditController {
         query.setActionType(reqVO.getActionType());
         query.setResult(reqVO.getResult());
         query.setFailureCode(reqVO.getFailureCode());
+        query.setRequestId(reqVO.getRequestId());
         query.setOccurredAt(reqVO.getOccurredAt());
         return query;
     }

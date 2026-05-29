@@ -17,6 +17,7 @@ public class DccControlledFileAuditQuery extends PageParam {
     private String actionType;
     private String result;
     private String failureCode;
+    private String requestId;
     private LocalDateTime[] occurredAt;
 
 }
