@@ -5,11 +5,14 @@ import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeC
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlLogRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlOperationRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlOverviewRespVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlReleasePackageRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlRestartReqVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlRollbackCandidateRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlRestoreCandidateRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlStatusRespVO;
 import cn.iocoder.yudao.module.infra.framework.runtimecontrol.config.RuntimeControlProperties;
+import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasListRespVO;
+import cn.iocoder.yudao.module.infra.service.file.NasBrowserService;
 import cn.iocoder.yudao.module.infra.service.file.NasConnectionConfig;
 import cn.iocoder.yudao.module.infra.service.file.NasSettingsService;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -53,6 +56,7 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
     private final RuntimeOpsResponsibilityService responsibilityService;
     private final RuntimeOpsCandidateService candidateService;
     private final NasSettingsService nasSettingsService;
+    private final NasBrowserService nasBrowserService;
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final ExecutorService operationExecutor = Executors.newCachedThreadPool();
 
@@ -62,13 +66,24 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
                                      RuntimeControlOperationStore operationStore,
                                      RuntimeOpsResponsibilityService responsibilityService,
                                      RuntimeOpsCandidateService candidateService,
-                                     NasSettingsService nasSettingsService) {
+                                     NasSettingsService nasSettingsService,
+                                     NasBrowserService nasBrowserService) {
         this.properties = properties;
         this.commandExecutor = commandExecutor;
         this.operationStore = operationStore;
         this.responsibilityService = responsibilityService;
         this.candidateService = candidateService;
         this.nasSettingsService = nasSettingsService;
+        this.nasBrowserService = nasBrowserService;
+    }
+
+    RuntimeControlServiceImpl(RuntimeControlProperties properties,
+                              RuntimeControlCommandExecutor commandExecutor,
+                              RuntimeControlOperationStore operationStore,
+                              RuntimeOpsResponsibilityService responsibilityService,
+                              RuntimeOpsCandidateService candidateService,
+                              NasSettingsService nasSettingsService) {
+        this(properties, commandExecutor, operationStore, responsibilityService, candidateService, nasSettingsService, null);
     }
 
     RuntimeControlServiceImpl(RuntimeControlProperties properties,
@@ -76,7 +91,7 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
                               RuntimeControlOperationStore operationStore,
                               RuntimeOpsResponsibilityService responsibilityService,
                               RuntimeOpsCandidateService candidateService) {
-        this(properties, commandExecutor, operationStore, responsibilityService, candidateService, null);
+        this(properties, commandExecutor, operationStore, responsibilityService, candidateService, null, null);
     }
 
     @Override
@@ -260,6 +275,23 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         return operationStore.listLatest(OPERATION_HISTORY_LIMIT);
     }
 
+    @Override
+    public List<RuntimeControlReleasePackageRespVO> getReleasePackages() {
+        if (nasSettingsService == null || nasBrowserService == null) {
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "nas release package dependencies");
+        }
+        FileNasListRespVO response = nasBrowserService.listFiles(releaseNasConfig(), releasePackagesRoot());
+        return response.getItems().stream()
+                .filter(item -> Boolean.TRUE.equals(item.getDir()))
+                .map(item -> {
+                    RuntimeControlReleasePackageRespVO respVO = new RuntimeControlReleasePackageRespVO();
+                    respVO.setReleaseTag(item.getName());
+                    return respVO;
+                })
+                .sorted(Comparator.comparing(RuntimeControlReleasePackageRespVO::getReleaseTag).reversed())
+                .toList();
+    }
+
     private void executeActionCommand(String operationId, RuntimeControlOperationAction action,
                                       RuntimeControlCommand command, Path logPath, Path nasConfigPath) {
         RuntimeException failure = null;
@@ -437,6 +469,27 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         if (trimmed.contains("..") || trimmed.contains("/") || trimmed.contains("\\")) {
             throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID, "releaseTag 不合法：" + trimmed);
         }
+    }
+
+    private NasConnectionConfig releaseNasConfig() {
+        NasConnectionConfig baseConfig = nasSettingsService.getRequiredNasConfig();
+        return new NasConnectionConfig(
+                properties.getReleasePackage().getNasServer(),
+                properties.getReleasePackage().getNasShare(),
+                baseConfig.username(),
+                baseConfig.password()
+        );
+    }
+
+    private String releasePackagesRoot() {
+        String root = StrUtil.trimToEmpty(properties.getReleasePackage().getNasReleaseRoot()).replace("\\", "/");
+        if (StrUtil.isBlank(root)) {
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "releasePackage.nasReleaseRoot");
+        }
+        return String.join("/", java.util.Arrays.stream(root.split("/"))
+                .map(StrUtil::trim)
+                .filter(StrUtil::isNotBlank)
+                .toList());
     }
 
     private Path validateRegisteredLogPath(RuntimeControlOperationRespVO operation) {
