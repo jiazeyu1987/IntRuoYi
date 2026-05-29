@@ -65,8 +65,8 @@
     },
     "e2eGates": {
       "status": "pending",
-      "command": "pending real E2E gate command",
-      "reportPath": "pending-e2e-report.json"
+      "command": "node scripts/edhr-release-e2e-coverage-gate.mjs --check --report test-results/edhr-release-coverage/report.json",
+      "reportPath": "test-results/edhr-release-coverage/report.json"
     }
   }
 }

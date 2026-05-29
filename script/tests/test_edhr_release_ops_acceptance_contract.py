@@ -4,6 +4,8 @@ import re
 import subprocess
 from pathlib import Path
 
+import pytest
+
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "script" / "release-readiness" / "validate-edhr-production-go-no-go.ps1"
@@ -14,6 +16,62 @@ EXAMPLE = (
     / "templates"
     / "edhr-production-go-no-go.example.json"
 )
+REQUIRED_EDHR_RELEASE_FEATURE_IDS = [
+    "feedback-entry/open-or-create",
+    "execution-detail/save-submit",
+    "approval-workbench/detail-approve-reject",
+    "archive-generate-download",
+    "execution-list",
+    "tracking-signature",
+    "field-audit",
+    "domain-trace",
+    "permission-matrix",
+    "archive-health/runtime-control",
+]
+REQUIRED_EDHR_RELEASE_CHECKED_SCRIPTS = [
+    "e2e:edhr:approval-tracking:check",
+    "e2e:edhr:execution-list:check",
+    "e2e:edhr:tracking-signature:check",
+    "e2e:edhr:field-audit:check",
+    "e2e:edhr:domain-trace:check",
+    "e2e:edhr:permission-matrix:check",
+    "e2e:edhr:archive-health:check",
+]
+REQUIRED_EDHR_RELEASE_CHECKED_E2E_FILES = [
+    "tests/e2e/edhr-approval-tracking-real-flow.e2e.js",
+    "tests/e2e/edhr-execution-list-real-flow.e2e.js",
+    "tests/e2e/edhr-tracking-signature-real-flow.e2e.js",
+    "tests/e2e/edhr-field-audit-real-flow.e2e.js",
+    "tests/e2e/edhr-domain-trace-real-flow.e2e.js",
+    "tests/e2e/edhr-permission-tenant-matrix.e2e.js",
+    "tests/e2e/runtime-control-edhr-archive-health.e2e.js",
+]
+INVALID_RELEASE_COVERAGE_COMMANDS = [
+    "python -X utf8 -m pytest script/tests/test_dcc_screenshot_e2e_suite.py -q",
+    "echo node scripts/edhr-release-e2e-coverage-gate.mjs --check",
+    "node scripts/edhr-release-e2e-coverage-gate.mjs --check was documented elsewhere",
+    "node scripts/edhr-release-e2e-coverage-gate.mjs --check --unknown",
+    "node scripts/edhr-release-e2e-coverage-gate.mjs --check --report --unknown",
+    "node scripts/edhr-release-e2e-coverage-gate.mjs --check --report -x",
+    "node scripts/edhr-release-e2e-coverage-gate.mjs --check --report=--unknown",
+    "node scripts/edhr-release-e2e-coverage-gate.mjs --check --report=-x",
+    'node scripts/edhr-release-e2e-coverage-gate.mjs --check --report "--unknown"',
+    'node scripts/edhr-release-e2e-coverage-gate.mjs --check --report="-x"',
+    "node scripts/edhr-release-e2e-coverage-gate.mjs --check --report '--unknown'",
+    "node scripts/edhr-release-e2e-coverage-gate.mjs --check --report='-x'",
+    "node scripts/edhr-release-e2e-coverage-gate.mjs --check --report test-results/edhr-release-coverage/report.json;echo",
+    "node scripts/edhr-release-e2e-coverage-gate.mjs --check --report=test-results/edhr-release-coverage/report.json;echo",
+    "node scripts/edhr-release-e2e-coverage-gate.mjs --check --report test-results/edhr-release-coverage/report.json&&echo",
+    "node scripts/edhr-release-e2e-coverage-gate.mjs --check --report=test-results/edhr-release-coverage/report.json|echo",
+]
+VALID_RELEASE_COVERAGE_COMMANDS = [
+    "node scripts/edhr-release-e2e-coverage-gate.mjs --check",
+    "node scripts/edhr-release-e2e-coverage-gate.mjs --check --report test-results/edhr-release-coverage/report.json",
+    "node scripts/edhr-release-e2e-coverage-gate.mjs --check --report=test-results/edhr-release-coverage/report.json",
+    "pnpm e2e:edhr:release:check",
+    "pnpm run e2e:edhr:release:check --report test-results/edhr-release-coverage/report.json",
+    "npm run e2e:edhr:release:check --report=test-results/edhr-release-coverage/report.json",
+]
 
 
 def _run_validator(path: Path) -> subprocess.CompletedProcess[str]:
@@ -184,6 +242,24 @@ def _valid_g10_g11_confirmation(
     }
 
 
+def _valid_e2e_release_coverage_report() -> dict:
+    return {
+        "schemaVersion": 1,
+        "command": "node scripts/edhr-release-e2e-coverage-gate.mjs --check --report test-results/edhr-release-coverage/report.json",
+        "status": "passed",
+        "mode": "check",
+        "realGateClaimed": False,
+        "featureCount": len(REQUIRED_EDHR_RELEASE_FEATURE_IDS),
+        "features": [
+            {"featureId": feature_id, "status": "passed"}
+            for feature_id in REQUIRED_EDHR_RELEASE_FEATURE_IDS
+        ],
+        "checkedScripts": list(REQUIRED_EDHR_RELEASE_CHECKED_SCRIPTS),
+        "checkedE2eFiles": list(REQUIRED_EDHR_RELEASE_CHECKED_E2E_FILES),
+        "failures": [],
+    }
+
+
 def _valid_evidence(tmp_path: Path) -> Path:
     release_id = "20260528-edhr-production-release"
     image_tag = "20260528_180000"
@@ -205,7 +281,7 @@ def _valid_evidence(tmp_path: Path) -> Path:
     restore_evidence_path = tmp_path / "restore-validation-evidence.json"
     backend_report_path = tmp_path / "backend-ci-report.json"
     frontend_report_path = tmp_path / "frontend-ci-report.json"
-    e2e_report_path = tmp_path / "e2e-ci-report.json"
+    e2e_report_path = tmp_path / "edhr-release-coverage-report.json"
 
     _write_json(object_lock_path, {"status": "PASS", "mode": "COMPLIANCE"})
     _write_json(retention_path, {"status": "PASS", "days": 3650})
@@ -238,7 +314,7 @@ def _valid_evidence(tmp_path: Path) -> Path:
     )
     _write_json(backend_report_path, {"status": "passed", "tests": 42, "skipped": 0})
     _write_json(frontend_report_path, {"status": "passed", "tests": 18, "skipped": 0})
-    _write_json(e2e_report_path, {"status": "passed", "tests": 9, "skipped": 0})
+    _write_json(e2e_report_path, _valid_e2e_release_coverage_report())
 
     evidence = {
         "releaseId": release_id,
@@ -307,7 +383,7 @@ def _valid_evidence(tmp_path: Path) -> Path:
             },
             "e2eGates": {
                 "status": "passed",
-                "command": "python -X utf8 -m pytest script/tests/test_dcc_screenshot_e2e_suite.py -q",
+                "command": "node scripts/edhr-release-e2e-coverage-gate.mjs --check --report test-results/edhr-release-coverage/report.json",
                 "reportPath": str(e2e_report_path),
             },
         },
@@ -485,6 +561,304 @@ def test_failed_ci_status_blocks_go(tmp_path: Path) -> None:
     assert result.returncode == 2
     assert payload["decision"] == "NO-GO"
     assert "ciEvidence.e2eGates.status must equal passed" in payload[
+        "blockedReasons"
+    ]
+
+
+def _load_e2e_report(evidence_path: Path) -> tuple[dict, Path, dict]:
+    evidence = json.loads(evidence_path.read_text(encoding="utf-8"))
+    e2e_report = Path(evidence["ciEvidence"]["e2eGates"]["reportPath"])
+    report = json.loads(e2e_report.read_text(encoding="utf-8"))
+    return evidence, e2e_report, report
+
+
+def test_e2e_gate_report_must_be_edhr_release_coverage_json(
+    tmp_path: Path,
+) -> None:
+    evidence_path = _valid_evidence(tmp_path)
+    evidence, e2e_report, _report = _load_e2e_report(evidence_path)
+    _write_json(e2e_report, {"status": "passed", "tests": 9, "skipped": 0})
+
+    result = _run_validator(evidence_path)
+    payload = _stdout_json(result)
+
+    assert result.returncode == 2
+    assert payload["decision"] == "NO-GO"
+    assert "ciEvidence.e2eGates.reportPath.schemaVersion is required and must not be a placeholder" in payload[
+        "blockedReasons"
+    ]
+    assert "ciEvidence.e2eGates.reportPath.features must be a non-empty array" in payload[
+        "blockedReasons"
+    ]
+
+
+def test_e2e_gate_report_schema_version_must_match_frontend_contract(
+    tmp_path: Path,
+) -> None:
+    evidence_path = _valid_evidence(tmp_path)
+    _evidence, e2e_report, report = _load_e2e_report(evidence_path)
+    report["schemaVersion"] = "edhr-release-e2e-coverage.v0"
+    _write_json(e2e_report, report)
+
+    result = _run_validator(evidence_path)
+    payload = _stdout_json(result)
+
+    assert result.returncode == 2
+    assert "ciEvidence.e2eGates.reportPath.schemaVersion must equal 1" in payload[
+        "blockedReasons"
+    ]
+
+
+def test_e2e_gate_report_must_be_valid_json(tmp_path: Path) -> None:
+    evidence_path = _valid_evidence(tmp_path)
+    _evidence, e2e_report, _report = _load_e2e_report(evidence_path)
+    _write_text(e2e_report, "not json\n")
+
+    result = _run_validator(evidence_path)
+    payload = _stdout_json(result)
+
+    assert result.returncode == 2
+    assert any(
+        reason.startswith("ciEvidence.e2eGates.reportPath must contain valid UTF-8 JSON")
+        for reason in payload["blockedReasons"]
+    )
+
+
+def test_e2e_gate_report_command_is_required(tmp_path: Path) -> None:
+    evidence_path = _valid_evidence(tmp_path)
+    _evidence, e2e_report, report = _load_e2e_report(evidence_path)
+    del report["command"]
+    _write_json(e2e_report, report)
+
+    result = _run_validator(evidence_path)
+    payload = _stdout_json(result)
+
+    assert result.returncode == 2
+    assert "ciEvidence.e2eGates.reportPath.command is required and must not be a placeholder" in payload[
+        "blockedReasons"
+    ]
+
+
+@pytest.mark.parametrize("invalid_command", INVALID_RELEASE_COVERAGE_COMMANDS)
+def test_e2e_gate_report_command_must_be_canonical_release_check(
+    tmp_path: Path,
+    invalid_command: str,
+) -> None:
+    evidence_path = _valid_evidence(tmp_path)
+    _evidence, e2e_report, report = _load_e2e_report(evidence_path)
+    report["command"] = invalid_command
+    _write_json(e2e_report, report)
+
+    result = _run_validator(evidence_path)
+    payload = _stdout_json(result)
+
+    assert result.returncode == 2
+    assert "ciEvidence.e2eGates.reportPath.command must run a canonical eDHR release coverage check command" in payload[
+        "blockedReasons"
+    ]
+
+
+@pytest.mark.parametrize("valid_command", VALID_RELEASE_COVERAGE_COMMANDS)
+def test_e2e_gate_allows_canonical_release_coverage_commands(
+    tmp_path: Path,
+    valid_command: str,
+) -> None:
+    evidence_path = _valid_evidence(tmp_path)
+    evidence, e2e_report, report = _load_e2e_report(evidence_path)
+    evidence["ciEvidence"]["e2eGates"]["command"] = valid_command
+    report["command"] = valid_command
+    _write_json(evidence_path, evidence)
+    _write_json(e2e_report, report)
+
+    result = _run_validator(evidence_path)
+    payload = _stdout_json(result)
+
+    assert result.returncode == 0
+    assert payload["decision"] == "GO"
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "expected_blocker"),
+    [
+        ("mode", "run-real", "ciEvidence.e2eGates.reportPath.mode must equal check"),
+        ("realGateClaimed", True, "ciEvidence.e2eGates.reportPath.realGateClaimed must equal false"),
+        ("failures", [{"featureId": "tracking-signature"}], "ciEvidence.e2eGates.reportPath.failures must be empty"),
+    ],
+)
+def test_e2e_gate_report_top_level_fields_are_fail_closed(
+    tmp_path: Path,
+    field: str,
+    value: object,
+    expected_blocker: str,
+) -> None:
+    evidence_path = _valid_evidence(tmp_path)
+    _evidence, e2e_report, report = _load_e2e_report(evidence_path)
+    report[field] = value
+    _write_json(e2e_report, report)
+
+    result = _run_validator(evidence_path)
+    payload = _stdout_json(result)
+
+    assert result.returncode == 2
+    assert expected_blocker in payload["blockedReasons"]
+
+
+def test_e2e_gate_report_feature_status_must_be_passed(tmp_path: Path) -> None:
+    evidence_path = _valid_evidence(tmp_path)
+    _evidence, e2e_report, report = _load_e2e_report(evidence_path)
+    report["features"][0]["status"] = "failed"
+    _write_json(e2e_report, report)
+
+    result = _run_validator(evidence_path)
+    payload = _stdout_json(result)
+
+    assert result.returncode == 2
+    assert "ciEvidence.e2eGates.reportPath feature feedback-entry/open-or-create status must equal passed" in payload[
+        "blockedReasons"
+    ]
+
+
+def test_e2e_gate_missing_required_feature_names_blocker(
+    tmp_path: Path,
+) -> None:
+    evidence_path = _valid_evidence(tmp_path)
+    _evidence, e2e_report, report = _load_e2e_report(evidence_path)
+    report["features"] = [
+        feature
+        for feature in report["features"]
+        if feature["featureId"] != "permission-matrix"
+    ]
+    report["featureCount"] = len(report["features"])
+    _write_json(e2e_report, report)
+
+    result = _run_validator(evidence_path)
+    payload = _stdout_json(result)
+
+    assert result.returncode == 2
+    assert "ciEvidence.e2eGates.reportPath missing required featureId: permission-matrix" in payload[
+        "blockedReasons"
+    ]
+
+
+def test_e2e_gate_unexpected_or_duplicate_features_block_go(
+    tmp_path: Path,
+) -> None:
+    evidence_path = _valid_evidence(tmp_path)
+    _evidence, e2e_report, report = _load_e2e_report(evidence_path)
+    report["features"].append({"featureId": "unexpected-future-feature", "status": "passed"})
+    report["features"].append({"featureId": "permission-matrix", "status": "passed"})
+    report["featureCount"] = len(report["features"])
+    _write_json(e2e_report, report)
+
+    result = _run_validator(evidence_path)
+    payload = _stdout_json(result)
+
+    assert result.returncode == 2
+    assert "ciEvidence.e2eGates.reportPath unexpected featureId: unexpected-future-feature" in payload[
+        "blockedReasons"
+    ]
+    assert "ciEvidence.e2eGates.reportPath duplicate featureId: permission-matrix" in payload[
+        "blockedReasons"
+    ]
+
+
+def test_e2e_gate_report_checked_scripts_must_match_required_matrix(
+    tmp_path: Path,
+) -> None:
+    evidence_path = _valid_evidence(tmp_path)
+    _evidence, e2e_report, report = _load_e2e_report(evidence_path)
+    del report["checkedScripts"]
+    _write_json(e2e_report, report)
+
+    result = _run_validator(evidence_path)
+    payload = _stdout_json(result)
+
+    assert result.returncode == 2
+    assert "ciEvidence.e2eGates.reportPath.checkedScripts must be a non-empty array" in payload[
+        "blockedReasons"
+    ]
+
+    report["checkedScripts"] = [
+        script
+        for script in REQUIRED_EDHR_RELEASE_CHECKED_SCRIPTS
+        if script != "e2e:edhr:field-audit:check"
+    ]
+    report["checkedScripts"].append("e2e:edhr:unknown:check")
+    report["checkedScripts"].append("e2e:edhr:approval-tracking:check")
+    _write_json(e2e_report, report)
+
+    result = _run_validator(evidence_path)
+    payload = _stdout_json(result)
+
+    assert result.returncode == 2
+    assert "ciEvidence.e2eGates.reportPath.checkedScripts unexpected item: e2e:edhr:unknown:check" in payload[
+        "blockedReasons"
+    ]
+    assert "ciEvidence.e2eGates.reportPath.checkedScripts duplicate item: e2e:edhr:approval-tracking:check" in payload[
+        "blockedReasons"
+    ]
+    assert "ciEvidence.e2eGates.reportPath.checkedScripts missing required item: e2e:edhr:field-audit:check" in payload[
+        "blockedReasons"
+    ]
+
+
+def test_e2e_gate_report_checked_e2e_files_must_match_required_matrix(
+    tmp_path: Path,
+) -> None:
+    evidence_path = _valid_evidence(tmp_path)
+    _evidence, e2e_report, report = _load_e2e_report(evidence_path)
+    del report["checkedE2eFiles"]
+    _write_json(e2e_report, report)
+
+    result = _run_validator(evidence_path)
+    payload = _stdout_json(result)
+
+    assert result.returncode == 2
+    assert "ciEvidence.e2eGates.reportPath.checkedE2eFiles must be a non-empty array" in payload[
+        "blockedReasons"
+    ]
+
+    report["checkedE2eFiles"] = [
+        file
+        for file in REQUIRED_EDHR_RELEASE_CHECKED_E2E_FILES
+        if file != "tests/e2e/edhr-field-audit-real-flow.e2e.js"
+    ]
+    report["checkedE2eFiles"].append("tests/e2e/unknown-edhr-flow.e2e.js")
+    report["checkedE2eFiles"].append(
+        "tests/e2e/edhr-approval-tracking-real-flow.e2e.js"
+    )
+    _write_json(e2e_report, report)
+
+    result = _run_validator(evidence_path)
+    payload = _stdout_json(result)
+
+    assert result.returncode == 2
+    assert "ciEvidence.e2eGates.reportPath.checkedE2eFiles unexpected item: tests/e2e/unknown-edhr-flow.e2e.js" in payload[
+        "blockedReasons"
+    ]
+    assert "ciEvidence.e2eGates.reportPath.checkedE2eFiles duplicate item: tests/e2e/edhr-approval-tracking-real-flow.e2e.js" in payload[
+        "blockedReasons"
+    ]
+    assert "ciEvidence.e2eGates.reportPath.checkedE2eFiles missing required item: tests/e2e/edhr-field-audit-real-flow.e2e.js" in payload[
+        "blockedReasons"
+    ]
+
+
+@pytest.mark.parametrize("invalid_command", INVALID_RELEASE_COVERAGE_COMMANDS)
+def test_e2e_gate_outer_command_must_be_canonical_release_check(
+    tmp_path: Path,
+    invalid_command: str,
+) -> None:
+    evidence_path = _valid_evidence(tmp_path)
+    evidence = json.loads(evidence_path.read_text(encoding="utf-8"))
+    evidence["ciEvidence"]["e2eGates"]["command"] = invalid_command
+    _write_json(evidence_path, evidence)
+
+    result = _run_validator(evidence_path)
+    payload = _stdout_json(result)
+
+    assert result.returncode == 2
+    assert "ciEvidence.e2eGates.command must run a canonical eDHR release coverage check command" in payload[
         "blockedReasons"
     ]
 
