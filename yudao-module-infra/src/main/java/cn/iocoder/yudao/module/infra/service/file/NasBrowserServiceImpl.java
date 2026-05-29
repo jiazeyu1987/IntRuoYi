@@ -69,6 +69,11 @@ public class NasBrowserServiceImpl implements NasBrowserService {
     }
 
     @Override
+    public FileNasListRespVO listFiles(NasConnectionConfig config, String path) {
+        return listFiles(config, path, true);
+    }
+
+    @Override
     public FileNasConfigTestRespVO testConnection(NasConnectionConfig config) {
         FileNasListRespVO response = listFiles(config, "");
         return new FileNasConfigTestRespVO()
@@ -128,6 +133,27 @@ public class NasBrowserServiceImpl implements NasBrowserService {
     }
 
     @Override
+    public NasFileReadResult readFile(NasConnectionConfig config, String path) {
+        String normalized = normalizeRelativePath(path);
+        try (NasSession session = sessionFactory.create(config)) {
+            return session.readFile(normalized);
+        } catch (NasBrowserException ex) {
+            throw switch (ex.reason()) {
+                case DEPENDENCY_MISSING -> exception(FILE_NAS_DEPENDENCY_MISSING, ex.getMessage());
+                case AUTH_FAILED -> exception(FILE_NAS_AUTH_FAILED);
+                case SHARE_NOT_EXISTS -> exception(FILE_NAS_SHARE_NOT_EXISTS, config.share());
+                case PATH_NOT_EXISTS -> exception(FILE_NAS_PATH_NOT_EXISTS, normalizedOrRoot(normalized));
+                case PATH_NOT_DIRECTORY -> exception(FILE_NAS_PATH_NOT_DIRECTORY, normalizedOrRoot(normalized));
+                case ACCESS_DENIED -> exception(FILE_NAS_READ_FAILED, "access denied: " + ex.getMessage());
+                case CONNECT_FAILED -> exception(FILE_NAS_CONNECT_FAILED, config.server());
+                case READ_FAILED -> exception(FILE_NAS_READ_FAILED, ex.getMessage());
+            };
+        } catch (Exception ex) {
+            throw exception(FILE_NAS_READ_FAILED, ex.getMessage());
+        }
+    }
+
+    @Override
     public NasAclReadResult readDirectoryAcl(String path) {
         NasConnectionConfig config = nasSettingsService.getRequiredNasConfig();
         String normalized = normalizeRelativePath(path);
@@ -179,7 +205,7 @@ public class NasBrowserServiceImpl implements NasBrowserService {
         return children;
     }
 
-    private FileNasListRespVO listFiles(NasConnectionConfig config, String path) {
+    private FileNasListRespVO listFiles(NasConnectionConfig config, String path, boolean unused) {
         String normalized = normalizeRelativePath(path);
         try (NasSession session = sessionFactory.create(config)) {
             List<FileNasListRespVO.Item> items = new ArrayList<>(session.list(normalized));

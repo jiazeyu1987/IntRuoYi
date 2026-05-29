@@ -2,10 +2,15 @@ package cn.iocoder.yudao.module.infra.service.runtimecontrol;
 
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasConfigRespVO;
+import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasConfigSaveReqVO;
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasListRespVO;
 import cn.iocoder.yudao.module.infra.framework.runtimecontrol.config.RuntimeControlProperties;
+import cn.iocoder.yudao.module.infra.service.file.NasConnectionConfig;
 import cn.iocoder.yudao.module.infra.service.file.NasBrowserService;
 import cn.iocoder.yudao.module.infra.service.file.NasFileReadResult;
+import cn.iocoder.yudao.module.infra.service.file.NasSettingsService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
@@ -25,15 +30,48 @@ public class RuntimeBackupNasRepository {
 
     private final RuntimeControlProperties properties;
     private final NasBrowserService nasBrowserService;
+    private final NasSettingsService nasSettingsService;
 
-    public RuntimeBackupNasRepository(RuntimeControlProperties properties, NasBrowserService nasBrowserService) {
+    @Autowired
+    public RuntimeBackupNasRepository(RuntimeControlProperties properties, NasBrowserService nasBrowserService,
+                                      NasSettingsService nasSettingsService) {
         this.properties = properties;
         this.nasBrowserService = nasBrowserService;
+        this.nasSettingsService = nasSettingsService;
+    }
+
+    RuntimeBackupNasRepository(RuntimeControlProperties properties, NasBrowserService nasBrowserService) {
+        this(properties, nasBrowserService, new NasSettingsService() {
+            @Override
+            public FileNasConfigRespVO getNasConfig() {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public void saveNasConfig(FileNasConfigSaveReqVO reqVO) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public NasConnectionConfig toConnectionConfig(FileNasConfigSaveReqVO reqVO) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public NasConnectionConfig getRequiredNasConfig() {
+                return new NasConnectionConfig(
+                        properties.getBackupOps().getNasServer(),
+                        properties.getBackupOps().getNasShare(),
+                        "test-user",
+                        "test-password"
+                );
+            }
+        });
     }
 
     public List<BackupPointDir> listBackupPointDirs() {
         String root = backupPointsRoot();
-        FileNasListRespVO response = nasBrowserService.listFiles(root);
+        FileNasListRespVO response = nasBrowserService.listFiles(backupNasConfig(), root);
         return response.getItems().stream()
                 .filter(item -> Boolean.TRUE.equals(item.getDir()))
                 .map(item -> new BackupPointDir(item.getName(), itemPath(root, item)))
@@ -54,7 +92,7 @@ public class RuntimeBackupNasRepository {
         String parent = parentPath(normalized);
         String fileName = fileName(normalized);
         try {
-            FileNasListRespVO response = nasBrowserService.listFiles(parent);
+            FileNasListRespVO response = nasBrowserService.listFiles(backupNasConfig(), parent);
             return response.getItems().stream()
                     .anyMatch(item -> !Boolean.TRUE.equals(item.getDir()) && fileName.equals(item.getName()));
         } catch (ServiceException ex) {
@@ -67,9 +105,19 @@ public class RuntimeBackupNasRepository {
 
     public String readText(String path) {
         String normalized = normalizeNasPath(path, "nasPath");
-        NasFileReadResult result = nasBrowserService.readFile(normalized);
+        NasFileReadResult result = nasBrowserService.readFile(backupNasConfig(), normalized);
         byte[] bytes = Objects.requireNonNull(result.bytes(), "nas file bytes must not be null");
         return new String(bytes, StandardCharsets.UTF_8);
+    }
+
+    public NasConnectionConfig backupNasConfig() {
+        NasConnectionConfig baseConfig = nasSettingsService.getRequiredNasConfig();
+        return new NasConnectionConfig(
+                properties.getBackupOps().getNasServer(),
+                properties.getBackupOps().getNasShare(),
+                baseConfig.username(),
+                baseConfig.password()
+        );
     }
 
     public String childPath(BackupPointDir backupPointDir, String... segments) {

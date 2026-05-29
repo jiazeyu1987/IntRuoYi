@@ -29,7 +29,9 @@ def test_unified_publish_script_targets_test_and_production_with_explicit_confir
     assert "[string]$Mode = 'direct'" in text
     assert "[string]$ReleaseTag = ''" in text
     assert "[string]$NasConfigPath = ''" in text
-    assert "[string]$NasReleaseRoot = 'int-ruoyi/releases'" in text
+    assert "[string]$NasReleaseRoot = 'Backup'" in text
+    assert "[string]$NasServer = '172.30.30.4'" in text
+    assert "[string]$NasShare = 'IT共享'" in text
     assert "[switch]$RequireTested" in text
     assert "[ValidateSet('test', 'prod')]" in text
     assert "[string]$Environment = 'test'" in text
@@ -48,19 +50,19 @@ def test_publish_script_stores_release_packages_in_nas_without_logging_password(
     text = read_publish_script()
 
     assert "function Read-NasReleaseConfig" in text
-    assert "function Mount-NasReleaseShare" in text
     assert "function Copy-ReleasePackageToNas" in text
     assert "function Copy-ReleasePackageFromNas" in text
     assert "function Mark-NasReleaseTested" in text
     assert "function Assert-NasReleaseTested" in text
-    assert "New-PSDrive" in text
-    assert "PSCredential" in text
     assert "ConvertFrom-Json" in text
     assert "NasConfigPath" in text
     assert "password" in text
     assert "Write-Host $nasConfig.password" not in text
-    assert "-Scope Script" in text
-    assert "Remove-PSDrive -Name $MountInfo.Name -Scope Script" in text
+    assert "function Connect-NasReleaseShare" in text
+    assert "function Disconnect-NasReleaseShare" in text
+    assert "New-PSDrive" not in text
+    assert "Remove-PSDrive -Name $MountInfo.Name -Scope Script" not in text
+    assert "net use " in text
     assert "DisplayCommand" in text
 
 
@@ -200,6 +202,13 @@ def test_publish_script_builds_backend_frontend_and_website_runtime() -> None:
     assert "website.nginx.conf" in text
     assert "docker compose up -d backend frontend" in text
     assert "docker compose up -d --force-recreate website" in text
+
+
+def test_publish_script_uses_release_repo_server_and_share_overrides() -> None:
+    text = read_publish_script()
+
+    assert "$config.server = $NasServer" in text
+    assert "$config.share = $NasShare" in text
 
 
 def test_publish_script_builds_website_dist_inside_release_package() -> None:

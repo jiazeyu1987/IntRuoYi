@@ -223,6 +223,10 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         Path nasConfigPath = writeNasReleaseConfig(operationId);
         command.getArguments().add("-NasConfigPath");
         command.getArguments().add(nasConfigPath.toString());
+        command.getArguments().add("-NasServer");
+        command.getArguments().add(properties.getReleasePackage().getNasServer());
+        command.getArguments().add("-NasShare");
+        command.getArguments().add(properties.getReleasePackage().getNasShare());
         command.getArguments().add("-NasReleaseRoot");
         command.getArguments().add(properties.getReleasePackage().getNasReleaseRoot());
         return nasConfigPath;

@@ -21,6 +21,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -47,29 +49,29 @@ class RuntimeBackupDrillServiceImplTest {
     @Test
     void listBackupPointsShouldReadBackupFolderThroughNasBrowserService() {
         NasBrowserService nasBrowserService = mock(NasBrowserService.class);
-        properties.getBackupOps().setNasBackupPointsRoot("备份");
+        properties.getBackupOps().setNasBackupPointsRoot("Backup");
         RuntimeBackupDrillServiceImpl service = new RuntimeBackupDrillServiceImpl(properties, nasBrowserService);
-        when(nasBrowserService.listFiles("备份")).thenReturn(nasList("备份",
-                dir("20260526-010203", "备份/20260526-010203")));
-        when(nasBrowserService.listFiles("备份/20260526-010203/manifest")).thenReturn(nasList(
-                "备份/20260526-010203/manifest",
-                file("manifest.json", "备份/20260526-010203/manifest/manifest.json"),
-                file("checksums.txt", "备份/20260526-010203/manifest/checksums.txt"),
-                file("rehearsal-report.json", "备份/20260526-010203/manifest/rehearsal-report.json"),
-                file("现场快照.md", "备份/20260526-010203/manifest/现场快照.md")));
-        when(nasBrowserService.readFile("备份/20260526-010203/manifest/manifest.json"))
+        when(nasBrowserService.listFiles(any(), eq("Backup"))).thenReturn(nasList("Backup",
+                dir("20260526-010203", "Backup/20260526-010203")));
+        when(nasBrowserService.listFiles(any(), eq("Backup/20260526-010203/manifest"))).thenReturn(nasList(
+                "Backup/20260526-010203/manifest",
+                file("manifest.json", "Backup/20260526-010203/manifest/manifest.json"),
+                file("checksums.txt", "Backup/20260526-010203/manifest/checksums.txt"),
+                file("rehearsal-report.json", "Backup/20260526-010203/manifest/rehearsal-report.json"),
+                file("现场快照.md", "Backup/20260526-010203/manifest/现场快照.md")));
+        when(nasBrowserService.readFile(any(), eq("Backup/20260526-010203/manifest/manifest.json")))
                 .thenReturn(textFile("manifest.json", "{\"backupId\":\"20260526-010203\"}"));
-        when(nasBrowserService.readFile("备份/20260526-010203/manifest/checksums.txt"))
+        when(nasBrowserService.readFile(any(), eq("Backup/20260526-010203/manifest/checksums.txt")))
                 .thenReturn(textFile("checksums.txt", "sha256  manifest.json"));
-        when(nasBrowserService.readFile("备份/20260526-010203/manifest/rehearsal-report.json"))
+        when(nasBrowserService.readFile(any(), eq("Backup/20260526-010203/manifest/rehearsal-report.json")))
                 .thenReturn(textFile("rehearsal-report.json", "{\"status\":\"PASSED\",\"verifiedAt\":\"2026-05-26T01:02:03\"}"));
 
         List<RuntimeControlBackupPointRespVO> backupPoints = service.listBackupPoints();
 
         assertEquals(1, backupPoints.size());
         assertEquals("20260526-010203", backupPoints.get(0).getBackupId());
-        assertEquals("备份/20260526-010203/manifest/manifest.json", backupPoints.get(0).getManifestPath());
-        verify(nasBrowserService).listFiles("备份");
+        assertEquals("Backup/20260526-010203/manifest/manifest.json", backupPoints.get(0).getManifestPath());
+        verify(nasBrowserService).listFiles(any(), eq("Backup"));
     }
 
     @Test

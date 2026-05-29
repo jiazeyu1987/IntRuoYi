@@ -166,7 +166,12 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
                 && command.getArguments().contains("-ReleaseTag")
                 && command.getArguments().contains("20260528_220000")
                 && command.getArguments().contains("-NasConfigPath")
+                && command.getArguments().contains("-NasServer")
+                && command.getArguments().contains("172.30.30.4")
+                && command.getArguments().contains("-NasShare")
+                && command.getArguments().contains("IT共享")
                 && command.getArguments().contains("-NasReleaseRoot")
+                && command.getArguments().contains("Backup")
                 && !String.join(" ", command.getArguments()).contains("nas-secret")), any());
         waitOperationStatus(result.getOperationId(), "succeeded");
         assertTrue(java.nio.file.Files.notExists(
