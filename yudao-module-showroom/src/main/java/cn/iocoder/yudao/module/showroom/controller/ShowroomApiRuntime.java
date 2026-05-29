@@ -1481,11 +1481,15 @@ public class ShowroomApiRuntime {
     }
 
     private String resolveImportSellingPoints(ShowroomProductExcelVO row, ShowroomProductImportExtra rowExtra) {
+        String salesCountry = normalizeExcelCell(row.getCoreSellingPoints());
         String sellingPointsCopy = normalizeExcelCell(rowExtra == null ? null : rowExtra.sellingPointsCopy());
-        if (hasText(sellingPointsCopy)) {
+        if (!hasText(sellingPointsCopy)) {
+            return salesCountry;
+        }
+        if (!hasText(salesCountry)) {
             return sellingPointsCopy;
         }
-        return normalizeExcelCell(row.getCoreSellingPoints());
+        return salesCountry + "\n" + sellingPointsCopy;
     }
 
     private boolean hasImportChanges(ShowroomAdminController.ProductDetailRespVO currentDetail,
