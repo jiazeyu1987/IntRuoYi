@@ -282,7 +282,10 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("mark-release-tested");
         reqVO.setReason("测试服验证通过");
-        reqVO.setReleaseTag("20260528_220000");
+        RuntimeControlStatusResult testStatus = RuntimeControlStatusResult.running("HTTP 200", "running");
+        testStatus.setCurrentReleaseTag("20260528_220000");
+        doReturn(testStatus).when(commandExecutor).queryStatus(argThat(command -> "test".equals(command.getEnvironment())
+                && "intruoyi-full".equals(command.getComponent())));
 
         RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
 
@@ -296,6 +299,20 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
                         && command.getArguments().contains("20260528_220000")
                         && command.getArguments().contains("-NasConfigPath")), any());
         waitOperationStatus(result.getOperationId(), "succeeded");
+    }
+
+    @Test
+    void executeMarkReleaseTestedShouldFailFastWhenCurrentTestReleaseTagMissing() {
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("mark-release-tested");
+        reqVO.setReason("测试服验证通过");
+        doReturn(RuntimeControlStatusResult.running("HTTP 200", "running"))
+                .when(commandExecutor).queryStatus(any());
+
+        assertServiceException(() -> runtimeControlService.executeAction(reqVO, "1001"),
+                ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "testCurrentReleaseTag");
+
+        verify(commandExecutor, never()).executeOperation(any(), any());
     }
 
     @Test
