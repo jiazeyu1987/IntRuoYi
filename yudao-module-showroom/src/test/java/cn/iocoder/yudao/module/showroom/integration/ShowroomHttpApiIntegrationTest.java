@@ -630,6 +630,52 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
     }
 
     @Test
+    void companyPublishShouldStayWithinCurrentTenantWhenAnotherTenantAlsoHasMainCompany() {
+        when(securityFrameworkService.hasRole(anyString())).thenReturn(false);
+        var tenantOneBaseline = TenantUtils.execute(1L, () -> {
+            var draft = contentService.saveCompanyDraft(new ShowroomCompanyDraft(
+                    null, "MAIN", "租户一公司", "Tenant One Company",
+                    Map.of("development_history", "租户一初始版本")));
+            return contentService.publishCompanyRevision(draft.revisionId(), 901L);
+        });
+        var testTenantBaseline = TenantUtils.execute(122L, () -> {
+            var draft = contentService.saveCompanyDraft(new ShowroomCompanyDraft(
+                    null, "MAIN", "测试租户公司", "Test Tenant Company",
+                    Map.of("development_history", "测试租户初始版本")));
+            return contentService.publishCompanyRevision(draft.revisionId(), 902L);
+        });
+
+        var published = TenantUtils.execute(122L, () -> withLoginUser(1131L, () ->
+                adminController.publishCompany(new ShowroomAdminController.CompanyDraftReqVO(
+                        testTenantBaseline.companyId(), "MAIN", "测试租户公司", "Test Tenant Company",
+                        Map.of("development_history", "测试租户发布内容",
+                                "development_history_en", "Test tenant published content")))
+                        .getCheckedData()));
+
+        assertEquals(testTenantBaseline.companyId(), published.companyId());
+        assertTrue(published.live());
+        assertEquals(testTenantBaseline.revisionNo() + 1, published.revisionNo());
+        assertEquals("测试租户发布内容", published.fields().get("development_history"));
+
+        var testTenantCurrent = TenantUtils.execute(122L,
+                () -> adminController.getCompanyCurrent().getCheckedData());
+        assertEquals(published.revisionId(), testTenantCurrent.revisionId());
+        assertEquals("测试租户发布内容", testTenantCurrent.fields().get("development_history"));
+
+        var tenantOneCurrent = TenantUtils.execute(1L, contentService::requireCurrentCompanyRevision);
+        assertEquals(tenantOneBaseline.companyId(), tenantOneCurrent.companyId());
+        assertEquals(tenantOneBaseline.revisionId(), tenantOneCurrent.revisionId());
+        assertEquals("租户一初始版本", tenantOneCurrent.fields().get("development_history"));
+
+        TenantUtils.execute(1L, () -> {
+            IllegalStateException crossTenantRevision = assertThrows(IllegalStateException.class,
+                    () -> contentService.getCompanyRevision(published.revisionId()));
+            assertTrue(crossTenantRevision.getMessage()
+                    .contains("SHOWROOM_TARGET_NOT_FOUND: company revision not found"));
+        });
+    }
+
+    @Test
     void companyPublishShouldCarryForwardLiveNarrationsWhenSavingNewRevision() throws Exception {
         when(securityFrameworkService.hasRole(anyString())).thenReturn(false);
         var baseline = contentService.saveCompanyDraft(new ShowroomCompanyDraft(
@@ -663,6 +709,45 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                 ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.EN)).orElseThrow();
         assertEquals(published.revisionId(), liveZh.sourceRevisionId());
         assertEquals(published.revisionId(), liveEn.sourceRevisionId());
+    }
+
+    @Test
+    void companyPublishShouldCreateReadableVersionBundleForVersionCenter() throws Exception {
+        when(securityFrameworkService.hasRole(anyString())).thenReturn(false);
+        var baseline = contentService.saveCompanyDraft(new ShowroomCompanyDraft(
+                null, "MAIN", "瑛泰", "Yingtai", Map.of(
+                "development_history", "初始版本",
+                "cover_image", "/admin-api/infra/file/28/get/showroom/preview/company-version-bundle.png")));
+        var liveBaseline = contentService.publishCompanyRevision(baseline.revisionId(), 901L);
+        mockFile(6030L, 28L, "showroom/preview/company-version-bundle.png", "image/png");
+        mockFile(6031L, 29L, "showroom/narration/company-version-bundle-zh.wav", "audio/wav");
+        mockFile(6032L, 29L, "showroom/narration/company-version-bundle-en.wav", "audio/wav");
+        publishPreviewAsset(ShowroomPreviewAssetTargetType.COMPANY, liveBaseline.companyId(),
+                liveBaseline.revisionId(), 6030L);
+        publishNarration(ShowroomNarrationTargetType.COMPANY, liveBaseline.companyId(), liveBaseline.revisionId(),
+                ShowroomNarrationLanguage.ZH, "版本包中文讲解", 6031L, "ruoxi");
+        publishNarration(ShowroomNarrationTargetType.COMPANY, liveBaseline.companyId(), liveBaseline.revisionId(),
+                ShowroomNarrationLanguage.EN, "Version bundle English narration", 6032L, "ruoxi");
+
+        ShowroomAdminController.CompanyCurrentRespVO published;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(1131L);
+            published = adminController.publishCompany(new ShowroomAdminController.CompanyDraftReqVO(
+                            liveBaseline.companyId(), "MAIN", "瑛泰医疗", "Yingtai Medical",
+                            Map.of("development_history", "公司普通发布生成版本包",
+                                    "development_history_en", "Company publish creates version bundle",
+                                    "cover_image",
+                                    "/admin-api/infra/file/28/get/showroom/preview/company-version-bundle.png")))
+                    .getCheckedData();
+        }
+
+        var bundle = versionBundleMapper.selectByTargetAndRevision("COMPANY", published.companyId(),
+                published.revisionId());
+        assertNotNull(bundle);
+        assertEquals(published.revisionNo(), bundle.getRevisionNo());
+        assertNotNull(bundle.getReleasePreviewAssetVersionId());
+        assertNotNull(bundle.getNarrationZhVersionId());
+        assertNotNull(bundle.getNarrationEnVersionId());
     }
 
     @Test

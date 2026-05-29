@@ -350,6 +350,58 @@ class ShowroomProductNarrationRegressionTest extends BaseDbUnitTest {
     }
 
     @Test
+    void productPublishShouldCarryForwardNarrationAudioWhenLatestDraftScriptIsUnchanged() {
+        var liveRevision = publishBaselineProduct();
+        when(securityFrameworkService.hasRole(anyString())).thenReturn(true);
+        publishNarrationWithAudio(liveRevision, ShowroomNarrationLanguage.ZH,
+                "不变中文讲解稿", 99321L, "ruoxi");
+        publishNarrationWithAudio(liveRevision, ShowroomNarrationLanguage.EN,
+                "Unchanged English narration", 99322L, "ruoxi");
+
+        var latestDraft = contentService.saveProductDraft(new ShowroomProductDraft(
+                liveRevision.productId(), "YT-GW-001", "导管鞘组 V2", "Edited Introducer Sheath Set",
+                Map.of("owner_company_id", "124",
+                        "product_owner_type", "YINGTAI",
+                        "lifecycle_stage", "REGISTERED",
+                        "target_market", "冠脉市场 V2",
+                        "target_market_en", "Coronary market V2",
+                        "registration_certificate", "注册证 V2",
+                        "registration_certificate_en", "Certificate V2",
+                        "core_selling_points", "只改产品公开字段",
+                        "core_selling_points_en", "Only product public fields changed",
+                        "cover_image", "/admin-api/infra/file/28/get/showroom/preview/draft-product.png")));
+        adminController.saveNarrationDraft(new ShowroomAdminController.NarrationDraftReqVO(
+                "PRODUCT", liveRevision.productId(), latestDraft.revisionId(), "PUBLIC", "ZH",
+                "不变中文讲解稿", 99321L, 60, false)).getCheckedData();
+        adminController.saveNarrationDraft(new ShowroomAdminController.NarrationDraftReqVO(
+                "PRODUCT", liveRevision.productId(), latestDraft.revisionId(), "PUBLIC", "EN",
+                "Unchanged English narration", 99322L, 60, false)).getCheckedData();
+
+        var published = withLoginUser(1131L, () -> adminController.publishProduct(
+                new ShowroomAdminController.ProductPublishReqVO(
+                        liveRevision.productId(), "YT-GW-001", "导管鞘组 V2", "Edited Introducer Sheath Set",
+                        latestDraft.fields(), latestDraft.revisionId(), null, false)))
+                .getCheckedData();
+        var publishedZh = adminController.getNarration("PRODUCT", liveRevision.productId(), "PUBLIC", "ZH")
+                .getCheckedData();
+        var publishedEn = adminController.getNarration("PRODUCT", liveRevision.productId(), "PUBLIC", "EN")
+                .getCheckedData();
+
+        assertEquals("PUBLISHED", published.status());
+        assertEquals(published.revisionId(), publishedZh.sourceRevisionId());
+        assertEquals(published.revisionId(), publishedEn.sourceRevisionId());
+        assertEquals(99321L, publishedZh.audioFileId());
+        assertEquals(99322L, publishedEn.audioFileId());
+        assertEquals("不变中文讲解稿", publishedZh.scriptText());
+        assertEquals("Unchanged English narration", publishedEn.scriptText());
+        verify(aliyunNlsTtsSynthesizer, never()).synthesize(anyString(),
+                org.mockito.ArgumentMatchers.any(YudaoAiProperties.Tts.class),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString());
+    }
+
+    @Test
     void productGenerateNarrationAudioShouldFailWhenEnglishNarrationMissing() {
         var liveRevision = publishBaselineProduct();
         when(securityFrameworkService.hasRole(anyString())).thenReturn(true);

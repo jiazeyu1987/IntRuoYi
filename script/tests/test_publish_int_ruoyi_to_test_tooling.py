@@ -141,6 +141,16 @@ def test_publish_script_packages_and_applies_required_dcc_sql_for_all_deploys() 
     assert import_idx < required_sql_idx < backend_idx
 
 
+def test_publish_script_creates_remote_required_sql_dir_before_uploading_files() -> None:
+    text = read_publish_script()
+
+    assert "rm -rf '$remoteRequiredSqlDir' && mkdir -p '$remoteRequiredSqlDir'" in text
+    assert "foreach ($relativePath in $requiredDatabaseSqlScripts)" in text
+    assert "$packageSqlPath = Join-Path $requiredSqlLocalDir $fileName" in text
+    assert "Copy-ToServer -LocalPath $packageSqlPath -RemotePath \"$remoteRequiredSqlDir/$fileName\"" in text
+    assert "Copy-ToServer -LocalPath $requiredSqlLocalDir -RemotePath $remoteReleaseDir -Recursive" not in text
+
+
 def test_publish_runtime_requires_dcc_signature_evidence_secret() -> None:
     text = read_publish_script()
     compose = (DEPLOY_ROOT / "int-ruoyi-test" / "docker-compose.yml").read_text(encoding="utf-8")
@@ -167,6 +177,23 @@ def test_publish_script_builds_backend_frontend_and_website_runtime() -> None:
     assert "Invoke-CheckedCommand -FilePath 'npm' -ArgumentList @('run', 'build') -WorkingDirectory $websiteRepo" in text
     assert "website.nginx.conf" in text
     assert "docker compose up -d backend frontend website" in text
+
+
+def test_publish_script_accepts_explicit_website_repo_for_worktree_publish() -> None:
+    text = read_publish_script()
+
+    assert "[string]$WebsiteRepo = $env:INT_RUOYI_WEBSITE_REPO" in text
+    assert "$defaultWebsiteRepo = Join-Path $workspaceRoot '..\\..\\Website'" in text
+    assert "if ([string]::IsNullOrWhiteSpace($WebsiteRepo))" in text
+    assert "$websiteRepo = (Resolve-Path $WebsiteRepo).Path" in text
+
+
+def test_publish_script_normalizes_multiline_ssh_commands_to_lf() -> None:
+    text = read_publish_script()
+
+    assert '$normalizedCommand = $Command -replace "`r`n", "`n" -replace "`r", "`n"' in text
+    assert "$normalizedCommand" in text[text.index("function Invoke-SshCommand"):text.index("function Invoke-SshCapture")]
+    assert "$normalizedCommand" in text[text.index("function Invoke-SshCapture"):text.index("function Get-LocalContainerEnvValue")]
 
 
 def test_publish_script_places_release_and_runtime_data_on_remote_vdb_disk() -> None:

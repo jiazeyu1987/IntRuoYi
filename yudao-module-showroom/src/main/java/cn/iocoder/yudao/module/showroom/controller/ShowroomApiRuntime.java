@@ -23,7 +23,9 @@ import cn.iocoder.yudao.module.showroom.cover.ShowroomProductCoverImageService;
 import cn.iocoder.yudao.module.showroom.controller.admin.ShowroomAdminController;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.product.ShowroomProductExcelVO;
 import cn.iocoder.yudao.module.showroom.controller.display.ShowroomDisplayController;
+import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetKey;
 import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetOperations;
+import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetTargetType;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.config.ConfigService;
@@ -363,8 +365,30 @@ public class ShowroomApiRuntime {
         ShowroomCompanyRevision draft = saveCompanyDraft(req);
         carryForwardLiveCompanyNarrationsIfPresent(draft.companyId(), draft.revisionId());
         ShowroomCompanyRevision published = contentService.publishCompanyRevision(draft.revisionId(), operatorUserId);
+        if (hasPublishedCompanyNarrationPair(published.companyId(), published.revisionId())) {
+            Long releasePreviewAssetVersionId = previewAssetService.live(new ShowroomPreviewAssetKey(
+                            ShowroomPreviewAssetTargetType.COMPANY, published.companyId()))
+                    .map(version -> version.id())
+                    .orElse(null);
+            versionBundleService.ensureBundleForPublishedRevision(TARGET_COMPANY, published.companyId(),
+                    published.revisionId(), operatorUserId, null, releasePreviewAssetVersionId);
+        }
         ShowroomCompanySnapshot snapshot = contentService.getCompany(published.companyId());
         return toCompanyCurrentResp(snapshot, published);
+    }
+
+    private boolean hasPublishedCompanyNarrationPair(Long companyId, Long revisionId) {
+        return hasPublishedCompanyNarration(companyId, revisionId, ShowroomNarrationLanguage.ZH)
+                && hasPublishedCompanyNarration(companyId, revisionId, ShowroomNarrationLanguage.EN);
+    }
+
+    private boolean hasPublishedCompanyNarration(Long companyId, Long revisionId,
+                                                 ShowroomNarrationLanguage language) {
+        return narrationService.live(new ShowroomNarrationKey(
+                        ShowroomNarrationTargetType.COMPANY, companyId,
+                        ShowroomNarrationAudienceType.PUBLIC, language))
+                .filter(version -> revisionId.equals(version.sourceRevisionId()))
+                .isPresent();
     }
 
     public ShowroomAdminController.CompanyCurrentRespVO getCompanyCurrent() {
@@ -616,8 +640,11 @@ public class ShowroomApiRuntime {
                     narrationSourceRevisionId);
             ProductNarrationPair draftPair = draftProductNarrationPair(published.productId(),
                     published.revisionId(), sourcePair);
-            ProductNarrationPair generatedPair = generateProductNarrationAudioPair(draftPair);
-            publishProductNarrationPair(generatedPair);
+            ProductNarrationPair publishPair = canCarryForwardPublishedProductNarrationAudio(published.productId(),
+                    sourcePair)
+                    ? carryForwardProductNarrationAudioPair(draftPair, sourcePair)
+                    : generateProductNarrationAudioPair(draftPair);
+            publishProductNarrationPair(publishPair);
         }
         versionBundleService.ensureBundleForPublishedRevision(TARGET_PRODUCT, published.productId(),
                 published.revisionId(), operatorUserId, null);
@@ -2412,6 +2439,31 @@ public class ShowroomApiRuntime {
         }
         return narrationService.attachAudio(new ShowroomNarrationAudioDraftCommand(
                 draft.id(), source.audioFileId(), source.audioDurationSeconds(), source.voice()));
+    }
+
+    private boolean canCarryForwardPublishedProductNarrationAudio(Long productId, ProductNarrationPair sourcePair) {
+        if (!hasReusableProductNarrationAudio(sourcePair.zh()) || !hasReusableProductNarrationAudio(sourcePair.en())) {
+            return false;
+        }
+        return liveProductNarrationMatchesSource(productId, ShowroomNarrationLanguage.ZH, sourcePair.zh())
+                && liveProductNarrationMatchesSource(productId, ShowroomNarrationLanguage.EN, sourcePair.en());
+    }
+
+    private boolean liveProductNarrationMatchesSource(Long productId, ShowroomNarrationLanguage language,
+                                                      ShowroomNarrationVersion source) {
+        ShowroomNarrationKey key = new ShowroomNarrationKey(ShowroomNarrationTargetType.PRODUCT, productId,
+                ShowroomNarrationAudienceType.PUBLIC, language);
+        return narrationService.live(key)
+                .map(live -> Objects.equals(live.scriptText(), source.scriptText())
+                        && Objects.equals(live.audioFileId(), source.audioFileId())
+                        && Objects.equals(live.audioDurationSeconds(), source.audioDurationSeconds()))
+                .orElse(false);
+    }
+
+    private boolean hasReusableProductNarrationAudio(ShowroomNarrationVersion version) {
+        return version.audioFileId() != null
+                && version.audioDurationSeconds() != null
+                && version.audioDurationSeconds() > 0;
     }
 
     private boolean shouldPublishProductNarration(ShowroomAdminController.ProductPublishReqVO req, Long productId) {
