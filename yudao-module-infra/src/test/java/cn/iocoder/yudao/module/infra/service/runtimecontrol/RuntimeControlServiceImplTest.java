@@ -6,10 +6,13 @@ import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeC
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlOperationRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlOwnerMatrixSaveReqVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlOverviewRespVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlReleasePackageRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlRestartReqVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlStatusRespVO;
+import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasListRespVO;
 import cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants;
 import cn.iocoder.yudao.module.infra.framework.runtimecontrol.config.RuntimeControlProperties;
+import cn.iocoder.yudao.module.infra.service.file.NasBrowserService;
 import cn.iocoder.yudao.module.infra.service.file.NasConnectionConfig;
 import cn.iocoder.yudao.module.infra.service.file.NasSettingsService;
 import org.junit.jupiter.api.BeforeEach;
@@ -42,6 +45,8 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
 
     @Mock
     private NasSettingsService nasSettingsService;
+    @Mock
+    private NasBrowserService nasBrowserService;
 
     private RuntimeControlServiceImpl runtimeControlService;
 
@@ -53,7 +58,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor, operationStore,
                 createSeededResponsibilityService(properties),
                 new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir)),
-                nasSettingsService);
+                nasSettingsService, nasBrowserService);
     }
 
     @Test
@@ -88,6 +93,30 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         RuntimeControlStatusRespVO backend = result.getStatuses().get("local").get("intruoyi-backend");
         assertEquals(48087, backend.getPort());
         assertEquals("http://127.0.0.1:48087/actuator/health", backend.getUrl());
+    }
+
+    @Test
+    void getReleasePackagesShouldListDirectoriesFromReleaseRepositoryInDescendingOrder() {
+        stubNasReleaseConfig();
+        FileNasListRespVO response = new FileNasListRespVO()
+                .setCurrentPath("Backup")
+                .setItems(List.of(
+                        new FileNasListRespVO.Item().setName("26-05-29_19-12-42").setPath("Backup/26-05-29_19-12-42").setDir(true).setSize(0L),
+                        new FileNasListRespVO.Item().setName("README.txt").setPath("Backup/README.txt").setDir(false).setSize(128L),
+                        new FileNasListRespVO.Item().setName("26-05-29_21-05-42").setPath("Backup/26-05-29_21-05-42").setDir(true).setSize(0L)
+                ));
+        doReturn(response).when(nasBrowserService).listFiles(any(NasConnectionConfig.class), eq("Backup"));
+
+        List<RuntimeControlReleasePackageRespVO> result = runtimeControlService.getReleasePackages();
+
+        assertEquals(List.of("26-05-29_21-05-42", "26-05-29_19-12-42"),
+                result.stream().map(RuntimeControlReleasePackageRespVO::getReleaseTag).toList());
+        verify(nasBrowserService).listFiles(argThat(config ->
+                        "172.30.30.4".equals(config.server())
+                                && "IT共享".equals(config.share())
+                                && "nas-user".equals(config.username())
+                                && "nas-secret".equals(config.password())),
+                eq("Backup"));
     }
 
     @Test

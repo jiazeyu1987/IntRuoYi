@@ -4,6 +4,7 @@ import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeC
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlActionReqVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlLogRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlOverviewRespVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlReleasePackageRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlRestartReqVO;
 
 import java.util.List;
@@ -19,4 +20,6 @@ public interface RuntimeControlService {
     RuntimeControlLogRespVO getOperationLog(String operationId, Integer maxBytes);
 
     List<RuntimeControlOperationRespVO> getOperations();
+
+    List<RuntimeControlReleasePackageRespVO> getReleasePackages();
 }

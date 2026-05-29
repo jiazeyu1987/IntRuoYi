@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.infra.service.runtimecontrol;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlActionReqVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlOperationRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlOwnerMatrixRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlOwnerMatrixSaveReqVO;
 import cn.iocoder.yudao.module.infra.framework.runtimecontrol.config.RuntimeControlProperties;
@@ -103,9 +104,27 @@ class RuntimeOpsResponsibilityServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setProdConfirmText("PROD");
         reqVO.setReleaseTag("20260528_220000");
 
-        runtimeControlService.executeAction(reqVO, "1001");
+        RuntimeControlOperationRespVO operation = runtimeControlService.executeAction(reqVO, "1001");
 
         verify(commandExecutor, org.mockito.Mockito.timeout(1000)).executeOperation(any(), any());
+        waitOperationStatus(runtimeControlService, operation.getOperationId(), "succeeded");
+    }
+
+    private void waitOperationStatus(RuntimeControlServiceImpl runtimeControlService, String operationId, String status) {
+        for (int i = 0; i < 20; i++) {
+            boolean matched = runtimeControlService.getOperations().stream()
+                    .anyMatch(operation -> operationId.equals(operation.getOperationId())
+                            && status.equals(operation.getStatus()));
+            if (matched) {
+                return;
+            }
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException ex) {
+                throw new IllegalStateException(ex);
+            }
+        }
+        assertTrue(false, "operation did not reach status " + status);
     }
 
     private RuntimeControlOwnerMatrixSaveReqVO owner(String environment, String action, String role, Long ownerUserId) {
