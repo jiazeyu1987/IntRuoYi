@@ -26,6 +26,7 @@ public final class ShowroomProductExcelImportExtras {
 
     private static final String SHEET_NAME = "产品列表";
     private static final String PRODUCT_NAME_HEADER = "产品";
+    private static final String SELLING_POINTS_COPY_HEADER = "卖点文案";
     private static final String PRODUCT_IMAGE_HEADER = "产品图";
 
     private ShowroomProductExcelImportExtras() {
@@ -48,6 +49,7 @@ public final class ShowroomProductExcelImportExtras {
 
             Map<Integer, ShowroomProductImportExtra> extrasByRowNo = new LinkedHashMap<>();
             readProductNames(sheet, columns.productNameColumn(), dataFormatter, extrasByRowNo);
+            readSellingPointsCopy(sheet, columns.sellingPointsCopyColumn(), dataFormatter, extrasByRowNo);
             readProductImages(workbook, sheet, columns.productImageColumn(), extrasByRowNo);
             return Map.copyOf(extrasByRowNo);
         }
@@ -71,6 +73,31 @@ public final class ShowroomProductExcelImportExtras {
             int rowNo = rowIndex + 1;
             ShowroomProductImportExtra current = extrasByRowNo.get(rowNo);
             extrasByRowNo.put(rowNo, new ShowroomProductImportExtra(productName,
+                    current == null ? null : current.sellingPointsCopy(),
+                    current == null ? null : current.coverImage()));
+        }
+    }
+
+    private static void readSellingPointsCopy(Sheet sheet, Integer sellingPointsCopyColumn,
+                                              DataFormatter dataFormatter,
+                                              Map<Integer, ShowroomProductImportExtra> extrasByRowNo) {
+        if (sellingPointsCopyColumn == null) {
+            return;
+        }
+        for (int rowIndex = 1; rowIndex <= sheet.getLastRowNum(); rowIndex++) {
+            Row row = sheet.getRow(rowIndex);
+            if (row == null) {
+                continue;
+            }
+            String sellingPointsCopy = normalizeCellText(row.getCell(sellingPointsCopyColumn), dataFormatter);
+            if (sellingPointsCopy.isEmpty()) {
+                continue;
+            }
+            int rowNo = rowIndex + 1;
+            ShowroomProductImportExtra current = extrasByRowNo.get(rowNo);
+            extrasByRowNo.put(rowNo, new ShowroomProductImportExtra(
+                    current == null ? null : current.productName(),
+                    sellingPointsCopy,
                     current == null ? null : current.coverImage()));
         }
     }
@@ -114,7 +141,9 @@ public final class ShowroomProductExcelImportExtras {
                     if (current != null && current.hasCoverImage()) {
                         return current;
                     }
-                    return new ShowroomProductImportExtra(current == null ? null : current.productName(),
+                    return new ShowroomProductImportExtra(
+                            current == null ? null : current.productName(),
+                            current == null ? null : current.sellingPointsCopy(),
                             new ShowroomProductImportExtra.ImportedCoverImage(image.content(),
                                     image.fileExtension(), image.mimeType()));
                 }));
@@ -123,19 +152,22 @@ public final class ShowroomProductExcelImportExtras {
     private static HeaderColumns resolveHeaderColumns(Sheet sheet, DataFormatter dataFormatter) {
         Row row = sheet.getRow(0);
         if (row == null) {
-            return new HeaderColumns(null, null);
+            return new HeaderColumns(null, null, null);
         }
         Integer productNameColumn = null;
+        Integer sellingPointsCopyColumn = null;
         Integer productImageColumn = null;
         for (int cellIndex = 0; cellIndex < row.getLastCellNum(); cellIndex++) {
             String header = normalizeCellText(row.getCell(cellIndex), dataFormatter);
             if (PRODUCT_NAME_HEADER.equals(header)) {
                 productNameColumn = cellIndex;
+            } else if (SELLING_POINTS_COPY_HEADER.equals(header)) {
+                sellingPointsCopyColumn = cellIndex;
             } else if (PRODUCT_IMAGE_HEADER.equals(header)) {
                 productImageColumn = cellIndex;
             }
         }
-        return new HeaderColumns(productNameColumn, productImageColumn);
+        return new HeaderColumns(productNameColumn, sellingPointsCopyColumn, productImageColumn);
     }
 
     private static String normalizeCellText(Cell cell, DataFormatter dataFormatter) {
@@ -159,9 +191,10 @@ public final class ShowroomProductExcelImportExtras {
         return mimeType.trim();
     }
 
-    private record HeaderColumns(Integer productNameColumn, Integer productImageColumn) {
+    private record HeaderColumns(Integer productNameColumn, Integer sellingPointsCopyColumn,
+                                 Integer productImageColumn) {
         boolean hasImportExtras() {
-            return productNameColumn != null || productImageColumn != null;
+            return productNameColumn != null || sellingPointsCopyColumn != null || productImageColumn != null;
         }
     }
 

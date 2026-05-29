@@ -1446,7 +1446,7 @@ public class ShowroomApiRuntime {
         fields.put("target_market", normalizeExcelCell(currentDetail.fields().get("target_market")));
         fields.put("pipeline_layout", normalizeExcelCell(row.getPipelineLayout()));
         fields.put("indication_content", normalizeExcelCell(row.getIndicationContent()));
-        fields.put("core_selling_points", normalizeExcelCell(row.getCoreSellingPoints()));
+        fields.put("core_selling_points", resolveImportSellingPoints(row, rowExtra));
         fields.put("model_specification", normalizeExcelCell(row.getModelSpecification()));
         fields.put("registration_certificate", normalizeExcelCell(row.getRegistrationCertificate()));
         fields.put("clinical_effect", normalizeExcelCell(currentDetail.fields().get("clinical_effect")));
@@ -1478,6 +1478,14 @@ public class ShowroomApiRuntime {
         ShowroomProductImportExtra.ImportedCoverImage coverImage = rowExtra.coverImage();
         return productCoverImageService.uploadImportedCoverImage(normalizeExcelCell(row.getProductCode()),
                 coverImage.content(), coverImage.fileExtension(), coverImage.mimeType());
+    }
+
+    private String resolveImportSellingPoints(ShowroomProductExcelVO row, ShowroomProductImportExtra rowExtra) {
+        String sellingPointsCopy = normalizeExcelCell(rowExtra == null ? null : rowExtra.sellingPointsCopy());
+        if (hasText(sellingPointsCopy)) {
+            return sellingPointsCopy;
+        }
+        return normalizeExcelCell(row.getCoreSellingPoints());
     }
 
     private boolean hasImportChanges(ShowroomAdminController.ProductDetailRespVO currentDetail,
