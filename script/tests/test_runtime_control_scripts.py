@@ -66,6 +66,10 @@ def test_local_restart_script_is_component_scoped_and_fail_fast():
     assert "SELECT COUNT(*) FROM information_schema.tables" in script
     assert "Ensure-RequiredLocalMySqlSchema" in script
     assert "Invoke-LocalSqlScript" in script
+    assert "Wait-WebsiteReadbackReady" in script
+    assert "Invoke-WebRequest -UseBasicParsing -Uri $WebsiteCurrentUrl" in script
+    assert "did not become ready within" in script
+    assert "`$env:WEBSITE_RUNTIME_MODE = 'preview'" in script
 
 
 def test_local_restart_script_defaults_to_int_main_without_global_worktree_pair_sync():

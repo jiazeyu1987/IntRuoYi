@@ -21,6 +21,9 @@ $FrontendPort = [int]$PortContext.FrontendPort
 $BackendPort = [int]$PortContext.BackendPort
 $OnlyOfficeBaseUrl = 'http://127.0.0.1:8080'
 $OnlyOfficePublicFileBaseUrl = "http://host.docker.internal:$BackendPort"
+$ShowroomPublicWebsiteOrigin = 'http://127.0.0.1:4173'
+$ShowroomReadbackProbeSiteKey = 'yingtai-showroom'
+$ShowroomReadbackProbeStage = 'TEST'
 $WebsiteScript = 'D:\ProjectPackage\Website\run-website.bat'
 $LocalMysqlContainer = 'int-ruoyi-mysql'
 $LocalMysqlDatabase = 'ruoyi-vue-pro'
@@ -79,6 +82,35 @@ function Require-RunningContainer([string]$Name) {
     if ($LASTEXITCODE -ne 0 -or $running.Trim() -ne 'true') {
         Fail "Required Docker container is not running: $Name"
     }
+}
+
+function Wait-WebsiteReadbackReady {
+    param(
+        [int]$TimeoutSeconds = 180
+    )
+
+    $WebsiteCurrentUrl = "$ShowroomPublicWebsiteOrigin/showroom/sites/$ShowroomReadbackProbeSiteKey/stages/$ShowroomReadbackProbeStage/release/current"
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    $lastError = 'unknown error'
+
+    while ((Get-Date) -lt $deadline) {
+        try {
+            $response = Invoke-WebRequest -UseBasicParsing -Uri $WebsiteCurrentUrl -TimeoutSec 5 -Headers @{
+                Accept = 'application/json'
+                'Cache-Control' = 'no-cache'
+            }
+            $contentType = [string]$response.Headers['Content-Type']
+            if ($response.StatusCode -eq 200 -and $contentType.ToLowerInvariant().Contains('application/json')) {
+                return
+            }
+            $lastError = "unexpected response status/content-type: $($response.StatusCode) / $contentType"
+        } catch {
+            $lastError = $_.Exception.Message
+        }
+        Start-Sleep -Seconds 2
+    }
+
+    Fail "$WebsiteCurrentUrl did not become ready within $TimeoutSeconds seconds. Last error: $lastError"
 }
 
 function Invoke-ProcessWithCapture {
@@ -271,6 +303,7 @@ function Start-Backend {
   "--spring.datasource.dynamic.datasource.master.password=123456"
   "--spring.data.redis.host=127.0.0.1"
   "--spring.data.redis.port=26379"
+  "--showroom.release.public-website-origin=$ShowroomPublicWebsiteOrigin"
   "--yudao.runtime-control.repo-root=$RepoRoot"
   "--yudao.runtime-control.state-dir=$RuntimeControlStateDir"
 )
@@ -295,7 +328,17 @@ function Start-Website {
         Fail 'Missing Website node_modules: D:\ProjectPackage\Website'
     }
     Stop-Port 4173
-    Start-Process -FilePath $WebsiteScript -WorkingDirectory 'D:\ProjectPackage\Website' -WindowStyle Hidden
+    $websiteScriptBlock = @"
+`$env:WEBSITE_RUNTIME_MODE = 'preview'
+& '$WebsiteScript'
+"@
+    $websiteEncoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($websiteScriptBlock))
+    Start-Process -FilePath 'powershell.exe' -ArgumentList @(
+        '-NoProfile',
+        '-ExecutionPolicy', 'Bypass',
+        '-EncodedCommand', $websiteEncoded
+    ) -WorkingDirectory 'D:\ProjectPackage\Website' -WindowStyle Hidden
+    Wait-WebsiteReadbackReady
 }
 
 if ([string]::IsNullOrWhiteSpace($Component)) {
