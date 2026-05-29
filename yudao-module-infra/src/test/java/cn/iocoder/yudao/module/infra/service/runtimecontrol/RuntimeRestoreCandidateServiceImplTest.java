@@ -105,6 +105,19 @@ class RuntimeRestoreCandidateServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void listRestoreCandidatesShouldIgnoreNonBackupPointDirectories() throws Exception {
+        createNonBackupPointDirectory("reference");
+        createNonBackupPointDirectory("26-05-30_00-11-31");
+        createRestorePoint("20260530-001131", true, true, true, true);
+
+        List<RuntimeControlRestoreCandidateRespVO> candidates = candidateService.listRestoreCandidates();
+
+        assertEquals(1, candidates.size());
+        assertEquals("restore:20260530-001131", candidates.get(0).getCandidateId());
+        assertEquals("AVAILABLE", candidates.get(0).getStatus());
+    }
+
+    @Test
     void executeRestoreShouldResolveBackupIdFromCandidateBeforeDispatch() throws Exception {
         createRestorePoint("20260526-010203", true, true, true, true);
         RuntimeControlServiceImpl service = new RuntimeControlServiceImpl(properties, commandExecutor,
@@ -171,6 +184,10 @@ class RuntimeRestoreCandidateServiceImplTest extends BaseMockitoUnitTest {
         java.nio.file.Files.writeString(root.resolve("manifest").resolve("rehearsal-report.json"),
                 "{\"status\":\"PASSED\"}");
         java.nio.file.Files.writeString(root.resolve("manifest").resolve("现场快照.md"), "snapshot");
+    }
+
+    private void createNonBackupPointDirectory(String name) throws Exception {
+        java.nio.file.Files.createDirectories(backupPointsRoot.resolve(name));
     }
 
     private Path writeBackupOpsConfig(Path backupPointsRoot) {
