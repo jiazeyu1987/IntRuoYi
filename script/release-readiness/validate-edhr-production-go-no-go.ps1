@@ -14,6 +14,36 @@ $script:ReleaseId = $null
 $script:CurrentImageTag = $null
 $script:BackupId = $null
 $script:Environment = $null
+$script:RequiredEdhrReleaseFeatureIds = @(
+    'feedback-entry/open-or-create',
+    'execution-detail/save-submit',
+    'approval-workbench/detail-approve-reject',
+    'archive-generate-download',
+    'execution-list',
+    'tracking-signature',
+    'field-audit',
+    'domain-trace',
+    'permission-matrix',
+    'archive-health/runtime-control'
+)
+$script:RequiredEdhrReleaseCheckedScripts = @(
+    'e2e:edhr:approval-tracking:check',
+    'e2e:edhr:execution-list:check',
+    'e2e:edhr:tracking-signature:check',
+    'e2e:edhr:field-audit:check',
+    'e2e:edhr:domain-trace:check',
+    'e2e:edhr:permission-matrix:check',
+    'e2e:edhr:archive-health:check'
+)
+$script:RequiredEdhrReleaseCheckedE2eFiles = @(
+    'tests/e2e/edhr-approval-tracking-real-flow.e2e.js',
+    'tests/e2e/edhr-execution-list-real-flow.e2e.js',
+    'tests/e2e/edhr-tracking-signature-real-flow.e2e.js',
+    'tests/e2e/edhr-field-audit-real-flow.e2e.js',
+    'tests/e2e/edhr-domain-trace-real-flow.e2e.js',
+    'tests/e2e/edhr-permission-tenant-matrix.e2e.js',
+    'tests/e2e/runtime-control-edhr-archive-health.e2e.js'
+)
 
 function Add-Blocker {
     param([string]$Message)
@@ -308,6 +338,215 @@ function Require-NoCiSkipFlag {
 
     if (Test-ContainsCiSkipFlag -Text $Text) {
         Add-Blocker "$FieldName must not contain maven.test.skip=true or skipTests"
+    }
+}
+
+function Require-EdhrReleaseCoverageCommand {
+    param(
+        [object]$Command,
+        [string]$FieldName
+    )
+
+    if (Test-BlockedValue -Value $Command) {
+        return
+    }
+
+    $commandText = [string]$Command
+    $normalized = [regex]::Replace($commandText.Replace('\', '/'), '\s+', ' ').Trim()
+    $reportValuePattern = '(?:"(?!-)[A-Za-z0-9_./:=\-]+"|''(?!-)[A-Za-z0-9_./:=\-]+''|(?!-)[A-Za-z0-9_./:=\-]+)'
+    $reportArgPattern = "(?:\s+--report(?:=$reportValuePattern|\s+$reportValuePattern))?"
+    $hasPackageGate = [regex]::IsMatch(
+        $normalized,
+        "^(?:pnpm|npm|yarn)(?:\.cmd)?\s+(?:run\s+)?e2e:edhr:release:check$reportArgPattern$",
+        [System.Text.RegularExpressions.RegexOptions]::IgnoreCase
+    )
+    $hasNodeGate = [regex]::IsMatch(
+        $normalized,
+        "^node(?:\.exe)?\s+(?:\.?/)?scripts/edhr-release-e2e-coverage-gate\.mjs\s+--check$reportArgPattern$",
+        [System.Text.RegularExpressions.RegexOptions]::IgnoreCase
+    )
+
+    if (-not ($hasPackageGate -or $hasNodeGate)) {
+        Add-Blocker "$FieldName must run a canonical eDHR release coverage check command"
+    }
+}
+
+function Require-ExactRequiredStringArray {
+    param(
+        [object]$Root,
+        [string]$PropertyName,
+        [string]$FieldName,
+        [string[]]$RequiredItems
+    )
+
+    $property = $Root.PSObject.Properties[$PropertyName]
+    if ($null -eq $property -or $null -eq $property.Value) {
+        Add-Blocker "$FieldName.$PropertyName must be a non-empty array"
+        return
+    }
+
+    $items = @($property.Value)
+    if ($items.Count -eq 0) {
+        Add-Blocker "$FieldName.$PropertyName must be a non-empty array"
+        return
+    }
+
+    if ($items.Count -ne $RequiredItems.Count) {
+        Add-Blocker "$FieldName.$PropertyName must contain exactly $($RequiredItems.Count) required items"
+    }
+
+    $requiredSet = New-Object System.Collections.Generic.HashSet[string]
+    foreach ($requiredItem in $RequiredItems) {
+        [void]$requiredSet.Add($requiredItem)
+    }
+
+    $actualSet = New-Object System.Collections.Generic.HashSet[string]
+    $itemIndex = 0
+    foreach ($item in $items) {
+        if (Test-BlockedValue -Value $item) {
+            Add-Blocker "$FieldName.$PropertyName[$itemIndex] is required and must not be a placeholder"
+        } else {
+            $itemText = [string]$item
+            if (-not $actualSet.Add($itemText)) {
+                Add-Blocker "$FieldName.$PropertyName duplicate item: $itemText"
+            }
+            if (-not $requiredSet.Contains($itemText)) {
+                Add-Blocker "$FieldName.$PropertyName unexpected item: $itemText"
+            }
+        }
+        $itemIndex += 1
+    }
+
+    foreach ($requiredItem in $RequiredItems) {
+        if (-not $actualSet.Contains($requiredItem)) {
+            Add-Blocker "$FieldName.$PropertyName missing required item: $requiredItem"
+        }
+    }
+}
+
+function Test-EdhrReleaseCoverageReport {
+    param(
+        [object]$ReportFile,
+        [string]$FieldName
+    )
+
+    if ($null -eq $ReportFile) {
+        return
+    }
+
+    $reportText = [string]$ReportFile.Text
+    if ([string]::IsNullOrWhiteSpace($reportText)) {
+        return
+    }
+
+    try {
+        $report = $reportText | ConvertFrom-Json
+    } catch {
+        Add-Blocker "$FieldName must contain valid UTF-8 JSON: $($_.Exception.Message)"
+        return
+    }
+
+    $schemaVersion = Get-JsonValue -Root $report -Path 'schemaVersion'
+    if (Test-BlockedValue -Value $schemaVersion) {
+        Add-Blocker "$FieldName.schemaVersion is required and must not be a placeholder"
+    } elseif ([string]$schemaVersion -ne '1') {
+        Add-Blocker "$FieldName.schemaVersion must equal 1"
+    }
+
+    $status = Get-JsonValue -Root $report -Path 'status'
+    if ((Test-BlockedValue -Value $status) -or [string]$status -ne 'passed') {
+        Add-Blocker "$FieldName.status must equal passed"
+    }
+
+    $mode = Get-JsonValue -Root $report -Path 'mode'
+    if ((Test-BlockedValue -Value $mode) -or [string]$mode -ne 'check') {
+        Add-Blocker "$FieldName.mode must equal check"
+    }
+
+    $realGateClaimed = Get-JsonValue -Root $report -Path 'realGateClaimed'
+    if (-not ($realGateClaimed -is [bool]) -or $realGateClaimed -ne $false) {
+        Add-Blocker "$FieldName.realGateClaimed must equal false"
+    }
+
+    $reportCommand = Get-JsonValue -Root $report -Path 'command'
+    if (Test-BlockedValue -Value $reportCommand) {
+        Add-Blocker "$FieldName.command is required and must not be a placeholder"
+    } else {
+        Require-EdhrReleaseCoverageCommand `
+            -Command $reportCommand `
+            -FieldName "$FieldName.command"
+    }
+
+    Require-ExactRequiredStringArray `
+        -Root $report `
+        -PropertyName 'checkedScripts' `
+        -FieldName $FieldName `
+        -RequiredItems $script:RequiredEdhrReleaseCheckedScripts
+    Require-ExactRequiredStringArray `
+        -Root $report `
+        -PropertyName 'checkedE2eFiles' `
+        -FieldName $FieldName `
+        -RequiredItems $script:RequiredEdhrReleaseCheckedE2eFiles
+
+    $featuresValue = Get-JsonValue -Root $report -Path 'features'
+    $features = @()
+    if ($null -eq $featuresValue -or @($featuresValue).Count -eq 0) {
+        Add-Blocker "$FieldName.features must be a non-empty array"
+    } else {
+        $features = @($featuresValue)
+    }
+
+    $featureCountValue = Get-JsonValue -Root $report -Path 'featureCount'
+    $featureCount = 0
+    if (
+        (Test-BlockedValue -Value $featureCountValue) -or
+        -not [int]::TryParse([string]$featureCountValue, [ref]$featureCount) -or
+        $featureCount -ne $features.Count
+    ) {
+        Add-Blocker "$FieldName.featureCount must equal features length"
+    }
+    if ($features.Count -ne $script:RequiredEdhrReleaseFeatureIds.Count) {
+        Add-Blocker "$FieldName.featureCount must equal required eDHR release feature count"
+    }
+
+    $actualFeatureIds = New-Object System.Collections.Generic.List[string]
+    $seenFeatureIds = New-Object System.Collections.Generic.HashSet[string]
+    $featureIndex = 0
+    foreach ($feature in $features) {
+        $featureId = Get-JsonValue -Root $feature -Path 'featureId'
+        if (Test-BlockedValue -Value $featureId) {
+            Add-Blocker "$FieldName.features[$featureIndex].featureId is required and must not be a placeholder"
+        } else {
+            $featureIdText = [string]$featureId
+            [void]$actualFeatureIds.Add($featureIdText)
+            if (-not $seenFeatureIds.Add($featureIdText)) {
+                Add-Blocker "$FieldName duplicate featureId: $featureIdText"
+            }
+            if ($script:RequiredEdhrReleaseFeatureIds -notcontains $featureIdText) {
+                Add-Blocker "$FieldName unexpected featureId: $featureIdText"
+            }
+        }
+
+        $featureStatus = Get-JsonValue -Root $feature -Path 'status'
+        if ((Test-BlockedValue -Value $featureStatus) -or [string]$featureStatus -ne 'passed') {
+            $featureLabel = if (Test-BlockedValue -Value $featureId) { "#$featureIndex" } else { [string]$featureId }
+            Add-Blocker "$FieldName feature $featureLabel status must equal passed"
+        }
+
+        $featureIndex += 1
+    }
+
+    foreach ($requiredFeatureId in $script:RequiredEdhrReleaseFeatureIds) {
+        if ($actualFeatureIds -notcontains $requiredFeatureId) {
+            Add-Blocker "$FieldName missing required featureId: $requiredFeatureId"
+        }
+    }
+
+    $failuresProperty = $report.PSObject.Properties['failures']
+    if ($null -eq $failuresProperty) {
+        Add-Blocker "$FieldName.failures must be an empty array"
+    } elseif (@($failuresProperty.Value).Count -ne 0) {
+        Add-Blocker "$FieldName.failures must be empty"
     }
 }
 
@@ -621,6 +860,8 @@ function Test-CiEvidence {
     )
 
     $before = $script:Blockers.Count
+    $e2eCommand = $null
+    $e2eReportFile = $null
     $sections = @(
         'backendTests',
         'frontendTests',
@@ -638,6 +879,9 @@ function Test-CiEvidence {
         if (-not (Test-BlockedValue -Value $command)) {
             Require-NoCiSkipFlag -Text $command -FieldName $commandPath
         }
+        if ($section -eq 'e2eGates') {
+            $e2eCommand = $command
+        }
 
         $reportPath = "ciEvidence.$section.reportPath"
         $reportFile = Read-RequiredEvidenceText `
@@ -651,10 +895,20 @@ function Test-CiEvidence {
                 Require-NoCiSkipFlag -Text $reportFile.Text -FieldName $reportPath
             }
         }
+        if ($section -eq 'e2eGates') {
+            $e2eReportFile = $reportFile
+        }
     }
 
+    Require-EdhrReleaseCoverageCommand `
+        -Command $e2eCommand `
+        -FieldName 'ciEvidence.e2eGates.command'
+    Test-EdhrReleaseCoverageReport `
+        -ReportFile $e2eReportFile `
+        -FieldName 'ciEvidence.e2eGates.reportPath'
+
     $decision = if ($script:Blockers.Count -eq $before) { 'GO' } else { 'NO-GO' }
-    Set-Gate -Name 'ciEvidence' -Decision $decision -Details 'backend tests, frontend tests and E2E gates must pass without skip flags'
+    Set-Gate -Name 'ciEvidence' -Decision $decision -Details 'backend tests, frontend tests and eDHR release E2E coverage gate must pass without skip flags'
 }
 
 function Test-G8G9TopLevelBinding {
