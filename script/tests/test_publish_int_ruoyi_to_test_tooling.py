@@ -59,6 +59,8 @@ def test_publish_script_stores_release_packages_in_nas_without_logging_password(
     assert "NasConfigPath" in text
     assert "password" in text
     assert "Write-Host $nasConfig.password" not in text
+    assert "-Scope Script" in text
+    assert "Remove-PSDrive -Name $MountInfo.Name -Scope Script" in text
     assert "DisplayCommand" in text
 
 
