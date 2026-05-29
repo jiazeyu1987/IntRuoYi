@@ -383,12 +383,12 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
             throw exception(CONTROLLED_FILE_TRAINING_RECORD_REQUIRED);
         }
         DccUploadTicketBoundFile trainingRecord = uploadTicketService.resolveForBinding(
-                new DccUploadTicketResolveCommand(reqVO.getUploadTicket(), userId, reqVO.getSessionId(),
+                new DccUploadTicketResolveCommand(reqVO.getTrainingRecordUploadTicket(), userId, reqVO.getSessionId(),
                         DccControlledFileUploadTypePolicy.PURPOSE_TRAINING_RECORD));
         if (trainingRecord == null || trainingRecord.storageFileId() == null) {
             throw exception(CONTROLLED_FILE_UPLOAD_TICKET_INVALID);
         }
-        uploadTicketService.markBound(new DccUploadTicketMarkBoundCommand(reqVO.getUploadTicket(), userId,
+        uploadTicketService.markBound(new DccUploadTicketMarkBoundCommand(reqVO.getTrainingRecordUploadTicket(), userId,
                 reqVO.getSessionId(), DccControlledFileUploadTypePolicy.PURPOSE_TRAINING_RECORD, id));
         controlledFileMapper.updateById(DccControlledFileDO.builder()
                 .id(id)
@@ -406,8 +406,8 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     DccSignatureActionRespVO approveTaskWithProcessDefinitionKey(Long userId, Long id, DccControlledFileApproveTaskReqVO reqVO,
                                                                  String processDefinitionKey, boolean collectDocControlArtifacts) {
         ValidatedTaskActionContext context = validateTaskAction(userId, id, reqVO.getTaskId(), processDefinitionKey);
-        DocControlApprovalArtifacts docControlArtifacts = collectDocControlApprovalArtifactsIfRequired(context, reqVO,
-                collectDocControlArtifacts);
+        DocControlApprovalArtifacts docControlArtifacts = collectDocControlApprovalArtifactsIfRequired(userId, context,
+                reqVO, collectDocControlArtifacts);
         Set<String> beforeRunningTaskIds = bpmTaskService.getRunningTaskListByProcessInstanceId(
                         context.file().getProcessInstanceId(), null, null)
                 .stream()
@@ -416,7 +416,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         signatureVerificationService.verifyPasswordAndCreateSignature(userId, id, reqVO.getTaskId(),
                 context.stageCode().getCode(), "APPROVE", reqVO.getPassword(), reqVO.getReason());
         if (collectDocControlArtifacts) {
-            persistDocControlApprovalArtifacts(context, docControlArtifacts);
+            persistDocControlApprovalArtifacts(userId, context, docControlArtifacts);
         }
         List<DccControlledFileRouteSnapshotDO> routeSnapshots = routeSnapshotMapper.selectListByControlledFileId(id);
         bpmTaskService.approveTask(userId, new BpmTaskApproveReqVO()
@@ -570,14 +570,26 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         updateStageResolvedUsers(context.stageSnapshot(), resolvedUserIds);
     }
 
-    private DocControlApprovalArtifacts collectDocControlApprovalArtifactsIfRequired(ValidatedTaskActionContext context,
+    private DocControlApprovalArtifacts collectDocControlApprovalArtifactsIfRequired(Long userId,
+                                                                                    ValidatedTaskActionContext context,
                                                                                     DccControlledFileApproveTaskReqVO reqVO,
                                                                                     boolean collectDocControlArtifacts) {
         if (!collectDocControlArtifacts || context.stageCode() != DccControlledFileStageCodeEnum.DOC_CONTROL_APPROVAL) {
             return null;
         }
-        FileDO stampedPdf = validateFileExists(reqVO.getStampedPdfFileId(), CONTROLLED_FILE_STAMPED_PDF_REQUIRED);
-        if (DccControlledFilePreviewKindEnum.resolve(stampedPdf.getName(), stampedPdf.getType())
+        if (reqVO.getStampedPdfFileId() != null) {
+            throw exception(CONTROLLED_FILE_UPLOAD_TICKET_INVALID);
+        }
+        if (StrUtil.isBlank(reqVO.getSessionId()) || StrUtil.isBlank(reqVO.getStampedPdfUploadTicket())) {
+            throw exception(CONTROLLED_FILE_STAMPED_PDF_REQUIRED);
+        }
+        DccUploadTicketBoundFile stampedPdf = uploadTicketService.resolveForBinding(
+                new DccUploadTicketResolveCommand(reqVO.getStampedPdfUploadTicket(), userId, reqVO.getSessionId(),
+                        DccControlledFileUploadTypePolicy.PURPOSE_DRAWING_PDF));
+        if (stampedPdf == null || stampedPdf.storageFileId() == null) {
+            throw exception(CONTROLLED_FILE_UPLOAD_TICKET_INVALID);
+        }
+        if (DccControlledFilePreviewKindEnum.resolve(stampedPdf.fileName(), stampedPdf.contentType())
                 != DccControlledFilePreviewKindEnum.PDF) {
             throw exception(CONTROLLED_FILE_STAMPED_PDF_REQUIRED);
         }
@@ -590,10 +602,12 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         }
         Map<Long, List<Long>> electronicRecipientsByDept =
                 resolveElectronicDistributionRecipientsByDept(reqVO.getElectronicDistributionRecipientUserIds());
-        return new DocControlApprovalArtifacts(stampedPdf.getId(), electronicRecipientsByDept);
+        return new DocControlApprovalArtifacts(stampedPdf.storageFileId(), reqVO.getSessionId(),
+                reqVO.getStampedPdfUploadTicket(), electronicRecipientsByDept);
     }
 
-    private void persistDocControlApprovalArtifacts(ValidatedTaskActionContext context,
+    private void persistDocControlApprovalArtifacts(Long userId,
+                                                    ValidatedTaskActionContext context,
                                                     DocControlApprovalArtifacts artifacts) {
         if (artifacts == null) {
             return;
@@ -604,6 +618,9 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 .stampedFileId(artifacts.stampedPdfFileId())
                 .stampedTime(LocalDateTime.now())
                 .build());
+        uploadTicketService.markBound(new DccUploadTicketMarkBoundCommand(artifacts.stampedPdfUploadTicket(),
+                userId, artifacts.sessionId(), DccControlledFileUploadTypePolicy.PURPOSE_DRAWING_PDF,
+                context.file().getId()));
         persistSingleFileElectronicDistributionPlan(context.file().getId(), artifacts.electronicRecipientsByDept());
     }
 
@@ -1551,7 +1568,9 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                                               DccControlledFileRouteSnapshotDO stageSnapshot) {
     }
 
-    private record DocControlApprovalArtifacts(Long stampedPdfFileId, Map<Long, List<Long>> electronicRecipientsByDept) {
+    private record DocControlApprovalArtifacts(Long stampedPdfFileId, String sessionId,
+                                               String stampedPdfUploadTicket,
+                                               Map<Long, List<Long>> electronicRecipientsByDept) {
     }
 
     private List<Long> readCandidateSourceIds(String candidateSourceIds, Long fallbackId) {

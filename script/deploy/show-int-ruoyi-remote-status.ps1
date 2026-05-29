@@ -102,6 +102,31 @@ function Probe-HttpStatus {
     }
 }
 
+function Probe-HttpContentType {
+    param(
+        [string]$Url,
+        [string]$ExpectedContentType
+    )
+    try {
+        $response = Invoke-WebRequest -UseBasicParsing -Uri $Url -Method Head -TimeoutSec 10
+        $rawContentType = $response.Headers['Content-Type']
+        $contentType = if ($rawContentType -is [array]) { [string]$rawContentType[0] } else { [string]$rawContentType }
+        if ([string]::IsNullOrWhiteSpace($contentType)) {
+            return "ERROR: missing Content-Type"
+        }
+        if ($contentType -notlike "$ExpectedContentType*") {
+            return "ERROR: expected $ExpectedContentType but got $contentType"
+        }
+        return "HTTP $($response.StatusCode) $contentType"
+    } catch {
+        return "ERROR: $($_.Exception.Message)"
+    }
+}
+
+function Probe-FrontendPdfWorker {
+    return Probe-HttpContentType -Url "http://${ServerHost}:$FrontendPort/pdfjs/pdf.worker.mjs" -ExpectedContentType 'application/javascript'
+}
+
 if ([string]::IsNullOrWhiteSpace($ServerHost)) {
     Fail 'Missing ServerHost'
 }
@@ -162,9 +187,11 @@ if ($Json) {
         }
         'frontend' {
             $frontendProbe = Probe-HttpStatus -Url "http://${ServerHost}:$FrontendPort/"
+            $pdfWorkerProbe = Probe-FrontendPdfWorker
             $runtime = Get-ContainerRuntimeState -Name 'frontend'
-            $status = if ($frontendProbe -like 'HTTP 2*' -or $frontendProbe -like 'HTTP 3*') { 'running' } else { 'degraded' }
-            New-JsonStatus -Status $status -HttpStatus $frontendProbe -RuntimeState $runtime -BlockedReason $null | ConvertTo-Json -Depth 5
+            $status = if (($frontendProbe -like 'HTTP 2*' -or $frontendProbe -like 'HTTP 3*') -and ($pdfWorkerProbe -like 'HTTP 2* application/javascript*')) { 'running' } else { 'degraded' }
+            $blockedReason = if ($status -eq 'running') { $null } else { "frontend=$frontendProbe; pdfWorker=$pdfWorkerProbe" }
+            New-JsonStatus -Status $status -HttpStatus "frontend=$frontendProbe; pdfWorker=$pdfWorkerProbe" -RuntimeState $runtime -BlockedReason $blockedReason | ConvertTo-Json -Depth 5
         }
         'website' {
             $websiteProbe = Probe-HttpStatus -Url "http://${ServerHost}:$WebsiteHostPort/"
@@ -181,10 +208,12 @@ if ($Json) {
         'full' {
             $backendProbe = Probe-HttpStatus -Url "http://${ServerHost}:$BackendPort/actuator/health"
             $frontendProbe = Probe-HttpStatus -Url "http://${ServerHost}:$FrontendPort/"
+            $pdfWorkerProbe = Probe-FrontendPdfWorker
             $onlyOfficeProbe = Probe-HttpStatus -Url "http://${ServerHost}:$OnlyOfficeHostPort/healthcheck"
             $runtime = "backend=$(Get-ContainerRuntimeState -Name 'backend'); frontend=$(Get-ContainerRuntimeState -Name 'frontend'); onlyoffice=$(Get-ContainerRuntimeState -Name 'onlyoffice')"
-            $status = if (($backendProbe -like 'HTTP 2*' -or $backendProbe -like 'HTTP 3*') -and ($frontendProbe -like 'HTTP 2*' -or $frontendProbe -like 'HTTP 3*') -and ($onlyOfficeProbe -like 'HTTP 2*' -or $onlyOfficeProbe -like 'HTTP 3*')) { 'running' } else { 'degraded' }
-            New-JsonStatus -Status $status -HttpStatus "backend=$backendProbe; frontend=$frontendProbe; OnlyOffice=$onlyOfficeProbe" -RuntimeState $runtime -BlockedReason $null | ConvertTo-Json -Depth 5
+            $status = if (($backendProbe -like 'HTTP 2*' -or $backendProbe -like 'HTTP 3*') -and ($frontendProbe -like 'HTTP 2*' -or $frontendProbe -like 'HTTP 3*') -and ($pdfWorkerProbe -like 'HTTP 2* application/javascript*') -and ($onlyOfficeProbe -like 'HTTP 2*' -or $onlyOfficeProbe -like 'HTTP 3*')) { 'running' } else { 'degraded' }
+            $blockedReason = if ($status -eq 'running') { $null } else { "backend=$backendProbe; frontend=$frontendProbe; pdfWorker=$pdfWorkerProbe; OnlyOffice=$onlyOfficeProbe" }
+            New-JsonStatus -Status $status -HttpStatus "backend=$backendProbe; frontend=$frontendProbe; pdfWorker=$pdfWorkerProbe; OnlyOffice=$onlyOfficeProbe" -RuntimeState $runtime -BlockedReason $blockedReason | ConvertTo-Json -Depth 5
         }
     }
     exit 0
@@ -204,6 +233,8 @@ if ($Component -eq 'backend' -or $Component -eq 'full') {
 if ($Component -eq 'frontend' -or $Component -eq 'full') {
     $frontendProbe = Probe-HttpStatus -Url "http://${ServerHost}:$FrontendPort/"
     Write-Host "Frontend status: $frontendProbe"
+    $pdfWorkerProbe = Probe-FrontendPdfWorker
+    Write-Host "Frontend PDF.js worker: $pdfWorkerProbe"
 }
 if ($Component -eq 'onlyoffice' -or $Component -eq 'full') {
     $onlyOfficeProbe = Probe-HttpStatus -Url "http://${ServerHost}:$OnlyOfficeHostPort/healthcheck"

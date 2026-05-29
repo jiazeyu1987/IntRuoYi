@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.dcc.controller.admin.file.vo;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
@@ -21,10 +22,18 @@ public class DccControlledFileApproveTaskReqVO {
     @Schema(description = "审批意见", example = "同意发布")
     private String reason;
 
-    @Schema(description = "第四节点上传的受控章 PDF 文件编号", example = "1001")
+    @Schema(description = "上传会话编号", example = "dcc-approve-session-1")
+    private String sessionId;
+
+    @Schema(description = "第四节点上传的受控章 PDF 上传凭证", example = "UT-20260528-0001")
+    private String stampedPdfUploadTicket;
+
+    @JsonIgnore
+    @Schema(hidden = true)
     private Long stampedPdfFileId;
 
-    @Schema(description = "申请人培训记录文件编号", example = "1002")
+    @JsonIgnore
+    @Schema(hidden = true)
     private Long trainingRecordFileId;
 
     @Schema(description = "第四节点选择的电子发放接收人用户编号")

@@ -104,6 +104,44 @@ function Invoke-FrontendViteBuild {
     Invoke-CheckedCommand -FilePath 'node' -ArgumentList @($viteCli, 'build', '--mode', 'test') -WorkingDirectory $FrontendDir
 }
 
+function Assert-FrontendBuildStaticAssetContract {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$FrontendDir
+    )
+
+    $distDir = Join-Path $FrontendDir 'dist-intruoyi-test'
+    $indexPath = Join-Path $distDir 'index.html'
+    if (-not (Test-Path -LiteralPath $indexPath)) {
+        Fail "Frontend build output missing: $indexPath"
+    }
+
+    $html = [System.IO.File]::ReadAllText($indexPath, [System.Text.UTF8Encoding]::new($false))
+    if ($html.Contains('/admin-ui-vue3/assets/') -or $html.Contains('/admin-ui-vue3/pdfjs/') -or $html.Contains('/admin-ui-vue3/favicon.ico') -or $html.Contains('/admin-ui-vue3/logo.gif')) {
+        Fail 'Frontend build index must use VITE_BASE_PATH=/ for this Nginx root deployment; found /admin-ui-vue3/ static asset references.'
+    }
+
+    $references = [regex]::Matches($html, '(?:src|href)="([^"]+\.(?:js|mjs|css|ico|gif|png|svg))"')
+    if ($references.Count -eq 0) {
+        Fail "Frontend build index references no static JS/CSS assets: $indexPath"
+    }
+
+    foreach ($reference in $references) {
+        $assetUri = $reference.Groups[1].Value
+        if ($assetUri -match '^https?://') {
+            continue
+        }
+        if (-not $assetUri.StartsWith('/')) {
+            Fail "Frontend static asset reference must be root-relative: $assetUri"
+        }
+        $assetRelativePath = $assetUri.TrimStart('/').Replace('/', [System.IO.Path]::DirectorySeparatorChar)
+        $assetPath = Join-Path $distDir $assetRelativePath
+        if (-not (Test-Path -LiteralPath $assetPath)) {
+            Fail "Referenced frontend static asset missing: $assetUri ($assetPath)"
+        }
+    }
+}
+
 function Invoke-SshCapture {
     param(
         [Parameter(Mandatory = $true)]
@@ -250,6 +288,7 @@ try {
         Remove-Item -LiteralPath $viteCacheDir -Recurse -Force
     }
     Invoke-FrontendViteBuild -FrontendDir $frontendDir
+    Assert-FrontendBuildStaticAssetContract -FrontendDir $frontendDir
 } finally {
     if ($null -eq $oldNodeOptions) { Remove-Item Env:\NODE_OPTIONS -ErrorAction SilentlyContinue } else { $env:NODE_OPTIONS = $oldNodeOptions }
     if ($null -eq $oldBaseUrl) { Remove-Item Env:\VITE_BASE_URL -ErrorAction SilentlyContinue } else { $env:VITE_BASE_URL = $oldBaseUrl }

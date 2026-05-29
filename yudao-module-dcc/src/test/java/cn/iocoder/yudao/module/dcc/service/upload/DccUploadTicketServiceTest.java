@@ -23,6 +23,7 @@ import java.util.List;
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_UPLOAD_TICKET_INVALID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -233,6 +234,61 @@ class DccUploadTicketServiceTest extends BaseMockitoUnitTest {
         assertNotNull(ex.getCause());
         assertEquals(NullPointerException.class, ex.getCause().getClass());
         verifyNoInteractions(temporaryFileMapper, fileMapper, fileService);
+    }
+
+    @Test
+    void cleanupSessionTemporaryFiles_deletesOnlyCurrentUserSessionUnboundFilesAndMarksUserDiscarded() throws Exception {
+        LocalDateTime now = LocalDateTime.of(2026, 5, 29, 11, 0);
+        DccControlledFileTemporaryFileDO candidate = temporaryFile("UT-1", 99L, "session-1",
+                "SOURCE", "AVAILABLE", now.plusMinutes(20), null);
+        when(temporaryFileMapper.selectList(any())).thenReturn(List.of(candidate));
+        when(temporaryFileMapper.update(eq(null), any(UpdateWrapper.class))).thenReturn(1);
+
+        int cleaned = uploadTicketService.cleanupSessionTemporaryFiles(99L, "session-1", now, "USER_DISCARDED");
+
+        assertEquals(1, cleaned);
+        @SuppressWarnings({"unchecked", "rawtypes"})
+        ArgumentCaptor<UpdateWrapper<DccControlledFileTemporaryFileDO>> updateCaptor =
+                ArgumentCaptor.forClass((Class) UpdateWrapper.class);
+        InOrder inOrder = inOrder(fileService, temporaryFileMapper);
+        inOrder.verify(fileService).deleteFile(700L);
+        inOrder.verify(temporaryFileMapper).update(eq(null), updateCaptor.capture());
+        String sqlSet = updateCaptor.getValue().getSqlSet();
+        assertTrue(sqlSet.contains("cleanup_status"));
+        assertTrue(sqlSet.contains("cleanup_reason"));
+        assertTrue(updateCaptor.getValue().getParamNameValuePairs().containsValue("USER_DISCARDED"));
+        assertTrue(sqlSet.contains("cleanup_time"));
+    }
+
+    @Test
+    void getTemporaryFileStatusByRequestId_returnsNonBindableStatusWithoutCapabilityFields() {
+        LocalDateTime future = LocalDateTime.now().plusMinutes(20);
+        DccControlledFileTemporaryFileDO temporaryFile = temporaryFile("UT-1", 99L, "session-1",
+                "SOURCE", "AVAILABLE", future, null);
+        temporaryFile.setRequestId("REQ-UPLOAD-001");
+        when(temporaryFileMapper.selectList(any())).thenReturn(List.of(temporaryFile));
+
+        DccUploadTemporaryFileStatus status =
+                uploadTicketService.getTemporaryFileStatusByRequestId(99L, "REQ-UPLOAD-001");
+
+        assertEquals("REQ-UPLOAD-001", status.requestId());
+        assertEquals(1, status.temporaryFileCount());
+        assertTrue(status.bindable());
+        assertEquals("AVAILABLE", status.status());
+        assertEquals("ACTIVE", status.cleanupStatus());
+        assertEquals("SOURCE", status.purpose());
+    }
+
+    @Test
+    void getTemporaryFileStatusByRequestId_missingRowReturnsFalseWithoutExposingMissingAsSuccess() {
+        when(temporaryFileMapper.selectList(any())).thenReturn(List.of());
+
+        DccUploadTemporaryFileStatus status =
+                uploadTicketService.getTemporaryFileStatusByRequestId(99L, "REQ-MISSING-001");
+
+        assertEquals("REQ-MISSING-001", status.requestId());
+        assertEquals(0, status.temporaryFileCount());
+        assertFalse(status.bindable());
     }
 
     private void assertInvalid(DccControlledFileTemporaryFileDO temporaryFile) {

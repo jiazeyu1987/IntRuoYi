@@ -14,6 +14,6 @@ public class DccControlledFileTrainingRecordReqVO {
 
     @Schema(description = "培训记录上传凭证", requiredMode = Schema.RequiredMode.REQUIRED, example = "UT-20260528-0001")
     @NotBlank(message = "培训记录上传凭证不能为空")
-    private String uploadTicket;
+    private String trainingRecordUploadTicket;
 
 }

@@ -15,10 +15,19 @@ import org.mockito.MockedStatic;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestParam;
+
+import jakarta.servlet.http.HttpServletRequest;
+
+import java.lang.reflect.Method;
+import java.lang.reflect.Parameter;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.DCC_DOWNLOAD_REQUEST_ID_REQUIRED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -31,6 +40,10 @@ class DccControlledFilePreviewDownloadApiTest extends BaseMockitoUnitTest {
 
     private static final String PREVIEW_WATERMARK_HEADER = "X-DCC-Preview-Watermark";
     private static final String ACCESS_EVENT_CODE_HEADER = "X-DCC-Access-Event-Code";
+    private static final String VIEWER_TOKEN_HEADER = "X-DCC-Viewer-Token";
+    private static final String VIEWER_TOKEN_ID_HEADER = "X-DCC-Viewer-Token-Id";
+    private static final String VIEWER_TOKEN_NONCE_HEADER = "X-DCC-Viewer-Token-Nonce";
+    private static final String WATERMARK_TRACE_CODE_HEADER = "X-DCC-Watermark-Trace-Code";
 
     @Mock
     private DccControlledFileWorkflowService workflowService;
@@ -47,6 +60,20 @@ class DccControlledFilePreviewDownloadApiTest extends BaseMockitoUnitTest {
 
     @InjectMocks
     private DccControlledFileController controller;
+
+    @Test
+    void previewControlledFile_readsViewerContextFromHeadersNotQueryParams() throws NoSuchMethodException {
+        Method method = DccControlledFileController.class.getMethod("previewControlledFile",
+                Long.class, String.class, String.class, String.class, String.class, String.class,
+                HttpServletRequest.class);
+        Parameter[] parameters = method.getParameters();
+
+        assertHeaderParameter(parameters[1], VIEWER_TOKEN_HEADER);
+        assertHeaderParameter(parameters[2], ACCESS_EVENT_CODE_HEADER);
+        assertHeaderParameter(parameters[3], WATERMARK_TRACE_CODE_HEADER);
+        assertHeaderParameter(parameters[4], VIEWER_TOKEN_ID_HEADER);
+        assertHeaderParameter(parameters[5], VIEWER_TOKEN_NONCE_HEADER);
+    }
 
     @Test
     void previewControlledFile_delegatesToQueryService() {
@@ -149,6 +176,13 @@ class DccControlledFilePreviewDownloadApiTest extends BaseMockitoUnitTest {
 
     private DccRequestAuditContext auditContext(String requestId) {
         return new DccRequestAuditContext("10.8.0.51", "JUnit-DCC-Controller/1.0", requestId);
+    }
+
+    private void assertHeaderParameter(Parameter parameter, String headerName) {
+        RequestHeader requestHeader = parameter.getAnnotation(RequestHeader.class);
+        assertNotNull(requestHeader);
+        assertEquals(headerName, requestHeader.value());
+        assertFalse(parameter.isAnnotationPresent(RequestParam.class));
     }
 
     @Test

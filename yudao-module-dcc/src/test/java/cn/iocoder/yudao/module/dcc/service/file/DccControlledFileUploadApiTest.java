@@ -1,12 +1,16 @@
 package cn.iocoder.yudao.module.dcc.service.file;
 
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileApproveTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileSubmitReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileTrainingRecordReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadPreviewReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledPreviewWatermarkOverlayRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledPreviewWatermarkRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccExternalFileReviewApproveTaskReqVO;
+import cn.iocoder.yudao.module.dcc.service.audit.DccAccessBoundaryLogCreateCommand;
+import cn.iocoder.yudao.module.dcc.service.audit.DccControlledFileAccessAuditService;
 import cn.iocoder.yudao.module.dcc.service.upload.DccUploadSizePolicyMatch;
 import cn.iocoder.yudao.module.dcc.service.upload.DccUploadSizePolicyScopeType;
 import cn.iocoder.yudao.module.dcc.service.upload.DccUploadSizePolicyService;
@@ -18,6 +22,7 @@ import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.exc.UnrecognizedPropertyException;
 import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
 import io.swagger.v3.oas.annotations.media.Schema;
 import org.junit.jupiter.api.Test;
@@ -73,6 +78,8 @@ class DccControlledFileUploadApiTest extends BaseMockitoUnitTest {
     private DccUploadSizePolicyService uploadSizePolicyService;
     @Mock
     private DccUploadTicketService uploadTicketService;
+    @Mock
+    private DccControlledFileAccessAuditService accessAuditService;
 
     @InjectMocks
     private DccControlledFileUploadServiceImpl uploadService;
@@ -125,6 +132,50 @@ class DccControlledFileUploadApiTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void approveRequestContract_hidesInternalStampedAndTrainingFileIdsFromJsonAndOpenApi() throws Exception {
+        assertInternalOnlyContractField(DccControlledFileApproveTaskReqVO.class, "stampedPdfFileId");
+        assertInternalOnlyContractField(DccControlledFileApproveTaskReqVO.class, "trainingRecordFileId");
+
+        DccControlledFileApproveTaskReqVO reqVO = new ObjectMapper().readValue("""
+                {
+                  "stampedPdfFileId": 800,
+                  "trainingRecordFileId": 801,
+                  "sessionId": "session-stamped",
+                  "stampedPdfUploadTicket": "UT-STAMPED"
+                }
+                """, DccControlledFileApproveTaskReqVO.class);
+
+        assertNull(reqVO.getStampedPdfFileId());
+        assertNull(reqVO.getTrainingRecordFileId());
+        assertEquals("session-stamped", reqVO.getSessionId());
+        assertEquals("UT-STAMPED", reqVO.getStampedPdfUploadTicket());
+    }
+
+    @Test
+    void trainingRecordRequestContract_usesPurposeSpecificUploadTicket() throws Exception {
+        assertFalse(hasBeanProperty(DccControlledFileTrainingRecordReqVO.class, "uploadTicket"));
+        assertTrue(hasBeanProperty(DccControlledFileTrainingRecordReqVO.class, "trainingRecordUploadTicket"));
+
+        ObjectMapper objectMapper = new ObjectMapper();
+        assertThrows(UnrecognizedPropertyException.class, () -> objectMapper.readValue("""
+                {
+                  "sessionId": "session-training",
+                  "uploadTicket": "UT-LEGACY"
+                }
+                """, DccControlledFileTrainingRecordReqVO.class));
+
+        DccControlledFileTrainingRecordReqVO reqVO = objectMapper.readValue("""
+                {
+                  "sessionId": "session-training",
+                  "trainingRecordUploadTicket": "UT-TRAINING"
+                }
+                """, DccControlledFileTrainingRecordReqVO.class);
+
+        assertEquals("session-training", reqVO.getSessionId());
+        assertEquals("UT-TRAINING", reqVO.getTrainingRecordUploadTicket());
+    }
+
+    @Test
     void uploadPreviewRequestContract_hidesSingleFileComputedPropertyFromJsonAndOpenApi() throws Exception {
         Method singleFile = DccControlledFileUploadPreviewReqVO.class.getMethod("isSingleFile");
         assertNotNull(singleFile.getAnnotation(JsonIgnore.class));
@@ -171,7 +222,8 @@ class DccControlledFileUploadApiTest extends BaseMockitoUnitTest {
                 "UT-20260528-0001", "session-1", "SOURCE", "AVAILABLE",
                 LocalDateTime.of(2026, 5, 28, 12, 30)));
 
-        DccControlledFileUploadRespVO respVO = uploadService.uploadPreviewFile(99L, reqVO);
+        DccControlledFileUploadRespVO respVO = uploadService.uploadPreviewFile(99L, reqVO,
+                auditContext("REQ-UPLOAD-SUCCESS"));
 
         assertEquals("UT-20260528-0001", respVO.getUploadTicket());
         assertEquals("session-1", respVO.getSessionId());
@@ -190,6 +242,18 @@ class DccControlledFileUploadApiTest extends BaseMockitoUnitTest {
         assertEquals("session-1", ticketCaptor.getValue().sessionId());
         assertEquals("SOURCE", ticketCaptor.getValue().purpose());
         assertEquals(100L, ticketCaptor.getValue().storageFileId());
+        assertEquals("REQ-UPLOAD-SUCCESS", ticketCaptor.getValue().requestId());
+        ArgumentCaptor<DccAccessBoundaryLogCreateCommand> auditCaptor =
+                ArgumentCaptor.forClass(DccAccessBoundaryLogCreateCommand.class);
+        verify(accessAuditService).recordBoundaryLog(auditCaptor.capture());
+        assertEquals(99L, auditCaptor.getValue().userId());
+        assertEquals("UPLOAD", auditCaptor.getValue().actionType());
+        assertEquals("SOURCE", auditCaptor.getValue().purpose());
+        assertEquals("SUCCESS", auditCaptor.getValue().result());
+        assertNull(auditCaptor.getValue().failureCode());
+        assertEquals("10.0.0.9", auditCaptor.getValue().sourceIp());
+        assertEquals("REQ-UPLOAD-SUCCESS", auditCaptor.getValue().requestId());
+        assertEquals("JUnit", auditCaptor.getValue().userAgent());
     }
 
     @Test
@@ -197,7 +261,7 @@ class DccControlledFileUploadApiTest extends BaseMockitoUnitTest {
         DccControlledFileUploadPreviewReqVO reqVO = uploadReq(null,
                 new MockMultipartFile("files", "stamped.pdf", "application/pdf", "%PDF-1.4".getBytes()));
 
-        assertServiceException(() -> uploadService.uploadPreviewFile(99L, reqVO),
+        assertServiceException(() -> uploadService.uploadPreviewFile(99L, reqVO, auditContext("REQ-MISSING-PURPOSE")),
                 CONTROLLED_FILE_UPLOAD_PURPOSE_INVALID);
 
         verify(uploadSizePolicyService, never()).validateUploadSize(any(), any(), anyLong(), any());
@@ -215,11 +279,21 @@ class DccControlledFileUploadApiTest extends BaseMockitoUnitTest {
                 .thenThrow(cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil
                         .exception(DCC_UPLOAD_SIZE_POLICY_MISSING));
 
-        assertServiceException(() -> uploadService.uploadPreviewFile(99L, reqVO),
+        assertServiceException(() -> uploadService.uploadPreviewFile(99L, reqVO, auditContext("REQ-POLICY-MISSING")),
                 DCC_UPLOAD_SIZE_POLICY_MISSING);
 
         verify(fileService, never()).createFile(any(), any(), any(), any());
         verify(uploadTicketService, never()).createTicket(any());
+        ArgumentCaptor<DccAccessBoundaryLogCreateCommand> auditCaptor =
+                ArgumentCaptor.forClass(DccAccessBoundaryLogCreateCommand.class);
+        verify(accessAuditService).recordBoundaryLog(auditCaptor.capture());
+        assertEquals("UPLOAD", auditCaptor.getValue().actionType());
+        assertEquals("SOURCE", auditCaptor.getValue().purpose());
+        assertEquals("DENIED", auditCaptor.getValue().result());
+        assertEquals("DCC_UPLOAD_SIZE_POLICY_MISSING", auditCaptor.getValue().failureCode());
+        assertEquals("REQ-POLICY-MISSING", auditCaptor.getValue().requestId());
+        assertEquals("10.0.0.9", auditCaptor.getValue().sourceIp());
+        assertEquals("JUnit", auditCaptor.getValue().userAgent());
     }
 
     @Test
@@ -231,12 +305,20 @@ class DccControlledFileUploadApiTest extends BaseMockitoUnitTest {
                 .thenThrow(cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil
                         .exception(DCC_UPLOAD_SIZE_EXCEEDED, 101L, 100L));
 
-        assertServiceException(() -> uploadService.uploadPreviewFile(99L, reqVO),
+        assertServiceException(() -> uploadService.uploadPreviewFile(99L, reqVO, auditContext("REQ-SIZE-EXCEEDED")),
                 DCC_UPLOAD_SIZE_EXCEEDED, 101L, 100L);
 
         assertFalse(file.inputStreamRequested);
         verify(fileService, never()).createFile(any(), any(), any(), any());
         verify(uploadTicketService, never()).createTicket(any());
+        ArgumentCaptor<DccAccessBoundaryLogCreateCommand> auditCaptor =
+                ArgumentCaptor.forClass(DccAccessBoundaryLogCreateCommand.class);
+        verify(accessAuditService).recordBoundaryLog(auditCaptor.capture());
+        assertEquals("UPLOAD", auditCaptor.getValue().actionType());
+        assertEquals("SOURCE", auditCaptor.getValue().purpose());
+        assertEquals("DENIED", auditCaptor.getValue().result());
+        assertEquals("DCC_UPLOAD_SIZE_EXCEEDED", auditCaptor.getValue().failureCode());
+        assertEquals("REQ-SIZE-EXCEEDED", auditCaptor.getValue().requestId());
     }
 
     @Test
@@ -244,7 +326,7 @@ class DccControlledFileUploadApiTest extends BaseMockitoUnitTest {
         DccControlledFileUploadPreviewReqVO reqVO = uploadReq("SOURCE",
                 new MockMultipartFile("files", "archive.zip", "application/octet-stream", "zip".getBytes()));
 
-        assertServiceException(() -> uploadService.uploadPreviewFile(99L, reqVO),
+        assertServiceException(() -> uploadService.uploadPreviewFile(99L, reqVO, auditContext("REQ-ZIP")),
                 CONTROLLED_FILE_SOURCE_FILE_TYPE_INVALID);
     }
 
@@ -264,7 +346,8 @@ class DccControlledFileUploadApiTest extends BaseMockitoUnitTest {
                 "UT-20260528-0002", "session-1", "DRAWING_PDF", "AVAILABLE",
                 LocalDateTime.of(2026, 5, 28, 12, 30)));
 
-        DccControlledFileUploadRespVO respVO = uploadService.uploadPreviewFile(99L, reqVO);
+        DccControlledFileUploadRespVO respVO = uploadService.uploadPreviewFile(99L, reqVO,
+                auditContext("REQ-DRAWING"));
 
         assertEquals("UT-20260528-0002", respVO.getUploadTicket());
         assertEquals("drawing.pdf", respVO.getFileName());
@@ -277,7 +360,7 @@ class DccControlledFileUploadApiTest extends BaseMockitoUnitTest {
         DccControlledFileUploadPreviewReqVO reqVO = uploadReq("DRAWING_PDF",
                 new MockMultipartFile("files", "drawing.txt", "text/plain", "txt".getBytes()));
 
-        assertServiceException(() -> uploadService.uploadPreviewFile(99L, reqVO),
+        assertServiceException(() -> uploadService.uploadPreviewFile(99L, reqVO, auditContext("REQ-DRAWING-TXT")),
                 CONTROLLED_FILE_DRAWING_PDF_FILE_INVALID);
     }
 
@@ -298,7 +381,8 @@ class DccControlledFileUploadApiTest extends BaseMockitoUnitTest {
                 "UT-20260528-0003", "session-1", "TRAINING_RECORD", "AVAILABLE",
                 LocalDateTime.of(2026, 5, 28, 12, 30)));
 
-        DccControlledFileUploadRespVO respVO = uploadService.uploadPreviewFile(99L, reqVO);
+        DccControlledFileUploadRespVO respVO = uploadService.uploadPreviewFile(99L, reqVO,
+                auditContext("REQ-TRAINING"));
 
         assertEquals("UT-20260528-0003", respVO.getUploadTicket());
         assertEquals("TRAINING_RECORD", respVO.getPurpose());
@@ -325,7 +409,8 @@ class DccControlledFileUploadApiTest extends BaseMockitoUnitTest {
                 "UT-20260528-0004", "session-1", "SOURCE", "AVAILABLE",
                 LocalDateTime.of(2026, 5, 28, 12, 30)));
 
-        DccControlledFileUploadRespVO respVO = uploadService.uploadPreviewFile(99L, reqVO);
+        DccControlledFileUploadRespVO respVO = uploadService.uploadPreviewFile(99L, reqVO,
+                auditContext("REQ-OFFICE-MISSING"));
 
         assertEquals("UT-20260528-0004", respVO.getUploadTicket());
         assertEquals("OFFICE", respVO.getPreviewKind());
@@ -345,7 +430,7 @@ class DccControlledFileUploadApiTest extends BaseMockitoUnitTest {
                 new MockMultipartFile("files", "sample-b.pdf", "application/pdf", "b".getBytes())
         });
 
-        assertServiceException(() -> uploadService.uploadPreviewFile(99L, reqVO),
+        assertServiceException(() -> uploadService.uploadPreviewFile(99L, reqVO, auditContext("REQ-MULTI")),
                 CONTROLLED_FILE_UPLOAD_PREVIEW_SINGLE_FILE_REQUIRED);
     }
 
@@ -354,7 +439,7 @@ class DccControlledFileUploadApiTest extends BaseMockitoUnitTest {
         DccControlledFileUploadPreviewReqVO reqVO = uploadReq("SOURCE",
                 new MockMultipartFile("files", "", "application/octet-stream", "docx".getBytes()));
 
-        assertServiceException(() -> uploadService.uploadPreviewFile(99L, reqVO),
+        assertServiceException(() -> uploadService.uploadPreviewFile(99L, reqVO, auditContext("REQ-NO-NAME")),
                 CONTROLLED_FILE_UPLOAD_PREVIEW_SINGLE_FILE_REQUIRED);
     }
 
@@ -371,8 +456,13 @@ class DccControlledFileUploadApiTest extends BaseMockitoUnitTest {
         doReturn(null).when(fileMapper).selectFirstOne(org.mockito.ArgumentMatchers.<SFunction<FileDO, ?>>any(),
                 eq("http://test.yudao.iocoder.cn/dcc/original/sample.docx"));
 
-        assertThrows(Exception.class, () -> uploadService.uploadPreviewFile(99L, reqVO));
+        assertThrows(Exception.class, () -> uploadService.uploadPreviewFile(99L, reqVO,
+                auditContext("REQ-FILE-MISSING")));
         verify(uploadTicketService, never()).createTicket(any());
+    }
+
+    private DccRequestAuditContext auditContext(String requestId) {
+        return new DccRequestAuditContext("10.0.0.9", "JUnit", requestId);
     }
 
     private DccControlledFileUploadPreviewReqVO uploadReq(String purpose, MultipartFile file) {

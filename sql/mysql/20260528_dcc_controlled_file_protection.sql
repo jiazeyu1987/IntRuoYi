@@ -148,6 +148,7 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_temporary_file` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_dcc_protection_upload_ticket` (`tenant_id`, `upload_ticket`),
   KEY `idx_dcc_protection_temp_session` (`tenant_id`, `session_id`, `purpose`, `uploader_id`),
+  KEY `idx_dcc_protection_temp_request` (`tenant_id`, `request_id`, `uploader_id`),
   KEY `idx_dcc_protection_temp_status` (`tenant_id`, `status`, `expire_time`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC controlled file temporary upload file';
 
@@ -184,6 +185,9 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_download_record` (
   KEY `idx_dcc_protection_download_user_time` (`user_id`, `requested_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC controlled file encrypted download record';
 
+ALTER TABLE `dcc_controlled_file_access_log`
+  MODIFY COLUMN `controlled_file_id` bigint DEFAULT NULL;
+
 CALL ensure_dcc_column('dcc_controlled_file_access_log', 'access_event_id',
   'ALTER TABLE `dcc_controlled_file_access_log` ADD COLUMN `access_event_id` bigint DEFAULT NULL AFTER `controlled_file_id`');
 CALL ensure_dcc_column('dcc_controlled_file_access_log', 'access_event_code',
@@ -207,6 +211,8 @@ CALL ensure_dcc_index('dcc_controlled_file_access_log', 'idx_dcc_access_log_even
   'ALTER TABLE `dcc_controlled_file_access_log` ADD INDEX `idx_dcc_access_log_event_code` (`access_event_code`)');
 CALL ensure_dcc_index('dcc_controlled_file_access_log', 'idx_dcc_access_log_request',
   'ALTER TABLE `dcc_controlled_file_access_log` ADD INDEX `idx_dcc_access_log_request` (`request_id`)');
+CALL ensure_dcc_index('dcc_controlled_file_temporary_file', 'idx_dcc_protection_temp_request',
+  'ALTER TABLE `dcc_controlled_file_temporary_file` ADD INDEX `idx_dcc_protection_temp_request` (`tenant_id`, `request_id`, `uploader_id`)');
 
 DROP PROCEDURE IF EXISTS ensure_dcc_index;
 DROP PROCEDURE IF EXISTS ensure_dcc_column;

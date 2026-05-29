@@ -556,7 +556,7 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_stamp` (
 
 CREATE TABLE IF NOT EXISTS `dcc_controlled_file_access_log` (
   `id` BIGINT NOT NULL AUTO_INCREMENT,
-  `controlled_file_id` BIGINT NOT NULL,
+  `controlled_file_id` BIGINT NULL,
   `access_event_id` BIGINT NULL,
   `access_event_code` VARCHAR(64) NULL,
   `watermark_trace_code` VARCHAR(64) NULL,

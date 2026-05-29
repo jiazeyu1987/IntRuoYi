@@ -1,6 +1,8 @@
 package cn.iocoder.yudao.module.dcc.service.audit;
 
 import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.framework.tenant.core.util.TenantUtils;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileAccessLogDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.protection.DccControlledFileAccessEventDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.protection.DccControlledFileWatermarkTraceDO;
@@ -91,6 +93,47 @@ public class DccControlledFileAccessAuditService {
         return accessLog;
     }
 
+    @Transactional(rollbackFor = Exception.class)
+    public DccControlledFileAccessLogDO recordBoundaryLog(DccAccessBoundaryLogCreateCommand command) {
+        requireBoundaryLog(command);
+        DccControlledFileAccessLogDO accessLog = DccControlledFileAccessLogDO.builder()
+                .tenantId(TenantContextHolder.getRequiredTenantId())
+                .userId(command.userId())
+                .actionType(StrUtil.trim(command.actionType()))
+                .purpose(StrUtil.trim(command.purpose()))
+                .result(StrUtil.trim(command.result()))
+                .failureCode(StrUtil.trimToNull(command.failureCode()))
+                .reason(StrUtil.trimToNull(command.reason()))
+                .sourceIp(StrUtil.trim(command.sourceIp()))
+                .requestId(StrUtil.trim(command.requestId()))
+                .userAgent(StrUtil.trim(command.userAgent()))
+                .build();
+        accessLogMapper.insert(accessLog);
+        return accessLog;
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public DccControlledFileAccessLogDO recordDirectLinkDeniedLog(DccDirectLinkDeniedLogCreateCommand command) {
+        requireDirectLinkDeniedLog(command);
+        return TenantUtils.execute(command.tenantId(), () -> {
+            DccControlledFileAccessLogDO accessLog = DccControlledFileAccessLogDO.builder()
+                    .tenantId(command.tenantId())
+                    .controlledFileId(command.controlledFileId())
+                    .userId(0L)
+                    .actionType(StrUtil.trim(command.actionType()))
+                    .purpose(StrUtil.trim(command.purpose()))
+                    .result(StrUtil.trim(command.result()))
+                    .failureCode(StrUtil.trim(command.failureCode()))
+                    .reason(StrUtil.trim(command.reason()))
+                    .sourceIp(StrUtil.trim(command.sourceIp()))
+                    .requestId(StrUtil.trim(command.requestId()))
+                    .userAgent(StrUtil.trim(command.userAgent()))
+                    .build();
+            accessLogMapper.insert(accessLog);
+            return accessLog;
+        });
+    }
+
     private void requireAccessEvent(DccAccessEventCreateCommand command) {
         if (command == null) {
             throw new IllegalArgumentException("access event command is required");
@@ -138,6 +181,37 @@ public class DccControlledFileAccessAuditService {
         requireNotBlank(command.actionType(), "actionType");
         requireNotBlank(command.purpose(), "purpose");
         requireNotBlank(command.result(), "result");
+    }
+
+    private void requireBoundaryLog(DccAccessBoundaryLogCreateCommand command) {
+        if (command == null) {
+            throw new IllegalArgumentException("boundary log command is required");
+        }
+        requirePositive(command.userId(), "userId");
+        requireNotBlank(command.actionType(), "actionType");
+        requireNotBlank(command.purpose(), "purpose");
+        requireNotBlank(command.result(), "result");
+        requireNotBlank(command.sourceIp(), "sourceIp");
+        requireNotBlank(command.requestId(), "requestId");
+        requireNotBlank(command.userAgent(), "userAgent");
+    }
+
+    private void requireDirectLinkDeniedLog(DccDirectLinkDeniedLogCreateCommand command) {
+        if (command == null) {
+            throw new IllegalArgumentException("direct link denied log command is required");
+        }
+        requirePositive(command.tenantId(), "tenantId");
+        requirePositive(command.controlledFileId(), "controlledFileId");
+        requirePositive(command.infraFileId(), "infraFileId");
+        requireNotBlank(command.artifactRole(), "artifactRole");
+        requireNotBlank(command.actionType(), "actionType");
+        requireNotBlank(command.purpose(), "purpose");
+        requireNotBlank(command.result(), "result");
+        requireNotBlank(command.failureCode(), "failureCode");
+        requireNotBlank(command.reason(), "reason");
+        requireNotBlank(command.sourceIp(), "sourceIp");
+        requireNotBlank(command.requestId(), "requestId");
+        requireNotBlank(command.userAgent(), "userAgent");
     }
 
     private void requirePositive(Long value, String fieldName) {

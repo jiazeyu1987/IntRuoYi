@@ -11,4 +11,9 @@ public interface DccUploadTicketService {
     void markBound(DccUploadTicketMarkBoundCommand command);
 
     int cleanupExpiredTemporaryFiles(LocalDateTime cleanupTime, int limit) throws Exception;
+
+    int cleanupSessionTemporaryFiles(Long userId, String sessionId, LocalDateTime cleanupTime, String cleanupReason)
+            throws Exception;
+
+    DccUploadTemporaryFileStatus getTemporaryFileStatusByRequestId(Long userId, String requestId);
 }

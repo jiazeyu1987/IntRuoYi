@@ -4,6 +4,21 @@ import re
 import yaml
 
 
+def _extract_nginx_block(text: str, marker: str) -> str:
+    start = text.index(marker)
+    open_brace = text.index("{", start)
+    depth = 0
+    for index in range(open_brace, len(text)):
+        char = text[index]
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return text[open_brace : index + 1]
+    raise AssertionError(f"Unable to find complete nginx block for {marker}")
+
+
 def test_publish_script_reads_runtime_credentials_instead_of_hardcoding() -> None:
     script_path = Path(__file__).resolve().parents[1] / "deploy" / "publish-int-ruoyi-to-test.ps1"
     text = script_path.read_text(encoding="utf-8")
@@ -53,6 +68,30 @@ def test_publish_script_reads_runtime_credentials_instead_of_hardcoding() -> Non
     assert "docker exec intruoyi-mysql mysqladmin -uroot -p$mySqlRootPassword ping --silent" in text, (
         "publish script should wait for remote MySQL to accept client connections before importing data"
     )
+
+
+def test_code_only_publish_preserves_existing_remote_database_password() -> None:
+    script_path = Path(__file__).resolve().parents[1] / "deploy" / "publish-int-ruoyi-to-test.ps1"
+    text = script_path.read_text(encoding="utf-8")
+
+    assert "Resolve-MySqlRootPassword -UseRemoteExistingDatabase:$SkipDatabaseSync" in text
+    assert "Get-RemoteContainerEnvValue -ContainerName 'intruoyi-mysql' -Key 'MYSQL_ROOT_PASSWORD'" in text
+    assert "Missing MYSQL_ROOT_PASSWORD in remote container intruoyi-mysql" in text
+    assert "Get-LocalContainerEnvValue -ContainerName $LocalMySqlContainer -Key 'MYSQL_ROOT_PASSWORD'" in text
+    assert text.index("Resolve-MySqlRootPassword -UseRemoteExistingDatabase:$SkipDatabaseSync") < text.index(
+        "MYSQL_ROOT_PASSWORD=$mySqlRootPassword"
+    )
+    assert "code-only publish with -SkipDatabaseSync cannot rewrite .env with a local database password" in text
+
+
+def test_skip_minio_publish_does_not_probe_minio_credentials() -> None:
+    script_path = Path(__file__).resolve().parents[1] / "deploy" / "publish-int-ruoyi-to-test.ps1"
+    text = script_path.read_text(encoding="utf-8")
+
+    minio_guard = text.index("if (-not $SkipMinioSync) {")
+    assert minio_guard < text.index("$localMinioAccessKey = Get-LocalContainerEnvValue")
+    assert minio_guard < text.index("$remoteMinioAccessKey = Get-RemoteContainerEnvValue")
+    assert "Info 'Skipping MinIO credential discovery for code-only publish'" in text
 
 
 def test_publish_script_sets_backend_heap_for_showroom_release_publish() -> None:
@@ -113,6 +152,22 @@ def test_publish_runtime_requires_onlyoffice_configuration_for_real_preview_vali
     assert "8080" in status
 
 
+def test_publish_runtime_requires_dcc_viewer_token_secret_for_preview_gate() -> None:
+    script_path = Path(__file__).resolve().parents[1] / "deploy" / "publish-int-ruoyi-to-test.ps1"
+    compose_path = (
+        Path(__file__).resolve().parents[1] / "deploy" / "int-ruoyi-test" / "docker-compose.yml"
+    )
+    text = script_path.read_text(encoding="utf-8")
+    compose = compose_path.read_text(encoding="utf-8")
+
+    assert "[string]$DccViewerTokenHmacSecret = $env:DCC_VIEWER_TOKEN_HMAC_SECRET" in text
+    assert "Missing DCC_VIEWER_TOKEN_HMAC_SECRET" in text
+    assert "DCC_VIEWER_TOKEN_HMAC_SECRET=$DccViewerTokenHmacSecret" in text
+    assert "--yudao.dcc.viewer-token.hmac-secret=${DCC_VIEWER_TOKEN_HMAC_SECRET}" in compose
+    assert "DCC_VIEWER_TOKEN_HMAC_SECRET=changeme" not in text
+    assert "DCC_VIEWER_TOKEN_HMAC_SECRET=test" not in text
+
+
 def test_publish_onlyoffice_compose_contract_is_structural_and_backend_token_owned() -> None:
     compose_path = (
         Path(__file__).resolve().parents[1] / "deploy" / "int-ruoyi-test" / "docker-compose.yml"
@@ -144,6 +199,7 @@ def test_publish_onlyoffice_compose_contract_is_structural_and_backend_token_own
         "--yudao.dcc.preview.onlyoffice.public-file-base-url="
         "${DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL}"
     ) in backend_args
+    assert "--yudao.dcc.viewer-token.hmac-secret=${DCC_VIEWER_TOKEN_HMAC_SECRET}" in backend_args
     assert "--yudao.dcc.download.encryption.base64-key=${DCC_DOWNLOAD_ENCRYPTION_BASE64_KEY}" in backend_args
 
 
@@ -181,6 +237,18 @@ def test_status_script_reports_onlyoffice_in_component_and_full_modes() -> None:
     assert 'Write-Host "OnlyOffice status: $onlyOfficeProbe"' in text
 
 
+def test_status_script_checks_frontend_pdf_worker_module_mime_type() -> None:
+    status_path = Path(__file__).resolve().parents[1] / "deploy" / "show-int-ruoyi-remote-status.ps1"
+    text = status_path.read_text(encoding="utf-8")
+
+    assert "function Probe-HttpContentType" in text
+    assert "function Probe-FrontendPdfWorker" in text
+    assert "pdfjs/pdf.worker.mjs" in text
+    assert "ExpectedContentType 'application/javascript'" in text
+    assert "$pdfWorkerProbe -like 'HTTP 2* application/javascript*'" in text
+    assert "Frontend PDF.js worker: $pdfWorkerProbe" in text
+
+
 def test_publish_compose_uses_isolated_test_runtime_names_and_ports() -> None:
     compose_path = (
         Path(__file__).resolve().parents[1] / "deploy" / "int-ruoyi-test" / "docker-compose.yml"
@@ -210,8 +278,60 @@ def test_publish_frontend_nginx_proxies_admin_file_assets_to_backend() -> None:
     text = nginx_path.read_text(encoding="utf-8")
 
     assert "location /admin-api/infra/file/" in text
+    assert "location /admin-api/" in text
     assert "proxy_pass http://backend:48080;" in text
     assert "try_files $uri $uri/ /index.html;" in text
+
+
+def test_publish_frontend_nginx_serves_module_workers_as_javascript() -> None:
+    nginx_path = Path(__file__).resolve().parents[1] / "deploy" / "int-ruoyi-test" / "nginx.conf"
+    text = nginx_path.read_text(encoding="utf-8")
+
+    assert "application/javascript" in text
+    assert re.search(r"\bmjs\b", text), (
+        "PDF.js worker is an ES module; Nginx must not serve .mjs as application/octet-stream."
+    )
+
+
+def test_publish_frontend_nginx_pdfjs_location_serves_module_worker_as_javascript() -> None:
+    nginx_path = Path(__file__).resolve().parents[1] / "deploy" / "int-ruoyi-test" / "nginx.conf"
+    text = nginx_path.read_text(encoding="utf-8")
+    pdfjs_location = _extract_nginx_block(text, "location ^~ /pdfjs/")
+
+    assert "application/javascript mjs;" in pdfjs_location, (
+        "The ^~ /pdfjs/ location wins over the .mjs regex location, so it must define the mjs MIME type."
+    )
+    assert "default_type application/javascript;" in pdfjs_location, (
+        "PDF.js worker requests under /pdfjs/ must never fall back to application/octet-stream."
+    )
+
+
+def test_publish_frontend_nginx_fails_fast_for_missing_static_assets() -> None:
+    nginx_path = Path(__file__).resolve().parents[1] / "deploy" / "int-ruoyi-test" / "nginx.conf"
+    text = nginx_path.read_text(encoding="utf-8")
+
+    assert "location ^~ /assets/" in text
+    assert "location ^~ /pdfjs/" in text
+    assert "location ^~ /admin-ui-vue3/assets/" in text
+    assert "try_files $uri =404;" in text, (
+        "static assets must not fall through to /index.html because browsers reject JS/CSS served as text/html."
+    )
+
+
+def test_publish_scripts_validate_frontend_build_static_asset_contract() -> None:
+    deploy_root = Path(__file__).resolve().parents[1] / "deploy"
+    scripts = [
+        deploy_root / "publish-int-ruoyi-to-test.ps1",
+        deploy_root / "promote-int-ruoyi-test-to-prod.ps1",
+        deploy_root / "publish-int-ruoyi-frontend-only-to-prod.ps1",
+    ]
+
+    for script_path in scripts:
+        text = script_path.read_text(encoding="utf-8")
+        assert "function Assert-FrontendBuildStaticAssetContract" in text
+        assert "Frontend build index must use VITE_BASE_PATH=/ for this Nginx root deployment" in text
+        assert "Referenced frontend static asset missing" in text
+        assert "Assert-FrontendBuildStaticAssetContract -FrontendDir $frontendDir" in text
 
 
 def test_publish_website_nginx_config_supports_spa_showroom_route() -> None:

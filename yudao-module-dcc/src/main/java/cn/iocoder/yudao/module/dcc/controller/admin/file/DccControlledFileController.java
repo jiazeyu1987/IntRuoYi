@@ -27,7 +27,11 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUpl
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadNameOptionRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadPreviewReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadTemporaryCleanupReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadTemporaryStatusRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileWithdrawReqVO;
+import cn.iocoder.yudao.module.dcc.service.audit.DccAccessBoundaryLogCreateCommand;
+import cn.iocoder.yudao.module.dcc.service.audit.DccControlledFileAccessAuditService;
 import cn.iocoder.yudao.module.dcc.service.file.DccApprovalPrintRenderedWord;
 import cn.iocoder.yudao.module.dcc.service.file.DccApprovalPrintTemplateService;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccSignatureActionRespVO;
@@ -42,6 +46,8 @@ import cn.iocoder.yudao.module.dcc.service.file.DccRequestAuditContext;
 import cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureManagementService;
 import cn.iocoder.yudao.module.dcc.service.file.DccSignatureEvidenceExportArtifact;
 import cn.iocoder.yudao.module.dcc.service.file.DccTrainingAssignmentAckService;
+import cn.iocoder.yudao.module.dcc.service.upload.DccUploadTemporaryFileStatus;
+import cn.iocoder.yudao.module.dcc.service.upload.DccUploadTicketService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
@@ -56,11 +62,13 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
 import java.util.Base64;
 import java.util.List;
 
@@ -77,6 +85,10 @@ public class DccControlledFileController {
 
     public static final String PREVIEW_WATERMARK_HEADER = "X-DCC-Preview-Watermark";
     public static final String ACCESS_EVENT_CODE_HEADER = "X-DCC-Access-Event-Code";
+    public static final String VIEWER_TOKEN_HEADER = "X-DCC-Viewer-Token";
+    public static final String VIEWER_TOKEN_ID_HEADER = "X-DCC-Viewer-Token-Id";
+    public static final String VIEWER_TOKEN_NONCE_HEADER = "X-DCC-Viewer-Token-Nonce";
+    public static final String WATERMARK_TRACE_CODE_HEADER = "X-DCC-Watermark-Trace-Code";
     public static final String DOWNLOAD_REQUEST_ID_HEADER = "X-DCC-Download-Request-Id";
     public static final String ENCRYPTION_POLICY_VERSION_HEADER = "X-DCC-Encryption-Policy-Version";
     public static final String DOWNLOAD_ARTIFACT_ID_HEADER = "X-DCC-Artifact-Id";
@@ -104,13 +116,54 @@ public class DccControlledFileController {
     private DccControlledFileNasTransferService nasTransferService;
     @Resource
     private DccApprovalPrintTemplateService approvalPrintTemplateService;
+    @Resource
+    private DccUploadTicketService uploadTicketService;
+    @Resource
+    private DccControlledFileAccessAuditService accessAuditService;
 
     @PostMapping("/upload-preview")
     @Operation(summary = "Upload one controlled file before submit")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:submit')")
-    public CommonResult<DccControlledFileUploadRespVO> uploadPreviewFile(@Valid DccControlledFileUploadPreviewReqVO reqVO)
+    public CommonResult<DccControlledFileUploadRespVO> uploadPreviewFile(@Valid DccControlledFileUploadPreviewReqVO reqVO,
+                                                                         HttpServletRequest request)
             throws Exception {
-        return success(uploadService.uploadPreviewFile(getLoginUserId(), reqVO));
+        return success(uploadService.uploadPreviewFile(getLoginUserId(), reqVO,
+                DccRequestAuditContext.from(request, null)));
+    }
+
+    @GetMapping("/upload-temporary/status")
+    @Operation(summary = "Get current user temporary upload status by request id")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:submit')")
+    public CommonResult<DccControlledFileUploadTemporaryStatusRespVO> getUploadTemporaryStatus(
+            @RequestParam("requestId") String requestId) {
+        return success(toTemporaryStatusRespVO(
+                uploadTicketService.getTemporaryFileStatusByRequestId(getLoginUserId(), requestId), null));
+    }
+
+    @PostMapping("/upload-temporary/session-cleanup")
+    @Operation(summary = "Clean current user's unbound temporary uploads for one upload session")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:submit')")
+    public CommonResult<DccControlledFileUploadTemporaryStatusRespVO> cleanupUploadTemporarySession(
+            @Valid @RequestBody DccControlledFileUploadTemporaryCleanupReqVO reqVO,
+            HttpServletRequest request) throws Exception {
+        DccRequestAuditContext auditContext = DccRequestAuditContext.from(request, null);
+        LocalDateTime cleanupTime = LocalDateTime.now();
+        int cleanedCount = uploadTicketService.cleanupSessionTemporaryFiles(getLoginUserId(), reqVO.getSessionId(),
+                cleanupTime, "USER_DISCARDED");
+        accessAuditService.recordBoundaryLog(new DccAccessBoundaryLogCreateCommand(getLoginUserId(), "TEMP_FILE",
+                "UPLOAD_TEMPORARY_FILE", "CLEANED", null, "USER_DISCARDED cleanedCount=" + cleanedCount,
+                auditContext.sourceIp(), auditContext.requireRequestId("upload temporary cleanup"),
+                auditContext.userAgent()));
+        DccControlledFileUploadTemporaryStatusRespVO respVO = new DccControlledFileUploadTemporaryStatusRespVO();
+        respVO.setRequestId(auditContext.requestId());
+        respVO.setTemporaryFileCount(0);
+        respVO.setBindable(false);
+        respVO.setSessionId(reqVO.getSessionId());
+        respVO.setCleanupStatus("CLEANED");
+        respVO.setCleanupReason("USER_DISCARDED");
+        respVO.setCleanupTime(cleanupTime);
+        respVO.setCleanedCount(cleanedCount);
+        return success(respVO);
     }
 
     @GetMapping("/upload-preview/{fileId}/onlyoffice-file")
@@ -304,11 +357,11 @@ public class DccControlledFileController {
     @Operation(summary = "Preview controlled file")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:preview')")
     public ResponseEntity<byte[]> previewControlledFile(@PathVariable("id") Long id,
-                                                        @RequestParam("viewerToken") String viewerToken,
-                                                        @RequestParam("accessEventCode") String accessEventCode,
-                                                        @RequestParam("watermarkTraceCode") String watermarkTraceCode,
-                                                        @RequestParam("viewerTokenId") String viewerTokenId,
-                                                        @RequestParam("viewerTokenNonce") String viewerTokenNonce,
+                                                        @RequestHeader(VIEWER_TOKEN_HEADER) String viewerToken,
+                                                        @RequestHeader(ACCESS_EVENT_CODE_HEADER) String accessEventCode,
+                                                        @RequestHeader(WATERMARK_TRACE_CODE_HEADER) String watermarkTraceCode,
+                                                        @RequestHeader(VIEWER_TOKEN_ID_HEADER) String viewerTokenId,
+                                                        @RequestHeader(VIEWER_TOKEN_NONCE_HEADER) String viewerTokenNonce,
                                                         HttpServletRequest request) {
         var binary = queryService.readPreviewFile(getLoginUserId(), id, viewerToken, accessEventCode,
                 watermarkTraceCode, viewerTokenId, viewerTokenNonce, auditContext(request, accessEventCode));
@@ -405,6 +458,23 @@ public class DccControlledFileController {
 
     private DccRequestAuditContext auditContext(HttpServletRequest request, String explicitRequestId) {
         return DccRequestAuditContext.from(request, explicitRequestId);
+    }
+
+    private DccControlledFileUploadTemporaryStatusRespVO toTemporaryStatusRespVO(
+            DccUploadTemporaryFileStatus status, Integer cleanedCount) {
+        DccControlledFileUploadTemporaryStatusRespVO respVO = new DccControlledFileUploadTemporaryStatusRespVO();
+        respVO.setRequestId(status.requestId());
+        respVO.setTemporaryFileCount(status.temporaryFileCount());
+        respVO.setBindable(status.bindable());
+        respVO.setSessionId(status.sessionId());
+        respVO.setPurpose(status.purpose());
+        respVO.setStatus(status.status());
+        respVO.setExpireTime(status.expireTime());
+        respVO.setCleanupStatus(status.cleanupStatus());
+        respVO.setCleanupReason(status.cleanupReason());
+        respVO.setCleanupTime(status.cleanupTime());
+        respVO.setCleanedCount(cleanedCount);
+        return respVO;
     }
 
     @PostMapping("/{id}/obsolete")
