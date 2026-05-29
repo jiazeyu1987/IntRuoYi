@@ -10,7 +10,8 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'worktree-port-map.ps1')
 
 $InitialRepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-$PortContext = Get-IntRuoyiWorktreePortContext -WorktreeName $WorktreeName -CurrentBackendRepoRoot $InitialRepoRoot
+$EffectiveWorktreeName = if ([string]::IsNullOrWhiteSpace($WorktreeName)) { 'int_main' } else { $WorktreeName }
+$PortContext = Get-IntRuoyiWorktreePortContext -WorktreeName $EffectiveWorktreeName -CurrentBackendRepoRoot $InitialRepoRoot
 $RepoRoot = $PortContext.BackendPath
 $FrontendDir = $PortContext.FrontendPath
 $BackendDir = Join-Path $RepoRoot 'yudao-server'

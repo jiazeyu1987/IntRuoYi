@@ -371,11 +371,36 @@ function Resolve-IntRuoyiWorktreeNameFromBackendRoot {
     throw "Cannot resolve current backend worktree name from path: $BackendRepoRoot"
 }
 
+function New-IntRuoyiMainPortContext {
+    param([string]$CurrentBackendRepoRoot = (Get-IntRuoyiBackendRepoRootFromScript))
+
+    $backendRepoRoot = (Resolve-Path $CurrentBackendRepoRoot).Path.TrimEnd('\')
+    $workspaceRoot = (Split-Path -Parent $backendRepoRoot).TrimEnd('\')
+    $frontendPath = Join-Path $workspaceRoot 'yudao-ui-admin-vue3'
+    if (-not (Test-Path -LiteralPath $frontendPath)) {
+        throw "Missing int_main frontend path: $frontendPath"
+    }
+
+    return [PSCustomObject]@{
+        Name = 'int_main'
+        WorkspaceRoot = $workspaceRoot
+        RegistryPath = Join-Path $workspaceRoot $script:IntRuoyiRegistryRelativePath
+        FrontendPath = $frontendPath
+        BackendPath = $backendRepoRoot
+        FrontendPort = [int]$script:IntRuoyiFrontendBasePort
+        BackendPort = [int]$script:IntRuoyiBackendBasePort
+    }
+}
+
 function Get-IntRuoyiWorktreePortContext {
     param(
         [string]$WorktreeName,
         [string]$CurrentBackendRepoRoot = (Get-IntRuoyiBackendRepoRootFromScript)
     )
+
+    if ($WorktreeName -eq 'int_main') {
+        return New-IntRuoyiMainPortContext -CurrentBackendRepoRoot $CurrentBackendRepoRoot
+    }
 
     $plan = Sync-IntRuoyiWorktreePorts -CurrentBackendRepoRoot $CurrentBackendRepoRoot
     if ([string]::IsNullOrWhiteSpace($WorktreeName)) {
