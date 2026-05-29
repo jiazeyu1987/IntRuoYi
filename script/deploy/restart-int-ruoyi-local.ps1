@@ -21,7 +21,10 @@ $FrontendPort = [int]$PortContext.FrontendPort
 $BackendPort = [int]$PortContext.BackendPort
 $OnlyOfficeBaseUrl = 'http://127.0.0.1:8080'
 $OnlyOfficePublicFileBaseUrl = "http://host.docker.internal:$BackendPort"
-$ShowroomPublicWebsiteOrigin = 'http://127.0.0.1:4173'
+$DccSignatureEvidenceHmacSecret = 'CODEX-DCC-E2E-HMAC-SECRET-20260526'
+$DccSignatureEvidenceKeyVersion = 'dcc-hmac-v1'
+$ShowroomPublicReleaseOrigin = "http://127.0.0.1:$BackendPort"
+$ShowroomWebsiteReadbackOrigin = 'http://127.0.0.1:4173'
 $ShowroomReadbackProbeSiteKey = 'yingtai-showroom'
 $ShowroomReadbackProbeStage = 'TEST'
 $WebsiteScript = 'D:\ProjectPackage\Website\run-website.bat'
@@ -89,7 +92,7 @@ function Wait-WebsiteReadbackReady {
         [int]$TimeoutSeconds = 180
     )
 
-    $WebsiteCurrentUrl = "$ShowroomPublicWebsiteOrigin/showroom/sites/$ShowroomReadbackProbeSiteKey/stages/$ShowroomReadbackProbeStage/release/current"
+    $WebsiteCurrentUrl = "$ShowroomWebsiteReadbackOrigin/showroom/sites/$ShowroomReadbackProbeSiteKey/stages/$ShowroomReadbackProbeStage/release/current"
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     $lastError = 'unknown error'
 
@@ -293,6 +296,8 @@ function Start-Backend {
     $backendScript = @"
 `$env:DCC_ONLYOFFICE_BASE_URL = '$OnlyOfficeBaseUrl'
 `$env:DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL = '$OnlyOfficePublicFileBaseUrl'
+`$env:DCC_SIGNATURE_EVIDENCE_HMAC_SECRET = '$DccSignatureEvidenceHmacSecret'
+`$env:DCC_SIGNATURE_EVIDENCE_KEY_VERSION = '$DccSignatureEvidenceKeyVersion'
 `$backendArgs = @(
   "-jar"
   "$runtimeJar"
@@ -303,7 +308,7 @@ function Start-Backend {
   "--spring.datasource.dynamic.datasource.master.password=123456"
   "--spring.data.redis.host=127.0.0.1"
   "--spring.data.redis.port=26379"
-  "--showroom.release.public-website-origin=$ShowroomPublicWebsiteOrigin"
+  "--showroom.release.public-website-origin=$ShowroomPublicReleaseOrigin"
   "--yudao.runtime-control.repo-root=$RepoRoot"
   "--yudao.runtime-control.state-dir=$RuntimeControlStateDir"
 )
