@@ -58,6 +58,33 @@ public class ShowroomProductCoverImageService {
         return buildProxyFileUrl(file);
     }
 
+    public String uploadImportedCoverImage(String productCode, byte[] content, String fileExtension, String mimeType) {
+        if (StrUtil.isBlank(productCode)) {
+            throw new IllegalStateException(ERROR_CODE + ": product code is required");
+        }
+        if (content == null || content.length == 0) {
+            throw new IllegalStateException(ERROR_CODE + ": imported product cover image is empty");
+        }
+        if (StrUtil.isBlank(fileExtension)) {
+            throw new IllegalStateException(ERROR_CODE + ": imported product cover image extension is required");
+        }
+        if (StrUtil.isBlank(mimeType)) {
+            throw new IllegalStateException(ERROR_CODE + ": imported product cover image mime type is required");
+        }
+        String normalizedExtension = fileExtension.trim().toLowerCase();
+        if (normalizedExtension.startsWith(".")) {
+            normalizedExtension = normalizedExtension.substring(1);
+        }
+        Long fileId = fileService.createFileAndReturnId(content,
+                "product-" + productCode.trim() + "-imported-cover." + normalizedExtension,
+                IMAGE_DIRECTORY, mimeType.trim());
+        if (fileId == null) {
+            throw new IllegalStateException(ERROR_CODE + ": uploaded imported product cover file id is empty");
+        }
+        FileDO file = fileService.getFile(fileId);
+        return buildProxyFileUrl(file);
+    }
+
     public int resolveBatchParallelism() {
         YudaoAiProperties.CodexCli codexCli = yudaoAiProperties.getCodexCli();
         Integer parallelism = resolveCodexCliParallelism(codexCli);

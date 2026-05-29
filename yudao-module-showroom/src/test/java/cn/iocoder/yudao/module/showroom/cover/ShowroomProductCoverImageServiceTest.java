@@ -88,6 +88,28 @@ class ShowroomProductCoverImageServiceTest {
     }
 
     @Test
+    void uploadImportedCoverImageShouldUploadBytesAndReturnProxyFileUrl() {
+        FileService fileService = mock(FileService.class);
+        YudaoAiProperties properties = mock(YudaoAiProperties.class);
+        ShowroomProductCoverImageService service = new ShowroomProductCoverImageService(fileService, properties);
+        when(fileService.createFileAndReturnId(eq(ONE_PIXEL_PNG_BYTES),
+                contains("product-PRODUCT-001-imported-cover.png"),
+                eq("showroom/product/cover"), eq("image/png")))
+                .thenReturn(88L);
+        when(fileService.getFile(88L)).thenReturn(FileDO.builder()
+                .id(88L)
+                .configId(29L)
+                .path("showroom/product/cover/imported-cover.png")
+                .url("http://127.0.0.1:9000/yudao/showroom/product/cover/imported-cover.png")
+                .type("image/png")
+                .build());
+
+        String result = service.uploadImportedCoverImage("PRODUCT-001", ONE_PIXEL_PNG_BYTES, "png", "image/png");
+
+        assertEquals("/admin-api/infra/file/29/get/showroom/product/cover/imported-cover.png", result);
+    }
+
+    @Test
     void resolveCodexCommandShouldDefaultToLocalExecutableWhenConfigMissing() throws Exception {
         var method = ShowroomProductCoverImageService.class
                 .getDeclaredMethod("resolveCodexCommand", YudaoAiProperties.CodexCli.class);
