@@ -1002,6 +1002,8 @@ public class ShowroomApiRuntime {
         List<String> successProductCodes = new ArrayList<>();
         List<String> skippedProductCodes = new ArrayList<>();
         List<ShowroomAdminController.ShowroomProductImportFailureRespVO> failures = new ArrayList<>();
+        Map<String, ShowroomHall> importHallsByName = loadImportHallsByName();
+        List<ImportedHallProductMapping> importedHallProductMappings = new ArrayList<>();
 
         for (int index = 0; index < rows.size(); index++) {
             ShowroomProductExcelVO row = rows.get(index);
@@ -1013,6 +1015,9 @@ public class ShowroomApiRuntime {
                 if (snapshot == null) {
                     throw new IllegalStateException("产品编码不存在，无法导入发布");
                 }
+                ShowroomHall importHall = resolveImportHall(row.getHallName(), importHallsByName, rowNo, productCode);
+                importedHallProductMappings.add(new ImportedHallProductMapping(importHall.hallId(),
+                        snapshot.productId(), rowNo));
                 ShowroomProductRevision latestRevision = contentService.getLatestProductRevision(snapshot.productId());
                 ShowroomProductRevision displayRevision = resolveDisplayProductRevision(snapshot, latestRevision);
                 ShowroomAdminController.ProductDetailRespVO currentDetail = buildProductDetail(snapshot,
@@ -1035,6 +1040,9 @@ public class ShowroomApiRuntime {
                         rowNo, productCode, exception.getMessage()));
             }
         }
+        if (failures.isEmpty()) {
+            replaceHallMappingsFromImportedProductList(importedHallProductMappings);
+        }
 
         return new ShowroomAdminController.ShowroomProductImportRespVO(
                 rows.size(),
@@ -1045,6 +1053,56 @@ public class ShowroomApiRuntime {
                 List.copyOf(skippedProductCodes),
                 List.copyOf(failures)
         );
+    }
+
+    private Map<String, ShowroomHall> loadImportHallsByName() {
+        Map<String, ShowroomHall> hallsByName = new LinkedHashMap<>();
+        for (ShowroomHall hall : contentService.listHalls()) {
+            String hallName = normalizeExcelCell(hall.name());
+            if (!hasText(hallName)) {
+                continue;
+            }
+            ShowroomHall previous = hallsByName.putIfAbsent(hallName, hall);
+            if (previous != null) {
+                throw new IllegalStateException("SHOWROOM_PRODUCT_IMPORT_HALL_AMBIGUOUS: 展柜名称重复，无法导入发布："
+                        + hallName);
+            }
+        }
+        return hallsByName;
+    }
+
+    private ShowroomHall resolveImportHall(String rawHallName, Map<String, ShowroomHall> importHallsByName,
+                                           int rowNo, String productCode) {
+        String hallName = requireExcelText(rawHallName, "展柜名称", rowNo);
+        ShowroomHall hall = importHallsByName.get(hallName);
+        if (hall == null) {
+            throw new IllegalStateException("SHOWROOM_PRODUCT_IMPORT_HALL_NOT_FOUND: 第 " + rowNo
+                    + " 行展柜名称不存在，产品编码 " + productCode + "，展柜名称=" + hallName);
+        }
+        return hall;
+    }
+
+    private void replaceHallMappingsFromImportedProductList(List<ImportedHallProductMapping> importedMappings) {
+        Map<Long, List<ImportedHallProductMapping>> mappingsByHallId = new LinkedHashMap<>();
+        for (ImportedHallProductMapping mapping : importedMappings) {
+            mappingsByHallId.computeIfAbsent(mapping.hallId(), ignored -> new ArrayList<>()).add(mapping);
+        }
+        for (Map.Entry<Long, List<ImportedHallProductMapping>> entry : mappingsByHallId.entrySet()) {
+            LinkedHashSet<Long> productIds = new LinkedHashSet<>();
+            List<ShowroomHallProductMapping> mappings = new ArrayList<>();
+            int displayOrder = 1;
+            for (ImportedHallProductMapping imported : entry.getValue()) {
+                if (!productIds.add(imported.productId())) {
+                    throw new IllegalStateException("SHOWROOM_PRODUCT_IMPORT_DUPLICATE_HALL_PRODUCT: 第 "
+                            + imported.rowNo() + " 行产品在同一展柜重复，无法导入发布");
+                }
+                mappings.add(new ShowroomHallProductMapping(imported.productId(), displayOrder++));
+            }
+            contentService.replaceHallProductMappings(entry.getKey(), mappings);
+        }
+    }
+
+    private record ImportedHallProductMapping(Long hallId, Long productId, int rowNo) {
     }
 
     public ShowroomHall createHall(ShowroomAdminController.HallSaveReqVO req) {

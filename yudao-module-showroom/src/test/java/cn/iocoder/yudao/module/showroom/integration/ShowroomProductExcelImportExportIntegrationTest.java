@@ -11,6 +11,7 @@ import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.config.ConfigService;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanySnapshot;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomPersistentContentService;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomProductCommentService;
@@ -359,6 +360,44 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     }
 
     @Test
+    void importProductExcelShouldReplaceHallMappingsFromReplacementProductList() throws Exception {
+        ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+        var product001 = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "product_001", "三通旋塞-OFF", "Manifold for Single use-OFF",
+                Map.of(
+                        "owner_company_id", String.valueOf(ownerCompany.companyId()),
+                        "product_owner_type", "YINGTAI",
+                        "lifecycle_stage", "REGISTERED"))).revisionId(), 903L);
+        var product002 = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "product_002", "三通旋塞-ON", "Manifold for Single use-ON",
+                Map.of(
+                        "owner_company_id", String.valueOf(ownerCompany.companyId()),
+                        "product_owner_type", "YINGTAI",
+                        "lifecycle_stage", "REGISTERED"))).revisionId(), 904L);
+        mockProductPublishNarrations(product001.productId(), product001.revisionId());
+        var hall = contentService.createHall("hall_01", "心内介植入展柜", "Cardiology Showcase", "", "");
+        contentService.replaceHallProductMappings(hall.hallId(), List.of(
+                new ShowroomHallProductMapping(product001.productId(), 1),
+                new ShowroomHallProductMapping(product002.productId(), 2)
+        ));
+
+        byte[] excelBytes = buildReplacementHeaderImportExcel(List.of(
+                replacementRow("product_001", "三通旋塞", "Manifold for Single use", "心内介植入展柜",
+                        "瑛泰医疗", "已注册", "心内介入BU", "中国", "适应症",
+                        "型号", "注册证信息", "", "")
+        ));
+
+        ShowroomAdminController.ShowroomProductImportRespVO response = importExcel(excelBytes);
+
+        assertEquals(1, response.successCount(), response.failures().toString());
+        assertEquals(0, response.failureCount());
+        assertEquals(List.of(product001.productId()), contentService.getHall(hall.hallId()).productMappings().stream()
+                .map(ShowroomHallProductMapping::productId)
+                .toList());
+        assertEquals("三通旋塞", contentService.requireCurrentProductRevision(product001.productId()).nameCn());
+    }
+
+    @Test
     void importProductExcelShouldFailOnOwnerCompanyMismatch() throws Exception {
         ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
         var product = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
@@ -496,6 +535,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     private ShowroomCompanySnapshot seedOwnerCompany() {
         var revision = contentService.publishCompanyRevision(contentService.saveCompanyDraft(new ShowroomCompanyDraft(
                 null, "MAIN", "瑛泰医疗", "Yingtai Medical", Map.of())).revisionId(), 900L);
+        contentService.createHall("import_hall", "创新展柜", "Innovation Showcase", "", "");
         return contentService.getCompany(revision.companyId());
     }
 
