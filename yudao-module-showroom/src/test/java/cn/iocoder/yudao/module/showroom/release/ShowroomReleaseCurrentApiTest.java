@@ -33,6 +33,7 @@ class ShowroomReleaseCurrentApiTest extends AbstractShowroomReleaseDbTest {
         var response = manifestQueryService.getCurrentResponse(DEFAULT_SITE_KEY, DEFAULT_STAGE, new HttpHeaders());
 
         assertEquals(HttpStatus.OK, response.getStatusCode());
+        assertEquals("no-store", response.getHeaders().getCacheControl());
         assertTrue(response.getBody().contains("\"releaseId\":\"" + release.releaseId() + "\""));
         assertTrue(response.getBody().contains("\"manifestHash\":\"" + release.manifestHash() + "\""));
     }

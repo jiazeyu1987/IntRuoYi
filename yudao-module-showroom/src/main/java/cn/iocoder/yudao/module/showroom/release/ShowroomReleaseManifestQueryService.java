@@ -76,11 +76,7 @@ public class ShowroomReleaseManifestQueryService {
     public ResponseEntity<String> getCurrentResponse(String siteKey, String stage, HttpHeaders headers) {
         try {
             ShowroomReleaseCurrentView current = queryCurrent(siteKey, stage);
-            CacheControl cacheControl = CacheControl.maxAge(15, TimeUnit.SECONDS).cachePublic().mustRevalidate();
-            if (ShowroomReleaseHttpSupport.matchesEtag(headers, current.etag())
-                    || ShowroomReleaseHttpSupport.matchesLastModified(headers, current.publishedAt())) {
-                return ShowroomReleaseHttpSupport.notModified(current.etag(), current.publishedAt(), cacheControl);
-            }
+            CacheControl cacheControl = CacheControl.noStore();
             return ShowroomReleaseHttpSupport.jsonOk(JsonUtils.toJsonString(current.payload()), current.etag(),
                     current.publishedAt(), cacheControl);
         } catch (ShowroomReleaseApiException exception) {

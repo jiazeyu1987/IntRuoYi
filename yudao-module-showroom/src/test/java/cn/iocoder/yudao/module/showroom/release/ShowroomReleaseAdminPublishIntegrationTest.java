@@ -39,6 +39,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
@@ -91,6 +93,8 @@ class ShowroomReleaseAdminPublishIntegrationTest extends AbstractShowroomRelease
     private YudaoAiProperties yudaoAiProperties;
     @MockBean
     private ConfigService configService;
+    @MockBean
+    private ShowroomPublicReleaseReadbackVerifier publicReleaseReadbackVerifier;
 
     @BeforeEach
     void setUpSecurityRoles() {
@@ -114,6 +118,9 @@ class ShowroomReleaseAdminPublishIntegrationTest extends AbstractShowroomRelease
             assertNotNull(publish.getData());
             assertNotNull(publish.getData().releaseId());
             assertNotNull(publish.getData().manifestHash());
+            verify(publicReleaseReadbackVerifier).verify(eq(DEFAULT_SITE_KEY), eq(DEFAULT_STAGE),
+                    eq(publish.getData().releaseId()), eq(publish.getData().manifestHash()),
+                    eq(publish.getData().rootDocumentId()));
 
             var current = manifestQueryService.getCurrentResponse(DEFAULT_SITE_KEY, DEFAULT_STAGE, new HttpHeaders());
             assertEquals(HttpStatus.OK, current.getStatusCode());
@@ -166,6 +173,24 @@ class ShowroomReleaseAdminPublishIntegrationTest extends AbstractShowroomRelease
             assertTrue(exception.getMessage().contains("SHOWROOM_RELEASE_PRODUCT_BLOCKED"));
             assertTrue(exception.getMessage().contains("P-SKIP-001"));
             assertTrue(exception.getMessage().contains("live product revision not found"));
+        }
+    }
+
+    @Test
+    void publishReleaseShouldFailWhenPublicWebsiteReadbackFails() throws Exception {
+        seedPublishedFixture();
+        bindDefaultSiteStage();
+        doThrow(new IllegalStateException("SHOWROOM_RELEASE_PUBLIC_READBACK_FAILED: Website current readback failed"))
+                .when(publicReleaseReadbackVerifier)
+                .verify(eq(DEFAULT_SITE_KEY), eq(DEFAULT_STAGE), anyString(), anyString(), anyString());
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(300L);
+
+            IllegalStateException exception = assertThrows(IllegalStateException.class,
+                    () -> adminController.publishRelease(scopedPublishReq()));
+
+            assertTrue(exception.getMessage().contains("SHOWROOM_RELEASE_PUBLIC_READBACK_FAILED"));
         }
     }
 
