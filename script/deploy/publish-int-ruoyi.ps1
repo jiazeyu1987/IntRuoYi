@@ -954,14 +954,15 @@ try {
 }
 
 Info 'Building Website static assets'
-Invoke-CheckedCommand -FilePath 'npm' -ArgumentList @('run', 'build') -WorkingDirectory $websiteRepo
-$websiteDistSource = Join-Path $websiteRepo 'dist'
+$websiteDistSource = Join-Path $websiteRuntimeLocal 'dist'
+if (Test-Path -LiteralPath $websiteRuntimeLocal) {
+    Remove-Item -LiteralPath $websiteRuntimeLocal -Recurse -Force
+}
+New-Item -ItemType Directory -Force -Path $websiteRuntimeLocal | Out-Null
+Invoke-CheckedCommand -FilePath 'npm' -ArgumentList @('run', 'build', '--', '--outDir', $websiteDistSource, '--emptyOutDir') -WorkingDirectory $websiteRepo
 if (-not (Test-Path -LiteralPath $websiteDistSource)) {
     Fail "Website build output missing: $websiteDistSource"
 }
-
-New-Item -ItemType Directory -Force -Path $websiteRuntimeLocal | Out-Null
-Copy-Item -LiteralPath $websiteDistSource -Destination $websiteRuntimeLocal -Recurse -Force
 
 if ($Mode -eq 'build-release') {
     Copy-Item -LiteralPath $websiteNginxTemplate -Destination (Join-Path $websiteRuntimeLocal 'nginx.template.conf') -Force
