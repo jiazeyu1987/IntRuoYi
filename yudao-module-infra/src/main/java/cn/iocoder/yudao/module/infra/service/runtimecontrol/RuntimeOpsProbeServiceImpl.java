@@ -139,9 +139,14 @@ public class RuntimeOpsProbeServiceImpl implements RuntimeOpsProbeService {
     private String buildFailureContent(List<RuntimeControlProbeRespVO> failures) {
         return failures.stream()
                 .map(probe -> probe.getEnvironment() + "/" + probe.getComponent() + " "
-                        + probe.getStatus() + " " + StrUtil.blankToDefault(probe.getError(), "无错误详情"))
+                        + probe.getStatus() + targetText(probe) + " "
+                        + StrUtil.blankToDefault(probe.getError(), "无错误详情"))
                 .reduce((left, right) -> left + "; " + right)
                 .orElse("探针失败");
+    }
+
+    private String targetText(RuntimeControlProbeRespVO probe) {
+        return StrUtil.isBlank(probe.getUrl()) ? "" : " 目标=" + probe.getUrl();
     }
 
     private List<ProbeTarget> collectProbeTargets() {
