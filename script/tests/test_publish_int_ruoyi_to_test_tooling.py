@@ -196,9 +196,18 @@ def test_publish_script_builds_backend_frontend_and_website_runtime() -> None:
     assert "Invoke-FrontendViteBuild -FrontendDir $frontendDir" in text
     assert "node_modules\\vite\\bin\\vite.js" in text
     assert "Building Website static assets" in text
-    assert "Invoke-CheckedCommand -FilePath 'npm' -ArgumentList @('run', 'build') -WorkingDirectory $websiteRepo" in text
+    assert "Invoke-CheckedCommand -FilePath 'npm' -ArgumentList @('run', 'build', '--', '--outDir', $websiteDistSource, '--emptyOutDir') -WorkingDirectory $websiteRepo" in text
     assert "website.nginx.conf" in text
     assert "docker compose up -d backend frontend website" in text
+
+
+def test_publish_script_builds_website_dist_inside_release_package() -> None:
+    text = read_publish_script()
+
+    assert "$websiteDistSource = Join-Path $websiteRuntimeLocal 'dist'" in text
+    assert "Invoke-CheckedCommand -FilePath 'npm' -ArgumentList @('run', 'build', '--', '--outDir', $websiteDistSource, '--emptyOutDir') -WorkingDirectory $websiteRepo" in text
+    assert "Join-Path $websiteRepo 'dist'" not in text
+    assert "Copy-Item -LiteralPath $websiteDistSource -Destination $websiteRuntimeLocal -Recurse -Force" not in text
 
 
 def test_publish_script_accepts_explicit_website_repo_for_worktree_publish() -> None:
