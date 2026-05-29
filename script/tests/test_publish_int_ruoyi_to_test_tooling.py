@@ -83,6 +83,26 @@ def test_release_package_mode_builds_once_and_deploys_without_rebuild() -> None:
     assert "docker load -i '$remoteImageTar'" in text
 
 
+def test_publish_script_uses_path_safe_directory_for_human_release_tag() -> None:
+    text = read_publish_script()
+
+    assert "function ConvertTo-ReleasePackageDirectoryName" in text
+    assert '.Replace(\' \', \'_\').Replace(\':\', \'-\')' in text
+    assert "'^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$'" in text
+    assert "$expectedPackageDirectoryName = ConvertTo-ReleasePackageDirectoryName -ReleaseTagValue $ReleaseTag" in text
+    assert "$Tag = $expectedPackageDirectoryName" in text
+    assert "$packageDirectoryName = $Tag" in text
+    assert "$releaseDir = Join-Path $localTempRoot $packageDirectoryName" in text
+    assert "$imageTar = Join-Path $releaseDir \"intruoyi-images_$packageDirectoryName.tar\"" in text
+    assert "'-t', \"intruoyi-backend:$packageDirectoryName\"" in text
+    assert "'-t', \"intruoyi-frontend:$packageDirectoryName\"" in text
+    assert "IMAGE_TAG=$packageDirectoryName" in text
+    assert "packageDirectoryName = $packageDirectoryName" in text
+    assert "Get-NasReleasePackagePath -NasRoot $mountInfo.Root -PackageTag $PackageTag" in text
+    assert "$packageDirectoryName = ConvertTo-ReleasePackageDirectoryName -ReleaseTagValue $PackageTag" in text
+    assert "NAS release path: $NasReleaseRoot/$packageDirectoryName" in text
+
+
 def test_publish_script_reads_runtime_credentials_instead_of_hardcoding() -> None:
     text = read_publish_script()
 
@@ -205,7 +225,7 @@ def test_publish_script_places_release_and_runtime_data_on_remote_vdb_disk() -> 
     assert "[string]$RemoteDataRoot = '/var/lib/docker/intruoyi-data/runtime-data'" in text
     assert "[string]$RemoteDataDiskMount = '/var/lib/docker'" in text
     assert "[string]$RemoteDataDiskDevice = '/dev/vdb'" in text
-    assert '$remoteReleaseDir = "$RemoteReleaseRoot/$Tag"' in text
+    assert '$remoteReleaseDir = "$RemoteReleaseRoot/$packageDirectoryName"' in text
     assert "function Assert-RemoteRuntimeDataOnDataDisk" in text
     assert "findmnt -n -o SOURCE --target '$RemoteDataDiskMount'" in text
     assert "Expected $RemoteDataDiskMount to be mounted from $RemoteDataDiskDevice" in text

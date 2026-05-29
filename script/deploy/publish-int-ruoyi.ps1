@@ -506,6 +506,34 @@ function Join-NasRelativePath {
     return ($normalized -join '\')
 }
 
+function ConvertTo-ReleasePackageDirectoryName {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$ReleaseTagValue
+    )
+    if ([string]::IsNullOrWhiteSpace($ReleaseTagValue)) {
+        Fail 'ReleaseTag is blank'
+    }
+    $directoryName = $ReleaseTagValue.Trim().Replace(' ', '_').Replace(':', '-')
+    if (-not [System.Text.RegularExpressions.Regex]::IsMatch($directoryName, '^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$')) {
+        Fail "ReleaseTag contains unsupported package name characters: $ReleaseTagValue"
+    }
+    return $directoryName
+}
+
+function Assert-ReleasePackageDirectoryNameSafe {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$DirectoryName
+    )
+    if ([string]::IsNullOrWhiteSpace($DirectoryName)) {
+        Fail 'Release package directory name is blank'
+    }
+    if (-not [System.Text.RegularExpressions.Regex]::IsMatch($DirectoryName, '^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$')) {
+        Fail "Invalid release package directory name: $DirectoryName"
+    }
+}
+
 function Mount-NasReleaseShare {
     param(
         [Parameter(Mandatory = $true)]
@@ -538,7 +566,8 @@ function Get-NasReleasePackagePath {
         [string]$PackageTag
     )
     $relativeRoot = Join-NasRelativePath -Parts @($NasReleaseRoot)
-    return Join-Path (Join-Path $NasRoot $relativeRoot) $PackageTag
+    $packageDirectoryName = ConvertTo-ReleasePackageDirectoryName -ReleaseTagValue $PackageTag
+    return Join-Path (Join-Path $NasRoot $relativeRoot) $packageDirectoryName
 }
 
 function Copy-ReleasePackageToNas {
@@ -551,13 +580,14 @@ function Copy-ReleasePackageToNas {
     try {
         $mountInfo = Mount-NasReleaseShare -NasConfig $nasConfig
         $targetRoot = Join-Path $mountInfo.Root (Join-NasRelativePath -Parts @($NasReleaseRoot))
-        $targetPath = Join-Path $targetRoot $PackageTag
+        $packageDirectoryName = ConvertTo-ReleasePackageDirectoryName -ReleaseTagValue $PackageTag
+        $targetPath = Join-Path $targetRoot $packageDirectoryName
         if (Test-Path -LiteralPath $targetPath) {
-            Fail "NAS release package already exists: $NasReleaseRoot/$PackageTag"
+            Fail "NAS release package already exists: $NasReleaseRoot/$packageDirectoryName"
         }
         New-Item -ItemType Directory -Force -Path $targetRoot | Out-Null
         Copy-Item -LiteralPath $releaseDir -Destination $targetRoot -Recurse -Force
-        Info "Release package uploaded to NAS: $NasReleaseRoot/$PackageTag"
+        Info "Release package uploaded to NAS: $NasReleaseRoot/$packageDirectoryName (releaseTag=$PackageTag)"
     } finally {
         Dismount-NasReleaseShare -MountInfo $mountInfo
     }
@@ -574,7 +604,8 @@ function Copy-ReleasePackageFromNas {
         $mountInfo = Mount-NasReleaseShare -NasConfig $nasConfig
         $sourcePath = Get-NasReleasePackagePath -NasRoot $mountInfo.Root -PackageTag $PackageTag
         if (-not (Test-Path -LiteralPath $sourcePath)) {
-            Fail "NAS release package not found: $NasReleaseRoot/$PackageTag"
+            $packageDirectoryName = ConvertTo-ReleasePackageDirectoryName -ReleaseTagValue $PackageTag
+            Fail "NAS release package not found: $NasReleaseRoot/$packageDirectoryName (releaseTag=$PackageTag)"
         }
         if ($RequireTested) {
             Assert-NasReleaseTested -MountedPackagePath $sourcePath -PackageTag $PackageTag
@@ -584,7 +615,8 @@ function Copy-ReleasePackageFromNas {
         }
         New-Item -ItemType Directory -Force -Path $localTempRoot | Out-Null
         Copy-Item -LiteralPath $sourcePath -Destination $localTempRoot -Recurse -Force
-        Info "Release package downloaded from NAS: $NasReleaseRoot/$PackageTag"
+        $packageDirectoryName = ConvertTo-ReleasePackageDirectoryName -ReleaseTagValue $PackageTag
+        Info "Release package downloaded from NAS: $NasReleaseRoot/$packageDirectoryName (releaseTag=$PackageTag)"
     } finally {
         Dismount-NasReleaseShare -MountInfo $mountInfo
     }
@@ -601,15 +633,18 @@ function Mark-NasReleaseTested {
         $mountInfo = Mount-NasReleaseShare -NasConfig $nasConfig
         $packagePath = Get-NasReleasePackagePath -NasRoot $mountInfo.Root -PackageTag $PackageTag
         if (-not (Test-Path -LiteralPath $packagePath)) {
-            Fail "NAS release package not found: $NasReleaseRoot/$PackageTag"
+            $packageDirectoryName = ConvertTo-ReleasePackageDirectoryName -ReleaseTagValue $PackageTag
+            Fail "NAS release package not found: $NasReleaseRoot/$packageDirectoryName (releaseTag=$PackageTag)"
         }
+        $packageDirectoryName = ConvertTo-ReleasePackageDirectoryName -ReleaseTagValue $PackageTag
         $tested = [ordered]@{
             releaseTag = $PackageTag
+            packageDirectoryName = $packageDirectoryName
             testedAt = (Get-Date).ToUniversalTime().ToString('o')
             operatorName = $OperatorName
         } | ConvertTo-Json -Depth 4
         [System.IO.File]::WriteAllText((Join-Path $packagePath 'tested.json'), $tested, [System.Text.UTF8Encoding]::new($false))
-        Info "Release package marked as tested: $NasReleaseRoot/$PackageTag"
+        Info "Release package marked as tested: $NasReleaseRoot/$packageDirectoryName (releaseTag=$PackageTag)"
     } finally {
         Dismount-NasReleaseShare -MountInfo $mountInfo
     }
@@ -624,7 +659,8 @@ function Assert-NasReleaseTested {
     )
     $testedPath = Join-Path $MountedPackagePath 'tested.json'
     if (-not (Test-Path -LiteralPath $testedPath)) {
-        Fail "Release package has not been marked as tested: $NasReleaseRoot/$PackageTag"
+        $packageDirectoryName = ConvertTo-ReleasePackageDirectoryName -ReleaseTagValue $PackageTag
+        Fail "Release package has not been marked as tested: $NasReleaseRoot/$packageDirectoryName (releaseTag=$PackageTag)"
     }
 }
 
@@ -651,6 +687,7 @@ function Write-ReleaseManifest {
     }
     $manifest = [ordered]@{
         releaseTag = $PackageTag
+        packageDirectoryName = $packageDirectoryName
         builtAt = (Get-Date).ToUniversalTime().ToString('o')
         gitCommit = ([string]$gitCommit).Trim()
         publishScope = if ($SkipDatabaseSync -and $SkipMinioSync) { 'code-only' } else { 'with-data' }
@@ -659,19 +696,28 @@ function Write-ReleaseManifest {
     [System.IO.File]::WriteAllText((Join-Path $releaseDir 'release-manifest.json'), $manifest, [System.Text.UTF8Encoding]::new($false))
 }
 
-if ([string]::IsNullOrWhiteSpace($Tag)) {
-    if ([string]::IsNullOrWhiteSpace($ReleaseTag)) {
-        $Tag = Get-Date -Format 'yyyyMMdd_HHmmss'
-    } else {
-        $Tag = $ReleaseTag
-    }
-}
-if ([string]::IsNullOrWhiteSpace($ReleaseTag)) {
-    $ReleaseTag = $Tag
-}
 if ($ReleaseTag.Contains('..') -or $ReleaseTag.Contains('/') -or $ReleaseTag.Contains('\')) {
     Fail "Invalid ReleaseTag: $ReleaseTag"
 }
+if ([string]::IsNullOrWhiteSpace($ReleaseTag) -and [string]::IsNullOrWhiteSpace($Tag)) {
+    $Tag = Get-Date -Format 'yyyyMMdd_HHmmss'
+    $ReleaseTag = $Tag
+} elseif ([string]::IsNullOrWhiteSpace($ReleaseTag)) {
+    Assert-ReleasePackageDirectoryNameSafe -DirectoryName $Tag
+    $ReleaseTag = $Tag
+} else {
+    $expectedPackageDirectoryName = ConvertTo-ReleasePackageDirectoryName -ReleaseTagValue $ReleaseTag
+    if ([string]::IsNullOrWhiteSpace($Tag)) {
+        $Tag = $expectedPackageDirectoryName
+    } else {
+        Assert-ReleasePackageDirectoryNameSafe -DirectoryName $Tag
+        if ($Tag -ne $expectedPackageDirectoryName) {
+            Fail "Tag must match encoded ReleaseTag directory name: expected $expectedPackageDirectoryName, got $Tag"
+        }
+    }
+}
+Assert-ReleasePackageDirectoryNameSafe -DirectoryName $Tag
+$packageDirectoryName = $Tag
 
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $backendRepo = (Resolve-Path (Join-Path $scriptDir '..\..')).Path
@@ -687,8 +733,8 @@ $frontendDockerfile = Join-Path $backendRepo 'script\deploy\int-ruoyi-test\Docke
 $composeTemplate = Join-Path $backendRepo 'script\deploy\int-ruoyi-test\docker-compose.yml'
 $websiteNginxTemplate = Join-Path $backendRepo 'script\deploy\int-ruoyi-test\website.nginx.conf'
 $localTempRoot = Join-Path $backendRepo 'tmp\publish-int-ruoyi'
-$releaseDir = Join-Path $localTempRoot $Tag
-$imageTar = Join-Path $releaseDir "intruoyi-images_$Tag.tar"
+$releaseDir = Join-Path $localTempRoot $packageDirectoryName
+$imageTar = Join-Path $releaseDir "intruoyi-images_$packageDirectoryName.tar"
 $dbDump = Join-Path $releaseDir 'ruoyi-vue-pro-current.sql'
 $resetDbSqlLocal = Join-Path $releaseDir 'reset-db.sql'
 $postImportSqlLocal = Join-Path $releaseDir 'post-import.sql'
@@ -699,8 +745,8 @@ $requiredDatabaseSqlScripts = @(
 $requiredSqlLocalDir = Join-Path $releaseDir 'required-sql'
 $websiteRuntimeLocal = Join-Path $releaseDir 'website'
 $websiteNginxLocal = Join-Path $websiteRuntimeLocal 'nginx.conf'
-$remoteReleaseDir = "$RemoteReleaseRoot/$Tag"
-$remoteImageTar = "$remoteReleaseDir/intruoyi-images_$Tag.tar"
+$remoteReleaseDir = "$RemoteReleaseRoot/$packageDirectoryName"
+$remoteImageTar = "$remoteReleaseDir/intruoyi-images_$packageDirectoryName.tar"
 $remoteDbDump = "$remoteReleaseDir/ruoyi-vue-pro-current.sql"
 $remoteResetDbSql = "$remoteReleaseDir/reset-db.sql"
 $remotePostImportSql = "$remoteReleaseDir/post-import.sql"
@@ -929,7 +975,7 @@ Info 'Building backend image'
 Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @(
     'build',
     '--no-cache',
-    '-t', "intruoyi-backend:$Tag",
+    '-t', "intruoyi-backend:$packageDirectoryName",
     '-f', $backendDockerfile,
     $workspaceRoot
 )
@@ -938,7 +984,7 @@ Info 'Building frontend image'
 Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @(
     'build',
     '--no-cache',
-    '-t', "intruoyi-frontend:$Tag",
+    '-t', "intruoyi-frontend:$packageDirectoryName",
     '-f', $frontendDockerfile,
     $workspaceRoot
 )
@@ -947,8 +993,8 @@ Info 'Exporting release images'
 Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @(
     'save',
     '-o', $imageTar,
-    "intruoyi-backend:$Tag",
-    "intruoyi-frontend:$Tag"
+    "intruoyi-backend:$packageDirectoryName",
+    "intruoyi-frontend:$packageDirectoryName"
 )
 
 if (-not $SkipDatabaseSync) {
@@ -1009,7 +1055,7 @@ if ($Mode -eq 'build-release') {
     Copy-ReleasePackageToNas -PackageTag $ReleaseTag
     Write-Host ''
     Write-Host "Release package built: $ReleaseTag"
-    Write-Host "NAS release path: $NasReleaseRoot/$ReleaseTag"
+    Write-Host "NAS release path: $NasReleaseRoot/$packageDirectoryName"
     exit 0
 }
 }
@@ -1035,7 +1081,7 @@ Invoke-SshCommand "mkdir -p '$remoteWebsiteDir'"
 
 Info 'Writing remote compose environment file locally'
 $remoteEnvContent = @"
-IMAGE_TAG=$Tag
+IMAGE_TAG=$packageDirectoryName
 SERVER_HOST=$ServerHost
 FRONTEND_HOST_PORT=$FrontendPort
 BACKEND_HOST_PORT=$BackendPort
