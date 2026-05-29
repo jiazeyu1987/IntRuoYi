@@ -226,6 +226,7 @@ def test_publish_script_stages_website_runtime_before_switching_remote_directory
     assert '$remoteWebsiteStagingDir = "$remoteReleaseDir/website"' in text
     assert '$remoteWebsitePreviousDir = "$RemoteAppDir/website.previous"' in text
     assert "rm -rf '$remoteWebsiteStagingDir'" in text
+    assert "mkdir -p '$remoteWebsiteStagingDir'" in text
     assert "Copy-ToServer -LocalPath $websiteRuntimeLocal -RemotePath $remoteReleaseDir -Recursive" in text
     assert "test -f '$remoteWebsiteStagingDir/dist/index.html' && test -f '$remoteWebsiteStagingDir/nginx.conf'" in text
     assert "mv '$remoteWebsiteStagingDir' '$remoteWebsiteDir'" in text

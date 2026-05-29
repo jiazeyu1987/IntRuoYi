@@ -1138,7 +1138,7 @@ Assert-RemoteRuntimeDataOnDataDisk
 
 Info 'Preparing remote release directories'
 Invoke-SshCommand "mkdir -p '$RemoteAppDir' '$remoteReleaseDir'"
-Invoke-SshCommand "rm -rf '$remoteWebsiteStagingDir' '$remoteWebsitePreviousDir'"
+Invoke-SshCommand "rm -rf '$remoteWebsiteStagingDir' '$remoteWebsitePreviousDir' && mkdir -p '$remoteWebsiteStagingDir'"
 
 Info 'Writing remote compose environment file locally'
 $remoteEnvContent = @"
