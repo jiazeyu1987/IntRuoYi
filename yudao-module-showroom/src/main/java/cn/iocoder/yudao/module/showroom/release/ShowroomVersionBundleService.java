@@ -70,10 +70,20 @@ public class ShowroomVersionBundleService {
     }
 
     public ShowroomVersionBundleDO ensureBundleForPublishedRevision(String targetType,
-                                                                   Long targetId,
-                                                                   Long revisionId,
-                                                                   Long publishedBy,
-                                                                   Long copiedFromRevisionId) {
+                                                                    Long targetId,
+                                                                    Long revisionId,
+                                                                    Long publishedBy,
+                                                                    Long copiedFromRevisionId) {
+        return ensureBundleForPublishedRevision(targetType, targetId, revisionId, publishedBy,
+                copiedFromRevisionId, null);
+    }
+
+    public ShowroomVersionBundleDO ensureBundleForPublishedRevision(String targetType,
+                                                                    Long targetId,
+                                                                    Long revisionId,
+                                                                    Long publishedBy,
+                                                                    Long copiedFromRevisionId,
+                                                                    Long releasePreviewAssetVersionId) {
         String normalizedTargetType = normalizeTargetType(targetType);
         ShowroomVersionBundleDO existing = bundleMapper.selectByTargetAndRevision(normalizedTargetType, targetId,
                 revisionId);
@@ -81,7 +91,8 @@ public class ShowroomVersionBundleService {
             return existing;
         }
         ShowroomVersionBundleDO bundle = TARGET_COMPANY.equals(normalizedTargetType)
-                ? buildCompanyBundle(targetId, revisionId, publishedBy, copiedFromRevisionId)
+                ? buildCompanyBundle(targetId, revisionId, publishedBy, copiedFromRevisionId,
+                releasePreviewAssetVersionId)
                 : buildProductBundle(targetId, revisionId, publishedBy, copiedFromRevisionId);
         bundleMapper.insert(bundle);
         return bundle;
@@ -242,7 +253,8 @@ public class ShowroomVersionBundleService {
     private ShowroomVersionBundleDO buildCompanyBundle(Long companyId,
                                                        Long revisionId,
                                                        Long publishedBy,
-                                                       Long copiedFromRevisionId) {
+                                                       Long copiedFromRevisionId,
+                                                       Long releasePreviewAssetVersionId) {
         ShowroomCompanyRevisionDO revision = companyRevisionMapper.selectById(revisionId);
         if (revision == null || !Objects.equals(companyId, revision.getCompanyId())) {
             throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: company revision not found");
@@ -259,7 +271,7 @@ public class ShowroomVersionBundleService {
                 .targetId(companyId)
                 .revisionId(revisionId)
                 .revisionNo(revision.getRevisionNo())
-                .releasePreviewAssetVersionId(null)
+                .releasePreviewAssetVersionId(releasePreviewAssetVersionId)
                 .narrationZhVersionId(zhNarration.getId())
                 .narrationEnVersionId(enNarration.getId())
                 .copiedFromRevisionId(copiedFromRevisionId)

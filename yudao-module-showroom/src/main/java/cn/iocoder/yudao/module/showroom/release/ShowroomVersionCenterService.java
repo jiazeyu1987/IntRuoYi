@@ -160,10 +160,11 @@ public class ShowroomVersionCenterService {
         String normalizedTargetType = bundleService.normalizeTargetType(targetType);
         requirePositiveId(targetId, "SHOWROOM_TARGET_NOT_FOUND: target id is required");
         List<ShowroomVersionBundleDO> bundles = bundleService.listBundles(normalizedTargetType, targetId);
-        assertPublishedHistoryReadable(normalizedTargetType, targetId, bundles);
         ReleaseState releaseState = resolveCurrentReleaseState(scope);
         Long currentContentRevisionId = resolveCurrentContentRevisionId(normalizedTargetType, targetId);
         Long currentPublicRevisionId = resolveCurrentPublicRevisionId(normalizedTargetType, targetId, releaseState);
+        assertCurrentHistoryAnchorsReadable(normalizedTargetType, targetId, bundles,
+                currentContentRevisionId, currentPublicRevisionId, releaseState);
         List<ShowroomVersionCenterHistoryRespVO.HistoryItemRespVO> items = new ArrayList<>();
         for (ShowroomVersionBundleDO bundle : bundles) {
             List<ShowroomVersionBundleService.ShowroomVersionBlocker> bundleBlockers =
@@ -654,7 +655,7 @@ public class ShowroomVersionCenterService {
             return null;
         }
         if (ShowroomVersionBundleService.TARGET_COMPANY.equals(targetType)) {
-            return releaseState.companyRevisionId();
+            return resolveCurrentPublicCompanyRevisionId(targetId, releaseState);
         }
         Long releaseRevisionId = releaseState.productRevisionByProductId().get(targetId);
         if (!releaseState.productIdsInDocuments().contains(targetId)) {
@@ -684,6 +685,22 @@ public class ShowroomVersionCenterService {
                 .orElse(null);
     }
 
+    private Long resolveCurrentPublicCompanyRevisionId(Long companyId, ReleaseState releaseState) {
+        Long releaseRevisionId = releaseState.companyRevisionId();
+        if (releaseRevisionId == null) {
+            return null;
+        }
+        ShowroomCompanyRevisionDO revision = companyRevisionMapper.selectById(releaseRevisionId);
+        if (revision == null || !Objects.equals(companyId, revision.getCompanyId())) {
+            log.warn("SHOWROOM_VERSION_CENTER_BLOCKER targetType={} targetId={} sourceRevisionId={} selectedRevisionId={} currentContentRevisionId={} currentPublicRevisionId={} releaseId={} operatorUserId={} durationMs={} blockerScope={} blockerCode={}",
+                    ShowroomVersionBundleService.TARGET_COMPANY, companyId, null, null, null, releaseRevisionId,
+                    releaseState.releaseId(), null, null, "CURRENT_RELEASE",
+                    "SHOWROOM_VERSION_PUBLIC_RELEASE_TARGET_MISMATCH");
+            return null;
+        }
+        return releaseRevisionId;
+    }
+
     private boolean hasPublishedRevision(String targetType, Long targetId) {
         if (ShowroomVersionBundleService.TARGET_COMPANY.equals(targetType)) {
             return !companyRevisionMapper.selectPublishedByCompanyId(targetId).isEmpty();
@@ -691,23 +708,37 @@ public class ShowroomVersionCenterService {
         return !productRevisionMapper.selectPublishedByProductId(targetId).isEmpty();
     }
 
-    private void assertPublishedHistoryReadable(String targetType, Long targetId, List<ShowroomVersionBundleDO> bundles) {
-        List<Long> publishedRevisionIds = publishedRevisionIds(targetType, targetId);
-        if (publishedRevisionIds.isEmpty()) {
+    private void assertCurrentHistoryAnchorsReadable(String targetType, Long targetId,
+                                                    List<ShowroomVersionBundleDO> bundles,
+                                                    Long currentContentRevisionId,
+                                                    Long currentPublicRevisionId,
+                                                    ReleaseState releaseState) {
+        if (!hasPublishedRevision(targetType, targetId)) {
             return;
         }
         Set<Long> bundledRevisionIds = new LinkedHashSet<>();
         for (ShowroomVersionBundleDO bundle : bundles) {
             bundledRevisionIds.add(bundle.getRevisionId());
         }
-        List<Long> missingRevisionIds = publishedRevisionIds.stream()
+        Set<Long> requiredRevisionIds = new LinkedHashSet<>();
+        if (currentContentRevisionId != null) {
+            requiredRevisionIds.add(currentContentRevisionId);
+        }
+        if (currentPublicRevisionId != null) {
+            requiredRevisionIds.add(currentPublicRevisionId);
+        }
+        if (requiredRevisionIds.isEmpty()) {
+            requiredRevisionIds.addAll(publishedRevisionIds(targetType, targetId));
+        }
+        List<Long> missingRevisionIds = requiredRevisionIds.stream()
                 .filter(revisionId -> !bundledRevisionIds.contains(revisionId))
                 .toList();
         if (!missingRevisionIds.isEmpty()) {
             log.warn("SHOWROOM_VERSION_CENTER_BLOCKER targetType={} targetId={} sourceRevisionId={} selectedRevisionId={} currentContentRevisionId={} currentPublicRevisionId={} releaseId={} operatorUserId={} durationMs={} blockerScope={} blockerCode={}",
-                    targetType, targetId, null, null, null, null, null, null, null, "SELECTED_VERSION",
+                    targetType, targetId, null, null, currentContentRevisionId, currentPublicRevisionId,
+                    releaseState == null ? null : releaseState.releaseId(), null, null, "SELECTED_VERSION",
                     "SHOWROOM_VERSION_CENTER_NOT_READY");
-            throw new IllegalStateException("SHOWROOM_VERSION_CENTER_NOT_READY: published revisions missing readable bundle "
+            throw new IllegalStateException("SHOWROOM_VERSION_CENTER_NOT_READY: current revisions missing readable bundle "
                     + missingRevisionIds);
         }
     }

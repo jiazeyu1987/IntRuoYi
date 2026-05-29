@@ -22,6 +22,7 @@ param(
     [string]$LocalMySqlContainer = 'int-ruoyi-mysql',
     [string]$LocalMinioContainer = 'docker-minio-1',
     [string]$RemoteMinioContainer = 'ragflow_compose-minio-1',
+    [string]$WebsiteRepo = $env:INT_RUOYI_WEBSITE_REPO,
     [string]$Tag = '',
     [string]$DccSignatureEvidenceHmacSecret = $env:DCC_SIGNATURE_EVIDENCE_HMAC_SECRET,
     [string]$DccSignatureEvidenceKeyVersion = $env:DCC_SIGNATURE_EVIDENCE_KEY_VERSION,
@@ -226,11 +227,12 @@ function Invoke-SshCommand {
         [string]$Command
     )
 
+    $normalizedCommand = $Command -replace "`r`n", "`n" -replace "`r", "`n"
     Invoke-CheckedCommand -FilePath 'ssh' -ArgumentList @(
         '-o', 'BatchMode=yes',
         '-o', 'StrictHostKeyChecking=no',
         "$ServerUser@$ServerHost",
-        $Command
+        $normalizedCommand
     )
 }
 
@@ -241,18 +243,19 @@ function Invoke-SshCapture {
         [switch]$IgnoreExitCode
     )
 
+    $normalizedCommand = $Command -replace "`r`n", "`n" -replace "`r", "`n"
     $result = Invoke-ProcessCapture -FilePath 'ssh' -ArgumentList @(
         '-o', 'BatchMode=yes',
         '-o', 'StrictHostKeyChecking=no',
         "$ServerUser@$ServerHost",
-        $Command
+        $normalizedCommand
     )
     $exitCode = $result.ExitCode
     $stdOut = if ($null -ne $result.StdOut) { $result.StdOut } else { '' }
     $stdErr = if ($null -ne $result.StdErr) { $result.StdErr } else { '' }
     $text = Remove-SshNoise (($stdOut + "`n" + $stdErr).Trim())
     if ($exitCode -ne 0 -and -not $IgnoreExitCode) {
-        Fail "SSH command failed ($exitCode): $Command`n$text"
+        Fail "SSH command failed ($exitCode): $normalizedCommand`n$text"
     }
     return @{
         Ok = ($exitCode -eq 0)
@@ -674,7 +677,11 @@ $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $backendRepo = (Resolve-Path (Join-Path $scriptDir '..\..')).Path
 $workspaceRoot = (Resolve-Path (Join-Path $backendRepo '..')).Path
 $frontendDir = Join-Path $workspaceRoot 'yudao-ui-admin-vue3'
-$websiteRepo = (Resolve-Path (Join-Path $workspaceRoot '..\..\Website')).Path
+$defaultWebsiteRepo = Join-Path $workspaceRoot '..\..\Website'
+if ([string]::IsNullOrWhiteSpace($WebsiteRepo)) {
+    $WebsiteRepo = $defaultWebsiteRepo
+}
+$websiteRepo = (Resolve-Path $WebsiteRepo).Path
 $backendDockerfile = Join-Path $backendRepo 'script\deploy\int-ruoyi-test\Dockerfile.backend'
 $frontendDockerfile = Join-Path $backendRepo 'script\deploy\int-ruoyi-test\Dockerfile.frontend'
 $composeTemplate = Join-Path $backendRepo 'script\deploy\int-ruoyi-test\docker-compose.yml'
@@ -739,8 +746,12 @@ function Assert-RequiredDatabaseSqlScriptsInRelease {
 
 function Copy-RequiredDatabaseSqlScriptsToServer {
     Assert-RequiredDatabaseSqlScriptsInRelease
-    Invoke-SshCommand "rm -rf '$remoteRequiredSqlDir'"
-    Copy-ToServer -LocalPath $requiredSqlLocalDir -RemotePath $remoteReleaseDir -Recursive
+    Invoke-SshCommand "rm -rf '$remoteRequiredSqlDir' && mkdir -p '$remoteRequiredSqlDir'"
+    foreach ($relativePath in $requiredDatabaseSqlScripts) {
+        $fileName = Get-RequiredDatabaseSqlFileName -RelativePath $relativePath
+        $packageSqlPath = Join-Path $requiredSqlLocalDir $fileName
+        Copy-ToServer -LocalPath $packageSqlPath -RemotePath "$remoteRequiredSqlDir/$fileName"
+    }
 }
 
 function Invoke-RequiredDatabaseSqlScripts {

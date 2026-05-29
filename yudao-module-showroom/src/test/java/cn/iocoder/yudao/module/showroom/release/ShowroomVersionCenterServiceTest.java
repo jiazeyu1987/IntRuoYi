@@ -8,15 +8,18 @@ import cn.iocoder.yudao.module.showroom.controller.admin.vo.versioncenter.Showro
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.versioncenter.ShowroomVersionCenterHistoryRespVO;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.versioncenter.ShowroomVersionCenterRepublishReqVO;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.versioncenter.ShowroomVersionCenterRepublishRespVO;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomCompanyDO;
+import cn.iocoder.yudao.module.showroom.dal.dataobject.release.ShowroomReleaseSourceSnapshotDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.release.ShowroomReleasePointerDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.version.ShowroomVersionBundleDO;
 import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomCompanyMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.release.ShowroomReleasePointerMapper;
+import cn.iocoder.yudao.module.showroom.dal.mysql.release.ShowroomReleaseSourceSnapshotMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.version.ShowroomVersionBundleMapper;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationAudioDraftCommand;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationAudienceType;
@@ -61,10 +64,39 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
     private ShowroomReleasePointerMapper releasePointerMapper;
 
     @Resource
+    private ShowroomReleaseSourceSnapshotMapper releaseSourceSnapshotMapper;
+
+    @Resource
     private ShowroomVersionBundleService versionBundleService;
 
     @Resource
     private ShowroomCompanyMapper companyMapper;
+
+    @Test
+    void companyHistoryShouldIgnoreCurrentReleaseRevisionWhenItBelongsToAnotherCompany() throws Exception {
+        PublishedFixture fixture = seedPublishedFixture();
+        ShowroomMaterializedRelease release = publishScopedRelease(fixture.publishedAt());
+        insertCompanyBundle(fixture.companyId(), fixture.companyRevisionId(), null, null);
+        ShowroomCompanyRevision otherCompanyRevision = contentService.publishCompanyRevision(contentService.saveCompanyDraft(
+                new ShowroomCompanyDraft(null, "SUBSIDIARY", "其他公司", "Other Company",
+                        Map.of("development_history", "其他公司历史",
+                                "development_history_en", "Other history",
+                                "cover_image", "/admin-api/infra/file/11/get/showroom/company/other.png")))
+                .revisionId(), 905L);
+        ShowroomReleaseSourceSnapshotDO sourceSnapshot = releaseSourceSnapshotMapper.selectByReleaseId(release.releaseId());
+        sourceSnapshot.setCompanyRevisionId(otherCompanyRevision.revisionId());
+        releaseSourceSnapshotMapper.updateById(sourceSnapshot);
+
+        ShowroomVersionCenterHistoryRespVO history = versionCenterService.getHistory("COMPANY", fixture.companyId(),
+                SITE_KEY, STAGE);
+
+        assertEquals(fixture.companyRevisionId(), history.currentContentRevisionId());
+        assertEquals(null, history.currentPublicRevisionId());
+        assertEquals(release.releaseId(), history.currentReleaseId());
+        assertEquals(1, history.items().size());
+        assertTrue(history.items().stream().anyMatch(item -> item.revisionId().equals(fixture.companyRevisionId())
+                && item.currentContent() && !item.currentPublic()));
+    }
 
     @Test
     void historyShouldSeparateCurrentContentAndCurrentPublicForProduct() throws Exception {
@@ -122,6 +154,61 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
 
         assertTrue(exception.getMessage().contains("SHOWROOM_VERSION_CENTER_NOT_READY"));
         assertTrue(exception.getMessage().contains(String.valueOf(newerRevision.revisionId())));
+    }
+
+    @Test
+    void historyShouldIgnoreOlderPublishedRevisionWithoutBundleWhenCurrentAndPublicAreReadable() throws Exception {
+        PublishedFixture fixture = seedPublishedFixture();
+        ShowroomMaterializedRelease release = publishScopedRelease(fixture.publishedAt());
+        insertProductBundle(fixture.productId(), fixture.productRevisionId(), null);
+
+        ShowroomProductRevision legacyMissingBundleRevision = contentService.publishProductRevision(
+                contentService.saveProductDraft(
+                        new ShowroomProductDraft(fixture.productId(), "P-101", "导丝系统旧迁移版",
+                                "Guidewire Legacy Migrated",
+                                Map.of("target_market", "旧迁移市场",
+                                        "target_market_en", "Legacy migrated market",
+                                        "core_selling_points", "旧迁移卖点",
+                                        "core_selling_points_en", "Legacy migrated point",
+                                        "cover_image",
+                                        "/admin-api/infra/file/11/get/showroom/product/%E4%BA%A7%E5%93%81%E5%B0%81%E9%9D%A2%E5%9B%BE.png")))
+                        .revisionId(),
+                904L);
+
+        mockFile(223L, 11L, "showroom/product/preview-v4.png", "image/png", "product-preview-v4");
+        mockFile(226L, 12L, "showroom/audio/product-v4-zh.mp3", "audio/mpeg", "product-v4-audio-zh");
+        mockFile(227L, 12L, "showroom/audio/product-v4-en.mp3", "audio/mpeg", "product-v4-audio-en");
+        ShowroomProductRevision currentReadableRevision = contentService.publishProductRevision(
+                contentService.saveProductDraft(
+                        new ShowroomProductDraft(fixture.productId(), "P-101", "导丝系统四代",
+                                "Guidewire System V4",
+                                Map.of("target_market", "冠脉介入四代",
+                                        "target_market_en", "Coronary intervention v4",
+                                        "core_selling_points", "更顺滑四代",
+                                        "core_selling_points_en", "Smoother v4",
+                                        "cover_image",
+                                        "/admin-api/infra/file/11/get/showroom/product/%E4%BA%A7%E5%93%81%E5%B0%81%E9%9D%A2%E5%9B%BE.png")))
+                        .revisionId(),
+                905L);
+        publishProductMedia(currentReadableRevision, 223L, 226L, 227L);
+        insertProductBundle(fixture.productId(), currentReadableRevision.revisionId(),
+                legacyMissingBundleRevision.revisionId(), fixture.publishedAt().plusSeconds(180));
+
+        ShowroomVersionCenterHistoryRespVO history = versionCenterService.getHistory("PRODUCT", fixture.productId(),
+                SITE_KEY, STAGE);
+
+        assertEquals(currentReadableRevision.revisionId(), history.currentContentRevisionId());
+        assertEquals(fixture.productRevisionId(), history.currentPublicRevisionId());
+        assertEquals(release.releaseId(), history.currentReleaseId());
+        assertEquals(2, history.items().size());
+        assertTrue(history.items().stream()
+                .anyMatch(item -> item.revisionId().equals(currentReadableRevision.revisionId())
+                        && item.currentContent() && !item.currentPublic()));
+        assertTrue(history.items().stream()
+                .anyMatch(item -> item.revisionId().equals(fixture.productRevisionId())
+                        && !item.currentContent() && item.currentPublic()));
+        assertFalse(history.items().stream()
+                .anyMatch(item -> item.revisionId().equals(legacyMissingBundleRevision.revisionId())));
     }
 
     @Test
