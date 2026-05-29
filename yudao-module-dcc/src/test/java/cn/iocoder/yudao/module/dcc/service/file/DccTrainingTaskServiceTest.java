@@ -49,6 +49,9 @@ import static org.mockito.Mockito.when;
 
 class DccTrainingTaskServiceTest extends BaseMockitoUnitTest {
 
+    private static final DccRequestAuditContext AUDIT_CONTEXT =
+            new DccRequestAuditContext("10.8.0.61", "Training-JUnit/1.0", "REQ-TRAINING-20260528-0001");
+
     @Mock
     private DccControlledFileMapper controlledFileMapper;
     @Mock
@@ -132,7 +135,7 @@ class DccTrainingTaskServiceTest extends BaseMockitoUnitTest {
                         .userId(99L)
                         .build()));
 
-        DccControlledFileBinary binary = trainingTaskService.readTrainingPreviewFile(99L, 1001L);
+        DccControlledFileBinary binary = trainingTaskService.readTrainingPreviewFile(99L, 1001L, AUDIT_CONTEXT);
 
         assertEquals("sample.pdf", binary.fileName());
         assertArrayEquals("pdf".getBytes(), binary.bytes());
@@ -142,7 +145,10 @@ class DccTrainingTaskServiceTest extends BaseMockitoUnitTest {
         assertEquals(1001L, progressCaptor.getValue().getId());
         verify(distributionRecipientMapper).updateById(any(DccControlledFileDistributionRecipientDO.class));
         verify(distributionMapper).updateById(any(DccControlledFileDistributionDO.class));
-        verify(accessLogMapper).insert(any(DccControlledFileAccessLogDO.class));
+        verify(accessLogMapper).insert(org.mockito.ArgumentMatchers.<DccControlledFileAccessLogDO>argThat(log ->
+                "10.8.0.61".equals(log.getSourceIp())
+                        && "Training-JUnit/1.0".equals(log.getUserAgent())
+                        && "REQ-TRAINING-20260528-0001".equals(log.getRequestId())));
     }
 
     @Test

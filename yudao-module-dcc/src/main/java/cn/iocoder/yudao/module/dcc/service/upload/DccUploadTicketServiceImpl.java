@@ -1,11 +1,13 @@
 package cn.iocoder.yudao.module.dcc.service.upload;
 
 import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.protection.DccControlledFileTemporaryFileDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.protection.DccControlledFileTemporaryFileMapper;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
+import cn.iocoder.yudao.module.infra.service.file.FileService;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
@@ -14,6 +16,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
@@ -29,6 +32,8 @@ public class DccUploadTicketServiceImpl implements DccUploadTicketService {
     public static final String STATUS_BOUND = "BOUND";
     public static final String CLEANUP_ACTIVE = "ACTIVE";
     public static final String CLEANUP_BOUND = "BOUND";
+    public static final String CLEANUP_CLEANED = "CLEANED";
+    public static final String CLEANUP_REASON_EXPIRED_UNBOUND = "EXPIRED_UNBOUND";
 
     private static final long TICKET_TTL_MINUTES = 30L;
 
@@ -36,6 +41,8 @@ public class DccUploadTicketServiceImpl implements DccUploadTicketService {
     private DccControlledFileTemporaryFileMapper temporaryFileMapper;
     @Resource
     private FileMapper fileMapper;
+    @Resource
+    private FileService fileService;
 
     @Override
     public DccUploadTicketCreated createTicket(DccUploadTicketCreateCommand command) {
@@ -96,6 +103,48 @@ public class DccUploadTicketServiceImpl implements DccUploadTicketService {
         }
     }
 
+    @Override
+    public int cleanupExpiredTemporaryFiles(LocalDateTime cleanupTime, int limit) throws Exception {
+        requireTenantContext();
+        if (cleanupTime == null) {
+            throw new IllegalArgumentException("DCC upload temporary cleanup time must not be null");
+        }
+        if (limit <= 0) {
+            throw new IllegalArgumentException("DCC upload temporary cleanup limit must be positive");
+        }
+        List<DccControlledFileTemporaryFileDO> temporaryFiles = temporaryFileMapper.selectList(
+                new LambdaQueryWrapperX<DccControlledFileTemporaryFileDO>()
+                        .eq(DccControlledFileTemporaryFileDO::getStatus, STATUS_AVAILABLE)
+                        .eq(DccControlledFileTemporaryFileDO::getCleanupStatus, CLEANUP_ACTIVE)
+                        .isNull(DccControlledFileTemporaryFileDO::getBoundControlledFileId)
+                        .isNotNull(DccControlledFileTemporaryFileDO::getStorageFileId)
+                        .le(DccControlledFileTemporaryFileDO::getExpireTime, cleanupTime)
+                        .orderByAsc(DccControlledFileTemporaryFileDO::getExpireTime)
+                        .last("LIMIT " + limit));
+        int cleaned = 0;
+        for (DccControlledFileTemporaryFileDO temporaryFile : temporaryFiles) {
+            if (!isExpiredUnboundCleanupCandidate(temporaryFile, cleanupTime)) {
+                continue;
+            }
+            fileService.deleteFile(temporaryFile.getStorageFileId());
+            int updated = temporaryFileMapper.update(null, new UpdateWrapper<DccControlledFileTemporaryFileDO>()
+                    .eq("id", temporaryFile.getId())
+                    .eq("status", STATUS_AVAILABLE)
+                    .eq("cleanup_status", CLEANUP_ACTIVE)
+                    .eq("storage_file_id", temporaryFile.getStorageFileId())
+                    .isNull("bound_controlled_file_id")
+                    .le("expire_time", cleanupTime)
+                    .set("cleanup_status", CLEANUP_CLEANED)
+                    .set("cleanup_reason", CLEANUP_REASON_EXPIRED_UNBOUND)
+                    .set("cleanup_time", cleanupTime));
+            if (updated != 1) {
+                throw exception(CONTROLLED_FILE_UPLOAD_TICKET_INVALID);
+            }
+            cleaned++;
+        }
+        return cleaned;
+    }
+
     private DccControlledFileTemporaryFileDO requireBindableTemporaryFile(DccUploadTicketResolveCommand command) {
         if (command == null || StrUtil.isBlank(command.uploadTicket())) {
             throw exception(CONTROLLED_FILE_UPLOAD_TICKET_INVALID);
@@ -116,6 +165,18 @@ public class DccUploadTicketServiceImpl implements DccUploadTicketService {
             throw exception(CONTROLLED_FILE_UPLOAD_TICKET_INVALID);
         }
         return temporaryFile;
+    }
+
+    private boolean isExpiredUnboundCleanupCandidate(DccControlledFileTemporaryFileDO temporaryFile,
+                                                     LocalDateTime cleanupTime) {
+        return temporaryFile != null
+                && temporaryFile.getId() != null
+                && STATUS_AVAILABLE.equals(temporaryFile.getStatus())
+                && CLEANUP_ACTIVE.equals(temporaryFile.getCleanupStatus())
+                && temporaryFile.getBoundControlledFileId() == null
+                && temporaryFile.getStorageFileId() != null
+                && temporaryFile.getExpireTime() != null
+                && !temporaryFile.getExpireTime().isAfter(cleanupTime);
     }
 
     private void requireTenantContext() {

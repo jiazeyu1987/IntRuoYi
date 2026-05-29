@@ -20,5 +20,5 @@ public interface DccControlledFileFinalizationService {
     DccControlledFileBinary readPreviewFile(Long userId, Long id);
 
     DccDownloadFileBinary readDownloadFile(Long userId, Long id, Boolean nonControlledWarningConfirmed,
-                                           String downloadRequestId);
+                                           String downloadRequestId, DccRequestAuditContext auditContext);
 }

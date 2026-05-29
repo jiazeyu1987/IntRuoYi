@@ -67,6 +67,8 @@ class DccControlledFilePreviewProtectionTest extends BaseMockitoUnitTest {
     private static final String VIEWER_TOKEN_NONCE = "VN-20260528-0001";
     private static final String ACCESS_EVENT_CODE = "AE-20260528-0001";
     private static final String WATERMARK_TRACE_CODE = "WM-20260528-0001";
+    private static final DccRequestAuditContext AUDIT_CONTEXT =
+            new DccRequestAuditContext("10.8.0.31", "JUnit", "REQ-PREVIEW-20260528-0001");
 
     @Mock
     private DccControlledFileMapper controlledFileMapper;
@@ -109,7 +111,8 @@ class DccControlledFilePreviewProtectionTest extends BaseMockitoUnitTest {
         when(watermarkService.build(USER_ID, "preview", "spec.pdf"))
                 .thenReturn(DccControlledPreviewWatermarkRespVO.builder().purpose("preview").build());
 
-        DccControlledFilePreviewMetadataRespVO result = queryService.getPreviewMetadata(USER_ID, FILE_ID);
+        DccControlledFilePreviewMetadataRespVO result = queryService.getPreviewMetadata(USER_ID, FILE_ID,
+                AUDIT_CONTEXT);
 
         assertEquals(VIEWER_TOKEN, result.getViewerToken());
         assertEquals(VIEWER_TOKEN_ID, result.getViewerTokenId());
@@ -230,7 +233,8 @@ class DccControlledFilePreviewProtectionTest extends BaseMockitoUnitTest {
     private void assertInvalidContext(String viewerToken, String accessEventCode, String watermarkTraceCode,
                                       String viewerTokenId, String viewerTokenNonce) {
         assertServiceException(() -> queryService.readPreviewFile(USER_ID, FILE_ID, viewerToken, accessEventCode,
-                watermarkTraceCode, viewerTokenId, viewerTokenNonce), CONTROLLED_FILE_VIEWER_TOKEN_INVALID);
+                watermarkTraceCode, viewerTokenId, viewerTokenNonce, AUDIT_CONTEXT),
+                CONTROLLED_FILE_VIEWER_TOKEN_INVALID);
     }
 
     private void assertEventMismatch(Function<DccControlledFileAccessEventDO.DccControlledFileAccessEventDOBuilder,
@@ -292,7 +296,7 @@ class DccControlledFilePreviewProtectionTest extends BaseMockitoUnitTest {
 
     private DccControlledFileBinary readPreview() {
         return queryService.readPreviewFile(USER_ID, FILE_ID, VIEWER_TOKEN, ACCESS_EVENT_CODE,
-                WATERMARK_TRACE_CODE, VIEWER_TOKEN_ID, VIEWER_TOKEN_NONCE);
+                WATERMARK_TRACE_CODE, VIEWER_TOKEN_ID, VIEWER_TOKEN_NONCE, AUDIT_CONTEXT);
     }
 
     private DccPreviewAccessResult previewAccessResult() {

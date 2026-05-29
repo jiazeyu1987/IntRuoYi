@@ -26,8 +26,12 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.beans.Introspector;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.time.LocalDateTime;
@@ -38,6 +42,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SOURCE_FILE_TYPE_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_UPLOAD_PURPOSE_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_UPLOAD_PREVIEW_SINGLE_FILE_REQUIRED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.DCC_UPLOAD_SIZE_EXCEEDED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.DCC_UPLOAD_SIZE_POLICY_MISSING;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -218,6 +223,23 @@ class DccControlledFileUploadApiTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void uploadPreviewFile_sizeExceeded_throwsBeforeReadingStreamOrStorageOrTicket() throws Exception {
+        ReadFailingMultipartFile file = new ReadFailingMultipartFile("oversize.docx", 101L);
+        DccControlledFileUploadPreviewReqVO reqVO = uploadReq("SOURCE", file);
+        when(uploadSizePolicyService.validateUploadSize(eq(10L), eq("SOURCE"), eq(101L),
+                nullable(LocalDateTime.class)))
+                .thenThrow(cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil
+                        .exception(DCC_UPLOAD_SIZE_EXCEEDED, 101L, 100L));
+
+        assertServiceException(() -> uploadService.uploadPreviewFile(99L, reqVO),
+                DCC_UPLOAD_SIZE_EXCEEDED, 101L, 100L);
+
+        assertFalse(file.inputStreamRequested);
+        verify(fileService, never()).createFile(any(), any(), any(), any());
+        verify(uploadTicketService, never()).createTicket(any());
+    }
+
+    @Test
     void uploadPreviewFile_sourceZip_throws() {
         DccControlledFileUploadPreviewReqVO reqVO = uploadReq("SOURCE",
                 new MockMultipartFile("files", "archive.zip", "application/octet-stream", "zip".getBytes()));
@@ -353,12 +375,12 @@ class DccControlledFileUploadApiTest extends BaseMockitoUnitTest {
         verify(uploadTicketService, never()).createTicket(any());
     }
 
-    private DccControlledFileUploadPreviewReqVO uploadReq(String purpose, MockMultipartFile file) {
+    private DccControlledFileUploadPreviewReqVO uploadReq(String purpose, MultipartFile file) {
         DccControlledFileUploadPreviewReqVO reqVO = new DccControlledFileUploadPreviewReqVO();
         reqVO.setCategoryId(10L);
         reqVO.setSessionId("session-1");
         reqVO.setPurpose(purpose);
-        reqVO.setFiles(new MockMultipartFile[]{file});
+        reqVO.setFiles(new MultipartFile[]{file});
         return reqVO;
     }
 
@@ -389,5 +411,58 @@ class DccControlledFileUploadApiTest extends BaseMockitoUnitTest {
         Schema schema = field.getAnnotation(Schema.class);
         assertNotNull(schema);
         assertTrue(schema.hidden());
+    }
+
+    private static final class ReadFailingMultipartFile implements MultipartFile {
+
+        private final String originalFilename;
+        private final long size;
+        private boolean inputStreamRequested;
+
+        private ReadFailingMultipartFile(String originalFilename, long size) {
+            this.originalFilename = originalFilename;
+            this.size = size;
+        }
+
+        @Override
+        public String getName() {
+            return "files";
+        }
+
+        @Override
+        public String getOriginalFilename() {
+            return originalFilename;
+        }
+
+        @Override
+        public String getContentType() {
+            return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+        }
+
+        @Override
+        public boolean isEmpty() {
+            return false;
+        }
+
+        @Override
+        public long getSize() {
+            return size;
+        }
+
+        @Override
+        public byte[] getBytes() {
+            throw new AssertionError("must validate DCC upload size before reading bytes");
+        }
+
+        @Override
+        public InputStream getInputStream() {
+            inputStreamRequested = true;
+            throw new AssertionError("must validate DCC upload size before reading stream");
+        }
+
+        @Override
+        public void transferTo(File dest) throws IOException {
+            throw new AssertionError("must validate DCC upload size before transferring file");
+        }
     }
 }
