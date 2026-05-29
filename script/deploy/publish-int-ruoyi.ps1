@@ -754,6 +754,8 @@ $remoteRequiredSqlDir = "$remoteReleaseDir/required-sql"
 $remoteCompose = "$RemoteAppDir/docker-compose.yml"
 $remoteEnv = "$RemoteAppDir/.env"
 $remoteWebsiteDir = "$RemoteAppDir/website"
+$remoteWebsiteStagingDir = "$remoteReleaseDir/website"
+$remoteWebsitePreviousDir = "$RemoteAppDir/website.previous"
 
 function Get-RequiredDatabaseSqlFileName {
     param(
@@ -1077,8 +1079,7 @@ Assert-RemoteRuntimeDataOnDataDisk
 
 Info 'Preparing remote release directories'
 Invoke-SshCommand "mkdir -p '$RemoteAppDir' '$remoteReleaseDir'"
-Invoke-SshCommand "rm -rf '$remoteWebsiteDir'"
-Invoke-SshCommand "mkdir -p '$remoteWebsiteDir'"
+Invoke-SshCommand "rm -rf '$remoteWebsiteStagingDir' '$remoteWebsitePreviousDir'"
 
 Info 'Writing remote compose environment file locally'
 $remoteEnvContent = @"
@@ -1104,7 +1105,8 @@ if (-not (Test-Path -LiteralPath $composeLocal)) {
 Copy-ToServer -LocalPath $composeLocal -RemotePath $remoteCompose
 Copy-ToServer -LocalPath $remoteEnvLocal -RemotePath $remoteEnv
 Copy-ToServer -LocalPath $imageTar -RemotePath $remoteImageTar
-Copy-ToServer -LocalPath $websiteRuntimeLocal -RemotePath $RemoteAppDir -Recursive
+Copy-ToServer -LocalPath $websiteRuntimeLocal -RemotePath $remoteReleaseDir -Recursive
+Invoke-SshCommand "test -f '$remoteWebsiteStagingDir/dist/index.html' && test -f '$remoteWebsiteStagingDir/nginx.conf'"
 Copy-RequiredDatabaseSqlScriptsToServer
 
 if (-not $SkipDatabaseSync) {
@@ -1154,8 +1156,14 @@ if (-not $SkipDatabaseSync) {
 
 Invoke-RequiredDatabaseSqlScripts
 
-Info "Starting backend, frontend, and Website on the $PublishTargetName server"
-Invoke-SshCommand "cd '$RemoteAppDir' && docker compose up -d backend frontend website"
+Info "Switching Website runtime directory on the $PublishTargetName server"
+Invoke-SshCommand "test -f '$remoteWebsiteStagingDir/dist/index.html' && test -f '$remoteWebsiteStagingDir/nginx.conf' && rm -rf '$remoteWebsitePreviousDir' && if [ -d '$remoteWebsiteDir' ]; then mv '$remoteWebsiteDir' '$remoteWebsitePreviousDir'; fi && mv '$remoteWebsiteStagingDir' '$remoteWebsiteDir'"
+
+Info "Starting backend and frontend on the $PublishTargetName server"
+Invoke-SshCommand "cd '$RemoteAppDir' && docker compose up -d backend frontend"
+
+Info "Starting Website on the $PublishTargetName server"
+Invoke-SshCommand "cd '$RemoteAppDir' && docker compose up -d --force-recreate website"
 
 Info 'Waiting for remote HTTP readiness'
 Wait-RemoteHttpOk -Url "http://127.0.0.1:$BackendPort/actuator/health" -TimeoutSeconds 180
@@ -1169,7 +1177,7 @@ Wait-HttpOk -Url "http://${ServerHost}:$WebsiteHostPort/showroom" -TimeoutSecond
 
 Info 'Cleaning remote release temp files'
 Invoke-SshCommand "rm -f '$remoteImageTar' '$remoteDbDump' '$remoteResetDbSql' '$remotePostImportSql'"
-Invoke-SshCommand "rm -rf '$remoteRequiredSqlDir'"
+Invoke-SshCommand "rm -rf '$remoteRequiredSqlDir' '$remoteWebsitePreviousDir'"
 
 Write-Host ''
 Write-Host "Publish completed for $PublishTargetName."

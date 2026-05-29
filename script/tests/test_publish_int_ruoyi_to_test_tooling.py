@@ -158,7 +158,7 @@ def test_publish_script_packages_and_applies_required_dcc_sql_for_all_deploys() 
 
     import_idx = text.index("Replacing remote MySQL database")
     required_sql_idx = text.rindex("Invoke-RequiredDatabaseSqlScripts")
-    backend_idx = text.index("Starting backend, frontend, and Website")
+    backend_idx = text.index("Switching Website runtime directory")
 
     assert import_idx < required_sql_idx < backend_idx
 
@@ -198,7 +198,8 @@ def test_publish_script_builds_backend_frontend_and_website_runtime() -> None:
     assert "Building Website static assets" in text
     assert "Invoke-CheckedCommand -FilePath 'npm' -ArgumentList @('run', 'build', '--', '--outDir', $websiteDistSource, '--emptyOutDir') -WorkingDirectory $websiteRepo" in text
     assert "website.nginx.conf" in text
-    assert "docker compose up -d backend frontend website" in text
+    assert "docker compose up -d backend frontend" in text
+    assert "docker compose up -d --force-recreate website" in text
 
 
 def test_publish_script_builds_website_dist_inside_release_package() -> None:
@@ -208,6 +209,20 @@ def test_publish_script_builds_website_dist_inside_release_package() -> None:
     assert "Invoke-CheckedCommand -FilePath 'npm' -ArgumentList @('run', 'build', '--', '--outDir', $websiteDistSource, '--emptyOutDir') -WorkingDirectory $websiteRepo" in text
     assert "Join-Path $websiteRepo 'dist'" not in text
     assert "Copy-Item -LiteralPath $websiteDistSource -Destination $websiteRuntimeLocal -Recurse -Force" not in text
+
+
+def test_publish_script_stages_website_runtime_before_switching_remote_directory() -> None:
+    text = read_publish_script()
+
+    assert '$remoteWebsiteStagingDir = "$remoteReleaseDir/website"' in text
+    assert '$remoteWebsitePreviousDir = "$RemoteAppDir/website.previous"' in text
+    assert "rm -rf '$remoteWebsiteStagingDir'" in text
+    assert "Copy-ToServer -LocalPath $websiteRuntimeLocal -RemotePath $remoteReleaseDir -Recursive" in text
+    assert "test -f '$remoteWebsiteStagingDir/dist/index.html' && test -f '$remoteWebsiteStagingDir/nginx.conf'" in text
+    assert "mv '$remoteWebsiteStagingDir' '$remoteWebsiteDir'" in text
+    assert "docker compose up -d --force-recreate website" in text
+    assert "rm -rf '$remoteWebsiteDir'" not in text
+    assert "Copy-ToServer -LocalPath $websiteRuntimeLocal -RemotePath $RemoteAppDir -Recursive" not in text
 
 
 def test_publish_script_accepts_explicit_website_repo_for_worktree_publish() -> None:
