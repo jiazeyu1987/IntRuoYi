@@ -70,6 +70,9 @@ class DccOnlyOfficeControlledPreviewTest extends BaseMockitoUnitTest {
     private static final String PURPOSE = "CONTROLLED_PREVIEW";
     private static final String OFFICE_READ_ACTION_TYPE = "OFFICE_READ";
     private static final String HMAC_SECRET = "0123456789abcdef0123456789abcdef";
+    private static final String SOURCE_IP = "10.8.0.41";
+    private static final String USER_AGENT = "OnlyOffice-Test-Agent/1.0";
+    private static final String OFFICE_REQUEST_ID = "REQ-ONLYOFFICE-20260528-0001";
 
     @Mock
     private DccControlledFileMapper controlledFileMapper;
@@ -114,7 +117,7 @@ class DccOnlyOfficeControlledPreviewTest extends BaseMockitoUnitTest {
     void readOnlyOfficePreviewFile_rejectsLegacyResourceIdOnlyTokenBeforeStorageRead() throws Exception {
         String legacyToken = tokenService.issue(DccOnlyOfficePreviewTokenService.RESOURCE_CONTROLLED_FILE, FILE_ID);
 
-        assertServiceException(() -> queryService.readOnlyOfficePreviewFile(FILE_ID, legacyToken),
+        assertServiceException(() -> queryService.readOnlyOfficePreviewFile(FILE_ID, legacyToken, auditContext()),
                 CONTROLLED_FILE_VIEWER_TOKEN_INVALID);
 
         verify(fileService, never()).getFileContent(any(), any());
@@ -126,7 +129,7 @@ class DccOnlyOfficeControlledPreviewTest extends BaseMockitoUnitTest {
         String token = contextToken(TENANT_ID, USER_ID, FILE_ID, VERSION_NO, ACCESS_EVENT_ID, PURPOSE,
                 900L, "VT-20260528-0001", "VN-20260528-0001", 60L);
 
-        DccControlledFileBinary result = queryService.readOnlyOfficePreviewFile(FILE_ID, token);
+        DccControlledFileBinary result = queryService.readOnlyOfficePreviewFile(FILE_ID, token, auditContext());
 
         assertEquals("spec.docx", result.fileName());
         assertArrayEquals("docx".getBytes(StandardCharsets.UTF_8), result.bytes());
@@ -145,7 +148,10 @@ class DccOnlyOfficeControlledPreviewTest extends BaseMockitoUnitTest {
                         && OFFICE_READ_ACTION_TYPE.equals(log.getActionType())
                         && PURPOSE.equals(log.getPurpose())
                         && "ALLOWED".equals(log.getResult())
-                        && "OK".equals(log.getReason())));
+                        && "OK".equals(log.getReason())
+                        && SOURCE_IP.equals(log.getSourceIp())
+                        && USER_AGENT.equals(log.getUserAgent())
+                        && OFFICE_REQUEST_ID.equals(log.getRequestId())));
     }
 
     @Test
@@ -156,7 +162,7 @@ class DccOnlyOfficeControlledPreviewTest extends BaseMockitoUnitTest {
         String token = contextToken(TENANT_ID, USER_ID, FILE_ID, VERSION_NO, ACCESS_EVENT_ID, PURPOSE,
                 900L, "VT-20260528-0001", "VN-20260528-0001", 60L);
 
-        assertServiceException(() -> queryService.readOnlyOfficePreviewFile(FILE_ID, token),
+        assertServiceException(() -> queryService.readOnlyOfficePreviewFile(FILE_ID, token, auditContext()),
                 cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ACCESS_DENIED);
 
         verify(fileService, never()).getFileContent(any(), any());
@@ -170,7 +176,10 @@ class DccOnlyOfficeControlledPreviewTest extends BaseMockitoUnitTest {
                         && OFFICE_READ_ACTION_TYPE.equals(log.getActionType())
                         && PURPOSE.equals(log.getPurpose())
                         && "DENIED".equals(log.getResult())
-                        && "ACCESS_DENIED".equals(log.getReason())));
+                        && "ACCESS_DENIED".equals(log.getReason())
+                        && SOURCE_IP.equals(log.getSourceIp())
+                        && USER_AGENT.equals(log.getUserAgent())
+                        && OFFICE_REQUEST_ID.equals(log.getRequestId())));
     }
 
     @Test
@@ -266,12 +275,17 @@ class DccOnlyOfficeControlledPreviewTest extends BaseMockitoUnitTest {
                 CONTROLLED_FILE_VIEWER_TOKEN_CONTEXT_MISMATCH);
     }
 
+    private DccRequestAuditContext auditContext() {
+        return new DccRequestAuditContext(SOURCE_IP, USER_AGENT, OFFICE_REQUEST_ID);
+    }
+
     private void assertOnlyOfficeReadRejected(String token, ErrorCode expectedError) throws Exception {
         reset(controlledFileMapper, accessLogMapper, permissionSupport, directoryAccessPermissionService,
                 accessEventMapper, watermarkTraceMapper, fileMapper, fileService);
         stubReadableOfficeFile();
         TenantContextHolder.setTenantId(TENANT_ID);
-        assertServiceException(() -> queryService.readOnlyOfficePreviewFile(FILE_ID, token), expectedError);
+        assertServiceException(() -> queryService.readOnlyOfficePreviewFile(FILE_ID, token, auditContext()),
+                expectedError);
         verify(fileService, never()).getFileContent(any(), any());
     }
 
@@ -286,7 +300,8 @@ class DccOnlyOfficeControlledPreviewTest extends BaseMockitoUnitTest {
         String token = contextToken(TENANT_ID, USER_ID, FILE_ID, VERSION_NO, ACCESS_EVENT_ID, PURPOSE,
                 900L, "VT-20260528-0001", "VN-20260528-0001", 60L);
 
-        assertServiceException(() -> queryService.readOnlyOfficePreviewFile(FILE_ID, token), expectedError);
+        assertServiceException(() -> queryService.readOnlyOfficePreviewFile(FILE_ID, token, auditContext()),
+                expectedError);
         verify(fileService, never()).getFileContent(any(), any());
     }
 

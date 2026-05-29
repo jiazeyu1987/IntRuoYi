@@ -9,10 +9,12 @@ import cn.iocoder.yudao.module.dcc.controller.admin.training.vo.DccTrainingTaskR
 import cn.iocoder.yudao.module.dcc.controller.admin.training.vo.DccTrainingViewSessionHeartbeatReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.training.vo.DccTrainingViewSessionStartReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.training.vo.DccTrainingViewSessionStopReqVO;
+import cn.iocoder.yudao.module.dcc.service.file.DccRequestAuditContext;
 import cn.iocoder.yudao.module.dcc.service.file.DccTrainingTaskService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -56,8 +58,10 @@ public class DccTrainingTaskController {
     @GetMapping("/{progressId}/preview")
     @Operation(summary = "预览培训文件")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:training:mine')")
-    public ResponseEntity<byte[]> preview(@PathVariable("progressId") Long progressId) {
-        var binary = trainingTaskService.readTrainingPreviewFile(getLoginUserId(), progressId);
+    public ResponseEntity<byte[]> preview(@PathVariable("progressId") Long progressId,
+                                          HttpServletRequest request) {
+        var binary = trainingTaskService.readTrainingPreviewFile(getLoginUserId(), progressId,
+                DccRequestAuditContext.from(request, null));
         return ResponseEntity.ok()
                 .contentType(org.springframework.http.MediaType.parseMediaType(binary.contentType()))
                 .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,

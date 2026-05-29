@@ -49,10 +49,11 @@ public class DccControlledFileUploadServiceImpl implements DccControlledFileUplo
     public DccControlledFileUploadRespVO uploadPreviewFile(Long userId, DccControlledFileUploadPreviewReqVO reqVO) throws Exception {
         MultipartFile file = validatePreviewFile(reqVO);
         validatePreviewSession(reqVO.getSessionId());
-        byte[] content = IoUtil.readBytes(file.getInputStream());
-        validatePreviewPurpose(reqVO.getPurpose(), file.getOriginalFilename(), content);
+        String purpose = validatePreviewPurposeName(reqVO.getPurpose(), file.getOriginalFilename());
         uploadSizePolicyService.validateUploadSize(reqVO.getCategoryId(),
-                DccControlledFileUploadTypePolicy.normalizePurpose(reqVO.getPurpose()), file.getSize(), null);
+                purpose, file.getSize(), null);
+        byte[] content = IoUtil.readBytes(file.getInputStream());
+        validatePreviewPurposeContent(purpose, file.getOriginalFilename(), content);
         String url = fileService.createFile(content, file.getOriginalFilename(), ORIGINAL_DIRECTORY, file.getContentType());
         FileDO storedFile = fileMapper.selectFirstOne(FileDO::getUrl, url);
         if (storedFile == null) {
@@ -60,7 +61,7 @@ public class DccControlledFileUploadServiceImpl implements DccControlledFileUplo
         }
         DccUploadTicketCreated uploadTicket = uploadTicketService.createTicket(new DccUploadTicketCreateCommand(
                 userId, reqVO.getCategoryId(), reqVO.getSessionId(),
-                DccControlledFileUploadTypePolicy.normalizePurpose(reqVO.getPurpose()), storedFile.getId(),
+                purpose, storedFile.getId(),
                 storedFile.getName(), file.getContentType(), file.getSize(), content, null));
         DccControlledFileUploadRespVO respVO = new DccControlledFileUploadRespVO();
         respVO.setUploadTicket(uploadTicket.uploadTicket());
@@ -104,17 +105,22 @@ public class DccControlledFileUploadServiceImpl implements DccControlledFileUplo
         return file;
     }
 
-    private void validatePreviewPurpose(String purpose, String fileName, byte[] content) {
+    private String validatePreviewPurposeName(String purpose, String fileName) {
         if (StrUtil.isBlank(purpose)) {
             throw exception(CONTROLLED_FILE_UPLOAD_PURPOSE_INVALID);
         }
         if (!DccControlledFileUploadTypePolicy.isSupportedPurpose(purpose)) {
             throw exception(CONTROLLED_FILE_UPLOAD_PURPOSE_INVALID);
         }
-        if (DccControlledFileUploadTypePolicy.isSourcePurpose(purpose)
+        String normalizedPurpose = DccControlledFileUploadTypePolicy.normalizePurpose(purpose);
+        if (DccControlledFileUploadTypePolicy.isSourcePurpose(normalizedPurpose)
                 && !DccControlledFileUploadTypePolicy.isAllowedEditableSourceName(fileName)) {
             throw exception(CONTROLLED_FILE_SOURCE_FILE_TYPE_INVALID);
         }
+        return normalizedPurpose;
+    }
+
+    private void validatePreviewPurposeContent(String purpose, String fileName, byte[] content) {
         if (DccControlledFileUploadTypePolicy.isDrawingPdfPurpose(purpose)
                 && !DccControlledFileUploadTypePolicy.isRealPdfFile(fileName, content)) {
             throw exception(CONTROLLED_FILE_DRAWING_PDF_FILE_INVALID);

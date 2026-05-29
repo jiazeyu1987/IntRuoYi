@@ -6,25 +6,32 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.protection.DccControlledFileTe
 import cn.iocoder.yudao.module.dcc.dal.mysql.protection.DccControlledFileTemporaryFileMapper;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
+import cn.iocoder.yudao.module.infra.service.file.FileService;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_UPLOAD_TICKET_INVALID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -36,6 +43,8 @@ class DccUploadTicketServiceTest extends BaseMockitoUnitTest {
     private DccControlledFileTemporaryFileMapper temporaryFileMapper;
     @Mock
     private FileMapper fileMapper;
+    @Mock
+    private FileService fileService;
 
     @InjectMocks
     private DccUploadTicketServiceImpl uploadTicketService;
@@ -129,7 +138,7 @@ class DccUploadTicketServiceTest extends BaseMockitoUnitTest {
         assertEquals("DCC upload ticket requires tenant context", ex.getMessage());
         assertNotNull(ex.getCause());
         assertEquals(NullPointerException.class, ex.getCause().getClass());
-        verifyNoInteractions(temporaryFileMapper, fileMapper);
+        verifyNoInteractions(temporaryFileMapper, fileMapper, fileService);
     }
 
     @Test
@@ -142,7 +151,7 @@ class DccUploadTicketServiceTest extends BaseMockitoUnitTest {
         assertEquals("DCC upload ticket requires tenant context", ex.getMessage());
         assertNotNull(ex.getCause());
         assertEquals(NullPointerException.class, ex.getCause().getClass());
-        verifyNoInteractions(temporaryFileMapper, fileMapper);
+        verifyNoInteractions(temporaryFileMapper, fileMapper, fileService);
     }
 
     @Test
@@ -155,7 +164,75 @@ class DccUploadTicketServiceTest extends BaseMockitoUnitTest {
         assertEquals("DCC upload ticket requires tenant context", ex.getMessage());
         assertNotNull(ex.getCause());
         assertEquals(NullPointerException.class, ex.getCause().getClass());
-        verifyNoInteractions(temporaryFileMapper, fileMapper);
+        verifyNoInteractions(temporaryFileMapper, fileMapper, fileService);
+    }
+
+    @Test
+    void cleanupExpiredTemporaryFiles_deletesExpiredAvailableActiveStorageThenMarksCleanupAtomically() throws Exception {
+        LocalDateTime now = LocalDateTime.of(2026, 5, 29, 10, 0);
+        DccControlledFileTemporaryFileDO expired = temporaryFile("UT-1", 99L, "session-1",
+                "SOURCE", "AVAILABLE", now.minusMinutes(1), null);
+        when(temporaryFileMapper.selectList(any())).thenReturn(List.of(expired));
+        when(temporaryFileMapper.update(eq(null), any(UpdateWrapper.class))).thenReturn(1);
+
+        int cleaned = uploadTicketService.cleanupExpiredTemporaryFiles(now, 50);
+
+        assertEquals(1, cleaned);
+        @SuppressWarnings({"unchecked", "rawtypes"})
+        ArgumentCaptor<UpdateWrapper<DccControlledFileTemporaryFileDO>> updateCaptor =
+                ArgumentCaptor.forClass((Class) UpdateWrapper.class);
+        InOrder inOrder = inOrder(fileService, temporaryFileMapper);
+        inOrder.verify(fileService).deleteFile(700L);
+        inOrder.verify(temporaryFileMapper).update(eq(null), updateCaptor.capture());
+        String sqlSet = updateCaptor.getValue().getSqlSet();
+        assertTrue(sqlSet.contains("cleanup_status"));
+        assertTrue(sqlSet.contains("cleanup_reason"));
+        assertTrue(sqlSet.contains("cleanup_time"));
+    }
+
+    @Test
+    void cleanupExpiredTemporaryFiles_skipsBoundOrNotExpiredTemporaryFiles() throws Exception {
+        LocalDateTime now = LocalDateTime.of(2026, 5, 29, 10, 0);
+        DccControlledFileTemporaryFileDO bound = temporaryFile("UT-1", 99L, "session-1",
+                "SOURCE", "BOUND", now.minusMinutes(1), 900L);
+        DccControlledFileTemporaryFileDO notExpired = temporaryFile("UT-2", 99L, "session-1",
+                "SOURCE", "AVAILABLE", now.plusMinutes(1), null);
+        when(temporaryFileMapper.selectList(any())).thenReturn(List.of(bound, notExpired));
+
+        int cleaned = uploadTicketService.cleanupExpiredTemporaryFiles(now, 50);
+
+        assertEquals(0, cleaned);
+        verify(fileService, never()).deleteFile(any(Long.class));
+        verify(temporaryFileMapper, never()).update(eq(null), any(UpdateWrapper.class));
+    }
+
+    @Test
+    void cleanupExpiredTemporaryFiles_exposesDeleteFailureAndDoesNotMarkCleaned() throws Exception {
+        LocalDateTime now = LocalDateTime.of(2026, 5, 29, 10, 0);
+        DccControlledFileTemporaryFileDO expired = temporaryFile("UT-1", 99L, "session-1",
+                "SOURCE", "AVAILABLE", now.minusMinutes(1), null);
+        Exception failure = new Exception("delete failed");
+        when(temporaryFileMapper.selectList(any())).thenReturn(List.of(expired));
+        doThrow(failure).when(fileService).deleteFile(700L);
+
+        Exception thrown = assertThrows(Exception.class,
+                () -> uploadTicketService.cleanupExpiredTemporaryFiles(now, 50));
+
+        assertSame(failure, thrown);
+        verify(temporaryFileMapper, never()).update(eq(null), any(UpdateWrapper.class));
+    }
+
+    @Test
+    void cleanupExpiredTemporaryFiles_requiresTenantContextBeforeMapperAccess() {
+        TenantContextHolder.clear();
+
+        IllegalStateException ex = assertThrows(IllegalStateException.class,
+                () -> uploadTicketService.cleanupExpiredTemporaryFiles(LocalDateTime.now(), 50));
+
+        assertEquals("DCC upload ticket requires tenant context", ex.getMessage());
+        assertNotNull(ex.getCause());
+        assertEquals(NullPointerException.class, ex.getCause().getClass());
+        verifyNoInteractions(temporaryFileMapper, fileMapper, fileService);
     }
 
     private void assertInvalid(DccControlledFileTemporaryFileDO temporaryFile) {

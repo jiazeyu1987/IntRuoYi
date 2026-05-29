@@ -132,6 +132,9 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     private static final String ACCESS_EVENT_CODE = "AE-20260528-0001";
     private static final String WATERMARK_TRACE_CODE = "WM-20260528-0001";
     private static final String DOWNLOAD_REQUEST_ID = "DR-20260528-0001";
+    private static final String SOURCE_IP = "10.8.0.31";
+    private static final String USER_AGENT = "Playwright-DCC-Audit/1.0";
+    private static final String PREVIEW_REQUEST_ID = "REQ-PREVIEW-20260528-0001";
 
     private static final Set<String> ORDINARY_RESPONSE_FORBIDDEN_CAPABILITY_FIELDS = Set.of(
             "originalFileId", "sourceFileId", "drawingPdfFileId", "publishedFileId", "stampedFileId",
@@ -358,7 +361,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                                 .build())
                         .build());
 
-        DccControlledFilePreviewMetadataRespVO result = queryService.getPreviewMetadata(99L, 990L);
+        DccControlledFilePreviewMetadataRespVO result = queryService.getPreviewMetadata(99L, 990L,
+                auditContext(PREVIEW_REQUEST_ID));
 
         assertEquals("OFFICE", result.getPreviewKind());
         assertEquals("Spec.docx", result.getFileName());
@@ -366,6 +370,40 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         assertEquals("http://127.0.0.1:48081/admin-api/dcc/controlled-files/990/onlyoffice-file?token=office-token",
                 result.getOnlyofficeDocumentUrl());
         assertEquals("preview", result.getWatermark().getPurpose());
+    }
+
+    @Test
+    void getPreviewMetadata_passesRequestAuditContextToPreviewAccess() {
+        when(controlledFileMapper.selectById(993L)).thenReturn(DccControlledFileDO.builder()
+                .id(993L)
+                .categoryId(10L)
+                .directoryId(20L)
+                .publishedFileId(7003L)
+                .fileNumber("SOP-993")
+                .versionNo("1.0")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .build());
+        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.VIEW))
+                .thenReturn(true);
+        when(fileMapper.selectById(7003L)).thenReturn(FileDO.builder()
+                .id(7003L)
+                .configId(1L)
+                .path("dcc/published/audit.pdf")
+                .name("audit.pdf")
+                .type("application/pdf")
+                .build());
+        when(watermarkService.build(99L, "preview", "audit.pdf"))
+                .thenReturn(DccControlledPreviewWatermarkRespVO.builder().purpose("preview").build());
+
+        queryService.getPreviewMetadata(99L, 993L, auditContext(PREVIEW_REQUEST_ID));
+
+        ArgumentCaptor<DccPreviewAccessRequest> requestCaptor =
+                ArgumentCaptor.forClass(DccPreviewAccessRequest.class);
+        verify(previewAccessService).prepareAccess(requestCaptor.capture());
+        DccPreviewAccessRequest request = requestCaptor.getValue();
+        assertEquals(SOURCE_IP, request.sourceIp());
+        assertEquals(USER_AGENT, request.userAgent());
+        assertEquals(PREVIEW_REQUEST_ID, request.requestId());
     }
 
     @Test
@@ -391,7 +429,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         when(watermarkService.build(99L, "preview", "Spec.docx"))
                 .thenReturn(DccControlledPreviewWatermarkRespVO.builder().purpose("preview").build());
 
-        DccControlledFilePreviewMetadataRespVO result = queryService.getPreviewMetadata(99L, 990L);
+        DccControlledFilePreviewMetadataRespVO result = queryService.getPreviewMetadata(99L, 990L,
+                auditContext(PREVIEW_REQUEST_ID));
 
         assertEquals("OFFICE", result.getPreviewKind());
         assertEquals("Spec.docx", result.getFileName());
@@ -423,7 +462,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         when(watermarkService.build(99L, "preview", "training.mp4"))
                 .thenReturn(DccControlledPreviewWatermarkRespVO.builder().purpose("preview").build());
 
-        DccControlledFilePreviewMetadataRespVO result = queryService.getPreviewMetadata(99L, 991L);
+        DccControlledFilePreviewMetadataRespVO result = queryService.getPreviewMetadata(99L, 991L,
+                auditContext(PREVIEW_REQUEST_ID));
 
         assertEquals("VIDEO", result.getPreviewKind());
         assertEquals("training.mp4", result.getFileName());
@@ -476,7 +516,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
             when(watermarkTraceMapper.selectOne(any())).thenReturn(watermarkTrace(900L, "1.0"));
 
             DccControlledFileBinary binary = queryService.readPreviewFile(99L, 900L,
-                    VIEWER_TOKEN, ACCESS_EVENT_CODE, WATERMARK_TRACE_CODE, VIEWER_TOKEN_ID, VIEWER_TOKEN_NONCE);
+                    VIEWER_TOKEN, ACCESS_EVENT_CODE, WATERMARK_TRACE_CODE, VIEWER_TOKEN_ID, VIEWER_TOKEN_NONCE,
+                    auditContext(PREVIEW_REQUEST_ID));
 
             assertEquals("sample.pdf", binary.fileName());
             assertEquals("application/pdf", binary.contentType());
@@ -525,7 +566,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         when(watermarkTraceMapper.selectOne(any())).thenReturn(watermarkTrace(905L, "1.0"));
 
         DccControlledFileBinary binary = queryService.readPreviewFile(99L, 905L,
-                VIEWER_TOKEN, ACCESS_EVENT_CODE, WATERMARK_TRACE_CODE, VIEWER_TOKEN_ID, VIEWER_TOKEN_NONCE);
+                VIEWER_TOKEN, ACCESS_EVENT_CODE, WATERMARK_TRACE_CODE, VIEWER_TOKEN_ID, VIEWER_TOKEN_NONCE,
+                auditContext(PREVIEW_REQUEST_ID));
 
         assertEquals("pending.pdf", binary.fileName());
         assertArrayEquals("pending".getBytes(), binary.bytes());
@@ -541,7 +583,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .status(DccControlledFileStatusEnum.SUPERSEDED.getStatus())
                 .build());
 
-        assertServiceException(() -> queryService.readDownloadFile(99L, 901L, true, DOWNLOAD_REQUEST_ID),
+        assertServiceException(() -> queryService.readDownloadFile(99L, 901L, true, DOWNLOAD_REQUEST_ID,
+                        auditContext(DOWNLOAD_REQUEST_ID)),
                 CONTROLLED_FILE_ACCESS_DENIED);
 
         verify(accessLogMapper).insert(org.mockito.ArgumentMatchers.any(DccControlledFileAccessLogDO.class));
@@ -557,7 +600,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
                 .build());
 
-        assertServiceException(() -> queryService.readDownloadFile(99L, 904L, false, DOWNLOAD_REQUEST_ID),
+        assertServiceException(() -> queryService.readDownloadFile(99L, 904L, false, DOWNLOAD_REQUEST_ID,
+                        auditContext(DOWNLOAD_REQUEST_ID)),
                 CONTROLLED_FILE_DOWNLOAD_WARNING_UNCONFIRMED);
 
         verify(accessLogMapper).insert(org.mockito.ArgumentMatchers.<DccControlledFileAccessLogDO>argThat(log ->
@@ -569,7 +613,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         DccDownloadEncryptionGateway gateway = mock(DccDownloadEncryptionGateway.class);
         ReflectionTestUtils.setField(queryService, "downloadEncryptionGateway", gateway);
 
-        assertServiceException(() -> queryService.readDownloadFile(99L, 904L, true, " "),
+        assertServiceException(() -> queryService.readDownloadFile(99L, 904L, true, " ",
+                        auditContext(DOWNLOAD_REQUEST_ID)),
                 DCC_DOWNLOAD_REQUEST_ID_REQUIRED);
 
         verify(downloadRecordMapper, never()).selectOne(any());
@@ -589,7 +634,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .downloadRequestId(DOWNLOAD_REQUEST_ID)
                 .build());
 
-        assertServiceException(() -> queryService.readDownloadFile(99L, 904L, true, DOWNLOAD_REQUEST_ID),
+        assertServiceException(() -> queryService.readDownloadFile(99L, 904L, true, DOWNLOAD_REQUEST_ID,
+                        auditContext(DOWNLOAD_REQUEST_ID)),
                 DCC_DOWNLOAD_REQUEST_ID_REUSED);
 
         verify(controlledFileMapper, never()).selectById(any());
@@ -606,7 +652,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         stubActiveDownloadFile(910L, 511L, "audit-event-zero.pdf");
         when(accessEventMapper.insert(any(DccControlledFileAccessEventDO.class))).thenReturn(0);
 
-        assertServiceException(() -> queryService.readDownloadFile(99L, 910L, true, DOWNLOAD_REQUEST_ID),
+        assertServiceException(() -> queryService.readDownloadFile(99L, 910L, true, DOWNLOAD_REQUEST_ID,
+                        auditContext(DOWNLOAD_REQUEST_ID)),
                 DCC_DOWNLOAD_AUDIT_RECORD_FAILED);
 
         verify(downloadRecordMapper, never()).insert(any(DccControlledFileDownloadRecordDO.class));
@@ -621,7 +668,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         stubActiveDownloadFile(911L, 512L, "audit-event-id-null.pdf");
         when(accessEventMapper.insert(any(DccControlledFileAccessEventDO.class))).thenReturn(1);
 
-        assertServiceException(() -> queryService.readDownloadFile(99L, 911L, true, DOWNLOAD_REQUEST_ID),
+        assertServiceException(() -> queryService.readDownloadFile(99L, 911L, true, DOWNLOAD_REQUEST_ID,
+                        auditContext(DOWNLOAD_REQUEST_ID)),
                 DCC_DOWNLOAD_AUDIT_RECORD_FAILED);
 
         verify(downloadRecordMapper, never()).insert(any(DccControlledFileDownloadRecordDO.class));
@@ -637,7 +685,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         stubDownloadAccessEventInsert(88012L);
         when(downloadRecordMapper.insert(any(DccControlledFileDownloadRecordDO.class))).thenReturn(0);
 
-        assertServiceException(() -> queryService.readDownloadFile(99L, 912L, true, DOWNLOAD_REQUEST_ID),
+        assertServiceException(() -> queryService.readDownloadFile(99L, 912L, true, DOWNLOAD_REQUEST_ID,
+                        auditContext(DOWNLOAD_REQUEST_ID)),
                 DCC_DOWNLOAD_AUDIT_RECORD_FAILED);
 
         verify(gateway, never()).encrypt(any(DccDownloadEncryptionRequest.class));
@@ -652,7 +701,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         stubDownloadAccessEventInsert(88013L);
         when(downloadRecordMapper.insert(any(DccControlledFileDownloadRecordDO.class))).thenReturn(1);
 
-        assertServiceException(() -> queryService.readDownloadFile(99L, 913L, true, DOWNLOAD_REQUEST_ID),
+        assertServiceException(() -> queryService.readDownloadFile(99L, 913L, true, DOWNLOAD_REQUEST_ID,
+                        auditContext(DOWNLOAD_REQUEST_ID)),
                 DCC_DOWNLOAD_AUDIT_RECORD_FAILED);
 
         verify(gateway, never()).encrypt(any(DccDownloadEncryptionRequest.class));
@@ -668,7 +718,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         when(downloadRecordMapper.insert(any(DccControlledFileDownloadRecordDO.class)))
                 .thenThrow(new DuplicateKeyException("duplicate download_request_id"));
 
-        assertServiceException(() -> queryService.readDownloadFile(99L, 914L, true, DOWNLOAD_REQUEST_ID),
+        assertServiceException(() -> queryService.readDownloadFile(99L, 914L, true, DOWNLOAD_REQUEST_ID,
+                        auditContext(DOWNLOAD_REQUEST_ID)),
                 DCC_DOWNLOAD_REQUEST_ID_REUSED);
 
         verify(gateway, never()).encrypt(any(DccDownloadEncryptionRequest.class));
@@ -685,7 +736,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .fileNumber("INT/RE-001")
                 .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
                 .build());
-        assertServiceException(() -> queryService.readDownloadFile(99L, 905L, true, DOWNLOAD_REQUEST_ID),
+        assertServiceException(() -> queryService.readDownloadFile(99L, 905L, true, DOWNLOAD_REQUEST_ID,
+                        auditContext(DOWNLOAD_REQUEST_ID)),
                 CONTROLLED_FILE_ACCESS_DENIED);
 
         verify(permissionSupport).hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.DOWNLOAD);
@@ -716,7 +768,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 "application/octet-stream",
                 cipherBytes));
 
-        DccDownloadFileBinary result = queryService.readDownloadFile(99L, 908L, true, DOWNLOAD_REQUEST_ID);
+        DccDownloadFileBinary result = queryService.readDownloadFile(99L, 908L, true, DOWNLOAD_REQUEST_ID,
+                auditContext(DOWNLOAD_REQUEST_ID));
 
         assertEquals("contract-source.dcc", result.fileName());
         assertEquals("application/octet-stream", result.contentType());
@@ -788,6 +841,46 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void readDownloadFile_recordsRequestAuditContextOnEventAndAccessLog() throws Exception {
+        byte[] cipherBytes = "audit-context-cipher".getBytes(StandardCharsets.UTF_8);
+        String cipherSha256 = sha256Hex(cipherBytes);
+        DccDownloadEncryptionGateway gateway = mock(DccDownloadEncryptionGateway.class);
+        ReflectionTestUtils.setField(queryService, "downloadEncryptionGateway", gateway);
+        stubActiveDownloadFile(917L, 518L, "audit-context.pdf");
+        stubDownloadAccessEventInsert(88017L);
+        stubDownloadRecordInsert(98017L);
+        when(gateway.encrypt(any(DccDownloadEncryptionRequest.class))).thenReturn(new DccDownloadEncryptionResult(
+                "READY",
+                "ART-20260528-0017",
+                "cipher://dcc-download/ART-20260528-0017",
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                cipherSha256,
+                "dcc-encryption-policy-v1",
+                "audit-context.dcc",
+                "application/octet-stream",
+                cipherBytes));
+
+        queryService.readDownloadFile(99L, 917L, true, DOWNLOAD_REQUEST_ID,
+                auditContext(DOWNLOAD_REQUEST_ID));
+
+        ArgumentCaptor<DccControlledFileAccessEventDO> eventCaptor =
+                ArgumentCaptor.forClass(DccControlledFileAccessEventDO.class);
+        verify(accessEventMapper).insert(eventCaptor.capture());
+        DccControlledFileAccessEventDO event = eventCaptor.getValue();
+        assertEquals(SOURCE_IP, event.getSourceIp());
+        assertEquals(USER_AGENT, event.getUserAgent());
+        assertEquals(DOWNLOAD_REQUEST_ID, event.getRequestId());
+
+        ArgumentCaptor<DccControlledFileAccessLogDO> logCaptor =
+                ArgumentCaptor.forClass(DccControlledFileAccessLogDO.class);
+        verify(accessLogMapper).insert(logCaptor.capture());
+        DccControlledFileAccessLogDO log = logCaptor.getValue();
+        assertEquals(SOURCE_IP, log.getSourceIp());
+        assertEquals(USER_AGENT, log.getUserAgent());
+        assertEquals(DOWNLOAD_REQUEST_ID, log.getRequestId());
+    }
+
+    @Test
     void readDownloadFile_failsClosedWhenAllowedAccessLogInsertReturnsZero() throws Exception {
         byte[] cipherBytes = "allowed-log-zero-cipher".getBytes(StandardCharsets.UTF_8);
         String cipherSha256 = sha256Hex(cipherBytes);
@@ -814,7 +907,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
             return 1;
         });
 
-        assertServiceException(() -> queryService.readDownloadFile(99L, 916L, true, DOWNLOAD_REQUEST_ID),
+        assertServiceException(() -> queryService.readDownloadFile(99L, 916L, true, DOWNLOAD_REQUEST_ID,
+                        auditContext(DOWNLOAD_REQUEST_ID)),
                 DCC_DOWNLOAD_AUDIT_RECORD_FAILED);
 
         verify(downloadRecordMapper).updateById(org.mockito.ArgumentMatchers.<DccControlledFileDownloadRecordDO>argThat(record ->
@@ -860,7 +954,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
             return 1;
         });
 
-        assertServiceException(() -> queryService.readDownloadFile(99L, 915L, true, DOWNLOAD_REQUEST_ID),
+        assertServiceException(() -> queryService.readDownloadFile(99L, 915L, true, DOWNLOAD_REQUEST_ID,
+                        auditContext(DOWNLOAD_REQUEST_ID)),
                 DCC_DOWNLOAD_AUDIT_RECORD_FAILED);
 
         verify(accessLogMapper).insert(org.mockito.ArgumentMatchers.<DccControlledFileAccessLogDO>argThat(log ->
@@ -894,7 +989,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         stubDownloadAccessEventInsert(88006L);
         stubDownloadRecordInsert(98006L);
 
-        assertServiceException(() -> queryService.readDownloadFile(99L, 906L, true, DOWNLOAD_REQUEST_ID),
+        assertServiceException(() -> queryService.readDownloadFile(99L, 906L, true, DOWNLOAD_REQUEST_ID,
+                        auditContext(DOWNLOAD_REQUEST_ID)),
                 DCC_DOWNLOAD_ENCRYPTION_CONTRACT_MISSING);
 
         verify(fileService, never()).getFileContent(1L, "dcc/published/allowed-download.pdf");
@@ -939,7 +1035,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                         "application/octet-stream",
                         "cipher".getBytes()));
 
-        assertServiceException(() -> queryService.readDownloadFile(99L, 907L, true, DOWNLOAD_REQUEST_ID),
+        assertServiceException(() -> queryService.readDownloadFile(99L, 907L, true, DOWNLOAD_REQUEST_ID,
+                        auditContext(DOWNLOAD_REQUEST_ID)),
                 DCC_DOWNLOAD_ENCRYPTION_EVIDENCE_INVALID);
 
         verify(fileService, never()).getFileContent(1L, "dcc/published/invalid-evidence-download.pdf");
@@ -959,7 +1056,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         stubDownloadRecordInsert(98009L);
         when(gateway.encrypt(any(DccDownloadEncryptionRequest.class))).thenThrow(new IllegalStateException("encrypt down"));
 
-        assertServiceException(() -> queryService.readDownloadFile(99L, 909L, true, DOWNLOAD_REQUEST_ID),
+        assertServiceException(() -> queryService.readDownloadFile(99L, 909L, true, DOWNLOAD_REQUEST_ID,
+                        auditContext(DOWNLOAD_REQUEST_ID)),
                 DCC_DOWNLOAD_ENCRYPTION_EVIDENCE_INVALID);
 
         verify(fileService, never()).getFileContent(anyLong(), anyString());
@@ -1025,7 +1123,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .thenReturn(DccControlledPreviewWatermarkRespVO.builder().purpose("preview").build());
 
         assertServiceException(() -> queryService.readPreviewFile(99L, 951L,
-                VIEWER_TOKEN, ACCESS_EVENT_CODE, WATERMARK_TRACE_CODE, VIEWER_TOKEN_ID, VIEWER_TOKEN_NONCE),
+                VIEWER_TOKEN, ACCESS_EVENT_CODE, WATERMARK_TRACE_CODE, VIEWER_TOKEN_ID, VIEWER_TOKEN_NONCE,
+                auditContext(PREVIEW_REQUEST_ID)),
                 CONTROLLED_FILE_ACCESS_DENIED);
 
         verify(accessLogMapper).insert(org.mockito.ArgumentMatchers.<DccControlledFileAccessLogDO>argThat(log ->
@@ -1033,7 +1132,10 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                         && Long.valueOf(99L).equals(log.getUserId())
                         && "PREVIEW".equals(log.getActionType())
                         && "DENIED".equals(log.getResult())
-                        && "ACCESS_DENIED".equals(log.getReason())));
+                        && "ACCESS_DENIED".equals(log.getReason())
+                        && SOURCE_IP.equals(log.getSourceIp())
+                        && USER_AGENT.equals(log.getUserAgent())
+                        && PREVIEW_REQUEST_ID.equals(log.getRequestId())));
     }
 
     @Test
@@ -1061,7 +1163,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         lenient().when(fileService.getFileContent(1L, "dcc/published/directory-denied-download.pdf"))
                 .thenReturn("download".getBytes());
 
-        assertServiceException(() -> queryService.readDownloadFile(99L, 952L, true, DOWNLOAD_REQUEST_ID),
+        assertServiceException(() -> queryService.readDownloadFile(99L, 952L, true, DOWNLOAD_REQUEST_ID,
+                        auditContext(DOWNLOAD_REQUEST_ID)),
                 CONTROLLED_FILE_ACCESS_DENIED);
 
         verify(accessLogMapper).insert(org.mockito.ArgumentMatchers.<DccControlledFileAccessLogDO>argThat(log ->
@@ -1734,6 +1837,10 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         assertTrue(values.contains("FAILED"), values::toString);
         assertTrue(values.contains(failureCode), values::toString);
         return failureUpdate;
+    }
+
+    private DccRequestAuditContext auditContext(String requestId) {
+        return new DccRequestAuditContext(SOURCE_IP, USER_AGENT, requestId);
     }
 
     private String sha256Hex(byte[] bytes) {

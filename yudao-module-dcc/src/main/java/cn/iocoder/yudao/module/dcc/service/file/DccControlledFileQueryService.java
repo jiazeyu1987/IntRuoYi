@@ -20,16 +20,18 @@ public interface DccControlledFileQueryService {
 
     List<DccControlledFileUploadNameOptionRespVO> listUploadNameOptions(Long categoryId);
 
-    DccControlledFilePreviewMetadataRespVO getPreviewMetadata(Long userId, Long id);
+    DccControlledFilePreviewMetadataRespVO getPreviewMetadata(Long userId, Long id,
+                                                              DccRequestAuditContext auditContext);
 
     DccControlledFileBinary readPreviewFile(Long userId, Long id, String viewerToken, String accessEventCode,
                                             String watermarkTraceCode, String viewerTokenId,
-                                            String viewerTokenNonce);
+                                            String viewerTokenNonce, DccRequestAuditContext auditContext);
 
     DccDownloadFileBinary readDownloadFile(Long userId, Long id, Boolean nonControlledWarningConfirmed,
-                                           String downloadRequestId);
+                                           String downloadRequestId, DccRequestAuditContext auditContext);
 
-    DccControlledFileBinary readOnlyOfficePreviewFile(Long id, String token) throws Exception;
+    DccControlledFileBinary readOnlyOfficePreviewFile(Long id, String token,
+                                                      DccRequestAuditContext auditContext) throws Exception;
 
     DccControlledFileScope identifyControlledFileScope(Long infraFileId);
 }

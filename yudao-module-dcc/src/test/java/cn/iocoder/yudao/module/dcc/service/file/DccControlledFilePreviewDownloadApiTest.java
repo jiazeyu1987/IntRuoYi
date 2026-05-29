@@ -14,12 +14,14 @@ import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
+import org.springframework.mock.web.MockHttpServletRequest;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.DCC_DOWNLOAD_REQUEST_ID_REQUIRED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -49,7 +51,8 @@ class DccControlledFilePreviewDownloadApiTest extends BaseMockitoUnitTest {
     @Test
     void previewControlledFile_delegatesToQueryService() {
         when(queryService.readPreviewFile(99L, 900L,
-                "viewer-token", "AE-20260528-0001", "WM-20260528-0001", "VT-1", "VN-1"))
+                "viewer-token", "AE-20260528-0001", "WM-20260528-0001", "VT-1", "VN-1",
+                auditContext("AE-20260528-0001")))
                 .thenReturn(new DccControlledFileBinary(
                         "sample.pdf",
                         "application/pdf",
@@ -75,7 +78,8 @@ class DccControlledFilePreviewDownloadApiTest extends BaseMockitoUnitTest {
             securityFrameworkUtilsMock.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
 
             ResponseEntity<byte[]> response = controller.previewControlledFile(900L,
-                    "viewer-token", "AE-20260528-0001", "WM-20260528-0001", "VT-1", "VN-1");
+                    "viewer-token", "AE-20260528-0001", "WM-20260528-0001", "VT-1", "VN-1",
+                    auditRequest());
 
             assertEquals("application/pdf", response.getHeaders().getContentType().toString());
             assertTrue(response.getHeaders().getFirst(HttpHeaders.CONTENT_DISPOSITION).contains("inline"));
@@ -85,21 +89,23 @@ class DccControlledFilePreviewDownloadApiTest extends BaseMockitoUnitTest {
                     PREVIEW_WATERMARK_HEADER + "," + ACCESS_EVENT_CODE_HEADER,
                     response.getHeaders().getFirst(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS));
             verify(queryService).readPreviewFile(99L, 900L,
-                    "viewer-token", "AE-20260528-0001", "WM-20260528-0001", "VT-1", "VN-1");
+                    "viewer-token", "AE-20260528-0001", "WM-20260528-0001", "VT-1", "VN-1",
+                    auditContext("AE-20260528-0001"));
         }
     }
 
     @Test
     void downloadControlledFile_requiresDownloadRequestIdBeforeDelegating() {
-        assertServiceException(() -> controller.downloadControlledFile(901L, true, " "),
+        assertServiceException(() -> controller.downloadControlledFile(901L, true, " ", auditRequest()),
                 DCC_DOWNLOAD_REQUEST_ID_REQUIRED);
 
-        verify(queryService, never()).readDownloadFile(any(), any(), any(), any());
+        verify(queryService, never()).readDownloadFile(any(), any(), any(), any(), any());
     }
 
     @Test
     void downloadControlledFile_delegatesDownloadRequestIdToQueryServiceAndExposesEvidenceHeaders() {
-        when(queryService.readDownloadFile(99L, 901L, true, "DR-20260528-0001"))
+        when(queryService.readDownloadFile(eq(99L), eq(901L), eq(true), eq("DR-20260528-0001"),
+                any(DccRequestAuditContext.class)))
                 .thenReturn(new DccDownloadFileBinary(
                         "sample.dcc",
                         "application/octet-stream",
@@ -114,7 +120,8 @@ class DccControlledFilePreviewDownloadApiTest extends BaseMockitoUnitTest {
         try (MockedStatic<SecurityFrameworkUtils> securityFrameworkUtilsMock = mockStatic(SecurityFrameworkUtils.class)) {
             securityFrameworkUtilsMock.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
 
-            ResponseEntity<byte[]> response = controller.downloadControlledFile(901L, true, "DR-20260528-0001");
+            ResponseEntity<byte[]> response = controller.downloadControlledFile(901L, true,
+                    "DR-20260528-0001", auditRequest());
 
             assertEquals("application/octet-stream", response.getHeaders().getContentType().toString());
             assertTrue(response.getHeaders().getFirst(HttpHeaders.CONTENT_DISPOSITION).contains("attachment"));
@@ -128,8 +135,20 @@ class DccControlledFilePreviewDownloadApiTest extends BaseMockitoUnitTest {
                     response.getHeaders().getFirst("X-DCC-Cipher-SHA256"));
             assertTrue(response.getHeaders().getFirst(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS)
                     .contains("X-DCC-Download-Request-Id"));
-            verify(queryService).readDownloadFile(99L, 901L, true, "DR-20260528-0001");
+            verify(queryService).readDownloadFile(eq(99L), eq(901L), eq(true), eq("DR-20260528-0001"),
+                    any(DccRequestAuditContext.class));
         }
+    }
+
+    private MockHttpServletRequest auditRequest() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setRemoteAddr("10.8.0.51");
+        request.addHeader("User-Agent", "JUnit-DCC-Controller/1.0");
+        return request;
+    }
+
+    private DccRequestAuditContext auditContext(String requestId) {
+        return new DccRequestAuditContext("10.8.0.51", "JUnit-DCC-Controller/1.0", requestId);
     }
 
     @Test

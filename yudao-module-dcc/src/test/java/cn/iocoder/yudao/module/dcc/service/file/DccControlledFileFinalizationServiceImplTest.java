@@ -492,7 +492,7 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
     void readPreviewFile_legacyFinalizationEntryFailsClosedWithoutReadSideEffects() {
         assertServiceException(() -> finalizationService.readPreviewFile(99L, 904L),
                 CONTROLLED_FILE_VIEWER_TOKEN_INVALID);
-        verify(queryService, never()).readPreviewFile(any(), any(), any(), any(), any(), any(), any());
+        verify(queryService, never()).readPreviewFile(any(), any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test

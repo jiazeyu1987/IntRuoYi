@@ -38,6 +38,7 @@ import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileMessageReplaySe
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileNasTransferService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileUploadService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileWorkflowService;
+import cn.iocoder.yudao.module.dcc.service.file.DccRequestAuditContext;
 import cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureManagementService;
 import cn.iocoder.yudao.module.dcc.service.file.DccSignatureEvidenceExportArtifact;
 import cn.iocoder.yudao.module.dcc.service.file.DccTrainingAssignmentAckService;
@@ -45,6 +46,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
 import jakarta.annotation.security.PermitAll;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -80,6 +82,7 @@ public class DccControlledFileController {
     public static final String DOWNLOAD_ARTIFACT_ID_HEADER = "X-DCC-Artifact-Id";
     public static final String DOWNLOAD_PLAIN_SHA256_HEADER = "X-DCC-Plain-SHA256";
     public static final String DOWNLOAD_CIPHER_SHA256_HEADER = "X-DCC-Cipher-SHA256";
+    public static final String REQUEST_ID_HEADER = DccRequestAuditContext.REQUEST_ID_HEADER;
 
     @Resource
     private DccControlledFileWorkflowService workflowService;
@@ -305,9 +308,10 @@ public class DccControlledFileController {
                                                         @RequestParam("accessEventCode") String accessEventCode,
                                                         @RequestParam("watermarkTraceCode") String watermarkTraceCode,
                                                         @RequestParam("viewerTokenId") String viewerTokenId,
-                                                        @RequestParam("viewerTokenNonce") String viewerTokenNonce) {
+                                                        @RequestParam("viewerTokenNonce") String viewerTokenNonce,
+                                                        HttpServletRequest request) {
         var binary = queryService.readPreviewFile(getLoginUserId(), id, viewerToken, accessEventCode,
-                watermarkTraceCode, viewerTokenId, viewerTokenNonce);
+                watermarkTraceCode, viewerTokenId, viewerTokenNonce, auditContext(request, accessEventCode));
         return ResponseEntity.ok()
                 .contentType(org.springframework.http.MediaType.parseMediaType(binary.contentType()))
                 .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
@@ -322,8 +326,9 @@ public class DccControlledFileController {
     @GetMapping("/{id}/preview-metadata")
     @Operation(summary = "Get controlled file preview metadata")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:preview')")
-    public CommonResult<DccControlledFilePreviewMetadataRespVO> getPreviewMetadata(@PathVariable("id") Long id) {
-        return success(queryService.getPreviewMetadata(getLoginUserId(), id));
+    public CommonResult<DccControlledFilePreviewMetadataRespVO> getPreviewMetadata(@PathVariable("id") Long id,
+                                                                                  HttpServletRequest request) {
+        return success(queryService.getPreviewMetadata(getLoginUserId(), id, auditContext(request, null)));
     }
 
     @GetMapping("/{id}/onlyoffice-file")
@@ -331,8 +336,9 @@ public class DccControlledFileController {
     @PermitAll
     @Operation(summary = "Read one controlled file for OnlyOffice")
     public ResponseEntity<byte[]> getOnlyOfficePreviewFile(@PathVariable("id") Long id,
-                                                           @RequestParam("token") String token) throws Exception {
-        var binary = queryService.readOnlyOfficePreviewFile(id, token);
+                                                           @RequestParam("token") String token,
+                                                           HttpServletRequest request) throws Exception {
+        var binary = queryService.readOnlyOfficePreviewFile(id, token, auditContext(request, null));
         return ResponseEntity.ok()
                 .contentType(org.springframework.http.MediaType.parseMediaType(binary.contentType()))
                 .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
@@ -346,12 +352,13 @@ public class DccControlledFileController {
                                                           @RequestParam("nonControlledWarningConfirmed")
                                                           Boolean nonControlledWarningConfirmed,
                                                           @RequestParam("downloadRequestId")
-                                                          String downloadRequestId) {
+                                                          String downloadRequestId,
+                                                          HttpServletRequest request) {
         if (StrUtil.isBlank(downloadRequestId)) {
             throw exception(DCC_DOWNLOAD_REQUEST_ID_REQUIRED);
         }
         var binary = queryService.readDownloadFile(getLoginUserId(), id, nonControlledWarningConfirmed,
-                StrUtil.trim(downloadRequestId));
+                StrUtil.trim(downloadRequestId), auditContext(request, StrUtil.trim(downloadRequestId)));
         return ResponseEntity.ok()
                 .contentType(org.springframework.http.MediaType.parseMediaType(binary.contentType()))
                 .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
@@ -394,6 +401,10 @@ public class DccControlledFileController {
     private String encodePreviewWatermark(DccControlledPreviewWatermarkRespVO watermark) {
         return Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(JsonUtils.toJsonString(watermark).getBytes(StandardCharsets.UTF_8));
+    }
+
+    private DccRequestAuditContext auditContext(HttpServletRequest request, String explicitRequestId) {
+        return DccRequestAuditContext.from(request, explicitRequestId);
     }
 
     @PostMapping("/{id}/obsolete")
