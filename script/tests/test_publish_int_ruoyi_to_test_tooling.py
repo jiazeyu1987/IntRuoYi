@@ -168,7 +168,9 @@ def test_publish_script_packages_and_applies_required_dcc_sql_for_all_deploys() 
 def test_publish_script_creates_remote_required_sql_dir_before_uploading_files() -> None:
     text = read_publish_script()
 
-    assert "rm -rf '$remoteRequiredSqlDir' && mkdir -p '$remoteRequiredSqlDir'" in text
+    assert "function Prepare-RemoteReleaseTree" in text
+    assert "$remoteRequiredSqlDir" in text[text.index("function Prepare-RemoteReleaseTree"):text.index("function Get-RequiredDatabaseSqlFileName")]
+    assert "rm -rf '$remoteRequiredSqlDir' && mkdir -p '$remoteRequiredSqlDir'" not in text
     assert "foreach ($relativePath in $requiredDatabaseSqlScripts)" in text
     assert "$packageSqlPath = Join-Path $requiredSqlLocalDir $fileName" in text
     assert "Copy-ToServer -LocalPath $packageSqlPath -RemotePath \"$remoteRequiredSqlDir/$fileName\"" in text
@@ -225,14 +227,16 @@ def test_publish_script_stages_website_runtime_before_switching_remote_directory
 
     assert '$remoteWebsiteStagingDir = "$remoteReleaseDir/website"' in text
     assert '$remoteWebsitePreviousDir = "$RemoteAppDir/website.previous"' in text
-    assert "rm -rf '$remoteWebsiteStagingDir'" in text
-    assert "mkdir -p '$remoteWebsiteStagingDir'" in text
+    assert "function Prepare-RemoteReleaseTree" in text
+    assert '$remoteRequiredSqlDir = "$remoteReleaseDir/required-sql"' in text
+    assert "rm -rf $cleanupArgs && mkdir -p $mkdirArgs" in text
     assert "Copy-ToServer -LocalPath $websiteRuntimeLocal -RemotePath $remoteReleaseDir -Recursive" in text
     assert "test -f '$remoteWebsiteStagingDir/dist/index.html' && test -f '$remoteWebsiteStagingDir/nginx.conf'" in text
     assert "mv '$remoteWebsiteStagingDir' '$remoteWebsiteDir'" in text
     assert "docker compose up -d --force-recreate website" in text
     assert "rm -rf '$remoteWebsiteDir'" not in text
     assert "Copy-ToServer -LocalPath $websiteRuntimeLocal -RemotePath $RemoteAppDir -Recursive" not in text
+    assert "Invoke-SshCommand \"rm -rf '$remoteRequiredSqlDir' && mkdir -p '$remoteRequiredSqlDir'\"" not in text
 
 
 def test_publish_script_accepts_explicit_website_repo_for_worktree_publish() -> None:
