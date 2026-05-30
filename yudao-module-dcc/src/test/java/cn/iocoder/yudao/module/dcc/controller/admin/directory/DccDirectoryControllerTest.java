@@ -3,7 +3,10 @@ package cn.iocoder.yudao.module.dcc.controller.admin.directory;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.dcc.controller.admin.directory.vo.DccDirectoryAccessRuleRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.directory.vo.DccDirectoryDeleteSubtreeReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.directory.vo.DccDirectoryDeleteSubtreeRespVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccDirectoryAccessRuleDO;
+import cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryDeleteSubtreeResult;
 import cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryAdminService;
 import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
@@ -40,6 +43,21 @@ class DccDirectoryControllerTest extends BaseMockitoUnitTest {
         CommonResult<List<DccDirectoryAccessRuleRespVO>> result = directoryController.getAccessRules(9001L);
 
         assertEquals("USER", result.getData().get(0).getSubjectType());
+    }
+
+    @Test
+    void deleteSubtree_trimsConfirmTextAndReturnsSummary() {
+        DccDirectoryDeleteSubtreeReqVO reqVO = new DccDirectoryDeleteSubtreeReqVO();
+        reqVO.setConfirmText(" PROD ");
+        when(directoryAdminService.deleteDirectorySubtree(9001L, " PROD "))
+                .thenReturn(new DccDirectoryDeleteSubtreeResult(2, 3, 1, 6));
+
+        CommonResult<DccDirectoryDeleteSubtreeRespVO> result = directoryController.deleteSubtree(9001L, reqVO);
+
+        assertEquals(2, result.getData().getDirectoryCount());
+        assertEquals(3, result.getData().getControlledFileCount());
+        assertEquals(1, result.getData().getMasterCount());
+        assertEquals(6, result.getData().getInfraFileCount());
     }
 
 }

@@ -110,6 +110,14 @@ public interface ErrorCodeConstants {
     ErrorCode SIGNATURE_GOVERNANCE_AUDIT_PERSIST_FAILED = new ErrorCode(1_080_000_101, "Signature governance audit persist failed");
     ErrorCode SIGNATURE_GOVERNANCE_BLOCKED_PRECONDITION = new ErrorCode(1_080_000_102, "Signature governance blocked precondition");
     ErrorCode SIGNATURE_GOVERNANCE_ACTION_UNDEFINED = new ErrorCode(1_080_000_103, "Signature governance action is undefined");
+    ErrorCode FILE_DIRECTORY_DELETE_CONFIRM_TEXT_INVALID = new ErrorCode(1_080_000_104,
+            "Controlled file directory deletion requires exact PROD confirmation");
+    ErrorCode FILE_DIRECTORY_DELETE_MASTER_OUT_OF_SCOPE = new ErrorCode(1_080_000_105,
+            "Controlled file directory deletion blocked because a version chain crosses the target directory subtree");
+    ErrorCode FILE_DIRECTORY_DELETE_INFRA_FILE_MISSING = new ErrorCode(1_080_000_106,
+            "Controlled file directory deletion blocked because referenced upload file is missing");
+    ErrorCode FILE_DIRECTORY_DELETE_INFRA_FILE_REFERENCED = new ErrorCode(1_080_000_107,
+            "Controlled file directory deletion blocked because upload file is referenced outside the target subtree");
     ErrorCode FILE_CATEGORY_DELETE_CHILD_EXISTS = new ErrorCode(1_080_000_050, "Controlled file category cannot be deleted because child categories still exist");
     ErrorCode FILE_CATEGORY_DELETE_REFERENCED = new ErrorCode(1_080_000_051, "Controlled file category cannot be deleted because DCC files still reference it");
     ErrorCode CONTROLLED_FILE_SUBMIT_DIRECTORY_INVALID = new ErrorCode(1_080_000_052, "Submitted controlled file directory is invalid");

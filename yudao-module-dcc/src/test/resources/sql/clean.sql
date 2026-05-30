@@ -15,6 +15,7 @@ DELETE FROM `dcc_controlled_file_training`;
 DELETE FROM `dcc_controlled_file_distribution_recipient`;
 DELETE FROM `dcc_controlled_file_distribution`;
 DELETE FROM `dcc_approval_print_template`;
+DELETE FROM `dcc_electronic_signature_failure_audit`;
 DELETE FROM `dcc_controlled_file_signature`;
 DELETE FROM `dcc_controlled_file_message_job`;
 DELETE FROM `dcc_controlled_file_access_log`;
