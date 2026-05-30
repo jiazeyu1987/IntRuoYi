@@ -1,0 +1,15 @@
+# 执行日志
+
+BDD: 发布包目录隔离 -> Given NAS 同时存在 `ReleasePackage` 和 `BackupPackage`, When 后端列出发布包或回滚候选, Then 只读取 `Backup/ReleasePackage`。
+BDD: 备份点目录隔离 -> Given NAS 同时存在 `ReleasePackage` 和 `BackupPackage`, When 后端列出恢复候选或执行备份, Then 只读取或写入 `Backup/BackupPackage`。
+BDD: 高危动作门禁 -> Given 用户执行正式上线、正式备份、回滚或恢复, When 缺责任人、`PROD` 或候选校验不通过, Then 后端拒绝执行命令并记录阻断原因。
+
+## 证据
+
+- 2026-05-30: 创建后端任务文档，等待 RED 测试。
+- RED: `mvn -pl yudao-module-infra "-Dtest=RuntimeControlServiceImplTest#defaultRuntimeControlPropertiesShouldSeparateReleaseAndBackupNasRoots+getReleasePackagesShouldListDirectoriesFromReleaseRepositoryInDescendingOrder+executeBuildReleaseShouldUseNasConfigSnapshotAndPersistAudit" test` -> FAIL, 旧实现仍使用 `Backup` 作为发布包和备份点根目录。
+- RED: `python -X utf8 -m pytest script\tests\test_publish_int_ruoyi_to_test_tooling.py::test_unified_publish_script_targets_test_and_production_with_explicit_confirmation script\tests\test_runtime_control_nas_backup_root.py::test_runtime_control_uses_nas_backup_points_root_config script\tests\test_backup_ops_tooling.py::test_backup_ops_example_configs_exist_without_inline_secrets -q` -> FAIL, 发布脚本、compose/yaml、backup-ops 示例配置仍使用旧目录。
+- GREEN: `mvn -pl yudao-module-infra "-Dtest=RuntimeControlServiceImplTest#defaultRuntimeControlPropertiesShouldSeparateReleaseAndBackupNasRoots+getReleasePackagesShouldListDirectoriesFromReleaseRepositoryInDescendingOrder+executeBuildReleaseShouldUseNasConfigSnapshotAndPersistAudit" test` -> PASS。
+- GREEN: `python -X utf8 -m pytest script\tests\test_publish_int_ruoyi_to_test_tooling.py::test_unified_publish_script_targets_test_and_production_with_explicit_confirmation script\tests\test_runtime_control_nas_backup_root.py::test_runtime_control_uses_nas_backup_points_root_config script\tests\test_backup_ops_tooling.py::test_backup_ops_example_configs_exist_without_inline_secrets -q` -> PASS。
+- GREEN: `mvn -pl yudao-module-infra "-Dtest=RuntimeControlServiceImplTest,RuntimeRollbackCandidateServiceImplTest,RuntimeRestoreCandidateServiceImplTest,RuntimeControlSpringWiringTest,RuntimeBackupDrillServiceImplTest" test` -> PASS，48 个后端运行控制台相关单测通过。
+- GREEN: `python -X utf8 -m pytest script\tests\test_publish_int_ruoyi_to_test_tooling.py script\tests\test_runtime_control_nas_backup_root.py script\tests\test_backup_ops_tooling.py script\tests\test_backup_ops_linux_runtime_tooling.py script\tests\test_backup_ops_real_integration_tooling.py -q` -> PASS，65 个脚本与配置测试通过。

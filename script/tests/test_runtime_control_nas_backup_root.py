@@ -14,8 +14,15 @@ def test_runtime_control_uses_nas_backup_points_root_config():
 
     assert (
         "--yudao.runtime-control.backup-ops.nas-backup-points-root="
-        "${RUNTIME_CONTROL_NAS_BACKUP_POINTS_ROOT:-Backup}"
+        "${RUNTIME_CONTROL_NAS_BACKUP_POINTS_ROOT:-Backup/BackupPackage}"
     ) in compose_text
     assert (
-        "nas-backup-points-root: ${INTRUOYI_RUNTIME_CONTROL_NAS_BACKUP_POINTS_ROOT:Backup}"
+        "--yudao.runtime-control.release-package.nas-release-root="
+        "${RUNTIME_CONTROL_NAS_RELEASE_ROOT:-Backup/ReleasePackage}"
+    ) in compose_text
+    assert (
+        "nas-backup-points-root: ${INTRUOYI_RUNTIME_CONTROL_NAS_BACKUP_POINTS_ROOT:Backup/BackupPackage}"
+    ) in local_yaml
+    assert (
+        "nas-release-root: ${INTRUOYI_RUNTIME_CONTROL_NAS_RELEASE_ROOT:Backup/ReleasePackage}"
     ) in local_yaml

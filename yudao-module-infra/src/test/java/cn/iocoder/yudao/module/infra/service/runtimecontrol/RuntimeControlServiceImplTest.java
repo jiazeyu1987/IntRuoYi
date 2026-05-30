@@ -62,6 +62,14 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void defaultRuntimeControlPropertiesShouldSeparateReleaseAndBackupNasRoots() {
+        RuntimeControlProperties properties = RuntimeControlProperties.createDefaultForTests(tempDir);
+
+        assertEquals("Backup/ReleasePackage", properties.getReleasePackage().getNasReleaseRoot());
+        assertEquals("Backup/BackupPackage", properties.getBackupOps().getNasBackupPointsRoot());
+    }
+
+    @Test
     void getOverviewShouldExposeFixedEnvironmentsAndComponents() {
         doReturn(RuntimeControlStatusResult.error("unavailable")).when(commandExecutor).queryStatus(any());
         doReturn(RuntimeControlStatusResult.running("HTTP 200", "running"))
@@ -114,13 +122,13 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     void getReleasePackagesShouldListDirectoriesFromReleaseRepositoryInDescendingOrder() {
         stubNasReleaseConfig();
         FileNasListRespVO response = new FileNasListRespVO()
-                .setCurrentPath("Backup")
+                .setCurrentPath("Backup/ReleasePackage")
                 .setItems(List.of(
-                        new FileNasListRespVO.Item().setName("26-05-29_19-12-42").setPath("Backup/26-05-29_19-12-42").setDir(true).setSize(0L),
-                        new FileNasListRespVO.Item().setName("README.txt").setPath("Backup/README.txt").setDir(false).setSize(128L),
-                        new FileNasListRespVO.Item().setName("26-05-29_21-05-42").setPath("Backup/26-05-29_21-05-42").setDir(true).setSize(0L)
+                        new FileNasListRespVO.Item().setName("26-05-29_19-12-42").setPath("Backup/ReleasePackage/26-05-29_19-12-42").setDir(true).setSize(0L),
+                        new FileNasListRespVO.Item().setName("README.txt").setPath("Backup/ReleasePackage/README.txt").setDir(false).setSize(128L),
+                        new FileNasListRespVO.Item().setName("26-05-29_21-05-42").setPath("Backup/ReleasePackage/26-05-29_21-05-42").setDir(true).setSize(0L)
                 ));
-        doReturn(response).when(nasBrowserService).listFiles(any(NasConnectionConfig.class), eq("Backup"));
+        doReturn(response).when(nasBrowserService).listFiles(any(NasConnectionConfig.class), eq("Backup/ReleasePackage"));
 
         List<RuntimeControlReleasePackageRespVO> result = runtimeControlService.getReleasePackages();
 
@@ -131,7 +139,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
                                 && "IT共享".equals(config.share())
                                 && "nas-user".equals(config.username())
                                 && "nas-secret".equals(config.password())),
-                eq("Backup"));
+                eq("Backup/ReleasePackage"));
     }
 
     @Test
@@ -215,7 +223,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
                 && command.getArguments().contains("-NasShare")
                 && command.getArguments().contains("IT共享")
                 && command.getArguments().contains("-NasReleaseRoot")
-                && command.getArguments().contains("Backup")
+                && command.getArguments().contains("Backup/ReleasePackage")
                 && !String.join(" ", command.getArguments()).contains("nas-secret")), any());
         waitOperationStatus(result.getOperationId(), "succeeded");
         assertTrue(java.nio.file.Files.notExists(

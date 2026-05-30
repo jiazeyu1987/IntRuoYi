@@ -81,7 +81,8 @@ services:
         --yudao.runtime-control.backup-ops.execution-mode=linux-local
         --yudao.runtime-control.backup-ops.linux-script-path=/opt/intruoyi/ops/backup-ops/linux-native/linux/backup-ops-linux.sh
         --yudao.runtime-control.backup-ops.linux-config-path=/opt/intruoyi/ops/backup-ops/linux-native/backup-ops.linux-local.runtime.json
-        --yudao.runtime-control.backup-ops.nas-backup-points-root=${RUNTIME_CONTROL_NAS_BACKUP_POINTS_ROOT:-Backup}
+        --yudao.runtime-control.backup-ops.nas-backup-points-root=${RUNTIME_CONTROL_NAS_BACKUP_POINTS_ROOT:-Backup/BackupPackage}
+        --yudao.runtime-control.release-package.nas-release-root=${RUNTIME_CONTROL_NAS_RELEASE_ROOT:-Backup/ReleasePackage}
     ports:
       - ${BACKEND_HOST_PORT}:48080
     volumes:

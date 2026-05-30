@@ -285,7 +285,9 @@ yudao:
     storage-guard:
       log-dir: ${INTRUOYI_RUNTIME_CONTROL_LOG_DIR:${user.home}/logs}
     backup-ops:
-      nas-backup-points-root: ${INTRUOYI_RUNTIME_CONTROL_NAS_BACKUP_POINTS_ROOT:Backup}
+      nas-backup-points-root: ${INTRUOYI_RUNTIME_CONTROL_NAS_BACKUP_POINTS_ROOT:Backup/BackupPackage}
+    release-package:
+      nas-release-root: ${INTRUOYI_RUNTIME_CONTROL_NAS_RELEASE_ROOT:Backup/ReleasePackage}
 
 justauth:
   enabled: true

@@ -29,7 +29,7 @@ def test_unified_publish_script_targets_test_and_production_with_explicit_confir
     assert "[string]$Mode = 'direct'" in text
     assert "[string]$ReleaseTag = ''" in text
     assert "[string]$NasConfigPath = ''" in text
-    assert "[string]$NasReleaseRoot = 'Backup'" in text
+    assert "[string]$NasReleaseRoot = 'Backup/ReleasePackage'" in text
     assert "[string]$NasServer = '172.30.30.4'" in text
     assert "[string]$NasShare = 'IT共享'" in text
     assert "[switch]$RequireTested" in text
