@@ -15,6 +15,9 @@ public class RuntimeControlRollbackCandidateRespVO {
     @Schema(description = "备份点编号", requiredMode = Schema.RequiredMode.REQUIRED)
     private String backupId;
 
+    @Schema(description = "发布包编号")
+    private String releaseTag;
+
     @Schema(description = "镜像标签")
     private String imageTag;
 

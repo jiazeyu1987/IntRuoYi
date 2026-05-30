@@ -417,7 +417,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void executeRestoreDataShouldUseDetachedLinuxLocalRunnerWhenConfigured() {
         RuntimeControlProperties properties = createLinuxLocalRuntimeControlProperties();
-        createRestoreCandidateFixture(properties, "20260525_215449", "20260525_200033");
+        createRestoreCandidateFixture(properties, "20260525-215449", "20260525_200033");
         RuntimeOpsCandidateService candidateService =
                 new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir));
         RuntimeControlOperationStore operationStore = new RuntimeControlOperationStore(properties);
@@ -440,7 +440,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
                         && command.getArguments().contains("--mode")
                         && command.getArguments().contains("restore-data")
                         && command.getArguments().contains("--selected-backup-id")
-                        && command.getArguments().contains("20260525_215449")), any(), eq(result.getOperationId()),
+                        && command.getArguments().contains("20260525-215449")), any(), eq(result.getOperationId()),
                 eq("恢复数据 completed"));
         verify(commandExecutor, never()).executeOperation(any(), any());
     }
@@ -448,7 +448,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void executeRollbackAppShouldUseDetachedLinuxLocalRunnerWhenConfigured() {
         RuntimeControlProperties properties = createLinuxLocalRuntimeControlProperties();
-        createRollbackCandidateFixture(properties, "20260525_215449", "20260525_200033");
+        createRollbackCandidateFixture(properties, "20260525_200033", "20260525_200033");
         RuntimeOpsCandidateService candidateService =
                 new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir));
         RuntimeControlOperationStore operationStore = new RuntimeControlOperationStore(properties);
@@ -533,10 +533,22 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         properties.getBackupOps().setLinuxScriptPath("/opt/intruoyi/ops/backup-ops/linux-native/linux/backup-ops-linux.sh");
         properties.getBackupOps().setLinuxConfigPath(writeBackupOpsConfig(tempDir.resolve("nas-backup-points")).toString());
         properties.getBackupOps().setNasBackupPointsRoot("nas-backup-points");
+        properties.getReleasePackage().setNasReleaseRoot("nas-release-packages");
         return properties;
     }
 
-    private void createRollbackCandidateFixture(RuntimeControlProperties properties, String backupId, String imageTag) {
+    private void createRollbackCandidateFixture(RuntimeControlProperties properties, String releaseTag, String imageTag) {
+        try {
+            Path root = tempDir.resolve(properties.getReleasePackage().getNasReleaseRoot()).resolve(imageTag);
+            java.nio.file.Files.createDirectories(root);
+            java.nio.file.Files.writeString(root.resolve("release-manifest.json"),
+                    "{\"releaseTag\":\"" + releaseTag + "\",\"packageDirectoryName\":\"" + imageTag + "\"}");
+        } catch (java.io.IOException ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    private void createBackupPointFixture(String backupId, String imageTag) {
         try {
             Path root = tempDir.resolve("nas-backup-points").resolve(backupId);
             java.nio.file.Files.createDirectories(root.resolve("deploy"));
@@ -550,7 +562,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     }
 
     private void createRestoreCandidateFixture(RuntimeControlProperties properties, String backupId, String imageTag) {
-        createRollbackCandidateFixture(properties, backupId, imageTag);
+        createBackupPointFixture(backupId, imageTag);
         try {
             Path manifest = tempDir.resolve("nas-backup-points").resolve(backupId).resolve("manifest");
             java.nio.file.Files.writeString(manifest.resolve("checksums.txt"), "sha256  manifest.json");
