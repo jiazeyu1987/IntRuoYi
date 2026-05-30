@@ -164,8 +164,8 @@ class ShowroomAppConfigCompanyFieldsContractTest extends BaseDbUnitTest {
                 "getNarration", String.class, Long.class, String.class, String.class);
 
         assertTrue(websiteConfigMethod.isAnnotationPresent(PermitAll.class));
-        assertTrue(hallMethod.isAnnotationPresent(PermitAll.class));
-        assertTrue(narrationMethod.isAnnotationPresent(PermitAll.class));
+        assertFalse(hallMethod.isAnnotationPresent(PermitAll.class));
+        assertFalse(narrationMethod.isAnnotationPresent(PermitAll.class));
         assertFalse(homeMethod.isAnnotationPresent(PermitAll.class));
         assertFalse(hasMethod("getAppConfig"));
         assertFalse(hasMethod("getCompany"));

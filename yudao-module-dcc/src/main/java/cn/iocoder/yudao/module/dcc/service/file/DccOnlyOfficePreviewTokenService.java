@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.dcc.service.file;
 
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import lombok.Data;
 import org.springframework.stereotype.Service;
 
@@ -25,9 +26,11 @@ public class DccOnlyOfficePreviewTokenService {
 
     public String issue(String resourceType, Long resourceId) {
         requireConfigured();
+        Long tenantId = TenantContextHolder.getRequiredTenantId();
         long expiresAt = Instant.now().plusSeconds(Math.max(properties.getTokenExpireSeconds(), 60)).getEpochSecond();
         String payload = Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(JsonUtils.toJsonString(Map.of(
+                        "tenantId", tenantId,
                         "resourceType", resourceType,
                         "resourceId", resourceId,
                         "expiresAt", expiresAt
@@ -48,11 +51,17 @@ public class DccOnlyOfficePreviewTokenService {
         PreviewTokenPayload payload = JsonUtils.parseObject(json, PreviewTokenPayload.class);
         if (payload == null
                 || !Objects.equals(payload.getResourceType(), expectedResourceType)
-                || !Objects.equals(payload.getResourceId(), expectedResourceId)) {
+                || !Objects.equals(payload.getResourceId(), expectedResourceId)
+                || payload.getTenantId() == null
+                || payload.getTenantId() <= 0) {
             throw new IllegalStateException("OnlyOffice preview token payload is invalid");
         }
         if (payload.getExpiresAt() == null || payload.getExpiresAt() < Instant.now().getEpochSecond()) {
             throw new IllegalStateException("OnlyOffice preview token expired");
+        }
+        Long currentTenantId = TenantContextHolder.getTenantId();
+        if (currentTenantId != null && !Objects.equals(currentTenantId, payload.getTenantId())) {
+            throw new IllegalStateException("OnlyOffice preview token tenant is invalid");
         }
         return payload;
     }
@@ -75,6 +84,7 @@ public class DccOnlyOfficePreviewTokenService {
 
     @Data
     public static class PreviewTokenPayload {
+        private Long tenantId;
         private String resourceType;
         private Long resourceId;
         private Long expiresAt;

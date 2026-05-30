@@ -5,6 +5,7 @@ import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadPreviewReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadRespVO;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFilePreviewKindEnum;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
@@ -62,14 +63,16 @@ public class DccControlledFileUploadServiceImpl implements DccControlledFileUplo
     @Override
     public DccControlledFileBinary readUploadPreviewOnlyOfficeFile(Long fileId, String token) throws Exception {
         requireOnlyOfficeConfigured();
-        onlyOfficePreviewTokenService.verify(token,
+        DccOnlyOfficePreviewTokenService.PreviewTokenPayload payload = onlyOfficePreviewTokenService.verify(token,
                 DccOnlyOfficePreviewTokenService.RESOURCE_UPLOAD_PREVIEW, fileId);
-        FileDO storedFile = fileMapper.selectById(fileId);
-        if (storedFile == null) {
-            throw exception(CONTROLLED_FILE_NOT_EXISTS);
-        }
-        byte[] content = fileService.getFileContent(storedFile.getConfigId(), storedFile.getPath());
-        return new DccControlledFileBinary(storedFile.getName(), storedFile.getType(), content, null);
+        return executeInOnlyOfficeTokenTenant(payload.getTenantId(), () -> {
+            FileDO storedFile = fileMapper.selectById(fileId);
+            if (storedFile == null) {
+                throw exception(CONTROLLED_FILE_NOT_EXISTS);
+            }
+            byte[] content = fileService.getFileContent(storedFile.getConfigId(), storedFile.getPath());
+            return new DccControlledFileBinary(storedFile.getName(), storedFile.getType(), content, null);
+        });
     }
 
     private MultipartFile validatePreviewFile(DccControlledFileUploadPreviewReqVO reqVO) {
@@ -124,6 +127,24 @@ public class DccControlledFileUploadServiceImpl implements DccControlledFileUplo
             throw exception(CONTROLLED_FILE_ONLYOFFICE_PREVIEW_CONFIG_MISSING,
                     onlyOfficePreviewProperties.missingReason());
         }
+    }
+
+    private <T> T executeInOnlyOfficeTokenTenant(Long tenantId, OnlyOfficeTenantSupplier<T> supplier) throws Exception {
+        Long oldTenantId = TenantContextHolder.getTenantId();
+        Boolean oldIgnore = TenantContextHolder.isIgnore();
+        try {
+            TenantContextHolder.setTenantId(tenantId);
+            TenantContextHolder.setIgnore(false);
+            return supplier.get();
+        } finally {
+            TenantContextHolder.setTenantId(oldTenantId);
+            TenantContextHolder.setIgnore(oldIgnore);
+        }
+    }
+
+    @FunctionalInterface
+    private interface OnlyOfficeTenantSupplier<T> {
+        T get() throws Exception;
     }
 
     private String buildOnlyOfficeMissingReason() {

@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.dcc.service.file;
 
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledPreviewWatermarkOverlayRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledPreviewWatermarkRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadPreviewReqVO;
@@ -20,6 +21,8 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SOURCE_FILE_TYPE_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_UPLOAD_PREVIEW_SINGLE_FILE_REQUIRED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.eq;
@@ -242,7 +245,40 @@ class DccControlledFileUploadApiTest extends BaseMockitoUnitTest {
         assertEquals("http://onlyoffice.local", respVO.getOnlyofficeBaseUrl());
         assertEquals("http://127.0.0.1:48081/admin-api/dcc/controlled-files/upload-preview/101/onlyoffice-file?token=office-token",
                 respVO.getOnlyofficeDocumentUrl());
+        assertFalse(respVO.getOnlyofficeDocumentUrl().contains("/admin-api/infra/file/"));
         assertEquals("preview", respVO.getWatermark().getPurpose());
+    }
+
+    @Test
+    void readUploadPreviewOnlyOfficeFile_shouldResolveFileUnderTokenTenant() throws Exception {
+        DccOnlyOfficePreviewProperties properties = new DccOnlyOfficePreviewProperties();
+        properties.setBaseUrl("http://onlyoffice.local");
+        properties.setJwtSecret("secret-demo");
+        properties.setPublicFileBaseUrl("http://127.0.0.1:48081");
+        ReflectionTestUtils.setField(uploadService, "onlyOfficePreviewProperties", properties);
+        DccOnlyOfficePreviewTokenService.PreviewTokenPayload payload =
+                new DccOnlyOfficePreviewTokenService.PreviewTokenPayload();
+        payload.setTenantId(1L);
+        when(onlyOfficePreviewTokenService.verify("tenant-one-token",
+                DccOnlyOfficePreviewTokenService.RESOURCE_UPLOAD_PREVIEW, 101L)).thenReturn(payload);
+        when(fileMapper.selectById(101L)).thenAnswer(invocation -> {
+            assertEquals(1L, TenantContextHolder.getTenantId());
+            return FileDO.builder()
+                    .id(101L)
+                    .configId(1L)
+                    .path("dcc/original/sample.docx")
+                    .name("sample.docx")
+                    .type("application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+                    .build();
+        });
+        when(fileService.getFileContent(1L, "dcc/original/sample.docx")).thenReturn("docx".getBytes());
+
+        TenantContextHolder.clear();
+        DccControlledFileBinary result = uploadService.readUploadPreviewOnlyOfficeFile(101L, "tenant-one-token");
+
+        assertEquals("sample.docx", result.fileName());
+        assertArrayEquals("docx".getBytes(), result.bytes());
+        assertNull(TenantContextHolder.getTenantId());
     }
 
     @Test

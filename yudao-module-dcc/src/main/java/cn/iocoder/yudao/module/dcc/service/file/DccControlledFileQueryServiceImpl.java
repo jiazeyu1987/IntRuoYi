@@ -52,6 +52,7 @@ import cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryAccessPermissio
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.validation.annotation.Validated;
@@ -281,15 +282,17 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     @Override
     public DccControlledFileBinary readOnlyOfficePreviewFile(Long id, String token) throws Exception {
         requireOnlyOfficeConfigured();
-        onlyOfficePreviewTokenService.verify(token,
+        DccOnlyOfficePreviewTokenService.PreviewTokenPayload payload = onlyOfficePreviewTokenService.verify(token,
                 DccOnlyOfficePreviewTokenService.RESOURCE_CONTROLLED_FILE, id);
-        DccControlledFileDO file = controlledFileMapper.selectById(id);
-        if (file == null) {
-            throw exception(CONTROLLED_FILE_NOT_EXISTS);
-        }
-        FileDO binaryFile = resolveBinaryFileRecord(file, DccAccessTypeEnum.PREVIEW);
-        byte[] content = fileService.getFileContent(binaryFile.getConfigId(), binaryFile.getPath());
-        return new DccControlledFileBinary(binaryFile.getName(), binaryFile.getType(), content, null);
+        return executeInOnlyOfficeTokenTenant(payload.getTenantId(), () -> {
+            DccControlledFileDO file = controlledFileMapper.selectById(id);
+            if (file == null) {
+                throw exception(CONTROLLED_FILE_NOT_EXISTS);
+            }
+            FileDO binaryFile = resolveBinaryFileRecord(file, DccAccessTypeEnum.PREVIEW);
+            byte[] content = fileService.getFileContent(binaryFile.getConfigId(), binaryFile.getPath());
+            return new DccControlledFileBinary(binaryFile.getName(), binaryFile.getType(), content, null);
+        });
     }
 
     private DccControlledFileBinary readBinary(Long userId, Long id, DccAccessTypeEnum accessType) {
@@ -812,6 +815,24 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
             throw exception(CONTROLLED_FILE_ONLYOFFICE_PREVIEW_CONFIG_MISSING,
                     onlyOfficePreviewProperties.missingReason());
         }
+    }
+
+    private <T> T executeInOnlyOfficeTokenTenant(Long tenantId, OnlyOfficeTenantSupplier<T> supplier) throws Exception {
+        Long oldTenantId = TenantContextHolder.getTenantId();
+        Boolean oldIgnore = TenantContextHolder.isIgnore();
+        try {
+            TenantContextHolder.setTenantId(tenantId);
+            TenantContextHolder.setIgnore(false);
+            return supplier.get();
+        } finally {
+            TenantContextHolder.setTenantId(oldTenantId);
+            TenantContextHolder.setIgnore(oldIgnore);
+        }
+    }
+
+    @FunctionalInterface
+    private interface OnlyOfficeTenantSupplier<T> {
+        T get() throws Exception;
     }
 
     private String buildOnlyOfficeMissingReason() {

@@ -33,13 +33,11 @@ public class ShowroomDisplayController {
     }
 
     @GetMapping("/hall/{hallId}")
-    @PermitAll
     public CommonResult<HallPayload> getHall(@PathVariable("hallId") Long hallId) {
         return success(runtime.displayHall(hallId));
     }
 
     @GetMapping("/narration")
-    @PermitAll
     public CommonResult<NarrationPayload> getNarration(@RequestParam("targetType") String targetType,
                                                        @RequestParam("targetId") Long targetId,
                                                        @RequestParam("audienceType") String audienceType,
