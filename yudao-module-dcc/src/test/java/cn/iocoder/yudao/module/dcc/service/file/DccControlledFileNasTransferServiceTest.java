@@ -51,6 +51,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -488,6 +489,19 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
         String path = ReflectionTestUtils.invokeMethod(transferService, "buildDirectoryPath", 3L, directories);
 
         assertEquals("3.DMR/FQC-001/FQC-001", path);
+    }
+
+    @Test
+    void categoryCodeOf_separatesSameNasPathAcrossTenants() {
+        String directoryPath = "2.DHF/大文控-研发转移项目/48 气囊式股动脉止血带 PB";
+
+        String tenantOneCode = ReflectionTestUtils.invokeMethod(transferService,
+                "categoryCodeOf", 1L, directoryPath);
+        String tenantTestCode = ReflectionTestUtils.invokeMethod(transferService,
+                "categoryCodeOf", 122L, directoryPath);
+
+        assertNotEquals(tenantOneCode, tenantTestCode);
+        assertTrue(tenantTestCode.startsWith("NASCAT-"));
     }
 
     @Test

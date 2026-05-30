@@ -635,7 +635,8 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
             return new CategoryResolution(candidates.get(0), directory.getId(), OUTCOME_REUSED);
         }
         DccFileCategoryDO created = DccFileCategoryDO.builder()
-                .code(CATEGORY_CODE_PREFIX + sha1(buildDirectoryPath(directory.getId(), snapshot.directoriesById())))
+                .code(categoryCodeOf(TenantContextHolder.getTenantId(),
+                        buildDirectoryPath(directory.getId(), snapshot.directoriesById())))
                 .name(directory.getName())
                 .parentId(null)
                 .active(Boolean.TRUE)
@@ -805,6 +806,11 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
             segments.add(reversed.get(i));
         }
         return String.join("/", segments);
+    }
+
+    private String categoryCodeOf(Long tenantId, String directoryPath) {
+        Objects.requireNonNull(tenantId, "tenantId must not be null");
+        return CATEGORY_CODE_PREFIX + sha1("tenant:" + tenantId + "|path:" + StrUtil.nullToEmpty(directoryPath));
     }
 
     private String directoryKey(Long parentId, String name) {

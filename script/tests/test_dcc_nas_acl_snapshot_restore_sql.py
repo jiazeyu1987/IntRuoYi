@@ -37,7 +37,7 @@ CANONICAL_HASH_COLUMNS = [
 ]
 
 EXACT_IDENTIFIER_SNIPPETS = [
-    "`file_name` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin",
+    "`file_name` varchar(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin",
     "`nas_path` varchar(512) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL",
 ]
 
@@ -101,3 +101,37 @@ def test_dcc_exact_nas_identifiers_use_binary_collation() -> None:
     assert "ALTER TABLE `dcc_controlled_file`" in exact_identifier_migration
     for snippet in EXACT_IDENTIFIER_SNIPPETS:
         assert snippet in exact_identifier_migration
+
+
+def test_dcc_long_file_name_migration_extends_dcc_name_columns() -> None:
+    migration = (
+        REPO_ROOT / "sql/mysql/20260530_dcc_long_file_name_length.sql"
+    ).read_text(encoding="utf-8")
+
+    assert "DROP TABLE" not in migration.upper()
+    assert "TRUNCATE TABLE" not in migration.upper()
+    assert "DELETE FROM `DCC_" not in migration.upper()
+    assert (
+        "MODIFY `file_name` varchar(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL"
+        in migration
+    )
+    assert (
+        "MODIFY `file_name` varchar(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL"
+        in migration
+    )
+    assert "MODIFY `title` varchar(256) NOT NULL" in migration
+
+
+def test_dcc_long_nas_source_remark_migration_extends_remark_column() -> None:
+    migration = (
+        REPO_ROOT / "sql/mysql/20260530_dcc_long_nas_source_remark.sql"
+    ).read_text(encoding="utf-8")
+    base_schema = (REPO_ROOT / "sql/mysql/20260513_dcc_base_schema.sql").read_text(
+        encoding="utf-8"
+    )
+
+    assert "DROP TABLE" not in migration.upper()
+    assert "TRUNCATE TABLE" not in migration.upper()
+    assert "DELETE FROM `DCC_" not in migration.upper()
+    assert "MODIFY `remark` varchar(1024) DEFAULT NULL" in migration
+    assert "`remark` varchar(1024) DEFAULT NULL" in base_schema

@@ -274,7 +274,7 @@ class DccBaseSchemaTest {
         String repairSchema = Files.readString(repairSchemaFile);
         assertColumnUsesBinaryCollation(repairSchema, "dcc_controlled_file_master", "file_name", "runtime repair");
         assertTrue(Pattern.compile(
-                        "ADD\\s+COLUMN\\s+`file_name`\\s+varchar\\(128\\)\\s+CHARACTER\\s+SET\\s+utf8mb4\\s+"
+                        "ADD\\s+COLUMN\\s+`file_name`\\s+varchar\\(256\\)\\s+CHARACTER\\s+SET\\s+utf8mb4\\s+"
                                 + "COLLATE\\s+utf8mb4_bin",
                         Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(repairSchema).find(),
                 "DCC runtime repair schema must add controlled-file file_name with binary collation");
@@ -293,6 +293,63 @@ class DccBaseSchemaTest {
         assertColumnUsesBinaryCollation(testSchema, "dcc_controlled_file", "file_name", "test");
         assertColumnUsesBinaryCollation(testSchema, "dcc_controlled_file_nas_transfer_task_item", "nas_path",
                 "test");
+    }
+
+    @Test
+    void mysqlSchemaShouldSupportLongNasFileNames() throws Exception {
+        Path projectDir = findProjectDir();
+        Path baseSchemaFile = projectDir.resolve("sql/mysql/20260513_dcc_base_schema.sql");
+        Path repairSchemaFile = projectDir.resolve("sql/mysql/20260515_dcc_runtime_schema_repair.sql");
+        Path migrationFile = projectDir.resolve("sql/mysql/20260530_dcc_long_file_name_length.sql");
+        Path testSchemaFile = projectDir.resolve("yudao-module-dcc/src/test/resources/sql/create_tables.sql");
+
+        assertTrue(Files.exists(migrationFile), "DCC long file-name migration must exist");
+
+        String baseSchema = Files.readString(baseSchemaFile);
+        assertColumnVarcharLengthAtLeast(baseSchema, "dcc_controlled_file_master", "file_name", 256, "base");
+        assertColumnVarcharLengthAtLeast(baseSchema, "dcc_controlled_file", "file_name", 256, "base");
+        assertColumnVarcharLengthAtLeast(baseSchema, "dcc_controlled_file", "title", 256, "base");
+
+        String repairSchema = Files.readString(repairSchemaFile);
+        assertColumnVarcharLengthAtLeast(repairSchema, "dcc_controlled_file_master", "file_name", 256,
+                "runtime repair");
+        assertSchemaContainsVarcharLengthAtLeast(repairSchema, "file_name", 256,
+                "runtime repair controlled-file file_name add-column");
+
+        String migrationSchema = Files.readString(migrationFile);
+        assertSchemaIsNonDestructive(migrationSchema, "long file-name length");
+        assertModifyColumnVarcharLengthAtLeast(migrationSchema, "dcc_controlled_file_master", "file_name", 256,
+                "long file-name length");
+        assertModifyColumnVarcharLengthAtLeast(migrationSchema, "dcc_controlled_file", "file_name", 256,
+                "long file-name length");
+        assertModifyColumnVarcharLengthAtLeast(migrationSchema, "dcc_controlled_file", "title", 256,
+                "long file-name length");
+
+        String testSchema = Files.readString(testSchemaFile);
+        assertColumnVarcharLengthAtLeast(testSchema, "dcc_controlled_file_master", "file_name", 256, "test");
+        assertColumnVarcharLengthAtLeast(testSchema, "dcc_controlled_file", "file_name", 256, "test");
+        assertColumnVarcharLengthAtLeast(testSchema, "dcc_controlled_file", "title", 256, "test");
+    }
+
+    @Test
+    void mysqlSchemaShouldSupportLongNasTransferSourceRemarks() throws Exception {
+        Path projectDir = findProjectDir();
+        Path baseSchemaFile = projectDir.resolve("sql/mysql/20260513_dcc_base_schema.sql");
+        Path migrationFile = projectDir.resolve("sql/mysql/20260530_dcc_long_nas_source_remark.sql");
+        Path testSchemaFile = projectDir.resolve("yudao-module-dcc/src/test/resources/sql/create_tables.sql");
+
+        assertTrue(Files.exists(migrationFile), "DCC long NAS source remark migration must exist");
+
+        String baseSchema = Files.readString(baseSchemaFile);
+        assertColumnVarcharLengthAtLeast(baseSchema, "dcc_controlled_file", "remark", 1024, "base");
+
+        String migrationSchema = Files.readString(migrationFile);
+        assertSchemaIsNonDestructive(migrationSchema, "long NAS source remark");
+        assertModifyColumnVarcharLengthAtLeast(migrationSchema, "dcc_controlled_file", "remark", 1024,
+                "long NAS source remark");
+
+        String testSchema = Files.readString(testSchemaFile);
+        assertColumnVarcharLengthAtLeast(testSchema, "dcc_controlled_file", "remark", 1024, "test");
     }
 
     @Test
@@ -451,6 +508,37 @@ class DccBaseSchemaTest {
                         Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(schema).find(),
                 "DCC " + schemaName + " migration must modify " + tableName + "." + column
                         + " to binary collation");
+    }
+
+    private static void assertColumnVarcharLengthAtLeast(String schema, String tableName, String column,
+                                                         int minLength, String schemaName) {
+        String createBlock = findCreateBlock(schema, tableName);
+        assertNotNull(createBlock, "Missing table " + tableName + " in " + schemaName + " schema");
+        assertSchemaContainsVarcharLengthAtLeast(createBlock, column, minLength,
+                schemaName + " " + tableName + "." + column);
+    }
+
+    private static void assertSchemaContainsVarcharLengthAtLeast(String schema, String column, int minLength,
+                                                                 String schemaName) {
+        Matcher matcher = Pattern.compile("`" + Pattern.quote(column) + "`\\s+varchar\\((\\d+)\\)",
+                Pattern.CASE_INSENSITIVE).matcher(schema);
+        assertTrue(matcher.find(), "Missing varchar column " + column + " in " + schemaName + " schema");
+        int actualLength = Integer.parseInt(matcher.group(1));
+        assertTrue(actualLength >= minLength, "DCC " + schemaName + " schema must store " + column
+                + " with varchar(" + minLength + ") or larger, actual varchar(" + actualLength + ")");
+    }
+
+    private static void assertModifyColumnVarcharLengthAtLeast(String schema, String tableName, String column,
+                                                               int minLength, String schemaName) {
+        Matcher matcher = Pattern.compile("ALTER\\s+TABLE\\s+`" + Pattern.quote(tableName)
+                        + "`\\s+MODIFY\\s+`" + Pattern.quote(column) + "`\\s+varchar\\((\\d+)\\)",
+                Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(schema);
+        assertTrue(matcher.find(), "DCC " + schemaName + " migration must modify "
+                + tableName + "." + column);
+        int actualLength = Integer.parseInt(matcher.group(1));
+        assertTrue(actualLength >= minLength, "DCC " + schemaName + " migration must modify "
+                + tableName + "." + column + " to varchar(" + minLength + ") or larger, actual varchar("
+                + actualLength + ")");
     }
 
     private static void assertTenantScopedElectronicSignaturePolicySeed(String schema) {
