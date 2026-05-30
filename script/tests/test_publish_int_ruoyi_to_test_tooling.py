@@ -88,6 +88,15 @@ def test_release_package_mode_builds_once_and_deploys_without_rebuild() -> None:
     assert "docker load -i '$remoteImageTar'" in text
 
 
+def test_build_release_copy_to_nas_does_not_require_test_conclusion() -> None:
+    text = read_publish_script()
+    copy_body = text.split("function Copy-ReleasePackageToNas", 1)[1].split("function Copy-ReleasePackageFromNas", 1)[0]
+    mark_tested_body = text.split("function Mark-NasReleaseTested", 1)[1].split("function Assert-NasReleaseTested", 1)[0]
+
+    assert "TestConclusion is required when marking a release package as tested." not in copy_body
+    assert "TestConclusion is required when marking a release package as tested." in mark_tested_body
+
+
 def test_publish_script_uses_path_safe_directory_for_human_release_tag() -> None:
     text = read_publish_script()
 
@@ -106,6 +115,14 @@ def test_publish_script_uses_path_safe_directory_for_human_release_tag() -> None
     assert "Get-NasReleasePackagePath -NasRoot $mountInfo.Root -PackageTag $PackageTag" in text
     assert "$packageDirectoryName = ConvertTo-ReleasePackageDirectoryName -ReleaseTagValue $PackageTag" in text
     assert "NAS release path: $NasReleaseRoot/$packageDirectoryName" in text
+
+
+def test_publish_script_defaults_showroom_repo_to_project_website_baseline() -> None:
+    text = read_publish_script()
+
+    assert "$defaultWebsiteRepo = 'D:\\ProjectPackage\\Website'" in text
+    assert "Join-Path $workspaceRoot '..\\..\\Website'" not in text
+    assert "$websiteRepo = (Resolve-Path $WebsiteRepo).Path" in text
 
 
 def test_publish_script_reads_runtime_credentials_instead_of_hardcoding() -> None:
@@ -246,7 +263,7 @@ def test_publish_script_accepts_explicit_website_repo_for_worktree_publish() -> 
     text = read_publish_script()
 
     assert "[string]$WebsiteRepo = $env:INT_RUOYI_WEBSITE_REPO" in text
-    assert "$defaultWebsiteRepo = Join-Path $workspaceRoot '..\\..\\Website'" in text
+    assert "$defaultWebsiteRepo = 'D:\\ProjectPackage\\Website'" in text
     assert "if ([string]::IsNullOrWhiteSpace($WebsiteRepo))" in text
     assert "$websiteRepo = (Resolve-Path $WebsiteRepo).Path" in text
 
@@ -281,7 +298,9 @@ def test_publish_dockerfiles_point_at_current_workspace_artifacts() -> None:
     frontend_dockerfile = (deploy_root / "Dockerfile.frontend").read_text(encoding="utf-8")
 
     assert "COPY ruoyi-vue-pro/yudao-server/target/yudao-server.jar app.jar" in backend_dockerfile
-    assert "FROM maven:3.9.9-eclipse-temurin-21" in backend_dockerfile
+    assert "FROM eclipse-temurin:21-jre" in backend_dockerfile
+    assert "FROM maven:" not in backend_dockerfile
+    assert "docker.io docker-compose-v2" in backend_dockerfile
     assert "COPY yudao-ui-admin-vue3/dist-intruoyi-test/ /usr/share/nginx/html/" in frontend_dockerfile
     assert "COPY ruoyi-vue-pro/script/deploy/int-ruoyi-test/nginx.conf" in frontend_dockerfile
 

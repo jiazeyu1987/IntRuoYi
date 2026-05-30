@@ -638,9 +638,6 @@ function Copy-ReleasePackageToNas {
     $nasConfig = Read-NasReleaseConfig
     $mountInfo = $null
     try {
-        if ([string]::IsNullOrWhiteSpace($TestConclusion)) {
-            Fail 'TestConclusion is required when marking a release package as tested.'
-        }
         $mountInfo = Connect-NasReleaseShare -NasConfig $nasConfig
         $targetRoot = Join-Path $mountInfo.Root (Join-NasRelativePath -Parts @($NasReleaseRoot))
         $packageDirectoryName = ConvertTo-ReleasePackageDirectoryName -ReleaseTagValue $PackageTag
@@ -693,6 +690,9 @@ function Mark-NasReleaseTested {
     $nasConfig = Read-NasReleaseConfig
     $mountInfo = $null
     try {
+        if ([string]::IsNullOrWhiteSpace($TestConclusion)) {
+            Fail 'TestConclusion is required when marking a release package as tested.'
+        }
         $mountInfo = Connect-NasReleaseShare -NasConfig $nasConfig
         $packagePath = Get-NasReleasePackagePath -NasRoot $mountInfo.Root -PackageTag $PackageTag
         if (-not (Test-Path -LiteralPath $packagePath)) {
@@ -739,6 +739,9 @@ function Write-NasProdReleaseHistory {
     $nasConfig = Read-NasReleaseConfig
     $mountInfo = $null
     try {
+        if ([string]::IsNullOrWhiteSpace($TestConclusion)) {
+            Fail 'TestConclusion is required when marking a release package as tested.'
+        }
         $mountInfo = Connect-NasReleaseShare -NasConfig $nasConfig
         $packagePath = Get-NasReleasePackagePath -NasRoot $mountInfo.Root -PackageTag $PackageTag
         if (-not (Test-Path -LiteralPath $packagePath)) {
@@ -827,7 +830,7 @@ $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $backendRepo = (Resolve-Path (Join-Path $scriptDir '..\..')).Path
 $workspaceRoot = (Resolve-Path (Join-Path $backendRepo '..')).Path
 $frontendDir = Join-Path $workspaceRoot 'yudao-ui-admin-vue3'
-$defaultWebsiteRepo = Join-Path $workspaceRoot '..\..\Website'
+$defaultWebsiteRepo = 'D:\ProjectPackage\Website'
 if ([string]::IsNullOrWhiteSpace($WebsiteRepo)) {
     $WebsiteRepo = $defaultWebsiteRepo
 }
