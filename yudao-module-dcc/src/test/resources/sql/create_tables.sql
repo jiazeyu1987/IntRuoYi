@@ -319,6 +319,28 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_signature` (
   PRIMARY KEY (`id`)
 );
 
+CREATE TABLE IF NOT EXISTS `dcc_electronic_signature_failure_audit` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `target_user_id` BIGINT NOT NULL,
+  `controlled_file_id` BIGINT NULL,
+  `revision_id` BIGINT NULL,
+  `task_id` VARCHAR(128) NOT NULL,
+  `action_type` VARCHAR(64) NOT NULL,
+  `meaning_code` VARCHAR(64) NULL,
+  `failure_type` VARCHAR(64) NOT NULL,
+  `failure_message` VARCHAR(1000) NULL,
+  `failed_at` DATETIME NOT NULL,
+  `remote_ip` VARCHAR(64) NULL,
+  `user_agent` VARCHAR(512) NULL,
+  `tenant_id` BIGINT NOT NULL DEFAULT 0,
+  `create_time` DATETIME NULL,
+  `update_time` DATETIME NULL,
+  `creator` VARCHAR(64) NULL,
+  `updater` VARCHAR(64) NULL,
+  `deleted` TINYINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`)
+);
+
 CREATE TABLE IF NOT EXISTS `dcc_approval_print_template` (
   `id` BIGINT NOT NULL AUTO_INCREMENT,
   `template_file_id` BIGINT NOT NULL,

@@ -4,26 +4,48 @@ import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.dcc.controller.admin.directory.vo.DccDirectoryAccessRuleSaveReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.directory.vo.DccDirectorySaveReqVO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccCategoryDirectoryBindingDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccDirectoryAccessRuleDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccFileDirectoryDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMasterDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileStampDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccExternalFileReviewDO;
+import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccCategoryDirectoryBindingMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccDirectoryAccessRuleMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileStampMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccExternalFileReviewMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccAccessSubjectTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccAccessTypeEnum;
+import cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryDeleteSubtreeResult;
+import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
+import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
+import cn.iocoder.yudao.module.infra.service.file.FileService;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertPojoEquals;
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.framework.test.core.util.RandomUtils.randomLongId;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_DIRECTORY_DELETE_CONFIRM_TEXT_INVALID;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_DIRECTORY_DELETE_MASTER_OUT_OF_SCOPE;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.INTAUTH_DIRECTORY_IMPORT_NOT_ALLOWED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -36,10 +58,24 @@ class DccDirectoryAdminServiceImplTest extends BaseDbUnitTest {
     private DccFileDirectoryMapper directoryMapper;
     @Resource
     private DccDirectoryAccessRuleMapper accessRuleMapper;
+    @Resource
+    private DccCategoryDirectoryBindingMapper categoryDirectoryBindingMapper;
+    @Resource
+    private DccControlledFileMapper controlledFileMapper;
+    @Resource
+    private DccControlledFileMasterMapper controlledFileMasterMapper;
+    @Resource
+    private DccExternalFileReviewMapper externalFileReviewMapper;
+    @Resource
+    private DccControlledFileStampMapper stampMapper;
     @MockitoBean
     private DccDirectoryAccessPermissionService accessPermissionService;
     @MockitoBean
     private DccIntAuthDirectoryClient intAuthDirectoryClient;
+    @MockitoBean
+    private FileMapper fileMapper;
+    @MockitoBean
+    private FileService fileService;
 
     @Test
     void testCreateDirectoryAndGetTree_success() {
@@ -204,5 +240,160 @@ class DccDirectoryAdminServiceImplTest extends BaseDbUnitTest {
                 INTAUTH_DIRECTORY_IMPORT_NOT_ALLOWED);
 
         verifyNoInteractions(intAuthDirectoryClient);
+    }
+
+    @Test
+    void testDeleteDirectorySubtree_withProdConfirmation_deletesBusinessGraphAndInfraFiles() throws Exception {
+        DccFileDirectoryDO root = insertDirectory("ROOT", "父目录", null);
+        DccFileDirectoryDO child = insertDirectory("CHILD", "子目录", root.getId());
+        Long masterId = randomLongId();
+        controlledFileMasterMapper.insert(DccControlledFileMasterDO.builder()
+                .id(masterId)
+                .categoryId(10L)
+                .fileName("quality.docx")
+                .fileNumber("DCC-QA-001")
+                .currentActiveControlledFileId(901L)
+                .status("PUBLISHED")
+                .build());
+        controlledFileMapper.insert(buildControlledFile(900L, masterId, root.getId(), "DRAFT",
+                1001L, 1002L, 1003L, null, null, null));
+        controlledFileMapper.insert(buildControlledFile(901L, masterId, child.getId(), "PUBLISHED",
+                1004L, 1005L, null, 1006L, 1007L, 1008L));
+        externalFileReviewMapper.insert(DccExternalFileReviewDO.builder()
+                .id(3001L)
+                .controlledFileId(901L)
+                .externalSource("supplier")
+                .externalOwner("owner")
+                .reviewReason("reason")
+                .participantUserIds("1")
+                .outputFileId(1009L)
+                .build());
+        stampMapper.insert(DccControlledFileStampDO.builder()
+                .id(4001L)
+                .controlledFileId(901L)
+                .stampType("CONTROLLED")
+                .templateId("tpl")
+                .rendererType("PDF_BOX")
+                .outputFormat("PDF")
+                .sourceFileId(1007L)
+                .outputFileId(1010L)
+                .status("SUCCESS")
+                .build());
+        accessRuleMapper.insert(DccDirectoryAccessRuleDO.builder()
+                .id(5001L)
+                .directoryId(child.getId())
+                .subjectType("USER")
+                .subjectId(100L)
+                .canQuery(Boolean.TRUE)
+                .canPreview(Boolean.TRUE)
+                .canDownload(Boolean.TRUE)
+                .active(Boolean.TRUE)
+                .changeReason("cleanup test")
+                .build());
+        categoryDirectoryBindingMapper.insert(DccCategoryDirectoryBindingDO.builder()
+                .id(6001L)
+                .categoryId(10L)
+                .directoryId(child.getId())
+                .active(Boolean.TRUE)
+                .build());
+        when(fileMapper.selectBatchIds(any(Collection.class))).thenAnswer(invocation -> {
+            Collection<Long> ids = invocation.getArgument(0);
+            return ids.stream().map(id -> FileDO.builder().id(id).configId(1L).path("dcc/" + id).build()).toList();
+        });
+
+        DccDirectoryDeleteSubtreeResult result = directoryAdminService.deleteDirectorySubtree(root.getId(), " PROD ");
+
+        assertEquals(2, result.getDirectoryCount());
+        assertEquals(2, result.getControlledFileCount());
+        assertEquals(1, result.getMasterCount());
+        assertEquals(10, result.getInfraFileCount());
+        assertNull(directoryMapper.selectById(root.getId()));
+        assertNull(directoryMapper.selectById(child.getId()));
+        assertNull(controlledFileMapper.selectById(900L));
+        assertNull(controlledFileMapper.selectById(901L));
+        assertNull(controlledFileMasterMapper.selectById(masterId));
+        assertEquals(0, accessRuleMapper.selectCount(DccDirectoryAccessRuleDO::getDirectoryId, child.getId()));
+        assertEquals(0, categoryDirectoryBindingMapper.selectCount(DccCategoryDirectoryBindingDO::getDirectoryId, child.getId()));
+        verify(fileService).deleteFileList(argThat(ids -> ids.containsAll(List.of(
+                1001L, 1002L, 1003L, 1004L, 1005L, 1006L, 1007L, 1008L, 1009L, 1010L))));
+    }
+
+    @Test
+    void testDeleteDirectorySubtree_invalidConfirmation_failsAndKeepsData() throws Exception {
+        DccFileDirectoryDO root = insertDirectory("ROOT", "父目录", null);
+
+        assertServiceException(() -> directoryAdminService.deleteDirectorySubtree(root.getId(), "prod"),
+                FILE_DIRECTORY_DELETE_CONFIRM_TEXT_INVALID);
+
+        assertNotNull(directoryMapper.selectById(root.getId()));
+        verify(fileService, never()).deleteFileList(any());
+    }
+
+    @Test
+    void testDeleteDirectorySubtree_masterChainOutsideSubtree_failsAndKeepsData() throws Exception {
+        DccFileDirectoryDO root = insertDirectory("ROOT", "父目录", null);
+        DccFileDirectoryDO outside = insertDirectory("OUTSIDE", "外部目录", null);
+        Long masterId = randomLongId();
+        controlledFileMasterMapper.insert(DccControlledFileMasterDO.builder()
+                .id(masterId)
+                .categoryId(10L)
+                .fileName("chain.docx")
+                .fileNumber("DCC-QA-002")
+                .currentActiveControlledFileId(902L)
+                .status("PUBLISHED")
+                .build());
+        controlledFileMapper.insert(buildControlledFile(902L, masterId, root.getId(), "PUBLISHED",
+                1101L, 1101L, null, null, null, null));
+        controlledFileMapper.insert(buildControlledFile(903L, masterId, outside.getId(), "OBSOLETED",
+                1102L, 1102L, null, null, null, null));
+
+        assertServiceException(() -> directoryAdminService.deleteDirectorySubtree(root.getId(), "PROD"),
+                FILE_DIRECTORY_DELETE_MASTER_OUT_OF_SCOPE);
+
+        assertNotNull(directoryMapper.selectById(root.getId()));
+        assertNotNull(controlledFileMapper.selectById(902L));
+        assertNotNull(controlledFileMapper.selectById(903L));
+        verify(fileService, never()).deleteFileList(any());
+    }
+
+    private DccFileDirectoryDO insertDirectory(String code, String name, Long parentId) {
+        DccFileDirectoryDO directory = DccFileDirectoryDO.builder()
+                .id(randomLongId())
+                .code(code)
+                .name(name)
+                .parentId(parentId)
+                .active(Boolean.TRUE)
+                .sort(1)
+                .remark("test")
+                .build();
+        directoryMapper.insert(directory);
+        return directory;
+    }
+
+    private DccControlledFileDO buildControlledFile(Long id, Long masterId, Long directoryId, String status,
+                                                   Long sourceFileId, Long originalFileId, Long drawingPdfFileId,
+                                                   Long trainingRecordFileId, Long publishedFileId,
+                                                   Long stampedFileId) {
+        return DccControlledFileDO.builder()
+                .id(id)
+                .masterId(masterId)
+                .categoryId(10L)
+                .directoryId(directoryId)
+                .sourceFileId(sourceFileId)
+                .originalFileId(originalFileId)
+                .drawingPdfFileId(drawingPdfFileId)
+                .trainingRecordFileId(trainingRecordFileId)
+                .publishedFileId(publishedFileId)
+                .stampedFileId(stampedFileId)
+                .fileName("quality-" + id + ".docx")
+                .title("质量文件" + id)
+                .fileNumber("DCC-" + id)
+                .needTraining(Boolean.FALSE)
+                .processType("CONTROLLED_FILE")
+                .versionNo("A")
+                .status(status)
+                .submitterId(1L)
+                .requesterId(1L)
+                .build();
     }
 }

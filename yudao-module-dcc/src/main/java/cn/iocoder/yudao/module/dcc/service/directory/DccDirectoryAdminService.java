@@ -18,6 +18,8 @@ public interface DccDirectoryAdminService {
 
     DccFileDirectoryDO getDirectory(Long id);
 
+    DccDirectoryDeleteSubtreeResult deleteDirectorySubtree(Long id, String confirmText);
+
     List<DccDirectoryAccessRuleDO> getAccessRules(Long directoryId);
 
     void replaceAccessRules(Long directoryId, List<DccDirectoryAccessRuleSaveReqVO> rules);

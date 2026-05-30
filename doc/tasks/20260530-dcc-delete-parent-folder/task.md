@@ -21,7 +21,7 @@
 - [x] M2：补充后端 RED 测试覆盖成功、确认失败、跨目录引用失败和控制器契约。
 - [x] M3：实现目录子树删除接口、服务逻辑、前置校验和依赖清理。
 - [x] M4：运行后端 targeted 验证并记录 GREEN。
-- [ ] M5：补充后端证据、执行收尾预览并提交本任务后端改动。
+- [x] M5：补充后端证据、执行收尾预览并提交本任务后端改动。
 
 ## Expected Verification
 
@@ -32,11 +32,18 @@
 
 - `doc/tasks/20260530-dcc-delete-parent-folder/backend-api-evidence.md`
 
+## Final Verification
+
+- `mvn -pl yudao-module-dcc '-Dtest=DccDirectoryAdminServiceImplTest,DccDirectoryControllerTest' test` -> PASS.
+- `mvn -pl yudao-server -am -DskipTests package` -> PASS.
+- `python C:\Users\BJB110\.codex\skills\backend-api-delivery\scripts\validate_backend_api.py --evidence doc/tasks/20260530-dcc-delete-parent-folder/backend-api-evidence.md` -> PASS.
+- `python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260530-dcc-delete-parent-folder --mode preview` -> PASS, no deletion candidates.
+- Playwright E2E with current backend/frontend on `http://127.0.0.1:8099` -> PASS for directory parent/child delete flow.
+
 ## Current Status
 
-Blocked.
+Completed. Full real-file upload/approval/delete E2E remains a recorded environment prerequisite gap because no task-scoped approved controlled-file fixture was available in the test tenant; no mock/API fixture was used.
 
-## Blocker
+## Residual E2E Gap
 
-- BLOCKED: 2026-05-30 用户要求先执行跨模块租户/站点 scope 风险只读审计，重点展厅模块和 DCC 模块；本任务已存在未提交后端改动，不能在同一轮继续实现或提交以免混入审计结论。
-- Impact: DCC 删除父文件夹后端任务保持未收尾、未提交；恢复时需先复核当前未提交 DCC 改动、补齐后端证据、执行收尾预览后再提交。
+- Full real-file upload/approval/delete E2E was not executed because no task-scoped approved controlled-file prerequisite was available in the test tenant; backend service tests cover the bottom-file deletion path and the E2E did not use mock/API fixtures.

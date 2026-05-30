@@ -4,6 +4,8 @@ import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.dcc.controller.admin.directory.vo.DccDirectoryAccessRuleRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.directory.vo.DccDirectoryAccessRuleSaveReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.directory.vo.DccDirectoryDeleteSubtreeReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.directory.vo.DccDirectoryDeleteSubtreeRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.directory.vo.DccDirectoryImportRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.directory.vo.DccDirectoryRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.directory.vo.DccDirectorySaveReqVO;
@@ -85,6 +87,15 @@ public class DccDirectoryController {
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
     public CommonResult<DccDirectoryRespVO> getDirectory(@PathVariable("id") Long id) {
         return success(BeanUtils.toBean(directoryAdminService.getDirectory(id), DccDirectoryRespVO.class));
+    }
+
+    @PostMapping("/{id}/delete-subtree")
+    @Operation(summary = "删除 DCC 目录子树")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:directory:manage')")
+    public CommonResult<DccDirectoryDeleteSubtreeRespVO> deleteSubtree(@PathVariable("id") Long id,
+                                                                       @Valid @RequestBody DccDirectoryDeleteSubtreeReqVO reqVO) {
+        return success(DccDirectoryDeleteSubtreeRespVO.of(
+                directoryAdminService.deleteDirectorySubtree(id, reqVO.getConfirmText())));
     }
 
     @GetMapping("/{id}/access-rules")
