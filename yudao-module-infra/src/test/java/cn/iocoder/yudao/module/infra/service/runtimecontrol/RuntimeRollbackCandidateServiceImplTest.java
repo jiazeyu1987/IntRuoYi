@@ -65,6 +65,8 @@ class RuntimeRollbackCandidateServiceImplTest extends BaseMockitoUnitTest {
         assertEquals("26-05-30_00-11-31", candidate.getImageTag());
         assertEquals("nas-release-packages/26-05-30_00-11-31/release-manifest.json",
                 candidate.getManifestPath());
+        assertEquals("nas-release-packages/26-05-30_00-11-31/prod-latest.json",
+                candidate.getProdHistoryPath());
         assertEquals("AVAILABLE", candidate.getStatus());
     }
 
@@ -80,6 +82,19 @@ class RuntimeRollbackCandidateServiceImplTest extends BaseMockitoUnitTest {
                 .anyMatch(reason -> reason.contains("release-manifest.json")));
         assertTrue(candidates.get(0).getBlockedReasons().stream()
                 .noneMatch(reason -> reason.equals("缺少 manifest.json")));
+    }
+
+    @Test
+    void listRollbackCandidatesShouldBlockReleasePackageWithoutProductionHistory() throws Exception {
+        createReleasePackageWithoutProdHistory("26-05-30_00-11-31", "26-05-30 00:11:31",
+                "26-05-30_00-11-31");
+
+        List<RuntimeControlRollbackCandidateRespVO> candidates = candidateService.listRollbackCandidates();
+
+        assertEquals(1, candidates.size());
+        assertEquals("BLOCKED", candidates.get(0).getStatus());
+        assertTrue(candidates.get(0).getBlockedReasons().stream()
+                .anyMatch(reason -> reason.contains("正式服发布历史")));
     }
 
     @Test
@@ -240,6 +255,15 @@ class RuntimeRollbackCandidateServiceImplTest extends BaseMockitoUnitTest {
     }
 
     private void createReleasePackage(String directoryName, String releaseTag, String packageDirectoryName) throws Exception {
+        createReleasePackageWithoutProdHistory(directoryName, releaseTag, packageDirectoryName);
+        Path root = releasePackagesRoot.resolve(directoryName);
+        java.nio.file.Files.writeString(root.resolve("prod-latest.json"),
+                "{\"releaseTag\":\"" + releaseTag + "\",\"packageDirectoryName\":\"" + directoryName
+                        + "\",\"action\":\"deploy\",\"environment\":\"prod\"}");
+    }
+
+    private void createReleasePackageWithoutProdHistory(String directoryName, String releaseTag,
+                                                        String packageDirectoryName) throws Exception {
         Path root = createReleasePackageDirectory(directoryName);
         java.nio.file.Files.writeString(root.resolve("release-manifest.json"),
                 "{\"releaseTag\":\"" + releaseTag + "\",\"packageDirectoryName\":\"" + packageDirectoryName + "\"}");

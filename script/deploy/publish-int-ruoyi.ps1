@@ -728,6 +728,46 @@ function Assert-NasReleaseTested {
     }
 }
 
+function Write-NasProdReleaseHistory {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$PackageTag,
+
+        [Parameter(Mandatory = $true)]
+        [string]$HistoryAction
+    )
+    $nasConfig = Read-NasReleaseConfig
+    $mountInfo = $null
+    try {
+        $mountInfo = Connect-NasReleaseShare -NasConfig $nasConfig
+        $packagePath = Get-NasReleasePackagePath -NasRoot $mountInfo.Root -PackageTag $PackageTag
+        if (-not (Test-Path -LiteralPath $packagePath)) {
+            $historyPackageDirectoryName = ConvertTo-ReleasePackageDirectoryName -ReleaseTagValue $PackageTag
+            Fail "NAS release package not found for prod history: $NasReleaseRoot/$historyPackageDirectoryName (releaseTag=$PackageTag)"
+        }
+        $historyPackageDirectoryName = ConvertTo-ReleasePackageDirectoryName -ReleaseTagValue $PackageTag
+        $deployedAt = (Get-Date).ToUniversalTime()
+        $record = [ordered]@{
+            releaseTag = $PackageTag
+            packageDirectoryName = $historyPackageDirectoryName
+            imageTag = $historyPackageDirectoryName
+            action = $HistoryAction
+            environment = 'prod'
+            deployedAt = $deployedAt.ToString('o')
+            operatorName = $OperatorName
+        } | ConvertTo-Json -Depth 4
+        $historyDir = Join-Path $packagePath 'prod-deployments'
+        New-Item -ItemType Directory -Force -Path $historyDir | Out-Null
+        $historyFile = Join-Path $historyDir ($deployedAt.ToString('yyyyMMdd_HHmmss') + "_$HistoryAction.json")
+        $encoding = [System.Text.UTF8Encoding]::new($false)
+        [System.IO.File]::WriteAllText($historyFile, $record, $encoding)
+        [System.IO.File]::WriteAllText((Join-Path $packagePath 'prod-latest.json'), $record, $encoding)
+        Info "Production release history recorded: $NasReleaseRoot/$historyPackageDirectoryName/prod-latest.json"
+    } finally {
+        Disconnect-NasReleaseShare -MountInfo $mountInfo
+    }
+}
+
 function Write-ReleaseManifest {
     param(
         [Parameter(Mandatory = $true)]
@@ -1265,6 +1305,10 @@ Wait-HttpOk -Url "http://${ServerHost}:$FrontendPort/" -TimeoutSeconds 180
 Wait-HttpOk -Url "http://${ServerHost}:$WebsiteHostPort/" -TimeoutSeconds 180
 Wait-HttpOk -Url "http://${ServerHost}:$WebsiteHostPort/showroom" -TimeoutSeconds 180
 Assert-PublicWebsiteScopedReleaseCurrent
+
+if ($Mode -eq 'deploy-release' -and $Environment -eq 'prod') {
+    Write-NasProdReleaseHistory -PackageTag $ReleaseTag -HistoryAction 'deploy'
+}
 
 Info 'Cleaning remote release temp files'
 Invoke-SshCommand "rm -f '$remoteImageTar' '$remoteDbDump' '$remoteResetDbSql' '$remotePostImportSql'"

@@ -80,6 +80,9 @@ def test_release_package_mode_builds_once_and_deploys_without_rebuild() -> None:
     assert "VITE_BASE_URL = ''" in text
     assert "release-manifest.json" in text
     assert "tested.json" in text
+    assert "Write-NasProdReleaseHistory" in text
+    assert "prod-latest.json" in text
+    assert "prod-deployments" in text
     assert "Exporting release images" in text
     assert "'save'," in text
     assert "docker load -i '$remoteImageTar'" in text

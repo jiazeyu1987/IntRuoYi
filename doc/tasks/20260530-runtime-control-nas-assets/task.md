@@ -22,7 +22,7 @@
 
 ## 当前状态
 
-已完成。后端默认配置、部署脚本、docker-compose、application-local 和 backup-ops 配置均改为 `Backup/ReleasePackage` / `Backup/BackupPackage` 双目录模型，并补齐阻断操作留痕、备份目标环境、发布包 manifest/checksum 完整性筛选和测试通过验证结论。
+已完成。后端默认配置、部署脚本、docker-compose、application-local 和 backup-ops 配置均改为 `Backup/ReleasePackage` / `Backup/BackupPackage` 双目录模型，并补齐阻断操作留痕、备份目标环境、发布包 manifest/checksum 完整性筛选、测试通过验证结论和正式服发布历史回滚门禁。
 
 ## 验证结果
 
