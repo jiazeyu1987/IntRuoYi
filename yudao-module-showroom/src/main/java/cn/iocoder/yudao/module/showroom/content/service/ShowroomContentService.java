@@ -204,8 +204,7 @@ public class ShowroomContentService implements ShowroomContentOperations {
                     return new ShowroomHallProductOption(snapshot.productId(),
                             requireText(snapshot.productCode(),
                                     "SHOWROOM_REQUIRED_FIELD_MISSING: hall product option code is required"),
-                            requireText(revision.nameCn(),
-                                    "SHOWROOM_REQUIRED_FIELD_MISSING: hall product option name_cn is required"),
+                            revision.nameCn() == null ? "" : revision.nameCn(),
                             revision.revisionNo(), snapshot.incomplete(),
                             hallIdsByProductId.getOrDefault(snapshot.productId(), List.of()));
                 })
@@ -231,7 +230,7 @@ public class ShowroomContentService implements ShowroomContentOperations {
         ProductAggregate product = requireProductByRevision(revisionId);
         ShowroomProductRevision revision = product.revisions.get(revisionId);
         if (isProductPublishBlocked(revision.nameCn(), revision.nameEn())) {
-            throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: product publish requires name_cn and name_en");
+            throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: product publish requires name_en");
         }
         boolean incomplete = isProductIncomplete(
                 revision.nameCn(),

@@ -174,14 +174,21 @@ public final class ShowroomProductExcelImportExtras {
         if (cell == null) {
             return "";
         }
-        return dataFormatter.formatCellValue(cell).replace("\n", "").trim();
+        return dataFormatter.formatCellValue(cell)
+                .replace("\r\n", "\n")
+                .replace("\r", "\n")
+                .trim();
     }
 
     private static String normalizeExtension(String extension) {
         if (extension == null || extension.isBlank()) {
             throw new IllegalStateException("SHOWROOM_PRODUCT_IMPORT_IMAGE_BROKEN: 产品图图片扩展名为空");
         }
-        return extension.startsWith(".") ? extension.substring(1).toLowerCase() : extension.toLowerCase();
+        String normalized = extension.startsWith(".") ? extension.substring(1).toLowerCase() : extension.toLowerCase();
+        if (!"png".equals(normalized) && !"jpg".equals(normalized) && !"jpeg".equals(normalized)) {
+            throw new IllegalStateException("SHOWROOM_PRODUCT_IMPORT_IMAGE_UNSUPPORTED: 产品图图片格式不支持：" + extension);
+        }
+        return normalized;
     }
 
     private static String normalizeMimeType(String mimeType) {

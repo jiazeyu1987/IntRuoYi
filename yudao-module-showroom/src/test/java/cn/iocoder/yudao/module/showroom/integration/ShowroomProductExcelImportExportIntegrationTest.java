@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.showroom.integration;
 
 import cn.idev.excel.EasyExcel;
+import com.sun.net.httpserver.HttpServer;
 import cn.iocoder.yudao.framework.excel.core.util.ExcelUtils;
 import cn.iocoder.yudao.framework.security.core.service.SecurityFrameworkService;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
@@ -9,6 +10,7 @@ import cn.iocoder.yudao.module.ai.framework.ai.config.YudaoAiProperties;
 import cn.iocoder.yudao.module.ai.service.tts.AiTtsAliyunNlsCredentialService;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.config.ConfigService;
+import cn.iocoder.yudao.module.infra.service.file.FileService;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanySnapshot;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
@@ -54,6 +56,7 @@ import org.springframework.mock.web.MockMultipartFile;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.net.InetSocketAddress;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
@@ -64,6 +67,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -85,8 +89,8 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     private static final byte[] ONE_PIXEL_PNG_BYTES = Base64.getDecoder().decode(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WnXl1QAAAAASUVORK5CYII=");
     private static final List<String> REFERENCE_PRODUCT_HEADERS = List.of(
-            "展品编码", "产品名-中文", "产品名-英文", "展柜名称", "持证公司", "在售/在研", "BU",
-            "在售国家", "适应症", "型号规格", "注册证信息", "产品", "卖点文案", "产品图", "奖项", "原材料表单");
+            "展品编码", "产品-中文", "产品名-英文", "展柜名称", "持证公司", "在售/在研", "BU",
+            "在售国家", "适应症", "型号规格", "注册证信息", "卖点文案", "产品图", "奖项", "原材料表单");
 
     @Resource
     private ShowroomAdminController adminController;
@@ -126,6 +130,8 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     private ShowroomPreviewAssetOperations previewAssetService;
     @MockBean
     private FileMapper fileMapper;
+    @MockBean
+    private FileService fileService;
     @MockBean
     private ConfigService configService;
     @MockBean
@@ -214,6 +220,8 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                         "target_market", "市场一",
                         "cover_image", "/admin-api/infra/file/28/get/showroom/product/cover-1.png")))
                 .revisionId(), 901L);
+        when(fileService.getFileContent(eq(28L), eq("showroom/product/cover-1.png")))
+                .thenReturn(ONE_PIXEL_PNG_BYTES);
         var second = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
                 null, "EXCEL-002", "产品二", "Product Two",
                 Map.of(
@@ -260,10 +268,13 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         assertFalse(rows.stream().anyMatch(row -> "EXCEL-003".equals(row.getProductCode())));
         assertEquals(REFERENCE_PRODUCT_HEADERS, header);
         assertEquals("创新展柜", firstDataRow.get("展柜名称"));
-        assertEquals("产品一", firstDataRow.get("产品"));
+        assertEquals("产品一", firstDataRow.get("产品-中文"));
         assertEquals("中国", firstDataRow.get("在售国家"));
         assertEquals("操作顺畅", firstDataRow.get("卖点文案"));
         assertEquals("", firstDataRow.get("产品图"));
+        assertEquals(1, countEmbeddedPictures(response.getContentAsByteArray()));
+        assertTrue(isCellWrapped(response.getContentAsByteArray(), "卖点文案", 1));
+        assertFalse(header.contains("产品"));
         assertFalse(header.contains("产品编码"));
         assertFalse(header.contains("中文名称"));
         assertFalse(header.contains("英文名称"));
@@ -278,6 +289,78 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         assertFalse(header.contains("讲解稿"));
         assertEquals(first.productId(), contentService.getCurrentOrLatestProductRevision(first.productId()).productId());
         assertEquals(second.productId(), contentService.getCurrentOrLatestProductRevision(second.productId()).productId());
+    }
+
+    @Test
+    void exportProductExcelShouldFailWhenCoverImageContentMissing() {
+        ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+        var product = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "EXCEL-MISSING-COVER", "缺失封面产品", "Missing Cover Product",
+                Map.of(
+                        "owner_company_id", String.valueOf(ownerCompany.companyId()),
+                        "product_owner_type", "YINGTAI",
+                        "lifecycle_stage", "REGISTERED",
+                        "cover_image", "/admin-api/infra/file/28/get/showroom/product/missing-cover.png")))
+                .revisionId(), 903L);
+        var importHall = contentService.listHalls().stream()
+                .filter(hall -> "创新展柜".equals(hall.name()))
+                .findFirst()
+                .orElseThrow();
+        contentService.replaceHallProductMappings(importHall.hallId(), List.of(
+                new ShowroomHallProductMapping(product.productId(), 1)));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class, () ->
+                withLoginUser(300L, () -> {
+                    adminController.exportProductExcel(new ShowroomAdminController.PageQueryReqVO(
+                            "EXCEL-MISSING-COVER", 1, 10, null, null, null, null, null, null), response);
+                    return null;
+                }));
+
+        assertTrue(exception.getMessage().contains("产品图"));
+        assertTrue(exception.getMessage().contains("EXCEL-MISSING-COVER"));
+    }
+
+    @Test
+    void exportProductExcelShouldEmbedExternalHttpCoverImage() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/cover.png", exchange -> {
+            exchange.getResponseHeaders().add("Content-Type", "image/png");
+            exchange.sendResponseHeaders(200, ONE_PIXEL_PNG_BYTES.length);
+            exchange.getResponseBody().write(ONE_PIXEL_PNG_BYTES);
+            exchange.close();
+        });
+        server.start();
+        try {
+            String coverUrl = "http://127.0.0.1:" + server.getAddress().getPort() + "/cover.png";
+            ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+            var product = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                    null, "EXCEL-EXTERNAL-COVER", "外部封面产品", "External Cover Product",
+                    Map.of(
+                            "owner_company_id", String.valueOf(ownerCompany.companyId()),
+                            "product_owner_type", "YINGTAI",
+                            "lifecycle_stage", "REGISTERED",
+                            "cover_image", coverUrl)))
+                    .revisionId(), 904L);
+            var importHall = contentService.listHalls().stream()
+                    .filter(hall -> "创新展柜".equals(hall.name()))
+                    .findFirst()
+                    .orElseThrow();
+            contentService.replaceHallProductMappings(importHall.hallId(), List.of(
+                    new ShowroomHallProductMapping(product.productId(), 1)));
+            MockHttpServletResponse response = new MockHttpServletResponse();
+
+            withLoginUser(300L, () -> {
+                adminController.exportProductExcel(new ShowroomAdminController.PageQueryReqVO(
+                        "EXCEL-EXTERNAL-COVER", 1, 10, null, null, null, null, null, null), response);
+                return null;
+            });
+
+            assertEquals(1, countEmbeddedPictures(response.getContentAsByteArray()));
+            verify(fileService, never()).getFileContent(anyLong(), anyString());
+        } finally {
+            server.stop(0);
+        }
     }
 
     @Test
@@ -372,7 +455,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     }
 
     @Test
-    void importProductExcelShouldUseProductColumnNameAndEmbeddedProductImageAsCover() throws Exception {
+    void importProductExcelShouldUseChineseNameColumnAndEmbeddedProductImageAsCover() throws Exception {
         ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
         var product = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
                 null, "IMPORT-IMAGE", "导入前中文名", "Import Image Product",
@@ -392,7 +475,8 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                 eq("png"), eq("image/png")))
                 .thenReturn("/admin-api/infra/file/28/get/showroom/product/imported-cover.png");
 
-        byte[] excelBytes = buildProductMaterialImportExcelWithProductColumnAndImage();
+        byte[] excelBytes = buildProductMaterialImportExcelWithExtras(true, "IMPORT-IMAGE",
+                "中文名权威列", "Import Image Product", "中国", "卖点第一行\n卖点第二行");
 
         ShowroomAdminController.ShowroomProductImportRespVO response = importExcel(excelBytes);
 
@@ -401,16 +485,71 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         assertEquals(0, response.failureCount());
 
         var current = contentService.requireCurrentProductRevision(product.productId());
-        assertEquals("产品列中文名", current.nameCn());
+        assertEquals("中文名权威列", current.nameCn());
         assertEquals("Import Image Product", current.nameEn());
         assertEquals("新BU", current.fields().get("pipeline_layout"));
         assertEquals("新适应症", current.fields().get("indication_content"));
-        assertEquals("中国\n卖点文案", current.fields().get("core_selling_points"));
+        assertEquals("中国\n卖点第一行\n卖点第二行", current.fields().get("core_selling_points"));
         assertEquals("/admin-api/infra/file/28/get/showroom/product/imported-cover.png",
                 current.fields().get("cover_image"));
         verify(productCoverImageService).uploadImportedCoverImage(eq("IMPORT-IMAGE"), any(byte[].class),
                 eq("png"), eq("image/png"));
         verify(productCoverImageService, never()).generateCoverImage(anyString(), anyString());
+    }
+
+    @Test
+    void importProductExcelShouldFailWhenLegacyProductColumnConflictsWithChineseNameColumn() throws Exception {
+        ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+        var product = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "IMPORT-PRODUCT-CONFLICT", "导入前冲突产品", "Import Conflict Product",
+                Map.ofEntries(
+                        Map.entry("owner_company_id", String.valueOf(ownerCompany.companyId())),
+                        Map.entry("product_owner_type", "YINGTAI"),
+                        Map.entry("lifecycle_stage", "REGISTERED"),
+                        Map.entry("cover_image", "/admin-api/infra/file/28/get/showroom/product/old-cover.png"))))
+                .revisionId(), 904L);
+
+        byte[] excelBytes = buildProductMaterialImportExcelWithLegacyProductColumn(false,
+                "IMPORT-PRODUCT-CONFLICT", "中文名权威列", "冲突产品列", "Import Conflict Product",
+                "中国", "卖点文案");
+
+        ShowroomAdminController.ShowroomProductImportRespVO response = importExcel(excelBytes);
+
+        assertEquals(1, response.totalRows());
+        assertEquals(0, response.successCount());
+        assertEquals(1, response.failureCount());
+        assertTrue(response.failures().get(0).reason().contains("产品"));
+        assertTrue(response.failures().get(0).reason().contains("产品-中文"));
+        assertEquals("导入前冲突产品", contentService.requireCurrentProductRevision(product.productId()).nameCn());
+    }
+
+    @Test
+    void importProductExcelShouldAllowBlankChineseNameFromAuthorityColumn() throws Exception {
+        ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+        var product = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "IMPORT-BLANK-CN", "导入前中文名", "Import Blank Chinese Name",
+                Map.ofEntries(
+                        Map.entry("owner_company_id", String.valueOf(ownerCompany.companyId())),
+                        Map.entry("product_owner_type", "YINGTAI"),
+                        Map.entry("lifecycle_stage", "REGISTERED"),
+                        Map.entry("pipeline_layout", "旧BU"),
+                        Map.entry("indication_content", "旧适应症"),
+                        Map.entry("core_selling_points", "旧在售国家"),
+                        Map.entry("model_specification", "旧型号"),
+                        Map.entry("registration_certificate", "旧注册证"),
+                        Map.entry("cover_image", "/admin-api/infra/file/28/get/showroom/product/old-cover.png"))))
+                .revisionId(), 904L);
+        mockProductPublishNarrations(product.productId(), product.revisionId());
+
+        byte[] excelBytes = buildProductMaterialImportExcelWithProductColumn(false, "IMPORT-BLANK-CN",
+                "", "Import Blank Chinese Name");
+
+        ShowroomAdminController.ShowroomProductImportRespVO response = importExcel(excelBytes);
+
+        assertEquals(1, response.totalRows());
+        assertEquals(1, response.successCount(), response.failures().toString());
+        assertEquals(0, response.failureCount());
+        assertEquals("", contentService.requireCurrentProductRevision(product.productId()).nameCn());
     }
 
     @Test
@@ -445,6 +584,39 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                 current.fields().get("cover_image"));
         verify(productCoverImageService, never()).uploadImportedCoverImage(anyString(), any(byte[].class),
                 anyString(), anyString());
+    }
+
+    @Test
+    void importProductExcelShouldPublishWhenOnlyEmbeddedProductImageChanges() throws Exception {
+        ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+        var product = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "IMPORT-IMAGE-ONLY", "图片不变更文字产品", "Image Only Product",
+                Map.ofEntries(
+                        Map.entry("owner_company_id", String.valueOf(ownerCompany.companyId())),
+                        Map.entry("product_owner_type", "YINGTAI"),
+                        Map.entry("lifecycle_stage", "REGISTERED"),
+                        Map.entry("pipeline_layout", "新BU"),
+                        Map.entry("indication_content", "新适应症"),
+                        Map.entry("core_selling_points", "中国\n卖点文案"),
+                        Map.entry("model_specification", "新型号"),
+                        Map.entry("registration_certificate", "新注册证"),
+                        Map.entry("cover_image", "/admin-api/infra/file/28/get/showroom/product/old-cover.png"))))
+                .revisionId(), 904L);
+        mockProductPublishNarrations(product.productId(), product.revisionId());
+        when(productCoverImageService.uploadImportedCoverImage(eq("IMPORT-IMAGE-ONLY"), any(byte[].class),
+                eq("png"), eq("image/png")))
+                .thenReturn("/admin-api/infra/file/28/get/showroom/product/imported-cover-only.png");
+
+        byte[] excelBytes = buildProductMaterialImportExcelWithExtras(true, "IMPORT-IMAGE-ONLY",
+                "图片不变更文字产品", "Image Only Product", "中国", "卖点文案");
+
+        ShowroomAdminController.ShowroomProductImportRespVO response = importExcel(excelBytes);
+
+        assertEquals(1, response.successCount(), response.failures().toString());
+        var current = contentService.requireCurrentProductRevision(product.productId());
+        assertEquals(2, current.revisionNo());
+        assertEquals("/admin-api/infra/file/28/get/showroom/product/imported-cover-only.png",
+                current.fields().get("cover_image"));
     }
 
     @Test
@@ -740,8 +912,8 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
 
     private static byte[] buildReplacementHeaderImportExcel(List<ReplacementProductRow> rows) throws IOException {
         String[] headers = {
-                "展品编码", "产品名-中文", "产品名-英文", "展柜名称", "持证公司", "在售/在研", "BU",
-                "在售国家", "适应症", "型号规格", "注册证信息", "产品", "卖点文案", "产品图", "奖项", "原材料表单"
+                "展品编码", "产品-中文", "产品名-英文", "展柜名称", "持证公司", "在售/在研", "BU",
+                "在售国家", "适应症", "型号规格", "注册证信息", "卖点文案", "产品图", "奖项", "原材料表单"
         };
         try (org.apache.poi.ss.usermodel.Workbook workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook();
              ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
@@ -757,7 +929,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                         source.productCode(), source.nameCn(), source.nameEn(), source.hallName(),
                         source.ownerCompanyName(), source.lifecycleStage(), source.pipelineLayout(),
                         source.coreSellingPoints(), source.indicationContent(), source.modelSpecification(),
-                        source.registrationCertificate(), "", "", "", source.awards(), source.rawMaterialSheet()
+                        source.registrationCertificate(), "", "", source.awards(), source.rawMaterialSheet()
                 };
                 for (int cellIndex = 0; cellIndex < values.length; cellIndex++) {
                     excelRow.createCell(cellIndex).setCellValue(values[cellIndex] == null ? "" : values[cellIndex]);
@@ -766,11 +938,6 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
             workbook.write(outputStream);
             return outputStream.toByteArray();
         }
-    }
-
-    private static byte[] buildProductMaterialImportExcelWithProductColumnAndImage() throws IOException {
-        return buildProductMaterialImportExcelWithExtras(true, "IMPORT-IMAGE",
-                "产品列中文名", "Import Image Product", "中国", "卖点文案");
     }
 
     private static byte[] buildProductMaterialImportExcelWithProductColumn(boolean withImage, String productCode,
@@ -785,14 +952,56 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                                                                     String salesCountry, String sellingPointsCopy)
             throws IOException {
         String[] headers = {
-                "展品编码", "产品名-中文", "产品名-英文", "展柜名称", "持证公司", "在售/在研", "BU",
+                "展品编码", "产品-中文", "产品名-英文", "展柜名称", "持证公司", "在售/在研", "BU",
+                "在售国家", "适应症", "型号规格", "注册证信息", "卖点文案", "产品图", "奖项", "原材料表单"
+        };
+        String[] values = {
+                productCode, productName, productNameEn, "创新展柜", "瑛泰",
+                "已注册", "新BU", salesCountry, "新适应症", "新型号", "新注册证",
+                sellingPointsCopy, "", "", ""
+        };
+        try (org.apache.poi.ss.usermodel.Workbook workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook();
+             ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+            org.apache.poi.ss.usermodel.Sheet sheet = workbook.createSheet("产品列表");
+            org.apache.poi.ss.usermodel.Row headerRow = sheet.createRow(0);
+            for (int index = 0; index < headers.length; index++) {
+                headerRow.createCell(index).setCellValue(headers[index]);
+            }
+            org.apache.poi.ss.usermodel.Row dataRow = sheet.createRow(1);
+            for (int index = 0; index < values.length; index++) {
+                dataRow.createCell(index).setCellValue(values[index]);
+            }
+            if (withImage) {
+                int imageIndex = workbook.addPicture(ONE_PIXEL_PNG_BYTES, org.apache.poi.ss.usermodel.Workbook.PICTURE_TYPE_PNG);
+                org.apache.poi.ss.usermodel.Drawing<?> drawing = sheet.createDrawingPatriarch();
+                org.apache.poi.ss.usermodel.ClientAnchor anchor = workbook.getCreationHelper().createClientAnchor();
+                anchor.setCol1(12);
+                anchor.setRow1(1);
+                anchor.setCol2(13);
+                anchor.setRow2(2);
+                anchor.setAnchorType(org.apache.poi.ss.usermodel.ClientAnchor.AnchorType.MOVE_AND_RESIZE);
+                drawing.createPicture(anchor, imageIndex);
+            }
+            workbook.write(outputStream);
+            return outputStream.toByteArray();
+        }
+    }
+
+    private static byte[] buildProductMaterialImportExcelWithLegacyProductColumn(boolean withImage, String productCode,
+                                                                                String productName, String legacyProductName,
+                                                                                String productNameEn,
+                                                                                String salesCountry,
+                                                                                String sellingPointsCopy)
+            throws IOException {
+        String[] headers = {
+                "展品编码", "产品-中文", "产品名-英文", "展柜名称", "持证公司", "在售/在研", "BU",
                 "在售国家", "适应症", "型号规格", "注册证信息", "产品", "卖点文案",
                 "产品图", "奖项", "原材料表单"
         };
         String[] values = {
-                productCode, "不应使用的中文名", productNameEn, "创新展柜", "瑛泰",
+                productCode, productName, productNameEn, "创新展柜", "瑛泰",
                 "已注册", "新BU", salesCountry, "新适应症", "新型号", "新注册证",
-                productName, sellingPointsCopy, "", "", ""
+                legacyProductName, sellingPointsCopy, "", "", ""
         };
         try (org.apache.poi.ss.usermodel.Workbook workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook();
              ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
@@ -856,6 +1065,40 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                 values.put(header, value);
             }
             return values;
+        }
+    }
+
+    private static int countEmbeddedPictures(byte[] bytes) throws IOException {
+        try (org.apache.poi.ss.usermodel.Workbook workbook =
+                     org.apache.poi.ss.usermodel.WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
+            if (workbook instanceof org.apache.poi.xssf.usermodel.XSSFWorkbook xssfWorkbook) {
+                return xssfWorkbook.getAllPictures().size();
+            }
+            return 0;
+        }
+    }
+
+    private static boolean isCellWrapped(byte[] bytes, String header, int rowIndex) throws IOException {
+        try (org.apache.poi.ss.usermodel.Workbook workbook =
+                     org.apache.poi.ss.usermodel.WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
+            org.apache.poi.ss.usermodel.Sheet sheet = workbook.getSheetAt(0);
+            org.apache.poi.ss.usermodel.Row headerRow = sheet.getRow(0);
+            org.apache.poi.ss.usermodel.DataFormatter dataFormatter = new org.apache.poi.ss.usermodel.DataFormatter();
+            int columnIndex = -1;
+            for (int cellIndex = 0; cellIndex < headerRow.getLastCellNum(); cellIndex++) {
+                if (header.equals(dataFormatter.formatCellValue(headerRow.getCell(cellIndex)))) {
+                    columnIndex = cellIndex;
+                    break;
+                }
+            }
+            if (columnIndex < 0) {
+                return false;
+            }
+            org.apache.poi.ss.usermodel.Row dataRow = sheet.getRow(rowIndex);
+            if (dataRow == null || dataRow.getCell(columnIndex) == null) {
+                return false;
+            }
+            return dataRow.getCell(columnIndex).getCellStyle().getWrapText();
         }
     }
 

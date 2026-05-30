@@ -1,33 +1,29 @@
 # 执行记录：展厅产品 Excel 模板对齐（后端）
 
-BDD: 后端导入模板匹配参考 workbook -> Given 展厅产品管理需要下载导入模板 / When 请求产品导入模板接口 / Then 返回 workbook 的工作表名、表头顺序和参考 workbook 一致。
+BDD: 当前参考 workbook 契约 -> Given 参考 workbook 为 Sheet `产品列表` / When 下载模板或导出 / Then 表头为当前 15 列，且不再导出旧 `产品` 列。
 
-BDD: 后端导出产品匹配参考 workbook -> Given 管理员导出展厅产品 / When 后端生成 Excel / Then 导出 workbook 的工作表名、表头顺序和参考 workbook 一致。
+BDD: 产品编码识别同一产品 -> Given 导入行包含 `展品编码` / When 系统导入 / Then 按产品编码匹配已有产品并更新当前版本字段。
 
-BDD: 后端按参考 workbook 导入产品 -> Given 管理员上传参考 workbook 结构的产品资料 / When 后端解析导入文件 / Then 支持所有参考表头映射到产品字段，缺少必填表头时快速失败并报告缺失项。
+BDD: 中文名权威列 -> Given workbook 使用 `产品-中文` / When 导入 / Then 只以 `产品-中文` 写入中文名；旧 `产品` 列冲突时按行失败。
 
-BDD: 后端导出 workbook 可再导入 -> Given 测试租户存在真实展柜和产品映射 / When 管理员导出产品 Excel 并再次上传 / Then 导出 workbook 的展柜名称、持证公司和必填列满足导入校验，失败数量为 0。
+BDD: 卖点文案保留换行 -> Given `卖点文案` 包含多行文本 / When 导入再导出 / Then 文本换行保持，导出单元格启用自动换行。
 
-REFERENCE: `D:\ProjectPackage\Int\IntRuoyi\resource\产品资料修改版-补充产品资料.xlsx` -> Sheet `产品列表`，表头 `展品编码 | 产品名-中文 | 产品名-英文 | 展柜名称 | 持证公司 | 在售/在研 | BU | 在售国家 | 适应症 | 型号规格 | 注册证信息 | 产品 | 卖点文案 | 产品图 | 奖项 | 原材料表单`。
+BDD: 产品图覆盖封面并回嵌导出 -> Given `产品图` 列存在嵌入图片 / When 导入产品资料 / Then 图片替换 `cover_image`；无图片时保留当前封面；导出时内部或外部封面均嵌回 `产品图`。
 
-RED: `mvn -pl yudao-module-showroom -am "-Dtest=ShowroomProductExcelImportExportIntegrationTest#getProductImportTemplateShouldExposeTextOnlyExcelContract+exportProductExcelShouldIgnorePaginationAndExcludeMediaColumns" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> FAIL，旧实现导入模板和导出 workbook 仍为 13 列，缺少参考 workbook 中的 `产品`、`卖点文案`、`产品图`。
+RED: `mvn -pl yudao-module-showroom -am "-Dtest=ShowroomProductExcelImportExportIntegrationTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> FAIL，旧实现仍为旧表头，`产品-中文` 未作为权威列，`卖点文案` 换行与产品图回嵌未满足。
 
-GREEN: `mvn -pl yudao-module-showroom -am "-Dtest=ShowroomProductExcelImportExportIntegrationTest#getProductImportTemplateShouldExposeTextOnlyExcelContract+exportProductExcelShouldIgnorePaginationAndExcludeMediaColumns" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS，目标表头与字段拆分用例通过。
+GREEN: `mvn -pl yudao-module-showroom -am "-Dtest=ShowroomProductExcelImportExportIntegrationTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS，`Tests run: 16, Failures: 0, Errors: 0, Skipped: 0`。
 
-GREEN: `mvn -pl yudao-module-showroom -am "-Dtest=ShowroomProductExcelImportExportIntegrationTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS，`Tests run: 11, Failures: 0, Errors: 0, Skipped: 0`。
+RED: `node doc\tasks\20260530-showroom-product-excel-template\scripts\compare-reference-after-import.e2e.js` -> FAIL，测试租户真实导入后前端产品列表因 `产品-中文` 为空的行抛出 `nameCn` 不能为空，页面 loading 遮罩未退出。
 
-GREEN: `python -X utf8 C:\Users\BJB110\.codex\skills\backend-api-delivery\scripts\validate_backend_api.py --evidence doc/tasks/20260530-showroom-product-excel-template/backend-api-evidence.md` -> PASS，临时 evidence 文件按仓库任务副产物规则不纳入提交。
+GREEN: 前端列表允许空中文名后，真实 E2E 继续执行到导出。
 
-RED: `node doc\tasks\20260530-showroom-product-excel-template\scripts\showroom-product-excel-real-data.e2e.js` -> FAIL，测试租户真实导出 workbook 上传后出现 179 行失败，主要原因为导出未写入 `展柜名称`，另有 `product_049` 缺少 `持证公司`。
+RED: `node doc\tasks\20260530-showroom-product-excel-template\scripts\compare-reference-after-import.e2e.js` -> FAIL，导出响应为 JSON 错误，后端快速失败于外部封面 URL：`product_077` 的 `https://int-medical.com/...png` 不支持。
 
-RED: `mvn -pl yudao-module-showroom -am "-Dtest=ShowroomProductExcelImportExportIntegrationTest#exportProductExcelShouldIgnorePaginationAndExcludeMediaColumns" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> FAIL，旧导出包含未上展柜产品，期望 2 行实际 3 行。
+GREEN: 导出器支持 http(s) 外部封面后，`mvn -pl yudao-module-showroom -am "-Dtest=ShowroomProductExcelImportExportIntegrationTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS，`Tests run: 16, Failures: 0, Errors: 0, Skipped: 0`。
 
-GREEN: `mvn -pl yudao-module-showroom -am "-Dtest=ShowroomProductExcelImportExportIntegrationTest#exportProductExcelShouldIgnorePaginationAndExcludeMediaColumns" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS，导出仅包含已上展柜产品并写入真实展柜名称。
+GREEN: `mvn -pl yudao-module-showroom -am "-Dtest=ShowroomProductExcelImportExportIntegrationTest,ShowroomProductContentTest,ShowroomPersistentContentServiceTest,ShowroomFoundationContractTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS，`Tests run: 37, Failures: 0, Errors: 0, Skipped: 0`。
 
-GREEN: `mvn -pl yudao-module-showroom -am "-Dtest=ShowroomProductExcelImportExportIntegrationTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS，`Tests run: 11, Failures: 0, Errors: 0, Skipped: 0`。
+GREEN: `mvn -pl yudao-server -am -DskipTests package` -> PASS，后端 jar 重建成功并已重启本 worktree 后端。
 
-GREEN: `mvn -pl yudao-server -am -DskipTests package` -> PASS，当前 worktree 后端 jar 构建成功。
-
-GREEN: `SHOWROOM_PRODUCT_EXCEL_E2E_IMPORT_WORKBOOK=D:\ProjectPackage\Int\IntRuoyi\resource\产品资料修改版-补充产品资料.xlsx node doc\tasks\20260530-showroom-product-excel-template\scripts\showroom-product-excel-real-data.e2e.js` -> PASS，测试租户前端真实路径上传参考 workbook，`rows=160, failures=0`。
-
-GREEN: `node doc\tasks\20260530-showroom-product-excel-template\scripts\showroom-product-excel-real-data.e2e.js` -> PASS，测试租户前端真实路径导出当前 workbook 后再导入，`rows=160, failures=0`；结果文件 `D:\ProjectPackage\Int\IntRuoyi\worktrees\20260530-showroom-product-excel-template\output\playwright\showroom-product-excel-real-data\result.json`。
+GREEN: `node doc\tasks\20260530-showroom-product-excel-template\scripts\compare-reference-after-import.e2e.js` -> PASS，测试租户真实导入 `160` 行、失败 `0`；导出后比对 `160/160` 行，15 列表头一致，产品编码顺序一致，文本字段差异 `0`，参考 71 行产品图全部保留，89 行为空图行保留已有封面。
