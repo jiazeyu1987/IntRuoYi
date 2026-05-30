@@ -57,3 +57,16 @@
 - GREEN: `python -m pytest script\tests\test_publish_int_ruoyi_to_test_tooling.py script\tests\test_dcc_sql_scripts.py script\tests\test_dcc_controlled_file_protection_sql.py script\tests\test_edhr_archive_business_health_contract.py script\tests\test_edhr_archive_sql.py script\tests\test_edhr_domain_trace_schema_sql.py script\tests\test_edhr_protected_storage_publish_tooling.py script\tests\test_edhr_release_ops_acceptance_contract.py script\tests\test_edhr_storage_retention_contract.py tool\tests\test_edhr_storage_retention_verifier.py -q` -> PASS, 136 tests passed；eDHR protected storage 发布门禁已迁入统一发布脚本，旧发布入口被移除。
 - GREEN: `mvn -pl yudao-module-infra -am "-Dtest=FileControllerTest,FileServiceImplTest,S3FileClientTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS, 48 tests run, 6 skipped；`FileService` 同时保留 DCC 直链门禁和 eDHR 存储留存接口。
 - GREEN: `mvn -pl yudao-module-mes -am "-Dtest=MesBatchRecordBaseSchemaTest,MesProBatchRecordDomainTraceControllerTest,MesProBatchRecordDomainTraceServiceTest,MesProBatchRecordExecutionArchiveBusinessHealthCollectorTest,ExecutionArchiveRendererTest,MesProBatchRecordExecutionArchiveContractTest,MesProBatchRecordExecutionArchiveServiceImplTest,MesProBatchRecordExecutionServiceImplTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS, 94 tests passed；最新 `int_main` eDHR 归档/追溯业务回归通过。
+
+## 2026-05-30 本地验证门禁
+
+- BDD: 本地 DCC 保护闭环必须覆盖泄密与丢失风险 -> Given 用户要求不发布到服务器且只做本地验证 / When 本地 Docker MySQL、Redis、MinIO、OnlyOffice、主仓后端 `48081` 和主前端 `8081` 启动 / Then 受控直链阻断、OnlyOffice 只读、上传大小策略、临时文件清理、水印追溯、下载加密、审计证据和非 DCC 回归必须通过真实浏览器 E2E。
+- CONFIG: 按用户要求跳过服务器发布；停止旧 SSH 隧道后，后端改连本地 Docker `127.0.0.1:23306/26379`，未把测试服作为验证依赖。
+- CONFIG: 本地执行 `sql/mysql/20260528_dcc_controlled_file_protection.sql`、`sql/mysql/20260529_dcc_audit_menu_permission.sql` -> PASS；补齐本地库 DCC 保护表、审计字段和审计菜单权限。
+- CONFIG: 本地测试租户 `122` 插入上传大小策略 `CODEX_E2E_SYSTEM_SOURCE_LOCAL_20260530`，scope=`CATEGORY_PURPOSE`，category=`906101`，purpose=`SOURCE`，maxBytes=`20000`；用于让 16KB 样本通过、46KB 样本触发超限，不影响生产配置。
+- GREEN: `Invoke-RestMethod http://127.0.0.1:48081/actuator/health` -> `UP`；`Invoke-WebRequest http://127.0.0.1:8081/` -> 200。
+- GREEN: local MinIO Object Lock verifier -> PASS；本地 bucket `edhr-local-verifier-20260530` 生成 versionId，COMPLIANCE retention 与 legal hold ON，删除被拒绝，可按版本读取。
+- RED: first local full `node tests\e2e\dcc-controlled-file-protection.e2e.js` -> FAIL at `TC-E2E-007`, expected reason: 本地测试租户缺少 `906101/SOURCE` 上传大小策略，超限路径只能产生 `DCC_UPLOAD_SIZE_POLICY_MISSING`，审计 API 查不到 `DCC_UPLOAD_SIZE_EXCEEDED`。
+- GREEN: selected local `DCC_E2E_CASES=TC-E2E-007..TC-E2E-017` -> TC-E2E-007 至 TC-E2E-016 PASS；TC-E2E-017 因只运行后半段而按设计失败，证明汇总用例要求同轮完整执行。
+- GREEN: full local `node tests\e2e\dcc-controlled-file-protection.e2e.js` with `DCC_E2E_BASE_URL=http://127.0.0.1:8081` and `DCC_E2E_API_BASE_URL=http://127.0.0.1:48081` -> PASS，TC-E2E-001 至 TC-E2E-017 全部通过；证据 `D:\ProjectPackage\Int\IntRuoyi\yudao-ui-admin-vue3\test-results\dcc-controlled-file-protection\summary.json`。
+- REVIEW: independent verification gate -> PASS for local scope；服务器发布不在本轮范围内。
