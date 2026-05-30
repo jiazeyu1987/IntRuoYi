@@ -7,6 +7,7 @@ import cn.hutool.core.util.RandomUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.digest.DigestUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.framework.common.util.http.HttpUtils;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileCreateReqVO;
@@ -16,6 +17,8 @@ import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.framework.file.core.client.FileClient;
 import cn.iocoder.yudao.module.infra.framework.file.core.utils.FileTypeUtils;
+import cn.iocoder.yudao.module.infra.service.file.access.FileDirectLinkAccessContext;
+import cn.iocoder.yudao.module.infra.service.file.access.FileDirectLinkAccessGuard;
 import com.google.common.annotations.VisibleForTesting;
 import jakarta.annotation.Resource;
 import lombok.SneakyThrows;
@@ -25,6 +28,7 @@ import java.util.List;
 
 import static cn.hutool.core.date.DatePattern.PURE_DATE_PATTERN;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.FILE_DIRECT_LINK_BLOCKED_BY_DCC;
 import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.FILE_NOT_EXISTS;
 
 /**
@@ -61,6 +65,8 @@ public class FileServiceImpl implements FileService {
 
     @Resource
     private FileMapper fileMapper;
+    @Resource
+    private List<FileDirectLinkAccessGuard> fileDirectLinkAccessGuards;
 
     @Override
     public PageResult<FileDO> getFilePage(FilePageReqVO pageReqVO) {
@@ -227,6 +233,22 @@ public class FileServiceImpl implements FileService {
         FileClient client = fileConfigService.getFileClient(configId);
         Assert.notNull(client, "客户端({}) 不能为空", configId);
         return client.getContent(path);
+    }
+
+    @Override
+    public void validateDirectLinkAllowed(Long configId, String path, FileDirectLinkAccessContext context) {
+        List<FileDO> files = fileMapper.selectList(new LambdaQueryWrapperX<FileDO>()
+                .eq(FileDO::getConfigId, configId)
+                .eq(FileDO::getPath, path));
+        for (FileDO file : files) {
+            for (FileDirectLinkAccessGuard guard : fileDirectLinkAccessGuards) {
+                try {
+                    guard.assertAllowed(file, context);
+                } catch (FileDirectLinkAccessGuard.ControlledFileDirectLinkBlockedException ex) {
+                    throw exception(FILE_DIRECT_LINK_BLOCKED_BY_DCC, ex.getFileId());
+                }
+            }
+        }
     }
 
 }

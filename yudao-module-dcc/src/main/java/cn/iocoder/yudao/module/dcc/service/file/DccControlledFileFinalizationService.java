@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.dcc.service.file;
 
 import cn.iocoder.yudao.module.bpm.api.event.BpmProcessInstanceStatusEvent;
+import cn.iocoder.yudao.module.dcc.service.download.DccDownloadFileBinary;
 
 public interface DccControlledFileFinalizationService {
 
@@ -18,5 +19,6 @@ public interface DccControlledFileFinalizationService {
 
     DccControlledFileBinary readPreviewFile(Long userId, Long id);
 
-    DccControlledFileBinary readDownloadFile(Long userId, Long id, Boolean nonControlledWarningConfirmed);
+    DccDownloadFileBinary readDownloadFile(Long userId, Long id, Boolean nonControlledWarningConfirmed,
+                                           String downloadRequestId, DccRequestAuditContext auditContext);
 }

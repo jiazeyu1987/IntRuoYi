@@ -1,10 +1,26 @@
 from pathlib import Path
+import re
 
 
 DEPLOY_ROOT = Path(__file__).resolve().parents[1] / "deploy"
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKSPACE_ROOT = REPO_ROOT.parent
 PUBLISH_SCRIPT = DEPLOY_ROOT / "publish-int-ruoyi.ps1"
+
+
+def _extract_nginx_block(text: str, marker: str) -> str:
+    start = text.index(marker)
+    open_brace = text.index("{", start)
+    depth = 0
+    for index in range(open_brace, len(text)):
+        char = text[index]
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return text[open_brace : index + 1]
+    raise AssertionError(f"Unable to find complete nginx block for {marker}")
 
 
 def read_publish_script() -> str:
@@ -137,6 +153,8 @@ def test_publish_script_packages_and_applies_required_dcc_sql_for_all_deploys() 
     required_sql_files = [
         "sql/mysql/20260527_dcc_nas_acl_snapshot_restore.sql",
         "sql/mysql/20260526_dcc_other_template_category.sql",
+        "sql/mysql/20260528_dcc_controlled_file_protection.sql",
+        "sql/mysql/20260529_dcc_audit_menu_permission.sql",
     ]
 
     assert "$requiredDatabaseSqlScripts = @(" in text
@@ -191,6 +209,57 @@ def test_publish_runtime_requires_dcc_signature_evidence_secret() -> None:
     assert "--dcc.signature.evidence.key-version=${DCC_SIGNATURE_EVIDENCE_KEY_VERSION}" in compose
 
 
+def test_publish_runtime_requires_dcc_viewer_token_onlyoffice_and_download_encryption_configuration() -> None:
+    text = read_publish_script()
+    compose = (DEPLOY_ROOT / "int-ruoyi-test" / "docker-compose.yml").read_text(encoding="utf-8")
+    status = (DEPLOY_ROOT / "show-int-ruoyi-remote-status.ps1").read_text(encoding="utf-8")
+
+    assert "[string]$DccViewerTokenHmacSecret = $env:DCC_VIEWER_TOKEN_HMAC_SECRET" in text
+    assert "[string]$DccOnlyOfficeJwtSecret = $env:DCC_ONLYOFFICE_JWT_SECRET" in text
+    assert "[string]$DccOnlyOfficeBaseUrl = $env:DCC_ONLYOFFICE_BASE_URL" in text
+    assert "[string]$DccOnlyOfficePublicFileBaseUrl = $env:DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL" in text
+    assert "[string]$DccDownloadEncryptionPolicyVersion = $env:DCC_DOWNLOAD_ENCRYPTION_POLICY_VERSION" in text
+    assert "[string]$DccDownloadEncryptionKeyId = $env:DCC_DOWNLOAD_ENCRYPTION_KEY_ID" in text
+    assert "[string]$DccDownloadEncryptionBase64Key = $env:DCC_DOWNLOAD_ENCRYPTION_BASE64_KEY" in text
+    assert "[string]$DccDownloadEncryptionArtifactDirectory = $env:DCC_DOWNLOAD_ENCRYPTION_ARTIFACT_DIRECTORY" in text
+    assert "Missing DCC_VIEWER_TOKEN_HMAC_SECRET" in text
+    assert "Missing DCC_ONLYOFFICE_JWT_SECRET" in text
+    assert "Missing DCC_ONLYOFFICE_BASE_URL" in text
+    assert "Missing DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL" in text
+    assert "Missing DCC_DOWNLOAD_ENCRYPTION_POLICY_VERSION" in text
+    assert "Missing DCC_DOWNLOAD_ENCRYPTION_KEY_ID" in text
+    assert "Missing DCC_DOWNLOAD_ENCRYPTION_BASE64_KEY" in text
+    assert "Missing DCC_DOWNLOAD_ENCRYPTION_ARTIFACT_DIRECTORY" in text
+    assert "DCC_VIEWER_TOKEN_HMAC_SECRET=$DccViewerTokenHmacSecret" in text
+    assert "DCC_ONLYOFFICE_JWT_SECRET=$DccOnlyOfficeJwtSecret" in text
+    assert "DCC_ONLYOFFICE_BASE_URL=$DccOnlyOfficeBaseUrl" in text
+    assert "DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL=$DccOnlyOfficePublicFileBaseUrl" in text
+    assert "DCC_DOWNLOAD_ENCRYPTION_BASE64_KEY=$DccDownloadEncryptionBase64Key" in text
+    assert "--yudao.dcc.viewer-token.hmac-secret=${DCC_VIEWER_TOKEN_HMAC_SECRET}" in compose
+    assert "--yudao.dcc.preview.onlyoffice.base-url=${DCC_ONLYOFFICE_BASE_URL}" in compose
+    assert "--yudao.dcc.preview.onlyoffice.jwt-secret=${DCC_ONLYOFFICE_JWT_SECRET}" in compose
+    assert "--yudao.dcc.preview.onlyoffice.public-file-base-url=${DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL}" in compose
+    assert "--yudao.dcc.download.encryption.base64-key=${DCC_DOWNLOAD_ENCRYPTION_BASE64_KEY}" in compose
+    assert "OnlyOffice" in status
+
+
+def test_publish_onlyoffice_runtime_uses_real_image_and_health_gates() -> None:
+    text = read_publish_script()
+    compact = re.sub(r"\s+", " ", text)
+
+    assert "$onlyOfficeImage = 'onlyoffice/documentserver:latest'" in text
+    assert "ONLYOFFICE_HOST_PORT=$OnlyOfficeHostPort" in text
+    assert "Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @( 'image', 'inspect', $onlyOfficeImage )" in compact
+    assert (
+        'Invoke-CheckedCommand -FilePath \'docker\' -ArgumentList @( \'save\', \'-o\', $imageTar, '
+        '"intruoyi-backend:$packageDirectoryName", "intruoyi-frontend:$packageDirectoryName", $onlyOfficeImage )'
+    ) in compact
+    assert "docker compose up -d onlyoffice backend frontend" in text
+    assert 'Wait-RemoteHttpOk -Url "http://127.0.0.1:$OnlyOfficeHostPort/healthcheck"' in text
+    assert 'Wait-HttpOk -Url "http://${ServerHost}:$OnlyOfficeHostPort/healthcheck"' in text
+    assert 'Write-Host "OnlyOffice health: http://${ServerHost}:$OnlyOfficeHostPort/healthcheck"' in text
+
+
 def test_publish_script_builds_backend_frontend_and_website_runtime() -> None:
     text = read_publish_script()
 
@@ -198,11 +267,12 @@ def test_publish_script_builds_backend_frontend_and_website_runtime() -> None:
     assert "$env:NODE_OPTIONS = '--max-old-space-size=8192'" in text
     assert "$env:VITE_BASE_URL = \"http://${ServerHost}:$BackendPort\"" in text
     assert "Invoke-FrontendViteBuild -FrontendDir $frontendDir" in text
+    assert "Assert-FrontendBuildStaticAssetContract -FrontendDir $frontendDir" in text
     assert "node_modules\\vite\\bin\\vite.js" in text
     assert "Building Website static assets" in text
     assert "Invoke-CheckedCommand -FilePath 'npm' -ArgumentList @('run', 'build', '--', '--outDir', $websiteDistSource, '--emptyOutDir') -WorkingDirectory $websiteRepo" in text
     assert "website.nginx.conf" in text
-    assert "docker compose up -d backend frontend" in text
+    assert "docker compose up -d onlyoffice backend frontend" in text
     assert "docker compose up -d --force-recreate website" in text
 
 
@@ -292,12 +362,20 @@ def test_publish_compose_uses_isolated_runtime_names_ports_and_dcc_config() -> N
     assert "container_name: intruoyi-website" in compose
     assert "container_name: intruoyi-mysql" in compose
     assert "container_name: intruoyi-redis" in compose
+    assert "container_name: intruoyi-onlyoffice" in compose
     assert "${BACKEND_HOST_PORT}:48080" in compose
     assert "${FRONTEND_HOST_PORT}:80" in compose
     assert "${WEBSITE_HOST_PORT}:80" in compose
+    assert "${ONLYOFFICE_HOST_PORT}:80" in compose
     assert "./website/dist:/usr/share/nginx/html:ro" in compose
     assert "./website/nginx.conf:/etc/nginx/conf.d/default.conf:ro" in compose
     assert "host.docker.internal:host-gateway" in compose
+    assert "onlyoffice/documentserver:latest" in compose
+    assert "JWT_ENABLED: \"false\"" in compose
+    assert "JWT_SECRET:" not in compose
+    assert "condition: service_healthy" in compose
+    assert "--yudao.dcc.viewer-token.hmac-secret=${DCC_VIEWER_TOKEN_HMAC_SECRET}" in compose
+    assert "--yudao.dcc.download.encryption.artifact-directory=${DCC_DOWNLOAD_ENCRYPTION_ARTIFACT_DIRECTORY}" in compose
 
 
 def test_publish_frontend_nginx_proxies_admin_file_assets_to_backend() -> None:
@@ -307,6 +385,19 @@ def test_publish_frontend_nginx_proxies_admin_file_assets_to_backend() -> None:
     assert "location /admin-api/infra/file/" in text
     assert "proxy_pass http://backend:48080;" in text
     assert "try_files $uri $uri/ /index.html;" in text
+
+
+def test_publish_frontend_nginx_serves_pdf_worker_modules_as_javascript() -> None:
+    text = (DEPLOY_ROOT / "int-ruoyi-test" / "nginx.conf").read_text(encoding="utf-8")
+    pdfjs_location = _extract_nginx_block(text, "location ^~ /pdfjs/")
+
+    assert "application/javascript" in text
+    assert re.search(r"\bmjs\b", text)
+    assert "application/javascript mjs;" in pdfjs_location
+    assert "default_type application/javascript;" in pdfjs_location
+    assert "location ^~ /assets/" in text
+    assert "location ^~ /admin-ui-vue3/assets/" in text
+    assert "try_files $uri =404;" in text
 
 
 def test_publish_website_nginx_config_supports_scoped_showroom_media_routes() -> None:
@@ -379,6 +470,24 @@ def test_restart_and_status_scripts_check_remote_runtime_data_disk() -> None:
     assert "Assert-RemoteRuntimeDataOnDataDisk" in restart_text
     assert "Runtime data directory:" in status_text
     assert "dataDiskState" in status_text
+
+
+def test_status_script_reports_onlyoffice_and_frontend_pdf_worker_health() -> None:
+    status_text = (DEPLOY_ROOT / "show-int-ruoyi-remote-status.ps1").read_text(encoding="utf-8")
+
+    assert "[ValidateSet('backend', 'frontend', 'full', 'website', 'onlyoffice')]" in status_text
+    assert "[int]$OnlyOfficeHostPort = 8080" in status_text
+    assert "'onlyoffice' {" in status_text
+    assert "http://${ServerHost}:$OnlyOfficeHostPort/healthcheck" in status_text
+    assert "onlyoffice=$(Get-ContainerRuntimeState -Name 'onlyoffice')" in status_text
+    assert "OnlyOffice=$onlyOfficeProbe" in status_text
+    assert 'Write-Host "OnlyOffice status: $onlyOfficeProbe"' in status_text
+    assert "function Probe-HttpContentType" in status_text
+    assert "function Probe-FrontendPdfWorker" in status_text
+    assert "pdfjs/pdf.worker.mjs" in status_text
+    assert "ExpectedContentType 'application/javascript'" in status_text
+    assert "$pdfWorkerProbe -like 'HTTP 2* application/javascript*'" in status_text
+    assert "Frontend PDF.js worker: $pdfWorkerProbe" in status_text
 
 
 def test_restart_bat_wrappers_target_test_and_production() -> None:

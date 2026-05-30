@@ -74,6 +74,20 @@ def test_dcc_signature_menu_restore_script_keeps_signature_management_entry() ->
     assert "DccControlledFileSignatures" in text
 
 
+def test_dcc_audit_menu_permission_restore_script_exposes_audit_query_permission() -> None:
+    schema_path = REPO_ROOT / "sql" / "mysql" / "20260529_dcc_audit_menu_permission.sql"
+    text = schema_path.read_text(encoding="utf-8")
+
+    assert "DCC受控文件审计" in text
+    assert "controlled-file/audit" in text
+    assert "dcc/controlled-file/audit/index" in text
+    assert "dcc:controlled-file:audit:query" in text
+    assert "INSERT INTO `system_role_menu`" in text
+    assert "src.`menu_id` = 6807" in text
+    assert "WHERE NOT EXISTS" in text
+    assert "DELETE FROM `system_role_menu`" not in text
+
+
 def test_dcc_electronic_signature_hardening_migration_is_fail_closed_and_tenant_scoped() -> None:
     schema_path = REPO_ROOT / "sql" / "mysql" / "20260526_dcc_electronic_signature_hardening.sql"
     text = schema_path.read_text(encoding="utf-8")

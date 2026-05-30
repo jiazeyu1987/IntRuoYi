@@ -3,6 +3,8 @@ package cn.iocoder.yudao.module.dcc.service.file;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePreviewMetadataRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadNameOptionRespVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO;
@@ -28,6 +30,9 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTraining
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTrainingDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTrainingProgressDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccExternalFileReviewDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.protection.DccControlledFileAccessEventDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.protection.DccControlledFileDownloadRecordDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.protection.DccControlledFileWatermarkTraceDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccCategoryDirectoryBindingMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
@@ -42,6 +47,9 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingAssig
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingProgressMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccExternalFileReviewMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.protection.DccControlledFileAccessEventMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.protection.DccControlledFileDownloadRecordMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.protection.DccControlledFileWatermarkTraceMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccAccessResultEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccAccessTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFilePreviewKindEnum;
@@ -49,22 +57,45 @@ import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileTrainingStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum;
 import cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryAccessPermissionService;
+import cn.iocoder.yudao.module.dcc.service.download.DccDownloadEncryptionContractValidator;
+import cn.iocoder.yudao.module.dcc.service.download.DccDownloadEncryptionGateway;
+import cn.iocoder.yudao.module.dcc.service.download.DccDownloadEncryptionRequest;
+import cn.iocoder.yudao.module.dcc.service.download.DccDownloadEncryptionResult;
+import cn.iocoder.yudao.module.dcc.service.download.DccDownloadFileBinary;
+import cn.iocoder.yudao.module.dcc.service.download.DccDownloadPolicyContext;
+import cn.iocoder.yudao.module.dcc.service.download.DccDownloadPolicyDecision;
+import cn.iocoder.yudao.module.dcc.service.download.DccDownloadPolicyService;
+import cn.iocoder.yudao.module.dcc.service.preview.DccControlledPreviewAccessService;
+import cn.iocoder.yudao.module.dcc.service.preview.DccPreviewAccessRequest;
+import cn.iocoder.yudao.module.dcc.service.preview.DccPreviewAccessResult;
+import cn.iocoder.yudao.module.dcc.service.token.DccViewerTokenExpectedContext;
+import cn.iocoder.yudao.module.dcc.service.token.DccViewerTokenService;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
-import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import jakarta.annotation.Resource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.validation.annotation.Validated;
 
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -75,6 +106,13 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_DOWNLOAD_WARNING_UNCONFIRMED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ONLYOFFICE_PREVIEW_CONFIG_MISSING;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_VIEWER_TOKEN_CONTEXT_MISMATCH;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_VIEWER_TOKEN_INVALID;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.DCC_DOWNLOAD_AUDIT_RECORD_FAILED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.DCC_DOWNLOAD_ENCRYPTION_CONTRACT_MISSING;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.DCC_DOWNLOAD_ENCRYPTION_EVIDENCE_INVALID;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.DCC_DOWNLOAD_REQUEST_ID_REQUIRED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.DCC_DOWNLOAD_REQUEST_ID_REUSED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_DIRECTORY_BINDING_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_DIRECTORY_NOT_EXISTS;
@@ -82,6 +120,23 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_DIRECTOR
 @Service
 @Validated
 public class DccControlledFileQueryServiceImpl implements DccControlledFileQueryService {
+
+    private static final String PREVIEW_ACCESS_TYPE = "PREVIEW";
+    private static final String CONTROLLED_PREVIEW_PURPOSE = "CONTROLLED_PREVIEW";
+    private static final String DOWNLOAD_ACCESS_TYPE = "DOWNLOAD";
+    private static final String CONTROLLED_DOWNLOAD_PURPOSE = "CONTROLLED_DOWNLOAD";
+    private static final String ACCESS_RESULT_SUCCESS = "SUCCESS";
+    private static final String OFFICE_READ_ACTION_TYPE = "OFFICE_READ";
+    private static final String DOWNLOAD_ENCRYPTION_STATUS_REQUESTED = "REQUESTED";
+    private static final String DOWNLOAD_ENCRYPTION_STATUS_READY = "READY";
+    private static final String DOWNLOAD_ENCRYPTION_STATUS_FAILED = "FAILED";
+    private static final String FAILURE_ENCRYPTION_CONTRACT_MISSING = "ENCRYPTION_CONTRACT_MISSING";
+    private static final String FAILURE_ENCRYPTION_EVIDENCE_INVALID = "ENCRYPTION_EVIDENCE_INVALID";
+    private static final String FAILURE_ENCRYPTION_CONTRACT_FAILED = "ENCRYPTION_CONTRACT_FAILED";
+    private static final String FAILURE_AUDIT_RECORD_FAILED = "AUDIT_RECORD_FAILED";
+    private static final long PREVIEW_VIEWER_TOKEN_TTL_SECONDS = 900L;
+    private static final DateTimeFormatter DOWNLOAD_EVENT_CODE_DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMdd")
+            .withZone(ZoneOffset.UTC);
 
     @Resource
     private DccFileCategoryMapper categoryMapper;
@@ -112,6 +167,14 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     @Resource
     private DccControlledFileAccessLogMapper accessLogMapper;
     @Resource
+    private DccControlledFileAccessEventMapper accessEventMapper;
+    @Resource
+    private DccControlledFileDownloadRecordMapper downloadRecordMapper;
+    @Resource
+    private DccControlledFileWatermarkTraceMapper watermarkTraceMapper;
+    @Resource
+    private PlatformTransactionManager transactionManager;
+    @Resource
     private DccControlledFileCategoryPermissionSupport permissionSupport;
     @Resource
     private DccDirectoryAccessPermissionService directoryAccessPermissionService;
@@ -122,9 +185,19 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     @Resource
     private DccControlledPreviewWatermarkService watermarkService;
     @Resource
+    private DccControlledPreviewAccessService previewAccessService;
+    @Resource
+    private DccViewerTokenService viewerTokenService;
+    @Resource
     private DccOnlyOfficePreviewProperties onlyOfficePreviewProperties;
     @Resource
     private DccOnlyOfficePreviewTokenService onlyOfficePreviewTokenService;
+    @Resource
+    private DccDownloadPolicyService downloadPolicyService;
+    @Resource
+    private DccDownloadEncryptionContractValidator downloadEncryptionContractValidator;
+    @Autowired(required = false)
+    private DccDownloadEncryptionGateway downloadEncryptionGateway;
 
     @Override
     public PageResult<DccControlledFileRespVO> getControlledFilePage(Long userId, DccControlledFilePageReqVO reqVO) {
@@ -166,14 +239,10 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         if (Boolean.TRUE.equals(reqVO.getLatestVersionOnly())) {
             visibleFiles = aggregateLatestVisibleFiles(visibleFiles);
         }
-        if (visibleFiles.isEmpty()) {
-            return PageResult.empty(0L);
-        }
-        long total = visibleFiles.size();
-        List<DccControlledFileRespVO> visibleRows = sliceFiles(reqVO, visibleFiles).stream()
+        List<DccControlledFileRespVO> visibleRows = visibleFiles.stream()
                 .map(file -> toRespVO(userId, file, false))
                 .toList();
-        return new PageResult<>(visibleRows, total);
+        return slicePage(reqVO, visibleRows);
     }
 
     @Override
@@ -246,7 +315,9 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     }
 
     @Override
-    public DccControlledFilePreviewMetadataRespVO getPreviewMetadata(Long userId, Long id) {
+    public DccControlledFilePreviewMetadataRespVO getPreviewMetadata(Long userId, Long id,
+                                                                     DccRequestAuditContext auditContext) {
+        DccRequestAuditContext requiredAuditContext = requireAuditContext(auditContext);
         DccControlledFileDO file = controlledFileMapper.selectById(id);
         if (file == null) {
             throw exception(CONTROLLED_FILE_NOT_EXISTS);
@@ -258,82 +329,435 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         DccControlledFilePreviewMetadataRespVO respVO = new DccControlledFilePreviewMetadataRespVO();
         DccControlledFilePreviewKindEnum previewKind =
                 DccControlledFilePreviewKindEnum.resolve(binaryFile.getName(), binaryFile.getType());
+        DccPreviewAccessResult accessResult = previewAccessService.prepareAccess(new DccPreviewAccessRequest(
+                TenantContextHolder.getRequiredTenantId(),
+                userId,
+                file.getId(),
+                file.getVersionNo(),
+                file.getFileNumber(),
+                PREVIEW_ACCESS_TYPE,
+                CONTROLLED_PREVIEW_PURPOSE,
+                PREVIEW_VIEWER_TOKEN_TTL_SECONDS,
+                userId == null ? null : String.valueOf(userId),
+                userId == null ? null : String.valueOf(userId),
+                null,
+                null,
+                String.valueOf(TenantContextHolder.getRequiredTenantId()),
+                "TRACE_CODE_ONLY",
+                requiredAuditContext.sourceIp(),
+                requiredAuditContext.userAgent(),
+                requiredAuditContext.requireRequestId("preview metadata")));
+        requirePreviewAccessResult(accessResult);
         respVO.setPreviewKind(previewKind.getCode());
         respVO.setFileName(binaryFile.getName());
         respVO.setContentType(binaryFile.getType());
+        respVO.setViewerToken(accessResult.viewerToken());
+        respVO.setViewerTokenId(accessResult.viewerTokenId());
+        respVO.setViewerTokenNonce(accessResult.viewerTokenNonce());
+        respVO.setAccessEventCode(accessResult.accessEventCode());
+        respVO.setWatermarkTraceCode(accessResult.watermarkTraceCode());
         respVO.setWatermark(watermarkService.build(userId, "preview", binaryFile.getName()));
         if (previewKind == DccControlledFilePreviewKindEnum.OFFICE) {
-            applyOnlyOfficePreview(respVO,
-                    DccOnlyOfficePreviewTokenService.RESOURCE_CONTROLLED_FILE, id);
+            applyOnlyOfficePreview(respVO, userId, file, accessResult);
         }
         return respVO;
     }
 
     @Override
-    public DccControlledFileBinary readPreviewFile(Long userId, Long id) {
-        return readBinary(userId, id, DccAccessTypeEnum.PREVIEW);
+    public DccControlledFileBinary readPreviewFile(Long userId, Long id, String viewerToken,
+                                                   String accessEventCode, String watermarkTraceCode,
+                                                   String viewerTokenId, String viewerTokenNonce,
+                                                   DccRequestAuditContext auditContext) {
+        return readPreviewBinary(userId, id, viewerToken, accessEventCode, watermarkTraceCode,
+                viewerTokenId, viewerTokenNonce, requireAuditContext(auditContext));
     }
 
     @Override
-    public DccControlledFileBinary readDownloadFile(Long userId, Long id, Boolean nonControlledWarningConfirmed) {
-        return readBinary(userId, id, DccAccessTypeEnum.DOWNLOAD, nonControlledWarningConfirmed);
+    public DccDownloadFileBinary readDownloadFile(Long userId, Long id, Boolean nonControlledWarningConfirmed,
+                                                  String downloadRequestId, DccRequestAuditContext auditContext) {
+        String normalizedDownloadRequestId = requireDownloadRequestId(downloadRequestId);
+        DccRequestAuditContext requiredAuditContext = requireAuditContext(auditContext)
+                .withRequestId(normalizedDownloadRequestId);
+        requireDownloadRequestUnused(normalizedDownloadRequestId);
+        return readDownloadBinary(userId, id, nonControlledWarningConfirmed, normalizedDownloadRequestId,
+                requiredAuditContext);
     }
 
     @Override
-    public DccControlledFileBinary readOnlyOfficePreviewFile(Long id, String token) throws Exception {
+    public DccControlledFileBinary readOnlyOfficePreviewFile(Long id, String token,
+                                                            DccRequestAuditContext auditContext) throws Exception {
+        DccRequestAuditContext requiredAuditContext = requireAuditContext(auditContext);
         requireOnlyOfficeConfigured();
-        DccOnlyOfficePreviewTokenService.PreviewTokenPayload payload = onlyOfficePreviewTokenService.verify(token,
-                DccOnlyOfficePreviewTokenService.RESOURCE_CONTROLLED_FILE, id);
-        return executeInOnlyOfficeTokenTenant(payload.getTenantId(), () -> {
-            DccControlledFileDO file = controlledFileMapper.selectById(id);
-            if (file == null) {
-                throw exception(CONTROLLED_FILE_NOT_EXISTS);
-            }
-            FileDO binaryFile = resolveBinaryFileRecord(file, DccAccessTypeEnum.PREVIEW);
-            byte[] content = fileService.getFileContent(binaryFile.getConfigId(), binaryFile.getPath());
-            return new DccControlledFileBinary(binaryFile.getName(), binaryFile.getType(), content, null);
-        });
+        DccOnlyOfficePreviewTokenService.PreviewTokenPayload tokenPayload =
+                onlyOfficePreviewTokenService.verifyControlledFile(token, id);
+        Long oldTenantId = TenantContextHolder.getTenantId();
+        boolean oldIgnore = TenantContextHolder.isIgnore();
+        if (!oldIgnore && oldTenantId != null && !Objects.equals(oldTenantId, tokenPayload.getTenantId())) {
+            throw exception(CONTROLLED_FILE_VIEWER_TOKEN_CONTEXT_MISMATCH);
+        }
+        try {
+            TenantContextHolder.setTenantId(tokenPayload.getTenantId());
+            TenantContextHolder.setIgnore(false);
+            return readOnlyOfficePreviewBinary(id, tokenPayload, requiredAuditContext);
+        } finally {
+            restoreTenantContext(oldTenantId, oldIgnore);
+        }
     }
 
-    private DccControlledFileBinary readBinary(Long userId, Long id, DccAccessTypeEnum accessType) {
-        return readBinary(userId, id, accessType, null);
-    }
-
-    private DccControlledFileBinary readBinary(Long userId, Long id, DccAccessTypeEnum accessType,
-                                               Boolean nonControlledWarningConfirmed) {
+    private DccControlledFileBinary readOnlyOfficePreviewBinary(Long id,
+                                                               DccOnlyOfficePreviewTokenService.PreviewTokenPayload tokenPayload,
+                                                               DccRequestAuditContext auditContext)
+            throws Exception {
+        DccRequestAuditContext officeAuditContext = auditContext.withRequestId(
+                auditContext.requestIdOr(tokenPayload.getTokenId()));
         DccControlledFileDO file = controlledFileMapper.selectById(id);
         if (file == null) {
             throw exception(CONTROLLED_FILE_NOT_EXISTS);
         }
-        if (accessType == DccAccessTypeEnum.DOWNLOAD && !Boolean.TRUE.equals(nonControlledWarningConfirmed)) {
-            recordAccess(file.getId(), userId, accessType, false, "WARNING_UNCONFIRMED");
-            throw exception(CONTROLLED_FILE_DOWNLOAD_WARNING_UNCONFIRMED);
-        }
-        if (!canReadBinary(userId, file, accessType)) {
-            recordAccess(file.getId(), userId, accessType, false, "ACCESS_DENIED");
+        requireMatchingOnlyOfficeToken(tokenPayload, file);
+        DccControlledFileAccessEventDO accessEvent = selectAccessEvent(tokenPayload.getAccessEventId());
+        DccControlledFileWatermarkTraceDO watermarkTrace = selectWatermarkTraceByAccessEventId(accessEvent.getId());
+        requireMatchingOnlyOfficeEvidence(tokenPayload, file, accessEvent, watermarkTrace);
+        if (!canReadBinary(tokenPayload.getUserId(), file, DccAccessTypeEnum.PREVIEW)) {
+            recordOnlyOfficeReadAccess(file, tokenPayload.getUserId(), accessEvent, watermarkTrace, false,
+                    "ACCESS_DENIED", officeAuditContext);
             throw exception(CONTROLLED_FILE_ACCESS_DENIED);
         }
+        FileDO binaryFile = resolveBinaryFileRecord(file, DccAccessTypeEnum.PREVIEW);
+        try {
+            byte[] content = fileService.getFileContent(binaryFile.getConfigId(), binaryFile.getPath());
+            recordOnlyOfficeReadAccess(file, tokenPayload.getUserId(), accessEvent, watermarkTrace, true,
+                    "OK", officeAuditContext);
+            return new DccControlledFileBinary(binaryFile.getName(), binaryFile.getType(), content, null);
+        } catch (Exception ex) {
+            recordOnlyOfficeReadAccess(file, tokenPayload.getUserId(), accessEvent, watermarkTrace, false,
+                    StrUtil.blankToDefault(ex.getMessage(), "READ_FAILED"), officeAuditContext);
+            throw exception(CONTROLLED_FILE_ACCESS_DENIED);
+        }
+    }
+
+    @Override
+    public DccControlledFileScope identifyControlledFileScope(Long infraFileId) {
+        if (infraFileId == null) {
+            throw new IllegalArgumentException("infraFileId is required");
+        }
+        List<DccControlledFileArtifactReference> references = new ArrayList<>();
+        List<DccControlledFileDO> controlledFiles = Objects.requireNonNull(
+                controlledFileMapper.selectList(new LambdaQueryWrapperX<DccControlledFileDO>()
+                        .and(query -> query.eq(DccControlledFileDO::getSourceFileId, infraFileId)
+                                .or().eq(DccControlledFileDO::getOriginalFileId, infraFileId)
+                                .or().eq(DccControlledFileDO::getDrawingPdfFileId, infraFileId)
+                                .or().eq(DccControlledFileDO::getTrainingRecordFileId, infraFileId)
+                                .or().eq(DccControlledFileDO::getPublishedFileId, infraFileId)
+                                .or().eq(DccControlledFileDO::getStampedFileId, infraFileId))),
+                "controlledFiles");
+        for (DccControlledFileDO file : controlledFiles) {
+            Long controlledFileId = Objects.requireNonNull(file.getId(), "controlledFileId");
+            Long tenantId = Objects.requireNonNull(file.getTenantId(), "controlledFileTenantId");
+            appendArtifactReference(references, infraFileId, controlledFileId,
+                    tenantId, file.getSourceFileId(), DccControlledFileArtifactRole.SOURCE);
+            appendArtifactReference(references, infraFileId, controlledFileId,
+                    tenantId, file.getOriginalFileId(), DccControlledFileArtifactRole.ORIGINAL);
+            appendArtifactReference(references, infraFileId, controlledFileId,
+                    tenantId, file.getDrawingPdfFileId(), DccControlledFileArtifactRole.DRAWING_PDF);
+            appendArtifactReference(references, infraFileId, controlledFileId,
+                    tenantId, file.getTrainingRecordFileId(), DccControlledFileArtifactRole.TRAINING_RECORD);
+            appendArtifactReference(references, infraFileId, controlledFileId,
+                    tenantId, file.getPublishedFileId(), DccControlledFileArtifactRole.PUBLISHED);
+            appendArtifactReference(references, infraFileId, controlledFileId,
+                    tenantId, file.getStampedFileId(), DccControlledFileArtifactRole.STAMPED);
+        }
+        List<DccExternalFileReviewDO> externalReviews = Objects.requireNonNull(
+                externalReviewMapper.selectList(new LambdaQueryWrapperX<DccExternalFileReviewDO>()
+                        .eq(DccExternalFileReviewDO::getOutputFileId, infraFileId)),
+                "externalReviews");
+        for (DccExternalFileReviewDO review : externalReviews) {
+            appendArtifactReference(references, infraFileId,
+                    Objects.requireNonNull(review.getControlledFileId(), "externalReviewControlledFileId"),
+                    Objects.requireNonNull(review.getTenantId(), "externalReviewTenantId"),
+                    review.getOutputFileId(), DccControlledFileArtifactRole.EXTERNAL_REVIEW_OUTPUT);
+        }
+        return new DccControlledFileScope(infraFileId, references);
+    }
+
+    private void appendArtifactReference(List<DccControlledFileArtifactReference> references, Long infraFileId,
+                                         Long controlledFileId, Long tenantId, Long artifactFileId,
+                                         DccControlledFileArtifactRole role) {
+        if (Objects.equals(infraFileId, artifactFileId)) {
+            references.add(new DccControlledFileArtifactReference(controlledFileId, tenantId, role));
+        }
+    }
+
+    private DccControlledFileBinary readPreviewBinary(Long userId, Long id, String viewerToken,
+                                                      String accessEventCode, String watermarkTraceCode,
+                                                      String viewerTokenId, String viewerTokenNonce,
+                                                      DccRequestAuditContext auditContext) {
+        requirePreviewContext(viewerToken, accessEventCode, watermarkTraceCode, viewerTokenId, viewerTokenNonce);
+        DccControlledFileDO file = controlledFileMapper.selectById(id);
+        if (file == null) {
+            throw exception(CONTROLLED_FILE_NOT_EXISTS);
+        }
+        if (!canReadBinary(userId, file, DccAccessTypeEnum.PREVIEW)) {
+            recordAccess(file.getId(), userId, DccAccessTypeEnum.PREVIEW, false, "ACCESS_DENIED",
+                    auditContext.withRequestId(auditContext.requestIdOr(accessEventCode)));
+            throw exception(CONTROLLED_FILE_ACCESS_DENIED);
+        }
+        DccControlledFileAccessEventDO accessEvent = selectAccessEvent(accessEventCode);
+        DccControlledFileWatermarkTraceDO watermarkTrace = selectWatermarkTrace(watermarkTraceCode);
+        requireMatchingPreviewEvidence(userId, file, accessEvent, watermarkTrace);
+        viewerTokenService.verify(viewerToken, new DccViewerTokenExpectedContext(
+                TenantContextHolder.getRequiredTenantId(),
+                userId,
+                file.getId(),
+                file.getVersionNo(),
+                accessEvent.getId(),
+                CONTROLLED_PREVIEW_PURPOSE,
+                PREVIEW_VIEWER_TOKEN_TTL_SECONDS,
+                viewerTokenNonce,
+                viewerTokenId));
+
         FileDO binaryFile;
         try {
-            binaryFile = resolveBinaryFileRecord(file, accessType);
+            binaryFile = resolveBinaryFileRecord(file, DccAccessTypeEnum.PREVIEW);
         } catch (ServiceException ex) {
-            recordAccess(file.getId(), userId, accessType, false, "PUBLISHED_FILE_MISSING");
+            recordPreviewAccess(file, userId, accessEvent, watermarkTrace, false,
+                    "PUBLISHED_FILE_MISSING", auditContext.withRequestId(auditContext.requestIdOr(accessEventCode)));
             throw ex;
         }
         try {
             byte[] content = fileService.getFileContent(binaryFile.getConfigId(), binaryFile.getPath());
-            recordAccess(file.getId(), userId, accessType, true, "OK");
-            return new DccControlledFileBinary(
-                    binaryFile.getName(),
-                    binaryFile.getType(),
-                    content,
-                    accessType == DccAccessTypeEnum.PREVIEW
-                            ? watermarkService.build(userId, "preview", binaryFile.getName())
-                            : null);
+            recordPreviewAccess(file, userId, accessEvent, watermarkTrace, true,
+                    "OK", auditContext.withRequestId(auditContext.requestIdOr(accessEventCode)));
+            return new DccControlledFileBinary(binaryFile.getName(), binaryFile.getType(), content,
+                    watermarkService.build(userId, "preview", binaryFile.getName()));
         } catch (Exception ex) {
-            recordAccess(file.getId(), userId, accessType, false, StrUtil.blankToDefault(ex.getMessage(), "READ_FAILED"));
+            recordPreviewAccess(file, userId, accessEvent, watermarkTrace, false,
+                    StrUtil.blankToDefault(ex.getMessage(), "READ_FAILED"),
+                    auditContext.withRequestId(auditContext.requestIdOr(accessEventCode)));
             throw exception(CONTROLLED_FILE_ACCESS_DENIED);
         }
+    }
+
+    private DccDownloadFileBinary readDownloadBinary(Long userId, Long id, Boolean nonControlledWarningConfirmed,
+                                                     String downloadRequestId,
+                                                     DccRequestAuditContext auditContext) {
+        DccControlledFileDO file = controlledFileMapper.selectById(id);
+        if (file == null) {
+            throw exception(CONTROLLED_FILE_NOT_EXISTS);
+        }
+        if (!Boolean.TRUE.equals(nonControlledWarningConfirmed)) {
+            recordAccess(file.getId(), userId, DccAccessTypeEnum.DOWNLOAD, false,
+                    "WARNING_UNCONFIRMED", auditContext);
+            throw exception(CONTROLLED_FILE_DOWNLOAD_WARNING_UNCONFIRMED);
+        }
+        DccDownloadPolicyDecision policyDecision = decideDownloadBinary(userId, file);
+        if (!policyDecision.allowed()) {
+            recordAccess(file.getId(), userId, DccAccessTypeEnum.DOWNLOAD, false,
+                    "ACCESS_DENIED", auditContext);
+            throw exception(CONTROLLED_FILE_ACCESS_DENIED);
+        }
+        FileDO sourceFile;
+        try {
+            sourceFile = resolveBinaryFileRecord(file, DccAccessTypeEnum.DOWNLOAD);
+        } catch (ServiceException ex) {
+            recordAccess(file.getId(), userId, DccAccessTypeEnum.DOWNLOAD, false,
+                    "PUBLISHED_FILE_MISSING", auditContext);
+            throw ex;
+        }
+        LocalDateTime requestedAt = LocalDateTime.now(ZoneOffset.UTC);
+        DccControlledFileAccessEventDO accessEvent = createDownloadAccessEvent(file, userId, downloadRequestId,
+                requestedAt, auditContext);
+        DccControlledFileDownloadRecordDO downloadRecord = createDownloadRecord(file, userId, downloadRequestId,
+                accessEvent, policyDecision.policyVersion(), requestedAt);
+        return readEncryptedDownloadBinary(userId, file, sourceFile, accessEvent, downloadRecord,
+                policyDecision.policyVersion(), downloadRequestId);
+    }
+
+    private DccDownloadFileBinary readEncryptedDownloadBinary(Long userId, DccControlledFileDO file,
+                                                              FileDO sourceFile,
+                                                              DccControlledFileAccessEventDO accessEvent,
+                                                              DccControlledFileDownloadRecordDO downloadRecord,
+                                                              String policyVersion,
+                                                              String downloadRequestId) {
+        if (downloadEncryptionGateway == null) {
+            markDownloadRecordFailed(downloadRecord, FAILURE_ENCRYPTION_CONTRACT_MISSING,
+                    DCC_DOWNLOAD_ENCRYPTION_CONTRACT_MISSING.getMsg());
+            recordDownloadAccess(file, userId, accessEvent, false, FAILURE_ENCRYPTION_CONTRACT_MISSING);
+            throw exception(DCC_DOWNLOAD_ENCRYPTION_CONTRACT_MISSING);
+        }
+        try {
+            DccDownloadEncryptionResult encryptionResult = downloadEncryptionGateway.encrypt(
+                    new DccDownloadEncryptionRequest(
+                            TenantContextHolder.getRequiredTenantId(),
+                            userId,
+                            file.getId(),
+                            file.getVersionNo(),
+                            downloadRequestId,
+                            accessEvent.getId(),
+                            accessEvent.getAccessEventCode(),
+                            policyVersion,
+                            sourceFile.getId(),
+                            sourceFile.getConfigId(),
+                            sourceFile.getPath(),
+                            sourceFile.getName(),
+                            sourceFile.getType()));
+            DccDownloadEncryptionResult readyArtifact =
+                    downloadEncryptionContractValidator.requireReturnableArtifact(encryptionResult);
+            LocalDateTime returnedAt = LocalDateTime.now(ZoneOffset.UTC);
+            recordSuccessfulDownloadAudit(downloadRecord, readyArtifact, returnedAt, file, userId, accessEvent);
+            return new DccDownloadFileBinary(
+                    readyArtifact.cipherFileName(),
+                    readyArtifact.contentType(),
+                    readyArtifact.cipherBytes(),
+                    downloadRequestId,
+                    accessEvent.getAccessEventCode(),
+                    readyArtifact.encryptionPolicyVersion(),
+                    readyArtifact.artifactId(),
+                    readyArtifact.plainSha256(),
+                    readyArtifact.cipherSha256());
+        } catch (ServiceException ex) {
+            String failureCode = encryptionFailureCode(ex);
+            markDownloadRecordFailed(downloadRecord, failureCode,
+                    StrUtil.blankToDefault(ex.getMessage(), failureCode));
+            recordDownloadAccess(file, userId, accessEvent, false, failureCode);
+            throw ex;
+        } catch (Exception ex) {
+            markDownloadRecordFailed(downloadRecord, FAILURE_ENCRYPTION_CONTRACT_FAILED,
+                    StrUtil.blankToDefault(ex.getMessage(), FAILURE_ENCRYPTION_CONTRACT_FAILED));
+            recordDownloadAccess(file, userId, accessEvent, false, FAILURE_ENCRYPTION_CONTRACT_FAILED);
+            throw exception(DCC_DOWNLOAD_ENCRYPTION_EVIDENCE_INVALID);
+        }
+    }
+
+    private void recordSuccessfulDownloadAudit(DccControlledFileDownloadRecordDO downloadRecord,
+                                               DccDownloadEncryptionResult readyArtifact,
+                                               LocalDateTime returnedAt,
+                                               DccControlledFileDO file,
+                                               Long userId,
+                                               DccControlledFileAccessEventDO accessEvent) {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            markDownloadRecordReady(downloadRecord, readyArtifact, returnedAt);
+            recordDownloadAccess(file, userId, accessEvent, true, "OK");
+        });
+    }
+
+    private String requireDownloadRequestId(String downloadRequestId) {
+        if (StrUtil.isBlank(downloadRequestId)) {
+            throw exception(DCC_DOWNLOAD_REQUEST_ID_REQUIRED);
+        }
+        return StrUtil.trim(downloadRequestId);
+    }
+
+    private void requireDownloadRequestUnused(String downloadRequestId) {
+        DccControlledFileDownloadRecordDO existingRecord = downloadRecordMapper.selectOne(
+                new LambdaQueryWrapperX<DccControlledFileDownloadRecordDO>()
+                        .eq(DccControlledFileDownloadRecordDO::getDownloadRequestId, downloadRequestId));
+        if (existingRecord != null) {
+            throw exception(DCC_DOWNLOAD_REQUEST_ID_REUSED);
+        }
+    }
+
+    private DccControlledFileAccessEventDO createDownloadAccessEvent(DccControlledFileDO file, Long userId,
+                                                                     String downloadRequestId,
+                                                                     LocalDateTime occurredAt,
+                                                                     DccRequestAuditContext auditContext) {
+        DccControlledFileAccessEventDO accessEvent = DccControlledFileAccessEventDO.builder()
+                .accessEventCode(newAccessEventCode())
+                .controlledFileId(file.getId())
+                .fileVersionNo(StrUtil.trim(file.getVersionNo()))
+                .userId(userId)
+                .accessType(DOWNLOAD_ACCESS_TYPE)
+                .purpose(CONTROLLED_DOWNLOAD_PURPOSE)
+                .result(ACCESS_RESULT_SUCCESS)
+                .sourceIp(auditContext.sourceIp())
+                .userAgent(auditContext.userAgent())
+                .requestId(downloadRequestId)
+                .occurredAt(occurredAt)
+                .build();
+        int insertedRows = accessEventMapper.insert(accessEvent);
+        if (insertedRows <= 0 || accessEvent.getId() == null) {
+            throw exception(DCC_DOWNLOAD_AUDIT_RECORD_FAILED);
+        }
+        return accessEvent;
+    }
+
+    private DccControlledFileDownloadRecordDO createDownloadRecord(DccControlledFileDO file, Long userId,
+                                                                   String downloadRequestId,
+                                                                   DccControlledFileAccessEventDO accessEvent,
+                                                                   String policyVersion,
+                                                                   LocalDateTime requestedAt) {
+        DccControlledFileDownloadRecordDO downloadRecord = DccControlledFileDownloadRecordDO.builder()
+                .downloadRequestId(downloadRequestId)
+                .accessEventId(accessEvent.getId())
+                .accessEventCode(accessEvent.getAccessEventCode())
+                .controlledFileId(file.getId())
+                .fileVersionNo(StrUtil.trim(file.getVersionNo()))
+                .userId(userId)
+                .policyVersion(policyVersion)
+                .encryptionStatus(DOWNLOAD_ENCRYPTION_STATUS_REQUESTED)
+                .requestedAt(requestedAt)
+                .build();
+        int insertedRows;
+        try {
+            insertedRows = downloadRecordMapper.insert(downloadRecord);
+        } catch (DuplicateKeyException ex) {
+            throw exception(DCC_DOWNLOAD_REQUEST_ID_REUSED);
+        }
+        if (insertedRows <= 0 || downloadRecord.getId() == null) {
+            throw exception(DCC_DOWNLOAD_AUDIT_RECORD_FAILED);
+        }
+        return downloadRecord;
+    }
+
+    private void markDownloadRecordReady(DccControlledFileDownloadRecordDO downloadRecord,
+                                         DccDownloadEncryptionResult readyArtifact,
+                                         LocalDateTime returnedAt) {
+        int updatedRows = downloadRecordMapper.updateById(DccControlledFileDownloadRecordDO.builder()
+                .id(downloadRecord.getId())
+                .encryptionStatus(DOWNLOAD_ENCRYPTION_STATUS_READY)
+                .encryptionPolicyVersion(readyArtifact.encryptionPolicyVersion())
+                .artifactId(readyArtifact.artifactId())
+                .cipherFileRef(readyArtifact.cipherFileRef())
+                .plainSha256(readyArtifact.plainSha256())
+                .cipherSha256(readyArtifact.cipherSha256())
+                .encryptedAt(returnedAt)
+                .returnedAt(returnedAt)
+                .build());
+        if (updatedRows <= 0) {
+            throw exception(DCC_DOWNLOAD_AUDIT_RECORD_FAILED);
+        }
+    }
+
+    private void markDownloadRecordFailed(DccControlledFileDownloadRecordDO downloadRecord,
+                                          String failureCode,
+                                          String failureReason) {
+        int updatedRows = downloadRecordMapper.update(null, new UpdateWrapper<DccControlledFileDownloadRecordDO>()
+                .eq("id", downloadRecord.getId())
+                .set("encryption_status", DOWNLOAD_ENCRYPTION_STATUS_FAILED)
+                .set("encryption_policy_version", null)
+                .set("artifact_id", null)
+                .set("cipher_file_ref", null)
+                .set("plain_sha256", null)
+                .set("cipher_sha256", null)
+                .set("failure_code", failureCode)
+                .set("failure_reason", StrUtil.trim(failureReason))
+                .set("encrypted_at", LocalDateTime.now(ZoneOffset.UTC))
+                .set("returned_at", null));
+        if (updatedRows <= 0) {
+            throw exception(DCC_DOWNLOAD_AUDIT_RECORD_FAILED);
+        }
+    }
+
+    private String encryptionFailureCode(ServiceException ex) {
+        if (Objects.equals(ex.getCode(), DCC_DOWNLOAD_AUDIT_RECORD_FAILED.getCode())) {
+            return FAILURE_AUDIT_RECORD_FAILED;
+        }
+        return FAILURE_ENCRYPTION_EVIDENCE_INVALID;
+    }
+
+    private String newAccessEventCode() {
+        return "AE-" + DOWNLOAD_EVENT_CODE_DATE_FORMATTER.format(LocalDateTime.now(ZoneOffset.UTC)) + "-"
+                + UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase(Locale.ROOT);
     }
 
     private boolean canAccessQuery(Long userId, DccControlledFileDO file, DccControlledFilePageReqVO reqVO) {
@@ -387,12 +811,27 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
             }
             return false;
         }
-        allowed = file.getPublishedFileId() != null
-                && DccControlledFileStatusEnum.ACTIVE.getStatus().equals(file.getStatus())
-                && (isSystemRecordDownloadOpen(file)
-                || permissionSupport.hasCategoryPermission(file.getCategoryId(), userId,
-                DccFileCategoryPermissionActionEnum.DOWNLOAD));
-        return allowed && hasDirectoryAccess(userId, file, accessType);
+        return canDownloadBinary(userId, file);
+    }
+
+    private boolean canDownloadBinary(Long userId, DccControlledFileDO file) {
+        return decideDownloadBinary(userId, file).allowed();
+    }
+
+    private DccDownloadPolicyDecision decideDownloadBinary(Long userId, DccControlledFileDO file) {
+        boolean candidate = file.getPublishedFileId() != null
+                && DccControlledFileStatusEnum.ACTIVE.getStatus().equals(file.getStatus());
+        boolean categoryDownloadAllowed = candidate
+                && permissionSupport.hasCategoryPermission(file.getCategoryId(), userId,
+                DccFileCategoryPermissionActionEnum.DOWNLOAD);
+        boolean directoryDownloadAllowed = categoryDownloadAllowed
+                && hasDirectoryAccess(userId, file, DccAccessTypeEnum.DOWNLOAD);
+        return downloadPolicyService.decide(new DccDownloadPolicyContext(
+                file.getId(),
+                file.getStatus(),
+                file.getPublishedFileId(),
+                categoryDownloadAllowed,
+                directoryDownloadAllowed));
     }
 
     private boolean hasDirectoryAccess(Long userId, DccControlledFileDO file, DccAccessTypeEnum accessType) {
@@ -403,16 +842,13 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     }
 
     private boolean hasAuthorizedDirectoryAccess(Long userId, DccControlledFileDO file, DccAccessTypeEnum accessType) {
+        if (file.getDirectoryId() == null) {
+            return false;
+        }
         Set<Long> authorizedDirectoryIds = Objects.requireNonNull(
                 directoryAccessPermissionService.getAuthorizedDirectoryIds(userId, accessType),
                 "authorizedDirectoryIds");
         return authorizedDirectoryIds.contains(file.getDirectoryId());
-    }
-
-    private boolean isSystemRecordDownloadOpen(DccControlledFileDO file) {
-        return file.getPublishedFileId() != null
-                && DccControlledFileStatusEnum.ACTIVE.getStatus().equals(file.getStatus())
-                && StrUtil.startWithIgnoreCase(StrUtil.nullToEmpty(file.getFileNumber()), "INT/RE");
     }
 
     private Long resolveBinaryFileId(DccControlledFileDO file, DccAccessTypeEnum accessType) {
@@ -558,12 +994,6 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         respVO.setMasterId(file.getMasterId());
         respVO.setCategoryId(file.getCategoryId());
         respVO.setDirectoryId(file.getDirectoryId());
-        respVO.setSourceFileId(file.getSourceFileId());
-        respVO.setOriginalFileId(file.getOriginalFileId());
-        respVO.setDrawingPdfFileId(file.getDrawingPdfFileId());
-        respVO.setTrainingRecordFileId(file.getTrainingRecordFileId());
-        respVO.setPublishedFileId(file.getPublishedFileId());
-        respVO.setStampedFileId(file.getStampedFileId());
         respVO.setTitle(file.getTitle());
         respVO.setFileName(file.getFileName());
         FileDO previewFile = resolvePreviewFileForSummary(file);
@@ -594,7 +1024,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         respVO.setFinalizationError(file.getFinalizationError());
         respVO.setCanPreview(canReadBinary(userId, file, DccAccessTypeEnum.PREVIEW));
         respVO.setCanDownload(canReadBinary(userId, file, DccAccessTypeEnum.DOWNLOAD));
-        respVO.setSystemRecordDownloadOpen(isSystemRecordDownloadOpen(file));
+        respVO.setSystemRecordDownloadOpen(Boolean.FALSE);
         List<DccControlledFileDO> chainFiles = file.getMasterId() == null
                 ? List.of()
                 : controlledFileMapper.selectListByMasterId(file.getMasterId());
@@ -644,7 +1074,6 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                 .toList());
         respVO.setReviewConclusion(review.getReviewConclusion());
         respVO.setConclusionComment(review.getConclusionComment());
-        respVO.setOutputFileId(review.getOutputFileId());
         respVO.setClosedTime(review.getClosedTime());
         return respVO;
     }
@@ -798,16 +1227,20 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         return previewFileId == null ? null : fileMapper.selectById(previewFileId);
     }
 
-    private void applyOnlyOfficePreview(DccControlledFilePreviewMetadataRespVO respVO,
-                                        String resourceType, Long resourceId) {
+    private void applyOnlyOfficePreview(DccControlledFilePreviewMetadataRespVO respVO, Long userId,
+                                        DccControlledFileDO file, DccPreviewAccessResult accessResult) {
         if (!onlyOfficePreviewProperties.isConfigured()) {
             respVO.setPreviewUnavailableReason(buildOnlyOfficeMissingReason());
             return;
         }
         respVO.setOnlyofficeBaseUrl(trimTrailingSlash(onlyOfficePreviewProperties.getBaseUrl()));
-        String token = onlyOfficePreviewTokenService.issue(resourceType, resourceId);
+        DccOnlyOfficePreviewTokenService.IssuedPreviewToken issuedToken =
+                onlyOfficePreviewTokenService.issueControlledFile(TenantContextHolder.getRequiredTenantId(),
+                        userId, file.getId(), file.getVersionNo(), accessResult.accessEventId(),
+                        DccOnlyOfficePreviewTokenService.PURPOSE_CONTROLLED_PREVIEW,
+                        PREVIEW_VIEWER_TOKEN_TTL_SECONDS);
         respVO.setOnlyofficeDocumentUrl(trimTrailingSlash(onlyOfficePreviewProperties.getPublicFileBaseUrl())
-                + "/admin-api/dcc/controlled-files/" + resourceId + "/onlyoffice-file?token=" + token);
+                + "/admin-api/dcc/controlled-files/" + file.getId() + "/onlyoffice-file?token=" + issuedToken.token());
     }
 
     private void requireOnlyOfficeConfigured() {
@@ -817,22 +1250,198 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         }
     }
 
-    private <T> T executeInOnlyOfficeTokenTenant(Long tenantId, OnlyOfficeTenantSupplier<T> supplier) throws Exception {
-        Long oldTenantId = TenantContextHolder.getTenantId();
-        Boolean oldIgnore = TenantContextHolder.isIgnore();
-        try {
-            TenantContextHolder.setTenantId(tenantId);
-            TenantContextHolder.setIgnore(false);
-            return supplier.get();
-        } finally {
-            TenantContextHolder.setTenantId(oldTenantId);
-            TenantContextHolder.setIgnore(oldIgnore);
+    private void requirePreviewAccessResult(DccPreviewAccessResult accessResult) {
+        if (accessResult == null
+                || accessResult.accessEventId() == null
+                || StrUtil.isBlank(accessResult.accessEventCode())
+                || accessResult.watermarkTraceId() == null
+                || StrUtil.isBlank(accessResult.watermarkTraceCode())
+                || StrUtil.isBlank(accessResult.viewerToken())
+                || StrUtil.isBlank(accessResult.viewerTokenId())
+                || StrUtil.isBlank(accessResult.viewerTokenNonce())) {
+            throw exception(CONTROLLED_FILE_VIEWER_TOKEN_INVALID);
         }
     }
 
-    @FunctionalInterface
-    private interface OnlyOfficeTenantSupplier<T> {
-        T get() throws Exception;
+    private void requirePreviewContext(String viewerToken, String accessEventCode, String watermarkTraceCode,
+                                       String viewerTokenId, String viewerTokenNonce) {
+        if (StrUtil.isBlank(viewerToken)
+                || StrUtil.isBlank(accessEventCode)
+                || StrUtil.isBlank(watermarkTraceCode)
+                || StrUtil.isBlank(viewerTokenId)
+                || StrUtil.isBlank(viewerTokenNonce)) {
+            throw exception(CONTROLLED_FILE_VIEWER_TOKEN_INVALID);
+        }
+    }
+
+    private DccControlledFileAccessEventDO selectAccessEvent(String accessEventCode) {
+        DccControlledFileAccessEventDO accessEvent = accessEventMapper.selectOne(
+                new LambdaQueryWrapperX<DccControlledFileAccessEventDO>()
+                        .eq(DccControlledFileAccessEventDO::getAccessEventCode, accessEventCode));
+        if (accessEvent == null) {
+            throw exception(CONTROLLED_FILE_VIEWER_TOKEN_INVALID);
+        }
+        return accessEvent;
+    }
+
+    private DccControlledFileAccessEventDO selectAccessEvent(Long accessEventId) {
+        if (accessEventId == null) {
+            throw exception(CONTROLLED_FILE_VIEWER_TOKEN_INVALID);
+        }
+        DccControlledFileAccessEventDO accessEvent = accessEventMapper.selectById(accessEventId);
+        if (accessEvent == null) {
+            throw exception(CONTROLLED_FILE_VIEWER_TOKEN_INVALID);
+        }
+        return accessEvent;
+    }
+
+    private DccControlledFileWatermarkTraceDO selectWatermarkTrace(String watermarkTraceCode) {
+        DccControlledFileWatermarkTraceDO watermarkTrace = watermarkTraceMapper.selectOne(
+                new LambdaQueryWrapperX<DccControlledFileWatermarkTraceDO>()
+                        .eq(DccControlledFileWatermarkTraceDO::getTraceCode, watermarkTraceCode));
+        if (watermarkTrace == null) {
+            throw exception(CONTROLLED_FILE_VIEWER_TOKEN_INVALID);
+        }
+        return watermarkTrace;
+    }
+
+    private DccControlledFileWatermarkTraceDO selectWatermarkTraceByAccessEventId(Long accessEventId) {
+        if (accessEventId == null) {
+            throw exception(CONTROLLED_FILE_VIEWER_TOKEN_INVALID);
+        }
+        DccControlledFileWatermarkTraceDO watermarkTrace = watermarkTraceMapper.selectOne(
+                new LambdaQueryWrapperX<DccControlledFileWatermarkTraceDO>()
+                        .eq(DccControlledFileWatermarkTraceDO::getAccessEventId, accessEventId));
+        if (watermarkTrace == null) {
+            throw exception(CONTROLLED_FILE_VIEWER_TOKEN_INVALID);
+        }
+        return watermarkTrace;
+    }
+
+    private void requireMatchingOnlyOfficeToken(DccOnlyOfficePreviewTokenService.PreviewTokenPayload tokenPayload,
+                                                DccControlledFileDO file) {
+        if (!Objects.equals(tokenPayload.getFileId(), file.getId())
+                || !Objects.equals(tokenPayload.getVersionId(), StrUtil.trim(file.getVersionNo()))
+                || !DccOnlyOfficePreviewTokenService.PURPOSE_CONTROLLED_PREVIEW.equals(tokenPayload.getPurpose())) {
+            throw exception(CONTROLLED_FILE_VIEWER_TOKEN_CONTEXT_MISMATCH);
+        }
+    }
+
+    private void requireMatchingPreviewEvidence(Long userId, DccControlledFileDO file,
+                                                DccControlledFileAccessEventDO accessEvent,
+                                                DccControlledFileWatermarkTraceDO watermarkTrace) {
+        if (!Objects.equals(accessEvent.getControlledFileId(), file.getId())
+                || !Objects.equals(accessEvent.getUserId(), userId)
+                || !Objects.equals(accessEvent.getFileVersionNo(), file.getVersionNo())
+                || !PREVIEW_ACCESS_TYPE.equals(accessEvent.getAccessType())
+                || !CONTROLLED_PREVIEW_PURPOSE.equals(accessEvent.getPurpose())
+                || !ACCESS_RESULT_SUCCESS.equals(accessEvent.getResult())
+                || !Objects.equals(watermarkTrace.getAccessEventId(), accessEvent.getId())
+                || !Objects.equals(watermarkTrace.getAccessEventCode(), accessEvent.getAccessEventCode())
+                || !Objects.equals(watermarkTrace.getControlledFileId(), file.getId())
+                || !Objects.equals(watermarkTrace.getUserId(), userId)
+                || !Objects.equals(watermarkTrace.getFileVersionNo(), file.getVersionNo())) {
+            throw exception(CONTROLLED_FILE_VIEWER_TOKEN_INVALID);
+        }
+    }
+
+    private void requireMatchingOnlyOfficeEvidence(DccOnlyOfficePreviewTokenService.PreviewTokenPayload tokenPayload,
+                                                   DccControlledFileDO file,
+                                                   DccControlledFileAccessEventDO accessEvent,
+                                                   DccControlledFileWatermarkTraceDO watermarkTrace) {
+        if (!Objects.equals(accessEvent.getId(), tokenPayload.getAccessEventId())
+                || !Objects.equals(accessEvent.getControlledFileId(), tokenPayload.getFileId())
+                || !Objects.equals(accessEvent.getControlledFileId(), file.getId())
+                || !Objects.equals(accessEvent.getUserId(), tokenPayload.getUserId())
+                || !Objects.equals(accessEvent.getFileVersionNo(), tokenPayload.getVersionId())
+                || !PREVIEW_ACCESS_TYPE.equals(accessEvent.getAccessType())
+                || !DccOnlyOfficePreviewTokenService.PURPOSE_CONTROLLED_PREVIEW.equals(accessEvent.getPurpose())
+                || !Objects.equals(accessEvent.getPurpose(), tokenPayload.getPurpose())
+                || !ACCESS_RESULT_SUCCESS.equals(accessEvent.getResult())
+                || !Objects.equals(watermarkTrace.getAccessEventId(), accessEvent.getId())
+                || !Objects.equals(watermarkTrace.getAccessEventCode(), accessEvent.getAccessEventCode())
+                || !Objects.equals(watermarkTrace.getControlledFileId(), file.getId())
+                || !Objects.equals(watermarkTrace.getUserId(), tokenPayload.getUserId())
+                || !Objects.equals(watermarkTrace.getFileVersionNo(), tokenPayload.getVersionId())) {
+            throw exception(CONTROLLED_FILE_VIEWER_TOKEN_CONTEXT_MISMATCH);
+        }
+    }
+
+    private void recordDownloadAccess(DccControlledFileDO file, Long userId,
+                                      DccControlledFileAccessEventDO accessEvent,
+                                      boolean allowed, String reason) {
+        int insertedRows = accessLogMapper.insert(DccControlledFileAccessLogDO.builder()
+                .controlledFileId(file.getId())
+                .accessEventId(accessEvent.getId())
+                .accessEventCode(accessEvent.getAccessEventCode())
+                .fileVersionNo(file.getVersionNo())
+                .userId(userId)
+                .actionType(DOWNLOAD_ACCESS_TYPE)
+                .purpose(CONTROLLED_DOWNLOAD_PURPOSE)
+                .result(allowed ? DccAccessResultEnum.ALLOWED.name() : DccAccessResultEnum.DENIED.name())
+                .failureCode(allowed ? null : reason)
+                .reason(reason)
+                .sourceIp(accessEvent.getSourceIp())
+                .userAgent(accessEvent.getUserAgent())
+                .requestId(accessEvent.getRequestId())
+                .build());
+        if (insertedRows <= 0) {
+            throw exception(DCC_DOWNLOAD_AUDIT_RECORD_FAILED);
+        }
+    }
+
+    private void recordOnlyOfficeReadAccess(DccControlledFileDO file, Long userId,
+                                            DccControlledFileAccessEventDO accessEvent,
+                                            DccControlledFileWatermarkTraceDO watermarkTrace,
+                                            boolean allowed, String reason,
+                                            DccRequestAuditContext auditContext) {
+        accessLogMapper.insert(DccControlledFileAccessLogDO.builder()
+                .controlledFileId(file.getId())
+                .accessEventId(accessEvent.getId())
+                .accessEventCode(accessEvent.getAccessEventCode())
+                .watermarkTraceCode(watermarkTrace.getTraceCode())
+                .fileVersionNo(file.getVersionNo())
+                .userId(userId)
+                .actionType(OFFICE_READ_ACTION_TYPE)
+                .purpose(CONTROLLED_PREVIEW_PURPOSE)
+                .result(allowed ? DccAccessResultEnum.ALLOWED.name() : DccAccessResultEnum.DENIED.name())
+                .reason(reason)
+                .sourceIp(auditContext.sourceIp())
+                .userAgent(auditContext.userAgent())
+                .requestId(auditContext.requireRequestId("onlyoffice preview file"))
+                .build());
+    }
+
+    private void recordPreviewAccess(DccControlledFileDO file, Long userId,
+                                     DccControlledFileAccessEventDO accessEvent,
+                                     DccControlledFileWatermarkTraceDO watermarkTrace,
+                                     boolean allowed, String reason,
+                                     DccRequestAuditContext auditContext) {
+        accessLogMapper.insert(DccControlledFileAccessLogDO.builder()
+                .controlledFileId(file.getId())
+                .accessEventId(accessEvent.getId())
+                .accessEventCode(accessEvent.getAccessEventCode())
+                .watermarkTraceCode(watermarkTrace.getTraceCode())
+                .fileVersionNo(file.getVersionNo())
+                .userId(userId)
+                .actionType(PREVIEW_ACCESS_TYPE)
+                .purpose(CONTROLLED_PREVIEW_PURPOSE)
+                .result(allowed ? DccAccessResultEnum.ALLOWED.name() : DccAccessResultEnum.DENIED.name())
+                .reason(reason)
+                .sourceIp(auditContext.sourceIp())
+                .userAgent(auditContext.userAgent())
+                .requestId(auditContext.requireRequestId("preview file"))
+                .build());
+    }
+
+    private void restoreTenantContext(Long tenantId, boolean ignore) {
+        TenantContextHolder.clear();
+        if (tenantId != null) {
+            TenantContextHolder.setTenantId(tenantId);
+        }
+        if (ignore) {
+            TenantContextHolder.setIgnore(true);
+        }
     }
 
     private String buildOnlyOfficeMissingReason() {
@@ -887,15 +1496,36 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                 .build());
     }
 
-    private List<DccControlledFileDO> sliceFiles(DccControlledFilePageReqVO reqVO, List<DccControlledFileDO> rows) {
+    private void recordAccess(Long fileId, Long userId, DccAccessTypeEnum accessType, boolean allowed,
+                              String reason, DccRequestAuditContext auditContext) {
+        accessLogMapper.insert(DccControlledFileAccessLogDO.builder()
+                .controlledFileId(fileId)
+                .userId(userId)
+                .actionType(accessType.name())
+                .result(allowed ? DccAccessResultEnum.ALLOWED.name() : DccAccessResultEnum.DENIED.name())
+                .reason(reason)
+                .sourceIp(auditContext.sourceIp())
+                .userAgent(auditContext.userAgent())
+                .requestId(auditContext.requireRequestId(accessType.name()))
+                .build());
+    }
+
+    private DccRequestAuditContext requireAuditContext(DccRequestAuditContext auditContext) {
+        if (auditContext == null) {
+            throw new IllegalArgumentException("DCC request audit context is required");
+        }
+        return auditContext;
+    }
+
+    private PageResult<DccControlledFileRespVO> slicePage(DccControlledFilePageReqVO reqVO, List<DccControlledFileRespVO> rows) {
         if (rows.isEmpty()) {
-            return List.of();
+            return PageResult.empty(0L);
         }
         int pageNo = Math.max(reqVO.getPageNo(), 1);
         int pageSize = Math.max(reqVO.getPageSize(), 1);
         int fromIndex = Math.min((pageNo - 1) * pageSize, rows.size());
         int toIndex = Math.min(fromIndex + pageSize, rows.size());
-        return rows.subList(fromIndex, toIndex);
+        return new PageResult<>(rows.subList(fromIndex, toIndex), (long) rows.size());
     }
 
     private static final class LocalDateTimeComparator implements Comparator<java.time.LocalDateTime> {
@@ -906,4 +1536,5 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
             return left.compareTo(right);
         }
     }
+
 }

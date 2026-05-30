@@ -243,6 +243,12 @@ yudao:
         callback-url: ${DCC_ONLYOFFICE_CALLBACK_URL:http://127.0.0.1:${server.port}/admin-api/dcc/controlled-files/onlyoffice/callback}
         public-file-base-url: ${DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL:http://127.0.0.1:${server.port}}
         token-expire-seconds: ${DCC_ONLYOFFICE_TOKEN_EXPIRE_SECONDS:300}
+    download:
+      encryption:
+        policy-version: ${DCC_DOWNLOAD_ENCRYPTION_POLICY_VERSION}
+        key-id: ${DCC_DOWNLOAD_ENCRYPTION_KEY_ID}
+        base64-key: ${DCC_DOWNLOAD_ENCRYPTION_BASE64_KEY}
+        artifact-directory: ${DCC_DOWNLOAD_ENCRYPTION_ARTIFACT_DIRECTORY}
   captcha:
     enable: false # 本地环境，暂时关闭图片验证码，方便登录等接口的测试；
   security:

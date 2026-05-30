@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePre
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadDirectoryTreeRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadNameOptionRespVO;
+import cn.iocoder.yudao.module.dcc.service.download.DccDownloadFileBinary;
 
 import java.util.List;
 
@@ -19,11 +20,18 @@ public interface DccControlledFileQueryService {
 
     List<DccControlledFileUploadNameOptionRespVO> listUploadNameOptions(Long categoryId);
 
-    DccControlledFilePreviewMetadataRespVO getPreviewMetadata(Long userId, Long id);
+    DccControlledFilePreviewMetadataRespVO getPreviewMetadata(Long userId, Long id,
+                                                              DccRequestAuditContext auditContext);
 
-    DccControlledFileBinary readPreviewFile(Long userId, Long id);
+    DccControlledFileBinary readPreviewFile(Long userId, Long id, String viewerToken, String accessEventCode,
+                                            String watermarkTraceCode, String viewerTokenId,
+                                            String viewerTokenNonce, DccRequestAuditContext auditContext);
 
-    DccControlledFileBinary readDownloadFile(Long userId, Long id, Boolean nonControlledWarningConfirmed);
+    DccDownloadFileBinary readDownloadFile(Long userId, Long id, Boolean nonControlledWarningConfirmed,
+                                           String downloadRequestId, DccRequestAuditContext auditContext);
 
-    DccControlledFileBinary readOnlyOfficePreviewFile(Long id, String token) throws Exception;
+    DccControlledFileBinary readOnlyOfficePreviewFile(Long id, String token,
+                                                      DccRequestAuditContext auditContext) throws Exception;
+
+    DccControlledFileScope identifyControlledFileScope(Long infraFileId);
 }

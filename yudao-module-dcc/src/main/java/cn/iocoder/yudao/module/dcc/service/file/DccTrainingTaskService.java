@@ -15,7 +15,8 @@ public interface DccTrainingTaskService {
 
     DccTrainingTaskRespVO getTrainingTask(Long userId, Long progressId);
 
-    DccControlledFileBinary readTrainingPreviewFile(Long userId, Long progressId);
+    DccControlledFileBinary readTrainingPreviewFile(Long userId, Long progressId,
+                                                    DccRequestAuditContext auditContext);
 
     DccTrainingTaskRespVO startViewSession(Long userId, Long progressId, DccTrainingViewSessionStartReqVO reqVO);
 

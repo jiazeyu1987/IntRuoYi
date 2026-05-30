@@ -59,6 +59,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      onlyoffice:
+        condition: service_healthy
     environment:
       TZ: Asia/Shanghai
       JAVA_OPTS: ${JAVA_OPTS}
@@ -76,6 +78,14 @@ services:
         --showroom.release.public-website-origin=http://${SERVER_HOST}:${WEBSITE_HOST_PORT}
         --dcc.signature.evidence.hmac-secret=${DCC_SIGNATURE_EVIDENCE_HMAC_SECRET}
         --dcc.signature.evidence.key-version=${DCC_SIGNATURE_EVIDENCE_KEY_VERSION}
+        --yudao.dcc.viewer-token.hmac-secret=${DCC_VIEWER_TOKEN_HMAC_SECRET}
+        --yudao.dcc.preview.onlyoffice.base-url=${DCC_ONLYOFFICE_BASE_URL}
+        --yudao.dcc.preview.onlyoffice.jwt-secret=${DCC_ONLYOFFICE_JWT_SECRET}
+        --yudao.dcc.preview.onlyoffice.public-file-base-url=${DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL}
+        --yudao.dcc.download.encryption.policy-version=${DCC_DOWNLOAD_ENCRYPTION_POLICY_VERSION}
+        --yudao.dcc.download.encryption.key-id=${DCC_DOWNLOAD_ENCRYPTION_KEY_ID}
+        --yudao.dcc.download.encryption.base64-key=${DCC_DOWNLOAD_ENCRYPTION_BASE64_KEY}
+        --yudao.dcc.download.encryption.artifact-directory=${DCC_DOWNLOAD_ENCRYPTION_ARTIFACT_DIRECTORY}
         --yudao.runtime-control.repo-root=/opt/intruoyi/ops/backup-ops/linux-native
         --yudao.runtime-control.state-dir=/opt/intruoyi/ops/runtime-control
         --yudao.runtime-control.backup-ops.execution-mode=linux-local
@@ -90,6 +100,26 @@ services:
       - /opt/intruoyi/runtime:/opt/intruoyi/runtime
       - /opt/intruoyi/ops:/opt/intruoyi/ops
       - /backup:/backup
+    networks:
+      - intruoyi_net
+
+  onlyoffice:
+    image: onlyoffice/documentserver:latest
+    container_name: intruoyi-onlyoffice
+    restart: unless-stopped
+    environment:
+      JWT_ENABLED: "false"
+      ALLOW_PRIVATE_IP_ADDRESS: "true"
+      PLUGINS_ENABLED: "false"
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - curl -fsS http://127.0.0.1/healthcheck >/dev/null || exit 1
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    ports:
+      - ${ONLYOFFICE_HOST_PORT}:80
     networks:
       - intruoyi_net
 

@@ -27,6 +27,7 @@ public class DccControlledFileDO extends BaseDO {
 
     @TableId
     private Long id;
+    private Long tenantId;
     private Long masterId;
     private Long categoryId;
     private Long directoryId;

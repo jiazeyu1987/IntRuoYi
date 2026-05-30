@@ -118,6 +118,21 @@ public interface ErrorCodeConstants {
             "Controlled file directory deletion blocked because referenced upload file is missing");
     ErrorCode FILE_DIRECTORY_DELETE_INFRA_FILE_REFERENCED = new ErrorCode(1_080_000_107,
             "Controlled file directory deletion blocked because upload file is referenced outside the target subtree");
+    ErrorCode DCC_UPLOAD_SIZE_POLICY_MISSING = new ErrorCode(1_080_000_108, "DCC upload size policy is missing or invalid");
+    ErrorCode DCC_UPLOAD_SIZE_EXCEEDED = new ErrorCode(1_080_000_109, "DCC upload size exceeds policy limit: fileSize={}, maxBytes={}");
+    ErrorCode DCC_UPLOAD_SIZE_POLICY_INVALID = new ErrorCode(1_080_000_110, "DCC upload size policy is invalid: {}");
+    ErrorCode CONTROLLED_FILE_VIEWER_TOKEN_CONFIG_MISSING = new ErrorCode(1_080_000_111, "DCC viewer token config is missing: {}");
+    ErrorCode CONTROLLED_FILE_VIEWER_TOKEN_INVALID = new ErrorCode(1_080_000_112, "DCC viewer token is invalid");
+    ErrorCode CONTROLLED_FILE_VIEWER_TOKEN_EXPIRED = new ErrorCode(1_080_000_113, "DCC viewer token expired");
+    ErrorCode CONTROLLED_FILE_VIEWER_TOKEN_CONTEXT_MISMATCH = new ErrorCode(1_080_000_114, "DCC viewer token context mismatch");
+    ErrorCode CONTROLLED_FILE_UPLOAD_TICKET_INVALID = new ErrorCode(1_080_000_115, "DCC upload ticket is invalid");
+    ErrorCode CONTROLLED_FILE_UPLOAD_SESSION_INVALID = new ErrorCode(1_080_000_116, "DCC upload session is invalid");
+    ErrorCode DCC_DOWNLOAD_ENCRYPTION_CONTRACT_MISSING = new ErrorCode(1_080_000_117, "DCC download encryption contract is missing");
+    ErrorCode DCC_DOWNLOAD_ENCRYPTION_EVIDENCE_INVALID = new ErrorCode(1_080_000_118, "DCC download encryption evidence is invalid");
+    ErrorCode DCC_DOWNLOAD_REQUEST_ID_REQUIRED = new ErrorCode(1_080_000_119, "DCC download request id is required");
+    ErrorCode DCC_DOWNLOAD_REQUEST_ID_REUSED = new ErrorCode(1_080_000_120, "DCC download request id has already been used");
+    ErrorCode DCC_DOWNLOAD_AUDIT_RECORD_FAILED = new ErrorCode(1_080_000_121, "DCC download audit record failed");
+    ErrorCode DCC_DOWNLOAD_ENCRYPTION_CONFIG_MISSING = new ErrorCode(1_080_000_122, "DCC download encryption config is missing or invalid: {}");
     ErrorCode FILE_CATEGORY_DELETE_CHILD_EXISTS = new ErrorCode(1_080_000_050, "Controlled file category cannot be deleted because child categories still exist");
     ErrorCode FILE_CATEGORY_DELETE_REFERENCED = new ErrorCode(1_080_000_051, "Controlled file category cannot be deleted because DCC files still reference it");
     ErrorCode CONTROLLED_FILE_SUBMIT_DIRECTORY_INVALID = new ErrorCode(1_080_000_052, "Submitted controlled file directory is invalid");
