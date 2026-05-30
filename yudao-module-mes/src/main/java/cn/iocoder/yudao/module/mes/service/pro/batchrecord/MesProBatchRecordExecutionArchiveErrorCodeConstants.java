@@ -32,4 +32,6 @@ public interface MesProBatchRecordExecutionArchiveErrorCodeConstants {
             new ErrorCode(1_040_750_312, "归档封存电子签名失败");
     ErrorCode PRO_BATCH_RECORD_ARCHIVE_EXECUTION_NOT_CLOSED =
             new ErrorCode(1_040_750_313, "只有审批关闭后的批记录执行记录才允许归档");
+    ErrorCode PRO_BATCH_RECORD_ARCHIVE_STORAGE_RETENTION_GATE_FAILED =
+            new ErrorCode(1_040_750_314, "归档文件存储侧 Retention/Object Lock/legal hold 证据校验失败，拒绝封存或下载");
 }

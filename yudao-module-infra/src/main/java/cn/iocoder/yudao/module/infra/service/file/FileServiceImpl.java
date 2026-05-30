@@ -15,13 +15,18 @@ import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FilePresigned
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.framework.file.core.client.FileClient;
+import cn.iocoder.yudao.module.infra.framework.file.core.client.StorageRetentionEvidence;
+import cn.iocoder.yudao.module.infra.framework.file.core.client.StorageRetentionPolicy;
 import cn.iocoder.yudao.module.infra.framework.file.core.utils.FileTypeUtils;
 import com.google.common.annotations.VisibleForTesting;
 import jakarta.annotation.Resource;
+import lombok.AllArgsConstructor;
+import lombok.Data;
 import lombok.SneakyThrows;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.Objects;
 
 import static cn.hutool.core.date.DatePattern.PURE_DATE_PATTERN;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
@@ -82,6 +87,39 @@ public class FileServiceImpl implements FileService {
 
     @SneakyThrows
     private FileDO createFileRecord(byte[] content, String name, String directory, String type) {
+        FileCreateContext context = buildFileCreateContext(content, name, directory, type);
+        // 2.2 上传到文件存储器
+        FileClient client = fileConfigService.getMasterFileClient();
+        Assert.notNull(client, "客户端(master) 不能为空");
+        String url = client.upload(content, context.getPath(), context.getType());
+
+        // 3. 保存到数据库
+        FileDO file = buildFileDO(client.getId(), context, url, content.length);
+        fileMapper.insert(file);
+        return file;
+    }
+
+    @Override
+    @SneakyThrows
+    public StorageRetentionEvidence createFileWithStorageRetention(byte[] content, String name, String directory,
+                                                                  String type, StorageRetentionPolicy policy) {
+        FileCreateContext context = buildFileCreateContext(content, name, directory, type);
+        // 2.2 上传到文件存储器，并要求对象级存储保留证据
+        FileClient client = fileConfigService.getMasterFileClient();
+        Assert.notNull(client, "客户端(master) 不能为空");
+        StorageRetentionEvidence evidence = client.uploadWithStorageRetention(content, context.getPath(),
+                context.getType(), policy);
+        Assert.notNull(evidence, "存储保留证据不能为空");
+        Assert.isTrue(StrUtil.isNotEmpty(evidence.getUrl()), "存储保留证据访问地址不能为空");
+
+        // 3. 保存到数据库
+        FileDO file = buildFileDO(client.getId(), context, evidence.getUrl(), content.length);
+        fileMapper.insert(file);
+        evidence.setFileId(file.getId());
+        return evidence;
+    }
+
+    private FileCreateContext buildFileCreateContext(byte[] content, String name, String directory, String type) {
         // 1.1 处理 type 为空的情况
         if (StrUtil.isEmpty(type)) {
             type = FileTypeUtils.getMineType(content, name);
@@ -100,17 +138,13 @@ public class FileServiceImpl implements FileService {
 
         // 2.1 生成上传的 path，需要保证唯一
         String path = generateUploadPath(name, directory);
-        // 2.2 上传到文件存储器
-        FileClient client = fileConfigService.getMasterFileClient();
-        Assert.notNull(client, "客户端(master) 不能为空");
-        String url = client.upload(content, path, type);
+        return new FileCreateContext(name, path, type);
+    }
 
-        // 3. 保存到数据库
-        FileDO file = new FileDO().setConfigId(client.getId())
-                .setName(name).setPath(path).setUrl(url)
-                .setType(type).setSize((long) content.length);
-        fileMapper.insert(file);
-        return file;
+    private FileDO buildFileDO(Long configId, FileCreateContext context, String url, int contentLength) {
+        return new FileDO().setConfigId(configId)
+                .setName(context.getName()).setPath(context.getPath()).setUrl(url)
+                .setType(context.getType()).setSize((long) contentLength);
     }
 
     @VisibleForTesting
@@ -227,6 +261,44 @@ public class FileServiceImpl implements FileService {
         FileClient client = fileConfigService.getFileClient(configId);
         Assert.notNull(client, "客户端({}) 不能为空", configId);
         return client.getContent(path);
+    }
+
+    @Override
+    public byte[] getFileContentWithStorageRetention(Long fileId, StorageRetentionPolicy policy) throws Exception {
+        FileDO file = validateFileExists(fileId);
+        FileClient client = fileConfigService.getFileClient(file.getConfigId());
+        Assert.notNull(client, "客户端({}) 不能为空", file.getConfigId());
+        return client.getContentWithStorageRetention(file.getPath(), policy);
+    }
+
+    @Override
+    public StorageRetentionEvidence requireStorageRetentionEvidence(Long fileId, StorageRetentionPolicy policy) throws Exception {
+        FileDO file = validateFileExists(fileId);
+        StorageRetentionEvidence evidence = requireStorageRetentionEvidence(file.getConfigId(), file.getPath(), policy);
+        Assert.notNull(evidence, "存储保留证据不能为空");
+        if (evidence.getFileId() != null && !Objects.equals(evidence.getFileId(), file.getId())) {
+            throw new IllegalStateException("存储保留证据文件编号与数据库文件不一致");
+        }
+        evidence.setFileId(file.getId());
+        return evidence;
+    }
+
+    @Override
+    public StorageRetentionEvidence requireStorageRetentionEvidence(Long configId, String path,
+                                                                   StorageRetentionPolicy policy) throws Exception {
+        FileClient client = fileConfigService.getFileClient(configId);
+        Assert.notNull(client, "客户端({}) 不能为空", configId);
+        return client.requireStorageRetentionEvidence(path, policy);
+    }
+
+    @Data
+    @AllArgsConstructor
+    private static class FileCreateContext {
+
+        private String name;
+        private String path;
+        private String type;
+
     }
 
 }

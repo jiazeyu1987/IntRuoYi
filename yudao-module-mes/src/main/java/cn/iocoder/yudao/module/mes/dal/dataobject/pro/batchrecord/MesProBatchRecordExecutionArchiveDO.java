@@ -60,6 +60,10 @@ public class MesProBatchRecordExecutionArchiveDO extends BaseDO {
 
     private String signatureHash;
 
+    private Long approvalSnapshotId;
+
+    private String approvalSnapshotHash;
+
     private Long sealSignatureId;
 
     private Long generatedBy;

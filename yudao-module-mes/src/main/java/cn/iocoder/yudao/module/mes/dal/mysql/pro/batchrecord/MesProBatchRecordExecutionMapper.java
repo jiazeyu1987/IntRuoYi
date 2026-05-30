@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordDomainTracePageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionTrackingPageReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionDO;
@@ -59,6 +60,17 @@ public interface MesProBatchRecordExecutionMapper extends BaseMapperX<MesProBatc
 
     default PageResult<MesProBatchRecordExecutionDO> selectTrackingPage(MesProBatchRecordExecutionTrackingPageReqVO reqVO) {
         return selectTrackingPage(reqVO, null, null);
+    }
+
+    default PageResult<MesProBatchRecordExecutionDO> selectDomainTracePage(MesProBatchRecordDomainTracePageReqVO reqVO) {
+        return selectPage(reqVO, new LambdaQueryWrapperX<MesProBatchRecordExecutionDO>()
+                .eqIfPresent(MesProBatchRecordExecutionDO::getId, reqVO.getExecutionId())
+                .likeIfPresent(MesProBatchRecordExecutionDO::getExecutionCode, reqVO.getExecutionCode())
+                .likeIfPresent(MesProBatchRecordExecutionDO::getWorkOrderCode, reqVO.getWorkOrderCode())
+                .likeIfPresent(MesProBatchRecordExecutionDO::getBatchCode, reqVO.getBatchCode())
+                .eqIfPresent(MesProBatchRecordExecutionDO::getDomainTraceStatus, reqVO.getStatus())
+                .orderByDesc(MesProBatchRecordExecutionDO::getDomainTraceVerifiedAt)
+                .orderByDesc(MesProBatchRecordExecutionDO::getId));
     }
 
     default List<Long> selectIdsByExecutionCode(String executionCode) {

@@ -50,6 +50,12 @@ final class ExecutionArchiveRendererSupport {
         if (StrUtil.isBlank(context.getSignatureHash())) {
             throw new IllegalArgumentException("EDHR archive signature hash is required");
         }
+        if (context.getApprovalSnapshotId() == null) {
+            throw new IllegalArgumentException("EDHR archive approval snapshot id is required");
+        }
+        if (StrUtil.isBlank(context.getApprovalSnapshotHash())) {
+            throw new IllegalArgumentException("EDHR archive approval snapshot hash is required");
+        }
         if (context.getGeneratedBy() == null) {
             throw new IllegalArgumentException("EDHR archive generated user is required");
         }
@@ -84,7 +90,9 @@ final class ExecutionArchiveRendererSupport {
                 "signatures", data.signatures,
                 "executionSnapshotHash", data.context.getExecutionSnapshotHash(),
                 "cellValuesHash", data.context.getCellValuesHash(),
-                "signatureHash", data.context.getSignatureHash()
+                "signatureHash", data.context.getSignatureHash(),
+                "approvalSnapshotId", data.context.getApprovalSnapshotId(),
+                "approvalSnapshotHash", data.context.getApprovalSnapshotHash()
         ));
     }
 
