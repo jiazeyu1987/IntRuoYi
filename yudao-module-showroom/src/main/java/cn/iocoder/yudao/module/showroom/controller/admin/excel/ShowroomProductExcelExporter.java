@@ -1,0 +1,258 @@
+package cn.iocoder.yudao.module.showroom.controller.admin.excel;
+
+import cn.idev.excel.FastExcelFactory;
+import cn.idev.excel.converters.longconverter.LongStringConverter;
+import cn.iocoder.yudao.framework.common.util.http.HttpUtils;
+import cn.iocoder.yudao.framework.excel.core.handler.ColumnWidthMatchStyleStrategy;
+import cn.iocoder.yudao.framework.excel.core.handler.SelectSheetWriteHandler;
+import cn.iocoder.yudao.module.infra.service.file.FileService;
+import cn.iocoder.yudao.module.showroom.controller.admin.vo.product.ShowroomProductExcelVO;
+import jakarta.servlet.http.HttpServletResponse;
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.CellStyle;
+import org.apache.poi.ss.usermodel.ClientAnchor;
+import org.apache.poi.ss.usermodel.CreationHelper;
+import org.apache.poi.ss.usermodel.Drawing;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.ss.usermodel.WorkbookFactory;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.net.URLDecoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+public final class ShowroomProductExcelExporter {
+
+    private static final Pattern ADMIN_FILE_URL = Pattern.compile("^/admin-api/infra/file/(\\d+)/get/(.+)$");
+    private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(10))
+            .followRedirects(HttpClient.Redirect.NORMAL)
+            .build();
+    private static final String PRODUCT_IMAGE_HEADER = "产品图";
+    private static final String SELLING_POINTS_COPY_HEADER = "卖点文案";
+
+    private ShowroomProductExcelExporter() {
+    }
+
+    public static void write(HttpServletResponse response, String filename, String sheetName,
+                             List<ShowroomProductExcelVO> rows, FileService fileService) throws IOException {
+        byte[] content = buildWorkbook(sheetName, rows, fileService);
+        response.getOutputStream().write(content);
+        response.addHeader("Content-Disposition", "attachment;filename=" + HttpUtils.encodeUtf8(filename));
+        response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;charset=UTF-8");
+    }
+
+    private static byte[] buildWorkbook(String sheetName, List<ShowroomProductExcelVO> rows,
+                                        FileService fileService) throws IOException {
+        try (ByteArrayOutputStream baseOutput = new ByteArrayOutputStream()) {
+            FastExcelFactory.write(baseOutput, ShowroomProductExcelVO.class)
+                    .autoCloseStream(false)
+                    .registerWriteHandler(new ColumnWidthMatchStyleStrategy())
+                    .registerWriteHandler(new SelectSheetWriteHandler(ShowroomProductExcelVO.class))
+                    .registerConverter(new LongStringConverter())
+                    .sheet(sheetName)
+                    .doWrite(rows);
+            try (Workbook workbook = WorkbookFactory.create(new ByteArrayInputStream(baseOutput.toByteArray()));
+                 ByteArrayOutputStream finalOutput = new ByteArrayOutputStream()) {
+                Sheet sheet = workbook.getSheet(sheetName);
+                if (sheet == null) {
+                    throw new IllegalStateException("SHOWROOM_PRODUCT_EXPORT_EXCEL_BROKEN: 产品列表工作表不存在");
+                }
+                int sellingPointsColumn = requireHeaderColumn(sheet, SELLING_POINTS_COPY_HEADER);
+                int productImageColumn = requireHeaderColumn(sheet, PRODUCT_IMAGE_HEADER);
+                applySellingPointsWrap(sheet, sellingPointsColumn);
+                embedProductImages(workbook, sheet, productImageColumn, rows, fileService);
+                workbook.write(finalOutput);
+                return finalOutput.toByteArray();
+            }
+        }
+    }
+
+    private static int requireHeaderColumn(Sheet sheet, String header) {
+        Row headerRow = sheet.getRow(0);
+        if (headerRow == null) {
+            throw new IllegalStateException("SHOWROOM_PRODUCT_EXPORT_EXCEL_BROKEN: 产品列表表头为空");
+        }
+        for (int cellIndex = 0; cellIndex < headerRow.getLastCellNum(); cellIndex++) {
+            Cell cell = headerRow.getCell(cellIndex);
+            if (cell != null && header.equals(cell.getStringCellValue())) {
+                return cellIndex;
+            }
+        }
+        throw new IllegalStateException("SHOWROOM_PRODUCT_EXPORT_EXCEL_BROKEN: 产品列表缺少表头 " + header);
+    }
+
+    private static void applySellingPointsWrap(Sheet sheet, int sellingPointsColumn) {
+        for (int rowIndex = 1; rowIndex <= sheet.getLastRowNum(); rowIndex++) {
+            Row row = sheet.getRow(rowIndex);
+            if (row == null) {
+                continue;
+            }
+            Cell cell = row.getCell(sellingPointsColumn);
+            if (cell == null) {
+                cell = row.createCell(sellingPointsColumn);
+            }
+            CellStyle style = sheet.getWorkbook().createCellStyle();
+            style.cloneStyleFrom(cell.getCellStyle());
+            style.setWrapText(true);
+            cell.setCellStyle(style);
+        }
+    }
+
+    private static void embedProductImages(Workbook workbook, Sheet sheet, int productImageColumn,
+                                           List<ShowroomProductExcelVO> rows, FileService fileService) {
+        if (rows == null || rows.isEmpty()) {
+            return;
+        }
+        sheet.setColumnWidth(productImageColumn, Math.max(sheet.getColumnWidth(productImageColumn), 18 * 256));
+        Drawing<?> drawing = sheet.createDrawingPatriarch();
+        CreationHelper creationHelper = workbook.getCreationHelper();
+        for (int rowIndex = 0; rowIndex < rows.size(); rowIndex++) {
+            ShowroomProductExcelVO row = rows.get(rowIndex);
+            String coverImage = normalizeText(row == null ? null : row.getCoverImage());
+            if (coverImage.isEmpty()) {
+                continue;
+            }
+            byte[] content = resolveCoverImageContent(row, coverImage, fileService);
+            int pictureType = resolvePictureType(row, coverImage, content);
+            Row sheetRow = sheet.getRow(rowIndex + 1);
+            if (sheetRow == null) {
+                sheetRow = sheet.createRow(rowIndex + 1);
+            }
+            sheetRow.setHeightInPoints(Math.max(sheetRow.getHeightInPoints(), 72F));
+            Cell productImageCell = sheetRow.getCell(productImageColumn);
+            if (productImageCell == null) {
+                productImageCell = sheetRow.createCell(productImageColumn);
+            }
+            productImageCell.setCellValue("");
+            int pictureIndex = workbook.addPicture(content, pictureType);
+            ClientAnchor anchor = creationHelper.createClientAnchor();
+            anchor.setCol1(productImageColumn);
+            anchor.setRow1(rowIndex + 1);
+            anchor.setCol2(productImageColumn + 1);
+            anchor.setRow2(rowIndex + 2);
+            anchor.setAnchorType(ClientAnchor.AnchorType.MOVE_AND_RESIZE);
+            drawing.createPicture(anchor, pictureIndex);
+        }
+    }
+
+    private static byte[] resolveCoverImageContent(ShowroomProductExcelVO row, String coverImage,
+                                                   FileService fileService) {
+        Matcher matcher = ADMIN_FILE_URL.matcher(coverImage);
+        if (matcher.matches()) {
+            return resolveInternalCoverImageContent(row, coverImage, matcher, fileService);
+        }
+        return resolveExternalCoverImageContent(row, coverImage);
+    }
+
+    private static byte[] resolveInternalCoverImageContent(ShowroomProductExcelVO row, String coverImage,
+                                                           Matcher matcher, FileService fileService) {
+        if (fileService == null) {
+            throw new IllegalStateException("SHOWROOM_PRODUCT_EXPORT_IMAGE_MISSING: 产品图文件服务不可用，产品编码 "
+                    + productCode(row));
+        }
+        Long configId = Long.valueOf(matcher.group(1));
+        String path = URLDecoder.decode(matcher.group(2), StandardCharsets.UTF_8);
+        try {
+            byte[] content = fileService.getFileContent(configId, path);
+            if (content == null || content.length == 0) {
+                throw new IllegalStateException("SHOWROOM_PRODUCT_EXPORT_IMAGE_MISSING: 产品图封面文件为空，产品编码 "
+                        + productCode(row) + "，cover_image=" + coverImage);
+            }
+            return content;
+        } catch (IllegalStateException exception) {
+            throw exception;
+        } catch (Exception exception) {
+            throw new IllegalStateException("SHOWROOM_PRODUCT_EXPORT_IMAGE_MISSING: 产品图封面文件读取失败，产品编码 "
+                    + productCode(row) + "，cover_image=" + coverImage, exception);
+        }
+    }
+
+    private static byte[] resolveExternalCoverImageContent(ShowroomProductExcelVO row, String coverImage) {
+        URI uri;
+        try {
+            uri = new URI(coverImage);
+        } catch (URISyntaxException exception) {
+            throw new IllegalStateException("SHOWROOM_PRODUCT_EXPORT_IMAGE_UNSUPPORTED: 产品图封面地址不支持，产品编码 "
+                    + productCode(row) + "，cover_image=" + coverImage, exception);
+        }
+        String scheme = uri.getScheme();
+        if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) {
+            throw new IllegalStateException("SHOWROOM_PRODUCT_EXPORT_IMAGE_UNSUPPORTED: 产品图封面地址不支持，产品编码 "
+                    + productCode(row) + "，cover_image=" + coverImage);
+        }
+        try {
+            HttpRequest request = HttpRequest.newBuilder(uri)
+                    .timeout(Duration.ofSeconds(30))
+                    .GET()
+                    .build();
+            HttpResponse<byte[]> response = HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                throw new IllegalStateException("SHOWROOM_PRODUCT_EXPORT_IMAGE_MISSING: 产品图封面文件读取失败，产品编码 "
+                        + productCode(row) + "，cover_image=" + coverImage + "，status=" + response.statusCode());
+            }
+            byte[] content = response.body();
+            if (content == null || content.length == 0) {
+                throw new IllegalStateException("SHOWROOM_PRODUCT_EXPORT_IMAGE_MISSING: 产品图封面文件为空，产品编码 "
+                        + productCode(row) + "，cover_image=" + coverImage);
+            }
+            return content;
+        } catch (IllegalStateException exception) {
+            throw exception;
+        } catch (Exception exception) {
+            throw new IllegalStateException("SHOWROOM_PRODUCT_EXPORT_IMAGE_MISSING: 产品图封面文件读取失败，产品编码 "
+                    + productCode(row) + "，cover_image=" + coverImage, exception);
+        }
+    }
+
+    private static int resolvePictureType(ShowroomProductExcelVO row, String coverImage, byte[] content) {
+        if (isPng(content)) {
+            return Workbook.PICTURE_TYPE_PNG;
+        }
+        if (isJpeg(content)) {
+            return Workbook.PICTURE_TYPE_JPEG;
+        }
+        throw new IllegalStateException("SHOWROOM_PRODUCT_EXPORT_IMAGE_UNSUPPORTED: 产品图封面图片格式不支持，产品编码 "
+                + productCode(row) + "，cover_image=" + coverImage);
+    }
+
+    private static boolean isPng(byte[] content) {
+        return content.length >= 8
+                && (content[0] & 0xFF) == 0x89
+                && content[1] == 0x50
+                && content[2] == 0x4E
+                && content[3] == 0x47
+                && content[4] == 0x0D
+                && content[5] == 0x0A
+                && content[6] == 0x1A
+                && content[7] == 0x0A;
+    }
+
+    private static boolean isJpeg(byte[] content) {
+        return content.length >= 3
+                && (content[0] & 0xFF) == 0xFF
+                && (content[1] & 0xFF) == 0xD8
+                && (content[2] & 0xFF) == 0xFF;
+    }
+
+    private static String productCode(ShowroomProductExcelVO row) {
+        String productCode = normalizeText(row == null ? null : row.getProductCode());
+        return productCode.isEmpty() ? "<unknown>" : productCode;
+    }
+
+    private static String normalizeText(String value) {
+        return value == null ? "" : value.trim();
+    }
+}

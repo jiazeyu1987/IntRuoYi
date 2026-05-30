@@ -252,7 +252,8 @@ public class ShowroomApiRuntime {
             "model_specification",
             "registration_certificate",
             "clinical_effect",
-            "fim_status"
+            "fim_status",
+            "cover_image"
     );
 
     private final ShowroomPersistentContentService contentService;
@@ -990,7 +991,6 @@ public class ShowroomApiRuntime {
                 .indicationContent("示例适应症")
                 .modelSpecification("示例型号规格")
                 .registrationCertificate("示例注册证信息")
-                .productName("示例产品")
                 .sellingPointsCopy("示例卖点文案")
                 .productImage("")
                 .awards("")
@@ -1353,7 +1353,7 @@ public class ShowroomApiRuntime {
                 productId, revision.revisionId(), "product");
         return new ShowroomDisplayController.WebsiteConfigProduct(productId,
                 requireText(snapshot.productCode(), "SHOWROOM_REQUIRED_FIELD_MISSING: product code is required"),
-                requireText(revision.nameCn(), "SHOWROOM_REQUIRED_FIELD_MISSING: product name_cn is required"),
+                nullToEmpty(revision.nameCn()),
                 requireText(revision.nameEn(), "SHOWROOM_REQUIRED_FIELD_MISSING: product name_en is required"),
                 revision.incomplete(),
                 resolveProductDisplayImageUrl(productId, revision),
@@ -1448,9 +1448,9 @@ public class ShowroomApiRuntime {
                 .indicationContent(nullToEmpty(fields.get("indication_content")))
                 .modelSpecification(nullToEmpty(fields.get("model_specification")))
                 .registrationCertificate(nullToEmpty(fields.get("registration_certificate")))
-                .productName(row.displayRevision().nameCn())
                 .sellingPointsCopy(sellingPoints.sellingPointsCopy())
                 .productImage("")
+                .coverImage(nullToEmpty(fields.get("cover_image")))
                 .awards("")
                 .rawMaterialSheet("")
                 .build();
@@ -1485,19 +1485,17 @@ public class ShowroomApiRuntime {
         }
         fields.put("cover_image", resolveImportCoverImage(row, rowExtra, currentDetail));
         return new ShowroomAdminController.ProductDraftReqVO(currentDetail.productId(), currentDetail.productCode(),
-                resolveImportNameCn(row, rowExtra), normalizeExcelCell(row.getNameEn()), fields);
+                resolveImportNameCn(row, rowExtra, rowNo), normalizeExcelCell(row.getNameEn()), fields);
     }
 
-    private String resolveImportNameCn(ShowroomProductExcelVO row, ShowroomProductImportExtra rowExtra) {
-        String productName = normalizeExcelCell(rowExtra == null ? null : rowExtra.productName());
-        if (hasText(productName)) {
-            return productName;
+    private String resolveImportNameCn(ShowroomProductExcelVO row, ShowroomProductImportExtra rowExtra, int rowNo) {
+        String nameCn = normalizeExcelCell(row.getNameCn());
+        String legacyProductName = normalizeExcelCell(rowExtra == null ? null : rowExtra.productName());
+        if (hasText(legacyProductName) && !legacyProductName.equals(nameCn)) {
+            throw new IllegalStateException("第 " + rowNo + " 行产品列与产品-中文不一致，产品="
+                    + legacyProductName + "，产品-中文=" + nameCn);
         }
-        productName = normalizeExcelCell(row.getProductName());
-        if (hasText(productName)) {
-            return productName;
-        }
-        return normalizeExcelCell(row.getNameCn());
+        return nameCn;
     }
 
     private String resolveImportCoverImage(ShowroomProductExcelVO row, ShowroomProductImportExtra rowExtra,
@@ -1558,7 +1556,7 @@ public class ShowroomApiRuntime {
             throw new IllegalStateException("第 " + rowNo + " 行为空，无法导入");
         }
         requireExcelText(row.getProductCode(), "展品编码", rowNo);
-        requireExcelText(resolveImportNameCn(row, rowExtra), "产品/产品名-中文", rowNo);
+        resolveImportNameCn(row, rowExtra, rowNo);
         requireExcelText(row.getNameEn(), "产品名-英文", rowNo);
         requireExcelText(row.getOwnerCompanyName(), "持证公司", rowNo);
         requireExcelText(row.getLifecycleStage(), "在售/在研", rowNo);

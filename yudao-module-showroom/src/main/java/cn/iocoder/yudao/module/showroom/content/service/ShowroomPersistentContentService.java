@@ -341,8 +341,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
                     return new ShowroomHallProductOption(product.getId(),
                             requireText(product.getProductCode(),
                                     "SHOWROOM_REQUIRED_FIELD_MISSING: hall product option code is required"),
-                            requireText(revision.getNameCn(),
-                                    "SHOWROOM_REQUIRED_FIELD_MISSING: hall product option name_cn is required"),
+                            revision.getNameCn() == null ? "" : revision.getNameCn(),
                             revision.getRevisionNo(), Boolean.TRUE.equals(product.getIncompleteFlag()),
                             hallIdsByProductId.getOrDefault(product.getId(), List.of()));
                 })
@@ -367,7 +366,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         requireNonNull(operatorId, "SHOWROOM_ROLE_BINDING_MISSING: publish operator is required");
         ShowroomProductRevisionDO revision = requireProductRevisionDO(revisionId);
         if (isProductPublishBlocked(revision.getNameCn(), revision.getNameEn())) {
-            throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: product publish requires name_cn and name_en");
+            throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: product publish requires name_en");
         }
         boolean incomplete = isProductIncomplete(revision.getNameCn(), revision.getNameEn(),
                 revision.getOwnerCompanyId(), revision.getProductOwnerType(), revision.getLifecycleStage());

@@ -192,8 +192,7 @@ public class ShowroomReleaseAssembler {
                 card.put("productId", String.valueOf(product.snapshot().productId()));
                 card.put("productCode", requireText(product.snapshot().productCode(),
                         "SHOWROOM_REQUIRED_FIELD_MISSING: product code is required"));
-                card.put("nameCn", requireText(product.revision().nameCn(),
-                        "SHOWROOM_REQUIRED_FIELD_MISSING: product name_cn is required"));
+                card.put("nameCn", nullToEmpty(product.revision().nameCn()));
                 card.put("nameEn", requireText(product.revision().nameEn(),
                         "SHOWROOM_REQUIRED_FIELD_MISSING: product name_en is required"));
                 card.put("incompleteFlag", product.revision().incomplete());

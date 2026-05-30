@@ -302,8 +302,8 @@ class ShowroomFoundationContractTest {
     }
 
     @Test
-    void publishContractShouldRequireChineseAndEnglishProductNames() {
-        assertEquals(Set.of("name_cn", "name_en"), ShowroomPublishContract.requiredProductPublishFields());
+    void publishContractShouldRequireEnglishProductName() {
+        assertEquals(Set.of("name_en"), ShowroomPublishContract.requiredProductPublishFields());
     }
 
     @Test

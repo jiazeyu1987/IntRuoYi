@@ -109,7 +109,7 @@ class ShowroomPersistentContentServiceTest extends BaseDbUnitTest {
     }
 
     @Test
-    void productDraftShouldPersistLatestRevisionAndRequireNamesBeforePublish() {
+    void productDraftShouldPersistLatestRevisionAndAllowBlankChineseNameBeforePublish() {
         var incomplete = contentService.saveProductDraft(new ShowroomProductDraft(
                 null, "P-001", "", null, Map.of("target_market", "public")));
 
@@ -121,12 +121,14 @@ class ShowroomPersistentContentServiceTest extends BaseDbUnitTest {
         assertTrue(missingName.getMessage().contains("SHOWROOM_REQUIRED_FIELD_MISSING"));
 
         var complete = contentService.saveProductDraft(new ShowroomProductDraft(
-                incomplete.productId(), "P-001", "导管鞘组", "Introducer Sheath Set",
+                incomplete.productId(), "P-001", "", "Introducer Sheath Set",
                 Map.of("target_market", "public", "registration_certificate", "注册证信息")));
         var published = contentService.publishProductRevision(complete.revisionId(), 902L);
 
         assertEquals(published.revisionId(),
                 contentService.requireCurrentProductRevision(complete.productId()).revisionId());
+        assertEquals("", published.nameCn());
+        assertTrue(published.incomplete());
         assertTrue(contentService.versionAudits("PRODUCT", complete.productId()).stream()
                 .anyMatch(audit -> "name_cn".equals(audit.fieldCode())));
         assertTrue(contentService.versionAudits("PRODUCT", complete.productId()).stream()

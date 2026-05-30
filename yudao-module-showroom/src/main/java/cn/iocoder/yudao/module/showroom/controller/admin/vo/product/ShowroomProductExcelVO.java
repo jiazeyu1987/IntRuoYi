@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.showroom.controller.admin.vo.product;
 
+import cn.idev.excel.annotation.ExcelIgnore;
 import cn.idev.excel.annotation.ExcelProperty;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -15,7 +16,7 @@ public class ShowroomProductExcelVO {
     @ExcelProperty(value = "展品编码", index = 0)
     private String productCode;
 
-    @ExcelProperty(value = "产品名-中文", index = 1)
+    @ExcelProperty(value = "产品-中文", index = 1)
     private String nameCn;
 
     @ExcelProperty(value = "产品名-英文", index = 2)
@@ -45,18 +46,21 @@ public class ShowroomProductExcelVO {
     @ExcelProperty(value = "注册证信息", index = 10)
     private String registrationCertificate;
 
-    @ExcelProperty(value = "产品", index = 11)
+    @ExcelIgnore
     private String productName;
 
-    @ExcelProperty(value = "卖点文案", index = 12)
+    @ExcelProperty(value = "卖点文案", index = 11)
     private String sellingPointsCopy;
 
-    @ExcelProperty(value = "产品图", index = 13)
+    @ExcelProperty(value = "产品图", index = 12)
     private String productImage;
 
-    @ExcelProperty(value = "奖项", index = 14)
+    @ExcelProperty(value = "奖项", index = 13)
     private String awards;
 
-    @ExcelProperty(value = "原材料表单", index = 15)
+    @ExcelProperty(value = "原材料表单", index = 14)
     private String rawMaterialSheet;
+
+    @ExcelIgnore
+    private String coverImage;
 }
