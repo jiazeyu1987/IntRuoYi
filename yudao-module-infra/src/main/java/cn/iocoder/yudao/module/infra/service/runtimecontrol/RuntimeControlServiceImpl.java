@@ -595,6 +595,7 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         if (action.requiresResponsibilityGate()) {
             responsibilityService.validateRequiredOwners(action.resolveEnvironment(reqVO), action.getAction());
         }
+        validateReleasePackageAvailability(action, reqVO.getReleaseTag());
         if (action == RuntimeControlOperationAction.ROLLBACK_APP) {
             RuntimeControlRollbackCandidateRespVO candidate =
                     candidateService.requireAvailableRollbackCandidate(reqVO.getSelectedImageCandidateId());
@@ -604,6 +605,23 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
             RuntimeControlRestoreCandidateRespVO candidate =
                     candidateService.requireAvailableRestoreCandidate(reqVO.getSelectedBackupCandidateId());
             reqVO.setSelectedBackupId(candidate.getBackupId());
+        }
+    }
+
+    private void validateReleasePackageAvailability(RuntimeControlOperationAction action, String releaseTag) {
+        if (action != RuntimeControlOperationAction.PUBLISH_TEST
+                && action != RuntimeControlOperationAction.PROMOTE_PROD) {
+            return;
+        }
+        RuntimeControlReleasePackageRespVO releasePackage = getReleasePackages().stream()
+                .filter(item -> releaseTag.equals(item.getReleaseTag())
+                        || releaseTag.equals(item.getPackageDirectoryName()))
+                .findFirst()
+                .orElseThrow(() -> exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID,
+                        "releaseTag 发布包缺少 manifest/checksum 或不存在：" + releaseTag));
+        if (action == RuntimeControlOperationAction.PROMOTE_PROD && !Boolean.TRUE.equals(releasePackage.getTested())) {
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID,
+                    "releaseTag 尚未测试通过：" + releaseTag);
         }
     }
 

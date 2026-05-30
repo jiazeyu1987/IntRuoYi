@@ -91,12 +91,13 @@ class RuntimeOpsResponsibilityServiceImplTest extends BaseMockitoUnitTest {
         responsibilityService.createOwner(owner("prod", "promote-prod", "release-owner", 1001L));
         RuntimeControlProperties properties = RuntimeControlProperties.createDefaultForTests(tempDir);
         RuntimeControlOperationStore operationStore = new RuntimeControlOperationStore(properties);
+        createTestedReleasePackage("20260528_220000");
         doReturn(new NasConnectionConfig("172.30.30.4", "IT共享", "nas-user", "nas-secret"))
                 .when(nasSettingsService).getRequiredNasConfig();
         RuntimeControlServiceImpl runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor,
                 operationStore, responsibilityService,
                 new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir)),
-                nasSettingsService);
+                nasSettingsService, new RuntimeControlNasBrowserServiceStub(tempDir));
 
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("promote-prod");
@@ -108,6 +109,21 @@ class RuntimeOpsResponsibilityServiceImplTest extends BaseMockitoUnitTest {
 
         verify(commandExecutor, org.mockito.Mockito.timeout(1000)).executeOperation(any(), any());
         waitOperationStatus(runtimeControlService, operation.getOperationId(), "succeeded");
+    }
+
+    private void createTestedReleasePackage(String releaseTag) {
+        try {
+            Path root = tempDir.resolve("Backup").resolve("ReleasePackage").resolve(releaseTag);
+            java.nio.file.Files.createDirectories(root);
+            java.nio.file.Files.writeString(root.resolve("release-manifest.json"),
+                    "{\"releaseTag\":\"" + releaseTag + "\",\"packageDirectoryName\":\"" + releaseTag
+                            + "\",\"artifacts\":[{\"path\":\"image.tar\",\"sha256\":\"abc\"}]}");
+            java.nio.file.Files.writeString(root.resolve("tested.json"),
+                    "{\"releaseTag\":\"" + releaseTag + "\",\"packageDirectoryName\":\"" + releaseTag
+                            + "\",\"testedAt\":\"2026-05-30T00:00:00Z\",\"operatorName\":\"tester\"}");
+        } catch (java.io.IOException ex) {
+            throw new IllegalStateException(ex);
+        }
     }
 
     private void waitOperationStatus(RuntimeControlServiceImpl runtimeControlService, String operationId, String status) {
