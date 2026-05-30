@@ -12,8 +12,10 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccExternalFileReviewMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileProcessTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
-import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
-import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
+import cn.iocoder.yudao.module.dcc.service.upload.DccUploadTicketBoundFile;
+import cn.iocoder.yudao.module.dcc.service.upload.DccUploadTicketMarkBoundCommand;
+import cn.iocoder.yudao.module.dcc.service.upload.DccUploadTicketResolveCommand;
+import cn.iocoder.yudao.module.dcc.service.upload.DccUploadTicketService;
 import org.flowable.engine.repository.ProcessDefinition;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -24,6 +26,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_UPLOAD_TICKET_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.EXTERNAL_FILE_REVIEW_OUTPUT_FILE_REQUIRED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.EXTERNAL_FILE_REVIEW_PROCESS_DEFINITION_MISSING;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -46,7 +49,7 @@ class DccExternalFileReviewServiceImplTest extends BaseMockitoUnitTest {
     @Mock
     private DccControlledFileMapper controlledFileMapper;
     @Mock
-    private FileMapper fileMapper;
+    private DccUploadTicketService uploadTicketService;
 
     @InjectMocks
     private DccExternalFileReviewServiceImpl externalFileReviewService;
@@ -68,6 +71,8 @@ class DccExternalFileReviewServiceImplTest extends BaseMockitoUnitTest {
         verify(workflowService).submitControlledFileWithProcessDefinitionKey(eq(99L), submitCaptor.capture(),
                 eq(DccExternalFileReviewServiceImpl.BPM_PROCESS_DEFINITION_KEY));
         assertEquals(DccControlledFileProcessTypeEnum.EXTERNAL_REVIEW.getCode(), submitCaptor.getValue().getProcessType());
+        assertEquals("session-external", submitCaptor.getValue().getSessionId());
+        assertEquals("UT-EXTERNAL-ORIGINAL", submitCaptor.getValue().getOriginalUploadTicket());
         assertEquals(List.of(201L, 202L), submitCaptor.getValue().getSelectedSignoffUserIds());
         ArgumentCaptor<DccExternalFileReviewDO> reviewCaptor = ArgumentCaptor.forClass(DccExternalFileReviewDO.class);
         verify(externalReviewMapper).insert(reviewCaptor.capture());
@@ -98,10 +103,14 @@ class DccExternalFileReviewServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setReason("approved");
         reqVO.setReviewConclusion("ACCEPTED_WITH_NOTES");
         reqVO.setConclusionComment("输出评审确认稿");
-        reqVO.setOutputFileId(800L);
+        reqVO.setSessionId("session-external");
+        reqVO.setOutputUploadTicket("UT-EXTERNAL-OUTPUT");
         when(controlledFileMapper.selectById(900L)).thenReturn(DccControlledFileDO.builder()
                 .id(900L).status(DccControlledFileStatusEnum.PENDING_DOC_CONTROL_APPROVAL.getStatus()).build());
-        when(fileMapper.selectById(800L)).thenReturn(FileDO.builder().id(800L).name("external-output.docx").build());
+        when(uploadTicketService.resolveForBinding(new DccUploadTicketResolveCommand(
+                "UT-EXTERNAL-OUTPUT", 99L, "session-external", "EXTERNAL_REVIEW_OUTPUT")))
+                .thenReturn(new DccUploadTicketBoundFile("UT-EXTERNAL-OUTPUT", 800L,
+                        "external-output.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", 32L));
 
         externalFileReviewService.approveTask(99L, 900L, reqVO);
 
@@ -111,6 +120,26 @@ class DccExternalFileReviewServiceImplTest extends BaseMockitoUnitTest {
         verify(externalReviewMapper).updateByControlledFileId(eq(900L), updateCaptor.capture());
         assertEquals("ACCEPTED_WITH_NOTES", updateCaptor.getValue().getReviewConclusion());
         assertEquals(800L, updateCaptor.getValue().getOutputFileId());
+        verify(uploadTicketService).markBound(new DccUploadTicketMarkBoundCommand(
+                "UT-EXTERNAL-OUTPUT", 99L, "session-external", "EXTERNAL_REVIEW_OUTPUT", 900L));
+    }
+
+    @Test
+    void approveExternalReview_rejectsRawOutputFileId() {
+        DccExternalFileReviewApproveTaskReqVO reqVO = new DccExternalFileReviewApproveTaskReqVO();
+        reqVO.setTaskId("task-4");
+        reqVO.setPassword("secret");
+        reqVO.setReason("approved");
+        reqVO.setReviewConclusion("ACCEPTED_WITH_NOTES");
+        reqVO.setSessionId("session-external");
+        reqVO.setOutputFileId(800L);
+        when(controlledFileMapper.selectById(900L)).thenReturn(DccControlledFileDO.builder()
+                .id(900L).status(DccControlledFileStatusEnum.PENDING_DOC_CONTROL_APPROVAL.getStatus()).build());
+
+        assertServiceException(() -> externalFileReviewService.approveTask(99L, 900L, reqVO),
+                CONTROLLED_FILE_UPLOAD_TICKET_INVALID);
+
+        verify(externalReviewMapper, never()).updateByControlledFileId(eq(900L), any());
     }
 
     @Test
@@ -119,6 +148,7 @@ class DccExternalFileReviewServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setTaskId("task-4");
         reqVO.setPassword("secret");
         reqVO.setReason("approved");
+        reqVO.setSessionId("session-external");
         when(controlledFileMapper.selectById(900L)).thenReturn(DccControlledFileDO.builder()
                 .id(900L).status(DccControlledFileStatusEnum.PENDING_DOC_CONTROL_APPROVAL.getStatus()).build());
 
@@ -134,6 +164,7 @@ class DccExternalFileReviewServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setTaskId("task-2");
         reqVO.setPassword("secret");
         reqVO.setReason("stage approved");
+        reqVO.setSessionId("session-external");
         when(controlledFileMapper.selectById(900L)).thenReturn(DccControlledFileDO.builder()
                 .id(900L).status(DccControlledFileStatusEnum.PENDING_MATRIX_REVIEW.getStatus()).build());
 
@@ -148,8 +179,9 @@ class DccExternalFileReviewServiceImplTest extends BaseMockitoUnitTest {
         DccExternalFileReviewSubmitReqVO reqVO = new DccExternalFileReviewSubmitReqVO();
         reqVO.setCategoryId(10L);
         reqVO.setDirectoryId(21L);
-        reqVO.setOriginalFileId(100L);
-        reqVO.setSourceFileId(100L);
+        reqVO.setSessionId("session-external");
+        reqVO.setOriginalUploadTicket("UT-EXTERNAL-ORIGINAL");
+        reqVO.setSourceUploadTicket("UT-EXTERNAL-SOURCE");
         reqVO.setSourceFileName("external.docx");
         reqVO.setFileName("外来文件评审");
         reqVO.setFileNumber("EXT-001");

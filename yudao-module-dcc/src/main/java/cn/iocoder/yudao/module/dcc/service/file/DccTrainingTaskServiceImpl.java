@@ -117,7 +117,11 @@ public class DccTrainingTaskServiceImpl implements DccTrainingTaskService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public DccControlledFileBinary readTrainingPreviewFile(Long userId, Long progressId) {
+    public DccControlledFileBinary readTrainingPreviewFile(Long userId, Long progressId,
+                                                           DccRequestAuditContext auditContext) {
+        if (auditContext == null) {
+            throw new IllegalArgumentException("DCC request audit context is required");
+        }
         DccControlledFileTrainingProgressDO progress = loadOwnedProgress(userId, progressId);
         DccControlledFileDO file = loadTrainingVisibleFile(progress.getControlledFileId());
         FileDO publishedFile = loadPublishedFile(file);
@@ -126,7 +130,8 @@ public class DccTrainingTaskServiceImpl implements DccTrainingTaskService {
             LocalDateTime now = LocalDateTime.now();
             updateProgressMetadata(progress, now, false, 0);
             markDistributionRead(progress.getControlledFileId(), userId, now);
-            recordAccess(progress.getControlledFileId(), userId, DccAccessTypeEnum.PREVIEW, true, "TRAINING_OK");
+            recordAccess(progress.getControlledFileId(), userId, DccAccessTypeEnum.PREVIEW, true,
+                    "TRAINING_OK", auditContext);
             return new DccControlledFileBinary(
                     publishedFile.getName(),
                     publishedFile.getType(),
@@ -135,7 +140,7 @@ public class DccTrainingTaskServiceImpl implements DccTrainingTaskService {
             );
         } catch (Exception ex) {
             recordAccess(progress.getControlledFileId(), userId, DccAccessTypeEnum.PREVIEW, false,
-                    StrUtil.blankToDefault(ex.getMessage(), "TRAINING_READ_FAILED"));
+                    StrUtil.blankToDefault(ex.getMessage(), "TRAINING_READ_FAILED"), auditContext);
             throw exception(CONTROLLED_FILE_ACCESS_DENIED);
         }
     }
@@ -444,13 +449,17 @@ public class DccTrainingTaskServiceImpl implements DccTrainingTaskService {
         }
     }
 
-    private void recordAccess(Long fileId, Long userId, DccAccessTypeEnum accessType, boolean allowed, String reason) {
+    private void recordAccess(Long fileId, Long userId, DccAccessTypeEnum accessType, boolean allowed, String reason,
+                              DccRequestAuditContext auditContext) {
         accessLogMapper.insert(DccControlledFileAccessLogDO.builder()
                 .controlledFileId(fileId)
                 .userId(userId)
                 .actionType(accessType.name())
                 .result(allowed ? DccAccessResultEnum.ALLOWED.name() : DccAccessResultEnum.DENIED.name())
                 .reason(reason)
+                .sourceIp(auditContext.sourceIp())
+                .userAgent(auditContext.userAgent())
+                .requestId(auditContext.requireRequestId("training preview"))
                 .build());
     }
 

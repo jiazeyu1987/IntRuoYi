@@ -15,6 +15,5 @@ public class DccExternalFileReviewRespVO {
     private List<Long> participantUserIds;
     private String reviewConclusion;
     private String conclusionComment;
-    private Long outputFileId;
     private LocalDateTime closedTime;
 }

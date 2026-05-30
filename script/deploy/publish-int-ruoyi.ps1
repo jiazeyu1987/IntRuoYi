@@ -21,6 +21,7 @@ param(
     [int]$FrontendPort = 8081,
     [int]$BackendPort = 48081,
     [int]$WebsiteHostPort = 8083,
+    [int]$OnlyOfficeHostPort = 8080,
     [string]$ShowroomSiteKey = 'yingtai-showroom',
     [string]$ShowroomStage = 'TEST',
     [string]$LocalMySqlContainer = 'int-ruoyi-mysql',
@@ -30,6 +31,14 @@ param(
     [string]$Tag = '',
     [string]$DccSignatureEvidenceHmacSecret = $env:DCC_SIGNATURE_EVIDENCE_HMAC_SECRET,
     [string]$DccSignatureEvidenceKeyVersion = $env:DCC_SIGNATURE_EVIDENCE_KEY_VERSION,
+    [string]$DccViewerTokenHmacSecret = $env:DCC_VIEWER_TOKEN_HMAC_SECRET,
+    [string]$DccOnlyOfficeJwtSecret = $env:DCC_ONLYOFFICE_JWT_SECRET,
+    [string]$DccOnlyOfficeBaseUrl = $env:DCC_ONLYOFFICE_BASE_URL,
+    [string]$DccOnlyOfficePublicFileBaseUrl = $env:DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL,
+    [string]$DccDownloadEncryptionPolicyVersion = $env:DCC_DOWNLOAD_ENCRYPTION_POLICY_VERSION,
+    [string]$DccDownloadEncryptionKeyId = $env:DCC_DOWNLOAD_ENCRYPTION_KEY_ID,
+    [string]$DccDownloadEncryptionBase64Key = $env:DCC_DOWNLOAD_ENCRYPTION_BASE64_KEY,
+    [string]$DccDownloadEncryptionArtifactDirectory = $env:DCC_DOWNLOAD_ENCRYPTION_ARTIFACT_DIRECTORY,
     [switch]$SkipDatabaseSync,
     [switch]$SkipMinioSync
 )
@@ -223,6 +232,44 @@ function Invoke-FrontendViteBuild {
         Fail "Missing frontend Vite CLI: $viteCli"
     }
     Invoke-CheckedCommand -FilePath 'node' -ArgumentList @($viteCli, 'build', '--mode', 'test') -WorkingDirectory $FrontendDir
+}
+
+function Assert-FrontendBuildStaticAssetContract {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$FrontendDir
+    )
+
+    $distDir = Join-Path $FrontendDir 'dist-intruoyi-test'
+    $indexPath = Join-Path $distDir 'index.html'
+    if (-not (Test-Path -LiteralPath $indexPath)) {
+        Fail "Frontend build output missing: $indexPath"
+    }
+
+    $html = [System.IO.File]::ReadAllText($indexPath, [System.Text.UTF8Encoding]::new($false))
+    if ($html.Contains('/admin-ui-vue3/assets/') -or $html.Contains('/admin-ui-vue3/pdfjs/') -or $html.Contains('/admin-ui-vue3/favicon.ico') -or $html.Contains('/admin-ui-vue3/logo.gif')) {
+        Fail 'Frontend build index must use VITE_BASE_PATH=/ for this Nginx root deployment; found /admin-ui-vue3/ static asset references.'
+    }
+
+    $references = [regex]::Matches($html, '(?:src|href)="([^"]+\.(?:js|mjs|css|ico|gif|png|svg))"')
+    if ($references.Count -eq 0) {
+        Fail "Frontend build index references no static JS/CSS assets: $indexPath"
+    }
+
+    foreach ($reference in $references) {
+        $assetUri = $reference.Groups[1].Value
+        if ($assetUri -match '^https?://') {
+            continue
+        }
+        if (-not $assetUri.StartsWith('/')) {
+            Fail "Frontend static asset reference must be root-relative: $assetUri"
+        }
+        $assetRelativePath = $assetUri.TrimStart('/').Replace('/', [System.IO.Path]::DirectorySeparatorChar)
+        $assetPath = Join-Path $distDir $assetRelativePath
+        if (-not (Test-Path -LiteralPath $assetPath)) {
+            Fail "Referenced frontend static asset missing: $assetUri ($assetPath)"
+        }
+    }
 }
 
 function Invoke-SshCommand {
@@ -791,6 +838,7 @@ $backendDockerfile = Join-Path $backendRepo 'script\deploy\int-ruoyi-test\Docker
 $frontendDockerfile = Join-Path $backendRepo 'script\deploy\int-ruoyi-test\Dockerfile.frontend'
 $composeTemplate = Join-Path $backendRepo 'script\deploy\int-ruoyi-test\docker-compose.yml'
 $websiteNginxTemplate = Join-Path $backendRepo 'script\deploy\int-ruoyi-test\website.nginx.conf'
+$onlyOfficeImage = 'onlyoffice/documentserver:latest'
 $localTempRoot = Join-Path $backendRepo 'tmp\publish-int-ruoyi'
 $releaseDir = Join-Path $localTempRoot $packageDirectoryName
 $imageTar = Join-Path $releaseDir "intruoyi-images_$packageDirectoryName.tar"
@@ -799,7 +847,9 @@ $resetDbSqlLocal = Join-Path $releaseDir 'reset-db.sql'
 $postImportSqlLocal = Join-Path $releaseDir 'post-import.sql'
 $requiredDatabaseSqlScripts = @(
     'sql/mysql/20260527_dcc_nas_acl_snapshot_restore.sql',
-    'sql/mysql/20260526_dcc_other_template_category.sql'
+    'sql/mysql/20260526_dcc_other_template_category.sql',
+    'sql/mysql/20260528_dcc_controlled_file_protection.sql',
+    'sql/mysql/20260529_dcc_audit_menu_permission.sql'
 )
 $requiredSqlLocalDir = Join-Path $releaseDir 'required-sql'
 $websiteRuntimeLocal = Join-Path $releaseDir 'website'
@@ -938,6 +988,38 @@ if ($Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccSignatureEvi
     Fail 'Missing DCC_SIGNATURE_EVIDENCE_KEY_VERSION; DCC electronic signature evidence is fail-fast and requires an explicit key version.'
 }
 
+if ($Mode -ne 'build-release' -and ([string]::IsNullOrWhiteSpace($DccViewerTokenHmacSecret) -or $DccViewerTokenHmacSecret.Trim().Length -lt 32)) {
+    Fail 'Missing DCC_VIEWER_TOKEN_HMAC_SECRET; DCC viewer tokens are fail-fast and require an explicit HMAC secret of at least 32 characters.'
+}
+
+if ($Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccOnlyOfficeJwtSecret)) {
+    Fail 'Missing DCC_ONLYOFFICE_JWT_SECRET; DCC OnlyOffice preview URL tokens are fail-fast and require an explicit signing secret.'
+}
+
+if ($Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccOnlyOfficeBaseUrl)) {
+    Fail 'Missing DCC_ONLYOFFICE_BASE_URL; DCC OnlyOffice preview requires an explicit browser-accessible document server URL.'
+}
+
+if ($Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccOnlyOfficePublicFileBaseUrl)) {
+    Fail 'Missing DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL; DCC OnlyOffice preview requires an explicit document-server-accessible backend URL.'
+}
+
+if ($Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccDownloadEncryptionPolicyVersion)) {
+    Fail 'Missing DCC_DOWNLOAD_ENCRYPTION_POLICY_VERSION; DCC controlled download encryption is fail-fast and requires an explicit policy version.'
+}
+
+if ($Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccDownloadEncryptionKeyId)) {
+    Fail 'Missing DCC_DOWNLOAD_ENCRYPTION_KEY_ID; DCC controlled download encryption is fail-fast and requires an explicit key id.'
+}
+
+if ($Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccDownloadEncryptionBase64Key)) {
+    Fail 'Missing DCC_DOWNLOAD_ENCRYPTION_BASE64_KEY; DCC controlled download encryption is fail-fast and requires an explicit AES key.'
+}
+
+if ($Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccDownloadEncryptionArtifactDirectory)) {
+    Fail 'Missing DCC_DOWNLOAD_ENCRYPTION_ARTIFACT_DIRECTORY; DCC controlled download encryption is fail-fast and requires an explicit artifact directory.'
+}
+
 $mySqlRootPassword = Get-LocalContainerEnvValue -ContainerName $LocalMySqlContainer -Key 'MYSQL_ROOT_PASSWORD'
 if ([string]::IsNullOrWhiteSpace($mySqlRootPassword)) {
     Fail "Missing MYSQL_ROOT_PASSWORD in local container $LocalMySqlContainer"
@@ -1034,6 +1116,7 @@ try {
         Remove-Item -LiteralPath $viteCacheDir -Recurse -Force
     }
     Invoke-FrontendViteBuild -FrontendDir $frontendDir
+    Assert-FrontendBuildStaticAssetContract -FrontendDir $frontendDir
 } finally {
     $env:NODE_OPTIONS = $oldNodeOptions
     $env:VITE_BASE_URL = $oldBaseUrl
@@ -1078,12 +1161,20 @@ Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @(
     $workspaceRoot
 )
 
+Info 'Checking OnlyOffice image'
+Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @(
+    'image',
+    'inspect',
+    $onlyOfficeImage
+)
+
 Info 'Exporting release images'
 Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @(
     'save',
     '-o', $imageTar,
     "intruoyi-backend:$packageDirectoryName",
-    "intruoyi-frontend:$packageDirectoryName"
+    "intruoyi-frontend:$packageDirectoryName",
+    $onlyOfficeImage
 )
 
 if (-not $SkipDatabaseSync) {
@@ -1173,11 +1264,20 @@ SERVER_HOST=$ServerHost
 FRONTEND_HOST_PORT=$FrontendPort
 BACKEND_HOST_PORT=$BackendPort
 WEBSITE_HOST_PORT=$WebsiteHostPort
+ONLYOFFICE_HOST_PORT=$OnlyOfficeHostPort
 MYSQL_DATABASE=ruoyi-vue-pro
 MYSQL_ROOT_PASSWORD=$mySqlRootPassword
 JAVA_OPTS=-Xms1g -Xmx2g -Djava.security.egd=file:/dev/./urandom
 DCC_SIGNATURE_EVIDENCE_HMAC_SECRET=$DccSignatureEvidenceHmacSecret
 DCC_SIGNATURE_EVIDENCE_KEY_VERSION=$DccSignatureEvidenceKeyVersion
+DCC_VIEWER_TOKEN_HMAC_SECRET=$DccViewerTokenHmacSecret
+DCC_ONLYOFFICE_JWT_SECRET=$DccOnlyOfficeJwtSecret
+DCC_ONLYOFFICE_BASE_URL=$DccOnlyOfficeBaseUrl
+DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL=$DccOnlyOfficePublicFileBaseUrl
+DCC_DOWNLOAD_ENCRYPTION_POLICY_VERSION=$DccDownloadEncryptionPolicyVersion
+DCC_DOWNLOAD_ENCRYPTION_KEY_ID=$DccDownloadEncryptionKeyId
+DCC_DOWNLOAD_ENCRYPTION_BASE64_KEY=$DccDownloadEncryptionBase64Key
+DCC_DOWNLOAD_ENCRYPTION_ARTIFACT_DIRECTORY=$DccDownloadEncryptionArtifactDirectory
 "@
 $remoteEnvLocal = Join-Path $releaseDir '.env'
 [System.IO.File]::WriteAllText($remoteEnvLocal, $remoteEnvContent, [System.Text.UTF8Encoding]::new($false))
@@ -1244,8 +1344,8 @@ Invoke-RequiredDatabaseSqlScripts
 Info "Switching Website runtime directory on the $PublishTargetName server"
 Invoke-SshCommand "test -f '$remoteWebsiteStagingDir/dist/index.html' && test -f '$remoteWebsiteStagingDir/nginx.conf' && rm -rf '$remoteWebsitePreviousDir' && if [ -d '$remoteWebsiteDir' ]; then mv '$remoteWebsiteDir' '$remoteWebsitePreviousDir'; fi && mv '$remoteWebsiteStagingDir' '$remoteWebsiteDir'"
 
-Info "Starting backend and frontend on the $PublishTargetName server"
-Invoke-SshCommand "cd '$RemoteAppDir' && docker compose up -d backend frontend"
+Info "Starting OnlyOffice, backend and frontend on the $PublishTargetName server"
+Invoke-SshCommand "cd '$RemoteAppDir' && docker compose up -d onlyoffice backend frontend"
 
 Info "Starting Website on the $PublishTargetName server"
 Invoke-SshCommand "cd '$RemoteAppDir' && docker compose up -d --force-recreate website"
@@ -1253,10 +1353,12 @@ Invoke-SshCommand "cd '$RemoteAppDir' && docker compose up -d --force-recreate w
 Info 'Waiting for remote HTTP readiness'
 Wait-RemoteHttpOk -Url "http://127.0.0.1:$BackendPort/actuator/health" -TimeoutSeconds 180
 Wait-RemoteHttpOk -Url "http://127.0.0.1:$FrontendPort/" -TimeoutSeconds 180
+Wait-RemoteHttpOk -Url "http://127.0.0.1:$OnlyOfficeHostPort/healthcheck" -TimeoutSeconds 180
 Wait-RemoteHttpOk -Url "http://127.0.0.1:$WebsiteHostPort/showroom" -TimeoutSeconds 180
 
 Wait-HttpOk -Url "http://${ServerHost}:$BackendPort/actuator/health" -TimeoutSeconds 180
 Wait-HttpOk -Url "http://${ServerHost}:$FrontendPort/" -TimeoutSeconds 180
+Wait-HttpOk -Url "http://${ServerHost}:$OnlyOfficeHostPort/healthcheck" -TimeoutSeconds 180
 Wait-HttpOk -Url "http://${ServerHost}:$WebsiteHostPort/" -TimeoutSeconds 180
 Wait-HttpOk -Url "http://${ServerHost}:$WebsiteHostPort/showroom" -TimeoutSeconds 180
 Assert-PublicWebsiteScopedReleaseCurrent
@@ -1269,5 +1371,6 @@ Write-Host ''
 Write-Host "Publish completed for $PublishTargetName."
 Write-Host "IntRuoyi frontend: http://${ServerHost}:$FrontendPort"
 Write-Host "Backend health: http://${ServerHost}:$BackendPort/actuator/health"
+Write-Host "OnlyOffice health: http://${ServerHost}:$OnlyOfficeHostPort/healthcheck"
 Write-Host "Website root: http://${ServerHost}:$WebsiteHostPort/"
 Write-Host "Website showroom: http://${ServerHost}:$WebsiteHostPort/showroom"

@@ -16,7 +16,10 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccExternalFileReviewMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileProcessTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
-import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
+import cn.iocoder.yudao.module.dcc.service.upload.DccUploadTicketBoundFile;
+import cn.iocoder.yudao.module.dcc.service.upload.DccUploadTicketMarkBoundCommand;
+import cn.iocoder.yudao.module.dcc.service.upload.DccUploadTicketResolveCommand;
+import cn.iocoder.yudao.module.dcc.service.upload.DccUploadTicketService;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,6 +33,7 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.EXTERNAL_FILE_REVIEW_OUTPUT_FILE_REQUIRED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.EXTERNAL_FILE_REVIEW_PROCESS_DEFINITION_MISSING;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.EXTERNAL_FILE_REVIEW_REQUIRED_METADATA_MISSING;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_UPLOAD_TICKET_INVALID;
 
 @Service
 @Validated
@@ -46,7 +50,7 @@ public class DccExternalFileReviewServiceImpl implements DccExternalFileReviewSe
     @Resource
     private DccControlledFileMapper controlledFileMapper;
     @Resource
-    private FileMapper fileMapper;
+    private DccUploadTicketService uploadTicketService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -73,20 +77,31 @@ public class DccExternalFileReviewServiceImpl implements DccExternalFileReviewSe
         boolean finalDocControlApproval = controlledFile != null
                 && DccControlledFileStatusEnum.PENDING_DOC_CONTROL_APPROVAL.getStatus()
                 .equals(controlledFile.getStatus());
+        if (reqVO.getOutputFileId() != null) {
+            throw exception(CONTROLLED_FILE_UPLOAD_TICKET_INVALID);
+        }
         if (finalDocControlApproval
-                && (StrUtil.isBlank(reqVO.getReviewConclusion()) || reqVO.getOutputFileId() == null)) {
+                && (StrUtil.isBlank(reqVO.getReviewConclusion()) || StrUtil.isBlank(reqVO.getOutputUploadTicket()))) {
             throw exception(EXTERNAL_FILE_REVIEW_OUTPUT_FILE_REQUIRED);
         }
-        if (StrUtil.isNotBlank(reqVO.getReviewConclusion()) || reqVO.getOutputFileId() != null
+        if (StrUtil.isNotBlank(reqVO.getReviewConclusion()) || StrUtil.isNotBlank(reqVO.getOutputUploadTicket())
                 || StrUtil.isNotBlank(reqVO.getConclusionComment())) {
-            if (reqVO.getOutputFileId() == null || fileMapper.selectById(reqVO.getOutputFileId()) == null) {
+            if (StrUtil.isBlank(reqVO.getOutputUploadTicket())) {
                 throw exception(EXTERNAL_FILE_REVIEW_OUTPUT_FILE_REQUIRED);
+            }
+            DccUploadTicketBoundFile outputFile = uploadTicketService.resolveForBinding(
+                    new DccUploadTicketResolveCommand(reqVO.getOutputUploadTicket(), userId, reqVO.getSessionId(),
+                            DccControlledFileUploadTypePolicy.PURPOSE_EXTERNAL_REVIEW_OUTPUT));
+            if (outputFile == null || outputFile.storageFileId() == null) {
+                throw exception(CONTROLLED_FILE_UPLOAD_TICKET_INVALID);
             }
             externalReviewMapper.updateByControlledFileId(id, DccExternalFileReviewDO.builder()
                     .reviewConclusion(StrUtil.trim(reqVO.getReviewConclusion()))
                     .conclusionComment(StrUtil.trim(reqVO.getConclusionComment()))
-                    .outputFileId(reqVO.getOutputFileId())
+                    .outputFileId(outputFile.storageFileId())
                     .build());
+            uploadTicketService.markBound(new DccUploadTicketMarkBoundCommand(reqVO.getOutputUploadTicket(), userId,
+                    reqVO.getSessionId(), DccControlledFileUploadTypePolicy.PURPOSE_EXTERNAL_REVIEW_OUTPUT, id));
         }
         workflowService.approveTaskWithProcessDefinitionKey(userId, id, reqVO, BPM_PROCESS_DEFINITION_KEY, false);
     }
@@ -133,10 +148,11 @@ public class DccExternalFileReviewServiceImpl implements DccExternalFileReviewSe
     private DccControlledFileSubmitReqVO toControlledFileSubmitReqVO(DccExternalFileReviewSubmitReqVO reqVO) {
         DccControlledFileSubmitReqVO submitReqVO = new DccControlledFileSubmitReqVO();
         submitReqVO.setCategoryId(reqVO.getCategoryId());
-        submitReqVO.setOriginalFileId(reqVO.getOriginalFileId());
-        submitReqVO.setSourceFileId(reqVO.getSourceFileId());
+        submitReqVO.setSessionId(reqVO.getSessionId());
+        submitReqVO.setOriginalUploadTicket(reqVO.getOriginalUploadTicket());
+        submitReqVO.setSourceUploadTicket(reqVO.getSourceUploadTicket());
         submitReqVO.setSourceFileName(reqVO.getSourceFileName());
-        submitReqVO.setDrawingPdfFileId(reqVO.getDrawingPdfFileId());
+        submitReqVO.setDrawingPdfUploadTicket(reqVO.getDrawingPdfUploadTicket());
         submitReqVO.setProductCode(reqVO.getProductCode());
         submitReqVO.setNeedTraining(Boolean.FALSE);
         submitReqVO.setProcessType(DccControlledFileProcessTypeEnum.EXTERNAL_REVIEW.getCode());

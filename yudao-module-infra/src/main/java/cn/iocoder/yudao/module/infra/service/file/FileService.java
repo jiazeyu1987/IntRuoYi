@@ -5,6 +5,7 @@ import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileCreateReq
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FilePageReqVO;
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FilePresignedUrlRespVO;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
+import cn.iocoder.yudao.module.infra.service.file.access.FileDirectLinkAccessContext;
 import jakarta.validation.constraints.NotEmpty;
 
 import java.util.List;
@@ -97,5 +98,14 @@ public interface FileService {
      * @return 文件内容
      */
     byte[] getFileContent(Long configId, String path) throws Exception;
+
+    /**
+     * 校验通用直链访问是否允许。
+     *
+     * @param configId 配置编号
+     * @param path     文件路径
+     * @param context  访问上下文
+     */
+    void validateDirectLinkAllowed(Long configId, String path, FileDirectLinkAccessContext context);
 
 }
