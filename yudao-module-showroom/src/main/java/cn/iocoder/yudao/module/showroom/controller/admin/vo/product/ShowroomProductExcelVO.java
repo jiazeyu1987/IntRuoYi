@@ -12,42 +12,51 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class ShowroomProductExcelVO {
 
-    @ExcelProperty("展品编码")
+    @ExcelProperty(value = "展品编码", index = 0)
     private String productCode;
 
-    @ExcelProperty("产品名-中文")
+    @ExcelProperty(value = "产品名-中文", index = 1)
     private String nameCn;
 
-    @ExcelProperty("产品名-英文")
+    @ExcelProperty(value = "产品名-英文", index = 2)
     private String nameEn;
 
-    @ExcelProperty("展柜名称")
+    @ExcelProperty(value = "展柜名称", index = 3)
     private String hallName;
 
-    @ExcelProperty("持证公司")
+    @ExcelProperty(value = "持证公司", index = 4)
     private String ownerCompanyName;
 
-    @ExcelProperty("在售/在研")
+    @ExcelProperty(value = "在售/在研", index = 5)
     private String lifecycleStage;
 
-    @ExcelProperty("BU")
+    @ExcelProperty(value = "BU", index = 6)
     private String pipelineLayout;
 
-    @ExcelProperty("在售国家")
+    @ExcelProperty(value = "在售国家", index = 7)
     private String coreSellingPoints;
 
-    @ExcelProperty("适应症")
+    @ExcelProperty(value = "适应症", index = 8)
     private String indicationContent;
 
-    @ExcelProperty("型号规格")
+    @ExcelProperty(value = "型号规格", index = 9)
     private String modelSpecification;
 
-    @ExcelProperty("注册证信息")
+    @ExcelProperty(value = "注册证信息", index = 10)
     private String registrationCertificate;
 
-    @ExcelProperty("奖项")
+    @ExcelProperty(value = "产品", index = 11)
+    private String productName;
+
+    @ExcelProperty(value = "卖点文案", index = 12)
+    private String sellingPointsCopy;
+
+    @ExcelProperty(value = "产品图", index = 13)
+    private String productImage;
+
+    @ExcelProperty(value = "奖项", index = 14)
     private String awards;
 
-    @ExcelProperty("原材料表单")
+    @ExcelProperty(value = "原材料表单", index = 15)
     private String rawMaterialSheet;
 }

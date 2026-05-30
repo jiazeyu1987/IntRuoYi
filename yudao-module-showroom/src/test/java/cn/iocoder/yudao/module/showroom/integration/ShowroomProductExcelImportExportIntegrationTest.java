@@ -84,6 +84,9 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
 
     private static final byte[] ONE_PIXEL_PNG_BYTES = Base64.getDecoder().decode(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WnXl1QAAAAASUVORK5CYII=");
+    private static final List<String> REFERENCE_PRODUCT_HEADERS = List.of(
+            "展品编码", "产品名-中文", "产品名-英文", "展柜名称", "持证公司", "在售/在研", "BU",
+            "在售国家", "适应症", "型号规格", "注册证信息", "产品", "卖点文案", "产品图", "奖项", "原材料表单");
 
     @Resource
     private ShowroomAdminController adminController;
@@ -207,6 +210,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                         "owner_company_id", String.valueOf(ownerCompany.companyId()),
                         "product_owner_type", "YINGTAI",
                         "lifecycle_stage", "REGISTERED",
+                        "core_selling_points", "中国\n操作顺畅",
                         "target_market", "市场一",
                         "cover_image", "/admin-api/infra/file/28/get/showroom/product/cover-1.png")))
                 .revisionId(), 901L);
@@ -233,18 +237,16 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                 ShowroomProductExcelVO.class
         );
         List<String> header = readHeader(response.getContentAsByteArray());
+        Map<String, String> firstDataRow = readFirstDataRowByHeader(response.getContentAsByteArray());
 
         assertEquals(2, rows.size());
         assertTrue(rows.stream().anyMatch(row -> "EXCEL-001".equals(row.getProductCode())));
         assertTrue(rows.stream().anyMatch(row -> "EXCEL-002".equals(row.getProductCode())));
-        assertTrue(header.contains("展品编码"));
-        assertTrue(header.contains("产品名-中文"));
-        assertTrue(header.contains("产品名-英文"));
-        assertTrue(header.contains("持证公司"));
-        assertTrue(header.contains("在售/在研"));
-        assertTrue(header.contains("BU"));
-        assertTrue(header.contains("在售国家"));
-        assertTrue(header.contains("注册证信息"));
+        assertEquals(REFERENCE_PRODUCT_HEADERS, header);
+        assertEquals("产品一", firstDataRow.get("产品"));
+        assertEquals("中国", firstDataRow.get("在售国家"));
+        assertEquals("操作顺畅", firstDataRow.get("卖点文案"));
+        assertEquals("", firstDataRow.get("产品图"));
         assertFalse(header.contains("产品编码"));
         assertFalse(header.contains("中文名称"));
         assertFalse(header.contains("英文名称"));
@@ -271,19 +273,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         });
 
         List<String> header = readHeader(response.getContentAsByteArray());
-        assertTrue(header.contains("展品编码"));
-        assertTrue(header.contains("产品名-中文"));
-        assertTrue(header.contains("产品名-英文"));
-        assertTrue(header.contains("展柜名称"));
-        assertTrue(header.contains("持证公司"));
-        assertTrue(header.contains("在售/在研"));
-        assertTrue(header.contains("BU"));
-        assertTrue(header.contains("在售国家"));
-        assertTrue(header.contains("适应症"));
-        assertTrue(header.contains("型号规格"));
-        assertTrue(header.contains("注册证信息"));
-        assertTrue(header.contains("奖项"));
-        assertTrue(header.contains("原材料表单"));
+        assertEquals(REFERENCE_PRODUCT_HEADERS, header);
         assertFalse(header.contains("产品编码"));
         assertFalse(header.contains("中文名称"));
         assertFalse(header.contains("英文名称"));
@@ -734,7 +724,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     private static byte[] buildReplacementHeaderImportExcel(List<ReplacementProductRow> rows) throws IOException {
         String[] headers = {
                 "展品编码", "产品名-中文", "产品名-英文", "展柜名称", "持证公司", "在售/在研", "BU",
-                "在售国家", "适应症", "型号规格", "注册证信息", "奖项", "原材料表单"
+                "在售国家", "适应症", "型号规格", "注册证信息", "产品", "卖点文案", "产品图", "奖项", "原材料表单"
         };
         try (org.apache.poi.ss.usermodel.Workbook workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook();
              ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
@@ -750,7 +740,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                         source.productCode(), source.nameCn(), source.nameEn(), source.hallName(),
                         source.ownerCompanyName(), source.lifecycleStage(), source.pipelineLayout(),
                         source.coreSellingPoints(), source.indicationContent(), source.modelSpecification(),
-                        source.registrationCertificate(), source.awards(), source.rawMaterialSheet()
+                        source.registrationCertificate(), "", "", "", source.awards(), source.rawMaterialSheet()
                 };
                 for (int cellIndex = 0; cellIndex < values.length; cellIndex++) {
                     excelRow.createCell(cellIndex).setCellValue(values[cellIndex] == null ? "" : values[cellIndex]);
@@ -779,13 +769,13 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
             throws IOException {
         String[] headers = {
                 "展品编码", "产品名-中文", "产品名-英文", "展柜名称", "持证公司", "在售/在研", "BU",
-                "在售国家", "适应症", "型号规格", "注册证信息", "产品", "行号", "卖点文案",
+                "在售国家", "适应症", "型号规格", "注册证信息", "产品", "卖点文案",
                 "产品图", "奖项", "原材料表单"
         };
         String[] values = {
                 productCode, "不应使用的中文名", productNameEn, "创新展柜", "瑛泰",
                 "已注册", "新BU", salesCountry, "新适应症", "新型号", "新注册证",
-                productName, "99", sellingPointsCopy, "", "", ""
+                productName, sellingPointsCopy, "", "", ""
         };
         try (org.apache.poi.ss.usermodel.Workbook workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook();
              ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
@@ -802,9 +792,9 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                 int imageIndex = workbook.addPicture(ONE_PIXEL_PNG_BYTES, org.apache.poi.ss.usermodel.Workbook.PICTURE_TYPE_PNG);
                 org.apache.poi.ss.usermodel.Drawing<?> drawing = sheet.createDrawingPatriarch();
                 org.apache.poi.ss.usermodel.ClientAnchor anchor = workbook.getCreationHelper().createClientAnchor();
-                anchor.setCol1(14);
+                anchor.setCol1(13);
                 anchor.setRow1(1);
-                anchor.setCol2(15);
+                anchor.setCol2(14);
                 anchor.setRow2(2);
                 anchor.setAnchorType(org.apache.poi.ss.usermodel.ClientAnchor.AnchorType.MOVE_AND_RESIZE);
                 drawing.createPicture(anchor, imageIndex);
@@ -832,6 +822,23 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                 headers.add(row.getCell(cellIndex).getStringCellValue());
             }
             return headers;
+        }
+    }
+
+    private static Map<String, String> readFirstDataRowByHeader(byte[] bytes) throws IOException {
+        try (org.apache.poi.ss.usermodel.Workbook workbook =
+                     org.apache.poi.ss.usermodel.WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
+            org.apache.poi.ss.usermodel.Sheet sheet = workbook.getSheetAt(0);
+            org.apache.poi.ss.usermodel.Row headerRow = sheet.getRow(0);
+            org.apache.poi.ss.usermodel.Row dataRow = sheet.getRow(1);
+            org.apache.poi.ss.usermodel.DataFormatter dataFormatter = new org.apache.poi.ss.usermodel.DataFormatter();
+            java.util.Map<String, String> values = new java.util.LinkedHashMap<>();
+            for (int cellIndex = 0; cellIndex < headerRow.getLastCellNum(); cellIndex++) {
+                String header = dataFormatter.formatCellValue(headerRow.getCell(cellIndex));
+                String value = dataRow == null ? "" : dataFormatter.formatCellValue(dataRow.getCell(cellIndex));
+                values.put(header, value);
+            }
+            return values;
         }
     }
 
