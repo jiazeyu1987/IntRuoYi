@@ -3,7 +3,7 @@ param(
     [string]$Mode = 'direct',
     [string]$ReleaseTag = '',
     [string]$NasConfigPath = '',
-    [string]$NasReleaseRoot = 'Backup',
+    [string]$NasReleaseRoot = 'Backup/ReleasePackage',
     [string]$NasServer = '172.30.30.4',
     [string]$NasShare = 'IT共享',
     [switch]$RequireTested,
