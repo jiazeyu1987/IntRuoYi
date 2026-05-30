@@ -1492,8 +1492,8 @@ public class ShowroomApiRuntime {
         String nameCn = normalizeExcelCell(row.getNameCn());
         String legacyProductName = normalizeExcelCell(rowExtra == null ? null : rowExtra.productName());
         if (hasText(legacyProductName) && !legacyProductName.equals(nameCn)) {
-            throw new IllegalStateException("第 " + rowNo + " 行产品列与产品-中文不一致，产品="
-                    + legacyProductName + "，产品-中文=" + nameCn);
+            throw new IllegalStateException("第 " + rowNo + " 行产品列与产品名-中文不一致，产品="
+                    + legacyProductName + "，产品名-中文=" + nameCn);
         }
         return nameCn;
     }
@@ -1686,7 +1686,7 @@ public class ShowroomApiRuntime {
     }
 
     private String normalizeExcelCell(String value) {
-        return value == null ? "" : value.trim();
+        return value == null ? "" : value.replace("\r\n", "\n").replace("\r", "\n").trim();
     }
 
     private record OwnerCompanyExcelContract(String displayName, LinkedHashSet<String> aliases) {

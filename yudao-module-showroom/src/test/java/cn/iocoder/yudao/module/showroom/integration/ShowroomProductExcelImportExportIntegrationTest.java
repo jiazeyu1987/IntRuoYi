@@ -89,7 +89,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     private static final byte[] ONE_PIXEL_PNG_BYTES = Base64.getDecoder().decode(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WnXl1QAAAAASUVORK5CYII=");
     private static final List<String> REFERENCE_PRODUCT_HEADERS = List.of(
-            "展品编码", "产品-中文", "产品名-英文", "展柜名称", "持证公司", "在售/在研", "BU",
+            "展品编码", "产品名-中文", "产品名-英文", "展柜名称", "持证公司", "在售/在研", "BU",
             "在售国家", "适应症", "型号规格", "注册证信息", "卖点文案", "产品图", "奖项", "原材料表单");
 
     @Resource
@@ -268,7 +268,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         assertFalse(rows.stream().anyMatch(row -> "EXCEL-003".equals(row.getProductCode())));
         assertEquals(REFERENCE_PRODUCT_HEADERS, header);
         assertEquals("创新展柜", firstDataRow.get("展柜名称"));
-        assertEquals("产品一", firstDataRow.get("产品-中文"));
+        assertEquals("产品一", firstDataRow.get("产品名-中文"));
         assertEquals("中国", firstDataRow.get("在售国家"));
         assertEquals("操作顺畅", firstDataRow.get("卖点文案"));
         assertEquals("", firstDataRow.get("产品图"));
@@ -519,8 +519,29 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         assertEquals(0, response.successCount());
         assertEquals(1, response.failureCount());
         assertTrue(response.failures().get(0).reason().contains("产品"));
-        assertTrue(response.failures().get(0).reason().contains("产品-中文"));
+        assertTrue(response.failures().get(0).reason().contains("产品名-中文"));
         assertEquals("导入前冲突产品", contentService.requireCurrentProductRevision(product.productId()).nameCn());
+    }
+
+    @Test
+    void importProductExcelShouldRejectOldChineseNameHeader() throws Exception {
+        ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+        contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "IMPORT-OLD-CN-HEADER", "导入前旧表头产品", "Import Old Header Product",
+                Map.ofEntries(
+                        Map.entry("owner_company_id", String.valueOf(ownerCompany.companyId())),
+                        Map.entry("product_owner_type", "YINGTAI"),
+                        Map.entry("lifecycle_stage", "REGISTERED"),
+                        Map.entry("cover_image", "/admin-api/infra/file/28/get/showroom/product/old-cover.png"))))
+                .revisionId(), 904L);
+
+        byte[] excelBytes = buildProductMaterialImportExcelWithOldChineseNameHeader(
+                "IMPORT-OLD-CN-HEADER", "旧表头中文名", "Import Old Header Product");
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class, () -> importExcel(excelBytes));
+
+        assertTrue(exception.getMessage().contains("产品名-中文"));
+        assertTrue(exception.getMessage().contains("产品-中文"));
     }
 
     @Test
@@ -912,7 +933,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
 
     private static byte[] buildReplacementHeaderImportExcel(List<ReplacementProductRow> rows) throws IOException {
         String[] headers = {
-                "展品编码", "产品-中文", "产品名-英文", "展柜名称", "持证公司", "在售/在研", "BU",
+                "展品编码", "产品名-中文", "产品名-英文", "展柜名称", "持证公司", "在售/在研", "BU",
                 "在售国家", "适应症", "型号规格", "注册证信息", "卖点文案", "产品图", "奖项", "原材料表单"
         };
         try (org.apache.poi.ss.usermodel.Workbook workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook();
@@ -952,7 +973,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                                                                     String salesCountry, String sellingPointsCopy)
             throws IOException {
         String[] headers = {
-                "展品编码", "产品-中文", "产品名-英文", "展柜名称", "持证公司", "在售/在研", "BU",
+                "展品编码", "产品名-中文", "产品名-英文", "展柜名称", "持证公司", "在售/在研", "BU",
                 "在售国家", "适应症", "型号规格", "注册证信息", "卖点文案", "产品图", "奖项", "原材料表单"
         };
         String[] values = {
@@ -994,7 +1015,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                                                                                 String sellingPointsCopy)
             throws IOException {
         String[] headers = {
-                "展品编码", "产品-中文", "产品名-英文", "展柜名称", "持证公司", "在售/在研", "BU",
+                "展品编码", "产品名-中文", "产品名-英文", "展柜名称", "持证公司", "在售/在研", "BU",
                 "在售国家", "适应症", "型号规格", "注册证信息", "产品", "卖点文案",
                 "产品图", "奖项", "原材料表单"
         };
@@ -1024,6 +1045,36 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                 anchor.setRow2(2);
                 anchor.setAnchorType(org.apache.poi.ss.usermodel.ClientAnchor.AnchorType.MOVE_AND_RESIZE);
                 drawing.createPicture(anchor, imageIndex);
+            }
+            workbook.write(outputStream);
+            return outputStream.toByteArray();
+        }
+    }
+
+    private static byte[] buildProductMaterialImportExcelWithOldChineseNameHeader(String productCode,
+                                                                                  String productName,
+                                                                                  String productNameEn)
+            throws IOException {
+        String[] headers = {
+                "展品编码", "产品-中文", "产品名-英文", "展柜名称", "持证公司", "在售/在研", "BU",
+                "在售国家", "适应症", "型号规格", "注册证信息", "卖点文案",
+                "产品图", "奖项", "原材料表单"
+        };
+        String[] values = {
+                productCode, productName, productNameEn, "创新展柜", "瑛泰",
+                "已注册", "新BU", "中国", "新适应症", "新型号", "新注册证",
+                "卖点文案", "", "", ""
+        };
+        try (org.apache.poi.ss.usermodel.Workbook workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook();
+             ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+            org.apache.poi.ss.usermodel.Sheet sheet = workbook.createSheet("产品列表");
+            org.apache.poi.ss.usermodel.Row headerRow = sheet.createRow(0);
+            for (int index = 0; index < headers.length; index++) {
+                headerRow.createCell(index).setCellValue(headers[index]);
+            }
+            org.apache.poi.ss.usermodel.Row dataRow = sheet.createRow(1);
+            for (int index = 0; index < values.length; index++) {
+                dataRow.createCell(index).setCellValue(values[index]);
             }
             workbook.write(outputStream);
             return outputStream.toByteArray();

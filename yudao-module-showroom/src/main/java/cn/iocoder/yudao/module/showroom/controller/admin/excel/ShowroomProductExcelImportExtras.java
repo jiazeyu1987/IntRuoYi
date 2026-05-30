@@ -17,15 +17,22 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public final class ShowroomProductExcelImportExtras {
 
     private static final String SHEET_NAME = "产品列表";
-    private static final String PRODUCT_NAME_HEADER = "产品";
+    private static final List<String> REQUIRED_HEADERS = List.of(
+            "展品编码", "产品名-中文", "产品名-英文", "展柜名称", "持证公司", "在售/在研", "BU",
+            "在售国家", "适应症", "型号规格", "注册证信息", "卖点文案", "产品图", "奖项", "原材料表单");
+    private static final String AUTHORITY_PRODUCT_NAME_HEADER = "产品名-中文";
+    private static final String OLD_PRODUCT_NAME_HEADER = "产品-中文";
+    private static final String LEGACY_PRODUCT_HEADER = "产品";
     private static final String SELLING_POINTS_COPY_HEADER = "卖点文案";
     private static final String PRODUCT_IMAGE_HEADER = "产品图";
 
@@ -39,13 +46,10 @@ public final class ShowroomProductExcelImportExtras {
         try (Workbook workbook = WorkbookFactory.create(new ByteArrayInputStream(content))) {
             Sheet sheet = workbook.getSheet(SHEET_NAME);
             if (sheet == null) {
-                return Map.of();
+                throw new IllegalStateException("SHOWROOM_PRODUCT_IMPORT_HEADER_INVALID: 产品导入文件缺少 Sheet `产品列表`");
             }
             DataFormatter dataFormatter = new DataFormatter();
             HeaderColumns columns = resolveHeaderColumns(sheet, dataFormatter);
-            if (!columns.hasImportExtras()) {
-                return Map.of();
-            }
 
             Map<Integer, ShowroomProductImportExtra> extrasByRowNo = new LinkedHashMap<>();
             readProductNames(sheet, columns.productNameColumn(), dataFormatter, extrasByRowNo);
@@ -157,9 +161,19 @@ public final class ShowroomProductExcelImportExtras {
         Integer productNameColumn = null;
         Integer sellingPointsCopyColumn = null;
         Integer productImageColumn = null;
+        Set<String> seenHeaders = new HashSet<>();
+        Set<String> duplicateHeaders = new HashSet<>();
+        Set<String> actualHeaders = new HashSet<>();
         for (int cellIndex = 0; cellIndex < row.getLastCellNum(); cellIndex++) {
             String header = normalizeCellText(row.getCell(cellIndex), dataFormatter);
-            if (PRODUCT_NAME_HEADER.equals(header)) {
+            if (header.isEmpty()) {
+                continue;
+            }
+            actualHeaders.add(header);
+            if (!seenHeaders.add(header)) {
+                duplicateHeaders.add(header);
+            }
+            if (LEGACY_PRODUCT_HEADER.equals(header)) {
                 productNameColumn = cellIndex;
             } else if (SELLING_POINTS_COPY_HEADER.equals(header)) {
                 sellingPointsCopyColumn = cellIndex;
@@ -167,7 +181,26 @@ public final class ShowroomProductExcelImportExtras {
                 productImageColumn = cellIndex;
             }
         }
+        validateHeaders(actualHeaders, duplicateHeaders);
         return new HeaderColumns(productNameColumn, sellingPointsCopyColumn, productImageColumn);
+    }
+
+    private static void validateHeaders(Set<String> actualHeaders, Set<String> duplicateHeaders) {
+        if (!duplicateHeaders.isEmpty()) {
+            throw new IllegalStateException("SHOWROOM_PRODUCT_IMPORT_HEADER_INVALID: 产品导入表头重复："
+                    + String.join("、", duplicateHeaders));
+        }
+        if (actualHeaders.contains(OLD_PRODUCT_NAME_HEADER)) {
+            throw new IllegalStateException("SHOWROOM_PRODUCT_IMPORT_HEADER_INVALID: 中文名权威列必须使用 `"
+                    + AUTHORITY_PRODUCT_NAME_HEADER + "`，不能继续使用 `" + OLD_PRODUCT_NAME_HEADER + "`");
+        }
+        List<String> missingHeaders = REQUIRED_HEADERS.stream()
+                .filter(header -> !actualHeaders.contains(header))
+                .toList();
+        if (!missingHeaders.isEmpty()) {
+            throw new IllegalStateException("SHOWROOM_PRODUCT_IMPORT_HEADER_INVALID: 产品导入文件缺少表头："
+                    + String.join("、", missingHeaders));
+        }
     }
 
     private static String normalizeCellText(Cell cell, DataFormatter dataFormatter) {
@@ -200,9 +233,6 @@ public final class ShowroomProductExcelImportExtras {
 
     private record HeaderColumns(Integer productNameColumn, Integer sellingPointsCopyColumn,
                                  Integer productImageColumn) {
-        boolean hasImportExtras() {
-            return productNameColumn != null || sellingPointsCopyColumn != null || productImageColumn != null;
-        }
     }
 
     private record AnchoredImage(int rowNo, int column, int columnOffset, byte[] content,
