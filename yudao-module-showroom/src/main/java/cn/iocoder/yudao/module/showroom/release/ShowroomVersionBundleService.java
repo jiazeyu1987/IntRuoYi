@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.showroom.release;
 
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomCompanyRevisionDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomProductRevisionDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.narration.ShowroomNarrationVersionDO;
@@ -66,6 +67,7 @@ public class ShowroomVersionBundleService {
     }
 
     public void insertBundle(ShowroomVersionBundleDO bundle) {
+        assignCurrentTenant(bundle);
         bundleMapper.insert(bundle);
     }
 
@@ -94,8 +96,17 @@ public class ShowroomVersionBundleService {
                 ? buildCompanyBundle(targetId, revisionId, publishedBy, copiedFromRevisionId,
                 releasePreviewAssetVersionId)
                 : buildProductBundle(targetId, revisionId, publishedBy, copiedFromRevisionId);
+        assignCurrentTenant(bundle);
         bundleMapper.insert(bundle);
         return bundle;
+    }
+
+    private void assignCurrentTenant(ShowroomVersionBundleDO bundle) {
+        Long tenantId = TenantContextHolder.getRequiredTenantId();
+        if (bundle.getTenantId() != null && !Objects.equals(bundle.getTenantId(), tenantId)) {
+            throw new IllegalStateException("SHOWROOM_VERSION_BUNDLE_TENANT_MISMATCH: bundle tenant does not match current tenant");
+        }
+        bundle.setTenantId(tenantId);
     }
 
     public List<ShowroomVersionBlocker> diagnoseMissingBundle(String targetType, Long targetId, Long revisionId) {

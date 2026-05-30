@@ -351,8 +351,8 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                 String.class, Long.class, String.class, String.class);
 
         assertTrue(websiteConfigMethod.isAnnotationPresent(PermitAll.class));
-        assertTrue(hallMethod.isAnnotationPresent(PermitAll.class));
-        assertTrue(narrationMethod.isAnnotationPresent(PermitAll.class));
+        assertFalse(hallMethod.isAnnotationPresent(PermitAll.class));
+        assertFalse(narrationMethod.isAnnotationPresent(PermitAll.class));
         assertFalse(homeMethod.isAnnotationPresent(PermitAll.class));
         assertFalse(hasDisplayMethod("getAppConfig"));
         assertFalse(hasDisplayMethod("getCompany"));

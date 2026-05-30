@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.showroom.foundation;
 
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.asset.ShowroomPreviewAssetVersionDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomProductCommentDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomProductRevisionRelationDO;
@@ -21,6 +22,7 @@ import jakarta.annotation.Resource;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -151,6 +153,7 @@ class ShowroomSchemaMapperContractTest extends BaseDbUnitTest {
                 .publishedBy(1002L)
                 .publishedAt(now)
                 .build();
+        bundle.setTenantId(TenantContextHolder.getRequiredTenantId());
         versionBundleMapper.insert(bundle);
         assertNotNull(bundle.getId());
         assertEquals(bundle.getId(), versionBundleMapper.selectByTargetAndRevision("PRODUCT", 101L, 301L).getId());
@@ -166,6 +169,42 @@ class ShowroomSchemaMapperContractTest extends BaseDbUnitTest {
         assertNotNull(promptVersion.getId());
         assertEquals(promptVersion.getId(),
                 imagePromptVersionMapper.selectLatestBySceneCode("PRODUCT_COVER").getId());
+    }
+
+    @Test
+    void versionBundleMapperShouldScopeReadsByCurrentTenant() {
+        LocalDateTime now = LocalDateTime.of(2026, 5, 30, 9, 30);
+
+        ShowroomVersionBundleDO tenantOneBundle = ShowroomVersionBundleDO.builder()
+                .targetType("PRODUCT")
+                .targetId(888L)
+                .revisionId(999L)
+                .revisionNo(1)
+                .publishedBy(1001L)
+                .publishedAt(now)
+                .build();
+        tenantOneBundle.setTenantId(1L);
+        versionBundleMapper.insert(tenantOneBundle);
+
+        ShowroomVersionBundleDO tenantTwoBundle = ShowroomVersionBundleDO.builder()
+                .targetType("PRODUCT")
+                .targetId(888L)
+                .revisionId(999L)
+                .revisionNo(2)
+                .publishedBy(2001L)
+                .publishedAt(now.plusMinutes(1))
+                .build();
+        tenantTwoBundle.setTenantId(2L);
+        versionBundleMapper.insert(tenantTwoBundle);
+
+        TenantContextHolder.setTenantId(1L);
+
+        assertEquals(tenantOneBundle.getId(),
+                versionBundleMapper.selectByTargetAndRevision("PRODUCT", 888L, 999L).getId());
+        assertEquals(List.of(tenantOneBundle.getId()), versionBundleMapper.selectListByTarget("PRODUCT", 888L)
+                .stream()
+                .map(ShowroomVersionBundleDO::getId)
+                .toList());
     }
 
 }

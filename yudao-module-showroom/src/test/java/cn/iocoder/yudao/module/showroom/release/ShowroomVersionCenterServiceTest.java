@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.showroom.controller.admin.vo.versioncenter.Showro
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.versioncenter.ShowroomVersionCenterHistoryRespVO;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.versioncenter.ShowroomVersionCenterRepublishReqVO;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.versioncenter.ShowroomVersionCenterRepublishRespVO;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
@@ -481,7 +482,7 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
         Long enNarrationId = narrationService.live(new ShowroomNarrationKey(
                 ShowroomNarrationTargetType.PRODUCT, productId, ShowroomNarrationAudienceType.PUBLIC,
                 ShowroomNarrationLanguage.EN)).orElseThrow().id();
-        versionBundleMapper.insert(ShowroomVersionBundleDO.builder()
+        ShowroomVersionBundleDO bundle = ShowroomVersionBundleDO.builder()
                 .targetType("PRODUCT")
                 .targetId(productId)
                 .revisionId(revisionId)
@@ -492,13 +493,15 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
                 .copiedFromRevisionId(copiedFromRevisionId)
                 .publishedBy(901L)
                 .publishedAt(LocalDateTime.ofInstant(publishedAt, java.time.ZoneOffset.UTC))
-                .build());
+                .build();
+        bundle.setTenantId(TenantContextHolder.getRequiredTenantId());
+        versionBundleMapper.insert(bundle);
     }
 
     private void insertProductCoreBundle(Long productId, Long revisionId, Long copiedFromRevisionId,
                                          Instant publishedAt) {
         ShowroomProductRevision revision = contentService.getProductRevision(revisionId);
-        versionBundleMapper.insert(ShowroomVersionBundleDO.builder()
+        ShowroomVersionBundleDO bundle = ShowroomVersionBundleDO.builder()
                 .targetType("PRODUCT")
                 .targetId(productId)
                 .revisionId(revisionId)
@@ -509,7 +512,9 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
                 .copiedFromRevisionId(copiedFromRevisionId)
                 .publishedBy(901L)
                 .publishedAt(LocalDateTime.ofInstant(publishedAt, java.time.ZoneOffset.UTC))
-                .build());
+                .build();
+        bundle.setTenantId(TenantContextHolder.getRequiredTenantId());
+        versionBundleMapper.insert(bundle);
     }
 
     private void insertCompanyBundle(Long companyId, Long revisionId, Long previewVersionId, Long copiedFromRevisionId) {
@@ -519,7 +524,7 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
         Long enNarrationId = narrationService.live(new ShowroomNarrationKey(
                 ShowroomNarrationTargetType.COMPANY, companyId, ShowroomNarrationAudienceType.PUBLIC,
                 ShowroomNarrationLanguage.EN)).orElseThrow().id();
-        versionBundleMapper.insert(ShowroomVersionBundleDO.builder()
+        ShowroomVersionBundleDO bundle = ShowroomVersionBundleDO.builder()
                 .targetType("COMPANY")
                 .targetId(companyId)
                 .revisionId(revisionId)
@@ -530,7 +535,9 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
                 .copiedFromRevisionId(copiedFromRevisionId)
                 .publishedBy(901L)
                 .publishedAt(LocalDateTime.ofInstant(Instant.parse("2026-05-23T10:15:00Z"), java.time.ZoneOffset.UTC))
-                .build());
+                .build();
+        bundle.setTenantId(TenantContextHolder.getRequiredTenantId());
+        versionBundleMapper.insert(bundle);
     }
 
     private void publishProductMedia(ShowroomProductRevision revision, Long previewFileId, Long zhAudioFileId,

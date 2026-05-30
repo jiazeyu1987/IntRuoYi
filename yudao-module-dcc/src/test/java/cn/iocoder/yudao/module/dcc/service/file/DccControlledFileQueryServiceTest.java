@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.dcc.service.file;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledPreviewWatermarkOverlayRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledPreviewWatermarkRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO;
@@ -201,7 +202,50 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         assertEquals("http://onlyoffice.local", result.getOnlyofficeBaseUrl());
         assertEquals("http://127.0.0.1:48081/admin-api/dcc/controlled-files/990/onlyoffice-file?token=office-token",
                 result.getOnlyofficeDocumentUrl());
+        assertFalse(result.getOnlyofficeDocumentUrl().contains("/admin-api/infra/file/"));
         assertEquals("preview", result.getWatermark().getPurpose());
+    }
+
+    @Test
+    void readOnlyOfficePreviewFile_shouldResolveFileUnderTokenTenant() throws Exception {
+        DccOnlyOfficePreviewProperties properties = new DccOnlyOfficePreviewProperties();
+        properties.setBaseUrl("http://onlyoffice.local");
+        properties.setJwtSecret("secret-demo");
+        properties.setPublicFileBaseUrl("http://127.0.0.1:48081");
+        ReflectionTestUtils.setField(queryService, "onlyOfficePreviewProperties", properties);
+        DccOnlyOfficePreviewTokenService.PreviewTokenPayload payload =
+                new DccOnlyOfficePreviewTokenService.PreviewTokenPayload();
+        payload.setTenantId(1L);
+        when(onlyOfficePreviewTokenService.verify("tenant-one-token",
+                DccOnlyOfficePreviewTokenService.RESOURCE_CONTROLLED_FILE, 990L)).thenReturn(payload);
+        when(controlledFileMapper.selectById(990L)).thenAnswer(invocation -> {
+            assertEquals(1L, TenantContextHolder.getTenantId());
+            return DccControlledFileDO.builder()
+                    .id(990L)
+                    .categoryId(10L)
+                    .directoryId(20L)
+                    .publishedFileId(7001L)
+                    .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                    .build();
+        });
+        when(fileMapper.selectById(7001L)).thenAnswer(invocation -> {
+            assertEquals(1L, TenantContextHolder.getTenantId());
+            return FileDO.builder()
+                    .id(7001L)
+                    .configId(1L)
+                    .path("dcc/published/spec.docx")
+                    .name("Spec.docx")
+                    .type("application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+                    .build();
+        });
+        when(fileService.getFileContent(1L, "dcc/published/spec.docx")).thenReturn("docx".getBytes());
+
+        TenantContextHolder.clear();
+        DccControlledFileBinary result = queryService.readOnlyOfficePreviewFile(990L, "tenant-one-token");
+
+        assertEquals("Spec.docx", result.fileName());
+        assertArrayEquals("docx".getBytes(), result.bytes());
+        assertNull(TenantContextHolder.getTenantId());
     }
 
     @Test
