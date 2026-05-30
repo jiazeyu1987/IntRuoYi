@@ -14,8 +14,9 @@
     "test": {
       "host": "127.0.0.1",
       "runtimeDir": "/opt/intruoyi/runtime",
-      "backupRoot": "/mnt/nas/Backup",
-      "backupPointsRoot": "/mnt/nas/Backup",
+      "tmpRoot": "/opt/intruoyi/ops/backup/tmp",
+      "backupRoot": "/mnt/nas/Backup/BackupPackage",
+      "backupPointsRoot": "/mnt/nas/Backup/BackupPackage",
       "rehearsalRoot": "/backup/int-ruoyi/rehearsal/runtime",
       "rehearsalBackendPort": 48082,
       "rehearsalFrontendPort": 18081
@@ -27,6 +28,9 @@
     "redis": "intruoyi-redis",
     "backend": "intruoyi-backend",
     "frontend": "intruoyi-frontend"
+  },
+  "tools": {
+    "minioClientImage": "quay.io/minio/mc:latest"
   },
   "backup": {
     "schedule": "01:30",

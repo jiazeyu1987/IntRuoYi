@@ -4,12 +4,15 @@
   "servers": {
     "production": {
       "host": "172.30.30.57",
-      "appDir": "/opt/intruoyi/runtime"
+      "appDir": "/opt/intruoyi/runtime",
+      "tmpRoot": "/opt/intruoyi/ops/backup/tmp"
     },
     "test": {
       "host": "172.30.30.58",
-      "backupRoot": "/mnt/nas/Backup",
-      "backupPointsRoot": "/mnt/nas/Backup",
+      "runtimeDir": "/opt/intruoyi/runtime",
+      "tmpRoot": "/opt/intruoyi/ops/backup/tmp",
+      "backupRoot": "/mnt/nas/Backup/BackupPackage",
+      "backupPointsRoot": "/mnt/nas/Backup/BackupPackage",
       "rehearsalRoot": "/backup/int-ruoyi/rehearsal/runtime",
       "rehearsalBackendPort": 48082,
       "rehearsalFrontendPort": 18081
@@ -22,8 +25,12 @@
     "backend": "intruoyi-backend",
     "frontend": "intruoyi-frontend"
   },
+  "tools": {
+    "minioClientImage": "quay.io/minio/mc:latest"
+  },
   "backup": {
     "schedule": "01:30",
+    "localWorkspaceRoot": "D:\\IntRuoyi-BackupOps\\tmp",
     "keepDaysRemote": 30,
     "keepDaysLocal": 3,
     "mysqlDatabase": "ruoyi-vue-pro",

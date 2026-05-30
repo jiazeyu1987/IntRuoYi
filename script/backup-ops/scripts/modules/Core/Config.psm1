@@ -67,6 +67,7 @@ function Merge-BackupOpsConfiguration {
         environment   = $ConfigObject.environment
         servers       = $ConfigObject.servers
         containers    = $ConfigObject.containers
+        tools         = $ConfigObject.tools
         backup        = $ConfigObject.backup
         rehearsal     = $ConfigObject.rehearsal
         console       = $ConfigObject.console

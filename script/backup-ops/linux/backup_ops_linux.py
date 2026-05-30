@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import copy
 import hashlib
 import json
 import os
@@ -405,6 +406,7 @@ def backup_now(config: dict, runner: Runner) -> dict:
     )
 
     bucket = get_required(config, ["backup", "objectBucket"], "backup.objectBucket")
+    minio_client_image = get_required(config, ["tools", "minioClientImage"], "tools.minioClientImage")
     minio_container = get_required(config, ["containers", "minio"], "containers.minio")
     access_key, secret_key = get_minio_creds(minio_container)
     objects_path = backup_root / "objects"
@@ -415,8 +417,9 @@ def backup_now(config: dict, runner: Runner) -> dict:
         shlex.quote(bucket),
     )
     runner.run(
-        "docker run --rm --network host --entrypoint /bin/sh -v {0}:/backup minio/mc -c {1}".format(
+        "docker run --rm --network host --entrypoint /bin/sh -v {0}:/backup {1} -c {2}".format(
             shlex.quote(str(objects_path)),
+            shlex.quote(minio_client_image),
             shlex.quote(object_command),
         ),
         "INTBK-4001",
@@ -484,6 +487,7 @@ def restore_data(config: dict, runner: Runner, selected_backup_id: str) -> dict:
     )
 
     bucket = get_required(config, ["backup", "objectBucket"], "backup.objectBucket")
+    minio_client_image = get_required(config, ["tools", "minioClientImage"], "tools.minioClientImage")
     minio_container = get_required(config, ["containers", "minio"], "containers.minio")
     access_key, secret_key = get_minio_creds(minio_container)
     objects_source = backup_root / "objects" / bucket
@@ -493,8 +497,9 @@ def restore_data(config: dict, runner: Runner, selected_backup_id: str) -> dict:
         shlex.quote(bucket),
     )
     runner.run(
-        "docker run --rm --network host --entrypoint /bin/sh -v {0}:/restore minio/mc -c {1}".format(
+        "docker run --rm --network host --entrypoint /bin/sh -v {0}:/restore {1} -c {2}".format(
             shlex.quote(str(objects_source)),
+            shlex.quote(minio_client_image),
             shlex.quote(restore_command),
         ),
         "INTBK-4002",
@@ -562,6 +567,7 @@ def rehearsal(config: dict, runner: Runner, selected_backup_id: str, operator_na
     frontend_port = int(get_required(config, ["servers", "test", "rehearsalFrontendPort"], "servers.test.rehearsalFrontendPort"))
     db_name = get_required(config, ["backup", "mysqlDatabase"], "backup.mysqlDatabase")
     bucket = get_required(config, ["backup", "objectBucket"], "backup.objectBucket")
+    minio_client_image = get_required(config, ["tools", "minioClientImage"], "tools.minioClientImage")
     target_bucket = get_required(config, ["rehearsal", "bucket"], "rehearsal.bucket")
     runtime_name = get_required(config, ["rehearsal", "runtimeNamePrefix"], "rehearsal.runtimeNamePrefix")
     mysql_container = get_required(config, ["containers", "mysql"], "containers.mysql")
@@ -657,8 +663,9 @@ def rehearsal(config: dict, runner: Runner, selected_backup_id: str, operator_na
         shlex.quote(target_bucket),
     )
     runner.run(
-        "docker run --rm --network host --entrypoint /bin/sh -v {0}:/restore minio/mc -c {1}".format(
+        "docker run --rm --network host --entrypoint /bin/sh -v {0}:/restore {1} -c {2}".format(
             shlex.quote(str(objects_source)),
+            shlex.quote(minio_client_image),
             shlex.quote(restore_command),
         ),
         "INTBK-7001",
@@ -742,6 +749,23 @@ def validate_linux_local_config(config: dict) -> None:
         raise BackupOpsError("INTBK-1003", "blocked", f"Unsupported execution.mode for linux runtime: {mode}")
 
 
+def project_target_environment(config: dict, mode: str, target_environment: str) -> dict:
+    if target_environment == "prod":
+        return config
+    if mode != "backup-now":
+        raise BackupOpsError("INTBK-1003", "blocked", "target-environment test is only supported for backup-now")
+
+    test_host = get_required(config, ["servers", "test", "host"], "servers.test.host")
+    test_runtime_dir = get_required(config, ["servers", "test", "runtimeDir"], "servers.test.runtimeDir")
+    test_tmp_root = get_required(config, ["servers", "test", "tmpRoot"], "servers.test.tmpRoot")
+    projected = copy.deepcopy(config)
+    projected["environment"] = "test"
+    projected["servers"]["production"]["host"] = test_host
+    projected["servers"]["production"]["appDir"] = test_runtime_dir
+    projected["servers"]["production"]["tmpRoot"] = test_tmp_root
+    return projected
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--mode", required=True)
@@ -750,6 +774,7 @@ def main() -> int:
     parser.add_argument("--selected-backup-id", default="")
     parser.add_argument("--selected-image-tag", default="")
     parser.add_argument("--operator-name", default="")
+    parser.add_argument("--target-environment", choices=["prod", "test"], default="prod")
     parser.add_argument("--non-interactive", action="store_true")
     args = parser.parse_args()
 
@@ -761,6 +786,7 @@ def main() -> int:
     validate_linux_local_config(config)
     runner = Runner(config, args.mode)
     try:
+        config = project_target_environment(config, args.mode, args.target_environment)
         if args.mode in {"backup-now", "backup-scheduled"}:
             context = backup_now(config, runner)
             return runner.finalize("success", "INTBK-0000", "Linux local backup completed successfully.", context)

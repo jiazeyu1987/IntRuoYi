@@ -1412,6 +1412,7 @@ function Restore-BackupOpsRehearsalObjectBucket {
     Import-BackupOpsSshDependency
     $sourceBucket = [string](Get-BackupOpsRequiredConfigValue -Config $Config -Path @('backup', 'objectBucket') -Code 'INTBK-7001' -Reason '缺少生产对象桶配置。' -Action '请先补齐 backup.objectBucket 后再执行恢复演练。')
     $backupPointsRoot = [string](Get-BackupOpsRequiredConfigValue -Config $Config -Path @('servers', 'test', 'backupPointsRoot') -Code 'INTBK-7001' -Reason '缺少测试服务器备份点根目录配置。' -Action '请先补齐 servers.test.backupPointsRoot 后再执行恢复演练。')
+    $minioClientImage = [string](Get-BackupOpsRequiredConfigValue -Config $Config -Path @('tools', 'minioClientImage') -Code 'INTBK-7001' -Reason '缺少 MinIO 客户端镜像配置。' -Action '请先补齐 tools.minioClientImage 后再执行恢复演练。')
     $remoteSourcePath = "$($backupPointsRoot.TrimEnd('/'))/$($Metadata.BackupId)/objects/$sourceBucket"
     $testSshRequest = Get-BackupOpsTestSshRequest -Config $Config -Code 'INTBK-7001'
     $accessKey = Get-BackupOpsRehearsalMinioCredential -Config $Config -Key 'MINIO_ROOT_USER'
@@ -1422,8 +1423,9 @@ function Restore-BackupOpsRehearsalObjectBucket {
             Command = "test -d {0}" -f (ConvertTo-BackupBashSingleQuotedString -Value $remoteSourcePath)
         }) | Out-Null
     Invoke-BackupSshCommand -Request ($testSshRequest + @{
-            Command = "docker run --rm --add-host host.docker.internal:host-gateway --entrypoint /bin/sh -v {0}:/restore minio/mc -c {1}" -f `
+            Command = "docker run --rm --add-host host.docker.internal:host-gateway --entrypoint /bin/sh -v {0}:/restore {1} -c {2}" -f `
                 (ConvertTo-BackupBashSingleQuotedString -Value $remoteSourcePath), `
+                (ConvertTo-BackupBashSingleQuotedString -Value $minioClientImage), `
                 (ConvertTo-BackupBashSingleQuotedString -Value ("mc alias set dst http://host.docker.internal:9000 $accessKey $secretKey && mc mb --ignore-existing dst/$($Metadata.Bucket) && mc mirror --remove --overwrite /restore dst/$($Metadata.Bucket) && mc anonymous set download dst/$($Metadata.Bucket)"))
         }) | Out-Null
 }

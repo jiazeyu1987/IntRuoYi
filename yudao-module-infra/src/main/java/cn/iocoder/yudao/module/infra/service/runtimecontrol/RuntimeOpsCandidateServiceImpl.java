@@ -95,10 +95,12 @@ public class RuntimeOpsCandidateServiceImpl implements RuntimeOpsCandidateServic
             RuntimeReleasePackageNasRepository.ReleasePackageDir releasePackageDir) {
         String directoryName = releasePackageDir.directoryName();
         String manifestPath = releasePackageManifestPath(releasePackageDir);
+        String prodHistoryPath = releasePackageRepository.childPath(releasePackageDir, "prod-latest.json");
         List<String> blockedReasons = new ArrayList<>();
         JsonNode manifest = readReleaseManifest(directoryName, manifestPath, blockedReasons);
         String releaseTag = releaseTag(directoryName, manifest);
         String imageTag = releasePackageImageTag(directoryName, manifest, blockedReasons);
+        validateProdHistory(directoryName, prodHistoryPath, blockedReasons);
 
         RuntimeControlRollbackCandidateRespVO candidate = new RuntimeControlRollbackCandidateRespVO();
         candidate.setCandidateId(ROLLBACK_PREFIX + directoryName);
@@ -106,9 +108,34 @@ public class RuntimeOpsCandidateServiceImpl implements RuntimeOpsCandidateServic
         candidate.setReleaseTag(releaseTag);
         candidate.setImageTag(imageTag);
         candidate.setManifestPath(manifestPath);
+        candidate.setProdHistoryPath(prodHistoryPath);
         candidate.setBlockedReasons(blockedReasons);
         candidate.setStatus(blockedReasons.isEmpty() ? STATUS_AVAILABLE : STATUS_BLOCKED);
         return candidate;
+    }
+
+    private void validateProdHistory(String directoryName, String prodHistoryPath, List<String> blockedReasons) {
+        if (!releasePackageRepository.isRegularFile(prodHistoryPath)) {
+            blockedReasons.add("缺少正式服发布历史记录");
+            return;
+        }
+        try {
+            JsonNode history = objectMapper.readTree(releasePackageRepository.readText(prodHistoryPath));
+            String packageDirectoryName = text(history, "packageDirectoryName");
+            if (StrUtil.isBlank(packageDirectoryName)) {
+                blockedReasons.add("prod-latest.json 缺少 packageDirectoryName");
+            } else if (!directoryName.equals(packageDirectoryName)) {
+                blockedReasons.add("prod-latest packageDirectoryName 与目录不一致");
+            }
+            String environment = text(history, "environment");
+            if (StrUtil.isNotBlank(environment) && !"prod".equals(environment)) {
+                blockedReasons.add("prod-latest environment 不是 prod");
+            }
+        } catch (ServiceException ex) {
+            blockedReasons.add("正式服发布历史读取失败：" + ex.getMessage());
+        } catch (IOException ex) {
+            blockedReasons.add("正式服发布历史解析失败：" + ex.getMessage());
+        }
     }
 
     private JsonNode readReleaseManifest(String directoryName, String manifestPath, List<String> blockedReasons) {

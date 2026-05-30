@@ -89,13 +89,33 @@ public enum RuntimeControlOperationAction {
         return args;
     }
 
+    public String resolveEnvironment(RuntimeControlActionReqVO reqVO) {
+        if (this != BACKUP_NOW) {
+            return environment;
+        }
+        String targetEnvironment = StrUtil.trimToEmpty(reqVO.getTargetEnvironment());
+        return StrUtil.isBlank(targetEnvironment) ? environment : targetEnvironment;
+    }
+
+    public boolean isProdConfirmRequired(RuntimeControlActionReqVO reqVO) {
+        if (this == BACKUP_NOW) {
+            return "prod".equals(resolveEnvironment(reqVO));
+        }
+        return prodConfirmRequired;
+    }
+
     public Map<String, String> safeParameters(RuntimeControlActionReqVO reqVO) {
         return switch (this) {
             case BUILD_RELEASE -> Map.of(
                     "publishScope", StrUtil.blankToDefault(reqVO.getPublishScope(), ""),
                     "releaseTag", StrUtil.blankToDefault(reqVO.getReleaseTag(), ""));
-            case PUBLISH_TEST, MARK_RELEASE_TESTED, PROMOTE_PROD ->
+            case PUBLISH_TEST, PROMOTE_PROD ->
                     Map.of("releaseTag", StrUtil.blankToDefault(reqVO.getReleaseTag(), ""));
+            case MARK_RELEASE_TESTED -> Map.of(
+                    "releaseTag", StrUtil.blankToDefault(reqVO.getReleaseTag(), ""),
+                    "testConclusion", StrUtil.blankToDefault(reqVO.getTestConclusion(), ""));
+            case BACKUP_NOW -> Map.of("targetEnvironment",
+                    StrUtil.blankToDefault(reqVO.getTargetEnvironment(), ""));
             case ROLLBACK_APP -> Map.of("selectedImageCandidateId", StrUtil.blankToDefault(reqVO.getSelectedImageCandidateId(), ""),
                     "selectedImageTag", StrUtil.blankToDefault(reqVO.getSelectedImageTag(), ""));
             case RESTORE_DATA -> Map.of("selectedBackupCandidateId", StrUtil.blankToDefault(reqVO.getSelectedBackupCandidateId(), ""),
@@ -192,6 +212,8 @@ public enum RuntimeControlOperationAction {
         args.add("mark-tested");
         args.add("-ReleaseTag");
         args.add(StrUtil.trim(reqVO.getReleaseTag()));
+        args.add("-TestConclusion");
+        args.add(StrUtil.trim(reqVO.getTestConclusion()));
         return args;
     }
 
@@ -200,6 +222,10 @@ public enum RuntimeControlOperationAction {
         args.add("-Mode");
         args.add(mode);
         args.add("-NonInteractive");
+        if ("backup-now".equals(mode)) {
+            args.add("-TargetEnvironment");
+            args.add(StrUtil.trim(reqVO.getTargetEnvironment()));
+        }
         if ("rollback-app".equals(mode)) {
             args.add("-SelectedImageTag");
             args.add(StrUtil.blankToDefault(reqVO.getSelectedImageTag(), ""));
@@ -219,6 +245,10 @@ public enum RuntimeControlOperationAction {
         args.add("--config");
         args.add(properties.getBackupOps().getLinuxConfigPath());
         args.add("--non-interactive");
+        if ("backup-now".equals(mode)) {
+            args.add("--target-environment");
+            args.add(StrUtil.trim(reqVO.getTargetEnvironment()));
+        }
         if ("rollback-app".equals(mode)) {
             args.add("--selected-image-tag");
             args.add(StrUtil.blankToDefault(reqVO.getSelectedImageTag(), ""));

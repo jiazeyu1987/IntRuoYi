@@ -161,12 +161,10 @@ class RuntimeControlHighRiskActionContractTest extends BaseMockitoUnitTest {
 
     private void createRollbackCandidateFixture(String backupId, String imageTag) {
         try {
-            Path root = tempDir.resolve("nas-backup-points").resolve(backupId);
-            java.nio.file.Files.createDirectories(root.resolve("deploy"));
-            java.nio.file.Files.createDirectories(root.resolve("manifest"));
-            java.nio.file.Files.writeString(root.resolve("deploy").resolve("image-tag.txt"), imageTag);
-            java.nio.file.Files.writeString(root.resolve("manifest").resolve("manifest.json"),
-                    "{\"backupId\":\"" + backupId + "\",\"imageTag\":\"" + imageTag + "\"}");
+            Path root = tempDir.resolve("Backup").resolve("ReleasePackage").resolve(imageTag);
+            java.nio.file.Files.createDirectories(root);
+            java.nio.file.Files.writeString(root.resolve("release-manifest.json"),
+                    "{\"releaseTag\":\"" + backupId + "\",\"packageDirectoryName\":\"" + imageTag + "\"}");
         } catch (java.io.IOException ex) {
             throw new IllegalStateException(ex);
         }

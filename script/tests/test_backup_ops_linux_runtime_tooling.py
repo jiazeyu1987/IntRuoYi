@@ -18,7 +18,7 @@ def test_linux_runtime_config_example_exists_with_linux_paths() -> None:
     text = (_backup_root() / "config" / "backup-ops.linux-local.example.json").read_text(encoding="utf-8")
 
     assert '"/opt/intruoyi/runtime"' in text
-    assert '"/mnt/nas/Backup"' in text
+    assert '"/mnt/nas/Backup/BackupPackage"' in text
     assert '"/mnt/nas/int-ruoyi/backups"' not in text
     assert '"/opt/intruoyi/ops/backup/logs"' in text
     assert '"mode": "linux-local"' in text
@@ -32,3 +32,27 @@ def test_linux_runtime_entry_declares_backup_and_restore_modes_without_powershel
     assert "subprocess" in text
     assert "docker exec" in text
     assert "PowerShell" not in text
+
+
+def test_linux_runtime_projects_backup_now_source_environment_explicitly() -> None:
+    text = (_backup_root() / "linux" / "backup_ops_linux.py").read_text(encoding="utf-8")
+    config_text = (_backup_root() / "config" / "backup-ops.linux-local.example.json").read_text(encoding="utf-8")
+
+    assert "--target-environment" in text
+    assert "project_target_environment" in text
+    assert '["servers", "test", "runtimeDir"]' in text
+    assert '["servers", "test", "tmpRoot"]' in text
+    assert 'projected["servers"]["production"]["host"] = test_host' in text
+    assert 'projected["servers"]["production"]["appDir"] = test_runtime_dir' in text
+    assert 'projected["servers"]["production"]["tmpRoot"] = test_tmp_root' in text
+    assert '"tmpRoot": "/opt/intruoyi/ops/backup/tmp"' in config_text
+
+
+def test_linux_runtime_uses_explicit_minio_client_image() -> None:
+    text = (_backup_root() / "linux" / "backup_ops_linux.py").read_text(encoding="utf-8")
+    config_text = (_backup_root() / "config" / "backup-ops.linux-local.example.json").read_text(encoding="utf-8")
+
+    assert '"minioClientImage": "quay.io/minio/mc:latest"' in config_text
+    assert 'get_required(config, ["tools", "minioClientImage"], "tools.minioClientImage")' in text
+    assert 'shlex.quote(minio_client_image)' in text
+    assert ' minio/mc ' not in text
