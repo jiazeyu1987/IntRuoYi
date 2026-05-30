@@ -263,14 +263,14 @@ public class ShowroomAdminController {
                 ? runtime.listProductExcelRows(reqVO)
                 : runtime.listProductExcelRows(reqVO, resolveVisibleProductScope(operatorUserId),
                 resolveEditableProductScope(operatorUserId));
-        ExcelUtils.write(response, "展厅产品文字资料.xls", "产品列表", ShowroomProductExcelVO.class, rows);
+        ExcelUtils.write(response, "产品资料修改版-补充产品资料.xlsx", "产品列表", ShowroomProductExcelVO.class, rows);
     }
 
     @GetMapping("/product/get-import-template")
     public void getProductImportTemplate(HttpServletResponse response) throws IOException {
         Long operatorUserId = requireOperatorUserId();
         requireProductManageAccess(operatorUserId, "下载产品导入模板");
-        ExcelUtils.write(response, "展厅产品导入模板.xls", "产品列表", ShowroomProductExcelVO.class,
+        ExcelUtils.write(response, "产品资料修改版-补充产品资料.xlsx", "产品列表", ShowroomProductExcelVO.class,
                 runtime.buildProductImportTemplateRows());
     }
 
