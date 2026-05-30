@@ -17,7 +17,7 @@ class ShowroomProductContentTest {
     private final ShowroomContentService contentService = new ShowroomContentService();
 
     @Test
-    void productMayRemainIncompleteButPublishRequiresChineseAndEnglishNames() {
+    void productMayPublishWithBlankChineseNameButRequiresEnglishName() {
         ShowroomProductRevision incomplete = contentService.saveProductDraft(new ShowroomProductDraft(
                 null, "P-001", "", null, Map.of("target_market", "global")));
 
@@ -26,16 +26,18 @@ class ShowroomProductContentTest {
                 () -> contentService.publishProductRevision(incomplete.revisionId(), 902L));
         assertTrue(missingName.getMessage().contains("SHOWROOM_REQUIRED_FIELD_MISSING"));
 
-        ShowroomProductRevision complete = contentService.saveProductDraft(new ShowroomProductDraft(
-                incomplete.productId(), "P-001", "胰岛素注射液", "Insulin Injection",
+        ShowroomProductRevision englishNamed = contentService.saveProductDraft(new ShowroomProductDraft(
+                incomplete.productId(), "P-001", "", "Insulin Injection",
                 Map.of("target_market", "global")));
-        ShowroomProductRevision published = contentService.publishProductRevision(complete.revisionId(), 902L);
+        ShowroomProductRevision published = contentService.publishProductRevision(englishNamed.revisionId(), 902L);
 
-        assertEquals(complete.revisionId(), published.revisionId());
-        assertEquals(complete.revisionId(), contentService.getProduct(complete.productId()).currentRevisionId().orElseThrow());
-        assertTrue(contentService.versionAudits("PRODUCT", complete.productId()).stream()
+        assertEquals(englishNamed.revisionId(), published.revisionId());
+        assertEquals("", published.nameCn());
+        assertTrue(published.incomplete());
+        assertEquals(englishNamed.revisionId(), contentService.getProduct(englishNamed.productId()).currentRevisionId().orElseThrow());
+        assertTrue(contentService.versionAudits("PRODUCT", englishNamed.productId()).stream()
                 .anyMatch(audit -> "name_cn".equals(audit.fieldCode())));
-        assertTrue(contentService.versionAudits("PRODUCT", complete.productId()).stream()
+        assertTrue(contentService.versionAudits("PRODUCT", englishNamed.productId()).stream()
                 .anyMatch(audit -> "name_en".equals(audit.fieldCode())));
     }
 

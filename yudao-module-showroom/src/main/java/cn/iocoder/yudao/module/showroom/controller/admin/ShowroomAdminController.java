@@ -5,6 +5,7 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.excel.core.util.ExcelUtils;
 import cn.iocoder.yudao.framework.security.core.service.SecurityFrameworkService;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
+import cn.iocoder.yudao.module.infra.service.file.FileService;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCommentAnchorType;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHall;
@@ -13,6 +14,7 @@ import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomProductCommentService;
 import cn.iocoder.yudao.module.showroom.controller.ShowroomApiRuntime;
 import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomProductExcelImportExtras;
+import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomProductExcelExporter;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.product.ShowroomProductExcelVO;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.product.ShowroomProductImportExtra;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationVersion;
@@ -73,19 +75,22 @@ public class ShowroomAdminController {
     private final ShowroomApprovalActorResolver approvalActorResolver;
     private final ShowroomProductCommentService commentService;
     private final SecurityFrameworkService securityFrameworkService;
+    private final FileService fileService;
 
     @Autowired
     public ShowroomAdminController(ShowroomApiRuntime runtime, ShowroomWorkflowFacade workflowFacade,
-                                   ShowroomAssignmentService assignmentService,
-                                   ShowroomApprovalActorResolver approvalActorResolver,
-                                   ShowroomProductCommentService commentService,
-                                   SecurityFrameworkService securityFrameworkService) {
+                                    ShowroomAssignmentService assignmentService,
+                                    ShowroomApprovalActorResolver approvalActorResolver,
+                                    ShowroomProductCommentService commentService,
+                                    SecurityFrameworkService securityFrameworkService,
+                                    FileService fileService) {
         this.runtime = runtime;
         this.workflowFacade = workflowFacade;
         this.assignmentService = assignmentService;
         this.approvalActorResolver = approvalActorResolver;
         this.commentService = commentService;
         this.securityFrameworkService = securityFrameworkService;
+        this.fileService = fileService;
     }
 
     @GetMapping("/company/current")
@@ -263,14 +268,14 @@ public class ShowroomAdminController {
                 ? runtime.listProductExcelRows(reqVO)
                 : runtime.listProductExcelRows(reqVO, resolveVisibleProductScope(operatorUserId),
                 resolveEditableProductScope(operatorUserId));
-        ExcelUtils.write(response, "展厅产品文字资料.xls", "产品列表", ShowroomProductExcelVO.class, rows);
+        ShowroomProductExcelExporter.write(response, "产品资料修改版-补充产品资料.xlsx", "产品列表", rows, fileService);
     }
 
     @GetMapping("/product/get-import-template")
     public void getProductImportTemplate(HttpServletResponse response) throws IOException {
         Long operatorUserId = requireOperatorUserId();
         requireProductManageAccess(operatorUserId, "下载产品导入模板");
-        ExcelUtils.write(response, "展厅产品导入模板.xls", "产品列表", ShowroomProductExcelVO.class,
+        ExcelUtils.write(response, "产品资料修改版-补充产品资料.xlsx", "产品列表", ShowroomProductExcelVO.class,
                 runtime.buildProductImportTemplateRows());
     }
 
