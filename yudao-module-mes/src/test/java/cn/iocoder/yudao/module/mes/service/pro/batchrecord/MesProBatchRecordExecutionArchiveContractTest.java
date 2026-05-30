@@ -70,8 +70,8 @@ class MesProBatchRecordExecutionArchiveContractTest {
         requireGetters(archiveDo, "getExecutionId", "getArchiveCode", "getArchiveVersion", "getArtifactType",
                 "getArchiveStatus", "getFileId", "getFileName", "getContentType", "getFileSize", "getSha256",
                 "getRenderSourceVersion", "getExecutionSnapshotHash", "getCellValuesHash", "getSignatureHash",
-                "getSealSignatureId", "getGeneratedBy", "getGeneratedAt", "getSealedBy", "getSealedAt",
-                "getFailureReason", "getRemark");
+                "getApprovalSnapshotId", "getApprovalSnapshotHash", "getSealSignatureId", "getGeneratedBy",
+                "getGeneratedAt", "getSealedBy", "getSealedAt", "getFailureReason", "getRemark");
         requireGetters(archiveEventDo, "getArchiveId", "getExecutionId", "getEventType", "getActorId",
                 "getEventTime", "getClientIp", "getUserAgent", "getMessage", "getMetadataJson");
     }
@@ -129,9 +129,10 @@ class MesProBatchRecordExecutionArchiveContractTest {
         requireGetters(archiveResp, "getId", "getExecutionId", "getArchiveCode", "getArchiveVersion",
                 "getArtifactType", "getArchiveStatus", "getFileId", "getFileName", "getContentType",
                 "getFileSize", "getSha256", "getExecutionSnapshotHash", "getCellValuesHash", "getSignatureHash",
-                "getGeneratedBy", "getGeneratedAt", "getSealedBy", "getSealedAt", "getSealSignatureId",
-                "getCreated");
-        requireGetters(downloadResp, "getFileName", "getContentType", "getFileSize", "getSha256", "getContent");
+                "getApprovalSnapshotId", "getApprovalSnapshotHash", "getGeneratedBy", "getGeneratedAt",
+                "getSealedBy", "getSealedAt", "getSealSignatureId", "getCreated");
+        requireGetters(downloadResp, "getFileName", "getContentType", "getFileSize", "getSha256",
+                "getApprovalSnapshotId", "getApprovalSnapshotHash", "getContent");
     }
 
     @Test
@@ -145,8 +146,8 @@ class MesProBatchRecordExecutionArchiveContractTest {
 
         requireMethod(renderer, "render", renderContext);
         requireGetters(renderContext, "getExecution", "getExecutionSnapshot", "getCellValues", "getSignatures",
-                "getExecutionSnapshotHash", "getCellValuesHash", "getSignatureHash", "getGeneratedBy",
-                "getGeneratedAt");
+                "getExecutionSnapshotHash", "getCellValuesHash", "getSignatureHash", "getApprovalSnapshotId",
+                "getApprovalSnapshotHash", "getGeneratedBy", "getGeneratedAt");
         requireGetters(renderResult, "getFileName", "getContentType", "getFileSize", "getSha256",
                 "getRenderSourceVersion", "getContent");
         assertNoArchiveFallbackMethod(requireClass(BASE_PACKAGE
@@ -170,7 +171,8 @@ class MesProBatchRecordExecutionArchiveContractTest {
                 "PRO_BATCH_RECORD_ARCHIVE_NOT_EXISTS",
                 "PRO_BATCH_RECORD_ARCHIVE_CHECKSUM_MISMATCH",
                 "PRO_BATCH_RECORD_ARCHIVE_SOURCE_CHANGED_REGENERATE_REQUIRED",
-                "PRO_BATCH_RECORD_ARCHIVE_SEAL_SIGNATURE_FAILED");
+                "PRO_BATCH_RECORD_ARCHIVE_SEAL_SIGNATURE_FAILED",
+                "PRO_BATCH_RECORD_ARCHIVE_STORAGE_RETENTION_GATE_FAILED");
     }
 
     @Test

@@ -91,4 +91,12 @@ public class MesProBatchRecordExecutionDO extends BaseDO {
     private String rejectReason;
 
     private LocalDateTime closedAt;
+
+    private Long domainTraceSnapshotId;
+
+    private String domainTraceHash;
+
+    private String domainTraceStatus;
+
+    private LocalDateTime domainTraceVerifiedAt;
 }

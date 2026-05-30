@@ -2,12 +2,17 @@ package cn.iocoder.yudao.module.infra.framework.file.core.client.s3;
 
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.module.infra.framework.file.core.client.FileClientConfig;
+import cn.iocoder.yudao.module.infra.framework.file.core.client.StorageRetentionPolicy;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.Data;
+import lombok.ToString;
 import org.hibernate.validator.constraints.URL;
 
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+
+import java.time.Instant;
 
 /**
  * S3 文件客户端的配置类
@@ -65,6 +70,7 @@ public class S3FileClientConfig implements FileClientConfig {
      * 访问 Secret
      */
     @NotNull(message = "accessSecret 不能为空")
+    @ToString.Exclude
     private String accessSecret;
 
     /**
@@ -94,6 +100,37 @@ public class S3FileClientConfig implements FileClientConfig {
      */
     private String region;
 
+    /**
+     * 对象级 Retention/Object Lock 策略。直接字段是配置表单来源，本字段承载对象版本等 typed policy 扩展。
+     */
+    private StorageRetentionPolicy retentionPolicy;
+
+    /**
+     * 是否要求 S3 Object Lock。
+     */
+    private Boolean objectLockRequired;
+
+    /**
+     * Retention 模式，例如 COMPLIANCE、GOVERNANCE。
+     */
+    private String retentionMode;
+
+    /**
+     * Retention 保留天数。与 retentionRetainUntil 至少填写一个。
+     */
+    @Positive(message = "retentionDays 必须大于 0")
+    private Integer retentionDays;
+
+    /**
+     * 明确的 Retention 截止时间。与 retentionDays 至少填写一个。
+     */
+    private Instant retentionRetainUntil;
+
+    /**
+     * 是否要求 legal hold 为 ON。
+     */
+    private Boolean legalHoldRequired;
+
     @SuppressWarnings("RedundantIfStatement")
     @AssertTrue(message = "domain 不能为空")
     @JsonIgnore
@@ -103,6 +140,34 @@ public class S3FileClientConfig implements FileClientConfig {
             return false;
         }
         return true;
+    }
+
+    @SuppressWarnings("RedundantIfStatement")
+    @AssertTrue(message = "objectLock retention policy 配置不完整")
+    @JsonIgnore
+    public boolean isObjectLockRetentionPolicyValid() {
+        if (!Boolean.TRUE.equals(objectLockRequired)) {
+            return true;
+        }
+        if (StrUtil.isEmpty(retentionMode)) {
+            return false;
+        }
+        if (retentionDays == null && retentionRetainUntil == null) {
+            return false;
+        }
+        return legalHoldRequired != null;
+    }
+
+    @JsonIgnore
+    public StorageRetentionPolicy buildStorageRetentionPolicy() {
+        return new StorageRetentionPolicy()
+                .setObjectLockRequired(objectLockRequired)
+                .setRetentionMode(retentionMode)
+                .setRetentionDays(retentionDays)
+                .setRetainUntil(retentionRetainUntil)
+                .setLegalHoldRequired(legalHoldRequired)
+                .setObjectVersionId(retentionPolicy != null ? retentionPolicy.getObjectVersionId() : null)
+                .setChecksumSha256(retentionPolicy != null ? retentionPolicy.getChecksumSha256() : null);
     }
 
 }

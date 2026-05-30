@@ -3,14 +3,180 @@ package cn.iocoder.yudao.module.infra.framework.file.core.s3;
 import cn.hutool.core.io.resource.ResourceUtil;
 import cn.hutool.core.util.IdUtil;
 import cn.iocoder.yudao.framework.common.util.validation.ValidationUtils;
+import cn.iocoder.yudao.module.infra.framework.file.core.client.StorageRetentionEvidence;
+import cn.iocoder.yudao.module.infra.framework.file.core.client.StorageRetentionPolicy;
 import cn.iocoder.yudao.module.infra.framework.file.core.client.s3.S3FileClient;
 import cn.iocoder.yudao.module.infra.framework.file.core.client.s3.S3FileClientConfig;
+import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Validation;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.test.util.ReflectionTestUtils;
+import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.core.ResponseInputStream;
+import software.amazon.awssdk.http.AbortableInputStream;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.GetObjectLegalHoldRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectLegalHoldResponse;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectResponse;
+import software.amazon.awssdk.services.s3.model.GetObjectRetentionRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectRetentionResponse;
+import software.amazon.awssdk.services.s3.model.ObjectLockLegalHold;
+import software.amazon.awssdk.services.s3.model.ObjectLockLegalHoldStatus;
+import software.amazon.awssdk.services.s3.model.ObjectLockRetention;
+import software.amazon.awssdk.services.s3.model.ObjectLockRetentionMode;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.model.PutObjectResponse;
+
+import java.io.ByteArrayInputStream;
+import java.time.Instant;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 @SuppressWarnings("resource")
 public class S3FileClientTest {
+
+    @Test
+    public void testStorageRetentionContractMethods_exist() throws Exception {
+        assertEquals(StorageRetentionEvidence.class, S3FileClient.class
+                .getMethod("uploadWithStorageRetention", byte[].class, String.class, String.class, StorageRetentionPolicy.class)
+                .getReturnType());
+        assertEquals(StorageRetentionEvidence.class, S3FileClient.class
+                .getMethod("requireStorageRetentionEvidence", String.class, StorageRetentionPolicy.class)
+                .getReturnType());
+        assertEquals(byte[].class, S3FileClient.class
+                .getMethod("getContentWithStorageRetention", String.class, StorageRetentionPolicy.class)
+                .getReturnType());
+    }
+
+    @Test
+    public void testS3FileClientConfigWithoutObjectLockValidation_success() {
+        S3FileClientConfig config = buildBaseConfig();
+
+        assertDoesNotThrow(() -> ValidationUtils.validate(Validation.buildDefaultValidatorFactory().getValidator(), config));
+    }
+
+    @Test
+    public void testS3FileClientConfigRetentionValidation_success() {
+        S3FileClientConfig config = buildBaseConfig();
+        config.setObjectLockRequired(true);
+        config.setRetentionMode("COMPLIANCE");
+        config.setRetentionDays(365);
+        config.setLegalHoldRequired(true);
+
+        assertDoesNotThrow(() -> ValidationUtils.validate(Validation.buildDefaultValidatorFactory().getValidator(), config));
+    }
+
+    @Test
+    public void testS3FileClientConfigRetentionValidation_missingPolicyFailFast() {
+        S3FileClientConfig config = buildBaseConfig();
+        config.setObjectLockRequired(true);
+
+        assertThrows(ConstraintViolationException.class,
+                () -> ValidationUtils.validate(Validation.buildDefaultValidatorFactory().getValidator(), config));
+    }
+
+    @Test
+    public void testS3FileClientConfigToString_hidesAccessSecret() {
+        S3FileClientConfig config = buildBaseConfig();
+        config.setObjectLockRequired(true);
+        config.setRetentionMode("COMPLIANCE");
+        config.setRetentionDays(365);
+        config.setLegalHoldRequired(true);
+
+        assertFalse(config.toString().contains("secret-value"));
+    }
+
+    @Test
+    public void testUploadWithStorageRetention_missingPolicyFailFast() {
+        S3FileClientConfig config = buildBaseConfig();
+        S3FileClient client = new S3FileClient(0L, config);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> client.uploadWithStorageRetention(new byte[]{1}, "archive/eDHR.pdf", "application/pdf", null));
+    }
+
+    @Test
+    public void testUploadWithStorageRetention_retentionUntilUsesSecondPrecision() {
+        S3FileClientConfig config = buildBaseConfig();
+        config.setObjectLockRequired(true);
+        config.setRetentionMode("COMPLIANCE");
+        config.setRetentionDays(7);
+        config.setLegalHoldRequired(true);
+        config.setDomain("http://127.0.0.1:9000/edhr-archive");
+        config.setEnablePublicAccess(true);
+        S3FileClient client = new S3FileClient(0L, config);
+        S3Client s3Client = mock(S3Client.class);
+        ReflectionTestUtils.setField(client, "client", s3Client);
+        ReflectionTestUtils.setField(client, "presigner", null);
+        when(s3Client.putObject(any(PutObjectRequest.class), any(RequestBody.class))).thenReturn(PutObjectResponse.builder()
+                .versionId("version-1")
+                .build());
+        when(s3Client.getObjectRetention(any(GetObjectRetentionRequest.class))).thenReturn(
+                GetObjectRetentionResponse.builder()
+                        .retention(ObjectLockRetention.builder()
+                                .mode(ObjectLockRetentionMode.COMPLIANCE)
+                                .retainUntilDate(Instant.parse("2036-05-28T00:00:00Z"))
+                                .build())
+                        .build());
+        when(s3Client.getObjectLegalHold(any(GetObjectLegalHoldRequest.class))).thenReturn(legalHoldResponse());
+
+        client.uploadWithStorageRetention(new byte[]{1}, "archive/eDHR.pdf", "application/pdf", null);
+
+        ArgumentCaptor<PutObjectRequest> putObjectCaptor = ArgumentCaptor.forClass(PutObjectRequest.class);
+        verify(s3Client).putObject(putObjectCaptor.capture(), any(RequestBody.class));
+        assertEquals(0, putObjectCaptor.getValue().objectLockRetainUntilDate().getNano());
+    }
+
+    @Test
+    public void testGetContentWithStorageRetention_usesSameObjectVersionId() throws Exception {
+        S3FileClient client = new S3FileClient(0L, buildBaseConfig());
+        S3Client s3Client = mock(S3Client.class);
+        ReflectionTestUtils.setField(client, "client", s3Client);
+        byte[] protectedContent = new byte[]{1, 2, 3};
+        StorageRetentionPolicy policy = buildRetentionPolicy();
+        when(s3Client.getObjectRetention(any(GetObjectRetentionRequest.class))).thenReturn(retentionResponse());
+        when(s3Client.getObjectLegalHold(any(GetObjectLegalHoldRequest.class))).thenReturn(legalHoldResponse());
+        when(s3Client.getObject(any(GetObjectRequest.class))).thenReturn(responseStream(policy.getObjectVersionId(),
+                protectedContent));
+
+        byte[] result = client.getContentWithStorageRetention("archive/eDHR.pdf", policy);
+
+        assertArrayEquals(protectedContent, result);
+        ArgumentCaptor<GetObjectRequest> getCaptor = ArgumentCaptor.forClass(GetObjectRequest.class);
+        verify(s3Client).getObject(getCaptor.capture());
+        assertEquals("archive/eDHR.pdf", getCaptor.getValue().key());
+        assertEquals(policy.getObjectVersionId(), getCaptor.getValue().versionId());
+        ArgumentCaptor<GetObjectRetentionRequest> retentionCaptor =
+                ArgumentCaptor.forClass(GetObjectRetentionRequest.class);
+        verify(s3Client).getObjectRetention(retentionCaptor.capture());
+        assertEquals(policy.getObjectVersionId(), retentionCaptor.getValue().versionId());
+        ArgumentCaptor<GetObjectLegalHoldRequest> legalHoldCaptor =
+                ArgumentCaptor.forClass(GetObjectLegalHoldRequest.class);
+        verify(s3Client).getObjectLegalHold(legalHoldCaptor.capture());
+        assertEquals(policy.getObjectVersionId(), legalHoldCaptor.getValue().versionId());
+    }
+
+    @Test
+    public void testGetContentWithStorageRetention_responseVersionMismatchFailFast() {
+        S3FileClient client = new S3FileClient(0L, buildBaseConfig());
+        S3Client s3Client = mock(S3Client.class);
+        ReflectionTestUtils.setField(client, "client", s3Client);
+        StorageRetentionPolicy policy = buildRetentionPolicy();
+        when(s3Client.getObjectRetention(any(GetObjectRetentionRequest.class))).thenReturn(retentionResponse());
+        when(s3Client.getObjectLegalHold(any(GetObjectLegalHoldRequest.class))).thenReturn(legalHoldResponse());
+        when(s3Client.getObject(any(GetObjectRequest.class))).thenReturn(responseStream("latest-version",
+                new byte[]{9}));
+
+        assertThrows(IllegalStateException.class,
+                () -> client.getContentWithStorageRetention("archive/eDHR.pdf", policy));
+    }
 
     @Test
     @Disabled // MinIO，如果要集成测试，可以注释本行
@@ -141,6 +307,51 @@ public class S3FileClientTest {
         if (false) {
             client.delete(path);
         }
+    }
+
+    private S3FileClientConfig buildBaseConfig() {
+        S3FileClientConfig config = new S3FileClientConfig();
+        config.setAccessKey("access-key");
+        config.setAccessSecret("secret-value");
+        config.setBucket("edhr-archive");
+        config.setDomain(null);
+        config.setEndpoint("http://127.0.0.1:9000");
+        config.setEnablePathStyleAccess(true);
+        config.setEnablePublicAccess(false);
+        config.setRegion("us-east-1");
+        return config;
+    }
+
+    private StorageRetentionPolicy buildRetentionPolicy() {
+        return new StorageRetentionPolicy()
+                .setObjectLockRequired(true)
+                .setRetentionMode("COMPLIANCE")
+                .setRetainUntil(Instant.parse("2036-05-28T00:00:00Z"))
+                .setLegalHoldRequired(true)
+                .setObjectVersionId("version-1")
+                .setChecksumSha256("sha256");
+    }
+
+    private GetObjectRetentionResponse retentionResponse() {
+        return GetObjectRetentionResponse.builder()
+                .retention(ObjectLockRetention.builder()
+                        .mode(ObjectLockRetentionMode.COMPLIANCE)
+                        .retainUntilDate(Instant.parse("2036-05-28T00:00:00Z"))
+                        .build())
+                .build();
+    }
+
+    private GetObjectLegalHoldResponse legalHoldResponse() {
+        return GetObjectLegalHoldResponse.builder()
+                .legalHold(ObjectLockLegalHold.builder()
+                        .status(ObjectLockLegalHoldStatus.ON)
+                        .build())
+                .build();
+    }
+
+    private ResponseInputStream<GetObjectResponse> responseStream(String versionId, byte[] content) {
+        return new ResponseInputStream<>(GetObjectResponse.builder().versionId(versionId).build(),
+                AbortableInputStream.create(new ByteArrayInputStream(content)));
     }
 
 }
