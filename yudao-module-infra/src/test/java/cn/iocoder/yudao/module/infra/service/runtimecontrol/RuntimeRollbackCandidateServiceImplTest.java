@@ -34,6 +34,7 @@ class RuntimeRollbackCandidateServiceImplTest extends BaseMockitoUnitTest {
     private RuntimeControlProperties properties;
     private RuntimeOpsCandidateService candidateService;
     private Path backupPointsRoot;
+    private Path releasePackagesRoot;
 
     @BeforeEach
     void setUp() throws Exception {
@@ -44,95 +45,132 @@ class RuntimeRollbackCandidateServiceImplTest extends BaseMockitoUnitTest {
         backupPointsRoot = tempDir.resolve("nas-backup-points");
         java.nio.file.Files.createDirectories(backupPointsRoot);
         properties.getBackupOps().setNasBackupPointsRoot("nas-backup-points");
+        releasePackagesRoot = tempDir.resolve("nas-release-packages");
+        java.nio.file.Files.createDirectories(releasePackagesRoot);
+        properties.getReleasePackage().setNasReleaseRoot("nas-release-packages");
         candidateService = new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir));
     }
 
     @Test
-    void listRollbackCandidatesShouldReadBackupPointsRootFromNasConfig() throws Exception {
-        createBackupPoint("20260526-010203", "20260526_010203", true);
-        java.nio.file.Files.createDirectories(tempDir.resolve("backup-points"));
+    void listRollbackCandidatesShouldReadStandardReleasePackagesFromNasReleaseRoot() throws Exception {
+        createReleasePackage("26-05-30_00-11-31", "26-05-30 00:11:31", "26-05-30_00-11-31");
+        createBackupPoint("20260530-001131", "20260530_001131", true);
 
         List<RuntimeControlRollbackCandidateRespVO> candidates = candidateService.listRollbackCandidates();
 
         assertEquals(1, candidates.size());
-        assertEquals("nas-backup-points/20260526-010203/manifest/manifest.json",
-                candidates.get(0).getManifestPath());
-    }
-
-    @Test
-    void listRollbackCandidatesShouldFailWhenNasBackupPointsRootConfigIsMissing() {
-        properties.getBackupOps().setNasBackupPointsRoot("");
-
-        ServiceException exception = assertThrows(ServiceException.class,
-                () -> candidateService.listRollbackCandidates());
-
-        assertTrue(exception.getMessage().contains("nasBackupPointsRoot"));
-    }
-
-    @Test
-    void listRollbackCandidatesShouldBlockCandidateWhenManifestIsMissing() throws Exception {
-        createBackupPoint("20260526-010203", "20260526_010203", false);
-
-        List<RuntimeControlRollbackCandidateRespVO> candidates = candidateService.listRollbackCandidates();
-
-        assertEquals(1, candidates.size());
-        assertEquals("BLOCKED", candidates.get(0).getStatus());
-        assertTrue(candidates.get(0).getBlockedReasons().stream().anyMatch(reason -> reason.contains("manifest")));
-    }
-
-    @Test
-    void listRollbackCandidatesShouldExposeServerGeneratedCandidateIdAndImageTag() throws Exception {
-        createBackupPoint("20260526-010203", "20260526_010203", true);
-
-        List<RuntimeControlRollbackCandidateRespVO> candidates = candidateService.listRollbackCandidates();
-
-        assertFalse(candidates.isEmpty());
         RuntimeControlRollbackCandidateRespVO candidate = candidates.get(0);
+        assertEquals("rollback:26-05-30_00-11-31", candidate.getCandidateId());
+        assertEquals("26-05-30 00:11:31", candidate.getReleaseTag());
+        assertEquals("26-05-30_00-11-31", candidate.getImageTag());
+        assertEquals("nas-release-packages/26-05-30_00-11-31/release-manifest.json",
+                candidate.getManifestPath());
         assertEquals("AVAILABLE", candidate.getStatus());
-        assertEquals("20260526-010203", candidate.getBackupId());
-        assertEquals("20260526_010203", candidate.getImageTag());
-        assertFalse(candidate.getCandidateId().isBlank());
     }
 
     @Test
-    void listRollbackCandidatesShouldUseManifestDeployImageTagWhenImageTagFileIsMissing() throws Exception {
-        createBackupPointWithManifestDeployImageTag("20260526-010203", null, "20260526_010203");
-
-        List<RuntimeControlRollbackCandidateRespVO> candidates = candidateService.listRollbackCandidates();
-
-        assertEquals(1, candidates.size());
-        assertEquals("AVAILABLE", candidates.get(0).getStatus());
-        assertEquals("20260526_010203", candidates.get(0).getImageTag());
-    }
-
-    @Test
-    void listRollbackCandidatesShouldBlockWhenManifestDeployImageTagDiffersFromFile() throws Exception {
-        createBackupPointWithManifestDeployImageTag("20260526-010203", "20260526_010203", "20260526_020304");
+    void listRollbackCandidatesShouldBlockReleasePackageWhenReleaseManifestIsMissing() throws Exception {
+        createReleasePackageDirectory("26-05-30_00-11-31");
 
         List<RuntimeControlRollbackCandidateRespVO> candidates = candidateService.listRollbackCandidates();
 
         assertEquals(1, candidates.size());
         assertEquals("BLOCKED", candidates.get(0).getStatus());
         assertTrue(candidates.get(0).getBlockedReasons().stream()
-                .anyMatch(reason -> reason.contains("manifest.deploy.imageTag")));
+                .anyMatch(reason -> reason.contains("release-manifest.json")));
+        assertTrue(candidates.get(0).getBlockedReasons().stream()
+                .noneMatch(reason -> reason.equals("缺少 manifest.json")));
     }
 
     @Test
-    void listRollbackCandidatesShouldIgnoreNonBackupPointDirectories() throws Exception {
-        createNonBackupPointDirectory("reference");
-        createNonBackupPointDirectory("26-05-30_00-11-31");
-        createBackupPoint("20260530-001131", "20260530_001131", true);
+    void listRollbackCandidatesShouldReadReleasePackageRootFromNasConfig() throws Exception {
+        createReleasePackage("26-05-29_21-05-42", "26-05-29 21:05:42", "26-05-29_21-05-42");
+        java.nio.file.Files.createDirectories(tempDir.resolve("release-packages"));
 
         List<RuntimeControlRollbackCandidateRespVO> candidates = candidateService.listRollbackCandidates();
 
         assertEquals(1, candidates.size());
-        assertEquals("rollback:20260530-001131", candidates.get(0).getCandidateId());
+        assertEquals("nas-release-packages/26-05-29_21-05-42/release-manifest.json",
+                candidates.get(0).getManifestPath());
+    }
+
+    @Test
+    void listRollbackCandidatesShouldFailWhenNasReleaseRootConfigIsMissing() {
+        properties.getReleasePackage().setNasReleaseRoot("");
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> candidateService.listRollbackCandidates());
+
+        assertTrue(exception.getMessage().contains("nasReleaseRoot"));
+    }
+
+    @Test
+    void listRollbackCandidatesShouldBlockWhenReleaseManifestPackageDirectoryNameIsMissing() throws Exception {
+        Path root = createReleasePackageDirectory("26-05-30_00-11-31");
+        java.nio.file.Files.writeString(root.resolve("release-manifest.json"),
+                "{\"releaseTag\":\"26-05-30 00:11:31\"}");
+
+        List<RuntimeControlRollbackCandidateRespVO> candidates = candidateService.listRollbackCandidates();
+
+        assertEquals(1, candidates.size());
+        assertEquals("BLOCKED", candidates.get(0).getStatus());
+        assertTrue(candidates.get(0).getBlockedReasons().stream()
+                .anyMatch(reason -> reason.contains("packageDirectoryName")));
+    }
+
+    @Test
+    void listRollbackCandidatesShouldExposeServerGeneratedCandidateIdAndImageTag() throws Exception {
+        createReleasePackage("26-05-29_21-05-42", "26-05-29 21:05:42", "26-05-29_21-05-42");
+
+        List<RuntimeControlRollbackCandidateRespVO> candidates = candidateService.listRollbackCandidates();
+
+        assertFalse(candidates.isEmpty());
+        RuntimeControlRollbackCandidateRespVO candidate = candidates.get(0);
+        assertEquals("AVAILABLE", candidate.getStatus());
+        assertEquals("26-05-29_21-05-42", candidate.getBackupId());
+        assertEquals("26-05-29 21:05:42", candidate.getReleaseTag());
+        assertEquals("26-05-29_21-05-42", candidate.getImageTag());
+        assertFalse(candidate.getCandidateId().isBlank());
+    }
+
+    @Test
+    void listRollbackCandidatesShouldSortReleasePackagesDescending() throws Exception {
+        createReleasePackage("26-05-29_19-12-42", "26-05-29 19:12:42", "26-05-29_19-12-42");
+        createReleasePackage("26-05-30_00-11-31", "26-05-30 00:11:31", "26-05-30_00-11-31");
+
+        List<RuntimeControlRollbackCandidateRespVO> candidates = candidateService.listRollbackCandidates();
+
+        assertEquals(List.of("rollback:26-05-30_00-11-31", "rollback:26-05-29_19-12-42"),
+                candidates.stream().map(RuntimeControlRollbackCandidateRespVO::getCandidateId).toList());
+    }
+
+    @Test
+    void listRollbackCandidatesShouldBlockWhenManifestPackageDirectoryDiffersFromDirectory() throws Exception {
+        createReleasePackage("26-05-30_00-11-31", "26-05-30 00:11:31", "26-05-30_00-11-32");
+
+        List<RuntimeControlRollbackCandidateRespVO> candidates = candidateService.listRollbackCandidates();
+
+        assertEquals(1, candidates.size());
+        assertEquals("BLOCKED", candidates.get(0).getStatus());
+        assertTrue(candidates.get(0).getBlockedReasons().stream()
+                .anyMatch(reason -> reason.contains("packageDirectoryName")));
+    }
+
+    @Test
+    void listRollbackCandidatesShouldIgnoreBackupPointDirectories() throws Exception {
+        createBackupPoint("20260530-001131", "20260530_001131", true);
+        createReleasePackage("26-05-30_00-11-31", "26-05-30 00:11:31", "26-05-30_00-11-31");
+
+        List<RuntimeControlRollbackCandidateRespVO> candidates = candidateService.listRollbackCandidates();
+
+        assertEquals(1, candidates.size());
+        assertEquals("rollback:26-05-30_00-11-31", candidates.get(0).getCandidateId());
         assertEquals("AVAILABLE", candidates.get(0).getStatus());
     }
 
     @Test
     void executeRollbackShouldResolveImageTagFromCandidateBeforeDispatch() throws Exception {
-        createBackupPoint("20260526-010203", "20260526_010203", true);
+        createReleasePackage("26-05-30_00-11-31", "26-05-30 00:11:31", "26-05-30_00-11-31");
         RuntimeControlServiceImpl service = new RuntimeControlServiceImpl(properties, commandExecutor,
                 new RuntimeControlOperationStore(properties), responsibilityService(), candidateService);
         RuntimeControlActionReqVO reqVO = highRiskAction("rollback-app");
@@ -142,7 +180,7 @@ class RuntimeRollbackCandidateServiceImplTest extends BaseMockitoUnitTest {
 
         verify(commandExecutor, timeout(1000)).executeDetachedOperation(argThat(command ->
                 command.getArguments().contains("--selected-image-tag")
-                        && command.getArguments().contains("20260526_010203")), any(), any(), any());
+                        && command.getArguments().contains("26-05-30_00-11-31")), any(), any(), any());
     }
 
     @Test
@@ -161,7 +199,7 @@ class RuntimeRollbackCandidateServiceImplTest extends BaseMockitoUnitTest {
 
     @Test
     void executeRollbackShouldRejectBlockedCandidateBeforeDispatch() throws Exception {
-        createBackupPoint("20260526-010203", "20260526_010203", false);
+        createReleasePackageDirectory("26-05-30_00-11-31");
         RuntimeControlServiceImpl service = new RuntimeControlServiceImpl(properties, commandExecutor,
                 new RuntimeControlOperationStore(properties), responsibilityService(), candidateService);
         RuntimeControlActionReqVO reqVO = highRiskAction("rollback-app");
@@ -199,6 +237,18 @@ class RuntimeRollbackCandidateServiceImplTest extends BaseMockitoUnitTest {
 
     private void createNonBackupPointDirectory(String name) throws Exception {
         java.nio.file.Files.createDirectories(backupPointsRoot.resolve(name));
+    }
+
+    private void createReleasePackage(String directoryName, String releaseTag, String packageDirectoryName) throws Exception {
+        Path root = createReleasePackageDirectory(directoryName);
+        java.nio.file.Files.writeString(root.resolve("release-manifest.json"),
+                "{\"releaseTag\":\"" + releaseTag + "\",\"packageDirectoryName\":\"" + packageDirectoryName + "\"}");
+    }
+
+    private Path createReleasePackageDirectory(String directoryName) throws Exception {
+        Path root = releasePackagesRoot.resolve(directoryName);
+        java.nio.file.Files.createDirectories(root);
+        return root;
     }
 
     private Path writeBackupOpsConfig(Path backupPointsRoot) {

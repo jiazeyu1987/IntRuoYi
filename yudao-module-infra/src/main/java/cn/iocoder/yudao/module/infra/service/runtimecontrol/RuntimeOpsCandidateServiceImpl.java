@@ -27,21 +27,25 @@ public class RuntimeOpsCandidateServiceImpl implements RuntimeOpsCandidateServic
     private static final String RESTORE_PREFIX = "restore:";
 
     private final RuntimeBackupNasRepository backupRepository;
+    private final RuntimeReleasePackageNasRepository releasePackageRepository;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Autowired
-    public RuntimeOpsCandidateServiceImpl(RuntimeBackupNasRepository backupRepository) {
+    public RuntimeOpsCandidateServiceImpl(RuntimeBackupNasRepository backupRepository,
+                                          RuntimeReleasePackageNasRepository releasePackageRepository) {
         this.backupRepository = backupRepository;
+        this.releasePackageRepository = releasePackageRepository;
     }
 
     RuntimeOpsCandidateServiceImpl(cn.iocoder.yudao.module.infra.framework.runtimecontrol.config.RuntimeControlProperties properties,
                                    NasBrowserService nasBrowserService) {
-        this(new RuntimeBackupNasRepository(properties, nasBrowserService));
+        this(new RuntimeBackupNasRepository(properties, nasBrowserService),
+                new RuntimeReleasePackageNasRepository(properties, nasBrowserService));
     }
 
     @Override
     public List<RuntimeControlRollbackCandidateRespVO> listRollbackCandidates() {
-        return backupRepository.listBackupPointDirs().stream()
+        return releasePackageRepository.listReleasePackageDirs().stream()
                 .map(this::buildRollbackCandidate)
                 .toList();
     }
@@ -87,21 +91,65 @@ public class RuntimeOpsCandidateServiceImpl implements RuntimeOpsCandidateServic
         return candidate;
     }
 
-    private RuntimeControlRollbackCandidateRespVO buildRollbackCandidate(RuntimeBackupNasRepository.BackupPointDir backupPointDir) {
-        String backupId = backupPointDir.backupId();
-        String manifestPath = manifestPath(backupPointDir);
+    private RuntimeControlRollbackCandidateRespVO buildRollbackCandidate(
+            RuntimeReleasePackageNasRepository.ReleasePackageDir releasePackageDir) {
+        String directoryName = releasePackageDir.directoryName();
+        String manifestPath = releasePackageManifestPath(releasePackageDir);
         List<String> blockedReasons = new ArrayList<>();
-        JsonNode manifest = readManifest(backupId, manifestPath, blockedReasons);
-        String imageTag = resolveImageTag(backupPointDir, manifest, blockedReasons);
+        JsonNode manifest = readReleaseManifest(directoryName, manifestPath, blockedReasons);
+        String releaseTag = releaseTag(directoryName, manifest);
+        String imageTag = releasePackageImageTag(directoryName, manifest, blockedReasons);
 
         RuntimeControlRollbackCandidateRespVO candidate = new RuntimeControlRollbackCandidateRespVO();
-        candidate.setCandidateId(ROLLBACK_PREFIX + backupId);
-        candidate.setBackupId(backupId);
+        candidate.setCandidateId(ROLLBACK_PREFIX + directoryName);
+        candidate.setBackupId(directoryName);
+        candidate.setReleaseTag(releaseTag);
         candidate.setImageTag(imageTag);
         candidate.setManifestPath(manifestPath);
         candidate.setBlockedReasons(blockedReasons);
         candidate.setStatus(blockedReasons.isEmpty() ? STATUS_AVAILABLE : STATUS_BLOCKED);
         return candidate;
+    }
+
+    private JsonNode readReleaseManifest(String directoryName, String manifestPath, List<String> blockedReasons) {
+        if (!releasePackageRepository.isRegularFile(manifestPath)) {
+            blockedReasons.add("缺少 release-manifest.json");
+            return null;
+        }
+        try {
+            JsonNode manifest = objectMapper.readTree(releasePackageRepository.readText(manifestPath));
+            String packageDirectoryName = text(manifest, "packageDirectoryName");
+            if (StrUtil.isNotBlank(packageDirectoryName) && !directoryName.equals(packageDirectoryName)) {
+                blockedReasons.add("release-manifest packageDirectoryName 与目录不一致");
+            }
+            return manifest;
+        } catch (ServiceException ex) {
+            blockedReasons.add("release-manifest.json 读取失败：" + ex.getMessage());
+            return null;
+        } catch (IOException ex) {
+            blockedReasons.add("release-manifest.json 解析失败：" + ex.getMessage());
+            return null;
+        }
+    }
+
+    private String releaseTag(String directoryName, JsonNode manifest) {
+        String releaseTag = text(manifest, "releaseTag");
+        if (StrUtil.isNotBlank(releaseTag)) {
+            return releaseTag;
+        }
+        return directoryName;
+    }
+
+    private String releasePackageImageTag(String directoryName, JsonNode manifest, List<String> blockedReasons) {
+        String packageDirectoryName = text(manifest, "packageDirectoryName");
+        if (StrUtil.isBlank(packageDirectoryName)) {
+            blockedReasons.add("release-manifest.json 缺少 packageDirectoryName");
+            return "";
+        }
+        if (!directoryName.equals(packageDirectoryName)) {
+            return "";
+        }
+        return packageDirectoryName;
     }
 
     private RuntimeControlRestoreCandidateRespVO buildRestoreCandidate(RuntimeBackupNasRepository.BackupPointDir backupPointDir) {
@@ -220,5 +268,9 @@ public class RuntimeOpsCandidateServiceImpl implements RuntimeOpsCandidateServic
 
     private String manifestPath(RuntimeBackupNasRepository.BackupPointDir backupPointDir) {
         return backupRepository.childPath(backupPointDir, "manifest", "manifest.json");
+    }
+
+    private String releasePackageManifestPath(RuntimeReleasePackageNasRepository.ReleasePackageDir releasePackageDir) {
+        return releasePackageRepository.childPath(releasePackageDir, "release-manifest.json");
     }
 }
