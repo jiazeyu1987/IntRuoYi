@@ -632,6 +632,9 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
             java.nio.file.Files.createDirectories(root);
             java.nio.file.Files.writeString(root.resolve("release-manifest.json"),
                     "{\"releaseTag\":\"" + releaseTag + "\",\"packageDirectoryName\":\"" + imageTag + "\"}");
+            java.nio.file.Files.writeString(root.resolve("prod-latest.json"),
+                    "{\"releaseTag\":\"" + releaseTag + "\",\"packageDirectoryName\":\"" + imageTag
+                            + "\",\"action\":\"deploy\",\"environment\":\"prod\"}");
         } catch (java.io.IOException ex) {
             throw new IllegalStateException(ex);
         }

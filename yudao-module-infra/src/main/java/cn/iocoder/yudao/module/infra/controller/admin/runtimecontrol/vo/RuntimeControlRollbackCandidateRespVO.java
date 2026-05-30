@@ -24,6 +24,9 @@ public class RuntimeControlRollbackCandidateRespVO {
     @Schema(description = "manifest 路径")
     private String manifestPath;
 
+    @Schema(description = "正式服发布历史路径")
+    private String prodHistoryPath;
+
     @Schema(description = "候选状态：AVAILABLE/BLOCKED", requiredMode = Schema.RequiredMode.REQUIRED)
     private String status;
 
