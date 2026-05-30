@@ -88,19 +88,22 @@ function Invoke-BackupNowUseCase {
                 -LogSession $logSession
         }
 
-        Show-BackupOpsProgress -Current 1 -Total 6 -Message '创建备份工作目录...'
+        Show-BackupOpsProgress -Current 1 -Total 7 -Message '校验 NAS 挂载...'
+        $null = Assert-BackupOpsRemoteNasMounted -Config $Config -LogSession $logSession
+
+        Show-BackupOpsProgress -Current 2 -Total 7 -Message '创建备份工作目录...'
         $workspace = New-BackupOpsBackupWorkspace -Config $Config -Action 'backup-now' -BackupType 'manual'
         $workspace.ImageTag = Get-BackupOpsCurrentImageTag -Config $Config -LogSession $logSession
         $resultContext.backupId = $workspace.BackupId
         $resultContext.imageTag = $workspace.ImageTag
 
-        Show-BackupOpsProgress -Current 2 -Total 6 -Message '导出 MySQL...'
+        Show-BackupOpsProgress -Current 3 -Total 7 -Message '导出 MySQL...'
         $null = Export-BackupOpsMySqlDump -Config $Config -Workspace $workspace -LogSession $logSession
 
-        Show-BackupOpsProgress -Current 3 -Total 6 -Message '备份 MinIO 对象...'
+        Show-BackupOpsProgress -Current 4 -Total 7 -Message '备份 MinIO 对象...'
         $null = Backup-BackupOpsObjectBucket -Config $Config -Workspace $workspace -LogSession $logSession
 
-        Show-BackupOpsProgress -Current 4 -Total 6 -Message '生成 checksums 与 manifest...'
+        Show-BackupOpsProgress -Current 5 -Total 7 -Message '生成 checksums 与 manifest...'
         $null = Save-BackupOpsDeployMetadata -Config $Config -Workspace $workspace -LogSession $logSession
         $null = New-BackupOpsChecksums -Config $Config -Workspace $workspace -LogSession $logSession
         $null = New-BackupOpsManifest -Config $Config -Workspace $workspace -BackupType 'manual' -Status 'success' -Validation @{
@@ -110,7 +113,7 @@ function Invoke-BackupNowUseCase {
             syncedToTestServer = $false
         } -OperatorName $OperatorName -LogSession $logSession
 
-        Show-BackupOpsProgress -Current 5 -Total 6 -Message '同步到测试服务器...'
+        Show-BackupOpsProgress -Current 6 -Total 7 -Message '同步到测试服务器...'
         $null = Sync-BackupOpsBackupToTestServer -Config $Config -Workspace $workspace -LogSession $logSession
 
         $null = New-BackupOpsManifest -Config $Config -Workspace $workspace -BackupType 'manual' -Status 'success' -Validation @{
@@ -121,7 +124,7 @@ function Invoke-BackupNowUseCase {
         } -OperatorName $OperatorName -LogSession $logSession
         $null = Sync-BackupOpsManifestToTestServer -Config $Config -Workspace $workspace -LogSession $logSession
 
-        Show-BackupOpsProgress -Current 6 -Total 6 -Message '写入结果并发送通知...'
+        Show-BackupOpsProgress -Current 7 -Total 7 -Message '写入结果并发送通知...'
 
         $report = Publish-BackupOpsReport -Config $Config -Action 'backup-now' -Status 'success' -StartedAt $startedAt -CompletedAt (Get-Date) -Summary '备份已完成并同步到测试服务器。' -Context $resultContext -LogSession $logSession
         $logSession.LogPath = $report.LogPath

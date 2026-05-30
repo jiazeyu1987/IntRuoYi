@@ -167,6 +167,54 @@ function New-BackupOpsInfraBlockedException {
     return $exception
 }
 
+function Get-BackupOpsRemoteNasMountRoot {
+    param(
+        [Parameter(Mandatory)]
+        [string]$BackupPointsRoot
+    )
+
+    $normalized = $BackupPointsRoot.Replace('\', '/').TrimEnd('/')
+    if ($normalized -eq '/mnt/nas' -or $normalized.StartsWith('/mnt/nas/')) {
+        return '/mnt/nas'
+    }
+
+    throw (New-BackupOpsInfraBlockedException -Code 'INTBK-2003' -Message (New-BackupOpsOperatorBlockedMessage -Reason "测试服务器备份目录不在 NAS 挂载路径下：$BackupPointsRoot。" -Action '请将 servers.test.backupPointsRoot 配置为 /mnt/nas 下的 Backup/BackupPackage 路径后再执行备份。'))
+}
+
+function Assert-BackupOpsRemoteNasMounted {
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$Config,
+        [Parameter(Mandatory = $true)]
+        [object]$LogSession
+    )
+
+    Import-BackupOpsSshDependency
+    $testRequest = Get-BackupOpsFileSshRequest -Config $Config -Environment 'test' -Code 'INTBK-2003'
+    $backupPointsRoot = [string](Get-BackupOpsRequiredFileConfigValue -Config $Config -Path @('servers', 'test', 'backupPointsRoot') -Code 'INTBK-2003' -Reason '缺少测试服务器备份根目录配置。' -Action '请先补齐 servers.test.backupPointsRoot 后再执行备份。')
+    $remoteTargetRoot = $backupPointsRoot.TrimEnd('/')
+    $mountRoot = Get-BackupOpsRemoteNasMountRoot -BackupPointsRoot $remoteTargetRoot
+    $escapedMountRoot = ConvertTo-BackupBashSingleQuotedString -Value $mountRoot
+    $escapedTargetRoot = ConvertTo-BackupBashSingleQuotedString -Value $remoteTargetRoot
+    $command = "test -d $escapedMountRoot && mountpoint -q $escapedMountRoot && mkdir -p $escapedTargetRoot && test -w $escapedTargetRoot"
+
+    try {
+        Invoke-BackupSshCommand -Request ($testRequest + @{ Command = $command }) | Out-Null
+    } catch {
+        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-2003' -Message (New-BackupOpsOperatorBlockedMessage -Reason "测试服务器 NAS 未就绪或不可写：$remoteTargetRoot。" -Action '请先确认 /mnt/nas 已挂载公司共享盘，并且当前 SSH 用户可写 Backup/BackupPackage 后再执行备份。'))
+    }
+
+    Write-BackupOpsLog -Session $LogSession -Message "Verified remote NAS mount $mountRoot and writable backup root $remoteTargetRoot on test server."
+    return [pscustomobject]@{
+        operation = 'remote-nas-check'
+        status = 'success'
+        code = 'INTBK-0000'
+        mountRoot = $mountRoot
+        backupPointsRoot = $remoteTargetRoot
+        host = $testRequest.Host
+    }
+}
+
 function Get-BackupFileFieldValue {
     param(
         [Parameter(Mandatory)]
@@ -335,10 +383,7 @@ function Get-BackupOpsWorkspaceRoot {
         [object]$Config
     )
 
-    $configFile = [string]$Config.paths.configPath
-    $configDir = Split-Path -Parent $configFile
-    $rootDir = Split-Path -Parent $configDir
-    return Join-Path $rootDir 'tmp'
+    return [string](Get-BackupOpsRequiredFileConfigValue -Config $Config -Path @('backup', 'localWorkspaceRoot') -Code 'INTBK-2002' -Reason '缺少本地备份工作目录配置。' -Action '请先补齐 backup.localWorkspaceRoot 后再执行备份。')
 }
 
 function New-BackupOpsBackupWorkspace {
@@ -548,24 +593,27 @@ function Sync-BackupOpsBackupToTestServer {
         }) | Out-Null
     }
 
-    $bucketDir = Join-Path $Workspace.ObjectsPath 'yudao'
-    if (Test-Path -LiteralPath $bucketDir) {
-        Assert-BackupOpsTarExecutable
-        $objectsArchive = Join-Path $Workspace.BackupRoot 'objects-yudao.tar'
-        $tarResult = Start-Process -FilePath 'tar' -ArgumentList @('-cf', $objectsArchive, '-C', $Workspace.ObjectsPath, 'yudao') -NoNewWindow -Wait -PassThru
-        if ($tarResult.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $objectsArchive)) {
-            throw (New-BackupOpsInfraBlockedException -Code 'INTBK-2002' -Message (New-BackupOpsOperatorBlockedMessage -Reason '本地对象目录打包失败。' -Action '请先确认操作机 tar 可用且对象目录可读后再执行备份同步。'))
-        }
-
-        $remoteArchive = $remoteBackupRoot + '/objects/yudao.tar'
-        Send-BackupFileOverSsh -Request ($testRequest + @{
-            LocalPath = $objectsArchive
-            RemotePath = $remoteArchive
-        }) | Out-Null
-        Invoke-BackupSshCommand -Request ($testRequest + @{
-            Command = "cd {0} && tar -xf {1} && rm -f {1}" -f (ConvertTo-BackupBashSingleQuotedString -Value ($remoteBackupRoot + '/objects')), (ConvertTo-BackupBashSingleQuotedString -Value 'yudao.tar')
-        }) | Out-Null
+    $remoteObjectMarker = Join-Path $Workspace.ObjectsPath 'remote-object-backup.json'
+    if (-not (Test-Path -LiteralPath $remoteObjectMarker)) {
+        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-2002' -Message (New-BackupOpsOperatorBlockedMessage -Reason "远端对象备份标记不存在：$remoteObjectMarker" -Action '请先完成对象桶远端 NAS 备份后再执行备份同步。'))
     }
+    $marker = [System.IO.File]::ReadAllText($remoteObjectMarker, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+    if ([string]$marker.mode -ne 'remote-nas' -or [string]::IsNullOrWhiteSpace([string]$marker.bucket) -or [string]::IsNullOrWhiteSpace([string]$marker.remotePath)) {
+        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-2002' -Message (New-BackupOpsOperatorBlockedMessage -Reason "远端对象备份标记无效：$remoteObjectMarker" -Action '请重新执行对象桶远端 NAS 备份，确保 marker 包含 mode、bucket 和 remotePath。'))
+    }
+    $expectedRemoteObjectsRoot = $remoteBackupRoot + '/objects'
+    if (([string]$marker.remotePath).TrimEnd('/') -ne $expectedRemoteObjectsRoot) {
+        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-2002' -Message (New-BackupOpsOperatorBlockedMessage -Reason "远端对象备份路径不匹配：$($marker.remotePath)" -Action "请确认对象桶备份写入 $expectedRemoteObjectsRoot 后再执行同步。"))
+    }
+
+    $remoteBucketPath = $expectedRemoteObjectsRoot + '/' + [string]$marker.bucket
+    Invoke-BackupSshCommand -Request ($testRequest + @{
+        Command = "test -d {0}" -f (ConvertTo-BackupBashSingleQuotedString -Value $remoteBucketPath)
+    }) | Out-Null
+    Send-BackupFileOverSsh -Request ($testRequest + @{
+        LocalPath = $remoteObjectMarker
+        RemotePath = $remoteBackupRoot + '/objects/remote-object-backup.json'
+    }) | Out-Null
     Write-BackupOpsLog -Session $LogSession -Message "Synced backup point $($Workspace.BackupId) to test server path $remoteBackupRoot."
     return [pscustomobject]@{
         operation = 'sync-backup'
@@ -659,4 +707,4 @@ function Invoke-BackupOpsRemoteRetention {
     }
 }
 
-Export-ModuleMember -Function New-BackupDirectoryLayout, New-BackupWorkingDirectory, New-BackupChecksumsText, New-BackupChecksumsFile, Remove-ExpiredBackupDirectories, New-BackupOpsBackupWorkspace, Save-BackupOpsDeployMetadata, New-BackupOpsManifest, New-BackupOpsChecksums, Sync-BackupOpsBackupToTestServer, Sync-BackupOpsManifestToTestServer, Invoke-BackupOpsLocalRetention, Invoke-BackupOpsRemoteRetention
+Export-ModuleMember -Function New-BackupDirectoryLayout, New-BackupWorkingDirectory, New-BackupChecksumsText, New-BackupChecksumsFile, Remove-ExpiredBackupDirectories, Assert-BackupOpsRemoteNasMounted, New-BackupOpsBackupWorkspace, Save-BackupOpsDeployMetadata, New-BackupOpsManifest, New-BackupOpsChecksums, Sync-BackupOpsBackupToTestServer, Sync-BackupOpsManifestToTestServer, Invoke-BackupOpsLocalRetention, Invoke-BackupOpsRemoteRetention

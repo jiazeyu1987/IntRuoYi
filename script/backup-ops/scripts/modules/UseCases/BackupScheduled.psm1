@@ -72,22 +72,25 @@ function Invoke-BackupScheduledUseCase {
     try {
         $logSession = Start-BackupOpsLogSession -Config $Config -Action 'backup-scheduled' -OperatorName $OperatorName -StartedAt $startedAt
 
-        Show-BackupOpsProgress -Current 1 -Total 11 -Message '创建备份工作目录...'
+        Show-BackupOpsProgress -Current 1 -Total 11 -Message '校验 NAS 挂载...'
+        $null = Assert-BackupOpsRemoteNasMounted -Config $Config -LogSession $logSession
+
+        Show-BackupOpsProgress -Current 2 -Total 11 -Message '创建备份工作目录...'
         $workspace = New-BackupOpsBackupWorkspace -Config $Config -Action 'backup-scheduled' -BackupType 'scheduled'
         $workspace.ImageTag = Get-BackupOpsCurrentImageTag -Config $Config -LogSession $logSession
         $resultContext.backupId = $workspace.BackupId
         $resultContext.imageTag = $workspace.ImageTag
 
-        Show-BackupOpsProgress -Current 2 -Total 11 -Message '读取当前部署元数据...'
+        Show-BackupOpsProgress -Current 3 -Total 11 -Message '读取当前部署元数据...'
         $null = Save-BackupOpsDeployMetadata -Config $Config -Workspace $workspace -LogSession $logSession
 
-        Show-BackupOpsProgress -Current 3 -Total 11 -Message '导出 MySQL...'
+        Show-BackupOpsProgress -Current 4 -Total 11 -Message '导出 MySQL...'
         $null = Export-BackupOpsMySqlDump -Config $Config -Workspace $workspace -LogSession $logSession
 
-        Show-BackupOpsProgress -Current 4 -Total 11 -Message '备份 MinIO 对象...'
+        Show-BackupOpsProgress -Current 5 -Total 11 -Message '备份 MinIO 对象...'
         $null = Backup-BackupOpsObjectBucket -Config $Config -Workspace $workspace -LogSession $logSession
 
-        Show-BackupOpsProgress -Current 5 -Total 11 -Message '生成 checksums 与 manifest...'
+        Show-BackupOpsProgress -Current 6 -Total 11 -Message '生成 checksums 与 manifest...'
         $null = New-BackupOpsChecksums -Config $Config -Workspace $workspace -LogSession $logSession
         $null = New-BackupOpsManifest -Config $Config -Workspace $workspace -BackupType 'scheduled' -Status 'success' -Validation @{
             mysqlDumpCreated = $true
@@ -96,7 +99,7 @@ function Invoke-BackupScheduledUseCase {
             syncedToTestServer = $false
         } -OperatorName $OperatorName -LogSession $logSession
 
-        Show-BackupOpsProgress -Current 6 -Total 11 -Message '同步到测试服务器...'
+        Show-BackupOpsProgress -Current 7 -Total 11 -Message '同步到测试服务器...'
         $null = Sync-BackupOpsBackupToTestServer -Config $Config -Workspace $workspace -LogSession $logSession
 
         $null = New-BackupOpsManifest -Config $Config -Workspace $workspace -BackupType 'scheduled' -Status 'success' -Validation @{
@@ -107,7 +110,7 @@ function Invoke-BackupScheduledUseCase {
         } -OperatorName $OperatorName -LogSession $logSession
         $null = Sync-BackupOpsManifestToTestServer -Config $Config -Workspace $workspace -LogSession $logSession
 
-        Show-BackupOpsProgress -Current 7 -Total 11 -Message '清理正式机临时副本...'
+        Show-BackupOpsProgress -Current 8 -Total 11 -Message '清理正式机临时副本...'
         try {
             $localRetentionResult = Invoke-BackupOpsLocalRetention -Config $Config -LogSession $logSession
             $resultContext.cleanup.localRetention = [ordered]@{
@@ -131,7 +134,7 @@ function Invoke-BackupScheduledUseCase {
             throw
         }
 
-        Show-BackupOpsProgress -Current 8 -Total 11 -Message '清理测试机过期备份...'
+        Show-BackupOpsProgress -Current 9 -Total 11 -Message '清理测试机过期备份...'
         try {
             $remoteRetentionResult = Invoke-BackupOpsRemoteRetention -Config $Config -LogSession $logSession
             $resultContext.cleanup.remoteRetention = [ordered]@{
@@ -164,12 +167,12 @@ function Invoke-BackupScheduledUseCase {
             -LogSession $logSession
         Set-BackupOpsNotificationContext -Context $resultContext -NotificationResult $cleanupNotification -Prefix 'cleanup'
 
-        Show-BackupOpsProgress -Current 9 -Total 11 -Message '生成报告...'
+        Show-BackupOpsProgress -Current 10 -Total 11 -Message '生成报告...'
         $report = Publish-BackupOpsReport -Config $Config -Action 'backup-scheduled' -Status 'success' -StartedAt $startedAt -CompletedAt (Get-Date) -Summary '计划备份已完成并同步到测试服务器。' -Context $resultContext -LogSession $logSession
         $logSession.LogPath = $report.LogPath
         $logSession.ReportPath = $report.ReportPath
 
-        Show-BackupOpsProgress -Current 10 -Total 11 -Message '发送通知...'
+        Show-BackupOpsProgress -Current 11 -Total 11 -Message '发送通知...'
         $notificationResult = Send-BackupOpsNotification -Config $Config -Action 'backup-scheduled' -Status 'success' -Summary ("计划备份完成；已导出正式库 MySQL、备份 MinIO yudao 桶对象并同步到测试服务器备份仓库。清理状态：正式机临时副本={0}，测试机过期备份={1}。" -f $resultContext.cleanup.localRetention.status, $resultContext.cleanup.remoteRetention.status) -Context $resultContext -LogSession $logSession
         Set-BackupOpsNotificationContext -Context $resultContext -NotificationResult $notificationResult
         $successMessage = '计划备份完成。' + (Get-BackupOpsNotificationOutcomeMessage -NotificationResult $notificationResult)
