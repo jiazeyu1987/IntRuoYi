@@ -33,3 +33,10 @@ BDD: 发布动作后端复核 -> Given 直接调用 `publish-test` 或 `promote-
 - GREEN: `mvn -pl yudao-module-infra "-Dtest=RuntimeControlServiceImplTest" test` -> PASS，27 个运行控制台服务用例通过。
 - GREEN: `mvn -pl yudao-module-infra "-Dtest=RuntimeControlServiceImplTest,RuntimeRollbackCandidateServiceImplTest,RuntimeRestoreCandidateServiceImplTest,RuntimeControlSpringWiringTest,RuntimeBackupDrillServiceImplTest,RuntimeOpsResponsibilityServiceImplTest,RuntimeControlHighRiskActionContractTest,RuntimeControlCanonicalContractTest" test` -> PASS，64 个后端运行控制台相关单测通过。
 - GREEN: `python -X utf8 -m pytest script\tests\test_publish_int_ruoyi_to_test_tooling.py script\tests\test_runtime_control_nas_backup_root.py script\tests\test_backup_ops_tooling.py script\tests\test_backup_ops_linux_runtime_tooling.py script\tests\test_mark_tested_current_release_tooling.py script\tests\test_backup_ops_real_integration_tooling.py -q` -> PASS，69 个脚本与配置测试通过。
+- GREEN: `python -X utf8 -m pytest script\tests\test_publish_int_ruoyi_to_test_tooling.py script\tests\test_runtime_control_nas_backup_root.py script\tests\test_backup_ops_tooling.py script\tests\test_backup_ops_linux_runtime_tooling.py script\tests\test_backup_ops_real_integration_tooling.py -q` -> PASS，77 个发布与备份脚本测试通过。
+- GREEN: real backup point `20260530-233026` -> PASS，测试租户真实“立即备份”成功写入 `Backup/BackupPackage/20260530-233026`，包含 MySQL、MinIO 对象、manifest 和 checksums。
+- GREEN: real release package `26-05-31 00:33:43` -> PASS，测试租户真实“构建发布包”成功写入 `Backup/ReleasePackage/26-05-31_00-33-43`。
+- MERGE: backend `codex/20260530-runtime-control-nas-assets` -> `int_main` -> PASS，merge commit `bf05e8126d`。
+- GREEN: `mvn -pl yudao-server -am -DskipTests package` on backend `int_main` -> PASS。
+- CONFIG: backend `int_main` restarted on `http://127.0.0.1:48081` with explicit local DCC download encryption runtime config and restored SSH tunnel for real MySQL/Redis -> PASS。
+- GREEN: `node tests\e2e\runtime-control-yudao-admin-readonly.e2e.js` from frontend `int_main` with `RUNTIME_CONTROL_E2E_BASE_URL=http://localhost:8081` -> PASS，融合后 `芋道源码/admin` 真实只读 E2E 覆盖 AC-01 至 AC-11。
