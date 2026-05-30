@@ -941,22 +941,40 @@ public class ShowroomApiRuntime {
     }
 
     public List<ShowroomProductExcelVO> listProductExcelRows(ShowroomAdminController.PageQueryReqVO req) {
+        Map<Long, String> hallNamesByProductId = resolveExportHallNamesByProductId();
         return contentService.listProducts().stream()
+                .filter(snapshot -> hallNamesByProductId.containsKey(snapshot.productId()))
                 .map(snapshot -> toProductPageRow(snapshot, true))
                 .filter(row -> matchesProduct(row, req))
-                .map(this::toProductExcelRow)
+                .map(row -> toProductExcelRow(row, hallNamesByProductId.get(row.productId())))
                 .toList();
     }
 
     public List<ShowroomProductExcelVO> listProductExcelRows(ShowroomAdminController.PageQueryReqVO req,
                                                              Set<Long> visibleProductIds,
                                                              Set<Long> editableProductIds) {
+        Map<Long, String> hallNamesByProductId = resolveExportHallNamesByProductId();
         return contentService.listProducts().stream()
                 .filter(snapshot -> visibleProductIds.contains(snapshot.productId()))
+                .filter(snapshot -> hallNamesByProductId.containsKey(snapshot.productId()))
                 .map(snapshot -> toProductPageRow(snapshot, editableProductIds.contains(snapshot.productId())))
                 .filter(row -> matchesProduct(row, req))
-                .map(this::toProductExcelRow)
+                .map(row -> toProductExcelRow(row, hallNamesByProductId.get(row.productId())))
                 .toList();
+    }
+
+    private Map<Long, String> resolveExportHallNamesByProductId() {
+        Map<Long, String> hallNamesByProductId = new LinkedHashMap<>();
+        for (ShowroomHall hall : contentService.listHalls()) {
+            String hallName = normalizeExcelCell(hall.name());
+            if (!hasText(hallName)) {
+                continue;
+            }
+            for (ShowroomHallProductMapping mapping : hall.productMappings()) {
+                hallNamesByProductId.putIfAbsent(mapping.productId(), hallName);
+            }
+        }
+        return hallNamesByProductId;
     }
 
     public List<ShowroomProductExcelVO> buildProductImportTemplateRows() {
@@ -1414,7 +1432,7 @@ public class ShowroomApiRuntime {
                 "PRODUCT_NARRATION_AUDIO_MISSING"));
     }
 
-    private ShowroomProductExcelVO toProductExcelRow(ShowroomAdminController.ProductPageRespVO row) {
+    private ShowroomProductExcelVO toProductExcelRow(ShowroomAdminController.ProductPageRespVO row, String hallName) {
         Map<String, String> fields = row.displayRevision().fields();
         ProductExcelSellingPointsSplit sellingPoints =
                 splitProductSalesCountryAndSellingPoints(fields.get("core_selling_points"));
@@ -1422,7 +1440,7 @@ public class ShowroomApiRuntime {
                 .productCode(row.productCode())
                 .nameCn(row.displayRevision().nameCn())
                 .nameEn(row.displayRevision().nameEn())
-                .hallName("")
+                .hallName(hallName)
                 .ownerCompanyName(resolveOwnerCompanyExcelText(fields.get("owner_company_id")))
                 .lifecycleStage(resolveLifecycleStageExcelText(fields.get("lifecycle_stage")))
                 .pipelineLayout(nullToEmpty(fields.get("pipeline_layout")))
