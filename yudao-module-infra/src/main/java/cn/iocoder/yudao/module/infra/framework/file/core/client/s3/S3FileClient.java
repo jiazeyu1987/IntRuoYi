@@ -6,6 +6,7 @@ import cn.hutool.core.util.StrUtil;
 import cn.hutool.http.HttpUtil;
 import cn.iocoder.yudao.framework.common.util.http.HttpUtils;
 import cn.iocoder.yudao.module.infra.framework.file.core.client.AbstractFileClient;
+import com.google.common.annotations.VisibleForTesting;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
@@ -116,8 +117,7 @@ public class S3FileClient extends AbstractFileClient<S3FileClientConfig> {
     @Override
     public String presignGetUrl(String url, Integer expirationSeconds) {
         // 1. 将 url 转换为 path
-        String path = StrUtil.removePrefix(url, config.getDomain() + "/");
-        path = HttpUtils.decodeUrlPath(HttpUtils.removeUrlQuery(path));
+        String path = resolveObjectKeyForPresign(url);
 
         // 2.1 情况一：公开访问：无需签名
         // 考虑到老版本的兼容，所以必须是 config.getEnablePublicAccess() 为 false 时，才进行签名
@@ -133,6 +133,25 @@ public class S3FileClient extends AbstractFileClient<S3FileClientConfig> {
                 .getObjectRequest(b -> b.bucket(config.getBucket()).key(finalPath)).build())
                 .url();
         return signedUrl.toString();
+    }
+
+    @VisibleForTesting
+    String resolveObjectKeyForPresign(String urlOrPath) {
+        String domain = config.getDomain();
+        if (StrUtil.isEmpty(domain)) {
+            return urlOrPath;
+        }
+        String domainPrefix = domain + "/";
+        if (!StrUtil.startWith(urlOrPath, domainPrefix)) {
+            return urlOrPath;
+        }
+        String encodedPath = StrUtil.removePrefix(urlOrPath, domainPrefix);
+        return HttpUtils.decodeUrlPath(removeQueryFromObjectKey(encodedPath));
+    }
+
+    private String removeQueryFromObjectKey(String path) {
+        int queryIndex = path.indexOf('?');
+        return queryIndex >= 0 ? path.substring(0, queryIndex) : path;
     }
 
     /**

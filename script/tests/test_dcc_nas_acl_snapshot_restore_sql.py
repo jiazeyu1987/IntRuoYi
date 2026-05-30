@@ -36,6 +36,11 @@ CANONICAL_HASH_COLUMNS = [
     "`before_hash` varchar(128) DEFAULT NULL",
 ]
 
+EXACT_IDENTIFIER_SNIPPETS = [
+    "`file_name` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin",
+    "`nas_path` varchar(512) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL",
+]
+
 
 def test_dcc_nas_acl_snapshot_restore_migration_is_idempotent_and_complete() -> None:
     migration = (REPO_ROOT / "sql/mysql/20260527_dcc_nas_acl_snapshot_restore.sql").read_text(
@@ -71,3 +76,28 @@ def test_dcc_base_schema_includes_nas_acl_snapshot_restore_tables() -> None:
         assert column in base_schema
     for column in CANONICAL_HASH_COLUMNS:
         assert column in base_schema
+
+
+def test_dcc_exact_nas_identifiers_use_binary_collation() -> None:
+    base_schema = (REPO_ROOT / "sql/mysql/20260513_dcc_base_schema.sql").read_text(
+        encoding="utf-8"
+    )
+    repair_schema = (
+        REPO_ROOT / "sql/mysql/20260515_dcc_runtime_schema_repair.sql"
+    ).read_text(encoding="utf-8")
+    transfer_schema = (
+        REPO_ROOT / "sql/mysql/20260523_dcc_nas_transfer_task.sql"
+    ).read_text(encoding="utf-8")
+    exact_identifier_migration = (
+        REPO_ROOT / "sql/mysql/20260530_dcc_exact_nas_identifier_collation.sql"
+    ).read_text(encoding="utf-8")
+
+    for snippet in EXACT_IDENTIFIER_SNIPPETS:
+        assert snippet in base_schema
+    assert EXACT_IDENTIFIER_SNIPPETS[1] in transfer_schema
+    assert "CHARACTER SET utf8mb4 COLLATE utf8mb4_bin" in repair_schema
+    assert "ALTER TABLE `dcc_controlled_file_nas_transfer_task_item`" in exact_identifier_migration
+    assert "ALTER TABLE `dcc_controlled_file_master`" in exact_identifier_migration
+    assert "ALTER TABLE `dcc_controlled_file`" in exact_identifier_migration
+    for snippet in EXACT_IDENTIFIER_SNIPPETS:
+        assert snippet in exact_identifier_migration

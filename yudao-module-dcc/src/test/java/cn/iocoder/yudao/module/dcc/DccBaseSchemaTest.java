@@ -251,6 +251,51 @@ class DccBaseSchemaTest {
     }
 
     @Test
+    void mysqlSchemaShouldUseBinaryCollationForExactNasIdentifiers() throws Exception {
+        Path projectDir = findProjectDir();
+        Path baseSchemaFile = projectDir.resolve("sql/mysql/20260513_dcc_base_schema.sql");
+        Path transferSchemaFile = projectDir.resolve("sql/mysql/20260523_dcc_nas_transfer_task.sql");
+        Path repairSchemaFile = projectDir.resolve("sql/mysql/20260515_dcc_runtime_schema_repair.sql");
+        Path migrationFile = projectDir.resolve("sql/mysql/20260530_dcc_exact_nas_identifier_collation.sql");
+        Path testSchemaFile = projectDir.resolve("yudao-module-dcc/src/test/resources/sql/create_tables.sql");
+
+        assertTrue(Files.exists(migrationFile), "DCC exact NAS identifier collation migration must exist");
+
+        String baseSchema = Files.readString(baseSchemaFile);
+        assertColumnUsesBinaryCollation(baseSchema, "dcc_controlled_file_master", "file_name", "base");
+        assertColumnUsesBinaryCollation(baseSchema, "dcc_controlled_file", "file_name", "base");
+        assertColumnUsesBinaryCollation(baseSchema, "dcc_controlled_file_nas_transfer_task_item", "nas_path",
+                "base");
+
+        String transferSchema = Files.readString(transferSchemaFile);
+        assertColumnUsesBinaryCollation(transferSchema, "dcc_controlled_file_nas_transfer_task_item", "nas_path",
+                "NAS transfer");
+
+        String repairSchema = Files.readString(repairSchemaFile);
+        assertColumnUsesBinaryCollation(repairSchema, "dcc_controlled_file_master", "file_name", "runtime repair");
+        assertTrue(Pattern.compile(
+                        "ADD\\s+COLUMN\\s+`file_name`\\s+varchar\\(128\\)\\s+CHARACTER\\s+SET\\s+utf8mb4\\s+"
+                                + "COLLATE\\s+utf8mb4_bin",
+                        Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(repairSchema).find(),
+                "DCC runtime repair schema must add controlled-file file_name with binary collation");
+
+        String migrationSchema = Files.readString(migrationFile);
+        assertSchemaIsNonDestructive(migrationSchema, "exact NAS identifier collation");
+        assertModifyColumnUsesBinaryCollation(migrationSchema, "dcc_controlled_file_master", "file_name",
+                "exact NAS identifier collation");
+        assertModifyColumnUsesBinaryCollation(migrationSchema, "dcc_controlled_file", "file_name",
+                "exact NAS identifier collation");
+        assertModifyColumnUsesBinaryCollation(migrationSchema, "dcc_controlled_file_nas_transfer_task_item",
+                "nas_path", "exact NAS identifier collation");
+
+        String testSchema = Files.readString(testSchemaFile);
+        assertColumnUsesBinaryCollation(testSchema, "dcc_controlled_file_master", "file_name", "test");
+        assertColumnUsesBinaryCollation(testSchema, "dcc_controlled_file", "file_name", "test");
+        assertColumnUsesBinaryCollation(testSchema, "dcc_controlled_file_nas_transfer_task_item", "nas_path",
+                "test");
+    }
+
+    @Test
     void mysqlSchemaShouldIncludeElectronicSignatureHardeningMigration() throws Exception {
         Path projectDir = findProjectDir();
         Path schemaFile = projectDir.resolve("sql/mysql/20260526_dcc_electronic_signature_hardening.sql");
@@ -385,6 +430,27 @@ class DccBaseSchemaTest {
         }
         assertTrue(findInSetCount >= 3,
                 "DCC hardening migration must guard all authorization initialization FIND_IN_SET comparisons");
+    }
+
+    private static void assertColumnUsesBinaryCollation(String schema, String tableName, String column,
+                                                        String schemaName) {
+        String createBlock = findCreateBlock(schema, tableName);
+        assertNotNull(createBlock, "Missing table " + tableName + " in " + schemaName + " schema");
+        assertTrue(Pattern.compile("`" + Pattern.quote(column)
+                                + "`\\s+varchar\\(\\d+\\)\\s+CHARACTER\\s+SET\\s+utf8mb4\\s+COLLATE\\s+utf8mb4_bin",
+                        Pattern.CASE_INSENSITIVE).matcher(createBlock).find(),
+                "DCC " + schemaName + " schema must store " + tableName + "." + column
+                        + " with binary collation");
+    }
+
+    private static void assertModifyColumnUsesBinaryCollation(String schema, String tableName, String column,
+                                                              String schemaName) {
+        assertTrue(Pattern.compile("ALTER\\s+TABLE\\s+`" + Pattern.quote(tableName)
+                                + "`\\s+MODIFY\\s+`" + Pattern.quote(column)
+                                + "`\\s+varchar\\(\\d+\\)\\s+CHARACTER\\s+SET\\s+utf8mb4\\s+COLLATE\\s+utf8mb4_bin",
+                        Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(schema).find(),
+                "DCC " + schemaName + " migration must modify " + tableName + "." + column
+                        + " to binary collation");
     }
 
     private static void assertTenantScopedElectronicSignaturePolicySeed(String schema) {
