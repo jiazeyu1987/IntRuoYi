@@ -29,6 +29,8 @@
 
 ## 当前状态
 
-Completed: 已在测试租户完成正式 Excel 首次导入、全部发布产品、手动发布 Website 包和本地 Website 比对。随后原地修改 `D:\ProjectPackage\Int\IntRuoyi\resource\产品资料修改版-补充产品资料.xlsx` 中 `product_001` 的 `产品名-中文`，再次导入、全部发布、手动发布并验证本地 Website 对应产品名同步变化。
+Completed: 已在测试租户完成正式 Excel 首次导入、全部发布产品、手动发布 Website 包和本地 Website 比对。随后原地修改 `D:\ProjectPackage\Int\IntRuoyi\resource\产品资料修改版-补充产品资料.xlsx` 中 `product_001` 的 `产品名-中文`，再次导入、全部发布、手动发布并验证本地 Website 对应产品名同步变化。前后端与 Website 快进融合后，又使用测试租户在融合后的主 Website `http://127.0.0.1:4176` 完整复测通过。
 
 最终证据：`D:\ProjectPackage\Int\IntRuoyi\worktrees\20260530-showroom-website-excel-publish-verify\output\playwright\showroom-website-excel-publish\website-publish-flow-result.json`。
+
+融合后复测证据：`D:\ProjectPackage\Int\IntRuoyi\worktrees\20260530-showroom-website-excel-publish-verify\output\playwright\showroom-website-excel-publish-after-merge\website-publish-flow-result.json`。
