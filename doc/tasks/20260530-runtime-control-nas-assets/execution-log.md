@@ -3,6 +3,9 @@
 BDD: 发布包目录隔离 -> Given NAS 同时存在 `ReleasePackage` 和 `BackupPackage`, When 后端列出发布包或回滚候选, Then 只读取 `Backup/ReleasePackage`。
 BDD: 备份点目录隔离 -> Given NAS 同时存在 `ReleasePackage` 和 `BackupPackage`, When 后端列出恢复候选或执行备份, Then 只读取或写入 `Backup/BackupPackage`。
 BDD: 高危动作门禁 -> Given 用户执行正式上线、正式备份、回滚或恢复, When 缺责任人、`PROD` 或候选校验不通过, Then 后端拒绝执行命令并记录阻断原因。
+BDD: 阻断动作留痕 -> Given 用户提交高危动作但缺少必填前置条件, When 后端拒绝执行, Then 操作记录状态为 `blocked`，日志写入阻断原因，并且不派发命令。
+BDD: 备份源环境显式选择 -> Given 用户执行立即备份, When 请求携带 `targetEnvironment=test` 或 `prod`, Then 后端命令和 backup-ops 脚本按所选环境生成真实备份点。
+BDD: 测试通过记录含结论 -> Given 测试服当前 releaseTag 可识别, When 用户标记测试通过, Then tested marker 包含验证结论、操作者和 releaseTag。
 
 ## 证据
 
@@ -13,3 +16,9 @@ BDD: 高危动作门禁 -> Given 用户执行正式上线、正式备份、回�
 - GREEN: `python -X utf8 -m pytest script\tests\test_publish_int_ruoyi_to_test_tooling.py::test_unified_publish_script_targets_test_and_production_with_explicit_confirmation script\tests\test_runtime_control_nas_backup_root.py::test_runtime_control_uses_nas_backup_points_root_config script\tests\test_backup_ops_tooling.py::test_backup_ops_example_configs_exist_without_inline_secrets -q` -> PASS。
 - GREEN: `mvn -pl yudao-module-infra "-Dtest=RuntimeControlServiceImplTest,RuntimeRollbackCandidateServiceImplTest,RuntimeRestoreCandidateServiceImplTest,RuntimeControlSpringWiringTest,RuntimeBackupDrillServiceImplTest" test` -> PASS，48 个后端运行控制台相关单测通过。
 - GREEN: `python -X utf8 -m pytest script\tests\test_publish_int_ruoyi_to_test_tooling.py script\tests\test_runtime_control_nas_backup_root.py script\tests\test_backup_ops_tooling.py script\tests\test_backup_ops_linux_runtime_tooling.py script\tests\test_backup_ops_real_integration_tooling.py -q` -> PASS，65 个脚本与配置测试通过。
+- RED: `mvn -pl yudao-module-infra "-Dtest=RuntimeControlServiceImplTest" test` -> FAIL, `targetEnvironment`、发布包完整性字段和 blocked 操作记录尚未实现。
+- GREEN: `mvn -pl yudao-module-infra "-Dtest=RuntimeControlServiceImplTest" test` -> PASS，25 个运行控制台服务用例通过。
+- RED: `python -X utf8 -m pytest script\tests\test_backup_ops_tooling.py::test_backup_ops_launcher_projects_backup_now_source_environment_explicitly script\tests\test_backup_ops_linux_runtime_tooling.py::test_linux_runtime_projects_backup_now_source_environment_explicitly -q` -> FAIL, backup-ops 入口尚不支持显式目标环境投影。
+- GREEN: `python -X utf8 -m pytest script\tests\test_backup_ops_tooling.py::test_backup_ops_launcher_projects_backup_now_source_environment_explicitly script\tests\test_backup_ops_linux_runtime_tooling.py::test_linux_runtime_projects_backup_now_source_environment_explicitly script\tests\test_mark_tested_current_release_tooling.py -q` -> PASS。
+- GREEN: `mvn -pl yudao-module-infra "-Dtest=RuntimeControlServiceImplTest,RuntimeRollbackCandidateServiceImplTest,RuntimeRestoreCandidateServiceImplTest,RuntimeControlSpringWiringTest,RuntimeBackupDrillServiceImplTest,RuntimeOpsResponsibilityServiceImplTest,RuntimeControlHighRiskActionContractTest,RuntimeControlCanonicalContractTest" test` -> PASS，61 个后端运行控制台相关单测通过。
+- GREEN: `python -X utf8 -m pytest script\tests\test_publish_int_ruoyi_to_test_tooling.py script\tests\test_runtime_control_nas_backup_root.py script\tests\test_backup_ops_tooling.py script\tests\test_backup_ops_linux_runtime_tooling.py script\tests\test_mark_tested_current_release_tooling.py script\tests\test_backup_ops_real_integration_tooling.py -q` -> PASS，69 个脚本与配置测试通过。

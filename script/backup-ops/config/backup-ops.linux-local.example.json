@@ -14,6 +14,7 @@
     "test": {
       "host": "127.0.0.1",
       "runtimeDir": "/opt/intruoyi/runtime",
+      "tmpRoot": "/opt/intruoyi/ops/backup/tmp",
       "backupRoot": "/mnt/nas/Backup/BackupPackage",
       "backupPointsRoot": "/mnt/nas/Backup/BackupPackage",
       "rehearsalRoot": "/backup/int-ruoyi/rehearsal/runtime",

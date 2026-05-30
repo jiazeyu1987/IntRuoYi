@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.infra.service.runtimecontrol;
 
 import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlActionReqVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlLogRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlOperationRespVO;
@@ -14,7 +15,9 @@ import cn.iocoder.yudao.module.infra.framework.runtimecontrol.config.RuntimeCont
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasListRespVO;
 import cn.iocoder.yudao.module.infra.service.file.NasBrowserService;
 import cn.iocoder.yudao.module.infra.service.file.NasConnectionConfig;
+import cn.iocoder.yudao.module.infra.service.file.NasFileReadResult;
 import cn.iocoder.yudao.module.infra.service.file.NasSettingsService;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -23,6 +26,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -49,6 +53,7 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
     private static final int OPERATION_HISTORY_LIMIT = 50;
     private static final int DEFAULT_LOG_TAIL_BYTES = 64 * 1024;
     private static final int MAX_LOG_TAIL_BYTES = 256 * 1024;
+    private static final String RELEASE_PACKAGE_STATUS_AVAILABLE = "AVAILABLE";
 
     private final RuntimeControlProperties properties;
     private final RuntimeControlCommandExecutor commandExecutor;
@@ -171,13 +176,11 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         if (action == null) {
             throw exception(RUNTIME_CONTROL_INVALID_ACTION, reqVO.getAction());
         }
-        validateActionGuard(action, reqVO);
-
         RuntimeControlOperationRespVO operation = new RuntimeControlOperationRespVO();
         operation.setOperationId(UUID.randomUUID().toString());
         operation.setRequestedBy(operator);
         operation.setRequestedAt(LocalDateTime.now());
-        operation.setEnvironment(action.getEnvironment());
+        operation.setEnvironment(action.resolveEnvironment(reqVO));
         operation.setComponent("ops");
         operation.setAction(action.getAction());
         operation.setActionLabel(action.getLabel());
@@ -190,7 +193,24 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         operationStore.initializeLog(logPath);
         operationStore.save(operation);
 
-        RuntimeControlCommand command = new RuntimeControlCommand(action.getEnvironment(), "ops",
+        try {
+            validateActionGuard(action, reqVO);
+        } catch (RuntimeException ex) {
+            String blockedMessage = StrUtil.blankToDefault(ex.getMessage(), "Operation blocked");
+            appendOperationLog(logPath, "BLOCKED: " + blockedMessage + System.lineSeparator(), ex);
+            operation.setEnvironment(action.resolveEnvironment(reqVO));
+            operation.setParameters(action.safeParameters(reqVO));
+            operation.setStatus("blocked");
+            operation.setSummary(blockedMessage);
+            operationStore.save(operation);
+            throw ex;
+        }
+
+        operation.setEnvironment(action.resolveEnvironment(reqVO));
+        operation.setParameters(action.safeParameters(reqVO));
+        operationStore.save(operation);
+
+        RuntimeControlCommand command = new RuntimeControlCommand(operation.getEnvironment(), "ops",
                 action.resolveScriptPath(properties), action.buildArguments(reqVO, operation.getRequestedBy(), properties));
         Path nasConfigPath = appendNasReleaseArguments(action, command, operation.getOperationId());
         if (action.requiresDetachedLinuxLocalRunner(properties)) {
@@ -280,16 +300,124 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         if (nasSettingsService == null || nasBrowserService == null) {
             throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "nas release package dependencies");
         }
-        FileNasListRespVO response = nasBrowserService.listFiles(releaseNasConfig(), releasePackagesRoot());
+        NasConnectionConfig nasConfig = releaseNasConfig();
+        FileNasListRespVO response = nasBrowserService.listFiles(nasConfig, releasePackagesRoot());
         return response.getItems().stream()
                 .filter(item -> Boolean.TRUE.equals(item.getDir()))
-                .map(item -> {
-                    RuntimeControlReleasePackageRespVO respVO = new RuntimeControlReleasePackageRespVO();
-                    respVO.setReleaseTag(item.getName());
-                    return respVO;
-                })
+                .map(item -> buildReleasePackageResponse(item, nasConfig))
+                .filter(item -> RELEASE_PACKAGE_STATUS_AVAILABLE.equals(item.getStatus()))
                 .sorted(Comparator.comparing(RuntimeControlReleasePackageRespVO::getReleaseTag).reversed())
                 .toList();
+    }
+
+    private RuntimeControlReleasePackageRespVO buildReleasePackageResponse(FileNasListRespVO.Item item,
+                                                                           NasConnectionConfig nasConfig) {
+        RuntimeControlReleasePackageRespVO respVO = new RuntimeControlReleasePackageRespVO();
+        String directoryName = item.getName();
+        String packagePath = StrUtil.blankToDefault(item.getPath(), releasePackagesRoot() + "/" + directoryName)
+                .replace("\\", "/");
+        String manifestPath = packagePath + "/release-manifest.json";
+        List<String> blockedReasons = new ArrayList<>();
+        respVO.setReleaseTag(directoryName);
+        respVO.setPackageDirectoryName(directoryName);
+        respVO.setManifestPath(manifestPath);
+
+        List<String> packageFileNames = listReleasePackageFileNames(nasConfig, packagePath, blockedReasons);
+        JsonNode manifest = null;
+        if (packageFileNames.contains("release-manifest.json")) {
+            manifest = readReleasePackageJson(nasConfig, manifestPath, "release-manifest.json", blockedReasons);
+        } else {
+            blockedReasons.add("缺少 release-manifest.json");
+        }
+        if (manifest != null) {
+            String releaseTag = text(manifest, "releaseTag");
+            if (StrUtil.isNotBlank(releaseTag)) {
+                respVO.setReleaseTag(releaseTag);
+            }
+            String packageDirectoryName = text(manifest, "packageDirectoryName");
+            respVO.setPackageDirectoryName(packageDirectoryName);
+            respVO.setImageTag(packageDirectoryName);
+            respVO.setBuiltAt(text(manifest, "builtAt"));
+            respVO.setPublishScope(text(manifest, "publishScope"));
+            if (StrUtil.isBlank(packageDirectoryName)) {
+                blockedReasons.add("release-manifest.json 缺少 packageDirectoryName");
+            } else if (!directoryName.equals(packageDirectoryName)) {
+                blockedReasons.add("release-manifest packageDirectoryName 与目录不一致");
+            }
+            boolean checksumPresent = hasReleasePackageChecksum(manifest);
+            respVO.setChecksumPresent(checksumPresent);
+            if (!checksumPresent) {
+                blockedReasons.add("release-manifest.json 缺少 artifact sha256");
+            }
+        } else {
+            respVO.setChecksumPresent(false);
+        }
+        populateReleasePackageTestedMetadata(nasConfig, packagePath, packageFileNames, respVO);
+        respVO.setStatus(blockedReasons.isEmpty() ? RELEASE_PACKAGE_STATUS_AVAILABLE : "BLOCKED");
+        respVO.setBlockedReasons(blockedReasons);
+        return respVO;
+    }
+
+    private List<String> listReleasePackageFileNames(NasConnectionConfig nasConfig, String packagePath,
+                                                     List<String> blockedReasons) {
+        try {
+            return nasBrowserService.listFiles(nasConfig, packagePath).getItems().stream()
+                    .filter(item -> !Boolean.TRUE.equals(item.getDir()))
+                    .map(FileNasListRespVO.Item::getName)
+                    .toList();
+        } catch (ServiceException ex) {
+            blockedReasons.add("发布包目录读取失败：" + ex.getMessage());
+            return List.of();
+        }
+    }
+
+    private JsonNode readReleasePackageJson(NasConnectionConfig nasConfig, String path, String fileName,
+                                            List<String> blockedReasons) {
+        try {
+            NasFileReadResult result = nasBrowserService.readFile(nasConfig, path);
+            return objectMapper.readTree(new String(result.bytes(), StandardCharsets.UTF_8));
+        } catch (ServiceException ex) {
+            blockedReasons.add("缺少 " + fileName);
+            return null;
+        } catch (IOException ex) {
+            blockedReasons.add(fileName + " 解析失败：" + ex.getMessage());
+            return null;
+        }
+    }
+
+    private void populateReleasePackageTestedMetadata(NasConnectionConfig nasConfig, String packagePath,
+                                                      List<String> packageFileNames,
+                                                      RuntimeControlReleasePackageRespVO respVO) {
+        String testedPath = packagePath + "/tested.json";
+        if (!packageFileNames.contains("tested.json")) {
+            respVO.setTested(false);
+            return;
+        }
+        List<String> ignoredReasons = new ArrayList<>();
+        JsonNode tested = readReleasePackageJson(nasConfig, testedPath, "tested.json", ignoredReasons);
+        respVO.setTested(tested != null);
+        if (tested != null) {
+            respVO.setTestedAt(text(tested, "testedAt"));
+            respVO.setOperatorName(text(tested, "operatorName"));
+        }
+    }
+
+    private boolean hasReleasePackageChecksum(JsonNode manifest) {
+        JsonNode artifacts = manifest == null ? null : manifest.get("artifacts");
+        if (artifacts == null || !artifacts.isArray() || artifacts.isEmpty()) {
+            return false;
+        }
+        for (JsonNode artifact : artifacts) {
+            if (StrUtil.isNotBlank(text(artifact, "sha256"))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String text(JsonNode node, String fieldName) {
+        JsonNode field = node == null ? null : node.get(fieldName);
+        return field == null || field.isNull() ? "" : field.asText();
     }
 
     private void executeActionCommand(String operationId, RuntimeControlOperationAction action,
@@ -338,6 +466,15 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
                 return existingFailure;
             }
             return cleanupFailure;
+        }
+    }
+
+    private void appendOperationLog(Path logPath, String content, RuntimeException existingFailure) {
+        try {
+            Files.writeString(logPath, content, StandardCharsets.UTF_8, StandardOpenOption.CREATE,
+                    StandardOpenOption.APPEND);
+        } catch (IOException ex) {
+            existingFailure.addSuppressed(ex);
         }
     }
 
@@ -417,11 +554,16 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         if (StrUtil.isBlank(reqVO.getReason())) {
             throw exception(RUNTIME_CONTROL_PROD_GUARD_REQUIRED);
         }
-        if (action.isProdConfirmRequired() && !"PROD".equals(reqVO.getProdConfirmText())) {
+        validateActionTargetEnvironment(action, reqVO);
+        if (action.isProdConfirmRequired(reqVO) && !"PROD".equals(reqVO.getProdConfirmText())) {
             throw exception(RUNTIME_CONTROL_PROD_GUARD_REQUIRED);
         }
         if (action == RuntimeControlOperationAction.MARK_RELEASE_TESTED) {
             reqVO.setReleaseTag(resolveCurrentReleaseTag("test"));
+            if (StrUtil.isBlank(reqVO.getTestConclusion())) {
+                throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "testConclusion");
+            }
+            reqVO.setTestConclusion(StrUtil.trim(reqVO.getTestConclusion()));
         }
         if (action.requiresPublishScope()) {
             if (StrUtil.isBlank(reqVO.getPublishScope())) {
@@ -451,7 +593,7 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
             throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID, "selectedBackupId 只能由服务端候选解析");
         }
         if (action.requiresResponsibilityGate()) {
-            responsibilityService.validateRequiredOwners(action.getEnvironment(), action.getAction());
+            responsibilityService.validateRequiredOwners(action.resolveEnvironment(reqVO), action.getAction());
         }
         if (action == RuntimeControlOperationAction.ROLLBACK_APP) {
             RuntimeControlRollbackCandidateRespVO candidate =
@@ -463,6 +605,23 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
                     candidateService.requireAvailableRestoreCandidate(reqVO.getSelectedBackupCandidateId());
             reqVO.setSelectedBackupId(candidate.getBackupId());
         }
+    }
+
+    private void validateActionTargetEnvironment(RuntimeControlOperationAction action, RuntimeControlActionReqVO reqVO) {
+        if (action != RuntimeControlOperationAction.BACKUP_NOW) {
+            if (StrUtil.isNotBlank(reqVO.getTargetEnvironment())) {
+                throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID, "targetEnvironment");
+            }
+            return;
+        }
+        String targetEnvironment = StrUtil.trimToEmpty(reqVO.getTargetEnvironment());
+        if (StrUtil.isBlank(targetEnvironment)) {
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "targetEnvironment");
+        }
+        if (!List.of("test", "prod").contains(targetEnvironment)) {
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID, "targetEnvironment");
+        }
+        reqVO.setTargetEnvironment(targetEnvironment);
     }
 
     private void validateReleaseTag(String releaseTag) {

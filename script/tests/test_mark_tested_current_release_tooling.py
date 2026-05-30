@@ -41,6 +41,8 @@ def test_mark_release_tested_ui_no_longer_requires_manual_release_tag():
     assert "mark-release-tested" in vue_text
     assert "当前测试服发布包" in vue_text
     assert "testCurrentReleaseTag || '无'" in vue_text
+    assert "验证结论" in vue_text
+    assert "operationDialog.testConclusion" in vue_text
 
 
 def test_mark_release_tested_backend_still_routes_to_same_script_mode():
@@ -49,3 +51,4 @@ def test_mark_release_tested_backend_still_routes_to_same_script_mode():
     assert "MARK_RELEASE_TESTED(\"mark-release-tested\", \"标记测试通过\", \"test\"" in action_text
     assert "markReleaseTestedArguments" in action_text
     assert 'args.add("mark-tested")' in action_text
+    assert 'args.add("-TestConclusion")' in action_text

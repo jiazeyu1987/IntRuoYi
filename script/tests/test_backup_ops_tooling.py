@@ -417,6 +417,22 @@ def test_backup_ops_entry_declares_supported_modes_and_exit_codes() -> None:
     assert "exit 2" in text.lower() or "Exit 2" in text
 
 
+def test_backup_ops_launcher_projects_backup_now_source_environment_explicitly() -> None:
+    text = (_backup_root() / "scripts" / "backup-ops.ps1").read_text(encoding="utf-8")
+    config_text = (_backup_root() / "config" / "backup-ops.config.example.json").read_text(encoding="utf-8")
+
+    assert "[string]$TargetEnvironment = 'prod'" in text
+    assert "Resolve-BackupOpsTargetEnvironmentConfig" in text
+    assert "servers.test.runtimeDir" in text
+    assert "servers.test.tmpRoot" in text
+    assert "$clone.servers.production.host = $testHost" in text
+    assert "$clone.servers.production.appDir = $testRuntimeDir" in text
+    assert "$clone.servers.production.tmpRoot = $testTmpRoot" in text
+    assert "TargetEnvironment test is only supported for backup-now" in text
+    assert '"runtimeDir": "/opt/intruoyi/runtime"' in config_text
+    assert '"tmpRoot": "/opt/intruoyi/ops/backup/tmp"' in config_text
+
+
 def test_backup_ops_entry_loads_config_logging_and_result_modules() -> None:
     text = (_backup_root() / "scripts" / "backup-ops.ps1").read_text(encoding="utf-8")
 

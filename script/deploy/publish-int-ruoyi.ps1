@@ -8,6 +8,7 @@ param(
     [string]$NasShare = 'IT共享',
     [switch]$RequireTested,
     [string]$OperatorName = '',
+    [string]$TestConclusion = '',
     [ValidateSet('test', 'prod')]
     [string]$Environment = 'test',
     [string]$ConfirmText = '',
@@ -637,6 +638,9 @@ function Copy-ReleasePackageToNas {
     $nasConfig = Read-NasReleaseConfig
     $mountInfo = $null
     try {
+        if ([string]::IsNullOrWhiteSpace($TestConclusion)) {
+            Fail 'TestConclusion is required when marking a release package as tested.'
+        }
         $mountInfo = Connect-NasReleaseShare -NasConfig $nasConfig
         $targetRoot = Join-Path $mountInfo.Root (Join-NasRelativePath -Parts @($NasReleaseRoot))
         $packageDirectoryName = ConvertTo-ReleasePackageDirectoryName -ReleaseTagValue $PackageTag
@@ -701,6 +705,7 @@ function Mark-NasReleaseTested {
             packageDirectoryName = $packageDirectoryName
             testedAt = (Get-Date).ToUniversalTime().ToString('o')
             operatorName = $OperatorName
+            testConclusion = $TestConclusion
         } | ConvertTo-Json -Depth 4
         [System.IO.File]::WriteAllText((Join-Path $packagePath 'tested.json'), $tested, [System.Text.UTF8Encoding]::new($false))
         Info "Release package marked as tested: $NasReleaseRoot/$packageDirectoryName (releaseTag=$PackageTag)"

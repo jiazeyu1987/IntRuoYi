@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import copy
 import hashlib
 import json
 import os
@@ -742,6 +743,23 @@ def validate_linux_local_config(config: dict) -> None:
         raise BackupOpsError("INTBK-1003", "blocked", f"Unsupported execution.mode for linux runtime: {mode}")
 
 
+def project_target_environment(config: dict, mode: str, target_environment: str) -> dict:
+    if target_environment == "prod":
+        return config
+    if mode != "backup-now":
+        raise BackupOpsError("INTBK-1003", "blocked", "target-environment test is only supported for backup-now")
+
+    test_host = get_required(config, ["servers", "test", "host"], "servers.test.host")
+    test_runtime_dir = get_required(config, ["servers", "test", "runtimeDir"], "servers.test.runtimeDir")
+    test_tmp_root = get_required(config, ["servers", "test", "tmpRoot"], "servers.test.tmpRoot")
+    projected = copy.deepcopy(config)
+    projected["environment"] = "test"
+    projected["servers"]["production"]["host"] = test_host
+    projected["servers"]["production"]["appDir"] = test_runtime_dir
+    projected["servers"]["production"]["tmpRoot"] = test_tmp_root
+    return projected
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--mode", required=True)
@@ -750,6 +768,7 @@ def main() -> int:
     parser.add_argument("--selected-backup-id", default="")
     parser.add_argument("--selected-image-tag", default="")
     parser.add_argument("--operator-name", default="")
+    parser.add_argument("--target-environment", choices=["prod", "test"], default="prod")
     parser.add_argument("--non-interactive", action="store_true")
     args = parser.parse_args()
 
@@ -761,6 +780,7 @@ def main() -> int:
     validate_linux_local_config(config)
     runner = Runner(config, args.mode)
     try:
+        config = project_target_environment(config, args.mode, args.target_environment)
         if args.mode in {"backup-now", "backup-scheduled"}:
             context = backup_now(config, runner)
             return runner.finalize("success", "INTBK-0000", "Linux local backup completed successfully.", context)
