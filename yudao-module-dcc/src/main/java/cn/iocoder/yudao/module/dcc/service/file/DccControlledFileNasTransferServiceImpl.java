@@ -54,7 +54,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -85,6 +84,8 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
     private static final String DIRECTORY_CODE_PREFIX = "NASDIR-";
     private static final String CATEGORY_CODE_PREFIX = "NASCAT-";
     private static final String CATEGORY_SOURCE = "NAS_TRANSFER";
+    private static final int FILE_NUMBER_MAX_LENGTH = 64;
+    private static final int FILE_NUMBER_HASH_LENGTH = 12;
     private static final int DATABASE_ERROR_MESSAGE_MAX_LENGTH = 512;
     private static final String DATABASE_ERROR_MESSAGE_TRUNCATED_SUFFIX = "...[truncated]";
 
@@ -309,9 +310,10 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
         }
 
         List<PendingChildItem> childItems = new ArrayList<>();
+        Set<String> knownOrQueuedNasPaths = new HashSet<>(runtime.knownNasPaths());
         for (FileNasListRespVO.Item child : listing.getItems()) {
             String childPath = normalizePath(child.getPath());
-            if (StrUtil.isBlank(childPath) || runtime.knownNasPaths().contains(childPath)) {
+            if (StrUtil.isBlank(childPath) || !knownOrQueuedNasPaths.add(childPath)) {
                 continue;
             }
             childItems.add(new PendingChildItem(
@@ -415,7 +417,7 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
                 submitReqVO.setDirectoryId(latestParent.getResolvedDirectoryId());
                 submitReqVO.setOriginalFileId(originalFileId);
                 submitReqVO.setFileName(sourceFile.name());
-                submitReqVO.setFileNumber(fileNumberOf(sourceFile.name()));
+                submitReqVO.setFileNumber(fileNumberOf(sourceFile.name(), item.getNasPath()));
                 submitReqVO.setVersionNo("V1.0");
                 submitReqVO.setEffectiveDate(task.getEffectiveDate());
                 submitReqVO.setRemark("NAS transfer source: " + item.getNasPath());
@@ -778,20 +780,27 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
         return index >= 0 ? path.substring(index + 1) : path;
     }
 
-    private String fileNumberOf(String fileName) {
+    private String fileNumberOf(String fileName, String nasPath) {
         String cleanName = StrUtil.nullToEmpty(fileName).trim();
         int index = cleanName.lastIndexOf('.');
-        return index > 0 ? cleanName.substring(0, index) : cleanName;
+        String stem = index > 0 ? cleanName.substring(0, index) : cleanName;
+        if (stem.length() <= FILE_NUMBER_MAX_LENGTH) {
+            return stem;
+        }
+        String suffix = "-" + sha1(StrUtil.blankToDefault(nasPath, cleanName))
+                .substring(0, FILE_NUMBER_HASH_LENGTH);
+        int prefixLength = FILE_NUMBER_MAX_LENGTH - suffix.length();
+        return stem.substring(0, prefixLength).trim() + suffix;
     }
 
     private String buildDirectoryPath(Long directoryId, Map<Long, DccFileDirectoryDO> directoriesById) {
-        LinkedHashSet<String> segments = new LinkedHashSet<>();
         DccFileDirectoryDO current = directoriesById.get(directoryId);
         List<String> reversed = new ArrayList<>();
         while (current != null) {
             reversed.add(current.getName());
             current = current.getParentId() == null ? null : directoriesById.get(current.getParentId());
         }
+        List<String> segments = new ArrayList<>(reversed.size());
         for (int i = reversed.size() - 1; i >= 0; i--) {
             segments.add(reversed.get(i));
         }

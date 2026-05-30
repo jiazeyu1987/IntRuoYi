@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_nas_transfer_task_item` (
   `task_id` bigint NOT NULL,
   `parent_item_id` bigint DEFAULT NULL,
   `item_type` varchar(16) NOT NULL,
-  `nas_path` varchar(512) NOT NULL,
+  `nas_path` varchar(512) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
   `item_name` varchar(255) NOT NULL,
   `status` varchar(32) NOT NULL,
   `attempt_count` int NOT NULL DEFAULT 0,
