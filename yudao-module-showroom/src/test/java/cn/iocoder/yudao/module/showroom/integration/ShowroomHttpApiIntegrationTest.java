@@ -438,11 +438,11 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
 
         assertEquals("盈泰医疗", recordAccessor(company, "name"));
         assertEquals("Yingtai Medical", recordAccessor(company, "nameEn"));
-        assertTrue(String.valueOf((Object) recordAccessor(company, "homeImageUrl")).startsWith("/showroom/assets/"));
+        assertTrue(String.valueOf((Object) recordAccessor(company, "homeImageUrl")).startsWith("/showroom/sites/"));
         assertEquals("公司中文讲解", recordAccessor(company, "subtitleZh"));
         assertEquals("English company narration", recordAccessor(company, "subtitleEn"));
-        assertTrue(String.valueOf((Object) recordAccessor(company, "audioZhUrl")).startsWith("/showroom/assets/"));
-        assertTrue(String.valueOf((Object) recordAccessor(company, "audioEnUrl")).startsWith("/showroom/assets/"));
+        assertTrue(String.valueOf((Object) recordAccessor(company, "audioZhUrl")).startsWith("/showroom/sites/"));
+        assertTrue(String.valueOf((Object) recordAccessor(company, "audioEnUrl")).startsWith("/showroom/sites/"));
         assertEquals(5, recordListAccessor(company, "publicFields").size());
         assertEquals("发展历程", recordAccessor(recordListAccessor(company, "publicFields").get(0), "label"));
         assertEquals("盈泰医疗发展历程", recordAccessor(recordListAccessor(company, "publicFields").get(0), "value"));
@@ -460,18 +460,18 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         assertEquals("Cardiology Hall", recordAccessor(showroom, "nameEn"));
         assertEquals("心内展厅说明", recordAccessor(showroom, "description"));
         assertEquals("Cardiology hall overview", recordAccessor(showroom, "descriptionEn"));
-        assertTrue(String.valueOf((Object) recordAccessor(showroom, "previewImageUrl")).startsWith("/showroom/assets/"));
+        assertTrue(String.valueOf((Object) recordAccessor(showroom, "previewImageUrl")).startsWith("/showroom/sites/"));
 
         assertEquals(2, products.size());
         assertEquals(firstProduct.productId(), recordAccessor(products.get(0), "productId"));
         assertEquals(secondProduct.productId(), recordAccessor(products.get(1), "productId"));
         assertEquals("导丝系统", recordAccessor(products.get(0), "nameCn"));
         assertEquals("Guidewire System", recordAccessor(products.get(0), "nameEn"));
-        assertTrue(String.valueOf((Object) recordAccessor(products.get(0), "previewImageUrl")).startsWith("/showroom/assets/"));
+        assertTrue(String.valueOf((Object) recordAccessor(products.get(0), "previewImageUrl")).startsWith("/showroom/sites/"));
         assertEquals("产品一中文讲解", recordAccessor(products.get(0), "subtitleZh"));
         assertEquals("English product narration one", recordAccessor(products.get(0), "subtitleEn"));
-        assertTrue(String.valueOf((Object) recordAccessor(products.get(0), "audioZhUrl")).startsWith("/showroom/assets/"));
-        assertTrue(String.valueOf((Object) recordAccessor(products.get(0), "audioEnUrl")).startsWith("/showroom/assets/"));
+        assertTrue(String.valueOf((Object) recordAccessor(products.get(0), "audioZhUrl")).startsWith("/showroom/sites/"));
+        assertTrue(String.valueOf((Object) recordAccessor(products.get(0), "audioEnUrl")).startsWith("/showroom/sites/"));
         assertEquals("冠脉市场", recordAccessor(findBilingualField(products.get(0), "target_market"), "valueZh"));
         assertEquals("Guidewire System", recordAccessor(findBilingualField(products.get(0), "name"), "valueEn"));
         assertTrue(recordListAccessor(products.get(0), "bilingualPublicFields").stream()
@@ -2821,7 +2821,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
 
         Object payload = getWebsiteConfigPayload();
         Object product = recordListAccessor(recordListAccessor(payload, "showrooms").get(0), "products").get(0);
-        assertTrue(String.valueOf((Object) recordAccessor(product, "previewImageUrl")).startsWith("/showroom/assets/"));
+        assertTrue(String.valueOf((Object) recordAccessor(product, "previewImageUrl")).startsWith("/showroom/sites/"));
 
         var displayHall = displayController.getHall(hall.hallId()).getCheckedData();
         assertEquals(BASELINE_PRODUCT_COVER_IMAGE,
@@ -2885,7 +2885,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         Object product = recordListAccessor(recordListAccessor(payload, "showrooms").get(0), "products").get(0);
         List<?> bilingualPublicFields = recordListAccessor(product, "bilingualPublicFields");
 
-        assertTrue(String.valueOf((Object) recordAccessor(product, "previewImageUrl")).startsWith("/showroom/assets/"));
+        assertTrue(String.valueOf((Object) recordAccessor(product, "previewImageUrl")).startsWith("/showroom/sites/"));
         assertEquals("Coronary market", recordAccessor(findBilingualField(product, "target_market"), "valueEn"));
         assertEquals("Yingtai Medical", recordAccessor(findBilingualField(product, "owner_company_id"), "valueEn"));
         assertEquals("Yingtai Product", recordAccessor(findBilingualField(product, "product_owner_type"), "valueEn"));
@@ -2941,7 +2941,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
 
         Object payload = getWebsiteConfigPayload();
         Object product = recordListAccessor(recordListAccessor(payload, "showrooms").get(0), "products").get(0);
-        assertTrue(String.valueOf((Object) recordAccessor(product, "previewImageUrl")).startsWith("/showroom/assets/"));
+        assertTrue(String.valueOf((Object) recordAccessor(product, "previewImageUrl")).startsWith("/showroom/sites/"));
 
         var displayHall = displayController.getHall(hall.hallId()).getCheckedData();
         assertEquals("/admin-api/infra/file/28/get/showroom/preview/product-cover-priority-cover.png",

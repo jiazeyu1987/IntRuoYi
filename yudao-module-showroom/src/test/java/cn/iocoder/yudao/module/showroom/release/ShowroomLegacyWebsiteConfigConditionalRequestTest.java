@@ -28,12 +28,12 @@ class ShowroomLegacyWebsiteConfigConditionalRequestTest extends AbstractShowroom
         Map<String, Object> data = (Map<String, Object>) wrapper.get("data");
         @SuppressWarnings("unchecked")
         Map<String, Object> company = (Map<String, Object>) data.get("company");
-        assertTrue(String.valueOf(company.get("homeImageUrl")).startsWith("/showroom/assets/"));
+        assertTrue(String.valueOf(company.get("homeImageUrl")).startsWith("/showroom/sites/"));
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> showrooms = (List<Map<String, Object>>) data.get("showrooms");
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> products = (List<Map<String, Object>>) showrooms.getFirst().get("products");
-        assertTrue(String.valueOf(products.getFirst().get("previewImageUrl")).startsWith("/showroom/assets/"));
+        assertTrue(String.valueOf(products.getFirst().get("previewImageUrl")).startsWith("/showroom/sites/"));
 
         HttpHeaders headers = new HttpHeaders();
         headers.add(HttpHeaders.IF_NONE_MATCH, etag);

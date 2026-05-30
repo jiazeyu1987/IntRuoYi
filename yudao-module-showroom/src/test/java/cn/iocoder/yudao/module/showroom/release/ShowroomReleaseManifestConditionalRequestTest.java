@@ -14,7 +14,8 @@ class ShowroomReleaseManifestConditionalRequestTest extends AbstractShowroomRele
         HttpHeaders headers = new HttpHeaders();
         headers.add(HttpHeaders.IF_NONE_MATCH, "\"" + release.manifestHash() + "\"");
 
-        var response = releaseController.getManifest(release.releaseId(), headers);
+        var response = scopedReleaseController.getManifest(DEFAULT_SITE_KEY, DEFAULT_STAGE,
+                release.releaseId(), headers);
 
         assertEquals(HttpStatus.NOT_MODIFIED, response.getStatusCode());
     }

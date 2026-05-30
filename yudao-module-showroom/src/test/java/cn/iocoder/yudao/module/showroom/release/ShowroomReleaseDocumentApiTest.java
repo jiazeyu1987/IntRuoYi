@@ -14,13 +14,25 @@ class ShowroomReleaseDocumentApiTest extends AbstractShowroomReleaseDbTest {
         ShowroomMaterializedRelease release = publishReleaseFixture();
         String productDetailDocumentId = "product-detail-" + release.sourceSnapshot().productsById().keySet().iterator().next();
 
-        var websiteIndex = releaseController.getDocument(release.releaseId(),
+        var websiteIndex = scopedReleaseController.getDocument(DEFAULT_SITE_KEY, DEFAULT_STAGE, release.releaseId(),
                 ShowroomReleaseConstants.DOCUMENT_ID_WEBSITE_INDEX, new HttpHeaders());
-        var productDetail = releaseController.getDocument(release.releaseId(), productDetailDocumentId, new HttpHeaders());
+        var productDetail = scopedReleaseController.getDocument(DEFAULT_SITE_KEY, DEFAULT_STAGE,
+                release.releaseId(), productDetailDocumentId, new HttpHeaders());
 
         assertEquals(HttpStatus.OK, websiteIndex.getStatusCode());
         assertEquals(HttpStatus.OK, productDetail.getStatusCode());
         assertTrue(String.valueOf(websiteIndex.getHeaders().getCacheControl()).contains("immutable"));
         assertTrue(String.valueOf(productDetail.getHeaders().getCacheControl()).contains("immutable"));
+    }
+
+    @Test
+    void legacyDocumentPathShouldRequireSiteSelector() throws Exception {
+        ShowroomMaterializedRelease release = publishReleaseFixture();
+
+        var response = releaseController.getDocument(release.releaseId(),
+                ShowroomReleaseConstants.DOCUMENT_ID_WEBSITE_INDEX, new HttpHeaders());
+
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+        assertTrue(response.getBody().contains("SHOWROOM_SITE_SELECTOR_REQUIRED"));
     }
 }

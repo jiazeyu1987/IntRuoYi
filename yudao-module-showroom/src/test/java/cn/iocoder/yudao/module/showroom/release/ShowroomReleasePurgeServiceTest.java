@@ -64,7 +64,8 @@ class ShowroomReleasePurgeServiceTest extends AbstractShowroomReleaseDbTest {
         assertNotNull(tombstoneMapper.selectByScopedResource(DEFAULT_TENANT_ID, DEFAULT_SITE_KEY, DEFAULT_STAGE,
                 ShowroomReleaseConstants.RESOURCE_TYPE_ASSET, resourceKey));
         ShowroomReleaseApiException purged = assertThrows(ShowroomReleaseApiException.class,
-                () -> manifestQueryService.queryAsset(reusedPreview.assetId(), reusedPreview.contentHash()));
+                () -> manifestQueryService.queryAsset(defaultReleaseScope(), reusedPreview.assetId(),
+                        reusedPreview.contentHash()));
         assertEquals(HttpStatus.GONE, purged.getStatus());
 
         mockFile(103L, 11L, "showroom/product/产品封面图.png", "image/png", "product-cover");
@@ -77,7 +78,8 @@ class ShowroomReleasePurgeServiceTest extends AbstractShowroomReleaseDbTest {
         assertNull(tombstoneMapper.selectByScopedResource(DEFAULT_TENANT_ID, DEFAULT_SITE_KEY, DEFAULT_STAGE,
                 ShowroomReleaseConstants.RESOURCE_TYPE_ASSET, resourceKey));
         ShowroomReleaseManifestQueryService.AssetView asset = assertDoesNotThrow(
-                () -> manifestQueryService.queryAsset(reusedPreview.assetId(), reusedPreview.contentHash()));
+                () -> manifestQueryService.queryAsset(defaultReleaseScope(), reusedPreview.assetId(),
+                        reusedPreview.contentHash()));
         assertEquals(reusedPreview.mimeType(), asset.contentType());
         assertEquals(reusedPreview.contentHash(), ShowroomReleaseHashSupport.sha256Hex(asset.body()));
     }

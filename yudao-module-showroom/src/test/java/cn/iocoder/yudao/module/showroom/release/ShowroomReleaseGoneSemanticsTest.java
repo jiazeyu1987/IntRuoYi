@@ -43,17 +43,21 @@ class ShowroomReleaseGoneSemanticsTest extends AbstractShowroomReleaseDbTest {
         mockFile(103L, 11L, "showroom/product/产品封面图.png", "image/png", "product-preview-v4");
         publishReleaseFixture(Instant.parse("2026-05-23T10:18:00Z"));
 
-        if (tombstoneMapper.selectByResource("release", release1.releaseId()) == null) {
+        if (tombstoneMapper.selectByScopedResource(DEFAULT_TENANT_ID, DEFAULT_SITE_KEY, DEFAULT_STAGE,
+                "release", release1.releaseId()) == null) {
             fail("missing release tombstone for " + release1.releaseId());
         }
-        if (tombstoneMapper.selectByResource("asset",
+        if (tombstoneMapper.selectByScopedResource(DEFAULT_TENANT_ID, DEFAULT_SITE_KEY, DEFAULT_STAGE, "asset",
                 purgedAsset.assetId() + ":" + purgedAsset.contentHash()) == null) {
             fail("missing asset tombstone for " + purgedAsset.assetId() + ":" + purgedAsset.contentHash());
         }
 
-        var manifestResponse = releaseController.getManifest(release1.releaseId(), manifestHeaders);
-        var documentResponse = releaseController.getDocument(release1.releaseId(), detailDocumentId, documentHeaders);
-        var assetResponse = assetController.getAsset(purgedAsset.assetId(), purgedAsset.contentHash(), assetHeaders);
+        var manifestResponse = scopedReleaseController.getManifest(DEFAULT_SITE_KEY, DEFAULT_STAGE,
+                release1.releaseId(), manifestHeaders);
+        var documentResponse = scopedReleaseController.getDocument(DEFAULT_SITE_KEY, DEFAULT_STAGE,
+                release1.releaseId(), detailDocumentId, documentHeaders);
+        var assetResponse = scopedAssetController.getAsset(DEFAULT_SITE_KEY, DEFAULT_STAGE,
+                purgedAsset.assetId(), purgedAsset.contentHash(), assetHeaders);
 
         assertEquals(HttpStatus.GONE, manifestResponse.getStatusCode());
         assertEquals(HttpStatus.GONE, documentResponse.getStatusCode());

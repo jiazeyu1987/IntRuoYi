@@ -122,7 +122,7 @@ public class ShowroomReleaseManifestQueryService {
     }
 
     public String queryManifestJson(String releaseId) {
-        return queryManifestView(releaseId).bodyJson();
+        throw ShowroomPublicReleaseScopeResolver.siteSelectorRequired();
     }
 
     public String queryManifestJson(ShowroomReleaseScope scope, String releaseId) {
@@ -130,18 +130,7 @@ public class ShowroomReleaseManifestQueryService {
     }
 
     public ResponseEntity<String> getManifestResponse(String releaseId, HttpHeaders headers) {
-        try {
-            ManifestView manifest = queryManifestView(releaseId);
-            CacheControl cacheControl = CacheControl.maxAge(365, TimeUnit.DAYS).cachePublic().immutable();
-            if (ShowroomReleaseHttpSupport.matchesEtag(headers, manifest.etag())
-                    || ShowroomReleaseHttpSupport.matchesLastModified(headers, manifest.lastModified())) {
-                return ShowroomReleaseHttpSupport.notModified(manifest.etag(), manifest.lastModified(), cacheControl);
-            }
-            return ShowroomReleaseHttpSupport.jsonOk(manifest.bodyJson(), manifest.etag(), manifest.lastModified(),
-                    cacheControl);
-        } catch (ShowroomReleaseApiException exception) {
-            return ShowroomReleaseHttpSupport.error(exception);
-        }
+        return ShowroomReleaseHttpSupport.error(ShowroomPublicReleaseScopeResolver.siteSelectorRequired());
     }
 
     public ResponseEntity<String> getManifestResponse(String siteKey, String stage, String releaseId,
@@ -166,18 +155,7 @@ public class ShowroomReleaseManifestQueryService {
     }
 
     public ResponseEntity<String> getDocumentResponse(String releaseId, String documentId, HttpHeaders headers) {
-        try {
-            DocumentView document = queryDocumentView(releaseId, documentId);
-            CacheControl cacheControl = CacheControl.maxAge(365, TimeUnit.DAYS).cachePublic().immutable();
-            if (ShowroomReleaseHttpSupport.matchesEtag(headers, document.etag())
-                    || ShowroomReleaseHttpSupport.matchesLastModified(headers, document.lastModified())) {
-                return ShowroomReleaseHttpSupport.notModified(document.etag(), document.lastModified(), cacheControl);
-            }
-            return ShowroomReleaseHttpSupport.jsonOk(document.bodyJson(), document.etag(), document.lastModified(),
-                    cacheControl);
-        } catch (ShowroomReleaseApiException exception) {
-            return ShowroomReleaseHttpSupport.error(exception);
-        }
+        return ShowroomReleaseHttpSupport.error(ShowroomPublicReleaseScopeResolver.siteSelectorRequired());
     }
 
     public ResponseEntity<String> getDocumentResponse(String siteKey, String stage, String releaseId,
@@ -202,18 +180,7 @@ public class ShowroomReleaseManifestQueryService {
     }
 
     public ResponseEntity<?> getAssetResponse(String assetId, String contentHash, HttpHeaders headers) {
-        try {
-            AssetView asset = queryAsset(assetId, contentHash);
-            if (ShowroomReleaseHttpSupport.matchesEtag(headers, asset.etag())
-                    || ShowroomReleaseHttpSupport.matchesLastModified(headers, asset.lastModified())) {
-                return ShowroomReleaseHttpSupport.notModified(asset.etag(), asset.lastModified(),
-                        CacheControl.maxAge(365, TimeUnit.DAYS).cachePublic().immutable());
-            }
-            return ShowroomReleaseHttpSupport.binaryOk(asset.body(), asset.contentType(), asset.etag(),
-                    asset.lastModified());
-        } catch (ShowroomReleaseApiException exception) {
-            return ShowroomReleaseHttpSupport.error(exception);
-        }
+        return ShowroomReleaseHttpSupport.error(ShowroomPublicReleaseScopeResolver.siteSelectorRequired());
     }
 
     public ResponseEntity<?> getAssetResponse(String siteKey, String stage, String assetId, String contentHash,
@@ -237,21 +204,7 @@ public class ShowroomReleaseManifestQueryService {
     }
 
     public ManifestView queryManifestView(String releaseId) {
-        if (tombstoneMapper.selectByResource(ShowroomReleaseConstants.RESOURCE_TYPE_RELEASE, releaseId) != null) {
-            throw new ShowroomReleaseApiException(HttpStatus.GONE, "SHOWROOM_RELEASE_PURGED",
-                    "Release " + releaseId + " has been purged.", false, Map.of("releaseId", releaseId));
-        }
-        ShowroomReleaseDO release = releaseMapper.selectByReleaseId(releaseId);
-        if (release == null) {
-            throw new ShowroomReleaseApiException(HttpStatus.NOT_FOUND, "SHOWROOM_RELEASE_NOT_FOUND",
-                    "Release " + releaseId + " does not exist.", false, Map.of("releaseId", releaseId));
-        }
-        if (documentMapper.selectByReleaseIdAndDocumentId(releaseId, release.getRootDocumentId()) == null) {
-            throw new ShowroomReleaseApiException(HttpStatus.INTERNAL_SERVER_ERROR, "SHOWROOM_RELEASE_BROKEN",
-                    "Release " + releaseId + " manifest is broken.", false, Map.of("releaseId", releaseId));
-        }
-        return buildManifestView(release, documentMapper.selectListByReleaseId(releaseId),
-                assetRefMapper.selectListByReleaseId(releaseId), null);
+        throw ShowroomPublicReleaseScopeResolver.siteSelectorRequired();
     }
 
     public ManifestView queryManifestView(ShowroomReleaseScope scope, String releaseId) {
@@ -281,7 +234,7 @@ public class ShowroomReleaseManifestQueryService {
     }
 
     public String queryDocumentJson(String releaseId, String documentId) {
-        return queryDocumentView(releaseId, documentId).bodyJson();
+        throw ShowroomPublicReleaseScopeResolver.siteSelectorRequired();
     }
 
     public String queryDocumentJson(ShowroomReleaseScope scope, String releaseId, String documentId) {
@@ -289,18 +242,7 @@ public class ShowroomReleaseManifestQueryService {
     }
 
     public DocumentView queryDocumentView(String releaseId, String documentId) {
-        if (tombstoneMapper.selectByResource(ShowroomReleaseConstants.RESOURCE_TYPE_RELEASE, releaseId) != null) {
-            throw new ShowroomReleaseApiException(HttpStatus.GONE, "SHOWROOM_RELEASE_PURGED",
-                    "Release " + releaseId + " has been purged.", false, Map.of("releaseId", releaseId));
-        }
-        ShowroomReleaseDO release = releaseMapper.selectByReleaseId(releaseId);
-        if (release == null) {
-            throw new ShowroomReleaseApiException(HttpStatus.NOT_FOUND, "SHOWROOM_RELEASE_NOT_FOUND",
-                    "Release " + releaseId + " does not exist.", false, Map.of("releaseId", releaseId));
-        }
-        ShowroomReleaseDocumentDO document = documentMapper.selectByReleaseIdAndDocumentId(releaseId, documentId);
-        return buildDocumentView(releaseId, documentId, document, Map.of("releaseId", releaseId,
-                "documentId", documentId));
+        throw ShowroomPublicReleaseScopeResolver.siteSelectorRequired();
     }
 
     public DocumentView queryDocumentView(ShowroomReleaseScope scope, String releaseId, String documentId) {
@@ -324,23 +266,7 @@ public class ShowroomReleaseManifestQueryService {
     }
 
     public AssetView queryAsset(String assetId, String contentHash) {
-        String resourceKey = assetId + ":" + contentHash;
-        if (tombstoneMapper.selectByResource(ShowroomReleaseConstants.RESOURCE_TYPE_ASSET, resourceKey) != null) {
-            throw new ShowroomReleaseApiException(HttpStatus.GONE, "SHOWROOM_ASSET_PURGED",
-                    "Asset has been purged.", false, Map.of("assetId", assetId, "contentHash", contentHash));
-        }
-        ShowroomReleaseAssetDO asset = assetMapper.selectByAssetIdAndContentHash(assetId, contentHash);
-        if (asset == null) {
-            throw new ShowroomReleaseApiException(HttpStatus.NOT_FOUND, "SHOWROOM_ASSET_NOT_FOUND",
-                    "Asset does not exist.", false, Map.of("assetId", assetId, "contentHash", contentHash));
-        }
-        if (asset.getBinaryContent() == null || asset.getBinaryContent().length == 0
-                || !ShowroomReleaseHashSupport.sha256Hex(asset.getBinaryContent()).equals(contentHash)) {
-            throw new ShowroomReleaseApiException(HttpStatus.INTERNAL_SERVER_ERROR, "SHOWROOM_ASSET_BROKEN",
-                    "Asset is unreadable.", false, Map.of("assetId", assetId, "contentHash", contentHash));
-        }
-        return new AssetView(asset.getBinaryContent(), asset.getMimeType(),
-                "\"" + asset.getContentHash() + "\"", asset.getMaterializedAt().toInstant(ZoneOffset.UTC));
+        throw ShowroomPublicReleaseScopeResolver.siteSelectorRequired();
     }
 
     public AssetView queryAsset(ShowroomReleaseScope scope, String assetId, String contentHash) {
@@ -425,7 +351,7 @@ public class ShowroomReleaseManifestQueryService {
 
     private ShowroomReleaseAssetDO selectManifestAsset(ShowroomReleaseScope scope, ShowroomReleaseAssetRefDO ref) {
         if (scope == null) {
-            return assetMapper.selectManifestAssetByAssetIdAndContentHash(ref.getAssetId(), ref.getContentHash());
+            throw ShowroomPublicReleaseScopeResolver.siteSelectorRequired();
         }
         return assetMapper.selectManifestAssetByScopeAssetIdAndContentHash(scope.tenantId(), scope.siteKey(),
                 scope.stage(), ref.getAssetId(), ref.getContentHash());
