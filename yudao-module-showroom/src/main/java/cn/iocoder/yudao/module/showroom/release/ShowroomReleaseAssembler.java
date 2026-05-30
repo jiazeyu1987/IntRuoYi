@@ -31,6 +31,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 @Component
 public class ShowroomReleaseAssembler {
@@ -150,7 +151,14 @@ public class ShowroomReleaseAssembler {
     }
 
     public ShowroomMaterializedRelease materializeRelease(ShowroomReleaseSourceSnapshot snapshot, Instant publishedAt) {
-        String releaseId = buildReleaseId(publishedAt, snapshot);
+        throw ShowroomPublicReleaseScopeResolver.siteSelectorRequired();
+    }
+
+    public ShowroomMaterializedRelease materializeRelease(ShowroomReleaseScope scope,
+                                                          ShowroomReleaseSourceSnapshot snapshot,
+                                                          Instant publishedAt) {
+        Objects.requireNonNull(scope, "scope");
+        String releaseId = buildReleaseId(scope, publishedAt, snapshot);
         Instant materializedAt = publishedAt.minusSeconds(20);
         List<ShowroomMaterializedRelease.MaterializedAsset> assets = new ArrayList<>();
         List<ShowroomMaterializedRelease.MaterializedAssetRef> assetRefs = new ArrayList<>();
@@ -251,7 +259,7 @@ public class ShowroomReleaseAssembler {
                     ShowroomReleaseHttpSupport.utf8Bytes(detailBody), materializedAt, detailBody));
         }
 
-        String legacyProjectionJson = buildLegacyProjectionJson(snapshot, documents, assets);
+        String legacyProjectionJson = buildLegacyProjectionJson(scope, snapshot, documents, assets);
         String legacyProjectionHash = ShowroomReleaseHashSupport.sha256Hex(legacyProjectionJson);
 
         List<Map<String, Object>> manifestDocuments = documents.stream()
@@ -418,7 +426,8 @@ public class ShowroomReleaseAssembler {
         return descriptor;
     }
 
-    private String buildLegacyProjectionJson(ShowroomReleaseSourceSnapshot snapshot,
+    private String buildLegacyProjectionJson(ShowroomReleaseScope scope,
+                                             ShowroomReleaseSourceSnapshot snapshot,
                                              List<ShowroomMaterializedRelease.MaterializedDocument> documents,
                                              List<ShowroomMaterializedRelease.MaterializedAsset> assets) {
         Map<String, Object> detailById = new LinkedHashMap<>();
@@ -439,11 +448,11 @@ public class ShowroomReleaseAssembler {
         legacyCompany.put("companyId", company.get("companyId"));
         legacyCompany.put("name", company.get("name"));
         legacyCompany.put("nameEn", company.get("nameEn"));
-        legacyCompany.put("homeImageUrl", assetUrl(castMap(company.get("homeImage"))));
+        legacyCompany.put("homeImageUrl", assetUrl(scope, castMap(company.get("homeImage"))));
         legacyCompany.put("subtitleZh", company.get("subtitleZh"));
         legacyCompany.put("subtitleEn", company.get("subtitleEn"));
-        legacyCompany.put("audioZhUrl", assetUrl(castMap(company.get("audioZh"))));
-        legacyCompany.put("audioEnUrl", assetUrl(castMap(company.get("audioEn"))));
+        legacyCompany.put("audioZhUrl", assetUrl(scope, castMap(company.get("audioZh"))));
+        legacyCompany.put("audioEnUrl", assetUrl(scope, castMap(company.get("audioEn"))));
         List<Map<String, Object>> companyBilingual = castListMap(company.get("bilingualPublicFields"));
         legacyCompany.put("publicFields", companyBilingual.stream().map(field -> Map.of(
                 "label", field.get("labelZh"),
@@ -459,7 +468,7 @@ public class ShowroomReleaseAssembler {
             legacyShowroom.put("nameEn", showroom.get("nameEn"));
             legacyShowroom.put("description", showroom.get("description"));
             legacyShowroom.put("descriptionEn", showroom.get("descriptionEn"));
-            legacyShowroom.put("previewImageUrl", assetUrl(castMap(showroom.get("previewImage"))));
+            legacyShowroom.put("previewImageUrl", assetUrl(scope, castMap(showroom.get("previewImage"))));
             List<Map<String, Object>> legacyProducts = new ArrayList<>();
             for (Map<String, Object> product : castListMap(showroom.get("products"))) {
                 String detailDocumentId = String.valueOf(product.get("detailDocumentId"));
@@ -474,11 +483,11 @@ public class ShowroomReleaseAssembler {
                 legacyProduct.put("nameCn", product.get("nameCn"));
                 legacyProduct.put("nameEn", product.get("nameEn"));
                 legacyProduct.put("incompleteFlag", product.get("incompleteFlag"));
-                legacyProduct.put("previewImageUrl", assetUrl(castMap(product.get("previewImage"))));
+                legacyProduct.put("previewImageUrl", assetUrl(scope, castMap(product.get("previewImage"))));
                 legacyProduct.put("subtitleZh", detail.get("subtitleZh"));
                 legacyProduct.put("subtitleEn", detail.get("subtitleEn"));
-                legacyProduct.put("audioZhUrl", assetUrl(castMap(detail.get("audioZh"))));
-                legacyProduct.put("audioEnUrl", assetUrl(castMap(detail.get("audioEn"))));
+                legacyProduct.put("audioZhUrl", assetUrl(scope, castMap(detail.get("audioZh"))));
+                legacyProduct.put("audioEnUrl", assetUrl(scope, castMap(detail.get("audioEn"))));
                 legacyProduct.put("publicFields", bilingualFields.stream().map(field -> Map.of(
                         "label", field.get("labelZh"),
                         "value", field.get("valueZh"))).toList());
@@ -557,17 +566,21 @@ public class ShowroomReleaseAssembler {
         return ShowroomReleaseHashSupport.sha256Hex(JsonUtils.toJsonString(copy));
     }
 
-    private String buildReleaseId(Instant publishedAt, ShowroomReleaseSourceSnapshot snapshot) {
+    private String buildReleaseId(ShowroomReleaseScope scope, Instant publishedAt,
+                                  ShowroomReleaseSourceSnapshot snapshot) {
         String base = ShowroomReleaseConstants.RELEASE_ID_TIME_FORMATTER.withZone(ZoneOffset.UTC).format(publishedAt);
-        return base + "-" + snapshot.hallSnapshotHash().substring(0, 12);
+        String scopeHash = ShowroomReleaseHashSupport.sha256Hex(
+                scope.tenantId() + "|" + scope.siteKey() + "|" + scope.stage()).substring(0, 12);
+        return base + "-" + scopeHash + "-" + snapshot.hallSnapshotHash().substring(0, 12);
     }
 
     private static String productDetailDocumentId(Long productId) {
         return "product-detail-" + productId;
     }
 
-    private static String assetUrl(Map<String, Object> descriptor) {
-        return "/showroom/assets/" + descriptor.get("assetId") + "/" + descriptor.get("contentHash");
+    private static String assetUrl(ShowroomReleaseScope scope, Map<String, Object> descriptor) {
+        return "/showroom/sites/" + scope.siteKey() + "/stages/" + scope.stage() + "/assets/"
+                + descriptor.get("assetId") + "/" + descriptor.get("contentHash");
     }
 
     @SuppressWarnings("unchecked")

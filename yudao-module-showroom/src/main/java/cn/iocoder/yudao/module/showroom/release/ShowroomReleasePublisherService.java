@@ -40,7 +40,7 @@ public class ShowroomReleasePublisherService {
         ShowroomReleaseScope scope = scopeResolver.resolvePublishScope(siteKey, stage);
         return scopeResolver.executeInTenant(scope, () -> {
             ShowroomReleaseSourceSnapshot snapshot = assembler.resolveSourceSnapshot();
-            ShowroomMaterializedRelease release = assembler.materializeRelease(snapshot, publishedAt);
+            ShowroomMaterializedRelease release = assembler.materializeRelease(scope, snapshot, publishedAt);
             registryService.persistRelease(scope, release);
             registryService.switchCurrentRelease(scope, release.releaseId());
             selfVerify(scope, release.releaseId(), release.manifestHash(), release.rootDocumentId());

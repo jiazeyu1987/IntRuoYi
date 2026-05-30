@@ -37,6 +37,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.argThat;
@@ -118,6 +119,26 @@ class ShowroomReleasePublishScopeStateMachineTest extends AbstractShowroomReleas
     }
 
     @Test
+    void scopedReleaseIdShouldIncludeSiteStageWhenSnapshotAndTimestampMatch() throws Exception {
+        String alternateSiteKey = "yingtai-showroom-alt";
+        bindSite(SITE_KEY, "TEST");
+        bindSite(alternateSiteKey, "TEST");
+        seedPublishedFixture();
+        Instant publishedAt = Instant.parse("2026-05-23T10:15:00Z");
+
+        ShowroomMaterializedRelease primaryRelease = publisherService.publishRelease(900L,
+                publishedAt, SITE_KEY, "TEST");
+        ShowroomMaterializedRelease alternateRelease = publisherService.publishRelease(900L,
+                publishedAt, alternateSiteKey, "TEST");
+
+        assertNotEquals(primaryRelease.releaseId(), alternateRelease.releaseId());
+        assertEquals(primaryRelease.releaseId(), releasePointerMapper.selectByPointerScope(
+                TENANT_ID, SITE_KEY, "TEST", ShowroomReleaseConstants.POINTER_KEY).getReleaseId());
+        assertEquals(alternateRelease.releaseId(), releasePointerMapper.selectByPointerScope(
+                TENANT_ID, alternateSiteKey, "TEST", ShowroomReleaseConstants.POINTER_KEY).getReleaseId());
+    }
+
+    @Test
     void failedScopedReleasePublishShouldKeepOldPointer() throws Exception {
         bindSite("TEST");
         PublishedFixture fixture = seedPublishedFixture();
@@ -182,11 +203,15 @@ class ShowroomReleasePublishScopeStateMachineTest extends AbstractShowroomReleas
     }
 
     private void bindSite(String stage) {
-        if (siteBindingMapper.selectEnabledBySiteStage(SITE_KEY, stage) != null) {
+        bindSite(SITE_KEY, stage);
+    }
+
+    private void bindSite(String siteKey, String stage) {
+        if (siteBindingMapper.selectEnabledBySiteStage(siteKey, stage) != null) {
             return;
         }
         siteBindingMapper.insert(ShowroomPublicSiteBindingDO.builder()
-                .siteKey(SITE_KEY)
+                .siteKey(siteKey)
                 .stage(stage)
                 .tenantId(TENANT_ID)
                 .displayName("Yingtai " + stage)

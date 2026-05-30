@@ -15,7 +15,8 @@ class ShowroomReleaseAssetConditionalRequestTest extends AbstractShowroomRelease
         HttpHeaders headers = new HttpHeaders();
         headers.add(HttpHeaders.IF_NONE_MATCH, "\"" + asset.contentHash() + "\"");
 
-        var response = assetController.getAsset(asset.assetId(), asset.contentHash(), headers);
+        var response = scopedAssetController.getAsset(DEFAULT_SITE_KEY, DEFAULT_STAGE,
+                asset.assetId(), asset.contentHash(), headers);
 
         assertEquals(HttpStatus.NOT_MODIFIED, response.getStatusCode());
     }

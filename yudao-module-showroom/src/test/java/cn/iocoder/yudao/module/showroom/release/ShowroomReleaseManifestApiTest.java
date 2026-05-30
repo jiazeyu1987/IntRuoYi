@@ -17,7 +17,8 @@ class ShowroomReleaseManifestApiTest extends AbstractShowroomReleaseDbTest {
     void shouldExposeFullManifestContract() throws Exception {
         ShowroomMaterializedRelease release = publishReleaseFixture();
 
-        var response = releaseController.getManifest(release.releaseId(), new HttpHeaders());
+        var response = scopedReleaseController.getManifest(DEFAULT_SITE_KEY, DEFAULT_STAGE,
+                release.releaseId(), new HttpHeaders());
 
         assertEquals(HttpStatus.OK, response.getStatusCode());
         assertEquals("\"" + release.manifestHash() + "\"", response.getHeaders().getETag());
@@ -29,6 +30,16 @@ class ShowroomReleaseManifestApiTest extends AbstractShowroomReleaseDbTest {
         assertEquals(release.manifestHash(), body.get("manifestHash"));
         assertEquals(2, castList(body.get("documents")).size());
         assertEquals(7, castList(body.get("assets")).size());
+    }
+
+    @Test
+    void legacyManifestPathShouldRequireSiteSelector() throws Exception {
+        ShowroomMaterializedRelease release = publishReleaseFixture();
+
+        var response = releaseController.getManifest(release.releaseId(), new HttpHeaders());
+
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+        assertTrue(response.getBody().contains("SHOWROOM_SITE_SELECTOR_REQUIRED"));
     }
 
     @SuppressWarnings("unchecked")

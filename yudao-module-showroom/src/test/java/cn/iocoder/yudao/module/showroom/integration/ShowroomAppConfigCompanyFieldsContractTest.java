@@ -212,11 +212,11 @@ class ShowroomAppConfigCompanyFieldsContractTest extends BaseDbUnitTest {
 
         assertEquals("盈泰医疗", accessor(company, "name"));
         assertEquals("Yingtai Medical", accessor(company, "nameEn"));
-        assertTrue(String.valueOf((Object) accessor(company, "homeImageUrl")).startsWith("/showroom/assets/"));
+        assertTrue(String.valueOf((Object) accessor(company, "homeImageUrl")).startsWith("/showroom/sites/"));
         assertEquals("公司中文讲解", accessor(company, "subtitleZh"));
         assertEquals("English company narration", accessor(company, "subtitleEn"));
-        assertTrue(String.valueOf((Object) accessor(company, "audioZhUrl")).startsWith("/showroom/assets/"));
-        assertTrue(String.valueOf((Object) accessor(company, "audioEnUrl")).startsWith("/showroom/assets/"));
+        assertTrue(String.valueOf((Object) accessor(company, "audioZhUrl")).startsWith("/showroom/sites/"));
+        assertTrue(String.valueOf((Object) accessor(company, "audioEnUrl")).startsWith("/showroom/sites/"));
         assertEquals(5, publicFields.size());
         assertEquals("发展历程", accessor(publicFields.get(0), "label"));
         assertEquals("盈泰医疗发展历程", accessor(publicFields.get(0), "value"));

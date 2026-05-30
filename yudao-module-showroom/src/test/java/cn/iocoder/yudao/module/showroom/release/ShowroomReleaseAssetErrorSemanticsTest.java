@@ -19,7 +19,8 @@ class ShowroomReleaseAssetErrorSemanticsTest extends AbstractShowroomReleaseDbTe
         ShowroomMaterializedRelease release = publishReleaseFixture();
         ShowroomMaterializedRelease.MaterializedAsset asset = release.assets().getFirst();
 
-        var missing = assetController.getAsset("missing-asset", "deadbeef", new HttpHeaders());
+        var missing = scopedAssetController.getAsset(DEFAULT_SITE_KEY, DEFAULT_STAGE,
+                "missing-asset", "deadbeef", new HttpHeaders());
         assertEquals(HttpStatus.NOT_FOUND, missing.getStatusCode());
         assertEquals("SHOWROOM_ASSET_NOT_FOUND", castErrorCode(missing.getBody()));
 
@@ -35,7 +36,8 @@ class ShowroomReleaseAssetErrorSemanticsTest extends AbstractShowroomReleaseDbTe
 
         HttpHeaders headers = new HttpHeaders();
         headers.add(HttpHeaders.IF_NONE_MATCH, "\"" + asset.contentHash() + "\"");
-        var gone = assetController.getAsset(asset.assetId(), asset.contentHash(), headers);
+        var gone = scopedAssetController.getAsset(DEFAULT_SITE_KEY, DEFAULT_STAGE,
+                asset.assetId(), asset.contentHash(), headers);
         assertEquals(HttpStatus.GONE, gone.getStatusCode());
         assertEquals("SHOWROOM_ASSET_PURGED", castErrorCode(gone.getBody()));
     }

@@ -35,10 +35,14 @@ class ShowroomReleaseManifestQueryServiceTest {
         ShowroomReleaseTombstoneMapper tombstoneMapper = mock(ShowroomReleaseTombstoneMapper.class);
         ShowroomReleaseManifestQueryService service = new ShowroomReleaseManifestQueryService(
                 pointerMapper, releaseMapper, documentMapper, assetMapper, assetRefMapper, tombstoneMapper);
+        ShowroomReleaseScope scope = new ShowroomReleaseScope(1L, "yingtai-showroom", "TEST");
 
         LocalDateTime publishedAt = LocalDateTime.parse("2026-05-25T12:00:00");
         ShowroomReleaseDO release = ShowroomReleaseDO.builder()
                 .releaseId("release-oom")
+                .tenantId(scope.tenantId())
+                .siteKey(scope.siteKey())
+                .stage(scope.stage())
                 .schemaVersion(ShowroomReleaseConstants.SCHEMA_VERSION)
                 .manifestHash("manifest-hash")
                 .rootDocumentId("website-index")
@@ -47,6 +51,9 @@ class ShowroomReleaseManifestQueryServiceTest {
                 .build();
         ShowroomReleaseDocumentDO rootDocument = ShowroomReleaseDocumentDO.builder()
                 .releaseId("release-oom")
+                .tenantId(scope.tenantId())
+                .siteKey(scope.siteKey())
+                .stage(scope.stage())
                 .documentId("website-index")
                 .kind(ShowroomReleaseConstants.DOCUMENT_KIND_WEBSITE_INDEX)
                 .contentHash("doc-hash")
@@ -56,6 +63,9 @@ class ShowroomReleaseManifestQueryServiceTest {
                 .build();
         ShowroomReleaseDocumentDO productDocument = ShowroomReleaseDocumentDO.builder()
                 .releaseId("release-oom")
+                .tenantId(scope.tenantId())
+                .siteKey(scope.siteKey())
+                .stage(scope.stage())
                 .documentId("product-1")
                 .kind(ShowroomReleaseConstants.DOCUMENT_KIND_PRODUCT_DETAIL)
                 .productId(1L)
@@ -66,17 +76,26 @@ class ShowroomReleaseManifestQueryServiceTest {
                 .build();
         ShowroomReleaseAssetRefDO rootRef = ShowroomReleaseAssetRefDO.builder()
                 .releaseId("release-oom")
+                .tenantId(scope.tenantId())
+                .siteKey(scope.siteKey())
+                .stage(scope.stage())
                 .documentId("website-index")
                 .assetId("hero-image")
                 .contentHash("asset-hash")
                 .build();
         ShowroomReleaseAssetRefDO productRef = ShowroomReleaseAssetRefDO.builder()
                 .releaseId("release-oom")
+                .tenantId(scope.tenantId())
+                .siteKey(scope.siteKey())
+                .stage(scope.stage())
                 .documentId("product-1")
                 .assetId("hero-image")
                 .contentHash("asset-hash")
                 .build();
         ShowroomReleaseAssetDO assetMetadata = ShowroomReleaseAssetDO.builder()
+                .tenantId(scope.tenantId())
+                .siteKey(scope.siteKey())
+                .stage(scope.stage())
                 .assetId("hero-image")
                 .assetType(ShowroomReleaseConstants.ASSET_TYPE_IMAGE)
                 .contentHash("asset-hash")
@@ -87,20 +106,27 @@ class ShowroomReleaseManifestQueryServiceTest {
                 .binaryContent(null)
                 .build();
 
-        when(tombstoneMapper.selectByResource(ShowroomReleaseConstants.RESOURCE_TYPE_RELEASE, "release-oom"))
+        when(tombstoneMapper.selectByScopedResource(scope.tenantId(), scope.siteKey(), scope.stage(),
+                ShowroomReleaseConstants.RESOURCE_TYPE_RELEASE, "release-oom"))
                 .thenReturn(null);
-        when(releaseMapper.selectByReleaseId("release-oom")).thenReturn(release);
-        when(documentMapper.selectByReleaseIdAndDocumentId("release-oom", "website-index")).thenReturn(rootDocument);
-        when(documentMapper.selectListByReleaseId("release-oom")).thenReturn(List.of(rootDocument, productDocument));
-        when(assetRefMapper.selectListByReleaseId("release-oom")).thenReturn(List.of(rootRef, productRef));
-        when(assetMapper.selectManifestAssetByAssetIdAndContentHash("hero-image", "asset-hash"))
+        when(releaseMapper.selectByReleaseScope(scope.tenantId(), scope.siteKey(), scope.stage(),
+                "release-oom")).thenReturn(release);
+        when(documentMapper.selectByReleaseScopeAndDocumentId(scope.tenantId(), scope.siteKey(), scope.stage(),
+                "release-oom", "website-index")).thenReturn(rootDocument);
+        when(documentMapper.selectListByReleaseScope(scope.tenantId(), scope.siteKey(), scope.stage(),
+                "release-oom")).thenReturn(List.of(rootDocument, productDocument));
+        when(assetRefMapper.selectListByReleaseScope(scope.tenantId(), scope.siteKey(), scope.stage(),
+                "release-oom")).thenReturn(List.of(rootRef, productRef));
+        when(assetMapper.selectManifestAssetByScopeAssetIdAndContentHash(scope.tenantId(), scope.siteKey(),
+                scope.stage(), "hero-image", "asset-hash"))
                 .thenReturn(assetMetadata);
 
-        ShowroomReleaseManifestQueryService.ManifestView manifest = service.queryManifestView("release-oom");
+        ShowroomReleaseManifestQueryService.ManifestView manifest = service.queryManifestView(scope, "release-oom");
 
         assertTrue(manifest.bodyJson().contains("\"assetId\":\"hero-image\""));
         assertTrue(manifest.bodyJson().contains("\"referencedBy\":[\"website-index\",\"product-1\"]"));
-        verify(assetMapper, times(1)).selectManifestAssetByAssetIdAndContentHash("hero-image", "asset-hash");
+        verify(assetMapper, times(1)).selectManifestAssetByScopeAssetIdAndContentHash(scope.tenantId(),
+                scope.siteKey(), scope.stage(), "hero-image", "asset-hash");
         verify(assetMapper, never()).selectByAssetIdAndContentHash(anyString(), anyString());
     }
 }

@@ -17,7 +17,8 @@ class ShowroomReleaseProductDetailAssemblyTest extends AbstractShowroomReleaseDb
         Long productId = release.sourceSnapshot().productsById().keySet().iterator().next();
 
         Map<String, Object> body = JsonUtils.parseObject(
-                manifestQueryService.queryDocumentJson(release.releaseId(), "product-detail-" + productId), Map.class);
+                manifestQueryService.queryDocumentJson(defaultReleaseScope(), release.releaseId(),
+                        "product-detail-" + productId), Map.class);
 
         assertEquals("product-detail", body.get("kind"));
         assertEquals(String.valueOf(productId), body.get("productId"));

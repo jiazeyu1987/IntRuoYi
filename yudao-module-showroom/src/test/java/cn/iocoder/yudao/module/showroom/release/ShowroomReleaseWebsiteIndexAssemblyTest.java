@@ -22,7 +22,8 @@ class ShowroomReleaseWebsiteIndexAssemblyTest extends AbstractShowroomReleaseDbT
         Long productId = release.sourceSnapshot().productsById().keySet().iterator().next();
 
         Map<String, Object> body = JsonUtils.parseObject(
-                manifestQueryService.queryDocumentJson(release.releaseId(), ShowroomReleaseConstants.DOCUMENT_ID_WEBSITE_INDEX),
+                manifestQueryService.queryDocumentJson(defaultReleaseScope(), release.releaseId(),
+                        ShowroomReleaseConstants.DOCUMENT_ID_WEBSITE_INDEX),
                 Map.class);
 
         assertEquals("website-index", body.get("documentId"));
@@ -74,7 +75,8 @@ class ShowroomReleaseWebsiteIndexAssemblyTest extends AbstractShowroomReleaseDbT
                 Instant.parse("2026-05-24T10:15:00Z"), DEFAULT_SITE_KEY, DEFAULT_STAGE);
 
         Map<String, Object> body = JsonUtils.parseObject(
-                manifestQueryService.queryDocumentJson(release.releaseId(), ShowroomReleaseConstants.DOCUMENT_ID_WEBSITE_INDEX),
+                manifestQueryService.queryDocumentJson(defaultReleaseScope(), release.releaseId(),
+                        ShowroomReleaseConstants.DOCUMENT_ID_WEBSITE_INDEX),
                 Map.class);
         List<Map<String, Object>> showrooms = castList(body.get("showrooms"));
         List<Map<String, Object>> products = castList(showrooms.getFirst().get("products"));

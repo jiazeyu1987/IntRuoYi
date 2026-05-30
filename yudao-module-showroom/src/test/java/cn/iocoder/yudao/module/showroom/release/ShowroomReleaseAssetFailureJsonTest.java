@@ -15,11 +15,13 @@ class ShowroomReleaseAssetFailureJsonTest extends AbstractShowroomReleaseDbTest 
     void shouldReturnJsonErrorWhenAssetBytesAreBroken() throws Exception {
         ShowroomMaterializedRelease release = publishReleaseFixture();
         ShowroomMaterializedRelease.MaterializedAsset asset = release.assets().getFirst();
-        var assetDo = releaseAssetMapper.selectByAssetIdAndContentHash(asset.assetId(), asset.contentHash());
+        var assetDo = releaseAssetMapper.selectByScopeAssetIdAndContentHash(DEFAULT_TENANT_ID, DEFAULT_SITE_KEY,
+                DEFAULT_STAGE, asset.assetId(), asset.contentHash());
         assetDo.setBinaryContent(new byte[0]);
         releaseAssetMapper.updateById(assetDo);
 
-        var response = assetController.getAsset(asset.assetId(), asset.contentHash(), new HttpHeaders());
+        var response = scopedAssetController.getAsset(DEFAULT_SITE_KEY, DEFAULT_STAGE,
+                asset.assetId(), asset.contentHash(), new HttpHeaders());
 
         assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, response.getStatusCode());
         Map<String, Object> body = JsonUtils.parseObject(String.valueOf(response.getBody()), Map.class);
