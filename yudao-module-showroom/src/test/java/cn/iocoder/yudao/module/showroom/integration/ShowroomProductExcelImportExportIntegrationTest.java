@@ -222,6 +222,21 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                         "lifecycle_stage", "R_AND_D",
                         "target_market", "市场二")))
                 .revisionId(), 902L);
+        contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "EXCEL-003", "未上柜产品", "Unassigned Product",
+                Map.of(
+                        "owner_company_id", String.valueOf(ownerCompany.companyId()),
+                        "product_owner_type", "YINGTAI",
+                        "lifecycle_stage", "REGISTERED",
+                        "target_market", "市场三")))
+                .revisionId(), 903L);
+        var importHall = contentService.listHalls().stream()
+                .filter(hall -> "创新展柜".equals(hall.name()))
+                .findFirst()
+                .orElseThrow();
+        contentService.replaceHallProductMappings(importHall.hallId(), List.of(
+                new ShowroomHallProductMapping(first.productId(), 1),
+                new ShowroomHallProductMapping(second.productId(), 2)));
 
         MockHttpServletResponse response = new MockHttpServletResponse();
         withLoginUser(300L, () -> {
@@ -242,7 +257,9 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         assertEquals(2, rows.size());
         assertTrue(rows.stream().anyMatch(row -> "EXCEL-001".equals(row.getProductCode())));
         assertTrue(rows.stream().anyMatch(row -> "EXCEL-002".equals(row.getProductCode())));
+        assertFalse(rows.stream().anyMatch(row -> "EXCEL-003".equals(row.getProductCode())));
         assertEquals(REFERENCE_PRODUCT_HEADERS, header);
+        assertEquals("创新展柜", firstDataRow.get("展柜名称"));
         assertEquals("产品一", firstDataRow.get("产品"));
         assertEquals("中国", firstDataRow.get("在售国家"));
         assertEquals("操作顺畅", firstDataRow.get("卖点文案"));
