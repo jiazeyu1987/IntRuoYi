@@ -5,7 +5,7 @@ ALTER TABLE `dcc_controlled_file_nas_transfer_task_item`
   MODIFY `nas_path` varchar(512) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL;
 
 ALTER TABLE `dcc_controlled_file_master`
-  MODIFY `file_name` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL;
+  MODIFY `file_name` varchar(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL;
 
 ALTER TABLE `dcc_controlled_file`
-  MODIFY `file_name` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL;
+  MODIFY `file_name` varchar(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL;

@@ -175,7 +175,7 @@ WHERE `stage_code` = 'MATRIX_APPROVAL';
 CREATE TABLE IF NOT EXISTS `dcc_controlled_file_master` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `category_id` bigint NOT NULL,
-  `file_name` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+  `file_name` varchar(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
   `file_number` varchar(64) NOT NULL,
   `current_active_controlled_file_id` bigint DEFAULT NULL,
   `status` varchar(32) NOT NULL,
@@ -207,7 +207,7 @@ CALL ensure_dcc_column(
 CALL ensure_dcc_column(
   'dcc_controlled_file',
   'file_name',
-  'ALTER TABLE `dcc_controlled_file` ADD COLUMN `file_name` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL AFTER `stamped_file_id`'
+  'ALTER TABLE `dcc_controlled_file` ADD COLUMN `file_name` varchar(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL AFTER `stamped_file_id`'
 );
 CALL ensure_dcc_column(
   'dcc_controlled_file',
