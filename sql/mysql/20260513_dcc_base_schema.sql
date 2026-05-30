@@ -58,7 +58,7 @@ CREATE TABLE IF NOT EXISTS `dcc_file_category` (
   `updater` varchar(64) DEFAULT NULL,
   `deleted` tinyint NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_dcc_file_category_code` (`code`)
+  UNIQUE KEY `uk_dcc_file_category_tenant_code` (`tenant_id`, `code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC file category';
 
 CREATE TABLE IF NOT EXISTS `dcc_file_category_permission_rule` (
@@ -139,7 +139,7 @@ CREATE TABLE IF NOT EXISTS `dcc_approval_position` (
   `updater` varchar(64) DEFAULT NULL,
   `deleted` tinyint NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_dcc_approval_position_code` (`code`)
+  UNIQUE KEY `uk_dcc_approval_position_tenant_code` (`tenant_id`, `code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC approval position';
 
 CREATE TABLE IF NOT EXISTS `dcc_position_assignment` (

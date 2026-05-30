@@ -52,7 +52,8 @@ CREATE TABLE IF NOT EXISTS `dcc_file_category` (
   `creator` VARCHAR(64) NULL,
   `updater` VARCHAR(64) NULL,
   `deleted` TINYINT NOT NULL DEFAULT 0,
-  PRIMARY KEY (`id`)
+  PRIMARY KEY (`id`),
+  CONSTRAINT `uk_dcc_file_category_tenant_code` UNIQUE (`tenant_id`, `code`)
 );
 
 CREATE TABLE IF NOT EXISTS `dcc_file_category_permission_rule` (
@@ -130,7 +131,8 @@ CREATE TABLE IF NOT EXISTS `dcc_approval_position` (
   `creator` VARCHAR(64) NULL,
   `updater` VARCHAR(64) NULL,
   `deleted` TINYINT NOT NULL DEFAULT 0,
-  PRIMARY KEY (`id`)
+  PRIMARY KEY (`id`),
+  CONSTRAINT `uk_dcc_approval_position_tenant_code` UNIQUE (`tenant_id`, `code`)
 );
 
 CREATE TABLE IF NOT EXISTS `dcc_position_assignment` (

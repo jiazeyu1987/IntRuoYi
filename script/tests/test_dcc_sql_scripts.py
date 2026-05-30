@@ -25,6 +25,25 @@ def test_dcc_base_schema_seeds_controlled_file_menu_entries() -> None:
     assert "dcc/controlled-file/mine/index" in text
 
 
+def test_dcc_base_schema_scopes_auto_synced_code_uniqueness_by_tenant() -> None:
+    base_schema = (REPO_ROOT / "sql" / "mysql" / "20260513_dcc_base_schema.sql").read_text(
+        encoding="utf-8"
+    )
+    migration = (
+        REPO_ROOT / "sql" / "mysql" / "20260530_dcc_tenant_scoped_code_indexes.sql"
+    ).read_text(encoding="utf-8")
+
+    assert "UNIQUE KEY `uk_dcc_file_category_tenant_code` (`tenant_id`, `code`)" in base_schema
+    assert "UNIQUE KEY `uk_dcc_approval_position_tenant_code` (`tenant_id`, `code`)" in base_schema
+    assert "UNIQUE KEY `uk_dcc_file_category_code` (`code`)" not in base_schema
+    assert "UNIQUE KEY `uk_dcc_approval_position_code` (`code`)" not in base_schema
+
+    assert "DROP INDEX `uk_dcc_file_category_code`" in migration
+    assert "ADD UNIQUE KEY `uk_dcc_file_category_tenant_code` (`tenant_id`, `code`)" in migration
+    assert "DROP INDEX `uk_dcc_approval_position_code`" in migration
+    assert "ADD UNIQUE KEY `uk_dcc_approval_position_tenant_code` (`tenant_id`, `code`)" in migration
+
+
 def test_dcc_training_mine_menu_sql_stays_readable_and_path_scoped() -> None:
     base_schema_path = REPO_ROOT / "sql" / "mysql" / "20260513_dcc_base_schema.sql"
     closed_loop_path = REPO_ROOT / "sql" / "mysql" / "20260516_dcc_training_closed_loop_menu.sql"
