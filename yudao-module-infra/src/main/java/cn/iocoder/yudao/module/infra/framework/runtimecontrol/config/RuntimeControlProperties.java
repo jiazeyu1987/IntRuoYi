@@ -162,7 +162,7 @@ public class RuntimeControlProperties {
         private String linuxConfigPath = "/opt/intruoyi/ops/backup-ops/linux-native/backup-ops.linux-local.runtime.json";
         private String nasServer = "172.30.30.4";
         private String nasShare = "IT共享";
-        private String nasBackupPointsRoot = "Backup";
+        private String nasBackupPointsRoot = "Backup/BackupPackage";
         private String linuxRuntimeEnvPath = "/opt/intruoyi/runtime/.env";
         private String linuxRunnerImageRepository = "intruoyi-backend";
         private List<String> linuxRunnerMounts = List.of(
@@ -181,7 +181,7 @@ public class RuntimeControlProperties {
     public static class ReleasePackage {
         private String nasServer = "172.30.30.4";
         private String nasShare = "IT共享";
-        private String nasReleaseRoot = "Backup";
+        private String nasReleaseRoot = "Backup/ReleasePackage";
     }
 
     @Data

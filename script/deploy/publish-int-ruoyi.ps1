@@ -3,11 +3,12 @@ param(
     [string]$Mode = 'direct',
     [string]$ReleaseTag = '',
     [string]$NasConfigPath = '',
-    [string]$NasReleaseRoot = 'Backup',
+    [string]$NasReleaseRoot = 'Backup/ReleasePackage',
     [string]$NasServer = '172.30.30.4',
     [string]$NasShare = 'IT共享',
     [switch]$RequireTested,
     [string]$OperatorName = '',
+    [string]$TestConclusion = '',
     [ValidateSet('test', 'prod')]
     [string]$Environment = 'test',
     [string]$ConfirmText = '',
@@ -912,6 +913,9 @@ function Mark-NasReleaseTested {
     $nasConfig = Read-NasReleaseConfig
     $mountInfo = $null
     try {
+        if ([string]::IsNullOrWhiteSpace($TestConclusion)) {
+            Fail 'TestConclusion is required when marking a release package as tested.'
+        }
         $mountInfo = Connect-NasReleaseShare -NasConfig $nasConfig
         $packagePath = Get-NasReleasePackagePath -NasRoot $mountInfo.Root -PackageTag $PackageTag
         if (-not (Test-Path -LiteralPath $packagePath)) {
@@ -924,6 +928,7 @@ function Mark-NasReleaseTested {
             packageDirectoryName = $packageDirectoryName
             testedAt = (Get-Date).ToUniversalTime().ToString('o')
             operatorName = $OperatorName
+            testConclusion = $TestConclusion
         } | ConvertTo-Json -Depth 4
         [System.IO.File]::WriteAllText((Join-Path $packagePath 'tested.json'), $tested, [System.Text.UTF8Encoding]::new($false))
         Info "Release package marked as tested: $NasReleaseRoot/$packageDirectoryName (releaseTag=$PackageTag)"
@@ -943,6 +948,49 @@ function Assert-NasReleaseTested {
     if (-not (Test-Path -LiteralPath $testedPath)) {
         $packageDirectoryName = ConvertTo-ReleasePackageDirectoryName -ReleaseTagValue $PackageTag
         Fail "Release package has not been marked as tested: $NasReleaseRoot/$packageDirectoryName (releaseTag=$PackageTag)"
+    }
+}
+
+function Write-NasProdReleaseHistory {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$PackageTag,
+
+        [Parameter(Mandatory = $true)]
+        [string]$HistoryAction
+    )
+    $nasConfig = Read-NasReleaseConfig
+    $mountInfo = $null
+    try {
+        if ([string]::IsNullOrWhiteSpace($TestConclusion)) {
+            Fail 'TestConclusion is required when marking a release package as tested.'
+        }
+        $mountInfo = Connect-NasReleaseShare -NasConfig $nasConfig
+        $packagePath = Get-NasReleasePackagePath -NasRoot $mountInfo.Root -PackageTag $PackageTag
+        if (-not (Test-Path -LiteralPath $packagePath)) {
+            $historyPackageDirectoryName = ConvertTo-ReleasePackageDirectoryName -ReleaseTagValue $PackageTag
+            Fail "NAS release package not found for prod history: $NasReleaseRoot/$historyPackageDirectoryName (releaseTag=$PackageTag)"
+        }
+        $historyPackageDirectoryName = ConvertTo-ReleasePackageDirectoryName -ReleaseTagValue $PackageTag
+        $deployedAt = (Get-Date).ToUniversalTime()
+        $record = [ordered]@{
+            releaseTag = $PackageTag
+            packageDirectoryName = $historyPackageDirectoryName
+            imageTag = $historyPackageDirectoryName
+            action = $HistoryAction
+            environment = 'prod'
+            deployedAt = $deployedAt.ToString('o')
+            operatorName = $OperatorName
+        } | ConvertTo-Json -Depth 4
+        $historyDir = Join-Path $packagePath 'prod-deployments'
+        New-Item -ItemType Directory -Force -Path $historyDir | Out-Null
+        $historyFile = Join-Path $historyDir ($deployedAt.ToString('yyyyMMdd_HHmmss') + "_$HistoryAction.json")
+        $encoding = [System.Text.UTF8Encoding]::new($false)
+        [System.IO.File]::WriteAllText($historyFile, $record, $encoding)
+        [System.IO.File]::WriteAllText((Join-Path $packagePath 'prod-latest.json'), $record, $encoding)
+        Info "Production release history recorded: $NasReleaseRoot/$historyPackageDirectoryName/prod-latest.json"
+    } finally {
+        Disconnect-NasReleaseShare -MountInfo $mountInfo
     }
 }
 
@@ -1005,7 +1053,7 @@ $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $backendRepo = (Resolve-Path (Join-Path $scriptDir '..\..')).Path
 $workspaceRoot = (Resolve-Path (Join-Path $backendRepo '..')).Path
 $frontendDir = Join-Path $workspaceRoot 'yudao-ui-admin-vue3'
-$defaultWebsiteRepo = Join-Path $workspaceRoot '..\..\Website'
+$defaultWebsiteRepo = 'D:\ProjectPackage\Website'
 if ([string]::IsNullOrWhiteSpace($WebsiteRepo)) {
     $WebsiteRepo = $defaultWebsiteRepo
 }
@@ -1555,6 +1603,10 @@ Wait-HttpOk -Url "http://${ServerHost}:$OnlyOfficeHostPort/healthcheck" -Timeout
 Wait-HttpOk -Url "http://${ServerHost}:$WebsiteHostPort/" -TimeoutSeconds 180
 Wait-HttpOk -Url "http://${ServerHost}:$WebsiteHostPort/showroom" -TimeoutSeconds 180
 Assert-PublicWebsiteScopedReleaseCurrent
+
+if ($Mode -eq 'deploy-release' -and $Environment -eq 'prod') {
+    Write-NasProdReleaseHistory -PackageTag $ReleaseTag -HistoryAction 'deploy'
+}
 
 Info 'Cleaning remote release temp files'
 Invoke-SshCommand "rm -f '$remoteImageTar' '$remoteDbDump' '$remoteResetDbSql' '$remotePostImportSql'"

@@ -172,8 +172,8 @@ def test_backup_ops_example_configs_exist_without_inline_secrets() -> None:
     assert '"objectBucket": "yudao"' in config_text
     assert '"keepDaysRemote": 30' in config_text
     assert '"keepDaysLocal": 3' in config_text
-    assert '"backupRoot": "/mnt/nas/Backup"' in config_text
-    assert '"backupPointsRoot": "/mnt/nas/Backup"' in config_text
+    assert '"backupRoot": "/mnt/nas/Backup/BackupPackage"' in config_text
+    assert '"backupPointsRoot": "/mnt/nas/Backup/BackupPackage"' in config_text
     assert "/mnt/nas/int-ruoyi/backups" not in config_text
 
     assert '"sshKeyPath"' in secrets_text
@@ -188,11 +188,15 @@ def test_backup_workspace_id_uses_ymd_hms_hyphen_format() -> None:
 
     with tempfile.TemporaryDirectory() as temp_dir:
         config_path = Path(temp_dir) / "config" / "backup-ops.config.test.json"
+        local_workspace_root = Path(temp_dir) / "backup-workspace"
         config_path.parent.mkdir()
         script = f"""
 $ErrorActionPreference = 'Stop'
 Import-Module '{file_module}' -Force -DisableNameChecking
 $config = [pscustomobject]@{{
+    backup = [pscustomobject]@{{
+        localWorkspaceRoot = '{local_workspace_root}'
+    }}
     paths = [pscustomobject]@{{
         configPath = '{config_path}'
     }}
@@ -262,7 +266,7 @@ $config = [pscustomobject]@{{
     servers = [pscustomobject]@{{
         test = [pscustomobject]@{{
             host = '172.30.30.58'
-            backupPointsRoot = '/mnt/nas/Backup'
+            backupPointsRoot = '/mnt/nas/Backup/BackupPackage'
         }}
     }}
     ssh = [pscustomobject]@{{
@@ -289,8 +293,8 @@ $result = Invoke-BackupOpsRemoteRetention -Config $config -LogSession $session
     payload = json.loads(completed.stdout)
     command = payload["commands"][0]
 
-    assert payload["result"]["rootPath"] == "/mnt/nas/Backup"
-    assert "'/mnt/nas/Backup'" in command
+    assert payload["result"]["rootPath"] == "/mnt/nas/Backup/BackupPackage"
+    assert "'/mnt/nas/Backup/BackupPackage'" in command
     assert "-regextype posix-extended" in command
     assert r"[0-9]{8}-[0-9]{6}" in command
 
@@ -310,6 +314,17 @@ def test_sync_backup_to_test_server_targets_nas_backup_root() -> None:
         (deploy / "image-tag.txt").write_text("release-test\n", encoding="utf-8")
         (manifest / "manifest.json").write_text("{}", encoding="utf-8")
         (mysql / "dump.sql").write_text("-- dump\n", encoding="utf-8")
+        (objects / "remote-object-backup.json").write_text(
+            json.dumps(
+                {
+                    "mode": "remote-nas",
+                    "bucket": "yudao",
+                    "remotePath": "/mnt/nas/Backup/BackupPackage/20260520-010203/objects",
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
 
         script = f"""
 $ErrorActionPreference = 'Stop'
@@ -334,7 +349,7 @@ $config = [pscustomobject]@{{
     servers = [pscustomobject]@{{
         test = [pscustomobject]@{{
             host = '172.30.30.58'
-            backupPointsRoot = '/mnt/nas/Backup'
+            backupPointsRoot = '/mnt/nas/Backup/BackupPackage'
         }}
     }}
     ssh = [pscustomobject]@{{
@@ -366,12 +381,70 @@ $result = Sync-BackupOpsBackupToTestServer -Config $config -Workspace $workspace
         assert completed.returncode == 0, completed.stdout + completed.stderr
         payload = json.loads(completed.stdout)
 
-    assert payload["result"]["remoteRoot"] == "/mnt/nas/Backup/20260520-010203"
-    assert any("'/mnt/nas/Backup/20260520-010203'" in command for command in payload["commands"])
+    assert payload["result"]["remoteRoot"] == "/mnt/nas/Backup/BackupPackage/20260520-010203"
+    assert any("'/mnt/nas/Backup/BackupPackage/20260520-010203'" in command for command in payload["commands"])
     upload_paths = {upload["remotePath"] for upload in payload["uploads"]}
-    assert "/mnt/nas/Backup/20260520-010203/deploy/" in upload_paths
-    assert "/mnt/nas/Backup/20260520-010203/manifest/" in upload_paths
-    assert "/mnt/nas/Backup/20260520-010203/mysql/" in upload_paths
+    assert "/mnt/nas/Backup/BackupPackage/20260520-010203/deploy/" in upload_paths
+    assert "/mnt/nas/Backup/BackupPackage/20260520-010203/manifest/" in upload_paths
+    assert "/mnt/nas/Backup/BackupPackage/20260520-010203/mysql/" in upload_paths
+    assert "/mnt/nas/Backup/BackupPackage/20260520-010203/objects/remote-object-backup.json" in upload_paths
+    assert any("test -d '/mnt/nas/Backup/BackupPackage/20260520-010203/objects/yudao'" in command for command in payload["commands"])
+
+
+def test_remote_nas_mount_is_checked_before_backup_now_exports_mysql() -> None:
+    root = _backup_root()
+    backup_now_text = (root / "scripts" / "modules" / "UseCases" / "BackupNow.psm1").read_text(encoding="utf-8")
+
+    assert "Assert-BackupOpsRemoteNasMounted" in backup_now_text
+    assert backup_now_text.index("Assert-BackupOpsRemoteNasMounted") < backup_now_text.index("Export-BackupOpsMySqlDump")
+
+
+def test_remote_nas_mount_check_requires_mnt_nas_mountpoint() -> None:
+    root = _backup_root()
+    file_module = root / "scripts" / "modules" / "Infra" / "FileOps.psm1"
+    script = f"""
+$ErrorActionPreference = 'Stop'
+$script:commands = @()
+function Invoke-BackupSshCommand {{
+    param($Request)
+    $script:commands += $Request.Command
+    [pscustomobject]@{{ output = '' }}
+}}
+function Write-BackupOpsLog {{ param($Session, $Level, $Message) }}
+Import-Module '{file_module}' -Force -DisableNameChecking
+$config = [pscustomobject]@{{
+    servers = [pscustomobject]@{{
+        test = [pscustomobject]@{{
+            host = '172.30.30.58'
+            backupPointsRoot = '/mnt/nas/Backup/BackupPackage'
+        }}
+    }}
+    ssh = [pscustomobject]@{{
+        user = 'root'
+        port = 22
+    }}
+    auth = [pscustomobject]@{{
+        sshKeyPath = 'D:/missing_id_rsa'
+        knownHostsPath = 'D:/missing_known_hosts'
+    }}
+}}
+$session = [pscustomobject]@{{}}
+$result = Assert-BackupOpsRemoteNasMounted -Config $config -LogSession $session
+[pscustomobject]@{{
+    result = $result
+    commands = $script:commands
+}} | ConvertTo-Json -Depth 8
+"""
+    completed = _run_powershell_script(script)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    payload = json.loads(completed.stdout)
+    command = payload["commands"][0]
+
+    assert payload["result"]["mountRoot"] == "/mnt/nas"
+    assert payload["result"]["backupPointsRoot"] == "/mnt/nas/Backup/BackupPackage"
+    assert "mountpoint -q '/mnt/nas'" in command
+    assert "mkdir -p '/mnt/nas/Backup/BackupPackage'" in command
+    assert "test -w '/mnt/nas/Backup/BackupPackage'" in command
 
 
 def test_backup_console_launcher_routes_to_powershell_entry() -> None:
@@ -415,6 +488,107 @@ def test_backup_ops_entry_declares_supported_modes_and_exit_codes() -> None:
     assert "exit 0" in text.lower() or "Exit 0" in text
     assert "exit 1" in text.lower() or "Exit 1" in text
     assert "exit 2" in text.lower() or "Exit 2" in text
+
+
+def test_backup_ops_launcher_projects_backup_now_source_environment_explicitly() -> None:
+    text = (_backup_root() / "scripts" / "backup-ops.ps1").read_text(encoding="utf-8")
+    config_text = (_backup_root() / "config" / "backup-ops.config.example.json").read_text(encoding="utf-8")
+
+    assert "[string]$TargetEnvironment = 'prod'" in text
+    assert "Resolve-BackupOpsTargetEnvironmentConfig" in text
+    assert "servers.test.runtimeDir" in text
+    assert "servers.test.tmpRoot" in text
+    assert "$clone.servers.production.host = $testHost" in text
+    assert "$clone.servers.production.appDir = $testRuntimeDir" in text
+    assert "$clone.servers.production.tmpRoot = $testTmpRoot" in text
+    assert "TargetEnvironment test is only supported for backup-now" in text
+    assert '"runtimeDir": "/opt/intruoyi/runtime"' in config_text
+    assert '"tmpRoot": "/opt/intruoyi/ops/backup/tmp"' in config_text
+
+
+def test_backup_ops_minio_client_image_is_explicit_and_quay_hosted() -> None:
+    root = _backup_root()
+    config_module_text = (root / "scripts" / "modules" / "Core" / "Config.psm1").read_text(encoding="utf-8")
+    object_ops_text = (root / "scripts" / "modules" / "Infra" / "ObjectOps.psm1").read_text(encoding="utf-8")
+    validation_text = (root / "scripts" / "modules" / "Core" / "Validation.psm1").read_text(encoding="utf-8")
+    config_text = (root / "config" / "backup-ops.config.json").read_text(encoding="utf-8")
+    example_text = (root / "config" / "backup-ops.config.example.json").read_text(encoding="utf-8")
+
+    assert '"tools"' in config_text
+    assert '"minioClientImage": "quay.io/minio/mc:latest"' in config_text
+    assert '"minioClientImage": "quay.io/minio/mc:latest"' in example_text
+    assert "tools         = $ConfigObject.tools" in config_module_text
+    assert "@('tools', 'minioClientImage')" in validation_text
+    assert "Get-BackupOpsMinioClientImage" in object_ops_text
+    assert "$arguments += @($Image, '-c', $Command)" in object_ops_text
+    assert "minio/mc" not in object_ops_text
+
+
+def test_backup_ops_writes_objects_directly_to_remote_nas() -> None:
+    root = _backup_root()
+    object_ops_text = (root / "scripts" / "modules" / "Infra" / "ObjectOps.psm1").read_text(encoding="utf-8")
+    file_ops_text = (root / "scripts" / "modules" / "Infra" / "FileOps.psm1").read_text(encoding="utf-8")
+
+    assert "Export-BackupObjectSnapshotToRemoteNas" in object_ops_text
+    assert "remote-object-backup.json" in object_ops_text
+    assert "servers', 'test', 'backupPointsRoot'" in object_ops_text
+    assert "docker run --rm --entrypoint /bin/sh" in object_ops_text
+    assert "mc mirror --retry --max-workers 1 --overwrite" in object_ops_text
+    assert "attempt=1" in object_ops_text
+    assert "if [ $attempt -ge 5 ]; then exit 1; fi" in object_ops_text
+    assert "sleep 10" in object_ops_text
+    assert "/backup/' + $bucket" in object_ops_text
+    assert "remote-object-backup.json" in file_ops_text
+    assert "远端对象备份标记不存在" in file_ops_text
+    assert "test -d" in file_ops_text
+    assert "objects-yudao.tar" not in file_ops_text
+    assert "tar -cf" not in file_ops_text[file_ops_text.index("function Sync-BackupOpsBackupToTestServer"):]
+    backup_bucket_section = object_ops_text[
+        object_ops_text.index("function Backup-BackupOpsObjectBucket"):
+        object_ops_text.index("function Restore-BackupOpsObjectBucket")
+    ]
+    assert "Test-BackupObjectAccess" not in backup_bucket_section
+
+
+def test_backup_ops_docker_invocation_preserves_shell_command_argument() -> None:
+    root = _backup_root()
+    object_ops_text = (root / "scripts" / "modules" / "Infra" / "ObjectOps.psm1").read_text(encoding="utf-8")
+
+    assert "function ConvertTo-BackupOpsProcessArgument" in object_ops_text
+    local_process_section = object_ops_text[
+        object_ops_text.index("function Invoke-BackupOpsLocalProcessCapture"):
+        object_ops_text.index("function Invoke-BackupOpsMcShell")
+    ]
+    assert "UseShellExecute = $false" in local_process_section
+    assert "RedirectStandardOutput = $true" in local_process_section
+    assert "RedirectStandardError = $true" in local_process_section
+    assert "ConvertTo-BackupOpsProcessArgument" in local_process_section
+    assert "& $FilePath @ArgumentList" not in local_process_section
+    assert "Start-Process" not in local_process_section
+
+
+def test_backup_ops_docker_volume_cleanup_retries_without_masking_backup_result() -> None:
+    root = _backup_root()
+    object_ops_text = (root / "scripts" / "modules" / "Infra" / "ObjectOps.psm1").read_text(encoding="utf-8")
+
+    assert "Remove-BackupOpsDockerVolumeBestEffort" in object_ops_text
+    assert "@('volume', 'rm', '-f', $VolumeName)" in object_ops_text
+    assert "Start-Sleep -Seconds 2" in object_ops_text
+    assert "Write-Warning \"Docker volume cleanup failed: $VolumeName" in object_ops_text
+
+
+def test_backup_ops_uses_explicit_local_workspace_root_outside_repo() -> None:
+    root = _backup_root()
+    file_ops_text = (root / "scripts" / "modules" / "Infra" / "FileOps.psm1").read_text(encoding="utf-8")
+    validation_text = (root / "scripts" / "modules" / "Core" / "Validation.psm1").read_text(encoding="utf-8")
+    config_text = (root / "config" / "backup-ops.config.json").read_text(encoding="utf-8")
+    example_text = (root / "config" / "backup-ops.config.example.json").read_text(encoding="utf-8")
+
+    assert '"localWorkspaceRoot": "D:\\\\IntRuoyi-BackupOps\\\\tmp"' in config_text
+    assert '"localWorkspaceRoot": "D:\\\\IntRuoyi-BackupOps\\\\tmp"' in example_text
+    assert "@('backup', 'localWorkspaceRoot')" in validation_text
+    assert "Get-BackupOpsRequiredFileConfigValue -Config $Config -Path @('backup', 'localWorkspaceRoot')" in file_ops_text
+    assert "Join-Path $rootDir 'tmp'" not in file_ops_text
 
 
 def test_backup_ops_entry_loads_config_logging_and_result_modules() -> None:
@@ -820,6 +994,7 @@ $script:notifications = @()
 function Start-BackupOpsLogSession {{ param($Config, $Action, $OperatorName, $StartedAt) [pscustomobject]@{{ LogPath = 'log'; ReportPath = 'report' }} }}
 function Show-BackupOpsBanner {{ }}
 function Show-BackupOpsProgress {{ }}
+function Assert-BackupOpsRemoteNasMounted {{ }}
 function New-BackupOpsBackupWorkspace {{ param($Config, $Action, $BackupType) [pscustomobject]@{{ BackupId = '20260520-010203'; ImageTag = 'unknown'; MySqlPath = 'mysql'; ObjectsPath = 'objects'; DeployPath = 'deploy'; ManifestPath = 'manifest' }} }}
 function Get-BackupOpsCurrentImageTag {{ param($Config, $LogSession) '20260520_000001' }}
 function Export-BackupOpsMySqlDump {{
@@ -943,6 +1118,7 @@ $ErrorActionPreference = 'Stop'
 $script:notifications = @()
 function Start-BackupOpsLogSession {{ param($Config, $Action, $OperatorName, $StartedAt) [pscustomobject]@{{ LogPath = 'log'; ReportPath = 'report' }} }}
 function Show-BackupOpsProgress {{ }}
+function Assert-BackupOpsRemoteNasMounted {{ }}
 function New-BackupOpsBackupWorkspace {{ param($Config, $Action, $BackupType) [pscustomobject]@{{ BackupId = '20260520-010203'; ImageTag = 'unknown'; MySqlPath = 'mysql'; ObjectsPath = 'objects'; DeployPath = 'deploy'; ManifestPath = 'manifest' }} }}
 function Get-BackupOpsCurrentImageTag {{ param($Config, $LogSession) '20260520_000001' }}
 function Save-BackupOpsDeployMetadata {{ }}
@@ -994,6 +1170,7 @@ $ErrorActionPreference = 'Stop'
 $script:notifications = @()
 function Start-BackupOpsLogSession {{ param($Config, $Action, $OperatorName, $StartedAt) [pscustomobject]@{{ LogPath = 'log'; ReportPath = 'report' }} }}
 function Show-BackupOpsProgress {{ }}
+function Assert-BackupOpsRemoteNasMounted {{ }}
 function New-BackupOpsBackupWorkspace {{ param($Config, $Action, $BackupType) [pscustomobject]@{{ BackupId = '20260520-010203'; ImageTag = 'unknown'; MySqlPath = 'mysql'; ObjectsPath = 'objects'; DeployPath = 'deploy'; ManifestPath = 'manifest' }} }}
 function Get-BackupOpsCurrentImageTag {{ param($Config, $LogSession) '20260520_000001' }}
 function Save-BackupOpsDeployMetadata {{ }}
