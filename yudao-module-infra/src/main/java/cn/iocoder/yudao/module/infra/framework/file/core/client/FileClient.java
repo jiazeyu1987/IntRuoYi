@@ -25,6 +25,23 @@ public interface FileClient {
     String upload(byte[] content, String path, String type) throws Exception;
 
     /**
+     * 上传文件，并要求存储侧返回 Retention/Object Lock/legal hold 证据。
+     *
+     * 非 retention-capable 客户端必须显式失败，不能返回默认成功。
+     *
+     * @param content 文件流
+     * @param path    相对路径
+     * @param type    文件 MIME 类型
+     * @param policy  存储保留策略
+     * @return 存储侧证据
+     * @throws Exception 上传或验证存储侧证据失败时抛出异常
+     */
+    default StorageRetentionEvidence uploadWithStorageRetention(byte[] content, String path, String type,
+                                                               StorageRetentionPolicy policy) throws Exception {
+        throw new UnsupportedOperationException("当前文件客户端不支持存储保留证据");
+    }
+
+    /**
      * 删除文件
      *
      * @param path 相对路径
@@ -39,6 +56,34 @@ public interface FileClient {
      * @return 文件的内容
      */
     byte[] getContent(String path) throws Exception;
+
+    /**
+     * 获得同一受保护对象版本的文件内容。
+     *
+     * 非 retention-capable 客户端必须显式失败，不能 fallback 到普通 getContent。
+     *
+     * @param path   相对路径
+     * @param policy 存储保留策略，必须包含 objectVersionId
+     * @return 文件内容
+     */
+    default byte[] getContentWithStorageRetention(String path, StorageRetentionPolicy policy) throws Exception {
+        throw new UnsupportedOperationException("当前文件客户端不支持按存储保留证据读取文件内容");
+    }
+
+    /**
+     * 读取并校验对象级 Retention/Object Lock/legal hold 证据。
+     *
+     * 非 retention-capable 客户端必须显式失败，不能返回空证据或 checksum-only 成功。
+     *
+     * @param path   相对路径
+     * @param policy 存储保留策略
+     * @return 存储侧证据
+     * @throws Exception 验证存储侧证据失败时抛出异常
+     */
+    default StorageRetentionEvidence requireStorageRetentionEvidence(String path,
+                                                                    StorageRetentionPolicy policy) throws Exception {
+        throw new UnsupportedOperationException("当前文件客户端不支持存储保留证据");
+    }
 
     // ========== 文件签名，目前仅 S3 支持 ==========
 

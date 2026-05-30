@@ -50,4 +50,4 @@
 - `mvn -pl yudao-server -am -DskipTests package` -> PASS.
 - 测试服 `172.30.30.58` backend-only deploy -> PASS；`http://172.30.30.58:48081/actuator/health` -> `{"status":"UP"}`；`DCC_DOWNLOAD_ENCRYPTION_*` 已配置到测试服 `.env` 和 compose，密钥未写入 Git。
 - Popper reviewer final result -> PASS, current blocker closed; nonblocking residual risk is real database/E2E failure-path verification before production release.
-- 2026-05-30 int_main 融合验证 -> PASS：统一发布脚本/SQL 契约 41 PASS，下载加密运行时 PowerShell 配置测试 PASS，DCC 目标 Maven 209 PASS，infra 文件门禁 29 PASS，server 上传限制 2 PASS。
+- 2026-05-30 int_main 融合验证 -> PASS：统一发布脚本/SQL/eDHR 契约 136 PASS，下载加密运行时 PowerShell 配置测试 PASS，DCC 目标 Maven 209 PASS，infra 文件门禁和 eDHR 存储留存 48 PASS/6 skipped，server 上传限制 2 PASS，MES eDHR 归档/追溯 94 PASS。

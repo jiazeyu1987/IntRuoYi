@@ -28,7 +28,8 @@ public interface MesProBatchRecordExecutionArchiveMapper extends BaseMapperX<Mes
     default MesProBatchRecordExecutionArchiveDO selectSealedBySourceHashes(Long executionId, String artifactType,
                                                                            String executionSnapshotHash,
                                                                            String cellValuesHash,
-                                                                           String signatureHash) {
+                                                                           String signatureHash,
+                                                                           String approvalSnapshotHash) {
         return selectOne(new LambdaQueryWrapperX<MesProBatchRecordExecutionArchiveDO>()
                 .eq(MesProBatchRecordExecutionArchiveDO::getExecutionId, executionId)
                 .eq(MesProBatchRecordExecutionArchiveDO::getArtifactType, artifactType)
@@ -36,6 +37,7 @@ public interface MesProBatchRecordExecutionArchiveMapper extends BaseMapperX<Mes
                 .eq(MesProBatchRecordExecutionArchiveDO::getExecutionSnapshotHash, executionSnapshotHash)
                 .eq(MesProBatchRecordExecutionArchiveDO::getCellValuesHash, cellValuesHash)
                 .eq(MesProBatchRecordExecutionArchiveDO::getSignatureHash, signatureHash)
+                .eq(MesProBatchRecordExecutionArchiveDO::getApprovalSnapshotHash, approvalSnapshotHash)
                 .orderByDesc(MesProBatchRecordExecutionArchiveDO::getArchiveVersion)
                 .orderByDesc(MesProBatchRecordExecutionArchiveDO::getId)
                 .last("LIMIT 1"));

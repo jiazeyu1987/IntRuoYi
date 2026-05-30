@@ -52,6 +52,10 @@ class ExecutionArchiveRendererTest {
             assertEquals("cell-hash", workbook.getSheet("Manifest").getRow(2).getCell(1).getStringCellValue());
             assertEquals("Signature Hash", workbook.getSheet("Manifest").getRow(3).getCell(0).getStringCellValue());
             assertEquals("signature-hash", workbook.getSheet("Manifest").getRow(3).getCell(1).getStringCellValue());
+            assertEquals("Approval Snapshot ID", workbook.getSheet("Manifest").getRow(4).getCell(0).getStringCellValue());
+            assertEquals("77", workbook.getSheet("Manifest").getRow(4).getCell(1).getStringCellValue());
+            assertEquals("Approval Snapshot Hash", workbook.getSheet("Manifest").getRow(5).getCell(0).getStringCellValue());
+            assertEquals("approval-snapshot-hash", workbook.getSheet("Manifest").getRow(5).getCell(1).getStringCellValue());
         }
     }
 
@@ -107,6 +111,8 @@ class ExecutionArchiveRendererTest {
                 .executionSnapshotHash("snapshot-hash")
                 .cellValuesHash("cell-hash")
                 .signatureHash("signature-hash")
+                .approvalSnapshotId(77L)
+                .approvalSnapshotHash("approval-snapshot-hash")
                 .generatedBy(8L)
                 .generatedAt(LocalDateTime.of(2026, 5, 24, 9, 30))
                 .build();

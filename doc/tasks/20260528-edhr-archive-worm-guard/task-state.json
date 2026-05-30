@@ -1,0 +1,60 @@
+{
+  "task_id": "20260528-edhr-archive-worm-guard",
+  "status": "completed",
+  "workspace": "D:\\ProjectPackage\\Int\\IntRuoyi\\worktrees\\20260527-edhr-prod-doc-code-subagent-review\\ruoyi-vue-pro",
+  "task_dir": "doc/tasks/20260528-edhr-archive-worm-guard",
+  "goal": "Implement and verify eDHR archive WORM database guards.",
+  "scope": {
+    "documentation_only": false,
+    "production_code_changes": false,
+    "sql_changes": true,
+    "test_code_changes": true
+  },
+  "milestones": [
+    { "id": "M1", "name": "Documentation package", "status": "completed" },
+    { "id": "M2", "name": "Schema contract RED", "status": "completed" },
+    { "id": "M3", "name": "SQL migration GREEN", "status": "completed" },
+    { "id": "M4", "name": "Regression and real DB verification", "status": "completed" },
+    { "id": "M5", "name": "Closeout", "status": "completed" }
+  ],
+  "bdd_recorded": true,
+  "tdd_sequence": [
+    "RED: schema contract test must fail before SQL implementation",
+    "GREEN: SQL migration makes focused schema contract pass",
+    "REGRESSION: schema/test/real DB verifier passes with test tenant or transaction cleanup"
+  ],
+  "verification": {
+    "tests_run_by_document_worker": false,
+    "tests_run_by_supervisor": true,
+    "tests_run_by_worker": true,
+    "schema_contract": "passed",
+    "sql_migration": "passed",
+    "real_db_verifier": "passed",
+    "independent_re_review": "passed"
+  },
+  "tenant_safety": {
+    "must_not_modify_yudao_source_tenant": true,
+    "allowed_verification_data": [
+      "test tenant",
+      "dedicated test rows",
+      "transaction rollback or cleanup"
+    ]
+  },
+  "cleanup_keep": [
+    "task.md",
+    "execution-log.md",
+    "request-analysis.md",
+    "prd.md",
+    "dev-plan.md",
+    "test-plan.md",
+    "database-schema-evidence.md",
+    "backend-api-evidence.md",
+    "verification-report.md",
+    "task-state.json",
+    "scripts/VerifyEdhrArchiveWormMysql.java",
+    "../../script/tests/test_edhr_archive_sql.py",
+    "../../sql/mysql/20260525_edhr_archive_schema.sql",
+    "../../sql/mysql/20260528_edhr_archive_worm_guard.sql",
+    "../../yudao-module-mes/src/test/java/cn/iocoder/yudao/module/mes/MesBatchRecordBaseSchemaTest.java"
+  ]
+}

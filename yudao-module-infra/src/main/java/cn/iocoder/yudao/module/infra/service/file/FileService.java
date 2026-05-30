@@ -6,6 +6,8 @@ import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FilePageReqVO
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FilePresignedUrlRespVO;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.service.file.access.FileDirectLinkAccessContext;
+import cn.iocoder.yudao.module.infra.framework.file.core.client.StorageRetentionEvidence;
+import cn.iocoder.yudao.module.infra.framework.file.core.client.StorageRetentionPolicy;
 import jakarta.validation.constraints.NotEmpty;
 
 import java.util.List;
@@ -36,6 +38,20 @@ public interface FileService {
      */
     String createFile(@NotEmpty(message = "文件内容不能为空") byte[] content,
                       String name, String directory, String type);
+
+    /**
+     * 保存文件，并要求存储侧返回 Retention/Object Lock/legal hold 证据。
+     *
+     * @param content 文件内容
+     * @param name 文件名称，允许空
+     * @param directory 目录，允许空
+     * @param type 文件的 MIME 类型，允许空
+     * @param policy 存储保留策略
+     * @return 存储侧证据
+     */
+    StorageRetentionEvidence createFileWithStorageRetention(@NotEmpty(message = "文件内容不能为空") byte[] content,
+                                                            String name, String directory, String type,
+                                                            StorageRetentionPolicy policy);
 
     /**
      * 保存文件，并返回文件记录编号
@@ -107,5 +123,34 @@ public interface FileService {
      * @param context  访问上下文
      */
     void validateDirectLinkAllowed(Long configId, String path, FileDirectLinkAccessContext context);
+
+    /**
+     * 按文件记录编号读取同一受保护对象版本的文件内容。
+     *
+     * @param fileId 文件记录编号
+     * @param policy 存储保留策略，必须包含 objectVersionId
+     * @return 文件内容
+     */
+    byte[] getFileContentWithStorageRetention(Long fileId, StorageRetentionPolicy policy) throws Exception;
+
+    /**
+     * 按文件记录编号读取并校验存储侧 Retention/Object Lock/legal hold 证据。
+     *
+     * @param fileId 文件记录编号
+     * @param policy 存储保留策略
+     * @return 存储侧证据
+     */
+    StorageRetentionEvidence requireStorageRetentionEvidence(Long fileId, StorageRetentionPolicy policy) throws Exception;
+
+    /**
+     * 按文件配置编号和路径读取并校验存储侧 Retention/Object Lock/legal hold 证据。
+     *
+     * @param configId 配置编号
+     * @param path 文件路径
+     * @param policy 存储保留策略
+     * @return 存储侧证据
+     */
+    StorageRetentionEvidence requireStorageRetentionEvidence(Long configId, String path,
+                                                            StorageRetentionPolicy policy) throws Exception;
 
 }
