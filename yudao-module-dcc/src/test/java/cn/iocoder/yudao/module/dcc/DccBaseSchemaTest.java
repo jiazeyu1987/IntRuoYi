@@ -353,6 +353,37 @@ class DccBaseSchemaTest {
     }
 
     @Test
+    void mysqlSchemaShouldScopeDccCodeUniquenessByTenant() throws Exception {
+        Path projectDir = findProjectDir();
+        Path baseSchemaFile = projectDir.resolve("sql/mysql/20260513_dcc_base_schema.sql");
+        Path migrationFile = projectDir.resolve("sql/mysql/20260530_dcc_tenant_scoped_code_indexes.sql");
+        Path testSchemaFile = projectDir.resolve("yudao-module-dcc/src/test/resources/sql/create_tables.sql");
+
+        assertTrue(Files.exists(migrationFile), "DCC tenant-scoped code index migration must exist");
+
+        String baseSchema = Files.readString(baseSchemaFile);
+        assertUniqueKeyColumns(baseSchema, "dcc_file_category", "uk_dcc_file_category_tenant_code",
+                List.of("tenant_id", "code"), "base");
+        assertUniqueKeyColumns(baseSchema, "dcc_approval_position", "uk_dcc_approval_position_tenant_code",
+                List.of("tenant_id", "code"), "base");
+
+        String migrationSchema = Files.readString(migrationFile);
+        assertSchemaIsNonDestructive(migrationSchema, "tenant-scoped DCC code indexes");
+        assertMigrationReplacesUniqueKey(migrationSchema, "dcc_file_category", "uk_dcc_file_category_code",
+                "uk_dcc_file_category_tenant_code", List.of("tenant_id", "code"),
+                "tenant-scoped DCC code indexes");
+        assertMigrationReplacesUniqueKey(migrationSchema, "dcc_approval_position", "uk_dcc_approval_position_code",
+                "uk_dcc_approval_position_tenant_code", List.of("tenant_id", "code"),
+                "tenant-scoped DCC code indexes");
+
+        String testSchema = Files.readString(testSchemaFile);
+        assertUniqueKeyColumns(testSchema, "dcc_file_category", "uk_dcc_file_category_tenant_code",
+                List.of("tenant_id", "code"), "test");
+        assertUniqueKeyColumns(testSchema, "dcc_approval_position", "uk_dcc_approval_position_tenant_code",
+                List.of("tenant_id", "code"), "test");
+    }
+
+    @Test
     void mysqlSchemaShouldIncludeElectronicSignatureHardeningMigration() throws Exception {
         Path projectDir = findProjectDir();
         Path schemaFile = projectDir.resolve("sql/mysql/20260526_dcc_electronic_signature_hardening.sql");
@@ -539,6 +570,50 @@ class DccBaseSchemaTest {
         assertTrue(actualLength >= minLength, "DCC " + schemaName + " migration must modify "
                 + tableName + "." + column + " to varchar(" + minLength + ") or larger, actual varchar("
                 + actualLength + ")");
+    }
+
+    private static void assertUniqueKeyColumns(String schema, String tableName, String indexName,
+                                               List<String> expectedColumns, String schemaName) {
+        String createBlock = findCreateBlock(schema, tableName);
+        assertNotNull(createBlock, "Missing table " + tableName + " in " + schemaName + " schema");
+        Matcher matcher = Pattern.compile("(?:UNIQUE\\s+(?:KEY|INDEX)\\s+`" + Pattern.quote(indexName)
+                        + "`|CONSTRAINT\\s+`" + Pattern.quote(indexName) + "`\\s+UNIQUE)\\s*\\(([^)]*)\\)",
+                Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(createBlock);
+        assertTrue(matcher.find(), "DCC " + schemaName + " schema must define unique key "
+                + tableName + "." + indexName);
+        assertTrue(extractIndexColumns(matcher.group(1)).equals(expectedColumns),
+                "DCC " + schemaName + " schema unique key " + tableName + "." + indexName
+                        + " must use columns " + expectedColumns + ", actual "
+                        + extractIndexColumns(matcher.group(1)));
+    }
+
+    private static void assertMigrationReplacesUniqueKey(String schema, String tableName, String oldIndexName,
+                                                         String newIndexName, List<String> expectedColumns,
+                                                         String schemaName) {
+        assertTrue(Pattern.compile("ALTER\\s+TABLE\\s+`" + Pattern.quote(tableName)
+                                + "`.*?DROP\\s+INDEX\\s+`" + Pattern.quote(oldIndexName) + "`",
+                        Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(schema).find(),
+                "DCC " + schemaName + " migration must drop legacy global unique key "
+                        + tableName + "." + oldIndexName);
+        Matcher matcher = Pattern.compile("ALTER\\s+TABLE\\s+`" + Pattern.quote(tableName)
+                        + "`.*?ADD\\s+UNIQUE\\s+KEY\\s+`" + Pattern.quote(newIndexName)
+                        + "`\\s*\\(([^)]*)\\)",
+                Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(schema);
+        assertTrue(matcher.find(), "DCC " + schemaName + " migration must add tenant-scoped unique key "
+                + tableName + "." + newIndexName);
+        assertTrue(extractIndexColumns(matcher.group(1)).equals(expectedColumns),
+                "DCC " + schemaName + " migration unique key " + tableName + "." + newIndexName
+                        + " must use columns " + expectedColumns + ", actual "
+                        + extractIndexColumns(matcher.group(1)));
+    }
+
+    private static List<String> extractIndexColumns(String columnsExpression) {
+        Matcher matcher = Pattern.compile("`([^`]+)`").matcher(columnsExpression);
+        List<String> columns = new ArrayList<>();
+        while (matcher.find()) {
+            columns.add(matcher.group(1));
+        }
+        return columns;
     }
 
     private static void assertTenantScopedElectronicSignaturePolicySeed(String schema) {
