@@ -16,6 +16,7 @@ import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.task.BpmTaskApproveR
 import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.task.BpmTaskPageReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.task.BpmTaskRejectReqVO;
 import cn.iocoder.yudao.module.bpm.service.task.BpmTaskService;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordDomainTraceDetailRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionApprovalPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionApprovalActionRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionApprovalRespVO;
@@ -113,6 +114,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     private static final String APPROVAL_STATUS_SUBMITTED = "SUBMITTED";
     private static final String APPROVAL_STATUS_APPROVED = "APPROVED";
     private static final String APPROVAL_STATUS_REJECTED = "REJECTED";
+    private static final String DOMAIN_TRACE_STATUS_VERIFIED = "VERIFIED";
     private static final String SNAPSHOT_VERSION = "EDHR_EXECUTION_V1";
     private static final DateTimeFormatter EXECUTION_CODE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS");
     private static final String LEGACY_SNAPSHOT_PLACEHOLDER = "{}";
@@ -149,6 +151,8 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     private BpmTaskService bpmTaskService;
     @Resource
     private MesProBatchRecordExecutionFieldAuditService fieldAuditService;
+    @Resource
+    private MesProBatchRecordDomainTraceService domainTraceService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -311,12 +315,14 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     @Transactional(rollbackFor = Exception.class)
     public void submitBatchRecordExecution(MesProBatchRecordExecutionSubmitReqVO reqVO) {
         MesProBatchRecordExecutionDO execution = getDraftExecution(reqVO.getId());
+        MesProBatchRecordDomainTraceDetailRespVO domainTrace = domainTraceService.verifyForSubmit(execution.getId());
         ApprovalExecutionContext approvalContext = validateApprovalSubmissionPrerequisites(execution);
         Long userId = requireLoginUserId();
         LocalDateTime now = LocalDateTime.now();
         Long submitSignatureId = executionSignatureService.recordSubmitSignature(execution.getId(), reqVO.getPassword(), reqVO.getComment());
-        String snapshotJson = buildApprovalSnapshotJson(execution, approvalContext, now, userId);
-        String processInstanceId = processInstanceApi.createProcessInstance(userId, buildProcessCreateReq(execution, approvalContext, snapshotJson, now, userId));
+        String snapshotJson = buildApprovalSnapshotJson(execution, approvalContext, domainTrace, now, userId);
+        String processInstanceId = processInstanceApi.createProcessInstance(userId,
+                buildProcessCreateReq(execution, approvalContext, domainTrace, snapshotJson, now, userId));
         if (StrUtil.isBlank(processInstanceId)) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_PROCESS_DEFINITION_NOT_EXISTS);
         }
@@ -362,8 +368,10 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         validateActionRequestContract(reqVO.getProcessInstanceId(), reqVO.getApprovalSnapshotId(),
                 reqVO.getApprovalSnapshotHash(), execution, snapshot);
         FieldAuditEvidence fieldAuditEvidence = validateSubmittedSnapshotFieldAuditEvidence(execution, snapshot);
+        String domainTraceHash = requireLockedDomainTraceHash(snapshot);
         Task task = validateApprovalTask(execution, snapshot, reqVO.getBpmTaskId());
         Long userId = requireLoginUserId();
+        domainTraceService.verifyForApproval(execution.getId(), domainTraceHash);
         Long signatureId = executionSignatureService.recordApprovalSignature(new MesProBatchRecordExecutionApprovalSignatureCommand()
                 .setExecutionId(execution.getId())
                 .setPassword(reqVO.getPassword())
@@ -419,8 +427,10 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         validateActionRequestContract(reqVO.getProcessInstanceId(), reqVO.getApprovalSnapshotId(),
                 reqVO.getApprovalSnapshotHash(), execution, snapshot);
         FieldAuditEvidence fieldAuditEvidence = validateSubmittedSnapshotFieldAuditEvidence(execution, snapshot);
+        String domainTraceHash = requireLockedDomainTraceHash(snapshot);
         Task task = validateApprovalTask(execution, snapshot, reqVO.getBpmTaskId());
         Long userId = requireLoginUserId();
+        domainTraceService.verifyForApproval(execution.getId(), domainTraceHash);
         Long signatureId = executionSignatureService.recordApprovalSignature(new MesProBatchRecordExecutionApprovalSignatureCommand()
                 .setExecutionId(execution.getId())
                 .setPassword(reqVO.getPassword())
@@ -792,6 +802,21 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         return current;
     }
 
+    private String requireLockedDomainTraceHash(MesProBatchRecordApprovalSnapshotDO snapshot) {
+        JSONObject snapshotJson;
+        try {
+            snapshotJson = JSON.parseObject(snapshot.getSnapshotJson());
+        } catch (RuntimeException ex) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_SNAPSHOT_INVALID);
+        }
+        if (snapshotJson == null || snapshotJson.getLong("domainTraceSnapshotId") == null
+                || StrUtil.isBlank(snapshotJson.getString("domainTraceHash"))
+                || !DOMAIN_TRACE_STATUS_VERIFIED.equals(snapshotJson.getString("domainTraceStatus"))) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_SNAPSHOT_INVALID);
+        }
+        return snapshotJson.getString("domainTraceHash");
+    }
+
     private String validateApprovalEvidenceJson(String json) {
         String trimmed = StrUtil.trim(json);
         if (StrUtil.isBlank(trimmed)) {
@@ -807,6 +832,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
 
     private BpmProcessInstanceCreateReqDTO buildProcessCreateReq(MesProBatchRecordExecutionDO execution,
                                                                  ApprovalExecutionContext approvalContext,
+                                                                 MesProBatchRecordDomainTraceDetailRespVO domainTrace,
                                                                  String snapshotJson,
                                                                  LocalDateTime submittedAt,
                                                                  Long submittedBy) {
@@ -828,6 +854,9 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         variables.put("cellValuesHash", approvalContext.cellValuesHash());
         variables.put("fieldAuditRevision", approvalContext.fieldAuditRevision());
         variables.put("fieldAuditHeadHash", approvalContext.fieldAuditHeadHash());
+        variables.put("domainTraceSnapshotId", domainTrace.getDomainTraceSnapshotId());
+        variables.put("domainTraceHash", domainTrace.getDomainTraceHash());
+        variables.put("domainTraceStatus", domainTrace.getStatus());
         variables.put("approvalSnapshotHash", DigestUtil.sha256Hex(snapshotJson));
         variables.put("tenantId", approvalContext.tenantId());
         BpmProcessInstanceCreateReqDTO reqDTO = new BpmProcessInstanceCreateReqDTO();
@@ -839,6 +868,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
 
     private String buildApprovalSnapshotJson(MesProBatchRecordExecutionDO execution,
                                              ApprovalExecutionContext approvalContext,
+                                             MesProBatchRecordDomainTraceDetailRespVO domainTrace,
                                              LocalDateTime submittedAt,
                                              Long submittedBy) {
         JSONObject snapshot = new JSONObject(true);
@@ -861,6 +891,9 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         snapshot.put("cellValuesHash", approvalContext.cellValuesHash());
         snapshot.put("fieldAuditRevision", approvalContext.fieldAuditRevision());
         snapshot.put("fieldAuditHeadHash", approvalContext.fieldAuditHeadHash());
+        snapshot.put("domainTraceSnapshotId", domainTrace.getDomainTraceSnapshotId());
+        snapshot.put("domainTraceHash", domainTrace.getDomainTraceHash());
+        snapshot.put("domainTraceStatus", domainTrace.getStatus());
         snapshot.put("tenantId", approvalContext.tenantId());
         return snapshot.toJSONString();
     }

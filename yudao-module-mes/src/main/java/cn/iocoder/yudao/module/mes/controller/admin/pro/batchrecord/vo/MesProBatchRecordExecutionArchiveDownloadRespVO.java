@@ -11,5 +11,7 @@ public class MesProBatchRecordExecutionArchiveDownloadRespVO {
     private String contentType;
     private Long fileSize;
     private String sha256;
+    private Long approvalSnapshotId;
+    private String approvalSnapshotHash;
     private byte[] content;
 }

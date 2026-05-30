@@ -21,6 +21,8 @@ BEGIN
     `execution_snapshot_hash` char(64) DEFAULT NULL COMMENT '执行快照摘要',
     `cell_values_hash` char(64) DEFAULT NULL COMMENT '单元格值摘要',
     `signature_hash` char(64) DEFAULT NULL COMMENT '签名摘要',
+    `approval_snapshot_id` bigint DEFAULT NULL COMMENT '审批快照ID',
+    `approval_snapshot_hash` char(64) DEFAULT NULL COMMENT '审批快照摘要',
     `seal_signature_id` bigint DEFAULT NULL COMMENT '封存签名ID',
     `generated_by` bigint NOT NULL COMMENT '生成人',
     `generated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '生成时间',

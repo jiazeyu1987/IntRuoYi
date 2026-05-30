@@ -91,6 +91,8 @@ public class PdfExecutionArchiveRenderer implements MesProBatchRecordExecutionAr
         lines.add("Execution Snapshot Hash: " + data.context().getExecutionSnapshotHash());
         lines.add("Cell Values Hash: " + data.context().getCellValuesHash());
         lines.add("Signature Hash: " + data.context().getSignatureHash());
+        lines.add("Approval Snapshot ID: " + data.context().getApprovalSnapshotId());
+        lines.add("Approval Snapshot Hash: " + data.context().getApprovalSnapshotHash());
         lines.add("");
         lines.add("Execution Snapshot:");
         lines.add(shortText(jsonValue(data.executionSnapshot()), 3600));

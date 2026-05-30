@@ -22,6 +22,8 @@ public class MesProBatchRecordExecutionArchiveRenderContext {
     private Long fieldAuditRevision;
     private String fieldAuditHeadHash;
     private String signatureHash;
+    private Long approvalSnapshotId;
+    private String approvalSnapshotHash;
     private Long generatedBy;
     private LocalDateTime generatedAt;
 }
