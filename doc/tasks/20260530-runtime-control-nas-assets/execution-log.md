@@ -7,6 +7,7 @@ BDD: 阻断动作留痕 -> Given 用户提交高危动作但缺少必填前置�
 BDD: 备份源环境显式选择 -> Given 用户执行立即备份, When 请求携带 `targetEnvironment=test` 或 `prod`, Then 后端命令和 backup-ops 脚本按所选环境生成真实备份点。
 BDD: 测试通过记录含结论 -> Given 测试服当前 releaseTag 可识别, When 用户标记测试通过, Then tested marker 包含验证结论、操作者和 releaseTag。
 BDD: 正式服发布历史门禁 -> Given 发布包从未在正式服成功上线, When 用户选择回滚版本, Then 回滚候选状态为 `BLOCKED` 并提示缺少正式服发布历史。
+BDD: 发布动作后端复核 -> Given 直接调用 `publish-test` 或 `promote-prod`, When 发布包缺 manifest、checksum 或 tested marker, Then 后端在派发脚本前阻断并记录 blocked 操作。
 
 ## 证据
 
@@ -27,4 +28,8 @@ BDD: 正式服发布历史门禁 -> Given 发布包从未在正式服成功上�
 - RED: `python -X utf8 -m pytest script\tests\test_publish_int_ruoyi_to_test_tooling.py::test_release_package_mode_builds_once_and_deploys_without_rebuild -q` -> FAIL, 正式服上线脚本尚未写入 `prod-latest.json` / `prod-deployments`。
 - GREEN: `mvn -pl yudao-module-infra "-Dtest=RuntimeRollbackCandidateServiceImplTest" test` -> PASS，13 个回滚候选用例通过。
 - GREEN: `mvn -pl yudao-module-infra "-Dtest=RuntimeControlServiceImplTest,RuntimeRollbackCandidateServiceImplTest,RuntimeRestoreCandidateServiceImplTest,RuntimeControlSpringWiringTest,RuntimeBackupDrillServiceImplTest,RuntimeOpsResponsibilityServiceImplTest,RuntimeControlHighRiskActionContractTest,RuntimeControlCanonicalContractTest" test` -> PASS，62 个后端运行控制台相关单测通过。
+- GREEN: `python -X utf8 -m pytest script\tests\test_publish_int_ruoyi_to_test_tooling.py script\tests\test_runtime_control_nas_backup_root.py script\tests\test_backup_ops_tooling.py script\tests\test_backup_ops_linux_runtime_tooling.py script\tests\test_mark_tested_current_release_tooling.py script\tests\test_backup_ops_real_integration_tooling.py -q` -> PASS，69 个脚本与配置测试通过。
+- RED: `mvn -pl yudao-module-infra "-Dtest=RuntimeControlServiceImplTest" test` -> FAIL, 后端尚未自行复核发布包 manifest/checksum/tested。
+- GREEN: `mvn -pl yudao-module-infra "-Dtest=RuntimeControlServiceImplTest" test` -> PASS，27 个运行控制台服务用例通过。
+- GREEN: `mvn -pl yudao-module-infra "-Dtest=RuntimeControlServiceImplTest,RuntimeRollbackCandidateServiceImplTest,RuntimeRestoreCandidateServiceImplTest,RuntimeControlSpringWiringTest,RuntimeBackupDrillServiceImplTest,RuntimeOpsResponsibilityServiceImplTest,RuntimeControlHighRiskActionContractTest,RuntimeControlCanonicalContractTest" test` -> PASS，64 个后端运行控制台相关单测通过。
 - GREEN: `python -X utf8 -m pytest script\tests\test_publish_int_ruoyi_to_test_tooling.py script\tests\test_runtime_control_nas_backup_root.py script\tests\test_backup_ops_tooling.py script\tests\test_backup_ops_linux_runtime_tooling.py script\tests\test_mark_tested_current_release_tooling.py script\tests\test_backup_ops_real_integration_tooling.py -q` -> PASS，69 个脚本与配置测试通过。

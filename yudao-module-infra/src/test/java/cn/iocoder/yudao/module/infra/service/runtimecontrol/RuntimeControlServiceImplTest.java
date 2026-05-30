@@ -243,6 +243,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void executePublishTestShouldDeploySelectedReleasePackageToTest() throws Exception {
         stubNasReleaseConfig();
+        stubReleasePackageList("20260528_220000", true, false);
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("publish-test");
         reqVO.setReason("发布测试服验证");
@@ -358,6 +359,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void executePromoteProdShouldDeployOnlyVerifiedReleasePackageAndKeepProdGuard() throws Exception {
         stubNasReleaseConfig();
+        stubReleasePackageList("20260528_220000", true, true);
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("promote-prod");
         reqVO.setReason("上线正式服");
@@ -405,6 +407,43 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
 
         assertServiceException(() -> runtimeControlService.executeAction(reqVO, "1001"),
                 ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_INVALID, "publishScope");
+    }
+
+    @Test
+    void executePublishTestShouldBlockIncompleteReleasePackageBeforeDispatch() {
+        stubNasReleaseConfig();
+        stubReleasePackageList("20260528_220000", false, false);
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("publish-test");
+        reqVO.setReason("发布测试服验证");
+        reqVO.setReleaseTag("20260528_220000");
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> runtimeControlService.executeAction(reqVO, "1001"));
+        assertEquals(ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_INVALID.getCode(), exception.getCode());
+        assertTrue(exception.getMessage().contains("manifest/checksum"));
+        RuntimeControlOperationRespVO blocked = runtimeControlService.getOperations().get(0);
+        assertEquals("blocked", blocked.getStatus());
+        verify(commandExecutor, never()).executeOperation(any(), any());
+    }
+
+    @Test
+    void executePromoteProdShouldBlockReleasePackageWithoutTestedMarkerBeforeDispatch() {
+        stubNasReleaseConfig();
+        stubReleasePackageList("20260528_220000", true, false);
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("promote-prod");
+        reqVO.setReason("上线正式服");
+        reqVO.setProdConfirmText("PROD");
+        reqVO.setReleaseTag("20260528_220000");
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> runtimeControlService.executeAction(reqVO, "1001"));
+        assertEquals(ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_INVALID.getCode(), exception.getCode());
+        assertTrue(exception.getMessage().contains("尚未测试通过"));
+        RuntimeControlOperationRespVO blocked = runtimeControlService.getOperations().get(0);
+        assertEquals("blocked", blocked.getStatus());
+        verify(commandExecutor, never()).executeOperation(any(), any());
     }
 
     @Test
@@ -595,8 +634,28 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     }
 
     private void stubReleasePackageManifest(String packagePath, String releaseTag, boolean checksumPresent) {
+        stubReleasePackageManifest(packagePath, releaseTag, checksumPresent, false);
+    }
+
+    private void stubReleasePackageList(String releaseTag, boolean checksumPresent, boolean tested) {
+        String packagePath = "Backup/ReleasePackage/" + releaseTag;
+        doReturn(nasList("Backup/ReleasePackage",
+                new FileNasListRespVO.Item().setName(releaseTag).setPath(packagePath).setDir(true).setSize(0L)))
+                .when(nasBrowserService).listFiles(any(NasConnectionConfig.class), eq("Backup/ReleasePackage"));
+        stubReleasePackageManifest(packagePath, releaseTag, checksumPresent, tested);
+    }
+
+    private void stubReleasePackageManifest(String packagePath, String releaseTag, boolean checksumPresent,
+                                            boolean tested) {
         String manifestPath = packagePath + "/release-manifest.json";
-        doReturn(nasList(packagePath, file("release-manifest.json", manifestPath)))
+        String testedPath = packagePath + "/tested.json";
+        FileNasListRespVO.Item[] files = tested
+                ? new FileNasListRespVO.Item[] {
+                    file("release-manifest.json", manifestPath),
+                    file("tested.json", testedPath)
+                }
+                : new FileNasListRespVO.Item[] { file("release-manifest.json", manifestPath) };
+        doReturn(nasList(packagePath, files))
                 .when(nasBrowserService).listFiles(any(NasConnectionConfig.class), eq(packagePath));
         doReturn(new NasFileReadResult("release-manifest.json", manifestPath, "application/json",
                 """
@@ -605,6 +664,13 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
                         checksumPresent ? "{\"path\":\"intruoyi-images.tar\",\"sha256\":\"abc\"}" : "{\"path\":\"intruoyi-images.tar\"}")
                         .getBytes(StandardCharsets.UTF_8)))
                 .when(nasBrowserService).readFile(any(NasConnectionConfig.class), eq(manifestPath));
+        if (tested) {
+            doReturn(new NasFileReadResult("tested.json", testedPath, "application/json",
+                    """
+                            {"releaseTag":"%s","packageDirectoryName":"%s","testedAt":"2026-05-29T22:00:00Z","operatorName":"tester"}
+                            """.formatted(releaseTag, releaseTag).getBytes(StandardCharsets.UTF_8)))
+                    .when(nasBrowserService).readFile(any(NasConnectionConfig.class), eq(testedPath));
+        }
     }
 
     private FileNasListRespVO nasList(String path, FileNasListRespVO.Item... items) {
