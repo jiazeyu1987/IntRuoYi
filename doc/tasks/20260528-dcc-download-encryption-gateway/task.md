@@ -35,7 +35,7 @@
 ## 当前状态
 
 - 状态：completed
-- 当前阶段：后端实现、review 门禁、测试服运行配置和启动回归修复已完成；真实测试服 E2E 仍由根任务记录为环境/数据阻塞。
+- 当前阶段：后端实现、review 门禁、运行配置和本地全量 E2E 验证已完成；按用户 2026-05-30 指示，本轮不发布到服务器。
 
 ## 当前验证
 
@@ -51,3 +51,8 @@
 - 测试服 `172.30.30.58` backend-only deploy -> PASS；`http://172.30.30.58:48081/actuator/health` -> `{"status":"UP"}`；`DCC_DOWNLOAD_ENCRYPTION_*` 已配置到测试服 `.env` 和 compose，密钥未写入 Git。
 - Popper reviewer final result -> PASS, current blocker closed; nonblocking residual risk is real database/E2E failure-path verification before production release.
 - 2026-05-30 int_main 融合验证 -> PASS：统一发布脚本/SQL/eDHR 契约 136 PASS，下载加密运行时 PowerShell 配置测试 PASS，DCC 目标 Maven 209 PASS，infra 文件门禁和 eDHR 存储留存 48 PASS/6 skipped，server 上传限制 2 PASS，MES eDHR 归档/追溯 94 PASS。
+- 2026-05-30 本地验证 -> PASS：Docker 本地 MySQL/Redis/MinIO/OnlyOffice 启动，主仓后端 `http://127.0.0.1:48081/actuator/health` 为 `UP`，主前端 `http://127.0.0.1:8081/` 返回 200；本地测试租户补齐 `CATEGORY_PURPOSE/906101/SOURCE/20000` 上传大小策略；`node tests\e2e\dcc-controlled-file-protection.e2e.js` 在本地 `8081 -> 48081` 完整通过 TC-E2E-001 至 TC-E2E-017。
+
+## Cleanup Keep
+
+- `doc/tasks/20260528-dcc-download-encryption-gateway/verification-report.md`
