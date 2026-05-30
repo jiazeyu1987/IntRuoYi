@@ -11,6 +11,9 @@
 
     [string]$SelectedImageTag,
 
+    [ValidateSet('prod', 'test')]
+    [string]$TargetEnvironment = 'prod',
+
     [switch]$NonInteractive,
 
     [string]$OperatorName = $env:USERNAME
@@ -127,6 +130,71 @@ function Resolve-BackupOpsExitCode {
     }
 }
 
+function Get-BackupOpsLauncherConfigValue {
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$Config,
+
+        [Parameter(Mandatory = $true)]
+        [string[]]$Path
+    )
+
+    $current = $Config
+    foreach ($segment in $Path) {
+        if ($null -eq $current -or -not $current.PSObject.Properties[$segment]) {
+            return $null
+        }
+        $current = $current.$segment
+    }
+    return $current
+}
+
+function Get-BackupOpsRequiredLauncherConfigValue {
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$Config,
+
+        [Parameter(Mandatory = $true)]
+        [string[]]$Path,
+
+        [Parameter(Mandatory = $true)]
+        [string]$FieldName
+    )
+
+    $value = Get-BackupOpsLauncherConfigValue -Config $Config -Path $Path
+    if ($null -eq $value -or ($value -is [string] -and [string]::IsNullOrWhiteSpace($value))) {
+        throw "Required configuration is missing: $FieldName"
+    }
+    return $value
+}
+
+function Resolve-BackupOpsTargetEnvironmentConfig {
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$Config
+    )
+
+    if ($TargetEnvironment -eq 'prod') {
+        return $Config
+    }
+    if ($Mode -ne 'backup-now') {
+        throw 'TargetEnvironment test is only supported for backup-now.'
+    }
+
+    $testHost = [string](Get-BackupOpsRequiredLauncherConfigValue -Config $Config -Path @('servers', 'test', 'host') -FieldName 'servers.test.host')
+    $testRuntimeDir = [string](Get-BackupOpsRequiredLauncherConfigValue -Config $Config -Path @('servers', 'test', 'runtimeDir') -FieldName 'servers.test.runtimeDir')
+    $testTmpRoot = [string](Get-BackupOpsRequiredLauncherConfigValue -Config $Config -Path @('servers', 'test', 'tmpRoot') -FieldName 'servers.test.tmpRoot')
+    $clone = $Config | ConvertTo-Json -Depth 32 | ConvertFrom-Json
+    $clone.environment = 'test'
+    $clone.servers.production.host = $testHost
+    $clone.servers.production.appDir = $testRuntimeDir
+    if (-not $clone.servers.production.PSObject.Properties['tmpRoot']) {
+        Add-Member -InputObject $clone.servers.production -MemberType NoteProperty -Name 'tmpRoot' -Value ''
+    }
+    $clone.servers.production.tmpRoot = $testTmpRoot
+    return $clone
+}
+
 function Get-MissingBackupOpsPrerequisites {
     $missing = New-Object System.Collections.Generic.List[string]
 
@@ -200,6 +268,7 @@ try {
 
     $config = Import-BackupOpsConfiguration -ConfigPath $ConfigPath -SecretsPath $SecretsPath
     Assert-BackupOpsSupportedMode -Mode $Mode
+    $config = Resolve-BackupOpsTargetEnvironmentConfig -Config $config
     $result = Invoke-BackupOpsMode -Config $config
 
     if ($null -eq $result) {

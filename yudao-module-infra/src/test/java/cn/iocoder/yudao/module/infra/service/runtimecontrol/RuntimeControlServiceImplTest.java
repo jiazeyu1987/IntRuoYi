@@ -14,18 +14,22 @@ import cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants;
 import cn.iocoder.yudao.module.infra.framework.runtimecontrol.config.RuntimeControlProperties;
 import cn.iocoder.yudao.module.infra.service.file.NasBrowserService;
 import cn.iocoder.yudao.module.infra.service.file.NasConnectionConfig;
+import cn.iocoder.yudao.module.infra.service.file.NasFileReadResult;
 import cn.iocoder.yudao.module.infra.service.file.NasSettingsService;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.Mock;
 
 import java.nio.file.Path;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -125,15 +129,21 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
                 .setCurrentPath("Backup/ReleasePackage")
                 .setItems(List.of(
                         new FileNasListRespVO.Item().setName("26-05-29_19-12-42").setPath("Backup/ReleasePackage/26-05-29_19-12-42").setDir(true).setSize(0L),
+                        new FileNasListRespVO.Item().setName("26-05-29_20-00-00").setPath("Backup/ReleasePackage/26-05-29_20-00-00").setDir(true).setSize(0L),
                         new FileNasListRespVO.Item().setName("README.txt").setPath("Backup/ReleasePackage/README.txt").setDir(false).setSize(128L),
                         new FileNasListRespVO.Item().setName("26-05-29_21-05-42").setPath("Backup/ReleasePackage/26-05-29_21-05-42").setDir(true).setSize(0L)
                 ));
         doReturn(response).when(nasBrowserService).listFiles(any(NasConnectionConfig.class), eq("Backup/ReleasePackage"));
+        stubReleasePackageManifest("Backup/ReleasePackage/26-05-29_19-12-42", "26-05-29_19-12-42", true);
+        stubReleasePackageManifest("Backup/ReleasePackage/26-05-29_20-00-00", "26-05-29_20-00-00", false);
+        stubReleasePackageManifest("Backup/ReleasePackage/26-05-29_21-05-42", "26-05-29_21-05-42", true);
 
         List<RuntimeControlReleasePackageRespVO> result = runtimeControlService.getReleasePackages();
 
         assertEquals(List.of("26-05-29_21-05-42", "26-05-29_19-12-42"),
                 result.stream().map(RuntimeControlReleasePackageRespVO::getReleaseTag).toList());
+        assertTrue(result.stream().allMatch(item -> "AVAILABLE".equals(item.getStatus())));
+        assertTrue(result.stream().allMatch(RuntimeControlReleasePackageRespVO::getChecksumPresent));
         verify(nasBrowserService).listFiles(argThat(config ->
                         "172.30.30.4".equals(config.server())
                                 && "IT共享".equals(config.share())
@@ -290,6 +300,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("mark-release-tested");
         reqVO.setReason("测试服验证通过");
+        reqVO.setTestConclusion("回归通过，允许上线正式服");
         RuntimeControlStatusResult testStatus = RuntimeControlStatusResult.running("HTTP 200", "running");
         testStatus.setCurrentReleaseTag("20260528_220000");
         doReturn(testStatus).when(commandExecutor).queryStatus(argThat(command -> "test".equals(command.getEnvironment())
@@ -299,12 +310,15 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
 
         assertEquals("mark-release-tested", result.getAction());
         assertEquals("20260528_220000", result.getParameters().get("releaseTag"));
+        assertEquals("回归通过，允许上线正式服", result.getParameters().get("testConclusion"));
         verify(commandExecutor, timeout(1000)).executeOperation(argThat(command ->
                 "script/deploy/publish-int-ruoyi.ps1".equals(command.getScriptPath())
                         && command.getArguments().contains("-Mode")
                         && command.getArguments().contains("mark-tested")
                         && command.getArguments().contains("-ReleaseTag")
                         && command.getArguments().contains("20260528_220000")
+                        && command.getArguments().contains("-TestConclusion")
+                        && command.getArguments().contains("回归通过，允许上线正式服")
                         && command.getArguments().contains("-NasConfigPath")), any());
         waitOperationStatus(result.getOperationId(), "succeeded");
     }
@@ -314,6 +328,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("mark-release-tested");
         reqVO.setReason("测试服验证通过");
+        reqVO.setTestConclusion("回归通过，允许上线正式服");
         doReturn(RuntimeControlStatusResult.running("HTTP 200", "running"))
                 .when(commandExecutor).queryStatus(any());
 
@@ -384,11 +399,53 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("backup-now");
         reqVO.setReason("立即备份");
+        reqVO.setTargetEnvironment("prod");
         reqVO.setProdConfirmText("PROD");
         reqVO.setPublishScope("code-only");
 
         assertServiceException(() -> runtimeControlService.executeAction(reqVO, "1001"),
                 ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_INVALID, "publishScope");
+    }
+
+    @Test
+    void executeBackupNowShouldAllowTestEnvironmentWithoutProdConfirmAndPersistTargetEnvironment() throws Exception {
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("backup-now");
+        reqVO.setTargetEnvironment("test");
+        reqVO.setReason("测试服立即备份");
+
+        RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
+
+        assertEquals("backup-now", result.getAction());
+        assertEquals("test", result.getEnvironment());
+        assertEquals("test", result.getParameters().get("targetEnvironment"));
+        verify(commandExecutor, timeout(1000)).executeOperation(argThat(command ->
+                "test".equals(command.getEnvironment())
+                        && command.getArguments().contains("-TargetEnvironment")
+                        && command.getArguments().contains("test")
+                        && !command.getArguments().contains("-ConfirmText")), any());
+        waitOperationStatus(result.getOperationId(), "succeeded");
+    }
+
+    @Test
+    void executeBackupNowShouldPersistBlockedOperationWhenProdConfirmIsMissing() {
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("backup-now");
+        reqVO.setTargetEnvironment("prod");
+        reqVO.setReason("正式服立即备份");
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> runtimeControlService.executeAction(reqVO, "1001"));
+
+        assertEquals(ErrorCodeConstants.RUNTIME_CONTROL_PROD_GUARD_REQUIRED.getCode(), exception.getCode());
+        List<RuntimeControlOperationRespVO> operations = runtimeControlService.getOperations();
+        assertEquals(1, operations.size());
+        RuntimeControlOperationRespVO blocked = operations.get(0);
+        assertEquals("backup-now", blocked.getAction());
+        assertEquals("prod", blocked.getEnvironment());
+        assertEquals("blocked", blocked.getStatus());
+        assertTrue(blocked.getSummary().contains("PROD"));
+        verify(commandExecutor, never()).executeOperation(any(), any());
     }
 
     @Test
@@ -405,16 +462,19 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
 
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("backup-now");
+        reqVO.setTargetEnvironment("test");
         reqVO.setReason("测试服立即备份");
-        reqVO.setProdConfirmText("PROD");
 
         RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
 
         assertEquals("backup-now", result.getAction());
+        assertEquals("test", result.getEnvironment());
         verify(commandExecutor, timeout(1000)).executeOperation(argThat(command ->
                 "/opt/intruoyi/ops/backup-ops/linux-native/linux/backup-ops-linux.sh".equals(command.getScriptPath())
                         && command.getArguments().contains("--mode")
                         && command.getArguments().contains("backup-now")
+                        && command.getArguments().contains("--target-environment")
+                        && command.getArguments().contains("test")
                         && command.getArguments().contains("--config")
                         && command.getArguments().contains("/opt/intruoyi/ops/backup-ops/linux-native/backup-ops.linux-local.runtime.json")
                         && command.getArguments().contains("--non-interactive")
@@ -532,6 +592,27 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     private void stubNasReleaseConfig() {
         doReturn(new NasConnectionConfig("172.30.30.4", "IT共享", "nas-user", "nas-secret"))
                 .when(nasSettingsService).getRequiredNasConfig();
+    }
+
+    private void stubReleasePackageManifest(String packagePath, String releaseTag, boolean checksumPresent) {
+        String manifestPath = packagePath + "/release-manifest.json";
+        doReturn(nasList(packagePath, file("release-manifest.json", manifestPath)))
+                .when(nasBrowserService).listFiles(any(NasConnectionConfig.class), eq(packagePath));
+        doReturn(new NasFileReadResult("release-manifest.json", manifestPath, "application/json",
+                """
+                        {"releaseTag":"%s","packageDirectoryName":"%s","builtAt":"2026-05-29T21:05:42Z","artifacts":[%s]}
+                        """.formatted(releaseTag, releaseTag,
+                        checksumPresent ? "{\"path\":\"intruoyi-images.tar\",\"sha256\":\"abc\"}" : "{\"path\":\"intruoyi-images.tar\"}")
+                        .getBytes(StandardCharsets.UTF_8)))
+                .when(nasBrowserService).readFile(any(NasConnectionConfig.class), eq(manifestPath));
+    }
+
+    private FileNasListRespVO nasList(String path, FileNasListRespVO.Item... items) {
+        return new FileNasListRespVO().setCurrentPath(path).setItems(List.of(items));
+    }
+
+    private FileNasListRespVO.Item file(String name, String path) {
+        return new FileNasListRespVO.Item().setName(name).setPath(path).setDir(false).setSize(128L);
     }
 
     private RuntimeControlProperties createLinuxLocalRuntimeControlProperties() {
