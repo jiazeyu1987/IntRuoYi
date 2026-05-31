@@ -1013,16 +1013,14 @@ public class ShowroomApiRuntime {
 
     @Transactional(rollbackFor = Exception.class)
     public ShowroomAdminController.ShowroomProductImportRespVO importProductExcel(List<ShowroomProductExcelVO> rows,
-                                                                                  Long operatorUserId) {
-        return importProductExcel(rows, Map.of(), operatorUserId);
-    }
-
-    @Transactional(rollbackFor = Exception.class)
-    public ShowroomAdminController.ShowroomProductImportRespVO importProductExcel(List<ShowroomProductExcelVO> rows,
                                                                                   Map<Integer, ShowroomProductImportExtra> extrasByRowNo,
-                                                                                  Long operatorUserId) {
+                                                                                  Long operatorUserId,
+                                                                                  ShowroomAdminController.ShowroomProductImportSameAction sameProductAction) {
         if (rows == null || rows.isEmpty()) {
             throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: 产品导入文件不能为空");
+        }
+        if (sameProductAction == null) {
+            throw new IllegalArgumentException("相同产品处理方式不能为空");
         }
         Map<Integer, ShowroomProductImportExtra> safeExtrasByRowNo = extrasByRowNo == null ? Map.of() : extrasByRowNo;
         Map<String, ShowroomProductSnapshot> productsByCode = new LinkedHashMap<>();
@@ -1060,7 +1058,8 @@ public class ShowroomApiRuntime {
                 ShowroomAdminController.ProductDetailRespVO currentDetail = buildProductDetail(snapshot,
                         displayRevision, latestRevision.revisionId().equals(displayRevision.revisionId()));
                 ShowroomAdminController.ProductDraftReqVO importDraft = buildImportDraft(row, rowExtra, currentDetail, rowNo);
-                if (!hasImportChanges(currentDetail, importDraft)) {
+                if (!hasImportChanges(currentDetail, importDraft)
+                        && sameProductAction == ShowroomAdminController.ShowroomProductImportSameAction.SKIP) {
                     skippedProductCodes.add(productCode);
                     continue;
                 }

@@ -667,6 +667,60 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     }
 
     @Test
+    void importProductExcelShouldOverwriteSameProductWhenRequested() throws Exception {
+        ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+        var product = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "IMPORT-SAME-OVERWRITE", "相同覆盖产品", "Same Overwrite Product",
+                Map.ofEntries(
+                        Map.entry("owner_company_id", String.valueOf(ownerCompany.companyId())),
+                        Map.entry("product_owner_type", "YINGTAI"),
+                        Map.entry("lifecycle_stage", "REGISTERED"),
+                        Map.entry("pipeline_layout", "旧BU"),
+                        Map.entry("indication_content", "旧适应症"),
+                        Map.entry("core_selling_points", "旧国家\n旧卖点"),
+                        Map.entry("model_specification", "旧型号"),
+                        Map.entry("registration_certificate", "旧注册证"),
+                        Map.entry("cover_image", "/admin-api/infra/file/28/get/showroom/product/old-cover.png"))))
+                .revisionId(), 904L);
+        mockProductPublishNarrations(product.productId(), product.revisionId());
+
+        byte[] excelBytes = buildProductMaterialImportExcelWithValues(false,
+                "IMPORT-SAME-OVERWRITE", "", "", "", "", "", "", "", "", "", "", "");
+
+        ShowroomAdminController.ShowroomProductImportRespVO response = importExcel(excelBytes, "OVERWRITE");
+
+        assertEquals(1, response.totalRows());
+        assertEquals(1, response.successCount(), response.failures().toString());
+        assertEquals(0, response.skippedCount());
+        assertEquals(0, response.failureCount());
+        assertEquals(List.of("IMPORT-SAME-OVERWRITE"), response.successProductCodes());
+
+        var current = contentService.requireCurrentProductRevision(product.productId());
+        assertEquals(2, current.revisionNo());
+        assertEquals("相同覆盖产品", current.nameCn());
+        assertEquals("Same Overwrite Product", current.nameEn());
+        assertEquals("REGISTERED", current.fields().get("lifecycle_stage"));
+        assertEquals("旧BU", current.fields().get("pipeline_layout"));
+        assertEquals("旧适应症", current.fields().get("indication_content"));
+        assertEquals("旧国家\n旧卖点", current.fields().get("core_selling_points"));
+        assertEquals("旧型号", current.fields().get("model_specification"));
+        assertEquals("旧注册证", current.fields().get("registration_certificate"));
+        assertEquals("/admin-api/infra/file/28/get/showroom/product/old-cover.png",
+                current.fields().get("cover_image"));
+    }
+
+    @Test
+    void importProductExcelShouldRejectUnknownSameProductAction() throws Exception {
+        byte[] excelBytes = buildProductMaterialImportExcelWithValues(false,
+                "IMPORT-SAME-ACTION", "", "", "", "", "", "", "", "", "", "", "");
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> importExcel(excelBytes, "UNKNOWN"));
+
+        assertTrue(exception.getMessage().contains("相同产品处理方式"));
+    }
+
+    @Test
     void importProductExcelShouldKeepCoverWhenProductImageColumnHasNoEmbeddedImage() throws Exception {
         ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
         var product = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
@@ -1195,13 +1249,18 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     }
 
     private ShowroomAdminController.ShowroomProductImportRespVO importExcel(byte[] excelBytes) throws Exception {
+        return importExcel(excelBytes, "SKIP");
+    }
+
+    private ShowroomAdminController.ShowroomProductImportRespVO importExcel(byte[] excelBytes,
+                                                                           String sameProductAction) throws Exception {
         MockMultipartFile file = new MockMultipartFile(
                 "file",
                 "showroom-product-import.xlsx",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 excelBytes
         );
-        return withLoginUser(300L, () -> adminController.importProductExcel(file).getCheckedData());
+        return withLoginUser(300L, () -> adminController.importProductExcel(file, sameProductAction).getCheckedData());
     }
 
     private static ReplacementProductRow replacementRow(String productCode, String nameCn, String nameEn,
