@@ -843,6 +843,55 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     }
 
     @Test
+    void importProductExcelShouldCanonicalizeLegacyImportedCoverUrlEvenWhenContentMatches() throws Exception {
+        ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+        var product = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "IMPORT-LEGACY-COVER", "旧封面路径产品", "Legacy Cover Product",
+                Map.ofEntries(
+                        Map.entry("owner_company_id", String.valueOf(ownerCompany.companyId())),
+                        Map.entry("product_owner_type", "YINGTAI"),
+                        Map.entry("lifecycle_stage", "REGISTERED"),
+                        Map.entry("pipeline_layout", "旧BU"),
+                        Map.entry("indication_content", "旧适应症"),
+                        Map.entry("core_selling_points", "旧国家\n旧卖点"),
+                        Map.entry("model_specification", "旧型号"),
+                        Map.entry("registration_certificate", "旧注册证"),
+                        Map.entry("cover_image",
+                                "/admin-api/infra/file/28/get/showroom/product/cover/20260531/product-IMPORT-LEGACY-COVER-imported-cover.png"))))
+                .revisionId(), 904L);
+        mockProductPublishNarrations(product.productId(), product.revisionId());
+        when(productCoverImageService.importedCoverImageMatchesCurrentCover(
+                eq("/admin-api/infra/file/28/get/showroom/product/cover/20260531/product-IMPORT-LEGACY-COVER-imported-cover.png"),
+                any(byte[].class)))
+                .thenReturn(true);
+        when(productCoverImageService.importedCoverImageUrlMatchesContentHash(
+                eq("/admin-api/infra/file/28/get/showroom/product/cover/20260531/product-IMPORT-LEGACY-COVER-imported-cover.png"),
+                any(byte[].class)))
+                .thenReturn(false);
+        when(productCoverImageService.uploadImportedCoverImage(eq("IMPORT-LEGACY-COVER"), any(byte[].class),
+                eq("png"), eq("image/png")))
+                .thenReturn("/admin-api/infra/file/28/get/showroom/product/cover/20260531/product-IMPORT-LEGACY-COVER-imported-cover-b7a35f69730887ea.png");
+
+        byte[] excelBytes = buildProductMaterialImportExcelWithValues(true,
+                "IMPORT-LEGACY-COVER", "", "", "", "", "", "", "", "", "", "", "");
+
+        ShowroomAdminController.ShowroomProductImportRespVO response = importExcel(excelBytes);
+
+        assertEquals(1, response.totalRows());
+        assertEquals(1, response.successCount(), response.failures().toString());
+        assertEquals(0, response.skippedCount());
+        assertEquals(0, response.failureCount());
+        assertEquals(List.of("IMPORT-LEGACY-COVER"), response.successProductCodes());
+
+        var current = contentService.requireCurrentProductRevision(product.productId());
+        assertEquals(2, current.revisionNo());
+        assertEquals("/admin-api/infra/file/28/get/showroom/product/cover/20260531/product-IMPORT-LEGACY-COVER-imported-cover-b7a35f69730887ea.png",
+                current.fields().get("cover_image"));
+        verify(productCoverImageService).uploadImportedCoverImage(eq("IMPORT-LEGACY-COVER"),
+                any(byte[].class), eq("png"), eq("image/png"));
+    }
+
+    @Test
     void importProductExcelShouldPublishWhenOnlyImportedProductImageDiffersFromCurrentCover() throws Exception {
         ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
         var product = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
