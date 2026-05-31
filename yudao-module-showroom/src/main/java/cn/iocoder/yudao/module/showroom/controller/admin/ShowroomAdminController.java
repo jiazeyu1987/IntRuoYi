@@ -307,14 +307,17 @@ public class ShowroomAdminController {
     }
 
     @PostMapping("/product/import-excel")
-    public CommonResult<ShowroomProductImportRespVO> importProductExcel(@RequestParam("file") MultipartFile file)
+    public CommonResult<ShowroomProductImportRespVO> importProductExcel(@RequestParam("file") MultipartFile file,
+                                                                        @RequestParam("sameProductAction") String sameProductAction)
             throws Exception {
         Long operatorUserId = requireOperatorUserId();
         requireProductManageAccess(operatorUserId, "导入产品 Excel");
+        ShowroomProductImportSameAction resolvedSameProductAction =
+                ShowroomProductImportSameAction.fromRequest(sameProductAction);
         byte[] content = file.getBytes();
         List<ShowroomProductExcelVO> rows = ExcelUtils.read(new ByteArrayInputStream(content), ShowroomProductExcelVO.class);
         Map<Integer, ShowroomProductImportExtra> extrasByRowNo = ShowroomProductExcelImportExtras.read(content);
-        return success(runtime.importProductExcel(rows, extrasByRowNo, operatorUserId));
+        return success(runtime.importProductExcel(rows, extrasByRowNo, operatorUserId, resolvedSameProductAction));
     }
 
     @PutMapping("/product/publish")
@@ -851,6 +854,24 @@ public class ShowroomAdminController {
     public record ShowroomProductImportRespVO(int totalRows, int successCount, int skippedCount, int failureCount,
                                               List<String> successProductCodes, List<String> skippedProductCodes,
                                               List<ShowroomProductImportFailureRespVO> failures) {
+    }
+
+    public enum ShowroomProductImportSameAction {
+        SKIP,
+        OVERWRITE;
+
+        public static ShowroomProductImportSameAction fromRequest(String value) {
+            if (value == null || value.trim().isEmpty()) {
+                throw new IllegalArgumentException("相同产品处理方式不能为空");
+            }
+            String normalized = value.trim();
+            for (ShowroomProductImportSameAction action : values()) {
+                if (action.name().equalsIgnoreCase(normalized)) {
+                    return action;
+                }
+            }
+            throw new IllegalArgumentException("相同产品处理方式不支持：" + value);
+        }
     }
 
     public record SubmitReqVO(Long targetId, Long targetRevisionId, List<String> fieldCodes, String moduleCode,
