@@ -5,6 +5,7 @@ import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -14,11 +15,16 @@ import java.util.Base64;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class ShowroomProductCoverImageServiceTest {
@@ -93,20 +99,55 @@ class ShowroomProductCoverImageServiceTest {
         YudaoAiProperties properties = mock(YudaoAiProperties.class);
         ShowroomProductCoverImageService service = new ShowroomProductCoverImageService(fileService, properties);
         when(fileService.createFileAndReturnId(eq(ONE_PIXEL_PNG_BYTES),
-                contains("product-PRODUCT-001-imported-cover.png"),
+                contains("product-PRODUCT-001-imported-cover-"),
                 eq("showroom/product/cover"), eq("image/png")))
                 .thenReturn(88L);
         when(fileService.getFile(88L)).thenReturn(FileDO.builder()
                 .id(88L)
                 .configId(29L)
-                .path("showroom/product/cover/imported-cover.png")
+                .path("showroom/product/cover/imported-cover-a79e1c2d3f4b.png")
                 .url("http://127.0.0.1:9000/yudao/showroom/product/cover/imported-cover.png")
                 .type("image/png")
                 .build());
 
         String result = service.uploadImportedCoverImage("PRODUCT-001", ONE_PIXEL_PNG_BYTES, "png", "image/png");
 
-        assertEquals("/admin-api/infra/file/29/get/showroom/product/cover/imported-cover.png", result);
+        assertEquals("/admin-api/infra/file/29/get/showroom/product/cover/imported-cover-a79e1c2d3f4b.png", result);
+    }
+
+    @Test
+    void uploadImportedCoverImageShouldUseDifferentFileNamesForDifferentImageBytes() {
+        FileService fileService = mock(FileService.class);
+        YudaoAiProperties properties = mock(YudaoAiProperties.class);
+        ShowroomProductCoverImageService service = new ShowroomProductCoverImageService(fileService, properties);
+        when(fileService.createFileAndReturnId(any(byte[].class), anyString(),
+                eq("showroom/product/cover"), eq("image/png")))
+                .thenReturn(88L, 89L);
+        when(fileService.getFile(88L)).thenReturn(FileDO.builder()
+                .id(88L)
+                .configId(29L)
+                .path("showroom/product/cover/imported-cover-first.png")
+                .type("image/png")
+                .build());
+        when(fileService.getFile(89L)).thenReturn(FileDO.builder()
+                .id(89L)
+                .configId(29L)
+                .path("showroom/product/cover/imported-cover-second.png")
+                .type("image/png")
+                .build());
+
+        service.uploadImportedCoverImage("PRODUCT-001", ONE_PIXEL_PNG_BYTES, "png", "image/png");
+        service.uploadImportedCoverImage("PRODUCT-001", "different-image".getBytes(StandardCharsets.UTF_8),
+                "png", "image/png");
+
+        ArgumentCaptor<String> fileNameCaptor = ArgumentCaptor.forClass(String.class);
+        verify(fileService, times(2)).createFileAndReturnId(any(byte[].class), fileNameCaptor.capture(),
+                eq("showroom/product/cover"), eq("image/png"));
+        assertTrue(fileNameCaptor.getAllValues().get(0)
+                .matches("product-PRODUCT-001-imported-cover-[0-9a-f]{16}\\.png"));
+        assertTrue(fileNameCaptor.getAllValues().get(1)
+                .matches("product-PRODUCT-001-imported-cover-[0-9a-f]{16}\\.png"));
+        assertNotEquals(fileNameCaptor.getAllValues().get(0), fileNameCaptor.getAllValues().get(1));
     }
 
     @Test

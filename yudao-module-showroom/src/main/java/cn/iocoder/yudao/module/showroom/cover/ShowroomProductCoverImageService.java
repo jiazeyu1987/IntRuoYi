@@ -17,6 +17,7 @@ import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
@@ -83,7 +84,7 @@ public class ShowroomProductCoverImageService {
             normalizedExtension = normalizedExtension.substring(1);
         }
         Long fileId = fileService.createFileAndReturnId(content,
-                "product-" + productCode.trim() + "-imported-cover." + normalizedExtension,
+                buildImportedCoverFileName(productCode, content, normalizedExtension),
                 IMAGE_DIRECTORY, mimeType.trim());
         if (fileId == null) {
             throw new IllegalStateException(ERROR_CODE + ": uploaded imported product cover file id is empty");
@@ -237,6 +238,23 @@ public class ShowroomProductCoverImageService {
 
     private static String buildFileName(String productCode) {
         return "product-" + productCode + "-cover.png";
+    }
+
+    private static String buildImportedCoverFileName(String productCode, byte[] content, String extension) {
+        return "product-" + productCode.trim() + "-imported-cover-" + contentHashPrefix(content) + "." + extension;
+    }
+
+    private static String contentHashPrefix(byte[] content) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(content);
+            StringBuilder builder = new StringBuilder(16);
+            for (int index = 0; index < 8; index++) {
+                builder.append(String.format("%02x", digest[index]));
+            }
+            return builder.toString();
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException(ERROR_CODE + ": SHA-256 digest algorithm is unavailable", exception);
+        }
     }
 
     private static String buildProxyFileUrl(FileDO file) {
