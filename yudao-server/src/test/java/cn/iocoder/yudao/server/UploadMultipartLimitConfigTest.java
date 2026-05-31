@@ -17,9 +17,9 @@ class UploadMultipartLimitConfigTest {
     private static final Pattern MAX_REQUEST_SIZE_UNLIMITED =
             Pattern.compile("(?m)^\\s*max-request-size:\\s*-1\\s*(#.*)?$");
     private static final Pattern MAX_FILE_SIZE_LIMITED =
-            Pattern.compile("(?m)^\\s*max-file-size:\\s*100MB\\s*(#.*)?$");
+            Pattern.compile("(?m)^\\s*max-file-size:\\s*256MB\\s*(#.*)?$");
     private static final Pattern MAX_REQUEST_SIZE_LIMITED =
-            Pattern.compile("(?m)^\\s*max-request-size:\\s*120MB\\s*(#.*)?$");
+            Pattern.compile("(?m)^\\s*max-request-size:\\s*300MB\\s*(#.*)?$");
     private static final Pattern FORCE_RESPONSE_DISABLED =
             Pattern.compile("(?m)^\\s*force-response:\\s*false\\s*(#.*)?$");
     private static final Pattern FORCE_ENCODING_ENABLED =
@@ -36,9 +36,9 @@ class UploadMultipartLimitConfigTest {
         assertFalse(MAX_REQUEST_SIZE_UNLIMITED.matcher(content).find(),
                 "application.yaml must not leave spring.servlet.multipart.max-request-size unlimited");
         assertTrue(MAX_FILE_SIZE_LIMITED.matcher(content).find(),
-                "application.yaml must set spring.servlet.multipart.max-file-size to 100MB");
+                "application.yaml must set spring.servlet.multipart.max-file-size to 256MB");
         assertTrue(MAX_REQUEST_SIZE_LIMITED.matcher(content).find(),
-                "application.yaml must set spring.servlet.multipart.max-request-size to 120MB");
+                "application.yaml must set spring.servlet.multipart.max-request-size to 300MB");
     }
 
     @Test
