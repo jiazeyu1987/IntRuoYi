@@ -45,3 +45,9 @@ GREEN: `python -X utf8 C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scrip
 GREEN: `python -X utf8 C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260601-showroom-product-import-timeout --mode apply` -> PASS，仅删除附属 `bug-regression-evidence.md`，保留核心任务记录。
 
 BLOCKED: user objective switched to `product_001` 透明封面导入与 Website 发布 E2E -> BLOCKED, 本任务尚未完成最终验证和提交；当前改动保持原样，后续需单独恢复验证与提交。
+
+INFO: RESUME -> 用户要求提交前后端代码，已按本任务 `task.md` 的 completed 状态恢复收尾验证与提交流程。
+
+GREEN: `mvn -pl yudao-server "-Dtest=UploadMultipartLimitConfigTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS，2 tests。
+
+CLOSEOUT: `python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260601-showroom-product-import-timeout --mode preview` -> PASS，keep `task.md`、`execution-log.md`，delete `<none>`，blocked `<none>`。
