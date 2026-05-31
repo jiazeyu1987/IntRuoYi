@@ -26,7 +26,7 @@ def test_publish_test_operation_uses_release_package_selector():
     api_text = read_text(FRONTEND_RUNTIME_API)
 
     assert "operationUsesReleaseTagSelector" in vue_text
-    assert "['publish-test', 'promote-prod'].includes(action)" in vue_text
+    assert "['publish-test', 'promote-prod', 'promote-backup'].includes(action)" in vue_text
     assert "选择 NAS 发布包编号" in vue_text
     assert "RuntimeControlApi.getRuntimeControlReleasePackages()" in vue_text
     assert "releasePackages.value" in vue_text
@@ -45,9 +45,12 @@ def test_promote_prod_operation_uses_release_selector_and_default_reason():
     vue_text = read_text(FRONTEND_RUNTIME_CONTROL)
 
     assert "DEFAULT_PROMOTE_PROD_REASON = '默认发布'" in vue_text
+    assert "DEFAULT_PROMOTE_BACKUP_REASON = '默认发布'" in vue_text
     assert "action.action === 'promote-prod'" in vue_text
+    assert "action.action === 'promote-backup'" in vue_text
     assert "DEFAULT_PROMOTE_PROD_REASON" in vue_text
-    assert "['publish-test', 'promote-prod'].includes(action)" in vue_text
+    assert "DEFAULT_PROMOTE_BACKUP_REASON" in vue_text
+    assert "['publish-test', 'promote-prod', 'promote-backup'].includes(action)" in vue_text
 
 
 def test_promote_prod_release_selector_marks_test_usage_status():

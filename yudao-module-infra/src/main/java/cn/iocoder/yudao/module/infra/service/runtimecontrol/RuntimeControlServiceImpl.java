@@ -539,7 +539,7 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
     }
 
     private void validateRestartGuard(RuntimeControlRestartReqVO reqVO) {
-        if (!"prod".equals(reqVO.getEnvironment())) {
+        if (!List.of("prod", "backup").contains(reqVO.getEnvironment())) {
             if (StrUtil.isBlank(reqVO.getReason())) {
                 throw exception(RUNTIME_CONTROL_PROD_GUARD_REQUIRED);
             }
@@ -610,7 +610,8 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
 
     private void validateReleasePackageAvailability(RuntimeControlOperationAction action, String releaseTag) {
         if (action != RuntimeControlOperationAction.PUBLISH_TEST
-                && action != RuntimeControlOperationAction.PROMOTE_PROD) {
+                && action != RuntimeControlOperationAction.PROMOTE_PROD
+                && action != RuntimeControlOperationAction.PROMOTE_BACKUP) {
             return;
         }
         RuntimeControlReleasePackageRespVO releasePackage = getReleasePackages().stream()
@@ -619,7 +620,9 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
                 .findFirst()
                 .orElseThrow(() -> exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID,
                         "releaseTag 发布包缺少 manifest/checksum 或不存在：" + releaseTag));
-        if (action == RuntimeControlOperationAction.PROMOTE_PROD && !Boolean.TRUE.equals(releasePackage.getTested())) {
+        if ((action == RuntimeControlOperationAction.PROMOTE_PROD
+                || action == RuntimeControlOperationAction.PROMOTE_BACKUP)
+                && !Boolean.TRUE.equals(releasePackage.getTested())) {
             throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID,
                     "releaseTag 尚未测试通过：" + releaseTag);
         }

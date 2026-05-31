@@ -49,14 +49,15 @@ def test_unified_publish_script_targets_test_and_production_with_explicit_confir
     assert "[string]$NasServer = '172.30.30.4'" in text
     assert "[string]$NasShare = 'IT共享'" in text
     assert "[switch]$RequireTested" in text
-    assert "[ValidateSet('test', 'prod')]" in text
+    assert "[ValidateSet('test', 'prod', 'backup')]" in text
     assert "[string]$Environment = 'test'" in text
     assert "[string]$ConfirmText = ''" in text
     assert "Resolve-PublishTarget" in text
     assert "172.30.30.58" in text
     assert "172.30.30.57" in text
-    assert "$Environment -eq 'prod' -and $ConfirmText -ne 'PROD'" in text
-    assert "Explicit confirmation required for production publish" in text
+    assert "172.30.30.59" in text
+    assert "@('prod', 'backup') -contains $Environment" in text
+    assert "Explicit confirmation required for production-grade publish" in text
     assert "Current local workspace" not in text
     assert "promote-int-ruoyi-test-to-prod" not in text
     assert "FRONTEND-ONLY PROD" not in text
@@ -96,9 +97,11 @@ def test_release_package_mode_builds_once_and_deploys_without_rebuild() -> None:
     assert "VITE_BASE_URL = ''" in text
     assert "release-manifest.json" in text
     assert "tested.json" in text
-    assert "Write-NasProdReleaseHistory" in text
+    assert "Write-NasReleaseDeploymentHistory" in text
     assert "prod-latest.json" in text
     assert "prod-deployments" in text
+    assert "backup-latest.json" in text
+    assert "backup-deployments" in text
     assert "Exporting release images" in text
     assert "'save'," in text
     assert "docker load -i '$remoteImageTar'" in text
