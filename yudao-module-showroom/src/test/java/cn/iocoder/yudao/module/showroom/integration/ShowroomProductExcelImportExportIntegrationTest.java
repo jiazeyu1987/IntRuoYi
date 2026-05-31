@@ -545,7 +545,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     }
 
     @Test
-    void importProductExcelShouldAllowBlankChineseNameFromAuthorityColumn() throws Exception {
+    void importProductExcelShouldKeepChineseNameWhenAuthorityColumnBlank() throws Exception {
         ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
         var product = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
                 null, "IMPORT-BLANK-CN", "导入前中文名", "Import Blank Chinese Name",
@@ -570,7 +570,100 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         assertEquals(1, response.totalRows());
         assertEquals(1, response.successCount(), response.failures().toString());
         assertEquals(0, response.failureCount());
-        assertEquals("", contentService.requireCurrentProductRevision(product.productId()).nameCn());
+        assertEquals("导入前中文名", contentService.requireCurrentProductRevision(product.productId()).nameCn());
+    }
+
+    @Test
+    void importProductExcelShouldSkipWhenOnlyProductCodeProvidedAndKeepCurrentData() throws Exception {
+        ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+        var product = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "IMPORT-ONLY-CODE", "只填编码产品", "Only Code Product",
+                Map.ofEntries(
+                        Map.entry("owner_company_id", String.valueOf(ownerCompany.companyId())),
+                        Map.entry("product_owner_type", "YINGTAI"),
+                        Map.entry("lifecycle_stage", "REGISTERED"),
+                        Map.entry("pipeline_layout", "旧BU"),
+                        Map.entry("indication_content", "旧适应症"),
+                        Map.entry("core_selling_points", "旧国家\n旧卖点"),
+                        Map.entry("model_specification", "旧型号"),
+                        Map.entry("registration_certificate", "旧注册证"),
+                        Map.entry("cover_image", "/admin-api/infra/file/28/get/showroom/product/old-cover.png"))))
+                .revisionId(), 904L);
+        var hall = contentService.listHalls().stream()
+                .filter(item -> "创新展柜".equals(item.name()))
+                .findFirst()
+                .orElseThrow();
+        contentService.replaceHallProductMappings(hall.hallId(), List.of(
+                new ShowroomHallProductMapping(product.productId(), 1)));
+
+        byte[] excelBytes = buildProductMaterialImportExcelWithValues(false,
+                "IMPORT-ONLY-CODE", "", "", "", "", "", "", "", "", "", "", "");
+
+        ShowroomAdminController.ShowroomProductImportRespVO response = importExcel(excelBytes);
+
+        assertEquals(1, response.totalRows());
+        assertEquals(0, response.successCount(), response.failures().toString());
+        assertEquals(1, response.skippedCount());
+        assertEquals(0, response.failureCount());
+        assertEquals(List.of("IMPORT-ONLY-CODE"), response.skippedProductCodes());
+
+        var current = contentService.requireCurrentProductRevision(product.productId());
+        assertEquals(1, current.revisionNo());
+        assertEquals("只填编码产品", current.nameCn());
+        assertEquals("Only Code Product", current.nameEn());
+        assertEquals("REGISTERED", current.fields().get("lifecycle_stage"));
+        assertEquals("旧BU", current.fields().get("pipeline_layout"));
+        assertEquals("旧适应症", current.fields().get("indication_content"));
+        assertEquals("旧国家\n旧卖点", current.fields().get("core_selling_points"));
+        assertEquals("旧型号", current.fields().get("model_specification"));
+        assertEquals("旧注册证", current.fields().get("registration_certificate"));
+        assertEquals("/admin-api/infra/file/28/get/showroom/product/old-cover.png",
+                current.fields().get("cover_image"));
+        assertEquals(List.of(product.productId()), contentService.getHall(hall.hallId()).productMappings().stream()
+                .map(ShowroomHallProductMapping::productId)
+                .toList());
+        verify(narrationService, never()).attachAudio(any(ShowroomNarrationAudioDraftCommand.class));
+    }
+
+    @Test
+    void importProductExcelShouldKeepBlankTextFieldsAndApplyNonBlankFields() throws Exception {
+        ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+        var product = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "IMPORT-PARTIAL-BLANK", "局部空值产品", "Partial Blank Product",
+                Map.ofEntries(
+                        Map.entry("owner_company_id", String.valueOf(ownerCompany.companyId())),
+                        Map.entry("product_owner_type", "YINGTAI"),
+                        Map.entry("lifecycle_stage", "R_AND_D"),
+                        Map.entry("pipeline_layout", "旧BU"),
+                        Map.entry("indication_content", "旧适应症"),
+                        Map.entry("core_selling_points", "旧国家\n旧卖点"),
+                        Map.entry("model_specification", "旧型号"),
+                        Map.entry("registration_certificate", "旧注册证"),
+                        Map.entry("cover_image", "/admin-api/infra/file/28/get/showroom/product/old-cover.png"))))
+                .revisionId(), 904L);
+        mockProductPublishNarrations(product.productId(), product.revisionId());
+
+        byte[] excelBytes = buildProductMaterialImportExcelWithValues(false,
+                "IMPORT-PARTIAL-BLANK", "", "", "", "", "", "", "新国家", "", "", "", "");
+
+        ShowroomAdminController.ShowroomProductImportRespVO response = importExcel(excelBytes);
+
+        assertEquals(1, response.totalRows());
+        assertEquals(1, response.successCount(), response.failures().toString());
+        assertEquals(0, response.failureCount());
+
+        var current = contentService.requireCurrentProductRevision(product.productId());
+        assertEquals(2, current.revisionNo());
+        assertEquals("局部空值产品", current.nameCn());
+        assertEquals("Partial Blank Product", current.nameEn());
+        assertEquals("R_AND_D", current.fields().get("lifecycle_stage"));
+        assertEquals("旧BU", current.fields().get("pipeline_layout"));
+        assertEquals("旧适应症", current.fields().get("indication_content"));
+        assertEquals("新国家\n旧卖点", current.fields().get("core_selling_points"));
+        assertEquals("旧型号", current.fields().get("model_specification"));
+        assertEquals("旧注册证", current.fields().get("registration_certificate"));
+        assertEquals("/admin-api/infra/file/28/get/showroom/product/old-cover.png",
+                current.fields().get("cover_image"));
     }
 
     @Test
@@ -666,7 +759,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     }
 
     @Test
-    void importProductExcelShouldFallbackToSalesCountryWhenSellingPointsCopyBlank() throws Exception {
+    void importProductExcelShouldUseSalesCountryWhenSellingPointsCopyBlank() throws Exception {
         ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
         var product = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
                 null, "IMPORT-SELLING-BLANK", "导入前空卖点产品", "Import Selling Blank Product",
@@ -688,6 +781,47 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         assertEquals(0, response.failureCount());
         assertEquals("中国;欧盟",
                 contentService.requireCurrentProductRevision(product.productId()).fields().get("core_selling_points"));
+    }
+
+    @Test
+    void importProductExcelShouldKeepSellingPointSegmentsWhenTheirCellsBlank() throws Exception {
+        ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+        var blankSalesCountry = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "IMPORT-BLANK-COUNTRY", "空国家产品", "Blank Country Product",
+                Map.ofEntries(
+                        Map.entry("owner_company_id", String.valueOf(ownerCompany.companyId())),
+                        Map.entry("product_owner_type", "YINGTAI"),
+                        Map.entry("lifecycle_stage", "REGISTERED"),
+                        Map.entry("core_selling_points", "旧国家\n旧卖点"),
+                        Map.entry("cover_image", "/admin-api/infra/file/28/get/showroom/product/old-country-cover.png"))))
+                .revisionId(), 907L);
+        mockProductPublishNarrations(blankSalesCountry.productId(), blankSalesCountry.revisionId());
+        var blankCopy = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "IMPORT-BLANK-COPY", "空卖点产品", "Blank Copy Product",
+                Map.ofEntries(
+                        Map.entry("owner_company_id", String.valueOf(ownerCompany.companyId())),
+                        Map.entry("product_owner_type", "YINGTAI"),
+                        Map.entry("lifecycle_stage", "REGISTERED"),
+                        Map.entry("core_selling_points", "旧国家\n旧卖点"),
+                        Map.entry("cover_image", "/admin-api/infra/file/28/get/showroom/product/old-copy-cover.png"))))
+                .revisionId(), 908L);
+        mockProductPublishNarrations(blankCopy.productId(), blankCopy.revisionId());
+
+        byte[] excelBytes = buildProductMaterialImportExcelWithRows(false, List.of(
+                productMaterialRow("IMPORT-BLANK-COUNTRY", "空国家产品", "Blank Country Product", "创新展柜",
+                        "瑛泰", "已注册", "", "", "", "", "", "新卖点"),
+                productMaterialRow("IMPORT-BLANK-COPY", "空卖点产品", "Blank Copy Product", "创新展柜",
+                        "瑛泰", "已注册", "", "新国家", "", "", "", "")
+        ));
+
+        ShowroomAdminController.ShowroomProductImportRespVO response = importExcel(excelBytes);
+
+        assertEquals(2, response.successCount(), response.failures().toString());
+        assertEquals(0, response.failureCount());
+        assertEquals("旧国家\n新卖点",
+                contentService.requireCurrentProductRevision(blankSalesCountry.productId()).fields().get("core_selling_points"));
+        assertEquals("新国家\n旧卖点",
+                contentService.requireCurrentProductRevision(blankCopy.productId()).fields().get("core_selling_points"));
     }
 
     @Test
@@ -726,6 +860,49 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                 .map(ShowroomHallProductMapping::productId)
                 .toList());
         assertEquals("三通旋塞", contentService.requireCurrentProductRevision(product001.productId()).nameCn());
+    }
+
+    @Test
+    void importProductExcelShouldKeepHallMappingWhenHallNameBlank() throws Exception {
+        ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+        var product001 = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "IMPORT-HALL-BLANK", "空展柜产品", "Blank Hall Product",
+                Map.ofEntries(
+                        Map.entry("owner_company_id", String.valueOf(ownerCompany.companyId())),
+                        Map.entry("product_owner_type", "YINGTAI"),
+                        Map.entry("lifecycle_stage", "REGISTERED"),
+                        Map.entry("cover_image", "/admin-api/infra/file/28/get/showroom/product/hall-blank.png"))))
+                .revisionId(), 903L);
+        mockProductPublishNarrations(product001.productId(), product001.revisionId());
+        var product002 = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "IMPORT-HALL-OTHER", "同柜产品", "Other Hall Product",
+                Map.ofEntries(
+                        Map.entry("owner_company_id", String.valueOf(ownerCompany.companyId())),
+                        Map.entry("product_owner_type", "YINGTAI"),
+                        Map.entry("lifecycle_stage", "REGISTERED"),
+                        Map.entry("cover_image", "/admin-api/infra/file/28/get/showroom/product/hall-other.png"))))
+                .revisionId(), 904L);
+        var hall = contentService.listHalls().stream()
+                .filter(item -> "创新展柜".equals(item.name()))
+                .findFirst()
+                .orElseThrow();
+        contentService.replaceHallProductMappings(hall.hallId(), List.of(
+                new ShowroomHallProductMapping(product001.productId(), 1),
+                new ShowroomHallProductMapping(product002.productId(), 2)));
+
+        byte[] excelBytes = buildProductMaterialImportExcelWithValues(false,
+                "IMPORT-HALL-BLANK", "空展柜产品更新", "Blank Hall Product", "",
+                "瑛泰", "已注册", "", "", "", "", "", "");
+
+        ShowroomAdminController.ShowroomProductImportRespVO response = importExcel(excelBytes);
+
+        assertEquals(1, response.successCount(), response.failures().toString());
+        assertEquals(0, response.failureCount());
+        assertEquals("空展柜产品更新", contentService.requireCurrentProductRevision(product001.productId()).nameCn());
+        assertEquals(List.of(product001.productId(), product002.productId()),
+                contentService.getHall(hall.hallId()).productMappings().stream()
+                        .map(ShowroomHallProductMapping::productId)
+                        .toList());
     }
 
     @Test
@@ -972,14 +1149,41 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                                                                     String productName, String productNameEn,
                                                                     String salesCountry, String sellingPointsCopy)
             throws IOException {
+        return buildProductMaterialImportExcelWithValues(withImage, productCode, productName, productNameEn,
+                "创新展柜", "瑛泰", "已注册", "新BU", salesCountry, "新适应症", "新型号",
+                "新注册证", sellingPointsCopy);
+    }
+
+    private static ProductMaterialRow productMaterialRow(String productCode, String productName, String productNameEn,
+                                                         String hallName, String ownerCompanyName,
+                                                         String lifecycleStage, String pipelineLayout,
+                                                         String salesCountry, String indicationContent,
+                                                         String modelSpecification, String registrationCertificate,
+                                                         String sellingPointsCopy) {
+        return new ProductMaterialRow(productCode, productName, productNameEn, hallName, ownerCompanyName,
+                lifecycleStage, pipelineLayout, salesCountry, indicationContent, modelSpecification,
+                registrationCertificate, sellingPointsCopy);
+    }
+
+    private static byte[] buildProductMaterialImportExcelWithValues(boolean withImage, String productCode,
+                                                                    String productName, String productNameEn,
+                                                                    String hallName, String ownerCompanyName,
+                                                                    String lifecycleStage, String pipelineLayout,
+                                                                    String salesCountry, String indicationContent,
+                                                                    String modelSpecification,
+                                                                    String registrationCertificate,
+                                                                    String sellingPointsCopy)
+            throws IOException {
+        return buildProductMaterialImportExcelWithRows(withImage, List.of(productMaterialRow(productCode, productName,
+                productNameEn, hallName, ownerCompanyName, lifecycleStage, pipelineLayout, salesCountry,
+                indicationContent, modelSpecification, registrationCertificate, sellingPointsCopy)));
+    }
+
+    private static byte[] buildProductMaterialImportExcelWithRows(boolean withImage, List<ProductMaterialRow> rows)
+            throws IOException {
         String[] headers = {
                 "展品编码", "产品名-中文", "产品名-英文", "展柜名称", "持证公司", "在售/在研", "BU",
                 "在售国家", "适应症", "型号规格", "注册证信息", "卖点文案", "产品图", "奖项", "原材料表单"
-        };
-        String[] values = {
-                productCode, productName, productNameEn, "创新展柜", "瑛泰",
-                "已注册", "新BU", salesCountry, "新适应症", "新型号", "新注册证",
-                sellingPointsCopy, "", "", ""
         };
         try (org.apache.poi.ss.usermodel.Workbook workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook();
              ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
@@ -988,11 +1192,20 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
             for (int index = 0; index < headers.length; index++) {
                 headerRow.createCell(index).setCellValue(headers[index]);
             }
-            org.apache.poi.ss.usermodel.Row dataRow = sheet.createRow(1);
-            for (int index = 0; index < values.length; index++) {
-                dataRow.createCell(index).setCellValue(values[index]);
+            for (int rowIndex = 0; rowIndex < rows.size(); rowIndex++) {
+                ProductMaterialRow source = rows.get(rowIndex);
+                org.apache.poi.ss.usermodel.Row dataRow = sheet.createRow(rowIndex + 1);
+                String[] values = {
+                        source.productCode(), source.productName(), source.productNameEn(), source.hallName(),
+                        source.ownerCompanyName(), source.lifecycleStage(), source.pipelineLayout(),
+                        source.salesCountry(), source.indicationContent(), source.modelSpecification(),
+                        source.registrationCertificate(), source.sellingPointsCopy(), "", "", ""
+                };
+                for (int index = 0; index < values.length; index++) {
+                    dataRow.createCell(index).setCellValue(values[index] == null ? "" : values[index]);
+                }
             }
-            if (withImage) {
+            if (withImage && !rows.isEmpty()) {
                 int imageIndex = workbook.addPicture(ONE_PIXEL_PNG_BYTES, org.apache.poi.ss.usermodel.Workbook.PICTURE_TYPE_PNG);
                 org.apache.poi.ss.usermodel.Drawing<?> drawing = sheet.createDrawingPatriarch();
                 org.apache.poi.ss.usermodel.ClientAnchor anchor = workbook.getCreationHelper().createClientAnchor();
@@ -1162,6 +1375,12 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                                          String coreSellingPoints, String indicationContent,
                                          String modelSpecification, String registrationCertificate,
                                          String awards, String rawMaterialSheet) {
+    }
+
+    private record ProductMaterialRow(String productCode, String productName, String productNameEn, String hallName,
+                                      String ownerCompanyName, String lifecycleStage, String pipelineLayout,
+                                      String salesCountry, String indicationContent, String modelSpecification,
+                                      String registrationCertificate, String sellingPointsCopy) {
     }
 
     private <T> T withLoginUser(Long userId, CheckedSupplier<T> supplier) throws Exception {

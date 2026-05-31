@@ -1035,6 +1035,7 @@ public class ShowroomApiRuntime {
         List<ShowroomAdminController.ShowroomProductImportFailureRespVO> failures = new ArrayList<>();
         Map<String, ShowroomHall> importHallsByName = loadImportHallsByName();
         List<ImportedHallProductMapping> importedHallProductMappings = new ArrayList<>();
+        Set<Long> preservedHallProductIds = new LinkedHashSet<>();
 
         for (int index = 0; index < rows.size(); index++) {
             ShowroomProductExcelVO row = rows.get(index);
@@ -1048,8 +1049,12 @@ public class ShowroomApiRuntime {
                     throw new IllegalStateException("产品编码不存在，无法导入发布");
                 }
                 ShowroomHall importHall = resolveImportHall(row.getHallName(), importHallsByName, rowNo, productCode);
-                importedHallProductMappings.add(new ImportedHallProductMapping(importHall.hallId(),
-                        snapshot.productId(), rowNo));
+                if (importHall == null) {
+                    preservedHallProductIds.add(snapshot.productId());
+                } else {
+                    importedHallProductMappings.add(new ImportedHallProductMapping(importHall.hallId(),
+                            snapshot.productId(), rowNo));
+                }
                 ShowroomProductRevision latestRevision = contentService.getLatestProductRevision(snapshot.productId());
                 ShowroomProductRevision displayRevision = resolveDisplayProductRevision(snapshot, latestRevision);
                 ShowroomAdminController.ProductDetailRespVO currentDetail = buildProductDetail(snapshot,
@@ -1073,7 +1078,7 @@ public class ShowroomApiRuntime {
             }
         }
         if (failures.isEmpty()) {
-            replaceHallMappingsFromImportedProductList(importedHallProductMappings);
+            replaceHallMappingsFromImportedProductList(importedHallProductMappings, preservedHallProductIds);
         }
 
         return new ShowroomAdminController.ShowroomProductImportRespVO(
@@ -1105,7 +1110,10 @@ public class ShowroomApiRuntime {
 
     private ShowroomHall resolveImportHall(String rawHallName, Map<String, ShowroomHall> importHallsByName,
                                            int rowNo, String productCode) {
-        String hallName = requireExcelText(rawHallName, "展柜名称", rowNo);
+        String hallName = normalizeExcelCell(rawHallName);
+        if (!hasText(hallName)) {
+            return null;
+        }
         ShowroomHall hall = importHallsByName.get(hallName);
         if (hall == null) {
             throw new IllegalStateException("SHOWROOM_PRODUCT_IMPORT_HALL_NOT_FOUND: 第 " + rowNo
@@ -1114,21 +1122,38 @@ public class ShowroomApiRuntime {
         return hall;
     }
 
-    private void replaceHallMappingsFromImportedProductList(List<ImportedHallProductMapping> importedMappings) {
+    private void replaceHallMappingsFromImportedProductList(List<ImportedHallProductMapping> importedMappings,
+                                                            Set<Long> preservedProductIds) {
         Map<Long, List<ImportedHallProductMapping>> mappingsByHallId = new LinkedHashMap<>();
         for (ImportedHallProductMapping mapping : importedMappings) {
             mappingsByHallId.computeIfAbsent(mapping.hallId(), ignored -> new ArrayList<>()).add(mapping);
         }
         for (Map.Entry<Long, List<ImportedHallProductMapping>> entry : mappingsByHallId.entrySet()) {
             LinkedHashSet<Long> productIds = new LinkedHashSet<>();
-            List<ShowroomHallProductMapping> mappings = new ArrayList<>();
-            int displayOrder = 1;
+            Map<Long, ImportedHallProductMapping> importedByProductId = new LinkedHashMap<>();
             for (ImportedHallProductMapping imported : entry.getValue()) {
                 if (!productIds.add(imported.productId())) {
                     throw new IllegalStateException("SHOWROOM_PRODUCT_IMPORT_DUPLICATE_HALL_PRODUCT: 第 "
                             + imported.rowNo() + " 行产品在同一展柜重复，无法导入发布");
                 }
-                mappings.add(new ShowroomHallProductMapping(imported.productId(), displayOrder++));
+                importedByProductId.put(imported.productId(), imported);
+            }
+            List<Long> orderedProductIds = new ArrayList<>();
+            for (ShowroomHallProductMapping current : contentService.getHall(entry.getKey()).productMappings()) {
+                Long productId = current.productId();
+                if (preservedProductIds.contains(productId) || importedByProductId.containsKey(productId)) {
+                    orderedProductIds.add(productId);
+                }
+            }
+            for (ImportedHallProductMapping imported : entry.getValue()) {
+                if (!orderedProductIds.contains(imported.productId())) {
+                    orderedProductIds.add(imported.productId());
+                }
+            }
+            List<ShowroomHallProductMapping> mappings = new ArrayList<>();
+            int displayOrder = 1;
+            for (Long productId : orderedProductIds) {
+                mappings.add(new ShowroomHallProductMapping(productId, displayOrder++));
             }
             contentService.replaceHallProductMappings(entry.getKey(), mappings);
         }
@@ -1464,17 +1489,19 @@ public class ShowroomApiRuntime {
         if (!hasText(ownerCompanyId)) {
             throw new IllegalStateException("当前产品缺少所属公司，无法导入发布");
         }
-        validateOwnerCompanyExcelText(row.getOwnerCompanyName(), ownerCompanyId, rowNo, currentDetail.productCode());
+        if (hasText(row.getOwnerCompanyName())) {
+            validateOwnerCompanyExcelText(row.getOwnerCompanyName(), ownerCompanyId, rowNo, currentDetail.productCode());
+        }
         LinkedHashMap<String, String> fields = new LinkedHashMap<>();
         fields.put("owner_company_id", ownerCompanyId);
         fields.put("product_owner_type", normalizeExcelCell(currentDetail.fields().get("product_owner_type")));
-        fields.put("lifecycle_stage", parseLifecycleStageExcelText(row.getLifecycleStage()));
+        fields.put("lifecycle_stage", resolveImportLifecycleStage(row, currentDetail));
         fields.put("target_market", normalizeExcelCell(currentDetail.fields().get("target_market")));
-        fields.put("pipeline_layout", normalizeExcelCell(row.getPipelineLayout()));
-        fields.put("indication_content", normalizeExcelCell(row.getIndicationContent()));
-        fields.put("core_selling_points", resolveImportSellingPoints(row, rowExtra));
-        fields.put("model_specification", normalizeExcelCell(row.getModelSpecification()));
-        fields.put("registration_certificate", normalizeExcelCell(row.getRegistrationCertificate()));
+        fields.put("pipeline_layout", resolveImportCell(row.getPipelineLayout(), currentDetail.fields().get("pipeline_layout")));
+        fields.put("indication_content", resolveImportCell(row.getIndicationContent(), currentDetail.fields().get("indication_content")));
+        fields.put("core_selling_points", resolveImportSellingPoints(row, rowExtra, currentDetail));
+        fields.put("model_specification", resolveImportCell(row.getModelSpecification(), currentDetail.fields().get("model_specification")));
+        fields.put("registration_certificate", resolveImportCell(row.getRegistrationCertificate(), currentDetail.fields().get("registration_certificate")));
         fields.put("clinical_effect", normalizeExcelCell(currentDetail.fields().get("clinical_effect")));
         fields.put("fim_status", normalizeExcelCell(currentDetail.fields().get("fim_status")));
         for (String fieldKey : PRODUCT_TRANSLATABLE_FIELD_KEYS) {
@@ -1485,17 +1512,26 @@ public class ShowroomApiRuntime {
         }
         fields.put("cover_image", resolveImportCoverImage(row, rowExtra, currentDetail));
         return new ShowroomAdminController.ProductDraftReqVO(currentDetail.productId(), currentDetail.productCode(),
-                resolveImportNameCn(row, rowExtra, rowNo), normalizeExcelCell(row.getNameEn()), fields);
+                resolveImportNameCn(row, rowExtra, rowNo, currentDetail), resolveImportCell(row.getNameEn(),
+                currentDetail.nameEn()), fields);
     }
 
-    private String resolveImportNameCn(ShowroomProductExcelVO row, ShowroomProductImportExtra rowExtra, int rowNo) {
+    private String resolveImportNameCn(ShowroomProductExcelVO row, ShowroomProductImportExtra rowExtra, int rowNo,
+                                       ShowroomAdminController.ProductDetailRespVO currentDetail) {
         String nameCn = normalizeExcelCell(row.getNameCn());
+        validateLegacyProductNameConflict(nameCn, rowExtra, rowNo);
+        if (!hasText(nameCn)) {
+            return normalizeExcelCell(currentDetail.nameCn());
+        }
+        return nameCn;
+    }
+
+    private void validateLegacyProductNameConflict(String nameCn, ShowroomProductImportExtra rowExtra, int rowNo) {
         String legacyProductName = normalizeExcelCell(rowExtra == null ? null : rowExtra.productName());
-        if (hasText(legacyProductName) && !legacyProductName.equals(nameCn)) {
+        if (hasText(legacyProductName) && hasText(nameCn) && !legacyProductName.equals(nameCn)) {
             throw new IllegalStateException("第 " + rowNo + " 行产品列与产品名-中文不一致，产品="
                     + legacyProductName + "，产品名-中文=" + nameCn);
         }
-        return nameCn;
     }
 
     private String resolveImportCoverImage(ShowroomProductExcelVO row, ShowroomProductImportExtra rowExtra,
@@ -1508,11 +1544,18 @@ public class ShowroomApiRuntime {
                 coverImage.content(), coverImage.fileExtension(), coverImage.mimeType());
     }
 
-    private String resolveImportSellingPoints(ShowroomProductExcelVO row, ShowroomProductImportExtra rowExtra) {
-        String salesCountry = normalizeExcelCell(row.getCoreSellingPoints());
+    private String resolveImportSellingPoints(ShowroomProductExcelVO row, ShowroomProductImportExtra rowExtra,
+                                              ShowroomAdminController.ProductDetailRespVO currentDetail) {
+        ProductExcelSellingPointsSplit current = splitProductSalesCountryAndSellingPoints(
+                currentDetail.fields().get("core_selling_points"));
+        String salesCountry = hasText(row.getCoreSellingPoints())
+                ? normalizeExcelCell(row.getCoreSellingPoints())
+                : current.salesCountry();
         String sellingPointsCopy = normalizeExcelCell(rowExtra == null ? null : rowExtra.sellingPointsCopy());
-        if (!hasText(sellingPointsCopy)) {
+        if (!hasText(sellingPointsCopy) && hasText(row.getSellingPointsCopy())) {
             sellingPointsCopy = normalizeExcelCell(row.getSellingPointsCopy());
+        } else if (!hasText(sellingPointsCopy)) {
+            sellingPointsCopy = current.sellingPointsCopy();
         }
         if (!hasText(sellingPointsCopy)) {
             return salesCountry;
@@ -1521,6 +1564,22 @@ public class ShowroomApiRuntime {
             return sellingPointsCopy;
         }
         return salesCountry + "\n" + sellingPointsCopy;
+    }
+
+    private String resolveImportLifecycleStage(ShowroomProductExcelVO row,
+                                               ShowroomAdminController.ProductDetailRespVO currentDetail) {
+        if (!hasText(row.getLifecycleStage())) {
+            return normalizeExcelCell(currentDetail.fields().get("lifecycle_stage"));
+        }
+        return parseLifecycleStageExcelText(row.getLifecycleStage());
+    }
+
+    private String resolveImportCell(String importedValue, String currentValue) {
+        String normalizedImportedValue = normalizeExcelCell(importedValue);
+        if (hasText(normalizedImportedValue)) {
+            return normalizedImportedValue;
+        }
+        return normalizeExcelCell(currentValue);
     }
 
     private ProductExcelSellingPointsSplit splitProductSalesCountryAndSellingPoints(String value) {
@@ -1556,10 +1615,7 @@ public class ShowroomApiRuntime {
             throw new IllegalStateException("第 " + rowNo + " 行为空，无法导入");
         }
         requireExcelText(row.getProductCode(), "展品编码", rowNo);
-        resolveImportNameCn(row, rowExtra, rowNo);
-        requireExcelText(row.getNameEn(), "产品名-英文", rowNo);
-        requireExcelText(row.getOwnerCompanyName(), "持证公司", rowNo);
-        requireExcelText(row.getLifecycleStage(), "在售/在研", rowNo);
+        validateLegacyProductNameConflict(normalizeExcelCell(row.getNameCn()), rowExtra, rowNo);
     }
 
     private String requireExcelText(String value, String fieldLabel, int rowNo) {
