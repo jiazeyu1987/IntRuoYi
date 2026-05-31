@@ -83,6 +83,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.regex.Pattern;
 
 @Component
 public class ShowroomApiRuntime {
@@ -255,6 +256,8 @@ public class ShowroomApiRuntime {
             "fim_status",
             "cover_image"
     );
+    private static final Pattern LEGACY_IMPORTED_COVER_FILE_NAME_PATTERN = Pattern.compile(
+            "^product-.+-imported-cover\\.[A-Za-z0-9]+$");
 
     private final ShowroomPersistentContentService contentService;
     private final ShowroomProductCommentService commentService;
@@ -1541,10 +1544,34 @@ public class ShowroomApiRuntime {
         }
         ShowroomProductImportExtra.ImportedCoverImage coverImage = rowExtra.coverImage();
         if (productCoverImageService.importedCoverImageMatchesCurrentCover(currentCoverImage, coverImage.content())) {
+            if (isLegacyImportedCoverImageUrl(currentCoverImage)
+                    && !productCoverImageService.importedCoverImageUrlMatchesContentHash(
+                    currentCoverImage, coverImage.content())) {
+                return productCoverImageService.uploadImportedCoverImage(normalizeExcelCell(row.getProductCode()),
+                        coverImage.content(), coverImage.fileExtension(), coverImage.mimeType());
+            }
             return currentCoverImage;
         }
         return productCoverImageService.uploadImportedCoverImage(normalizeExcelCell(row.getProductCode()),
                 coverImage.content(), coverImage.fileExtension(), coverImage.mimeType());
+    }
+
+    private boolean isLegacyImportedCoverImageUrl(String coverImageUrl) {
+        if (!hasText(coverImageUrl)) {
+            return false;
+        }
+        String normalized = coverImageUrl.trim();
+        int fragmentIndex = normalized.indexOf('#');
+        if (fragmentIndex >= 0) {
+            normalized = normalized.substring(0, fragmentIndex);
+        }
+        int queryIndex = normalized.indexOf('?');
+        if (queryIndex >= 0) {
+            normalized = normalized.substring(0, queryIndex);
+        }
+        int separatorIndex = normalized.lastIndexOf('/');
+        String fileName = separatorIndex >= 0 ? normalized.substring(separatorIndex + 1) : normalized;
+        return LEGACY_IMPORTED_COVER_FILE_NAME_PATTERN.matcher(fileName).matches();
     }
 
     private String resolveImportSellingPoints(ShowroomProductExcelVO row, ShowroomProductImportExtra rowExtra,

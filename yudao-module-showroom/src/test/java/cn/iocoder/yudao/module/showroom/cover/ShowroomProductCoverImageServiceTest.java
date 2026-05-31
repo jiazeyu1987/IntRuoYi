@@ -182,6 +182,24 @@ class ShowroomProductCoverImageServiceTest {
     }
 
     @Test
+    void importedCoverImageUrlMatchesContentHashShouldRequireHashBasedImportedCoverUrl() {
+        FileService fileService = mock(FileService.class);
+        YudaoAiProperties properties = mock(YudaoAiProperties.class);
+        ShowroomProductCoverImageService service = new ShowroomProductCoverImageService(fileService, properties);
+
+        assertTrue(service.importedCoverImageUrlMatchesContentHash(
+                "/admin-api/infra/file/28/get/showroom/product/cover/"
+                        + "product-PRODUCT-001-imported-cover-3ca21777eac7dcac.png",
+                ONE_PIXEL_PNG_BYTES));
+        assertFalse(service.importedCoverImageUrlMatchesContentHash(
+                "/admin-api/infra/file/28/get/showroom/product/cover/product-PRODUCT-001-imported-cover.png",
+                ONE_PIXEL_PNG_BYTES));
+        assertFalse(service.importedCoverImageUrlMatchesContentHash(
+                "/admin-api/infra/file/28/get/showroom/product/cover/current.png",
+                ONE_PIXEL_PNG_BYTES));
+    }
+
+    @Test
     void importedCoverImageMatchesCurrentCoverShouldFailFastWhenCurrentCoverFileMissing() throws Exception {
         FileService fileService = mock(FileService.class);
         YudaoAiProperties properties = mock(YudaoAiProperties.class);
