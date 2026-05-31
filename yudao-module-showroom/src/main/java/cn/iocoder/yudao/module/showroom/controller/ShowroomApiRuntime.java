@@ -403,7 +403,7 @@ public class ShowroomApiRuntime {
         ShowroomCompanyRevision revision = contentService.findCurrentOrLatestCompanyRevision().orElse(null);
         if (revision == null) {
             return new ShowroomAdminController.CompanyCurrentRespVO(0L, null, 0, "DRAFT", Map.of(),
-                    null, null, null, false);
+                    "", "", "", false);
         }
         ShowroomCompanySnapshot snapshot = contentService.getCompany(revision.companyId());
         return toCompanyCurrentResp(snapshot, revision);
