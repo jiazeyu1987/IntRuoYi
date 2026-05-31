@@ -74,11 +74,11 @@ def test_unified_publish_does_not_allow_skip_minio_to_bypass_edhr_gate() -> None
 def test_unified_publish_handles_test_and_prod_with_the_same_edhr_gate() -> None:
     script = _read_publish_script()
 
-    assert "[ValidateSet('test', 'prod')]" in script
+    assert "[ValidateSet('test', 'prod', 'backup')]" in script
     assert "[string]$Environment = 'test'" in script
     assert "[string]$ConfirmText = ''" in script
-    assert "$Environment -eq 'prod' -and $ConfirmText -ne 'PROD'" in script
-    assert "Explicit confirmation required for production publish" in script
+    assert "@('prod', 'backup') -contains $Environment" in script
+    assert "Explicit confirmation required for production-grade publish" in script
 
     for key in REQUIRED_EDHR_ENV:
         assert f"$env:{key}" in script

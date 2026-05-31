@@ -29,6 +29,10 @@ public enum RuntimeControlOperationAction {
             "script/deploy/publish-int-ruoyi.ps1",
             reqVO -> deployReleaseArguments("prod", reqVO, true)),
 
+    PROMOTE_BACKUP("promote-backup", "上线备份服务器", "backup", true,
+            "script/deploy/publish-int-ruoyi.ps1",
+            reqVO -> deployReleaseArguments("backup", reqVO, true)),
+
     BACKUP_NOW("backup-now", "立即备份", "prod", true,
             "script/backup-ops/scripts/backup-ops.ps1",
             reqVO -> backupArguments("backup-now", reqVO)),
@@ -109,7 +113,7 @@ public enum RuntimeControlOperationAction {
             case BUILD_RELEASE -> Map.of(
                     "publishScope", StrUtil.blankToDefault(reqVO.getPublishScope(), ""),
                     "releaseTag", StrUtil.blankToDefault(reqVO.getReleaseTag(), ""));
-            case PUBLISH_TEST, PROMOTE_PROD ->
+            case PUBLISH_TEST, PROMOTE_PROD, PROMOTE_BACKUP ->
                     Map.of("releaseTag", StrUtil.blankToDefault(reqVO.getReleaseTag(), ""));
             case MARK_RELEASE_TESTED -> Map.of(
                     "releaseTag", StrUtil.blankToDefault(reqVO.getReleaseTag(), ""),
@@ -137,11 +141,12 @@ public enum RuntimeControlOperationAction {
     }
 
     public boolean requiresNasReleaseRepository() {
-        return this == BUILD_RELEASE || this == PUBLISH_TEST || this == MARK_RELEASE_TESTED || this == PROMOTE_PROD;
+        return this == BUILD_RELEASE || this == PUBLISH_TEST || this == MARK_RELEASE_TESTED
+                || this == PROMOTE_PROD || this == PROMOTE_BACKUP;
     }
 
     public boolean requiresReleaseTag() {
-        return this == PUBLISH_TEST || this == MARK_RELEASE_TESTED || this == PROMOTE_PROD;
+        return this == PUBLISH_TEST || this == MARK_RELEASE_TESTED || this == PROMOTE_PROD || this == PROMOTE_BACKUP;
     }
 
     public boolean requiresSelectedImageTag() {
@@ -161,7 +166,7 @@ public enum RuntimeControlOperationAction {
     }
 
     public boolean requiresResponsibilityGate() {
-        return this == PROMOTE_PROD || this == ROLLBACK_APP || this == RESTORE_DATA;
+        return this == PROMOTE_PROD || this == PROMOTE_BACKUP || this == ROLLBACK_APP || this == RESTORE_DATA;
     }
 
     public boolean requiresDetachedLinuxLocalRunner(RuntimeControlProperties properties) {
@@ -196,7 +201,7 @@ public enum RuntimeControlOperationAction {
         args.add(environment);
         args.add("-ReleaseTag");
         args.add(StrUtil.trim(reqVO.getReleaseTag()));
-        if ("prod".equals(environment)) {
+        if ("prod".equals(environment) || "backup".equals(environment)) {
             args.add("-ConfirmText");
             args.add("PROD");
         }

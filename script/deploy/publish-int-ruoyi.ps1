@@ -9,7 +9,7 @@ param(
     [switch]$RequireTested,
     [string]$OperatorName = '',
     [string]$TestConclusion = '',
-    [ValidateSet('test', 'prod')]
+    [ValidateSet('test', 'prod', 'backup')]
     [string]$Environment = 'test',
     [string]$ConfirmText = '',
     [string]$ServerHost = '',
@@ -85,6 +85,12 @@ function Resolve-PublishTarget {
                 DisplayName = 'production'
             }
         }
+        'backup' {
+            return @{
+                ServerHost = '172.30.30.59'
+                DisplayName = 'backup'
+            }
+        }
         default {
             Fail "Unsupported publish environment: $TargetEnvironment"
         }
@@ -97,8 +103,8 @@ if ([string]::IsNullOrWhiteSpace($ServerHost)) {
 }
 $PublishTargetName = $publishTarget.DisplayName
 
-if ($Environment -eq 'prod' -and $ConfirmText -ne 'PROD') {
-    Fail "Explicit confirmation required for production publish: -ConfirmText PROD"
+if (@('prod', 'backup') -contains $Environment -and $ConfirmText -ne 'PROD') {
+    Fail "Explicit confirmation required for production-grade publish: -ConfirmText PROD"
 }
 
 function Remove-SshNoise([string]$Text) {
@@ -951,13 +957,17 @@ function Assert-NasReleaseTested {
     }
 }
 
-function Write-NasProdReleaseHistory {
+function Write-NasReleaseDeploymentHistory {
     param(
         [Parameter(Mandatory = $true)]
         [string]$PackageTag,
 
         [Parameter(Mandatory = $true)]
-        [string]$HistoryAction
+        [string]$HistoryAction,
+
+        [Parameter(Mandatory = $true)]
+        [ValidateSet('prod', 'backup')]
+        [string]$HistoryEnvironment
     )
     $nasConfig = Read-NasReleaseConfig
     $mountInfo = $null
@@ -978,17 +988,19 @@ function Write-NasProdReleaseHistory {
             packageDirectoryName = $historyPackageDirectoryName
             imageTag = $historyPackageDirectoryName
             action = $HistoryAction
-            environment = 'prod'
+            environment = $HistoryEnvironment
             deployedAt = $deployedAt.ToString('o')
             operatorName = $OperatorName
         } | ConvertTo-Json -Depth 4
-        $historyDir = Join-Path $packagePath 'prod-deployments'
+        $historyDirectoryName = if ($HistoryEnvironment -eq 'backup') { 'backup-deployments' } else { 'prod-deployments' }
+        $latestFileName = if ($HistoryEnvironment -eq 'backup') { 'backup-latest.json' } else { 'prod-latest.json' }
+        $historyDir = Join-Path $packagePath $historyDirectoryName
         New-Item -ItemType Directory -Force -Path $historyDir | Out-Null
         $historyFile = Join-Path $historyDir ($deployedAt.ToString('yyyyMMdd_HHmmss') + "_$HistoryAction.json")
         $encoding = [System.Text.UTF8Encoding]::new($false)
         [System.IO.File]::WriteAllText($historyFile, $record, $encoding)
-        [System.IO.File]::WriteAllText((Join-Path $packagePath 'prod-latest.json'), $record, $encoding)
-        Info "Production release history recorded: $NasReleaseRoot/$historyPackageDirectoryName/prod-latest.json"
+        [System.IO.File]::WriteAllText((Join-Path $packagePath $latestFileName), $record, $encoding)
+        Info "$HistoryEnvironment release history recorded: $NasReleaseRoot/$historyPackageDirectoryName/$latestFileName"
     } finally {
         Disconnect-NasReleaseShare -MountInfo $mountInfo
     }
@@ -1604,8 +1616,8 @@ Wait-HttpOk -Url "http://${ServerHost}:$WebsiteHostPort/" -TimeoutSeconds 180
 Wait-HttpOk -Url "http://${ServerHost}:$WebsiteHostPort/showroom" -TimeoutSeconds 180
 Assert-PublicWebsiteScopedReleaseCurrent
 
-if ($Mode -eq 'deploy-release' -and $Environment -eq 'prod') {
-    Write-NasProdReleaseHistory -PackageTag $ReleaseTag -HistoryAction 'deploy'
+if ($Mode -eq 'deploy-release' -and @('prod', 'backup') -contains $Environment) {
+    Write-NasReleaseDeploymentHistory -PackageTag $ReleaseTag -HistoryAction 'deploy' -HistoryEnvironment $Environment
 }
 
 Info 'Cleaning remote release temp files'

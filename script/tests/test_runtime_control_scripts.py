@@ -118,3 +118,15 @@ def test_remote_status_script_exposes_current_release_package_from_runtime_env()
     assert "IMAGE_TAG" in status_script
     assert "$currentReleaseTag = if ($Component -eq 'full') { Read-RemoteImageTag } else { '' }" in status_script
     assert "currentReleaseTag = $currentReleaseTag" in status_script
+
+
+def test_publish_script_supports_backup_server_with_production_grade_confirmation():
+    publish_script = read_script("publish-int-ruoyi.ps1")
+
+    assert "[ValidateSet('test', 'prod', 'backup')]" in publish_script
+    assert "ServerHost = '172.30.30.59'" in publish_script
+    assert "DisplayName = 'backup'" in publish_script
+    assert "@('prod', 'backup') -contains $Environment" in publish_script
+    assert "Explicit confirmation required for production-grade publish" in publish_script
+    assert "backup-latest.json" in publish_script
+    assert "backup-deployments" in publish_script

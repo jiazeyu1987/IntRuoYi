@@ -82,12 +82,14 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
 
         RuntimeControlOverviewRespVO result = runtimeControlService.getOverview();
 
-        assertEquals(List.of("local", "test", "prod"), result.getEnvironments());
+        assertEquals(List.of("local", "test", "prod", "backup"), result.getEnvironments());
         assertEquals(List.of("intruoyi-frontend", "intruoyi-backend", "intruoyi-full", "website-frontend"),
                 result.getComponents());
         assertEquals("running", result.getStatuses().get("local").get("intruoyi-backend").getStatus());
         assertEquals("http://127.0.0.1:48081/actuator/health",
                 result.getStatuses().get("local").get("intruoyi-backend").getUrl());
+        assertEquals("http://172.30.30.59:8081/",
+                result.getStatuses().get("backup").get("intruoyi-full").getUrl());
     }
 
     @Test
@@ -383,6 +385,79 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
                         && command.getArguments().contains("-ReleaseTag")
                         && command.getArguments().contains("20260528_220000")), any());
         waitOperationStatus(result.getOperationId(), "succeeded");
+    }
+
+    @Test
+    void executePromoteBackupShouldDeployOnlyVerifiedReleasePackageAndKeepProdGuard() throws Exception {
+        stubNasReleaseConfig();
+        stubReleasePackageList("20260528_220000", true, true);
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("promote-backup");
+        reqVO.setReason("上线备用服务器");
+        reqVO.setProdConfirmText("PROD");
+        reqVO.setReleaseTag("20260528_220000");
+
+        RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
+
+        assertEquals("promote-backup", result.getAction());
+        assertEquals("backup", result.getEnvironment());
+        assertEquals("20260528_220000", result.getParameters().get("releaseTag"));
+        verify(commandExecutor, timeout(1000)).executeOperation(argThat(command ->
+                "script/deploy/publish-int-ruoyi.ps1".equals(command.getScriptPath())
+                        && command.getArguments().contains("-Mode")
+                        && command.getArguments().contains("deploy-release")
+                        && command.getArguments().contains("-Environment")
+                        && command.getArguments().contains("backup")
+                        && command.getArguments().contains("-ConfirmText")
+                        && command.getArguments().contains("PROD")
+                        && command.getArguments().contains("-RequireTested")
+                        && command.getArguments().contains("-ReleaseTag")
+                        && command.getArguments().contains("20260528_220000")), any());
+        waitOperationStatus(result.getOperationId(), "succeeded");
+    }
+
+    @Test
+    void executePromoteBackupShouldRequireBackupReleaseOwner() {
+        RuntimeControlProperties properties = RuntimeControlProperties.createDefaultForTests(
+                tempDir.resolve("missing-backup-owner"));
+        RuntimeControlOperationStore operationStore = new RuntimeControlOperationStore(properties);
+        RuntimeOpsResponsibilityServiceImpl responsibilityService =
+                new RuntimeOpsResponsibilityServiceImpl(new RuntimeOpsOwnerMatrixStore(properties));
+        runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor, operationStore,
+                responsibilityService,
+                new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir)),
+                nasSettingsService, nasBrowserService);
+
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("promote-backup");
+        reqVO.setReason("上线备用服务器");
+        reqVO.setProdConfirmText("PROD");
+        reqVO.setReleaseTag("20260528_220000");
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> runtimeControlService.executeAction(reqVO, "1001"));
+        assertEquals(ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED.getCode(), exception.getCode());
+        assertTrue(exception.getMessage().contains("缺少必填责任人矩阵：backup/promote-backup"));
+        verify(commandExecutor, never()).executeOperation(any(), any());
+    }
+
+    @Test
+    void executePromoteBackupShouldBlockReleasePackageWithoutTestedMarkerBeforeDispatch() {
+        stubNasReleaseConfig();
+        stubReleasePackageList("20260528_220000", true, false);
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("promote-backup");
+        reqVO.setReason("上线备用服务器");
+        reqVO.setProdConfirmText("PROD");
+        reqVO.setReleaseTag("20260528_220000");
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> runtimeControlService.executeAction(reqVO, "1001"));
+        assertEquals(ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_INVALID.getCode(), exception.getCode());
+        assertTrue(exception.getMessage().contains("尚未测试通过"));
+        RuntimeControlOperationRespVO blocked = runtimeControlService.getOperations().get(0);
+        assertEquals("blocked", blocked.getStatus());
+        verify(commandExecutor, never()).executeOperation(any(), any());
     }
 
     @Test
@@ -754,6 +829,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         RuntimeOpsResponsibilityServiceImpl responsibilityService =
                 new RuntimeOpsResponsibilityServiceImpl(new RuntimeOpsOwnerMatrixStore(properties));
         responsibilityService.createOwner(owner("prod", "promote-prod", "release-owner", 1001L));
+        responsibilityService.createOwner(owner("backup", "promote-backup", "release-owner", 1001L));
         responsibilityService.createOwner(owner("prod", "rollback-app", "release-owner", 1001L));
         responsibilityService.createOwner(owner("prod", "restore-data", "data-owner", 1002L));
         return responsibilityService;

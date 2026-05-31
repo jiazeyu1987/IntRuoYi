@@ -37,7 +37,7 @@ def test_mark_release_tested_ui_no_longer_requires_manual_release_tag():
     vue_text = read_text(FRONTEND_RUNTIME_CONTROL)
 
     assert "operationRequiresReleaseTag" in vue_text
-    assert "['publish-test', 'promote-prod'].includes(action)" in vue_text
+    assert "['publish-test', 'promote-prod', 'promote-backup'].includes(action)" in vue_text
     assert "mark-release-tested" in vue_text
     assert "当前测试服发布包" in vue_text
     assert "testCurrentReleaseTag || '无'" in vue_text

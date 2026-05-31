@@ -40,6 +40,7 @@ public class RuntimeControlProperties {
         result.put("local", localEnvironment());
         result.put("test", remoteEnvironment("Test", "172.30.30.58"));
         result.put("prod", remoteEnvironment("Production", "172.30.30.57"));
+        result.put("backup", remoteEnvironment("Backup", "172.30.30.59"));
         return result;
     }
 
