@@ -343,6 +343,19 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
     }
 
     @Test
+    void companyCurrentShouldReturnFrontendContractStringsWhenTenantHasNoCompanyRevision() {
+        var current = TenantUtils.execute(162L, () -> adminController.getCompanyCurrent().getCheckedData());
+
+        assertEquals(0L, current.companyId());
+        assertEquals("DRAFT", current.status());
+        assertEquals("", current.companyType());
+        assertEquals("", current.displayName());
+        assertEquals("", current.displayNameEn());
+        assertFalse(current.live());
+        assertNotNull(current.fields());
+    }
+
+    @Test
     void websiteConfigShouldBePublicWhileLegacyWebsiteDetailEndpointsAreRetired() throws Exception {
         Method websiteConfigMethod = ShowroomDisplayController.class.getMethod("getWebsiteConfig");
         Method homeMethod = ShowroomDisplayController.class.getMethod("getHome");
