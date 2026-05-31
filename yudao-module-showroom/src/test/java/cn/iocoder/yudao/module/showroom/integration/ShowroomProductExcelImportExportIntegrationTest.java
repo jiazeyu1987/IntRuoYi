@@ -717,6 +717,9 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                         Map.entry("cover_image", "/admin-api/infra/file/28/get/showroom/product/old-cover.png"))))
                 .revisionId(), 904L);
         mockProductPublishNarrations(product.productId(), product.revisionId());
+        when(productCoverImageService.importedCoverImageMatchesCurrentCover(
+                eq("/admin-api/infra/file/28/get/showroom/product/old-cover.png"), any(byte[].class)))
+                .thenReturn(false);
         when(productCoverImageService.uploadImportedCoverImage(eq("IMPORT-IMAGE-ONLY"), any(byte[].class),
                 eq("png"), eq("image/png")))
                 .thenReturn("/admin-api/infra/file/28/get/showroom/product/imported-cover-only.png");
@@ -731,6 +734,110 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         assertEquals(2, current.revisionNo());
         assertEquals("/admin-api/infra/file/28/get/showroom/product/imported-cover-only.png",
                 current.fields().get("cover_image"));
+    }
+
+    @Test
+    void importProductExcelShouldSkipWhenOnlyImportedProductImageMatchesCurrentCover() throws Exception {
+        ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+        var product = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "IMPORT-SAME-COVER", "同图跳过产品", "Same Cover Product",
+                Map.ofEntries(
+                        Map.entry("owner_company_id", String.valueOf(ownerCompany.companyId())),
+                        Map.entry("product_owner_type", "YINGTAI"),
+                        Map.entry("lifecycle_stage", "REGISTERED"),
+                        Map.entry("pipeline_layout", "旧BU"),
+                        Map.entry("indication_content", "旧适应症"),
+                        Map.entry("core_selling_points", "旧国家\n旧卖点"),
+                        Map.entry("model_specification", "旧型号"),
+                        Map.entry("registration_certificate", "旧注册证"),
+                        Map.entry("cover_image", "/admin-api/infra/file/28/get/showroom/product/current-cover.png"))))
+                .revisionId(), 904L);
+        when(productCoverImageService.importedCoverImageMatchesCurrentCover(
+                eq("/admin-api/infra/file/28/get/showroom/product/current-cover.png"), any(byte[].class)))
+                .thenReturn(true);
+        when(productCoverImageService.uploadImportedCoverImage(eq("IMPORT-SAME-COVER"), any(byte[].class),
+                eq("png"), eq("image/png")))
+                .thenReturn("/admin-api/infra/file/28/get/showroom/product/current-cover.png");
+
+        byte[] excelBytes = buildProductMaterialImportExcelWithValues(true,
+                "IMPORT-SAME-COVER", "", "", "", "", "", "", "", "", "", "", "");
+
+        ShowroomAdminController.ShowroomProductImportRespVO response = importExcel(excelBytes);
+
+        assertEquals(1, response.totalRows());
+        assertEquals(0, response.successCount(), response.failures().toString());
+        assertEquals(1, response.skippedCount());
+        assertEquals(0, response.failureCount());
+        assertEquals(List.of("IMPORT-SAME-COVER"), response.skippedProductCodes());
+
+        var current = contentService.requireCurrentProductRevision(product.productId());
+        assertEquals(1, current.revisionNo());
+        assertEquals("同图跳过产品", current.nameCn());
+        assertEquals("Same Cover Product", current.nameEn());
+        assertEquals("REGISTERED", current.fields().get("lifecycle_stage"));
+        assertEquals("旧BU", current.fields().get("pipeline_layout"));
+        assertEquals("旧适应症", current.fields().get("indication_content"));
+        assertEquals("旧国家\n旧卖点", current.fields().get("core_selling_points"));
+        assertEquals("旧型号", current.fields().get("model_specification"));
+        assertEquals("旧注册证", current.fields().get("registration_certificate"));
+        assertEquals("/admin-api/infra/file/28/get/showroom/product/current-cover.png",
+                current.fields().get("cover_image"));
+        verify(productCoverImageService).importedCoverImageMatchesCurrentCover(
+                eq("/admin-api/infra/file/28/get/showroom/product/current-cover.png"), any(byte[].class));
+        verify(productCoverImageService, never()).uploadImportedCoverImage(eq("IMPORT-SAME-COVER"),
+                any(byte[].class), eq("png"), eq("image/png"));
+    }
+
+    @Test
+    void importProductExcelShouldPublishWhenOnlyImportedProductImageDiffersFromCurrentCover() throws Exception {
+        ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+        var product = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "IMPORT-DIFFERENT-COVER", "异图发布产品", "Different Cover Product",
+                Map.ofEntries(
+                        Map.entry("owner_company_id", String.valueOf(ownerCompany.companyId())),
+                        Map.entry("product_owner_type", "YINGTAI"),
+                        Map.entry("lifecycle_stage", "REGISTERED"),
+                        Map.entry("pipeline_layout", "旧BU"),
+                        Map.entry("indication_content", "旧适应症"),
+                        Map.entry("core_selling_points", "旧国家\n旧卖点"),
+                        Map.entry("model_specification", "旧型号"),
+                        Map.entry("registration_certificate", "旧注册证"),
+                        Map.entry("cover_image", "/admin-api/infra/file/28/get/showroom/product/current-cover.png"))))
+                .revisionId(), 904L);
+        mockProductPublishNarrations(product.productId(), product.revisionId());
+        when(productCoverImageService.importedCoverImageMatchesCurrentCover(
+                eq("/admin-api/infra/file/28/get/showroom/product/current-cover.png"), any(byte[].class)))
+                .thenReturn(false);
+        when(productCoverImageService.uploadImportedCoverImage(eq("IMPORT-DIFFERENT-COVER"), any(byte[].class),
+                eq("png"), eq("image/png")))
+                .thenReturn("/admin-api/infra/file/28/get/showroom/product/imported-different-cover.png");
+
+        byte[] excelBytes = buildProductMaterialImportExcelWithValues(true,
+                "IMPORT-DIFFERENT-COVER", "", "", "", "", "", "", "", "", "", "", "");
+
+        ShowroomAdminController.ShowroomProductImportRespVO response = importExcel(excelBytes);
+
+        assertEquals(1, response.totalRows());
+        assertEquals(1, response.successCount(), response.failures().toString());
+        assertEquals(0, response.skippedCount());
+        assertEquals(0, response.failureCount());
+
+        var current = contentService.requireCurrentProductRevision(product.productId());
+        assertEquals(2, current.revisionNo());
+        assertEquals("异图发布产品", current.nameCn());
+        assertEquals("Different Cover Product", current.nameEn());
+        assertEquals("REGISTERED", current.fields().get("lifecycle_stage"));
+        assertEquals("旧BU", current.fields().get("pipeline_layout"));
+        assertEquals("旧适应症", current.fields().get("indication_content"));
+        assertEquals("旧国家\n旧卖点", current.fields().get("core_selling_points"));
+        assertEquals("旧型号", current.fields().get("model_specification"));
+        assertEquals("旧注册证", current.fields().get("registration_certificate"));
+        assertEquals("/admin-api/infra/file/28/get/showroom/product/imported-different-cover.png",
+                current.fields().get("cover_image"));
+        verify(productCoverImageService).importedCoverImageMatchesCurrentCover(
+                eq("/admin-api/infra/file/28/get/showroom/product/current-cover.png"), any(byte[].class));
+        verify(productCoverImageService).uploadImportedCoverImage(eq("IMPORT-DIFFERENT-COVER"),
+                any(byte[].class), eq("png"), eq("image/png"));
     }
 
     @Test

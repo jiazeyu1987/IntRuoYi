@@ -1536,10 +1536,14 @@ public class ShowroomApiRuntime {
 
     private String resolveImportCoverImage(ShowroomProductExcelVO row, ShowroomProductImportExtra rowExtra,
                                            ShowroomAdminController.ProductDetailRespVO currentDetail) {
+        String currentCoverImage = normalizeExcelCell(currentDetail.fields().get("cover_image"));
         if (rowExtra == null || rowExtra.coverImage() == null) {
-            return normalizeExcelCell(currentDetail.fields().get("cover_image"));
+            return currentCoverImage;
         }
         ShowroomProductImportExtra.ImportedCoverImage coverImage = rowExtra.coverImage();
+        if (productCoverImageService.importedCoverImageMatchesCurrentCover(currentCoverImage, coverImage.content())) {
+            return currentCoverImage;
+        }
         return productCoverImageService.uploadImportedCoverImage(normalizeExcelCell(row.getProductCode()),
                 coverImage.content(), coverImage.fileExtension(), coverImage.mimeType());
     }

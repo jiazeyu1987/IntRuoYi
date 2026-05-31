@@ -110,6 +110,54 @@ class ShowroomProductCoverImageServiceTest {
     }
 
     @Test
+    void importedCoverImageMatchesCurrentCoverShouldCompareAdminFileUrlContent() throws Exception {
+        FileService fileService = mock(FileService.class);
+        YudaoAiProperties properties = mock(YudaoAiProperties.class);
+        ShowroomProductCoverImageService service = new ShowroomProductCoverImageService(fileService, properties);
+        when(fileService.getFileContent(28L, "showroom/product/cover/current.png"))
+                .thenReturn(ONE_PIXEL_PNG_BYTES);
+
+        boolean result = service.importedCoverImageMatchesCurrentCover(
+                "https://example.com/admin-api/infra/file/28/get/showroom/product/cover/current.png",
+                ONE_PIXEL_PNG_BYTES);
+
+        assertTrue(result);
+    }
+
+    @Test
+    void importedCoverImageMatchesCurrentCoverShouldReturnFalseForDifferentOrExternalCover() throws Exception {
+        FileService fileService = mock(FileService.class);
+        YudaoAiProperties properties = mock(YudaoAiProperties.class);
+        ShowroomProductCoverImageService service = new ShowroomProductCoverImageService(fileService, properties);
+        when(fileService.getFileContent(28L, "showroom/product/cover/current.png"))
+                .thenReturn(ONE_PIXEL_PNG_BYTES);
+
+        assertFalse(service.importedCoverImageMatchesCurrentCover(
+                "/admin-api/infra/file/28/get/showroom/product/cover/current.png",
+                "different-image".getBytes(StandardCharsets.UTF_8)));
+        assertFalse(service.importedCoverImageMatchesCurrentCover(
+                "https://cdn.example.com/showroom/product/cover/current.png",
+                ONE_PIXEL_PNG_BYTES));
+    }
+
+    @Test
+    void importedCoverImageMatchesCurrentCoverShouldFailFastWhenCurrentCoverFileMissing() throws Exception {
+        FileService fileService = mock(FileService.class);
+        YudaoAiProperties properties = mock(YudaoAiProperties.class);
+        ShowroomProductCoverImageService service = new ShowroomProductCoverImageService(fileService, properties);
+        when(fileService.getFileContent(28L, "showroom/product/cover/missing.png"))
+                .thenReturn(null);
+
+        IllegalStateException error = assertThrows(IllegalStateException.class,
+                () -> service.importedCoverImageMatchesCurrentCover(
+                        "/admin-api/infra/file/28/get/showroom/product/cover/missing.png",
+                        ONE_PIXEL_PNG_BYTES));
+
+        assertTrue(error.getMessage().contains("SHOWROOM_COVER_GENERATION_FAILED"));
+        assertTrue(error.getMessage().contains("current product cover image is empty"));
+    }
+
+    @Test
     void resolveCodexCommandShouldDefaultToLocalExecutableWhenConfigMissing() throws Exception {
         var method = ShowroomProductCoverImageService.class
                 .getDeclaredMethod("resolveCodexCommand", YudaoAiProperties.CodexCli.class);

@@ -11,12 +11,16 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -31,6 +35,9 @@ public class ShowroomProductCoverImageService {
     private static final String IMAGE_TYPE = "image/png";
     private static final long CODEX_TIMEOUT_DEFAULT_MS = 240000L;
     private static final int CODEX_BATCH_PARALLELISM_MAX = 8;
+    private static final String ADMIN_FILE_URL_PREFIX = "/admin-api/infra/file/";
+    private static final Pattern ADMIN_FILE_URL_PATTERN = Pattern.compile(
+            "^/admin-api/infra/file/(\\d+)/get/(.+)$");
 
     private final FileService fileService;
     private final YudaoAiProperties yudaoAiProperties;
@@ -83,6 +90,42 @@ public class ShowroomProductCoverImageService {
         }
         FileDO file = fileService.getFile(fileId);
         return buildProxyFileUrl(file);
+    }
+
+    public boolean importedCoverImageMatchesCurrentCover(String currentCoverImageUrl, byte[] importedContent) {
+        if (StrUtil.isBlank(currentCoverImageUrl) || importedContent == null || importedContent.length == 0) {
+            return false;
+        }
+        String normalizedUrl = currentCoverImageUrl.trim();
+        int adminUrlStart = normalizedUrl.indexOf(ADMIN_FILE_URL_PREFIX);
+        if (adminUrlStart < 0) {
+            return false;
+        }
+        String adminUrl = normalizedUrl.substring(adminUrlStart);
+        Matcher matcher = ADMIN_FILE_URL_PATTERN.matcher(adminUrl);
+        if (!matcher.matches()) {
+            throw new IllegalStateException(ERROR_CODE + ": current product cover image url is invalid: "
+                    + currentCoverImageUrl);
+        }
+        Long configId = Long.valueOf(matcher.group(1));
+        String path = URLDecoder.decode(matcher.group(2), StandardCharsets.UTF_8);
+        if (StrUtil.isBlank(path)) {
+            throw new IllegalStateException(ERROR_CODE + ": current product cover image path is empty: "
+                    + currentCoverImageUrl);
+        }
+        try {
+            byte[] currentContent = fileService.getFileContent(configId, path);
+            if (currentContent == null || currentContent.length == 0) {
+                throw new IllegalStateException(ERROR_CODE + ": current product cover image is empty: "
+                        + currentCoverImageUrl);
+            }
+            return MessageDigest.isEqual(currentContent, importedContent);
+        } catch (IllegalStateException exception) {
+            throw exception;
+        } catch (Exception exception) {
+            throw new IllegalStateException(ERROR_CODE + ": failed to read current product cover image: "
+                    + currentCoverImageUrl, exception);
+        }
     }
 
     public int resolveBatchParallelism() {
