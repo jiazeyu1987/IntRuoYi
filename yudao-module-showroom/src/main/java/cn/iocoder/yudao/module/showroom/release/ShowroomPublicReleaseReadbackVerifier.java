@@ -66,6 +66,7 @@ public class ShowroomPublicReleaseReadbackVerifier {
     private Map<String, Object> fetchJson(String url, String purpose) {
         try {
             HttpRequest request = HttpRequest.newBuilder(URI.create(url))
+                    .version(HttpClient.Version.HTTP_1_1)
                     .timeout(Duration.ofSeconds(10))
                     .header("Accept", "application/json")
                     .header("Cache-Control", "no-cache")
