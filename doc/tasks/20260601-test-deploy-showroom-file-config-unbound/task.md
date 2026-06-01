@@ -39,3 +39,7 @@ completed
 
 - 上一后端任务 `doc/tasks/20260601-test-server-nas-principal-auto-mapping/task.md` 已标记 `completed`。
 - 当前仓库已有未跟踪 `runtime/` 与其它任务产物；本任务提交时只纳入本任务直接产生的脚本、测试和任务文档。
+
+## Cleanup Keep
+
+- `doc/tasks/20260601-test-deploy-showroom-file-config-unbound/verification-report.md`

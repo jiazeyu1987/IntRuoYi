@@ -22,6 +22,16 @@ GREEN: `python -X utf8 C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scrip
 
 GREEN: `python -X utf8 C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --workspace D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro --task-id 20260601-test-deploy-showroom-file-config-unbound --mode apply` -> PASS, deleted_paths `<none>`。
 
+INFO: 用户要求避免重跑完整发布并再次确认 -> 执行轻量复核，不重新发布、不改测试服数据。
+
+GREEN: 测试服文件配置复核 -> PASS, `infra_file_config.id=28` 为 `endpoint=http://host.docker.internal:9000`、`domain=http://172.30.30.58:9000/yudao`、`has_localhost=0`。
+
+GREEN: 测试服音频 HTTP 复核 -> PASS, `product_001` 至 `product_008` 最新中英音频共 14 条均通过 `8081/admin-api/infra/file/28/get/...` 返回 `HTTP 200 audio/vnd.wave`，MinIO 直连返回 `HTTP 200 audio/x-wav`。
+
+GREEN: 测试服真实浏览器复核 -> PASS, Playwright 登录 `http://172.30.30.58:8081/showroom/product` 后 `loadFailedCount=0`、`visibleCoverImages=20`、`badImages=[]`、`failedRequests=[]`。
+
+GREEN: follow-up cleanup preview/apply -> PASS, `verification-report.md` 已加入 Cleanup Keep，delete `<none>`，blocked `<none>`，warnings `<none>`。
+
 RED: `python -X utf8 -m pytest script\tests\test_publish_int_ruoyi_to_test_tooling.py -k "showroom_file_config_rebind_sql_keeps_mysql_delimiter_literal" -q` -> FAIL, `New-ShowroomFileStoragePostImportSql` 在双引号 here-string 中直接写 `DELIMITER $$`，生成的 `post-import.sql` 变成空 delimiter，测试服 MySQL 执行失败。
 
 GREEN: `python -X utf8 -m pytest script\tests\test_publish_int_ruoyi_to_test_tooling.py -q` -> PASS, 40 passed。
