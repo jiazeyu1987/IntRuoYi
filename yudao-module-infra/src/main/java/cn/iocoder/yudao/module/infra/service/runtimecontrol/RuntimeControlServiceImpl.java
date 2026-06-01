@@ -121,10 +121,12 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
 
         ExecutorService executorService = Executors.newFixedThreadPool(tasks.size());
         try {
-            List<StatusResult> results = tasks.stream()
+            List<CompletableFuture<StatusResult>> futures = tasks.stream()
                     .map(task -> CompletableFuture.supplyAsync(() -> new StatusResult(task.environment(),
                             task.component(), buildStatus(task.environment(), task.component(), task.target(),
                             commandExecutor.queryStatus(task.command()))), executorService))
+                    .toList();
+            List<StatusResult> results = futures.stream()
                     .map(CompletableFuture::join)
                     .sorted(Comparator.comparingInt((StatusResult result) -> environmentIndex(result.environment()))
                             .thenComparingInt(result -> properties.getComponents().indexOf(result.component())))

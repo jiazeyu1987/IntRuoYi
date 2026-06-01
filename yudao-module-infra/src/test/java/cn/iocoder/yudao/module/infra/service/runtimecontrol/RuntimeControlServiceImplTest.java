@@ -25,6 +25,7 @@ import org.mockito.Mock;
 import java.nio.file.Path;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -34,6 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.never;
@@ -107,6 +109,27 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
                 && command.getArguments().contains("-RemoteDataDiskDevice")
                 && command.getArguments().contains("/dev/mapper/cl-home")
                 && !command.getArguments().contains("/dev/vdb")));
+    }
+
+    @Test
+    void getOverviewShouldQueryStatusesConcurrently() {
+        AtomicInteger activeQueries = new AtomicInteger();
+        AtomicInteger maxActiveQueries = new AtomicInteger();
+        doAnswer(invocation -> {
+            int active = activeQueries.incrementAndGet();
+            maxActiveQueries.accumulateAndGet(active, Math::max);
+            try {
+                Thread.sleep(80);
+                return RuntimeControlStatusResult.error("unavailable");
+            } finally {
+                activeQueries.decrementAndGet();
+            }
+        }).when(commandExecutor).queryStatus(any());
+
+        runtimeControlService.getOverview();
+
+        assertTrue(maxActiveQueries.get() > 1,
+                "overview status probes should overlap instead of running one by one");
     }
 
     @Test
