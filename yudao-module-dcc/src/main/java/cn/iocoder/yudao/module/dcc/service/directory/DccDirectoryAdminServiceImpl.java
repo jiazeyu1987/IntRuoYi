@@ -135,6 +135,8 @@ public class DccDirectoryAdminServiceImpl implements DccDirectoryAdminService {
     private DccDirectoryAccessPermissionService accessPermissionService;
     @Resource
     private DccIntAuthDirectoryClient intAuthDirectoryClient;
+    @Resource
+    private DccDirectoryNasTransferGuardService nasTransferGuardService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -204,6 +206,7 @@ public class DccDirectoryAdminServiceImpl implements DccDirectoryAdminService {
     @Transactional(rollbackFor = Exception.class)
     public DccDirectoryDeleteSubtreeResult deleteDirectorySubtree(Long id, String confirmText) {
         validateDeleteConfirmText(confirmText);
+        nasTransferGuardService.assertNoActiveTransfer(id);
         Set<Long> directoryIds = collectDirectorySubtreeIds(id);
         List<DccControlledFileDO> controlledFiles = controlledFileMapper.selectList(
                 new LambdaQueryWrapperX<DccControlledFileDO>().in(DccControlledFileDO::getDirectoryId, directoryIds));

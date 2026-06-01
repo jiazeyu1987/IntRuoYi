@@ -4,6 +4,7 @@ import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.dcc.controller.admin.directory.vo.DccDirectoryAccessRuleRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.directory.vo.DccDirectoryAccessRuleSaveReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.directory.vo.DccDirectoryActiveNasTransferRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.directory.vo.DccDirectoryDeleteSubtreeReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.directory.vo.DccDirectoryDeleteSubtreeRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.directory.vo.DccDirectoryImportRespVO;
@@ -12,6 +13,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.directory.vo.DccDirectorySav
 import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccDirectoryAccessRuleDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccFileDirectoryDO;
 import cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryAdminService;
+import cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryNasTransferGuardService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
@@ -43,6 +45,8 @@ public class DccDirectoryController {
 
     @Resource
     private DccDirectoryAdminService directoryAdminService;
+    @Resource
+    private DccDirectoryNasTransferGuardService nasTransferGuardService;
 
     @GetMapping("/tree")
     @Operation(summary = "获取 DCC 目录树")
@@ -96,6 +100,20 @@ public class DccDirectoryController {
                                                                        @Valid @RequestBody DccDirectoryDeleteSubtreeReqVO reqVO) {
         return success(DccDirectoryDeleteSubtreeRespVO.of(
                 directoryAdminService.deleteDirectorySubtree(id, reqVO.getConfirmText())));
+    }
+
+    @GetMapping("/{id}/active-nas-transfer")
+    @Operation(summary = "获取目录删除前 active 后台收集任务")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:directory:manage')")
+    public CommonResult<DccDirectoryActiveNasTransferRespVO> getActiveNasTransfer(@PathVariable("id") Long id) {
+        return success(nasTransferGuardService.getActiveTransfer(id));
+    }
+
+    @PostMapping("/{id}/active-nas-transfer/stop")
+    @Operation(summary = "停止目录删除前 active 后台收集任务")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:directory:manage')")
+    public CommonResult<DccDirectoryActiveNasTransferRespVO> stopActiveNasTransfer(@PathVariable("id") Long id) {
+        return success(nasTransferGuardService.stopActiveTransfer(id));
     }
 
     @GetMapping("/{id}/access-rules")

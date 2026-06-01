@@ -67,16 +67,19 @@ import java.util.stream.Collectors;
 @Slf4j
 public class DccControlledFileNasTransferServiceImpl implements DccControlledFileNasTransferService {
 
-    static final String TASK_STATUS_WAITING = "WAITING";
-    static final String TASK_STATUS_RUNNING = "RUNNING";
-    static final String TASK_STATUS_COMPLETED = "COMPLETED";
-    static final String TASK_STATUS_FAILED = "FAILED";
-    static final String ITEM_STATUS_WAITING = "WAITING";
-    static final String ITEM_STATUS_RUNNING = "RUNNING";
-    static final String ITEM_STATUS_COMPLETED = "COMPLETED";
-    static final String ITEM_STATUS_FAILED = "FAILED";
-    static final String ITEM_TYPE_DIRECTORY = "DIRECTORY";
-    static final String ITEM_TYPE_FILE = "FILE";
+    public static final String TASK_STATUS_WAITING = "WAITING";
+    public static final String TASK_STATUS_RUNNING = "RUNNING";
+    public static final String TASK_STATUS_COMPLETED = "COMPLETED";
+    public static final String TASK_STATUS_FAILED = "FAILED";
+    public static final String TASK_STATUS_CANCELLING = "CANCELLING";
+    public static final String TASK_STATUS_CANCELLED = "CANCELLED";
+    public static final String ITEM_STATUS_WAITING = "WAITING";
+    public static final String ITEM_STATUS_RUNNING = "RUNNING";
+    public static final String ITEM_STATUS_COMPLETED = "COMPLETED";
+    public static final String ITEM_STATUS_FAILED = "FAILED";
+    public static final String ITEM_STATUS_CANCELLED = "CANCELLED";
+    public static final String ITEM_TYPE_DIRECTORY = "DIRECTORY";
+    public static final String ITEM_TYPE_FILE = "FILE";
     static final String OUTCOME_CREATED = "CREATED";
     static final String OUTCOME_REUSED = "REUSED";
     private static final int TASK_RETRY_DELAY_SECONDS = 30;
@@ -88,6 +91,7 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
     private static final int FILE_NUMBER_HASH_LENGTH = 12;
     private static final int DATABASE_ERROR_MESSAGE_MAX_LENGTH = 512;
     private static final String DATABASE_ERROR_MESSAGE_TRUNCATED_SUFFIX = "...[truncated]";
+    private static final String CANCEL_REASON = "Stopped before deleting DCC directory subtree";
 
     @Resource
     private NasBrowserService nasBrowserService;
@@ -239,7 +243,9 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
 
     private void executeTask(Long taskId) {
         DccControlledFileNasTransferTaskDO task = taskMapper.selectById(taskId);
-        if (task == null || TASK_STATUS_COMPLETED.equals(task.getStatus()) || TASK_STATUS_FAILED.equals(task.getStatus())) {
+        if (task == null || TASK_STATUS_COMPLETED.equals(task.getStatus())
+                || TASK_STATUS_FAILED.equals(task.getStatus())
+                || TASK_STATUS_CANCELLED.equals(task.getStatus())) {
             return;
         }
         if (taskMapper.claimWaitingTask(taskId, LocalDateTime.now()) == 0) {
@@ -270,9 +276,17 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
 
         try {
             while (true) {
+                if (isTaskCancelling(taskId)) {
+                    markTaskCancelled(taskId, CANCEL_REASON);
+                    return;
+                }
                 DccControlledFileNasTransferTaskItemDO nextItem = taskItemMapper.selectFirstWaitingItemByTaskId(taskId);
                 if (nextItem == null) {
-                    finalizeTask(taskId);
+                    if (isTaskCancelling(taskId)) {
+                        markTaskCancelled(taskId, CANCEL_REASON);
+                    } else {
+                        finalizeTask(taskId);
+                    }
                     return;
                 }
                 if (ITEM_TYPE_DIRECTORY.equals(nextItem.getItemType())) {
@@ -448,6 +462,27 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
         current.setStatus(TASK_STATUS_COMPLETED);
         current.setCompletedAt(LocalDateTime.now());
         current.setNextCheckAt(null);
+        DccControlledFileNasTransferRespVO response = buildTaskResponse(current);
+        refreshFailureReport(current, response);
+        taskMapper.updateById(current);
+    }
+
+    private boolean isTaskCancelling(Long taskId) {
+        DccControlledFileNasTransferTaskDO current = taskMapper.selectById(taskId);
+        return current != null && TASK_STATUS_CANCELLING.equals(current.getStatus());
+    }
+
+    private void markTaskCancelled(Long taskId, String reason) {
+        DccControlledFileNasTransferTaskDO current = taskMapper.selectById(taskId);
+        if (current == null) {
+            return;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        taskItemMapper.cancelWaitingItemsByTaskId(taskId, now);
+        current.setStatus(TASK_STATUS_CANCELLED);
+        current.setCompletedAt(now);
+        current.setNextCheckAt(null);
+        current.setLastFailureMessage(fitDatabaseErrorMessage(reason));
         DccControlledFileNasTransferRespVO response = buildTaskResponse(current);
         refreshFailureReport(current, response);
         taskMapper.updateById(current);

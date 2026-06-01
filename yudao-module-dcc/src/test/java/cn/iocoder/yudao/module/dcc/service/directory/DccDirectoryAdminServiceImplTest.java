@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.dcc.service.directory;
 
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.module.dcc.controller.admin.directory.vo.DccDirectoryActiveNasTransferRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.directory.vo.DccDirectoryAccessRuleSaveReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.directory.vo.DccDirectorySaveReqVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccCategoryDirectoryBindingDO;
@@ -9,6 +10,8 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccDirectoryAccessRu
 import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccFileDirectoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMasterDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileNasTransferTaskDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileNasTransferTaskItemDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileStampDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccExternalFileReviewDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccCategoryDirectoryBindingMapper;
@@ -16,10 +19,13 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccDirectoryAccessRuleMap
 import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileNasTransferTaskItemMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileNasTransferTaskMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileStampMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccExternalFileReviewMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccAccessSubjectTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccAccessTypeEnum;
+import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileNasTransferServiceImpl;
 import cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryDeleteSubtreeResult;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
@@ -29,6 +35,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
@@ -38,6 +45,7 @@ import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServic
 import static cn.iocoder.yudao.framework.test.core.util.RandomUtils.randomLongId;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_DIRECTORY_DELETE_CONFIRM_TEXT_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_DIRECTORY_DELETE_MASTER_OUT_OF_SCOPE;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_DIRECTORY_DELETE_NAS_TRANSFER_ACTIVE;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.INTAUTH_DIRECTORY_IMPORT_NOT_ALLOWED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -49,11 +57,13 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-@Import(DccDirectoryAdminServiceImpl.class)
+@Import({DccDirectoryAdminServiceImpl.class, DccDirectoryNasTransferGuardService.class})
 class DccDirectoryAdminServiceImplTest extends BaseDbUnitTest {
 
     @Resource
     private DccDirectoryAdminServiceImpl directoryAdminService;
+    @Resource
+    private DccDirectoryNasTransferGuardService nasTransferGuardService;
     @Resource
     private DccFileDirectoryMapper directoryMapper;
     @Resource
@@ -64,6 +74,10 @@ class DccDirectoryAdminServiceImplTest extends BaseDbUnitTest {
     private DccControlledFileMapper controlledFileMapper;
     @Resource
     private DccControlledFileMasterMapper controlledFileMasterMapper;
+    @Resource
+    private DccControlledFileNasTransferTaskMapper nasTransferTaskMapper;
+    @Resource
+    private DccControlledFileNasTransferTaskItemMapper nasTransferTaskItemMapper;
     @Resource
     private DccExternalFileReviewMapper externalFileReviewMapper;
     @Resource
@@ -326,6 +340,79 @@ class DccDirectoryAdminServiceImplTest extends BaseDbUnitTest {
                 FILE_DIRECTORY_DELETE_CONFIRM_TEXT_INVALID);
 
         assertNotNull(directoryMapper.selectById(root.getId()));
+        verify(fileService, never()).deleteFileList(any());
+    }
+
+    @Test
+    void testDeleteDirectorySubtree_activeNasTransferTask_failsAndKeepsData() throws Exception {
+        DccFileDirectoryDO root = insertDirectory("ACTIVE_ROOT", "收集父目录", null);
+        DccFileDirectoryDO child = insertDirectory("ACTIVE_CHILD", "收集子目录", root.getId());
+        nasTransferTaskMapper.insert(DccControlledFileNasTransferTaskDO.builder()
+                .id(7001L)
+                .operatorUserId(1L)
+                .templateCategoryId(10L)
+                .effectiveDate(LocalDate.now())
+                .selectedNasPathsJson("[\"收集父目录/收集子目录\"]")
+                .status(DccControlledFileNasTransferServiceImpl.TASK_STATUS_RUNNING)
+                .build());
+        nasTransferTaskItemMapper.insert(DccControlledFileNasTransferTaskItemDO.builder()
+                .id(7002L)
+                .taskId(7001L)
+                .itemType(DccControlledFileNasTransferServiceImpl.ITEM_TYPE_DIRECTORY)
+                .nasPath("收集父目录/收集子目录")
+                .itemName("收集子目录")
+                .resolvedDirectoryId(child.getId())
+                .status(DccControlledFileNasTransferServiceImpl.ITEM_STATUS_RUNNING)
+                .attemptCount(1)
+                .build());
+
+        assertServiceException(() -> directoryAdminService.deleteDirectorySubtree(root.getId(), "PROD"),
+                FILE_DIRECTORY_DELETE_NAS_TRANSFER_ACTIVE);
+
+        assertNotNull(directoryMapper.selectById(root.getId()));
+        assertNotNull(directoryMapper.selectById(child.getId()));
+        verify(fileService, never()).deleteFileList(any());
+    }
+
+    @Test
+    void testStopActiveNasTransfer_thenDeleteDirectorySubtree_success() throws Exception {
+        DccFileDirectoryDO root = insertDirectory("WAITING_ROOT", "等待父目录", null);
+        DccFileDirectoryDO child = insertDirectory("WAITING_CHILD", "等待子目录", root.getId());
+        nasTransferTaskMapper.insert(DccControlledFileNasTransferTaskDO.builder()
+                .id(7101L)
+                .operatorUserId(1L)
+                .templateCategoryId(10L)
+                .effectiveDate(LocalDate.now())
+                .selectedNasPathsJson("[\"等待父目录/等待子目录\"]")
+                .status(DccControlledFileNasTransferServiceImpl.TASK_STATUS_WAITING)
+                .build());
+        nasTransferTaskItemMapper.insert(DccControlledFileNasTransferTaskItemDO.builder()
+                .id(7102L)
+                .taskId(7101L)
+                .itemType(DccControlledFileNasTransferServiceImpl.ITEM_TYPE_DIRECTORY)
+                .nasPath("等待父目录/等待子目录")
+                .itemName("等待子目录")
+                .resolvedDirectoryId(child.getId())
+                .status(DccControlledFileNasTransferServiceImpl.ITEM_STATUS_WAITING)
+                .attemptCount(0)
+                .build());
+
+        DccDirectoryActiveNasTransferRespVO activeTransfer =
+                nasTransferGuardService.getActiveTransfer(root.getId());
+        DccDirectoryActiveNasTransferRespVO stoppedTransfer =
+                nasTransferGuardService.stopActiveTransfer(root.getId());
+        DccDirectoryDeleteSubtreeResult result = directoryAdminService.deleteDirectorySubtree(root.getId(), "PROD");
+
+        assertEquals(Boolean.TRUE, activeTransfer.getActive());
+        assertEquals(7101L, activeTransfer.getTaskId());
+        assertEquals(Boolean.FALSE, stoppedTransfer.getActive());
+        assertEquals(DccControlledFileNasTransferServiceImpl.TASK_STATUS_CANCELLED,
+                nasTransferTaskMapper.selectById(7101L).getStatus());
+        assertEquals(DccControlledFileNasTransferServiceImpl.ITEM_STATUS_CANCELLED,
+                nasTransferTaskItemMapper.selectById(7102L).getStatus());
+        assertEquals(2, result.getDirectoryCount());
+        assertNull(directoryMapper.selectById(root.getId()));
+        assertNull(directoryMapper.selectById(child.getId()));
         verify(fileService, never()).deleteFileList(any());
     }
 

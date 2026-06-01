@@ -14,9 +14,15 @@ public interface DccControlledFileNasTransferTaskMapper extends BaseMapperX<DccC
 
     default DccControlledFileNasTransferTaskDO selectActiveTask() {
         return selectOne(new LambdaQueryWrapperX<DccControlledFileNasTransferTaskDO>()
-                .in(DccControlledFileNasTransferTaskDO::getStatus, "WAITING", "RUNNING")
+                .in(DccControlledFileNasTransferTaskDO::getStatus, "WAITING", "RUNNING", "CANCELLING")
                 .orderByDesc(DccControlledFileNasTransferTaskDO::getId)
                 .last("LIMIT 1"));
+    }
+
+    default List<DccControlledFileNasTransferTaskDO> selectActiveTasksForDirectoryDeletion() {
+        return selectList(new LambdaQueryWrapperX<DccControlledFileNasTransferTaskDO>()
+                .in(DccControlledFileNasTransferTaskDO::getStatus, "WAITING", "RUNNING", "CANCELLING")
+                .orderByDesc(DccControlledFileNasTransferTaskDO::getId));
     }
 
     default List<DccControlledFileNasTransferTaskDO> selectWaitingTasks(LocalDateTime now) {
@@ -29,7 +35,7 @@ public interface DccControlledFileNasTransferTaskMapper extends BaseMapperX<DccC
 
     default List<DccControlledFileNasTransferTaskDO> selectUnfinishedTasks() {
         return selectList(new LambdaQueryWrapperX<DccControlledFileNasTransferTaskDO>()
-                .in(DccControlledFileNasTransferTaskDO::getStatus, "WAITING", "RUNNING")
+                .in(DccControlledFileNasTransferTaskDO::getStatus, "WAITING", "RUNNING", "CANCELLING")
                 .orderByAsc(DccControlledFileNasTransferTaskDO::getId));
     }
 
@@ -47,5 +53,23 @@ public interface DccControlledFileNasTransferTaskMapper extends BaseMapperX<DccC
                 .eq(DccControlledFileNasTransferTaskDO::getStatus, "RUNNING")
                 .set(DccControlledFileNasTransferTaskDO::getStatus, "WAITING")
                 .set(DccControlledFileNasTransferTaskDO::getNextCheckAt, nextCheckAt));
+    }
+
+    default int requestCancelRunningTask(Long taskId, String reason) {
+        return update(null, new LambdaUpdateWrapper<DccControlledFileNasTransferTaskDO>()
+                .eq(DccControlledFileNasTransferTaskDO::getId, taskId)
+                .eq(DccControlledFileNasTransferTaskDO::getStatus, "RUNNING")
+                .set(DccControlledFileNasTransferTaskDO::getStatus, "CANCELLING")
+                .set(DccControlledFileNasTransferTaskDO::getLastFailureMessage, reason));
+    }
+
+    default int cancelWaitingOrCancellingTask(Long taskId, LocalDateTime completedAt, String reason) {
+        return update(null, new LambdaUpdateWrapper<DccControlledFileNasTransferTaskDO>()
+                .eq(DccControlledFileNasTransferTaskDO::getId, taskId)
+                .in(DccControlledFileNasTransferTaskDO::getStatus, "WAITING", "CANCELLING")
+                .set(DccControlledFileNasTransferTaskDO::getStatus, "CANCELLED")
+                .set(DccControlledFileNasTransferTaskDO::getCompletedAt, completedAt)
+                .set(DccControlledFileNasTransferTaskDO::getNextCheckAt, null)
+                .set(DccControlledFileNasTransferTaskDO::getLastFailureMessage, reason));
     }
 }
