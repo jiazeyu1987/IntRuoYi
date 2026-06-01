@@ -13,6 +13,8 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ShowroomReleaseWebsiteIndexAssemblyTest extends AbstractShowroomReleaseDbTest {
 
@@ -37,6 +39,21 @@ class ShowroomReleaseWebsiteIndexAssemblyTest extends AbstractShowroomReleaseDbT
         List<Map<String, Object>> products = castList(showrooms.getFirst().get("products"));
         assertEquals(1, products.size());
         assertEquals("product-detail-" + productId, products.getFirst().get("detailDocumentId"));
+    }
+
+    @Test
+    void shouldFailFastWhenHallDescriptionsAreMissing() throws Exception {
+        PublishedFixture fixture = seedPublishedFixture();
+        contentService.updateHall(fixture.hallId(), "心内介入展厅", "Cardiology Hall", "", "Hall summary");
+        bindDefaultSiteStage();
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class,
+                () -> publisherService.publishRelease(900L, Instant.parse("2026-05-24T10:15:00Z"),
+                        DEFAULT_SITE_KEY, DEFAULT_STAGE));
+
+        assertTrue(exception.getMessage().contains("SHOWROOM_RELEASE_HALL_BLOCKED"));
+        assertTrue(exception.getMessage().contains("hallId=" + fixture.hallId()));
+        assertTrue(exception.getMessage().contains("SHOWROOM_REQUIRED_FIELD_MISSING: hall description is required"));
     }
 
     @Test

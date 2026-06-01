@@ -36,7 +36,13 @@ def test_showroom_excel_seed_script_matches_committed_sql() -> None:
         assert generated_text == committed_text
         assert OLD_MANUAL_PRODUCT_CODE not in generated_text
         assert "心内介植入展柜" in generated_text
+        assert "Cardiac Intervention Implant Showcase" in generated_text
+        assert "心内介植入相关产品" in generated_text
+        assert "cardiac interventional implant products" in generated_text
         assert "医疗标准件展柜" in generated_text
+        assert "Medical Standard Components Showcase" in generated_text
+        assert "医疗器械标准件与基础组件" in generated_text
+        assert "standard medical device components" in generated_text
         assert "心内介植入展厅" not in generated_text
         assert "医疗标准件展厅" not in generated_text
         assert f"-- Empty description products: {NORMALIZED_PRODUCT_CODE}:一次性使用射频房间隔穿刺针" in generated_text

@@ -85,6 +85,7 @@ public class ShowroomReleaseAssembler {
         Map<Long, ShowroomReleaseSourceSnapshot.ResolvedProduct> productsById = new LinkedHashMap<>();
         List<Long> productRevisionIds = new ArrayList<>();
         for (ShowroomHall hall : hallList) {
+            requireHallReleaseText(hall);
             if (hall.productMappings().isEmpty()) {
                 throw new IllegalStateException("SHOWROOM_RELEASE_HALL_BLOCKED: hallId=" + hall.hallId()
                         + " hallCode=" + hall.hallCode() + " reason=hall has no product mappings");
@@ -635,5 +636,19 @@ public class ShowroomReleaseAssembler {
             throw new IllegalStateException(message);
         }
         return value.trim();
+    }
+
+    private static void requireHallReleaseText(ShowroomHall hall) {
+        requireHallText(hall.description(), hall, "hall description");
+        requireHallText(hall.descriptionEn(), hall, "hall description_en");
+    }
+
+    private static void requireHallText(String value, ShowroomHall hall, String fieldLabel) {
+        if (hasText(value)) {
+            return;
+        }
+        throw new IllegalStateException("SHOWROOM_RELEASE_HALL_BLOCKED: hallId=" + hall.hallId()
+                + " hallCode=" + hall.hallCode()
+                + " reason=SHOWROOM_REQUIRED_FIELD_MISSING: " + fieldLabel + " is required");
     }
 }

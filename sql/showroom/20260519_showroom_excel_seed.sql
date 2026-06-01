@@ -55,16 +55,16 @@ VALUES
   (14, 'OWNER_3413447A4102', '璞康', 'SUBSIDIARY', NULL, 0, b'0', 'DRAFT_ONLY', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0),
   (15, 'OWNER_4C65B7CD7D08', '自动化', 'SUBSIDIARY', NULL, 0, b'0', 'DRAFT_ONLY', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0);
 
-INSERT INTO tmp_showroom_seed_hall (id, hall_code, name, description, display_order, status, creator, create_time, updater, update_time, deleted, tenant_id)
+INSERT INTO tmp_showroom_seed_hall (id, hall_code, name, name_en, description, description_en, display_order, status, creator, create_time, updater, update_time, deleted, tenant_id)
 VALUES
-  (1, 'hall_01', '心内介植入展柜', '', 1, 'ACTIVE', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0),
-  (2, 'hall_02', '心脏植入展柜', '', 2, 'ACTIVE', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0),
-  (3, 'hall_03', '外周介植入展柜', '', 3, 'ACTIVE', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0),
-  (4, 'hall_04', '神经介植入展柜', '', 4, 'ACTIVE', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0),
-  (5, 'hall_05', '外泌体与超声聚焦展柜', '', 5, 'ACTIVE', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0),
-  (6, 'hall_06', '骨科与泌尿产品展柜', '', 6, 'ACTIVE', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0),
-  (7, 'hall_07', '非介入类产品展柜', '', 7, 'ACTIVE', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0),
-  (8, 'hall_08', '医疗标准件展柜', '', 8, 'ACTIVE', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0);
+  (1, 'hall_01', '心内介植入展柜', 'Cardiac Intervention Implant Showcase', '集中展示心内介植入相关产品，覆盖冠脉介入、通路建立及术中辅助器械。', 'Presents cardiac interventional implant products, covering coronary intervention, access establishment, and procedure-support devices.', 1, 'ACTIVE', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0),
+  (2, 'hall_02', '心脏植入展柜', 'Cardiac Implant Showcase', '集中展示心脏植入及相关介入产品，覆盖结构性心脏病、心脏通路及配套器械。', 'Presents cardiac implant and related interventional products, covering structural heart disease, cardiac access, and supporting devices.', 2, 'ACTIVE', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0),
+  (3, 'hall_03', '外周介植入展柜', 'Peripheral Intervention Implant Showcase', '集中展示外周介植入相关产品，覆盖主动脉、外周血管及分支血管治疗器械。', 'Presents peripheral interventional implant products, covering aortic, peripheral vascular, and branch-vessel treatment devices.', 3, 'ACTIVE', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0),
+  (4, 'hall_04', '神经介植入展柜', 'Neuro Intervention Implant Showcase', '集中展示神经介植入相关产品，覆盖颅内血管通路、取栓、输送及支撑器械。', 'Presents neuro interventional implant products, covering intracranial vascular access, thrombectomy, delivery, and support devices.', 4, 'ACTIVE', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0),
+  (5, 'hall_05', '外泌体与超声聚焦展柜', 'Exosome and Focused Ultrasound Showcase', '集中展示外泌体应用与聚焦超声相关产品，覆盖无创透皮、能量治疗及配套解决方案。', 'Presents exosome application and focused ultrasound products, covering non-invasive transdermal delivery, energy therapy, and supporting solutions.', 5, 'ACTIVE', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0),
+  (6, 'hall_06', '骨科与泌尿产品展柜', 'Orthopedics and Urology Products Showcase', '集中展示骨科与泌尿方向产品，覆盖关节介入、骨科手术及泌尿治疗相关器械。', 'Presents orthopedics and urology products, covering joint intervention, orthopedic procedures, and urological treatment devices.', 6, 'ACTIVE', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0),
+  (7, 'hall_07', '非介入类产品展柜', 'Non-interventional Products Showcase', '集中展示非介入类医疗与健康产品，覆盖材料、消费医疗及配套健康管理方案。', 'Presents non-interventional medical and health products, covering materials, consumer medical products, and supporting health-management solutions.', 7, 'ACTIVE', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0),
+  (8, 'hall_08', '医疗标准件展柜', 'Medical Standard Components Showcase', '集中展示医疗器械标准件与基础组件，覆盖导管、连接件、耗材组件及制造配套。', 'Presents standard medical device components and foundational parts, covering catheters, connectors, consumable components, and manufacturing support.', 8, 'ACTIVE', 'showroom-seed', '2026-05-19 00:00:00', 'showroom-seed', '2026-05-19 00:00:00', b'0', 0);
 
 INSERT INTO tmp_showroom_seed_product (id, product_code, current_revision_id, current_revision_no, incomplete_flag, status, creator, create_time, updater, update_time, deleted, tenant_id)
 VALUES
@@ -1103,7 +1103,9 @@ VALUES
       ON h.id = s.id
      AND h.hall_code = s.hall_code
      AND h.name = s.name
+     AND IFNULL(h.name_en, '') = IFNULL(s.name_en, '')
      AND IFNULL(h.description, '') = IFNULL(s.description, '')
+     AND IFNULL(h.description_en, '') = IFNULL(s.description_en, '')
      AND h.display_order = s.display_order
      AND h.status = s.status
      AND h.tenant_id = s.tenant_id
@@ -1162,8 +1164,8 @@ VALUES
         incomplete_flag, status, creator, create_time, updater, update_time, deleted, tenant_id
     FROM tmp_showroom_seed_company ORDER BY id;
 
-    INSERT INTO showroom_hall (id, hall_code, name, description, display_order, status, creator, create_time, updater, update_time, deleted, tenant_id)
-    SELECT id, hall_code, name, description, display_order, status, creator, create_time, updater, update_time, deleted, tenant_id
+    INSERT INTO showroom_hall (id, hall_code, name, name_en, description, description_en, display_order, status, creator, create_time, updater, update_time, deleted, tenant_id)
+    SELECT id, hall_code, name, name_en, description, description_en, display_order, status, creator, create_time, updater, update_time, deleted, tenant_id
     FROM tmp_showroom_seed_hall ORDER BY id;
 
     INSERT INTO showroom_product (id, product_code, current_revision_id, current_revision_no, incomplete_flag, status, creator, create_time, updater, update_time, deleted, tenant_id)

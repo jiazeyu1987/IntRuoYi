@@ -287,3 +287,29 @@ def test_showroom_hall_name_suffix_patch_updates_only_name_suffixes() -> None:
 
     assert "`description`" not in text
     assert "`description_en`" not in text
+
+
+def test_showroom_hall_description_patch_populates_all_seeded_showcases_without_overwriting_custom_copy() -> None:
+    script_path = REPO_ROOT / "sql" / "mysql" / "20260601_showroom_hall_descriptions.sql"
+    text = script_path.read_text(encoding="utf-8")
+
+    for hall_code in [f"hall_{index:02d}" for index in range(1, 9)]:
+        assert f"`hall_code` = '{hall_code}'" in text
+
+    required_snippets = [
+        "UPDATE `showroom_hall`",
+        "`description` = CASE",
+        "`description_en` = CASE",
+        "TRIM(`description`) = ''",
+        "TRIM(`description_en`) = ''",
+        "ELSE `description`",
+        "ELSE `description_en`",
+        "`deleted` = b'0'",
+        "心内介植入相关产品",
+        "cardiac interventional implant products",
+        "医疗器械标准件与基础组件",
+        "standard medical device components",
+    ]
+
+    for snippet in required_snippets:
+        assert snippet in text
