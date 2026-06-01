@@ -93,6 +93,23 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void backupStatusCommandShouldUseBackupRuntimeDataDiskArguments() {
+        doReturn(RuntimeControlStatusResult.error("unavailable")).when(commandExecutor).queryStatus(any());
+
+        runtimeControlService.getOverview();
+
+        verify(commandExecutor).queryStatus(argThat(command -> "backup".equals(command.getEnvironment())
+                && "intruoyi-full".equals(command.getComponent())
+                && command.getArguments().contains("-RemoteDataRoot")
+                && command.getArguments().contains("/mnt/intruoyi-data/runtime-data")
+                && command.getArguments().contains("-RemoteDataDiskMount")
+                && command.getArguments().contains("/mnt/intruoyi-data")
+                && command.getArguments().contains("-RemoteDataDiskDevice")
+                && command.getArguments().contains("/dev/mapper/cl-home")
+                && !command.getArguments().contains("/dev/vdb")));
+    }
+
+    @Test
     void getOverviewShouldUseLocalWorktreePortsFromStatusScriptPayload() {
         doReturn(RuntimeControlStatusResult.error("unavailable")).when(commandExecutor).queryStatus(any());
         RuntimeControlStatusResult backendStatus = RuntimeControlStatusResult.running("HTTP 200", "listening");
