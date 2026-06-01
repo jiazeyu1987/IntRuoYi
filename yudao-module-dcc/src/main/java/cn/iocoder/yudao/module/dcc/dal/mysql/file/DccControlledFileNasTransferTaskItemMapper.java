@@ -86,14 +86,11 @@ public interface DccControlledFileNasTransferTaskItemMapper extends BaseMapperX<
             """)
     long selectPreviewDownloadOnlyCompletedFileCountByTaskId(@Param("taskId") Long taskId);
 
-    @Select("""
-            SELECT COUNT(1)
-            FROM dcc_controlled_file_nas_transfer_task_item
-            WHERE task_id = #{taskId}
-              AND status IN ('WAITING', 'RUNNING')
-              AND deleted = b'0'
-            """)
-    long selectPendingItemCountByTaskId(@Param("taskId") Long taskId);
+    default long selectPendingItemCountByTaskId(Long taskId) {
+        return selectCount(new LambdaQueryWrapperX<DccControlledFileNasTransferTaskItemDO>()
+                .eq(DccControlledFileNasTransferTaskItemDO::getTaskId, taskId)
+                .in(DccControlledFileNasTransferTaskItemDO::getStatus, "WAITING", "RUNNING"));
+    }
 
     default int claimWaitingItem(Long itemId) {
         return update(null, new LambdaUpdateWrapper<DccControlledFileNasTransferTaskItemDO>()
@@ -108,5 +105,21 @@ public interface DccControlledFileNasTransferTaskItemMapper extends BaseMapperX<
                 .eq(DccControlledFileNasTransferTaskItemDO::getStatus, "RUNNING")
                 .set(DccControlledFileNasTransferTaskItemDO::getStatus, "WAITING")
                 .set(DccControlledFileNasTransferTaskItemDO::getCompletedAt, null));
+    }
+
+    default int cancelWaitingItemsByTaskId(Long taskId, java.time.LocalDateTime completedAt) {
+        return update(null, new LambdaUpdateWrapper<DccControlledFileNasTransferTaskItemDO>()
+                .eq(DccControlledFileNasTransferTaskItemDO::getTaskId, taskId)
+                .eq(DccControlledFileNasTransferTaskItemDO::getStatus, "WAITING")
+                .set(DccControlledFileNasTransferTaskItemDO::getStatus, "CANCELLED")
+                .set(DccControlledFileNasTransferTaskItemDO::getCompletedAt, completedAt));
+    }
+
+    default int cancelActiveItemsByTaskId(Long taskId, java.time.LocalDateTime completedAt) {
+        return update(null, new LambdaUpdateWrapper<DccControlledFileNasTransferTaskItemDO>()
+                .eq(DccControlledFileNasTransferTaskItemDO::getTaskId, taskId)
+                .in(DccControlledFileNasTransferTaskItemDO::getStatus, "WAITING", "RUNNING")
+                .set(DccControlledFileNasTransferTaskItemDO::getStatus, "CANCELLED")
+                .set(DccControlledFileNasTransferTaskItemDO::getCompletedAt, completedAt));
     }
 }
