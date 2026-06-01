@@ -162,6 +162,13 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
     }
 
     @Override
+    public List<ShowroomCompanySnapshot> listCompanies() {
+        return companyMapper.selectListOrdered().stream()
+                .map(this::toCompanySnapshot)
+                .toList();
+    }
+
+    @Override
     public ShowroomCompanyRevision getCompanyRevision(Long revisionId) {
         return toCompanyRevision(requireCompanyRevisionDO(revisionId));
     }

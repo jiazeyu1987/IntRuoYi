@@ -65,6 +65,14 @@ public class ShowroomContentService implements ShowroomContentOperations {
                 Optional.ofNullable(company.currentRevisionId), company.currentRevisionId != null);
     }
 
+    public List<ShowroomCompanySnapshot> listCompanies() {
+        return companies.values().stream()
+                .map(company -> new ShowroomCompanySnapshot(company.companyId, company.companyType,
+                        company.displayName, company.displayNameEn, Optional.ofNullable(company.currentRevisionId),
+                        company.currentRevisionId != null))
+                .toList();
+    }
+
     public ShowroomCompanyRevision getCompanyRevision(Long revisionId) {
         CompanyAggregate company = requireCompanyByRevision(revisionId);
         ShowroomCompanyRevision revision = company.revisions.get(revisionId);
