@@ -83,6 +83,23 @@ def test_publish_script_stores_release_packages_in_nas_without_logging_password(
     assert "DisplayCommand" in text
 
 
+def test_publish_script_disconnects_nas_mapping_idempotently_for_missing_mapping_only() -> None:
+    text = read_publish_script()
+    disconnect_body = text.split("function Disconnect-NasReleaseShare", 1)[1].split(
+        "function Invoke-NasReleaseShareDisconnect", 1
+    )[0]
+    guarded_body = text.split("function Invoke-NasReleaseShareDisconnect", 1)[1].split(
+        "function Get-NasReleasePackagePath", 1
+    )[0]
+
+    assert "Invoke-NasReleaseShareDisconnect -Root" in disconnect_body
+    assert "Invoke-CheckedShell -Command $disconnectCommand" not in disconnect_body
+    assert "Invoke-ProcessCapture -FilePath 'net.exe' -ArgumentList @('use', $Root, '/delete', '/y')" in guarded_body
+    assert "$result.ExitCode -eq 2 -and $cleanOutput -match 'NET HELPMSG 2250'" in guarded_body
+    assert "NAS release repository mapping already absent; cleanup completed" in guarded_body
+    assert "Fail \"Shell command failed with exit code $($result.ExitCode): $displayCommand`n$cleanOutput\"" in guarded_body
+
+
 def test_release_package_mode_builds_once_and_deploys_without_rebuild() -> None:
     text = read_publish_script()
 
@@ -318,6 +335,13 @@ def test_publish_script_builds_backend_frontend_and_website_runtime() -> None:
     assert "website.nginx.conf" in text
     assert "docker compose up -d onlyoffice backend frontend" in text
     assert "docker compose up -d --force-recreate website" in text
+
+
+def test_frontend_nginx_allows_large_showroom_product_import_requests() -> None:
+    nginx = (DEPLOY_ROOT / "int-ruoyi-test" / "nginx.conf").read_text(encoding="utf-8")
+
+    assert "client_max_body_size 300m;" in nginx
+    assert nginx.index("client_max_body_size 300m;") < nginx.index("location /admin-api/")
 
 
 def test_publish_script_uses_release_repo_server_and_share_overrides() -> None:
