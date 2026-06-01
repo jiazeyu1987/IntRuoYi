@@ -1,6 +1,10 @@
 server:
   port: 48080
 
+showroom:
+  release:
+    public-website-origin: "${SHOWROOM_RELEASE_PUBLIC_WEBSITE_ORIGIN:http://127.0.0.1:${server.port}}"
+
 --- #################### 数据库相关配置 ####################
 spring:
   config:

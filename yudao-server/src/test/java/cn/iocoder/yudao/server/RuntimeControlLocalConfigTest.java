@@ -26,6 +26,17 @@ class RuntimeControlLocalConfigTest {
                 "runtime-control.storage-guard.log-dir must follow the local Spring log root");
     }
 
+    @Test
+    void localShowroomReleaseReadbackOriginShouldFollowLocalServerPort() throws IOException {
+        String content = Files.readString(projectDir.resolve(
+                "yudao-server/src/main/resources/application-local.yaml"), StandardCharsets.UTF_8);
+
+        assertTrue(content.contains("showroom:"),
+                "application-local.yaml must configure showroom release settings");
+        assertTrue(content.contains("public-website-origin: \"${SHOWROOM_RELEASE_PUBLIC_WEBSITE_ORIGIN:http://127.0.0.1:${server.port}}\""),
+                "local showroom release readback origin must default to the local backend server port");
+    }
+
     private static Path findProjectDir() {
         Path currentDir = Path.of(System.getProperty("user.dir"));
         return "yudao-server".equals(currentDir.getFileName().toString()) ? currentDir.getParent() : currentDir;

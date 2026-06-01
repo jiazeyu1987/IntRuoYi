@@ -23,7 +23,6 @@ $OnlyOfficeBaseUrl = 'http://127.0.0.1:8080'
 $OnlyOfficePublicFileBaseUrl = "http://host.docker.internal:$BackendPort"
 $DccSignatureEvidenceHmacSecret = 'CODEX-DCC-E2E-HMAC-SECRET-20260526'
 $DccSignatureEvidenceKeyVersion = 'dcc-hmac-v1'
-$ShowroomPublicReleaseOrigin = "http://127.0.0.1:$BackendPort"
 $ShowroomWebsiteReadbackOrigin = 'http://127.0.0.1:4173'
 $ShowroomReadbackProbeSiteKey = 'yingtai-showroom'
 $ShowroomReadbackProbeStage = 'TEST'
@@ -324,7 +323,6 @@ function Start-Backend {
   "--spring.datasource.dynamic.datasource.master.password=123456"
   "--spring.data.redis.host=127.0.0.1"
   "--spring.data.redis.port=26379"
-  "--showroom.release.public-website-origin=$ShowroomPublicReleaseOrigin"
   "--yudao.runtime-control.repo-root=$RepoRoot"
   "--yudao.runtime-control.state-dir=$RuntimeControlStateDir"
 )
