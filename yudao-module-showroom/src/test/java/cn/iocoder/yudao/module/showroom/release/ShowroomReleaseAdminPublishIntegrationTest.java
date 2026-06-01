@@ -172,7 +172,8 @@ class ShowroomReleaseAdminPublishIntegrationTest extends AbstractShowroomRelease
                 new ShowroomHallProductMapping(fixture.productId(), 1),
                 new ShowroomHallProductMapping(invalidProduct.productId(), 2)
         ));
-        var invalidOnlyHall = contentService.createHall("HALL_SKIP_ONLY", "仅坏产品展厅", "Invalid Only Hall", "", "");
+        var invalidOnlyHall = contentService.createHall("HALL_SKIP_ONLY", "仅坏产品展厅", "Invalid Only Hall",
+                "仅坏产品展厅说明", "Invalid only hall summary");
         contentService.replaceHallProductMappings(invalidOnlyHall.hallId(), java.util.List.of(
                 new ShowroomHallProductMapping(invalidProduct.productId(), 1)
         ));
