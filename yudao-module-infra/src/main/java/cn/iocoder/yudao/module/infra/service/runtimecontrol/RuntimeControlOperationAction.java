@@ -86,6 +86,9 @@ public enum RuntimeControlOperationAction {
         boolean linuxBackup = isBackupAction() && properties.getBackupOps().isLinuxLocal();
         List<String> args = linuxBackup ? linuxBackupArguments(action, reqVO, properties)
                 : new ArrayList<>(argumentsBuilder.apply(reqVO));
+        if (deploysReleasePackage()) {
+            appendRemoteDeployTargetArguments(args, resolveEnvironment(reqVO), properties);
+        }
         if (isBackupAction() && !linuxBackup) {
             args.add("-OperatorName");
             args.add(StrUtil.trim(operatorName));
@@ -143,6 +146,10 @@ public enum RuntimeControlOperationAction {
     public boolean requiresNasReleaseRepository() {
         return this == BUILD_RELEASE || this == PUBLISH_TEST || this == MARK_RELEASE_TESTED
                 || this == PROMOTE_PROD || this == PROMOTE_BACKUP;
+    }
+
+    private boolean deploysReleasePackage() {
+        return this == PUBLISH_TEST || this == PROMOTE_PROD || this == PROMOTE_BACKUP;
     }
 
     public boolean requiresReleaseTag() {
@@ -209,6 +216,29 @@ public enum RuntimeControlOperationAction {
             args.add("-RequireTested");
         }
         return args;
+    }
+
+    private static void appendRemoteDeployTargetArguments(List<String> args, String targetEnvironment,
+                                                          RuntimeControlProperties properties) {
+        RuntimeControlProperties.Environment environment = properties.getEnvironments().get(targetEnvironment);
+        if (environment == null || environment.isLocal()) {
+            throw new IllegalArgumentException("Missing remote deploy environment: " + targetEnvironment);
+        }
+        addRequiredArgument(args, "-ServerHost", environment.getHost());
+        addRequiredArgument(args, "-ServerUser", environment.getServerUser());
+        addRequiredArgument(args, "-RemoteAppDir", environment.getRemoteAppDir());
+        addRequiredArgument(args, "-RemoteReleaseRoot", environment.getRemoteReleaseRoot());
+        addRequiredArgument(args, "-RemoteDataRoot", environment.getRemoteDataRoot());
+        addRequiredArgument(args, "-RemoteDataDiskMount", environment.getRemoteDataDiskMount());
+        addRequiredArgument(args, "-RemoteDataDiskDevice", environment.getRemoteDataDiskDevice());
+    }
+
+    private static void addRequiredArgument(List<String> args, String name, String value) {
+        if (StrUtil.isBlank(value)) {
+            throw new IllegalArgumentException("Missing " + name);
+        }
+        args.add(name);
+        args.add(StrUtil.trim(value));
     }
 
     private static List<String> markReleaseTestedArguments(RuntimeControlActionReqVO reqVO) {
