@@ -4,10 +4,12 @@ import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileNasTransferTaskDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.permission.DccNasAclAceDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.permission.DccNasAclDirectorySnapshotDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.permission.DccNasAclIdentityMappingDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.permission.DccNasAclSnapshotDO;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileNasTransferTaskMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.permission.DccNasAclAceMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.permission.DccNasAclDirectorySnapshotMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.permission.DccNasAclIdentityMappingMapper;
@@ -33,6 +35,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.DCC_NAS_PERMI
 public class DccNasPermissionSnapshotQueryServiceImpl implements DccNasPermissionSnapshotQueryService {
 
     private static final String SNAPSHOT_STATUS_CAPTURED = "CAPTURED";
+    private static final String SNAPSHOT_STATUS_NOT_COLLECTED = "NOT_COLLECTED";
     private static final String COLLECT_STATUS_SUCCESS = "SUCCESS";
     private static final String ITEM_STATUS_BLOCKED = "BLOCKED";
     private static final String MAPPING_STATUS_MAPPED = "MAPPED";
@@ -47,10 +50,17 @@ public class DccNasPermissionSnapshotQueryServiceImpl implements DccNasPermissio
     private DccNasAclAceMapper aceMapper;
     @Resource
     private DccNasAclIdentityMappingMapper identityMappingMapper;
+    @Resource
+    private DccControlledFileNasTransferTaskMapper transferTaskMapper;
 
     @Override
     public SummaryResult getSummary(Long taskId) {
-        SnapshotQueryContext context = queryContext(taskId);
+        requireNonNull(taskId, "taskId");
+        DccNasAclSnapshotDO snapshot = selectLatestSnapshot(taskId);
+        if (snapshot == null) {
+            return notCollectedSummary(taskId);
+        }
+        SnapshotQueryContext context = queryContext(snapshot);
         long aceCount = context.aces().size();
         long unsupportedAceCount = context.aces().stream().filter(this::isUnsupportedAce).count();
         long unmappedPrincipalCount = unmappedSidHashes(context).size();
@@ -74,7 +84,12 @@ public class DccNasPermissionSnapshotQueryServiceImpl implements DccNasPermissio
 
     @Override
     public PageResult<ItemResult> getItems(Long taskId, Integer pageNo, Integer pageSize, String status) {
-        SnapshotQueryContext context = queryContext(taskId);
+        requireNonNull(taskId, "taskId");
+        DccNasAclSnapshotDO snapshot = selectLatestSnapshot(taskId);
+        if (snapshot == null) {
+            throw exception(DCC_NAS_PERMISSION_SNAPSHOT_NOT_READY, taskId);
+        }
+        SnapshotQueryContext context = queryContext(snapshot);
         List<ItemResult> allItems = context.directorySnapshots().stream()
                 .map(directorySnapshot -> itemResult(directorySnapshot, context))
                 .filter(item -> StrUtil.isBlank(status) || Objects.equals(status, item.snapshotStatus()))
@@ -87,15 +102,36 @@ public class DccNasPermissionSnapshotQueryServiceImpl implements DccNasPermissio
         return new PageResult<>(allItems.subList(fromIndex, toIndex), (long) allItems.size());
     }
 
-    private SnapshotQueryContext queryContext(Long taskId) {
-        requireNonNull(taskId, "taskId");
-        DccNasAclSnapshotDO snapshot = snapshotMapper.selectOne(new LambdaQueryWrapperX<DccNasAclSnapshotDO>()
+    private DccNasAclSnapshotDO selectLatestSnapshot(Long taskId) {
+        return snapshotMapper.selectOne(new LambdaQueryWrapperX<DccNasAclSnapshotDO>()
                 .eq(DccNasAclSnapshotDO::getTransferTaskId, taskId)
                 .orderByDesc(DccNasAclSnapshotDO::getId)
                 .last("LIMIT 1"));
-        if (snapshot == null) {
+    }
+
+    private SummaryResult notCollectedSummary(Long taskId) {
+        DccControlledFileNasTransferTaskDO task = transferTaskMapper.selectById(taskId);
+        if (task == null) {
             throw exception(DCC_NAS_PERMISSION_SNAPSHOT_NOT_READY, taskId);
         }
+        return new SummaryResult(
+                task.getId(),
+                SNAPSHOT_STATUS_NOT_COLLECTED,
+                JsonUtils.parseArray(StrUtil.blankToDefault(task.getSelectedNasPathsJson(), "[]"), String.class),
+                0L,
+                0L,
+                0L,
+                0L,
+                0L,
+                null,
+                task.getLastFailureMessage(),
+                false);
+    }
+
+    private SnapshotQueryContext queryContext(DccNasAclSnapshotDO snapshot) {
+        requireNonNull(snapshot, "snapshot");
+        Long taskId = snapshot.getTransferTaskId();
+        requireNonNull(taskId, "snapshot.transferTaskId");
 
         List<DccNasAclDirectorySnapshotDO> directorySnapshots = directorySnapshotMapper.selectList(
                 new LambdaQueryWrapperX<DccNasAclDirectorySnapshotDO>()
