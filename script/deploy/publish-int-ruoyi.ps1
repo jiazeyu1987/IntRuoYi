@@ -5,7 +5,7 @@ param(
     [string]$NasConfigPath = '',
     [string]$NasReleaseRoot = 'Backup/ReleasePackage',
     [string]$NasServer = '172.30.30.4',
-    [string]$NasShare = '',
+    [string]$NasShare = 'IT共享',
     [switch]$RequireTested,
     [string]$OperatorName = '',
     [string]$TestConclusion = '',
@@ -789,6 +789,84 @@ ON DUPLICATE KEY UPDATE
 "@
 }
 
+function New-ShowroomFileStoragePostImportSql {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$TargetServerHost,
+        [string]$MinioAccessKey = '',
+        [string]$MinioAccessSecret = ''
+    )
+
+    $accessKey = ConvertTo-SqlStringLiteral $MinioAccessKey
+    $accessSecret = ConvertTo-SqlStringLiteral $MinioAccessSecret
+
+    return @"
+UPDATE infra_file
+SET url = REPLACE(
+    REPLACE(url, 'http://127.0.0.1:9000', 'http://${TargetServerHost}:9000'),
+    'http://host.docker.internal:9000',
+    'http://${TargetServerHost}:9000'
+)
+WHERE config_id = 28;
+
+UPDATE infra_file_config
+SET config = CAST(JSON_SET(config,
+    '$.endpoint', 'http://host.docker.internal:9000',
+    '$.domain', 'http://${TargetServerHost}:9000/yudao',
+    '$.bucket', 'yudao',
+    '$.accessKey', COALESCE(NULLIF($accessKey, ''), JSON_UNQUOTE(JSON_EXTRACT(config, '$.accessKey'))),
+    '$.accessSecret', COALESCE(NULLIF($accessSecret, ''), JSON_UNQUOTE(JSON_EXTRACT(config, '$.accessSecret'))),
+    '$.enablePathStyleAccess', JSON_EXTRACT('true', '$'),
+    '$.enablePublicAccess', JSON_EXTRACT('true', '$'),
+    '$.region', COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(config, '$.region')), ''), 'us-east-1')
+) AS CHAR)
+WHERE id = 28
+  AND JSON_VALID(config) = 1;
+
+DROP PROCEDURE IF EXISTS intruoyi_assert_showroom_file_storage_target;
+DELIMITER $$
+CREATE PROCEDURE intruoyi_assert_showroom_file_storage_target()
+BEGIN
+    IF EXISTS (
+        SELECT 1
+        FROM infra_file_config
+        WHERE id = 28
+          AND deleted = b'0'
+          AND config LIKE '%127.0.0.1:9000%'
+    ) THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'SHOWROOM_FILE_CONFIG_UNBOUND: infra_file_config.id=28 still points to 127.0.0.1:9000';
+    END IF;
+
+    IF EXISTS (
+        SELECT 1
+        FROM infra_file
+        WHERE config_id = 28
+          AND deleted = b'0'
+          AND url LIKE '%127.0.0.1:9000%'
+    ) THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'SHOWROOM_FILE_CONFIG_UNBOUND: infra_file.url still points to 127.0.0.1:9000';
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1
+        FROM infra_file_config
+        WHERE id = 28
+          AND deleted = b'0'
+          AND config LIKE '%http://host.docker.internal:9000%'
+          AND config LIKE '%http://${TargetServerHost}:9000/yudao%'
+    ) THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'SHOWROOM_FILE_CONFIG_UNBOUND: infra_file_config.id=28 is not bound to target MinIO endpoint/domain';
+    END IF;
+END $$
+DELIMITER ;
+CALL intruoyi_assert_showroom_file_storage_target();
+DROP PROCEDURE IF EXISTS intruoyi_assert_showroom_file_storage_target;
+"@
+}
+
 function Copy-ToServer {
     param(
         [Parameter(Mandatory = $true)]
@@ -974,6 +1052,99 @@ function Wait-RemoteHttpOk {
     } while ((Get-Date) -lt $deadline)
 
     Fail "Remote URL did not become ready within $TimeoutSeconds seconds: $Url`n$lastStatus"
+}
+
+function Invoke-RemoteMySqlRaw {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Sql,
+        [string]$Purpose = 'remote MySQL query'
+    )
+
+    $commandTemplate = @'
+docker exec -i intruoyi-mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -D "$MYSQL_DATABASE" --default-character-set=utf8mb4 --batch --raw --skip-column-names' <<'SQL'
+__SQL__
+SQL
+'@
+    $command = $commandTemplate.Replace('__SQL__', $Sql)
+    $result = Invoke-SshCapture -Command $command -IgnoreExitCode
+    if (-not $result.Ok) {
+        Fail "$Purpose failed: $($result.Output)"
+    }
+    return ($result.Output).Trim()
+}
+
+function Assert-RemoteFileStorageConfigRebound {
+    $sql = @"
+SELECT CONCAT(
+    IF(COUNT(*) = 0, 'MISSING', 'FOUND'), CHAR(9),
+    COALESCE(SUM(config LIKE '%127.0.0.1:9000%'), 0), CHAR(9),
+    COALESCE(SUM(config LIKE '%http://host.docker.internal:9000%'), 0), CHAR(9),
+    COALESCE(SUM(config LIKE '%http://${ServerHost}:9000/yudao%'), 0), CHAR(9),
+    (SELECT COUNT(*) FROM infra_file WHERE config_id = 28 AND deleted = b'0' AND url LIKE '%127.0.0.1:9000%')
+)
+FROM infra_file_config
+WHERE id = 28
+  AND deleted = b'0';
+"@
+    $output = Invoke-RemoteMySqlRaw -Sql $sql -Purpose 'SHOWROOM_FILE_CONFIG_UNBOUND config verification'
+    $parts = $output -split "`t"
+    if ($parts.Count -lt 5 -or $parts[0] -ne 'FOUND') {
+        Fail "SHOWROOM_FILE_CONFIG_UNBOUND: infra_file_config.id=28 is missing after restore"
+    }
+    if ([int]$parts[1] -gt 0) {
+        Fail "SHOWROOM_FILE_CONFIG_UNBOUND: infra_file_config.id=28 still contains 127.0.0.1:9000"
+    }
+    if ([int]$parts[2] -lt 1) {
+        Fail "SHOWROOM_FILE_CONFIG_UNBOUND: infra_file_config.id=28 endpoint is not http://host.docker.internal:9000"
+    }
+    if ([int]$parts[3] -lt 1) {
+        Fail "SHOWROOM_FILE_CONFIG_UNBOUND: infra_file_config.id=28 domain is not http://${ServerHost}:9000/yudao"
+    }
+    if ([int]$parts[4] -gt 0) {
+        Fail "SHOWROOM_FILE_CONFIG_UNBOUND: infra_file.url still contains 127.0.0.1:9000 for config 28"
+    }
+    Info 'Showroom file storage config is rebound to target environment'
+}
+
+function Assert-RemoteBackendContainerMinioReachable {
+    $result = Invoke-SshCapture -Command "docker exec intruoyi-backend sh -lc 'curl -fsS --connect-timeout 5 http://host.docker.internal:9000/minio/health/live >/dev/null && echo OK'" -IgnoreExitCode
+    if (-not $result.Ok -or $result.Output -notmatch 'OK') {
+        Fail "SHOWROOM_FILE_STORAGE_ENDPOINT_UNREACHABLE: backend container cannot reach http://host.docker.internal:9000/minio/health/live`n$($result.Output)"
+    }
+    Info 'Backend container can reach target MinIO endpoint'
+}
+
+function Get-RemoteShowroomSmokeImageAsset {
+    $sql = @"
+SELECT CONCAT(config_id, CHAR(9), path)
+FROM infra_file
+WHERE config_id = 28
+  AND deleted = b'0'
+  AND type LIKE 'image/%'
+  AND path LIKE 'showroom/%'
+ORDER BY update_time DESC, id DESC
+LIMIT 1;
+"@
+    $output = Invoke-RemoteMySqlRaw -Sql $sql -Purpose 'SHOWROOM_FILE_CONTENT_SMOKE_FAILED sample image lookup'
+    if ([string]::IsNullOrWhiteSpace($output)) {
+        Fail 'SHOWROOM_FILE_CONTENT_SMOKE_FAILED: no showroom image infra_file row found for config 28'
+    }
+    $parts = $output -split "`t", 2
+    if ($parts.Count -ne 2 -or [string]::IsNullOrWhiteSpace($parts[0]) -or [string]::IsNullOrWhiteSpace($parts[1])) {
+        Fail "SHOWROOM_FILE_CONTENT_SMOKE_FAILED: invalid showroom image sample row: $output"
+    }
+    return @{
+        ConfigId = $parts[0].Trim()
+        Path = $parts[1].Trim()
+    }
+}
+
+function Assert-RemoteShowroomSmokeImageContent {
+    $asset = Get-RemoteShowroomSmokeImageAsset
+    $smokeImageUrl = "http://${ServerHost}:$FrontendPort/admin-api/infra/file/$($asset.ConfigId)/get/$($asset.Path)"
+    Wait-HttpContentTypeOk -Url $smokeImageUrl -ExpectedContentType 'image/' -TimeoutSeconds 180
+    Info "Showroom smoke image is readable through frontend proxy: $smokeImageUrl"
 }
 
 function Assert-RemoteRuntimeDataOnDataDisk {
@@ -1754,20 +1925,11 @@ DROP DATABASE IF EXISTS `ruoyi-vue-pro`;
 CREATE DATABASE `ruoyi-vue-pro` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
 '@
     $edhrProtectedStorageSql = Update-EdhrProtectedStorageSql
+    $showroomFileStorageSql = New-ShowroomFileStoragePostImportSql -TargetServerHost $ServerHost -MinioAccessKey $remoteMinioAccessKey -MinioAccessSecret $remoteMinioSecretKey
 $postImportSql = @"
-UPDATE infra_file
-SET url = REPLACE(url, 'http://127.0.0.1:9000', 'http://${ServerHost}:9000')
-WHERE config_id = 28;
-
-UPDATE infra_file_config
-SET config = REPLACE(
-    REPLACE(config, 'http://127.0.0.1:9000/yudao', 'http://${ServerHost}:9000/yudao'),
-    'http://127.0.0.1:9000',
-    'http://host.docker.internal:9000'
-)
-WHERE id = 28;
-
 $edhrProtectedStorageSql
+
+$showroomFileStorageSql
 "@
     [System.IO.File]::WriteAllText($resetDbSqlLocal, $resetDbSql, [System.Text.UTF8Encoding]::new($false))
     [System.IO.File]::WriteAllText($postImportSqlLocal, $postImportSql, [System.Text.UTF8Encoding]::new($false))
@@ -1803,6 +1965,18 @@ if ($Mode -eq 'deploy-release') {
     }
     $websiteNginxText = $websiteNginxTemplateText.Replace('__BACKEND_ORIGIN__', "${ServerHost}:$BackendPort")
     [System.IO.File]::WriteAllText($websiteNginxLocal, $websiteNginxText, [System.Text.UTF8Encoding]::new($false))
+}
+
+if ($Mode -eq 'deploy-release' -and -not $SkipDatabaseSync) {
+    Info 'Regenerating target-bound post-import SQL for deploy-release'
+    $edhrProtectedStorageSql = Update-EdhrProtectedStorageSql
+    $showroomFileStorageSql = New-ShowroomFileStoragePostImportSql -TargetServerHost $ServerHost -MinioAccessKey $remoteMinioAccessKey -MinioAccessSecret $remoteMinioSecretKey
+$postImportSql = @"
+$edhrProtectedStorageSql
+
+$showroomFileStorageSql
+"@
+    [System.IO.File]::WriteAllText($postImportSqlLocal, $postImportSql, [System.Text.UTF8Encoding]::new($false))
 }
 
 Info 'Preparing remote runtime data disk'
@@ -1863,6 +2037,7 @@ Assert-RemoteComposeService -Services $remoteComposeServices -ServiceName 'redis
 Assert-RemoteComposeService -Services $remoteComposeServices -ServiceName 'backend'
 Assert-RemoteComposeService -Services $remoteComposeServices -ServiceName 'frontend'
 Assert-RemoteComposeService -Services $remoteComposeServices -ServiceName 'website'
+Assert-RemoteComposeService -Services $remoteComposeServices -ServiceName 'onlyoffice'
 
 if (-not $SkipDatabaseSync) {
     Copy-ToServer -LocalPath $dbDump -RemotePath $remoteDbDump
@@ -1911,24 +2086,20 @@ if (-not $SkipDatabaseSync) {
 
 Invoke-RequiredDatabaseSqlScripts
 
+Assert-RemoteFileStorageConfigRebound
+
 Info "Switching Website runtime directory on the $PublishTargetName server"
 Invoke-SshCommand "test -f '$remoteWebsiteStagingDir/dist/index.html' && test -f '$remoteWebsiteStagingDir/nginx.conf' && rm -rf '$remoteWebsitePreviousDir' && if [ -d '$remoteWebsiteDir' ]; then mv '$remoteWebsiteDir' '$remoteWebsitePreviousDir'; fi && mv '$remoteWebsiteStagingDir' '$remoteWebsiteDir'"
 
-$applicationServices = @('backend', 'frontend')
-if (Test-RemoteComposeService -Services $remoteComposeServices -ServiceName 'onlyoffice') {
-    $applicationServices = @('onlyoffice') + $applicationServices
-} else {
-    Info 'Release compose does not declare OnlyOffice; skipping OnlyOffice service start and health checks.'
-}
-
-Info "Starting application services on the $PublishTargetName server: $($applicationServices -join ', ')"
-Invoke-SshCommand "cd '$RemoteAppDir' && docker compose up -d $($applicationServices -join ' ')"
+Info "Starting application services on the $PublishTargetName server: onlyoffice, backend, frontend"
+Invoke-SshCommand "cd '$RemoteAppDir' && docker compose up -d onlyoffice backend frontend"
 
 Info "Starting Website on the $PublishTargetName server"
 Invoke-SshCommand "cd '$RemoteAppDir' && docker compose up -d --force-recreate website"
 
 Info 'Waiting for remote HTTP readiness'
 Wait-RemoteHttpOk -Url "http://127.0.0.1:$BackendPort/actuator/health" -TimeoutSeconds 180
+Assert-RemoteBackendContainerMinioReachable
 Wait-RemoteHttpOk -Url "http://127.0.0.1:$FrontendPort/" -TimeoutSeconds 180
 if (Test-RemoteComposeService -Services $remoteComposeServices -ServiceName 'onlyoffice') {
     Wait-RemoteHttpOk -Url "http://127.0.0.1:$OnlyOfficeHostPort/healthcheck" -TimeoutSeconds 180
@@ -1938,6 +2109,7 @@ Wait-RemoteHttpOk -Url "http://127.0.0.1:$WebsiteHostPort/showroom" -TimeoutSeco
 Wait-HttpOk -Url "http://${ServerHost}:$BackendPort/actuator/health" -TimeoutSeconds 180
 Wait-HttpOk -Url "http://${ServerHost}:$FrontendPort/" -TimeoutSeconds 180
 Wait-HttpContentTypeOk -Url "http://${ServerHost}:$FrontendPort/pdfjs/pdf.worker.mjs" -ExpectedContentType 'application/javascript' -TimeoutSeconds 180
+Assert-RemoteShowroomSmokeImageContent
 if (Test-RemoteComposeService -Services $remoteComposeServices -ServiceName 'onlyoffice') {
     Wait-HttpOk -Url "http://${ServerHost}:$OnlyOfficeHostPort/healthcheck" -TimeoutSeconds 180
 }

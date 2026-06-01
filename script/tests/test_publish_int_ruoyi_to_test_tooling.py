@@ -187,6 +187,33 @@ def test_publish_script_synchronizes_database_and_minio_without_silent_skip() ->
     assert "http://$ServerHost:9000" not in text
 
 
+def test_publish_script_auto_rebinds_and_verifies_showroom_file_storage_after_restore() -> None:
+    text = read_publish_script()
+
+    assert "function New-ShowroomFileStoragePostImportSql" in text
+    assert "function Assert-RemoteFileStorageConfigRebound" in text
+    assert "function Assert-RemoteBackendContainerMinioReachable" in text
+    assert "function Get-RemoteShowroomSmokeImageAsset" in text
+    assert "function Assert-RemoteShowroomSmokeImageContent" in text
+    assert "SHOWROOM_FILE_CONFIG_UNBOUND" in text
+    assert "SHOWROOM_FILE_STORAGE_ENDPOINT_UNREACHABLE" in text
+    assert "SHOWROOM_FILE_CONTENT_SMOKE_FAILED" in text
+    assert "JSON_SET(config" in text
+    assert "'$.endpoint', 'http://host.docker.internal:9000'" in text
+    assert "'$.domain', 'http://${TargetServerHost}:9000/yudao'" in text
+    assert "config LIKE '%127.0.0.1:9000%'" in text
+    assert "url LIKE '%127.0.0.1:9000%'" in text
+    assert "Wait-HttpContentTypeOk -Url $smokeImageUrl -ExpectedContentType 'image/'" in text
+    assert "http://host.docker.internal:9000/minio/health/live" in text
+
+    assert "New-ShowroomFileStoragePostImportSql -TargetServerHost $ServerHost" in text
+    assert "Regenerating target-bound post-import SQL for deploy-release" in text
+    assert "if ($Mode -eq 'deploy-release' -and -not $SkipDatabaseSync)" in text
+    assert "Assert-RemoteFileStorageConfigRebound" in text[text.index("Invoke-RequiredDatabaseSqlScripts"):]
+    assert "Assert-RemoteBackendContainerMinioReachable" in text[text.index("Wait-RemoteHttpOk -Url \"http://127.0.0.1:$BackendPort/actuator/health\""):]
+    assert "Assert-RemoteShowroomSmokeImageContent" in text[text.index("Wait-HttpContentTypeOk -Url \"http://${ServerHost}:$FrontendPort/pdfjs/pdf.worker.mjs\""):]
+
+
 def test_publish_script_packages_and_applies_required_dcc_sql_for_all_deploys() -> None:
     text = read_publish_script()
 
