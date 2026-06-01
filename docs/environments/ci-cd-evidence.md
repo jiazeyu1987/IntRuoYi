@@ -106,6 +106,22 @@ Verification covered local package/build success, remote service startup, remote
 - Remote MySQL verification showed `48` rows in `infra_file` and `48` rows already rewritten to `http://172.30.30.58:9000/...`.
 - The current canonical test publish entrypoint is `script/deploy/publish-int-ruoyi.ps1 -Environment test`; it retains the verified local build, data sync, remote compose start, and HTTP readiness flow.
 
+## Release Package NAS Cleanup Evidence
+
+Environment: local release package build mode uses `script/deploy/publish-int-ruoyi.ps1 -Mode build-release` and uploads the package to the configured NAS release root.
+
+Commands: targeted regression commands are `mvn --% -pl yudao-server -Dtest=PublishIntRuoyiScriptTest -Dsurefire.failIfNoSpecifiedTests=false test` and `python -X utf8 -m pytest script\tests\test_publish_int_ruoyi_to_test_tooling.py -k "disconnects_nas_mapping_idempotently or frontend_nginx_allows_large_showroom_product_import_requests" -q`.
+
+Pipeline: after `Release package uploaded to NAS`, `Disconnect-NasReleaseShare` now routes SMB cleanup through `Invoke-NasReleaseShareDisconnect`; only `net use /delete` exit code `2` with `NET HELPMSG 2250` is treated as an already-absent mapping, while all other non-zero cleanup results still fail the release.
+
+Secrets: NAS server, share, username, and password still come from `NasConfigPath`; no credential values are stored in the repository or test code.
+
+Verification: `PublishIntRuoyiScriptTest` verifies the guarded NAS cleanup helper exists and explicitly recognizes `NET HELPMSG 2250`; the script-level pytest also verifies the publish script keeps the 2250 cleanup rule and the frontend Nginx package keeps `client_max_body_size 300m;`.
+
+Rollback: revert `script/deploy/publish-int-ruoyi.ps1` and `yudao-server/src/test/java/cn/iocoder/yudao/server/PublishIntRuoyiScriptTest.java`, then rerun the targeted Maven test before rebuilding a release package.
+
+Blockers: none for the local script fix. Actual NAS availability and credentials remain runtime prerequisites for `build-release`.
+
 ## Artifacts And Release Output
 
 - Remote backend image tag used in the successful release:

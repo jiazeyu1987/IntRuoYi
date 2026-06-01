@@ -1126,10 +1126,33 @@ function Connect-NasReleaseShare {
 function Disconnect-NasReleaseShare {
     param($MountInfo)
     if ($MountInfo -and $MountInfo.Root) {
-        $disconnectCommand = 'net use "{0}" /delete /y' -f ([string]$MountInfo.Root)
-        $displayCommand = 'net use "' + [string]$MountInfo.Root + '" /delete /y'
-        Invoke-CheckedShell -Command $disconnectCommand -DisplayCommand $displayCommand
+        Invoke-NasReleaseShareDisconnect -Root ([string]$MountInfo.Root)
     }
+}
+
+function Invoke-NasReleaseShareDisconnect {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Root
+    )
+
+    $displayCommand = 'net use "' + $Root + '" /delete /y'
+    Info "Run shell: $displayCommand"
+    $result = Invoke-ProcessCapture -FilePath 'net.exe' -ArgumentList @('use', $Root, '/delete', '/y')
+    $stdOut = if ($null -ne $result.StdOut) { $result.StdOut } else { '' }
+    $stdErr = if ($null -ne $result.StdErr) { $result.StdErr } else { '' }
+    $cleanOutput = Remove-SshNoise (($stdOut + "`n" + $stdErr).Trim())
+    if ($cleanOutput) {
+        Write-Host $cleanOutput
+    }
+    if ($result.ExitCode -eq 0) {
+        return
+    }
+    if ($result.ExitCode -eq 2 -and $cleanOutput -match 'NET HELPMSG 2250') {
+        Info "NAS release repository mapping already absent; cleanup completed: $Root"
+        return
+    }
+    Fail "Shell command failed with exit code $($result.ExitCode): $displayCommand`n$cleanOutput"
 }
 
 function Get-NasReleasePackagePath {
