@@ -3,10 +3,12 @@ package cn.iocoder.yudao.module.dcc.service.permission;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileNasTransferTaskDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.permission.DccNasAclAceDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.permission.DccNasAclDirectorySnapshotDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.permission.DccNasAclIdentityMappingDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.permission.DccNasAclSnapshotDO;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileNasTransferTaskMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.permission.DccNasAclAceMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.permission.DccNasAclDirectorySnapshotMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.permission.DccNasAclIdentityMappingMapper;
@@ -46,6 +48,8 @@ class DccNasPermissionSnapshotQueryServiceImplTest extends BaseMockitoUnitTest {
     private DccNasAclAceMapper aceMapper;
     @Mock
     private DccNasAclIdentityMappingMapper identityMappingMapper;
+    @Mock
+    private DccControlledFileNasTransferTaskMapper transferTaskMapper;
 
     @InjectMocks
     private DccNasPermissionSnapshotQueryServiceImpl queryService;
@@ -239,8 +243,32 @@ class DccNasPermissionSnapshotQueryServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void getSummary_failsFastWhenSnapshotIsNotReady() {
+    void getSummary_returnsNotCollectedStatusWhenTransferTaskHasNoSnapshotYet() {
         when(snapshotMapper.selectOne(anySnapshotWrapper())).thenReturn(null);
+        when(transferTaskMapper.selectById(TASK_ID)).thenReturn(DccControlledFileNasTransferTaskDO.builder()
+                .id(TASK_ID)
+                .selectedNasPathsJson("[\"3.DMR\"]")
+                .status("RUNNING")
+                .build());
+
+        DccNasPermissionSnapshotQueryService.SummaryResult summary = serviceContract.getSummary(TASK_ID);
+
+        assertEquals(TASK_ID, summary.taskId());
+        assertEquals("NOT_COLLECTED", summary.snapshotStatus());
+        assertEquals(List.of("3.DMR"), summary.selectedNasPaths());
+        assertEquals(0L, summary.directorySnapshotCount());
+        assertEquals(0L, summary.aceCount());
+        assertEquals(0L, summary.unsupportedAceCount());
+        assertEquals(0L, summary.unmappedPrincipalCount());
+        assertEquals(0L, summary.blockerCount());
+        assertFalse(summary.restoreSupported());
+        verify(directorySnapshotMapper, never()).selectList(anyDirectorySnapshotWrapper());
+    }
+
+    @Test
+    void getSummary_failsFastWhenTransferTaskAndSnapshotAreBothMissing() {
+        when(snapshotMapper.selectOne(anySnapshotWrapper())).thenReturn(null);
+        when(transferTaskMapper.selectById(TASK_ID)).thenReturn(null);
 
         ServiceException ex = assertThrows(ServiceException.class, () -> serviceContract.getSummary(TASK_ID));
 
