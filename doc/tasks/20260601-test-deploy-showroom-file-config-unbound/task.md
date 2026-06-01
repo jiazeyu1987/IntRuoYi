@@ -29,6 +29,12 @@ completed
 - 2026-06-01 测试服只读核验：`infra_file_config.id=28` 已是 `endpoint=http://host.docker.internal:9000`、`domain=http://172.30.30.58:9000/yudao`；`product_001`、`product_003` 等封面 URL 经 `http://172.30.30.58:8081/admin-api/infra/file/28/get/...` 返回 `200 image/png`。
 - 2026-06-01 Playwright 真实浏览器核验：登录测试服 `http://172.30.30.58:8081` 的 `芋道源码/admin` 后打开 `/showroom/product`，页面 `加载失败` 数量为 0，前 20 个封面图片均加载成功且无失败请求。
 
+本轮补充验证：
+
+- 修复 `DELIMITER $$` 在 PowerShell double-quoted here-string 中被展开的问题后，重新执行 `26-06-01 22:49:44` 测试服发布，发布脚本完整返回 `Publish completed for test`。
+- 发布脚本验证通过：backend health 200、frontend 200、OnlyOffice health 200、Website root/showroom 200、PDF worker `application/javascript`、展厅真实图片代理读取 `image/png`、Website scoped current release verified。
+- Playwright CLI 匿名访问 `http://172.30.30.58:8083/showroom` 通过：页面标题 `瑛泰展厅`，公司入口 `瑛泰 / 点击进入公司详情` 可见，console warnings/errors 为 0。
+
 ## Notes
 
 - 上一后端任务 `doc/tasks/20260601-test-server-nas-principal-auto-mapping/task.md` 已标记 `completed`。

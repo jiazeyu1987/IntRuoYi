@@ -23,3 +23,13 @@ GREEN: `python -X utf8 C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scrip
 GREEN: `python -X utf8 C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --workspace D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro --task-id 20260601-test-deploy-showroom-file-config-unbound --mode apply` -> PASS, deleted_paths `<none>`。
 
 RED: `python -X utf8 -m pytest script\tests\test_publish_int_ruoyi_to_test_tooling.py -k "showroom_file_config_rebind_sql_keeps_mysql_delimiter_literal" -q` -> FAIL, `New-ShowroomFileStoragePostImportSql` 在双引号 here-string 中直接写 `DELIMITER $$`，生成的 `post-import.sql` 变成空 delimiter，测试服 MySQL 执行失败。
+
+GREEN: `python -X utf8 -m pytest script\tests\test_publish_int_ruoyi_to_test_tooling.py -q` -> PASS, 40 passed。
+
+GREEN: PowerShell parse check for `script\deploy\publish-int-ruoyi.ps1` -> PASS, `POWERSHELL_PARSE_OK`。
+
+GREEN: `mvn --% -pl yudao-server -Dtest=PublishIntRuoyiScriptTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS, 1 test passed。
+
+GREEN: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\deploy\publish-int-ruoyi.ps1 -Mode deploy-release -Environment test -ReleaseTag "26-06-01 22:49:44" -NasConfigPath ...\nas-release-config\9a11bc63-3fa2-41ff-83c2-56e55c70688d.json -NasServer 172.30.30.4 -NasShare "IT共享" -NasReleaseRoot Backup/ReleasePackage` -> PASS, `Publish completed for test`；发布脚本验证 backend health 200、frontend 200、OnlyOffice 200、Website root/showroom 200、PDF worker `application/javascript`、展厅真实图片代理读取 `image/png`、scoped current release verified。
+
+GREEN: `npx --yes --package @playwright/cli playwright-cli open http://172.30.30.58:8083/showroom` + `snapshot` + `console warning` -> PASS, 页面标题 `瑛泰展厅`，快照出现公司入口 `瑛泰 / 点击进入公司详情`，console warnings/errors 为 0。
