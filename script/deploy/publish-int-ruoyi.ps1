@@ -66,6 +66,15 @@ function Info([string]$Message) {
     Write-Host "[INFO] $Message"
 }
 
+$DCC_HARDCODED_SIGNATURE_EVIDENCE_HMAC_SECRET = 'INTRUOYI-DCC-HARDCODED-SIGNATURE-EVIDENCE-HMAC-20260601'
+$DCC_HARDCODED_SIGNATURE_EVIDENCE_KEY_VERSION = 'dcc-hardcoded-signature-20260601'
+$DCC_HARDCODED_VIEWER_TOKEN_HMAC_SECRET = 'INTRUOYI-DCC-HARDCODED-VIEWER-TOKEN-HMAC-20260601'
+$DCC_HARDCODED_ONLYOFFICE_JWT_SECRET = 'INTRUOYI-DCC-HARDCODED-ONLYOFFICE-JWT-20260601'
+$DCC_HARDCODED_DOWNLOAD_ENCRYPTION_POLICY_VERSION = 'dcc-hardcoded-policy-v1'
+$DCC_HARDCODED_DOWNLOAD_ENCRYPTION_KEY_ID = 'dcc-hardcoded-key-20260601'
+$DCC_HARDCODED_DOWNLOAD_ENCRYPTION_BASE64_KEY = 'MDEyMzQ1Njc4OUFCQ0RFRjAxMjM0NTY3ODlBQkNERUY='
+$DCC_HARDCODED_DOWNLOAD_ENCRYPTION_ARTIFACT_DIRECTORY = 'dcc/download-encrypted-artifacts'
+
 function Resolve-PublishTarget {
     param(
         [Parameter(Mandatory = $true)]
@@ -417,6 +426,214 @@ function Get-EdhrProtectedStorageSettings {
     }
 }
 
+function Resolve-PublishRuntimeValue {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Name,
+        [AllowNull()]
+        [string]$CurrentValue,
+        [AllowNull()]
+        [string]$HardcodedValue = ''
+    )
+
+    if (-not [string]::IsNullOrWhiteSpace($CurrentValue)) {
+        return $CurrentValue.Trim()
+    }
+    foreach ($target in @(
+        [System.EnvironmentVariableTarget]::Process,
+        [System.EnvironmentVariableTarget]::User,
+        [System.EnvironmentVariableTarget]::Machine
+    )) {
+        $value = [Environment]::GetEnvironmentVariable($Name, $target)
+        if (-not [string]::IsNullOrWhiteSpace($value)) {
+            return $value.Trim()
+        }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($HardcodedValue)) {
+        return $HardcodedValue.Trim()
+    }
+    return ''
+}
+
+function Set-PublishRuntimeDefaultsForTarget {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$TargetServerHost
+    )
+
+    $script:DccSignatureEvidenceHmacSecret = Resolve-PublishRuntimeValue `
+        -Name 'DCC_SIGNATURE_EVIDENCE_HMAC_SECRET' `
+        -CurrentValue $script:DccSignatureEvidenceHmacSecret `
+        -HardcodedValue $DCC_HARDCODED_SIGNATURE_EVIDENCE_HMAC_SECRET
+    $script:DccSignatureEvidenceKeyVersion = Resolve-PublishRuntimeValue `
+        -Name 'DCC_SIGNATURE_EVIDENCE_KEY_VERSION' `
+        -CurrentValue $script:DccSignatureEvidenceKeyVersion `
+        -HardcodedValue $DCC_HARDCODED_SIGNATURE_EVIDENCE_KEY_VERSION
+    $script:DccViewerTokenHmacSecret = Resolve-PublishRuntimeValue `
+        -Name 'DCC_VIEWER_TOKEN_HMAC_SECRET' `
+        -CurrentValue $script:DccViewerTokenHmacSecret `
+        -HardcodedValue $DCC_HARDCODED_VIEWER_TOKEN_HMAC_SECRET
+    $script:DccOnlyOfficeJwtSecret = Resolve-PublishRuntimeValue `
+        -Name 'DCC_ONLYOFFICE_JWT_SECRET' `
+        -CurrentValue $script:DccOnlyOfficeJwtSecret `
+        -HardcodedValue $DCC_HARDCODED_ONLYOFFICE_JWT_SECRET
+    $script:DccOnlyOfficeBaseUrl = Resolve-PublishRuntimeValue `
+        -Name 'DCC_ONLYOFFICE_BASE_URL' `
+        -CurrentValue $script:DccOnlyOfficeBaseUrl `
+        -HardcodedValue "http://${TargetServerHost}:$OnlyOfficeHostPort"
+    $script:DccOnlyOfficePublicFileBaseUrl = Resolve-PublishRuntimeValue `
+        -Name 'DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL' `
+        -CurrentValue $script:DccOnlyOfficePublicFileBaseUrl `
+        -HardcodedValue "http://host.docker.internal:$BackendPort"
+    $script:DccDownloadEncryptionPolicyVersion = Resolve-PublishRuntimeValue `
+        -Name 'DCC_DOWNLOAD_ENCRYPTION_POLICY_VERSION' `
+        -CurrentValue $script:DccDownloadEncryptionPolicyVersion `
+        -HardcodedValue $DCC_HARDCODED_DOWNLOAD_ENCRYPTION_POLICY_VERSION
+    $script:DccDownloadEncryptionKeyId = Resolve-PublishRuntimeValue `
+        -Name 'DCC_DOWNLOAD_ENCRYPTION_KEY_ID' `
+        -CurrentValue $script:DccDownloadEncryptionKeyId `
+        -HardcodedValue $DCC_HARDCODED_DOWNLOAD_ENCRYPTION_KEY_ID
+    $script:DccDownloadEncryptionBase64Key = Resolve-PublishRuntimeValue `
+        -Name 'DCC_DOWNLOAD_ENCRYPTION_BASE64_KEY' `
+        -CurrentValue $script:DccDownloadEncryptionBase64Key `
+        -HardcodedValue $DCC_HARDCODED_DOWNLOAD_ENCRYPTION_BASE64_KEY
+    $script:DccDownloadEncryptionArtifactDirectory = Resolve-PublishRuntimeValue `
+        -Name 'DCC_DOWNLOAD_ENCRYPTION_ARTIFACT_DIRECTORY' `
+        -CurrentValue $script:DccDownloadEncryptionArtifactDirectory `
+        -HardcodedValue $DCC_HARDCODED_DOWNLOAD_ENCRYPTION_ARTIFACT_DIRECTORY
+
+    $script:EdhrS3Endpoint = Resolve-PublishRuntimeValue -Name 'EDHR_S3_ENDPOINT' -CurrentValue $script:EdhrS3Endpoint
+    $script:EdhrS3Bucket = Resolve-PublishRuntimeValue -Name 'EDHR_S3_BUCKET' -CurrentValue $script:EdhrS3Bucket
+    $script:EdhrS3Region = Resolve-PublishRuntimeValue -Name 'EDHR_S3_REGION' -CurrentValue $script:EdhrS3Region
+    $script:EdhrS3AccessKey = Resolve-PublishRuntimeValue -Name 'EDHR_S3_ACCESS_KEY' -CurrentValue $script:EdhrS3AccessKey
+    $script:EdhrS3SecretKey = Resolve-PublishRuntimeValue -Name 'EDHR_S3_SECRET_KEY' -CurrentValue $script:EdhrS3SecretKey
+    $script:EdhrS3RetentionMode = Resolve-PublishRuntimeValue -Name 'EDHR_S3_RETENTION_MODE' -CurrentValue $script:EdhrS3RetentionMode
+    $script:EdhrS3RetainUntilDays = Resolve-PublishRuntimeValue -Name 'EDHR_S3_RETAIN_UNTIL_DAYS' -CurrentValue $script:EdhrS3RetainUntilDays
+    $script:EdhrS3RequireLegalHold = Resolve-PublishRuntimeValue -Name 'EDHR_S3_REQUIRE_LEGAL_HOLD' -CurrentValue $script:EdhrS3RequireLegalHold
+}
+
+function Read-ReleaseRuntimeEnvFile {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Path
+    )
+
+    $settings = @{}
+    foreach ($rawLine in [System.IO.File]::ReadAllLines($Path, [System.Text.UTF8Encoding]::new($false))) {
+        $line = $rawLine.Trim()
+        if ([string]::IsNullOrWhiteSpace($line) -or $line.StartsWith('#') -or -not $line.Contains('=')) {
+            continue
+        }
+        $pair = $line.Split('=', 2)
+        $settings[$pair[0].Trim()] = $pair[1].Trim()
+    }
+    return $settings
+}
+
+function Set-PublishRuntimeValuesFromSettings {
+    param(
+        [Parameter(Mandatory = $true)]
+        [hashtable]$Settings
+    )
+
+    if ($Settings.ContainsKey('DCC_SIGNATURE_EVIDENCE_HMAC_SECRET')) { $script:DccSignatureEvidenceHmacSecret = $Settings['DCC_SIGNATURE_EVIDENCE_HMAC_SECRET'] }
+    if ($Settings.ContainsKey('DCC_SIGNATURE_EVIDENCE_KEY_VERSION')) { $script:DccSignatureEvidenceKeyVersion = $Settings['DCC_SIGNATURE_EVIDENCE_KEY_VERSION'] }
+    if ($Settings.ContainsKey('DCC_VIEWER_TOKEN_HMAC_SECRET')) { $script:DccViewerTokenHmacSecret = $Settings['DCC_VIEWER_TOKEN_HMAC_SECRET'] }
+    if ($Settings.ContainsKey('DCC_ONLYOFFICE_JWT_SECRET')) { $script:DccOnlyOfficeJwtSecret = $Settings['DCC_ONLYOFFICE_JWT_SECRET'] }
+    if ($Settings.ContainsKey('DCC_ONLYOFFICE_BASE_URL')) { $script:DccOnlyOfficeBaseUrl = $Settings['DCC_ONLYOFFICE_BASE_URL'] }
+    if ($Settings.ContainsKey('DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL')) { $script:DccOnlyOfficePublicFileBaseUrl = $Settings['DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL'] }
+    if ($Settings.ContainsKey('DCC_DOWNLOAD_ENCRYPTION_POLICY_VERSION')) { $script:DccDownloadEncryptionPolicyVersion = $Settings['DCC_DOWNLOAD_ENCRYPTION_POLICY_VERSION'] }
+    if ($Settings.ContainsKey('DCC_DOWNLOAD_ENCRYPTION_KEY_ID')) { $script:DccDownloadEncryptionKeyId = $Settings['DCC_DOWNLOAD_ENCRYPTION_KEY_ID'] }
+    if ($Settings.ContainsKey('DCC_DOWNLOAD_ENCRYPTION_BASE64_KEY')) { $script:DccDownloadEncryptionBase64Key = $Settings['DCC_DOWNLOAD_ENCRYPTION_BASE64_KEY'] }
+    if ($Settings.ContainsKey('DCC_DOWNLOAD_ENCRYPTION_ARTIFACT_DIRECTORY')) { $script:DccDownloadEncryptionArtifactDirectory = $Settings['DCC_DOWNLOAD_ENCRYPTION_ARTIFACT_DIRECTORY'] }
+    if ($Settings.ContainsKey('EDHR_S3_ENDPOINT')) { $script:EdhrS3Endpoint = $Settings['EDHR_S3_ENDPOINT'] }
+    if ($Settings.ContainsKey('EDHR_S3_BUCKET')) { $script:EdhrS3Bucket = $Settings['EDHR_S3_BUCKET'] }
+    if ($Settings.ContainsKey('EDHR_S3_REGION')) { $script:EdhrS3Region = $Settings['EDHR_S3_REGION'] }
+    if ($Settings.ContainsKey('EDHR_S3_ACCESS_KEY')) { $script:EdhrS3AccessKey = $Settings['EDHR_S3_ACCESS_KEY'] }
+    if ($Settings.ContainsKey('EDHR_S3_SECRET_KEY')) { $script:EdhrS3SecretKey = $Settings['EDHR_S3_SECRET_KEY'] }
+    if ($Settings.ContainsKey('EDHR_S3_RETENTION_MODE')) { $script:EdhrS3RetentionMode = $Settings['EDHR_S3_RETENTION_MODE'] }
+    if ($Settings.ContainsKey('EDHR_S3_RETAIN_UNTIL_DAYS')) { $script:EdhrS3RetainUntilDays = $Settings['EDHR_S3_RETAIN_UNTIL_DAYS'] }
+    if ($Settings.ContainsKey('EDHR_S3_REQUIRE_LEGAL_HOLD')) { $script:EdhrS3RequireLegalHold = $Settings['EDHR_S3_REQUIRE_LEGAL_HOLD'] }
+}
+
+function New-ReleaseRuntimeEnvContent {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$TargetEnvironment
+    )
+
+    $target = Resolve-PublishTarget -TargetEnvironment $TargetEnvironment
+    $TargetServerHost = $target.ServerHost
+    $resolvedDccSignatureEvidenceHmacSecret = Resolve-PublishRuntimeValue -Name 'DCC_SIGNATURE_EVIDENCE_HMAC_SECRET' -CurrentValue $DccSignatureEvidenceHmacSecret -HardcodedValue $DCC_HARDCODED_SIGNATURE_EVIDENCE_HMAC_SECRET
+    $resolvedDccSignatureEvidenceKeyVersion = Resolve-PublishRuntimeValue -Name 'DCC_SIGNATURE_EVIDENCE_KEY_VERSION' -CurrentValue $DccSignatureEvidenceKeyVersion -HardcodedValue $DCC_HARDCODED_SIGNATURE_EVIDENCE_KEY_VERSION
+    $resolvedDccViewerTokenHmacSecret = Resolve-PublishRuntimeValue -Name 'DCC_VIEWER_TOKEN_HMAC_SECRET' -CurrentValue $DccViewerTokenHmacSecret -HardcodedValue $DCC_HARDCODED_VIEWER_TOKEN_HMAC_SECRET
+    $resolvedDccOnlyOfficeJwtSecret = Resolve-PublishRuntimeValue -Name 'DCC_ONLYOFFICE_JWT_SECRET' -CurrentValue $DccOnlyOfficeJwtSecret -HardcodedValue $DCC_HARDCODED_ONLYOFFICE_JWT_SECRET
+    $resolvedDccOnlyOfficeBaseUrl = "http://${TargetServerHost}:$OnlyOfficeHostPort"
+    $resolvedDccOnlyOfficePublicFileBaseUrl = "http://host.docker.internal:$BackendPort"
+    $resolvedDccDownloadEncryptionPolicyVersion = Resolve-PublishRuntimeValue -Name 'DCC_DOWNLOAD_ENCRYPTION_POLICY_VERSION' -CurrentValue $DccDownloadEncryptionPolicyVersion -HardcodedValue $DCC_HARDCODED_DOWNLOAD_ENCRYPTION_POLICY_VERSION
+    $resolvedDccDownloadEncryptionKeyId = Resolve-PublishRuntimeValue -Name 'DCC_DOWNLOAD_ENCRYPTION_KEY_ID' -CurrentValue $DccDownloadEncryptionKeyId -HardcodedValue $DCC_HARDCODED_DOWNLOAD_ENCRYPTION_KEY_ID
+    $resolvedDccDownloadEncryptionBase64Key = Resolve-PublishRuntimeValue -Name 'DCC_DOWNLOAD_ENCRYPTION_BASE64_KEY' -CurrentValue $DccDownloadEncryptionBase64Key -HardcodedValue $DCC_HARDCODED_DOWNLOAD_ENCRYPTION_BASE64_KEY
+    $resolvedDccDownloadEncryptionArtifactDirectory = Resolve-PublishRuntimeValue -Name 'DCC_DOWNLOAD_ENCRYPTION_ARTIFACT_DIRECTORY' -CurrentValue $DccDownloadEncryptionArtifactDirectory -HardcodedValue $DCC_HARDCODED_DOWNLOAD_ENCRYPTION_ARTIFACT_DIRECTORY
+    $resolvedEdhrS3Endpoint = Resolve-PublishRuntimeValue -Name 'EDHR_S3_ENDPOINT' -CurrentValue $EdhrS3Endpoint
+    $resolvedEdhrS3Bucket = Resolve-PublishRuntimeValue -Name 'EDHR_S3_BUCKET' -CurrentValue $EdhrS3Bucket
+    $resolvedEdhrS3Region = Resolve-PublishRuntimeValue -Name 'EDHR_S3_REGION' -CurrentValue $EdhrS3Region
+    $resolvedEdhrS3AccessKey = Resolve-PublishRuntimeValue -Name 'EDHR_S3_ACCESS_KEY' -CurrentValue $EdhrS3AccessKey
+    $resolvedEdhrS3SecretKey = Resolve-PublishRuntimeValue -Name 'EDHR_S3_SECRET_KEY' -CurrentValue $EdhrS3SecretKey
+    $resolvedEdhrS3RetentionMode = Resolve-PublishRuntimeValue -Name 'EDHR_S3_RETENTION_MODE' -CurrentValue $EdhrS3RetentionMode
+    $resolvedEdhrS3RetainUntilDays = Resolve-PublishRuntimeValue -Name 'EDHR_S3_RETAIN_UNTIL_DAYS' -CurrentValue $EdhrS3RetainUntilDays
+    $resolvedEdhrS3RequireLegalHold = Resolve-PublishRuntimeValue -Name 'EDHR_S3_REQUIRE_LEGAL_HOLD' -CurrentValue $EdhrS3RequireLegalHold
+
+    return @"
+DCC_SIGNATURE_EVIDENCE_HMAC_SECRET=$resolvedDccSignatureEvidenceHmacSecret
+DCC_SIGNATURE_EVIDENCE_KEY_VERSION=$resolvedDccSignatureEvidenceKeyVersion
+DCC_VIEWER_TOKEN_HMAC_SECRET=$resolvedDccViewerTokenHmacSecret
+DCC_ONLYOFFICE_JWT_SECRET=$resolvedDccOnlyOfficeJwtSecret
+DCC_ONLYOFFICE_BASE_URL=$resolvedDccOnlyOfficeBaseUrl
+DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL=$resolvedDccOnlyOfficePublicFileBaseUrl
+DCC_DOWNLOAD_ENCRYPTION_POLICY_VERSION=$resolvedDccDownloadEncryptionPolicyVersion
+DCC_DOWNLOAD_ENCRYPTION_KEY_ID=$resolvedDccDownloadEncryptionKeyId
+DCC_DOWNLOAD_ENCRYPTION_BASE64_KEY=$resolvedDccDownloadEncryptionBase64Key
+DCC_DOWNLOAD_ENCRYPTION_ARTIFACT_DIRECTORY=$resolvedDccDownloadEncryptionArtifactDirectory
+EDHR_S3_ENDPOINT=$resolvedEdhrS3Endpoint
+EDHR_S3_BUCKET=$resolvedEdhrS3Bucket
+EDHR_S3_REGION=$resolvedEdhrS3Region
+EDHR_S3_ACCESS_KEY=$resolvedEdhrS3AccessKey
+EDHR_S3_SECRET_KEY=$resolvedEdhrS3SecretKey
+EDHR_S3_RETENTION_MODE=$resolvedEdhrS3RetentionMode
+EDHR_S3_RETAIN_UNTIL_DAYS=$resolvedEdhrS3RetainUntilDays
+EDHR_S3_REQUIRE_LEGAL_HOLD=$resolvedEdhrS3RequireLegalHold
+"@
+}
+
+function Write-ReleaseRuntimeEnvPackage {
+    $runtimeEnvDir = Join-Path $releaseDir 'runtime-env'
+    New-Item -ItemType Directory -Force -Path $runtimeEnvDir | Out-Null
+    foreach ($targetRuntimeEnvFileName in @('test.env', 'prod.env', 'backup.env')) {
+        $targetEnvironment = [System.IO.Path]::GetFileNameWithoutExtension($targetRuntimeEnvFileName)
+        $content = New-ReleaseRuntimeEnvContent -TargetEnvironment $targetEnvironment
+        [System.IO.File]::WriteAllText(
+            (Join-Path $runtimeEnvDir $targetRuntimeEnvFileName),
+            $content,
+            [System.Text.UTF8Encoding]::new($false))
+    }
+}
+
+function Apply-ReleaseRuntimeEnvPackage {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$TargetEnvironment
+    )
+
+    $runtimeEnvFile = Join-Path $releaseDir "runtime-env\$TargetEnvironment.env"
+    if (-not (Test-Path -LiteralPath $runtimeEnvFile)) {
+        Info "Release package runtime env not found, using operator process settings: runtime-env/$TargetEnvironment.env"
+        return
+    }
+    $settings = Read-ReleaseRuntimeEnvFile -Path $runtimeEnvFile
+    Set-PublishRuntimeValuesFromSettings -Settings $settings
+    Info "Loaded release package runtime env: runtime-env/$TargetEnvironment.env"
+}
+
 function Assert-EdhrProtectedStorageConfig {
     param(
         [Parameter(Mandatory = $true)]
@@ -613,6 +830,37 @@ function Wait-HttpOk {
     } while ((Get-Date) -lt $deadline)
 
     Fail "$Url did not become ready within $TimeoutSeconds seconds. Last error: $lastError"
+}
+
+function Wait-HttpContentTypeOk {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Url,
+        [Parameter(Mandatory = $true)]
+        [string]$ExpectedContentType,
+        [int]$TimeoutSeconds = 180
+    )
+
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    $lastError = ''
+    do {
+        try {
+            $response = Invoke-WebRequest -UseBasicParsing -Uri $Url -Method Head -TimeoutSec 5 -Headers @{
+                'Cache-Control' = 'no-cache'
+            }
+            $contentType = [string]$response.Headers['Content-Type']
+            if ($response.StatusCode -ge 200 -and $response.StatusCode -lt 400 -and $contentType -like "$ExpectedContentType*") {
+                Info "$Url returned HTTP $($response.StatusCode) $contentType"
+                return
+            }
+            $lastError = "HTTP $($response.StatusCode), expected $ExpectedContentType but got $contentType"
+        } catch {
+            $lastError = $_.Exception.Message
+        }
+        Start-Sleep -Seconds 3
+    } while ((Get-Date) -lt $deadline)
+
+    Fail "$Url did not return $ExpectedContentType within $TimeoutSeconds seconds. Last error: $lastError"
 }
 
 function Read-JsonEndpoint {
@@ -1229,6 +1477,7 @@ if ($Mode -eq 'deploy-release') {
     Info "Deploying release package: $ReleaseTag"
     Copy-ReleasePackageFromNas -PackageTag $ReleaseTag
     Assert-RequiredDatabaseSqlScriptsInRelease
+    Apply-ReleaseRuntimeEnvPackage -TargetEnvironment $Environment
     if (-not (Test-Path -LiteralPath $dbDump)) {
         $SkipDatabaseSync = $true
     }
@@ -1236,6 +1485,8 @@ if ($Mode -eq 'deploy-release') {
         $SkipMinioSync = $true
     }
 }
+
+Set-PublishRuntimeDefaultsForTarget -TargetServerHost $ServerHost
 
 if ($Mode -ne 'mark-tested') {
     Require-Command 'docker'
@@ -1507,6 +1758,7 @@ if ($Mode -eq 'build-release' -and -not $SkipMinioSync) {
     Invoke-CheckedShell -Command $minioExportCommand -DisplayCommand 'docker run --rm --add-host host.docker.internal:host-gateway -v "<release>/minio/yudao:/snapshot/yudao" --entrypoint /bin/sh minio/mc -c "mc alias set src <redacted> && mc mirror --overwrite --disable-multipart --retry src/yudao /snapshot/yudao"'
 }
 
+Write-ReleaseRuntimeEnvPackage
 Copy-Item -LiteralPath $composeTemplate -Destination (Join-Path $releaseDir 'docker-compose.yml') -Force
 Write-ReleaseManifest -PackageTag $ReleaseTag
 
@@ -1662,6 +1914,7 @@ Wait-RemoteHttpOk -Url "http://127.0.0.1:$WebsiteHostPort/showroom" -TimeoutSeco
 
 Wait-HttpOk -Url "http://${ServerHost}:$BackendPort/actuator/health" -TimeoutSeconds 180
 Wait-HttpOk -Url "http://${ServerHost}:$FrontendPort/" -TimeoutSeconds 180
+Wait-HttpContentTypeOk -Url "http://${ServerHost}:$FrontendPort/pdfjs/pdf.worker.mjs" -ExpectedContentType 'application/javascript' -TimeoutSeconds 180
 if (Test-RemoteComposeService -Services $remoteComposeServices -ServiceName 'onlyoffice') {
     Wait-HttpOk -Url "http://${ServerHost}:$OnlyOfficeHostPort/healthcheck" -TimeoutSeconds 180
 }

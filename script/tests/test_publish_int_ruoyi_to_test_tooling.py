@@ -266,6 +266,27 @@ def test_publish_runtime_requires_dcc_viewer_token_onlyoffice_and_download_encry
     assert "OnlyOffice" in status
 
 
+def test_release_package_embeds_runtime_env_for_all_targets() -> None:
+    text = read_publish_script()
+
+    assert "function Write-ReleaseRuntimeEnvPackage" in text
+    assert "function Apply-ReleaseRuntimeEnvPackage" in text
+    assert "runtime-env" in text
+    assert "test.env" in text
+    assert "prod.env" in text
+    assert "backup.env" in text
+    assert "DCC_HARDCODED_VIEWER_TOKEN_HMAC_SECRET" in text
+    assert "DCC_HARDCODED_ONLYOFFICE_JWT_SECRET" in text
+    assert "DCC_HARDCODED_SIGNATURE_EVIDENCE_HMAC_SECRET" in text
+    assert "Write-ReleaseRuntimeEnvPackage" in text
+    assert "Apply-ReleaseRuntimeEnvPackage -TargetEnvironment $Environment" in text
+    assert '-HardcodedValue "http://${TargetServerHost}:$OnlyOfficeHostPort"' in text
+    assert '-HardcodedValue "http://host.docker.internal:$BackendPort"' in text
+    assert "DCC_ONLYOFFICE_BASE_URL=$resolvedDccOnlyOfficeBaseUrl" in text
+    assert "DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL=$resolvedDccOnlyOfficePublicFileBaseUrl" in text
+    assert "DCC_DOWNLOAD_ENCRYPTION_BASE64_KEY=$resolvedDccDownloadEncryptionBase64Key" in text
+
+
 def test_publish_onlyoffice_runtime_uses_real_image_and_health_gates() -> None:
     text = read_publish_script()
     compact = re.sub(r"\s+", " ", text)
@@ -423,6 +444,19 @@ def test_publish_frontend_nginx_serves_pdf_worker_modules_as_javascript() -> Non
     assert "location ^~ /assets/" in text
     assert "location ^~ /admin-ui-vue3/assets/" in text
     assert "try_files $uri =404;" in text
+
+
+def test_publish_script_verifies_frontend_pdf_worker_mime_after_deploy() -> None:
+    text = read_publish_script()
+
+    assert "function Wait-HttpContentTypeOk" in text
+    assert "[string]$ExpectedContentType" in text
+    assert "'Cache-Control' = 'no-cache'" in text
+    assert "expected $ExpectedContentType but got $contentType" in text
+    assert 'Wait-HttpContentTypeOk -Url "http://${ServerHost}:$FrontendPort/pdfjs/pdf.worker.mjs" -ExpectedContentType \'application/javascript\'' in text
+    assert text.index('Wait-HttpOk -Url "http://${ServerHost}:$FrontendPort/"') < text.index(
+        'Wait-HttpContentTypeOk -Url "http://${ServerHost}:$FrontendPort/pdfjs/pdf.worker.mjs"'
+    )
 
 
 def test_publish_website_nginx_config_supports_scoped_showroom_media_routes() -> None:
