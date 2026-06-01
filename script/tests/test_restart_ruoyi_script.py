@@ -16,12 +16,20 @@ def test_restart_script_uses_runtime_copy_for_backend_jar() -> None:
     )
 
 
-def test_restart_script_sets_showroom_public_release_readback_origin() -> None:
+def test_restart_script_does_not_hardcode_showroom_public_release_readback_origin() -> None:
     script_path = Path(__file__).resolve().parents[3] / "restart-ruoyi.bat"
     text = script_path.read_text(encoding="utf-8")
 
-    assert '$showroomPublicReleaseOrigin = "http://127.0.0.1:$backendPort"' in text
-    assert '"--showroom.release.public-website-origin=$showroomPublicReleaseOrigin"' in text
+    assert "showroom.release.public-website-origin" not in text
+    assert "showroomPublicReleaseOrigin" not in text
+
+
+def test_local_profile_sets_showroom_public_release_readback_origin() -> None:
+    local_config_path = Path(__file__).resolve().parents[2] / "yudao-server" / "src" / "main" / "resources" / "application-local.yaml"
+    text = local_config_path.read_text(encoding="utf-8")
+
+    assert "showroom:" in text
+    assert 'public-website-origin: "${SHOWROOM_RELEASE_PUBLIC_WEBSITE_ORIGIN:http://127.0.0.1:${server.port}}"' in text
 
 
 def test_active_docs_do_not_recommend_running_target_backend_jar_directly() -> None:
