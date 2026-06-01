@@ -5,7 +5,7 @@ param(
     [string]$NasConfigPath = '',
     [string]$NasReleaseRoot = 'Backup/ReleasePackage',
     [string]$NasServer = '172.30.30.4',
-    [string]$NasShare = 'IT共享',
+    [string]$NasShare = '',
     [switch]$RequireTested,
     [string]$OperatorName = '',
     [string]$TestConclusion = '',
@@ -327,6 +327,43 @@ function Invoke-SshCapture {
         Ok = ($exitCode -eq 0)
         Output = $text
         ExitCode = $exitCode
+    }
+}
+
+function Get-RemoteComposeServices {
+    $result = Invoke-SshCapture -Command "cd '$RemoteAppDir' && docker compose config --services"
+    $services = @(
+        $result.Output -split "`r?`n" |
+            ForEach-Object { $_.Trim() } |
+            Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
+    )
+    if ($services.Count -eq 0) {
+        Fail "Remote compose declares no services: $remoteCompose"
+    }
+    return $services
+}
+
+function Test-RemoteComposeService {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string[]]$Services,
+        [Parameter(Mandatory = $true)]
+        [string]$ServiceName
+    )
+
+    return ($Services -contains $ServiceName)
+}
+
+function Assert-RemoteComposeService {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string[]]$Services,
+        [Parameter(Mandatory = $true)]
+        [string]$ServiceName
+    )
+
+    if (-not (Test-RemoteComposeService -Services $Services -ServiceName $ServiceName)) {
+        Fail "Release compose is missing required service: $ServiceName"
     }
 }
 
@@ -972,9 +1009,6 @@ function Write-NasReleaseDeploymentHistory {
     $nasConfig = Read-NasReleaseConfig
     $mountInfo = $null
     try {
-        if ([string]::IsNullOrWhiteSpace($TestConclusion)) {
-            Fail 'TestConclusion is required when marking a release package as tested.'
-        }
         $mountInfo = Connect-NasReleaseShare -NasConfig $nasConfig
         $packagePath = Get-NasReleasePackagePath -NasRoot $mountInfo.Root -PackageTag $PackageTag
         if (-not (Test-Path -LiteralPath $packagePath)) {
@@ -1547,6 +1581,14 @@ Copy-ToServer -LocalPath $websiteRuntimeLocal -RemotePath $remoteReleaseDir -Rec
 Invoke-SshCommand "test -f '$remoteWebsiteStagingDir/dist/index.html' && test -f '$remoteWebsiteStagingDir/nginx.conf'"
 Copy-RequiredDatabaseSqlScriptsToServer
 
+Info "Reading remote compose services on the $PublishTargetName server"
+$remoteComposeServices = Get-RemoteComposeServices
+Assert-RemoteComposeService -Services $remoteComposeServices -ServiceName 'mysql'
+Assert-RemoteComposeService -Services $remoteComposeServices -ServiceName 'redis'
+Assert-RemoteComposeService -Services $remoteComposeServices -ServiceName 'backend'
+Assert-RemoteComposeService -Services $remoteComposeServices -ServiceName 'frontend'
+Assert-RemoteComposeService -Services $remoteComposeServices -ServiceName 'website'
+
 if (-not $SkipDatabaseSync) {
     Copy-ToServer -LocalPath $dbDump -RemotePath $remoteDbDump
     Copy-ToServer -LocalPath $resetDbSqlLocal -RemotePath $remoteResetDbSql
@@ -1597,8 +1639,15 @@ Invoke-RequiredDatabaseSqlScripts
 Info "Switching Website runtime directory on the $PublishTargetName server"
 Invoke-SshCommand "test -f '$remoteWebsiteStagingDir/dist/index.html' && test -f '$remoteWebsiteStagingDir/nginx.conf' && rm -rf '$remoteWebsitePreviousDir' && if [ -d '$remoteWebsiteDir' ]; then mv '$remoteWebsiteDir' '$remoteWebsitePreviousDir'; fi && mv '$remoteWebsiteStagingDir' '$remoteWebsiteDir'"
 
-Info "Starting OnlyOffice, backend and frontend on the $PublishTargetName server"
-Invoke-SshCommand "cd '$RemoteAppDir' && docker compose up -d onlyoffice backend frontend"
+$applicationServices = @('backend', 'frontend')
+if (Test-RemoteComposeService -Services $remoteComposeServices -ServiceName 'onlyoffice') {
+    $applicationServices = @('onlyoffice') + $applicationServices
+} else {
+    Info 'Release compose does not declare OnlyOffice; skipping OnlyOffice service start and health checks.'
+}
+
+Info "Starting application services on the $PublishTargetName server: $($applicationServices -join ', ')"
+Invoke-SshCommand "cd '$RemoteAppDir' && docker compose up -d $($applicationServices -join ' ')"
 
 Info "Starting Website on the $PublishTargetName server"
 Invoke-SshCommand "cd '$RemoteAppDir' && docker compose up -d --force-recreate website"
@@ -1606,12 +1655,16 @@ Invoke-SshCommand "cd '$RemoteAppDir' && docker compose up -d --force-recreate w
 Info 'Waiting for remote HTTP readiness'
 Wait-RemoteHttpOk -Url "http://127.0.0.1:$BackendPort/actuator/health" -TimeoutSeconds 180
 Wait-RemoteHttpOk -Url "http://127.0.0.1:$FrontendPort/" -TimeoutSeconds 180
-Wait-RemoteHttpOk -Url "http://127.0.0.1:$OnlyOfficeHostPort/healthcheck" -TimeoutSeconds 180
+if (Test-RemoteComposeService -Services $remoteComposeServices -ServiceName 'onlyoffice') {
+    Wait-RemoteHttpOk -Url "http://127.0.0.1:$OnlyOfficeHostPort/healthcheck" -TimeoutSeconds 180
+}
 Wait-RemoteHttpOk -Url "http://127.0.0.1:$WebsiteHostPort/showroom" -TimeoutSeconds 180
 
 Wait-HttpOk -Url "http://${ServerHost}:$BackendPort/actuator/health" -TimeoutSeconds 180
 Wait-HttpOk -Url "http://${ServerHost}:$FrontendPort/" -TimeoutSeconds 180
-Wait-HttpOk -Url "http://${ServerHost}:$OnlyOfficeHostPort/healthcheck" -TimeoutSeconds 180
+if (Test-RemoteComposeService -Services $remoteComposeServices -ServiceName 'onlyoffice') {
+    Wait-HttpOk -Url "http://${ServerHost}:$OnlyOfficeHostPort/healthcheck" -TimeoutSeconds 180
+}
 Wait-HttpOk -Url "http://${ServerHost}:$WebsiteHostPort/" -TimeoutSeconds 180
 Wait-HttpOk -Url "http://${ServerHost}:$WebsiteHostPort/showroom" -TimeoutSeconds 180
 Assert-PublicWebsiteScopedReleaseCurrent
@@ -1628,6 +1681,8 @@ Write-Host ''
 Write-Host "Publish completed for $PublishTargetName."
 Write-Host "IntRuoyi frontend: http://${ServerHost}:$FrontendPort"
 Write-Host "Backend health: http://${ServerHost}:$BackendPort/actuator/health"
-Write-Host "OnlyOffice health: http://${ServerHost}:$OnlyOfficeHostPort/healthcheck"
+if (Test-RemoteComposeService -Services $remoteComposeServices -ServiceName 'onlyoffice') {
+    Write-Host "OnlyOffice health: http://${ServerHost}:$OnlyOfficeHostPort/healthcheck"
+}
 Write-Host "Website root: http://${ServerHost}:$WebsiteHostPort/"
 Write-Host "Website showroom: http://${ServerHost}:$WebsiteHostPort/showroom"

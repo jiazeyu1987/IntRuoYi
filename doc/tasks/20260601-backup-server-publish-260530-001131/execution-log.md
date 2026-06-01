@@ -85,3 +85,35 @@ GREEN: 备用服务器真实浏览器验证 -> PASS，Playwright Chromium 打开
 CLOSEOUT-PREVIEW: `python -X utf8 C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260601-backup-server-publish-260530-001131 --mode preview` -> PASS，keep `task.md`、`execution-log.md`，delete `<none>`，blocked `<none>`，warnings `<none>`。
 
 GREEN: 最终任务状态 -> PASS，备用服务器 `172.30.30.59` 已运行指定发布包后端镜像 `intruoyi-backend:26-05-30_00-11-31` 与前端镜像 `intruoyi-frontend:26-05-30_00-11-31`；后端健康、前端 HTTP 与真实浏览器验证均通过。发布脚本的 OnlyOffice 不一致缺陷已记录，未将 failed 状态伪造为 succeeded。
+
+INFO: RESUME -> 当前线程目标要求发布备份服务器成功；发布脚本仍 failed 不能作为最终完成证据，任务状态恢复为 `in_progress`。
+
+BDD: 发布脚本尊重发布包 compose 服务清单 -> Given 历史发布包 compose 未声明 `onlyoffice` / When 执行 `deploy-release` / Then 脚本不得硬编码启动或等待不存在的 `onlyoffice`，必须按 compose 服务清单启动必需服务并 fail-fast 检查必需服务缺失。
+
+RED: `python -m unittest script.tests.test_publish_int_ruoyi_deploy_services` -> FAIL，当前 `publish-int-ruoyi.ps1` 仍包含 `docker compose up -d onlyoffice backend frontend`，缺少 `Get-RemoteComposeServices`、`Assert-RemoteComposeService`，且 OnlyOffice health 等待不是按 compose 声明条件执行。
+
+RED: 备份服脚本重跑 NAS 连接 -> FAIL，PowerShell 5.1 将 UTF-8 无 BOM 脚本参数默认值中的 `IT共享` 字面量解码为乱码，并覆盖 UTF-8 JSON 配置中的正确 `share`，`net use` 返回 system error 67。影响：必须让 NAS share 默认沿用配置文件值，不能由脚本中的中文默认字面量覆盖。
+
+RED: `python -m unittest script.tests.test_publish_int_ruoyi_deploy_services` -> FAIL，新增 `test_nas_share_defaults_to_config_file_value` 断言发现 `$NasShare` 仍默认写死中文共享名，未沿用 UTF-8 JSON 配置值。
+
+RED: 备份服脚本重跑发布末尾 -> FAIL，服务启动、后端/前端/展厅 HTTP readiness 与 Website scoped current release 已通过；写入备份发布历史时 `Write-NasReleaseDeploymentHistory` 错误要求 `TestConclusion`，该字段只应属于 `mark-tested`，不应阻塞 `deploy` 历史记录。
+
+RED: `python -m unittest script.tests.test_publish_int_ruoyi_deploy_services` -> FAIL，新增 `test_deployment_history_does_not_require_test_conclusion` 断言发现 `Write-NasReleaseDeploymentHistory` 仍包含 `TestConclusion is required`。
+
+GREEN: `python -m unittest script.tests.test_publish_int_ruoyi_deploy_services` -> PASS，6 个用例 OK，覆盖：不硬编码 OnlyOffice、读取远端 compose 服务清单、必需服务 fail-fast、OnlyOffice 条件等待、NAS share 默认沿用配置、deploy history 不要求 TestConclusion。
+
+GREEN: PowerShell 语法解析 -> PASS，`[System.Management.Automation.Language.Parser]::ParseFile('script/deploy/publish-int-ruoyi.ps1', ...)` 无错误。
+
+GREEN: 备份服务器发布脚本 -> PASS，执行 `publish-int-ruoyi.ps1 -Mode deploy-release -Environment backup -ReleaseTag "26-05-30 00:11:31" -RequireTested -ConfirmText PROD -RemoteReleaseRoot /mnt/intruoyi-data/intruoyi-releases -RemoteDataRoot /mnt/intruoyi-data/runtime-data -RemoteDataDiskMount /mnt/intruoyi-data -RemoteDataDiskDevice /dev/mapper/cl-home -SkipDatabaseSync -SkipMinioSync`，完成 NAS 发布包下载、eDHR Object Lock 门禁、远端数据盘门禁、镜像加载、MySQL/Redis 健康、四个 required SQL、website 切换、compose 服务清单读取、backend/frontend/website 启动、HTTP readiness、Website scoped release 校验、备份发布历史写入和远端临时文件清理，最终输出 `Publish completed for backup.`。
+
+GREEN: 备份服务器运行态 -> PASS，`ssh root@172.30.30.59 "cd /opt/intruoyi/runtime && docker compose config --services && docker compose ps --all"` 返回服务 `mysql/redis/backend/frontend/website`；`intruoyi-backend` 使用 `intruoyi-backend:26-05-30_00-11-31` running，`intruoyi-frontend` 使用 `intruoyi-frontend:26-05-30_00-11-31` running，`intruoyi-mysql` 与 `intruoyi-redis` healthy，`intruoyi-website` running。
+
+GREEN: 备份服务器端口与镜像标记 -> PASS，远端 `.env` 显示 `IMAGE_TAG=26-05-30_00-11-31`、`FRONTEND_HOST_PORT=8081`、`BACKEND_HOST_PORT=48081`、`WEBSITE_HOST_PORT=8083`；`docker inspect` 显示 backend/frontend/website 均 running。
+
+GREEN: 备份服务器后端与 `/index` -> PASS，`Invoke-WebRequest http://172.30.30.59:48081/actuator/health` 返回 HTTP 200；`Invoke-WebRequest http://172.30.30.59:8081/index` 返回 HTTP 200，`INDEX_LENGTH=3800`，`INDEX_HAS_HTML=True`。
+
+GREEN: 备份服务器真实浏览器验证 -> PASS，Playwright Chromium 打开 `http://172.30.30.59:8081/index` 返回 HTTP 200，最终 URL 为 `http://172.30.30.59:8081/login?redirect=/index`，标题 `瑛泰管理系统 - 登录`，`htmlLength=301752`。
+
+CLOSEOUT-PREVIEW: `python -X utf8 C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260601-backup-server-publish-260530-001131 --mode preview` -> PASS，keep `task.md`、`execution-log.md`，delete `<none>`，blocked `<none>`，warnings `<none>`。
+
+GREEN: `python tool\verify_tdd_compliance.py --task-dir doc\tasks\20260601-backup-server-publish-260530-001131 --all-changed` -> PASS，TDD compliance passed。
