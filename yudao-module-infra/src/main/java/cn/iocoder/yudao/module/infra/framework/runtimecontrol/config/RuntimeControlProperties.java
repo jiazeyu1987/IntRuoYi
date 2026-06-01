@@ -40,7 +40,7 @@ public class RuntimeControlProperties {
         result.put("local", localEnvironment());
         result.put("test", remoteEnvironment("Test", "172.30.30.58"));
         result.put("prod", remoteEnvironment("Production", "172.30.30.57"));
-        result.put("backup", remoteEnvironment("Backup", "172.30.30.59"));
+        result.put("backup", backupEnvironment());
         return result;
     }
 
@@ -79,6 +79,14 @@ public class RuntimeControlProperties {
         return env;
     }
 
+    private static Environment backupEnvironment() {
+        Environment env = remoteEnvironment("Backup", "172.30.30.59");
+        env.setRemoteDataRoot("/mnt/intruoyi-data/runtime-data");
+        env.setRemoteDataDiskMount("/mnt/intruoyi-data");
+        env.setRemoteDataDiskDevice("/dev/mapper/cl-home");
+        return env;
+    }
+
     private static Target remoteTarget(String label, String host, Integer port, String actionComponent) {
         String url = "website".equals(actionComponent)
                 ? "http://" + host + ":8083/"
@@ -110,6 +118,9 @@ public class RuntimeControlProperties {
         private String host;
         private String serverUser = "root";
         private String remoteAppDir;
+        private String remoteDataRoot = "/var/lib/docker/intruoyi-data/runtime-data";
+        private String remoteDataDiskMount = "/var/lib/docker";
+        private String remoteDataDiskDevice = "/dev/vdb";
         private Map<String, Target> targets = new LinkedHashMap<>();
     }
 
@@ -150,6 +161,12 @@ public class RuntimeControlProperties {
                 args.add(environment.getServerUser());
                 args.add("-RemoteAppDir");
                 args.add(environment.getRemoteAppDir());
+                args.add("-RemoteDataRoot");
+                args.add(environment.getRemoteDataRoot());
+                args.add("-RemoteDataDiskMount");
+                args.add(environment.getRemoteDataDiskMount());
+                args.add("-RemoteDataDiskDevice");
+                args.add(environment.getRemoteDataDiskDevice());
             }
             return args;
         }
