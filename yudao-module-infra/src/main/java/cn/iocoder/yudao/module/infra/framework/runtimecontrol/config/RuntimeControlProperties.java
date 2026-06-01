@@ -81,6 +81,7 @@ public class RuntimeControlProperties {
 
     private static Environment backupEnvironment() {
         Environment env = remoteEnvironment("Backup", "172.30.30.59");
+        env.setRemoteReleaseRoot("/mnt/intruoyi-data/intruoyi-releases");
         env.setRemoteDataRoot("/mnt/intruoyi-data/runtime-data");
         env.setRemoteDataDiskMount("/mnt/intruoyi-data");
         env.setRemoteDataDiskDevice("/dev/mapper/cl-home");
@@ -118,6 +119,7 @@ public class RuntimeControlProperties {
         private String host;
         private String serverUser = "root";
         private String remoteAppDir;
+        private String remoteReleaseRoot = "/var/lib/docker/intruoyi-releases";
         private String remoteDataRoot = "/var/lib/docker/intruoyi-data/runtime-data";
         private String remoteDataDiskMount = "/var/lib/docker";
         private String remoteDataDiskDevice = "/dev/vdb";

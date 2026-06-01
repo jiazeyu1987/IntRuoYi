@@ -452,7 +452,15 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
                         && command.getArguments().contains("PROD")
                         && command.getArguments().contains("-RequireTested")
                         && command.getArguments().contains("-ReleaseTag")
-                        && command.getArguments().contains("20260528_220000")), any());
+                        && command.getArguments().contains("20260528_220000")
+                        && command.getArguments().contains("-RemoteReleaseRoot")
+                        && command.getArguments().contains("/mnt/intruoyi-data/intruoyi-releases")
+                        && command.getArguments().contains("-RemoteDataRoot")
+                        && command.getArguments().contains("/mnt/intruoyi-data/runtime-data")
+                        && command.getArguments().contains("-RemoteDataDiskMount")
+                        && command.getArguments().contains("/mnt/intruoyi-data")
+                        && command.getArguments().contains("-RemoteDataDiskDevice")
+                        && command.getArguments().contains("/dev/mapper/cl-home")), any());
         waitOperationStatus(result.getOperationId(), "succeeded");
     }
 
