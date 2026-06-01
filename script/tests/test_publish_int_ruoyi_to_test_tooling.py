@@ -208,10 +208,46 @@ def test_publish_script_auto_rebinds_and_verifies_showroom_file_storage_after_re
 
     assert "New-ShowroomFileStoragePostImportSql -TargetServerHost $ServerHost" in text
     assert "Regenerating target-bound post-import SQL for deploy-release" in text
-    assert "if ($Mode -eq 'deploy-release' -and -not $SkipDatabaseSync)" in text
+    assert "if ($Mode -eq 'deploy-release' -and -not $SkipDatabaseSync)" not in text
+    assert "if ($Mode -eq 'deploy-release')" in text[
+        text.index("Regenerating target-bound post-import SQL for deploy-release") - 120:
+        text.index("Regenerating target-bound post-import SQL for deploy-release")
+    ]
     assert "Assert-RemoteFileStorageConfigRebound" in text[text.index("Invoke-RequiredDatabaseSqlScripts"):]
     assert "Assert-RemoteBackendContainerMinioReachable" in text[text.index("Wait-RemoteHttpOk -Url \"http://127.0.0.1:$BackendPort/actuator/health\""):]
     assert "Assert-RemoteShowroomSmokeImageContent" in text[text.index("Wait-HttpContentTypeOk -Url \"http://${ServerHost}:$FrontendPort/pdfjs/pdf.worker.mjs\""):]
+
+
+def test_deploy_release_applies_showroom_file_config_rebind_for_code_only_packages() -> None:
+    text = read_publish_script()
+
+    assert "Regenerating target-bound post-import SQL for deploy-release" in text
+    assert "if ($Mode -eq 'deploy-release' -and -not $SkipDatabaseSync)" not in text
+    assert "if ($Mode -eq 'deploy-release')" in text[
+        text.index("Regenerating target-bound post-import SQL for deploy-release") - 120:
+        text.index("Regenerating target-bound post-import SQL for deploy-release")
+    ]
+    assert "if (-not (Test-Path -LiteralPath $postImportSqlLocal))" in text
+    assert "Copy-ToServer -LocalPath $postImportSqlLocal -RemotePath $remotePostImportSql" in text
+    assert "cat '$remotePostImportSql' | docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword -D ruoyi-vue-pro" in text
+
+    rebind_apply_idx = text.index("cat '$remotePostImportSql' | docker exec -i intruoyi-mysql")
+    required_sql_idx = text.rindex("Invoke-RequiredDatabaseSqlScripts")
+    verify_idx = text.rindex("Assert-RemoteFileStorageConfigRebound")
+
+    assert rebind_apply_idx < required_sql_idx < verify_idx
+
+
+def test_showroom_file_config_rebind_sql_keeps_mysql_delimiter_literal() -> None:
+    text = read_publish_script()
+    function_body = text.split("function New-ShowroomFileStoragePostImportSql", 1)[1].split(
+        "function Copy-ToServer", 1
+    )[0]
+
+    assert "DELIMITER `$`$" in function_body
+    assert "END `$`$" in function_body
+    assert "DELIMITER $$" not in function_body
+    assert "END $$" not in function_body
 
 
 def test_publish_script_packages_and_applies_required_dcc_sql_for_all_deploys() -> None:

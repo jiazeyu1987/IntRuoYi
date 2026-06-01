@@ -824,7 +824,7 @@ WHERE id = 28
   AND JSON_VALID(config) = 1;
 
 DROP PROCEDURE IF EXISTS intruoyi_assert_showroom_file_storage_target;
-DELIMITER $$
+DELIMITER `$`$
 CREATE PROCEDURE intruoyi_assert_showroom_file_storage_target()
 BEGIN
     IF EXISTS (
@@ -860,7 +860,7 @@ BEGIN
         SIGNAL SQLSTATE '45000'
             SET MESSAGE_TEXT = 'SHOWROOM_FILE_CONFIG_UNBOUND: infra_file_config.id=28 is not bound to target MinIO endpoint/domain';
     END IF;
-END $$
+END `$`$
 DELIMITER ;
 CALL intruoyi_assert_showroom_file_storage_target();
 DROP PROCEDURE IF EXISTS intruoyi_assert_showroom_file_storage_target;
@@ -1650,6 +1650,17 @@ function Copy-RequiredDatabaseSqlScriptsToServer {
     }
 }
 
+function Write-TargetBoundPostImportSql {
+    $edhrProtectedStorageSql = Update-EdhrProtectedStorageSql
+    $showroomFileStorageSql = New-ShowroomFileStoragePostImportSql -TargetServerHost $ServerHost -MinioAccessKey $remoteMinioAccessKey -MinioAccessSecret $remoteMinioSecretKey
+$postImportSql = @"
+$edhrProtectedStorageSql
+
+$showroomFileStorageSql
+"@
+    [System.IO.File]::WriteAllText($postImportSqlLocal, $postImportSql, [System.Text.UTF8Encoding]::new($false))
+}
+
 function Invoke-RequiredDatabaseSqlScripts {
     Info 'Applying required database SQL scripts'
     foreach ($relativePath in $requiredDatabaseSqlScripts) {
@@ -1761,7 +1772,7 @@ if ($Mode -ne 'deploy-release' -and -not $SkipMinioSync) {
 
 $remoteMinioAccessKey = ''
 $remoteMinioSecretKey = ''
-if ($Mode -ne 'build-release' -and -not $SkipMinioSync) {
+if ($Mode -ne 'build-release') {
     $remoteMinioAccessKey = Get-RemoteContainerEnvValue -ContainerName $RemoteMinioContainer -Key 'MINIO_ROOT_USER'
     if ([string]::IsNullOrWhiteSpace($remoteMinioAccessKey)) {
         $remoteMinioAccessKey = Get-RemoteContainerEnvValue -ContainerName $RemoteMinioContainer -Key 'MINIO_USER'
@@ -1779,11 +1790,11 @@ if ($Mode -ne 'deploy-release' -and -not $SkipMinioSync -and (
     Fail 'Missing local MinIO credentials from running containers'
 }
 
-if ($Mode -ne 'build-release' -and -not $SkipMinioSync -and (
+if ($Mode -ne 'build-release' -and (
     [string]::IsNullOrWhiteSpace($remoteMinioAccessKey) -or
     [string]::IsNullOrWhiteSpace($remoteMinioSecretKey)
 )) {
-    Fail 'Missing remote MinIO credentials from running containers'
+    Fail 'Missing remote MinIO credentials from running containers; target file storage rebind requires them'
 }
 
 Info 'Checking local Docker daemon'
@@ -1924,15 +1935,8 @@ if (-not $SkipDatabaseSync) {
 DROP DATABASE IF EXISTS `ruoyi-vue-pro`;
 CREATE DATABASE `ruoyi-vue-pro` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
 '@
-    $edhrProtectedStorageSql = Update-EdhrProtectedStorageSql
-    $showroomFileStorageSql = New-ShowroomFileStoragePostImportSql -TargetServerHost $ServerHost -MinioAccessKey $remoteMinioAccessKey -MinioAccessSecret $remoteMinioSecretKey
-$postImportSql = @"
-$edhrProtectedStorageSql
-
-$showroomFileStorageSql
-"@
     [System.IO.File]::WriteAllText($resetDbSqlLocal, $resetDbSql, [System.Text.UTF8Encoding]::new($false))
-    [System.IO.File]::WriteAllText($postImportSqlLocal, $postImportSql, [System.Text.UTF8Encoding]::new($false))
+    Write-TargetBoundPostImportSql
 }
 
 if ($Mode -eq 'build-release' -and -not $SkipMinioSync) {
@@ -1967,16 +1971,12 @@ if ($Mode -eq 'deploy-release') {
     [System.IO.File]::WriteAllText($websiteNginxLocal, $websiteNginxText, [System.Text.UTF8Encoding]::new($false))
 }
 
-if ($Mode -eq 'deploy-release' -and -not $SkipDatabaseSync) {
+if ($Mode -eq 'deploy-release') {
     Info 'Regenerating target-bound post-import SQL for deploy-release'
-    $edhrProtectedStorageSql = Update-EdhrProtectedStorageSql
-    $showroomFileStorageSql = New-ShowroomFileStoragePostImportSql -TargetServerHost $ServerHost -MinioAccessKey $remoteMinioAccessKey -MinioAccessSecret $remoteMinioSecretKey
-$postImportSql = @"
-$edhrProtectedStorageSql
-
-$showroomFileStorageSql
-"@
-    [System.IO.File]::WriteAllText($postImportSqlLocal, $postImportSql, [System.Text.UTF8Encoding]::new($false))
+    Write-TargetBoundPostImportSql
+} elseif ($Mode -ne 'build-release' -and -not (Test-Path -LiteralPath $postImportSqlLocal)) {
+    Info 'Generating target-bound post-import SQL for deployment'
+    Write-TargetBoundPostImportSql
 }
 
 Info 'Preparing remote runtime data disk'
@@ -2042,6 +2042,12 @@ Assert-RemoteComposeService -Services $remoteComposeServices -ServiceName 'onlyo
 if (-not $SkipDatabaseSync) {
     Copy-ToServer -LocalPath $dbDump -RemotePath $remoteDbDump
     Copy-ToServer -LocalPath $resetDbSqlLocal -RemotePath $remoteResetDbSql
+}
+
+if ($Mode -ne 'build-release') {
+    if (-not (Test-Path -LiteralPath $postImportSqlLocal)) {
+        Fail "Target-bound post-import SQL missing: $postImportSqlLocal"
+    }
     Copy-ToServer -LocalPath $postImportSqlLocal -RemotePath $remotePostImportSql
 }
 
@@ -2081,6 +2087,10 @@ if (-not $SkipDatabaseSync) {
     Info 'Replacing remote MySQL database with the current local dump'
     Invoke-SshCommand "cat '$remoteResetDbSql' | docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword"
     Invoke-SshCommand "cat '$remoteDbDump' | docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword"
+}
+
+if ($Mode -ne 'build-release') {
+    Info 'Applying target-bound post-import SQL'
     Invoke-SshCommand "cat '$remotePostImportSql' | docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword -D ruoyi-vue-pro"
 }
 
