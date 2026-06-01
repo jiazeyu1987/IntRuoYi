@@ -1145,6 +1145,40 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     }
 
     @Test
+    void importProductExcelShouldResolveOwnerCompanyFromFormalRowWhenCurrentOwnerIdIsStale() throws Exception {
+        ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+        contentService.createHall("formal_hall_01", "心内介植入展柜", "Cardiac Intervention Implant Showcase", "", "");
+        var product = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "product_001", "三通旋塞-OFF", "Manifold for Single use-OFF",
+                Map.of(
+                        "owner_company_id", "124",
+                        "product_owner_type", "YINGTAI",
+                        "lifecycle_stage", "REGISTERED",
+                        "core_selling_points", "旧在售国家",
+                        "registration_certificate", "旧注册证")))
+                .revisionId(), 905L);
+        mockProductPublishNarrations(product.productId(), product.revisionId());
+
+        byte[] excelBytes = buildReplacementHeaderImportExcel(List.of(
+                replacementRow("product_001", "一次性使用三通旋塞", "Manifold for Single use-OFF", "心内介植入展柜",
+                        "瑛泰", "已注册", "神经血管BU / Neurovascular BU", "中国.", "用于介入手术中压力监测管路中的连接、输液和通路切换。\nON-阀门开关所指方向开放",
+                        "19", "注册证名称：一次性使用三通旋塞\n注册证号：沪械注准20242030122\n生效时间：2024.5.30",
+                        "", "")
+        ));
+
+        ShowroomAdminController.ShowroomProductImportRespVO response = importExcel(excelBytes);
+
+        assertEquals(1, response.totalRows());
+        assertEquals(1, response.successCount(), response.failures().toString());
+        assertEquals(0, response.failureCount());
+        assertEquals(List.of("product_001"), response.successProductCodes());
+        var current = contentService.requireCurrentProductRevision(product.productId());
+        assertEquals("一次性使用三通旋塞", current.nameCn());
+        assertEquals(String.valueOf(ownerCompany.companyId()), current.fields().get("owner_company_id"));
+        assertEquals("YINGTAI", current.fields().get("product_owner_type"));
+    }
+
+    @Test
     void importProductExcelShouldParseRegisteredAndInDevelopment() throws Exception {
         ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
         var registered = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(

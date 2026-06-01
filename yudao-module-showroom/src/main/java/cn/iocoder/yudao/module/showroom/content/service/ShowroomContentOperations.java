@@ -20,6 +20,8 @@ public interface ShowroomContentOperations {
 
     ShowroomCompanySnapshot getCompany(Long companyId);
 
+    List<ShowroomCompanySnapshot> listCompanies();
+
     ShowroomCompanyRevision getCompanyRevision(Long revisionId);
 
     ShowroomCompanyRevision requireCurrentCompanyRevision();

@@ -1035,6 +1035,7 @@ public class ShowroomApiRuntime {
         List<String> skippedProductCodes = new ArrayList<>();
         List<ShowroomAdminController.ShowroomProductImportFailureRespVO> failures = new ArrayList<>();
         Map<String, ShowroomHall> importHallsByName = loadImportHallsByName();
+        List<OwnerCompanyExcelContract> ownerCompanyContracts = loadOwnerCompanyExcelContracts();
         List<ImportedHallProductMapping> importedHallProductMappings = new ArrayList<>();
         Set<Long> preservedHallProductIds = new LinkedHashSet<>();
 
@@ -1060,7 +1061,8 @@ public class ShowroomApiRuntime {
                 ShowroomProductRevision displayRevision = resolveDisplayProductRevision(snapshot, latestRevision);
                 ShowroomAdminController.ProductDetailRespVO currentDetail = buildProductDetail(snapshot,
                         displayRevision, latestRevision.revisionId().equals(displayRevision.revisionId()));
-                ShowroomAdminController.ProductDraftReqVO importDraft = buildImportDraft(row, rowExtra, currentDetail, rowNo);
+                ShowroomAdminController.ProductDraftReqVO importDraft = buildImportDraft(row, rowExtra, currentDetail,
+                        rowNo, ownerCompanyContracts);
                 if (!hasImportChanges(currentDetail, importDraft)
                         && sameProductAction == ShowroomAdminController.ShowroomProductImportSameAction.SKIP) {
                     skippedProductCodes.add(productCode);
@@ -1486,17 +1488,13 @@ public class ShowroomApiRuntime {
     private ShowroomAdminController.ProductDraftReqVO buildImportDraft(ShowroomProductExcelVO row,
                                                                        ShowroomProductImportExtra rowExtra,
                                                                        ShowroomAdminController.ProductDetailRespVO currentDetail,
-                                                                       int rowNo) {
-        String ownerCompanyId = normalizeExcelCell(currentDetail.fields().get("owner_company_id"));
-        if (!hasText(ownerCompanyId)) {
-            throw new IllegalStateException("当前产品缺少所属公司，无法导入发布");
-        }
-        if (hasText(row.getOwnerCompanyName())) {
-            validateOwnerCompanyExcelText(row.getOwnerCompanyName(), ownerCompanyId, rowNo, currentDetail.productCode());
-        }
+                                                                       int rowNo,
+                                                                       List<OwnerCompanyExcelContract> ownerCompanyContracts) {
+        ImportedOwnerCompany importedOwnerCompany = resolveImportedOwnerCompany(row.getOwnerCompanyName(),
+                currentDetail, rowNo, ownerCompanyContracts);
         LinkedHashMap<String, String> fields = new LinkedHashMap<>();
-        fields.put("owner_company_id", ownerCompanyId);
-        fields.put("product_owner_type", normalizeExcelCell(currentDetail.fields().get("product_owner_type")));
+        fields.put("owner_company_id", importedOwnerCompany.ownerCompanyId());
+        fields.put("product_owner_type", importedOwnerCompany.productOwnerType());
         fields.put("lifecycle_stage", resolveImportLifecycleStage(row, currentDetail));
         fields.put("target_market", normalizeExcelCell(currentDetail.fields().get("target_market")));
         fields.put("pipeline_layout", resolveImportCell(row.getPipelineLayout(), currentDetail.fields().get("pipeline_layout")));
@@ -1655,16 +1653,42 @@ public class ShowroomApiRuntime {
         return value.trim();
     }
 
-    private void validateOwnerCompanyExcelText(String excelOwnerCompanyName, String ownerCompanyId, int rowNo,
-                                               String productCode) {
-        OwnerCompanyExcelContract contract = resolveOwnerCompanyExcelContract(ownerCompanyId);
-        String normalizedExcelName = normalizeCompanyCompareText(excelOwnerCompanyName);
-        if (contract.aliases().stream().map(this::normalizeCompanyCompareText)
-                .noneMatch(alias -> alias.equals(normalizedExcelName))) {
-            throw new IllegalStateException("第 " + rowNo + " 行持证公司与当前产品所属公司不一致，产品编码 "
-                    + productCode + "，Excel持证公司=" + normalizeExcelCell(excelOwnerCompanyName)
-                    + "，当前所属公司=" + contract.displayName());
+    private ImportedOwnerCompany resolveImportedOwnerCompany(String excelOwnerCompanyName,
+                                                             ShowroomAdminController.ProductDetailRespVO currentDetail,
+                                                             int rowNo,
+                                                             List<OwnerCompanyExcelContract> ownerCompanyContracts) {
+        if (hasText(excelOwnerCompanyName)) {
+            OwnerCompanyExcelContract contract = resolveOwnerCompanyExcelContractByName(excelOwnerCompanyName,
+                    rowNo, ownerCompanyContracts);
+            return new ImportedOwnerCompany(String.valueOf(contract.companyId()),
+                    resolveProductOwnerTypeByCompanyType(contract.companyType()));
         }
+        String ownerCompanyId = normalizeExcelCell(currentDetail.fields().get("owner_company_id"));
+        if (!hasText(ownerCompanyId)) {
+            throw new IllegalStateException("当前产品缺少所属公司，无法导入发布");
+        }
+        return new ImportedOwnerCompany(ownerCompanyId,
+                normalizeExcelCell(currentDetail.fields().get("product_owner_type")));
+    }
+
+    private OwnerCompanyExcelContract resolveOwnerCompanyExcelContractByName(String excelOwnerCompanyName, int rowNo,
+                                                                             List<OwnerCompanyExcelContract> contracts) {
+        String normalizedExcelName = normalizeCompanyCompareText(excelOwnerCompanyName);
+        List<OwnerCompanyExcelContract> matches = contracts.stream()
+                .filter(contract -> contract.aliases().stream()
+                        .map(this::normalizeCompanyCompareText)
+                        .anyMatch(alias -> alias.equals(normalizedExcelName)))
+                .toList();
+        if (matches.isEmpty()) {
+            throw new IllegalStateException("第 " + rowNo + " 行持证公司不存在，无法导入发布："
+                    + normalizeExcelCell(excelOwnerCompanyName) + ownerCompanyOptionsText(contracts));
+        }
+        if (matches.size() > 1) {
+            throw new IllegalStateException("第 " + rowNo + " 行持证公司匹配多个公司，无法导入发布："
+                    + normalizeExcelCell(excelOwnerCompanyName) + "，匹配公司="
+                    + String.join("、", matches.stream().map(OwnerCompanyExcelContract::displayName).toList()));
+        }
+        return matches.get(0);
     }
 
     private String resolveOwnerCompanyExcelText(String ownerCompanyId) {
@@ -1682,13 +1706,7 @@ public class ShowroomApiRuntime {
         }
         try {
             ShowroomCompanySnapshot company = contentService.getCompany(Long.valueOf(normalizedOwnerCompanyId));
-            LinkedHashSet<String> aliases = new LinkedHashSet<>();
-            addCompanyAlias(aliases, company.displayName());
-            addCompanyAlias(aliases, company.displayNameEn());
-            if (isYingtaiCompany(company)) {
-                addYingtaiCompanyAliases(aliases);
-            }
-            return new OwnerCompanyExcelContract(company.displayName(), aliases);
+            return toOwnerCompanyExcelContract(company);
         } catch (NumberFormatException exception) {
             throw new IllegalStateException("当前产品所属公司不是有效数字，无法导入发布：" + ownerCompanyId, exception);
         } catch (RuntimeException exception) {
@@ -1696,9 +1714,33 @@ public class ShowroomApiRuntime {
         }
     }
 
+    private List<OwnerCompanyExcelContract> loadOwnerCompanyExcelContracts() {
+        return contentService.listCompanies().stream()
+                .map(this::toOwnerCompanyExcelContract)
+                .toList();
+    }
+
+    private OwnerCompanyExcelContract toOwnerCompanyExcelContract(ShowroomCompanySnapshot company) {
+        LinkedHashSet<String> aliases = new LinkedHashSet<>();
+        addCompanyAlias(aliases, company.displayName());
+        addCompanyAlias(aliases, company.displayNameEn());
+        if (isYingtaiCompany(company)) {
+            addYingtaiCompanyAliases(aliases);
+        }
+        return new OwnerCompanyExcelContract(company.companyId(), company.companyType(), company.displayName(), aliases);
+    }
+
     private boolean isYingtaiCompany(ShowroomCompanySnapshot company) {
         String text = normalizeCompanyCompareText(company.displayName()) + normalizeCompanyCompareText(company.displayNameEn());
-        return text.contains("瑛泰") || text.contains("盈泰") || text.toLowerCase().contains("yingtai");
+        return "MAIN".equalsIgnoreCase(nullToEmpty(company.companyType()))
+                && (text.contains("瑛泰") || text.contains("盈泰") || text.toLowerCase().contains("yingtai"));
+    }
+
+    private String resolveProductOwnerTypeByCompanyType(String companyType) {
+        if ("MAIN".equalsIgnoreCase(nullToEmpty(companyType))) {
+            return OWNER_TYPE_YINGTAI_CODE;
+        }
+        return OWNER_TYPE_SUBSIDIARY_CODE;
     }
 
     private void addYingtaiCompanyAliases(LinkedHashSet<String> aliases) {
@@ -1717,6 +1759,19 @@ public class ShowroomApiRuntime {
 
     private String normalizeCompanyCompareText(String value) {
         return normalizeExcelCell(value).replaceAll("\\s+", "");
+    }
+
+    private String ownerCompanyOptionsText(List<OwnerCompanyExcelContract> contracts) {
+        List<String> options = contracts.stream()
+                .map(OwnerCompanyExcelContract::displayName)
+                .filter(ShowroomApiRuntime::hasText)
+                .distinct()
+                .limit(10)
+                .toList();
+        if (options.isEmpty()) {
+            return "";
+        }
+        return "；可用持证公司：" + String.join("、", options);
     }
 
     private String parseProductOwnerTypeExcelText(String value) {
@@ -1775,7 +1830,11 @@ public class ShowroomApiRuntime {
         return value == null ? "" : value.replace("\r\n", "\n").replace("\r", "\n").trim();
     }
 
-    private record OwnerCompanyExcelContract(String displayName, LinkedHashSet<String> aliases) {
+    private record ImportedOwnerCompany(String ownerCompanyId, String productOwnerType) {
+    }
+
+    private record OwnerCompanyExcelContract(Long companyId, String companyType, String displayName,
+                                             LinkedHashSet<String> aliases) {
     }
 
     private record ProductExcelSellingPointsSplit(String salesCountry, String sellingPointsCopy) {
