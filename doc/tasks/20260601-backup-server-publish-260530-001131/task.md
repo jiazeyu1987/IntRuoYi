@@ -16,6 +16,7 @@
 - BDD: 备用服务器只部署指定发布包 -> Given NAS 存在发布包 `26-05-30 00:11:31` 且已测试通过 / When 执行备用服务器发布 / Then 远端 `IMAGE_TAG` 对应 `26-05-30_00-11-31`。
 - BDD: 备用服务器发布遵守正式级门禁 -> Given 目标环境为 `backup` / When 执行发布 / Then 必须带 `PROD` 确认和已测试通过发布包，不得绕过数据盘或责任人门禁。
 - BDD: 备用服务器前端可访问 -> Given 发布脚本完成 / When 访问 `http://172.30.30.59:8081/index` / Then 返回 HTTP 成功响应且页面不是错误页。
+- BDD: 发布脚本尊重发布包 compose 服务清单 -> Given 历史发布包 compose 未声明 `onlyoffice` / When 执行 `deploy-release` / Then 脚本不得硬编码启动或等待不存在的 `onlyoffice`，必须按 compose 服务清单启动必需服务并 fail-fast 检查必需服务缺失。
 
 ## 里程碑
 
@@ -24,6 +25,7 @@
 - [x] M3：准备备用机专用发布数据盘并执行备用服务器发布。
 - [x] M4：验证后端健康、前端 `/index`、运行控制台状态和远端 `IMAGE_TAG`。
 - [x] M5：记录最终证据，执行 task-closeout-cleanup 预览，并按需提交本任务文档。
+- [x] M6：修复发布脚本对历史发布包 `onlyoffice` 服务的硬编码，重新执行发布脚本并取得绿色发布状态。
 
 ## 预期验证
 
@@ -63,3 +65,20 @@ status: completed
 - 前端入口：`http://172.30.30.59:8081/index` 返回 HTTP 200。
 - 真实浏览器：Playwright Chromium 访问 `/index` 成功并跳转登录页，标题为 `瑛泰管理系统 - 登录`。
 - 说明：发布脚本状态未伪造为成功；遗留的 OnlyOffice compose 不一致问题已记录为后续缺陷。
+
+## 续作目标
+
+- 当前线程目标要求“发布备份服务器成功”，因此仅有手动恢复和页面可访问还不够；必须让 `publish-int-ruoyi.ps1 -Mode deploy-release -Environment backup -ReleaseTag "26-05-30 00:11:31" -RequireTested -ConfirmText PROD` 按发布包真实 compose 完成。
+- 修复范围限定为发布脚本服务编排逻辑：必需服务 `mysql/redis/backend/frontend/website` 缺失时 fail-fast；`onlyoffice` 仅在发布包 compose 声明该服务时启动和等待健康。
+
+## 续作完成证据
+
+- 发布脚本已修复：`deploy-release` 现在读取远端 `docker compose config --services`，必需服务缺失时 fail-fast；`onlyoffice` 仅在 compose 声明时启动和等待健康。
+- NAS 配置读取已修复：`NasShare` 默认不再用脚本内中文字面量覆盖 UTF-8 JSON 配置，避免 PowerShell 5.1 读取 UTF-8 无 BOM 脚本时产生乱码共享名。
+- 备份发布历史写入已修复：`deploy` 历史不再要求 `TestConclusion`，该字段只保留给 `mark-tested`。
+- 回归测试：`python -m unittest script.tests.test_publish_int_ruoyi_deploy_services` 通过，6 个用例 OK；PowerShell 语法解析通过。
+- 收尾清理预览通过：`task-closeout-cleanup` 仅保留 `task.md` 与 `execution-log.md`，无删除项、无阻塞、无警告。
+- 绿色发布命令已完成：`publish-int-ruoyi.ps1 -Mode deploy-release -Environment backup -ReleaseTag "26-05-30 00:11:31" -RequireTested -ConfirmText PROD -RemoteReleaseRoot /mnt/intruoyi-data/intruoyi-releases -RemoteDataRoot /mnt/intruoyi-data/runtime-data -RemoteDataDiskMount /mnt/intruoyi-data -RemoteDataDiskDevice /dev/mapper/cl-home -SkipDatabaseSync -SkipMinioSync` 返回 `Publish completed for backup.`，并写入 `backup-latest.json`。
+- 最终运行态：`docker compose config --services` 返回 `mysql/redis/backend/frontend/website`；`intruoyi-backend:26-05-30_00-11-31`、`intruoyi-frontend:26-05-30_00-11-31` 与 `intruoyi-website` 均 running，MySQL 和 Redis healthy。
+- 最终访问验证：`http://172.30.30.59:48081/actuator/health` 返回 HTTP 200，`http://172.30.30.59:8081/index` 返回 HTTP 200 且为 HTML。
+- 真实浏览器验证：Playwright Chromium 打开 `http://172.30.30.59:8081/index` 返回 HTTP 200，并跳转到 `http://172.30.30.59:8081/login?redirect=/index`，标题为 `瑛泰管理系统 - 登录`。
