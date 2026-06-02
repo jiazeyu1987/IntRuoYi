@@ -32,6 +32,7 @@ $LocalMysqlDatabase = 'ruoyi-vue-pro'
 $LocalMysqlUser = 'root'
 $LocalMysqlPassword = '123456'
 $LocalMinioContainer = 'docker-minio-1'
+$LocalDockerRuntimeHost = '127.0.0.2'
 $ProtectedShowroomFileConfigId = 28
 $ProtectedShowroomBucket = 'yudao'
 $ProtectedShowroomEndpoint = 'http://127.0.0.1:9000'
@@ -350,6 +351,18 @@ function Stop-MatchingProcesses([string]$Label, [string]$CommandFragment) {
     }
 }
 
+function Assert-LocalDockerRuntimePortRoute {
+    param(
+        [string]$Name,
+        [int]$Port
+    )
+
+    $connection = Test-NetConnection -ComputerName $LocalDockerRuntimeHost -Port $Port -WarningAction SilentlyContinue
+    if (-not $connection.TcpTestSucceeded) {
+        Fail "LOCAL_DOCKER_PORT_SHADOWED: $Name port $Port is not reachable on $LocalDockerRuntimeHost. Local backend must use the unshadowed Docker loopback host instead of 127.0.0.1."
+    }
+}
+
 function Start-Frontend {
     Require-Command 'pnpm'
     if (-not (Test-Path -LiteralPath (Join-Path $FrontendDir 'node_modules'))) {
@@ -394,6 +407,8 @@ function Start-Backend {
     Ensure-RequiredLocalMySqlSchema
     Assert-LocalShowroomFileConfigProtected
     Assert-LocalShowroomMediaBucketConsistency
+    Assert-LocalDockerRuntimePortRoute -Name 'MySQL' -Port 23306
+    Assert-LocalDockerRuntimePortRoute -Name 'Redis' -Port 26379
     Stop-MatchingProcesses 'backend' $RuntimeDir
     Stop-Port $BackendPort
     & mvn -pl yudao-server -am -DskipTests package
@@ -418,10 +433,13 @@ function Start-Backend {
   "$runtimeJar"
   "--server.port=$BackendPort"
   "--spring.profiles.active=local"
-  "--spring.datasource.dynamic.datasource.master.url=jdbc:mysql://127.0.0.1:23306/ruoyi-vue-pro?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&nullCatalogMeansCurrent=true"
+  "--spring.datasource.dynamic.datasource.master.url=jdbc:mysql://${LocalDockerRuntimeHost}:23306/ruoyi-vue-pro?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&nullCatalogMeansCurrent=true"
   "--spring.datasource.dynamic.datasource.master.username=root"
   "--spring.datasource.dynamic.datasource.master.password=123456"
-  "--spring.data.redis.host=127.0.0.1"
+  "--spring.datasource.dynamic.datasource.slave.url=jdbc:mysql://${LocalDockerRuntimeHost}:23306/ruoyi-vue-pro?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true&nullCatalogMeansCurrent=true"
+  "--spring.datasource.dynamic.datasource.slave.username=root"
+  "--spring.datasource.dynamic.datasource.slave.password=123456"
+  "--spring.data.redis.host=$LocalDockerRuntimeHost"
   "--spring.data.redis.port=26379"
   "--yudao.runtime-control.repo-root=$RepoRoot"
   "--yudao.runtime-control.state-dir=$RuntimeControlStateDir"
