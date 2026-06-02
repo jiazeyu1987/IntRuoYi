@@ -31,6 +31,10 @@ $LocalMysqlContainer = 'int-ruoyi-mysql'
 $LocalMysqlDatabase = 'ruoyi-vue-pro'
 $LocalMysqlUser = 'root'
 $LocalMysqlPassword = '123456'
+$ProtectedShowroomFileConfigId = 28
+$ProtectedShowroomBucket = 'yudao'
+$ProtectedShowroomEndpoint = 'http://127.0.0.1:9000'
+$ProtectedShowroomDomain = 'http://127.0.0.1:9000/yudao'
 $RequiredLocalMySqlMigrations = @(
     [PSCustomObject]@{
         Name = 'DCC NAS transfer async task tables'
@@ -228,6 +232,57 @@ function Ensure-RequiredLocalMySqlSchema {
     }
 }
 
+function Assert-LocalShowroomFileConfigProtected {
+    $configSql = @"
+SELECT
+  COALESCE(JSON_UNQUOTE(JSON_EXTRACT(config, '$.bucket')), ''),
+  COALESCE(JSON_UNQUOTE(JSON_EXTRACT(config, '$.endpoint')), ''),
+  COALESCE(JSON_UNQUOTE(JSON_EXTRACT(config, '$.domain')), '')
+FROM infra_file_config
+WHERE id = $ProtectedShowroomFileConfigId
+  AND deleted = 0;
+"@
+    $configOutput = (Invoke-LocalMySqlCommand -MySqlArguments @('-N', '-B', '-e', $configSql)).Trim()
+    if ([string]::IsNullOrWhiteSpace($configOutput)) {
+        Fail "SHOWROOM_FILE_CONFIG_PROTECTED: infra_file_config.id=$ProtectedShowroomFileConfigId is missing"
+    }
+    $configColumns = $configOutput -replace "`r", '' -split "`t"
+    if ($configColumns.Count -lt 3) {
+        Fail "SHOWROOM_FILE_CONFIG_PROTECTED: unexpected config row for infra_file_config.id=$ProtectedShowroomFileConfigId -> $configOutput"
+    }
+    $actualBucket = $configColumns[0].Trim()
+    $actualEndpoint = $configColumns[1].Trim()
+    $actualDomain = $configColumns[2].Trim()
+    if ($actualBucket -ne $ProtectedShowroomBucket -or
+        $actualEndpoint -ne $ProtectedShowroomEndpoint -or
+        $actualDomain -ne $ProtectedShowroomDomain) {
+        Fail ("SHOWROOM_FILE_CONFIG_PROTECTED: infra_file_config.id={0} expected bucket={1}, endpoint={2}, domain={3}; actual bucket={4}, endpoint={5}, domain={6}" -f
+            $ProtectedShowroomFileConfigId, $ProtectedShowroomBucket, $ProtectedShowroomEndpoint, $ProtectedShowroomDomain,
+            $actualBucket, $actualEndpoint, $actualDomain)
+    }
+
+    $showroomUrlSql = @"
+SELECT COUNT(*)
+FROM infra_file
+WHERE deleted = 0
+  AND config_id = $ProtectedShowroomFileConfigId
+  AND path LIKE 'showroom/%'
+  AND (
+    url IS NULL
+    OR url = ''
+    OR url NOT LIKE '$ProtectedShowroomDomain/%'
+  );
+"@
+    $mismatchCount = (Invoke-LocalMySqlCommand -MySqlArguments @('-N', '-B', '-e', $showroomUrlSql)).Trim()
+    if ([string]::IsNullOrWhiteSpace($mismatchCount)) {
+        Fail "SHOWROOM_MEDIA_URL_PROTECTED: could not verify showroom media URLs for config $ProtectedShowroomFileConfigId"
+    }
+    if ([int]$mismatchCount -gt 0) {
+        Fail ("SHOWROOM_MEDIA_URL_PROTECTED: found {0} showroom media rows outside protected domain {1}" -f
+            [int]$mismatchCount, $ProtectedShowroomDomain)
+    }
+}
+
 function Stop-Port([int]$Port) {
     $owners = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue |
         Select-Object -ExpandProperty OwningProcess -Unique
@@ -294,6 +349,7 @@ function Start-Backend {
         New-Item -ItemType Directory -Force -Path $RuntimeDir | Out-Null
     }
     Ensure-RequiredLocalMySqlSchema
+    Assert-LocalShowroomFileConfigProtected
     Stop-MatchingProcesses 'backend' $RuntimeDir
     Stop-Port $BackendPort
     & mvn -pl yudao-server -am -DskipTests package

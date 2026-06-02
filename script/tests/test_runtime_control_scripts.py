@@ -92,6 +92,23 @@ def test_local_restart_backend_uses_java_argument_array_instead_of_powershell_li
     assert "java -jar '$runtimeJar' `" not in script
     assert "--spring.datasource.dynamic.datasource.master.url=jdbc:mysql://127.0.0.1:23306/ruoyi-vue-pro?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&nullCatalogMeansCurrent=true" in script
 
+def test_local_restart_backend_protects_showroom_default_file_config_from_e2e_mutation():
+    script = read_script("restart-int-ruoyi-local.ps1")
+
+    assert "function Assert-LocalShowroomFileConfigProtected" in script
+    assert "$ProtectedShowroomFileConfigId = 28" in script
+    assert "$ProtectedShowroomBucket = 'yudao'" in script
+    assert "$ProtectedShowroomEndpoint = 'http://127.0.0.1:9000'" in script
+    assert "$ProtectedShowroomDomain = 'http://127.0.0.1:9000/yudao'" in script
+    assert "SHOWROOM_FILE_CONFIG_PROTECTED" in script
+    assert "SHOWROOM_MEDIA_URL_PROTECTED" in script
+    assert "JSON_UNQUOTE(JSON_EXTRACT(config, '$.bucket'))" in script
+    assert "JSON_UNQUOTE(JSON_EXTRACT(config, '$.endpoint'))" in script
+    assert "JSON_UNQUOTE(JSON_EXTRACT(config, '$.domain'))" in script
+    assert "path LIKE 'showroom/%'" in script
+    assert "url NOT LIKE '$ProtectedShowroomDomain/%'" in script
+    assert "Assert-LocalShowroomFileConfigProtected" in script[script.index("Ensure-RequiredLocalMySqlSchema"):]
+
 
 def test_remote_scripts_support_json_and_website_component():
     status_script = read_script("show-int-ruoyi-remote-status.ps1")
