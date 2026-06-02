@@ -157,109 +157,105 @@ public class ShowroomVersionCenterService {
     public ShowroomVersionCenterHistoryRespVO getHistory(String targetType, Long targetId, String siteKey,
                                                          String stage) {
         ShowroomReleaseScope scope = scopeResolver.resolve(siteKey, stage);
-        return scopeResolver.executeInTenant(scope, () -> {
-            String normalizedTargetType = bundleService.normalizeTargetType(targetType);
-            requirePositiveId(targetId, "SHOWROOM_TARGET_NOT_FOUND: target id is required");
-            List<ShowroomVersionBundleDO> bundles = bundleService.listBundles(normalizedTargetType, targetId);
-            ReleaseState releaseState = resolveCurrentReleaseState(scope);
-            Long currentContentRevisionId = resolveCurrentContentRevisionId(normalizedTargetType, targetId);
-            Long currentPublicRevisionId = resolveCurrentPublicRevisionId(normalizedTargetType, targetId, releaseState);
-            assertCurrentHistoryAnchorsReadable(normalizedTargetType, targetId, bundles,
-                    currentContentRevisionId, currentPublicRevisionId, releaseState);
-            List<ShowroomVersionCenterHistoryRespVO.HistoryItemRespVO> items = new ArrayList<>();
-            for (ShowroomVersionBundleDO bundle : bundles) {
-                List<ShowroomVersionBundleService.ShowroomVersionBlocker> bundleBlockers =
-                        bundleService.diagnoseBundleIntegrity(normalizedTargetType, targetId, bundle);
-                if (bundleBlockers.stream().anyMatch(this::isCoreHistoryBlocker)) {
-                    throw historyBundleIntegrityException(bundleBlockers);
-                }
-                items.add(new ShowroomVersionCenterHistoryRespVO.HistoryItemRespVO(
-                        bundle.getRevisionId(),
-                        bundle.getRevisionNo(),
-                        toInstantString(bundle.getPublishedAt()),
-                        bundle.getPublishedBy(),
-                        bundle.getCopiedFromRevisionId(),
-                        bundle.getRevisionId().equals(currentContentRevisionId),
-                        bundle.getRevisionId().equals(currentPublicRevisionId),
-                        true,
-                        resolveSummaryImageUrl(normalizedTargetType, bundle),
-                        List.of(),
-                        bundleBlockers.stream().map(assembler::blocker).toList()
-                ));
+        String normalizedTargetType = bundleService.normalizeTargetType(targetType);
+        requirePositiveId(targetId, "SHOWROOM_TARGET_NOT_FOUND: target id is required");
+        List<ShowroomVersionBundleDO> bundles = bundleService.listBundles(normalizedTargetType, targetId);
+        ReleaseState releaseState = resolveCurrentReleaseState(scope);
+        Long currentContentRevisionId = resolveCurrentContentRevisionId(normalizedTargetType, targetId);
+        Long currentPublicRevisionId = resolveCurrentPublicRevisionId(normalizedTargetType, targetId, releaseState);
+        assertCurrentHistoryAnchorsReadable(normalizedTargetType, targetId, bundles,
+                currentContentRevisionId, currentPublicRevisionId, releaseState);
+        List<ShowroomVersionCenterHistoryRespVO.HistoryItemRespVO> items = new ArrayList<>();
+        for (ShowroomVersionBundleDO bundle : bundles) {
+            List<ShowroomVersionBundleService.ShowroomVersionBlocker> bundleBlockers =
+                    bundleService.diagnoseBundleIntegrity(normalizedTargetType, targetId, bundle);
+            if (bundleBlockers.stream().anyMatch(this::isCoreHistoryBlocker)) {
+                throw historyBundleIntegrityException(bundleBlockers);
             }
-            return assembler.history(normalizedTargetType, targetId, currentContentRevisionId, currentPublicRevisionId,
-                    releaseState == null ? null : releaseState.releaseId(), items);
-        });
+            items.add(new ShowroomVersionCenterHistoryRespVO.HistoryItemRespVO(
+                    bundle.getRevisionId(),
+                    bundle.getRevisionNo(),
+                    toInstantString(bundle.getPublishedAt()),
+                    bundle.getPublishedBy(),
+                    bundle.getCopiedFromRevisionId(),
+                    bundle.getRevisionId().equals(currentContentRevisionId),
+                    bundle.getRevisionId().equals(currentPublicRevisionId),
+                    true,
+                    resolveSummaryImageUrl(normalizedTargetType, bundle),
+                    List.of(),
+                    bundleBlockers.stream().map(assembler::blocker).toList()
+            ));
+        }
+        return assembler.history(normalizedTargetType, targetId, currentContentRevisionId, currentPublicRevisionId,
+                releaseState == null ? null : releaseState.releaseId(), items);
     }
 
     public ShowroomVersionCenterDetailRespVO getDetail(String targetType, Long targetId, Long revisionId,
                                                        String siteKey, String stage) {
         ShowroomReleaseScope scope = scopeResolver.resolve(siteKey, stage);
-        return scopeResolver.executeInTenant(scope, () -> {
-            String normalizedTargetType = bundleService.normalizeTargetType(targetType);
-            requirePositiveId(targetId, "SHOWROOM_TARGET_NOT_FOUND: target id is required");
-            requirePositiveId(revisionId, "SHOWROOM_TARGET_NOT_FOUND: revision id is required");
-            ShowroomVersionBundleDO selectedBundle = bundleService.requireBundle(normalizedTargetType, targetId, revisionId);
-            ReleaseState releaseState = null;
-            List<ShowroomVersionBundleService.ShowroomVersionBlocker> blockers = new ArrayList<>();
-            blockers.addAll(bundleService.diagnoseBundleIntegrity(normalizedTargetType, targetId, selectedBundle));
-            try {
-                releaseState = resolveCurrentReleaseState(scope);
-            } catch (IllegalStateException exception) {
-                blockers.add(new ShowroomVersionBundleService.ShowroomVersionBlocker(
-                        "SHOWROOM_VERSION_REPUBLISH_PUBLIC_RELEASE_BLOCKED",
-                        exception.getMessage(),
-                        List.of(revisionId),
-                        "PUBLIC_RELEASE"));
-            }
-            appendBundleSpecificBlockers(blockers, normalizedTargetType, targetId, revisionId, selectedBundle);
-            Long currentContentRevisionId = resolveCurrentContentRevisionId(normalizedTargetType, targetId);
-            Long currentPublicRevisionId = resolveCurrentPublicRevisionIdForDetail(normalizedTargetType, targetId, releaseState);
-            ShowroomVersionCenterDetailRespVO.SnapshotRespVO selectedVersion =
-                    buildSnapshot(normalizedTargetType, targetId, selectedBundle, currentContentRevisionId, currentPublicRevisionId);
-            ShowroomVersionCenterDetailRespVO.SnapshotRespVO currentContentVersion =
-                    currentContentRevisionId == null ? null : findSnapshot(normalizedTargetType, targetId, currentContentRevisionId,
-                            currentContentRevisionId, currentPublicRevisionId, blockers, "CURRENT_CONTENT");
-            ShowroomVersionCenterDetailRespVO.SnapshotRespVO currentPublicVersion =
-                    currentPublicRevisionId == null ? null : findSnapshot(normalizedTargetType, targetId, currentPublicRevisionId,
-                            currentContentRevisionId, currentPublicRevisionId, blockers, "CURRENT_RELEASE");
-            List<ShowroomVersionCenterDetailRespVO.FieldDiffRespVO> fieldDiffs = buildFieldDiffs(selectedVersion, currentContentVersion);
-            List<ShowroomVersionCenterDetailRespVO.BlockerRespVO> blockerResp = blockers.stream().map(assembler::blocker).toList();
-            for (ShowroomVersionBundleService.ShowroomVersionBlocker blocker : blockers) {
-                log.warn("SHOWROOM_VERSION_CENTER_BLOCKER targetType={} targetId={} sourceRevisionId={} selectedRevisionId={} currentContentRevisionId={} currentPublicRevisionId={} releaseId={} operatorUserId={} durationMs={} blockerScope={} blockerCode={}",
-                        normalizedTargetType, targetId, null, revisionId, currentContentRevisionId, currentPublicRevisionId,
-                        releaseState == null ? null : releaseState.releaseId(), null, null, blocker.scope(), blocker.blockerCode());
-            }
-            String disabledReason = blockerResp.isEmpty() ? null : blockerResp.get(0).message();
-            return assembler.detail(
-                    new ShowroomVersionCenterDetailRespVO.TargetSummaryRespVO(
-                            normalizedTargetType,
-                            targetId,
-                            selectedVersion.title(),
-                            selectedVersion.titleEn(),
-                            currentContentRevisionId,
-                            currentPublicRevisionId
-                    ),
-                    selectedVersion,
-                    currentContentVersion,
-                    currentPublicVersion,
-                    releaseState == null ? null : new ShowroomVersionCenterDetailRespVO.ReleaseSummaryRespVO(
-                            releaseState.releaseId(),
-                            releaseState.manifestHash(),
-                            releaseState.publishedAt().toString(),
-                            releaseState.companyRevisionId(),
-                            ShowroomVersionBundleService.TARGET_PRODUCT.equals(normalizedTargetType)
-                                    ? releaseState.productRevisionByProductId().containsKey(targetId)
-                                    : null,
-                            ShowroomVersionBundleService.TARGET_PRODUCT.equals(normalizedTargetType)
-                                    ? releaseState.productRevisionByProductId().get(targetId)
-                                    : null
-                    ),
-                    fieldDiffs,
-                    new ShowroomVersionCenterDetailRespVO.PermissionRespVO(blockerResp.isEmpty(), disabledReason),
-                    new ShowroomVersionCenterDetailRespVO.RepublishReadinessRespVO(blockerResp.isEmpty(), blockerResp)
-            );
-        });
+        String normalizedTargetType = bundleService.normalizeTargetType(targetType);
+        requirePositiveId(targetId, "SHOWROOM_TARGET_NOT_FOUND: target id is required");
+        requirePositiveId(revisionId, "SHOWROOM_TARGET_NOT_FOUND: revision id is required");
+        ShowroomVersionBundleDO selectedBundle = bundleService.requireBundle(normalizedTargetType, targetId, revisionId);
+        ReleaseState releaseState = null;
+        List<ShowroomVersionBundleService.ShowroomVersionBlocker> blockers = new ArrayList<>();
+        blockers.addAll(bundleService.diagnoseBundleIntegrity(normalizedTargetType, targetId, selectedBundle));
+        try {
+            releaseState = resolveCurrentReleaseState(scope);
+        } catch (IllegalStateException exception) {
+            blockers.add(new ShowroomVersionBundleService.ShowroomVersionBlocker(
+                    "SHOWROOM_VERSION_REPUBLISH_PUBLIC_RELEASE_BLOCKED",
+                    exception.getMessage(),
+                    List.of(revisionId),
+                    "PUBLIC_RELEASE"));
+        }
+        appendBundleSpecificBlockers(blockers, normalizedTargetType, targetId, revisionId, selectedBundle);
+        Long currentContentRevisionId = resolveCurrentContentRevisionId(normalizedTargetType, targetId);
+        Long currentPublicRevisionId = resolveCurrentPublicRevisionIdForDetail(normalizedTargetType, targetId, releaseState);
+        ShowroomVersionCenterDetailRespVO.SnapshotRespVO selectedVersion =
+                buildSnapshot(normalizedTargetType, targetId, selectedBundle, currentContentRevisionId, currentPublicRevisionId);
+        ShowroomVersionCenterDetailRespVO.SnapshotRespVO currentContentVersion =
+                currentContentRevisionId == null ? null : findSnapshot(normalizedTargetType, targetId, currentContentRevisionId,
+                        currentContentRevisionId, currentPublicRevisionId, blockers, "CURRENT_CONTENT");
+        ShowroomVersionCenterDetailRespVO.SnapshotRespVO currentPublicVersion =
+                currentPublicRevisionId == null ? null : findSnapshot(normalizedTargetType, targetId, currentPublicRevisionId,
+                        currentContentRevisionId, currentPublicRevisionId, blockers, "CURRENT_RELEASE");
+        List<ShowroomVersionCenterDetailRespVO.FieldDiffRespVO> fieldDiffs = buildFieldDiffs(selectedVersion, currentContentVersion);
+        List<ShowroomVersionCenterDetailRespVO.BlockerRespVO> blockerResp = blockers.stream().map(assembler::blocker).toList();
+        for (ShowroomVersionBundleService.ShowroomVersionBlocker blocker : blockers) {
+            log.warn("SHOWROOM_VERSION_CENTER_BLOCKER targetType={} targetId={} sourceRevisionId={} selectedRevisionId={} currentContentRevisionId={} currentPublicRevisionId={} releaseId={} operatorUserId={} durationMs={} blockerScope={} blockerCode={}",
+                    normalizedTargetType, targetId, null, revisionId, currentContentRevisionId, currentPublicRevisionId,
+                    releaseState == null ? null : releaseState.releaseId(), null, null, blocker.scope(), blocker.blockerCode());
+        }
+        String disabledReason = blockerResp.isEmpty() ? null : blockerResp.get(0).message();
+        return assembler.detail(
+                new ShowroomVersionCenterDetailRespVO.TargetSummaryRespVO(
+                        normalizedTargetType,
+                        targetId,
+                        selectedVersion.title(),
+                        selectedVersion.titleEn(),
+                        currentContentRevisionId,
+                        currentPublicRevisionId
+                ),
+                selectedVersion,
+                currentContentVersion,
+                currentPublicVersion,
+                releaseState == null ? null : new ShowroomVersionCenterDetailRespVO.ReleaseSummaryRespVO(
+                        releaseState.releaseId(),
+                        releaseState.manifestHash(),
+                        releaseState.publishedAt().toString(),
+                        releaseState.companyRevisionId(),
+                        ShowroomVersionBundleService.TARGET_PRODUCT.equals(normalizedTargetType)
+                                ? releaseState.productRevisionByProductId().containsKey(targetId)
+                                : null,
+                        ShowroomVersionBundleService.TARGET_PRODUCT.equals(normalizedTargetType)
+                                ? releaseState.productRevisionByProductId().get(targetId)
+                                : null
+                ),
+                fieldDiffs,
+                new ShowroomVersionCenterDetailRespVO.PermissionRespVO(blockerResp.isEmpty(), disabledReason),
+                new ShowroomVersionCenterDetailRespVO.RepublishReadinessRespVO(blockerResp.isEmpty(), blockerResp)
+        );
     }
 
     @Transactional(rollbackFor = Exception.class)

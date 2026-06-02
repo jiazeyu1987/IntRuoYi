@@ -415,6 +415,41 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
     }
 
     @Test
+    void detailShouldReadSelectedCompanyFromCurrentLoginTenantWhenSiteBindingPointsElsewhere() throws Exception {
+        PublishedFixture fixture = seedPublishedFixture();
+        publishScopedRelease(fixture.publishedAt());
+        insertCompanyBundle(fixture.companyId(), fixture.companyRevisionId(), null, null);
+
+        var binding = siteBindingMapper.selectEnabledBySiteStage(SITE_KEY, STAGE);
+        binding.setTenantId(122L);
+        siteBindingMapper.updateById(binding);
+
+        ShowroomVersionCenterDetailRespVO detail = versionCenterService.getDetail(
+                "COMPANY", fixture.companyId(), fixture.companyRevisionId(), SITE_KEY, STAGE);
+
+        assertEquals(fixture.companyRevisionId(), detail.selectedVersion().revisionId());
+        assertEquals("盈泰医疗", detail.selectedVersion().title());
+    }
+
+    @Test
+    void historyShouldReadCompanyFromCurrentLoginTenantWhenSiteBindingPointsElsewhere() throws Exception {
+        PublishedFixture fixture = seedPublishedFixture();
+        publishScopedRelease(fixture.publishedAt());
+        insertCompanyBundle(fixture.companyId(), fixture.companyRevisionId(), null, null);
+
+        var binding = siteBindingMapper.selectEnabledBySiteStage(SITE_KEY, STAGE);
+        binding.setTenantId(122L);
+        siteBindingMapper.updateById(binding);
+
+        ShowroomVersionCenterHistoryRespVO history = versionCenterService.getHistory(
+                "COMPANY", fixture.companyId(), SITE_KEY, STAGE);
+
+        assertEquals(fixture.companyRevisionId(), history.currentContentRevisionId());
+        assertEquals(1, history.items().size());
+        assertEquals(fixture.companyRevisionId(), history.items().get(0).revisionId());
+    }
+
+    @Test
     void republishShouldCopyPublishedProductPackageAndSwitchCurrentRelease() throws Exception {
         PublishedFixture fixture = seedPublishedFixture();
         ShowroomMaterializedRelease release = publishScopedRelease(fixture.publishedAt());
