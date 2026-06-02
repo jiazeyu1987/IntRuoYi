@@ -1009,6 +1009,21 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         if (!StrUtil.equalsIgnoreCase(reqVO.getVersionNo(), "V1.0")) {
             return;
         }
+        DccControlledFileMasterDO deletedMaster = controlledFileMasterMapper.selectDeletedByCategoryIdAndFileName(
+                reqVO.getCategoryId(), reqVO.getFileName());
+        if (deletedMaster != null) {
+            if (!StrUtil.equals(deletedMaster.getFileNumber(), reqVO.getFileNumber())) {
+                throw exception(CONTROLLED_FILE_FILE_NUMBER_CONFLICT);
+            }
+            int restored = controlledFileMasterMapper.restoreDeletedNasMaster(
+                    deletedMaster.getId(), reqVO.getCategoryId(), reqVO.getFileName(), reqVO.getFileNumber(),
+                    DccControlledFileMasterStatusEnum.ACTIVE_CHAIN.getCode());
+            if (restored != 1) {
+                throw new IllegalStateException("deleted dcc controlled file master restore failed: "
+                        + deletedMaster.getId());
+            }
+            return;
+        }
         DccControlledFileMasterDO master = controlledFileMasterMapper.selectOne(
                 DccControlledFileMasterDO::getCategoryId, reqVO.getCategoryId(),
                 DccControlledFileMasterDO::getFileName, reqVO.getFileName());

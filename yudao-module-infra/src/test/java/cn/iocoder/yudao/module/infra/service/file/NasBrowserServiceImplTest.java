@@ -5,6 +5,7 @@ import cn.iocoder.yudao.framework.test.core.util.AssertUtils;
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasConfigTestRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasDirectoryTreeRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasListRespVO;
+import com.hierynomus.mssmb2.SMB2CreateDisposition;
 import com.hierynomus.msdtyp.ACL;
 import com.hierynomus.msdtyp.AccessMask;
 import com.hierynomus.msdtyp.SID;
@@ -12,8 +13,12 @@ import com.hierynomus.msdtyp.SecurityDescriptor;
 import com.hierynomus.msdtyp.ace.ACE;
 import com.hierynomus.msdtyp.ace.AceFlags;
 import com.hierynomus.msdtyp.ace.AceTypes;
+import com.hierynomus.smbj.share.DiskShare;
+import com.hierynomus.smbj.share.File;
 import org.junit.jupiter.api.Test;
 
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Set;
 
@@ -24,6 +29,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anySet;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class NasBrowserServiceImplTest {
 
@@ -221,6 +232,27 @@ class NasBrowserServiceImplTest {
         assertEquals("3.DMR/设计转移方案和报告/spec.docx", result.path());
         assertEquals("application/vnd.openxmlformats-officedocument.wordprocessingml.document", result.contentType());
         assertEquals("docx-content", new String(result.bytes()));
+    }
+
+    @Test
+    void testReadFile_openFileWhenFileExistsProbeReturnsFalse() {
+        String path = "1. QMS documents/3-1 RE 可编辑/INT∕RE∕6.3-01-05  (E∕0)  检验设备（仪器）使用记录.docx";
+        String smbPath = path.replace("/", "\\");
+        DiskShare share = mock(DiskShare.class);
+        File file = mock(File.class);
+        when(share.folderExists(smbPath)).thenReturn(false);
+        when(share.fileExists(smbPath)).thenReturn(false);
+        when(share.openFile(eq(smbPath), anySet(), isNull(), anySet(), eq(SMB2CreateDisposition.FILE_OPEN), isNull()))
+                .thenReturn(file);
+        when(file.getInputStream()).thenReturn(new ByteArrayInputStream("docx-content".getBytes(StandardCharsets.UTF_8)));
+        NasBrowserServiceImpl.SmbjNasSession session = new NasBrowserServiceImpl.SmbjNasSession(null, null, null, share);
+
+        NasFileReadResult result = session.readFile(path);
+
+        assertEquals(path, result.path());
+        assertEquals("INT∕RE∕6.3-01-05  (E∕0)  检验设备（仪器）使用记录.docx", result.name());
+        assertEquals("docx-content", new String(result.bytes(), StandardCharsets.UTF_8));
+        verify(share).openFile(eq(smbPath), anySet(), isNull(), anySet(), eq(SMB2CreateDisposition.FILE_OPEN), isNull());
     }
 
     @Test

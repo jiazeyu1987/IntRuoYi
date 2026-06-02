@@ -514,12 +514,6 @@ public class NasBrowserServiceImpl implements NasBrowserService {
                 if (StrUtil.isBlank(smbPath)) {
                     throw NasBrowserException.pathNotDirectory(normalizedRelativePath, null);
                 }
-                if (share.folderExists(smbPath)) {
-                    throw NasBrowserException.pathNotDirectory(normalizedRelativePath, null);
-                }
-                if (!share.fileExists(smbPath)) {
-                    throw NasBrowserException.pathNotExists(normalizedRelativePath, null);
-                }
                 try (com.hierynomus.smbj.share.File file = share.openFile(
                         smbPath,
                         Set.of(AccessMask.GENERIC_READ),

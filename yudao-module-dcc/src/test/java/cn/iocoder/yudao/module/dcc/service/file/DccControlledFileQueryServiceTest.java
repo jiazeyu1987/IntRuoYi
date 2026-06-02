@@ -121,6 +121,7 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -1499,6 +1500,71 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         assertEquals(List.of(930L, 931L), result.getList().stream().map(DccControlledFileRespVO::getId).toList());
         assertEquals(2, result.getList().get(0).getVersionHistory().size());
         assertEquals("2.0", result.getList().get(0).getVersionNo());
+    }
+
+    @Test
+    void getControlledFilePage_slicesBeforeBuildingResponseRows() {
+        DccControlledFilePageReqVO reqVO = new DccControlledFilePageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(2);
+        reqVO.setDirectoryId(20L);
+        reqVO.setLatestVersionOnly(Boolean.TRUE);
+        List<DccControlledFileDO> candidates = java.util.stream.IntStream.rangeClosed(1, 12)
+                .mapToObj(index -> DccControlledFileDO.builder()
+                        .id(1000L + index)
+                        .masterId(2000L + index)
+                        .categoryId(10L)
+                        .directoryId(20L)
+                        .requesterId(11L)
+                        .title("NAS-" + index)
+                        .fileNumber("NAS-" + index)
+                        .versionNo("1.0")
+                        .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                        .effectiveDate(LocalDate.of(2026, 6, 1))
+                        .build())
+                .toList();
+        when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(true);
+        when(controlledFileMapper.selectWorkflowList(reqVO)).thenReturn(candidates);
+        candidates.stream().limit(2).forEach(file -> when(controlledFileMapper.selectListByMasterId(file.getMasterId()))
+                .thenReturn(List.of(file)));
+
+        PageResult<DccControlledFileRespVO> result = queryService.getControlledFilePage(99L, reqVO);
+
+        assertEquals(12L, result.getTotal());
+        assertEquals(List.of(1001L, 1002L), result.getList().stream().map(DccControlledFileRespVO::getId).toList());
+        verify(controlledFileMapper, times(2)).selectListByMasterId(anyLong());
+    }
+
+    @Test
+    void getControlledFilePage_reusesDirectoryManagementPermissionDuringCandidateFiltering() {
+        DccControlledFilePageReqVO reqVO = new DccControlledFilePageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(2);
+        reqVO.setDirectoryId(20L);
+        List<DccControlledFileDO> candidates = java.util.stream.IntStream.rangeClosed(1, 12)
+                .mapToObj(index -> DccControlledFileDO.builder()
+                        .id(1100L + index)
+                        .masterId(2100L + index)
+                        .categoryId(10L)
+                        .directoryId(20L)
+                        .requesterId(11L)
+                        .title("NAS-CACHED-" + index)
+                        .fileNumber("NAS-CACHED-" + index)
+                        .versionNo("1.0")
+                        .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                        .effectiveDate(LocalDate.of(2026, 6, 1))
+                        .build())
+                .toList();
+        when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(true);
+        when(controlledFileMapper.selectWorkflowList(reqVO)).thenReturn(candidates);
+        candidates.stream().limit(2).forEach(file -> when(controlledFileMapper.selectListByMasterId(file.getMasterId()))
+                .thenReturn(List.of(file)));
+
+        PageResult<DccControlledFileRespVO> result = queryService.getControlledFilePage(99L, reqVO);
+
+        assertEquals(12L, result.getTotal());
+        assertEquals(List.of(1101L, 1102L), result.getList().stream().map(DccControlledFileRespVO::getId).toList());
+        verify(directoryAccessPermissionService, times(1)).hasDirectoryManagementPermission(99L);
     }
 
     @Test
