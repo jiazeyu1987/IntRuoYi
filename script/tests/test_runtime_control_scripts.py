@@ -53,7 +53,7 @@ def test_local_restart_script_is_component_scoped_and_fail_fast():
     assert '--yudao.runtime-control.repo-root=$RepoRoot' in script
     assert '--yudao.runtime-control.state-dir=$RuntimeControlStateDir' in script
     assert "-EncodedCommand" in script
-    assert "--spring.datasource.dynamic.datasource.master.url=jdbc:mysql://127.0.0.1:23306/ruoyi-vue-pro" in script
+    assert "--spring.datasource.dynamic.datasource.master.url=jdbc:mysql://${LocalDockerRuntimeHost}:23306/ruoyi-vue-pro" in script
     assert "--spring.data.redis.port=26379" in script
     assert "OperationRecordPath" in script
     assert "Get-NetTCPConnection -LocalPort $Port -State Listen" in script
@@ -90,7 +90,23 @@ def test_local_restart_backend_uses_java_argument_array_instead_of_powershell_li
     assert "$backendArgs = @(" in script
     assert "& java @backendArgs" in script
     assert "java -jar '$runtimeJar' `" not in script
-    assert "--spring.datasource.dynamic.datasource.master.url=jdbc:mysql://127.0.0.1:23306/ruoyi-vue-pro?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&nullCatalogMeansCurrent=true" in script
+    assert "--spring.datasource.dynamic.datasource.master.url=jdbc:mysql://${LocalDockerRuntimeHost}:23306/ruoyi-vue-pro?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&nullCatalogMeansCurrent=true" in script
+
+
+def test_local_restart_backend_routes_mysql_and_redis_through_unshadowed_docker_loopback():
+    script = read_script("restart-int-ruoyi-local.ps1")
+
+    assert "$LocalDockerRuntimeHost = '127.0.0.2'" in script
+    assert "function Assert-LocalDockerRuntimePortRoute" in script
+    assert "Assert-LocalDockerRuntimePortRoute -Name 'MySQL' -Port 23306" in script
+    assert "Assert-LocalDockerRuntimePortRoute -Name 'Redis' -Port 26379" in script
+    assert "--spring.datasource.dynamic.datasource.master.url=jdbc:mysql://${LocalDockerRuntimeHost}:23306/ruoyi-vue-pro" in script
+    assert "--spring.datasource.dynamic.datasource.slave.url=jdbc:mysql://${LocalDockerRuntimeHost}:23306/ruoyi-vue-pro" in script
+    assert "--spring.datasource.dynamic.datasource.slave.username=root" in script
+    assert "--spring.datasource.dynamic.datasource.slave.password=123456" in script
+    assert "--spring.data.redis.host=$LocalDockerRuntimeHost" in script
+    assert "LOCAL_DOCKER_PORT_SHADOWED" in script
+
 
 def test_local_restart_backend_protects_showroom_default_file_config_from_e2e_mutation():
     script = read_script("restart-int-ruoyi-local.ps1")
