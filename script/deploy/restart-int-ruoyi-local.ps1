@@ -31,10 +31,15 @@ $LocalMysqlContainer = 'int-ruoyi-mysql'
 $LocalMysqlDatabase = 'ruoyi-vue-pro'
 $LocalMysqlUser = 'root'
 $LocalMysqlPassword = '123456'
+$LocalMinioContainer = 'docker-minio-1'
 $ProtectedShowroomFileConfigId = 28
 $ProtectedShowroomBucket = 'yudao'
 $ProtectedShowroomEndpoint = 'http://127.0.0.1:9000'
 $ProtectedShowroomDomain = 'http://127.0.0.1:9000/yudao'
+$ShowroomMediaSampleObjects = @(
+    'showroom/product/cover/20260530/product-product_001-cover.png',
+    'showroom/narration/20260522/company-1-zh-ruoxi.wav'
+)
 $RequiredLocalMySqlMigrations = @(
     [PSCustomObject]@{
         Name = 'DCC NAS transfer async task tables'
@@ -283,6 +288,44 @@ WHERE deleted = 0
     }
 }
 
+function Assert-LocalMinioObjectExists {
+    param(
+        [string]$Bucket,
+        [string]$ObjectPath
+    )
+    $containerPath = "/data/$Bucket/$ObjectPath"
+    & docker exec $LocalMinioContainer sh -lc "test -f '$containerPath' || test -f '$containerPath/xl.meta'" 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        Fail "Showroom media bucket consistency check failed: master bucket '$Bucket' is missing object '$ObjectPath' in MinIO container '$LocalMinioContainer'."
+    }
+}
+
+function Assert-LocalShowroomMediaBucketConsistency {
+    Require-RunningContainer $LocalMinioContainer
+    $configJson = (Invoke-LocalMySqlCommand -MySqlArguments @(
+        '-N',
+        '-B',
+        '-e',
+        'SELECT config FROM infra_file_config WHERE master = 1 AND deleted = 0 LIMIT 1'
+    )).Trim()
+    if ([string]::IsNullOrWhiteSpace($configJson)) {
+        Fail 'Showroom media bucket consistency check failed: missing master infra_file_config row.'
+    }
+    try {
+        $config = $configJson | ConvertFrom-Json
+    } catch {
+        Fail "Showroom media bucket consistency check failed: master infra_file_config config is not valid JSON. $($_.Exception.Message)"
+    }
+    $bucket = [string]$config.bucket
+    if ([string]::IsNullOrWhiteSpace($bucket)) {
+        Fail 'Showroom media bucket consistency check failed: master infra_file_config config has no bucket.'
+    }
+
+    foreach ($objectPath in $ShowroomMediaSampleObjects) {
+        Assert-LocalMinioObjectExists -Bucket $bucket -ObjectPath $objectPath
+    }
+}
+
 function Stop-Port([int]$Port) {
     $owners = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue |
         Select-Object -ExpandProperty OwningProcess -Unique
@@ -350,6 +393,7 @@ function Start-Backend {
     }
     Ensure-RequiredLocalMySqlSchema
     Assert-LocalShowroomFileConfigProtected
+    Assert-LocalShowroomMediaBucketConsistency
     Stop-MatchingProcesses 'backend' $RuntimeDir
     Stop-Port $BackendPort
     & mvn -pl yudao-server -am -DskipTests package

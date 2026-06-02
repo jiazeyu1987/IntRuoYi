@@ -15,6 +15,16 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+$RemoteMysqlContainer = 'intruoyi-mysql'
+$RemoteMysqlDatabase = 'ruoyi-vue-pro'
+$RemoteMysqlUser = 'root'
+$RemoteMysqlPassword = '123456'
+$RemoteMinioContainer = 'ragflow_compose-minio-1'
+$ShowroomMediaSampleObjects = @(
+    'showroom/product/cover/20260530/product-product_001-cover.png',
+    'showroom/narration/20260522/company-1-zh-ruoxi.wav'
+)
+
 function Fail([string]$Message) {
     Write-Host "[FAIL] $Message" -ForegroundColor Red
     exit 1
@@ -71,6 +81,30 @@ fi
     Invoke-SshCommand $command
 }
 
+function Assert-RemoteShowroomMediaBucketConsistency {
+    $sampleObjectArguments = ($ShowroomMediaSampleObjects | ForEach-Object { "'$_'" }) -join ' '
+    $command = @"
+set -eu
+bucket=`$(docker exec -e MYSQL_PWD=$RemoteMysqlPassword $RemoteMysqlContainer mysql -u$RemoteMysqlUser -N -B $RemoteMysqlDatabase -e "SELECT COALESCE(JSON_UNQUOTE(JSON_EXTRACT(config, '`$.bucket')), '') FROM infra_file_config WHERE master = 1 AND deleted = 0 LIMIT 1")
+if [ -z "`$bucket" ]; then
+  echo "Showroom media bucket consistency check failed: missing master infra_file_config bucket." >&2
+  exit 1
+fi
+minio_running=`$(docker inspect -f '{{.State.Running}}' $RemoteMinioContainer 2>/dev/null || true)
+if [ "`$minio_running" != "true" ]; then
+  echo "Showroom media bucket consistency check failed: required MinIO container $RemoteMinioContainer is not running." >&2
+  exit 1
+fi
+for object in $sampleObjectArguments; do
+  if ! docker exec $RemoteMinioContainer sh -lc "test -f '/data/`$bucket/`$object' || test -f '/data/`$bucket/`$object/xl.meta'"; then
+    echo "Showroom media bucket consistency check failed: master bucket '`$bucket' is missing object '`$object' in MinIO container $RemoteMinioContainer." >&2
+    exit 1
+  fi
+done
+"@
+    Invoke-SshCommand $command
+}
+
 function Wait-HttpOk {
     param(
         [string]$Url,
@@ -115,6 +149,9 @@ $serviceNames = switch ($Component) {
 
 Update-OperationRecord -Status 'running' -Summary "Restarting remote $Component on $ServerHost"
 Info "Restarting remote runtime on $ServerHost component $Component"
+if ($Component -eq 'backend' -or $Component -eq 'full') {
+    Assert-RemoteShowroomMediaBucketConsistency
+}
 if ($Component -eq 'website') {
     Invoke-SshCommand "cd '$RemoteAppDir' && docker compose restart website"
 } else {

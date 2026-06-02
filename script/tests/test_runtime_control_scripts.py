@@ -110,6 +110,26 @@ def test_local_restart_backend_protects_showroom_default_file_config_from_e2e_mu
     assert "Assert-LocalShowroomFileConfigProtected" in script[script.index("Ensure-RequiredLocalMySqlSchema"):]
 
 
+def test_local_restart_backend_blocks_showroom_media_bucket_inconsistency_before_start():
+    script = read_script("restart-int-ruoyi-local.ps1")
+
+    assert "function Assert-LocalShowroomMediaBucketConsistency" in script
+    assert "function Assert-LocalMinioObjectExists" in script
+    assert "$LocalMinioContainer = 'docker-minio-1'" in script
+    assert "$ShowroomMediaSampleObjects = @(" in script
+    assert "showroom/product/cover/20260530/product-product_001-cover.png" in script
+    assert "showroom/narration/20260522/company-1-zh-ruoxi.wav" in script
+    assert "SELECT config FROM infra_file_config WHERE master = 1 AND deleted = 0 LIMIT 1" in script
+    assert "Showroom media bucket consistency check failed" in script
+    assert "test -f '$containerPath/xl.meta'" in script
+
+    backend_block = script[script.index("function Start-Backend"):script.index("function Start-Website")]
+    assert "Assert-LocalShowroomFileConfigProtected" in backend_block
+    assert "Assert-LocalShowroomMediaBucketConsistency" in backend_block
+    assert backend_block.index("Assert-LocalShowroomFileConfigProtected") < backend_block.index("Assert-LocalShowroomMediaBucketConsistency")
+    assert backend_block.index("Assert-LocalShowroomMediaBucketConsistency") < backend_block.index("Stop-MatchingProcesses 'backend' $RuntimeDir")
+
+
 def test_remote_scripts_support_json_and_website_component():
     status_script = read_script("show-int-ruoyi-remote-status.ps1")
     restart_script = read_script("restart-int-ruoyi-remote.ps1")
@@ -126,6 +146,25 @@ def test_remote_scripts_support_json_and_website_component():
     assert "[ValidateSet('backend', 'frontend', 'full', 'website')]" in restart_script
     assert "docker compose restart website" in restart_script
     assert "OperationRecordPath" in restart_script
+
+
+def test_remote_restart_blocks_showroom_media_bucket_inconsistency_before_backend_restart():
+    script = read_script("restart-int-ruoyi-remote.ps1")
+
+    assert "function Assert-RemoteShowroomMediaBucketConsistency" in script
+    assert "$RemoteMysqlContainer = 'intruoyi-mysql'" in script
+    assert "$RemoteMinioContainer = 'ragflow_compose-minio-1'" in script
+    assert "$ShowroomMediaSampleObjects = @(" in script
+    assert "showroom/product/cover/20260530/product-product_001-cover.png" in script
+    assert "showroom/narration/20260522/company-1-zh-ruoxi.wav" in script
+    assert "SELECT COALESCE(JSON_UNQUOTE(JSON_EXTRACT(config, '`$.bucket')), '') FROM infra_file_config WHERE master = 1 AND deleted = 0 LIMIT 1" in script
+    assert "Showroom media bucket consistency check failed" in script
+    assert "test -f '/data/`$bucket/`$object/xl.meta'" in script
+
+    guard_condition = "if ($Component -eq 'backend' -or $Component -eq 'full')"
+    guard_block_index = script.index(guard_condition, script.index("Info \"Restarting remote runtime"))
+    restart_index = script.index("docker compose restart $serviceNames")
+    assert script.index("Assert-RemoteShowroomMediaBucketConsistency", guard_block_index) < restart_index
 
 
 def test_remote_status_script_exposes_current_release_package_from_runtime_env():
