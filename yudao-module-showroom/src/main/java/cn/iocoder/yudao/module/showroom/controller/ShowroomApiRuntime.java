@@ -1541,17 +1541,41 @@ public class ShowroomApiRuntime {
             return currentCoverImage;
         }
         ShowroomProductImportExtra.ImportedCoverImage coverImage = rowExtra.coverImage();
-        if (productCoverImageService.importedCoverImageMatchesCurrentCover(currentCoverImage, coverImage.content())) {
+        boolean currentCoverMatchesImportedCover;
+        try {
+            currentCoverMatchesImportedCover = productCoverImageService.importedCoverImageMatchesCurrentCover(
+                    currentCoverImage, coverImage.content());
+        } catch (IllegalStateException exception) {
+            if (!isCurrentCoverReadFailure(exception)) {
+                throw exception;
+            }
+            log.warn("Current product cover image is unreadable during Excel import; replacing it with imported cover. "
+                    + "productCode={}, currentCoverImage={}, reason={}", normalizeExcelCell(row.getProductCode()),
+                    currentCoverImage, exception.getMessage());
+            return uploadImportedCoverImage(row, coverImage);
+        }
+        if (currentCoverMatchesImportedCover) {
             if (isLegacyImportedCoverImageUrl(currentCoverImage)
                     && !productCoverImageService.importedCoverImageUrlMatchesContentHash(
                     currentCoverImage, coverImage.content())) {
-                return productCoverImageService.uploadImportedCoverImage(normalizeExcelCell(row.getProductCode()),
-                        coverImage.content(), coverImage.fileExtension(), coverImage.mimeType());
+                return uploadImportedCoverImage(row, coverImage);
             }
             return currentCoverImage;
         }
+        return uploadImportedCoverImage(row, coverImage);
+    }
+
+    private String uploadImportedCoverImage(ShowroomProductExcelVO row,
+                                            ShowroomProductImportExtra.ImportedCoverImage coverImage) {
         return productCoverImageService.uploadImportedCoverImage(normalizeExcelCell(row.getProductCode()),
                 coverImage.content(), coverImage.fileExtension(), coverImage.mimeType());
+    }
+
+    private boolean isCurrentCoverReadFailure(IllegalStateException exception) {
+        String message = exception.getMessage();
+        return hasText(message)
+                && (message.contains("current product cover image is empty")
+                || message.contains("failed to read current product cover image"));
     }
 
     private boolean isLegacyImportedCoverImageUrl(String coverImageUrl) {
