@@ -403,22 +403,23 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
                 sourceFile.name(), sourceFile.contentType());
         LocalDateTime now = LocalDateTime.now();
         try {
+            ensureParentCategoryForFileItem(item, templateCategory, snapshot);
+        } catch (RuntimeException exception) {
+            markItemFailed(item.getId(), "category", resolveThrowableMessage(exception));
+            return;
+        }
+        try {
             tx().executeWithoutResult(status -> {
                 DccControlledFileNasTransferTaskItemDO current = taskItemMapper.selectById(item.getId());
                 DccControlledFileNasTransferTaskItemDO latestParent = taskItemMapper.selectById(item.getParentItemId());
                 if (latestParent == null || latestParent.getResolvedDirectoryId() == null) {
                     throw new IllegalStateException("parent directory item unresolved: " + item.getParentItemId());
                 }
-                DccFileDirectoryDO directory = snapshot.directoriesById().get(latestParent.getResolvedDirectoryId());
-                if (directory == null) {
-                    throw new IllegalStateException("dcc directory missing: " + latestParent.getResolvedDirectoryId());
-                }
                 if (latestParent.getResolvedCategoryId() == null) {
-                    CategoryResolution categoryResolution =
-                            ensureCategoryForDirectory(templateCategory, directory, snapshot);
-                    latestParent.setResolvedCategoryId(categoryResolution.category().getId());
-                    latestParent.setCategoryOutcome(categoryResolution.outcome());
-                    taskItemMapper.updateById(latestParent);
+                    throw new IllegalStateException("parent category item unresolved: " + item.getParentItemId());
+                }
+                if (!snapshot.directoriesById().containsKey(latestParent.getResolvedDirectoryId())) {
+                    throw new IllegalStateException("dcc directory missing: " + latestParent.getResolvedDirectoryId());
                 }
                 Long originalFileId = fileService.createFileAndReturnId(
                         sourceFile.bytes(),
@@ -451,6 +452,35 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
         } catch (RuntimeException exception) {
             markItemFailed(item.getId(), "submit", resolveThrowableMessage(exception));
         }
+    }
+
+    private Long ensureParentCategoryForFileItem(DccControlledFileNasTransferTaskItemDO item,
+                                                 DccFileCategoryDO templateCategory,
+                                                 Snapshot snapshot) {
+        Long categoryId = tx().execute(status -> {
+            DccControlledFileNasTransferTaskItemDO latestParent = taskItemMapper.selectById(item.getParentItemId());
+            if (latestParent == null || latestParent.getResolvedDirectoryId() == null) {
+                throw new IllegalStateException("parent directory item unresolved: " + item.getParentItemId());
+            }
+            if (latestParent.getResolvedCategoryId() != null) {
+                return latestParent.getResolvedCategoryId();
+            }
+            DccFileDirectoryDO directory = snapshot.directoriesById().get(latestParent.getResolvedDirectoryId());
+            if (directory == null) {
+                throw new IllegalStateException("dcc directory missing: " + latestParent.getResolvedDirectoryId());
+            }
+            CategoryResolution categoryResolution = ensureCategoryForDirectory(templateCategory, directory, snapshot);
+            latestParent.setResolvedCategoryId(categoryResolution.category().getId());
+            latestParent.setCategoryOutcome(categoryResolution.outcome());
+            if (taskItemMapper.updateById(latestParent) != 1) {
+                throw new IllegalStateException("parent category item update failed: " + item.getParentItemId());
+            }
+            return categoryResolution.category().getId();
+        });
+        if (categoryId == null) {
+            throw new IllegalStateException("parent category item unresolved: " + item.getParentItemId());
+        }
+        return categoryId;
     }
 
     private void finalizeTask(Long taskId) {
@@ -669,9 +699,36 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
         if (candidates.size() == 1) {
             return new CategoryResolution(candidates.get(0), directory.getId(), OUTCOME_REUSED);
         }
+        String directoryPath = buildDirectoryPath(directory.getId(), snapshot.directoriesById());
+        String categoryCode = categoryCodeOf(TenantContextHolder.getTenantId(), directoryPath);
+        List<DccFileCategoryDO> codeCandidates = snapshot.categoriesByCode()
+                .getOrDefault(categoryCodeKey(categoryCode), List.of());
+        if (codeCandidates.size() > 1) {
+            throw new IllegalStateException("duplicate dcc category code: " + categoryCode);
+        }
+        if (codeCandidates.size() == 1) {
+            DccFileCategoryDO existing = codeCandidates.get(0);
+            if (!Boolean.TRUE.equals(existing.getActive())) {
+                throw new IllegalStateException("inactive dcc category code: " + categoryCode);
+            }
+            Long boundDirectoryId = snapshot.categoryBindingDirectoryId().get(existing.getId());
+            if (boundDirectoryId != null && !boundDirectoryId.equals(directory.getId())
+                    && snapshot.directoriesById().containsKey(boundDirectoryId)) {
+                throw new IllegalStateException("dcc category code already bound: " + categoryCode);
+            }
+            if (boundDirectoryId == null || !boundDirectoryId.equals(directory.getId())) {
+                DccCategoryDirectoryBindingDO binding = DccCategoryDirectoryBindingDO.builder()
+                        .categoryId(existing.getId())
+                        .directoryId(directory.getId())
+                        .active(Boolean.TRUE)
+                        .build();
+                categoryDirectoryBindingMapper.insert(binding);
+                snapshot.addCategory(existing, binding);
+            }
+            return new CategoryResolution(existing, directory.getId(), OUTCOME_REUSED);
+        }
         DccFileCategoryDO created = DccFileCategoryDO.builder()
-                .code(categoryCodeOf(TenantContextHolder.getTenantId(),
-                        buildDirectoryPath(directory.getId(), snapshot.directoriesById())))
+                .code(categoryCode)
                 .name(directory.getName())
                 .parentId(null)
                 .active(Boolean.TRUE)
@@ -856,6 +913,10 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
         return String.valueOf(directoryId) + "::" + StrUtil.nullToEmpty(name).trim();
     }
 
+    private String categoryCodeKey(String code) {
+        return StrUtil.nullToEmpty(code).trim();
+    }
+
     private String resolveThrowableMessage(Throwable throwable) {
         return StrUtil.blankToDefault(throwable.getMessage(), throwable.getClass().getSimpleName());
     }
@@ -924,6 +985,7 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
         private final Map<Long, List<DccDirectoryAccessRuleDO>> directoryAccessRulesByDirectoryId = new LinkedHashMap<>();
         private final Map<String, List<DccFileCategoryDO>> categoriesByDirectoryAndName = new LinkedHashMap<>();
         private final Map<Long, DccFileCategoryDO> categoriesById = new LinkedHashMap<>();
+        private final Map<String, List<DccFileCategoryDO>> categoriesByCode = new LinkedHashMap<>();
         private final Map<Long, Integer> nextDirectorySortByParent = new HashMap<>();
         private final Map<Long, Long> categoryBindingDirectoryId = new HashMap<>();
         private final Map<Long, List<DccFileCategoryPermissionRuleDO>> permissionRulesByCategoryId = new LinkedHashMap<>();
@@ -962,6 +1024,9 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
             for (DccFileCategoryDO category : categories) {
                 Long directoryId = bindingMap.get(category.getId());
                 snapshot.categoriesById.put(category.getId(), category);
+                snapshot.categoriesByCode
+                        .computeIfAbsent(snapshot.categoryCodeKey(category.getCode()), key -> new ArrayList<>())
+                        .add(category);
                 if (directoryId == null) {
                     continue;
                 }
@@ -1001,11 +1066,16 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
         }
 
         void addCategory(DccFileCategoryDO category, DccCategoryDirectoryBindingDO binding) {
+            if (!categoriesById.containsKey(category.getId())) {
+                categoriesById.put(category.getId(), category);
+                categoriesByCode
+                        .computeIfAbsent(categoryCodeKey(category.getCode()), key -> new ArrayList<>())
+                        .add(category);
+            }
             categoryBindingDirectoryId.put(category.getId(), binding.getDirectoryId());
             categoriesByDirectoryAndName
                     .computeIfAbsent(categoryKey(binding.getDirectoryId(), category.getName()), key -> new ArrayList<>())
                     .add(category);
-            categoriesById.put(category.getId(), category);
         }
 
         int nextDirectorySort(Long parentId) {
@@ -1035,6 +1105,14 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
             return categoriesByDirectoryAndName;
         }
 
+        Map<String, List<DccFileCategoryDO>> categoriesByCode() {
+            return categoriesByCode;
+        }
+
+        Map<Long, Long> categoryBindingDirectoryId() {
+            return categoryBindingDirectoryId;
+        }
+
         Map<Long, List<DccFileCategoryPermissionRuleDO>> permissionRulesByCategoryId() {
             return permissionRulesByCategoryId;
         }
@@ -1061,6 +1139,10 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
 
         private String categoryKey(Long directoryId, String name) {
             return String.valueOf(directoryId) + "::" + StrUtil.nullToEmpty(name).trim();
+        }
+
+        private String categoryCodeKey(String code) {
+            return StrUtil.nullToEmpty(code).trim();
         }
     }
 }

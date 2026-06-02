@@ -202,9 +202,9 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     @Override
     public PageResult<DccControlledFileRespVO> getControlledFilePage(Long userId, DccControlledFilePageReqVO reqVO) {
         Set<Long> requestedDirectoryIds = resolveRequestedDirectoryIds(reqVO);
+        boolean hasDirectoryManagementPermission = directoryAccessPermissionService.hasDirectoryManagementPermission(userId);
         List<DccControlledFileDO> candidates;
-        if (directoryAccessPermissionService.hasDirectoryManagementPermission(userId)
-                || (reqVO.getRequesterId() != null && reqVO.getRequesterId().equals(userId))) {
+        if (hasDirectoryManagementPermission || (reqVO.getRequesterId() != null && reqVO.getRequesterId().equals(userId))) {
             if (requestedDirectoryIds != null) {
                 if (requestedDirectoryIds.isEmpty()) {
                     return PageResult.empty(0L);
@@ -234,15 +234,17 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
             }
         }
         List<DccControlledFileDO> visibleFiles = candidates.stream()
-                .filter(file -> canAccessQuery(userId, file, reqVO))
+                .filter(file -> canAccessQuery(userId, file, reqVO, hasDirectoryManagementPermission))
                 .toList();
         if (Boolean.TRUE.equals(reqVO.getLatestVersionOnly())) {
             visibleFiles = aggregateLatestVisibleFiles(visibleFiles);
         }
-        List<DccControlledFileRespVO> visibleRows = visibleFiles.stream()
+        long total = visibleFiles.size();
+        List<DccControlledFileDO> pageFiles = sliceRows(reqVO, visibleFiles);
+        List<DccControlledFileRespVO> visibleRows = pageFiles.stream()
                 .map(file -> toRespVO(userId, file, false))
                 .toList();
-        return slicePage(reqVO, visibleRows);
+        return new PageResult<>(visibleRows, total);
     }
 
     @Override
@@ -760,11 +762,12 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                 + UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase(Locale.ROOT);
     }
 
-    private boolean canAccessQuery(Long userId, DccControlledFileDO file, DccControlledFilePageReqVO reqVO) {
+    private boolean canAccessQuery(Long userId, DccControlledFileDO file, DccControlledFilePageReqVO reqVO,
+                                   boolean hasDirectoryManagementPermission) {
         if (reqVO.getRequesterId() != null && reqVO.getRequesterId().equals(userId) && userId.equals(file.getRequesterId())) {
             return true;
         }
-        if (directoryAccessPermissionService.hasDirectoryManagementPermission(userId)) {
+        if (hasDirectoryManagementPermission) {
             return !DccControlledFileStatusEnum.OBSOLETE.getStatus().equals(file.getStatus()) || canSeeObsolete(userId, file);
         }
         if (!permissionSupport.hasCategoryPermission(file.getCategoryId(), userId, DccFileCategoryPermissionActionEnum.VIEW)) {
@@ -1517,15 +1520,15 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         return auditContext;
     }
 
-    private PageResult<DccControlledFileRespVO> slicePage(DccControlledFilePageReqVO reqVO, List<DccControlledFileRespVO> rows) {
+    private <T> List<T> sliceRows(DccControlledFilePageReqVO reqVO, List<T> rows) {
         if (rows.isEmpty()) {
-            return PageResult.empty(0L);
+            return List.of();
         }
         int pageNo = Math.max(reqVO.getPageNo(), 1);
         int pageSize = Math.max(reqVO.getPageSize(), 1);
         int fromIndex = Math.min((pageNo - 1) * pageSize, rows.size());
         int toIndex = Math.min(fromIndex + pageSize, rows.size());
-        return new PageResult<>(rows.subList(fromIndex, toIndex), (long) rows.size());
+        return rows.subList(fromIndex, toIndex);
     }
 
     private static final class LocalDateTimeComparator implements Comparator<java.time.LocalDateTime> {

@@ -18,6 +18,12 @@ def test_system_nas_management_menu_sql_declares_page_and_permissions() -> None:
         "infra:nas:test",
         "parent_id`, `path`",
         "ON DUPLICATE KEY UPDATE",
+        "ensure_system_nas_management_tenant_package_menus",
+        "system_tenant_package",
+        "JSON_VALID(`package`.`menu_ids`)",
+        "JSON_CONTAINS(`package`.`menu_ids`, CAST('1' AS JSON), '$')",
+        "system_role_menu",
+        "tenant_admin",
     ]
 
     for snippet in required_snippets:

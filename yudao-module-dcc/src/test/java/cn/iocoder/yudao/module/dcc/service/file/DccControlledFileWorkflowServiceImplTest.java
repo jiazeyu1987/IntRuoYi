@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.dcc.service.file;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.task.BpmTaskApproveReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.task.BpmTaskRejectReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.task.BpmTaskReturnReqVO;
@@ -76,12 +77,14 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.flowable.task.api.Task;
+import org.junit.jupiter.api.AfterEach;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.APPROVAL_POSITION_UPLOADER_MAPPING_INVALID;
@@ -178,6 +181,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
 
     @BeforeEach
     void setDefaultUploadTicketBindings() {
+        TenantContextHolder.setTenantId(1L);
         lenient().when(uploadTicketService.resolveForBinding(any(DccUploadTicketResolveCommand.class)))
                 .thenAnswer(invocation -> {
                     DccUploadTicketResolveCommand command = invocation.getArgument(0);
@@ -189,6 +193,11 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
                             "SOP-001.docx",
                             "application/vnd.openxmlformats-officedocument.wordprocessingml.document", 4L);
                 });
+    }
+
+    @AfterEach
+    void clearTenantContext() {
+        TenantContextHolder.clear();
     }
 
     @Test
@@ -592,6 +601,48 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         verify(controlledFileMapper).deleteById(800L);
         verify(controlledFileMasterMapper).update(eq(null), any());
         verify(finalizationService).activateWithoutApproval(903L, true);
+    }
+
+    @Test
+    void submitControlledFileWithoutApproval_deletedNasMaster_restoresMasterBeforeInsert() {
+        DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("V1.0");
+        mockCommonSubmitDependencies();
+        DccControlledFileMasterDO deletedMaster = DccControlledFileMasterDO.builder()
+                .id(700L)
+                .categoryId(10L)
+                .fileName("SOP-001")
+                .fileNumber("SOP-001")
+                .status(DccControlledFileMasterStatusEnum.ACTIVE_CHAIN.getCode())
+                .build();
+        AtomicBoolean restored = new AtomicBoolean(false);
+        when(controlledFileMasterMapper.selectDeletedByCategoryIdAndFileName(10L, "SOP-001"))
+                .thenReturn(deletedMaster);
+        when(controlledFileMasterMapper.restoreDeletedNasMaster(700L, 10L, "SOP-001", "SOP-001",
+                DccControlledFileMasterStatusEnum.ACTIVE_CHAIN.getCode()))
+                .thenAnswer(invocation -> {
+                    restored.set(true);
+                    return 1;
+                });
+        when(controlledFileMasterMapper.selectOne(
+                org.mockito.ArgumentMatchers.<SFunction<DccControlledFileMasterDO, ?>>any(), eq(10L),
+                org.mockito.ArgumentMatchers.<SFunction<DccControlledFileMasterDO, ?>>any(), eq("SOP-001")))
+                .thenAnswer(invocation -> restored.get() ? deletedMaster : null);
+        doAnswer(invocation -> {
+            DccControlledFileDO file = invocation.getArgument(0);
+            file.setId(905L);
+            return 1;
+        }).when(controlledFileMapper).insert(any(DccControlledFileDO.class));
+
+        Long fileId = workflowService.submitControlledFileWithoutApproval(99L, reqVO);
+
+        assertEquals(905L, fileId);
+        verify(controlledFileMasterMapper).restoreDeletedNasMaster(700L, 10L, "SOP-001", "SOP-001",
+                DccControlledFileMasterStatusEnum.ACTIVE_CHAIN.getCode());
+        verify(controlledFileMasterMapper, never()).insert(any(DccControlledFileMasterDO.class));
+        ArgumentCaptor<DccControlledFileDO> fileCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
+        verify(controlledFileMapper).insert(fileCaptor.capture());
+        assertEquals(700L, fileCaptor.getValue().getMasterId());
+        verify(finalizationService).activateWithoutApproval(905L, true);
     }
 
     @Test
