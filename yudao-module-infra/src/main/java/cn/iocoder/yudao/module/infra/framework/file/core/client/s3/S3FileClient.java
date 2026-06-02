@@ -5,10 +5,12 @@ import cn.hutool.core.util.BooleanUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.http.HttpUtil;
 import cn.iocoder.yudao.framework.common.util.http.HttpUtils;
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.infra.framework.file.core.client.AbstractFileClient;
 import cn.iocoder.yudao.module.infra.framework.file.core.client.StorageRetentionEvidence;
 import cn.iocoder.yudao.module.infra.framework.file.core.client.StorageRetentionPolicy;
 import com.google.common.annotations.VisibleForTesting;
+import lombok.extern.slf4j.Slf4j;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
@@ -48,6 +50,7 @@ import java.time.temporal.ChronoUnit;
  *
  * @author 瑛泰源码
  */
+@Slf4j
 public class S3FileClient extends AbstractFileClient<S3FileClientConfig> {
 
     private static final Duration EXPIRATION_DEFAULT = Duration.ofHours(24);
@@ -157,6 +160,19 @@ public class S3FileClient extends AbstractFileClient<S3FileClientConfig> {
                 .key(path)
                 .build();
         return IoUtil.readBytes(client.getObject(getRequest));
+    }
+
+    public String debugSummary() {
+        return StrUtil.format("clientId={} bucket={} pathStyle={} endpoint={} domain={} region={}",
+                getId(), config.getBucket(), config.getEnablePathStyleAccess(),
+                config.getEndpoint(), config.getDomain(), config.getRegion());
+    }
+
+    public byte[] getContentWithFreshClient(String path) {
+        S3FileClientConfig clonedConfig = JsonUtils.parseObject2(JsonUtils.toJsonString(config), S3FileClientConfig.class);
+        S3FileClient freshClient = new S3FileClient(getId(), clonedConfig);
+        freshClient.init();
+        return freshClient.getContent(path);
     }
 
     @Override

@@ -205,4 +205,11 @@ public class FileConfigServiceImpl implements FileConfigService {
         return clientCache.getUnchecked(CACHE_MASTER_ID);
     }
 
+    @Override
+    public void clearFileClientCache(Long id) {
+        if (id != null) {
+            clientCache.invalidate(id);
+        }
+    }
+
 }

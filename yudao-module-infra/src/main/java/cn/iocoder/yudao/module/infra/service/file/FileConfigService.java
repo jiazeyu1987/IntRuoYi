@@ -91,4 +91,11 @@ public interface FileConfigService {
      */
     FileClient getMasterFileClient();
 
+    /**
+     * 清理指定文件客户端缓存
+     *
+     * @param id 配置编号
+     */
+    void clearFileClientCache(Long id);
+
 }

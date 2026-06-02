@@ -32,6 +32,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.util.UriUtils;
 
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
@@ -127,6 +128,7 @@ public class FileController {
         // https://gitee.com/zhijiantianya/ruoyi-vue-pro/pulls/807/
         // https://gitee.com/zhijiantianya/ruoyi-vue-pro/pulls/1432/
         path = URLUtil.decode(path, StandardCharsets.UTF_8, false);
+        path = repairUtf8MojibakePath(path);
 
         // 读取内容
         fileService.validateDirectLinkAllowed(configId, path, FileDirectLinkAccessContext.from(request));
@@ -137,6 +139,41 @@ public class FileController {
             return;
         }
         writeAttachment(response, path, content);
+    }
+
+    static String repairUtf8MojibakePath(String path) {
+        if (StrUtil.isEmpty(path) || StrUtil.contains(path, '%')) {
+            return path;
+        }
+        String repaired = preferMoreReadableCjk(path,
+                decodeUtf8FromSingleByteCharset(path, StandardCharsets.ISO_8859_1),
+                decodeUtf8FromSingleByteCharset(path, Charset.forName("windows-1252")));
+        return countCjk(repaired) > countCjk(path) ? repaired : path;
+    }
+
+    private static String decodeUtf8FromSingleByteCharset(String value, Charset sourceCharset) {
+        return new String(value.getBytes(sourceCharset), StandardCharsets.UTF_8);
+    }
+
+    private static String preferMoreReadableCjk(String original, String first, String second) {
+        String best = original;
+        if (countCjk(first) > countCjk(best)) {
+            best = first;
+        }
+        if (countCjk(second) > countCjk(best)) {
+            best = second;
+        }
+        return best;
+    }
+
+    private static int countCjk(String value) {
+        int count = 0;
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.UnicodeScript.of(value.charAt(i)) == Character.UnicodeScript.HAN) {
+                count++;
+            }
+        }
+        return count;
     }
 
     @GetMapping("/page")
