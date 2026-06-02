@@ -11,6 +11,7 @@ import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.framework.file.core.client.FileClient;
 import cn.iocoder.yudao.module.infra.framework.file.core.client.StorageRetentionEvidence;
 import cn.iocoder.yudao.module.infra.framework.file.core.client.StorageRetentionPolicy;
+import cn.iocoder.yudao.module.infra.framework.file.core.client.s3.S3FileClient;
 import cn.iocoder.yudao.module.infra.service.file.access.FileDirectLinkAccessContext;
 import cn.iocoder.yudao.module.infra.service.file.access.FileDirectLinkAccessGuard;
 import jakarta.annotation.Resource;
@@ -18,8 +19,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 
 import java.time.LocalDateTime;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static cn.iocoder.yudao.framework.common.util.date.LocalDateTimeUtils.buildTime;
@@ -199,6 +205,35 @@ public class FileServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    public void testDeleteFileList_whenMultipleFiles_deletesStorageConcurrentlyAndDeletesRows() throws Exception {
+        FileDO first = randomPojo(FileDO.class, o -> o.setConfigId(10L).setPath("bulk/a.pdf"));
+        FileDO second = randomPojo(FileDO.class, o -> o.setConfigId(10L).setPath("bulk/b.pdf"));
+        fileMapper.insert(first);
+        fileMapper.insert(second);
+        FileClient client = mock(FileClient.class);
+        when(fileConfigService.getFileClient(eq(10L))).thenReturn(client);
+        CountDownLatch bothDeletesStarted = new CountDownLatch(2);
+        AtomicInteger inFlight = new AtomicInteger();
+        AtomicInteger maxInFlight = new AtomicInteger();
+        doAnswer(invocation -> {
+            int current = inFlight.incrementAndGet();
+            maxInFlight.accumulateAndGet(current, Math::max);
+            bothDeletesStarted.countDown();
+            bothDeletesStarted.await(500, TimeUnit.MILLISECONDS);
+            inFlight.decrementAndGet();
+            return null;
+        }).when(client).delete(anyString());
+
+        fileService.deleteFileList(List.of(first.getId(), second.getId()));
+
+        assertTrue(maxInFlight.get() > 1, "deleteFileList should delete storage objects concurrently");
+        assertNull(fileMapper.selectById(first.getId()));
+        assertNull(fileMapper.selectById(second.getId()));
+        verify(client).delete(eq("bulk/a.pdf"));
+        verify(client).delete(eq("bulk/b.pdf"));
+    }
+
+    @Test
     public void testDeleteFile_notExists() {
         // 准备参数
         Long id = randomLongId();
@@ -222,6 +257,46 @@ public class FileServiceImplTest extends BaseDbUnitTest {
         byte[] result = fileService.getFileContent(configId, path);
         // 断言
         assertSame(result, content);
+    }
+
+    @Test
+    public void testGetFileContent_whenS3NoSuchKey_refreshesClientAndRetriesOnce() throws Exception {
+        Long configId = 10L;
+        String path = "showroom/product/cover/20260530/product-product_001-cover.png";
+        FileClient staleClient = mock(FileClient.class);
+        FileClient refreshedClient = mock(FileClient.class);
+        byte[] content = "image".getBytes();
+        when(fileConfigService.getFileClient(eq(configId))).thenReturn(staleClient, refreshedClient);
+        when(staleClient.getContent(eq(path))).thenThrow(NoSuchKeyException.builder().message("missing").build());
+        when(refreshedClient.getContent(eq(path))).thenReturn(content);
+
+        byte[] result = fileService.getFileContent(configId, path);
+
+        assertSame(content, result);
+        verify(fileConfigService).clearFileClientCache(configId);
+        verify(staleClient).getContent(path);
+        verify(refreshedClient).getContent(path);
+    }
+
+    @Test
+    public void testGetFileContent_whenRetryStillNoSuchKey_usesFreshS3ClientClone() throws Exception {
+        Long configId = 10L;
+        String path = "showroom/product/cover/20260530/product-product_001-cover.png";
+        FileClient staleClient = mock(FileClient.class);
+        S3FileClient refreshedClient = mock(S3FileClient.class);
+        byte[] content = "image".getBytes();
+        when(fileConfigService.getFileClient(eq(configId))).thenReturn(staleClient, refreshedClient);
+        when(staleClient.getContent(eq(path))).thenThrow(NoSuchKeyException.builder().message("missing").build());
+        when(refreshedClient.getContent(eq(path))).thenThrow(NoSuchKeyException.builder().message("missing-again").build());
+        when(refreshedClient.getContentWithFreshClient(eq(path))).thenReturn(content);
+
+        byte[] result = fileService.getFileContent(configId, path);
+
+        assertSame(content, result);
+        verify(fileConfigService).clearFileClientCache(configId);
+        verify(staleClient).getContent(path);
+        verify(refreshedClient).getContent(path);
+        verify(refreshedClient).getContentWithFreshClient(path);
     }
 
     @Test

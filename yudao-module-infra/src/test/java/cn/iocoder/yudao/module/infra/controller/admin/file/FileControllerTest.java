@@ -240,4 +240,40 @@ class FileControllerTest extends BaseMockitoUnitTest {
         verify(fileService).getFileContent(10L, "ordinary/spec.txt");
         assertArrayEquals(content, response.getContentAsByteArray());
     }
+
+    @Test
+    void getFileContent_whenChinesePathPercentEncoded_passesUtf8DecodedPathToService() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET",
+                "/admin-api/infra/file/28/get/20260521/%E5%BC%80%E5%9B%AD%E6%B4%BB%E5%8A%A8%E5%9B%BE-%E5%8E%8B%E7%BC%A9%E7%89%88.jpg");
+        request.addHeader("User-Agent", "Playwright-E2E");
+        request.addHeader("X-DCC-Request-Id", "REQ-DIRECT-CHINESE-001");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        byte[] content = "jpeg".getBytes(StandardCharsets.UTF_8);
+        when(fileService.getFileContent(28L, "20260521/开园活动图-压缩版.jpg")).thenReturn(content);
+
+        fileController.getFileContent(request, response, 28L);
+
+        verify(fileService).validateDirectLinkAllowed(eq(28L), eq("20260521/开园活动图-压缩版.jpg"),
+                any(FileDirectLinkAccessContext.class));
+        verify(fileService).getFileContent(28L, "20260521/开园活动图-压缩版.jpg");
+        assertArrayEquals(content, response.getContentAsByteArray());
+    }
+
+    @Test
+    void getFileContent_whenChinesePathAlreadyMojibake_repairsUtf8PathBeforeServiceRead() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET",
+                "/admin-api/infra/file/28/get/20260521/å¼€å›­æ´»åŠ¨å›¾-åŽ‹ç¼©ç‰ˆ.jpg");
+        request.addHeader("User-Agent", "Playwright-E2E");
+        request.addHeader("X-DCC-Request-Id", "REQ-DIRECT-CHINESE-002");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        byte[] content = "jpeg".getBytes(StandardCharsets.UTF_8);
+        when(fileService.getFileContent(28L, "20260521/开园活动图-压缩版.jpg")).thenReturn(content);
+
+        fileController.getFileContent(request, response, 28L);
+
+        verify(fileService).validateDirectLinkAllowed(eq(28L), eq("20260521/开园活动图-压缩版.jpg"),
+                any(FileDirectLinkAccessContext.class));
+        verify(fileService).getFileContent(28L, "20260521/开园活动图-压缩版.jpg");
+        assertArrayEquals(content, response.getContentAsByteArray());
+    }
 }

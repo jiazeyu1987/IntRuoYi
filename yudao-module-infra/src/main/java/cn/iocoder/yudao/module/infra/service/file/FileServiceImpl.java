@@ -18,6 +18,7 @@ import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.framework.file.core.client.FileClient;
 import cn.iocoder.yudao.module.infra.framework.file.core.client.StorageRetentionEvidence;
 import cn.iocoder.yudao.module.infra.framework.file.core.client.StorageRetentionPolicy;
+import cn.iocoder.yudao.module.infra.framework.file.core.client.s3.S3FileClient;
 import cn.iocoder.yudao.module.infra.framework.file.core.utils.FileTypeUtils;
 import cn.iocoder.yudao.module.infra.service.file.access.FileDirectLinkAccessContext;
 import cn.iocoder.yudao.module.infra.service.file.access.FileDirectLinkAccessGuard;
@@ -26,8 +27,15 @@ import jakarta.annotation.Resource;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.SneakyThrows;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.List;
 import java.util.Objects;
 
@@ -42,7 +50,10 @@ import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.FILE_NOT_EX
  * @author 瑛泰源码
  */
 @Service
+@Slf4j
 public class FileServiceImpl implements FileService {
+
+    private static final int DELETE_FILE_PARALLELISM = 16;
 
     /**
      * 上传文件的前缀，是否包含日期（yyyyMMdd）
@@ -242,16 +253,43 @@ public class FileServiceImpl implements FileService {
     public void deleteFileList(List<Long> ids) {
         // 删除文件
         List<FileDO> files = fileMapper.selectByIds(ids);
-        for (FileDO file : files) {
-            // 获取客户端
-            FileClient client = fileConfigService.getFileClient(file.getConfigId());
-            Assert.notNull(client, "客户端({}) 不能为空", file.getPath());
-            // 删除文件
-            client.delete(file.getPath());
-        }
+        deleteStorageFilesConcurrently(files);
 
         // 删除记录
         fileMapper.deleteByIds(ids);
+    }
+
+    private void deleteStorageFilesConcurrently(List<FileDO> files) throws Exception {
+        if (files.isEmpty()) {
+            return;
+        }
+        int poolSize = Math.min(DELETE_FILE_PARALLELISM, files.size());
+        ExecutorService executorService = Executors.newFixedThreadPool(poolSize);
+        try {
+            List<Callable<Void>> tasks = files.stream()
+                    .<Callable<Void>>map(file -> () -> {
+                        FileClient client = fileConfigService.getFileClient(file.getConfigId());
+                        Assert.notNull(client, "客户端({}) 不能为空", file.getPath());
+                        client.delete(file.getPath());
+                        return null;
+                    })
+                    .toList();
+            List<Future<Void>> futures = executorService.invokeAll(tasks);
+            for (Future<Void> future : futures) {
+                future.get();
+            }
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw ex;
+        } catch (ExecutionException ex) {
+            Throwable cause = ex.getCause();
+            if (cause instanceof Exception exception) {
+                throw exception;
+            }
+            throw new IllegalStateException("文件删除失败", cause);
+        } finally {
+            executorService.shutdownNow();
+        }
     }
 
     private FileDO validateFileExists(Long id) {
@@ -266,7 +304,21 @@ public class FileServiceImpl implements FileService {
     public byte[] getFileContent(Long configId, String path) throws Exception {
         FileClient client = fileConfigService.getFileClient(configId);
         Assert.notNull(client, "客户端({}) 不能为空", configId);
-        return client.getContent(path);
+        try {
+            return client.getContent(path);
+        } catch (NoSuchKeyException ex) {
+            fileConfigService.clearFileClientCache(configId);
+            FileClient refreshedClient = fileConfigService.getFileClient(configId);
+            Assert.notNull(refreshedClient, "客户端({}) 不能为空", configId);
+            try {
+                return refreshedClient.getContent(path);
+            } catch (NoSuchKeyException retryEx) {
+                if (refreshedClient instanceof S3FileClient s3FileClient) {
+                    return s3FileClient.getContentWithFreshClient(path);
+                }
+                throw retryEx;
+            }
+        }
     }
 
     @Override
