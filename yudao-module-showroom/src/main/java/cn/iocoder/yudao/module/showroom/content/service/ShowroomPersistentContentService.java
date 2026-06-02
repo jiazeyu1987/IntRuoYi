@@ -1,6 +1,8 @@
 package cn.iocoder.yudao.module.showroom.content.service;
 
 import cn.hutool.crypto.digest.DigestUtil;
+import cn.iocoder.yudao.framework.common.pojo.PageParam;
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyRevision;
@@ -318,6 +320,39 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         return productMapper.selectListOrdered().stream()
                 .map(this::toProductSnapshot)
                 .toList();
+    }
+
+    public PageResult<ShowroomProductSnapshot> pageProducts(Integer pageNo, Integer pageSize) {
+        PageParam pageParam = productPageParam(pageNo, pageSize);
+        PageResult<ShowroomProductDO> page = productMapper.selectPage(pageParam,
+                new LambdaQueryWrapper<ShowroomProductDO>()
+                        .eq(ShowroomProductDO::getTenantId, TenantContextHolder.getRequiredTenantId())
+                        .orderByAsc(ShowroomProductDO::getId));
+        return new PageResult<>(page.getList().stream()
+                .map(this::toProductSnapshot)
+                .toList(), page.getTotal());
+    }
+
+    public Map<Long, ShowroomProductRevision> latestProductRevisions(Collection<Long> productIds) {
+        if (productIds == null || productIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, ShowroomProductRevision> revisionsByProductId = new LinkedHashMap<>();
+        for (ShowroomProductRevisionDO revision : productRevisionMapper.selectListByProductIds(productIds)) {
+            revisionsByProductId.putIfAbsent(revision.getProductId(), toProductRevision(revision));
+        }
+        return revisionsByProductId;
+    }
+
+    public Map<Long, ShowroomProductRevision> productRevisions(Collection<Long> revisionIds) {
+        if (revisionIds == null || revisionIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, ShowroomProductRevision> revisionsById = new LinkedHashMap<>();
+        for (ShowroomProductRevisionDO revision : productRevisionMapper.selectListByIds(revisionIds)) {
+            revisionsById.put(revision.getId(), toProductRevision(revision));
+        }
+        return revisionsById;
     }
 
     @Override
@@ -733,6 +768,13 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         int fromIndex = Math.min((resolvedPageNo - 1) * resolvedPageSize, values.size());
         int toIndex = Math.min(fromIndex + resolvedPageSize, values.size());
         return values.subList(fromIndex, toIndex);
+    }
+
+    private static PageParam productPageParam(Integer pageNo, Integer pageSize) {
+        PageParam pageParam = new PageParam();
+        pageParam.setPageNo(pageNo == null || pageNo < 1 ? 1 : pageNo);
+        pageParam.setPageSize(pageSize == null || pageSize < 1 ? 20 : Math.min(pageSize, 20));
+        return pageParam;
     }
 
     private static String normalizeKeyword(String keyword) {

@@ -926,22 +926,95 @@ public class ShowroomApiRuntime {
     }
 
     public PageResult<ShowroomAdminController.ProductPageRespVO> listProducts(ShowroomAdminController.PageQueryReqVO req) {
-        List<ShowroomAdminController.ProductPageRespVO> rows = contentService.listProducts().stream()
-                .map(snapshot -> toProductPageRow(snapshot, true))
-                .filter(row -> matchesProduct(row, req))
-                .toList();
-        return pageResult(rows, req.pageNo(), req.pageSize());
+        return listProductPage(req, null, null);
     }
 
     public PageResult<ShowroomAdminController.ProductPageRespVO> listProducts(ShowroomAdminController.PageQueryReqVO req,
                                                                                Set<Long> visibleProductIds,
                                                                                Set<Long> editableProductIds) {
-        List<ShowroomAdminController.ProductPageRespVO> rows = contentService.listProducts().stream()
-                .filter(snapshot -> visibleProductIds.contains(snapshot.productId()))
-                .map(snapshot -> toProductPageRow(snapshot, editableProductIds.contains(snapshot.productId())))
-                .filter(row -> matchesProduct(row, req))
+        return listProductPage(req, visibleProductIds, editableProductIds);
+    }
+
+    private PageResult<ShowroomAdminController.ProductPageRespVO> listProductPage(
+            ShowroomAdminController.PageQueryReqVO req,
+            Set<Long> visibleProductIds,
+            Set<Long> editableProductIds) {
+        if (!hasProductPageFilters(req)) {
+            return listUnfilteredProductPage(req, visibleProductIds, editableProductIds);
+        }
+        List<ProductPageCandidate> matchedCandidates = productPageCandidates(visibleProductIds, editableProductIds)
+                .stream()
+                .filter(candidate -> matchesProductCandidate(candidate, req))
                 .toList();
-        return pageResult(rows, req.pageNo(), req.pageSize());
+        List<ShowroomAdminController.ProductPageRespVO> rows = productPageRows(
+                page(matchedCandidates, req.pageNo(), req.pageSize()));
+        return new PageResult<>(rows, (long) matchedCandidates.size());
+    }
+
+    private PageResult<ShowroomAdminController.ProductPageRespVO> listUnfilteredProductPage(
+            ShowroomAdminController.PageQueryReqVO req,
+            Set<Long> visibleProductIds,
+            Set<Long> editableProductIds) {
+        PageResult<ShowroomProductSnapshot> snapshotPage;
+        if (visibleProductIds == null) {
+            snapshotPage = contentService.pageProducts(req.pageNo(), req.pageSize());
+        } else {
+            List<ShowroomProductSnapshot> visibleProducts = contentService.listProducts().stream()
+                    .filter(snapshot -> visibleProductIds.contains(snapshot.productId()))
+                    .toList();
+            snapshotPage = new PageResult<>(page(visibleProducts, req.pageNo(), req.pageSize()),
+                    (long) visibleProducts.size());
+        }
+        List<ShowroomAdminController.ProductPageRespVO> rows = productPageRows(
+                productPageCandidates(snapshotPage.getList(), editableProductIds));
+        return new PageResult<>(rows, snapshotPage.getTotal());
+    }
+
+    private List<ProductPageCandidate> productPageCandidates(Set<Long> visibleProductIds,
+                                                             Set<Long> editableProductIds) {
+        List<ShowroomProductSnapshot> snapshots = contentService.listProducts().stream()
+                .filter(snapshot -> visibleProductIds == null || visibleProductIds.contains(snapshot.productId()))
+                .toList();
+        if (snapshots.isEmpty()) {
+            return List.of();
+        }
+        return productPageCandidates(snapshots, editableProductIds);
+    }
+
+    private List<ProductPageCandidate> productPageCandidates(List<ShowroomProductSnapshot> snapshots,
+                                                             Set<Long> editableProductIds) {
+        if (snapshots.isEmpty()) {
+            return List.of();
+        }
+        List<Long> productIds = snapshots.stream()
+                .map(ShowroomProductSnapshot::productId)
+                .toList();
+        Map<Long, ShowroomProductRevision> latestRevisionsByProductId =
+                contentService.latestProductRevisions(productIds);
+        List<Long> currentRevisionIds = snapshots.stream()
+                .map(ShowroomProductSnapshot::currentRevisionId)
+                .flatMap(Optional::stream)
+                .toList();
+        Map<Long, ShowroomProductRevision> currentRevisionsById = contentService.productRevisions(currentRevisionIds);
+        List<ProductPageCandidate> candidates = new ArrayList<>();
+        for (ShowroomProductSnapshot snapshot : snapshots) {
+            ShowroomProductRevision latestRevision = latestRevisionsByProductId.get(snapshot.productId());
+            if (latestRevision == null) {
+                throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: product revision not found");
+            }
+            ShowroomProductRevision displayRevision = resolveDisplayProductRevision(snapshot, latestRevision,
+                    currentRevisionsById);
+            candidates.add(new ProductPageCandidate(snapshot, latestRevision, displayRevision,
+                    isProductEditable(snapshot, editableProductIds)));
+        }
+        return List.copyOf(candidates);
+    }
+
+    private List<ShowroomAdminController.ProductPageRespVO> productPageRows(List<ProductPageCandidate> candidates) {
+        return candidates.stream()
+                .map(candidate -> toProductPageRow(candidate.snapshot(), candidate.latestRevision(),
+                        candidate.displayRevision(), candidate.editable()))
+                .toList();
     }
 
     public List<ShowroomProductExcelVO> listProductExcelRows(ShowroomAdminController.PageQueryReqVO req) {
@@ -1395,6 +1468,13 @@ public class ShowroomApiRuntime {
                                                                        boolean editable) {
         ShowroomProductRevision latestRevision = contentService.getLatestProductRevision(snapshot.productId());
         ShowroomProductRevision displayRevision = resolveDisplayProductRevision(snapshot, latestRevision);
+        return toProductPageRow(snapshot, latestRevision, displayRevision, editable);
+    }
+
+    private ShowroomAdminController.ProductPageRespVO toProductPageRow(ShowroomProductSnapshot snapshot,
+                                                                       ShowroomProductRevision latestRevision,
+                                                                       ShowroomProductRevision displayRevision,
+                                                                       boolean editable) {
         ShowroomAdminController.ProductDetailRespVO detail = buildProductDetail(snapshot, latestRevision, editable);
         ShowroomAdminController.ProductDetailRespVO displayDetail = buildProductDetail(snapshot, displayRevision,
                 editable && latestRevision.revisionId().equals(displayRevision.revisionId()));
@@ -3094,6 +3174,41 @@ public class ShowroomApiRuntime {
                 || req.approvalStatus().trim().equalsIgnoreCase(row.revision().status());
     }
 
+    private boolean matchesProductCandidate(ProductPageCandidate candidate,
+                                            ShowroomAdminController.PageQueryReqVO req) {
+        ShowroomProductSnapshot snapshot = candidate.snapshot();
+        ShowroomProductRevision displayRevision = candidate.displayRevision();
+        if (req.productId() != null && !req.productId().equals(snapshot.productId())) {
+            return false;
+        }
+        String keyword = normalizeKeyword(req.keyword());
+        if (hasText(keyword) && !containsIgnoreCase(snapshot.productCode(), keyword)
+                && !containsIgnoreCase(displayRevision.nameCn(), keyword)
+                && !containsIgnoreCase(displayRevision.nameEn(), keyword)) {
+            return false;
+        }
+        Map<String, String> fields = displayRevision.fields();
+        if (hasText(req.ownerCompanyId()) && !req.ownerCompanyId().trim().equals(fields.get("owner_company_id"))) {
+            return false;
+        }
+        if (hasText(req.ownerType()) && !req.ownerType().trim().equalsIgnoreCase(fields.get("product_owner_type"))) {
+            return false;
+        }
+        if (hasText(req.lifecycleStage())
+                && !req.lifecycleStage().trim().equalsIgnoreCase(fields.get("lifecycle_stage"))) {
+            return false;
+        }
+        if ("COMPLETE".equalsIgnoreCase(req.incompleteStatus()) && displayRevision.incomplete()) {
+            return false;
+        }
+        if ("INCOMPLETE".equalsIgnoreCase(req.incompleteStatus()) && !displayRevision.incomplete()) {
+            return false;
+        }
+        return !hasText(req.approvalStatus())
+                || req.approvalStatus().trim().equalsIgnoreCase(resolveProductStatus(snapshot.productId(),
+                candidate.latestRevision()));
+    }
+
     private ShowroomProductRevision resolveTargetProductRevision(Long productId, Long revisionId,
                                                                  ShowroomProductRevision latestRevision) {
         if (revisionId == null) {
@@ -3110,6 +3225,20 @@ public class ShowroomApiRuntime {
                                                                   ShowroomProductRevision latestRevision) {
         return snapshot.currentRevisionId()
                 .map(contentService::getProductRevision)
+                .orElse(latestRevision);
+    }
+
+    private ShowroomProductRevision resolveDisplayProductRevision(ShowroomProductSnapshot snapshot,
+                                                                  ShowroomProductRevision latestRevision,
+                                                                  Map<Long, ShowroomProductRevision> revisionsById) {
+        return snapshot.currentRevisionId()
+                .map(revisionId -> {
+                    ShowroomProductRevision revision = revisionsById.get(revisionId);
+                    if (revision == null) {
+                        throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: product revision not found");
+                    }
+                    return revision;
+                })
                 .orElse(latestRevision);
     }
 
@@ -3349,6 +3478,26 @@ public class ShowroomApiRuntime {
 
     private static <T> PageResult<T> pageResult(List<T> values, Integer pageNo, Integer pageSize) {
         return new PageResult<>(page(values, pageNo, pageSize), (long) values.size());
+    }
+
+    private static boolean hasProductPageFilters(ShowroomAdminController.PageQueryReqVO req) {
+        return req.productId() != null
+                || hasText(req.keyword())
+                || hasText(req.ownerCompanyId())
+                || hasText(req.ownerType())
+                || hasText(req.lifecycleStage())
+                || hasText(req.incompleteStatus())
+                || hasText(req.approvalStatus());
+    }
+
+    private static boolean isProductEditable(ShowroomProductSnapshot snapshot, Set<Long> editableProductIds) {
+        return editableProductIds == null || editableProductIds.contains(snapshot.productId());
+    }
+
+    private record ProductPageCandidate(ShowroomProductSnapshot snapshot,
+                                        ShowroomProductRevision latestRevision,
+                                        ShowroomProductRevision displayRevision,
+                                        boolean editable) {
     }
 
     private static Map<String, String> requireMap(Map<String, String> value, String message) {

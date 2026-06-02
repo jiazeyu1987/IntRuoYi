@@ -33,6 +33,15 @@ public interface ShowroomProductRevisionMapper extends BaseMapperX<ShowroomProdu
                 .orderByDesc(ShowroomProductRevisionDO::getId));
     }
 
+    default List<ShowroomProductRevisionDO> selectListByIds(Collection<Long> revisionIds) {
+        if (revisionIds == null || revisionIds.isEmpty()) {
+            return List.of();
+        }
+        return selectList(new LambdaQueryWrapperX<ShowroomProductRevisionDO>()
+                .eq(ShowroomProductRevisionDO::getTenantId, TenantContextHolder.getRequiredTenantId())
+                .in(ShowroomProductRevisionDO::getId, revisionIds));
+    }
+
     default List<ShowroomProductRevisionDO> selectPublishedByProductId(Long productId) {
         return selectList(new LambdaQueryWrapperX<ShowroomProductRevisionDO>()
                 .eq(ShowroomProductRevisionDO::getTenantId, TenantContextHolder.getRequiredTenantId())
