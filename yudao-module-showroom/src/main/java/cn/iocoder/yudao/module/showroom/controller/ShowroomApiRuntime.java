@@ -1550,7 +1550,7 @@ public class ShowroomApiRuntime {
                 .nameCn(row.displayRevision().nameCn())
                 .nameEn(row.displayRevision().nameEn())
                 .hallName(hallName)
-                .ownerCompanyName(resolveOwnerCompanyExcelText(fields.get("owner_company_id")))
+                .ownerCompanyName(resolveOwnerCompanyExcelTextForExport(fields))
                 .lifecycleStage(resolveLifecycleStageExcelText(fields.get("lifecycle_stage")))
                 .pipelineLayout(nullToEmpty(fields.get("pipeline_layout")))
                 .coreSellingPoints(sellingPoints.salesCountry())
@@ -1803,6 +1803,27 @@ public class ShowroomApiRuntime {
         return resolveOwnerCompanyExcelContract(normalizedOwnerCompanyId).displayName();
     }
 
+    private String resolveOwnerCompanyExcelTextForExport(Map<String, String> fields) {
+        String ownerCompanyId = normalizeExcelCell(fields.get("owner_company_id"));
+        if (!hasText(ownerCompanyId)) {
+            return "";
+        }
+        try {
+            ShowroomCompanySnapshot company = contentService.getCompany(Long.valueOf(ownerCompanyId));
+            return toOwnerCompanyExcelContract(company).displayName();
+        } catch (NumberFormatException exception) {
+            throw new IllegalStateException("当前产品所属公司不是有效数字，无法导出产品资料：" + ownerCompanyId, exception);
+        } catch (IllegalStateException exception) {
+            if (!isCompanyNotFound(exception)) {
+                throw exception;
+            }
+            if (isYingtaiOwnerType(fields.get("product_owner_type"))) {
+                return resolveUniqueYingtaiOwnerCompanyForExport().displayName();
+            }
+            throw new IllegalStateException("当前产品所属公司不存在，无法导出产品资料：" + ownerCompanyId, exception);
+        }
+    }
+
     private OwnerCompanyExcelContract resolveOwnerCompanyExcelContract(String ownerCompanyId) {
         String normalizedOwnerCompanyId = normalizeExcelCell(ownerCompanyId);
         if (!hasText(normalizedOwnerCompanyId)) {
@@ -1824,6 +1845,20 @@ public class ShowroomApiRuntime {
                 .toList();
     }
 
+    private OwnerCompanyExcelContract resolveUniqueYingtaiOwnerCompanyForExport() {
+        List<ShowroomCompanySnapshot> matches = contentService.listCompanies().stream()
+                .filter(this::isYingtaiCompany)
+                .toList();
+        if (matches.isEmpty()) {
+            throw new IllegalStateException("当前租户瑛泰公司不存在，无法导出产品资料");
+        }
+        if (matches.size() > 1) {
+            throw new IllegalStateException("当前租户瑛泰公司不唯一，无法导出产品资料："
+                    + String.join("、", matches.stream().map(ShowroomCompanySnapshot::displayName).toList()));
+        }
+        return toOwnerCompanyExcelContract(matches.get(0));
+    }
+
     private OwnerCompanyExcelContract toOwnerCompanyExcelContract(ShowroomCompanySnapshot company) {
         LinkedHashSet<String> aliases = new LinkedHashSet<>();
         addCompanyAlias(aliases, company.displayName());
@@ -1838,6 +1873,14 @@ public class ShowroomApiRuntime {
         String text = normalizeCompanyCompareText(company.displayName()) + normalizeCompanyCompareText(company.displayNameEn());
         return "MAIN".equalsIgnoreCase(nullToEmpty(company.companyType()))
                 && (text.contains("瑛泰") || text.contains("盈泰") || text.toLowerCase().contains("yingtai"));
+    }
+
+    private boolean isYingtaiOwnerType(String productOwnerType) {
+        return OWNER_TYPE_YINGTAI_CODE.equalsIgnoreCase(normalizeExcelCell(productOwnerType));
+    }
+
+    private boolean isCompanyNotFound(IllegalStateException exception) {
+        return nullToEmpty(exception.getMessage()).contains("SHOWROOM_TARGET_NOT_FOUND: company not found");
     }
 
     private String resolveProductOwnerTypeByCompanyType(String companyType) {
