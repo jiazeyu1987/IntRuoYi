@@ -292,6 +292,68 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     }
 
     @Test
+    void exportProductExcelShouldResolveYingtaiOwnerCompanyWhenCurrentOwnerIdIsStale() throws Exception {
+        ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+        var product = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "EXCEL-STALE-OWNER", "历史所属公司产品", "Stale Owner Product",
+                Map.of(
+                        "owner_company_id", "124",
+                        "product_owner_type", "YINGTAI",
+                        "lifecycle_stage", "REGISTERED",
+                        "core_selling_points", "中国\n历史数据导出"))).revisionId(), 903L);
+        var importHall = contentService.listHalls().stream()
+                .filter(hall -> "创新展柜".equals(hall.name()))
+                .findFirst()
+                .orElseThrow();
+        contentService.replaceHallProductMappings(importHall.hallId(), List.of(
+                new ShowroomHallProductMapping(product.productId(), 1)));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        withLoginUser(300L, () -> {
+            adminController.exportProductExcel(new ShowroomAdminController.PageQueryReqVO(
+                    "EXCEL-STALE-OWNER", 1, 10, null, null, null, null, null, null), response);
+            return null;
+        });
+
+        List<ShowroomProductExcelVO> rows = ExcelUtils.read(
+                new ByteArrayInputStream(response.getContentAsByteArray()),
+                ShowroomProductExcelVO.class
+        );
+        Map<String, String> firstDataRow = readFirstDataRowByHeader(response.getContentAsByteArray());
+
+        assertEquals(1, rows.size());
+        assertEquals("EXCEL-STALE-OWNER", rows.get(0).getProductCode());
+        assertEquals(ownerCompany.displayName(), firstDataRow.get("持证公司"));
+    }
+
+    @Test
+    void exportProductExcelShouldFailWhenNonYingtaiOwnerCompanyIdIsStale() {
+        seedOwnerCompany();
+        var product = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "EXCEL-STALE-SUBSIDIARY", "历史子公司产品", "Stale Subsidiary Product",
+                Map.of(
+                        "owner_company_id", "124",
+                        "product_owner_type", "SUBSIDIARY",
+                        "lifecycle_stage", "REGISTERED"))).revisionId(), 904L);
+        var importHall = contentService.listHalls().stream()
+                .filter(hall -> "创新展柜".equals(hall.name()))
+                .findFirst()
+                .orElseThrow();
+        contentService.replaceHallProductMappings(importHall.hallId(), List.of(
+                new ShowroomHallProductMapping(product.productId(), 1)));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class, () ->
+                withLoginUser(300L, () -> {
+                    adminController.exportProductExcel(new ShowroomAdminController.PageQueryReqVO(
+                            "EXCEL-STALE-SUBSIDIARY", 1, 10, null, null, null, null, null, null), response);
+                    return null;
+                }));
+
+        assertTrue(exception.getMessage().contains("当前产品所属公司不存在，无法导出产品资料：124"));
+    }
+
+    @Test
     void exportProductExcelShouldFailWhenCoverImageContentMissing() {
         ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
         var product = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
