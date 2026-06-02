@@ -391,6 +391,30 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
     }
 
     @Test
+    void detailShouldKeepSelectedCompanyReadableWhenCurrentPublicRevisionIsMissing() throws Exception {
+        PublishedFixture fixture = seedPublishedFixture();
+        ShowroomMaterializedRelease release = publishScopedRelease(fixture.publishedAt());
+        insertCompanyBundle(fixture.companyId(), fixture.companyRevisionId(), null, null);
+
+        Long missingRevisionId = 999_021L;
+        ShowroomReleaseSourceSnapshotDO snapshot = releaseSourceSnapshotMapper.selectByReleaseId(release.releaseId());
+        snapshot.setCompanyRevisionId(missingRevisionId);
+        releaseSourceSnapshotMapper.updateById(snapshot);
+
+        ShowroomVersionCenterDetailRespVO detail = versionCenterService.getDetail(
+                "COMPANY", fixture.companyId(), fixture.companyRevisionId(), SITE_KEY, STAGE);
+
+        assertEquals(fixture.companyRevisionId(), detail.selectedVersion().revisionId());
+        assertEquals(missingRevisionId, detail.targetSummary().currentPublicRevisionId());
+        assertEquals(null, detail.currentPublicVersion());
+        assertTrue(detail.republishReadiness().blockers().stream()
+                .anyMatch(blocker -> "CURRENT_RELEASE".equals(blocker.scope())
+                        && "SHOWROOM_TARGET_NOT_FOUND".equals(blocker.backendErrorCode())
+                        && blocker.affectedRevisionIds().contains(missingRevisionId)
+                        && blocker.message().contains("company revision not found")));
+    }
+
+    @Test
     void republishShouldCopyPublishedProductPackageAndSwitchCurrentRelease() throws Exception {
         PublishedFixture fixture = seedPublishedFixture();
         ShowroomMaterializedRelease release = publishScopedRelease(fixture.publishedAt());

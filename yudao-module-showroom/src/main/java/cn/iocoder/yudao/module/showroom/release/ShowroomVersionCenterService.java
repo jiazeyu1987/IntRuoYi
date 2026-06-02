@@ -214,7 +214,7 @@ public class ShowroomVersionCenterService {
             }
             appendBundleSpecificBlockers(blockers, normalizedTargetType, targetId, revisionId, selectedBundle);
             Long currentContentRevisionId = resolveCurrentContentRevisionId(normalizedTargetType, targetId);
-            Long currentPublicRevisionId = resolveCurrentPublicRevisionId(normalizedTargetType, targetId, releaseState);
+            Long currentPublicRevisionId = resolveCurrentPublicRevisionIdForDetail(normalizedTargetType, targetId, releaseState);
             ShowroomVersionCenterDetailRespVO.SnapshotRespVO selectedVersion =
                     buildSnapshot(normalizedTargetType, targetId, selectedBundle, currentContentRevisionId, currentPublicRevisionId);
             ShowroomVersionCenterDetailRespVO.SnapshotRespVO currentContentVersion =
@@ -689,6 +689,24 @@ public class ShowroomVersionCenterService {
                 .map(ShowroomVersionBundleDO::getRevisionId)
                 .findFirst()
                 .orElse(null);
+    }
+
+    private Long resolveCurrentPublicRevisionIdForDetail(String targetType, Long targetId, ReleaseState releaseState) {
+        if (releaseState == null) {
+            return null;
+        }
+        if (ShowroomVersionBundleService.TARGET_COMPANY.equals(targetType)) {
+            Long releaseRevisionId = releaseState.companyRevisionId();
+            if (releaseRevisionId == null) {
+                return null;
+            }
+            ShowroomCompanyRevisionDO revision = companyRevisionMapper.selectById(releaseRevisionId);
+            if (revision == null || !Objects.equals(targetId, revision.getCompanyId())) {
+                return releaseRevisionId;
+            }
+            return releaseRevisionId;
+        }
+        return resolveCurrentPublicRevisionId(targetType, targetId, releaseState);
     }
 
     private Long resolveCurrentPublicCompanyRevisionId(Long companyId, ReleaseState releaseState) {
