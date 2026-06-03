@@ -609,6 +609,15 @@ def test_publish_website_nginx_config_forces_no_store_for_spa_entry() -> None:
     assert "try_files $uri $uri/ /index.html;" in text
 
 
+def test_publish_website_nginx_config_caches_hashed_assets_with_immutable() -> None:
+    text = (DEPLOY_ROOT / "int-ruoyi-test" / "website.nginx.conf").read_text(encoding="utf-8")
+
+    assets = _extract_nginx_block(text, "location /assets/")
+
+    assert 'add_header Cache-Control "public, max-age=31536000, immutable" always;' in assets
+    assert "try_files $uri =404;" in assets
+
+
 def test_publish_script_smoke_checks_public_website_scoped_current_release() -> None:
     text = read_publish_script()
 
@@ -628,6 +637,7 @@ def test_publish_script_readback_checks_website_entry_bundle_and_headers_after_d
     assert "$websiteEntryUrl = \"http://${ServerHost}:$WebsiteHostPort/\"" in text
     assert "SHOWROOM_WEBSITE_ENTRY_READBACK_FAILED" in text
     assert "no-store" in text
+    assert "public, max-age=31536000, immutable" in text
     assert "yingtai-showroom" in text
     assert "TEST" in text
     assert "3221225472" in text
