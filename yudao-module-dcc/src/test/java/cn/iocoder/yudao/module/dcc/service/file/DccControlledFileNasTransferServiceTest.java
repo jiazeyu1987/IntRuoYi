@@ -52,6 +52,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -123,6 +124,8 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
         ReflectionTestUtils.setField(transferService, "transactionManager", noopTransactionManager());
         TenantContextHolder.setTenantId(1L);
         when(categoryMapper.selectById(900250L)).thenReturn(templateCategory());
+        when(categoryDirectoryBindingMapper.selectActiveByCategoryId(900250L))
+                .thenReturn(binding(900250L, 902634L));
         when(taskMapper.selectActiveTask()).thenReturn(null);
         lenient().when(taskMapper.selectWaitingTasks(any(LocalDateTime.class))).thenReturn(List.of());
 
@@ -158,6 +161,23 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void transfer_rejectsSelectedCategoryWithoutDirectoryBinding() {
+        ReflectionTestUtils.setField(transferService, "transactionManager", noopTransactionManager());
+        TenantContextHolder.setTenantId(1L);
+        when(categoryMapper.selectById(900250L)).thenReturn(otherCategory());
+        when(categoryDirectoryBindingMapper.selectActiveByCategoryId(900250L)).thenReturn(null);
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class,
+                () -> transferService.transfer(99L, buildReq()));
+
+        assertEquals("selected category is not bound to a directory: 900250", exception.getMessage());
+        verify(taskMapper, never()).insert(any(DccControlledFileNasTransferTaskDO.class));
+        verify(taskItemMapper, never()).insert(any(DccControlledFileNasTransferTaskItemDO.class));
+        verify(nasBrowserService, never()).listFiles(any());
+        verify(workflowService, never()).submitControlledFileWithoutApproval(anyLong(), any(DccControlledFileSubmitReqVO.class));
+    }
+
+    @Test
     void nasTransferTaskStateShouldUseAggregatedSummaryWithoutLoadingAllItems() {
         DccControlledFileNasTransferTaskDO task = DccControlledFileNasTransferTaskDO.builder()
                 .id(43L)
@@ -178,6 +198,46 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void processWaitingTasks_failsTaskWhenSelectedCategoryBindingMissing() {
+        ReflectionTestUtils.setField(transferService, "transactionManager", noopTransactionManager());
+        TenantContextHolder.setTenantId(1L);
+        DccControlledFileNasTransferTaskDO task = DccControlledFileNasTransferTaskDO.builder()
+                .id(10L)
+                .operatorUserId(99L)
+                .templateCategoryId(900250L)
+                .effectiveDate(LocalDate.of(2026, 5, 23))
+                .selectedNasPathsJson("[\"1. QMS documents\"]")
+                .status(DccControlledFileNasTransferServiceImpl.TASK_STATUS_WAITING)
+                .build();
+        when(taskMapper.selectWaitingTasks(any(LocalDateTime.class))).thenReturn(List.of(task));
+        when(taskMapper.claimWaitingTask(eq(10L), any(LocalDateTime.class))).thenReturn(1);
+        when(taskMapper.selectById(10L)).thenReturn(task);
+        when(directoryMapper.selectList()).thenReturn(List.of(directory(902634L, null, "1. QMS documents", 1)));
+        when(directoryAccessRuleMapper.selectList()).thenReturn(List.of());
+        when(categoryMapper.selectList()).thenReturn(List.of(otherCategory()));
+        when(categoryMapper.selectById(900250L)).thenReturn(otherCategory());
+        when(categoryDirectoryBindingMapper.selectList()).thenReturn(List.of());
+        when(permissionRuleMapper.selectList()).thenReturn(List.of());
+        when(distributionRuleMapper.selectList()).thenReturn(List.of());
+        when(trainingRuleMapper.selectList()).thenReturn(List.of());
+        when(routeMapper.selectList()).thenReturn(List.of());
+        when(routeNodeMapper.selectList()).thenReturn(List.of());
+
+        transferService.processWaitingTasks();
+
+        ArgumentCaptor<DccControlledFileNasTransferTaskDO> taskCaptor =
+                ArgumentCaptor.forClass(DccControlledFileNasTransferTaskDO.class);
+        verify(taskMapper).updateById(taskCaptor.capture());
+        DccControlledFileNasTransferTaskDO failedTask = taskCaptor.getValue();
+        assertEquals(DccControlledFileNasTransferServiceImpl.TASK_STATUS_FAILED, failedTask.getStatus());
+        assertEquals("selected category is not bound to a directory: 900250",
+                failedTask.getLastFailureMessage());
+        verify(taskItemMapper, never()).selectFirstWaitingItemByTaskId(10L);
+        verify(nasBrowserService, never()).listFiles(any());
+        verify(workflowService, never()).submitControlledFileWithoutApproval(anyLong(), any(DccControlledFileSubmitReqVO.class));
+    }
+
+    @Test
     void processWaitingTasks_expandsDirectoriesAndImportsFiles() {
         ReflectionTestUtils.setField(transferService, "transactionManager", noopTransactionManager());
         TenantContextHolder.setTenantId(1L);
@@ -192,12 +252,7 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
         ));
         List<DccFileCategoryDO> categories = new ArrayList<>(List.of(templateCategory()));
         List<DccCategoryDirectoryBindingDO> bindings = new ArrayList<>(List.of(
-                DccCategoryDirectoryBindingDO.builder()
-                        .id(301L)
-                        .categoryId(900250L)
-                        .directoryId(902634L)
-                        .active(Boolean.TRUE)
-                        .build()
+                binding(900250L, 1L)
         ));
         tasks.put(10L, DccControlledFileNasTransferTaskDO.builder()
                 .id(10L)
@@ -415,7 +470,6 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
         Map<Long, DccControlledFileNasTransferTaskItemDO> items = new LinkedHashMap<>();
         configureSingleDirectoryTask(tasks, items, "1. QMS documents");
         AtomicLong nextItemId = new AtomicLong(101L);
-        AtomicLong nextDirectoryId = new AtomicLong(200L);
         DccFileCategoryDO staleNasCategory = DccFileCategoryDO.builder()
                 .id(310L)
                 .code("NASCAT-STALE")
@@ -423,9 +477,13 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
                 .active(Boolean.TRUE)
                 .sort(2)
                 .build();
-        List<DccFileDirectoryDO> directories = new ArrayList<>();
+        List<DccFileDirectoryDO> directories = new ArrayList<>(List.of(
+                directory(902634L, null, "1. QMS documents", 1)
+        ));
         List<DccFileCategoryDO> categories = new ArrayList<>(List.of(templateCategory(), staleNasCategory));
-        List<DccCategoryDirectoryBindingDO> bindings = new ArrayList<>();
+        List<DccCategoryDirectoryBindingDO> bindings = new ArrayList<>(List.of(
+                binding(900250L, 902634L)
+        ));
 
         doAnswer(invocation -> {
             DccControlledFileNasTransferTaskItemDO item = invocation.getArgument(0);
@@ -451,12 +509,6 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
         when(directoryMapper.selectList()).thenAnswer(invocation -> directories.stream()
                 .map(DccControlledFileNasTransferServiceTest::copyDirectory)
                 .toList());
-        doAnswer(invocation -> {
-            DccFileDirectoryDO directory = invocation.getArgument(0);
-            directory.setId(nextDirectoryId.getAndIncrement());
-            directories.add(copyDirectory(directory));
-            return 1;
-        }).when(directoryMapper).insert(any(DccFileDirectoryDO.class));
         when(categoryMapper.selectList()).thenAnswer(invocation -> categories.stream()
                 .map(DccControlledFileNasTransferServiceTest::copyCategory)
                 .toList());
@@ -481,11 +533,12 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
         DccControlledFileNasTransferRespVO result = transferService.getTask(99L, 10L);
 
         assertEquals(DccControlledFileNasTransferServiceImpl.TASK_STATUS_COMPLETED, result.getStatus());
-        assertEquals(1, result.getCreatedDirectoryCount());
+        assertEquals(0, result.getCreatedDirectoryCount());
+        assertEquals(1, result.getReusedDirectoryCount());
         assertEquals(0, result.getCreatedCategoryCount());
         assertEquals(1, result.getCreatedFileCount());
         assertEquals(0, result.getFailedFileCount());
-        assertEquals(0, bindings.size());
+        assertEquals(1, bindings.size());
         ArgumentCaptor<DccControlledFileSubmitReqVO> submitCaptor =
                 ArgumentCaptor.forClass(DccControlledFileSubmitReqVO.class);
         verify(workflowService).submitControlledFileWithoutApproval(eq(99L), submitCaptor.capture());
@@ -536,7 +589,9 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
                 directory(200L, null, "1. QMS documents", 1)
         ));
         List<DccFileCategoryDO> categories = new ArrayList<>(List.of(templateCategory()));
-        List<DccCategoryDirectoryBindingDO> bindings = new ArrayList<>();
+        List<DccCategoryDirectoryBindingDO> bindings = new ArrayList<>(List.of(
+                binding(900250L, 200L)
+        ));
 
         when(taskMapper.selectWaitingTasks(any(LocalDateTime.class))).thenAnswer(invocation -> tasks.values().stream()
                 .filter(task -> DccControlledFileNasTransferServiceImpl.TASK_STATUS_WAITING.equals(task.getStatus()))
@@ -605,11 +660,67 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
 
         transferService.processWaitingTasks();
 
-        assertEquals(0, bindings.size());
+        assertEquals(1, bindings.size());
         assertEquals(DccControlledFileNasTransferServiceImpl.ITEM_STATUS_FAILED, items.get(101L).getStatus());
         verify(workflowService).submitControlledFileWithoutApproval(eq(99L), any(DccControlledFileSubmitReqVO.class));
         verify(categoryMapper, never()).insert(any(DccFileCategoryDO.class));
         verify(categoryDirectoryBindingMapper, never()).insert(any(DccCategoryDirectoryBindingDO.class));
+    }
+
+    @Test
+    void processWaitingTasks_failsFileBeforeReadWhenSelectedCategoryBindingDoesNotCoverDirectory() {
+        ReflectionTestUtils.setField(transferService, "transactionManager", noopTransactionManager());
+        TenantContextHolder.setTenantId(1L);
+        Map<Long, DccControlledFileNasTransferTaskDO> tasks = new LinkedHashMap<>();
+        Map<Long, DccControlledFileNasTransferTaskItemDO> items = new LinkedHashMap<>();
+        configureSingleDirectoryTask(tasks, items, "1. QMS documents");
+        AtomicLong nextItemId = new AtomicLong(101L);
+        List<DccCategoryDirectoryBindingDO> bindings = new ArrayList<>(List.of(
+                binding(900250L, 300L)
+        ));
+
+        doAnswer(invocation -> {
+            DccControlledFileNasTransferTaskItemDO item = invocation.getArgument(0);
+            item.setId(nextItemId.getAndIncrement());
+            items.put(item.getId(), copyItem(item));
+            return 1;
+        }).when(taskItemMapper).insert(any(DccControlledFileNasTransferTaskItemDO.class));
+        when(taskItemMapper.claimWaitingItem(anyLong())).thenAnswer(invocation -> {
+            DccControlledFileNasTransferTaskItemDO item = items.get(invocation.getArgument(0));
+            if (item == null || !DccControlledFileNasTransferServiceImpl.ITEM_STATUS_WAITING.equals(item.getStatus())) {
+                return 0;
+            }
+            item.setStatus(DccControlledFileNasTransferServiceImpl.ITEM_STATUS_RUNNING);
+            return 1;
+        });
+        when(taskItemMapper.selectById(anyLong())).thenAnswer(invocation -> copyItem(items.get(invocation.getArgument(0))));
+        doAnswer(invocation -> {
+            DccControlledFileNasTransferTaskItemDO updatedItem = invocation.getArgument(0);
+            items.put(updatedItem.getId(), copyItem(updatedItem));
+            return 1;
+        }).when(taskItemMapper).updateById(any(DccControlledFileNasTransferTaskItemDO.class));
+
+        when(directoryMapper.selectList()).thenReturn(List.of(
+                directory(902634L, null, "1. QMS documents", 1),
+                directory(300L, null, "Other root", 2)
+        ));
+        when(categoryDirectoryBindingMapper.selectList()).thenAnswer(invocation -> bindings.stream()
+                .map(DccControlledFileNasTransferServiceTest::copyBinding)
+                .toList());
+        when(nasBrowserService.readDirectoryAcl("1. QMS documents")).thenReturn(sampleAcl("1. QMS documents"));
+        when(nasBrowserService.listFiles("1. QMS documents")).thenReturn(new FileNasListRespVO().setItems(List.of(
+                new FileNasListRespVO.Item().setName("Quality Manual.pdf")
+                        .setPath("1. QMS documents/Quality Manual.pdf").setDir(false).setSize(10L)
+        )));
+
+        transferService.processWaitingTasks();
+
+        assertEquals(DccControlledFileNasTransferServiceImpl.ITEM_STATUS_FAILED, items.get(101L).getStatus());
+        assertEquals("category", items.get(101L).getFailureStage());
+        assertTrue(items.get(101L).getLastError().contains("does not cover target directory"));
+        verify(nasBrowserService, never()).readFile(anyString());
+        verify(fileService, never()).createFileAndReturnId(any(byte[].class), anyString(), anyString(), anyString());
+        verify(workflowService, never()).submitControlledFileWithoutApproval(anyLong(), any(DccControlledFileSubmitReqVO.class));
     }
 
     @Test
@@ -844,11 +955,11 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
         when(taskItemMapper.claimWaitingItem(100L)).thenReturn(1);
         when(taskItemMapper.selectById(100L)).thenReturn(directoryItem);
         when(taskItemMapper.selectListByTaskId(10L)).thenReturn(List.of(directoryItem));
-        when(directoryMapper.selectList()).thenReturn(List.of());
+        when(directoryMapper.selectList()).thenReturn(List.of(directory(902634L, null, "3.DMR", 1)));
         when(directoryAccessRuleMapper.selectList()).thenReturn(List.of());
         when(categoryMapper.selectList()).thenReturn(List.of(templateCategory()));
         when(categoryMapper.selectById(900250L)).thenReturn(templateCategory());
-        when(categoryDirectoryBindingMapper.selectList()).thenReturn(List.of());
+        when(categoryDirectoryBindingMapper.selectList()).thenReturn(List.of(binding(900250L, 902634L)));
         when(permissionRuleMapper.selectList()).thenReturn(List.of());
         when(distributionRuleMapper.selectList()).thenReturn(List.of());
         when(trainingRuleMapper.selectList()).thenReturn(List.of());
@@ -945,7 +1056,7 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
         when(directoryAccessRuleMapper.selectList()).thenReturn(List.of());
         when(categoryMapper.selectList()).thenReturn(List.of(templateCategory()));
         when(categoryMapper.selectById(900250L)).thenReturn(templateCategory());
-        when(categoryDirectoryBindingMapper.selectList()).thenReturn(List.of());
+        when(categoryDirectoryBindingMapper.selectList()).thenReturn(List.of(binding(900250L, 902634L)));
         when(permissionRuleMapper.selectList()).thenReturn(List.of());
         when(distributionRuleMapper.selectList()).thenReturn(List.of());
         when(trainingRuleMapper.selectList()).thenReturn(List.of());
@@ -1006,6 +1117,15 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
                 .active(Boolean.TRUE)
                 .sort(sort)
                 .remark("test")
+                .build();
+    }
+
+    private static DccCategoryDirectoryBindingDO binding(Long categoryId, Long directoryId) {
+        return DccCategoryDirectoryBindingDO.builder()
+                .id(300L + categoryId + directoryId)
+                .categoryId(categoryId)
+                .directoryId(directoryId)
+                .active(Boolean.TRUE)
                 .build();
     }
 
