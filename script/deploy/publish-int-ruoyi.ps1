@@ -60,6 +60,10 @@ $ErrorActionPreference = 'Stop'
 if (Get-Variable -Name PSNativeCommandUseErrorActionPreference -ErrorAction SilentlyContinue) {
     $PSNativeCommandUseErrorActionPreference = $false
 }
+$script:Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+[Console]::InputEncoding = $script:Utf8NoBom
+[Console]::OutputEncoding = $script:Utf8NoBom
+$OutputEncoding = $script:Utf8NoBom
 
 function Fail([string]$Message) {
     Write-Host "[FAIL] $Message" -ForegroundColor Red
@@ -300,7 +304,7 @@ function Assert-DockerBaseImageMetadataAvailable {
         $result = Invoke-ProcessCapture -FilePath 'docker' -ArgumentList @('manifest', 'inspect', $image)
         $output = Remove-SshNoise ((($result.StdOut + "`n" + $result.StdErr)).Trim())
         if ($result.ExitCode -ne 0) {
-            Fail "Docker Hub 网络/代理前置条件未通过：无法读取基础镜像元数据 '$image'。请先确认 Docker Desktop 代理、DNS 或公司网络允许访问 auth.docker.io / registry-1.docker.io。原始错误：$output"
+            Fail "DOCKERHUB_PREFLIGHT_FAILED: Cannot read Docker base image metadata '$image'. Check Docker Desktop proxy, DNS, or company network access to auth.docker.io / registry-1.docker.io. Original error: $output"
         }
     }
 }
