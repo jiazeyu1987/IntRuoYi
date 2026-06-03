@@ -417,7 +417,8 @@ public class DccControlledFileController {
                 .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
                         org.springframework.http.ContentDisposition.attachment().filename(binary.fileName()).build().toString())
                 .header(org.springframework.http.HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS,
-                        ACCESS_EVENT_CODE_HEADER + "," + DOWNLOAD_REQUEST_ID_HEADER + ","
+                        org.springframework.http.HttpHeaders.CONTENT_DISPOSITION + ","
+                                + ACCESS_EVENT_CODE_HEADER + "," + DOWNLOAD_REQUEST_ID_HEADER + ","
                                 + ENCRYPTION_POLICY_VERSION_HEADER + "," + DOWNLOAD_ARTIFACT_ID_HEADER + ","
                                 + DOWNLOAD_PLAIN_SHA256_HEADER + "," + DOWNLOAD_CIPHER_SHA256_HEADER)
                 .header(ACCESS_EVENT_CODE_HEADER, binary.accessEventCode())
