@@ -1,11 +1,13 @@
 param(
     [ValidateSet('direct', 'build-release', 'deploy-release', 'mark-tested')]
     [string]$Mode = 'direct',
+    [ValidateSet('full', 'backend', 'frontend', 'website')]
+    [string]$Component = 'full',
     [string]$ReleaseTag = '',
     [string]$NasConfigPath = '',
     [string]$NasReleaseRoot = 'Backup/ReleasePackage',
     [string]$NasServer = '172.30.30.4',
-    [string]$NasShare = 'IT共享',
+    [string]$NasShare = '',
     [switch]$RequireTested,
     [string]$OperatorName = '',
     [string]$TestConclusion = '',
@@ -350,6 +352,33 @@ function Get-RemoteComposeServices {
         Fail "Remote compose declares no services: $remoteCompose"
     }
     return $services
+}
+
+function Get-RemoteRuntimeEnvMap {
+    if (-not (Test-RemoteFileExists -Path $remoteEnv)) {
+        return @{}
+    }
+    $result = Invoke-SshCapture -Command "cat '$remoteEnv'"
+    $map = @{}
+    foreach ($line in ($result.Output -split "`r?`n")) {
+        if ([string]::IsNullOrWhiteSpace($line)) {
+            continue
+        }
+        $trimmed = $line.Trim()
+        if ($trimmed.StartsWith('#')) {
+            continue
+        }
+        $separatorIndex = $line.IndexOf('=')
+        if ($separatorIndex -lt 1) {
+            continue
+        }
+        $key = $line.Substring(0, $separatorIndex).Trim()
+        $value = $line.Substring($separatorIndex + 1)
+        if (-not [string]::IsNullOrWhiteSpace($key)) {
+            $map[$key] = $value
+        }
+    }
+    return $map
 }
 
 function Test-RemoteComposeService {
@@ -967,6 +996,72 @@ function Read-JsonEndpoint {
     }
 }
 
+function Assert-PublicWebsiteEntryReadback {
+    $websiteEntryUrl = "http://${ServerHost}:$WebsiteHostPort/"
+    $expectedCacheControl = 'no-store, no-cache, must-revalidate, max-age=0'
+
+    try {
+        $entryResponse = Invoke-WebRequest -UseBasicParsing -Uri $websiteEntryUrl -TimeoutSec 10 -Headers @{
+            'Cache-Control' = 'no-cache'
+        }
+    } catch {
+        Fail "SHOWROOM_WEBSITE_ENTRY_READBACK_FAILED: Website entry request failed: $websiteEntryUrl. $($_.Exception.Message)"
+    }
+
+    if ($entryResponse.StatusCode -ne 200) {
+        Fail "SHOWROOM_WEBSITE_ENTRY_READBACK_FAILED: Website entry returned HTTP $($entryResponse.StatusCode): $websiteEntryUrl"
+    }
+
+    $cacheControl = [string]$entryResponse.Headers['Cache-Control']
+    $pragma = [string]$entryResponse.Headers['Pragma']
+    $expires = [string]$entryResponse.Headers['Expires']
+    if ($cacheControl -ne $expectedCacheControl) {
+        Fail "SHOWROOM_WEBSITE_ENTRY_READBACK_FAILED: Website entry Cache-Control expected '$expectedCacheControl' but got '$cacheControl'"
+    }
+    if ($pragma -ne 'no-cache') {
+        Fail "SHOWROOM_WEBSITE_ENTRY_READBACK_FAILED: Website entry Pragma expected 'no-cache' but got '$pragma'"
+    }
+    if ($expires -ne '0') {
+        Fail "SHOWROOM_WEBSITE_ENTRY_READBACK_FAILED: Website entry Expires expected '0' but got '$expires'"
+    }
+
+    $entryHtml = [string]$entryResponse.Content
+    $scriptMatch = [regex]::Match($entryHtml, '<script[^>]+src="(?<src>[^"]+\.js)"')
+    if (-not $scriptMatch.Success) {
+        Fail "SHOWROOM_WEBSITE_ENTRY_READBACK_FAILED: Website entry did not reference a JavaScript bundle"
+    }
+
+    $scriptPath = $scriptMatch.Groups['src'].Value
+    if (-not $scriptPath.StartsWith('/')) {
+        Fail "SHOWROOM_WEBSITE_ENTRY_READBACK_FAILED: Website bundle path is not root-relative: $scriptPath"
+    }
+
+    $bundleUrl = "http://${ServerHost}:$WebsiteHostPort$scriptPath"
+    try {
+        $bundleResponse = Invoke-WebRequest -UseBasicParsing -Uri $bundleUrl -TimeoutSec 20 -Headers @{
+            'Cache-Control' = 'no-cache'
+        }
+    } catch {
+        Fail "SHOWROOM_WEBSITE_ENTRY_READBACK_FAILED: Website bundle request failed: $bundleUrl. $($_.Exception.Message)"
+    }
+
+    if ($bundleResponse.StatusCode -ne 200) {
+        Fail "SHOWROOM_WEBSITE_ENTRY_READBACK_FAILED: Website bundle returned HTTP $($bundleResponse.StatusCode): $bundleUrl"
+    }
+
+    $bundleText = [string]$bundleResponse.Content
+    foreach ($marker in @('yingtai-showroom', 'TEST', '3221225472')) {
+        if (-not $bundleText.Contains($marker)) {
+            Fail "SHOWROOM_WEBSITE_ENTRY_READBACK_FAILED: Website bundle $bundleUrl is missing marker '$marker'"
+        }
+    }
+    if ($bundleText.Contains('1073741824')) {
+        Fail "SHOWROOM_WEBSITE_ENTRY_READBACK_FAILED: Website bundle $bundleUrl still contains stale 1GB quota marker 1073741824"
+    }
+
+    Info "Website entry verified: $websiteEntryUrl -> $scriptPath with no-store headers and current bundle markers"
+}
+
 function Assert-PublicWebsiteScopedReleaseCurrent {
     $backendCurrentUrl = "http://${ServerHost}:$BackendPort/showroom/sites/$ShowroomSiteKey/stages/$ShowroomStage/release/current"
     $websiteCurrentUrl = "http://${ServerHost}:$WebsiteHostPort/showroom/sites/$ShowroomSiteKey/stages/$ShowroomStage/release/current"
@@ -1546,6 +1641,9 @@ if ([string]::IsNullOrWhiteSpace($WebsiteRepo)) {
     $WebsiteRepo = $defaultWebsiteRepo
 }
 $websiteRepo = (Resolve-Path $WebsiteRepo).Path
+$publishBackend = $Component -in @('full', 'backend')
+$publishFrontend = $Component -in @('full', 'frontend')
+$publishWebsite = $Component -in @('full', 'website')
 $backendDockerfile = Join-Path $backendRepo 'script\deploy\int-ruoyi-test\Dockerfile.backend'
 $frontendDockerfile = Join-Path $backendRepo 'script\deploy\int-ruoyi-test\Dockerfile.frontend'
 $composeTemplate = Join-Path $backendRepo 'script\deploy\int-ruoyi-test\docker-compose.yml'
@@ -1681,7 +1779,9 @@ if ($Mode -eq 'mark-tested') {
 if ($Mode -eq 'deploy-release') {
     Info "Deploying release package: $ReleaseTag"
     Copy-ReleasePackageFromNas -PackageTag $ReleaseTag
-    Assert-RequiredDatabaseSqlScriptsInRelease
+    if ($publishBackend) {
+        Assert-RequiredDatabaseSqlScriptsInRelease
+    }
     Apply-ReleaseRuntimeEnvPackage -TargetEnvironment $Environment
     if (-not (Test-Path -LiteralPath $dbDump)) {
         $SkipDatabaseSync = $true
@@ -1707,59 +1807,64 @@ if ($Mode -ne 'deploy-release') {
     Require-Command 'npm'
 }
 
-if ($Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccSignatureEvidenceHmacSecret)) {
+if ($publishBackend -and $Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccSignatureEvidenceHmacSecret)) {
     Fail 'Missing DCC_SIGNATURE_EVIDENCE_HMAC_SECRET; DCC electronic signature evidence is fail-fast and requires an explicit HMAC secret.'
 }
 
-if ($Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccSignatureEvidenceKeyVersion)) {
+if ($publishBackend -and $Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccSignatureEvidenceKeyVersion)) {
     Fail 'Missing DCC_SIGNATURE_EVIDENCE_KEY_VERSION; DCC electronic signature evidence is fail-fast and requires an explicit key version.'
 }
 
-if ($Mode -ne 'build-release' -and ([string]::IsNullOrWhiteSpace($DccViewerTokenHmacSecret) -or $DccViewerTokenHmacSecret.Trim().Length -lt 32)) {
+if ($publishBackend -and $Mode -ne 'build-release' -and ([string]::IsNullOrWhiteSpace($DccViewerTokenHmacSecret) -or $DccViewerTokenHmacSecret.Trim().Length -lt 32)) {
     Fail 'Missing DCC_VIEWER_TOKEN_HMAC_SECRET; DCC viewer tokens are fail-fast and require an explicit HMAC secret of at least 32 characters.'
 }
 
-if ($Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccOnlyOfficeJwtSecret)) {
+if ($publishBackend -and $Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccOnlyOfficeJwtSecret)) {
     Fail 'Missing DCC_ONLYOFFICE_JWT_SECRET; DCC OnlyOffice preview URL tokens are fail-fast and require an explicit signing secret.'
 }
 
-if ($Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccOnlyOfficeBaseUrl)) {
+if ($publishBackend -and $Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccOnlyOfficeBaseUrl)) {
     Fail 'Missing DCC_ONLYOFFICE_BASE_URL; DCC OnlyOffice preview requires an explicit browser-accessible document server URL.'
 }
 
-if ($Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccOnlyOfficePublicFileBaseUrl)) {
+if ($publishBackend -and $Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccOnlyOfficePublicFileBaseUrl)) {
     Fail 'Missing DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL; DCC OnlyOffice preview requires an explicit document-server-accessible backend URL.'
 }
 
-if ($Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccDownloadEncryptionPolicyVersion)) {
+if ($publishBackend -and $Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccDownloadEncryptionPolicyVersion)) {
     Fail 'Missing DCC_DOWNLOAD_ENCRYPTION_POLICY_VERSION; DCC controlled download encryption is fail-fast and requires an explicit policy version.'
 }
 
-if ($Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccDownloadEncryptionKeyId)) {
+if ($publishBackend -and $Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccDownloadEncryptionKeyId)) {
     Fail 'Missing DCC_DOWNLOAD_ENCRYPTION_KEY_ID; DCC controlled download encryption is fail-fast and requires an explicit key id.'
 }
 
-if ($Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccDownloadEncryptionBase64Key)) {
+if ($publishBackend -and $Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccDownloadEncryptionBase64Key)) {
     Fail 'Missing DCC_DOWNLOAD_ENCRYPTION_BASE64_KEY; DCC controlled download encryption is fail-fast and requires an explicit AES key.'
 }
 
-if ($Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccDownloadEncryptionArtifactDirectory)) {
+if ($publishBackend -and $Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccDownloadEncryptionArtifactDirectory)) {
     Fail 'Missing DCC_DOWNLOAD_ENCRYPTION_ARTIFACT_DIRECTORY; DCC controlled download encryption is fail-fast and requires an explicit artifact directory.'
 }
 
 $edhrProtectedStorageSettings = Get-EdhrProtectedStorageSettings
-Assert-EdhrProtectedStorageConfig -Context 'target publish environment' -Settings $edhrProtectedStorageSettings
-Set-EdhrStorageVerifierEnvironment -Settings $edhrProtectedStorageSettings
-Invoke-EdhrStorageRetentionVerifier -BackendRepo $backendRepo
+if ($publishBackend) {
+    Assert-EdhrProtectedStorageConfig -Context 'target publish environment' -Settings $edhrProtectedStorageSettings
+    Set-EdhrStorageVerifierEnvironment -Settings $edhrProtectedStorageSettings
+    Invoke-EdhrStorageRetentionVerifier -BackendRepo $backendRepo
+}
 
-$mySqlRootPassword = Get-LocalContainerEnvValue -ContainerName $LocalMySqlContainer -Key 'MYSQL_ROOT_PASSWORD'
-if ([string]::IsNullOrWhiteSpace($mySqlRootPassword)) {
-    Fail "Missing MYSQL_ROOT_PASSWORD in local container $LocalMySqlContainer"
+$mySqlRootPassword = ''
+if ($publishBackend) {
+    $mySqlRootPassword = Get-LocalContainerEnvValue -ContainerName $LocalMySqlContainer -Key 'MYSQL_ROOT_PASSWORD'
+    if ([string]::IsNullOrWhiteSpace($mySqlRootPassword)) {
+        Fail "Missing MYSQL_ROOT_PASSWORD in local container $LocalMySqlContainer"
+    }
 }
 
 $localMinioAccessKey = ''
 $localMinioSecretKey = ''
-if ($Mode -ne 'deploy-release' -and -not $SkipMinioSync) {
+if ($publishBackend -and $Mode -ne 'deploy-release' -and -not $SkipMinioSync) {
     $localMinioAccessKey = Get-LocalContainerEnvValue -ContainerName $LocalMinioContainer -Key 'MINIO_ROOT_USER'
     if ([string]::IsNullOrWhiteSpace($localMinioAccessKey)) {
         $localMinioAccessKey = Get-LocalContainerEnvValue -ContainerName $LocalMinioContainer -Key 'MINIO_USER'
@@ -1772,7 +1877,7 @@ if ($Mode -ne 'deploy-release' -and -not $SkipMinioSync) {
 
 $remoteMinioAccessKey = ''
 $remoteMinioSecretKey = ''
-if ($Mode -ne 'build-release') {
+if ($publishBackend -and $Mode -ne 'build-release') {
     $remoteMinioAccessKey = Get-RemoteContainerEnvValue -ContainerName $RemoteMinioContainer -Key 'MINIO_ROOT_USER'
     if ([string]::IsNullOrWhiteSpace($remoteMinioAccessKey)) {
         $remoteMinioAccessKey = Get-RemoteContainerEnvValue -ContainerName $RemoteMinioContainer -Key 'MINIO_USER'
@@ -1783,14 +1888,14 @@ if ($Mode -ne 'build-release') {
     }
 }
 
-if ($Mode -ne 'deploy-release' -and -not $SkipMinioSync -and (
+if ($publishBackend -and $Mode -ne 'deploy-release' -and -not $SkipMinioSync -and (
     [string]::IsNullOrWhiteSpace($localMinioAccessKey) -or
     [string]::IsNullOrWhiteSpace($localMinioSecretKey)
 )) {
     Fail 'Missing local MinIO credentials from running containers'
 }
 
-if ($Mode -ne 'build-release' -and (
+if ($publishBackend -and $Mode -ne 'build-release' -and (
     [string]::IsNullOrWhiteSpace($remoteMinioAccessKey) -or
     [string]::IsNullOrWhiteSpace($remoteMinioSecretKey)
 )) {
@@ -1816,8 +1921,11 @@ if ($Mode -ne 'build-release') {
 New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
 
 if ($Mode -ne 'deploy-release') {
+if ($publishBackend) {
 Copy-RequiredDatabaseSqlScripts
+}
 
+if ($publishBackend) {
 Info 'Building backend jar'
 Invoke-CheckedCommand -FilePath 'mvn' -ArgumentList @(
     '-f', (Join-Path $backendRepo 'pom.xml'),
@@ -1827,7 +1935,9 @@ Invoke-CheckedCommand -FilePath 'mvn' -ArgumentList @(
     'clean',
     'package'
 )
+}
 
+if ($publishFrontend) {
 Info "Building frontend static assets for the $PublishTargetName server"
 $oldNodeOptions = $env:NODE_OPTIONS
 $oldBaseUrl = $env:VITE_BASE_URL
@@ -1855,7 +1965,9 @@ try {
     $env:VITE_BASE_PATH = $oldBasePath
     $env:VITE_OUT_DIR = $oldOutDir
 }
+}
 
+if ($publishWebsite) {
 Info 'Building Website static assets'
 $websiteDistSource = Join-Path $websiteRuntimeLocal 'dist'
 if (Test-Path -LiteralPath $websiteRuntimeLocal) {
@@ -1874,7 +1986,9 @@ if ($Mode -eq 'build-release') {
     $websiteNginxText = $websiteNginxTemplateText.Replace('__BACKEND_ORIGIN__', "${ServerHost}:$BackendPort")
     [System.IO.File]::WriteAllText($websiteNginxLocal, $websiteNginxText, [System.Text.UTF8Encoding]::new($false))
 }
+}
 
+if ($publishBackend) {
 Info 'Building backend image'
 Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @(
     'build',
@@ -1883,7 +1997,9 @@ Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @(
     '-f', $backendDockerfile,
     $workspaceRoot
 )
+}
 
+if ($publishFrontend) {
 Info 'Building frontend image'
 Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @(
     'build',
@@ -1892,24 +2008,44 @@ Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @(
     '-f', $frontendDockerfile,
     $workspaceRoot
 )
+}
 
-Info 'Checking OnlyOffice image'
-Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @(
-    'image',
-    'inspect',
-    $onlyOfficeImage
-)
+if ($publishBackend) {
+    Info 'Checking OnlyOffice image'
+    Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @(
+        'image',
+        'inspect',
+        $onlyOfficeImage
+    )
+}
 
-Info 'Exporting release images'
-Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @(
-    'save',
-    '-o', $imageTar,
-    "intruoyi-backend:$packageDirectoryName",
-    "intruoyi-frontend:$packageDirectoryName",
-    $onlyOfficeImage
-)
+if ($publishBackend -and $publishFrontend) {
+    Info 'Exporting release images'
+    Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @(
+        'save',
+        '-o', $imageTar,
+        "intruoyi-backend:$packageDirectoryName",
+        "intruoyi-frontend:$packageDirectoryName",
+        $onlyOfficeImage
+    )
+} elseif ($publishBackend) {
+    Info 'Exporting release images'
+    Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @(
+        'save',
+        '-o', $imageTar,
+        "intruoyi-backend:$packageDirectoryName",
+        $onlyOfficeImage
+    )
+} elseif ($publishFrontend) {
+    Info 'Exporting release images'
+    Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @(
+        'save',
+        '-o', $imageTar,
+        "intruoyi-frontend:$packageDirectoryName"
+    )
+}
 
-if (-not $SkipDatabaseSync) {
+if ($publishBackend -and -not $SkipDatabaseSync) {
     Info 'Dumping current local MySQL database'
     $dumpErr = Join-Path $releaseDir 'mysqldump.err.log'
     $dumpProcess = Start-Process -FilePath 'docker' -ArgumentList @(
@@ -1939,7 +2075,7 @@ CREATE DATABASE `ruoyi-vue-pro` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci
     Write-TargetBoundPostImportSql
 }
 
-if ($Mode -eq 'build-release' -and -not $SkipMinioSync) {
+if ($publishBackend -and $Mode -eq 'build-release' -and -not $SkipMinioSync) {
     Info 'Exporting local MinIO yudao bucket into release package'
     $minioSnapshotLocal = Join-Path $releaseDir 'minio\yudao'
     New-Item -ItemType Directory -Force -Path $minioSnapshotLocal | Out-Null
@@ -1960,7 +2096,7 @@ if ($Mode -eq 'build-release') {
 }
 }
 
-if ($Mode -eq 'deploy-release') {
+if ($Mode -eq 'deploy-release' -and $publishWebsite) {
     $websiteTemplateInPackage = Join-Path $websiteRuntimeLocal 'nginx.template.conf'
     if (Test-Path -LiteralPath $websiteTemplateInPackage) {
         $websiteNginxTemplateText = [System.IO.File]::ReadAllText($websiteTemplateInPackage, [System.Text.UTF8Encoding]::new($false))
@@ -1972,9 +2108,11 @@ if ($Mode -eq 'deploy-release') {
 }
 
 if ($Mode -eq 'deploy-release') {
-    Info 'Regenerating target-bound post-import SQL for deploy-release'
-    Write-TargetBoundPostImportSql
-} elseif ($Mode -ne 'build-release' -and -not (Test-Path -LiteralPath $postImportSqlLocal)) {
+    if ($publishBackend) {
+        Info 'Regenerating target-bound post-import SQL for deploy-release'
+        Write-TargetBoundPostImportSql
+    }
+} elseif ($publishBackend -and $Mode -ne 'build-release' -and -not (Test-Path -LiteralPath $postImportSqlLocal)) {
     Info 'Generating target-bound post-import SQL for deployment'
     Write-TargetBoundPostImportSql
 }
@@ -1986,6 +2124,48 @@ Info 'Preparing remote release directories'
 Prepare-RemoteReleaseTree
 
 Info 'Writing remote compose environment file locally'
+$existingRemoteEnv = @{}
+if (($publishBackend -or $publishFrontend) -and $Mode -ne 'build-release') {
+    $existingRemoteEnv = Get-RemoteRuntimeEnvMap
+}
+$effectiveMySqlRootPassword = if ($publishBackend -and -not [string]::IsNullOrWhiteSpace($mySqlRootPassword)) { $mySqlRootPassword } elseif ($existingRemoteEnv.ContainsKey('MYSQL_ROOT_PASSWORD')) { $existingRemoteEnv['MYSQL_ROOT_PASSWORD'] } else { '' }
+$effectiveDccSignatureEvidenceHmacSecret = if (-not [string]::IsNullOrWhiteSpace($DccSignatureEvidenceHmacSecret)) { $DccSignatureEvidenceHmacSecret } elseif ($existingRemoteEnv.ContainsKey('DCC_SIGNATURE_EVIDENCE_HMAC_SECRET')) { $existingRemoteEnv['DCC_SIGNATURE_EVIDENCE_HMAC_SECRET'] } else { '' }
+$effectiveDccSignatureEvidenceKeyVersion = if (-not [string]::IsNullOrWhiteSpace($DccSignatureEvidenceKeyVersion)) { $DccSignatureEvidenceKeyVersion } elseif ($existingRemoteEnv.ContainsKey('DCC_SIGNATURE_EVIDENCE_KEY_VERSION')) { $existingRemoteEnv['DCC_SIGNATURE_EVIDENCE_KEY_VERSION'] } else { '' }
+$effectiveEdhrS3Endpoint = if (-not [string]::IsNullOrWhiteSpace($EdhrS3Endpoint)) { $EdhrS3Endpoint } elseif ($existingRemoteEnv.ContainsKey('EDHR_S3_ENDPOINT')) { $existingRemoteEnv['EDHR_S3_ENDPOINT'] } else { '' }
+$effectiveEdhrS3Bucket = if (-not [string]::IsNullOrWhiteSpace($EdhrS3Bucket)) { $EdhrS3Bucket } elseif ($existingRemoteEnv.ContainsKey('EDHR_S3_BUCKET')) { $existingRemoteEnv['EDHR_S3_BUCKET'] } else { '' }
+$effectiveEdhrS3Region = if (-not [string]::IsNullOrWhiteSpace($EdhrS3Region)) { $EdhrS3Region } elseif ($existingRemoteEnv.ContainsKey('EDHR_S3_REGION')) { $existingRemoteEnv['EDHR_S3_REGION'] } else { '' }
+$effectiveEdhrS3AccessKey = if (-not [string]::IsNullOrWhiteSpace($EdhrS3AccessKey)) { $EdhrS3AccessKey } elseif ($existingRemoteEnv.ContainsKey('EDHR_S3_ACCESS_KEY')) { $existingRemoteEnv['EDHR_S3_ACCESS_KEY'] } else { '' }
+$effectiveEdhrS3SecretKey = if (-not [string]::IsNullOrWhiteSpace($EdhrS3SecretKey)) { $EdhrS3SecretKey } elseif ($existingRemoteEnv.ContainsKey('EDHR_S3_SECRET_KEY')) { $existingRemoteEnv['EDHR_S3_SECRET_KEY'] } else { '' }
+$effectiveEdhrS3RetentionMode = if (-not [string]::IsNullOrWhiteSpace($EdhrS3RetentionMode)) { $EdhrS3RetentionMode } elseif ($existingRemoteEnv.ContainsKey('EDHR_S3_RETENTION_MODE')) { $existingRemoteEnv['EDHR_S3_RETENTION_MODE'] } else { '' }
+$effectiveEdhrS3RetainUntilDays = if (-not [string]::IsNullOrWhiteSpace($EdhrS3RetainUntilDays)) { $EdhrS3RetainUntilDays } elseif ($existingRemoteEnv.ContainsKey('EDHR_S3_RETAIN_UNTIL_DAYS')) { $existingRemoteEnv['EDHR_S3_RETAIN_UNTIL_DAYS'] } else { '' }
+$effectiveEdhrS3RequireLegalHold = if (-not [string]::IsNullOrWhiteSpace($EdhrS3RequireLegalHold)) { $EdhrS3RequireLegalHold } elseif ($existingRemoteEnv.ContainsKey('EDHR_S3_REQUIRE_LEGAL_HOLD')) { $existingRemoteEnv['EDHR_S3_REQUIRE_LEGAL_HOLD'] } else { '' }
+$effectiveDccViewerTokenHmacSecret = if (-not [string]::IsNullOrWhiteSpace($DccViewerTokenHmacSecret)) { $DccViewerTokenHmacSecret } elseif ($existingRemoteEnv.ContainsKey('DCC_VIEWER_TOKEN_HMAC_SECRET')) { $existingRemoteEnv['DCC_VIEWER_TOKEN_HMAC_SECRET'] } else { '' }
+$effectiveDccOnlyOfficeJwtSecret = if (-not [string]::IsNullOrWhiteSpace($DccOnlyOfficeJwtSecret)) { $DccOnlyOfficeJwtSecret } elseif ($existingRemoteEnv.ContainsKey('DCC_ONLYOFFICE_JWT_SECRET')) { $existingRemoteEnv['DCC_ONLYOFFICE_JWT_SECRET'] } else { '' }
+$effectiveDccOnlyOfficeBaseUrl = if (-not [string]::IsNullOrWhiteSpace($DccOnlyOfficeBaseUrl)) { $DccOnlyOfficeBaseUrl } elseif ($existingRemoteEnv.ContainsKey('DCC_ONLYOFFICE_BASE_URL')) { $existingRemoteEnv['DCC_ONLYOFFICE_BASE_URL'] } else { '' }
+$effectiveDccOnlyOfficePublicFileBaseUrl = if (-not [string]::IsNullOrWhiteSpace($DccOnlyOfficePublicFileBaseUrl)) { $DccOnlyOfficePublicFileBaseUrl } elseif ($existingRemoteEnv.ContainsKey('DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL')) { $existingRemoteEnv['DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL'] } else { '' }
+$effectiveDccDownloadEncryptionPolicyVersion = if (-not [string]::IsNullOrWhiteSpace($DccDownloadEncryptionPolicyVersion)) { $DccDownloadEncryptionPolicyVersion } elseif ($existingRemoteEnv.ContainsKey('DCC_DOWNLOAD_ENCRYPTION_POLICY_VERSION')) { $existingRemoteEnv['DCC_DOWNLOAD_ENCRYPTION_POLICY_VERSION'] } else { '' }
+$effectiveDccDownloadEncryptionKeyId = if (-not [string]::IsNullOrWhiteSpace($DccDownloadEncryptionKeyId)) { $DccDownloadEncryptionKeyId } elseif ($existingRemoteEnv.ContainsKey('DCC_DOWNLOAD_ENCRYPTION_KEY_ID')) { $existingRemoteEnv['DCC_DOWNLOAD_ENCRYPTION_KEY_ID'] } else { '' }
+$effectiveDccDownloadEncryptionBase64Key = if (-not [string]::IsNullOrWhiteSpace($DccDownloadEncryptionBase64Key)) { $DccDownloadEncryptionBase64Key } elseif ($existingRemoteEnv.ContainsKey('DCC_DOWNLOAD_ENCRYPTION_BASE64_KEY')) { $existingRemoteEnv['DCC_DOWNLOAD_ENCRYPTION_BASE64_KEY'] } else { '' }
+$effectiveDccDownloadEncryptionArtifactDirectory = if (-not [string]::IsNullOrWhiteSpace($DccDownloadEncryptionArtifactDirectory)) { $DccDownloadEncryptionArtifactDirectory } elseif ($existingRemoteEnv.ContainsKey('DCC_DOWNLOAD_ENCRYPTION_ARTIFACT_DIRECTORY')) { $existingRemoteEnv['DCC_DOWNLOAD_ENCRYPTION_ARTIFACT_DIRECTORY'] } else { '' }
+$mySqlRootPassword = $effectiveMySqlRootPassword
+$DccSignatureEvidenceHmacSecret = $effectiveDccSignatureEvidenceHmacSecret
+$DccSignatureEvidenceKeyVersion = $effectiveDccSignatureEvidenceKeyVersion
+$EdhrS3Endpoint = $effectiveEdhrS3Endpoint
+$EdhrS3Bucket = $effectiveEdhrS3Bucket
+$EdhrS3Region = $effectiveEdhrS3Region
+$EdhrS3AccessKey = $effectiveEdhrS3AccessKey
+$EdhrS3SecretKey = $effectiveEdhrS3SecretKey
+$EdhrS3RetentionMode = $effectiveEdhrS3RetentionMode
+$EdhrS3RetainUntilDays = $effectiveEdhrS3RetainUntilDays
+$EdhrS3RequireLegalHold = $effectiveEdhrS3RequireLegalHold
+$DccViewerTokenHmacSecret = $effectiveDccViewerTokenHmacSecret
+$DccOnlyOfficeJwtSecret = $effectiveDccOnlyOfficeJwtSecret
+$DccOnlyOfficeBaseUrl = $effectiveDccOnlyOfficeBaseUrl
+$DccOnlyOfficePublicFileBaseUrl = $effectiveDccOnlyOfficePublicFileBaseUrl
+$DccDownloadEncryptionPolicyVersion = $effectiveDccDownloadEncryptionPolicyVersion
+$DccDownloadEncryptionKeyId = $effectiveDccDownloadEncryptionKeyId
+$DccDownloadEncryptionBase64Key = $effectiveDccDownloadEncryptionBase64Key
+$DccDownloadEncryptionArtifactDirectory = $effectiveDccDownloadEncryptionArtifactDirectory
 $remoteEnvContent = @"
 IMAGE_TAG=$packageDirectoryName
 SERVER_HOST=$ServerHost
@@ -2023,109 +2203,161 @@ $composeLocal = Join-Path $releaseDir 'docker-compose.yml'
 if (-not (Test-Path -LiteralPath $composeLocal)) {
     $composeLocal = $composeTemplate
 }
-Copy-ToServer -LocalPath $composeLocal -RemotePath $remoteCompose
-Copy-ToServer -LocalPath $remoteEnvLocal -RemotePath $remoteEnv
-Copy-ToServer -LocalPath $imageTar -RemotePath $remoteImageTar
-Copy-ToServer -LocalPath $websiteRuntimeLocal -RemotePath $remoteReleaseDir -Recursive
-Invoke-SshCommand "test -f '$remoteWebsiteStagingDir/dist/index.html' && test -f '$remoteWebsiteStagingDir/nginx.conf'"
-Copy-RequiredDatabaseSqlScriptsToServer
+if ($publishBackend -or $publishFrontend) {
+    Copy-ToServer -LocalPath $composeLocal -RemotePath $remoteCompose
+    Copy-ToServer -LocalPath $remoteEnvLocal -RemotePath $remoteEnv
+}
+if ($publishBackend -or $publishFrontend) {
+    Copy-ToServer -LocalPath $imageTar -RemotePath $remoteImageTar
+}
+if ($publishWebsite) {
+    Copy-ToServer -LocalPath $websiteRuntimeLocal -RemotePath $remoteReleaseDir -Recursive
+    Invoke-SshCommand "test -f '$remoteWebsiteStagingDir/dist/index.html' && test -f '$remoteWebsiteStagingDir/nginx.conf'"
+}
+if ($publishBackend) {
+    Copy-RequiredDatabaseSqlScriptsToServer
+}
 
 Info "Reading remote compose services on the $PublishTargetName server"
 $remoteComposeServices = Get-RemoteComposeServices
-Assert-RemoteComposeService -Services $remoteComposeServices -ServiceName 'mysql'
-Assert-RemoteComposeService -Services $remoteComposeServices -ServiceName 'redis'
-Assert-RemoteComposeService -Services $remoteComposeServices -ServiceName 'backend'
-Assert-RemoteComposeService -Services $remoteComposeServices -ServiceName 'frontend'
-Assert-RemoteComposeService -Services $remoteComposeServices -ServiceName 'website'
-Assert-RemoteComposeService -Services $remoteComposeServices -ServiceName 'onlyoffice'
+if ($publishBackend) {
+    Assert-RemoteComposeService -Services $remoteComposeServices -ServiceName 'mysql'
+    Assert-RemoteComposeService -Services $remoteComposeServices -ServiceName 'redis'
+    Assert-RemoteComposeService -Services $remoteComposeServices -ServiceName 'backend'
+    Assert-RemoteComposeService -Services $remoteComposeServices -ServiceName 'onlyoffice'
+}
+if ($publishFrontend) {
+    Assert-RemoteComposeService -Services $remoteComposeServices -ServiceName 'frontend'
+}
+if ($publishWebsite) {
+    Assert-RemoteComposeService -Services $remoteComposeServices -ServiceName 'website'
+}
 
-if (-not $SkipDatabaseSync) {
+if ($publishBackend -and -not $SkipDatabaseSync) {
     Copy-ToServer -LocalPath $dbDump -RemotePath $remoteDbDump
     Copy-ToServer -LocalPath $resetDbSqlLocal -RemotePath $remoteResetDbSql
 }
 
-if ($Mode -ne 'build-release') {
+if ($publishBackend -and $Mode -ne 'build-release') {
     if (-not (Test-Path -LiteralPath $postImportSqlLocal)) {
         Fail "Target-bound post-import SQL missing: $postImportSqlLocal"
     }
     Copy-ToServer -LocalPath $postImportSqlLocal -RemotePath $remotePostImportSql
 }
 
-Info "Loading release images on the $PublishTargetName server"
-Invoke-SshCommand "docker load -i '$remoteImageTar'"
+if ($publishBackend -or $publishFrontend) {
+    Info "Loading release images on the $PublishTargetName server"
+    Invoke-SshCommand "docker load -i '$remoteImageTar'"
+}
 
-if (-not $SkipMinioSync) {
-    if ($Mode -eq 'deploy-release') {
-        $minioSnapshotLocal = Join-Path $releaseDir 'minio\yudao'
-        if (-not (Test-Path -LiteralPath $minioSnapshotLocal)) {
-            Fail "Release package MinIO snapshot missing: $minioSnapshotLocal"
+if ($publishBackend) {
+    if (-not $SkipMinioSync) {
+        if ($Mode -eq 'deploy-release') {
+            $minioSnapshotLocal = Join-Path $releaseDir 'minio\yudao'
+            if (-not (Test-Path -LiteralPath $minioSnapshotLocal)) {
+                Fail "Release package MinIO snapshot missing: $minioSnapshotLocal"
+            }
+            Info "Syncing MinIO bucket yudao from release package to the $PublishTargetName server"
+            $minioSyncCommand = "docker run --rm -v `"${minioSnapshotLocal}:/snapshot/yudao:ro`" --entrypoint /bin/sh minio/mc -c 'mc alias set dst http://${ServerHost}:9000 $remoteMinioAccessKey $remoteMinioSecretKey && mc mb --ignore-existing dst/yudao && mc mirror --overwrite --disable-multipart --retry /snapshot/yudao dst/yudao && mc anonymous set download dst/yudao'"
+            Invoke-CheckedShell -Command $minioSyncCommand -DisplayCommand 'docker run --rm -v "<release>/minio/yudao:/snapshot/yudao:ro" --entrypoint /bin/sh minio/mc -c "mc alias set dst <redacted> && mc mb --ignore-existing dst/yudao && mc mirror --overwrite --disable-multipart --retry /snapshot/yudao dst/yudao && mc anonymous set download dst/yudao"'
+        } else {
+            Info "Syncing MinIO bucket yudao from local host to the $PublishTargetName server"
+            $minioSyncCommand = "docker run --rm --add-host host.docker.internal:host-gateway --entrypoint /bin/sh minio/mc -c 'mc alias set src http://host.docker.internal:9000 $localMinioAccessKey $localMinioSecretKey && mc alias set dst http://${ServerHost}:9000 $remoteMinioAccessKey $remoteMinioSecretKey && mc mb --ignore-existing dst/yudao && mc mirror --overwrite --disable-multipart --retry src/yudao dst/yudao && mc anonymous set download dst/yudao'"
+            Invoke-CheckedShell -Command $minioSyncCommand -DisplayCommand 'docker run --rm --add-host host.docker.internal:host-gateway --entrypoint /bin/sh minio/mc -c "mc alias set src <redacted> && mc alias set dst <redacted> && mc mb --ignore-existing dst/yudao && mc mirror --overwrite --disable-multipart --retry src/yudao dst/yudao && mc anonymous set download dst/yudao"'
         }
-        Info "Syncing MinIO bucket yudao from release package to the $PublishTargetName server"
-        $minioSyncCommand = "docker run --rm -v `"${minioSnapshotLocal}:/snapshot/yudao:ro`" --entrypoint /bin/sh minio/mc -c 'mc alias set dst http://${ServerHost}:9000 $remoteMinioAccessKey $remoteMinioSecretKey && mc mb --ignore-existing dst/yudao && mc mirror --overwrite --disable-multipart --retry /snapshot/yudao dst/yudao && mc anonymous set download dst/yudao'"
-        Invoke-CheckedShell -Command $minioSyncCommand -DisplayCommand 'docker run --rm -v "<release>/minio/yudao:/snapshot/yudao:ro" --entrypoint /bin/sh minio/mc -c "mc alias set dst <redacted> && mc mb --ignore-existing dst/yudao && mc mirror --overwrite --disable-multipart --retry /snapshot/yudao dst/yudao && mc anonymous set download dst/yudao"'
-    } else {
-        Info "Syncing MinIO bucket yudao from local host to the $PublishTargetName server"
-        $minioSyncCommand = "docker run --rm --add-host host.docker.internal:host-gateway --entrypoint /bin/sh minio/mc -c 'mc alias set src http://host.docker.internal:9000 $localMinioAccessKey $localMinioSecretKey && mc alias set dst http://${ServerHost}:9000 $remoteMinioAccessKey $remoteMinioSecretKey && mc mb --ignore-existing dst/yudao && mc mirror --overwrite --disable-multipart --retry src/yudao dst/yudao && mc anonymous set download dst/yudao'"
-        Invoke-CheckedShell -Command $minioSyncCommand -DisplayCommand 'docker run --rm --add-host host.docker.internal:host-gateway --entrypoint /bin/sh minio/mc -c "mc alias set src <redacted> && mc alias set dst <redacted> && mc mb --ignore-existing dst/yudao && mc mirror --overwrite --disable-multipart --retry src/yudao dst/yudao && mc anonymous set download dst/yudao"'
     }
 }
 
-if (-not $SkipDatabaseSync) {
+if ($publishBackend -and -not $SkipDatabaseSync) {
     Info 'Resetting remote MySQL container and data directory before import'
     Invoke-SshCommand "docker rm -f intruoyi-mysql 2>/dev/null || true"
     Invoke-SshCommand "rm -rf '$RemoteAppDir/data/mysql' && mkdir -p '$RemoteAppDir/data/mysql'"
 }
 
-Info "Starting MySQL and Redis on the $PublishTargetName server"
-Invoke-SshCommand "cd '$RemoteAppDir' && docker compose up -d mysql redis"
+if ($publishBackend) {
+    Info "Starting MySQL and Redis on the $PublishTargetName server"
+    Invoke-SshCommand "cd '$RemoteAppDir' && docker compose up -d mysql redis"
+}
 
-Info 'Waiting for remote MySQL health'
-Wait-RemoteContainerHealth -ContainerName 'intruoyi-mysql' -TimeoutSeconds 180
-Wait-RemoteMySqlReady -TimeoutSeconds 180
+if ($publishBackend) {
+    Info 'Waiting for remote MySQL health'
+    Wait-RemoteContainerHealth -ContainerName 'intruoyi-mysql' -TimeoutSeconds 180
+    Wait-RemoteMySqlReady -TimeoutSeconds 180
+}
 
-if (-not $SkipDatabaseSync) {
+if ($publishBackend -and -not $SkipDatabaseSync) {
     Info 'Replacing remote MySQL database with the current local dump'
     Invoke-SshCommand "cat '$remoteResetDbSql' | docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword"
     Invoke-SshCommand "cat '$remoteDbDump' | docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword"
 }
 
-if ($Mode -ne 'build-release') {
+if ($publishBackend -and $Mode -ne 'build-release') {
     Info 'Applying target-bound post-import SQL'
     Invoke-SshCommand "cat '$remotePostImportSql' | docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword -D ruoyi-vue-pro"
 }
 
-Invoke-RequiredDatabaseSqlScripts
+if ($publishBackend) {
+    Invoke-RequiredDatabaseSqlScripts
+}
 
-Assert-RemoteFileStorageConfigRebound
+if ($publishBackend) {
+    Assert-RemoteFileStorageConfigRebound
+}
 
-Info "Switching Website runtime directory on the $PublishTargetName server"
-Invoke-SshCommand "test -f '$remoteWebsiteStagingDir/dist/index.html' && test -f '$remoteWebsiteStagingDir/nginx.conf' && rm -rf '$remoteWebsitePreviousDir' && if [ -d '$remoteWebsiteDir' ]; then mv '$remoteWebsiteDir' '$remoteWebsitePreviousDir'; fi && mv '$remoteWebsiteStagingDir' '$remoteWebsiteDir'"
+if ($publishWebsite) {
+    Info "Switching Website runtime directory on the $PublishTargetName server"
+    Invoke-SshCommand "test -f '$remoteWebsiteStagingDir/dist/index.html' && test -f '$remoteWebsiteStagingDir/nginx.conf' && rm -rf '$remoteWebsitePreviousDir' && if [ -d '$remoteWebsiteDir' ]; then mv '$remoteWebsiteDir' '$remoteWebsitePreviousDir'; fi && mv '$remoteWebsiteStagingDir' '$remoteWebsiteDir'"
+}
 
-Info "Starting application services on the $PublishTargetName server: onlyoffice, backend, frontend"
-Invoke-SshCommand "cd '$RemoteAppDir' && docker compose up -d onlyoffice backend frontend"
+if ($publishBackend -and $publishFrontend) {
+    Info "Starting application services on the $PublishTargetName server: onlyoffice, backend, frontend"
+    $backendAndFrontendServices = @('onlyoffice', 'backend', 'frontend') -join ' '
+    Invoke-SshCommand "cd '$RemoteAppDir' && docker compose up -d $backendAndFrontendServices"
+} elseif ($publishBackend) {
+    Info "Starting application services on the $PublishTargetName server: onlyoffice, backend"
+    Invoke-SshCommand "cd '$RemoteAppDir' && docker compose up -d onlyoffice backend"
+} elseif ($publishFrontend) {
+    Info "Starting application services on the $PublishTargetName server: frontend"
+    if ($publishFrontend) { Invoke-SshCommand "cd '$RemoteAppDir' && docker compose up -d frontend" }
+}
 
-Info "Starting Website on the $PublishTargetName server"
-Invoke-SshCommand "cd '$RemoteAppDir' && docker compose up -d --force-recreate website"
+if ($publishWebsite) {
+    Info "Starting Website on the $PublishTargetName server"
+}
+if ($publishWebsite) { Invoke-SshCommand "cd '$RemoteAppDir' && docker compose up -d --force-recreate website" }
 
 Info 'Waiting for remote HTTP readiness'
-Wait-RemoteHttpOk -Url "http://127.0.0.1:$BackendPort/actuator/health" -TimeoutSeconds 180
-Assert-RemoteBackendContainerMinioReachable
-Wait-RemoteHttpOk -Url "http://127.0.0.1:$FrontendPort/" -TimeoutSeconds 180
-if (Test-RemoteComposeService -Services $remoteComposeServices -ServiceName 'onlyoffice') {
-    Wait-RemoteHttpOk -Url "http://127.0.0.1:$OnlyOfficeHostPort/healthcheck" -TimeoutSeconds 180
+if ($publishBackend) {
+    Wait-RemoteHttpOk -Url "http://127.0.0.1:$BackendPort/actuator/health" -TimeoutSeconds 180
+    Assert-RemoteBackendContainerMinioReachable
 }
-Wait-RemoteHttpOk -Url "http://127.0.0.1:$WebsiteHostPort/showroom" -TimeoutSeconds 180
+if ($publishFrontend) {
+    Wait-RemoteHttpOk -Url "http://127.0.0.1:$FrontendPort/" -TimeoutSeconds 180
+}
+if ($publishBackend) {
+    if (Test-RemoteComposeService -Services $remoteComposeServices -ServiceName 'onlyoffice') {
+        Wait-RemoteHttpOk -Url "http://127.0.0.1:$OnlyOfficeHostPort/healthcheck" -TimeoutSeconds 180
+    }
+}
+if ($publishWebsite) {
+    Wait-RemoteHttpOk -Url "http://127.0.0.1:$WebsiteHostPort/showroom" -TimeoutSeconds 180
+}
 
-Wait-HttpOk -Url "http://${ServerHost}:$BackendPort/actuator/health" -TimeoutSeconds 180
-Wait-HttpOk -Url "http://${ServerHost}:$FrontendPort/" -TimeoutSeconds 180
-Wait-HttpContentTypeOk -Url "http://${ServerHost}:$FrontendPort/pdfjs/pdf.worker.mjs" -ExpectedContentType 'application/javascript' -TimeoutSeconds 180
-Assert-RemoteShowroomSmokeImageContent
-if (Test-RemoteComposeService -Services $remoteComposeServices -ServiceName 'onlyoffice') {
-    Wait-HttpOk -Url "http://${ServerHost}:$OnlyOfficeHostPort/healthcheck" -TimeoutSeconds 180
+if ($publishBackend) { Wait-HttpOk -Url "http://${ServerHost}:$BackendPort/actuator/health" -TimeoutSeconds 180 }
+if ($publishFrontend) { Wait-HttpOk -Url "http://${ServerHost}:$FrontendPort/" -TimeoutSeconds 180 }
+if ($publishFrontend) {
+    Wait-HttpContentTypeOk -Url "http://${ServerHost}:$FrontendPort/pdfjs/pdf.worker.mjs" -ExpectedContentType 'application/javascript' -TimeoutSeconds 180
+    Assert-RemoteShowroomSmokeImageContent
 }
-Wait-HttpOk -Url "http://${ServerHost}:$WebsiteHostPort/" -TimeoutSeconds 180
-Wait-HttpOk -Url "http://${ServerHost}:$WebsiteHostPort/showroom" -TimeoutSeconds 180
-Assert-PublicWebsiteScopedReleaseCurrent
+if ($publishBackend) {
+    if (Test-RemoteComposeService -Services $remoteComposeServices -ServiceName 'onlyoffice') {
+        Wait-HttpOk -Url "http://${ServerHost}:$OnlyOfficeHostPort/healthcheck" -TimeoutSeconds 180
+    }
+}
+if ($publishWebsite) { Wait-HttpOk -Url "http://${ServerHost}:$WebsiteHostPort/" -TimeoutSeconds 180 }
+if ($publishWebsite) { Wait-HttpOk -Url "http://${ServerHost}:$WebsiteHostPort/showroom" -TimeoutSeconds 180 }
+if ($publishWebsite) { Assert-PublicWebsiteEntryReadback }
+if ($publishWebsite) { Assert-PublicWebsiteScopedReleaseCurrent }
 
 if ($Mode -eq 'deploy-release' -and @('prod', 'backup') -contains $Environment) {
     Write-NasReleaseDeploymentHistory -PackageTag $ReleaseTag -HistoryAction 'deploy' -HistoryEnvironment $Environment
@@ -2137,10 +2369,16 @@ Invoke-SshCommand "rm -rf '$remoteRequiredSqlDir' '$remoteWebsitePreviousDir'"
 
 Write-Host ''
 Write-Host "Publish completed for $PublishTargetName."
-Write-Host "IntRuoyi frontend: http://${ServerHost}:$FrontendPort"
-Write-Host "Backend health: http://${ServerHost}:$BackendPort/actuator/health"
-if (Test-RemoteComposeService -Services $remoteComposeServices -ServiceName 'onlyoffice') {
+if ($publishFrontend) {
+    Write-Host "IntRuoyi frontend: http://${ServerHost}:$FrontendPort"
+}
+if ($publishBackend) {
+    Write-Host "Backend health: http://${ServerHost}:$BackendPort/actuator/health"
+}
+if ($publishBackend -and (Test-RemoteComposeService -Services $remoteComposeServices -ServiceName 'onlyoffice')) {
     Write-Host "OnlyOffice health: http://${ServerHost}:$OnlyOfficeHostPort/healthcheck"
 }
-Write-Host "Website root: http://${ServerHost}:$WebsiteHostPort/"
-Write-Host "Website showroom: http://${ServerHost}:$WebsiteHostPort/showroom"
+if ($publishWebsite) {
+    Write-Host "Website root: http://${ServerHost}:$WebsiteHostPort/"
+    Write-Host "Website showroom: http://${ServerHost}:$WebsiteHostPort/showroom"
+}
