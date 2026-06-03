@@ -36,6 +36,11 @@ class RuntimeOpsGuideServiceImplTest {
                 .orElseThrow();
         assertEquals("restore-data", dataScenario.getRecommendedAction());
         assertTrue(dataScenario.getRequiredEvidence().contains("backup-manifest"));
+        assertTrue(dataScenario.getRequiredEvidence().contains("checksum"));
+        assertFalse(dataScenario.getRequiredEvidence().contains("rehearsal-report"));
+        assertFalse(dataScenario.getRequiredEvidence().contains("现场快照"));
+        assertFalse(dataScenario.getBlockingConditions().stream().anyMatch(reason -> reason.contains("演练")));
+        assertFalse(dataScenario.getBlockingConditions().stream().anyMatch(reason -> reason.contains("现场快照")));
         assertTrue(dataScenario.getRequiredOwnerRoles().contains("data-owner"));
     }
 
@@ -56,7 +61,7 @@ class RuntimeOpsGuideServiceImplTest {
     }
 
     @Test
-    void recommendShouldReturnCandidateEvidenceAndBlockingReasonsForDataException() throws Exception {
+    void recommendShouldNotBlockDataExceptionWhenRehearsalEvidenceIsMissing() throws Exception {
         createRestoreCandidate("20260526-010203", true, false, true);
         RuntimeOpsGuideService service = new RuntimeOpsGuideServiceImpl(candidateService());
         RuntimeControlWizardRecommendationReqVO reqVO = new RuntimeControlWizardRecommendationReqVO();
@@ -65,10 +70,29 @@ class RuntimeOpsGuideServiceImplTest {
         RuntimeControlWizardRecommendationRespVO recommendation = service.recommend(reqVO);
 
         assertEquals("restore-data", recommendation.getRecommendedAction());
+        assertTrue(recommendation.getRequiredEvidence().contains("backup-manifest"));
+        assertTrue(recommendation.getRequiredEvidence().contains("checksum"));
+        assertFalse(recommendation.getRequiredEvidence().contains("rehearsal-report"));
+        assertFalse(recommendation.getRequiredEvidence().contains("现场快照"));
         assertFalse(recommendation.getRestoreCandidates().isEmpty());
-        assertTrue(recommendation.getBlockingReasons().stream()
-                .anyMatch(reason -> reason.contains("演练")));
+        assertFalse(recommendation.getBlockingReasons().stream().anyMatch(reason -> reason.contains("演练")));
+        assertFalse(recommendation.getBlockingReasons().stream().anyMatch(reason -> reason.contains("现场快照")));
+        assertEquals("AVAILABLE", recommendation.getRestoreCandidates().get(0).getStatus());
+    }
+
+    @Test
+    void recommendShouldStillBlockDataExceptionWhenManifestIsMissing() throws Exception {
+        createRestoreCandidate("20260526-010203", false, false, false);
+        RuntimeOpsGuideService service = new RuntimeOpsGuideServiceImpl(candidateService());
+        RuntimeControlWizardRecommendationReqVO reqVO = new RuntimeControlWizardRecommendationReqVO();
+        reqVO.setScenario("data-exception");
+
+        RuntimeControlWizardRecommendationRespVO recommendation = service.recommend(reqVO);
+
+        assertEquals("restore-data", recommendation.getRecommendedAction());
+        assertFalse(recommendation.getRestoreCandidates().isEmpty());
         assertEquals("BLOCKED", recommendation.getRestoreCandidates().get(0).getStatus());
+        assertTrue(recommendation.getBlockingReasons().stream().anyMatch(reason -> reason.contains("manifest")));
     }
 
     private RuntimeOpsCandidateService candidateService() {
