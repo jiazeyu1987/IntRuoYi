@@ -1,5 +1,32 @@
 ﻿Set-StrictMode -Version Latest
 
+function New-RestoreDataTargetEnvironmentException {
+    param(
+        [string]$Message
+    )
+
+    $exception = New-Object System.Exception($Message)
+    $exception.Data['BackupOpsCode'] = 'INTBK-3002'
+    $exception.Data['BackupOpsStatus'] = 'blocked'
+    return $exception
+}
+
+function Assert-RestoreDataTargetEnvironment {
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$Config
+    )
+
+    $environment = ''
+    if ($Config.PSObject.Properties['environment']) {
+        $environment = [string]$Config.environment
+    }
+
+    if ($environment -ne 'test') {
+        throw (New-RestoreDataTargetEnvironmentException -Message 'restore-data only supports TargetEnvironment test; production restore-data is forbidden.')
+    }
+}
+
 function New-RestoreDataFailureResult {
     param(
         [object]$Config,
@@ -69,6 +96,8 @@ function Invoke-RestoreDataUseCase {
     $successMessage = '数据恢复完成。'
 
     try {
+        Assert-RestoreDataTargetEnvironment -Config $Config
+
         $logSession = Start-BackupOpsLogSession -Config $Config -Action 'restore-data' -OperatorName $OperatorName -StartedAt $startedAt
         Show-BackupOpsBanner -Config $Config -ActionLabel '恢复数据'
 

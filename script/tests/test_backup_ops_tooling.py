@@ -461,6 +461,7 @@ def test_backup_console_launcher_routes_to_powershell_entry() -> None:
     assert 'if "%CHOICE%"=="3"' in text
     assert 'if "%CHOICE%"=="9"' in text
     assert 'if "%CHOICE%"=="0"' in text
+    assert '-Mode "restore-data" -TargetEnvironment "test"' in text
 
 
 def test_action_wrappers_route_modes_to_backup_ops_entry() -> None:
@@ -475,6 +476,9 @@ def test_action_wrappers_route_modes_to_backup_ops_entry() -> None:
         text = (root / filename).read_text(encoding="utf-8")
         assert "backup-ops.ps1" in text
         assert f'-Mode "{mode}"' in text or f"-Mode '{mode}'" in text
+
+    restore_text = (root / "03-恢复数据.bat").read_text(encoding="utf-8")
+    assert '-Mode "restore-data" -TargetEnvironment "test"' in restore_text
 
 
 def test_backup_ops_entry_declares_supported_modes_and_exit_codes() -> None:
@@ -503,8 +507,19 @@ def test_backup_ops_launcher_projects_backup_now_and_restore_data_target_environ
     assert "$clone.servers.production.appDir = $testRuntimeDir" in text
     assert "$clone.servers.production.tmpRoot = $testTmpRoot" in text
     assert "TargetEnvironment test is only supported for backup-now and restore-data" in text
+    assert "restore-data only supports TargetEnvironment test" in text
     assert '"runtimeDir": "/opt/intruoyi/runtime"' in config_text
     assert '"tmpRoot": "/opt/intruoyi/ops/backup/tmp"' in config_text
+
+
+def test_backup_ops_restore_data_forbids_production_target() -> None:
+    text = (_backup_root() / "scripts" / "backup-ops.ps1").read_text(encoding="utf-8")
+    restore_use_case = (_backup_root() / "scripts" / "modules" / "UseCases" / "RestoreData.psm1").read_text(encoding="utf-8")
+
+    assert "$Mode -eq 'restore-data' -and $TargetEnvironment -ne 'test'" in text
+    assert "restore-data only supports TargetEnvironment test" in text
+    assert "Assert-RestoreDataTargetEnvironment" in restore_use_case
+    assert "'test'" in restore_use_case
 
 
 def test_backup_ops_minio_client_image_is_explicit_and_quay_hosted() -> None:
@@ -714,6 +729,8 @@ def test_restore_data_example_blocks_instead_of_null_candidate_crash() -> None:
     existing_reports = set(reports_root.rglob("*_restore-data_blocked.report.md"))
     result = _run_backup_ops_mode(
         "restore-data",
+        "-TargetEnvironment",
+        "test",
         "-SelectedBackupId",
         "20260520-123000",
         "-NonInteractive",
@@ -771,7 +788,7 @@ def test_restore_data_without_candidates_blocks_with_clear_message() -> None:
     reports_root = Path(r"D:\IntRuoyi-BackupOps\logs")
     existing_md_reports = set(reports_root.rglob("*_restore-data_blocked.report.md"))
     existing_json_reports = set(reports_root.rglob("*_restore-data_blocked.report.json"))
-    result = _run_backup_ops_mode("restore-data", "-NonInteractive")
+    result = _run_backup_ops_mode("restore-data", "-TargetEnvironment", "test", "-NonInteractive")
     expected_reason = "原因：当前未找到任何可用恢复点候选。"
     expected_action = "建议动作：请先完成一次可恢复备份或同步备份元数据，确认存在恢复点后再重试。"
 
@@ -1099,7 +1116,7 @@ function New-BackupOpsResult {{
     [pscustomobject]@{{ status = $Status; code = $Code; message = $Message; context = $Context; events = @($script:events) }}
 }}
 Import-Module '{module_path}' -Force -DisableNameChecking
-$result = Invoke-RestoreDataUseCase -Config ([pscustomobject]@{{}}) -SelectedBackupId '20260520-010203' -NonInteractive
+$result = Invoke-RestoreDataUseCase -Config ([pscustomobject]@{{ environment = 'test' }}) -SelectedBackupId '20260520-010203' -NonInteractive
 $result | ConvertTo-Json -Depth 8
 """
     completed = _run_powershell_script(script)

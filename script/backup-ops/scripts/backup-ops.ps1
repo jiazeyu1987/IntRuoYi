@@ -174,9 +174,14 @@ function Resolve-BackupOpsTargetEnvironmentConfig {
         [object]$Config
     )
 
+    if ($Mode -eq 'restore-data' -and $TargetEnvironment -ne 'test') {
+        throw 'restore-data only supports TargetEnvironment test; production restore-data is forbidden.'
+    }
+
     if ($TargetEnvironment -eq 'prod') {
         return $Config
     }
+
     $supportedTestTargetModes = @('backup-now', 'restore-data')
     if ($Mode -notin $supportedTestTargetModes) {
         throw 'TargetEnvironment test is only supported for backup-now and restore-data.'
