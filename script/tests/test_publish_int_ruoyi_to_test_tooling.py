@@ -153,6 +153,18 @@ def test_publish_script_uses_path_safe_directory_for_human_release_tag() -> None
     assert "NAS release path: $NasReleaseRoot/$packageDirectoryName" in text
 
 
+def test_publish_script_writes_local_release_packages_to_cachedata_by_default() -> None:
+    text = read_publish_script()
+    param_block = text[text.index("param(") : text.index("$ErrorActionPreference")]
+
+    assert "[string]$LocalCacheRoot = $env:INTRUOYI_LOCAL_CACHE_ROOT" in param_block
+    assert "$defaultLocalCacheRoot = 'E:\\Int\\CacheData\\IntRuoyi'" in text
+    assert "function Resolve-LocalCacheRoot" in text
+    assert "$resolvedLocalCacheRoot = Resolve-LocalCacheRoot $LocalCacheRoot" in text
+    assert "$localTempRoot = Join-Path $resolvedLocalCacheRoot 'publish-int-ruoyi'" in text
+    assert "Join-Path $backendRepo 'tmp\\publish-int-ruoyi'" not in text
+
+
 def test_publish_script_defaults_showroom_repo_to_project_website_baseline() -> None:
     text = read_publish_script()
 
@@ -173,6 +185,34 @@ def test_publish_script_reads_runtime_credentials_instead_of_hardcoding() -> Non
     assert "Invoke-CheckedShell -Command $minioSyncCommand -DisplayCommand" in text
 
 
+def test_publish_script_uses_target_remote_minio_profile_without_global_ragflow_default() -> None:
+    text = read_publish_script()
+    param_block = text[text.index("param(") : text.index("$ErrorActionPreference")]
+    prod_target = text[text.index("'prod' {") : text.index("'backup' {")]
+    backup_target = text[text.index("'backup' {") : text.index("default {", text.index("'backup' {"))]
+
+    assert "[string]$RemoteMinioContainer = ''" in param_block
+    assert "RemoteMinioContainer = 'ragflow_compose-minio-1'" in prod_target
+    assert "RemoteMinioContainer = 'intruoyi-minio'" in backup_target
+    assert "$RemoteMinioContainer = $publishTarget.RemoteMinioContainer" in text
+    assert "RemoteMinioContainer = 'ragflow_compose-minio-1'" not in backup_target
+
+
+def test_deploy_release_uses_manifest_scope_and_fails_fast_for_incomplete_with_data_packages() -> None:
+    text = read_publish_script()
+    deploy_release_info = text.index('Info "Deploying release package: $ReleaseTag"')
+    deploy_release_start = text.rindex("if ($Mode -eq 'deploy-release') {", 0, deploy_release_info)
+    deploy_release_block = text[deploy_release_start : text.index("Set-PublishRuntimeDefaultsForTarget", deploy_release_start)]
+
+    assert "function Read-ReleaseManifest" in text
+    assert "function Resolve-DeployReleasePackageScope" in text
+    assert "release-manifest.json missing publishScope" in text
+    assert "Invalid release package publishScope" in text
+    assert "with-data release package is missing MySQL dump" in text
+    assert "with-data release package is missing MinIO snapshot" in text
+    assert "$releasePublishScope = Resolve-DeployReleasePackageScope" in deploy_release_block
+    assert "if ($releasePublishScope -eq 'code-only')" in deploy_release_block
+    assert "elseif ($releasePublishScope -eq 'with-data')" in deploy_release_block
 
 
 def test_release_package_manifest_controls_onlyoffice_inclusion_without_fallback() -> None:
@@ -189,6 +229,17 @@ def test_release_package_manifest_controls_onlyoffice_inclusion_without_fallback
     assert "onlyOfficeIncluded = [bool]$IncludeOnlyOffice" in text
     assert "$releaseOnlyOfficeIncluded = Resolve-DeployReleasePackageOnlyOfficeIncluded" in deploy_release_block
     assert "$IncludeOnlyOffice = $releaseOnlyOfficeIncluded" in deploy_release_block
+
+
+def test_deploy_release_reads_remote_minio_credentials_only_when_minio_sync_is_required() -> None:
+    text = read_publish_script()
+    credential_block = text[text.index("$remoteMinioAccessKey = ''") : text.index("Info 'Checking local Docker daemon'")]
+
+    assert "$requiresRemoteMinioCredentials = $publishBackend -and $Mode -ne 'build-release' -and -not $SkipMinioSync" in credential_block
+    assert "if ($requiresRemoteMinioCredentials) {" in credential_block
+    assert "if ($requiresRemoteMinioCredentials -and [string]::IsNullOrWhiteSpace($RemoteMinioContainer))" in credential_block
+    assert "Missing -RemoteMinioContainer" in credential_block
+    assert "if ($requiresRemoteMinioCredentials -and (" in credential_block
 
 
 def test_publish_script_synchronizes_database_and_minio_without_silent_skip() -> None:
@@ -369,6 +420,8 @@ def test_release_package_embeds_runtime_env_for_all_targets() -> None:
 
     assert "function Write-ReleaseRuntimeEnvPackage" in text
     assert "function Apply-ReleaseRuntimeEnvPackage" in text
+    assert "function Test-RemoteFileExists" in text
+    assert text.index("function Test-RemoteFileExists") < text.index("function Get-RemoteRuntimeEnvMap")
     assert "runtime-env" in text
     assert "test.env" in text
     assert "prod.env" in text
@@ -398,7 +451,6 @@ def test_publish_onlyoffice_runtime_uses_real_image_and_health_gates() -> None:
     assert 'Wait-RemoteHttpOk -Url "http://127.0.0.1:$OnlyOfficeHostPort/healthcheck"' in text
     assert 'Wait-HttpOk -Url "http://${ServerHost}:$OnlyOfficeHostPort/healthcheck"' in text
     assert 'Write-Host "OnlyOffice health: http://${ServerHost}:$OnlyOfficeHostPort/healthcheck"' in text
-
 
 
 def test_publish_without_onlyoffice_skips_onlyoffice_deploy_operations() -> None:
@@ -486,7 +538,7 @@ def test_publish_backend_component_skips_frontend_and_website_paths() -> None:
     assert 'if ($publishBackend) { Wait-HttpOk -Url "http://${ServerHost}:$BackendPort/actuator/health" -TimeoutSeconds 180 }' in text
     assert 'if ($publishWebsite) { Assert-PublicWebsiteScopedReleaseCurrent }' in text
     assert 'if ($publishWebsite) { Invoke-SshCommand "cd \'$RemoteAppDir\' && docker compose up -d --force-recreate website" }' in text
-    assert 'if ($publishFrontend) { Invoke-SshCommand "cd \'$RemoteAppDir\' && docker compose up -d frontend" }' in text
+    assert "if ($publishFrontend) { $runtimeServices += 'frontend' }" in text
 
 
 def test_publish_website_component_does_not_require_dcc_backend_runtime_secrets() -> None:
@@ -714,6 +766,7 @@ def test_restart_and_status_scripts_check_remote_runtime_data_disk() -> None:
         assert "[string]$RemoteDataRoot = '/var/lib/docker/intruoyi-data/runtime-data'" in text
         assert "[string]$RemoteDataDiskMount = '/var/lib/docker'" in text
         assert "[string]$RemoteDataDiskDevice = '/dev/vdb'" in text
+        assert "[string]$RemoteMinioContainer" in text
         assert "findmnt -n -o SOURCE --target '$RemoteDataDiskMount'" in text
         assert "df -P '$RemoteAppDir/data'" in text
 

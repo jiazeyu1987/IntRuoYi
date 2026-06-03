@@ -1,0 +1,16 @@
+{
+  "operationId" : "30cd6e88-deb0-4f85-b86e-e29b5a0bca78",
+  "requestedBy" : "1",
+  "requestedAt" : [ 2026, 6, 2, 13, 15, 54, 898686200 ],
+  "environment" : "test",
+  "component" : "ops",
+  "action" : "publish-test",
+  "actionLabel" : "部署发布包到测试服",
+  "parameters" : {
+    "releaseTag" : "26-06-02 13:02:45"
+  },
+  "reason" : "默认备份",
+  "status" : "succeeded",
+  "summary" : "部署发布包到测试服 completed",
+  "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\30cd6e88-deb0-4f85-b86e-e29b5a0bca78.log"
+}

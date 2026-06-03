@@ -29,7 +29,7 @@ param(
     [string]$ShowroomStage = 'TEST',
     [string]$LocalMySqlContainer = 'int-ruoyi-mysql',
     [string]$LocalMinioContainer = 'docker-minio-1',
-    [string]$RemoteMinioContainer = 'ragflow_compose-minio-1',
+    [string]$RemoteMinioContainer = '',
     [string]$WebsiteRepo = $env:INT_RUOYI_WEBSITE_REPO,
     [string]$Tag = '',
     [string]$DccSignatureEvidenceHmacSecret = $env:DCC_SIGNATURE_EVIDENCE_HMAC_SECRET,
@@ -50,6 +50,7 @@ param(
     [string]$DccDownloadEncryptionKeyId = $env:DCC_DOWNLOAD_ENCRYPTION_KEY_ID,
     [string]$DccDownloadEncryptionBase64Key = $env:DCC_DOWNLOAD_ENCRYPTION_BASE64_KEY,
     [string]$DccDownloadEncryptionArtifactDirectory = $env:DCC_DOWNLOAD_ENCRYPTION_ARTIFACT_DIRECTORY,
+    [string]$LocalCacheRoot = $env:INTRUOYI_LOCAL_CACHE_ROOT,
     [switch]$IncludeOnlyOffice,
     [switch]$SkipDatabaseSync,
     [switch]$SkipMinioSync
@@ -67,6 +68,28 @@ function Fail([string]$Message) {
 
 function Info([string]$Message) {
     Write-Host "[INFO] $Message"
+}
+
+function Resolve-LocalCacheRoot([string]$ConfiguredRoot) {
+    $defaultLocalCacheRoot = 'E:\Int\CacheData\IntRuoyi'
+    $effectiveRoot = if ([string]::IsNullOrWhiteSpace($ConfiguredRoot)) {
+        $defaultLocalCacheRoot
+    } else {
+        $ConfiguredRoot.Trim()
+    }
+
+    try {
+        $resolvedRoot = [System.IO.Path]::GetFullPath($effectiveRoot)
+    } catch {
+        Fail "Invalid local cache root: $effectiveRoot. $($_.Exception.Message)"
+    }
+
+    try {
+        New-Item -ItemType Directory -Force -Path $resolvedRoot | Out-Null
+    } catch {
+        Fail "Local cache root is required but cannot be created: $resolvedRoot. $($_.Exception.Message)"
+    }
+    return $resolvedRoot
 }
 
 $DCC_HARDCODED_SIGNATURE_EVIDENCE_HMAC_SECRET = 'INTRUOYI-DCC-HARDCODED-SIGNATURE-EVIDENCE-HMAC-20260601'
@@ -89,18 +112,21 @@ function Resolve-PublishTarget {
             return @{
                 ServerHost = '172.30.30.58'
                 DisplayName = 'test'
+                RemoteMinioContainer = 'ragflow_compose-minio-1'
             }
         }
         'prod' {
             return @{
                 ServerHost = '172.30.30.57'
                 DisplayName = 'production'
+                RemoteMinioContainer = 'ragflow_compose-minio-1'
             }
         }
         'backup' {
             return @{
                 ServerHost = '172.30.30.59'
                 DisplayName = 'backup'
+                RemoteMinioContainer = 'intruoyi-minio'
             }
         }
         default {
@@ -112,6 +138,9 @@ function Resolve-PublishTarget {
 $publishTarget = Resolve-PublishTarget -TargetEnvironment $Environment
 if ([string]::IsNullOrWhiteSpace($ServerHost)) {
     $ServerHost = $publishTarget.ServerHost
+}
+if ([string]::IsNullOrWhiteSpace($RemoteMinioContainer) -and $publishTarget.ContainsKey('RemoteMinioContainer')) {
+    $RemoteMinioContainer = $publishTarget.RemoteMinioContainer
 }
 $PublishTargetName = $publishTarget.DisplayName
 
@@ -340,6 +369,16 @@ function Invoke-SshCapture {
         Output = $text
         ExitCode = $exitCode
     }
+}
+
+function Test-RemoteFileExists {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Path
+    )
+
+    $result = Invoke-SshCapture -Command "test -f '$Path'" -IgnoreExitCode
+    return $result.Ok
 }
 
 function Get-RemoteComposeServices {
@@ -1538,7 +1577,6 @@ function Assert-NasReleaseTested {
     }
 }
 
-
 function Read-ReleaseManifest {
     $manifestPath = Join-Path $releaseDir 'release-manifest.json'
     if (-not (Test-Path -LiteralPath $manifestPath)) {
@@ -1553,6 +1591,22 @@ function Read-ReleaseManifest {
     }
 }
 
+function Resolve-DeployReleasePackageScope {
+    $manifest = Read-ReleaseManifest
+    $publishScope = ''
+    if ($null -ne $manifest.publishScope) {
+        $publishScope = ([string]$manifest.publishScope).Trim()
+    }
+
+    if ([string]::IsNullOrWhiteSpace($publishScope)) {
+        Fail 'release-manifest.json missing publishScope'
+    }
+    if ($publishScope -notin @('code-only', 'with-data')) {
+        Fail "Invalid release package publishScope: $publishScope"
+    }
+    return $publishScope
+}
+
 function Resolve-DeployReleasePackageOnlyOfficeIncluded {
     $manifest = Read-ReleaseManifest
     if ($null -eq $manifest.onlyOfficeIncluded) {
@@ -1562,6 +1616,28 @@ function Resolve-DeployReleasePackageOnlyOfficeIncluded {
         Fail "Invalid release package onlyOfficeIncluded: $($manifest.onlyOfficeIncluded)"
     }
     return [bool]$manifest.onlyOfficeIncluded
+}
+
+function Assert-DeployReleasePackageArtifactsForScope {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$PublishScope
+    )
+
+    if (-not $publishBackend) {
+        return
+    }
+    if ($PublishScope -ne 'with-data') {
+        return
+    }
+
+    if (-not (Test-Path -LiteralPath $dbDump)) {
+        Fail "with-data release package is missing MySQL dump: $dbDump"
+    }
+    $minioSnapshotLocal = Join-Path $releaseDir 'minio\yudao'
+    if (-not (Test-Path -LiteralPath $minioSnapshotLocal)) {
+        Fail "with-data release package is missing MinIO snapshot: $minioSnapshotLocal"
+    }
 }
 
 function Write-NasReleaseDeploymentHistory {
@@ -1683,7 +1759,8 @@ $frontendDockerfile = Join-Path $backendRepo 'script\deploy\int-ruoyi-test\Docke
 $composeTemplate = Join-Path $backendRepo 'script\deploy\int-ruoyi-test\docker-compose.yml'
 $websiteNginxTemplate = Join-Path $backendRepo 'script\deploy\int-ruoyi-test\website.nginx.conf'
 $onlyOfficeImage = 'onlyoffice/documentserver:latest'
-$localTempRoot = Join-Path $backendRepo 'tmp\publish-int-ruoyi'
+$resolvedLocalCacheRoot = Resolve-LocalCacheRoot $LocalCacheRoot
+$localTempRoot = Join-Path $resolvedLocalCacheRoot 'publish-int-ruoyi'
 $releaseDir = Join-Path $localTempRoot $packageDirectoryName
 $imageTar = Join-Path $releaseDir "intruoyi-images_$packageDirectoryName.tar"
 $dbDump = Join-Path $releaseDir 'ruoyi-vue-pro-current.sql'
@@ -1813,17 +1890,19 @@ if ($Mode -eq 'mark-tested') {
 if ($Mode -eq 'deploy-release') {
     Info "Deploying release package: $ReleaseTag"
     Copy-ReleasePackageFromNas -PackageTag $ReleaseTag
+    $releasePublishScope = Resolve-DeployReleasePackageScope
     $releaseOnlyOfficeIncluded = Resolve-DeployReleasePackageOnlyOfficeIncluded
     $IncludeOnlyOffice = $releaseOnlyOfficeIncluded
+    Assert-DeployReleasePackageArtifactsForScope -PublishScope $releasePublishScope
     if ($publishBackend) {
         Assert-RequiredDatabaseSqlScriptsInRelease
     }
     Apply-ReleaseRuntimeEnvPackage -TargetEnvironment $Environment
-    if (-not (Test-Path -LiteralPath $dbDump)) {
+    if ($releasePublishScope -eq 'code-only') {
         $SkipDatabaseSync = $true
-    }
-    if (-not (Test-Path -LiteralPath (Join-Path $releaseDir 'minio\yudao'))) {
         $SkipMinioSync = $true
+    } elseif ($releasePublishScope -eq 'with-data') {
+        Info 'Deploying with-data release package'
     }
 }
 
@@ -1913,7 +1992,11 @@ if ($publishBackend -and $Mode -ne 'deploy-release' -and -not $SkipMinioSync) {
 
 $remoteMinioAccessKey = ''
 $remoteMinioSecretKey = ''
-if ($publishBackend -and $Mode -ne 'build-release') {
+$requiresRemoteMinioCredentials = $publishBackend -and $Mode -ne 'build-release' -and -not $SkipMinioSync
+if ($requiresRemoteMinioCredentials -and [string]::IsNullOrWhiteSpace($RemoteMinioContainer)) {
+    Fail 'Missing -RemoteMinioContainer; target MinIO credentials are required for with-data publish.'
+}
+if ($requiresRemoteMinioCredentials) {
     $remoteMinioAccessKey = Get-RemoteContainerEnvValue -ContainerName $RemoteMinioContainer -Key 'MINIO_ROOT_USER'
     if ([string]::IsNullOrWhiteSpace($remoteMinioAccessKey)) {
         $remoteMinioAccessKey = Get-RemoteContainerEnvValue -ContainerName $RemoteMinioContainer -Key 'MINIO_USER'
@@ -1931,7 +2014,7 @@ if ($publishBackend -and $Mode -ne 'deploy-release' -and -not $SkipMinioSync -an
     Fail 'Missing local MinIO credentials from running containers'
 }
 
-if ($publishBackend -and $Mode -ne 'build-release' -and (
+if ($requiresRemoteMinioCredentials -and (
     [string]::IsNullOrWhiteSpace($remoteMinioAccessKey) -or
     [string]::IsNullOrWhiteSpace($remoteMinioSecretKey)
 )) {

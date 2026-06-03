@@ -16,7 +16,7 @@ import java.util.Map;
 public class RuntimeControlProperties {
 
     private String repoRoot = "D:/ProjectPackage/Int/IntRuoyi/ruoyi-vue-pro";
-    private String stateDir = "D:/ProjectPackage/Int/IntRuoyi/ruoyi-vue-pro/runtime/runtime-control";
+    private String stateDir = "E:/Int/CacheData/IntRuoyi/runtime-control";
     private Map<String, Environment> environments = defaultEnvironments();
     private List<String> components = List.of("intruoyi-frontend", "intruoyi-backend", "intruoyi-full", "website-frontend");
     private BackupOps backupOps = new BackupOps();
@@ -85,6 +85,7 @@ public class RuntimeControlProperties {
         env.setRemoteDataRoot("/mnt/intruoyi-data/runtime-data");
         env.setRemoteDataDiskMount("/mnt/intruoyi-data");
         env.setRemoteDataDiskDevice("/dev/mapper/cl-home");
+        env.setRemoteMinioContainer("intruoyi-minio");
         return env;
     }
 
@@ -123,6 +124,7 @@ public class RuntimeControlProperties {
         private String remoteDataRoot = "/var/lib/docker/intruoyi-data/runtime-data";
         private String remoteDataDiskMount = "/var/lib/docker";
         private String remoteDataDiskDevice = "/dev/vdb";
+        private String remoteMinioContainer = "ragflow_compose-minio-1";
         private Map<String, Target> targets = new LinkedHashMap<>();
     }
 
@@ -169,6 +171,10 @@ public class RuntimeControlProperties {
                 args.add(environment.getRemoteDataDiskMount());
                 args.add("-RemoteDataDiskDevice");
                 args.add(environment.getRemoteDataDiskDevice());
+                if (environment.getRemoteMinioContainer() != null && !environment.getRemoteMinioContainer().isBlank()) {
+                    args.add("-RemoteMinioContainer");
+                    args.add(environment.getRemoteMinioContainer());
+                }
             }
             return args;
         }
@@ -208,7 +214,7 @@ public class RuntimeControlProperties {
     public static class StorageGuard {
 
         private String monitorPath = ".";
-        private String logDir = "logs";
+        private String logDir = "E:/Int/CacheData/IntRuoyi/runtime";
         private Double diskUsageWarnPercent = 85.0;
         private Double diskUsageNoGoPercent = 95.0;
         private Long logDirWarnBytes = 1024L * 1024L * 1024L;

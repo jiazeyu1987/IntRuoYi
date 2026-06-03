@@ -291,9 +291,9 @@ yudao:
   tencent-lbs-key: TVDBZ-TDILD-4ON4B-PFDZA-RNLKH-VVF6E # QQ 地图的密钥 https://lbs.qq.com/service/staticV2/staticGuide/staticDoc
   runtime-control:
     repo-root: ${INTRUOYI_RUNTIME_CONTROL_REPO_ROOT:D:/ProjectPackage/Int/IntRuoyi/ruoyi-vue-pro}
-    state-dir: ${INTRUOYI_RUNTIME_CONTROL_STATE_DIR:D:/ProjectPackage/Int/IntRuoyi/ruoyi-vue-pro/runtime/runtime-control}
+    state-dir: ${INTRUOYI_RUNTIME_CONTROL_STATE_DIR:E:/Int/CacheData/IntRuoyi/runtime-control}
     storage-guard:
-      log-dir: ${INTRUOYI_RUNTIME_CONTROL_LOG_DIR:${user.home}/logs}
+      log-dir: ${INTRUOYI_RUNTIME_CONTROL_LOG_DIR:E:/Int/CacheData/IntRuoyi/runtime}
     backup-ops:
       nas-backup-points-root: ${INTRUOYI_RUNTIME_CONTROL_NAS_BACKUP_POINTS_ROOT:Backup/BackupPackage}
     release-package:

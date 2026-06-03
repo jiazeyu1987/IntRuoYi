@@ -79,6 +79,31 @@ class RuntimeOpsResponsibilityServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void defaultDataOwnerShouldBeVisibleForRestoreData() {
+        List<RuntimeControlOwnerMatrixRespVO> owners = responsibilityService.getOwnerMatrix("prod", "restore-data");
+
+        assertEquals(1, owners.size());
+        RuntimeControlOwnerMatrixRespVO owner = owners.get(0);
+        assertEquals("prod", owner.getEnvironment());
+        assertEquals("restore-data", owner.getAction());
+        assertEquals("data-owner", owner.getRole());
+        assertEquals(true, owner.getRequired());
+        assertEquals(1L, owner.getOwnerUserId());
+        assertEquals("admin", owner.getOwnerName());
+    }
+
+    @Test
+    void configuredDataOwnerShouldOverrideDefaultAdminForRestoreData() {
+        responsibilityService.createOwner(owner("prod", "restore-data", "data-owner", 1008L));
+
+        List<RuntimeControlOwnerMatrixRespVO> owners = responsibilityService.getOwnerMatrix("prod", "restore-data");
+
+        assertEquals(1, owners.size());
+        assertEquals(1008L, owners.get(0).getOwnerUserId());
+        assertEquals("release owner", owners.get(0).getOwnerName());
+    }
+
+    @Test
     void executeRollbackWithDefaultReleaseOwnerShouldReachCandidateValidation() throws Exception {
         RuntimeControlProperties properties = RuntimeControlProperties.createDefaultForTests(tempDir);
         java.nio.file.Files.createDirectories(tempDir.resolve("Backup").resolve("ReleasePackage"));
@@ -102,7 +127,7 @@ class RuntimeOpsResponsibilityServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void missingRequiredDataOwnerShouldBlockRestoreDataBeforeDispatch() {
+    void restoreDataWithDefaultDataOwnerShouldReachCandidateValidation() {
         RuntimeControlProperties properties = RuntimeControlProperties.createDefaultForTests(tempDir);
         RuntimeControlOperationStore operationStore = new RuntimeControlOperationStore(properties);
         RuntimeControlServiceImpl runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor,
@@ -118,7 +143,7 @@ class RuntimeOpsResponsibilityServiceImplTest extends BaseMockitoUnitTest {
         ServiceException exception = assertThrows(ServiceException.class,
                 () -> runtimeControlService.executeAction(reqVO, "1001"));
 
-        assertTrue(exception.getMessage().contains("责任人"));
+        assertTrue(exception.getMessage().contains("候选"), exception.getMessage());
         verify(commandExecutor, never()).executeDetachedOperation(any(), any(), any(), any());
         verify(commandExecutor, never()).executeOperation(any(), any());
     }

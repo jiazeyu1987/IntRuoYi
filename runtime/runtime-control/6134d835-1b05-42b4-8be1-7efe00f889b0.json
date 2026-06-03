@@ -1,0 +1,16 @@
+{
+  "operationId" : "6134d835-1b05-42b4-8be1-7efe00f889b0",
+  "requestedBy" : "1",
+  "requestedAt" : [ 2026, 6, 3, 15, 55, 34, 683470600 ],
+  "environment" : "backup",
+  "component" : "ops",
+  "action" : "promote-backup",
+  "actionLabel" : "上线备份服务器",
+  "parameters" : {
+    "releaseTag" : "26-06-03 12:45:57 With Data"
+  },
+  "reason" : "默认发布",
+  "status" : "running",
+  "summary" : "上线备份服务器 dispatched",
+  "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\6134d835-1b05-42b4-8be1-7efe00f889b0.log"
+}

@@ -1,0 +1,16 @@
+{
+  "operationId" : "a356d7be-3e13-41d5-a6f4-451b44203c1d",
+  "requestedBy" : "113",
+  "requestedAt" : [ 2026, 6, 2, 1, 53, 32, 355548800 ],
+  "environment" : "test",
+  "component" : "ops",
+  "action" : "publish-test",
+  "actionLabel" : "部署发布包到测试服",
+  "parameters" : {
+    "releaseTag" : "26-06-02 01:33:49"
+  },
+  "reason" : "E2E deploy release 26-06-02 01:33:49 to test server for showroom import and media verification",
+  "status" : "succeeded",
+  "summary" : "部署发布包到测试服 completed",
+  "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\a356d7be-3e13-41d5-a6f4-451b44203c1d.log"
+}

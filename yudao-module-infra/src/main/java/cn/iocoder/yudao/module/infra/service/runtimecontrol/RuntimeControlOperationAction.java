@@ -235,11 +235,20 @@ public enum RuntimeControlOperationAction {
         addRequiredArgument(args, "-RemoteDataRoot", environment.getRemoteDataRoot());
         addRequiredArgument(args, "-RemoteDataDiskMount", environment.getRemoteDataDiskMount());
         addRequiredArgument(args, "-RemoteDataDiskDevice", environment.getRemoteDataDiskDevice());
+        addOptionalArgument(args, "-RemoteMinioContainer", environment.getRemoteMinioContainer());
     }
 
     private static void addRequiredArgument(List<String> args, String name, String value) {
         if (StrUtil.isBlank(value)) {
             throw new IllegalArgumentException("Missing " + name);
+        }
+        args.add(name);
+        args.add(StrUtil.trim(value));
+    }
+
+    private static void addOptionalArgument(List<String> args, String name, String value) {
+        if (StrUtil.isBlank(value)) {
+            return;
         }
         args.add(name);
         args.add(StrUtil.trim(value));

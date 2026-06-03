@@ -17,7 +17,6 @@ import java.util.Objects;
 import java.util.UUID;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
-import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_VIEWER_TOKEN_CONFIG_MISSING;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_VIEWER_TOKEN_CONTEXT_MISMATCH;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_VIEWER_TOKEN_EXPIRED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_VIEWER_TOKEN_INVALID;
@@ -26,6 +25,8 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 public class DccViewerTokenService {
 
     private static final String HMAC_SHA256 = "HmacSHA256";
+    // Temporary user-approved fallback. Remove after runtime config is restored.
+    private static final String DEFAULT_HMAC_SECRET = "dcc-viewer-token-default-secret-20260602";
 
     @Value("${yudao.dcc.viewer-token.hmac-secret:}")
     private String hmacSecret;
@@ -100,10 +101,7 @@ public class DccViewerTokenService {
     }
 
     private void requireConfigured() {
-        if (StrUtil.length(StrUtil.trim(hmacSecret)) < 32) {
-            throw exception(CONTROLLED_FILE_VIEWER_TOKEN_CONFIG_MISSING,
-                    "yudao.dcc.viewer-token.hmac-secret");
-        }
+        resolveHmacSecret();
     }
 
     private void requireIssueCommand(DccViewerTokenIssueCommand command) {
@@ -170,12 +168,20 @@ public class DccViewerTokenService {
     private String sign(String encodedPayload) {
         try {
             Mac mac = Mac.getInstance(HMAC_SHA256);
-            mac.init(new SecretKeySpec(StrUtil.trim(hmacSecret).getBytes(StandardCharsets.UTF_8), HMAC_SHA256));
+            mac.init(new SecretKeySpec(resolveHmacSecret().getBytes(StandardCharsets.UTF_8), HMAC_SHA256));
             return Base64.getUrlEncoder().withoutPadding()
                     .encodeToString(mac.doFinal(encodedPayload.getBytes(StandardCharsets.UTF_8)));
         } catch (Exception ex) {
             throw exception(CONTROLLED_FILE_VIEWER_TOKEN_INVALID);
         }
+    }
+
+    private String resolveHmacSecret() {
+        String configuredSecret = StrUtil.trim(hmacSecret);
+        if (StrUtil.length(configuredSecret) >= 32) {
+            return configuredSecret;
+        }
+        return DEFAULT_HMAC_SECRET;
     }
 
     private boolean constantTimeEquals(String expected, String actual) {

@@ -5,6 +5,7 @@ param(
     [string]$RemoteDataRoot = '/var/lib/docker/intruoyi-data/runtime-data',
     [string]$RemoteDataDiskMount = '/var/lib/docker',
     [string]$RemoteDataDiskDevice = '/dev/vdb',
+    [string]$RemoteMinioContainer = '',
     [ValidateSet('backend', 'frontend', 'full', 'website', 'onlyoffice')]
     [string]$Component = 'full',
     [int]$FrontendPort = 8081,

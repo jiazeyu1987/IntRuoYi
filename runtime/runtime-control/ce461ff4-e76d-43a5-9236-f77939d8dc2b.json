@@ -1,0 +1,16 @@
+{
+  "operationId" : "ce461ff4-e76d-43a5-9236-f77939d8dc2b",
+  "requestedBy" : "1",
+  "requestedAt" : [ 2026, 6, 1, 23, 3, 25, 941393400 ],
+  "environment" : "test",
+  "component" : "ops",
+  "action" : "publish-test",
+  "actionLabel" : "部署发布包到测试服",
+  "parameters" : {
+    "releaseTag" : "26-06-01 22:49:44"
+  },
+  "reason" : "默认备份",
+  "status" : "failed",
+  "summary" : "运行控制台命令执行失败：exitCode=1, log=D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\ce461ff4-e76d-43a5-9236-f77939d8dc2b.log",
+  "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\ce461ff4-e76d-43a5-9236-f77939d8dc2b.log"
+}

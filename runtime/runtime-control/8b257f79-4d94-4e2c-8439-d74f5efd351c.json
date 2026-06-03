@@ -1,0 +1,16 @@
+{
+  "operationId" : "8b257f79-4d94-4e2c-8439-d74f5efd351c",
+  "requestedBy" : "1",
+  "requestedAt" : [ 2026, 6, 1, 19, 9, 14, 682951600 ],
+  "environment" : "backup",
+  "component" : "ops",
+  "action" : "promote-backup",
+  "actionLabel" : "上线备份服务器",
+  "parameters" : {
+    "releaseTag" : "26-06-01 18:17:51"
+  },
+  "reason" : "默认发布",
+  "status" : "failed",
+  "summary" : "运行控制台命令执行失败：exitCode=1, log=D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\8b257f79-4d94-4e2c-8439-d74f5efd351c.log",
+  "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\8b257f79-4d94-4e2c-8439-d74f5efd351c.log"
+}
