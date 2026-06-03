@@ -130,7 +130,7 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
 
     @Override
     public DccControlledFileNasTransferRespVO transfer(Long userId, DccControlledFileNasTransferReqVO reqVO) {
-        requireSelectedCategory(reqVO.getTemplateCategoryId());
+        requireSelectedCategoryContext(reqVO.getTemplateCategoryId());
         if (taskMapper.selectActiveTask() != null) {
             DccControlledFileNasTransferTaskDO activeTask = taskMapper.selectActiveTask();
             throw new IllegalStateException("nas transfer task already active: " + activeTask.getId());
@@ -262,9 +262,9 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
                 routeNodeMapper.selectList()
         );
         TaskRuntime runtime = TaskRuntime.fromItems(taskItemMapper.selectListByTaskId(taskId));
-        DccFileCategoryDO selectedCategory;
+        SelectedCategoryContext selectedCategory;
         try {
-            selectedCategory = requireSelectedCategory(task.getTemplateCategoryId());
+            selectedCategory = requireSelectedCategoryContext(task.getTemplateCategoryId(), snapshot);
         } catch (RuntimeException exception) {
             log.error("[executeTask][taskId({}) DCC NAS transfer selected category validation failed]",
                     taskId, exception);
@@ -377,7 +377,7 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
 
     private void processFileItem(DccControlledFileNasTransferTaskDO task,
                                  DccControlledFileNasTransferTaskItemDO item,
-                                 DccFileCategoryDO selectedCategory,
+                                 SelectedCategoryContext selectedCategory,
                                  Snapshot snapshot) {
         if (taskItemMapper.claimWaitingItem(item.getId()) == 0) {
             return;
@@ -386,6 +386,13 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
         if (parentDirectoryItem == null || parentDirectoryItem.getResolvedDirectoryId() == null) {
             markItemFailed(item.getId(), "directory",
                     "parent directory item unresolved: " + item.getParentItemId());
+            return;
+        }
+
+        try {
+            assignSelectedCategoryForFileItem(item, selectedCategory, snapshot);
+        } catch (RuntimeException exception) {
+            markItemFailed(item.getId(), "category", resolveThrowableMessage(exception));
             return;
         }
 
@@ -400,12 +407,6 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
         DccControlledFilePreviewKindEnum previewKind = DccControlledFilePreviewKindEnum.resolve(
                 sourceFile.name(), sourceFile.contentType());
         LocalDateTime now = LocalDateTime.now();
-        try {
-            assignSelectedCategoryForFileItem(item, selectedCategory, snapshot);
-        } catch (RuntimeException exception) {
-            markItemFailed(item.getId(), "category", resolveThrowableMessage(exception));
-            return;
-        }
         try {
             tx().executeWithoutResult(status -> {
                 DccControlledFileNasTransferTaskItemDO current = taskItemMapper.selectById(item.getId());
@@ -453,7 +454,7 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
     }
 
     private Long assignSelectedCategoryForFileItem(DccControlledFileNasTransferTaskItemDO item,
-                                                   DccFileCategoryDO selectedCategory,
+                                                   SelectedCategoryContext selectedCategory,
                                                    Snapshot snapshot) {
         Long categoryId = tx().execute(status -> {
             DccControlledFileNasTransferTaskItemDO latestParent = taskItemMapper.selectById(item.getParentItemId());
@@ -464,14 +465,20 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
             if (directory == null) {
                 throw new IllegalStateException("dcc directory missing: " + latestParent.getResolvedDirectoryId());
             }
-            if (!selectedCategory.getId().equals(latestParent.getResolvedCategoryId())) {
-                latestParent.setResolvedCategoryId(selectedCategory.getId());
+            if (!isDirectoryCoveredByBinding(directory.getId(), selectedCategory.bindingDirectoryId(), snapshot)) {
+                throw new IllegalStateException("selected category directory binding does not cover target directory: "
+                        + "categoryId=" + selectedCategory.category().getId()
+                        + ", bindingDirectoryId=" + selectedCategory.bindingDirectoryId()
+                        + ", targetDirectoryId=" + directory.getId());
+            }
+            if (!selectedCategory.category().getId().equals(latestParent.getResolvedCategoryId())) {
+                latestParent.setResolvedCategoryId(selectedCategory.category().getId());
                 latestParent.setCategoryOutcome(OUTCOME_REUSED);
                 if (taskItemMapper.updateById(latestParent) != 1) {
                     throw new IllegalStateException("parent category item update failed: " + item.getParentItemId());
                 }
             }
-            return selectedCategory.getId();
+            return selectedCategory.category().getId();
         });
         if (categoryId == null) {
             throw new IllegalStateException("parent category item unresolved: " + item.getParentItemId());
@@ -645,6 +652,44 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
         return category;
     }
 
+    private SelectedCategoryContext requireSelectedCategoryContext(Long selectedCategoryId) {
+        DccFileCategoryDO category = requireSelectedCategory(selectedCategoryId);
+        DccCategoryDirectoryBindingDO binding = categoryDirectoryBindingMapper.selectActiveByCategoryId(selectedCategoryId);
+        if (binding == null || binding.getDirectoryId() == null) {
+            throw new IllegalStateException("selected category is not bound to a directory: " + selectedCategoryId);
+        }
+        return new SelectedCategoryContext(category, binding.getDirectoryId());
+    }
+
+    private SelectedCategoryContext requireSelectedCategoryContext(Long selectedCategoryId, Snapshot snapshot) {
+        DccFileCategoryDO category = requireSelectedCategory(selectedCategoryId);
+        Long bindingDirectoryId = snapshot.categoryBindingDirectoryId().get(selectedCategoryId);
+        if (bindingDirectoryId == null) {
+            throw new IllegalStateException("selected category is not bound to a directory: " + selectedCategoryId);
+        }
+        DccFileDirectoryDO bindingDirectory = snapshot.directoriesById().get(bindingDirectoryId);
+        if (bindingDirectory == null || !Boolean.TRUE.equals(bindingDirectory.getActive())) {
+            throw new IllegalStateException("selected category bound directory missing or inactive: "
+                    + bindingDirectoryId);
+        }
+        return new SelectedCategoryContext(category, bindingDirectoryId);
+    }
+
+    private boolean isDirectoryCoveredByBinding(Long directoryId, Long bindingDirectoryId, Snapshot snapshot) {
+        Long currentDirectoryId = directoryId;
+        while (currentDirectoryId != null) {
+            if (currentDirectoryId.equals(bindingDirectoryId)) {
+                return true;
+            }
+            DccFileDirectoryDO currentDirectory = snapshot.directoriesById().get(currentDirectoryId);
+            if (currentDirectory == null) {
+                return false;
+            }
+            currentDirectoryId = currentDirectory.getParentId();
+        }
+        return false;
+    }
+
     private DirectoryResolution resolveDirectoryForItem(DccControlledFileNasTransferTaskItemDO item,
                                                         Snapshot snapshot) {
         if (item.getResolvedDirectoryId() != null) {
@@ -811,6 +856,9 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
     }
 
     private record DirectoryResolution(DccFileDirectoryDO directory, String outcome) {
+    }
+
+    private record SelectedCategoryContext(DccFileCategoryDO category, Long bindingDirectoryId) {
     }
 
     static final class TaskRuntime {
