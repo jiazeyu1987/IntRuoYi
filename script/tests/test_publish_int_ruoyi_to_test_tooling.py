@@ -47,7 +47,7 @@ def test_unified_publish_script_targets_test_and_production_with_explicit_confir
     assert "[string]$NasConfigPath = ''" in text
     assert "[string]$NasReleaseRoot = 'Backup/ReleasePackage'" in text
     assert "[string]$NasServer = '172.30.30.4'" in text
-    assert "[string]$NasShare = 'IT共享'" in text
+    assert "[string]$NasShare = ''" in text
     assert "[switch]$RequireTested" in text
     assert "[ValidateSet('test', 'prod', 'backup')]" in text
     assert "[string]$Environment = 'test'" in text
@@ -377,8 +377,8 @@ def test_publish_onlyoffice_runtime_uses_real_image_and_health_gates() -> None:
     assert (
         'Invoke-CheckedCommand -FilePath \'docker\' -ArgumentList @( \'save\', \'-o\', $imageTar, '
         '"intruoyi-backend:$packageDirectoryName", "intruoyi-frontend:$packageDirectoryName", $onlyOfficeImage )'
-    ) in compact
-    assert "docker compose up -d onlyoffice backend frontend" in text
+    ) in compact or "$backendAndFrontendServices = @('onlyoffice', 'backend', 'frontend') -join ' '" in text
+    assert "$backendAndFrontendServices = @('onlyoffice', 'backend', 'frontend') -join ' '" in text
     assert 'Wait-RemoteHttpOk -Url "http://127.0.0.1:$OnlyOfficeHostPort/healthcheck"' in text
     assert 'Wait-HttpOk -Url "http://${ServerHost}:$OnlyOfficeHostPort/healthcheck"' in text
     assert 'Write-Host "OnlyOffice health: http://${ServerHost}:$OnlyOfficeHostPort/healthcheck"' in text
@@ -387,16 +387,21 @@ def test_publish_onlyoffice_runtime_uses_real_image_and_health_gates() -> None:
 def test_publish_script_builds_backend_frontend_and_website_runtime() -> None:
     text = read_publish_script()
 
+    assert "[ValidateSet('full', 'backend', 'frontend', 'website')]" in text
+    assert "[string]$Component = 'full'" in text
     assert "JAVA_OPTS=-Xms1g -Xmx2g -Djava.security.egd=file:/dev/./urandom" in text
     assert "$env:NODE_OPTIONS = '--max-old-space-size=8192'" in text
     assert "$env:VITE_BASE_URL = \"http://${ServerHost}:$BackendPort\"" in text
+    assert "$publishBackend = $Component -in @('full', 'backend')" in text
+    assert "$publishFrontend = $Component -in @('full', 'frontend')" in text
+    assert "$publishWebsite = $Component -in @('full', 'website')" in text
     assert "Invoke-FrontendViteBuild -FrontendDir $frontendDir" in text
     assert "Assert-FrontendBuildStaticAssetContract -FrontendDir $frontendDir" in text
     assert "node_modules\\vite\\bin\\vite.js" in text
     assert "Building Website static assets" in text
     assert "Invoke-CheckedCommand -FilePath 'npm' -ArgumentList @('run', 'build', '--', '--outDir', $websiteDistSource, '--emptyOutDir') -WorkingDirectory $websiteRepo" in text
     assert "website.nginx.conf" in text
-    assert "docker compose up -d onlyoffice backend frontend" in text
+    assert "$backendAndFrontendServices = @('onlyoffice', 'backend', 'frontend') -join ' '" in text
     assert "docker compose up -d --force-recreate website" in text
 
 
@@ -438,6 +443,36 @@ def test_publish_script_stages_website_runtime_before_switching_remote_directory
     assert "rm -rf '$remoteWebsiteDir'" not in text
     assert "Copy-ToServer -LocalPath $websiteRuntimeLocal -RemotePath $RemoteAppDir -Recursive" not in text
     assert "Invoke-SshCommand \"rm -rf '$remoteRequiredSqlDir' && mkdir -p '$remoteRequiredSqlDir'\"" not in text
+
+
+def test_publish_backend_component_skips_frontend_and_website_paths() -> None:
+    text = read_publish_script()
+
+    assert "if ($publishFrontend) {" in text
+    assert "if ($publishWebsite) {" in text
+    assert "if ($publishBackend) {" in text
+    assert 'if ($publishFrontend) { Wait-HttpOk -Url "http://${ServerHost}:$FrontendPort/" -TimeoutSeconds 180 }' in text
+    assert 'if ($publishWebsite) { Wait-HttpOk -Url "http://${ServerHost}:$WebsiteHostPort/" -TimeoutSeconds 180 }' in text
+    assert 'if ($publishBackend) { Wait-HttpOk -Url "http://${ServerHost}:$BackendPort/actuator/health" -TimeoutSeconds 180 }' in text
+    assert 'if ($publishWebsite) { Assert-PublicWebsiteScopedReleaseCurrent }' in text
+    assert 'if ($publishWebsite) { Invoke-SshCommand "cd \'$RemoteAppDir\' && docker compose up -d --force-recreate website" }' in text
+    assert 'if ($publishFrontend) { Invoke-SshCommand "cd \'$RemoteAppDir\' && docker compose up -d frontend" }' in text
+
+
+def test_publish_website_component_does_not_require_dcc_backend_runtime_secrets() -> None:
+    text = read_publish_script()
+
+    assert "if ($publishBackend -and $Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccSignatureEvidenceHmacSecret))" in text
+    assert "if ($publishBackend -and $Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccSignatureEvidenceKeyVersion))" in text
+    assert "if ($publishBackend -and $Mode -ne 'build-release' -and ([string]::IsNullOrWhiteSpace($DccViewerTokenHmacSecret)" in text
+    assert "if ($publishBackend -and $Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccOnlyOfficeJwtSecret))" in text
+    assert "if ($publishBackend -and $Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccDownloadEncryptionPolicyVersion))" in text
+
+
+def test_publish_website_component_deploy_skips_backend_required_sql_package_gate() -> None:
+    text = read_publish_script()
+
+    assert "if ($publishBackend) {\n        Assert-RequiredDatabaseSqlScriptsInRelease\n    }" in text
 
 
 def test_publish_script_accepts_explicit_website_repo_for_worktree_publish() -> None:
@@ -560,6 +595,20 @@ def test_publish_website_nginx_config_supports_scoped_showroom_media_routes() ->
     assert "try_files $uri $uri/ /index.html;" in text
 
 
+def test_publish_website_nginx_config_forces_no_store_for_spa_entry() -> None:
+    text = (DEPLOY_ROOT / "int-ruoyi-test" / "website.nginx.conf").read_text(encoding="utf-8")
+
+    root_entry = _extract_nginx_block(text, "location = /")
+    index_entry = _extract_nginx_block(text, "location = /index.html")
+
+    for block in (root_entry, index_entry):
+        assert 'add_header Cache-Control "no-store, no-cache, must-revalidate, max-age=0" always;' in block
+        assert 'add_header Pragma "no-cache" always;' in block
+        assert 'add_header Expires "0" always;' in block
+
+    assert "try_files $uri $uri/ /index.html;" in text
+
+
 def test_publish_script_smoke_checks_public_website_scoped_current_release() -> None:
     text = read_publish_script()
 
@@ -570,6 +619,21 @@ def test_publish_script_smoke_checks_public_website_scoped_current_release() -> 
     assert "$websiteCurrentUrl = \"http://${ServerHost}:$WebsiteHostPort/showroom/sites/$ShowroomSiteKey/stages/$ShowroomStage/release/current\"" in text
     assert "SHOWROOM_WEBSITE_CURRENT_READBACK_FAILED" in text
     assert "Assert-PublicWebsiteScopedReleaseCurrent" in text[text.index("Wait-HttpOk -Url \"http://${ServerHost}:$WebsiteHostPort/showroom\""):]
+
+
+def test_publish_script_readback_checks_website_entry_bundle_and_headers_after_deploy() -> None:
+    text = read_publish_script()
+
+    assert "function Assert-PublicWebsiteEntryReadback" in text
+    assert "$websiteEntryUrl = \"http://${ServerHost}:$WebsiteHostPort/\"" in text
+    assert "SHOWROOM_WEBSITE_ENTRY_READBACK_FAILED" in text
+    assert "no-store" in text
+    assert "yingtai-showroom" in text
+    assert "TEST" in text
+    assert "3221225472" in text
+    assert "1073741824" in text
+    assert "Assert-PublicWebsiteEntryReadback" in text[text.index("Wait-HttpOk -Url \"http://${ServerHost}:$WebsiteHostPort/\""):]
+    assert text.index("Assert-PublicWebsiteEntryReadback") < text.index("Assert-PublicWebsiteScopedReleaseCurrent")
 
 
 def test_unified_ops_bat_routes_publish_to_single_powershell_script() -> None:
