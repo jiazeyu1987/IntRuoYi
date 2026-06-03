@@ -65,7 +65,44 @@ class RuntimeOpsResponsibilityServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void missingRequiredOwnerShouldBlockProductionHighRiskActionBeforeDispatch() {
+    void defaultReleaseOwnerShouldBeVisibleForProductionReleaseActions() {
+        List<RuntimeControlOwnerMatrixRespVO> owners = responsibilityService.getOwnerMatrix("prod", "rollback-app");
+
+        assertEquals(1, owners.size());
+        RuntimeControlOwnerMatrixRespVO owner = owners.get(0);
+        assertEquals("prod", owner.getEnvironment());
+        assertEquals("rollback-app", owner.getAction());
+        assertEquals("release-owner", owner.getRole());
+        assertEquals(true, owner.getRequired());
+        assertEquals(1L, owner.getOwnerUserId());
+        assertEquals("admin", owner.getOwnerName());
+    }
+
+    @Test
+    void executeRollbackWithDefaultReleaseOwnerShouldReachCandidateValidation() throws Exception {
+        RuntimeControlProperties properties = RuntimeControlProperties.createDefaultForTests(tempDir);
+        java.nio.file.Files.createDirectories(tempDir.resolve("Backup").resolve("ReleasePackage"));
+        RuntimeControlOperationStore operationStore = new RuntimeControlOperationStore(properties);
+        RuntimeControlServiceImpl runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor,
+                operationStore, responsibilityService,
+                new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir)));
+
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("rollback-app");
+        reqVO.setReason("混滚版本");
+        reqVO.setProdConfirmText("PROD");
+        reqVO.setSelectedImageCandidateId("rollback:missing");
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> runtimeControlService.executeAction(reqVO, "1001"));
+
+        assertTrue(exception.getMessage().contains("候选"), exception.getMessage());
+        verify(commandExecutor, never()).executeDetachedOperation(any(), any(), any(), any());
+        verify(commandExecutor, never()).executeOperation(any(), any());
+    }
+
+    @Test
+    void missingRequiredDataOwnerShouldBlockRestoreDataBeforeDispatch() {
         RuntimeControlProperties properties = RuntimeControlProperties.createDefaultForTests(tempDir);
         RuntimeControlOperationStore operationStore = new RuntimeControlOperationStore(properties);
         RuntimeControlServiceImpl runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor,
@@ -73,10 +110,10 @@ class RuntimeOpsResponsibilityServiceImplTest extends BaseMockitoUnitTest {
                 new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir)));
 
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
-        reqVO.setAction("promote-prod");
-        reqVO.setReason("上线正式服");
+        reqVO.setAction("restore-data");
+        reqVO.setReason("恢复正式数据");
         reqVO.setProdConfirmText("PROD");
-        reqVO.setReleaseTag("20260528_220000");
+        reqVO.setSelectedBackupCandidateId("restore:missing");
 
         ServiceException exception = assertThrows(ServiceException.class,
                 () -> runtimeControlService.executeAction(reqVO, "1001"));
