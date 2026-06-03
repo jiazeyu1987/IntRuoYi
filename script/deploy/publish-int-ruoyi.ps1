@@ -60,10 +60,6 @@ $ErrorActionPreference = 'Stop'
 if (Get-Variable -Name PSNativeCommandUseErrorActionPreference -ErrorAction SilentlyContinue) {
     $PSNativeCommandUseErrorActionPreference = $false
 }
-$script:Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
-[Console]::InputEncoding = $script:Utf8NoBom
-[Console]::OutputEncoding = $script:Utf8NoBom
-$OutputEncoding = $script:Utf8NoBom
 
 function Fail([string]$Message) {
     Write-Host "[FAIL] $Message" -ForegroundColor Red
@@ -251,60 +247,6 @@ function Invoke-CheckedCommand {
     } finally {
         if ($WorkingDirectory) {
             Set-Location -LiteralPath $previous
-        }
-    }
-}
-
-function Get-DockerfileBaseImages {
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$Path
-    )
-
-    if (-not (Test-Path -LiteralPath $Path)) {
-        Fail "Missing Dockerfile: $Path"
-    }
-
-    $images = @()
-    $lines = [System.IO.File]::ReadAllLines($Path, [System.Text.UTF8Encoding]::new($false))
-    foreach ($line in $lines) {
-        $trimmed = $line.Trim()
-        if ([string]::IsNullOrWhiteSpace($trimmed) -or $trimmed.StartsWith('#')) {
-            continue
-        }
-        if ($trimmed -notmatch '^(?i)FROM\s+(.+)$') {
-            continue
-        }
-
-        $parts = @($Matches[1] -split '\s+' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
-        foreach ($part in $parts) {
-            if ($part -like '--*') {
-                continue
-            }
-            if ($part -ieq 'AS') {
-                break
-            }
-            if ($part -ne 'scratch') {
-                $images += $part
-            }
-            break
-        }
-    }
-
-    return @($images | Select-Object -Unique)
-}
-
-function Assert-DockerBaseImageMetadataAvailable {
-    param(
-        [string[]]$Images = @()
-    )
-
-    foreach ($image in @($Images | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique)) {
-        Info "Checking Docker base image metadata: $image"
-        $result = Invoke-ProcessCapture -FilePath 'docker' -ArgumentList @('manifest', 'inspect', $image)
-        $output = Remove-SshNoise ((($result.StdOut + "`n" + $result.StdErr)).Trim())
-        if ($result.ExitCode -ne 0) {
-            Fail "DOCKERHUB_PREFLIGHT_FAILED: Cannot read Docker base image metadata '$image'. Check Docker Desktop proxy, DNS, or company network access to auth.docker.io / registry-1.docker.io. Original error: $output"
         }
     }
 }
@@ -2081,16 +2023,6 @@ if ($requiresRemoteMinioCredentials -and (
 
 Info 'Checking local Docker daemon'
 Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @('info')
-$requiredDockerBaseImages = @()
-if ($publishBackend) {
-    $requiredDockerBaseImages += Get-DockerfileBaseImages -Path $backendDockerfile
-}
-if ($publishFrontend) {
-    $requiredDockerBaseImages += Get-DockerfileBaseImages -Path $frontendDockerfile
-}
-if ($requiredDockerBaseImages.Count -gt 0) {
-    Assert-DockerBaseImageMetadataAvailable -Images $requiredDockerBaseImages
-}
 
 if ($Mode -ne 'build-release') {
     Info "Checking SSH access to $ServerHost"
