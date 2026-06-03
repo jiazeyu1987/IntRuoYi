@@ -46,6 +46,28 @@ $RequiredLocalMySqlMigrations = @(
         Name = 'DCC NAS transfer async task tables'
         ProbeTable = 'dcc_controlled_file_nas_transfer_task'
         ScriptPath = Join-Path $RepoRoot 'sql\mysql\20260523_dcc_nas_transfer_task.sql'
+    },
+    [PSCustomObject]@{
+        Name = 'DCC tenant-scoped code indexes'
+        ProbeSql = @"
+SELECT CASE WHEN
+  EXISTS (
+    SELECT 1
+    FROM information_schema.STATISTICS
+    WHERE TABLE_SCHEMA = '$LocalMysqlDatabase'
+      AND TABLE_NAME = 'dcc_file_category'
+      AND INDEX_NAME = 'uk_dcc_file_category_tenant_code'
+  )
+  AND EXISTS (
+    SELECT 1
+    FROM information_schema.STATISTICS
+    WHERE TABLE_SCHEMA = '$LocalMysqlDatabase'
+      AND TABLE_NAME = 'dcc_approval_position'
+      AND INDEX_NAME = 'uk_dcc_approval_position_tenant_code'
+  )
+THEN 1 ELSE 0 END;
+"@
+        ScriptPath = Join-Path $RepoRoot 'sql\mysql\20260530_dcc_tenant_scoped_code_indexes.sql'
     }
 )
 $RequiredDccDownloadEncryptionEnv = @(
@@ -95,9 +117,24 @@ function Require-Command([string]$Name) {
     }
 }
 
+function Import-PersistentEnvironmentVariable([string]$Name) {
+    foreach ($target in @(
+        [System.EnvironmentVariableTarget]::Process,
+        [System.EnvironmentVariableTarget]::User,
+        [System.EnvironmentVariableTarget]::Machine
+    )) {
+        $value = [Environment]::GetEnvironmentVariable($Name, $target)
+        if ([string]::IsNullOrWhiteSpace($value)) {
+            continue
+        }
+        [Environment]::SetEnvironmentVariable($Name, $value, [System.EnvironmentVariableTarget]::Process)
+        return $true
+    }
+    return $false
+}
+
 function Require-EnvironmentVariable([string]$Name) {
-    $value = [Environment]::GetEnvironmentVariable($Name)
-    if ([string]::IsNullOrWhiteSpace($value)) {
+    if (-not (Import-PersistentEnvironmentVariable $Name)) {
         Fail "Missing $Name; DCC controlled download encryption is fail-fast and requires explicit runtime configuration."
     }
 }
@@ -218,6 +255,11 @@ function Test-LocalTableExists([string]$TableName) {
     return $stdout.Trim() -eq '1'
 }
 
+function Test-LocalSqlProbe([string]$Sql) {
+    $stdout = Invoke-LocalMySqlCommand -MySqlArguments @('-N', '-B', '-e', $Sql)
+    return $stdout.Trim() -eq '1'
+}
+
 function Invoke-LocalSqlScript([string]$ScriptPath) {
     if (-not (Test-Path -LiteralPath $ScriptPath)) {
         Fail "Missing local SQL migration: $ScriptPath"
@@ -228,12 +270,25 @@ function Invoke-LocalSqlScript([string]$ScriptPath) {
 
 function Ensure-RequiredLocalMySqlSchema {
     foreach ($migration in $RequiredLocalMySqlMigrations) {
-        if (Test-LocalTableExists $migration.ProbeTable) {
+        $probePassed = $false
+        if ($migration.PSObject.Properties.Name -contains 'ProbeTable') {
+            $probePassed = Test-LocalTableExists $migration.ProbeTable
+        } elseif ($migration.PSObject.Properties.Name -contains 'ProbeSql') {
+            $probePassed = Test-LocalSqlProbe $migration.ProbeSql
+        } else {
+            Fail "Local schema migration has no probe: $($migration.Name)"
+        }
+        if ($probePassed) {
             continue
         }
         Invoke-LocalSqlScript $migration.ScriptPath
-        if (-not (Test-LocalTableExists $migration.ProbeTable)) {
-            Fail "Local schema migration did not create required table $($migration.ProbeTable): $($migration.ScriptPath)"
+        if ($migration.PSObject.Properties.Name -contains 'ProbeTable') {
+            $probePassed = Test-LocalTableExists $migration.ProbeTable
+        } else {
+            $probePassed = Test-LocalSqlProbe $migration.ProbeSql
+        }
+        if (-not $probePassed) {
+            Fail "Local schema migration probe still failed after applying $($migration.Name): $($migration.ScriptPath)"
         }
     }
 }
