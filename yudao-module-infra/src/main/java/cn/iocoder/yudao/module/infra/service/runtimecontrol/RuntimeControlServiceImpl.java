@@ -341,6 +341,11 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
             respVO.setImageTag(packageDirectoryName);
             respVO.setBuiltAt(text(manifest, "builtAt"));
             respVO.setPublishScope(text(manifest, "publishScope"));
+            Boolean onlyOfficeIncluded = booleanValue(manifest, "onlyOfficeIncluded");
+            respVO.setOnlyOfficeIncluded(onlyOfficeIncluded);
+            if (onlyOfficeIncluded == null) {
+                blockedReasons.add("release-manifest.json 缺少 onlyOfficeIncluded");
+            }
             if (StrUtil.isBlank(packageDirectoryName)) {
                 blockedReasons.add("release-manifest.json 缺少 packageDirectoryName");
             } else if (!directoryName.equals(packageDirectoryName)) {
@@ -420,6 +425,11 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
     private String text(JsonNode node, String fieldName) {
         JsonNode field = node == null ? null : node.get(fieldName);
         return field == null || field.isNull() ? "" : field.asText();
+    }
+
+    private Boolean booleanValue(JsonNode node, String fieldName) {
+        JsonNode field = node == null ? null : node.get(fieldName);
+        return field != null && field.isBoolean() ? field.booleanValue() : null;
     }
 
     private void executeActionCommand(String operationId, RuntimeControlOperationAction action,
@@ -574,8 +584,14 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
             if (!action.supportsPublishScope(reqVO.getPublishScope())) {
                 throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID, "publishScope");
             }
+            if (reqVO.getIncludeOnlyOffice() == null) {
+                throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "includeOnlyOffice");
+            }
         } else if (StrUtil.isNotBlank(reqVO.getPublishScope())) {
             throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID, "publishScope");
+        }
+        if (!action.requiresPublishScope() && reqVO.getIncludeOnlyOffice() != null) {
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID, "includeOnlyOffice");
         }
         if (action.requiresReleaseTag()) {
             validateReleaseTag(reqVO.getReleaseTag());

@@ -50,6 +50,7 @@ param(
     [string]$DccDownloadEncryptionKeyId = $env:DCC_DOWNLOAD_ENCRYPTION_KEY_ID,
     [string]$DccDownloadEncryptionBase64Key = $env:DCC_DOWNLOAD_ENCRYPTION_BASE64_KEY,
     [string]$DccDownloadEncryptionArtifactDirectory = $env:DCC_DOWNLOAD_ENCRYPTION_ARTIFACT_DIRECTORY,
+    [switch]$IncludeOnlyOffice,
     [switch]$SkipDatabaseSync,
     [switch]$SkipMinioSync
 )
@@ -1537,6 +1538,32 @@ function Assert-NasReleaseTested {
     }
 }
 
+
+function Read-ReleaseManifest {
+    $manifestPath = Join-Path $releaseDir 'release-manifest.json'
+    if (-not (Test-Path -LiteralPath $manifestPath)) {
+        Fail "release-manifest.json missing in release package: $manifestPath"
+    }
+
+    try {
+        $manifestText = [System.IO.File]::ReadAllText($manifestPath, [System.Text.UTF8Encoding]::new($false))
+        return $manifestText | ConvertFrom-Json
+    } catch {
+        Fail "release-manifest.json parse failed: $($_.Exception.Message)"
+    }
+}
+
+function Resolve-DeployReleasePackageOnlyOfficeIncluded {
+    $manifest = Read-ReleaseManifest
+    if ($null -eq $manifest.onlyOfficeIncluded) {
+        Fail 'release-manifest.json missing onlyOfficeIncluded; rebuild the release package'
+    }
+    if ($manifest.onlyOfficeIncluded -isnot [bool]) {
+        Fail "Invalid release package onlyOfficeIncluded: $($manifest.onlyOfficeIncluded)"
+    }
+    return [bool]$manifest.onlyOfficeIncluded
+}
+
 function Write-NasReleaseDeploymentHistory {
     param(
         [Parameter(Mandatory = $true)]
@@ -1610,6 +1637,7 @@ function Write-ReleaseManifest {
         builtAt = (Get-Date).ToUniversalTime().ToString('o')
         gitCommit = ([string]$gitCommit).Trim()
         publishScope = if ($SkipDatabaseSync -and $SkipMinioSync) { 'code-only' } else { 'with-data' }
+        onlyOfficeIncluded = [bool]$IncludeOnlyOffice
         artifacts = $files
     } | ConvertTo-Json -Depth 8
     [System.IO.File]::WriteAllText((Join-Path $releaseDir 'release-manifest.json'), $manifest, [System.Text.UTF8Encoding]::new($false))
@@ -1785,6 +1813,8 @@ if ($Mode -eq 'mark-tested') {
 if ($Mode -eq 'deploy-release') {
     Info "Deploying release package: $ReleaseTag"
     Copy-ReleasePackageFromNas -PackageTag $ReleaseTag
+    $releaseOnlyOfficeIncluded = Resolve-DeployReleasePackageOnlyOfficeIncluded
+    $IncludeOnlyOffice = $releaseOnlyOfficeIncluded
     if ($publishBackend) {
         Assert-RequiredDatabaseSqlScriptsInRelease
     }
@@ -1825,15 +1855,15 @@ if ($publishBackend -and $Mode -ne 'build-release' -and ([string]::IsNullOrWhite
     Fail 'Missing DCC_VIEWER_TOKEN_HMAC_SECRET; DCC viewer tokens are fail-fast and require an explicit HMAC secret of at least 32 characters.'
 }
 
-if ($publishBackend -and $Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccOnlyOfficeJwtSecret)) {
+if ($publishBackend -and $IncludeOnlyOffice -and $Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccOnlyOfficeJwtSecret)) {
     Fail 'Missing DCC_ONLYOFFICE_JWT_SECRET; DCC OnlyOffice preview URL tokens are fail-fast and require an explicit signing secret.'
 }
 
-if ($publishBackend -and $Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccOnlyOfficeBaseUrl)) {
+if ($publishBackend -and $IncludeOnlyOffice -and $Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccOnlyOfficeBaseUrl)) {
     Fail 'Missing DCC_ONLYOFFICE_BASE_URL; DCC OnlyOffice preview requires an explicit browser-accessible document server URL.'
 }
 
-if ($publishBackend -and $Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccOnlyOfficePublicFileBaseUrl)) {
+if ($publishBackend -and $IncludeOnlyOffice -and $Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccOnlyOfficePublicFileBaseUrl)) {
     Fail 'Missing DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL; DCC OnlyOffice preview requires an explicit document-server-accessible backend URL.'
 }
 
@@ -2016,7 +2046,7 @@ Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @(
 )
 }
 
-if ($publishBackend) {
+if ($publishBackend -and $IncludeOnlyOffice) {
     Info 'Checking OnlyOffice image'
     Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @(
         'image',
@@ -2025,30 +2055,13 @@ if ($publishBackend) {
     )
 }
 
-if ($publishBackend -and $publishFrontend) {
+$releaseImages = @()
+if ($publishBackend) { $releaseImages += "intruoyi-backend:$packageDirectoryName" }
+if ($publishFrontend) { $releaseImages += "intruoyi-frontend:$packageDirectoryName" }
+if ($publishBackend -and $IncludeOnlyOffice) { $releaseImages += $onlyOfficeImage }
+if ($releaseImages.Count -gt 0) {
     Info 'Exporting release images'
-    Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @(
-        'save',
-        '-o', $imageTar,
-        "intruoyi-backend:$packageDirectoryName",
-        "intruoyi-frontend:$packageDirectoryName",
-        $onlyOfficeImage
-    )
-} elseif ($publishBackend) {
-    Info 'Exporting release images'
-    Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @(
-        'save',
-        '-o', $imageTar,
-        "intruoyi-backend:$packageDirectoryName",
-        $onlyOfficeImage
-    )
-} elseif ($publishFrontend) {
-    Info 'Exporting release images'
-    Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @(
-        'save',
-        '-o', $imageTar,
-        "intruoyi-frontend:$packageDirectoryName"
-    )
+    Invoke-CheckedCommand -FilePath 'docker' -ArgumentList (@('save', '-o', $imageTar) + $releaseImages)
 }
 
 if ($publishBackend -and -not $SkipDatabaseSync) {
@@ -2230,6 +2243,8 @@ if ($publishBackend) {
     Assert-RemoteComposeService -Services $remoteComposeServices -ServiceName 'mysql'
     Assert-RemoteComposeService -Services $remoteComposeServices -ServiceName 'redis'
     Assert-RemoteComposeService -Services $remoteComposeServices -ServiceName 'backend'
+}
+if ($publishBackend -and $IncludeOnlyOffice) {
     Assert-RemoteComposeService -Services $remoteComposeServices -ServiceName 'onlyoffice'
 }
 if ($publishFrontend) {
@@ -2315,16 +2330,14 @@ if ($publishWebsite) {
     Invoke-SshCommand "test -f '$remoteWebsiteStagingDir/dist/index.html' && test -f '$remoteWebsiteStagingDir/nginx.conf' && rm -rf '$remoteWebsitePreviousDir' && if [ -d '$remoteWebsiteDir' ]; then mv '$remoteWebsiteDir' '$remoteWebsitePreviousDir'; fi && mv '$remoteWebsiteStagingDir' '$remoteWebsiteDir'"
 }
 
-if ($publishBackend -and $publishFrontend) {
-    Info "Starting application services on the $PublishTargetName server: onlyoffice, backend, frontend"
-    $backendAndFrontendServices = @('onlyoffice', 'backend', 'frontend') -join ' '
-    Invoke-SshCommand "cd '$RemoteAppDir' && docker compose up -d $backendAndFrontendServices"
-} elseif ($publishBackend) {
-    Info "Starting application services on the $PublishTargetName server: onlyoffice, backend"
-    Invoke-SshCommand "cd '$RemoteAppDir' && docker compose up -d onlyoffice backend"
-} elseif ($publishFrontend) {
-    Info "Starting application services on the $PublishTargetName server: frontend"
-    if ($publishFrontend) { Invoke-SshCommand "cd '$RemoteAppDir' && docker compose up -d frontend" }
+$runtimeServices = @()
+if ($IncludeOnlyOffice) { $runtimeServices += 'onlyoffice' }
+if ($publishBackend) { $runtimeServices += 'backend' }
+if ($publishFrontend) { $runtimeServices += 'frontend' }
+if ($runtimeServices.Count -gt 0) {
+    $runtimeServicesArg = $runtimeServices -join ' '
+    Info "Starting application services on the $PublishTargetName server: $runtimeServicesArg"
+    Invoke-SshCommand "cd '$RemoteAppDir' && docker compose up -d $runtimeServicesArg"
 }
 
 if ($publishWebsite) {
@@ -2340,10 +2353,8 @@ if ($publishBackend) {
 if ($publishFrontend) {
     Wait-RemoteHttpOk -Url "http://127.0.0.1:$FrontendPort/" -TimeoutSeconds 180
 }
-if ($publishBackend) {
-    if (Test-RemoteComposeService -Services $remoteComposeServices -ServiceName 'onlyoffice') {
-        Wait-RemoteHttpOk -Url "http://127.0.0.1:$OnlyOfficeHostPort/healthcheck" -TimeoutSeconds 180
-    }
+if ($publishBackend -and $IncludeOnlyOffice) {
+    Wait-RemoteHttpOk -Url "http://127.0.0.1:$OnlyOfficeHostPort/healthcheck" -TimeoutSeconds 180
 }
 if ($publishWebsite) {
     Wait-RemoteHttpOk -Url "http://127.0.0.1:$WebsiteHostPort/showroom" -TimeoutSeconds 180
@@ -2355,10 +2366,8 @@ if ($publishFrontend) {
     Wait-HttpContentTypeOk -Url "http://${ServerHost}:$FrontendPort/pdfjs/pdf.worker.mjs" -ExpectedContentType 'application/javascript' -TimeoutSeconds 180
     Assert-RemoteShowroomSmokeImageContent
 }
-if ($publishBackend) {
-    if (Test-RemoteComposeService -Services $remoteComposeServices -ServiceName 'onlyoffice') {
-        Wait-HttpOk -Url "http://${ServerHost}:$OnlyOfficeHostPort/healthcheck" -TimeoutSeconds 180
-    }
+if ($publishBackend -and $IncludeOnlyOffice) {
+    Wait-HttpOk -Url "http://${ServerHost}:$OnlyOfficeHostPort/healthcheck" -TimeoutSeconds 180
 }
 if ($publishWebsite) { Wait-HttpOk -Url "http://${ServerHost}:$WebsiteHostPort/" -TimeoutSeconds 180 }
 if ($publishWebsite) { Wait-HttpOk -Url "http://${ServerHost}:$WebsiteHostPort/showroom" -TimeoutSeconds 180 }
@@ -2381,7 +2390,7 @@ if ($publishFrontend) {
 if ($publishBackend) {
     Write-Host "Backend health: http://${ServerHost}:$BackendPort/actuator/health"
 }
-if ($publishBackend -and (Test-RemoteComposeService -Services $remoteComposeServices -ServiceName 'onlyoffice')) {
+if ($publishBackend -and $IncludeOnlyOffice) {
     Write-Host "OnlyOffice health: http://${ServerHost}:$OnlyOfficeHostPort/healthcheck"
 }
 if ($publishWebsite) {
