@@ -162,6 +162,8 @@ class DccControlledFilePreviewDownloadApiTest extends BaseMockitoUnitTest {
                     response.getHeaders().getFirst("X-DCC-Cipher-SHA256"));
             assertTrue(response.getHeaders().getFirst(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS)
                     .contains("X-DCC-Download-Request-Id"));
+            assertTrue(response.getHeaders().getFirst(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS)
+                    .contains(HttpHeaders.CONTENT_DISPOSITION));
             verify(queryService).readDownloadFile(eq(99L), eq(901L), eq(true), eq("DR-20260528-0001"),
                     any(DccRequestAuditContext.class));
         }
