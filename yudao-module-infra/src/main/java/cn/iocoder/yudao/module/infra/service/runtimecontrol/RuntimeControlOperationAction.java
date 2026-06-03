@@ -115,6 +115,7 @@ public enum RuntimeControlOperationAction {
         return switch (this) {
             case BUILD_RELEASE -> Map.of(
                     "publishScope", StrUtil.blankToDefault(reqVO.getPublishScope(), ""),
+                    "includeOnlyOffice", String.valueOf(Boolean.TRUE.equals(reqVO.getIncludeOnlyOffice())),
                     "releaseTag", StrUtil.blankToDefault(reqVO.getReleaseTag(), ""));
             case PUBLISH_TEST, PROMOTE_PROD, PROMOTE_BACKUP ->
                     Map.of("releaseTag", StrUtil.blankToDefault(reqVO.getReleaseTag(), ""));
@@ -187,6 +188,9 @@ public enum RuntimeControlOperationAction {
         if (StrUtil.isNotBlank(reqVO.getReleaseTag())) {
             args.add("-ReleaseTag");
             args.add(StrUtil.trim(reqVO.getReleaseTag()));
+        }
+        if (Boolean.TRUE.equals(reqVO.getIncludeOnlyOffice())) {
+            args.add("-IncludeOnlyOffice");
         }
         if (PUBLISH_SCOPE_CODE_ONLY.equals(reqVO.getPublishScope())) {
             args.add("-SkipDatabaseSync");

@@ -25,6 +25,9 @@ public class RuntimeControlReleasePackageRespVO {
     @Schema(description = "发布范围")
     private String publishScope;
 
+    @Schema(description = "是否包含 OnlyOffice")
+    private Boolean onlyOfficeIncluded;
+
     @Schema(description = "镜像标签")
     private String imageTag;
 

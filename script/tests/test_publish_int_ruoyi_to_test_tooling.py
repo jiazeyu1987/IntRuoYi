@@ -173,6 +173,24 @@ def test_publish_script_reads_runtime_credentials_instead_of_hardcoding() -> Non
     assert "Invoke-CheckedShell -Command $minioSyncCommand -DisplayCommand" in text
 
 
+
+
+def test_release_package_manifest_controls_onlyoffice_inclusion_without_fallback() -> None:
+    text = read_publish_script()
+    param_block = text[text.index("param(") : text.index("$ErrorActionPreference")]
+    deploy_release_info = text.index('Info "Deploying release package: $ReleaseTag"')
+    deploy_release_start = text.rindex("if ($Mode -eq 'deploy-release') {", 0, deploy_release_info)
+    deploy_release_block = text[deploy_release_start : text.index("Set-PublishRuntimeDefaultsForTarget", deploy_release_start)]
+
+    assert "[switch]$IncludeOnlyOffice" in param_block
+    assert "function Resolve-DeployReleasePackageOnlyOfficeIncluded" in text
+    assert "release-manifest.json missing onlyOfficeIncluded; rebuild the release package" in text
+    assert "Invalid release package onlyOfficeIncluded" in text
+    assert "onlyOfficeIncluded = [bool]$IncludeOnlyOffice" in text
+    assert "$releaseOnlyOfficeIncluded = Resolve-DeployReleasePackageOnlyOfficeIncluded" in deploy_release_block
+    assert "$IncludeOnlyOffice = $releaseOnlyOfficeIncluded" in deploy_release_block
+
+
 def test_publish_script_synchronizes_database_and_minio_without_silent_skip() -> None:
     text = read_publish_script()
 
@@ -373,15 +391,27 @@ def test_publish_onlyoffice_runtime_uses_real_image_and_health_gates() -> None:
 
     assert "$onlyOfficeImage = 'onlyoffice/documentserver:latest'" in text
     assert "ONLYOFFICE_HOST_PORT=$OnlyOfficeHostPort" in text
+    assert "if ($publishBackend -and $IncludeOnlyOffice) {" in text
     assert "Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @( 'image', 'inspect', $onlyOfficeImage )" in compact
-    assert (
-        'Invoke-CheckedCommand -FilePath \'docker\' -ArgumentList @( \'save\', \'-o\', $imageTar, '
-        '"intruoyi-backend:$packageDirectoryName", "intruoyi-frontend:$packageDirectoryName", $onlyOfficeImage )'
-    ) in compact or "$backendAndFrontendServices = @('onlyoffice', 'backend', 'frontend') -join ' '" in text
-    assert "$backendAndFrontendServices = @('onlyoffice', 'backend', 'frontend') -join ' '" in text
+    assert 'if ($publishBackend -and $IncludeOnlyOffice) { $releaseImages += $onlyOfficeImage }' in text
+    assert "Invoke-CheckedCommand -FilePath 'docker' -ArgumentList (@('save', '-o', $imageTar) + $releaseImages)" in text
     assert 'Wait-RemoteHttpOk -Url "http://127.0.0.1:$OnlyOfficeHostPort/healthcheck"' in text
     assert 'Wait-HttpOk -Url "http://${ServerHost}:$OnlyOfficeHostPort/healthcheck"' in text
     assert 'Write-Host "OnlyOffice health: http://${ServerHost}:$OnlyOfficeHostPort/healthcheck"' in text
+
+
+
+def test_publish_without_onlyoffice_skips_onlyoffice_deploy_operations() -> None:
+    text = read_publish_script()
+
+    assert "$runtimeServices = @()" in text
+    assert "if ($IncludeOnlyOffice) { $runtimeServices += 'onlyoffice' }" in text
+    assert "if ($publishBackend) { $runtimeServices += 'backend' }" in text
+    assert "if ($runtimeServices.Count -gt 0)" in text
+    assert "docker compose up -d $runtimeServicesArg" in text
+    assert "Assert-RemoteComposeService -Services $remoteComposeServices -ServiceName 'onlyoffice'" in text
+    assert "if ($publishBackend -and $IncludeOnlyOffice) {" in text
+    assert "Test-RemoteComposeService -Services $remoteComposeServices -ServiceName 'onlyoffice'" not in text
 
 
 def test_publish_script_builds_backend_frontend_and_website_runtime() -> None:
@@ -401,7 +431,7 @@ def test_publish_script_builds_backend_frontend_and_website_runtime() -> None:
     assert "Building Website static assets" in text
     assert "Invoke-CheckedCommand -FilePath 'npm' -ArgumentList @('run', 'build', '--', '--outDir', $websiteDistSource, '--emptyOutDir') -WorkingDirectory $websiteRepo" in text
     assert "website.nginx.conf" in text
-    assert "$backendAndFrontendServices = @('onlyoffice', 'backend', 'frontend') -join ' '" in text
+    assert "$runtimeServices += 'frontend'" in text
     assert "docker compose up -d --force-recreate website" in text
 
 
@@ -465,7 +495,7 @@ def test_publish_website_component_does_not_require_dcc_backend_runtime_secrets(
     assert "if ($publishBackend -and $Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccSignatureEvidenceHmacSecret))" in text
     assert "if ($publishBackend -and $Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccSignatureEvidenceKeyVersion))" in text
     assert "if ($publishBackend -and $Mode -ne 'build-release' -and ([string]::IsNullOrWhiteSpace($DccViewerTokenHmacSecret)" in text
-    assert "if ($publishBackend -and $Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccOnlyOfficeJwtSecret))" in text
+    assert "if ($publishBackend -and $IncludeOnlyOffice -and $Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccOnlyOfficeJwtSecret))" in text
     assert "if ($publishBackend -and $Mode -ne 'build-release' -and [string]::IsNullOrWhiteSpace($DccDownloadEncryptionPolicyVersion))" in text
 
 

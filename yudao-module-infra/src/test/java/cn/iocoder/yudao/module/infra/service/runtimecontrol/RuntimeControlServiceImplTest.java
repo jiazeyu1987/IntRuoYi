@@ -186,6 +186,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
                 result.stream().map(RuntimeControlReleasePackageRespVO::getReleaseTag).toList());
         assertTrue(result.stream().allMatch(item -> "AVAILABLE".equals(item.getStatus())));
         assertTrue(result.stream().allMatch(RuntimeControlReleasePackageRespVO::getChecksumPresent));
+        assertTrue(result.stream().allMatch(RuntimeControlReleasePackageRespVO::getOnlyOfficeIncluded));
         verify(nasBrowserService).listFiles(argThat(config ->
                         "172.30.30.4".equals(config.server())
                                 && "IT共享".equals(config.share())
@@ -251,6 +252,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setReason("构建发布包验证");
         reqVO.setPublishScope("with-data");
         reqVO.setReleaseTag("20260528_220000");
+        reqVO.setIncludeOnlyOffice(true);
 
         RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
 
@@ -260,6 +262,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         assertEquals("ops", result.getComponent());
         assertEquals("running", result.getStatus());
         assertEquals("with-data", result.getParameters().get("publishScope"));
+        assertEquals("true", result.getParameters().get("includeOnlyOffice"));
         assertEquals("20260528_220000", result.getParameters().get("releaseTag"));
         verify(nasSettingsService).getRequiredNasConfig();
         verify(commandExecutor, timeout(1000)).executeOperation(argThat(command -> "release".equals(command.getEnvironment())
@@ -269,6 +272,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
                 && command.getArguments().contains("build-release")
                 && command.getArguments().contains("-ReleaseTag")
                 && command.getArguments().contains("20260528_220000")
+                && command.getArguments().contains("-IncludeOnlyOffice")
                 && command.getArguments().contains("-NasConfigPath")
                 && command.getArguments().contains("-NasServer")
                 && command.getArguments().contains("172.30.30.4")
@@ -280,6 +284,41 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         waitOperationStatus(result.getOperationId(), "succeeded");
         assertTrue(java.nio.file.Files.notExists(
                 tempDir.resolve("nas-release-config").resolve(result.getOperationId() + ".json")));
+    }
+
+    @Test
+    void executeBuildReleaseShouldRequireOnlyOfficeDecision() {
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("build-release");
+        reqVO.setReason("build release validation");
+        reqVO.setPublishScope("code-only");
+        reqVO.setReleaseTag("20260528_220000");
+
+        assertServiceException(() -> runtimeControlService.executeAction(reqVO, "1001"),
+                ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "includeOnlyOffice");
+        verify(commandExecutor, never()).executeOperation(any(), any());
+    }
+
+    @Test
+    void executeBuildReleaseShouldOmitOnlyOfficeArgumentWhenDecisionIsFalse() throws Exception {
+        stubNasReleaseConfig();
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("build-release");
+        reqVO.setReason("build release validation");
+        reqVO.setPublishScope("code-only");
+        reqVO.setReleaseTag("20260528_220001");
+        reqVO.setIncludeOnlyOffice(false);
+
+        RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
+
+        assertEquals("false", result.getParameters().get("includeOnlyOffice"));
+        verify(commandExecutor, timeout(1000)).executeOperation(argThat(command ->
+                command.getArguments().contains("-Mode")
+                        && command.getArguments().contains("build-release")
+                        && command.getArguments().contains("-SkipDatabaseSync")
+                        && command.getArguments().contains("-SkipMinioSync")
+                        && !command.getArguments().contains("-IncludeOnlyOffice")), any());
+        waitOperationStatus(result.getOperationId(), "succeeded");
     }
 
     @Test
@@ -535,6 +574,19 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void executeNonBuildReleaseActionShouldRejectOnlyOfficeDecision() {
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("publish-test");
+        reqVO.setReason("publish test validation");
+        reqVO.setReleaseTag("20260528_220000");
+        reqVO.setIncludeOnlyOffice(false);
+
+        assertServiceException(() -> runtimeControlService.executeAction(reqVO, "1001"),
+                ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_INVALID, "includeOnlyOffice");
+        verify(commandExecutor, never()).executeOperation(any(), any());
+    }
+
+    @Test
     void executePublishTestShouldBlockIncompleteReleasePackageBeforeDispatch() {
         stubNasReleaseConfig();
         stubReleasePackageList("20260528_220000", false, false);
@@ -728,6 +780,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setReason("构建发布包验证");
         reqVO.setPublishScope("code-only");
         reqVO.setReleaseTag("20260528_220001");
+        reqVO.setIncludeOnlyOffice(false);
 
         RuntimeControlOperationRespVO operation = runtimeControlService.executeAction(reqVO, "1001");
         waitOperationStatus(operation.getOperationId(), "succeeded");
@@ -784,7 +837,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
                 .when(nasBrowserService).listFiles(any(NasConnectionConfig.class), eq(packagePath));
         doReturn(new NasFileReadResult("release-manifest.json", manifestPath, "application/json",
                 """
-                        {"releaseTag":"%s","packageDirectoryName":"%s","builtAt":"2026-05-29T21:05:42Z","artifacts":[%s]}
+                        {"releaseTag":"%s","packageDirectoryName":"%s","builtAt":"2026-05-29T21:05:42Z","onlyOfficeIncluded":true,"artifacts":[%s]}
                         """.formatted(releaseTag, releaseTag,
                         checksumPresent ? "{\"path\":\"intruoyi-images.tar\",\"sha256\":\"abc\"}" : "{\"path\":\"intruoyi-images.tar\"}")
                         .getBytes(StandardCharsets.UTF_8)))

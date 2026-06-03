@@ -24,6 +24,9 @@ public class RuntimeControlActionReqVO {
     @Schema(description = "发布范围：code-only 只发布代码，with-data 同步数据库和文件对象", example = "code-only")
     private String publishScope;
 
+    @Schema(description = "构建发布包时是否包含 OnlyOffice；构建发布包必填", example = "false")
+    private Boolean includeOnlyOffice;
+
     @Schema(description = "发布包编号", example = "20260528_220000")
     private String releaseTag;
 
