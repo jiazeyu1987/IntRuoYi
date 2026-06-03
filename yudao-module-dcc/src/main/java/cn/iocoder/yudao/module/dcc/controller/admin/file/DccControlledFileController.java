@@ -415,7 +415,10 @@ public class DccControlledFileController {
         return ResponseEntity.ok()
                 .contentType(org.springframework.http.MediaType.parseMediaType(binary.contentType()))
                 .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
-                        org.springframework.http.ContentDisposition.attachment().filename(binary.fileName()).build().toString())
+                        org.springframework.http.ContentDisposition.attachment()
+                                .filename(binary.fileName(), StandardCharsets.UTF_8)
+                                .build()
+                                .toString())
                 .header(org.springframework.http.HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS,
                         org.springframework.http.HttpHeaders.CONTENT_DISPOSITION + ","
                                 + ACCESS_EVENT_CODE_HEADER + "," + DOWNLOAD_REQUEST_ID_HEADER + ","

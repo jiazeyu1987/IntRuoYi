@@ -169,6 +169,36 @@ class DccControlledFilePreviewDownloadApiTest extends BaseMockitoUnitTest {
         }
     }
 
+    @Test
+    void downloadControlledFile_encodesLocalizedFileNameForBrowserReadableDisposition() {
+        when(queryService.readDownloadFile(eq(99L), eq(901L), eq(true), eq("DR-20260603-0001"),
+                any(DccRequestAuditContext.class)))
+                .thenReturn(new DccDownloadFileBinary(
+                        "PD可编辑.pdf.dcc",
+                        "application/octet-stream",
+                        "cipher".getBytes(),
+                        "DR-20260603-0001",
+                        "AE-20260603-0001",
+                        "dcc-download-policy-v1",
+                        "ART-20260603-0001",
+                        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"));
+
+        try (MockedStatic<SecurityFrameworkUtils> securityFrameworkUtilsMock = mockStatic(SecurityFrameworkUtils.class)) {
+            securityFrameworkUtilsMock.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+
+            ResponseEntity<byte[]> response = controller.downloadControlledFile(901L, true,
+                    "DR-20260603-0001", auditRequest());
+
+            String contentDisposition = response.getHeaders().getFirst(HttpHeaders.CONTENT_DISPOSITION);
+            assertNotNull(contentDisposition);
+            assertTrue(contentDisposition.contains("filename*="));
+            assertTrue(contentDisposition.contains("UTF-8''PD%E5%8F%AF%E7%BC%96%E8%BE%91.pdf.dcc"));
+            assertTrue(response.getHeaders().getFirst(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS)
+                    .contains(HttpHeaders.CONTENT_DISPOSITION));
+        }
+    }
+
     private MockHttpServletRequest auditRequest() {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setRemoteAddr("10.8.0.51");

@@ -999,6 +999,7 @@ function Read-JsonEndpoint {
 function Assert-PublicWebsiteEntryReadback {
     $websiteEntryUrl = "http://${ServerHost}:$WebsiteHostPort/"
     $expectedCacheControl = 'no-store, no-cache, must-revalidate, max-age=0'
+    $expectedBundleCacheControl = 'public, max-age=31536000, immutable'
 
     try {
         $entryResponse = Invoke-WebRequest -UseBasicParsing -Uri $websiteEntryUrl -TimeoutSec 10 -Headers @{
@@ -1047,6 +1048,11 @@ function Assert-PublicWebsiteEntryReadback {
 
     if ($bundleResponse.StatusCode -ne 200) {
         Fail "SHOWROOM_WEBSITE_ENTRY_READBACK_FAILED: Website bundle returned HTTP $($bundleResponse.StatusCode): $bundleUrl"
+    }
+
+    $bundleCacheControl = [string]$bundleResponse.Headers['Cache-Control']
+    if ($bundleCacheControl -ne $expectedBundleCacheControl) {
+        Fail "SHOWROOM_WEBSITE_ENTRY_READBACK_FAILED: Website bundle Cache-Control expected '$expectedBundleCacheControl' but got '$bundleCacheControl'"
     }
 
     $bundleText = [string]$bundleResponse.Content
