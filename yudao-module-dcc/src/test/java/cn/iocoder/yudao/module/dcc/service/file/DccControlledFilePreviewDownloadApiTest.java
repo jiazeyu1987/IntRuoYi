@@ -134,15 +134,15 @@ class DccControlledFilePreviewDownloadApiTest extends BaseMockitoUnitTest {
         when(queryService.readDownloadFile(eq(99L), eq(901L), eq(true), eq("DR-20260528-0001"),
                 any(DccRequestAuditContext.class)))
                 .thenReturn(new DccDownloadFileBinary(
-                        "sample.dcc",
-                        "application/octet-stream",
-                        "cipher".getBytes(),
+                        "sample.pdf",
+                        "application/pdf",
+                        "%PDF-1.7".getBytes(),
                         "DR-20260528-0001",
                         "AE-20260528-0001",
-                        "dcc-download-policy-v1",
-                        "ART-20260528-0001",
+                        null,
+                        null,
                         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-                        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"));
+                        null));
 
         try (MockedStatic<SecurityFrameworkUtils> securityFrameworkUtilsMock = mockStatic(SecurityFrameworkUtils.class)) {
             securityFrameworkUtilsMock.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
@@ -150,20 +150,21 @@ class DccControlledFilePreviewDownloadApiTest extends BaseMockitoUnitTest {
             ResponseEntity<byte[]> response = controller.downloadControlledFile(901L, true,
                     "DR-20260528-0001", auditRequest());
 
-            assertEquals("application/octet-stream", response.getHeaders().getContentType().toString());
+            assertEquals("application/pdf", response.getHeaders().getContentType().toString());
             assertTrue(response.getHeaders().getFirst(HttpHeaders.CONTENT_DISPOSITION).contains("attachment"));
             assertEquals("AE-20260528-0001", response.getHeaders().getFirst("X-DCC-Access-Event-Code"));
             assertEquals("DR-20260528-0001", response.getHeaders().getFirst("X-DCC-Download-Request-Id"));
-            assertEquals("dcc-download-policy-v1", response.getHeaders().getFirst("X-DCC-Encryption-Policy-Version"));
-            assertEquals("ART-20260528-0001", response.getHeaders().getFirst("X-DCC-Artifact-Id"));
             assertEquals("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                     response.getHeaders().getFirst("X-DCC-Plain-SHA256"));
-            assertEquals("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-                    response.getHeaders().getFirst("X-DCC-Cipher-SHA256"));
+            assertFalse(response.getHeaders().containsKey("X-DCC-Encryption-Policy-Version"));
+            assertFalse(response.getHeaders().containsKey("X-DCC-Artifact-Id"));
+            assertFalse(response.getHeaders().containsKey("X-DCC-Cipher-SHA256"));
             assertTrue(response.getHeaders().getFirst(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS)
                     .contains("X-DCC-Download-Request-Id"));
             assertTrue(response.getHeaders().getFirst(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS)
                     .contains(HttpHeaders.CONTENT_DISPOSITION));
+            assertTrue(response.getHeaders().getFirst(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS)
+                    .contains("X-DCC-Plain-SHA256"));
             verify(queryService).readDownloadFile(eq(99L), eq(901L), eq(true), eq("DR-20260528-0001"),
                     any(DccRequestAuditContext.class));
         }
@@ -174,15 +175,15 @@ class DccControlledFilePreviewDownloadApiTest extends BaseMockitoUnitTest {
         when(queryService.readDownloadFile(eq(99L), eq(901L), eq(true), eq("DR-20260603-0001"),
                 any(DccRequestAuditContext.class)))
                 .thenReturn(new DccDownloadFileBinary(
-                        "PD可编辑.pdf.dcc",
-                        "application/octet-stream",
-                        "cipher".getBytes(),
+                        "PD可编辑.pdf",
+                        "application/pdf",
+                        "%PDF-1.7".getBytes(),
                         "DR-20260603-0001",
                         "AE-20260603-0001",
-                        "dcc-download-policy-v1",
-                        "ART-20260603-0001",
+                        null,
+                        null,
                         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-                        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"));
+                        null));
 
         try (MockedStatic<SecurityFrameworkUtils> securityFrameworkUtilsMock = mockStatic(SecurityFrameworkUtils.class)) {
             securityFrameworkUtilsMock.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
@@ -193,9 +194,54 @@ class DccControlledFilePreviewDownloadApiTest extends BaseMockitoUnitTest {
             String contentDisposition = response.getHeaders().getFirst(HttpHeaders.CONTENT_DISPOSITION);
             assertNotNull(contentDisposition);
             assertTrue(contentDisposition.contains("filename*="));
-            assertTrue(contentDisposition.contains("UTF-8''PD%E5%8F%AF%E7%BC%96%E8%BE%91.pdf.dcc"));
+            assertTrue(contentDisposition.contains("UTF-8''PD%E5%8F%AF%E7%BC%96%E8%BE%91.pdf"));
+            assertFalse(contentDisposition.contains(".dcc"));
             assertTrue(response.getHeaders().getFirst(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS)
                     .contains(HttpHeaders.CONTENT_DISPOSITION));
+        }
+    }
+
+    @Test
+    void downloadControlledFile_returnsOpenablePdfAndDoesNotExposeEncryptionPackageHeaders() {
+        when(queryService.readDownloadFile(eq(99L), eq(901L), eq(true), eq("DR-20260603-0002"),
+                any(DccRequestAuditContext.class)))
+                .thenReturn(new DccDownloadFileBinary(
+                        "PD可编辑.pdf",
+                        "application/pdf",
+                        "%PDF-1.7".getBytes(),
+                        "DR-20260603-0002",
+                        "AE-20260603-0002",
+                        null,
+                        null,
+                        "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                        null));
+
+        try (MockedStatic<SecurityFrameworkUtils> securityFrameworkUtilsMock = mockStatic(SecurityFrameworkUtils.class)) {
+            securityFrameworkUtilsMock.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+
+            ResponseEntity<byte[]> response = controller.downloadControlledFile(901L, true,
+                    "DR-20260603-0002", auditRequest());
+
+            assertEquals("application/pdf", response.getHeaders().getContentType().toString());
+            String contentDisposition = response.getHeaders().getFirst(HttpHeaders.CONTENT_DISPOSITION);
+            assertNotNull(contentDisposition);
+            assertTrue(contentDisposition.contains("filename*="));
+            assertTrue(contentDisposition.contains("PD%E5%8F%AF%E7%BC%96%E8%BE%91.pdf"));
+            assertFalse(contentDisposition.contains(".dcc"));
+            assertEquals("AE-20260603-0002", response.getHeaders().getFirst("X-DCC-Access-Event-Code"));
+            assertEquals("DR-20260603-0002", response.getHeaders().getFirst("X-DCC-Download-Request-Id"));
+            assertEquals("cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                    response.getHeaders().getFirst("X-DCC-Plain-SHA256"));
+            assertFalse(response.getHeaders().containsKey("X-DCC-Encryption-Policy-Version"));
+            assertFalse(response.getHeaders().containsKey("X-DCC-Artifact-Id"));
+            assertFalse(response.getHeaders().containsKey("X-DCC-Cipher-SHA256"));
+            String exposedHeaders = response.getHeaders().getFirst(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS);
+            assertNotNull(exposedHeaders);
+            assertTrue(exposedHeaders.contains(HttpHeaders.CONTENT_DISPOSITION));
+            assertTrue(exposedHeaders.contains("X-DCC-Plain-SHA256"));
+            assertFalse(exposedHeaders.contains("X-DCC-Encryption-Policy-Version"));
+            assertFalse(exposedHeaders.contains("X-DCC-Artifact-Id"));
+            assertFalse(exposedHeaders.contains("X-DCC-Cipher-SHA256"));
         }
     }
 

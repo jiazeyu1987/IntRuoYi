@@ -57,10 +57,6 @@ import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileTrainingStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum;
 import cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryAccessPermissionService;
-import cn.iocoder.yudao.module.dcc.service.download.DccDownloadEncryptionContractValidator;
-import cn.iocoder.yudao.module.dcc.service.download.DccDownloadEncryptionGateway;
-import cn.iocoder.yudao.module.dcc.service.download.DccDownloadEncryptionRequest;
-import cn.iocoder.yudao.module.dcc.service.download.DccDownloadEncryptionResult;
 import cn.iocoder.yudao.module.dcc.service.download.DccDownloadFileBinary;
 import cn.iocoder.yudao.module.dcc.service.download.DccDownloadPolicyContext;
 import cn.iocoder.yudao.module.dcc.service.download.DccDownloadPolicyDecision;
@@ -75,13 +71,14 @@ import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import jakarta.annotation.Resource;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.validation.annotation.Validated;
 
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
@@ -109,8 +106,6 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_VIEWER_TOKEN_CONTEXT_MISMATCH;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_VIEWER_TOKEN_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.DCC_DOWNLOAD_AUDIT_RECORD_FAILED;
-import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.DCC_DOWNLOAD_ENCRYPTION_CONTRACT_MISSING;
-import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.DCC_DOWNLOAD_ENCRYPTION_EVIDENCE_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.DCC_DOWNLOAD_REQUEST_ID_REQUIRED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.DCC_DOWNLOAD_REQUEST_ID_REUSED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_DIRECTORY_BINDING_NOT_EXISTS;
@@ -130,9 +125,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     private static final String DOWNLOAD_ENCRYPTION_STATUS_REQUESTED = "REQUESTED";
     private static final String DOWNLOAD_ENCRYPTION_STATUS_READY = "READY";
     private static final String DOWNLOAD_ENCRYPTION_STATUS_FAILED = "FAILED";
-    private static final String FAILURE_ENCRYPTION_CONTRACT_MISSING = "ENCRYPTION_CONTRACT_MISSING";
-    private static final String FAILURE_ENCRYPTION_EVIDENCE_INVALID = "ENCRYPTION_EVIDENCE_INVALID";
-    private static final String FAILURE_ENCRYPTION_CONTRACT_FAILED = "ENCRYPTION_CONTRACT_FAILED";
+    private static final String FAILURE_SOURCE_READ_FAILED = "SOURCE_READ_FAILED";
     private static final String FAILURE_AUDIT_RECORD_FAILED = "AUDIT_RECORD_FAILED";
     private static final long PREVIEW_VIEWER_TOKEN_TTL_SECONDS = 900L;
     private static final DateTimeFormatter DOWNLOAD_EVENT_CODE_DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMdd")
@@ -194,10 +187,6 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     private DccOnlyOfficePreviewTokenService onlyOfficePreviewTokenService;
     @Resource
     private DccDownloadPolicyService downloadPolicyService;
-    @Resource
-    private DccDownloadEncryptionContractValidator downloadEncryptionContractValidator;
-    @Autowired(required = false)
-    private DccDownloadEncryptionGateway downloadEncryptionGateway;
 
     @Override
     public PageResult<DccControlledFileRespVO> getControlledFilePage(Long userId, DccControlledFilePageReqVO reqVO) {
@@ -571,74 +560,53 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                 requestedAt, auditContext);
         DccControlledFileDownloadRecordDO downloadRecord = createDownloadRecord(file, userId, downloadRequestId,
                 accessEvent, policyDecision.policyVersion(), requestedAt);
-        return readEncryptedDownloadBinary(userId, file, sourceFile, accessEvent, downloadRecord,
-                policyDecision.policyVersion(), downloadRequestId);
+        return readOpenableDownloadBinary(userId, file, sourceFile, accessEvent, downloadRecord, downloadRequestId);
     }
 
-    private DccDownloadFileBinary readEncryptedDownloadBinary(Long userId, DccControlledFileDO file,
-                                                              FileDO sourceFile,
-                                                              DccControlledFileAccessEventDO accessEvent,
-                                                              DccControlledFileDownloadRecordDO downloadRecord,
-                                                              String policyVersion,
-                                                              String downloadRequestId) {
-        if (downloadEncryptionGateway == null) {
-            markDownloadRecordFailed(downloadRecord, FAILURE_ENCRYPTION_CONTRACT_MISSING,
-                    DCC_DOWNLOAD_ENCRYPTION_CONTRACT_MISSING.getMsg());
-            recordDownloadAccess(file, userId, accessEvent, false, FAILURE_ENCRYPTION_CONTRACT_MISSING);
-            throw exception(DCC_DOWNLOAD_ENCRYPTION_CONTRACT_MISSING);
-        }
+    private DccDownloadFileBinary readOpenableDownloadBinary(Long userId, DccControlledFileDO file,
+                                                            FileDO sourceFile,
+                                                            DccControlledFileAccessEventDO accessEvent,
+                                                            DccControlledFileDownloadRecordDO downloadRecord,
+                                                            String downloadRequestId) {
         try {
-            DccDownloadEncryptionResult encryptionResult = downloadEncryptionGateway.encrypt(
-                    new DccDownloadEncryptionRequest(
-                            TenantContextHolder.getRequiredTenantId(),
-                            userId,
-                            file.getId(),
-                            file.getVersionNo(),
-                            downloadRequestId,
-                            accessEvent.getId(),
-                            accessEvent.getAccessEventCode(),
-                            policyVersion,
-                            sourceFile.getId(),
-                            sourceFile.getConfigId(),
-                            sourceFile.getPath(),
-                            sourceFile.getName(),
-                            sourceFile.getType()));
-            DccDownloadEncryptionResult readyArtifact =
-                    downloadEncryptionContractValidator.requireReturnableArtifact(encryptionResult);
+            byte[] content = Objects.requireNonNull(
+                    fileService.getFileContent(sourceFile.getConfigId(), sourceFile.getPath()),
+                    "download file content");
+            String plainSha256 = sha256Hex(content);
             LocalDateTime returnedAt = LocalDateTime.now(ZoneOffset.UTC);
-            recordSuccessfulDownloadAudit(downloadRecord, readyArtifact, returnedAt, file, userId, accessEvent);
+            recordSuccessfulDownloadAudit(downloadRecord, plainSha256, returnedAt, file, userId, accessEvent);
             return new DccDownloadFileBinary(
-                    readyArtifact.cipherFileName(),
-                    readyArtifact.contentType(),
-                    readyArtifact.cipherBytes(),
+                    sourceFile.getName(),
+                    sourceFile.getType(),
+                    content,
                     downloadRequestId,
                     accessEvent.getAccessEventCode(),
-                    readyArtifact.encryptionPolicyVersion(),
-                    readyArtifact.artifactId(),
-                    readyArtifact.plainSha256(),
-                    readyArtifact.cipherSha256());
+                    null,
+                    null,
+                    plainSha256,
+                    null);
         } catch (ServiceException ex) {
-            String failureCode = encryptionFailureCode(ex);
+            String failureCode = downloadFailureCode(ex);
             markDownloadRecordFailed(downloadRecord, failureCode,
                     StrUtil.blankToDefault(ex.getMessage(), failureCode));
             recordDownloadAccess(file, userId, accessEvent, false, failureCode);
             throw ex;
         } catch (Exception ex) {
-            markDownloadRecordFailed(downloadRecord, FAILURE_ENCRYPTION_CONTRACT_FAILED,
-                    StrUtil.blankToDefault(ex.getMessage(), FAILURE_ENCRYPTION_CONTRACT_FAILED));
-            recordDownloadAccess(file, userId, accessEvent, false, FAILURE_ENCRYPTION_CONTRACT_FAILED);
-            throw exception(DCC_DOWNLOAD_ENCRYPTION_EVIDENCE_INVALID);
+            markDownloadRecordFailed(downloadRecord, FAILURE_SOURCE_READ_FAILED,
+                    StrUtil.blankToDefault(ex.getMessage(), FAILURE_SOURCE_READ_FAILED));
+            recordDownloadAccess(file, userId, accessEvent, false, FAILURE_SOURCE_READ_FAILED);
+            throw exception(CONTROLLED_FILE_ACCESS_DENIED);
         }
     }
 
     private void recordSuccessfulDownloadAudit(DccControlledFileDownloadRecordDO downloadRecord,
-                                               DccDownloadEncryptionResult readyArtifact,
+                                               String plainSha256,
                                                LocalDateTime returnedAt,
                                                DccControlledFileDO file,
                                                Long userId,
                                                DccControlledFileAccessEventDO accessEvent) {
         new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
-            markDownloadRecordReady(downloadRecord, readyArtifact, returnedAt);
+            markDownloadRecordReady(downloadRecord, plainSha256, returnedAt);
             recordDownloadAccess(file, userId, accessEvent, true, "OK");
         });
     }
@@ -712,17 +680,12 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     }
 
     private void markDownloadRecordReady(DccControlledFileDownloadRecordDO downloadRecord,
-                                         DccDownloadEncryptionResult readyArtifact,
+                                         String plainSha256,
                                          LocalDateTime returnedAt) {
         int updatedRows = downloadRecordMapper.updateById(DccControlledFileDownloadRecordDO.builder()
                 .id(downloadRecord.getId())
                 .encryptionStatus(DOWNLOAD_ENCRYPTION_STATUS_READY)
-                .encryptionPolicyVersion(readyArtifact.encryptionPolicyVersion())
-                .artifactId(readyArtifact.artifactId())
-                .cipherFileRef(readyArtifact.cipherFileRef())
-                .plainSha256(readyArtifact.plainSha256())
-                .cipherSha256(readyArtifact.cipherSha256())
-                .encryptedAt(returnedAt)
+                .plainSha256(plainSha256)
                 .returnedAt(returnedAt)
                 .build());
         if (updatedRows <= 0) {
@@ -750,11 +713,24 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         }
     }
 
-    private String encryptionFailureCode(ServiceException ex) {
+    private String downloadFailureCode(ServiceException ex) {
         if (Objects.equals(ex.getCode(), DCC_DOWNLOAD_AUDIT_RECORD_FAILED.getCode())) {
             return FAILURE_AUDIT_RECORD_FAILED;
         }
-        return FAILURE_ENCRYPTION_EVIDENCE_INVALID;
+        return FAILURE_SOURCE_READ_FAILED;
+    }
+
+    private String sha256Hex(byte[] bytes) {
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(bytes);
+            StringBuilder builder = new StringBuilder(hash.length * 2);
+            for (byte value : hash) {
+                builder.append(String.format("%02x", value));
+            }
+            return builder.toString();
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 digest is unavailable", ex);
+        }
     }
 
     private String newAccessEventCode() {
