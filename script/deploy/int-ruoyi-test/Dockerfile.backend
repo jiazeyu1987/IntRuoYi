@@ -1,4 +1,4 @@
-FROM eclipse-temurin:21-jre
+FROM eclipse-temurin:21-jre-noble
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends python3 docker.io docker-compose-v2 \
@@ -15,4 +15,4 @@ ENV ARGS=""
 
 EXPOSE 48080
 
-CMD java ${JAVA_OPTS} -jar app.jar $ARGS
+CMD ["sh", "-c", "exec java ${JAVA_OPTS} -jar app.jar ${ARGS}"]
