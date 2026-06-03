@@ -596,9 +596,12 @@ def test_publish_dockerfiles_point_at_current_workspace_artifacts() -> None:
     frontend_dockerfile = (deploy_root / "Dockerfile.frontend").read_text(encoding="utf-8")
 
     assert "COPY ruoyi-vue-pro/yudao-server/target/yudao-server.jar app.jar" in backend_dockerfile
-    assert "FROM eclipse-temurin:21-jre" in backend_dockerfile
+    assert "FROM eclipse-temurin:21-jre-noble" in backend_dockerfile
+    assert "FROM eclipse-temurin:21-jre\n" not in backend_dockerfile
     assert "FROM maven:" not in backend_dockerfile
     assert "docker.io docker-compose-v2" in backend_dockerfile
+    assert 'CMD ["sh", "-c", "exec java ${JAVA_OPTS} -jar app.jar ${ARGS}"]' in backend_dockerfile
+    assert "\nCMD java " not in backend_dockerfile
     assert "COPY yudao-ui-admin-vue3/dist-intruoyi-test/ /usr/share/nginx/html/" in frontend_dockerfile
     assert "COPY ruoyi-vue-pro/script/deploy/int-ruoyi-test/nginx.conf" in frontend_dockerfile
 
