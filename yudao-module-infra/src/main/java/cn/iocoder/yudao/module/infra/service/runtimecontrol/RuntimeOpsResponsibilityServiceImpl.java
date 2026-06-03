@@ -5,7 +5,10 @@ import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeC
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlOwnerMatrixSaveReqVO;
 import org.springframework.stereotype.Service;
 
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_INVALID;
@@ -13,6 +16,14 @@ import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.RUNTIME_CON
 
 @Service
 public class RuntimeOpsResponsibilityServiceImpl implements RuntimeOpsResponsibilityService {
+
+    private static final Long DEFAULT_RELEASE_OWNER_USER_ID = 1L;
+    private static final String DEFAULT_RELEASE_OWNER_NAME = "admin";
+    private static final List<RuntimeControlOwnerMatrixRespVO> DEFAULT_RELEASE_OWNERS = List.of(
+            defaultReleaseOwner(-1001L, "prod", "promote-prod"),
+            defaultReleaseOwner(-1002L, "backup", "promote-backup"),
+            defaultReleaseOwner(-1003L, "prod", "rollback-app")
+    );
 
     private final RuntimeOpsOwnerMatrixStore ownerMatrixStore;
 
@@ -22,7 +33,7 @@ public class RuntimeOpsResponsibilityServiceImpl implements RuntimeOpsResponsibi
 
     @Override
     public List<RuntimeControlOwnerMatrixRespVO> getOwnerMatrix(String environment, String action) {
-        return ownerMatrixStore.list().stream()
+        return effectiveOwnerMatrix().stream()
                 .filter(owner -> StrUtil.isBlank(environment) || environment.equals(owner.getEnvironment()))
                 .filter(owner -> StrUtil.isBlank(action) || action.equals(owner.getAction()))
                 .toList();
@@ -100,5 +111,64 @@ public class RuntimeOpsResponsibilityServiceImpl implements RuntimeOpsResponsibi
         respVO.setOwnerName(StrUtil.trim(reqVO.getOwnerName()));
         respVO.setEscalationPath(StrUtil.trim(reqVO.getEscalationPath()));
         return respVO;
+    }
+
+    private List<RuntimeControlOwnerMatrixRespVO> effectiveOwnerMatrix() {
+        Map<String, RuntimeControlOwnerMatrixRespVO> owners = new LinkedHashMap<>();
+        DEFAULT_RELEASE_OWNERS.forEach(owner -> owners.put(key(owner), copyOwner(owner)));
+        ownerMatrixStore.list().forEach(owner -> owners.put(key(owner), mergeOwner(owners.get(key(owner)), owner)));
+        return owners.values().stream()
+                .sorted(Comparator
+                        .comparing(RuntimeControlOwnerMatrixRespVO::getEnvironment)
+                        .thenComparing(RuntimeControlOwnerMatrixRespVO::getAction)
+                        .thenComparing(RuntimeControlOwnerMatrixRespVO::getRole)
+                        .thenComparing(owner -> owner.getId() == null ? Long.MAX_VALUE : owner.getId()))
+                .toList();
+    }
+
+    private RuntimeControlOwnerMatrixRespVO mergeOwner(RuntimeControlOwnerMatrixRespVO defaultOwner,
+                                                       RuntimeControlOwnerMatrixRespVO configuredOwner) {
+        RuntimeControlOwnerMatrixRespVO merged = copyOwner(configuredOwner);
+        if (defaultOwner != null && DEFAULT_RELEASE_OWNER_NAME.equals(defaultOwner.getOwnerName())) {
+            merged.setRequired(true);
+            if (merged.getOwnerUserId() == null) {
+                merged.setOwnerUserId(defaultOwner.getOwnerUserId());
+            }
+            if (StrUtil.isBlank(merged.getOwnerName())) {
+                merged.setOwnerName(defaultOwner.getOwnerName());
+            }
+        }
+        return merged;
+    }
+
+    private RuntimeControlOwnerMatrixRespVO copyOwner(RuntimeControlOwnerMatrixRespVO source) {
+        RuntimeControlOwnerMatrixRespVO target = new RuntimeControlOwnerMatrixRespVO();
+        target.setId(source.getId());
+        target.setEnvironment(source.getEnvironment());
+        target.setAction(source.getAction());
+        target.setRole(source.getRole());
+        target.setRequired(source.getRequired());
+        target.setOwnerUserId(source.getOwnerUserId());
+        target.setOwnerName(source.getOwnerName());
+        target.setEscalationPath(source.getEscalationPath());
+        target.setUpdatedAt(source.getUpdatedAt());
+        return target;
+    }
+
+    private String key(RuntimeControlOwnerMatrixRespVO owner) {
+        return owner.getEnvironment() + "/" + owner.getAction() + "/" + owner.getRole();
+    }
+
+    private static RuntimeControlOwnerMatrixRespVO defaultReleaseOwner(Long id, String environment, String action) {
+        RuntimeControlOwnerMatrixRespVO owner = new RuntimeControlOwnerMatrixRespVO();
+        owner.setId(id);
+        owner.setEnvironment(environment);
+        owner.setAction(action);
+        owner.setRole("release-owner");
+        owner.setRequired(true);
+        owner.setOwnerUserId(DEFAULT_RELEASE_OWNER_USER_ID);
+        owner.setOwnerName(DEFAULT_RELEASE_OWNER_NAME);
+        owner.setEscalationPath("默认发布责任人");
+        return owner;
     }
 }

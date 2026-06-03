@@ -465,9 +465,9 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void executePromoteBackupShouldRequireBackupReleaseOwner() {
+    void executePromoteBackupWithDefaultReleaseOwnerShouldReachReleasePackageValidation() {
         RuntimeControlProperties properties = RuntimeControlProperties.createDefaultForTests(
-                tempDir.resolve("missing-backup-owner"));
+                tempDir.resolve("default-backup-owner"));
         RuntimeControlOperationStore operationStore = new RuntimeControlOperationStore(properties);
         RuntimeOpsResponsibilityServiceImpl responsibilityService =
                 new RuntimeOpsResponsibilityServiceImpl(new RuntimeOpsOwnerMatrixStore(properties));
@@ -475,6 +475,8 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
                 responsibilityService,
                 new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir)),
                 nasSettingsService, nasBrowserService);
+        stubNasReleaseConfig();
+        stubReleasePackageList("20260528_220000", true, false);
 
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("promote-backup");
@@ -484,8 +486,8 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
 
         ServiceException exception = assertThrows(ServiceException.class,
                 () -> runtimeControlService.executeAction(reqVO, "1001"));
-        assertEquals(ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED.getCode(), exception.getCode());
-        assertTrue(exception.getMessage().contains("缺少必填责任人矩阵：backup/promote-backup"));
+        assertEquals(ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_INVALID.getCode(), exception.getCode());
+        assertTrue(exception.getMessage().contains("尚未测试通过"));
         verify(commandExecutor, never()).executeOperation(any(), any());
     }
 
