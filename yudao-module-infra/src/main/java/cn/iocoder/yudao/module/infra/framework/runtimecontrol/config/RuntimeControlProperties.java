@@ -39,7 +39,7 @@ public class RuntimeControlProperties {
         Map<String, Environment> result = new LinkedHashMap<>();
         result.put("local", localEnvironment());
         result.put("test", remoteEnvironment("Test", "172.30.30.58"));
-        result.put("prod", remoteEnvironment("Production", "172.30.30.57"));
+        result.put("prod", disabledProductionEnvironment());
         result.put("backup", backupEnvironment());
         return result;
     }
@@ -89,6 +89,13 @@ public class RuntimeControlProperties {
         return env;
     }
 
+    private static Environment disabledProductionEnvironment() {
+        Environment env = remoteEnvironment("Production", "172.30.30.57");
+        env.setAccessEnabled(false);
+        env.setAccessDisabledReason("正式环境未授权，当前任务禁止访问正式服务器");
+        return env;
+    }
+
     private static Target remoteTarget(String label, String host, Integer port, String actionComponent) {
         String url = "website".equals(actionComponent)
                 ? "http://" + host + ":8083/"
@@ -125,6 +132,8 @@ public class RuntimeControlProperties {
         private String remoteDataDiskMount = "/var/lib/docker";
         private String remoteDataDiskDevice = "/dev/vdb";
         private String remoteMinioContainer = "ragflow_compose-minio-1";
+        private boolean accessEnabled = true;
+        private String accessDisabledReason = "环境访问未启用";
         private Map<String, Target> targets = new LinkedHashMap<>();
     }
 

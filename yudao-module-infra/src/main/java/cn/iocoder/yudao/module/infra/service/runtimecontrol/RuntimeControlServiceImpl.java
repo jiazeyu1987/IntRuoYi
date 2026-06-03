@@ -113,6 +113,9 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         properties.getEnvironments().forEach((environmentKey, environment) -> {
             for (String component : properties.getComponents()) {
                 RuntimeControlProperties.Target target = validateTarget(environmentKey, component);
+                if (!environment.isAccessEnabled()) {
+                    continue;
+                }
                 RuntimeControlCommand command = new RuntimeControlCommand(environmentKey, component,
                         target.getStatusScript(), target.buildStatusArguments(environment));
                 tasks.add(new StatusTask(environmentKey, component, target, command));
@@ -136,10 +139,42 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
             properties.getEnvironments().keySet().forEach(environmentKey ->
                     statuses.put(environmentKey, new LinkedHashMap<>()));
             results.forEach(result -> statuses.get(result.environment()).put(result.component(), result.status()));
+            appendDisabledEnvironmentStatuses(statuses);
             return statuses;
         } finally {
             executorService.shutdownNow();
         }
+    }
+
+    private void appendDisabledEnvironmentStatuses(Map<String, Map<String, RuntimeControlStatusRespVO>> statuses) {
+        properties.getEnvironments().forEach((environmentKey, environment) -> {
+            if (environment.isAccessEnabled()) {
+                return;
+            }
+            Map<String, RuntimeControlStatusRespVO> environmentStatuses =
+                    statuses.computeIfAbsent(environmentKey, key -> new LinkedHashMap<>());
+            for (String component : properties.getComponents()) {
+                RuntimeControlProperties.Target target = validateTarget(environmentKey, component);
+                environmentStatuses.put(component, buildDisabledStatus(environmentKey, component, target, environment));
+            }
+        });
+    }
+
+    private RuntimeControlStatusRespVO buildDisabledStatus(String environment, String component,
+                                                           RuntimeControlProperties.Target target,
+                                                           RuntimeControlProperties.Environment runtimeEnvironment) {
+        RuntimeControlStatusRespVO respVO = new RuntimeControlStatusRespVO();
+        String reason = StrUtil.blankToDefault(runtimeEnvironment.getAccessDisabledReason(),
+                environment + " 环境未启用");
+        respVO.setStatus("BLOCKED");
+        respVO.setHttpStatus("BLOCKED");
+        respVO.setRuntimeState("access-disabled");
+        respVO.setUrl(null);
+        respVO.setPort(target.getPort());
+        respVO.setActionEnabled(false);
+        respVO.setBlockedReason(reason);
+        respVO.setLastOperation(operationStore.findLatest(environment, component));
+        return respVO;
     }
 
     private int environmentIndex(String environment) {
@@ -610,6 +645,7 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         if (action == RuntimeControlOperationAction.RESTORE_DATA && StrUtil.isNotBlank(reqVO.getSelectedBackupId())) {
             throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID, "selectedBackupId 只能由服务端候选解析");
         }
+        validateActionEnvironmentEnabled(action, reqVO);
         if (action.requiresResponsibilityGate()) {
             responsibilityService.validateRequiredOwners(action.resolveEnvironment(reqVO), action.getAction());
         }
@@ -661,6 +697,21 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
             throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID, "targetEnvironment");
         }
         reqVO.setTargetEnvironment(targetEnvironment);
+    }
+
+    private void validateActionEnvironmentEnabled(RuntimeControlOperationAction action, RuntimeControlActionReqVO reqVO) {
+        String environment = action.resolveEnvironment(reqVO);
+        RuntimeControlProperties.Environment runtimeEnvironment = properties.getEnvironments().get(environment);
+        if (runtimeEnvironment == null) {
+            if (action == RuntimeControlOperationAction.BUILD_RELEASE) {
+                return;
+            }
+            throw exception(RUNTIME_CONTROL_INVALID_TARGET, environment, "ops");
+        }
+        if (!runtimeEnvironment.isAccessEnabled()) {
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID, environment + " 环境未启用："
+                    + StrUtil.blankToDefault(runtimeEnvironment.getAccessDisabledReason(), "环境访问未启用"));
+        }
     }
 
     private void validateReleaseTag(String releaseTag) {
