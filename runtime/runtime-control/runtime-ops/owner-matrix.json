@@ -1,0 +1,21 @@
+[ {
+  "id" : 1,
+  "environment" : "backup",
+  "action" : "promote-backup",
+  "role" : "release-owner",
+  "required" : true,
+  "ownerUserId" : 1,
+  "ownerName" : "admin",
+  "escalationPath" : "admin",
+  "updatedAt" : [ 2026, 5, 31, 23, 18, 49, 462685000 ]
+}, {
+  "id" : 2,
+  "environment" : "prod",
+  "action" : "promote-prod",
+  "role" : "release-owner",
+  "required" : true,
+  "ownerUserId" : 1,
+  "ownerName" : "admin",
+  "escalationPath" : "admin",
+  "updatedAt" : [ 2026, 5, 31, 23, 29, 15, 229363200 ]
+} ]

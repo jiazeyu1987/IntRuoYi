@@ -29,7 +29,7 @@ def test_runtime_control_ops_are_whitelisted_to_existing_scripts():
     assert "构建发布包" in action_source
     assert "publish-test" in action_source
     assert "部署发布包到测试服" in action_source
-    assert action_source.count('"script/deploy/publish-int-ruoyi.ps1"') == 4
+    assert action_source.count('"script/deploy/publish-int-ruoyi.ps1"') == 5
     assert "script/deploy/publish-int-ruoyi-to-test.ps1" not in action_source
     assert "mark-release-tested" in action_source
     assert "标记测试通过" in action_source
@@ -42,6 +42,8 @@ def test_runtime_control_ops_are_whitelisted_to_existing_scripts():
     assert 'args.add("-Environment")' in action_source
     assert 'args.add("-ConfirmText")' in action_source
     assert 'args.add("-RequireTested")' in action_source
+    assert 'addOptionalArgument(args, "-RemoteMinioContainer", environment.getRemoteMinioContainer())' in action_source
+    assert "environment.getRemoteMinioContainer()" in action_source
     assert "requiresNasReleaseRepository" in action_source
     assert "requiresReleaseTag" in action_source
     assert "publishScope" in action_source

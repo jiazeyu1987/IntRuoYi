@@ -1,0 +1,16 @@
+{
+  "operationId" : "75d66d6c-65af-4b0c-8c07-ae5aae5f3a17",
+  "requestedBy" : "1",
+  "requestedAt" : [ 2026, 6, 2, 20, 59, 13, 761257200 ],
+  "environment" : "prod",
+  "component" : "ops",
+  "action" : "promote-prod",
+  "actionLabel" : "上线已验证发布包",
+  "parameters" : {
+    "releaseTag" : "26-06-02 20:13:57"
+  },
+  "reason" : "默认发布",
+  "status" : "succeeded",
+  "summary" : "上线已验证发布包 completed",
+  "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\75d66d6c-65af-4b0c-8c07-ae5aae5f3a17.log"
+}

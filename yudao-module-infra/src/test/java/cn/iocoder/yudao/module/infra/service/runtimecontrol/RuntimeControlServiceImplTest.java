@@ -69,10 +69,16 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
 
     @Test
     void defaultRuntimeControlPropertiesShouldSeparateReleaseAndBackupNasRoots() {
+        RuntimeControlProperties defaults = new RuntimeControlProperties();
+        assertEquals("E:/Int/CacheData/IntRuoyi/runtime-control", defaults.getStateDir());
+        assertEquals("E:/Int/CacheData/IntRuoyi/runtime", defaults.getStorageGuard().getLogDir());
+
         RuntimeControlProperties properties = RuntimeControlProperties.createDefaultForTests(tempDir);
 
         assertEquals("Backup/ReleasePackage", properties.getReleasePackage().getNasReleaseRoot());
         assertEquals("Backup/BackupPackage", properties.getBackupOps().getNasBackupPointsRoot());
+        assertEquals("ragflow_compose-minio-1", properties.getEnvironments().get("prod").getRemoteMinioContainer());
+        assertEquals("intruoyi-minio", properties.getEnvironments().get("backup").getRemoteMinioContainer());
     }
 
     @Test
@@ -108,6 +114,8 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
                 && command.getArguments().contains("/mnt/intruoyi-data")
                 && command.getArguments().contains("-RemoteDataDiskDevice")
                 && command.getArguments().contains("/dev/mapper/cl-home")
+                && command.getArguments().contains("-RemoteMinioContainer")
+                && command.getArguments().contains("intruoyi-minio")
                 && !command.getArguments().contains("/dev/vdb")));
     }
 
@@ -290,7 +298,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     void executeBuildReleaseShouldRequireOnlyOfficeDecision() {
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("build-release");
-        reqVO.setReason("build release validation");
+        reqVO.setReason("构建发布包验证");
         reqVO.setPublishScope("code-only");
         reqVO.setReleaseTag("20260528_220000");
 
@@ -304,7 +312,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         stubNasReleaseConfig();
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("build-release");
-        reqVO.setReason("build release validation");
+        reqVO.setReason("构建发布包验证");
         reqVO.setPublishScope("code-only");
         reqVO.setReleaseTag("20260528_220001");
         reqVO.setIncludeOnlyOffice(false);
@@ -462,7 +470,9 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
                         && command.getArguments().contains("PROD")
                         && command.getArguments().contains("-RequireTested")
                         && command.getArguments().contains("-ReleaseTag")
-                        && command.getArguments().contains("20260528_220000")), any());
+                        && command.getArguments().contains("20260528_220000")
+                        && command.getArguments().contains("-RemoteMinioContainer")
+                        && command.getArguments().contains("ragflow_compose-minio-1")), any());
         waitOperationStatus(result.getOperationId(), "succeeded");
     }
 
@@ -499,7 +509,10 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
                         && command.getArguments().contains("-RemoteDataDiskMount")
                         && command.getArguments().contains("/mnt/intruoyi-data")
                         && command.getArguments().contains("-RemoteDataDiskDevice")
-                        && command.getArguments().contains("/dev/mapper/cl-home")), any());
+                        && command.getArguments().contains("/dev/mapper/cl-home")
+                        && command.getArguments().contains("-RemoteMinioContainer")
+                        && command.getArguments().contains("intruoyi-minio")
+                        && !command.getArguments().contains("ragflow_compose-minio-1")), any());
         waitOperationStatus(result.getOperationId(), "succeeded");
     }
 
@@ -577,7 +590,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     void executeNonBuildReleaseActionShouldRejectOnlyOfficeDecision() {
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("publish-test");
-        reqVO.setReason("publish test validation");
+        reqVO.setReason("发布测试服验证");
         reqVO.setReleaseTag("20260528_220000");
         reqVO.setIncludeOnlyOffice(false);
 

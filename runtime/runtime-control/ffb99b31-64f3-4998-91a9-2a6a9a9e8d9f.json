@@ -1,0 +1,17 @@
+{
+  "operationId" : "ffb99b31-64f3-4998-91a9-2a6a9a9e8d9f",
+  "requestedBy" : "1",
+  "requestedAt" : [ 2026, 6, 3, 15, 54, 57, 749644300 ],
+  "environment" : "test",
+  "component" : "ops",
+  "action" : "mark-release-tested",
+  "actionLabel" : "标记测试通过",
+  "parameters" : {
+    "testConclusion" : "回归通过，允许上线正式服",
+    "releaseTag" : "26-06-03_12-45-57_With_Data"
+  },
+  "reason" : "1",
+  "status" : "succeeded",
+  "summary" : "标记测试通过 completed",
+  "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\ffb99b31-64f3-4998-91a9-2a6a9a9e8d9f.log"
+}

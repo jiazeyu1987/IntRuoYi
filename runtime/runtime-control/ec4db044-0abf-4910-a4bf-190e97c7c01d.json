@@ -1,0 +1,17 @@
+{
+  "operationId" : "ec4db044-0abf-4910-a4bf-190e97c7c01d",
+  "requestedBy" : "1",
+  "requestedAt" : [ 2026, 6, 1, 14, 28, 16, 118958600 ],
+  "environment" : "release",
+  "component" : "ops",
+  "action" : "build-release",
+  "actionLabel" : "构建发布包",
+  "parameters" : {
+    "publishScope" : "with-data",
+    "releaseTag" : "26-06-01 14:28:07"
+  },
+  "reason" : "默认发布",
+  "status" : "failed",
+  "summary" : "运行控制台命令执行失败：exitCode=1, log=D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\ec4db044-0abf-4910-a4bf-190e97c7c01d.log",
+  "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\ec4db044-0abf-4910-a4bf-190e97c7c01d.log"
+}

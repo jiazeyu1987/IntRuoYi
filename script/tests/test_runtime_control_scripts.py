@@ -169,7 +169,8 @@ def test_remote_restart_blocks_showroom_media_bucket_inconsistency_before_backen
 
     assert "function Assert-RemoteShowroomMediaBucketConsistency" in script
     assert "$RemoteMysqlContainer = 'intruoyi-mysql'" in script
-    assert "$RemoteMinioContainer = 'ragflow_compose-minio-1'" in script
+    assert "[string]$RemoteMinioContainer = ''" in script
+    assert "Missing -RemoteMinioContainer; remote backend restart requires an explicit MinIO container." in script
     assert "$ShowroomMediaSampleObjects = @(" in script
     assert "showroom/product/cover/20260530/product-product_001-cover.png" in script
     assert "showroom/narration/20260522/company-1-zh-ruoxi.wav" in script
@@ -180,6 +181,7 @@ def test_remote_restart_blocks_showroom_media_bucket_inconsistency_before_backen
     guard_condition = "if ($Component -eq 'backend' -or $Component -eq 'full')"
     guard_block_index = script.index(guard_condition, script.index("Info \"Restarting remote runtime"))
     restart_index = script.index("docker compose restart $serviceNames")
+    assert script.index("Missing -RemoteMinioContainer", guard_block_index) < restart_index
     assert script.index("Assert-RemoteShowroomMediaBucketConsistency", guard_block_index) < restart_index
 
 

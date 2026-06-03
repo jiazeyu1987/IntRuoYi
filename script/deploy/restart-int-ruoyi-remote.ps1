@@ -5,6 +5,7 @@ param(
     [string]$RemoteDataRoot = '/var/lib/docker/intruoyi-data/runtime-data',
     [string]$RemoteDataDiskMount = '/var/lib/docker',
     [string]$RemoteDataDiskDevice = '/dev/vdb',
+    [string]$RemoteMinioContainer = '',
     [ValidateSet('backend', 'frontend', 'full', 'website')]
     [string]$Component = 'full',
     [int]$FrontendPort = 8081,
@@ -19,7 +20,6 @@ $RemoteMysqlContainer = 'intruoyi-mysql'
 $RemoteMysqlDatabase = 'ruoyi-vue-pro'
 $RemoteMysqlUser = 'root'
 $RemoteMysqlPassword = '123456'
-$RemoteMinioContainer = 'ragflow_compose-minio-1'
 $ShowroomMediaSampleObjects = @(
     'showroom/product/cover/20260530/product-product_001-cover.png',
     'showroom/narration/20260522/company-1-zh-ruoxi.wav'
@@ -150,6 +150,9 @@ $serviceNames = switch ($Component) {
 Update-OperationRecord -Status 'running' -Summary "Restarting remote $Component on $ServerHost"
 Info "Restarting remote runtime on $ServerHost component $Component"
 if ($Component -eq 'backend' -or $Component -eq 'full') {
+    if ([string]::IsNullOrWhiteSpace($RemoteMinioContainer)) {
+        Fail 'Missing -RemoteMinioContainer; remote backend restart requires an explicit MinIO container.'
+    }
     Assert-RemoteShowroomMediaBucketConsistency
 }
 if ($Component -eq 'website') {

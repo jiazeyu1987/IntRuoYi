@@ -1,0 +1,6 @@
+{
+    "status":  "failed",
+    "summary":  "无法对参数“Mode”执行参数验证。参数“-Mode”不属于 ValidateSet 属性指定的集合“direct,build-release,deploy-release,mark-tested”。请提供一个此集合中的参数，然后重试此命令。",
+    "exitCode":  1,
+    "updatedAt":  "2026-05-31T17:03:03.2478795Z"
+}
