@@ -231,11 +231,12 @@ def test_release_package_manifest_controls_onlyoffice_inclusion_without_fallback
     assert "$IncludeOnlyOffice = $releaseOnlyOfficeIncluded" in deploy_release_block
 
 
-def test_deploy_release_reads_remote_minio_credentials_only_when_minio_sync_is_required() -> None:
+def test_deploy_release_reads_remote_minio_credentials_for_showroom_file_rebind() -> None:
     text = read_publish_script()
     credential_block = text[text.index("$remoteMinioAccessKey = ''") : text.index("Info 'Checking local Docker daemon'")]
 
-    assert "$requiresRemoteMinioCredentials = $publishBackend -and $Mode -ne 'build-release' -and -not $SkipMinioSync" in credential_block
+    assert "$requiresRemoteMinioCredentials = $publishBackend -and $Mode -ne 'build-release'" in credential_block
+    assert "$requiresRemoteMinioCredentials = $publishBackend -and $Mode -ne 'build-release' -and -not $SkipMinioSync" not in credential_block
     assert "if ($requiresRemoteMinioCredentials) {" in credential_block
     assert "if ($requiresRemoteMinioCredentials -and [string]::IsNullOrWhiteSpace($RemoteMinioContainer))" in credential_block
     assert "Missing -RemoteMinioContainer" in credential_block
@@ -270,6 +271,10 @@ def test_publish_script_auto_rebinds_and_verifies_showroom_file_storage_after_re
     assert "JSON_SET(config" in text
     assert "'$.endpoint', 'http://host.docker.internal:9000'" in text
     assert "'$.domain', 'http://${TargetServerHost}:9000/yudao'" in text
+    assert "'$.accessKey', $accessKey" in text
+    assert "'$.accessSecret', $accessSecret" in text
+    assert "COALESCE(NULLIF($accessKey, ''), JSON_UNQUOTE(JSON_EXTRACT(config, '$.accessKey')))" not in text
+    assert "COALESCE(NULLIF($accessSecret, ''), JSON_UNQUOTE(JSON_EXTRACT(config, '$.accessSecret')))" not in text
     assert "config LIKE '%127.0.0.1:9000%'" in text
     assert "url LIKE '%127.0.0.1:9000%'" in text
     assert "Wait-HttpContentTypeOk -Url $smokeImageUrl -ExpectedContentType 'image/'" in text

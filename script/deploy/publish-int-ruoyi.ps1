@@ -883,8 +883,8 @@ SET config = CAST(JSON_SET(config,
     '$.endpoint', 'http://host.docker.internal:9000',
     '$.domain', 'http://${TargetServerHost}:9000/yudao',
     '$.bucket', 'yudao',
-    '$.accessKey', COALESCE(NULLIF($accessKey, ''), JSON_UNQUOTE(JSON_EXTRACT(config, '$.accessKey'))),
-    '$.accessSecret', COALESCE(NULLIF($accessSecret, ''), JSON_UNQUOTE(JSON_EXTRACT(config, '$.accessSecret'))),
+    '$.accessKey', $accessKey,
+    '$.accessSecret', $accessSecret,
     '$.enablePathStyleAccess', JSON_EXTRACT('true', '$'),
     '$.enablePublicAccess', JSON_EXTRACT('true', '$'),
     '$.region', COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(config, '$.region')), ''), 'us-east-1')
@@ -1992,9 +1992,9 @@ if ($publishBackend -and $Mode -ne 'deploy-release' -and -not $SkipMinioSync) {
 
 $remoteMinioAccessKey = ''
 $remoteMinioSecretKey = ''
-$requiresRemoteMinioCredentials = $publishBackend -and $Mode -ne 'build-release' -and -not $SkipMinioSync
+$requiresRemoteMinioCredentials = $publishBackend -and $Mode -ne 'build-release'
 if ($requiresRemoteMinioCredentials -and [string]::IsNullOrWhiteSpace($RemoteMinioContainer)) {
-    Fail 'Missing -RemoteMinioContainer; target MinIO credentials are required for with-data publish.'
+    Fail 'Missing -RemoteMinioContainer; target MinIO credentials are required for target file storage rebind.'
 }
 if ($requiresRemoteMinioCredentials) {
     $remoteMinioAccessKey = Get-RemoteContainerEnvValue -ContainerName $RemoteMinioContainer -Key 'MINIO_ROOT_USER'
