@@ -103,6 +103,7 @@ def test_linux_runtime_ports_are_required_before_mutating_actions(tmp_path: Path
     )
 
     if mode == "restore-data":
+        config["environment"] = "test"
         backup_root = backup_points_root / "20260526-220000"
         (backup_root / "mysql").mkdir(parents=True)
         (backup_root / "mysql" / "ruoyi-vue-pro.sql.gz").write_bytes(b"not-a-real-dump")
@@ -163,6 +164,17 @@ def test_linux_target_environment_test_projects_restore_data_to_test_runtime(tmp
     assert projected["servers"]["test"]["backupPointsRoot"] == config["servers"]["test"]["backupPointsRoot"]
 
 
+def test_linux_restore_data_forbids_production_target_environment(tmp_path: Path) -> None:
+    module = _load_linux_module()
+    config, _app_dir, _backup_points_root = _base_config(tmp_path)
+
+    with pytest.raises(module.BackupOpsError) as exc_info:
+        module.project_target_environment(config, "restore-data", "prod")
+
+    assert exc_info.value.status == "blocked"
+    assert "restore-data only supports --target-environment test" in exc_info.value.message
+
+
 def test_linux_target_environment_test_still_blocks_rollback_app(tmp_path: Path) -> None:
     module = _load_linux_module()
     config, _app_dir, _backup_points_root = _base_config(tmp_path)
@@ -184,6 +196,7 @@ def test_linux_target_environment_test_still_blocks_rollback_app(tmp_path: Path)
 def test_linux_restore_data_requires_explicit_selected_backup_id_before_restore_actions(tmp_path: Path) -> None:
     module = _load_linux_module()
     config, app_dir, backup_points_root = _base_config(tmp_path)
+    config["environment"] = "test"
     _write_runtime_env(app_dir, backend_port="49123", frontend_port="18099")
     backup_root = backup_points_root / "20260526-220000"
     (backup_root / "mysql").mkdir(parents=True)
@@ -209,6 +222,23 @@ def test_linux_restore_data_requires_explicit_selected_backup_id_before_restore_
 
     assert exc_info.value.status == "blocked"
     assert "selected_backup_id" in exc_info.value.message
+    assert runner.calls == []
+
+
+def test_linux_restore_data_use_case_forbids_non_test_environment_before_actions(tmp_path: Path) -> None:
+    module = _load_linux_module()
+    config, app_dir, backup_points_root = _base_config(tmp_path)
+    _write_runtime_env(app_dir, backend_port="49123", frontend_port="18099")
+    backup_root = backup_points_root / "20260526-220000"
+    (backup_root / "mysql").mkdir(parents=True)
+    (backup_root / "mysql" / "ruoyi-vue-pro.sql.gz").write_bytes(b"not-a-real-dump")
+    runner = _NoHighRiskRunner()
+
+    with pytest.raises(module.BackupOpsError) as exc_info:
+        module.restore_data(config, runner, "20260526-220000")
+
+    assert exc_info.value.status == "blocked"
+    assert "test" in exc_info.value.message
     assert runner.calls == []
 
 

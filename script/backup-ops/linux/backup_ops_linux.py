@@ -432,6 +432,12 @@ def backup_now(config: dict, runner: Runner) -> dict:
 
 
 def restore_data(config: dict, runner: Runner, selected_backup_id: str) -> dict:
+    if config.get("environment") != "test":
+        raise BackupOpsError(
+            "INTBK-3002",
+            "blocked",
+            "restore-data only supports --target-environment test; production restore-data is forbidden.",
+        )
     if not selected_backup_id:
         raise BackupOpsError("INTBK-3002", "blocked", "restore-data requires explicit selected_backup_id.")
     runtime = get_runtime_paths(config)
@@ -750,6 +756,12 @@ def validate_linux_local_config(config: dict) -> None:
 
 
 def project_target_environment(config: dict, mode: str, target_environment: str) -> dict:
+    if mode == "restore-data" and target_environment != "test":
+        raise BackupOpsError(
+            "INTBK-1003",
+            "blocked",
+            "restore-data only supports --target-environment test; production restore-data is forbidden.",
+        )
     if target_environment == "prod":
         return config
     if mode not in {"backup-now", "restore-data"}:

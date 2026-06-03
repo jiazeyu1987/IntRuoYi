@@ -29,7 +29,7 @@ echo.
 echo 请选择操作:
 echo   1. 立即备份
 echo   2. 回滚应用版本
-echo   3. 恢复数据
+echo   3. 恢复数据到备份服
 echo   9. 查看最近日志目录
 echo   0. 退出
 echo.
@@ -67,7 +67,7 @@ pause >nul
 goto MENU
 
 :RESTORE_DATA
-powershell -NoProfile -ExecutionPolicy Bypass -File "%PS1%" -Mode "restore-data"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%PS1%" -Mode "restore-data" -TargetEnvironment "test"
 set "EXIT_CODE=%ERRORLEVEL%"
 echo.
 echo 操作退出码: %EXIT_CODE%

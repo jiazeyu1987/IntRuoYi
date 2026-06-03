@@ -152,6 +152,8 @@ def test_g9_restore_data_runbook_defines_destructive_restore_contract() -> None:
         "-TargetEnvironment test",
         "--target-environment test",
         "测试服务器正常 runtime",
+        "不能覆盖正式服",
+        "正式服目标必须 fail-fast",
         "不是 rehearsal 演练槽位",
         "恢复点资格",
         "manifest/manifest.json",
@@ -169,6 +171,13 @@ def test_g9_restore_data_runbook_defines_destructive_restore_contract() -> None:
 
     for marker in required_markers:
         assert marker in text
+
+    forbidden_markers = [
+        "默认目标环境为正式环境",
+        "恢复到正式环境",
+    ]
+    for marker in forbidden_markers:
+        assert marker not in text
 
 
 def test_g10_alert_routing_runbook_defines_webhook_and_evidence_contract() -> None:

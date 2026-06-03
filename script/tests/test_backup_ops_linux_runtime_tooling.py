@@ -47,6 +47,7 @@ def test_linux_runtime_projects_backup_now_and_restore_data_target_environment_e
     assert 'projected["servers"]["production"]["appDir"] = test_runtime_dir' in text
     assert 'projected["servers"]["production"]["tmpRoot"] = test_tmp_root' in text
     assert "target-environment test is only supported for backup-now and restore-data" in text
+    assert "restore-data only supports --target-environment test" in text
     assert '"tmpRoot": "/opt/intruoyi/ops/backup/tmp"' in config_text
 
 
