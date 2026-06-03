@@ -49,7 +49,8 @@ def test_local_restart_script_is_component_scoped_and_fail_fast():
     assert "frontend-runtime-control-$timestamp.err.log" in script
     assert "`$env:VITE_PORT = '$FrontendPort'" in script
     assert "`$env:VITE_BASE_URL = 'http://127.0.0.1:$BackendPort'" in script
-    assert '$RuntimeControlStateDir = Join-Path $RuntimeDir' in script
+    assert "$RuntimeControlStateDir = Join-Path $RepoRoot 'runtime\\runtime-control'" in script
+    assert '$RuntimeControlStateDir = Join-Path $RuntimeDir' not in script
     assert '--yudao.runtime-control.repo-root=$RepoRoot' in script
     assert '--yudao.runtime-control.state-dir=$RuntimeControlStateDir' in script
     assert "-EncodedCommand" in script
