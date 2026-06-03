@@ -90,10 +90,7 @@ public class DccControlledFileController {
     public static final String VIEWER_TOKEN_NONCE_HEADER = "X-DCC-Viewer-Token-Nonce";
     public static final String WATERMARK_TRACE_CODE_HEADER = "X-DCC-Watermark-Trace-Code";
     public static final String DOWNLOAD_REQUEST_ID_HEADER = "X-DCC-Download-Request-Id";
-    public static final String ENCRYPTION_POLICY_VERSION_HEADER = "X-DCC-Encryption-Policy-Version";
-    public static final String DOWNLOAD_ARTIFACT_ID_HEADER = "X-DCC-Artifact-Id";
     public static final String DOWNLOAD_PLAIN_SHA256_HEADER = "X-DCC-Plain-SHA256";
-    public static final String DOWNLOAD_CIPHER_SHA256_HEADER = "X-DCC-Cipher-SHA256";
     public static final String REQUEST_ID_HEADER = DccRequestAuditContext.REQUEST_ID_HEADER;
 
     @Resource
@@ -422,14 +419,10 @@ public class DccControlledFileController {
                 .header(org.springframework.http.HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS,
                         org.springframework.http.HttpHeaders.CONTENT_DISPOSITION + ","
                                 + ACCESS_EVENT_CODE_HEADER + "," + DOWNLOAD_REQUEST_ID_HEADER + ","
-                                + ENCRYPTION_POLICY_VERSION_HEADER + "," + DOWNLOAD_ARTIFACT_ID_HEADER + ","
-                                + DOWNLOAD_PLAIN_SHA256_HEADER + "," + DOWNLOAD_CIPHER_SHA256_HEADER)
+                                + DOWNLOAD_PLAIN_SHA256_HEADER)
                 .header(ACCESS_EVENT_CODE_HEADER, binary.accessEventCode())
                 .header(DOWNLOAD_REQUEST_ID_HEADER, binary.downloadRequestId())
-                .header(ENCRYPTION_POLICY_VERSION_HEADER, binary.encryptionPolicyVersion())
-                .header(DOWNLOAD_ARTIFACT_ID_HEADER, binary.artifactId())
                 .header(DOWNLOAD_PLAIN_SHA256_HEADER, binary.plainSha256())
-                .header(DOWNLOAD_CIPHER_SHA256_HEADER, binary.cipherSha256())
                 .body(binary.bytes());
     }
 
