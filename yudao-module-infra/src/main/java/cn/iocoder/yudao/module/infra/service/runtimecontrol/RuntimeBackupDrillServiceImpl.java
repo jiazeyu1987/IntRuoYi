@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeC
 import cn.iocoder.yudao.module.infra.service.file.NasBrowserService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -20,6 +21,7 @@ import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.RUNTIME_CON
 import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED;
 
 @Service
+@Slf4j
 public class RuntimeBackupDrillServiceImpl implements RuntimeBackupDrillService {
 
     private static final String STATUS_RECOVERABLE = "RECOVERABLE";
@@ -69,8 +71,7 @@ public class RuntimeBackupDrillServiceImpl implements RuntimeBackupDrillService 
 
         readManifest(backupId, manifestPath, reasons);
         validateChecksum(checksumPath, reasons);
-        LocalDateTime lastVerifiedAt = validateRehearsalReport(rehearsalReportPath, reasons);
-        validateSnapshot(snapshotPath, reasons);
+        LocalDateTime lastVerifiedAt = readOptionalRehearsalVerifiedAt(rehearsalReportPath);
 
         RuntimeControlBackupPointRespVO backupPoint = new RuntimeControlBackupPointRespVO();
         backupPoint.setBackupId(backupId);
@@ -116,32 +117,20 @@ public class RuntimeBackupDrillServiceImpl implements RuntimeBackupDrillService 
         }
     }
 
-    private LocalDateTime validateRehearsalReport(String rehearsalReportPath, List<String> reasons) {
+    private LocalDateTime readOptionalRehearsalVerifiedAt(String rehearsalReportPath) {
         if (!backupRepository.isRegularFile(rehearsalReportPath)) {
-            reasons.add("恢复演练报告缺失");
             return null;
         }
         try {
             JsonNode report = objectMapper.readTree(backupRepository.readText(rehearsalReportPath));
-            String status = StrUtil.blankToDefault(text(report, "status"), "").toUpperCase();
-            if (!List.of("PASSED", "PASS", "SUCCESS", "SUCCEEDED").contains(status)) {
-                reasons.add("恢复演练未通过");
-            }
-            LocalDateTime verifiedAt = parseVerifiedAt(report, reasons);
-            if (verifiedAt == null) {
-                reasons.add("恢复演练报告缺少最近验证时间");
-            }
-            return verifiedAt;
-        } catch (ServiceException ex) {
-            reasons.add("恢复演练报告读取失败：" + ex.getMessage());
-            return null;
-        } catch (IOException ex) {
-            reasons.add("恢复演练报告解析失败：" + ex.getMessage());
+            return parseVerifiedAt(report);
+        } catch (ServiceException | IOException ex) {
+            log.warn("Optional restore rehearsal report could not be read: {}", rehearsalReportPath, ex);
             return null;
         }
     }
 
-    private LocalDateTime parseVerifiedAt(JsonNode report, List<String> reasons) {
+    private LocalDateTime parseVerifiedAt(JsonNode report) {
         String value = firstText(report, List.of("verifiedAt", "completedAt", "finishedAt", "sampledAt"));
         if (StrUtil.isBlank(value)) {
             return null;
@@ -149,14 +138,8 @@ public class RuntimeBackupDrillServiceImpl implements RuntimeBackupDrillService 
         try {
             return LocalDateTime.parse(value);
         } catch (DateTimeParseException ex) {
-            reasons.add("恢复演练最近验证时间解析失败：" + ex.getMessage());
+            log.warn("Optional restore rehearsal report verified time could not be parsed: {}", value, ex);
             return null;
-        }
-    }
-
-    private void validateSnapshot(String snapshotPath, List<String> reasons) {
-        if (!backupRepository.isRegularFile(snapshotPath)) {
-            reasons.add("恢复前现场快照缺失");
         }
     }
 

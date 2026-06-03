@@ -19,7 +19,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 
@@ -70,14 +69,15 @@ class RuntimeRestoreCandidateServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void listRestoreCandidatesShouldRequireManifestChecksumRehearsalAndSnapshot() throws Exception {
-        createRestorePoint("20260526-010203", true, true, false, true);
+    void listRestoreCandidatesShouldNotRequireRehearsalReportOrSnapshot() throws Exception {
+        createRestorePoint("20260526-010203", true, true, false, false);
 
         List<RuntimeControlRestoreCandidateRespVO> candidates = candidateService.listRestoreCandidates();
 
         assertEquals(1, candidates.size());
-        assertEquals("BLOCKED", candidates.get(0).getStatus());
-        assertTrue(candidates.get(0).getBlockedReasons().stream().anyMatch(reason -> reason.contains("演练")));
+        assertEquals("AVAILABLE", candidates.get(0).getStatus());
+        assertFalse(candidates.get(0).getBlockedReasons().stream().anyMatch(reason -> reason.contains("演练")));
+        assertFalse(candidates.get(0).getBlockedReasons().stream().anyMatch(reason -> reason.contains("现场快照")));
     }
 
     @Test
@@ -133,18 +133,18 @@ class RuntimeRestoreCandidateServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void executeRestoreShouldRejectMissingSnapshotBeforeDispatch() throws Exception {
+    void executeRestoreShouldDispatchWithoutSnapshotEvidence() throws Exception {
         createRestorePoint("20260526-010203", true, true, true, false);
         RuntimeControlServiceImpl service = new RuntimeControlServiceImpl(properties, commandExecutor,
                 new RuntimeControlOperationStore(properties), responsibilityService(), candidateService);
         RuntimeControlActionReqVO reqVO = highRiskAction("restore-data");
         reqVO.setSelectedBackupCandidateId(candidateService.listRestoreCandidates().get(0).getCandidateId());
 
-        ServiceException exception = assertThrows(ServiceException.class, () -> service.executeAction(reqVO, "1001"));
-        assertTrue(exception.getMessage().contains("selectedBackupCandidateId"));
-        assertTrue(exception.getMessage().contains("现场快照"));
-        verify(commandExecutor, never()).executeDetachedOperation(any(), any(), any(), any());
-        verify(commandExecutor, never()).executeOperation(any(), any());
+        service.executeAction(reqVO, "1001");
+
+        verify(commandExecutor, timeout(1000)).executeDetachedOperation(argThat(command ->
+                command.getArguments().contains("--selected-backup-id")
+                        && command.getArguments().contains("20260526-010203")), any(), any(), any());
     }
 
     private void createRestorePoint(String backupId, boolean manifest, boolean checksum,

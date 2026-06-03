@@ -189,8 +189,6 @@ public class RuntimeOpsCandidateServiceImpl implements RuntimeOpsCandidateServic
         JsonNode manifest = readManifest(backupId, manifestPath, blockedReasons);
         String imageTag = resolveImageTag(backupPointDir, manifest, blockedReasons);
         requireRegularFile(checksumPath, "缺少 checksum 清单", blockedReasons);
-        validateRehearsalReport(rehearsalReportPath, blockedReasons);
-        requireRegularFile(snapshotPath, "缺少恢复前现场快照", blockedReasons);
 
         RuntimeControlRestoreCandidateRespVO candidate = new RuntimeControlRestoreCandidateRespVO();
         candidate.setCandidateId(RESTORE_PREFIX + backupId);
@@ -251,24 +249,6 @@ public class RuntimeOpsCandidateServiceImpl implements RuntimeOpsCandidateServic
             return deployImageTag;
         }
         return text(manifest, "imageTag");
-    }
-
-    private void validateRehearsalReport(String rehearsalReportPath, List<String> blockedReasons) {
-        if (!backupRepository.isRegularFile(rehearsalReportPath)) {
-            blockedReasons.add("缺少恢复演练报告");
-            return;
-        }
-        try {
-            JsonNode report = objectMapper.readTree(backupRepository.readText(rehearsalReportPath));
-            String status = StrUtil.blankToDefault(text(report, "status"), "").toUpperCase();
-            if (!List.of("PASSED", "PASS", "SUCCESS", "SUCCEEDED").contains(status)) {
-                blockedReasons.add("恢复演练未通过");
-            }
-        } catch (ServiceException ex) {
-            blockedReasons.add("恢复演练报告读取失败：" + ex.getMessage());
-        } catch (IOException ex) {
-            blockedReasons.add("恢复演练报告解析失败：" + ex.getMessage());
-        }
     }
 
     private void requireRegularFile(String path, String reason, List<String> blockedReasons) {

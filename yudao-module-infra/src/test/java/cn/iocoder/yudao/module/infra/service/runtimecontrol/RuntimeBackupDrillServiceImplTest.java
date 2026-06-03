@@ -92,6 +92,16 @@ class RuntimeBackupDrillServiceImplTest {
     }
 
     @Test
+    void listBackupPointsShouldNotRequireRehearsalEvidenceForRecoverability() throws Exception {
+        createBackupPoint("20260526-010203", true, true, false, false, false);
+
+        RuntimeControlBackupPointRespVO backupPoint = backupDrillService.listBackupPoints().get(0);
+
+        assertEquals("RECOVERABLE", backupPoint.getRecoverabilityStatus());
+        assertTrue(backupPoint.getUnrecoverableReasons().isEmpty());
+    }
+
+    @Test
     void listBackupPointsShouldExposeUnrecoverableWhenEvidenceIsMissingOrInvalid() throws Exception {
         createBackupPoint("20260526-010203", false, false, false, false, false);
         Files.writeString(backupPointsRoot.resolve("20260526-010203").resolve("manifest").resolve("manifest.json"),
@@ -102,8 +112,8 @@ class RuntimeBackupDrillServiceImplTest {
         assertEquals("UNRECOVERABLE", backupPoint.getRecoverabilityStatus());
         assertTrue(backupPoint.getUnrecoverableReasons().stream().anyMatch(reason -> reason.contains("manifest")));
         assertTrue(backupPoint.getUnrecoverableReasons().stream().anyMatch(reason -> reason.contains("checksum")));
-        assertTrue(backupPoint.getUnrecoverableReasons().stream().anyMatch(reason -> reason.contains("演练")));
-        assertTrue(backupPoint.getUnrecoverableReasons().stream().anyMatch(reason -> reason.contains("现场快照")));
+        assertFalse(backupPoint.getUnrecoverableReasons().stream().anyMatch(reason -> reason.contains("演练")));
+        assertFalse(backupPoint.getUnrecoverableReasons().stream().anyMatch(reason -> reason.contains("现场快照")));
     }
 
     @Test
