@@ -251,6 +251,60 @@ function Invoke-CheckedCommand {
     }
 }
 
+function Get-DockerfileBaseImages {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Path
+    )
+
+    if (-not (Test-Path -LiteralPath $Path)) {
+        Fail "Missing Dockerfile: $Path"
+    }
+
+    $images = @()
+    $lines = [System.IO.File]::ReadAllLines($Path, [System.Text.UTF8Encoding]::new($false))
+    foreach ($line in $lines) {
+        $trimmed = $line.Trim()
+        if ([string]::IsNullOrWhiteSpace($trimmed) -or $trimmed.StartsWith('#')) {
+            continue
+        }
+        if ($trimmed -notmatch '^(?i)FROM\s+(.+)$') {
+            continue
+        }
+
+        $parts = @($Matches[1] -split '\s+' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+        foreach ($part in $parts) {
+            if ($part -like '--*') {
+                continue
+            }
+            if ($part -ieq 'AS') {
+                break
+            }
+            if ($part -ne 'scratch') {
+                $images += $part
+            }
+            break
+        }
+    }
+
+    return @($images | Select-Object -Unique)
+}
+
+function Assert-DockerBaseImageMetadataAvailable {
+    param(
+        [string[]]$Images = @()
+    )
+
+    foreach ($image in @($Images | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique)) {
+        Info "Checking Docker base image metadata: $image"
+        $result = Invoke-ProcessCapture -FilePath 'docker' -ArgumentList @('manifest', 'inspect', $image)
+        $output = Remove-SshNoise ((($result.StdOut + "`n" + $result.StdErr)).Trim())
+        if ($result.ExitCode -ne 0) {
+            Fail "Docker Hub 网络/代理前置条件未通过：无法读取基础镜像元数据 '$image'。请先确认 Docker Desktop 代理、DNS 或公司网络允许访问 auth.docker.io / registry-1.docker.io。原始错误：$output"
+        }
+    }
+}
+
 function Invoke-CheckedShell {
     param(
         [Parameter(Mandatory = $true)]
@@ -2023,6 +2077,16 @@ if ($requiresRemoteMinioCredentials -and (
 
 Info 'Checking local Docker daemon'
 Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @('info')
+$requiredDockerBaseImages = @()
+if ($publishBackend) {
+    $requiredDockerBaseImages += Get-DockerfileBaseImages -Path $backendDockerfile
+}
+if ($publishFrontend) {
+    $requiredDockerBaseImages += Get-DockerfileBaseImages -Path $frontendDockerfile
+}
+if ($requiredDockerBaseImages.Count -gt 0) {
+    Assert-DockerBaseImageMetadataAvailable -Images $requiredDockerBaseImages
+}
 
 if ($Mode -ne 'build-release') {
     Info "Checking SSH access to $ServerHost"
