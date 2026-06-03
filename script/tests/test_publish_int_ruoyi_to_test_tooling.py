@@ -612,8 +612,11 @@ def test_publish_preflights_dockerhub_base_image_metadata_before_local_builds() 
     assert "function Get-DockerfileBaseImages" in text
     assert "function Assert-DockerBaseImageMetadataAvailable" in text
     assert "@('manifest', 'inspect', $image)" in text
-    assert "Docker Hub 网络/代理前置条件未通过" in text
+    assert "DOCKERHUB_PREFLIGHT_FAILED" in text
+    assert "Cannot read Docker base image metadata" in text
+    assert "Check Docker Desktop proxy, DNS, or company network access" in text
     assert "auth.docker.io / registry-1.docker.io" in text
+    assert "Docker Hub 网络/代理前置条件未通过" not in text
     assert "Assert-DockerBaseImageMetadataAvailable -Images $requiredDockerBaseImages" in text
 
     pre_build_block = text[
@@ -625,6 +628,16 @@ def test_publish_preflights_dockerhub_base_image_metadata_before_local_builds() 
     assert "Assert-DockerBaseImageMetadataAvailable -Images $requiredDockerBaseImages" in pre_build_block
 
     assert text.index("Assert-DockerBaseImageMetadataAvailable -Images $requiredDockerBaseImages") < text.index("Info 'Building backend jar'")
+
+
+def test_publish_script_initializes_utf8_console_output() -> None:
+    text = read_publish_script()
+
+    assert "$script:Utf8NoBom = [System.Text.UTF8Encoding]::new($false)" in text
+    assert "[Console]::InputEncoding = $script:Utf8NoBom" in text
+    assert "[Console]::OutputEncoding = $script:Utf8NoBom" in text
+    assert "$OutputEncoding = $script:Utf8NoBom" in text
+    assert text.index("$script:Utf8NoBom = [System.Text.UTF8Encoding]::new($false)") < text.index("function Fail")
 
 
 def test_publish_compose_uses_isolated_runtime_names_ports_and_dcc_config() -> None:
