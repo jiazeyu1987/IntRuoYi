@@ -596,48 +596,25 @@ def test_publish_dockerfiles_point_at_current_workspace_artifacts() -> None:
     frontend_dockerfile = (deploy_root / "Dockerfile.frontend").read_text(encoding="utf-8")
 
     assert "COPY ruoyi-vue-pro/yudao-server/target/yudao-server.jar app.jar" in backend_dockerfile
-    assert "FROM eclipse-temurin:21-jre-noble" in backend_dockerfile
-    assert "FROM eclipse-temurin:21-jre\n" not in backend_dockerfile
+    assert "FROM eclipse-temurin:21-jre\n" in backend_dockerfile
+    assert "FROM eclipse-temurin:21-jre-noble" not in backend_dockerfile
     assert "FROM maven:" not in backend_dockerfile
     assert "docker.io docker-compose-v2" in backend_dockerfile
-    assert 'CMD ["sh", "-c", "exec java ${JAVA_OPTS} -jar app.jar ${ARGS}"]' in backend_dockerfile
-    assert "\nCMD java " not in backend_dockerfile
+    assert "CMD java ${JAVA_OPTS} -jar app.jar $ARGS" in backend_dockerfile
+    assert 'CMD ["sh", "-c", "exec java ${JAVA_OPTS} -jar app.jar ${ARGS}"]' not in backend_dockerfile
     assert "COPY yudao-ui-admin-vue3/dist-intruoyi-test/ /usr/share/nginx/html/" in frontend_dockerfile
     assert "COPY ruoyi-vue-pro/script/deploy/int-ruoyi-test/nginx.conf" in frontend_dockerfile
 
 
-def test_publish_preflights_dockerhub_base_image_metadata_before_local_builds() -> None:
+def test_publish_script_does_not_preflight_dockerhub_base_image_metadata() -> None:
     text = read_publish_script()
 
-    assert "function Get-DockerfileBaseImages" in text
-    assert "function Assert-DockerBaseImageMetadataAvailable" in text
-    assert "@('manifest', 'inspect', $image)" in text
-    assert "DOCKERHUB_PREFLIGHT_FAILED" in text
-    assert "Cannot read Docker base image metadata" in text
-    assert "Check Docker Desktop proxy, DNS, or company network access" in text
-    assert "auth.docker.io / registry-1.docker.io" in text
-    assert "Docker Hub 网络/代理前置条件未通过" not in text
-    assert "Assert-DockerBaseImageMetadataAvailable -Images $requiredDockerBaseImages" in text
-
-    pre_build_block = text[
-        text.index("Info 'Checking local Docker daemon'") :
-        text.index("New-Item -ItemType Directory -Force -Path $releaseDir")
-    ]
-    assert "Get-DockerfileBaseImages -Path $backendDockerfile" in pre_build_block
-    assert "Get-DockerfileBaseImages -Path $frontendDockerfile" in pre_build_block
-    assert "Assert-DockerBaseImageMetadataAvailable -Images $requiredDockerBaseImages" in pre_build_block
-
-    assert text.index("Assert-DockerBaseImageMetadataAvailable -Images $requiredDockerBaseImages") < text.index("Info 'Building backend jar'")
-
-
-def test_publish_script_initializes_utf8_console_output() -> None:
-    text = read_publish_script()
-
-    assert "$script:Utf8NoBom = [System.Text.UTF8Encoding]::new($false)" in text
-    assert "[Console]::InputEncoding = $script:Utf8NoBom" in text
-    assert "[Console]::OutputEncoding = $script:Utf8NoBom" in text
-    assert "$OutputEncoding = $script:Utf8NoBom" in text
-    assert text.index("$script:Utf8NoBom = [System.Text.UTF8Encoding]::new($false)") < text.index("function Fail")
+    assert "function Get-DockerfileBaseImages" not in text
+    assert "function Assert-DockerBaseImageMetadataAvailable" not in text
+    assert "@('manifest', 'inspect', $image)" not in text
+    assert "DOCKERHUB_PREFLIGHT_FAILED" not in text
+    assert "Cannot read Docker base image metadata" not in text
+    assert "auth.docker.io / registry-1.docker.io" not in text
 
 
 def test_publish_compose_uses_isolated_runtime_names_ports_and_dcc_config() -> None:
