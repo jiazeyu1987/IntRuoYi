@@ -606,6 +606,27 @@ def test_publish_dockerfiles_point_at_current_workspace_artifacts() -> None:
     assert "COPY ruoyi-vue-pro/script/deploy/int-ruoyi-test/nginx.conf" in frontend_dockerfile
 
 
+def test_publish_preflights_dockerhub_base_image_metadata_before_local_builds() -> None:
+    text = read_publish_script()
+
+    assert "function Get-DockerfileBaseImages" in text
+    assert "function Assert-DockerBaseImageMetadataAvailable" in text
+    assert "@('manifest', 'inspect', $image)" in text
+    assert "Docker Hub 网络/代理前置条件未通过" in text
+    assert "auth.docker.io / registry-1.docker.io" in text
+    assert "Assert-DockerBaseImageMetadataAvailable -Images $requiredDockerBaseImages" in text
+
+    pre_build_block = text[
+        text.index("Info 'Checking local Docker daemon'") :
+        text.index("New-Item -ItemType Directory -Force -Path $releaseDir")
+    ]
+    assert "Get-DockerfileBaseImages -Path $backendDockerfile" in pre_build_block
+    assert "Get-DockerfileBaseImages -Path $frontendDockerfile" in pre_build_block
+    assert "Assert-DockerBaseImageMetadataAvailable -Images $requiredDockerBaseImages" in pre_build_block
+
+    assert text.index("Assert-DockerBaseImageMetadataAvailable -Images $requiredDockerBaseImages") < text.index("Info 'Building backend jar'")
+
+
 def test_publish_compose_uses_isolated_runtime_names_ports_and_dcc_config() -> None:
     compose = (DEPLOY_ROOT / "int-ruoyi-test" / "docker-compose.yml").read_text(encoding="utf-8")
 
