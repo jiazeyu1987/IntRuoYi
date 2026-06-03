@@ -78,6 +78,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         assertEquals("Backup/ReleasePackage", properties.getReleasePackage().getNasReleaseRoot());
         assertEquals("Backup/BackupPackage", properties.getBackupOps().getNasBackupPointsRoot());
         assertEquals("ragflow_compose-minio-1", properties.getEnvironments().get("prod").getRemoteMinioContainer());
+        assertEquals(false, properties.getEnvironments().get("prod").isAccessEnabled());
         assertEquals("intruoyi-minio", properties.getEnvironments().get("backup").getRemoteMinioContainer());
     }
 
@@ -98,6 +99,21 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
                 result.getStatuses().get("local").get("intruoyi-backend").getUrl());
         assertEquals("http://172.30.30.59:8081/",
                 result.getStatuses().get("backup").get("intruoyi-full").getUrl());
+    }
+
+    @Test
+    void getOverviewShouldNotProbeProductionWhenAccessIsDisabled() {
+        doReturn(RuntimeControlStatusResult.error("unavailable")).when(commandExecutor).queryStatus(any());
+
+        RuntimeControlOverviewRespVO result = runtimeControlService.getOverview();
+
+        RuntimeControlStatusRespVO prodBackend = result.getStatuses().get("prod").get("intruoyi-backend");
+        assertEquals("BLOCKED", prodBackend.getStatus());
+        assertEquals("access-disabled", prodBackend.getRuntimeState());
+        assertEquals(null, prodBackend.getUrl());
+        assertEquals(false, prodBackend.getActionEnabled());
+        assertTrue(prodBackend.getBlockedReason().contains("正式环境未授权"));
+        verify(commandExecutor, never()).queryStatus(argThat(command -> "prod".equals(command.getEnvironment())));
     }
 
     @Test
@@ -430,6 +446,14 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
 
     @Test
     void executeProductionActionsShouldRequireReasonAndProdConfirm() {
+        RuntimeControlProperties properties = RuntimeControlProperties.createDefaultForTests(
+                tempDir.resolve("enabled-prod-guard"));
+        properties.getEnvironments().get("prod").setAccessEnabled(true);
+        RuntimeControlOperationStore operationStore = new RuntimeControlOperationStore(properties);
+        runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor, operationStore,
+                createSeededResponsibilityService(properties),
+                new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir)),
+                nasSettingsService, nasBrowserService);
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("promote-prod");
         reqVO.setReason("");
@@ -446,7 +470,33 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void executeProductionActionsShouldFailFastWhenProductionAccessIsDisabled() {
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("promote-prod");
+        reqVO.setReason("上线正式服");
+        reqVO.setProdConfirmText("PROD");
+        reqVO.setReleaseTag("20260528_220000");
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> runtimeControlService.executeAction(reqVO, "1001"));
+        assertEquals(ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_INVALID.getCode(), exception.getCode());
+        assertTrue(exception.getMessage().contains("prod 环境未启用"));
+        assertTrue(exception.getMessage().contains("正式环境未授权"));
+
+        verify(commandExecutor, never()).executeOperation(any(), any());
+        verify(commandExecutor, never()).executeDetachedOperation(any(), any(), any(), any());
+    }
+
+    @Test
     void executePromoteProdShouldDeployOnlyVerifiedReleasePackageAndKeepProdGuard() throws Exception {
+        RuntimeControlProperties properties = RuntimeControlProperties.createDefaultForTests(
+                tempDir.resolve("enabled-prod-promote"));
+        properties.getEnvironments().get("prod").setAccessEnabled(true);
+        RuntimeControlOperationStore operationStore = new RuntimeControlOperationStore(properties);
+        runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor, operationStore,
+                createSeededResponsibilityService(properties),
+                new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir)),
+                nasSettingsService, nasBrowserService);
         stubNasReleaseConfig();
         stubReleasePackageList("20260528_220000", true, true);
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
@@ -564,6 +614,14 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
 
     @Test
     void executePromoteProdShouldRequireReleaseTag() {
+        RuntimeControlProperties properties = RuntimeControlProperties.createDefaultForTests(
+                tempDir.resolve("enabled-prod-release-tag"));
+        properties.getEnvironments().get("prod").setAccessEnabled(true);
+        RuntimeControlOperationStore operationStore = new RuntimeControlOperationStore(properties);
+        runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor, operationStore,
+                createSeededResponsibilityService(properties),
+                new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir)),
+                nasSettingsService, nasBrowserService);
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("promote-prod");
         reqVO.setReason("上线正式服");
@@ -619,6 +677,14 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
 
     @Test
     void executePromoteProdShouldBlockReleasePackageWithoutTestedMarkerBeforeDispatch() {
+        RuntimeControlProperties properties = RuntimeControlProperties.createDefaultForTests(
+                tempDir.resolve("enabled-prod-untested"));
+        properties.getEnvironments().get("prod").setAccessEnabled(true);
+        RuntimeControlOperationStore operationStore = new RuntimeControlOperationStore(properties);
+        runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor, operationStore,
+                createSeededResponsibilityService(properties),
+                new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir)),
+                nasSettingsService, nasBrowserService);
         stubNasReleaseConfig();
         stubReleasePackageList("20260528_220000", true, false);
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
@@ -714,6 +780,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void executeRestoreDataShouldUseDetachedLinuxLocalRunnerWhenConfigured() {
         RuntimeControlProperties properties = createLinuxLocalRuntimeControlProperties();
+        properties.getEnvironments().get("prod").setAccessEnabled(true);
         createRestoreCandidateFixture(properties, "20260525-215449", "20260525_200033");
         RuntimeOpsCandidateService candidateService =
                 new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir));
@@ -745,6 +812,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void executeRollbackAppShouldUseDetachedLinuxLocalRunnerWhenConfigured() {
         RuntimeControlProperties properties = createLinuxLocalRuntimeControlProperties();
+        properties.getEnvironments().get("prod").setAccessEnabled(true);
         createRollbackCandidateFixture(properties, "20260525_200033", "20260525_200033");
         RuntimeOpsCandidateService candidateService =
                 new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir));
