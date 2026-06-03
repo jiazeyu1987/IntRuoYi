@@ -752,8 +752,12 @@ def validate_linux_local_config(config: dict) -> None:
 def project_target_environment(config: dict, mode: str, target_environment: str) -> dict:
     if target_environment == "prod":
         return config
-    if mode != "backup-now":
-        raise BackupOpsError("INTBK-1003", "blocked", "target-environment test is only supported for backup-now")
+    if mode not in {"backup-now", "restore-data"}:
+        raise BackupOpsError(
+            "INTBK-1003",
+            "blocked",
+            "target-environment test is only supported for backup-now and restore-data",
+        )
 
     test_host = get_required(config, ["servers", "test", "host"], "servers.test.host")
     test_runtime_dir = get_required(config, ["servers", "test", "runtimeDir"], "servers.test.runtimeDir")

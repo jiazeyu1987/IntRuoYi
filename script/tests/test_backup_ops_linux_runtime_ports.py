@@ -44,6 +44,9 @@ def _base_config(tmp_path: Path) -> tuple[dict, Path, Path]:
             "mysql": "intruoyi-mysql",
             "minio": "intruoyi-minio",
         },
+        "tools": {
+            "minioClientImage": "quay.io/minio/mc:latest",
+        },
     }
     return config, app_dir, backup_points_root
 
@@ -138,6 +141,44 @@ def test_linux_backup_manifest_uses_runtime_env_ports(tmp_path: Path, monkeypatc
     assert manifest["deploy"]["frontendPort"] == 18099
     assert manifest["deploy"]["backendPort"] != 48081
     assert manifest["deploy"]["frontendPort"] != 8081
+
+
+def test_linux_target_environment_test_projects_restore_data_to_test_runtime(tmp_path: Path) -> None:
+    module = _load_linux_module()
+    config, _app_dir, _backup_points_root = _base_config(tmp_path)
+    config["servers"]["test"].update(
+        {
+            "host": "172.30.30.58",
+            "runtimeDir": "/opt/intruoyi/runtime",
+            "tmpRoot": "/opt/intruoyi/ops/backup/tmp",
+        }
+    )
+
+    projected = module.project_target_environment(config, "restore-data", "test")
+
+    assert projected["environment"] == "test"
+    assert projected["servers"]["production"]["host"] == "172.30.30.58"
+    assert projected["servers"]["production"]["appDir"] == "/opt/intruoyi/runtime"
+    assert projected["servers"]["production"]["tmpRoot"] == "/opt/intruoyi/ops/backup/tmp"
+    assert projected["servers"]["test"]["backupPointsRoot"] == config["servers"]["test"]["backupPointsRoot"]
+
+
+def test_linux_target_environment_test_still_blocks_rollback_app(tmp_path: Path) -> None:
+    module = _load_linux_module()
+    config, _app_dir, _backup_points_root = _base_config(tmp_path)
+    config["servers"]["test"].update(
+        {
+            "host": "172.30.30.58",
+            "runtimeDir": "/opt/intruoyi/runtime",
+            "tmpRoot": "/opt/intruoyi/ops/backup/tmp",
+        }
+    )
+
+    with pytest.raises(module.BackupOpsError) as exc_info:
+        module.project_target_environment(config, "rollback-app", "test")
+
+    assert exc_info.value.status == "blocked"
+    assert "backup-now and restore-data" in exc_info.value.message
 
 
 def test_linux_restore_data_requires_explicit_selected_backup_id_before_restore_actions(tmp_path: Path) -> None:

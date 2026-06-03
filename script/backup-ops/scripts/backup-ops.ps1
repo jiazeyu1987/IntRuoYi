@@ -177,8 +177,9 @@ function Resolve-BackupOpsTargetEnvironmentConfig {
     if ($TargetEnvironment -eq 'prod') {
         return $Config
     }
-    if ($Mode -ne 'backup-now') {
-        throw 'TargetEnvironment test is only supported for backup-now.'
+    $supportedTestTargetModes = @('backup-now', 'restore-data')
+    if ($Mode -notin $supportedTestTargetModes) {
+        throw 'TargetEnvironment test is only supported for backup-now and restore-data.'
     }
 
     $testHost = [string](Get-BackupOpsRequiredLauncherConfigValue -Config $Config -Path @('servers', 'test', 'host') -FieldName 'servers.test.host')
