@@ -115,6 +115,26 @@ class RuntimeOpsResponsibilityServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void defaultOpsOwnersShouldCoverCapacityBackupAndRehearsalRoutes() {
+        assertDefaultOwner("prod", "promote-prod", "release-owner");
+        assertDefaultOwner("backup", "promote-backup", "release-owner");
+        assertDefaultOwner("local", "storage-capacity-warning", "ops-owner");
+        assertDefaultOwner("test", "storage-capacity-warning", "ops-owner");
+        assertDefaultOwner("backup", "storage-capacity-warning", "ops-owner");
+        assertDefaultOwner("prod", "storage-capacity-warning", "ops-owner");
+        assertDefaultOwner("prod", "backup-now", "ops-owner");
+        assertDefaultOwner("test", "backup-now", "ops-owner");
+        assertDefaultOwner("backup", "backup-now", "ops-owner");
+        assertDefaultOwner("prod", "backup-scheduled", "ops-owner");
+        assertDefaultOwner("test", "rehearsal", "ops-owner");
+        assertDefaultOwner("backup", "rehearsal", "ops-owner");
+        assertDefaultOwner("test", "restore-data-started", "data-owner");
+        assertDefaultOwner("backup", "restore-data-started", "data-owner");
+        assertDefaultOwner("test", "restore-data-finished", "data-owner");
+        assertDefaultOwner("backup", "restore-data-finished", "data-owner");
+    }
+
+    @Test
     void configuredDataOwnerShouldOverrideDefaultAdminForRestoreData() {
         responsibilityService.createOwner(owner("backup", "restore-data", "data-owner", 1008L));
 
@@ -244,5 +264,17 @@ class RuntimeOpsResponsibilityServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setOwnerUserId(ownerUserId);
         reqVO.setOwnerName("release owner");
         return reqVO;
+    }
+
+    private void assertDefaultOwner(String environment, String action, String role) {
+        List<RuntimeControlOwnerMatrixRespVO> owners = responsibilityService.getOwnerMatrix(environment, action);
+        assertEquals(1, owners.size(), environment + "/" + action);
+        RuntimeControlOwnerMatrixRespVO owner = owners.get(0);
+        assertEquals(environment, owner.getEnvironment());
+        assertEquals(action, owner.getAction());
+        assertEquals(role, owner.getRole());
+        assertEquals(true, owner.getRequired());
+        assertEquals(1L, owner.getOwnerUserId());
+        assertEquals("admin", owner.getOwnerName());
     }
 }

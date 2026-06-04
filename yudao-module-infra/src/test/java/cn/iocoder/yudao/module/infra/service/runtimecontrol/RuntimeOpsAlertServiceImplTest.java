@@ -56,6 +56,19 @@ class RuntimeOpsAlertServiceImplTest {
     }
 
     @Test
+    void createAlertShouldSendLocalCapacityWarningToDefaultOpsOwner() {
+        RuntimeControlAlertRespVO alert = alertService.createAlert(alert("local", "storage-capacity-warning",
+                "RUNTIME_OPS_ALERT", "容量预警", "local log capacity is high"));
+
+        assertNotNull(alert.getId());
+        assertEquals(RuntimeControlSiteMessageStatus.SENT, alert.getSiteMessageStatus());
+        assertEquals(9001L, alert.getNotifyMessageId());
+        assertEquals(1L, siteMessageSender.lastUserId);
+        assertEquals("RUNTIME_OPS_ALERT", siteMessageSender.lastTemplateCode);
+        assertEquals("容量预警", siteMessageSender.lastParams.get("title"));
+    }
+
+    @Test
     void createAlertShouldRecordBlockedWhenTemplateIsMissingAndNeverSendSiteMessage() {
         createOwner("prod", "disk-capacity-warning", "ops-owner", 1002L);
 
