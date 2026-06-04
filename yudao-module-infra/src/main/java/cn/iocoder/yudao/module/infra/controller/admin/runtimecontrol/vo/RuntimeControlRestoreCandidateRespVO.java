@@ -34,6 +34,9 @@ public class RuntimeControlRestoreCandidateRespVO {
     @Schema(description = "运行配置清单路径")
     private String configurationManifestPath;
 
+    @Schema(description = "运行编排配置路径")
+    private String configurationComposePath;
+
     @Schema(description = "恢复集 manifest SHA-256")
     private String recoverySetManifestHash;
 
