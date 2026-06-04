@@ -83,6 +83,7 @@ $config = [pscustomobject]@{{
         }}
     }}
     backup = [pscustomobject]@{{
+        mysqlDatabase = 'ruoyi-vue-pro'
         objectBucket = 'yudao'
     }}
 }}

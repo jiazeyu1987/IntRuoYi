@@ -28,6 +28,7 @@ function New-TestConfig {
             }
         }
         backup      = [pscustomobject]@{
+            mysqlDatabase = 'ruoyi-vue-pro'
             objectBucket = 'yudao'
         }
     }

@@ -218,8 +218,22 @@ def write_checksums(workspace: Path) -> None:
 
 
 def write_manifest(workspace: Path, backup_id: str, backup_type: str, config: dict, image_tag: str, backend_port: int, frontend_port: int) -> None:
+    db_name = get_required(config, ["backup", "mysqlDatabase"], "backup.mysqlDatabase")
+    bucket = get_required(config, ["backup", "objectBucket"], "backup.objectBucket")
+    checksums_path = workspace / "manifest" / "checksums.txt"
+    required_files = [
+        workspace / "mysql" / f"{db_name}.sql.gz",
+        workspace / "deploy" / "docker-compose.yml",
+        workspace / "deploy" / "runtime.env",
+        checksums_path,
+    ]
+    required_dirs = [
+        workspace / "objects" / bucket,
+    ]
+    recovery_set_complete = all(path.is_file() for path in required_files) and all(path.is_dir() for path in required_dirs)
+    checksums_hash = hashlib.sha256(checksums_path.read_bytes()).hexdigest() if checksums_path.is_file() else ""
     manifest = {
-        "schemaVersion": "v1",
+        "schemaVersion": "v2",
         "backupId": backup_id,
         "backupType": backup_type,
         "environment": config.get("environment", "linux-local"),
@@ -240,6 +254,17 @@ def write_manifest(workspace: Path, backup_id: str, backup_type: str, config: di
             "checksumsFile": "manifest/checksums.txt",
         },
         "deploy": {"imageTag": image_tag, "backendPort": backend_port, "frontendPort": frontend_port},
+        "recoverySet": {
+            "id": backup_id,
+            "status": "COMPLETE" if recovery_set_complete else "BLOCKED",
+            "program": {"imageTag": image_tag},
+            "mysql": {"dumpPath": f"mysql/{db_name}.sql.gz"},
+            "minio": {"bucket": bucket, "snapshotPath": f"objects/{bucket}/"},
+            "businessFiles": {"snapshotPath": f"objects/{bucket}/"},
+            "redis": {"policy": "CLEAR_AND_REBUILD"},
+            "configuration": {"manifestPath": "deploy/runtime.env", "composePath": "deploy/docker-compose.yml"},
+            "checksums": {"path": "manifest/checksums.txt", "sha256": checksums_hash},
+        },
         "validation": {
             "mysqlDumpCreated": True,
             "objectBackupCreated": True,
@@ -450,6 +475,19 @@ def restore_data(config: dict, runner: Runner, selected_backup_id: str) -> dict:
     backup_points_root = Path(get_required(config, ["servers", "test", "backupPointsRoot"], "servers.test.backupPointsRoot"))
     backup_id = selected_backup_id
     backup_root = backup_points_root / backup_id
+    manifest_path = backup_root / "manifest" / "manifest.json"
+    if not manifest_path.is_file():
+        raise BackupOpsError("INTBK-3002", "blocked", f"Restore manifest is missing: {manifest_path}")
+    manifest = read_json(manifest_path)
+    recovery_set = manifest.get("recoverySet")
+    if not isinstance(recovery_set, dict):
+        raise BackupOpsError("INTBK-3002", "blocked", "Restore manifest is missing recoverySet.")
+    if recovery_set.get("id") != backup_id:
+        raise BackupOpsError("INTBK-3002", "blocked", "Restore manifest recoverySet.id does not match selected backup id.")
+    if recovery_set.get("status") != "COMPLETE":
+        raise BackupOpsError("INTBK-3002", "blocked", f"Restore manifest recoverySet is not COMPLETE: {recovery_set.get('status')}")
+    if not recovery_set.get("checksums", {}).get("sha256"):
+        raise BackupOpsError("INTBK-3002", "blocked", "Restore manifest recoverySet.checksums.sha256 is missing.")
     db_name = get_required(config, ["backup", "mysqlDatabase"], "backup.mysqlDatabase")
     mysql_container = get_required(config, ["containers", "mysql"], "containers.mysql")
     dump_path = backup_root / "mysql" / f"{db_name}.sql.gz"
@@ -525,12 +563,24 @@ def restore_data(config: dict, runner: Runner, selected_backup_id: str) -> dict:
 def rollback_app(config: dict, runner: Runner, selected_image_tag: str) -> dict:
     if not selected_image_tag:
         raise BackupOpsError("INTBK-5001", "blocked", "rollback-app requires explicit selected_image_tag.")
+    target_environment = config.get("environment", "test")
+    release_packages_root = Path(get_required(
+        config,
+        ["servers", target_environment, "releasePackagesRoot"],
+        f"servers.{target_environment}.releasePackagesRoot",
+    ))
     runtime = get_runtime_paths(config)
     env_path = runtime["env"]
     env_lines = read_env_lines(env_path)
     backend_port = get_required_runtime_port(env_lines, "BACKEND_HOST_PORT", "INTBK-5003")
     frontend_port = get_required_runtime_port(env_lines, "FRONTEND_HOST_PORT", "INTBK-5003")
     image_tag = selected_image_tag
+    compatibility_path = release_packages_root / image_tag / "rollback-compatibility.json"
+    if not compatibility_path.is_file():
+        raise BackupOpsError("INTBK-5001", "blocked", f"rollback-compatibility.json is required for rollback image tag: {image_tag}")
+    compatibility = read_json(compatibility_path)
+    if compatibility.get("status") != "COMPATIBLE":
+        raise BackupOpsError("INTBK-5001", "blocked", f"rollback compatibility status is not COMPATIBLE: {compatibility.get('status')}")
 
     tmp_root = Path(get_required(config, ["servers", "production", "tmpRoot"], "servers.production.tmpRoot"))
     backup_dir = tmp_root / "rollback-app" / now_sequence()

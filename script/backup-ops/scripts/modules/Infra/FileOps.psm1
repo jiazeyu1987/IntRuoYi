@@ -480,6 +480,45 @@ function New-BackupOpsManifest {
     $runtimeEnvPath = Join-Path $Workspace.DeployPath 'runtime.env'
     $backendPort = Get-BackupOpsRequiredManifestRuntimePort -RuntimeEnvPath $runtimeEnvPath -Key 'BACKEND_HOST_PORT'
     $frontendPort = Get-BackupOpsRequiredManifestRuntimePort -RuntimeEnvPath $runtimeEnvPath -Key 'FRONTEND_HOST_PORT'
+    $backupRoot = if ($Workspace.PSObject.Properties['BackupRoot'] -and -not [string]::IsNullOrWhiteSpace([string]$Workspace.BackupRoot)) {
+        [string]$Workspace.BackupRoot
+    } else {
+        Split-Path -Parent ([string]$Workspace.DeployPath)
+    }
+    $databaseName = [string](Get-BackupOpsRequiredFileConfigValue -Config $Config -Path @('backup', 'mysqlDatabase') -Code 'INTBK-6001' -Reason '缺少 MySQL 数据库配置，无法生成恢复集 manifest。' -Action '请先补齐 backup.mysqlDatabase 后再生成 manifest。')
+    $bucket = [string](Get-BackupOpsRequiredFileConfigValue -Config $Config -Path @('backup', 'objectBucket') -Code 'INTBK-6001' -Reason '缺少对象桶配置，无法生成恢复集 manifest。' -Action '请先补齐 backup.objectBucket 后再生成 manifest。')
+    $mysqlDumpRelativePath = "mysql/$databaseName.sql.gz"
+    $minioSnapshotRelativePath = "objects/$bucket/"
+    $businessFilesRelativePath = "objects/$bucket/"
+    $configurationManifestRelativePath = 'deploy/runtime.env'
+    $configurationComposeRelativePath = 'deploy/docker-compose.yml'
+    $checksumsRelativePath = 'manifest/checksums.txt'
+    $requiredRecoveryFiles = @(
+        $mysqlDumpRelativePath,
+        $configurationManifestRelativePath,
+        $configurationComposeRelativePath,
+        $checksumsRelativePath
+    )
+    $requiredRecoveryDirectories = @(
+        $minioSnapshotRelativePath.TrimEnd('/'),
+        $businessFilesRelativePath.TrimEnd('/')
+    )
+    $recoverySetComplete = $true
+    foreach ($relativePath in $requiredRecoveryFiles) {
+        if (-not (Test-Path -LiteralPath (Join-Path $backupRoot $relativePath) -PathType Leaf)) {
+            $recoverySetComplete = $false
+        }
+    }
+    foreach ($relativePath in $requiredRecoveryDirectories) {
+        if (-not (Test-Path -LiteralPath (Join-Path $backupRoot $relativePath) -PathType Container)) {
+            $recoverySetComplete = $false
+        }
+    }
+    $checksumsHash = ''
+    $checksumsFullPath = Join-Path $backupRoot $checksumsRelativePath
+    if (Test-Path -LiteralPath $checksumsFullPath -PathType Leaf) {
+        $checksumsHash = (Get-FileHash -LiteralPath $checksumsFullPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    }
 
     $model = New-BackupManifestModel -Request @{
         BackupId      = $Workspace.BackupId
@@ -497,6 +536,34 @@ function New-BackupOpsManifest {
             imageTag     = $Workspace.ImageTag
             backendPort  = $backendPort
             frontendPort = $frontendPort
+        }
+        RecoverySet   = [pscustomobject]@{
+            id = $Workspace.BackupId
+            status = if ($recoverySetComplete) { 'COMPLETE' } else { 'BLOCKED' }
+            program = [pscustomobject]@{
+                imageTag = $Workspace.ImageTag
+            }
+            mysql = [pscustomobject]@{
+                dumpPath = $mysqlDumpRelativePath
+            }
+            minio = [pscustomobject]@{
+                bucket = $bucket
+                snapshotPath = $minioSnapshotRelativePath
+            }
+            businessFiles = [pscustomobject]@{
+                snapshotPath = $businessFilesRelativePath
+            }
+            redis = [pscustomobject]@{
+                policy = 'CLEAR_AND_REBUILD'
+            }
+            configuration = [pscustomobject]@{
+                manifestPath = $configurationManifestRelativePath
+                composePath = $configurationComposeRelativePath
+            }
+            checksums = [pscustomobject]@{
+                path = $checksumsRelativePath
+                sha256 = $checksumsHash
+            }
         }
         Validation    = $Validation
         OperatorMode  = 'system'

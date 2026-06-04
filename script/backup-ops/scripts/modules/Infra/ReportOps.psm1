@@ -127,6 +127,10 @@ function New-BackupManifestModel {
         throw [System.ArgumentException]::new('INTBK-6001: Deploy is required to build manifest.json.')
     }
 
+    if (-not $Request.ContainsKey('RecoverySet') -or $null -eq $Request['RecoverySet']) {
+        throw [System.ArgumentException]::new('INTBK-6001: RecoverySet is required to build manifest.json.')
+    }
+
     $reportMap = Get-BackupReportFileMap
     $source = [ordered]@{}
     foreach ($property in $Request['Source'].PSObject.Properties) {
@@ -177,7 +181,7 @@ function New-BackupManifestModel {
     }
 
     return [pscustomobject]([ordered]@{
-            schemaVersion = 'v1'
+            schemaVersion = 'v2'
             backupId      = $Request['BackupId']
             backupType    = $Request['BackupType']
             environment   = $Request['Environment']
@@ -198,8 +202,9 @@ function New-BackupManifestModel {
                     runtimeEnv     = if ($Request.ContainsKey('RuntimeEnvPath')) { $Request['RuntimeEnvPath'] } else { 'deploy/runtime.env' }
                     imageTagFile   = if ($Request.ContainsKey('ImageTagFilePath')) { $Request['ImageTagFilePath'] } else { 'deploy/image-tag.txt' }
                     checksumsFile  = $reportMap.checksumsFile
-                })
+            })
             deploy        = [pscustomobject]$deploy
+            recoverySet   = $Request['RecoverySet']
             validation    = [pscustomobject]$validation
             notes         = @($notes)
         })

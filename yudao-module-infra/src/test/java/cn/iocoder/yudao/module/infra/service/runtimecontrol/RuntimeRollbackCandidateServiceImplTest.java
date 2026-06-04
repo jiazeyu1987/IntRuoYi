@@ -67,6 +67,12 @@ class RuntimeRollbackCandidateServiceImplTest extends BaseMockitoUnitTest {
                 candidate.getManifestPath());
         assertEquals("nas-release-packages/26-05-30_00-11-31/prod-latest.json",
                 candidate.getProdHistoryPath());
+        assertEquals("COMPATIBLE", candidate.getCompatibilityStatus());
+        assertEquals("nas-release-packages/26-05-30_00-11-31/rollback-compatibility.json",
+                candidate.getCompatibilityEvidencePath());
+        assertEquals("2026-05-30T00:12:00Z", candidate.getCompatibilityCheckedAt());
+        assertEquals("db=minio=redis=config=onlyoffice compatible",
+                candidate.getCompatibilitySummary());
         assertEquals("AVAILABLE", candidate.getStatus());
     }
 
@@ -95,6 +101,19 @@ class RuntimeRollbackCandidateServiceImplTest extends BaseMockitoUnitTest {
         assertEquals("BLOCKED", candidates.get(0).getStatus());
         assertTrue(candidates.get(0).getBlockedReasons().stream()
                 .anyMatch(reason -> reason.contains("正式服发布历史")));
+    }
+
+    @Test
+    void listRollbackCandidatesShouldBlockReleasePackageWithoutCompatibilityEvidence() throws Exception {
+        createReleasePackageWithoutCompatibility("26-05-30_00-11-31", "26-05-30 00:11:31",
+                "26-05-30_00-11-31");
+
+        List<RuntimeControlRollbackCandidateRespVO> candidates = candidateService.listRollbackCandidates();
+
+        assertEquals(1, candidates.size());
+        assertEquals("BLOCKED", candidates.get(0).getStatus());
+        assertTrue(candidates.get(0).getBlockedReasons().stream()
+                .anyMatch(reason -> reason.contains("rollback-compatibility.json")));
     }
 
     @Test
@@ -267,6 +286,24 @@ class RuntimeRollbackCandidateServiceImplTest extends BaseMockitoUnitTest {
         Path root = createReleasePackageDirectory(directoryName);
         java.nio.file.Files.writeString(root.resolve("release-manifest.json"),
                 "{\"releaseTag\":\"" + releaseTag + "\",\"packageDirectoryName\":\"" + packageDirectoryName + "\"}");
+        writeRollbackCompatibility(root, packageDirectoryName);
+    }
+
+    private void createReleasePackageWithoutCompatibility(String directoryName, String releaseTag,
+                                                          String packageDirectoryName) throws Exception {
+        createReleasePackageWithoutProdHistory(directoryName, releaseTag, packageDirectoryName);
+        Path root = releasePackagesRoot.resolve(directoryName);
+        java.nio.file.Files.writeString(root.resolve("prod-latest.json"),
+                "{\"releaseTag\":\"" + releaseTag + "\",\"packageDirectoryName\":\"" + directoryName
+                        + "\",\"action\":\"deploy\",\"environment\":\"prod\"}");
+        java.nio.file.Files.deleteIfExists(root.resolve("rollback-compatibility.json"));
+    }
+
+    private void writeRollbackCompatibility(Path root, String packageDirectoryName) throws Exception {
+        java.nio.file.Files.writeString(root.resolve("rollback-compatibility.json"),
+                """
+                        {"schemaVersion":"v1","packageDirectoryName":"%s","status":"COMPATIBLE","checkedAt":"2026-05-30T00:12:00Z","summary":"db=minio=redis=config=onlyoffice compatible","compatibility":{"databaseSchema":"compatible","minio":"compatible","redis":"compatible","businessFiles":"compatible","config":"compatible","onlyOffice":"compatible"}}
+                        """.formatted(packageDirectoryName));
     }
 
     private Path createReleasePackageDirectory(String directoryName) throws Exception {
@@ -299,6 +336,7 @@ class RuntimeRollbackCandidateServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setAction(action);
         reqVO.setReason("contract test");
         reqVO.setProdConfirmText("PROD");
+        reqVO.setTargetEnvironment("test");
         return reqVO;
     }
 
@@ -313,7 +351,7 @@ class RuntimeRollbackCandidateServiceImplTest extends BaseMockitoUnitTest {
             String action, String role, Long ownerUserId) {
         cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlOwnerMatrixSaveReqVO reqVO =
                 new cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlOwnerMatrixSaveReqVO();
-        reqVO.setEnvironment("prod");
+        reqVO.setEnvironment("test");
         reqVO.setAction(action);
         reqVO.setRole(role);
         reqVO.setRequired(true);

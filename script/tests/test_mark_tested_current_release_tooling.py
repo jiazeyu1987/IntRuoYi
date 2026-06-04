@@ -52,3 +52,5 @@ def test_mark_release_tested_backend_still_routes_to_same_script_mode():
     assert "markReleaseTestedArguments" in action_text
     assert 'args.add("mark-tested")' in action_text
     assert 'args.add("-TestConclusion")' in action_text
+    assert 'args.add("-SelectedRecoverySetCandidateId")' in action_text
+    assert 'args.add("-RecoverySetManifestHash")' in action_text

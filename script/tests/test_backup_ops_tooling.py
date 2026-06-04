@@ -182,6 +182,85 @@ def test_backup_ops_example_configs_exist_without_inline_secrets() -> None:
     assert "123456" not in secrets_text
 
 
+def test_backup_ops_config_declares_release_package_root_for_rollback() -> None:
+    config = json.loads((_backup_root() / "config" / "backup-ops.config.example.json").read_text(encoding="utf-8"))
+
+    assert config["servers"]["test"]["releasePackagesRoot"] == "/mnt/nas/Backup/ReleasePackage"
+    assert config["servers"]["backup"]["releasePackagesRoot"] == "/mnt/nas/Backup/ReleasePackage"
+
+
+def test_backup_ops_manifest_declares_complete_recovery_set() -> None:
+    root = _backup_root()
+    report_module = root / "scripts" / "modules" / "Infra" / "ReportOps.psm1"
+    file_module = root / "scripts" / "modules" / "Infra" / "FileOps.psm1"
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        backup_root = Path(temp_dir) / "20260520-010203"
+        deploy = backup_root / "deploy"
+        manifest = backup_root / "manifest"
+        mysql = backup_root / "mysql"
+        objects = backup_root / "objects" / "yudao"
+        for directory in (deploy, manifest, mysql, objects):
+            directory.mkdir(parents=True)
+        (deploy / "image-tag.txt").write_text("release-v2\n", encoding="utf-8")
+        (deploy / "runtime.env").write_text(
+            "IMAGE_TAG=release-v2\nBACKEND_HOST_PORT=48081\nFRONTEND_HOST_PORT=8081\n",
+            encoding="utf-8",
+        )
+        (deploy / "docker-compose.yml").write_text("services: {}\n", encoding="utf-8")
+        (mysql / "ruoyi-vue-pro.sql.gz").write_bytes(b"dump")
+        (manifest / "checksums.txt").write_text("abc  deploy/runtime.env\n", encoding="utf-8")
+
+        script = f"""
+$ErrorActionPreference = 'Stop'
+function Write-BackupOpsLog {{ param($Session, $Level, $Message) }}
+Import-Module '{report_module}' -Force -DisableNameChecking
+Import-Module '{file_module}' -Force -DisableNameChecking
+$config = [pscustomobject]@{{
+    environment = 'production'
+    servers = [pscustomobject]@{{
+        production = [pscustomobject]@{{ host = '172.30.30.57'; appDir = '/opt/intruoyi/runtime' }}
+    }}
+    backup = [pscustomobject]@{{
+        mysqlDatabase = 'ruoyi-vue-pro'
+        objectBucket = 'yudao'
+    }}
+}}
+$workspace = [pscustomobject]@{{
+    BackupId = '20260520-010203'
+    BackupRoot = '{backup_root}'
+    ImageTag = 'release-v2'
+    DeployPath = '{deploy}'
+    ManifestPath = '{manifest}'
+    MySqlPath = '{mysql}'
+    ObjectsPath = '{backup_root / "objects"}'
+}}
+$logSession = [pscustomobject]@{{ startedAt = [System.DateTimeOffset]::Now }}
+$path = New-BackupOpsManifest -Config $config -Workspace $workspace -BackupType 'manual' -Status 'success' -Validation @{{
+    mysqlDumpCreated = $true
+    objectBackupCreated = $true
+    checksumsGenerated = $true
+    syncedToTestServer = $true
+}} -OperatorName 'tester' -LogSession $logSession
+[System.IO.File]::ReadAllText($path, [System.Text.UTF8Encoding]::new($false))
+"""
+        completed = _run_powershell_script(script)
+        assert completed.returncode == 0, completed.stdout + completed.stderr
+        payload = json.loads(completed.stdout)
+
+    recovery_set = payload["recoverySet"]
+    assert payload["schemaVersion"] == "v2"
+    assert recovery_set["id"] == "20260520-010203"
+    assert recovery_set["status"] == "COMPLETE"
+    assert recovery_set["program"]["imageTag"] == "release-v2"
+    assert recovery_set["mysql"]["dumpPath"] == "mysql/ruoyi-vue-pro.sql.gz"
+    assert recovery_set["minio"]["snapshotPath"] == "objects/yudao/"
+    assert recovery_set["businessFiles"]["snapshotPath"] == "objects/yudao/"
+    assert recovery_set["redis"]["policy"] == "CLEAR_AND_REBUILD"
+    assert recovery_set["configuration"]["manifestPath"] == "deploy/runtime.env"
+    assert recovery_set["checksums"]["sha256"]
+
+
 def test_backup_workspace_id_uses_ymd_hms_hyphen_format() -> None:
     root = _backup_root()
     file_module = root / "scripts" / "modules" / "Infra" / "FileOps.psm1"
@@ -1087,6 +1166,42 @@ $result | ConvertTo-Json -Depth 8
     assert payload["context"]["notificationStatus"] == "sent"
     assert payload["notifications"][0]["action"] == "rollback-app"
     assert payload["notifications"][0]["status"] == "blocked"
+
+
+def test_rollback_blocks_selected_tag_without_compatibility_candidate_before_env_backup() -> None:
+    root = _backup_root()
+    module_path = root / "scripts" / "modules" / "UseCases" / "RollbackApp.psm1"
+    script = f"""
+$ErrorActionPreference = 'Stop'
+$script:notifications = @()
+function Start-BackupOpsLogSession {{ param($Config, $Action, $OperatorName, $StartedAt) [pscustomobject]@{{ LogPath = 'log'; ReportPath = 'report' }} }}
+function Show-BackupOpsBanner {{ }}
+function Show-BackupOpsProgress {{ }}
+function Get-BackupOpsRollbackTags {{ param($Config, $LogSession) @('release-compatible') }}
+function Select-BackupOpsImageTag {{ param($Candidates, $SelectedImageTag) $SelectedImageTag }}
+function Save-BackupOpsRuntimeEnvBackup {{ throw [System.InvalidOperationException]::new('must block before env backup') }}
+function Invoke-BackupOpsNotificationCapture {{
+    param($Config, $Action, $Status, $Summary, $Context, $LogSession)
+    $script:notifications += [pscustomobject]@{{ action = $Action; status = $Status; summary = $Summary }}
+    [pscustomobject]@{{ status = 'sent'; channel = 'webhook'; message = 'sent'; summary = $Summary }}
+}}
+function Set-BackupOpsNotificationContext {{ param($Context, $NotificationResult) $Context['notificationStatus'] = $NotificationResult.status }}
+function Get-BackupOpsNotificationOutcomeMessage {{ param($NotificationResult) ' notified' }}
+function Complete-BackupOpsOutcome {{
+    param($Config, $Action, $Status, $Code, $Message, $StartedAt, $CompletedAt, $Context, $LogSession)
+    [pscustomobject]@{{ status = $Status; code = $Code; message = $Message; context = $Context; notifications = @($script:notifications) }}
+}}
+Import-Module '{module_path}' -Force -DisableNameChecking
+$result = Invoke-RollbackAppUseCase -Config ([pscustomobject]@{{}}) -SelectedImageTag 'release-old' -NonInteractive
+$result | ConvertTo-Json -Depth 8
+"""
+    completed = _run_powershell_script(script)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    payload = json.loads(completed.stdout)
+
+    assert payload["status"] == "blocked"
+    assert "compat" in payload["message"].lower() or "兼容" in payload["message"]
+    assert payload["context"]["notificationStatus"] == "sent"
 
 
 def test_restore_data_sends_start_notification_before_mutating_steps() -> None:

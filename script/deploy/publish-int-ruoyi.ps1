@@ -11,6 +11,11 @@ param(
     [switch]$RequireTested,
     [string]$OperatorName = '',
     [string]$TestConclusion = '',
+    [string]$SelectedRecoverySetCandidateId = '',
+    [string]$RecoverySetId = '',
+    [string]$RecoverySetManifestHash = '',
+    [string]$RecoverySetProgramVersion = '',
+    [string]$RecoverySetRedisPolicy = '',
     [ValidateSet('test', 'prod', 'backup')]
     [string]$Environment = 'test',
     [string]$ConfirmText = '',
@@ -1542,6 +1547,15 @@ function Mark-NasReleaseTested {
         if ([string]::IsNullOrWhiteSpace($TestConclusion)) {
             Fail 'TestConclusion is required when marking a release package as tested.'
         }
+        if ([string]::IsNullOrWhiteSpace($SelectedRecoverySetCandidateId)) {
+            Fail 'SelectedRecoverySetCandidateId is required when marking a release package as tested.'
+        }
+        if ([string]::IsNullOrWhiteSpace($RecoverySetId)) {
+            Fail 'RecoverySetId is required when marking a release package as tested.'
+        }
+        if ([string]::IsNullOrWhiteSpace($RecoverySetManifestHash)) {
+            Fail 'RecoverySetManifestHash is required when marking a release package as tested.'
+        }
         $mountInfo = Connect-NasReleaseShare -NasConfig $nasConfig
         $packagePath = Get-NasReleasePackagePath -NasRoot $mountInfo.Root -PackageTag $PackageTag
         if (-not (Test-Path -LiteralPath $packagePath)) {
@@ -1555,6 +1569,13 @@ function Mark-NasReleaseTested {
             testedAt = (Get-Date).ToUniversalTime().ToString('o')
             operatorName = $OperatorName
             testConclusion = $TestConclusion
+            recoverySet = [ordered]@{
+                selectedRecoverySetCandidateId = $SelectedRecoverySetCandidateId
+                recoverySetId = $RecoverySetId
+                recoverySetManifestHash = $RecoverySetManifestHash
+                programVersion = $RecoverySetProgramVersion
+                redisPolicy = $RecoverySetRedisPolicy
+            }
         } | ConvertTo-Json -Depth 4
         [System.IO.File]::WriteAllText((Join-Path $packagePath 'tested.json'), $tested, [System.Text.UTF8Encoding]::new($false))
         Info "Release package marked as tested: $NasReleaseRoot/$packageDirectoryName (releaseTag=$PackageTag)"

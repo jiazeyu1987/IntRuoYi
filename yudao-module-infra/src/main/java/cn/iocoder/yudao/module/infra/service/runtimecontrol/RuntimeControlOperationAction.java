@@ -124,13 +124,17 @@ public enum RuntimeControlOperationAction {
                     Map.of("releaseTag", StrUtil.blankToDefault(reqVO.getReleaseTag(), ""));
             case MARK_RELEASE_TESTED -> Map.of(
                     "releaseTag", StrUtil.blankToDefault(reqVO.getReleaseTag(), ""),
-                    "testConclusion", StrUtil.blankToDefault(reqVO.getTestConclusion(), ""));
+                    "testConclusion", StrUtil.blankToDefault(reqVO.getTestConclusion(), ""),
+                    "selectedRecoverySetCandidateId",
+                    StrUtil.blankToDefault(reqVO.getSelectedRecoverySetCandidateId(), ""),
+                    "recoverySetId", StrUtil.blankToDefault(reqVO.getRecoverySetId(), ""));
             case BACKUP_NOW -> Map.of("targetEnvironment",
                     StrUtil.blankToDefault(reqVO.getTargetEnvironment(), ""));
             case ROLLBACK_APP -> Map.of("selectedImageCandidateId", StrUtil.blankToDefault(reqVO.getSelectedImageCandidateId(), ""),
                     "selectedImageTag", StrUtil.blankToDefault(reqVO.getSelectedImageTag(), ""),
                     "targetEnvironment", StrUtil.blankToDefault(reqVO.getTargetEnvironment(), ""));
-            case RESTORE_DATA -> Map.of("selectedBackupCandidateId", StrUtil.blankToDefault(reqVO.getSelectedBackupCandidateId(), ""),
+            case RESTORE_DATA -> Map.of("selectedRecoverySetCandidateId",
+                    StrUtil.blankToDefault(reqVO.getSelectedRecoverySetCandidateId(), ""),
                     "selectedBackupId", StrUtil.blankToDefault(reqVO.getSelectedBackupId(), ""),
                     "targetEnvironment", StrUtil.blankToDefault(reqVO.getTargetEnvironment(), ""));
             default -> Map.of();
@@ -174,7 +178,7 @@ public enum RuntimeControlOperationAction {
         return this == RESTORE_DATA;
     }
 
-    public boolean requiresSelectedBackupCandidateId() {
+    public boolean requiresSelectedRecoverySetCandidateId() {
         return this == RESTORE_DATA;
     }
 
@@ -267,6 +271,16 @@ public enum RuntimeControlOperationAction {
         args.add(StrUtil.trim(reqVO.getReleaseTag()));
         args.add("-TestConclusion");
         args.add(StrUtil.trim(reqVO.getTestConclusion()));
+        args.add("-SelectedRecoverySetCandidateId");
+        args.add(StrUtil.trim(reqVO.getSelectedRecoverySetCandidateId()));
+        args.add("-RecoverySetId");
+        args.add(StrUtil.trim(reqVO.getRecoverySetId()));
+        args.add("-RecoverySetManifestHash");
+        args.add(StrUtil.trim(reqVO.getRecoverySetManifestHash()));
+        args.add("-RecoverySetProgramVersion");
+        args.add(StrUtil.trim(reqVO.getRecoverySetProgramVersion()));
+        args.add("-RecoverySetRedisPolicy");
+        args.add(StrUtil.trim(reqVO.getRecoverySetRedisPolicy()));
         return args;
     }
 

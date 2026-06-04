@@ -27,6 +27,18 @@ public class RuntimeControlRollbackCandidateRespVO {
     @Schema(description = "正式服发布历史路径")
     private String prodHistoryPath;
 
+    @Schema(description = "回滚兼容性状态")
+    private String compatibilityStatus;
+
+    @Schema(description = "回滚兼容性证据路径")
+    private String compatibilityEvidencePath;
+
+    @Schema(description = "回滚兼容性检查时间")
+    private String compatibilityCheckedAt;
+
+    @Schema(description = "回滚兼容性摘要")
+    private String compatibilitySummary;
+
     @Schema(description = "候选状态：AVAILABLE/BLOCKED", requiredMode = Schema.RequiredMode.REQUIRED)
     private String status;
 

@@ -1,5 +1,19 @@
 ﻿Set-StrictMode -Version Latest
 
+function New-RollbackAppBlockedException {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Code,
+        [Parameter(Mandatory = $true)]
+        [string]$Message
+    )
+
+    $exception = [System.InvalidOperationException]::new($Message)
+    $exception.Data['BackupOpsCode'] = $Code
+    $exception.Data['BackupOpsStatus'] = 'blocked'
+    return $exception
+}
+
 function New-RollbackAppFailureResult {
     param(
         [object]$Config,
@@ -97,6 +111,9 @@ function Invoke-RollbackAppUseCase {
         }
 
         $resultContext.imageTag = $imageTag
+        if ($candidateTags -notcontains $imageTag) {
+            throw (New-RollbackAppBlockedException -Code 'INTBK-5001' -Message "原因：回滚目标缺少兼容性证据或未通过 rollback-compatibility.json 校验：$imageTag`n建议动作：请先生成并确认 rollback-compatibility.json status=COMPATIBLE 后再执行应用回滚。")
+        }
 
         if (-not $NonInteractive -and -not (Read-RollbackAppConfirmation -ImageTag $imageTag)) {
             $notificationResult = Invoke-BackupOpsNotificationCapture `

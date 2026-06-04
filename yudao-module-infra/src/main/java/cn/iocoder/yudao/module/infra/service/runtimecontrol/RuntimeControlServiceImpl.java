@@ -406,6 +406,10 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         if (tested != null) {
             respVO.setTestedAt(text(tested, "testedAt"));
             respVO.setOperatorName(text(tested, "operatorName"));
+            JsonNode recoverySet = tested.get("recoverySet");
+            respVO.setTestedRecoverySetCandidateId(text(recoverySet, "selectedRecoverySetCandidateId"));
+            respVO.setTestedRecoverySetId(text(recoverySet, "recoverySetId"));
+            respVO.setTestedRecoverySetManifestHash(text(recoverySet, "recoverySetManifestHash"));
         }
     }
 
@@ -592,6 +596,7 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
                 throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "testConclusion");
             }
             reqVO.setTestConclusion(StrUtil.trim(reqVO.getTestConclusion()));
+            bindRecoverySetCandidate(reqVO);
         }
         if (action.requiresPublishScope()) {
             if (StrUtil.isBlank(reqVO.getPublishScope())) {
@@ -617,8 +622,9 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         if (action.requiresSelectedImageCandidateId() && StrUtil.isBlank(reqVO.getSelectedImageCandidateId())) {
             throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "selectedImageCandidateId");
         }
-        if (action.requiresSelectedBackupCandidateId() && StrUtil.isBlank(reqVO.getSelectedBackupCandidateId())) {
-            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "selectedBackupCandidateId");
+        if (action.requiresSelectedRecoverySetCandidateId()
+                && StrUtil.isBlank(reqVO.getSelectedRecoverySetCandidateId())) {
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "selectedRecoverySetCandidateId");
         }
         if (action == RuntimeControlOperationAction.ROLLBACK_APP && StrUtil.isNotBlank(reqVO.getSelectedImageTag())) {
             throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID, "selectedImageTag 只能由服务端候选解析");
@@ -630,24 +636,27 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         if (action.requiresResponsibilityGate()) {
             responsibilityService.validateRequiredOwners(action.resolveEnvironment(reqVO), action.getAction());
         }
-        validateReleasePackageAvailability(action, reqVO.getReleaseTag());
+        RuntimeControlReleasePackageRespVO releasePackage = validateReleasePackageAvailability(action,
+                reqVO.getReleaseTag());
+        if (action == RuntimeControlOperationAction.PROMOTE_BACKUP) {
+            recheckPromoteBackupRecoverySet(releasePackage);
+        }
         if (action == RuntimeControlOperationAction.ROLLBACK_APP) {
             RuntimeControlRollbackCandidateRespVO candidate =
                     candidateService.requireAvailableRollbackCandidate(reqVO.getSelectedImageCandidateId());
             reqVO.setSelectedImageTag(candidate.getImageTag());
         }
         if (action == RuntimeControlOperationAction.RESTORE_DATA) {
-            RuntimeControlRestoreCandidateRespVO candidate =
-                    candidateService.requireAvailableRestoreCandidate(reqVO.getSelectedBackupCandidateId());
-            reqVO.setSelectedBackupId(candidate.getBackupId());
+            bindRecoverySetCandidate(reqVO);
         }
     }
 
-    private void validateReleasePackageAvailability(RuntimeControlOperationAction action, String releaseTag) {
+    private RuntimeControlReleasePackageRespVO validateReleasePackageAvailability(RuntimeControlOperationAction action,
+                                                                                 String releaseTag) {
         if (action != RuntimeControlOperationAction.PUBLISH_TEST
                 && action != RuntimeControlOperationAction.PROMOTE_PROD
                 && action != RuntimeControlOperationAction.PROMOTE_BACKUP) {
-            return;
+            return null;
         }
         RuntimeControlReleasePackageRespVO releasePackage = getReleasePackages().stream()
                 .filter(item -> releaseTag.equals(item.getReleaseTag())
@@ -660,6 +669,37 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
                 && !Boolean.TRUE.equals(releasePackage.getTested())) {
             throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID,
                     "releaseTag 尚未测试通过：" + releaseTag);
+        }
+        return releasePackage;
+    }
+
+    private void bindRecoverySetCandidate(RuntimeControlActionReqVO reqVO) {
+        RuntimeControlRestoreCandidateRespVO candidate =
+                candidateService.requireAvailableRestoreCandidate(reqVO.getSelectedRecoverySetCandidateId());
+        reqVO.setSelectedBackupId(candidate.getBackupId());
+        reqVO.setRecoverySetId(candidate.getRecoverySetId());
+        reqVO.setRecoverySetManifestHash(candidate.getRecoverySetManifestHash());
+        reqVO.setRecoverySetProgramVersion(candidate.getProgramVersion());
+        reqVO.setRecoverySetRedisPolicy(candidate.getRedisPolicy());
+    }
+
+    private void recheckPromoteBackupRecoverySet(RuntimeControlReleasePackageRespVO releasePackage) {
+        if (releasePackage == null) {
+            return;
+        }
+        if (StrUtil.isBlank(releasePackage.getTestedRecoverySetCandidateId())) {
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID,
+                    "tested.json 缺少 selectedRecoverySetCandidateId");
+        }
+        RuntimeControlRestoreCandidateRespVO candidate =
+                candidateService.requireAvailableRestoreCandidate(releasePackage.getTestedRecoverySetCandidateId());
+        if (!StrUtil.equals(candidate.getRecoverySetId(), releasePackage.getTestedRecoverySetId())) {
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID,
+                    "tested.json recoverySetId 与当前恢复集候选不一致");
+        }
+        if (!StrUtil.equals(candidate.getRecoverySetManifestHash(), releasePackage.getTestedRecoverySetManifestHash())) {
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID,
+                    "tested.json recoverySetManifestHash 与当前恢复集候选不一致");
         }
     }
 
