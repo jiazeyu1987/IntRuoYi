@@ -175,7 +175,7 @@ def test_remote_restart_blocks_showroom_media_bucket_inconsistency_before_backen
     assert "$ShowroomMediaSampleObjects = @(" in script
     assert "showroom/product/cover/20260530/product-product_001-cover.png" in script
     assert "showroom/narration/20260522/company-1-zh-ruoxi.wav" in script
-    assert "SELECT COALESCE(JSON_UNQUOTE(JSON_EXTRACT(config, CAST(0x242e6275636b6574 AS CHAR))), SUBSTRING(CAST(0x20 AS CHAR), 1, 0)) FROM infra_file_config WHERE master = 1 AND deleted = 0 LIMIT 1" in script
+    assert "SELECT JSON_UNQUOTE(JSON_EXTRACT(config, CAST(0x242e6275636b6574 AS CHAR CHARACTER SET utf8mb4))) FROM infra_file_config WHERE master = 1 AND deleted = 0 LIMIT 1" in script
     assert "Showroom media bucket consistency check failed" in script
     assert "test -f '/data/`$bucket/`$object/xl.meta'" in script
 
@@ -189,9 +189,18 @@ def test_remote_restart_blocks_showroom_media_bucket_inconsistency_before_backen
 def test_remote_restart_quotes_mysql_bucket_sql_for_ssh_shell():
     script = read_script("restart-int-ruoyi-remote.ps1")
 
-    assert 'mysql -u$RemoteMysqlUser -N -B $RemoteMysqlDatabase -e \'SELECT COALESCE' in script
-    assert "JSON_EXTRACT(config, CAST(0x242e6275636b6574 AS CHAR))" in script
+    assert "mysql -u$RemoteMysqlUser -N -B $RemoteMysqlDatabase -e 'SELECT JSON_UNQUOTE" in script
+    assert "JSON_EXTRACT(config, CAST(0x242e6275636b6574 AS CHAR CHARACTER SET utf8mb4))" in script
     assert "-e \"SELECT COALESCE(JSON_UNQUOTE(JSON_EXTRACT(config," not in script
+
+
+def test_remote_restart_bucket_sql_avoids_collation_sensitive_coalesce():
+    script = read_script("restart-int-ruoyi-remote.ps1")
+
+    assert "COALESCE(JSON_UNQUOTE(JSON_EXTRACT(config" not in script
+    assert "SUBSTRING(CAST(0x20 AS CHAR), 1, 0)" not in script
+    assert 'if [ "`$bucket" = "NULL" ]; then' in script
+    assert "  bucket=''" in script
 
 
 def test_remote_status_script_exposes_current_release_package_from_runtime_env():

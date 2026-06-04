@@ -85,7 +85,10 @@ function Assert-RemoteShowroomMediaBucketConsistency {
     $sampleObjectArguments = ($ShowroomMediaSampleObjects | ForEach-Object { "'$_'" }) -join ' '
     $command = @"
 set -eu
-bucket=`$(docker exec -e MYSQL_PWD=$RemoteMysqlPassword $RemoteMysqlContainer mysql -u$RemoteMysqlUser -N -B $RemoteMysqlDatabase -e 'SELECT COALESCE(JSON_UNQUOTE(JSON_EXTRACT(config, CAST(0x242e6275636b6574 AS CHAR))), SUBSTRING(CAST(0x20 AS CHAR), 1, 0)) FROM infra_file_config WHERE master = 1 AND deleted = 0 LIMIT 1')
+bucket=`$(docker exec -e MYSQL_PWD=$RemoteMysqlPassword $RemoteMysqlContainer mysql -u$RemoteMysqlUser -N -B $RemoteMysqlDatabase -e 'SELECT JSON_UNQUOTE(JSON_EXTRACT(config, CAST(0x242e6275636b6574 AS CHAR CHARACTER SET utf8mb4))) FROM infra_file_config WHERE master = 1 AND deleted = 0 LIMIT 1')
+if [ "`$bucket" = "NULL" ]; then
+  bucket=''
+fi
 if [ -z "`$bucket" ]; then
   echo "Showroom media bucket consistency check failed: missing master infra_file_config bucket." >&2
   exit 1
