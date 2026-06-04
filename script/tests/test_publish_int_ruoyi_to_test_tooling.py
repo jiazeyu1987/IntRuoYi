@@ -327,6 +327,25 @@ def test_deploy_release_uses_manifest_scope_and_fails_fast_for_incomplete_with_d
     assert "elseif ($releasePublishScope -eq 'with-data')" in deploy_release_block
 
 
+def test_with_data_release_package_requires_dcc_object_inventory() -> None:
+    text = read_publish_script()
+    deploy_artifact_body = _extract_powershell_function(text, "Assert-DeployReleasePackageArtifactsForScope")
+
+    assert "function Write-DccObjectInventoryForReleasePackage" in text
+    assert "function Get-DccReleaseObjectReferenceRows" in text
+    assert "manifest\\dcc-object-inventory.json" in text
+    assert "DCC_OBJECT_SNAPSHOT_MISSING" in text
+    assert "DCC_OBJECT_INVENTORY_FILE_MISSING" in deploy_artifact_body
+    assert "DCC_OBJECT_INVENTORY_HASH_MISMATCH" in deploy_artifact_body
+    assert "DCC object inventory created" in text
+    build_minio_index = text.index("if ($publishBackend -and $Mode -eq 'build-release' -and -not $SkipMinioSync)")
+    runtime_env_index = text.index("Write-ReleaseRuntimeEnvPackage", build_minio_index)
+    assert "Write-DccObjectInventoryForReleasePackage" in text[
+        build_minio_index:runtime_env_index
+    ]
+    assert "with-data release package is missing DCC object inventory" in deploy_artifact_body
+
+
 def test_release_package_manifest_controls_onlyoffice_inclusion_without_fallback() -> None:
     text = read_publish_script()
     param_block = text[text.index("param(") : text.index("$ErrorActionPreference")]
