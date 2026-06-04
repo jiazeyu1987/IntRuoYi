@@ -23,8 +23,10 @@ public class RuntimeOpsResponsibilityServiceImpl implements RuntimeOpsResponsibi
             defaultOwner(-1001L, "prod", "promote-prod", "release-owner", "默认发布责任人"),
             defaultOwner(-1002L, "backup", "promote-backup", "release-owner", "默认发布责任人"),
             defaultOwner(-1003L, "prod", "rollback-app", "release-owner", "默认发布责任人"),
-            defaultOwner(-1004L, "test", "restore-data", "data-owner", "默认恢复数据责任人"),
-            defaultOwner(-1005L, "backup", "restore-data", "data-owner", "默认恢复数据责任人")
+            defaultOwner(-1004L, "test", "rollback-app", "release-owner", "默认回滚发布责任人"),
+            defaultOwner(-1005L, "backup", "rollback-app", "release-owner", "默认回滚发布责任人"),
+            defaultOwner(-1006L, "test", "restore-data", "data-owner", "默认恢复数据责任人"),
+            defaultOwner(-1007L, "backup", "restore-data", "data-owner", "默认恢复数据责任人")
     );
 
     private final RuntimeOpsOwnerMatrixStore ownerMatrixStore;

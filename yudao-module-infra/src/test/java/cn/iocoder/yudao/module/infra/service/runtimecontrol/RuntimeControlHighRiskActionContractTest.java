@@ -133,6 +133,9 @@ class RuntimeControlHighRiskActionContractTest extends BaseMockitoUnitTest {
         reqVO.setAction(action);
         reqVO.setReason("contract test");
         reqVO.setProdConfirmText("PROD");
+        if ("rollback-app".equals(action)) {
+            reqVO.setTargetEnvironment("test");
+        }
         return reqVO;
     }
 
