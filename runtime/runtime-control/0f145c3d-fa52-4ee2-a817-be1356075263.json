@@ -1,0 +1,18 @@
+{
+  "operationId" : "0f145c3d-fa52-4ee2-a817-be1356075263",
+  "requestedBy" : "1",
+  "requestedAt" : [ 2026, 6, 3, 21, 12, 21, 354040200 ],
+  "environment" : "release",
+  "component" : "ops",
+  "action" : "build-release",
+  "actionLabel" : "构建发布包",
+  "parameters" : {
+    "releaseTag" : "26-06-03 21:12:16",
+    "publishScope" : "code-only",
+    "includeOnlyOffice" : "false"
+  },
+  "reason" : "默认发布",
+  "status" : "failed",
+  "summary" : "运行控制台命令执行失败：exitCode=1, log=D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\0f145c3d-fa52-4ee2-a817-be1356075263.log",
+  "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\0f145c3d-fa52-4ee2-a817-be1356075263.log"
+}
