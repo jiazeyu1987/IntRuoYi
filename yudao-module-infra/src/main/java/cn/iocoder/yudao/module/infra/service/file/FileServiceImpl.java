@@ -43,6 +43,7 @@ import static cn.hutool.core.date.DatePattern.PURE_DATE_PATTERN;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.FILE_DIRECT_LINK_BLOCKED_BY_DCC;
 import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.FILE_NOT_EXISTS;
+import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.FILE_PROTECTED_SHOWROOM_MEDIA;
 
 /**
  * 文件 Service 实现类
@@ -238,6 +239,7 @@ public class FileServiceImpl implements FileService {
     public void deleteFile(Long id) throws Exception {
         // 校验存在
         FileDO file = validateFileExists(id);
+        validateDeleteAllowed(file);
 
         // 从文件存储器中删除
         FileClient client = fileConfigService.getFileClient(file.getConfigId());
@@ -253,6 +255,7 @@ public class FileServiceImpl implements FileService {
     public void deleteFileList(List<Long> ids) {
         // 删除文件
         List<FileDO> files = fileMapper.selectByIds(ids);
+        validateDeleteAllowed(files);
         deleteStorageFilesConcurrently(files);
 
         // 删除记录
@@ -298,6 +301,18 @@ public class FileServiceImpl implements FileService {
             throw exception(FILE_NOT_EXISTS);
         }
         return fileDO;
+    }
+
+    private void validateDeleteAllowed(List<FileDO> files) {
+        for (FileDO file : files) {
+            validateDeleteAllowed(file);
+        }
+    }
+
+    private void validateDeleteAllowed(FileDO file) {
+        if (ShowroomProtectedFileRules.isProtectedShowroomFile(file)) {
+            throw exception(FILE_PROTECTED_SHOWROOM_MEDIA, file.getId());
+        }
     }
 
     @Override

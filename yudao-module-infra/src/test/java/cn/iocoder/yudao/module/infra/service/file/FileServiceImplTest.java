@@ -33,6 +33,7 @@ import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServic
 import static cn.iocoder.yudao.framework.test.core.util.RandomUtils.*;
 import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.FILE_DIRECT_LINK_BLOCKED_BY_DCC;
 import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.FILE_NOT_EXISTS;
+import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.FILE_PROTECTED_SHOWROOM_MEDIA;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.*;
@@ -205,6 +206,18 @@ public class FileServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    public void testDeleteFile_whenProtectedShowroomMedia_failFast() {
+        FileDO dbFile = randomPojo(FileDO.class, o -> o.setConfigId(28L)
+                .setPath("showroom/product/cover/product-001.png"));
+        fileMapper.insert(dbFile);
+
+        assertServiceException(() -> fileService.deleteFile(dbFile.getId()),
+                FILE_PROTECTED_SHOWROOM_MEDIA, dbFile.getId());
+        assertNotNull(fileMapper.selectById(dbFile.getId()));
+        verify(fileConfigService, never()).getFileClient(any());
+    }
+
+    @Test
     public void testDeleteFileList_whenMultipleFiles_deletesStorageConcurrentlyAndDeletesRows() throws Exception {
         FileDO first = randomPojo(FileDO.class, o -> o.setConfigId(10L).setPath("bulk/a.pdf"));
         FileDO second = randomPojo(FileDO.class, o -> o.setConfigId(10L).setPath("bulk/b.pdf"));
@@ -231,6 +244,21 @@ public class FileServiceImplTest extends BaseDbUnitTest {
         assertNull(fileMapper.selectById(second.getId()));
         verify(client).delete(eq("bulk/a.pdf"));
         verify(client).delete(eq("bulk/b.pdf"));
+    }
+
+    @Test
+    public void testDeleteFileList_whenContainsProtectedShowroomMedia_failFastBeforeStorageDelete() {
+        FileDO ordinary = randomPojo(FileDO.class, o -> o.setConfigId(10L).setPath("bulk/a.pdf"));
+        FileDO protectedShowroom = randomPojo(FileDO.class, o -> o.setConfigId(28L)
+                .setPath("showroom/narration/company-1-zh.wav"));
+        fileMapper.insert(ordinary);
+        fileMapper.insert(protectedShowroom);
+
+        assertServiceException(() -> fileService.deleteFileList(List.of(ordinary.getId(), protectedShowroom.getId())),
+                FILE_PROTECTED_SHOWROOM_MEDIA, protectedShowroom.getId());
+        assertNotNull(fileMapper.selectById(ordinary.getId()));
+        assertNotNull(fileMapper.selectById(protectedShowroom.getId()));
+        verify(fileConfigService, never()).getFileClient(any());
     }
 
     @Test

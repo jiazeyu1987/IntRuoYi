@@ -48,6 +48,7 @@ public interface ErrorCodeConstants {
     ErrorCode FILE_NAS_CONFIG_MISSING = new ErrorCode(1_001_003_015, "NAS 配置未完成，请先保存服务器、共享名、用户名和密码");
     ErrorCode FILE_NAS_ACL_READ_FAILED = new ErrorCode(1_001_003_016, "NAS 权限读取失败：{}");
     ErrorCode FILE_DIRECT_LINK_BLOCKED_BY_DCC = new ErrorCode(1_001_003_017, "DCC 受控文件禁止通过通用文件直链访问：fileId={}");
+    ErrorCode FILE_PROTECTED_SHOWROOM_MEDIA = new ErrorCode(1_001_003_018, "展厅受保护媒体禁止通过基础设施文件管理删除：fileId={}");
 
     // ========== 代码生成器 1-001-004-000 ==========
     ErrorCode CODEGEN_TABLE_EXISTS = new ErrorCode(1_001_004_002, "表定义已经存在");
@@ -66,6 +67,7 @@ public interface ErrorCodeConstants {
     // ========== 文件配置 1-001-006-000 ==========
     ErrorCode FILE_CONFIG_NOT_EXISTS = new ErrorCode(1_001_006_000, "文件配置不存在");
     ErrorCode FILE_CONFIG_DELETE_FAIL_MASTER = new ErrorCode(1_001_006_001, "该文件配置不允许删除，原因：它是主配置，删除会导致无法上传文件");
+    ErrorCode FILE_CONFIG_PROTECTED = new ErrorCode(1_001_006_002, "展厅固定文件配置 28 受保护，禁止修改");
 
     // ========== 数据源配置 1-001-007-000 ==========
     ErrorCode DATA_SOURCE_CONFIG_NOT_EXISTS = new ErrorCode(1_001_007_000, "数据源配置不存在");

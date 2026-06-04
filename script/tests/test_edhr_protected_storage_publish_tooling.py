@@ -36,8 +36,8 @@ def test_unified_publish_runtime_requires_edhr_protected_storage_env() -> None:
     assert "Invoke-EdhrStorageRetentionVerifier -BackendRepo $backendRepo" in script
     assert "Assert-EdhrProtectedStorageConfig -Context 'target publish environment'" in script
     assert "Set-EdhrStorageVerifierEnvironment" in script
-    assert "Update-EdhrProtectedStorageSql" in script
-    assert "objectLockRequired" in script
+    assert "New-EdhrProtectedStoragePostImportSql" in script
+    assert "infra_file_config.id=28 is protected from publish-time mutation" in script
 
     for key in REQUIRED_EDHR_ENV:
         assert f"$env:{key}" in script, f"publish script must read {key} from operator environment"
@@ -45,9 +45,10 @@ def test_unified_publish_runtime_requires_edhr_protected_storage_env() -> None:
         assert f"{key}: ${{{key}}}" in compose, f"backend runtime must receive {key}"
 
     assert 'Fail "Missing $key for $Context; eDHR protected storage/Object Lock is fail-fast' in script
-    assert "--edhr.s3" not in compose, (
-        "compose must not pretend Spring properties exist; runtime DB config is updated by post-import SQL"
-    )
+    assert "--edhr.s3" not in compose
+    assert "UPDATE infra_file_config" not in script.split("function New-EdhrProtectedStoragePostImportSql", 1)[1].split(
+        "function New-ShowroomFileStoragePostImportSql", 1
+    )[0]
     assert "EDHR_S3_SECRET_KEY=changeme" not in script
     assert "EDHR_S3_SECRET_KEY=test" not in script
     assert "EDHR_S3_SECRET_KEY=dummy" not in script

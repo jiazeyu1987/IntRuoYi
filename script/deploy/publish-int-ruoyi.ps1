@@ -800,66 +800,9 @@ function ConvertTo-SqlStringLiteral {
     return "'" + $Value.Replace("'", "''") + "'"
 }
 
-function ConvertTo-JsonBooleanExpression {
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$Value
-    )
-
-    $normalized = $Value.Trim().ToLowerInvariant()
-    if ($normalized -in @('1', 'true', 'yes', 'y', 'on')) {
-        return "JSON_EXTRACT('true', '$')"
-    }
-    if ($normalized -in @('0', 'false', 'no', 'n', 'off')) {
-        return "JSON_EXTRACT('false', '$')"
-    }
-    Fail 'Invalid EDHR_S3_REQUIRE_LEGAL_HOLD while building eDHR protected storage SQL.'
-}
-
-function Update-EdhrProtectedStorageSql {
-    $endpoint = ConvertTo-SqlStringLiteral $EdhrS3Endpoint
-    $domain = ConvertTo-SqlStringLiteral (([string]$EdhrS3Endpoint).TrimEnd('/') + '/' + $EdhrS3Bucket)
-    $bucket = ConvertTo-SqlStringLiteral $EdhrS3Bucket
-    $region = ConvertTo-SqlStringLiteral $EdhrS3Region
-    $accessKey = ConvertTo-SqlStringLiteral $EdhrS3AccessKey
-    $accessSecret = ConvertTo-SqlStringLiteral $EdhrS3SecretKey
-    $retentionMode = ConvertTo-SqlStringLiteral (([string]$EdhrS3RetentionMode).Trim().ToUpperInvariant())
-    $retentionDays = [int](([string]$EdhrS3RetainUntilDays).Trim())
-    $legalHoldRequired = ConvertTo-JsonBooleanExpression $EdhrS3RequireLegalHold
-    $configClass = ConvertTo-SqlStringLiteral 'cn.iocoder.yudao.module.infra.framework.file.core.client.s3.S3FileClientConfig'
-
+function New-EdhrProtectedStoragePostImportSql {
     return @"
-UPDATE infra_file_config
-SET master = b'0'
-WHERE deleted = b'0';
-
-SET @edhr_s3_config = JSON_OBJECT(
-    '@class', $configClass,
-    'endpoint', $endpoint,
-    'domain', $domain,
-    'bucket', $bucket,
-    'accessKey', $accessKey,
-    'accessSecret', $accessSecret,
-    'enablePathStyleAccess', JSON_EXTRACT('true', '$'),
-    'enablePublicAccess', JSON_EXTRACT('false', '$'),
-    'region', $region,
-    'objectLockRequired', JSON_EXTRACT('true', '$'),
-    'retentionMode', $retentionMode,
-    'retentionDays', $retentionDays,
-    'legalHoldRequired', $legalHoldRequired
-);
-
-INSERT INTO infra_file_config (id, name, storage, remark, master, config, creator, create_time, updater, update_time, deleted)
-VALUES (28, 'eDHR protected S3 storage', 20, 'Managed by publish script after verifier PASS', b'1', CAST(@edhr_s3_config AS CHAR), 'deploy', NOW(), 'deploy', NOW(), b'0')
-ON DUPLICATE KEY UPDATE
-    name = VALUES(name),
-    storage = VALUES(storage),
-    remark = VALUES(remark),
-    master = b'1',
-    config = VALUES(config),
-    updater = 'deploy',
-    update_time = NOW(),
-    deleted = b'0';
+SELECT 'SHOWROOM_FILE_CONFIG_28_PROTECTED: infra_file_config.id=28 is protected from publish-time mutation; eDHR storage uses runtime EDHR_S3_* configuration only' AS intruoyi_publish_guard;
 "@
 }
 
@@ -871,32 +814,7 @@ function New-ShowroomFileStoragePostImportSql {
         [string]$MinioAccessSecret = ''
     )
 
-    $accessKey = ConvertTo-SqlStringLiteral $MinioAccessKey
-    $accessSecret = ConvertTo-SqlStringLiteral $MinioAccessSecret
-
     return @"
-UPDATE infra_file
-SET url = REPLACE(
-    REPLACE(url, 'http://127.0.0.1:9000', 'http://${TargetServerHost}:9000'),
-    'http://host.docker.internal:9000',
-    'http://${TargetServerHost}:9000'
-)
-WHERE config_id = 28;
-
-UPDATE infra_file_config
-SET config = CAST(JSON_SET(config,
-    '$.endpoint', 'http://host.docker.internal:9000',
-    '$.domain', 'http://${TargetServerHost}:9000/yudao',
-    '$.bucket', 'yudao',
-    '$.accessKey', $accessKey,
-    '$.accessSecret', $accessSecret,
-    '$.enablePathStyleAccess', JSON_EXTRACT('true', '$'),
-    '$.enablePublicAccess', JSON_EXTRACT('true', '$'),
-    '$.region', COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(config, '$.region')), ''), 'us-east-1')
-) AS CHAR)
-WHERE id = 28
-  AND JSON_VALID(config) = 1;
-
 DROP PROCEDURE IF EXISTS intruoyi_assert_showroom_file_storage_target;
 DELIMITER `$`$
 CREATE PROCEDURE intruoyi_assert_showroom_file_storage_target()
@@ -909,7 +827,7 @@ BEGIN
           AND config LIKE '%127.0.0.1:9000%'
     ) THEN
         SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'SHOWROOM_FILE_CONFIG_UNBOUND: infra_file_config.id=28 still points to 127.0.0.1:9000';
+            SET MESSAGE_TEXT = 'SHOWROOM_FILE_CONFIG_28_PROTECTED: infra_file_config.id=28 is protected from publish-time mutation and still points to 127.0.0.1:9000';
     END IF;
 
     IF EXISTS (
@@ -917,10 +835,11 @@ BEGIN
         FROM infra_file
         WHERE config_id = 28
           AND deleted = b'0'
+          AND path LIKE 'showroom/%'
           AND url LIKE '%127.0.0.1:9000%'
     ) THEN
         SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'SHOWROOM_FILE_CONFIG_UNBOUND: infra_file.url still points to 127.0.0.1:9000';
+            SET MESSAGE_TEXT = 'SHOWROOM_FILE_CONFIG_28_PROTECTED: protected showroom infra_file.url still points to 127.0.0.1:9000';
     END IF;
 
     IF NOT EXISTS (
@@ -1227,7 +1146,7 @@ SELECT CONCAT(
     COALESCE(SUM(config LIKE '%127.0.0.1:9000%'), 0), CHAR(9),
     COALESCE(SUM(config LIKE '%http://host.docker.internal:9000%'), 0), CHAR(9),
     COALESCE(SUM(config LIKE '%http://${ServerHost}:9000/yudao%'), 0), CHAR(9),
-    (SELECT COUNT(*) FROM infra_file WHERE config_id = 28 AND deleted = b'0' AND url LIKE '%127.0.0.1:9000%')
+    (SELECT COUNT(*) FROM infra_file WHERE config_id = 28 AND deleted = b'0' AND path LIKE 'showroom/%' AND url LIKE '%127.0.0.1:9000%')
 )
 FROM infra_file_config
 WHERE id = 28
@@ -1236,10 +1155,10 @@ WHERE id = 28
     $output = Invoke-RemoteMySqlRaw -Sql $sql -Purpose 'SHOWROOM_FILE_CONFIG_UNBOUND config verification'
     $parts = $output -split "`t"
     if ($parts.Count -lt 5 -or $parts[0] -ne 'FOUND') {
-        Fail "SHOWROOM_FILE_CONFIG_UNBOUND: infra_file_config.id=28 is missing after restore"
+        Fail "SHOWROOM_FILE_CONFIG_28_PROTECTED: infra_file_config.id=28 is missing after restore"
     }
     if ([int]$parts[1] -gt 0) {
-        Fail "SHOWROOM_FILE_CONFIG_UNBOUND: infra_file_config.id=28 still contains 127.0.0.1:9000"
+        Fail "SHOWROOM_FILE_CONFIG_28_PROTECTED: infra_file_config.id=28 still contains 127.0.0.1:9000"
     }
     if ([int]$parts[2] -lt 1) {
         Fail "SHOWROOM_FILE_CONFIG_UNBOUND: infra_file_config.id=28 endpoint is not http://host.docker.internal:9000"
@@ -1248,9 +1167,9 @@ WHERE id = 28
         Fail "SHOWROOM_FILE_CONFIG_UNBOUND: infra_file_config.id=28 domain is not http://${ServerHost}:9000/yudao"
     }
     if ([int]$parts[4] -gt 0) {
-        Fail "SHOWROOM_FILE_CONFIG_UNBOUND: infra_file.url still contains 127.0.0.1:9000 for config 28"
+        Fail "SHOWROOM_FILE_CONFIG_28_PROTECTED: protected showroom infra_file.url still contains 127.0.0.1:9000 for config 28"
     }
-    Info 'Showroom file storage config is rebound to target environment'
+    Info 'Showroom file storage config 28 is protected and target-bound'
 }
 
 function Assert-RemoteBackendContainerMinioReachable {
@@ -1881,7 +1800,7 @@ function Copy-RequiredDatabaseSqlScriptsToServer {
 }
 
 function Write-TargetBoundPostImportSql {
-    $edhrProtectedStorageSql = Update-EdhrProtectedStorageSql
+    $edhrProtectedStorageSql = New-EdhrProtectedStoragePostImportSql
     $showroomFileStorageSql = New-ShowroomFileStoragePostImportSql -TargetServerHost $ServerHost -MinioAccessKey $remoteMinioAccessKey -MinioAccessSecret $remoteMinioSecretKey
 $postImportSql = @"
 $edhrProtectedStorageSql
