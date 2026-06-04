@@ -27,6 +27,62 @@ function Assert-RestoreDataTargetEnvironment {
     }
 }
 
+function Get-RestoreDataCandidateField {
+    param(
+        [object]$Candidate,
+        [Parameter(Mandatory = $true)]
+        [string]$Name
+    )
+
+    if ($null -eq $Candidate -or -not $Candidate.PSObject.Properties[$Name]) {
+        return ''
+    }
+
+    return ([string]$Candidate.PSObject.Properties[$Name].Value).Trim()
+}
+
+function Assert-RestoreDataRecoverySetCompatibility {
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$Config,
+
+        [object]$Candidate,
+
+        [Parameter(Mandatory = $true)]
+        [object]$LogSession
+    )
+
+    if ($null -eq $Candidate) {
+        throw (New-RestoreDataTargetEnvironmentException -Message 'Selected restore candidate metadata is missing; restore-data cannot prove recoverySet compatibility.')
+    }
+
+    $candidateImageTag = Get-RestoreDataCandidateField -Candidate $Candidate -Name 'imageTag'
+    if ([string]::IsNullOrWhiteSpace($candidateImageTag)) {
+        throw (New-RestoreDataTargetEnvironmentException -Message 'Restore manifest recoverySet.program.imageTag is missing.')
+    }
+
+    $currentImageTag = ([string](Get-BackupOpsCurrentImageTag -Config $Config -LogSession $LogSession)).Trim()
+    if ([string]::IsNullOrWhiteSpace($currentImageTag)) {
+        throw (New-RestoreDataTargetEnvironmentException -Message 'Current runtime IMAGE_TAG is missing; restore-data cannot prove program compatibility.')
+    }
+    if ($candidateImageTag -ne $currentImageTag) {
+        throw (New-RestoreDataTargetEnvironmentException -Message ("Restore manifest recoverySet.program.imageTag {0} does not match current runtime IMAGE_TAG {1}." -f $candidateImageTag, $currentImageTag))
+    }
+
+    if ([string]::IsNullOrWhiteSpace((Get-RestoreDataCandidateField -Candidate $Candidate -Name 'redisPolicy'))) {
+        throw (New-RestoreDataTargetEnvironmentException -Message 'Restore manifest recoverySet.redis.policy is missing.')
+    }
+    if ([string]::IsNullOrWhiteSpace((Get-RestoreDataCandidateField -Candidate $Candidate -Name 'configurationManifestPath'))) {
+        throw (New-RestoreDataTargetEnvironmentException -Message 'Restore manifest recoverySet.configuration.manifestPath is missing.')
+    }
+    if ([string]::IsNullOrWhiteSpace((Get-RestoreDataCandidateField -Candidate $Candidate -Name 'configurationComposePath'))) {
+        throw (New-RestoreDataTargetEnvironmentException -Message 'Restore manifest recoverySet.configuration.composePath is missing.')
+    }
+    if ([string]::IsNullOrWhiteSpace((Get-RestoreDataCandidateField -Candidate $Candidate -Name 'checksumsSha256'))) {
+        throw (New-RestoreDataTargetEnvironmentException -Message 'Restore manifest recoverySet.checksums.sha256 is missing.')
+    }
+}
+
 function New-RestoreDataFailureResult {
     param(
         [object]$Config,
@@ -130,9 +186,16 @@ function Invoke-RestoreDataUseCase {
         $resultContext.backupId = $backupId
         $resultContext.restorePoint = $backupId
         $selectedCandidate = @($restoreCandidates | Where-Object { $_ -and $_.PSObject.Properties['backupId'] -and $_.backupId -eq $backupId } | Select-Object -First 1)
+        $selectedRestoreCandidate = $null
         if ($selectedCandidate.Count -gt 0 -and $selectedCandidate[0].PSObject.Properties['imageTag']) {
+            $selectedRestoreCandidate = $selectedCandidate[0]
             $resultContext.imageTag = [string]$selectedCandidate[0].imageTag
         }
+        elseif ($selectedCandidate.Count -gt 0) {
+            $selectedRestoreCandidate = $selectedCandidate[0]
+        }
+
+        Assert-RestoreDataRecoverySetCompatibility -Config $Config -Candidate $selectedRestoreCandidate -LogSession $logSession
 
         if (-not $NonInteractive -and -not (Read-RestoreDataConfirmation -BackupId $backupId)) {
             $notificationResult = Invoke-BackupOpsNotificationCapture `

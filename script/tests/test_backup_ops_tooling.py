@@ -1365,7 +1365,8 @@ $script:events = @()
 function Start-BackupOpsLogSession {{ param($Config, $Action, $OperatorName, $StartedAt) [pscustomobject]@{{ LogPath = 'log'; ReportPath = 'report' }} }}
 function Show-BackupOpsBanner {{ }}
 function Show-BackupOpsProgress {{ }}
-function Get-BackupOpsRestoreCandidates {{ param($Config, $LogSession) @([pscustomobject]@{{ backupId = '20260520-010203'; imageTag = '20260520_000001' }}) }}
+function Get-BackupOpsRestoreCandidates {{ param($Config, $LogSession) @([pscustomobject]@{{ backupId = '20260520-010203'; imageTag = '20260520_000001'; redisPolicy = 'CLEAR_AND_REBUILD'; configurationManifestPath = 'deploy/runtime.env'; configurationComposePath = 'deploy/docker-compose.yml'; checksumsSha256 = 'abc' }}) }}
+function Get-BackupOpsCurrentImageTag {{ param($Config, $LogSession) '20260520_000001' }}
 function Select-BackupOpsRestorePoint {{ param($Candidates, $SelectedBackupId) '20260520-010203' }}
 function Send-BackupOpsNotification {{
     param($Config, $Action, $Status, $Summary, $Context, $LogSession)
@@ -1397,6 +1398,88 @@ $result | ConvertTo-Json -Depth 8
     assert payload["status"] == "success"
     assert payload["events"].index("notify:started") < payload["events"].index("stop")
     assert payload["context"]["startNotification"]["status"] == "sent"
+
+
+def test_restore_data_blocks_program_image_mismatch_before_snapshot() -> None:
+    root = _backup_root()
+    module_path = root / "scripts" / "modules" / "UseCases" / "RestoreData.psm1"
+    script = f"""
+$ErrorActionPreference = 'Stop'
+$script:events = @()
+function Start-BackupOpsLogSession {{ param($Config, $Action, $OperatorName, $StartedAt) [pscustomobject]@{{ LogPath = 'log'; ReportPath = 'report' }} }}
+function Show-BackupOpsBanner {{ }}
+function Show-BackupOpsProgress {{ }}
+function Get-BackupOpsRestoreCandidates {{ param($Config, $LogSession) @([pscustomobject]@{{ backupId = '20260520-010203'; imageTag = 'release-from-backup'; redisPolicy = 'CLEAR_AND_REBUILD'; configurationManifestPath = 'deploy/runtime.env'; configurationComposePath = 'deploy/docker-compose.yml'; checksumsSha256 = 'abc' }}) }}
+function Get-BackupOpsCurrentImageTag {{ param($Config, $LogSession) 'release-current' }}
+function Select-BackupOpsRestorePoint {{ param($Candidates, $SelectedBackupId) '20260520-010203' }}
+function Send-BackupOpsNotification {{ param($Config, $Action, $Status, $Summary, $Context, $LogSession) $script:events += ('notify:' + $Status); [pscustomobject]@{{ status = 'sent'; channel = 'webhook'; message = 'sent'; summary = $Summary }} }}
+function New-BackupOpsPreRestoreSnapshot {{ throw [System.InvalidOperationException]::new('must block before pre-restore snapshot') }}
+function Invoke-BackupOpsNotificationCapture {{
+    param($Config, $Action, $Status, $Summary, $Context, $LogSession)
+    $script:events += ('capture:' + $Status)
+    [pscustomobject]@{{ status = 'sent'; channel = 'webhook'; message = 'sent'; summary = $Summary }}
+}}
+function Set-BackupOpsNotificationContext {{ param($Context, $NotificationResult) $Context['notificationStatus'] = $NotificationResult.status }}
+function Get-BackupOpsNotificationOutcomeMessage {{ param($NotificationResult) ' notified' }}
+function Complete-BackupOpsOutcome {{
+    param($Config, $Action, $Status, $Code, $Message, $StartedAt, $CompletedAt, $Context, $LogSession)
+    [pscustomobject]@{{ status = $Status; code = $Code; message = $Message; context = $Context; events = @($script:events) }}
+}}
+Import-Module '{module_path}' -Force -DisableNameChecking
+$result = Invoke-RestoreDataUseCase -Config ([pscustomobject]@{{ environment = 'test' }}) -SelectedBackupId '20260520-010203' -NonInteractive
+$result | ConvertTo-Json -Depth 8
+"""
+    completed = _run_powershell_script(script)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    payload = json.loads(completed.stdout)
+
+    assert payload["status"] == "blocked"
+    assert payload["code"] == "INTBK-3002"
+    assert "recoverySet.program.imageTag" in payload["message"]
+    assert "release-from-backup" in payload["message"]
+    assert "release-current" in payload["message"]
+    assert "notify:started" not in payload["events"]
+    assert payload["events"] == ["capture:blocked"]
+
+
+def test_restore_data_blocks_missing_recovery_scope_before_start_notification() -> None:
+    root = _backup_root()
+    module_path = root / "scripts" / "modules" / "UseCases" / "RestoreData.psm1"
+    script = f"""
+$ErrorActionPreference = 'Stop'
+$script:events = @()
+function Start-BackupOpsLogSession {{ param($Config, $Action, $OperatorName, $StartedAt) [pscustomobject]@{{ LogPath = 'log'; ReportPath = 'report' }} }}
+function Show-BackupOpsBanner {{ }}
+function Show-BackupOpsProgress {{ }}
+function Get-BackupOpsRestoreCandidates {{ param($Config, $LogSession) @([pscustomobject]@{{ backupId = '20260520-010203'; imageTag = 'release-current'; redisPolicy = ''; configurationManifestPath = 'deploy/runtime.env'; configurationComposePath = 'deploy/docker-compose.yml'; checksumsSha256 = 'abc' }}) }}
+function Get-BackupOpsCurrentImageTag {{ param($Config, $LogSession) 'release-current' }}
+function Select-BackupOpsRestorePoint {{ param($Candidates, $SelectedBackupId) '20260520-010203' }}
+function Send-BackupOpsNotification {{ param($Config, $Action, $Status, $Summary, $Context, $LogSession) $script:events += ('notify:' + $Status); [pscustomobject]@{{ status = 'sent'; channel = 'webhook'; message = 'sent'; summary = $Summary }} }}
+function New-BackupOpsPreRestoreSnapshot {{ throw [System.InvalidOperationException]::new('must block before pre-restore snapshot') }}
+function Invoke-BackupOpsNotificationCapture {{
+    param($Config, $Action, $Status, $Summary, $Context, $LogSession)
+    $script:events += ('capture:' + $Status)
+    [pscustomobject]@{{ status = 'sent'; channel = 'webhook'; message = 'sent'; summary = $Summary }}
+}}
+function Set-BackupOpsNotificationContext {{ param($Context, $NotificationResult) $Context['notificationStatus'] = $NotificationResult.status }}
+function Get-BackupOpsNotificationOutcomeMessage {{ param($NotificationResult) ' notified' }}
+function Complete-BackupOpsOutcome {{
+    param($Config, $Action, $Status, $Code, $Message, $StartedAt, $CompletedAt, $Context, $LogSession)
+    [pscustomobject]@{{ status = $Status; code = $Code; message = $Message; context = $Context; events = @($script:events) }}
+}}
+Import-Module '{module_path}' -Force -DisableNameChecking
+$result = Invoke-RestoreDataUseCase -Config ([pscustomobject]@{{ environment = 'test' }}) -SelectedBackupId '20260520-010203' -NonInteractive
+$result | ConvertTo-Json -Depth 8
+"""
+    completed = _run_powershell_script(script)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    payload = json.loads(completed.stdout)
+
+    assert payload["status"] == "blocked"
+    assert payload["code"] == "INTBK-3002"
+    assert "recoverySet.redis.policy" in payload["message"]
+    assert "notify:started" not in payload["events"]
+    assert payload["events"] == ["capture:blocked"]
 
 
 def test_backup_scheduled_records_cleanup_success_and_notifies() -> None:

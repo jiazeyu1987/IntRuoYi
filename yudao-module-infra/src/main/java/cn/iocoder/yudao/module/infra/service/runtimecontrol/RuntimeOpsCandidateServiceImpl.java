@@ -247,6 +247,7 @@ public class RuntimeOpsCandidateServiceImpl implements RuntimeOpsCandidateServic
         candidate.setProgramVersion(recoverySet.programVersion());
         candidate.setRedisPolicy(recoverySet.redisPolicy());
         candidate.setConfigurationManifestPath(recoverySet.configurationManifestPath());
+        candidate.setConfigurationComposePath(recoverySet.configurationComposePath());
         candidate.setRecoverySetManifestHash(recoverySet.manifestHash());
         candidate.setComponentSummary(recoverySet.componentSummary());
         candidate.setManifestPath(manifestPath);
@@ -315,6 +316,9 @@ public class RuntimeOpsCandidateServiceImpl implements RuntimeOpsCandidateServic
         String configurationManifestPath = text(recoverySet.at("/configuration"), "manifestPath");
         requireRecoverySetFile(backupPointDir, configurationManifestPath, "recoverySet.configuration.manifestPath",
                 blockedReasons);
+        String configurationComposePath = text(recoverySet.at("/configuration"), "composePath");
+        requireRecoverySetFile(backupPointDir, configurationComposePath, "recoverySet.configuration.composePath",
+                blockedReasons);
         String checksumsPath = text(recoverySet.at("/checksums"), "path");
         requireRecoverySetFile(backupPointDir, checksumsPath, "recoverySet.checksums.path", blockedReasons);
         String checksumsHash = text(recoverySet.at("/checksums"), "sha256");
@@ -327,9 +331,10 @@ public class RuntimeOpsCandidateServiceImpl implements RuntimeOpsCandidateServic
         summary.put("minio", minioSnapshotPath);
         summary.put("businessFiles", businessSnapshotPath);
         summary.put("configuration", configurationManifestPath);
+        summary.put("configurationCompose", configurationComposePath);
         summary.put("checksums", checksumsPath);
-        return new RecoverySet(id, status, programVersion, redisPolicy, configurationManifestPath, manifestHash,
-                summary);
+        return new RecoverySet(id, status, programVersion, redisPolicy, configurationManifestPath,
+                configurationComposePath, manifestHash, summary);
     }
 
     private String resolveImageTag(RuntimeBackupNasRepository.BackupPointDir backupPointDir,
@@ -433,10 +438,10 @@ public class RuntimeOpsCandidateServiceImpl implements RuntimeOpsCandidateServic
     }
 
     private record RecoverySet(String id, String status, String programVersion, String redisPolicy,
-                               String configurationManifestPath, String manifestHash,
+                               String configurationManifestPath, String configurationComposePath, String manifestHash,
                                Map<String, String> componentSummary) {
         private static RecoverySet empty(String manifestHash) {
-            return new RecoverySet("", "", "", "", "", manifestHash, Map.of());
+            return new RecoverySet("", "", "", "", "", "", manifestHash, Map.of());
         }
     }
 

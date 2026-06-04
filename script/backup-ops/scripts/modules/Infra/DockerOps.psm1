@@ -919,6 +919,10 @@ function Get-BackupOpsRestoreCandidates {
         $backupType = 'scheduled'
         $status = 'success'
         $completedAt = $backupId
+        $recoverySetRedisPolicy = ''
+        $recoverySetConfigurationManifestPath = ''
+        $recoverySetConfigurationComposePath = ''
+        $recoverySetChecksumsSha256 = ''
 
         try {
             $manifestObject = (Get-BackupOpsRemoteFileText -SshRequest $sshRequest -Path $manifestPath) | ConvertFrom-Json
@@ -953,6 +957,18 @@ function Get-BackupOpsRestoreCandidates {
                 Write-BackupOpsLog -Session $LogSession -Level 'WARN' -Message "Skip backup candidate $backupId because recoverySet.checksums.sha256 is missing."
                 continue
             }
+            $recoverySetChecksumsSha256 = [string]$manifestObject.recoverySet.checksums.sha256
+            if ($manifestObject.recoverySet.PSObject.Properties['redis'] -and $null -ne $manifestObject.recoverySet.redis -and $manifestObject.recoverySet.redis.PSObject.Properties['policy']) {
+                $recoverySetRedisPolicy = [string]$manifestObject.recoverySet.redis.policy
+            }
+            if ($manifestObject.recoverySet.PSObject.Properties['configuration'] -and $null -ne $manifestObject.recoverySet.configuration) {
+                if ($manifestObject.recoverySet.configuration.PSObject.Properties['manifestPath']) {
+                    $recoverySetConfigurationManifestPath = [string]$manifestObject.recoverySet.configuration.manifestPath
+                }
+                if ($manifestObject.recoverySet.configuration.PSObject.Properties['composePath']) {
+                    $recoverySetConfigurationComposePath = [string]$manifestObject.recoverySet.configuration.composePath
+                }
+            }
             if (-not $manifestObject.PSObject.Properties['validation'] -or $null -eq $manifestObject.validation) {
                 Write-BackupOpsLog -Session $LogSession -Level 'WARN' -Message "Skip backup candidate $backupId because manifest validation metadata is missing."
                 continue
@@ -981,6 +997,10 @@ function Get-BackupOpsRestoreCandidates {
                     backupType = $backupType
                     status = $status
                     imageTag = $imageTag
+                    redisPolicy = $recoverySetRedisPolicy
+                    configurationManifestPath = $recoverySetConfigurationManifestPath
+                    configurationComposePath = $recoverySetConfigurationComposePath
+                    checksumsSha256 = $recoverySetChecksumsSha256
                     completedAt = $completedAt
                 }))
     }

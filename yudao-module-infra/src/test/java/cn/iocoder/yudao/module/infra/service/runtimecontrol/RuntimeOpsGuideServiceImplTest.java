@@ -95,6 +95,22 @@ class RuntimeOpsGuideServiceImplTest {
         assertTrue(recommendation.getBlockingReasons().stream().anyMatch(reason -> reason.contains("manifest")));
     }
 
+    @Test
+    void recommendShouldBlockDataExceptionWhenRecoveryConfigurationComposePathIsMissing() throws Exception {
+        createRestoreCandidate("20260526-010203", true, false, true, false);
+        RuntimeOpsGuideService service = new RuntimeOpsGuideServiceImpl(candidateService());
+        RuntimeControlWizardRecommendationReqVO reqVO = new RuntimeControlWizardRecommendationReqVO();
+        reqVO.setScenario("data-exception");
+
+        RuntimeControlWizardRecommendationRespVO recommendation = service.recommend(reqVO);
+
+        assertEquals("restore-data", recommendation.getRecommendedAction());
+        assertFalse(recommendation.getRestoreCandidates().isEmpty());
+        assertEquals("BLOCKED", recommendation.getRestoreCandidates().get(0).getStatus());
+        assertTrue(recommendation.getRestoreCandidates().get(0).getBlockedReasons().stream()
+                .anyMatch(reason -> reason.contains("recoverySet.configuration.composePath")));
+    }
+
     private RuntimeOpsCandidateService candidateService() {
         RuntimeControlProperties properties = RuntimeControlProperties.createDefaultForTests(tempDir);
         properties.setRepoRoot(tempDir.toString());
@@ -103,6 +119,11 @@ class RuntimeOpsGuideServiceImplTest {
     }
 
     private void createRestoreCandidate(String backupId, boolean manifest, boolean rehearsal, boolean snapshot) throws Exception {
+        createRestoreCandidate(backupId, manifest, rehearsal, snapshot, true);
+    }
+
+    private void createRestoreCandidate(String backupId, boolean manifest, boolean rehearsal, boolean snapshot,
+                                        boolean includeComposePath) throws Exception {
         Path root = tempDir.resolve("backup-points").resolve(backupId);
         java.nio.file.Files.createDirectories(root.resolve("deploy"));
         java.nio.file.Files.createDirectories(root.resolve("manifest"));
@@ -116,9 +137,13 @@ class RuntimeOpsGuideServiceImplTest {
         java.nio.file.Files.writeString(root.resolve("manifest").resolve("checksums.txt"),
                 "sha256  deploy/runtime.env");
         if (manifest) {
+            String configuration = includeComposePath
+                    ? "\"configuration\":{\"manifestPath\":\"deploy/runtime.env\",\"composePath\":\"deploy/docker-compose.yml\"}"
+                    : "\"configuration\":{\"manifestPath\":\"deploy/runtime.env\"}";
             java.nio.file.Files.writeString(root.resolve("manifest").resolve("manifest.json"),
                     "{\"schemaVersion\":\"v2\",\"backupId\":\"" + backupId + "\",\"status\":\"success\",\"deploy\":{\"imageTag\":\"20260526_010203\"},\"recoverySet\":{\"id\":\""
-                            + backupId + "\",\"status\":\"COMPLETE\",\"program\":{\"imageTag\":\"20260526_010203\"},\"mysql\":{\"dumpPath\":\"mysql/ruoyi-vue-pro.sql.gz\"},\"minio\":{\"bucket\":\"yudao\",\"snapshotPath\":\"objects/yudao/\"},\"businessFiles\":{\"snapshotPath\":\"objects/yudao/\"},\"redis\":{\"policy\":\"CLEAR_AND_REBUILD\"},\"configuration\":{\"manifestPath\":\"deploy/runtime.env\",\"composePath\":\"deploy/docker-compose.yml\"},\"checksums\":{\"path\":\"manifest/checksums.txt\",\"sha256\":\"abc\"}}}");
+                            + backupId + "\",\"status\":\"COMPLETE\",\"program\":{\"imageTag\":\"20260526_010203\"},\"mysql\":{\"dumpPath\":\"mysql/ruoyi-vue-pro.sql.gz\"},\"minio\":{\"bucket\":\"yudao\",\"snapshotPath\":\"objects/yudao/\"},\"businessFiles\":{\"snapshotPath\":\"objects/yudao/\"},\"redis\":{\"policy\":\"CLEAR_AND_REBUILD\"},"
+                            + configuration + ",\"checksums\":{\"path\":\"manifest/checksums.txt\",\"sha256\":\"abc\"}}}");
         }
         if (rehearsal) {
             java.nio.file.Files.writeString(root.resolve("manifest").resolve("rehearsal-report.json"),

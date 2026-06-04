@@ -92,6 +92,39 @@ class _NoopRunner:
         return ""
 
 
+def _write_restore_backup(
+    backup_root: Path,
+    *,
+    backup_id: str = "20260526-220000",
+    image_tag: str = "release-current",
+    include_redis: bool = True,
+    include_configuration: bool = True,
+    include_checksums: bool = True,
+) -> None:
+    (backup_root / "mysql").mkdir(parents=True)
+    (backup_root / "objects" / "yudao").mkdir(parents=True)
+    (backup_root / "manifest").mkdir(parents=True)
+    (backup_root / "mysql" / "ruoyi-vue-pro.sql.gz").write_bytes(b"not-a-real-dump")
+    recovery_set = {
+        "id": backup_id,
+        "status": "COMPLETE",
+        "program": {"imageTag": image_tag},
+    }
+    if include_redis:
+        recovery_set["redis"] = {"policy": "CLEAR_AND_REBUILD"}
+    if include_configuration:
+        recovery_set["configuration"] = {
+            "manifestPath": "deploy/runtime.env",
+            "composePath": "deploy/docker-compose.yml",
+        }
+    if include_checksums:
+        recovery_set["checksums"] = {"sha256": "abc"}
+    (backup_root / "manifest" / "manifest.json").write_text(
+        json.dumps({"schemaVersion": "v2", "status": "success", "recoverySet": recovery_set}),
+        encoding="utf-8",
+    )
+
+
 @pytest.mark.parametrize(
     ("mode", "missing_key"),
     [
@@ -315,6 +348,63 @@ def test_linux_restore_data_blocks_manifest_without_recovery_set_before_actions(
     assert exc_info.value.status == "blocked"
     assert "recoverySet" in exc_info.value.message
     assert runner.calls == []
+
+
+def test_linux_restore_data_blocks_program_image_mismatch_before_actions(tmp_path: Path) -> None:
+    module = _load_linux_module()
+    config, app_dir, backup_points_root = _base_config(tmp_path)
+    config["environment"] = "test"
+    _write_runtime_env(app_dir, backend_port="49123", frontend_port="18099")
+    backup_id = "20260526-220000"
+    _write_restore_backup(backup_points_root / backup_id, backup_id=backup_id, image_tag="release-from-backup")
+    runner = _NoHighRiskRunner()
+
+    with pytest.raises(module.BackupOpsError) as exc_info:
+        module.restore_data(config, runner, backup_id)
+
+    assert exc_info.value.status == "blocked"
+    assert "recoverySet.program.imageTag" in exc_info.value.message
+    assert "release-from-backup" in exc_info.value.message
+    assert "release-current" in exc_info.value.message
+    assert runner.calls == []
+    assert not (tmp_path / "tmp" / backup_id / "pre-restore").exists()
+
+
+@pytest.mark.parametrize(
+    ("missing_scope", "expected_message"),
+    [
+        ("redis", "recoverySet.redis.policy"),
+        ("configuration", "recoverySet.configuration.manifestPath"),
+        ("checksums", "recoverySet.checksums.sha256"),
+    ],
+)
+def test_linux_restore_data_requires_recovery_scope_before_actions(
+    tmp_path: Path,
+    missing_scope: str,
+    expected_message: str,
+) -> None:
+    module = _load_linux_module()
+    config, app_dir, backup_points_root = _base_config(tmp_path)
+    config["environment"] = "test"
+    _write_runtime_env(app_dir, backend_port="49123", frontend_port="18099")
+    backup_id = "20260526-220000"
+    _write_restore_backup(
+        backup_points_root / backup_id,
+        backup_id=backup_id,
+        image_tag="release-current",
+        include_redis=missing_scope != "redis",
+        include_configuration=missing_scope != "configuration",
+        include_checksums=missing_scope != "checksums",
+    )
+    runner = _NoHighRiskRunner()
+
+    with pytest.raises(module.BackupOpsError) as exc_info:
+        module.restore_data(config, runner, backup_id)
+
+    assert exc_info.value.status == "blocked"
+    assert expected_message in exc_info.value.message
+    assert runner.calls == []
+    assert not (tmp_path / "tmp" / backup_id / "pre-restore").exists()
 
 
 def test_linux_restore_data_use_case_forbids_non_test_environment_before_actions(tmp_path: Path) -> None:

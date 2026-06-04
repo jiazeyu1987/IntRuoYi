@@ -80,6 +80,33 @@ def get_required_runtime_port(lines: list, key: str, code: str) -> int:
         raise BackupOpsError(code, "blocked", f"Invalid {key} in runtime .env: {value}") from exc
 
 
+def assert_restore_recovery_set_scope(recovery_set: dict, current_image_tag: str) -> None:
+    program = recovery_set.get("program")
+    if not isinstance(program, dict) or not str(program.get("imageTag", "")).strip():
+        raise BackupOpsError("INTBK-3002", "blocked", "Restore manifest recoverySet.program.imageTag is missing.")
+    recovery_image_tag = str(program["imageTag"]).strip()
+    current_image_tag = current_image_tag.strip()
+    if not current_image_tag:
+        raise BackupOpsError("INTBK-3002", "blocked", "Current runtime IMAGE_TAG is missing; restore-data cannot prove program compatibility.")
+    if recovery_image_tag != current_image_tag:
+        raise BackupOpsError(
+            "INTBK-3002",
+            "blocked",
+            "Restore manifest recoverySet.program.imageTag {0} does not match current runtime IMAGE_TAG {1}.".format(
+                recovery_image_tag,
+                current_image_tag,
+            ),
+        )
+    redis = recovery_set.get("redis")
+    if not isinstance(redis, dict) or not str(redis.get("policy", "")).strip():
+        raise BackupOpsError("INTBK-3002", "blocked", "Restore manifest recoverySet.redis.policy is missing.")
+    configuration = recovery_set.get("configuration")
+    if not isinstance(configuration, dict) or not str(configuration.get("manifestPath", "")).strip():
+        raise BackupOpsError("INTBK-3002", "blocked", "Restore manifest recoverySet.configuration.manifestPath is missing.")
+    if not str(configuration.get("composePath", "")).strip():
+        raise BackupOpsError("INTBK-3002", "blocked", "Restore manifest recoverySet.configuration.composePath is missing.")
+
+
 def set_env_value(lines: list, key: str, value: str) -> list:
     prefix = key + "="
     updated = []
@@ -467,6 +494,7 @@ def restore_data(config: dict, runner: Runner, selected_backup_id: str) -> dict:
         raise BackupOpsError("INTBK-3002", "blocked", "restore-data requires explicit selected_backup_id.")
     runtime = get_runtime_paths(config)
     env_lines = read_env_lines(runtime["env"])
+    current_image_tag = get_env_value(env_lines, "IMAGE_TAG")
     mysql_password = get_env_value(env_lines, "MYSQL_ROOT_PASSWORD")
     if not mysql_password:
         raise BackupOpsError("INTBK-3002", "blocked", "Missing MYSQL_ROOT_PASSWORD in runtime .env")
@@ -488,6 +516,7 @@ def restore_data(config: dict, runner: Runner, selected_backup_id: str) -> dict:
         raise BackupOpsError("INTBK-3002", "blocked", f"Restore manifest recoverySet is not COMPLETE: {recovery_set.get('status')}")
     if not recovery_set.get("checksums", {}).get("sha256"):
         raise BackupOpsError("INTBK-3002", "blocked", "Restore manifest recoverySet.checksums.sha256 is missing.")
+    assert_restore_recovery_set_scope(recovery_set, current_image_tag)
     db_name = get_required(config, ["backup", "mysqlDatabase"], "backup.mysqlDatabase")
     mysql_container = get_required(config, ["containers", "mysql"], "containers.mysql")
     dump_path = backup_root / "mysql" / f"{db_name}.sql.gz"
