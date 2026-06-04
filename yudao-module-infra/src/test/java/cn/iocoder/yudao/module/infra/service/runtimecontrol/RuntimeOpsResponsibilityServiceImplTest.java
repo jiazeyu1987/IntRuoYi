@@ -97,6 +97,24 @@ class RuntimeOpsResponsibilityServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void defaultReleaseOwnerShouldBeVisibleForRollbackTargets() {
+        List<RuntimeControlOwnerMatrixRespVO> owners = responsibilityService.getOwnerMatrix(null, "rollback-app");
+
+        assertTrue(owners.stream().anyMatch(owner -> "test".equals(owner.getEnvironment())
+                && "rollback-app".equals(owner.getAction())
+                && "release-owner".equals(owner.getRole())
+                && Boolean.TRUE.equals(owner.getRequired())
+                && 1L == owner.getOwnerUserId()
+                && "admin".equals(owner.getOwnerName())));
+        assertTrue(owners.stream().anyMatch(owner -> "backup".equals(owner.getEnvironment())
+                && "rollback-app".equals(owner.getAction())
+                && "release-owner".equals(owner.getRole())
+                && Boolean.TRUE.equals(owner.getRequired())
+                && 1L == owner.getOwnerUserId()
+                && "admin".equals(owner.getOwnerName())));
+    }
+
+    @Test
     void configuredDataOwnerShouldOverrideDefaultAdminForRestoreData() {
         responsibilityService.createOwner(owner("backup", "restore-data", "data-owner", 1008L));
 
@@ -120,6 +138,7 @@ class RuntimeOpsResponsibilityServiceImplTest extends BaseMockitoUnitTest {
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("rollback-app");
         reqVO.setReason("混滚版本");
+        reqVO.setTargetEnvironment("test");
         reqVO.setProdConfirmText("PROD");
         reqVO.setSelectedImageCandidateId("rollback:missing");
 

@@ -97,7 +97,7 @@ public enum RuntimeControlOperationAction {
     }
 
     public String resolveEnvironment(RuntimeControlActionReqVO reqVO) {
-        if (this != BACKUP_NOW && this != RESTORE_DATA) {
+        if (this != BACKUP_NOW && this != ROLLBACK_APP && this != RESTORE_DATA) {
             return environment;
         }
         String targetEnvironment = StrUtil.trimToEmpty(reqVO.getTargetEnvironment());
@@ -128,7 +128,8 @@ public enum RuntimeControlOperationAction {
             case BACKUP_NOW -> Map.of("targetEnvironment",
                     StrUtil.blankToDefault(reqVO.getTargetEnvironment(), ""));
             case ROLLBACK_APP -> Map.of("selectedImageCandidateId", StrUtil.blankToDefault(reqVO.getSelectedImageCandidateId(), ""),
-                    "selectedImageTag", StrUtil.blankToDefault(reqVO.getSelectedImageTag(), ""));
+                    "selectedImageTag", StrUtil.blankToDefault(reqVO.getSelectedImageTag(), ""),
+                    "targetEnvironment", StrUtil.blankToDefault(reqVO.getTargetEnvironment(), ""));
             case RESTORE_DATA -> Map.of("selectedBackupCandidateId", StrUtil.blankToDefault(reqVO.getSelectedBackupCandidateId(), ""),
                     "selectedBackupId", StrUtil.blankToDefault(reqVO.getSelectedBackupId(), ""),
                     "targetEnvironment", StrUtil.blankToDefault(reqVO.getTargetEnvironment(), ""));
@@ -279,6 +280,8 @@ public enum RuntimeControlOperationAction {
             args.add(StrUtil.trim(reqVO.getTargetEnvironment()));
         }
         if ("rollback-app".equals(mode)) {
+            args.add("-TargetEnvironment");
+            args.add(StrUtil.trim(reqVO.getTargetEnvironment()));
             args.add("-SelectedImageTag");
             args.add(StrUtil.blankToDefault(reqVO.getSelectedImageTag(), ""));
         }
@@ -304,6 +307,8 @@ public enum RuntimeControlOperationAction {
             args.add(StrUtil.trim(reqVO.getTargetEnvironment()));
         }
         if ("rollback-app".equals(mode)) {
+            args.add("--target-environment");
+            args.add(StrUtil.trim(reqVO.getTargetEnvironment()));
             args.add("--selected-image-tag");
             args.add(StrUtil.blankToDefault(reqVO.getSelectedImageTag(), ""));
         }

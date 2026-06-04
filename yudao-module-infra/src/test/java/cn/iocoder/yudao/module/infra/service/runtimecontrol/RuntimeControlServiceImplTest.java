@@ -883,7 +883,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void executeRollbackAppShouldUseDetachedLinuxLocalRunnerWhenConfigured() {
+    void executeRollbackAppShouldUseDetachedLinuxLocalRunnerForTestTargetWhenConfigured() {
         RuntimeControlProperties properties = createLinuxLocalRuntimeControlProperties();
         properties.getEnvironments().get("prod").setAccessEnabled(true);
         createRollbackCandidateFixture(properties, "20260525_200033", "20260525_200033");
@@ -896,6 +896,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("rollback-app");
         reqVO.setReason("测试服回滚版本");
+        reqVO.setTargetEnvironment("test");
         reqVO.setProdConfirmText("PROD");
         reqVO.setSelectedImageCandidateId(candidateService
                 .listRollbackCandidates().get(0).getCandidateId());
@@ -903,11 +904,52 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
 
         assertEquals("rollback-app", result.getAction());
+        assertEquals("test", result.getEnvironment());
+        assertEquals("test", result.getParameters().get("targetEnvironment"));
         assertEquals("running", result.getStatus());
         verify(commandExecutor, timeout(1000)).executeDetachedOperation(argThat(command ->
                 "/opt/intruoyi/ops/backup-ops/linux-native/linux/backup-ops-linux.sh".equals(command.getScriptPath())
                         && command.getArguments().contains("--mode")
                         && command.getArguments().contains("rollback-app")
+                        && command.getArguments().contains("--target-environment")
+                        && command.getArguments().contains("test")
+                        && command.getArguments().contains("--selected-image-tag")
+                        && command.getArguments().contains("20260525_200033")), any(), eq(result.getOperationId()),
+                eq("回滚版本 completed"));
+        verify(commandExecutor, never()).executeOperation(any(), any());
+    }
+
+    @Test
+    void executeRollbackAppShouldUseDetachedLinuxLocalRunnerForBackupTargetWhenConfigured() {
+        RuntimeControlProperties properties = createLinuxLocalRuntimeControlProperties();
+        properties.getEnvironments().get("prod").setAccessEnabled(true);
+        createRollbackCandidateFixture(properties, "20260525_200033", "20260525_200033");
+        RuntimeOpsCandidateService candidateService =
+                new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir));
+        RuntimeControlOperationStore operationStore = new RuntimeControlOperationStore(properties);
+        runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor, operationStore,
+                createSeededResponsibilityService(properties), candidateService);
+
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("rollback-app");
+        reqVO.setReason("备份服务器回滚版本");
+        reqVO.setTargetEnvironment("backup");
+        reqVO.setProdConfirmText("PROD");
+        reqVO.setSelectedImageCandidateId(candidateService
+                .listRollbackCandidates().get(0).getCandidateId());
+
+        RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
+
+        assertEquals("rollback-app", result.getAction());
+        assertEquals("backup", result.getEnvironment());
+        assertEquals("backup", result.getParameters().get("targetEnvironment"));
+        assertEquals("running", result.getStatus());
+        verify(commandExecutor, timeout(1000)).executeDetachedOperation(argThat(command ->
+                "/opt/intruoyi/ops/backup-ops/linux-native/linux/backup-ops-linux.sh".equals(command.getScriptPath())
+                        && command.getArguments().contains("--mode")
+                        && command.getArguments().contains("rollback-app")
+                        && command.getArguments().contains("--target-environment")
+                        && command.getArguments().contains("backup")
                         && command.getArguments().contains("--selected-image-tag")
                         && command.getArguments().contains("20260525_200033")), any(), eq(result.getOperationId()),
                 eq("回滚版本 completed"));
@@ -919,6 +961,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("rollback-app");
         reqVO.setReason("回滚正式应用版本");
+        reqVO.setTargetEnvironment("test");
         reqVO.setProdConfirmText("PROD");
         reqVO.setSelectedImageTag("20260525_200033");
 
@@ -1088,6 +1131,8 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         responsibilityService.createOwner(owner("prod", "promote-prod", "release-owner", 1001L));
         responsibilityService.createOwner(owner("backup", "promote-backup", "release-owner", 1001L));
         responsibilityService.createOwner(owner("prod", "rollback-app", "release-owner", 1001L));
+        responsibilityService.createOwner(owner("test", "rollback-app", "release-owner", 1001L));
+        responsibilityService.createOwner(owner("backup", "rollback-app", "release-owner", 1001L));
         responsibilityService.createOwner(owner("prod", "restore-data", "data-owner", 1002L));
         responsibilityService.createOwner(owner("test", "restore-data", "data-owner", 1002L));
         responsibilityService.createOwner(owner("backup", "restore-data", "data-owner", 1002L));

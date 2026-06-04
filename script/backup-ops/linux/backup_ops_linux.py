@@ -766,11 +766,11 @@ def project_target_environment(config: dict, mode: str, target_environment: str)
         return config
     if target_environment not in {"test", "backup"}:
         raise BackupOpsError("INTBK-1003", "blocked", "target-environment must be prod, test, or backup")
-    if mode not in {"backup-now", "restore-data"}:
+    if mode not in {"backup-now", "rollback-app", "restore-data"}:
         raise BackupOpsError(
             "INTBK-1003",
             "blocked",
-            "target-environment test/backup is only supported for backup-now and restore-data",
+            "target-environment test/backup is only supported for backup-now, rollback-app and restore-data",
         )
 
     target_host = get_required(config, ["servers", target_environment, "host"], f"servers.{target_environment}.host")

@@ -507,7 +507,7 @@ def test_backup_ops_launcher_projects_backup_now_and_restore_data_target_environ
     assert "$clone.servers.production.host = $targetHost" in text
     assert "$clone.servers.production.appDir = $targetRuntimeDir" in text
     assert "$clone.servers.production.tmpRoot = $targetTmpRoot" in text
-    assert "TargetEnvironment test/backup is only supported for backup-now and restore-data" in text
+    assert "TargetEnvironment test/backup is only supported for backup-now, rollback-app and restore-data" in text
     assert "restore-data only supports TargetEnvironment test or backup" in text
     assert '"runtimeDir": "/opt/intruoyi/runtime"' in config_text
     assert '"tmpRoot": "/opt/intruoyi/ops/backup/tmp"' in config_text

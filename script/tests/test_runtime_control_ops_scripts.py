@@ -86,6 +86,8 @@ def test_runtime_control_ops_support_linux_local_backup_ops():
     assert "--config" in action_source
     assert "--selected-backup-id" in action_source
     assert "--selected-image-tag" in action_source
+    assert "rollback-app" in action_source
+    assert "--target-environment" in action_source
     assert 'endsWith(".sh")' in executor_source
     assert "bash" in executor_source
     assert "executeDetachedOperation" in executor_source
