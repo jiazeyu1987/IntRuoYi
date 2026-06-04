@@ -102,6 +102,7 @@ def test_runtime_control_ops_support_linux_local_backup_ops():
 def test_test_server_compose_mounts_linux_backup_ops_runtime_prerequisites():
     compose_text = read_text(REPO_ROOT / "script" / "deploy" / "int-ruoyi-test" / "docker-compose.yml")
     dockerfile_text = read_text(REPO_ROOT / "script" / "deploy" / "int-ruoyi-test" / "Dockerfile.backend")
+    base_dockerfile_text = read_text(REPO_ROOT / "script" / "deploy" / "int-ruoyi-test" / "Dockerfile.backend-base")
 
     assert "--yudao.runtime-control.repo-root=/opt/intruoyi/ops/backup-ops/linux-native" in compose_text
     assert "--yudao.runtime-control.state-dir=/opt/intruoyi/ops/runtime-control" in compose_text
@@ -110,9 +111,18 @@ def test_test_server_compose_mounts_linux_backup_ops_runtime_prerequisites():
     assert "/opt/intruoyi/runtime:/opt/intruoyi/runtime" in compose_text
     assert "/opt/intruoyi/ops:/opt/intruoyi/ops" in compose_text
     assert "/backup:/backup" in compose_text
-    assert "python3" in dockerfile_text
-    assert "docker.io" in dockerfile_text
-    assert "docker-compose-v2" in dockerfile_text
+    assert "--yudao.runtime-control.release-package.backend-runtime-base-mode=${RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_MODE:-}" in compose_text
+    assert "--yudao.runtime-control.release-package.backend-runtime-base-tar-path=${RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_TAR:-}" in compose_text
+    assert "--yudao.runtime-control.release-package.backend-runtime-base-tar-sha256=${RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_TAR_SHA256:-}" in compose_text
+    assert "--yudao.runtime-control.release-package.backend-runtime-base-image=${RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_IMAGE:-}" in compose_text
+    assert "--yudao.runtime-control.release-package.backend-runtime-base-digest=${RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_DIGEST:-}" in compose_text
+    assert "--yudao.runtime-control.release-package.backend-runtime-base-version=${RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_VERSION:-}" in compose_text
+    assert "python3" not in dockerfile_text
+    assert "docker.io" not in dockerfile_text
+    assert "docker-compose-v2" not in dockerfile_text
+    assert "python3" in base_dockerfile_text
+    assert "docker.io" in base_dockerfile_text
+    assert "docker-compose-v2" in base_dockerfile_text
 
 
 def test_runtime_control_ops_menu_permission_is_declared():

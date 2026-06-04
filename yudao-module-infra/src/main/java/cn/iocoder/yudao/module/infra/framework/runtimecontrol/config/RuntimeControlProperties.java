@@ -217,6 +217,12 @@ public class RuntimeControlProperties {
         private String nasServer = "172.30.30.4";
         private String nasShare = "IT共享";
         private String nasReleaseRoot = "Backup/ReleasePackage";
+        private String backendRuntimeBaseMode = "";
+        private String backendRuntimeBaseTarPath = "";
+        private String backendRuntimeBaseTarSha256 = "";
+        private String backendRuntimeBaseImage = "";
+        private String backendRuntimeBaseDigest = "";
+        private String backendRuntimeBaseVersion = "";
     }
 
     @Data
