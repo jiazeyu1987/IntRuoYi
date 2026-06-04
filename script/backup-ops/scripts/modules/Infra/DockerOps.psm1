@@ -725,8 +725,20 @@ function Get-BackupOpsRollbackTags {
                 Write-BackupOpsLog -Session $LogSession -Level 'WARN' -Message "Skip rollback tag $tag because rollback-compatibility.json is not COMPATIBLE."
                 continue
             }
-            if ($compatibility.PSObject.Properties['packageDirectoryName'] -and -not [string]::IsNullOrWhiteSpace([string]$compatibility.packageDirectoryName) -and [string]$compatibility.packageDirectoryName -ne $tag) {
+            if (-not $compatibility.PSObject.Properties['packageDirectoryName'] -or [string]::IsNullOrWhiteSpace([string]$compatibility.packageDirectoryName)) {
+                Write-BackupOpsLog -Session $LogSession -Level 'WARN' -Message "Skip rollback tag $tag because rollback-compatibility.json is missing packageDirectoryName."
+                continue
+            }
+            if ([string]$compatibility.packageDirectoryName -ne $tag) {
                 Write-BackupOpsLog -Session $LogSession -Level 'WARN' -Message "Skip rollback tag $tag because rollback-compatibility packageDirectoryName differs."
+                continue
+            }
+            if (-not $compatibility.PSObject.Properties['checkedAt'] -or [string]::IsNullOrWhiteSpace([string]$compatibility.checkedAt)) {
+                Write-BackupOpsLog -Session $LogSession -Level 'WARN' -Message "Skip rollback tag $tag because rollback-compatibility.json is missing checkedAt."
+                continue
+            }
+            if (-not $compatibility.PSObject.Properties['summary'] -or [string]::IsNullOrWhiteSpace([string]$compatibility.summary)) {
+                Write-BackupOpsLog -Session $LogSession -Level 'WARN' -Message "Skip rollback tag $tag because rollback-compatibility.json is missing summary."
                 continue
             }
 

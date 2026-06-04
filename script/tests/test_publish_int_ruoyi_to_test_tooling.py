@@ -142,6 +142,36 @@ def test_build_release_copy_to_nas_does_not_require_test_conclusion() -> None:
     assert "recoverySet = [ordered]@{" in mark_tested_body
 
 
+def test_mark_tested_generates_formal_rollback_compatibility_evidence() -> None:
+    text = read_publish_script()
+    mark_tested_body = text.split("function Mark-NasReleaseTested", 1)[1].split("function Assert-NasReleaseTested", 1)[0]
+    evidence_body = text.split("function New-RollbackCompatibilityEvidence", 1)[1].split(
+        "function Write-NasRollbackCompatibilityEvidence", 1
+    )[0]
+
+    assert "RecoverySetProgramVersion is required when marking rollback compatibility evidence." in mark_tested_body
+    assert "RecoverySetRedisPolicy is required when marking rollback compatibility evidence." in mark_tested_body
+    assert "Write-NasRollbackCompatibilityEvidence" in mark_tested_body
+    assert "rollback-compatibility.json" in mark_tested_body
+    assert "status = 'COMPATIBLE'" in evidence_body
+    assert "packageDirectoryName = $PackageDirectoryName" in evidence_body
+    assert "checkedAt = $CheckedAt" in evidence_body
+    assert "summary = \"release package $PackageDirectoryName tested with recovery set $RecoverySetId; app-only rollback compatibility confirmed\"" in evidence_body
+    assert "recoverySetManifestHash = $RecoverySetManifestHash.ToLowerInvariant()" in evidence_body
+
+
+def test_mark_tested_blocks_rollback_compatibility_without_code_only_matching_recovery_set() -> None:
+    text = read_publish_script()
+    evidence_body = text.split("function New-RollbackCompatibilityEvidence", 1)[1].split(
+        "function Write-NasRollbackCompatibilityEvidence", 1
+    )[0]
+
+    assert "$Manifest.publishScope -ne 'code-only'" in evidence_body
+    assert "$RecoverySetProgramVersion -ne $PackageDirectoryName" in evidence_body
+    assert "status = 'BLOCKED'" in evidence_body
+    assert "app-only rollback blocked:" in evidence_body
+
+
 def test_publish_script_uses_path_safe_directory_for_human_release_tag() -> None:
     text = read_publish_script()
 

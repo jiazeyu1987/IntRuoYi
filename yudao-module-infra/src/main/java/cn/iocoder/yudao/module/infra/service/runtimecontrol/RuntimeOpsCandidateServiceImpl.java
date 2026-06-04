@@ -138,7 +138,9 @@ public class RuntimeOpsCandidateServiceImpl implements RuntimeOpsCandidateServic
                 blockedReasons.add("rollback-compatibility.json status 不是 COMPATIBLE");
             }
             String packageDirectoryName = text(compatibility, "packageDirectoryName");
-            if (StrUtil.isNotBlank(packageDirectoryName) && !directoryName.equals(packageDirectoryName)) {
+            if (StrUtil.isBlank(packageDirectoryName)) {
+                blockedReasons.add("rollback-compatibility.json 缺少 packageDirectoryName");
+            } else if (!directoryName.equals(packageDirectoryName)) {
                 blockedReasons.add("rollback-compatibility packageDirectoryName 与目录不一致");
             }
             String checkedAt = text(compatibility, "checkedAt");

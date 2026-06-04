@@ -1455,6 +1455,142 @@ function Copy-ReleasePackageFromNas {
     }
 }
 
+function Get-RequiredJsonPropertyValue {
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$JsonObject,
+        [Parameter(Mandatory = $true)]
+        [string]$PropertyName,
+        [Parameter(Mandatory = $true)]
+        [string]$ArtifactName
+    )
+
+    $property = $JsonObject.PSObject.Properties[$PropertyName]
+    if ($null -eq $property -or $null -eq $property.Value -or [string]::IsNullOrWhiteSpace([string]$property.Value)) {
+        Fail "$ArtifactName missing $PropertyName"
+    }
+    return $property.Value
+}
+
+function Read-NasReleaseManifestForCompatibility {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$PackagePath,
+        [Parameter(Mandatory = $true)]
+        [string]$PackageTag,
+        [Parameter(Mandatory = $true)]
+        [string]$PackageDirectoryName
+    )
+
+    $manifestPath = Join-Path $PackagePath 'release-manifest.json'
+    if (-not (Test-Path -LiteralPath $manifestPath)) {
+        Fail "release-manifest.json missing in NAS release package: $NasReleaseRoot/$PackageDirectoryName (releaseTag=$PackageTag)"
+    }
+
+    try {
+        $manifestText = [System.IO.File]::ReadAllText($manifestPath, [System.Text.UTF8Encoding]::new($false))
+        $manifest = $manifestText | ConvertFrom-Json
+    } catch {
+        Fail "release-manifest.json parse failed in NAS release package: $($_.Exception.Message)"
+    }
+
+    $manifestPackageDirectoryName = [string](Get-RequiredJsonPropertyValue -JsonObject $manifest -PropertyName 'packageDirectoryName' -ArtifactName 'release-manifest.json')
+    if ($manifestPackageDirectoryName -ne $PackageDirectoryName) {
+        Fail "release-manifest.json packageDirectoryName differs from package directory: $manifestPackageDirectoryName != $PackageDirectoryName"
+    }
+
+    $publishScope = [string](Get-RequiredJsonPropertyValue -JsonObject $manifest -PropertyName 'publishScope' -ArtifactName 'release-manifest.json')
+    if ($publishScope -notin @('code-only', 'with-data')) {
+        Fail "Invalid release package publishScope: $publishScope"
+    }
+
+    $onlyOfficeProperty = $manifest.PSObject.Properties['onlyOfficeIncluded']
+    if ($null -eq $onlyOfficeProperty) {
+        Fail 'release-manifest.json missing onlyOfficeIncluded; rebuild the release package'
+    }
+    if ($onlyOfficeProperty.Value -isnot [bool]) {
+        Fail "Invalid release package onlyOfficeIncluded: $($onlyOfficeProperty.Value)"
+    }
+
+    return $manifest
+}
+
+function New-RollbackCompatibilityEvidence {
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$Manifest,
+        [Parameter(Mandatory = $true)]
+        [string]$PackageTag,
+        [Parameter(Mandatory = $true)]
+        [string]$PackageDirectoryName,
+        [Parameter(Mandatory = $true)]
+        [string]$CheckedAt,
+        [Parameter(Mandatory = $true)]
+        [string]$SelectedRecoverySetCandidateId,
+        [Parameter(Mandatory = $true)]
+        [string]$RecoverySetId,
+        [Parameter(Mandatory = $true)]
+        [string]$RecoverySetManifestHash,
+        [Parameter(Mandatory = $true)]
+        [string]$RecoverySetProgramVersion,
+        [Parameter(Mandatory = $true)]
+        [string]$RecoverySetRedisPolicy
+    )
+
+    $blockedReasons = New-Object System.Collections.Generic.List[string]
+    if ($Manifest.publishScope -ne 'code-only') {
+        $blockedReasons.Add("release package publishScope=$($Manifest.publishScope) is not code-only")
+    }
+    if ($RecoverySetProgramVersion -ne $PackageDirectoryName) {
+        $blockedReasons.Add("recoverySet programVersion=$RecoverySetProgramVersion differs from packageDirectoryName=$PackageDirectoryName")
+    }
+
+    if ($blockedReasons.Count -eq 0) {
+        $status = 'COMPATIBLE'
+        $summary = "release package $PackageDirectoryName tested with recovery set $RecoverySetId; app-only rollback compatibility confirmed"
+    } else {
+        $status = 'BLOCKED'
+        $summary = "app-only rollback blocked: " + (($blockedReasons.ToArray()) -join '; ')
+    }
+
+    return [ordered]@{
+        schemaVersion = 'v1'
+        packageDirectoryName = $PackageDirectoryName
+        status = $status
+        checkedAt = $CheckedAt
+        summary = $summary
+        release = [ordered]@{
+            releaseTag = $PackageTag
+            publishScope = [string]$Manifest.publishScope
+            onlyOfficeIncluded = [bool]$Manifest.onlyOfficeIncluded
+        }
+        recoverySet = [ordered]@{
+            selectedRecoverySetCandidateId = $SelectedRecoverySetCandidateId
+            recoverySetId = $RecoverySetId
+            recoverySetManifestHash = $RecoverySetManifestHash.ToLowerInvariant()
+            programVersion = $RecoverySetProgramVersion
+            redisPolicy = $RecoverySetRedisPolicy
+        }
+        compatibility = [ordered]@{
+            appOnlyRollback = $status
+            blockedReasons = @($blockedReasons.ToArray())
+        }
+    }
+}
+
+function Write-NasRollbackCompatibilityEvidence {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$PackagePath,
+        [Parameter(Mandatory = $true)]
+        [object]$Evidence
+    )
+
+    $compatibilityPath = Join-Path $PackagePath 'rollback-compatibility.json'
+    $compatibilityJson = $Evidence | ConvertTo-Json -Depth 8
+    [System.IO.File]::WriteAllText($compatibilityPath, $compatibilityJson, [System.Text.UTF8Encoding]::new($false))
+}
+
 function Mark-NasReleaseTested {
     param(
         [Parameter(Mandatory = $true)]
@@ -1475,6 +1611,19 @@ function Mark-NasReleaseTested {
         if ([string]::IsNullOrWhiteSpace($RecoverySetManifestHash)) {
             Fail 'RecoverySetManifestHash is required when marking a release package as tested.'
         }
+        if ([string]::IsNullOrWhiteSpace($RecoverySetProgramVersion)) {
+            Fail 'RecoverySetProgramVersion is required when marking rollback compatibility evidence.'
+        }
+        if ([string]::IsNullOrWhiteSpace($RecoverySetRedisPolicy)) {
+            Fail 'RecoverySetRedisPolicy is required when marking rollback compatibility evidence.'
+        }
+        if ($RecoverySetManifestHash -notmatch '^[0-9a-fA-F]{64}$') {
+            Fail 'RecoverySetManifestHash must be a SHA-256 hex value when marking rollback compatibility evidence.'
+        }
+        $expectedRecoverySetCandidateId = "restore:$RecoverySetId"
+        if ($SelectedRecoverySetCandidateId -ne $expectedRecoverySetCandidateId) {
+            Fail "SelectedRecoverySetCandidateId must match RecoverySetId when marking rollback compatibility evidence: expected $expectedRecoverySetCandidateId"
+        }
         $mountInfo = Connect-NasReleaseShare -NasConfig $nasConfig
         $packagePath = Get-NasReleasePackagePath -NasRoot $mountInfo.Root -PackageTag $PackageTag
         if (-not (Test-Path -LiteralPath $packagePath)) {
@@ -1482,10 +1631,12 @@ function Mark-NasReleaseTested {
             Fail "NAS release package not found: $NasReleaseRoot/$packageDirectoryName (releaseTag=$PackageTag)"
         }
         $packageDirectoryName = ConvertTo-ReleasePackageDirectoryName -ReleaseTagValue $PackageTag
+        $manifest = Read-NasReleaseManifestForCompatibility -PackagePath $packagePath -PackageTag $PackageTag -PackageDirectoryName $packageDirectoryName
+        $checkedAt = (Get-Date).ToUniversalTime().ToString('o')
         $tested = [ordered]@{
             releaseTag = $PackageTag
             packageDirectoryName = $packageDirectoryName
-            testedAt = (Get-Date).ToUniversalTime().ToString('o')
+            testedAt = $checkedAt
             operatorName = $OperatorName
             testConclusion = $TestConclusion
             recoverySet = [ordered]@{
@@ -1496,8 +1647,20 @@ function Mark-NasReleaseTested {
                 redisPolicy = $RecoverySetRedisPolicy
             }
         } | ConvertTo-Json -Depth 4
+        $compatibility = New-RollbackCompatibilityEvidence `
+            -Manifest $manifest `
+            -PackageTag $PackageTag `
+            -PackageDirectoryName $packageDirectoryName `
+            -CheckedAt $checkedAt `
+            -SelectedRecoverySetCandidateId $SelectedRecoverySetCandidateId `
+            -RecoverySetId $RecoverySetId `
+            -RecoverySetManifestHash $RecoverySetManifestHash `
+            -RecoverySetProgramVersion $RecoverySetProgramVersion `
+            -RecoverySetRedisPolicy $RecoverySetRedisPolicy
         [System.IO.File]::WriteAllText((Join-Path $packagePath 'tested.json'), $tested, [System.Text.UTF8Encoding]::new($false))
+        Write-NasRollbackCompatibilityEvidence -PackagePath $packagePath -Evidence $compatibility
         Info "Release package marked as tested: $NasReleaseRoot/$packageDirectoryName (releaseTag=$PackageTag)"
+        Info "rollback-compatibility.json status=$($compatibility['status']) recorded: $NasReleaseRoot/$packageDirectoryName/rollback-compatibility.json"
     } finally {
         Disconnect-NasReleaseShare -MountInfo $mountInfo
     }
