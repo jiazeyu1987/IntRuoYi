@@ -78,6 +78,12 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         RuntimeControlProperties properties = RuntimeControlProperties.createDefaultForTests(tempDir);
 
         assertEquals("Backup/ReleasePackage", properties.getReleasePackage().getNasReleaseRoot());
+        assertEquals("", properties.getReleasePackage().getBackendRuntimeBaseMode());
+        assertEquals("", properties.getReleasePackage().getBackendRuntimeBaseTarPath());
+        assertEquals("", properties.getReleasePackage().getBackendRuntimeBaseTarSha256());
+        assertEquals("", properties.getReleasePackage().getBackendRuntimeBaseImage());
+        assertEquals("", properties.getReleasePackage().getBackendRuntimeBaseDigest());
+        assertEquals("", properties.getReleasePackage().getBackendRuntimeBaseVersion());
         assertEquals("Backup/BackupPackage", properties.getBackupOps().getNasBackupPointsRoot());
         assertEquals("ragflow_compose-minio-1", properties.getEnvironments().get("prod").getRemoteMinioContainer());
         assertEquals(false, properties.getEnvironments().get("prod").isAccessEnabled());

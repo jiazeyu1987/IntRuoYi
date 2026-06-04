@@ -298,6 +298,12 @@ yudao:
       nas-backup-points-root: ${INTRUOYI_RUNTIME_CONTROL_NAS_BACKUP_POINTS_ROOT:Backup/BackupPackage}
     release-package:
       nas-release-root: ${INTRUOYI_RUNTIME_CONTROL_NAS_RELEASE_ROOT:Backup/ReleasePackage}
+      backend-runtime-base-mode: ${INTRUOYI_BACKEND_RUNTIME_BASE_MODE:}
+      backend-runtime-base-tar-path: ${INTRUOYI_BACKEND_RUNTIME_BASE_TAR:}
+      backend-runtime-base-tar-sha256: ${INTRUOYI_BACKEND_RUNTIME_BASE_TAR_SHA256:}
+      backend-runtime-base-image: ${INTRUOYI_BACKEND_RUNTIME_BASE_IMAGE:}
+      backend-runtime-base-digest: ${INTRUOYI_BACKEND_RUNTIME_BASE_DIGEST:}
+      backend-runtime-base-version: ${INTRUOYI_BACKEND_RUNTIME_BASE_VERSION:}
 
 justauth:
   enabled: true

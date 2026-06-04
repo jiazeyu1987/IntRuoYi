@@ -18,7 +18,11 @@
 - GREEN: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File script/deploy/publish-int-ruoyi.ps1 -Mode build-release -Component backend -ReleaseTag 20260604_internal_base_red -SkipDatabaseSync -SkipMinioSync` -> FAIL as expected，缺少 `BackendRuntimeBaseMode` 时直接阻塞，exit code 1。
 - GREEN: `mvn -pl yudao-module-infra -Dtest=RuntimeControlServiceImplTest#executeBuildReleaseShouldPassBackendRuntimeBaseConfigFromProperties test` -> PASS。
 - GREEN: `mvn -pl yudao-module-infra -Dtest=RuntimeControlServiceImplTest test` -> PASS，43 tests。
+- GREEN: Runtime Control container/local config binding -> PASS，`docker-compose.yml` 和 `application-local.yaml` 均显式绑定 `backend-runtime-base-*`，页面触发构建发布包时读取服务器侧配置。
+- GREEN: `python -X utf8 -m pytest script/tests/test_runtime_control_ops_scripts.py::test_test_server_compose_mounts_linux_backup_ops_runtime_prerequisites -q` -> PASS，覆盖 compose 与 `application-local.yaml` 的基础镜像配置绑定。
+- GREEN: `mvn -pl yudao-module-infra -Dtest=RuntimeControlServiceImplTest#defaultRuntimeControlPropertiesShouldSeparateReleaseAndBackupNasRoots test` -> PASS，覆盖 `ReleasePackage` 基础镜像配置字段默认不伪造值。
 - GREEN: `python C:\Users\BJB110\.codex\skills\ci-cd-environment-delivery\scripts\validate_cicd_environment.py --evidence doc/tasks/20260604-internal-backend-base-image-daily-build-implementation/ci-cd-evidence.md` -> PASS。
 - GREEN: `git diff --check -- <本任务变更文件>` -> PASS。
+- GREEN: `python -X utf8 tool/verify_tdd_compliance.py --task-dir doc/tasks/20260604-internal-backend-base-image-daily-build-implementation --paths ...` -> PASS。
 - GREEN: `python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260604-internal-backend-base-image-daily-build-implementation --mode preview` -> PASS，keep 三项，delete/blocked/warnings 均为空。
 - NOTE: 未执行真实基础镜像 Docker build；缺少正式内部基础镜像 tar、sha256、image id 参数时本任务要求 fail fast，真实构建待运维提供前置条件。

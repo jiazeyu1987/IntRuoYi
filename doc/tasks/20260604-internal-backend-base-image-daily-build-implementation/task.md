@@ -56,6 +56,7 @@ completed
 - GREEN：`powershell.exe -NoProfile -ExecutionPolicy Bypass -File script/deploy/publish-int-ruoyi.ps1 -Mode build-release -Component backend -ReleaseTag 20260604_internal_base_red -IncludeOnlyOffice -SkipDatabaseSync -SkipMinioSync` -> FAIL as expected，输出 `Missing BackendRuntimeBaseMode`，未进入 Maven 或 Docker build，exit code 1。
 - GREEN：`mvn -pl yudao-module-infra -Dtest=RuntimeControlServiceImplTest#executeBuildReleaseShouldPassBackendRuntimeBaseConfigFromProperties test` -> PASS。
 - GREEN：`mvn -pl yudao-module-infra -Dtest=RuntimeControlServiceImplTest test` -> PASS，43 tests。
+- GREEN：Runtime Control container/local config binding -> PASS，`docker-compose.yml` 和 `application-local.yaml` 均显式绑定 `backend-runtime-base-*`，页面触发构建发布包时读取服务器侧配置。
 - GREEN：`python C:\Users\BJB110\.codex\skills\ci-cd-environment-delivery\scripts\validate_cicd_environment.py --evidence doc/tasks/20260604-internal-backend-base-image-daily-build-implementation/ci-cd-evidence.md` -> PASS。
 - GREEN：`git diff --check -- <本任务变更文件>` -> PASS。
 - GREEN：`python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260604-internal-backend-base-image-daily-build-implementation --mode preview` -> PASS，keep 三项，delete/blocked/warnings 均为空。

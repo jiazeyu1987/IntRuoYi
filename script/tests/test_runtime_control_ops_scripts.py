@@ -103,6 +103,7 @@ def test_test_server_compose_mounts_linux_backup_ops_runtime_prerequisites():
     compose_text = read_text(REPO_ROOT / "script" / "deploy" / "int-ruoyi-test" / "docker-compose.yml")
     dockerfile_text = read_text(REPO_ROOT / "script" / "deploy" / "int-ruoyi-test" / "Dockerfile.backend")
     base_dockerfile_text = read_text(REPO_ROOT / "script" / "deploy" / "int-ruoyi-test" / "Dockerfile.backend-base")
+    application_local_text = read_text(REPO_ROOT / "yudao-server" / "src" / "main" / "resources" / "application-local.yaml")
 
     assert "--yudao.runtime-control.repo-root=/opt/intruoyi/ops/backup-ops/linux-native" in compose_text
     assert "--yudao.runtime-control.state-dir=/opt/intruoyi/ops/runtime-control" in compose_text
@@ -117,6 +118,12 @@ def test_test_server_compose_mounts_linux_backup_ops_runtime_prerequisites():
     assert "--yudao.runtime-control.release-package.backend-runtime-base-image=${RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_IMAGE:-}" in compose_text
     assert "--yudao.runtime-control.release-package.backend-runtime-base-digest=${RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_DIGEST:-}" in compose_text
     assert "--yudao.runtime-control.release-package.backend-runtime-base-version=${RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_VERSION:-}" in compose_text
+    assert "backend-runtime-base-mode: ${INTRUOYI_BACKEND_RUNTIME_BASE_MODE:}" in application_local_text
+    assert "backend-runtime-base-tar-path: ${INTRUOYI_BACKEND_RUNTIME_BASE_TAR:}" in application_local_text
+    assert "backend-runtime-base-tar-sha256: ${INTRUOYI_BACKEND_RUNTIME_BASE_TAR_SHA256:}" in application_local_text
+    assert "backend-runtime-base-image: ${INTRUOYI_BACKEND_RUNTIME_BASE_IMAGE:}" in application_local_text
+    assert "backend-runtime-base-digest: ${INTRUOYI_BACKEND_RUNTIME_BASE_DIGEST:}" in application_local_text
+    assert "backend-runtime-base-version: ${INTRUOYI_BACKEND_RUNTIME_BASE_VERSION:}" in application_local_text
     assert "python3" not in dockerfile_text
     assert "docker.io" not in dockerfile_text
     assert "docker-compose-v2" not in dockerfile_text
