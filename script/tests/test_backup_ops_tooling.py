@@ -189,6 +189,18 @@ def test_backup_ops_config_declares_release_package_root_for_rollback() -> None:
     assert config["servers"]["backup"]["releasePackagesRoot"] == "/mnt/nas/Backup/ReleasePackage"
 
 
+def test_rollback_tag_scan_requires_complete_compatibility_evidence_contract() -> None:
+    docker_ops = (_backup_root() / "scripts" / "modules" / "Infra" / "DockerOps.psm1").read_text(encoding="utf-8")
+    rollback_body = docker_ops.split("function Get-BackupOpsRollbackTags", 1)[1].split(
+        "function Save-BackupOpsRuntimeEnvBackup", 1
+    )[0]
+
+    assert "rollback-compatibility.json is missing packageDirectoryName" in rollback_body
+    assert "rollback-compatibility.json is missing checkedAt" in rollback_body
+    assert "rollback-compatibility.json is missing summary" in rollback_body
+    assert "rollback-compatibility packageDirectoryName differs" in rollback_body
+
+
 def test_backup_ops_manifest_declares_complete_recovery_set() -> None:
     root = _backup_root()
     report_module = root / "scripts" / "modules" / "Infra" / "ReportOps.psm1"

@@ -117,6 +117,26 @@ class RuntimeRollbackCandidateServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void listRollbackCandidatesShouldBlockCompatibilityEvidenceWithoutPackageDirectoryName() throws Exception {
+        Path root = createReleasePackageDirectory("26-05-30_00-11-31");
+        java.nio.file.Files.writeString(root.resolve("release-manifest.json"),
+                "{\"releaseTag\":\"26-05-30 00:11:31\",\"packageDirectoryName\":\"26-05-30_00-11-31\"}");
+        java.nio.file.Files.writeString(root.resolve("prod-latest.json"),
+                "{\"releaseTag\":\"26-05-30 00:11:31\",\"packageDirectoryName\":\"26-05-30_00-11-31\","
+                        + "\"action\":\"deploy\",\"environment\":\"prod\"}");
+        java.nio.file.Files.writeString(root.resolve("rollback-compatibility.json"),
+                "{\"schemaVersion\":\"v1\",\"status\":\"COMPATIBLE\",\"checkedAt\":\"2026-05-30T00:12:00Z\","
+                        + "\"summary\":\"compatible\"}");
+
+        List<RuntimeControlRollbackCandidateRespVO> candidates = candidateService.listRollbackCandidates();
+
+        assertEquals(1, candidates.size());
+        assertEquals("BLOCKED", candidates.get(0).getStatus());
+        assertTrue(candidates.get(0).getBlockedReasons().stream()
+                .anyMatch(reason -> reason.contains("packageDirectoryName")));
+    }
+
+    @Test
     void listRollbackCandidatesShouldReadReleasePackageRootFromNasConfig() throws Exception {
         createReleasePackage("26-05-29_21-05-42", "26-05-29 21:05:42", "26-05-29_21-05-42");
         java.nio.file.Files.createDirectories(tempDir.resolve("release-packages"));
