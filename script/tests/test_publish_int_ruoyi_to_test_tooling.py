@@ -764,6 +764,10 @@ def test_publish_dockerfiles_point_at_current_workspace_artifacts() -> None:
     assert "FROM maven:" not in backend_dockerfile
     assert 'CMD ["sh", "-c", "exec java ${JAVA_OPTS} -jar app.jar ${ARGS}"]' in backend_dockerfile
     assert "FROM eclipse-temurin:21-jre-noble" in backend_base_dockerfile
+    assert "ARG APT_MIRROR=http://mirrors.aliyun.com/ubuntu" in backend_base_dockerfile
+    assert "security.ubuntu.com/ubuntu#${APT_MIRROR}" in backend_base_dockerfile
+    assert "archive.ubuntu.com/ubuntu#${APT_MIRROR}" in backend_base_dockerfile
+    assert "Acquire::Retries=5" in backend_base_dockerfile
     assert "python3 docker.io docker-compose-v2" in backend_base_dockerfile
     assert "COPY yudao-ui-admin-vue3/dist-intruoyi-test/ /usr/share/nginx/html/" in frontend_dockerfile
     assert "COPY ruoyi-vue-pro/script/deploy/int-ruoyi-test/nginx.conf" in frontend_dockerfile
