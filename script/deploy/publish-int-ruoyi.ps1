@@ -1324,9 +1324,57 @@ function ConvertTo-ReleasePackageDirectoryName {
     if ([string]::IsNullOrWhiteSpace($ReleaseTagValue)) {
         Fail 'ReleaseTag is blank'
     }
-    $directoryName = $ReleaseTagValue.Trim().Replace(' ', '_').Replace(':', '-')
-    if (-not [System.Text.RegularExpressions.Regex]::IsMatch($directoryName, '^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$')) {
+    $normalizedReleaseTag = $ReleaseTagValue.Trim()
+    $directoryName = $normalizedReleaseTag.Replace(' ', '_').Replace(':', '-')
+    if ([System.Text.RegularExpressions.Regex]::IsMatch($directoryName, '^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$')) {
+        return $directoryName
+    }
+    if ($directoryName.Contains([string][char]0xFFFD)) {
+        Fail 'ReleaseTag contains Unicode replacement characters; command invocation encoding is corrupted. Re-run the build with UTF-8-safe argument passing.'
+    }
+
+    $hasNonAscii = $false
+    foreach ($character in $directoryName.ToCharArray()) {
+        $codePoint = [int][char]$character
+        if ($codePoint -le 127) {
+            if (-not [System.Text.RegularExpressions.Regex]::IsMatch([string]$character, '^[A-Za-z0-9_.-]$')) {
+                Fail "ReleaseTag contains unsupported package name characters: $ReleaseTagValue"
+            }
+        } else {
+            $hasNonAscii = $true
+        }
+    }
+    if (-not $hasNonAscii) {
         Fail "ReleaseTag contains unsupported package name characters: $ReleaseTagValue"
+    }
+
+    $asciiStem = [System.Text.RegularExpressions.Regex]::Replace($directoryName, '[^\x00-\x7F]+', '')
+    $asciiStem = [System.Text.RegularExpressions.Regex]::Replace($asciiStem, '-{2,}', '-').Trim([char[]]@('-', '_', '.'))
+    if ([string]::IsNullOrWhiteSpace($asciiStem)) {
+        $asciiStem = 'release'
+    }
+    if (-not [System.Text.RegularExpressions.Regex]::IsMatch($asciiStem, '^[A-Za-z0-9]')) {
+        $asciiStem = "release-$asciiStem"
+    }
+
+    $utf8 = [System.Text.UTF8Encoding]::new($false)
+    $sha256 = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $hashBytes = $sha256.ComputeHash($utf8.GetBytes($normalizedReleaseTag))
+        $hashSuffix = '-u' + (([System.BitConverter]::ToString($hashBytes) -replace '-', '').ToLowerInvariant().Substring(0, 12))
+    } finally {
+        $sha256.Dispose()
+    }
+    $maxStemLength = 128 - $hashSuffix.Length
+    if ($asciiStem.Length -gt $maxStemLength) {
+        $asciiStem = $asciiStem.Substring(0, $maxStemLength).TrimEnd([char[]]@('-', '_', '.'))
+    }
+    if ([string]::IsNullOrWhiteSpace($asciiStem)) {
+        $asciiStem = 'release'
+    }
+    $directoryName = "$asciiStem$hashSuffix"
+    if (-not [System.Text.RegularExpressions.Regex]::IsMatch($directoryName, '^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$')) {
+        Fail "ReleaseTag cannot be converted to a safe package directory name: $ReleaseTagValue"
     }
     return $directoryName
 }
