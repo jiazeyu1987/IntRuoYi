@@ -26,7 +26,21 @@ public class RuntimeOpsResponsibilityServiceImpl implements RuntimeOpsResponsibi
             defaultOwner(-1004L, "test", "rollback-app", "release-owner", "默认回滚发布责任人"),
             defaultOwner(-1005L, "backup", "rollback-app", "release-owner", "默认回滚发布责任人"),
             defaultOwner(-1006L, "test", "restore-data", "data-owner", "默认恢复数据责任人"),
-            defaultOwner(-1007L, "backup", "restore-data", "data-owner", "默认恢复数据责任人")
+            defaultOwner(-1007L, "backup", "restore-data", "data-owner", "默认恢复数据责任人"),
+            defaultOwner(-1008L, "local", "storage-capacity-warning", "ops-owner", "默认容量告警责任人"),
+            defaultOwner(-1009L, "test", "storage-capacity-warning", "ops-owner", "默认容量告警责任人"),
+            defaultOwner(-1010L, "backup", "storage-capacity-warning", "ops-owner", "默认容量告警责任人"),
+            defaultOwner(-1011L, "prod", "storage-capacity-warning", "ops-owner", "默认容量告警责任人"),
+            defaultOwner(-1012L, "prod", "backup-now", "ops-owner", "默认备份责任人"),
+            defaultOwner(-1013L, "test", "backup-now", "ops-owner", "默认备份责任人"),
+            defaultOwner(-1014L, "backup", "backup-now", "ops-owner", "默认备份责任人"),
+            defaultOwner(-1015L, "prod", "backup-scheduled", "ops-owner", "默认定时备份责任人"),
+            defaultOwner(-1016L, "test", "rehearsal", "ops-owner", "默认恢复演练责任人"),
+            defaultOwner(-1017L, "backup", "rehearsal", "ops-owner", "默认恢复演练责任人"),
+            defaultOwner(-1018L, "test", "restore-data-started", "data-owner", "默认恢复数据责任人"),
+            defaultOwner(-1019L, "backup", "restore-data-started", "data-owner", "默认恢复数据责任人"),
+            defaultOwner(-1020L, "test", "restore-data-finished", "data-owner", "默认恢复数据责任人"),
+            defaultOwner(-1021L, "backup", "restore-data-finished", "data-owner", "默认恢复数据责任人")
     );
 
     private final RuntimeOpsOwnerMatrixStore ownerMatrixStore;
