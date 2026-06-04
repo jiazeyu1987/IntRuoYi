@@ -5,7 +5,7 @@ INSERT INTO `system_menu` (
   `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`,
   `creator`, `create_time`, `updater`, `update_time`, `deleted`
 ) VALUES
-  (5900, 'NAS管理', '', 2, 7, 1, 'nas', 'ep:connection', 'system/nas/index', 'SystemNasManagement', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0')
+  (5900, 'NAS 管理', '', 2, 7, 1, 'nas', 'ep:connection', 'system/nas/index', 'SystemNasManagement', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0')
 ON DUPLICATE KEY UPDATE
   `name` = VALUES(`name`),
   `permission` = VALUES(`permission`),
@@ -29,9 +29,9 @@ INSERT INTO `system_menu` (
   `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`,
   `creator`, `create_time`, `updater`, `update_time`, `deleted`
 ) VALUES
-  (5901, 'NAS配置查询', 'infra:nas:query', 3, 1, 5900, '', '', '', '', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'),
-  (5902, 'NAS配置保存', 'infra:nas:update', 3, 2, 5900, '', '', '', '', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'),
-  (5903, 'NAS连接测试', 'infra:nas:test', 3, 3, 5900, '', '', '', '', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0')
+  (5901, 'NAS 配置查询', 'infra:nas:query', 3, 1, 5900, '', '', '', '', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'),
+  (5902, 'NAS 配置保存', 'infra:nas:update', 3, 2, 5900, '', '', '', '', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'),
+  (5903, 'NAS 连接测试', 'infra:nas:test', 3, 3, 5900, '', '', '', '', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0')
 ON DUPLICATE KEY UPDATE
   `name` = VALUES(`name`),
   `permission` = VALUES(`permission`),
