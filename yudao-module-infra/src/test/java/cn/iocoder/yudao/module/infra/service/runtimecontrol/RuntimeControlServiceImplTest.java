@@ -102,18 +102,22 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void getOverviewShouldNotProbeProductionWhenAccessIsDisabled() {
+    void getOverviewShouldReadProductionStatusWhenWriteAccessIsDisabled() {
         doReturn(RuntimeControlStatusResult.error("unavailable")).when(commandExecutor).queryStatus(any());
+        doReturn(RuntimeControlStatusResult.running("HTTP 200", "running"))
+                .when(commandExecutor).queryStatus(argThat(command -> "prod".equals(command.getEnvironment())
+                        && "intruoyi-backend".equals(command.getComponent())));
 
         RuntimeControlOverviewRespVO result = runtimeControlService.getOverview();
 
         RuntimeControlStatusRespVO prodBackend = result.getStatuses().get("prod").get("intruoyi-backend");
-        assertEquals("BLOCKED", prodBackend.getStatus());
-        assertEquals("access-disabled", prodBackend.getRuntimeState());
-        assertEquals(null, prodBackend.getUrl());
+        assertEquals("running", prodBackend.getStatus());
+        assertEquals("running", prodBackend.getRuntimeState());
+        assertEquals("http://172.30.30.57:48081/actuator/health", prodBackend.getUrl());
         assertEquals(false, prodBackend.getActionEnabled());
-        assertTrue(prodBackend.getBlockedReason().contains("正式环境未授权"));
-        verify(commandExecutor, never()).queryStatus(argThat(command -> "prod".equals(command.getEnvironment())));
+        assertTrue(prodBackend.getBlockedReason().contains("正式环境写动作未授权"));
+        verify(commandExecutor).queryStatus(argThat(command -> "prod".equals(command.getEnvironment())
+                && "intruoyi-backend".equals(command.getComponent())));
     }
 
     @Test
@@ -481,7 +485,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
                 () -> runtimeControlService.executeAction(reqVO, "1001"));
         assertEquals(ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_INVALID.getCode(), exception.getCode());
         assertTrue(exception.getMessage().contains("prod 环境未启用"));
-        assertTrue(exception.getMessage().contains("正式环境未授权"));
+        assertTrue(exception.getMessage().contains("正式环境写动作未授权"));
 
         verify(commandExecutor, never()).executeOperation(any(), any());
         verify(commandExecutor, never()).executeDetachedOperation(any(), any(), any(), any());

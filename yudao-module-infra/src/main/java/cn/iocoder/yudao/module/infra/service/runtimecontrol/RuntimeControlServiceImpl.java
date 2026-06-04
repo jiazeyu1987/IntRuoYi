@@ -113,12 +113,9 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         properties.getEnvironments().forEach((environmentKey, environment) -> {
             for (String component : properties.getComponents()) {
                 RuntimeControlProperties.Target target = validateTarget(environmentKey, component);
-                if (!environment.isAccessEnabled()) {
-                    continue;
-                }
                 RuntimeControlCommand command = new RuntimeControlCommand(environmentKey, component,
                         target.getStatusScript(), target.buildStatusArguments(environment));
-                tasks.add(new StatusTask(environmentKey, component, target, command));
+                tasks.add(new StatusTask(environmentKey, component, target, environment, command));
             }
         });
 
@@ -127,7 +124,7 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
             List<CompletableFuture<StatusResult>> futures = tasks.stream()
                     .map(task -> CompletableFuture.supplyAsync(() -> new StatusResult(task.environment(),
                             task.component(), buildStatus(task.environment(), task.component(), task.target(),
-                            commandExecutor.queryStatus(task.command()))), executorService))
+                            task.runtimeEnvironment(), commandExecutor.queryStatus(task.command()))), executorService))
                     .toList();
             List<StatusResult> results = futures.stream()
                     .map(CompletableFuture::join)
@@ -139,42 +136,10 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
             properties.getEnvironments().keySet().forEach(environmentKey ->
                     statuses.put(environmentKey, new LinkedHashMap<>()));
             results.forEach(result -> statuses.get(result.environment()).put(result.component(), result.status()));
-            appendDisabledEnvironmentStatuses(statuses);
             return statuses;
         } finally {
             executorService.shutdownNow();
         }
-    }
-
-    private void appendDisabledEnvironmentStatuses(Map<String, Map<String, RuntimeControlStatusRespVO>> statuses) {
-        properties.getEnvironments().forEach((environmentKey, environment) -> {
-            if (environment.isAccessEnabled()) {
-                return;
-            }
-            Map<String, RuntimeControlStatusRespVO> environmentStatuses =
-                    statuses.computeIfAbsent(environmentKey, key -> new LinkedHashMap<>());
-            for (String component : properties.getComponents()) {
-                RuntimeControlProperties.Target target = validateTarget(environmentKey, component);
-                environmentStatuses.put(component, buildDisabledStatus(environmentKey, component, target, environment));
-            }
-        });
-    }
-
-    private RuntimeControlStatusRespVO buildDisabledStatus(String environment, String component,
-                                                           RuntimeControlProperties.Target target,
-                                                           RuntimeControlProperties.Environment runtimeEnvironment) {
-        RuntimeControlStatusRespVO respVO = new RuntimeControlStatusRespVO();
-        String reason = StrUtil.blankToDefault(runtimeEnvironment.getAccessDisabledReason(),
-                environment + " 环境未启用");
-        respVO.setStatus("BLOCKED");
-        respVO.setHttpStatus("BLOCKED");
-        respVO.setRuntimeState("access-disabled");
-        respVO.setUrl(null);
-        respVO.setPort(target.getPort());
-        respVO.setActionEnabled(false);
-        respVO.setBlockedReason(reason);
-        respVO.setLastOperation(operationStore.findLatest(environment, component));
-        return respVO;
     }
 
     private int environmentIndex(String environment) {
@@ -527,6 +492,7 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
 
     private RuntimeControlStatusRespVO buildStatus(String environment, String component,
                                                    RuntimeControlProperties.Target target,
+                                                   RuntimeControlProperties.Environment runtimeEnvironment,
                                                    RuntimeControlStatusResult statusResult) {
         RuntimeControlStatusRespVO respVO = new RuntimeControlStatusRespVO();
         respVO.setStatus(statusResult.getStatus());
@@ -535,10 +501,25 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         respVO.setUrl(resolveStatusUrl(environment, component, target, statusResult));
         respVO.setPort(resolveStatusPort(environment, component, target, statusResult));
         respVO.setCurrentReleaseTag(StrUtil.trimToNull(statusResult.getCurrentReleaseTag()));
-        respVO.setActionEnabled(target.isActionEnabled() && StrUtil.isBlank(statusResult.getBlockedReason()));
-        respVO.setBlockedReason(StrUtil.blankToDefault(target.getBlockedReason(), statusResult.getBlockedReason()));
+        String statusBlockedReason = StrUtil.blankToDefault(target.getBlockedReason(), statusResult.getBlockedReason());
+        String writeBlockedReason = runtimeEnvironment.isAccessEnabled()
+                ? null
+                : StrUtil.blankToDefault(runtimeEnvironment.getAccessDisabledReason(), environment + " 环境写动作未启用");
+        respVO.setActionEnabled(runtimeEnvironment.isAccessEnabled()
+                && target.isActionEnabled()
+                && StrUtil.isBlank(statusBlockedReason));
+        respVO.setBlockedReason(joinReasons(writeBlockedReason, statusBlockedReason));
         respVO.setLastOperation(operationStore.findLatest(environment, component));
         return respVO;
+    }
+
+    private String joinReasons(String first, String second) {
+        List<String> reasons = java.util.stream.Stream.of(first, second)
+                .map(StrUtil::trimToNull)
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+        return reasons.isEmpty() ? null : String.join("；", reasons);
     }
 
     private String resolveStatusUrl(String environment, String component, RuntimeControlProperties.Target target,
@@ -798,7 +779,7 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
     }
 
     private record StatusTask(String environment, String component, RuntimeControlProperties.Target target,
-                              RuntimeControlCommand command) {
+                              RuntimeControlProperties.Environment runtimeEnvironment, RuntimeControlCommand command) {
     }
 
     private record StatusResult(String environment, String component, RuntimeControlStatusRespVO status) {
