@@ -4,6 +4,7 @@ import csv
 import json
 import os
 import re
+import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -33,12 +34,28 @@ E2E_CATEGORY_ID = 906101
 E2E_DIRECTORY_ID = 906200
 E2E_DIRECTORY_PATH = "DCC E2E Documents"
 E2E_DEPARTMENT_ID = 111
+MINIO_CONTAINER = os.environ.get("DCC_E2E_MINIO_CONTAINER", "docker-minio-1")
+MINIO_ENDPOINT = os.environ.get("DCC_E2E_MINIO_ENDPOINT", "http://host.docker.internal:9000")
+MINIO_BUCKET = os.environ.get("DCC_E2E_MINIO_BUCKET", "yudao")
+MINIO_CLIENT_IMAGE = os.environ.get("DCC_E2E_MINIO_CLIENT_IMAGE", "minio/mc")
 WEAK_PASSWORD = "12345678"
 RESET_USER_ID = 910241
 RESET_USERNAME = "codexe2ereset"
 EXPIRED_USER_ID = 910242
 EXPIRED_USERNAME = "codexe2eexpired"
 PASSWORD_POLICY_MESSAGE = "密码至少 8 位且必须包含英文和数字"
+MINIMAL_DCC_FIXTURE_PDF = (
+    b"%PDF-1.4\n"
+    b"1 0 obj\n"
+    b"<< /Type /Catalog /Pages 2 0 R >>\n"
+    b"endobj\n"
+    b"2 0 obj\n"
+    b"<< /Type /Pages /Count 0 >>\n"
+    b"endobj\n"
+    b"trailer\n"
+    b"<< /Root 1 0 R >>\n"
+    b"%%EOF\n"
+)
 
 
 class DccT4Blocker(AssertionError):
@@ -69,6 +86,70 @@ def _bool_count(sql: str) -> bool:
 
 def _now_tag() -> str:
     return str(int(time.time() * 1000))
+
+
+def _required_container_env(container_name: str, key: str) -> str:
+    proc = subprocess.run(
+        ["docker", "exec", container_name, "printenv", key],
+        text=True,
+        encoding="utf-8",
+        capture_output=True,
+        check=False,
+    )
+    value = proc.stdout.strip()
+    if proc.returncode != 0 or not value:
+        raise DccT4Blocker(f"local MinIO container {container_name} is missing required env {key}")
+    return value
+
+
+def _write_minio_fixture_object(file_name: str) -> None:
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", file_name):
+        raise DccT4Blocker(f"unsafe T4 fixture file name for MinIO object: {file_name}")
+
+    fixture_dir = e2e_tmp_dir() / "minio-fixtures"
+    fixture_dir.mkdir(parents=True, exist_ok=True)
+    fixture_path = fixture_dir / file_name
+    fixture_path.write_bytes(MINIMAL_DCC_FIXTURE_PDF)
+
+    access_key = _required_container_env(MINIO_CONTAINER, "MINIO_ROOT_USER")
+    secret_key = _required_container_env(MINIO_CONTAINER, "MINIO_ROOT_PASSWORD")
+    target = f"dst/{MINIO_BUCKET}/codex-e2e/{file_name}"
+    proc = subprocess.run(
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--add-host",
+            "host.docker.internal:host-gateway",
+            "-v",
+            f"{fixture_path}:/fixture.pdf:ro",
+            "-e",
+            f"MINIO_ENDPOINT={MINIO_ENDPOINT}",
+            "-e",
+            f"MINIO_ACCESS_KEY={access_key}",
+            "-e",
+            f"MINIO_SECRET_KEY={secret_key}",
+            "-e",
+            f"MINIO_TARGET={target}",
+            "--entrypoint",
+            "/bin/sh",
+            MINIO_CLIENT_IMAGE,
+            "-c",
+            'mc alias set dst "$MINIO_ENDPOINT" "$MINIO_ACCESS_KEY" "$MINIO_SECRET_KEY" >/dev/null '
+            '&& mc cp /fixture.pdf "$MINIO_TARGET" >/dev/null',
+        ],
+        text=True,
+        encoding="utf-8",
+        capture_output=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise DccT4Blocker(
+            "failed to upload T4 fixture object to local MinIO\n"
+            f"target={MINIO_BUCKET}/codex-e2e/{file_name}\n"
+            f"stdout={proc.stdout}\n"
+            f"stderr={proc.stderr}"
+        )
 
 
 def _headless() -> bool:
@@ -189,13 +270,15 @@ def _ensure_t4_baseline() -> None:
 
 
 def _insert_infra_file(file_id: int, file_name: str) -> None:
+    _write_minio_fixture_object(file_name)
+    file_size = len(MINIMAL_DCC_FIXTURE_PDF)
     run_mysql(
         f"""
 INSERT INTO infra_file
   (id, config_id, name, path, url, type, size, creator, create_time, updater, update_time, deleted)
 VALUES
   ({file_id}, 0, {_sql_literal(file_name)}, {_sql_literal('/codex-e2e/' + file_name)},
-   {_sql_literal('http://127.0.0.1/codex-e2e/' + file_name)}, 'application/pdf', 64,
+   {_sql_literal('http://127.0.0.1/codex-e2e/' + file_name)}, 'application/pdf', {file_size},
    'codex-e2e-t4', NOW(), 'codex-e2e-t4', NOW(), b'0')
 ON DUPLICATE KEY UPDATE
   name=VALUES(name),

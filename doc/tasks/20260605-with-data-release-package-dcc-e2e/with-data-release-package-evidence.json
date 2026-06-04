@@ -1,0 +1,40 @@
+{
+    "releaseTag":  "20260605_with_data_dcc_verify_025547",
+    "component":  "backend",
+    "publishScope":  "with-data",
+    "nasConfigName":  "manual-backup-publish-20260601-005831.json",
+    "nasReleaseRoot":  "Backup/ReleasePackage",
+    "nasReleasePackageUploaded":  true,
+    "localReleaseDirRemoved":  true,
+    "package":  {
+                    "releaseManifestPresent":  true,
+                    "releaseManifestPublishScope":  "with-data",
+                    "releaseManifestGitCommit":  "00f3ab4e3fbb201baf3c91054d5ff7fcc30b8d4b",
+                    "releaseManifestBuiltAt":  "2026-06-04T19:34:25.1775347Z",
+                    "databaseDumpPresent":  true,
+                    "databaseDumpBytes":  8282546730,
+                    "minioYudaoSnapshotPresent":  true,
+                    "minioYudaoObjectCount":  4527,
+                    "dccObjectInventoryPresent":  true,
+                    "dccObjectInventoryObjectCount":  944,
+                    "dccObjectInventoryBytes":  847513974,
+                    "dccObjectInventoryMissingObjectCount":  0,
+                    "dccObjectInventorySha256Present":  true,
+                    "dccObjectInventorySha256":  "aec61a41adaac2b01e56fbc2b9d73e1c787203d22d553498a249c525e394d80e",
+                    "localPackageFileCountBeforeCleanup":  4542,
+                    "localPackageBytesBeforeCleanup":  13911586307,
+                    "nasPackageFileCount":  4542,
+                    "nasPackageBytes":  13911586307,
+                    "nasReleaseManifestPresent":  true,
+                    "nasDccInventoryPresent":  true,
+                    "nasDatabaseDumpPresent":  true,
+                    "nasMinioYudaoSnapshotPresent":  true
+                },
+    "cleanup":  {
+                    "cleanedHistoricalT4ControlledFiles":  96,
+                    "cleanedHistoricalT4InfraFiles":  288,
+                    "cleanedHistoricalT2UploadControlledFiles":  2,
+                    "missingInfraRefsAfterCleanup":  0,
+                    "missingMinioObjectsAfterCleanup":  0
+                }
+}

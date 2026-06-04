@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import script.e2e.dcc_screenshot_admin_policy_e2e as admin_policy
 from script.e2e.dcc_screenshot_admin_policy_e2e import (
     run_e2e_11_electronic_distribution_receipt,
     run_e2e_11_recipient_add_sign_gap_probe,
@@ -9,6 +10,31 @@ from script.e2e.dcc_screenshot_admin_policy_e2e import (
     run_e2e_15_expired_password_login_policy,
     run_e2e_16_external_file_review_probe,
 )
+
+
+def test_t4_fixture_infra_file_insert_writes_matching_minio_object(monkeypatch) -> None:
+    calls: list[tuple[str, object]] = []
+
+    def fake_run_mysql(sql: str, *, batch: bool = True) -> str:
+        calls.append(("mysql", (sql, batch)))
+        return ""
+
+    monkeypatch.setattr(admin_policy, "run_mysql", fake_run_mysql)
+    monkeypatch.setattr(
+        admin_policy,
+        "_write_minio_fixture_object",
+        lambda file_name: calls.append(("minio", file_name)),
+        raising=False,
+    )
+
+    admin_policy._insert_infra_file(123456, "CODEX_E2E_T4_UNIT_1.pdf.original.pdf")
+
+    assert ("minio", "CODEX_E2E_T4_UNIT_1.pdf.original.pdf") in calls
+    assert any(
+        kind == "mysql"
+        and "/codex-e2e/CODEX_E2E_T4_UNIT_1.pdf.original.pdf" in str(payload)
+        for kind, payload in calls
+    )
 
 
 def test_e2e_11_electronic_distribution_recipient_acknowledges_and_records_signature() -> None:

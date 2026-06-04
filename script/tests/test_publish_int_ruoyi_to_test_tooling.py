@@ -331,9 +331,15 @@ def test_deploy_release_uses_manifest_scope_and_fails_fast_for_incomplete_with_d
 def test_with_data_release_package_requires_dcc_object_inventory() -> None:
     text = read_publish_script()
     deploy_artifact_body = _extract_powershell_function(text, "Assert-DeployReleasePackageArtifactsForScope")
+    local_mysql_body = _extract_powershell_function(text, "Invoke-LocalMySqlRaw")
 
     assert "function Write-DccObjectInventoryForReleasePackage" in text
     assert "function Get-DccReleaseObjectReferenceRows" in text
+    assert "function Invoke-ProcessCaptureWithInput" in text
+    assert "Invoke-ProcessCaptureWithInput" in local_mysql_body
+    assert "'-i'," in local_mysql_body
+    assert 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql' in local_mysql_body
+    assert "'-e'," not in local_mysql_body
     assert "manifest\\dcc-object-inventory.json" in text
     assert "DCC_OBJECT_SNAPSHOT_MISSING" in text
     assert "DCC_OBJECT_INVENTORY_FILE_MISSING" in deploy_artifact_body
