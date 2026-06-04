@@ -24,6 +24,7 @@
 - [x] M3：实现 DTO、候选解析和动作参数。
 - [x] M4：运行后端目标测试与 evidence 校验。
 - [x] M5：收尾预览并提交后端改动。
+- [x] M6：补充本机 `芋道源码/admin` 只读真实 E2E 复核。
 
 ## Expected Verification
 
@@ -50,6 +51,7 @@ completed
 - GREEN：UTF-8 readback -> PASS。
 - GREEN：`git diff --check` -> PASS。
 - GREEN：task-closeout-cleanup preview -> PASS，keep only，无 delete/blocked/warnings。
+- GREEN：本机只读真实 E2E `node tests/e2e/runtime-control-yudao-admin-readonly.e2e.js` -> PASS，回滚候选 22 条、恢复集候选 8 条，`YUDAO_ADMIN_READONLY_PASS`，运行控制接口无非 GET 写请求。
 
 ## Blockers
 
