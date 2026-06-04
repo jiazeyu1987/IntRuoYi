@@ -251,6 +251,37 @@ class DccBaseSchemaTest {
     }
 
     @Test
+    void mysqlSchemaShouldSupportControlledFileProductName() throws Exception {
+        Path projectDir = findProjectDir();
+        Path baseSchemaFile = projectDir.resolve("sql/mysql/20260513_dcc_base_schema.sql");
+        Path repairSchemaFile = projectDir.resolve("sql/mysql/20260515_dcc_runtime_schema_repair.sql");
+        Path migrationFile = projectDir.resolve("sql/mysql/20260604_dcc_controlled_file_product_name.sql");
+        Path testSchemaFile = projectDir.resolve("yudao-module-dcc/src/test/resources/sql/create_tables.sql");
+
+        assertTrue(Files.exists(migrationFile), "DCC product_name migration must exist");
+
+        String baseSchema = Files.readString(baseSchemaFile);
+        assertSchemaHasColumns(baseSchema, "dcc_controlled_file", List.of("product_name"));
+
+        String repairSchema = Files.readString(repairSchemaFile);
+        assertSchemaIsNonDestructive(repairSchema, "runtime repair");
+        assertTrue(Pattern.compile(
+                        "ensure_dcc_column\\s*\\(\\s*'dcc_controlled_file'\\s*,\\s*'product_name'",
+                        Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(repairSchema).find(),
+                "DCC runtime repair schema must patch product_name through ensure_dcc_column");
+
+        String migrationSchema = Files.readString(migrationFile);
+        assertSchemaIsNonDestructive(migrationSchema, "controlled file product name");
+        assertTrue(Pattern.compile(
+                        "ALTER\\s+TABLE\\s+`dcc_controlled_file`\\s+ADD\\s+COLUMN\\s+`product_name`",
+                        Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(migrationSchema).find(),
+                "DCC product_name migration must add dcc_controlled_file.product_name");
+
+        String testSchema = Files.readString(testSchemaFile);
+        assertSchemaHasColumns(testSchema, "dcc_controlled_file", List.of("product_name"));
+    }
+
+    @Test
     void mysqlSchemaShouldUseBinaryCollationForExactNasIdentifiers() throws Exception {
         Path projectDir = findProjectDir();
         Path baseSchemaFile = projectDir.resolve("sql/mysql/20260513_dcc_base_schema.sql");

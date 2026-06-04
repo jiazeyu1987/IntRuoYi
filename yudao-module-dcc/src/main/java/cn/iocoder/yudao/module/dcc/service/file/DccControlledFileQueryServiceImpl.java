@@ -981,6 +981,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                 : DccControlledFilePreviewKindEnum.resolve(previewFile.getName(), previewFile.getType()).getCode());
         respVO.setFileNumber(file.getFileNumber());
         respVO.setProductCode(file.getProductCode());
+        respVO.setProductName(file.getProductName());
         respVO.setNeedTraining(file.getNeedTraining());
         respVO.setProcessType(file.getProcessType());
         respVO.setVersionNo(file.getVersionNo());

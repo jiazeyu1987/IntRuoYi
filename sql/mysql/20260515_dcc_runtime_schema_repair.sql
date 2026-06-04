@@ -216,6 +216,11 @@ CALL ensure_dcc_column(
 );
 CALL ensure_dcc_column(
   'dcc_controlled_file',
+  'product_name',
+  'ALTER TABLE `dcc_controlled_file` ADD COLUMN `product_name` varchar(255) DEFAULT NULL AFTER `product_code`'
+);
+CALL ensure_dcc_column(
+  'dcc_controlled_file',
   'submitter_id',
   'ALTER TABLE `dcc_controlled_file` ADD COLUMN `submitter_id` bigint DEFAULT NULL AFTER `status`'
 );

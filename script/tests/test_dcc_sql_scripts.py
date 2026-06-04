@@ -15,6 +15,27 @@ def test_dcc_runtime_repair_schema_keeps_idempotent_patch_helpers() -> None:
     assert "'distribution_medium'" in text
 
 
+def test_dcc_controlled_file_product_name_schema_is_migrated_everywhere() -> None:
+    base_schema = (REPO_ROOT / "sql" / "mysql" / "20260513_dcc_base_schema.sql").read_text(
+        encoding="utf-8"
+    )
+    repair_schema = (
+        REPO_ROOT / "sql" / "mysql" / "20260515_dcc_runtime_schema_repair.sql"
+    ).read_text(encoding="utf-8")
+    standalone_migration = (
+        REPO_ROOT / "sql" / "mysql" / "20260604_dcc_controlled_file_product_name.sql"
+    ).read_text(encoding="utf-8")
+    test_schema = (
+        REPO_ROOT / "yudao-module-dcc" / "src" / "test" / "resources" / "sql" / "create_tables.sql"
+    ).read_text(encoding="utf-8")
+
+    assert "`product_name` varchar(255) DEFAULT NULL" in base_schema
+    assert "'product_name'" in repair_schema
+    assert "AFTER `product_code`" in repair_schema
+    assert "ADD COLUMN `product_name` varchar(255) DEFAULT NULL AFTER `product_code`" in standalone_migration
+    assert "`product_name` VARCHAR(255) NULL" in test_schema
+
+
 def test_dcc_base_schema_seeds_controlled_file_menu_entries() -> None:
     schema_path = REPO_ROOT / "sql" / "mysql" / "20260513_dcc_base_schema.sql"
     text = schema_path.read_text(encoding="utf-8")
