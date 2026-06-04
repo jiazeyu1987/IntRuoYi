@@ -18,7 +18,7 @@ public class RuntimeControlActionReqVO {
     @Schema(description = "生产确认文本", example = "PROD")
     private String prodConfirmText;
 
-    @Schema(description = "运维目标环境：test 测试服，prod 正式服；立即备份必填", example = "test")
+    @Schema(description = "运维目标环境：backup-now 支持 test/prod，restore-data 支持 test/backup", example = "test")
     private String targetEnvironment;
 
     @Schema(description = "发布范围：code-only 只发布代码，with-data 同步数据库和文件对象", example = "code-only")

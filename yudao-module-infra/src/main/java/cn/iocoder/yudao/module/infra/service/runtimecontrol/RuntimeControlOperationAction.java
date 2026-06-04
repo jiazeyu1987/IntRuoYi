@@ -97,7 +97,7 @@ public enum RuntimeControlOperationAction {
     }
 
     public String resolveEnvironment(RuntimeControlActionReqVO reqVO) {
-        if (this != BACKUP_NOW) {
+        if (this != BACKUP_NOW && this != RESTORE_DATA) {
             return environment;
         }
         String targetEnvironment = StrUtil.trimToEmpty(reqVO.getTargetEnvironment());
@@ -107,6 +107,9 @@ public enum RuntimeControlOperationAction {
     public boolean isProdConfirmRequired(RuntimeControlActionReqVO reqVO) {
         if (this == BACKUP_NOW) {
             return "prod".equals(resolveEnvironment(reqVO));
+        }
+        if (this == RESTORE_DATA) {
+            return false;
         }
         return prodConfirmRequired;
     }
@@ -127,7 +130,8 @@ public enum RuntimeControlOperationAction {
             case ROLLBACK_APP -> Map.of("selectedImageCandidateId", StrUtil.blankToDefault(reqVO.getSelectedImageCandidateId(), ""),
                     "selectedImageTag", StrUtil.blankToDefault(reqVO.getSelectedImageTag(), ""));
             case RESTORE_DATA -> Map.of("selectedBackupCandidateId", StrUtil.blankToDefault(reqVO.getSelectedBackupCandidateId(), ""),
-                    "selectedBackupId", StrUtil.blankToDefault(reqVO.getSelectedBackupId(), ""));
+                    "selectedBackupId", StrUtil.blankToDefault(reqVO.getSelectedBackupId(), ""),
+                    "targetEnvironment", StrUtil.blankToDefault(reqVO.getTargetEnvironment(), ""));
             default -> Map.of();
         };
     }
@@ -279,6 +283,8 @@ public enum RuntimeControlOperationAction {
             args.add(StrUtil.blankToDefault(reqVO.getSelectedImageTag(), ""));
         }
         if ("restore-data".equals(mode)) {
+            args.add("-TargetEnvironment");
+            args.add(StrUtil.trim(reqVO.getTargetEnvironment()));
             args.add("-SelectedBackupId");
             args.add(StrUtil.blankToDefault(reqVO.getSelectedBackupId(), ""));
         }
@@ -302,6 +308,8 @@ public enum RuntimeControlOperationAction {
             args.add(StrUtil.blankToDefault(reqVO.getSelectedImageTag(), ""));
         }
         if ("restore-data".equals(mode)) {
+            args.add("--target-environment");
+            args.add(StrUtil.trim(reqVO.getTargetEnvironment()));
             args.add("--selected-backup-id");
             args.add(StrUtil.blankToDefault(reqVO.getSelectedBackupId(), ""));
         }
