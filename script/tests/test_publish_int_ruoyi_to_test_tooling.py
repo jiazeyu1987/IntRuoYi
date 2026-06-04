@@ -1,5 +1,9 @@
+import base64
+import hashlib
 from pathlib import Path
 import re
+import subprocess
+import textwrap
 
 
 DEPLOY_ROOT = Path(__file__).resolve().parents[1] / "deploy"
@@ -29,6 +33,55 @@ def read_publish_script() -> str:
 
 def _extract_function_body(text: str, function_name: str, next_function_name: str) -> str:
     return text.split(f"function {function_name}", 1)[1].split(f"function {next_function_name}", 1)[0]
+
+
+def _extract_powershell_function(text: str, function_name: str) -> str:
+    start = text.index(f"function {function_name}")
+    open_brace = text.index("{", start)
+    depth = 0
+    for index in range(open_brace, len(text)):
+        char = text[index]
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start : index + 1]
+    raise AssertionError(f"Unable to find complete PowerShell function {function_name}")
+
+
+def _invoke_release_package_directory_name(release_tag: str) -> subprocess.CompletedProcess[str]:
+    function_text = _extract_powershell_function(read_publish_script(), "ConvertTo-ReleasePackageDirectoryName")
+    command = textwrap.dedent(
+        f"""
+        $ErrorActionPreference = 'Stop'
+        [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+        function Fail([string]$Message) {{
+            throw $Message
+        }}
+        {function_text}
+        try {{
+            $releaseTag = @'
+{release_tag}
+'@
+            $result = ConvertTo-ReleasePackageDirectoryName -ReleaseTagValue $releaseTag
+            Write-Output $result
+        }} catch {{
+            Write-Output $_.Exception.Message
+            exit 1
+        }}
+        """
+    )
+    encoded = base64.b64encode(command.encode("utf-16le")).decode("ascii")
+    return subprocess.run(
+        ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
 
 
 def test_only_one_publish_script_entrypoint_remains() -> None:
@@ -190,6 +243,26 @@ def test_publish_script_uses_path_safe_directory_for_human_release_tag() -> None
     assert "Get-NasReleasePackagePath -NasRoot $mountInfo.Root -PackageTag $PackageTag" in text
     assert "$packageDirectoryName = ConvertTo-ReleasePackageDirectoryName -ReleaseTagValue $PackageTag" in text
     assert "NAS release path: $NasReleaseRoot/$packageDirectoryName" in text
+
+
+def test_publish_script_encodes_chinese_release_tag_to_ascii_directory_name() -> None:
+    release_tag = "26-06-04 21:22:26 QMS已导入"
+    expected_hash = hashlib.sha256(release_tag.encode("utf-8")).hexdigest()[:12]
+    expected_directory_name = f"26-06-04_21-22-26_QMS-u{expected_hash}"
+
+    completed = _invoke_release_package_directory_name(release_tag)
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert completed.stdout.strip() == expected_directory_name
+
+
+def test_publish_script_blocks_corrupted_release_tag_encoding() -> None:
+    completed = _invoke_release_package_directory_name("26-06-04 21:22:26 QMS�ѵ���")
+
+    assert completed.returncode != 0
+    output = completed.stdout + completed.stderr
+    assert "ReleaseTag contains Unicode replacement characters" in output
+    assert "command invocation encoding is corrupted" in output
 
 
 def test_publish_script_writes_local_release_packages_to_cachedata_by_default() -> None:
