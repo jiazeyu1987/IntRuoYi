@@ -432,11 +432,11 @@ def backup_now(config: dict, runner: Runner) -> dict:
 
 
 def restore_data(config: dict, runner: Runner, selected_backup_id: str) -> dict:
-    if config.get("environment") != "test":
+    if config.get("environment") not in {"test", "backup"}:
         raise BackupOpsError(
             "INTBK-3002",
             "blocked",
-            "restore-data only supports --target-environment test; production restore-data is forbidden.",
+            "restore-data only supports --target-environment test or backup; production restore-data is forbidden.",
         )
     if not selected_backup_id:
         raise BackupOpsError("INTBK-3002", "blocked", "restore-data requires explicit selected_backup_id.")
@@ -756,29 +756,39 @@ def validate_linux_local_config(config: dict) -> None:
 
 
 def project_target_environment(config: dict, mode: str, target_environment: str) -> dict:
-    if mode == "restore-data" and target_environment != "test":
+    if mode == "restore-data" and target_environment == "prod":
         raise BackupOpsError(
             "INTBK-1003",
             "blocked",
-            "restore-data only supports --target-environment test; production restore-data is forbidden.",
+            "restore-data only supports --target-environment test or backup; production restore-data is forbidden.",
         )
     if target_environment == "prod":
         return config
+    if target_environment not in {"test", "backup"}:
+        raise BackupOpsError("INTBK-1003", "blocked", "target-environment must be prod, test, or backup")
     if mode not in {"backup-now", "restore-data"}:
         raise BackupOpsError(
             "INTBK-1003",
             "blocked",
-            "target-environment test is only supported for backup-now and restore-data",
+            "target-environment test/backup is only supported for backup-now and restore-data",
         )
 
-    test_host = get_required(config, ["servers", "test", "host"], "servers.test.host")
-    test_runtime_dir = get_required(config, ["servers", "test", "runtimeDir"], "servers.test.runtimeDir")
-    test_tmp_root = get_required(config, ["servers", "test", "tmpRoot"], "servers.test.tmpRoot")
+    target_host = get_required(config, ["servers", target_environment, "host"], f"servers.{target_environment}.host")
+    target_runtime_dir = get_required(
+        config,
+        ["servers", target_environment, "runtimeDir"],
+        f"servers.{target_environment}.runtimeDir",
+    )
+    target_tmp_root = get_required(
+        config,
+        ["servers", target_environment, "tmpRoot"],
+        f"servers.{target_environment}.tmpRoot",
+    )
     projected = copy.deepcopy(config)
-    projected["environment"] = "test"
-    projected["servers"]["production"]["host"] = test_host
-    projected["servers"]["production"]["appDir"] = test_runtime_dir
-    projected["servers"]["production"]["tmpRoot"] = test_tmp_root
+    projected["environment"] = target_environment
+    projected["servers"]["production"]["host"] = target_host
+    projected["servers"]["production"]["appDir"] = target_runtime_dir
+    projected["servers"]["production"]["tmpRoot"] = target_tmp_root
     return projected
 
 
@@ -790,7 +800,7 @@ def main() -> int:
     parser.add_argument("--selected-backup-id", default="")
     parser.add_argument("--selected-image-tag", default="")
     parser.add_argument("--operator-name", default="")
-    parser.add_argument("--target-environment", choices=["prod", "test"], default="prod")
+    parser.add_argument("--target-environment", choices=["prod", "test", "backup"], default="prod")
     parser.add_argument("--non-interactive", action="store_true")
     args = parser.parse_args()
 

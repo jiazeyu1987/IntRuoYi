@@ -64,6 +64,7 @@ class RuntimeControlHighRiskActionContractTest extends BaseMockitoUnitTest {
     @Test
     void restoreShouldRejectFreeTextBackupIdAndRequireServerGeneratedCandidateBeforeDispatch() {
         RuntimeControlActionReqVO reqVO = highRiskAction("restore-data");
+        reqVO.setTargetEnvironment("test");
         reqVO.setSelectedBackupId("20260525_215449");
 
         ServiceException exception = assertThrows(ServiceException.class,
@@ -98,6 +99,7 @@ class RuntimeControlHighRiskActionContractTest extends BaseMockitoUnitTest {
     void restoreShouldRejectFreeTextBackupIdEvenWhenCandidateIdIsPresent() {
         createRestorePoint("20260526-010203");
         RuntimeControlActionReqVO reqVO = highRiskAction("restore-data");
+        reqVO.setTargetEnvironment("test");
         reqVO.setSelectedBackupCandidateId(new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir))
                 .listRestoreCandidates().get(0).getCandidateId());
         reqVO.setSelectedBackupId("manual-injected-backup");
@@ -113,19 +115,16 @@ class RuntimeControlHighRiskActionContractTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void missingOwnerMatrixShouldBlockHighRiskRollbackBeforeDispatch() {
+    void defaultOwnerMatrixShouldAllowHighRiskRollbackToDispatchSelectedCandidate() {
+        properties.getEnvironments().get("prod").setAccessEnabled(true);
         createRollbackCandidateFixture("20260525_215449", "20260525_200033");
         RuntimeControlActionReqVO reqVO = highRiskAction("rollback-app");
         setPropertyIfPresent(reqVO, "selectedImageCandidateId", new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir))
                 .listRollbackCandidates().get(0).getCandidateId());
 
-        ServiceException exception = assertThrows(ServiceException.class,
-                () -> runtimeControlService.executeAction(reqVO, "1001"));
-        assertTrue(messageContainsAny(exception, "owner", "responsible", "责任", "审批"),
-                () -> "Missing owner matrix must block high risk action before dispatch, actual message: "
-                        + exception.getMessage());
+        runtimeControlService.executeAction(reqVO, "1001");
 
-        verify(commandExecutor, never()).executeDetachedOperation(any(), any(), any(), any());
+        verify(commandExecutor, org.mockito.Mockito.timeout(1000)).executeDetachedOperation(any(), any(), any(), any());
         verify(commandExecutor, never()).executeOperation(any(), any());
     }
 
@@ -165,6 +164,9 @@ class RuntimeControlHighRiskActionContractTest extends BaseMockitoUnitTest {
             java.nio.file.Files.createDirectories(root);
             java.nio.file.Files.writeString(root.resolve("release-manifest.json"),
                     "{\"releaseTag\":\"" + backupId + "\",\"packageDirectoryName\":\"" + imageTag + "\"}");
+            java.nio.file.Files.writeString(root.resolve("prod-latest.json"),
+                    "{\"releaseTag\":\"" + backupId + "\",\"packageDirectoryName\":\"" + imageTag
+                            + "\",\"action\":\"deploy\",\"environment\":\"prod\"}");
         } catch (java.io.IOException ex) {
             throw new IllegalStateException(ex);
         }

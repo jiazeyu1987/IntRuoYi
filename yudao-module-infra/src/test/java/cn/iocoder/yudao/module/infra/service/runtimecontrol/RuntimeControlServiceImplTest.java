@@ -778,9 +778,8 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void executeRestoreDataShouldUseDetachedLinuxLocalRunnerWhenConfigured() {
+    void executeRestoreDataShouldUseDetachedLinuxLocalRunnerForTestTargetWhenConfigured() {
         RuntimeControlProperties properties = createLinuxLocalRuntimeControlProperties();
-        properties.getEnvironments().get("prod").setAccessEnabled(true);
         createRestoreCandidateFixture(properties, "20260525-215449", "20260525_200033");
         RuntimeOpsCandidateService candidateService =
                 new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir));
@@ -791,21 +790,91 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("restore-data");
         reqVO.setReason("测试服恢复数据");
-        reqVO.setProdConfirmText("PROD");
+        reqVO.setTargetEnvironment("test");
         reqVO.setSelectedBackupCandidateId(candidateService
                 .listRestoreCandidates().get(0).getCandidateId());
 
         RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
 
         assertEquals("restore-data", result.getAction());
+        assertEquals("test", result.getEnvironment());
+        assertEquals("test", result.getParameters().get("targetEnvironment"));
         assertEquals("running", result.getStatus());
         verify(commandExecutor, timeout(1000)).executeDetachedOperation(argThat(command ->
                 "/opt/intruoyi/ops/backup-ops/linux-native/linux/backup-ops-linux.sh".equals(command.getScriptPath())
                         && command.getArguments().contains("--mode")
                         && command.getArguments().contains("restore-data")
+                        && command.getArguments().contains("--target-environment")
+                        && command.getArguments().contains("test")
                         && command.getArguments().contains("--selected-backup-id")
                         && command.getArguments().contains("20260525-215449")), any(), eq(result.getOperationId()),
                 eq("恢复数据 completed"));
+        verify(commandExecutor, never()).executeOperation(any(), any());
+    }
+
+    @Test
+    void executeRestoreDataShouldUseDetachedLinuxLocalRunnerForBackupTargetWhenConfigured() {
+        RuntimeControlProperties properties = createLinuxLocalRuntimeControlProperties();
+        createRestoreCandidateFixture(properties, "20260525-215449", "20260525_200033");
+        RuntimeOpsCandidateService candidateService =
+                new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir));
+        RuntimeControlOperationStore operationStore = new RuntimeControlOperationStore(properties);
+        runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor, operationStore,
+                createSeededResponsibilityService(properties), candidateService);
+
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("restore-data");
+        reqVO.setReason("备份服恢复数据");
+        reqVO.setTargetEnvironment("backup");
+        reqVO.setSelectedBackupCandidateId(candidateService
+                .listRestoreCandidates().get(0).getCandidateId());
+
+        RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
+
+        assertEquals("restore-data", result.getAction());
+        assertEquals("backup", result.getEnvironment());
+        assertEquals("backup", result.getParameters().get("targetEnvironment"));
+        assertEquals("running", result.getStatus());
+        verify(commandExecutor, timeout(1000)).executeDetachedOperation(argThat(command ->
+                "/opt/intruoyi/ops/backup-ops/linux-native/linux/backup-ops-linux.sh".equals(command.getScriptPath())
+                        && command.getArguments().contains("--mode")
+                        && command.getArguments().contains("restore-data")
+                        && command.getArguments().contains("--target-environment")
+                        && command.getArguments().contains("backup")
+                        && command.getArguments().contains("--selected-backup-id")
+                        && command.getArguments().contains("20260525-215449")), any(), eq(result.getOperationId()),
+                eq("恢复数据 completed"));
+        verify(commandExecutor, never()).executeOperation(any(), any());
+    }
+
+    @Test
+    void executeRestoreDataShouldPersistBlockedOperationWhenTargetEnvironmentIsProd() {
+        RuntimeControlProperties properties = createLinuxLocalRuntimeControlProperties();
+        createRestoreCandidateFixture(properties, "20260525-215449", "20260525_200033");
+        RuntimeOpsCandidateService candidateService =
+                new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir));
+        RuntimeControlOperationStore operationStore = new RuntimeControlOperationStore(properties);
+        runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor, operationStore,
+                createSeededResponsibilityService(properties), candidateService);
+
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("restore-data");
+        reqVO.setReason("禁止正式服恢复数据");
+        reqVO.setTargetEnvironment("prod");
+        reqVO.setProdConfirmText("PROD");
+        reqVO.setSelectedBackupCandidateId(candidateService
+                .listRestoreCandidates().get(0).getCandidateId());
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> runtimeControlService.executeAction(reqVO, "1001"));
+
+        assertEquals(ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_INVALID.getCode(), exception.getCode());
+        RuntimeControlOperationRespVO blocked = runtimeControlService.getOperations().get(0);
+        assertEquals("restore-data", blocked.getAction());
+        assertEquals("prod", blocked.getEnvironment());
+        assertEquals("prod", blocked.getParameters().get("targetEnvironment"));
+        assertEquals("blocked", blocked.getStatus());
+        verify(commandExecutor, never()).executeDetachedOperation(any(), any(), any(), any());
         verify(commandExecutor, never()).executeOperation(any(), any());
     }
 
@@ -1016,6 +1085,8 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         responsibilityService.createOwner(owner("backup", "promote-backup", "release-owner", 1001L));
         responsibilityService.createOwner(owner("prod", "rollback-app", "release-owner", 1001L));
         responsibilityService.createOwner(owner("prod", "restore-data", "data-owner", 1002L));
+        responsibilityService.createOwner(owner("test", "restore-data", "data-owner", 1002L));
+        responsibilityService.createOwner(owner("backup", "restore-data", "data-owner", 1002L));
         return responsibilityService;
     }
 

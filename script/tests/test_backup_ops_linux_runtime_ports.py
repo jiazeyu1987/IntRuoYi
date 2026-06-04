@@ -35,6 +35,12 @@ def _base_config(tmp_path: Path) -> tuple[dict, Path, Path]:
             "test": {
                 "backupPointsRoot": str(backup_points_root),
             },
+            "backup": {
+                "host": "172.30.30.59",
+                "runtimeDir": str(app_dir),
+                "tmpRoot": str(tmp_path / "backup-tmp"),
+                "backupPointsRoot": str(backup_points_root),
+            },
         },
         "backup": {
             "mysqlDatabase": "ruoyi-vue-pro",
@@ -164,6 +170,26 @@ def test_linux_target_environment_test_projects_restore_data_to_test_runtime(tmp
     assert projected["servers"]["test"]["backupPointsRoot"] == config["servers"]["test"]["backupPointsRoot"]
 
 
+def test_linux_target_environment_backup_projects_restore_data_to_backup_runtime(tmp_path: Path) -> None:
+    module = _load_linux_module()
+    config, _app_dir, _backup_points_root = _base_config(tmp_path)
+    config["servers"]["backup"].update(
+        {
+            "host": "172.30.30.59",
+            "runtimeDir": "/opt/intruoyi/runtime",
+            "tmpRoot": "/opt/intruoyi/ops/backup/tmp",
+        }
+    )
+
+    projected = module.project_target_environment(config, "restore-data", "backup")
+
+    assert projected["environment"] == "backup"
+    assert projected["servers"]["production"]["host"] == "172.30.30.59"
+    assert projected["servers"]["production"]["appDir"] == "/opt/intruoyi/runtime"
+    assert projected["servers"]["production"]["tmpRoot"] == "/opt/intruoyi/ops/backup/tmp"
+    assert projected["servers"]["test"]["backupPointsRoot"] == config["servers"]["test"]["backupPointsRoot"]
+
+
 def test_linux_restore_data_forbids_production_target_environment(tmp_path: Path) -> None:
     module = _load_linux_module()
     config, _app_dir, _backup_points_root = _base_config(tmp_path)
@@ -172,7 +198,7 @@ def test_linux_restore_data_forbids_production_target_environment(tmp_path: Path
         module.project_target_environment(config, "restore-data", "prod")
 
     assert exc_info.value.status == "blocked"
-    assert "restore-data only supports --target-environment test" in exc_info.value.message
+    assert "restore-data only supports --target-environment test or backup" in exc_info.value.message
 
 
 def test_linux_target_environment_test_still_blocks_rollback_app(tmp_path: Path) -> None:
@@ -190,7 +216,7 @@ def test_linux_target_environment_test_still_blocks_rollback_app(tmp_path: Path)
         module.project_target_environment(config, "rollback-app", "test")
 
     assert exc_info.value.status == "blocked"
-    assert "backup-now and restore-data" in exc_info.value.message
+    assert "test/backup is only supported for backup-now and restore-data" in exc_info.value.message
 
 
 def test_linux_restore_data_requires_explicit_selected_backup_id_before_restore_actions(tmp_path: Path) -> None:

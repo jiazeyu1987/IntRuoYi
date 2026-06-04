@@ -11,7 +11,7 @@
 
     [string]$SelectedImageTag,
 
-    [ValidateSet('prod', 'test')]
+    [ValidateSet('prod', 'test', 'backup')]
     [string]$TargetEnvironment = 'prod',
 
     [switch]$NonInteractive,
@@ -174,30 +174,35 @@ function Resolve-BackupOpsTargetEnvironmentConfig {
         [object]$Config
     )
 
-    if ($Mode -eq 'restore-data' -and $TargetEnvironment -ne 'test') {
-        throw 'restore-data only supports TargetEnvironment test; production restore-data is forbidden.'
+    if ($Mode -eq 'restore-data' -and $TargetEnvironment -eq 'prod') {
+        throw 'restore-data only supports TargetEnvironment test or backup; production restore-data is forbidden.'
     }
 
     if ($TargetEnvironment -eq 'prod') {
         return $Config
     }
 
-    $supportedTestTargetModes = @('backup-now', 'restore-data')
-    if ($Mode -notin $supportedTestTargetModes) {
-        throw 'TargetEnvironment test is only supported for backup-now and restore-data.'
+    $supportedTargetEnvironments = @('test', 'backup')
+    if ($TargetEnvironment -notin $supportedTargetEnvironments) {
+        throw 'TargetEnvironment must be prod, test, or backup.'
     }
 
-    $testHost = [string](Get-BackupOpsRequiredLauncherConfigValue -Config $Config -Path @('servers', 'test', 'host') -FieldName 'servers.test.host')
-    $testRuntimeDir = [string](Get-BackupOpsRequiredLauncherConfigValue -Config $Config -Path @('servers', 'test', 'runtimeDir') -FieldName 'servers.test.runtimeDir')
-    $testTmpRoot = [string](Get-BackupOpsRequiredLauncherConfigValue -Config $Config -Path @('servers', 'test', 'tmpRoot') -FieldName 'servers.test.tmpRoot')
+    $supportedTestTargetModes = @('backup-now', 'restore-data')
+    if ($Mode -notin $supportedTestTargetModes) {
+        throw 'TargetEnvironment test/backup is only supported for backup-now and restore-data.'
+    }
+
+    $targetHost = [string](Get-BackupOpsRequiredLauncherConfigValue -Config $Config -Path @('servers', $TargetEnvironment, 'host') -FieldName "servers.$TargetEnvironment.host")
+    $targetRuntimeDir = [string](Get-BackupOpsRequiredLauncherConfigValue -Config $Config -Path @('servers', $TargetEnvironment, 'runtimeDir') -FieldName "servers.$TargetEnvironment.runtimeDir")
+    $targetTmpRoot = [string](Get-BackupOpsRequiredLauncherConfigValue -Config $Config -Path @('servers', $TargetEnvironment, 'tmpRoot') -FieldName "servers.$TargetEnvironment.tmpRoot")
     $clone = $Config | ConvertTo-Json -Depth 32 | ConvertFrom-Json
-    $clone.environment = 'test'
-    $clone.servers.production.host = $testHost
-    $clone.servers.production.appDir = $testRuntimeDir
+    $clone.environment = $TargetEnvironment
+    $clone.servers.production.host = $targetHost
+    $clone.servers.production.appDir = $targetRuntimeDir
     if (-not $clone.servers.production.PSObject.Properties['tmpRoot']) {
         Add-Member -InputObject $clone.servers.production -MemberType NoteProperty -Name 'tmpRoot' -Value ''
     }
-    $clone.servers.production.tmpRoot = $testTmpRoot
+    $clone.servers.production.tmpRoot = $targetTmpRoot
     return $clone
 }
 

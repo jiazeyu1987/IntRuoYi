@@ -20,6 +20,13 @@
       "rehearsalRoot": "/backup/int-ruoyi/rehearsal/runtime",
       "rehearsalBackendPort": 48082,
       "rehearsalFrontendPort": 18081
+    },
+    "backup": {
+      "host": "127.0.0.1",
+      "runtimeDir": "/opt/intruoyi/runtime",
+      "tmpRoot": "/opt/intruoyi/ops/backup/tmp",
+      "backupRoot": "/mnt/nas/Backup/BackupPackage",
+      "backupPointsRoot": "/mnt/nas/Backup/BackupPackage"
     }
   },
   "containers": {

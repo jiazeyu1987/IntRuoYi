@@ -22,8 +22,8 @@ function Assert-RestoreDataTargetEnvironment {
         $environment = [string]$Config.environment
     }
 
-    if ($environment -ne 'test') {
-        throw (New-RestoreDataTargetEnvironmentException -Message 'restore-data only supports TargetEnvironment test; production restore-data is forbidden.')
+    if ($environment -notin @('test', 'backup')) {
+        throw (New-RestoreDataTargetEnvironmentException -Message 'restore-data only supports TargetEnvironment test or backup; production restore-data is forbidden.')
     }
 }
 

@@ -499,27 +499,31 @@ def test_backup_ops_launcher_projects_backup_now_and_restore_data_target_environ
     config_text = (_backup_root() / "config" / "backup-ops.config.example.json").read_text(encoding="utf-8")
 
     assert "[string]$TargetEnvironment = 'prod'" in text
+    assert "[ValidateSet('prod', 'test', 'backup')]" in text
     assert "Resolve-BackupOpsTargetEnvironmentConfig" in text
-    assert "@('backup-now', 'restore-data')" in text
-    assert "servers.test.runtimeDir" in text
-    assert "servers.test.tmpRoot" in text
-    assert "$clone.servers.production.host = $testHost" in text
-    assert "$clone.servers.production.appDir = $testRuntimeDir" in text
-    assert "$clone.servers.production.tmpRoot = $testTmpRoot" in text
-    assert "TargetEnvironment test is only supported for backup-now and restore-data" in text
-    assert "restore-data only supports TargetEnvironment test" in text
+    assert "@('test', 'backup')" in text
+    assert 'servers.$TargetEnvironment.runtimeDir' in text
+    assert 'servers.$TargetEnvironment.tmpRoot' in text
+    assert "$clone.servers.production.host = $targetHost" in text
+    assert "$clone.servers.production.appDir = $targetRuntimeDir" in text
+    assert "$clone.servers.production.tmpRoot = $targetTmpRoot" in text
+    assert "TargetEnvironment test/backup is only supported for backup-now and restore-data" in text
+    assert "restore-data only supports TargetEnvironment test or backup" in text
     assert '"runtimeDir": "/opt/intruoyi/runtime"' in config_text
     assert '"tmpRoot": "/opt/intruoyi/ops/backup/tmp"' in config_text
+    assert '"backup": {' in config_text
+    assert '"host": "172.30.30.59"' in config_text
 
 
 def test_backup_ops_restore_data_forbids_production_target() -> None:
     text = (_backup_root() / "scripts" / "backup-ops.ps1").read_text(encoding="utf-8")
     restore_use_case = (_backup_root() / "scripts" / "modules" / "UseCases" / "RestoreData.psm1").read_text(encoding="utf-8")
 
-    assert "$Mode -eq 'restore-data' -and $TargetEnvironment -ne 'test'" in text
-    assert "restore-data only supports TargetEnvironment test" in text
+    assert "$Mode -eq 'restore-data' -and $TargetEnvironment -eq 'prod'" in text
+    assert "restore-data only supports TargetEnvironment test or backup" in text
     assert "Assert-RestoreDataTargetEnvironment" in restore_use_case
     assert "'test'" in restore_use_case
+    assert "'backup'" in restore_use_case
 
 
 def test_backup_ops_minio_client_image_is_explicit_and_quay_hosted() -> None:

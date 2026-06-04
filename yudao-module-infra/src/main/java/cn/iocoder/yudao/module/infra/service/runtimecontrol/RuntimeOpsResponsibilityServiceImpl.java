@@ -20,9 +20,11 @@ public class RuntimeOpsResponsibilityServiceImpl implements RuntimeOpsResponsibi
     private static final Long DEFAULT_RELEASE_OWNER_USER_ID = 1L;
     private static final String DEFAULT_RELEASE_OWNER_NAME = "admin";
     private static final List<RuntimeControlOwnerMatrixRespVO> DEFAULT_RELEASE_OWNERS = List.of(
-            defaultReleaseOwner(-1001L, "prod", "promote-prod"),
-            defaultReleaseOwner(-1002L, "backup", "promote-backup"),
-            defaultReleaseOwner(-1003L, "prod", "rollback-app")
+            defaultOwner(-1001L, "prod", "promote-prod", "release-owner", "默认发布责任人"),
+            defaultOwner(-1002L, "backup", "promote-backup", "release-owner", "默认发布责任人"),
+            defaultOwner(-1003L, "prod", "rollback-app", "release-owner", "默认发布责任人"),
+            defaultOwner(-1004L, "test", "restore-data", "data-owner", "默认恢复数据责任人"),
+            defaultOwner(-1005L, "backup", "restore-data", "data-owner", "默认恢复数据责任人")
     );
 
     private final RuntimeOpsOwnerMatrixStore ownerMatrixStore;
@@ -159,16 +161,17 @@ public class RuntimeOpsResponsibilityServiceImpl implements RuntimeOpsResponsibi
         return owner.getEnvironment() + "/" + owner.getAction() + "/" + owner.getRole();
     }
 
-    private static RuntimeControlOwnerMatrixRespVO defaultReleaseOwner(Long id, String environment, String action) {
+    private static RuntimeControlOwnerMatrixRespVO defaultOwner(Long id, String environment, String action,
+                                                                String role, String escalationPath) {
         RuntimeControlOwnerMatrixRespVO owner = new RuntimeControlOwnerMatrixRespVO();
         owner.setId(id);
         owner.setEnvironment(environment);
         owner.setAction(action);
-        owner.setRole("release-owner");
+        owner.setRole(role);
         owner.setRequired(true);
         owner.setOwnerUserId(DEFAULT_RELEASE_OWNER_USER_ID);
         owner.setOwnerName(DEFAULT_RELEASE_OWNER_NAME);
-        owner.setEscalationPath("默认发布责任人");
+        owner.setEscalationPath(escalationPath);
         return owner;
     }
 }

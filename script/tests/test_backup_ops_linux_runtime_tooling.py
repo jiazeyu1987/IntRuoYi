@@ -40,15 +40,18 @@ def test_linux_runtime_projects_backup_now_and_restore_data_target_environment_e
 
     assert "--target-environment" in text
     assert "project_target_environment" in text
+    assert '{"test", "backup"}' in text
     assert '{"backup-now", "restore-data"}' in text
-    assert '["servers", "test", "runtimeDir"]' in text
-    assert '["servers", "test", "tmpRoot"]' in text
-    assert 'projected["servers"]["production"]["host"] = test_host' in text
-    assert 'projected["servers"]["production"]["appDir"] = test_runtime_dir' in text
-    assert 'projected["servers"]["production"]["tmpRoot"] = test_tmp_root' in text
-    assert "target-environment test is only supported for backup-now and restore-data" in text
-    assert "restore-data only supports --target-environment test" in text
+    assert '["servers", target_environment, "runtimeDir"]' in text
+    assert '["servers", target_environment, "tmpRoot"]' in text
+    assert 'projected["servers"]["production"]["host"] = target_host' in text
+    assert 'projected["servers"]["production"]["appDir"] = target_runtime_dir' in text
+    assert 'projected["servers"]["production"]["tmpRoot"] = target_tmp_root' in text
+    assert "target-environment test/backup is only supported for backup-now and restore-data" in text
+    assert "restore-data only supports --target-environment test or backup" in text
     assert '"tmpRoot": "/opt/intruoyi/ops/backup/tmp"' in config_text
+    assert '"backup": {' in config_text
+    assert '"host": "127.0.0.1"' in config_text
 
 
 def test_linux_runtime_uses_explicit_minio_client_image() -> None:

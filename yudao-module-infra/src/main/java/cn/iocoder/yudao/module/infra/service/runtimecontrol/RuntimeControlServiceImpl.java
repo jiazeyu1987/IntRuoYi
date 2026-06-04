@@ -683,7 +683,8 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
     }
 
     private void validateActionTargetEnvironment(RuntimeControlOperationAction action, RuntimeControlActionReqVO reqVO) {
-        if (action != RuntimeControlOperationAction.BACKUP_NOW) {
+        if (action != RuntimeControlOperationAction.BACKUP_NOW
+                && action != RuntimeControlOperationAction.RESTORE_DATA) {
             if (StrUtil.isNotBlank(reqVO.getTargetEnvironment())) {
                 throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID, "targetEnvironment");
             }
@@ -693,7 +694,10 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         if (StrUtil.isBlank(targetEnvironment)) {
             throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "targetEnvironment");
         }
-        if (!List.of("test", "prod").contains(targetEnvironment)) {
+        List<String> allowedTargets = action == RuntimeControlOperationAction.RESTORE_DATA
+                ? List.of("test", "backup")
+                : List.of("test", "prod");
+        if (!allowedTargets.contains(targetEnvironment)) {
             throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID, "targetEnvironment");
         }
         reqVO.setTargetEnvironment(targetEnvironment);
