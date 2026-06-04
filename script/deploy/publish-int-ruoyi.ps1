@@ -232,6 +232,98 @@ function Invoke-ProcessCapture {
     }
 }
 
+function ConvertTo-ProcessArgumentString {
+    param(
+        [string[]]$Arguments = @()
+    )
+
+    $escaped = New-Object System.Collections.Generic.List[string]
+    foreach ($argument in @($Arguments)) {
+        $value = [string]$argument
+        if ($value.Length -gt 0 -and $value -notmatch '[\s"]') {
+            $escaped.Add($value)
+            continue
+        }
+        $builder = New-Object System.Text.StringBuilder
+        [void]$builder.Append('"')
+        $backslashes = 0
+        foreach ($char in $value.ToCharArray()) {
+            if ($char -eq '\') {
+                $backslashes++
+                continue
+            }
+            if ($char -eq '"') {
+                [void]$builder.Append('\' * (($backslashes * 2) + 1))
+                [void]$builder.Append('"')
+                $backslashes = 0
+                continue
+            }
+            if ($backslashes -gt 0) {
+                [void]$builder.Append('\' * $backslashes)
+                $backslashes = 0
+            }
+            [void]$builder.Append($char)
+        }
+        if ($backslashes -gt 0) {
+            [void]$builder.Append('\' * ($backslashes * 2))
+        }
+        [void]$builder.Append('"')
+        $escaped.Add($builder.ToString())
+    }
+    return ($escaped -join ' ')
+}
+
+function Invoke-ProcessCaptureWithInput {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$FilePath,
+        [string[]]$ArgumentList = @(),
+        [string]$StandardInput = '',
+        [string]$WorkingDirectory = $null
+    )
+
+    $effectiveWorkingDirectory = if ($WorkingDirectory) { $WorkingDirectory } else { (Get-Location).Path }
+    $resolvedCommand = Get-Command $FilePath -ErrorAction SilentlyContinue
+    $effectiveFilePath = if ($resolvedCommand -and $resolvedCommand.Source) {
+        $resolvedCommand.Source
+    } elseif ($resolvedCommand -and $resolvedCommand.Path) {
+        $resolvedCommand.Path
+    } else {
+        $FilePath
+    }
+
+    $processInfo = New-Object System.Diagnostics.ProcessStartInfo
+    $processInfo.FileName = $effectiveFilePath
+    $processInfo.WorkingDirectory = $effectiveWorkingDirectory
+    $processInfo.UseShellExecute = $false
+    $processInfo.RedirectStandardInput = $true
+    $processInfo.RedirectStandardOutput = $true
+    $processInfo.RedirectStandardError = $true
+    if ($null -ne $processInfo.ArgumentList) {
+        foreach ($argument in @($ArgumentList)) {
+            [void]$processInfo.ArgumentList.Add($argument)
+        }
+    } else {
+        $processInfo.Arguments = ConvertTo-ProcessArgumentString -Arguments $ArgumentList
+    }
+
+    $process = New-Object System.Diagnostics.Process
+    $process.StartInfo = $processInfo
+    [void]$process.Start()
+    if ($null -ne $StandardInput) {
+        $process.StandardInput.Write($StandardInput)
+    }
+    $process.StandardInput.Close()
+    $stdout = $process.StandardOutput.ReadToEnd()
+    $stderr = $process.StandardError.ReadToEnd()
+    $process.WaitForExit()
+    return @{
+        ExitCode = $process.ExitCode
+        StdOut = $stdout
+        StdErr = $stderr
+    }
+}
+
 function Invoke-CheckedCommand {
     param(
         [Parameter(Mandatory = $true)]
@@ -1924,21 +2016,14 @@ function Invoke-LocalMySqlRaw {
         [string]$Purpose = 'local MySQL query'
     )
 
-    $result = Invoke-ProcessCapture -FilePath 'docker' -ArgumentList @(
+    $result = Invoke-ProcessCaptureWithInput -FilePath 'docker' -ArgumentList @(
         'exec',
+        '-i',
         $LocalMySqlContainer,
-        'mysql',
-        '-uroot',
-        "-p$mySqlRootPassword",
-        '-D',
-        'ruoyi-vue-pro',
-        '--default-character-set=utf8mb4',
-        '--batch',
-        '--raw',
-        '--skip-column-names',
-        '-e',
-        $Sql
-    )
+        'sh',
+        '-c',
+        'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot --database=ruoyi-vue-pro --default-character-set=utf8mb4 --batch --raw --skip-column-names'
+    ) -StandardInput $Sql
     $cleanOutput = Remove-SshNoise ((($result.StdOut) + "`n" + ($result.StdErr)).Trim())
     if ($result.ExitCode -ne 0) {
         Fail "$Purpose failed: $cleanOutput"
