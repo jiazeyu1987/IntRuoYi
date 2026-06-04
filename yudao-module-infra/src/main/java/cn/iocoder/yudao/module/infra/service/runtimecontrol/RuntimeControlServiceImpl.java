@@ -736,6 +736,9 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
             throw exception(RUNTIME_CONTROL_INVALID_TARGET, environment, "ops");
         }
         if (!runtimeEnvironment.isAccessEnabled()) {
+            if (action == RuntimeControlOperationAction.BACKUP_NOW && "prod".equals(environment)) {
+                return;
+            }
             throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID, environment + " 环境未启用："
                     + StrUtil.blankToDefault(runtimeEnvironment.getAccessDisabledReason(), "环境访问未启用"));
         }

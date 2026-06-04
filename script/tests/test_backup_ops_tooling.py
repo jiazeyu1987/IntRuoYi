@@ -273,6 +273,82 @@ $path = New-BackupOpsManifest -Config $config -Workspace $workspace -BackupType 
     assert recovery_set["checksums"]["sha256"]
 
 
+def test_backup_ops_manifest_accepts_remote_nas_object_snapshot_marker() -> None:
+    root = _backup_root()
+    report_module = root / "scripts" / "modules" / "Infra" / "ReportOps.psm1"
+    file_module = root / "scripts" / "modules" / "Infra" / "FileOps.psm1"
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        backup_root = Path(temp_dir) / "20260520-010203"
+        deploy = backup_root / "deploy"
+        manifest = backup_root / "manifest"
+        mysql = backup_root / "mysql"
+        objects = backup_root / "objects"
+        for directory in (deploy, manifest, mysql, objects):
+            directory.mkdir(parents=True)
+        (deploy / "runtime.env").write_text(
+            "IMAGE_TAG=release-v2\nBACKEND_HOST_PORT=48081\nFRONTEND_HOST_PORT=8081\n",
+            encoding="utf-8",
+        )
+        (deploy / "docker-compose.yml").write_text("services: {}\n", encoding="utf-8")
+        (mysql / "ruoyi-vue-pro.sql.gz").write_bytes(b"dump")
+        (manifest / "checksums.txt").write_text("abc  deploy/runtime.env\n", encoding="utf-8")
+        (objects / "remote-object-backup.json").write_text(
+            json.dumps(
+                {
+                    "mode": "remote-nas",
+                    "bucket": "yudao",
+                    "remotePath": "/mnt/nas/Backup/BackupPackage/20260520-010203/objects",
+                    "remoteBucketPath": "/mnt/nas/Backup/BackupPackage/20260520-010203/objects/yudao",
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+
+        script = f"""
+$ErrorActionPreference = 'Stop'
+function Write-BackupOpsLog {{ param($Session, $Level, $Message) }}
+Import-Module '{report_module}' -Force -DisableNameChecking
+Import-Module '{file_module}' -Force -DisableNameChecking
+$config = [pscustomobject]@{{
+    environment = 'production'
+    servers = [pscustomobject]@{{
+        production = [pscustomobject]@{{ host = '172.30.30.57'; appDir = '/opt/intruoyi/runtime' }}
+    }}
+    backup = [pscustomobject]@{{
+        mysqlDatabase = 'ruoyi-vue-pro'
+        objectBucket = 'yudao'
+    }}
+}}
+$workspace = [pscustomobject]@{{
+    BackupId = '20260520-010203'
+    BackupRoot = '{backup_root}'
+    ImageTag = 'release-v2'
+    DeployPath = '{deploy}'
+    ManifestPath = '{manifest}'
+    MySqlPath = '{mysql}'
+    ObjectsPath = '{objects}'
+}}
+$logSession = [pscustomobject]@{{ startedAt = [System.DateTimeOffset]::Now }}
+$path = New-BackupOpsManifest -Config $config -Workspace $workspace -BackupType 'manual' -Status 'success' -Validation @{{
+    mysqlDumpCreated = $true
+    objectBackupCreated = $true
+    checksumsGenerated = $true
+    syncedToTestServer = $true
+}} -OperatorName 'tester' -LogSession $logSession
+[System.IO.File]::ReadAllText($path, [System.Text.UTF8Encoding]::new($false))
+"""
+        completed = _run_powershell_script(script)
+        assert completed.returncode == 0, completed.stdout + completed.stderr
+        payload = json.loads(completed.stdout)
+
+    recovery_set = payload["recoverySet"]
+    assert recovery_set["status"] == "COMPLETE"
+    assert recovery_set["minio"]["snapshotPath"] == "objects/yudao/"
+    assert recovery_set["businessFiles"]["snapshotPath"] == "objects/yudao/"
+
+
 def test_backup_workspace_id_uses_ymd_hms_hyphen_format() -> None:
     root = _backup_root()
     file_module = root / "scripts" / "modules" / "Infra" / "FileOps.psm1"
@@ -598,12 +674,76 @@ def test_backup_ops_launcher_projects_backup_now_and_restore_data_target_environ
     assert "$clone.servers.production.host = $targetHost" in text
     assert "$clone.servers.production.appDir = $targetRuntimeDir" in text
     assert "$clone.servers.production.tmpRoot = $targetTmpRoot" in text
+    assert 'servers.$TargetEnvironment.minioContainer' in text
+    assert "$clone.containers.minio = $targetMinioContainer" in text
     assert "TargetEnvironment test/backup is only supported for backup-now, rollback-app and restore-data" in text
     assert "restore-data only supports TargetEnvironment test or backup" in text
     assert '"runtimeDir": "/opt/intruoyi/runtime"' in config_text
     assert '"tmpRoot": "/opt/intruoyi/ops/backup/tmp"' in config_text
+    assert '"minioContainer": "ragflow_compose-minio-1"' in config_text
     assert '"backup": {' in config_text
     assert '"host": "172.30.30.59"' in config_text
+    assert '"minioContainer": "intruoyi-minio"' in config_text
+
+
+def test_backup_ops_launcher_projects_backup_minio_container_for_backup_target() -> None:
+    root = _backup_root()
+    entry_script = root / "scripts" / "backup-ops.ps1"
+    config_path = root / "config" / "backup-ops.config.example.json"
+    secrets_path = root / "config" / "backup-ops.secrets.example.json"
+
+    script = f"""
+$ErrorActionPreference = 'Stop'
+$script:resolvedConfig = $null
+function Import-Module {{ param($Name, [switch]$Force, [switch]$DisableNameChecking) }}
+function Assert-BackupOpsSupportedMode {{ param($Mode) }}
+function Show-BackupOpsOperationResult {{ param($Result) }}
+function Import-BackupOpsConfiguration {{
+    param($ConfigPath, $SecretsPath)
+    $config = [System.IO.File]::ReadAllText($ConfigPath, [System.Text.UTF8Encoding]::new($false)) | ConvertFrom-Json
+    $config.containers.minio = 'ragflow_compose-minio-1'
+    if (-not $config.servers.backup.PSObject.Properties['minioContainer']) {{
+        Add-Member -InputObject $config.servers.backup -MemberType NoteProperty -Name 'minioContainer' -Value 'intruoyi-minio'
+    }}
+    return $config
+}}
+function Invoke-RestoreDataUseCase {{
+    param($Config, $SelectedBackupId, $OperatorName, [switch]$NonInteractive)
+    $script:resolvedConfig = $Config
+    return [pscustomobject]@{{
+        action = 'restore-data'
+        status = 'success'
+        code = 'INTBK-0000'
+        message = 'captured'
+        startedAt = (Get-Date).ToString('o')
+        completedAt = (Get-Date).ToString('o')
+        logPath = $null
+        reportPath = $null
+        context = @{{}}
+    }}
+}}
+. '{entry_script}' -Mode 'restore-data' -ConfigPath '{config_path}' -SecretsPath '{secrets_path}' -TargetEnvironment 'backup' -SelectedBackupId '20260604-182827' -NonInteractive
+if ($script:resolvedConfig.containers.minio -ne 'intruoyi-minio') {{
+    throw "Expected backup target MinIO container intruoyi-minio, got $($script:resolvedConfig.containers.minio)"
+}}
+"""
+    completed = subprocess.run(
+        [
+            "powershell",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            script,
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
 
 
 def test_backup_ops_restore_data_forbids_production_target() -> None:

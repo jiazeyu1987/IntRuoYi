@@ -35,6 +35,7 @@ def _base_config(tmp_path: Path) -> tuple[dict, Path, Path]:
             "test": {
                 "backupPointsRoot": str(backup_points_root),
                 "releasePackagesRoot": str(tmp_path / "release-packages"),
+                "minioContainer": "ragflow_compose-minio-1",
             },
             "backup": {
                 "host": "172.30.30.59",
@@ -42,6 +43,7 @@ def _base_config(tmp_path: Path) -> tuple[dict, Path, Path]:
                 "tmpRoot": str(tmp_path / "backup-tmp"),
                 "backupPointsRoot": str(backup_points_root),
                 "releasePackagesRoot": str(tmp_path / "release-packages"),
+                "minioContainer": "intruoyi-minio",
             },
         },
         "backup": {
@@ -203,6 +205,7 @@ def test_linux_target_environment_test_projects_restore_data_to_test_runtime(tmp
     assert projected["servers"]["production"]["appDir"] == "/opt/intruoyi/runtime"
     assert projected["servers"]["production"]["tmpRoot"] == "/opt/intruoyi/ops/backup/tmp"
     assert projected["servers"]["test"]["backupPointsRoot"] == config["servers"]["test"]["backupPointsRoot"]
+    assert projected["containers"]["minio"] == "ragflow_compose-minio-1"
 
 
 def test_linux_target_environment_backup_projects_restore_data_to_backup_runtime(tmp_path: Path) -> None:
@@ -223,6 +226,7 @@ def test_linux_target_environment_backup_projects_restore_data_to_backup_runtime
     assert projected["servers"]["production"]["appDir"] == "/opt/intruoyi/runtime"
     assert projected["servers"]["production"]["tmpRoot"] == "/opt/intruoyi/ops/backup/tmp"
     assert projected["servers"]["test"]["backupPointsRoot"] == config["servers"]["test"]["backupPointsRoot"]
+    assert projected["containers"]["minio"] == "intruoyi-minio"
 
 
 def test_linux_restore_data_forbids_production_target_environment(tmp_path: Path) -> None:

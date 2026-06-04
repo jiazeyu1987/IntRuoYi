@@ -503,6 +503,19 @@ function New-BackupOpsManifest {
         $minioSnapshotRelativePath.TrimEnd('/'),
         $businessFilesRelativePath.TrimEnd('/')
     )
+    $remoteObjectMarkerPath = Join-Path (Join-Path $backupRoot 'objects') 'remote-object-backup.json'
+    $remoteNasObjectSnapshotComplete = $false
+    if (Test-Path -LiteralPath $remoteObjectMarkerPath -PathType Leaf) {
+        try {
+            $remoteObjectMarker = [System.IO.File]::ReadAllText($remoteObjectMarkerPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+            $remoteNasObjectSnapshotComplete = [string]$remoteObjectMarker.mode -eq 'remote-nas' `
+                -and [string]$remoteObjectMarker.bucket -eq $bucket `
+                -and -not [string]::IsNullOrWhiteSpace([string]$remoteObjectMarker.remotePath) `
+                -and -not [string]::IsNullOrWhiteSpace([string]$remoteObjectMarker.remoteBucketPath)
+        } catch {
+            $remoteNasObjectSnapshotComplete = $false
+        }
+    }
     $recoverySetComplete = $true
     foreach ($relativePath in $requiredRecoveryFiles) {
         if (-not (Test-Path -LiteralPath (Join-Path $backupRoot $relativePath) -PathType Leaf)) {
@@ -511,7 +524,9 @@ function New-BackupOpsManifest {
     }
     foreach ($relativePath in $requiredRecoveryDirectories) {
         if (-not (Test-Path -LiteralPath (Join-Path $backupRoot $relativePath) -PathType Container)) {
-            $recoverySetComplete = $false
+            if (-not ($relativePath -eq $minioSnapshotRelativePath.TrimEnd('/') -and $remoteNasObjectSnapshotComplete)) {
+                $recoverySetComplete = $false
+            }
         }
     }
     $checksumsHash = ''

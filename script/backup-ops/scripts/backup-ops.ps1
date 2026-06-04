@@ -195,6 +195,7 @@ function Resolve-BackupOpsTargetEnvironmentConfig {
     $targetHost = [string](Get-BackupOpsRequiredLauncherConfigValue -Config $Config -Path @('servers', $TargetEnvironment, 'host') -FieldName "servers.$TargetEnvironment.host")
     $targetRuntimeDir = [string](Get-BackupOpsRequiredLauncherConfigValue -Config $Config -Path @('servers', $TargetEnvironment, 'runtimeDir') -FieldName "servers.$TargetEnvironment.runtimeDir")
     $targetTmpRoot = [string](Get-BackupOpsRequiredLauncherConfigValue -Config $Config -Path @('servers', $TargetEnvironment, 'tmpRoot') -FieldName "servers.$TargetEnvironment.tmpRoot")
+    $targetMinioContainer = [string](Get-BackupOpsRequiredLauncherConfigValue -Config $Config -Path @('servers', $TargetEnvironment, 'minioContainer') -FieldName "servers.$TargetEnvironment.minioContainer")
     $clone = $Config | ConvertTo-Json -Depth 32 | ConvertFrom-Json
     $clone.environment = $TargetEnvironment
     $clone.servers.production.host = $targetHost
@@ -203,6 +204,7 @@ function Resolve-BackupOpsTargetEnvironmentConfig {
         Add-Member -InputObject $clone.servers.production -MemberType NoteProperty -Name 'tmpRoot' -Value ''
     }
     $clone.servers.production.tmpRoot = $targetTmpRoot
+    $clone.containers.minio = $targetMinioContainer
     return $clone
 }
 
