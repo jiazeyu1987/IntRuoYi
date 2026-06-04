@@ -266,8 +266,9 @@ def test_publish_script_synchronizes_database_and_minio_without_silent_skip() ->
     assert "http://$ServerHost:9000" not in text
 
 
-def test_publish_script_auto_rebinds_and_verifies_showroom_file_storage_after_restore() -> None:
+def test_publish_script_verifies_protected_showroom_file_storage_after_restore() -> None:
     text = read_publish_script()
+    function_body = _extract_function_body(text, "New-ShowroomFileStoragePostImportSql", "Copy-ToServer")
 
     assert "function New-ShowroomFileStoragePostImportSql" in text
     assert "function Assert-RemoteFileStorageConfigRebound" in text
@@ -275,17 +276,15 @@ def test_publish_script_auto_rebinds_and_verifies_showroom_file_storage_after_re
     assert "function Get-RemoteShowroomSmokeImageAsset" in text
     assert "function Assert-RemoteShowroomSmokeImageContent" in text
     assert "SHOWROOM_FILE_CONFIG_UNBOUND" in text
+    assert "SHOWROOM_FILE_CONFIG_28_PROTECTED" in text
     assert "SHOWROOM_FILE_STORAGE_ENDPOINT_UNREACHABLE" in text
     assert "SHOWROOM_FILE_CONTENT_SMOKE_FAILED" in text
-    assert "JSON_SET(config" in text
-    assert "'$.endpoint', 'http://host.docker.internal:9000'" in text
-    assert "'$.domain', 'http://${TargetServerHost}:9000/yudao'" in text
-    assert "'$.accessKey', $accessKey" in text
-    assert "'$.accessSecret', $accessSecret" in text
-    assert "COALESCE(NULLIF($accessKey, ''), JSON_UNQUOTE(JSON_EXTRACT(config, '$.accessKey')))" not in text
-    assert "COALESCE(NULLIF($accessSecret, ''), JSON_UNQUOTE(JSON_EXTRACT(config, '$.accessSecret')))" not in text
-    assert "config LIKE '%127.0.0.1:9000%'" in text
-    assert "url LIKE '%127.0.0.1:9000%'" in text
+    assert "JSON_SET(config" not in function_body
+    assert "UPDATE infra_file_config" not in function_body
+    assert "UPDATE infra_file" not in function_body
+    assert "config LIKE '%127.0.0.1:9000%'" in function_body
+    assert "url LIKE '%127.0.0.1:9000%'" in function_body
+    assert "path LIKE 'showroom/%'" in function_body
     assert "Wait-HttpContentTypeOk -Url $smokeImageUrl -ExpectedContentType 'image/'" in text
     assert "http://host.docker.internal:9000/minio/health/live" in text
 

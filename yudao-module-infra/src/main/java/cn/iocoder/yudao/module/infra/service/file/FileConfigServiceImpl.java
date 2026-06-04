@@ -34,6 +34,7 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 import static cn.iocoder.yudao.framework.common.util.cache.CacheUtils.buildAsyncReloadingCache;
 import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.FILE_CONFIG_DELETE_FAIL_MASTER;
 import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.FILE_CONFIG_NOT_EXISTS;
+import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.FILE_CONFIG_PROTECTED;
 
 /**
  * 文件配置 Service 实现类
@@ -77,6 +78,7 @@ public class FileConfigServiceImpl implements FileConfigService {
 
     @Override
     public Long createFileConfig(FileConfigSaveReqVO createReqVO) {
+        validateNotProtectedFileConfig(createReqVO.getId());
         FileConfigDO fileConfig = FileConfigConvert.INSTANCE.convert(createReqVO)
                 .setConfig(parseClientConfig(createReqVO.getStorage(), createReqVO.getConfig()))
                 .setMaster(false); // 默认非 master
@@ -88,6 +90,7 @@ public class FileConfigServiceImpl implements FileConfigService {
     public void updateFileConfig(FileConfigSaveReqVO updateReqVO) {
         // 校验存在
         FileConfigDO config = validateFileConfigExists(updateReqVO.getId());
+        validateNotProtectedFileConfig(config.getId());
         // 更新
         FileConfigDO updateObj = FileConfigConvert.INSTANCE.convert(updateReqVO)
                 .setConfig(parseClientConfig(config.getStorage(), updateReqVO.getConfig()));
@@ -102,6 +105,7 @@ public class FileConfigServiceImpl implements FileConfigService {
     public void updateFileConfigMaster(Long id) {
         // 校验存在
         validateFileConfigExists(id);
+        validateProtectedFileConfigNotTouchedByMasterSwitch();
         // 更新其它为非 master
         fileConfigMapper.updateBatch(new FileConfigDO().setMaster(false));
         // 更新
@@ -126,6 +130,7 @@ public class FileConfigServiceImpl implements FileConfigService {
     public void deleteFileConfig(Long id) {
         // 校验存在
         FileConfigDO config = validateFileConfigExists(id);
+        validateNotProtectedFileConfig(config.getId());
         if (Boolean.TRUE.equals(config.getMaster())) {
             throw exception(FILE_CONFIG_DELETE_FAIL_MASTER);
         }
@@ -141,6 +146,7 @@ public class FileConfigServiceImpl implements FileConfigService {
         // 校验是否有主配置
         List<FileConfigDO> configs = fileConfigMapper.selectByIds(ids);
         for (FileConfigDO config : configs) {
+            validateNotProtectedFileConfig(config.getId());
             if (Boolean.TRUE.equals(config.getMaster())) {
                 throw exception(FILE_CONFIG_DELETE_FAIL_MASTER);
             }
@@ -174,6 +180,18 @@ public class FileConfigServiceImpl implements FileConfigService {
             throw exception(FILE_CONFIG_NOT_EXISTS);
         }
         return config;
+    }
+
+    private void validateNotProtectedFileConfig(Long id) {
+        if (ShowroomProtectedFileRules.isProtectedFileConfig(id)) {
+            throw exception(FILE_CONFIG_PROTECTED);
+        }
+    }
+
+    private void validateProtectedFileConfigNotTouchedByMasterSwitch() {
+        if (fileConfigMapper.selectById(ShowroomProtectedFileRules.FILE_CONFIG_ID) != null) {
+            throw exception(FILE_CONFIG_PROTECTED);
+        }
     }
 
     @Override

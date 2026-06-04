@@ -24,6 +24,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.io.Serializable;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Map;
 
 import static cn.hutool.core.util.RandomUtil.randomEle;
@@ -35,6 +36,7 @@ import static cn.iocoder.yudao.framework.test.core.util.RandomUtils.randomLongId
 import static cn.iocoder.yudao.framework.test.core.util.RandomUtils.randomPojo;
 import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.FILE_CONFIG_DELETE_FAIL_MASTER;
 import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.FILE_CONFIG_NOT_EXISTS;
+import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.FILE_CONFIG_PROTECTED;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
@@ -82,6 +84,17 @@ public class FileConfigServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    public void testCreateFileConfig_protectedShowroomConfigId() {
+        Map<String, Object> config = MapUtil.<String, Object>builder().put("basePath", "/yunai")
+                .put("domain", "https://www.iocoder.cn").build();
+        FileConfigSaveReqVO reqVO = randomPojo(FileConfigSaveReqVO.class,
+                o -> o.setId(28L).setStorage(FileStorageEnum.LOCAL.getStorage()).setConfig(config));
+
+        assertServiceException(() -> fileConfigService.createFileConfig(reqVO), FILE_CONFIG_PROTECTED);
+        assertNull(fileConfigMapper.selectById(28L));
+    }
+
+    @Test
     public void testUpdateFileConfig_success() {
         // mock 数据
         FileConfigDO dbFileConfig = randomPojo(FileConfigDO.class, o -> o.setStorage(FileStorageEnum.LOCAL.getStorage())
@@ -105,6 +118,28 @@ public class FileConfigServiceImplTest extends BaseDbUnitTest {
         assertEquals("https://doc.iocoder.cn", ((LocalFileClientConfig) fileConfig.getConfig()).getDomain());
         // 验证 cache
         assertNull(fileConfigService.getClientCache().getIfPresent(fileConfig.getId()));
+    }
+
+    @Test
+    public void testUpdateFileConfig_protectedShowroomConfigId() {
+        FileConfigDO dbFileConfig = randomPojo(FileConfigDO.class, o -> o.setId(28L)
+                .setName("展厅默认文件配置")
+                .setStorage(FileStorageEnum.LOCAL.getStorage())
+                .setConfig(new LocalFileClientConfig().setBasePath("/yunai").setDomain("https://www.iocoder.cn")));
+        fileConfigMapper.insert(dbFileConfig);
+        FileConfigSaveReqVO reqVO = randomPojo(FileConfigSaveReqVO.class, o -> {
+            o.setId(28L);
+            o.setStorage(FileStorageEnum.LOCAL.getStorage());
+            Map<String, Object> config = MapUtil.<String, Object>builder().put("basePath", "/yunai2")
+                    .put("domain", "https://doc.iocoder.cn").build();
+            o.setConfig(config);
+        });
+
+        assertServiceException(() -> fileConfigService.updateFileConfig(reqVO), FILE_CONFIG_PROTECTED);
+        FileConfigDO fileConfig = fileConfigMapper.selectById(28L);
+        assertEquals("展厅默认文件配置", fileConfig.getName());
+        assertEquals("/yunai", ((LocalFileClientConfig) fileConfig.getConfig()).getBasePath());
+        assertEquals("https://www.iocoder.cn", ((LocalFileClientConfig) fileConfig.getConfig()).getDomain());
     }
 
     @Test
@@ -134,6 +169,19 @@ public class FileConfigServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    public void testUpdateFileConfigMaster_protectedShowroomConfigExists() {
+        FileConfigDO protectedFileConfig = randomFileConfigDO().setId(28L).setMaster(true);
+        fileConfigMapper.insert(protectedFileConfig);
+        FileConfigDO dbFileConfig = randomFileConfigDO().setMaster(false);
+        fileConfigMapper.insert(dbFileConfig);
+
+        assertServiceException(() -> fileConfigService.updateFileConfigMaster(dbFileConfig.getId()),
+                FILE_CONFIG_PROTECTED);
+        assertTrue(fileConfigMapper.selectById(28L).getMaster());
+        assertFalse(fileConfigMapper.selectById(dbFileConfig.getId()).getMaster());
+    }
+
+    @Test
     public void testUpdateFileConfigMaster_notExists() {
         // 调用, 并断言异常
         assertServiceException(() -> fileConfigService.updateFileConfigMaster(randomLongId()), FILE_CONFIG_NOT_EXISTS);
@@ -156,6 +204,15 @@ public class FileConfigServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    public void testDeleteFileConfig_protectedShowroomConfigId() {
+        FileConfigDO dbFileConfig = randomFileConfigDO().setId(28L).setMaster(false);
+        fileConfigMapper.insert(dbFileConfig);
+
+        assertServiceException(() -> fileConfigService.deleteFileConfig(28L), FILE_CONFIG_PROTECTED);
+        assertNotNull(fileConfigMapper.selectById(28L));
+    }
+
+    @Test
     public void testDeleteFileConfig_notExists() {
         // 准备参数
         Long id = randomLongId();
@@ -174,6 +231,19 @@ public class FileConfigServiceImplTest extends BaseDbUnitTest {
 
         // 调用, 并断言异常
         assertServiceException(() -> fileConfigService.deleteFileConfig(id), FILE_CONFIG_DELETE_FAIL_MASTER);
+    }
+
+    @Test
+    public void testDeleteFileConfigList_protectedShowroomConfigId() {
+        FileConfigDO protectedFileConfig = randomFileConfigDO().setId(28L).setMaster(false);
+        fileConfigMapper.insert(protectedFileConfig);
+        FileConfigDO dbFileConfig = randomFileConfigDO().setMaster(false);
+        fileConfigMapper.insert(dbFileConfig);
+
+        assertServiceException(() -> fileConfigService.deleteFileConfigList(List.of(28L, dbFileConfig.getId())),
+                FILE_CONFIG_PROTECTED);
+        assertNotNull(fileConfigMapper.selectById(28L));
+        assertNotNull(fileConfigMapper.selectById(dbFileConfig.getId()));
     }
 
     @Test
