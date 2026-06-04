@@ -92,7 +92,7 @@ public class RuntimeControlProperties {
     private static Environment disabledProductionEnvironment() {
         Environment env = remoteEnvironment("Production", "172.30.30.57");
         env.setAccessEnabled(false);
-        env.setAccessDisabledReason("正式环境未授权，当前任务禁止访问正式服务器");
+        env.setAccessDisabledReason("正式环境写动作未授权，当前任务禁止写入、重启、发布、回滚或恢复正式服务器");
         return env;
     }
 

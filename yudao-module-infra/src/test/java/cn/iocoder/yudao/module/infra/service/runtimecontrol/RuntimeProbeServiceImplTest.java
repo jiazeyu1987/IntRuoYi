@@ -63,10 +63,41 @@ class RuntimeProbeServiceImplTest {
         assertEquals(3, latest.getProbes().size());
     }
 
+    @Test
+    void runProbesShouldIncludeProductionTargetsWhenProductionWriteAccessIsDisabled() {
+        RuntimeControlProperties properties = RuntimeControlProperties.createDefaultForTests(tempDir.resolve("prod-probes"));
+        CapturingProbeHttpClient httpClient = new CapturingProbeHttpClient();
+        RuntimeOpsProbeServiceImpl service = new RuntimeOpsProbeServiceImpl(properties, new RuntimeOpsProbeStore(properties),
+                httpClient, alertService);
+
+        RuntimeControlProbeLatestRespVO result = service.runProbes();
+
+        assertEquals(RuntimeOpsInspectionStatus.PASS, result.getStatus());
+        assertProbe(result.getProbes(), "prod", "intruoyi-backend", RuntimeOpsInspectionStatus.PASS, 200, null);
+        assertProbe(result.getProbes(), "prod", "intruoyi-frontend", RuntimeOpsInspectionStatus.PASS, 200, null);
+        assertProbe(result.getProbes(), "prod", "website-frontend", RuntimeOpsInspectionStatus.PASS, 200, null);
+        assertTrue(httpClient.urls.stream().anyMatch(url -> url.contains("172.30.30.57:48081")));
+        assertTrue(httpClient.urls.stream().anyMatch(url -> url.contains("172.30.30.57:8081")));
+        assertTrue(httpClient.urls.stream().anyMatch(url -> url.contains("172.30.30.57:8083")));
+    }
+
     private void assertProbe(List<RuntimeControlProbeRespVO> probes, String component,
                              RuntimeOpsInspectionStatus status, Integer httpStatus, String reason) {
         RuntimeControlProbeRespVO probe = probes.stream()
                 .filter(item -> component.equals(item.getComponent()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(status, probe.getStatus());
+        assertEquals(httpStatus, probe.getHttpStatusCode());
+        if (reason != null) {
+            assertTrue(probe.getError().contains(reason));
+        }
+    }
+
+    private void assertProbe(List<RuntimeControlProbeRespVO> probes, String environment, String component,
+                             RuntimeOpsInspectionStatus status, Integer httpStatus, String reason) {
+        RuntimeControlProbeRespVO probe = probes.stream()
+                .filter(item -> environment.equals(item.getEnvironment()) && component.equals(item.getComponent()))
                 .findFirst()
                 .orElseThrow();
         assertEquals(status, probe.getStatus());
@@ -119,6 +150,17 @@ class RuntimeProbeServiceImplTest {
                 throw new IllegalStateException("connect timed out");
             }
             return new RuntimeOpsProbeHttpResult(503, 20L);
+        }
+    }
+
+    private static final class CapturingProbeHttpClient implements RuntimeOpsProbeHttpClient {
+
+        private final List<String> urls = new java.util.ArrayList<>();
+
+        @Override
+        public RuntimeOpsProbeHttpResult probe(String url, Duration timeout) {
+            urls.add(url);
+            return new RuntimeOpsProbeHttpResult(200, 12L);
         }
     }
 
