@@ -55,11 +55,12 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     @Mock
     private NasBrowserService nasBrowserService;
 
+    private RuntimeControlProperties properties;
     private RuntimeControlServiceImpl runtimeControlService;
 
     @BeforeEach
     void setUp() {
-        RuntimeControlProperties properties = RuntimeControlProperties.createDefaultForTests(tempDir);
+        properties = RuntimeControlProperties.createDefaultForTests(tempDir);
         properties.getBackupOps().setNasBackupPointsRoot("nas-backup-points");
         RuntimeControlOperationStore operationStore = new RuntimeControlOperationStore(properties);
         runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor, operationStore,
@@ -276,6 +277,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void executeBuildReleaseShouldUseNasConfigSnapshotAndPersistAudit() throws Exception {
         stubNasReleaseConfig();
+        configureBackendRuntimeBase();
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("build-release");
         reqVO.setReason("构建发布包验证");
@@ -316,6 +318,49 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void executeBuildReleaseShouldPassBackendRuntimeBaseConfigFromProperties() throws Exception {
+        stubNasReleaseConfig();
+        configureBackendRuntimeBase();
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("build-release");
+        reqVO.setReason("构建发布包验证");
+        reqVO.setPublishScope("code-only");
+        reqVO.setReleaseTag("20260528_220002");
+        reqVO.setIncludeOnlyOffice(false);
+
+        RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
+
+        verify(commandExecutor, timeout(1000)).executeOperation(argThat(command ->
+                command.getArguments().contains("-BackendRuntimeBaseMode")
+                        && command.getArguments().contains("offline-tar")
+                        && command.getArguments().contains("-BackendRuntimeBaseTarPath")
+                        && command.getArguments().contains("D:/ProjectPackage/Int/BaseImages/intruoyi-backend-runtime-base-20260604.tar")
+                        && command.getArguments().contains("-BackendRuntimeBaseTarSha256")
+                        && command.getArguments().contains("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+                        && command.getArguments().contains("-BackendRuntimeBaseImage")
+                        && command.getArguments().contains("intruoyi-backend-runtime-base:20260604")
+                        && command.getArguments().contains("-BackendRuntimeBaseDigest")
+                        && command.getArguments().contains("sha256:abcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcd")
+                        && command.getArguments().contains("-BackendRuntimeBaseVersion")
+                        && command.getArguments().contains("20260604")), any());
+        waitOperationStatus(result.getOperationId(), "succeeded");
+    }
+
+    @Test
+    void executeBuildReleaseShouldRequireBackendRuntimeBaseConfig() {
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("build-release");
+        reqVO.setReason("构建发布包验证");
+        reqVO.setPublishScope("code-only");
+        reqVO.setReleaseTag("20260528_220003");
+        reqVO.setIncludeOnlyOffice(false);
+
+        assertServiceException(() -> runtimeControlService.executeAction(reqVO, "1001"),
+                ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "-BackendRuntimeBaseMode");
+        verify(commandExecutor, never()).executeOperation(any(), any());
+    }
+
+    @Test
     void executeBuildReleaseShouldRequireOnlyOfficeDecision() {
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("build-release");
@@ -331,6 +376,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void executeBuildReleaseShouldOmitOnlyOfficeArgumentWhenDecisionIsFalse() throws Exception {
         stubNasReleaseConfig();
+        configureBackendRuntimeBase();
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("build-release");
         reqVO.setReason("构建发布包验证");
@@ -1009,6 +1055,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void getOperationLogShouldReadOnlyRegisteredOperationLog() throws Exception {
         stubNasReleaseConfig();
+        configureBackendRuntimeBase();
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("build-release");
         reqVO.setReason("构建发布包验证");
@@ -1037,7 +1084,12 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
             }
             Thread.sleep(50);
         }
-        assertTrue(false, "operation did not reach status " + status);
+        String currentStatuses = runtimeControlService.getOperations().stream()
+                .filter(operation -> operationId.equals(operation.getOperationId()))
+                .map(operation -> operation.getStatus() + ":" + operation.getSummary())
+                .findFirst()
+                .orElse("<missing>");
+        assertTrue(false, "operation did not reach status " + status + ", current=" + currentStatuses);
     }
 
     private void stubNasReleaseConfig() {
@@ -1119,6 +1171,18 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         properties.getBackupOps().setNasBackupPointsRoot("nas-backup-points");
         properties.getReleasePackage().setNasReleaseRoot("nas-release-packages");
         return properties;
+    }
+
+    private void configureBackendRuntimeBase() {
+        properties.getReleasePackage().setBackendRuntimeBaseMode("offline-tar");
+        properties.getReleasePackage().setBackendRuntimeBaseTarPath(
+                "D:/ProjectPackage/Int/BaseImages/intruoyi-backend-runtime-base-20260604.tar");
+        properties.getReleasePackage().setBackendRuntimeBaseTarSha256(
+                "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
+        properties.getReleasePackage().setBackendRuntimeBaseImage("intruoyi-backend-runtime-base:20260604");
+        properties.getReleasePackage().setBackendRuntimeBaseDigest(
+                "sha256:abcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcd");
+        properties.getReleasePackage().setBackendRuntimeBaseVersion("20260604");
     }
 
     private void createRollbackCandidateFixture(RuntimeControlProperties properties, String releaseTag, String imageTag) {

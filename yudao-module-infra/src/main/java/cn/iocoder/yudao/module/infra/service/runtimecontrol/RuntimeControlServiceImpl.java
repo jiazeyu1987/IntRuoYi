@@ -215,6 +215,7 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         RuntimeControlCommand command = new RuntimeControlCommand(operation.getEnvironment(), "ops",
                 action.resolveScriptPath(properties), action.buildArguments(reqVO, operation.getRequestedBy(), properties));
         Path nasConfigPath = appendNasReleaseArguments(action, command, operation.getOperationId());
+        appendBackendRuntimeBaseArguments(action, command);
         if (action.requiresDetachedLinuxLocalRunner(properties)) {
             operationExecutor.submit(() -> executeDetachedActionCommand(operation.getOperationId(), action, command, logPath,
                     nasConfigPath));
@@ -267,6 +268,33 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         command.getArguments().add("-NasReleaseRoot");
         command.getArguments().add(properties.getReleasePackage().getNasReleaseRoot());
         return nasConfigPath;
+    }
+
+    private void appendBackendRuntimeBaseArguments(RuntimeControlOperationAction action, RuntimeControlCommand command) {
+        if (action != RuntimeControlOperationAction.BUILD_RELEASE) {
+            return;
+        }
+        RuntimeControlProperties.ReleasePackage releasePackage = properties.getReleasePackage();
+        appendRequiredArgument(command.getArguments(), "-BackendRuntimeBaseMode",
+                releasePackage.getBackendRuntimeBaseMode());
+        appendRequiredArgument(command.getArguments(), "-BackendRuntimeBaseTarPath",
+                releasePackage.getBackendRuntimeBaseTarPath());
+        appendRequiredArgument(command.getArguments(), "-BackendRuntimeBaseTarSha256",
+                releasePackage.getBackendRuntimeBaseTarSha256());
+        appendRequiredArgument(command.getArguments(), "-BackendRuntimeBaseImage",
+                releasePackage.getBackendRuntimeBaseImage());
+        appendRequiredArgument(command.getArguments(), "-BackendRuntimeBaseDigest",
+                releasePackage.getBackendRuntimeBaseDigest());
+        appendRequiredArgument(command.getArguments(), "-BackendRuntimeBaseVersion",
+                releasePackage.getBackendRuntimeBaseVersion());
+    }
+
+    private void appendRequiredArgument(List<String> arguments, String name, String value) {
+        if (StrUtil.isBlank(value)) {
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, name);
+        }
+        arguments.add(name);
+        arguments.add(StrUtil.trim(value));
     }
 
     private Path writeNasReleaseConfig(String operationId) {
@@ -608,6 +636,9 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
             if (reqVO.getIncludeOnlyOffice() == null) {
                 throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "includeOnlyOffice");
             }
+            if (action == RuntimeControlOperationAction.BUILD_RELEASE) {
+                validateBackendRuntimeBaseConfig();
+            }
         } else if (StrUtil.isNotBlank(reqVO.getPublishScope())) {
             throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID, "publishScope");
         }
@@ -648,6 +679,23 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         }
         if (action == RuntimeControlOperationAction.RESTORE_DATA) {
             bindRecoverySetCandidate(reqVO);
+        }
+    }
+
+    private void validateBackendRuntimeBaseConfig() {
+        RuntimeControlProperties.ReleasePackage releasePackage = properties.getReleasePackage();
+        requireBackendRuntimeBaseConfig("-BackendRuntimeBaseMode", releasePackage.getBackendRuntimeBaseMode());
+        requireBackendRuntimeBaseConfig("-BackendRuntimeBaseTarPath", releasePackage.getBackendRuntimeBaseTarPath());
+        requireBackendRuntimeBaseConfig("-BackendRuntimeBaseTarSha256",
+                releasePackage.getBackendRuntimeBaseTarSha256());
+        requireBackendRuntimeBaseConfig("-BackendRuntimeBaseImage", releasePackage.getBackendRuntimeBaseImage());
+        requireBackendRuntimeBaseConfig("-BackendRuntimeBaseDigest", releasePackage.getBackendRuntimeBaseDigest());
+        requireBackendRuntimeBaseConfig("-BackendRuntimeBaseVersion", releasePackage.getBackendRuntimeBaseVersion());
+    }
+
+    private void requireBackendRuntimeBaseConfig(String name, String value) {
+        if (StrUtil.isBlank(value)) {
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, name);
         }
     }
 

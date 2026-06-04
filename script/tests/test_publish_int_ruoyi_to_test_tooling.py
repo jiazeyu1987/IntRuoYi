@@ -1,5 +1,6 @@
 import base64
 import hashlib
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -751,17 +752,110 @@ def test_publish_script_places_release_and_runtime_data_on_remote_vdb_disk() -> 
 def test_publish_dockerfiles_point_at_current_workspace_artifacts() -> None:
     deploy_root = DEPLOY_ROOT / "int-ruoyi-test"
     backend_dockerfile = (deploy_root / "Dockerfile.backend").read_text(encoding="utf-8")
+    backend_base_dockerfile = (deploy_root / "Dockerfile.backend-base").read_text(encoding="utf-8")
     frontend_dockerfile = (deploy_root / "Dockerfile.frontend").read_text(encoding="utf-8")
 
     assert "COPY ruoyi-vue-pro/yudao-server/target/yudao-server.jar app.jar" in backend_dockerfile
-    assert "FROM eclipse-temurin:21-jre\n" in backend_dockerfile
-    assert "FROM eclipse-temurin:21-jre-noble" not in backend_dockerfile
+    assert "ARG BACKEND_RUNTIME_BASE_IMAGE" in backend_dockerfile
+    assert "FROM ${BACKEND_RUNTIME_BASE_IMAGE}" in backend_dockerfile
+    assert "apt-get" not in backend_dockerfile
+    assert "docker.io" not in backend_dockerfile
+    assert "docker-compose-v2" not in backend_dockerfile
     assert "FROM maven:" not in backend_dockerfile
-    assert "docker.io docker-compose-v2" in backend_dockerfile
-    assert "CMD java ${JAVA_OPTS} -jar app.jar $ARGS" in backend_dockerfile
-    assert 'CMD ["sh", "-c", "exec java ${JAVA_OPTS} -jar app.jar ${ARGS}"]' not in backend_dockerfile
+    assert 'CMD ["sh", "-c", "exec java ${JAVA_OPTS} -jar app.jar ${ARGS}"]' in backend_dockerfile
+    assert "FROM eclipse-temurin:21-jre-noble" in backend_base_dockerfile
+    assert "python3 docker.io docker-compose-v2" in backend_base_dockerfile
     assert "COPY yudao-ui-admin-vue3/dist-intruoyi-test/ /usr/share/nginx/html/" in frontend_dockerfile
     assert "COPY ruoyi-vue-pro/script/deploy/int-ruoyi-test/nginx.conf" in frontend_dockerfile
+
+
+def test_publish_script_loads_and_verifies_internal_backend_runtime_base_image() -> None:
+    text = read_publish_script()
+    backend_build_info_index = text.index("Info 'Building backend image'")
+    backend_build_block_start = text.rindex("if ($publishBackend) {", 0, backend_build_info_index)
+    build_block = text[
+        backend_build_block_start:
+        text.index("if ($publishFrontend) {", backend_build_info_index)
+    ]
+
+    assert "[ValidateSet('offline-tar')]" in text
+    assert "[string]$BackendRuntimeBaseMode = $env:INTRUOYI_BACKEND_RUNTIME_BASE_MODE" in text
+    assert "[string]$BackendRuntimeBaseTarPath = $env:INTRUOYI_BACKEND_RUNTIME_BASE_TAR" in text
+    assert "[string]$BackendRuntimeBaseTarSha256 = $env:INTRUOYI_BACKEND_RUNTIME_BASE_TAR_SHA256" in text
+    assert "[string]$BackendRuntimeBaseImage = $env:INTRUOYI_BACKEND_RUNTIME_BASE_IMAGE" in text
+    assert "[string]$BackendRuntimeBaseDigest = $env:INTRUOYI_BACKEND_RUNTIME_BASE_DIGEST" in text
+    assert "[string]$BackendRuntimeBaseVersion = $env:INTRUOYI_BACKEND_RUNTIME_BASE_VERSION" in text
+    assert "function Resolve-BackendRuntimeBaseConfig" in text
+    assert "function Assert-BackendRuntimeBaseImageAvailable" in text
+    assert "Missing BackendRuntimeBaseMode" in text
+    assert "Missing BackendRuntimeBaseTarPath" in text
+    assert "Get-FileHash -Algorithm SHA256 -LiteralPath $config.TarPath" in text
+    assert "Backend runtime base tar sha256 mismatch" in text
+    assert "Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @('load', '-i', $config.TarPath)" in text
+    assert "Invoke-ProcessCapture -FilePath 'docker' -ArgumentList @('image', 'inspect', $config.Image" in text
+    assert "Backend runtime base image id mismatch" in text
+    assert "backendRuntimeBaseImage = $backendRuntimeBaseConfig.Image" in text
+    assert "backendRuntimeBaseTarSha256 = $backendRuntimeBaseConfig.TarSha256" in text
+    assert "RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_MODE=$BackendRuntimeBaseMode" in text
+    assert "RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_TAR=$BackendRuntimeBaseTarPath" in text
+    assert "RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_TAR_SHA256=$BackendRuntimeBaseTarSha256" in text
+    assert "RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_IMAGE=$BackendRuntimeBaseImage" in text
+    assert "RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_DIGEST=$BackendRuntimeBaseDigest" in text
+    assert "RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_VERSION=$BackendRuntimeBaseVersion" in text
+    assert "'--build-arg', \"BACKEND_RUNTIME_BASE_IMAGE=$($backendRuntimeBaseConfig.Image)\"" in build_block
+    assert text.index("Assert-BackendRuntimeBaseImageAvailable -Config $backendRuntimeBaseConfig") < text.index(
+        "Invoke-CheckedCommand -FilePath 'mvn'"
+    )
+
+
+def test_build_release_backend_e2e_fails_fast_without_internal_backend_runtime_base_config(tmp_path: Path) -> None:
+    env = os.environ.copy()
+    for key in (
+        "INTRUOYI_BACKEND_RUNTIME_BASE_MODE",
+        "INTRUOYI_BACKEND_RUNTIME_BASE_TAR",
+        "INTRUOYI_BACKEND_RUNTIME_BASE_TAR_SHA256",
+        "INTRUOYI_BACKEND_RUNTIME_BASE_IMAGE",
+        "INTRUOYI_BACKEND_RUNTIME_BASE_DIGEST",
+        "INTRUOYI_BACKEND_RUNTIME_BASE_VERSION",
+    ):
+        env.pop(key, None)
+    env["INTRUOYI_LOCAL_CACHE_ROOT"] = str(tmp_path / "cache")
+    env["INT_RUOYI_WEBSITE_REPO"] = str(REPO_ROOT)
+
+    completed = subprocess.run(
+        [
+            "powershell.exe",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(PUBLISH_SCRIPT),
+            "-Mode",
+            "build-release",
+            "-Component",
+            "backend",
+            "-ReleaseTag",
+            "20260604_e2e_missing_base",
+            "-SkipDatabaseSync",
+            "-SkipMinioSync",
+        ],
+        cwd=REPO_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+        timeout=30,
+    )
+    output = f"{completed.stdout}\n{completed.stderr}"
+
+    assert completed.returncode != 0
+    assert "[FAIL] Missing BackendRuntimeBaseMode" in output
+    assert "Checking local Docker daemon" not in output
+    assert "Run: mvn" not in output
+    assert "Building backend image" not in output
+    assert "docker build" not in output
 
 
 def test_publish_script_does_not_preflight_dockerhub_base_image_metadata() -> None:

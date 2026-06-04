@@ -56,6 +56,13 @@ param(
     [string]$DccDownloadEncryptionBase64Key = $env:DCC_DOWNLOAD_ENCRYPTION_BASE64_KEY,
     [string]$DccDownloadEncryptionArtifactDirectory = $env:DCC_DOWNLOAD_ENCRYPTION_ARTIFACT_DIRECTORY,
     [string]$LocalCacheRoot = $env:INTRUOYI_LOCAL_CACHE_ROOT,
+    [ValidateSet('offline-tar')]
+    [string]$BackendRuntimeBaseMode = $env:INTRUOYI_BACKEND_RUNTIME_BASE_MODE,
+    [string]$BackendRuntimeBaseTarPath = $env:INTRUOYI_BACKEND_RUNTIME_BASE_TAR,
+    [string]$BackendRuntimeBaseTarSha256 = $env:INTRUOYI_BACKEND_RUNTIME_BASE_TAR_SHA256,
+    [string]$BackendRuntimeBaseImage = $env:INTRUOYI_BACKEND_RUNTIME_BASE_IMAGE,
+    [string]$BackendRuntimeBaseDigest = $env:INTRUOYI_BACKEND_RUNTIME_BASE_DIGEST,
+    [string]$BackendRuntimeBaseVersion = $env:INTRUOYI_BACKEND_RUNTIME_BASE_VERSION,
     [switch]$IncludeOnlyOffice,
     [switch]$SkipDatabaseSync,
     [switch]$SkipMinioSync
@@ -330,6 +337,97 @@ function Assert-FrontendBuildStaticAssetContract {
         if (-not (Test-Path -LiteralPath $assetPath)) {
             Fail "Referenced frontend static asset missing: $assetUri ($assetPath)"
         }
+    }
+}
+
+function Resolve-BackendRuntimeBaseConfig {
+    if (-not $publishBackend -or $Mode -eq 'deploy-release' -or $Mode -eq 'mark-tested') {
+        return $null
+    }
+
+    if ([string]::IsNullOrWhiteSpace($BackendRuntimeBaseMode)) {
+        Fail 'Missing BackendRuntimeBaseMode; backend runtime base image distribution mode is required.'
+    }
+    $mode = $BackendRuntimeBaseMode.Trim()
+    if ($mode -ne 'offline-tar') {
+        Fail "Unsupported BackendRuntimeBaseMode: $mode. Only offline-tar is supported."
+    }
+
+    if ([string]::IsNullOrWhiteSpace($BackendRuntimeBaseTarPath)) {
+        Fail 'Missing BackendRuntimeBaseTarPath; backend image packaging requires an internal runtime base image tar.'
+    }
+    $tarPath = $BackendRuntimeBaseTarPath.Trim()
+    if (-not (Test-Path -LiteralPath $tarPath -PathType Leaf)) {
+        Fail "BackendRuntimeBaseTarPath not found: $tarPath"
+    }
+    $resolvedTarPath = (Resolve-Path -LiteralPath $tarPath).Path
+
+    if ([string]::IsNullOrWhiteSpace($BackendRuntimeBaseTarSha256)) {
+        Fail 'Missing BackendRuntimeBaseTarSha256; backend runtime base tar integrity is required.'
+    }
+    $tarSha256 = $BackendRuntimeBaseTarSha256.Trim().ToLowerInvariant()
+    if ($tarSha256 -notmatch '^[0-9a-f]{64}$') {
+        Fail "BackendRuntimeBaseTarSha256 must be a 64-character SHA256 hex value: $BackendRuntimeBaseTarSha256"
+    }
+
+    if ([string]::IsNullOrWhiteSpace($BackendRuntimeBaseImage)) {
+        Fail 'Missing BackendRuntimeBaseImage; backend Docker build requires the internal runtime base image tag.'
+    }
+    $image = $BackendRuntimeBaseImage.Trim()
+    if ($image -notmatch '^[A-Za-z0-9][A-Za-z0-9._/:@-]*$') {
+        Fail "BackendRuntimeBaseImage contains unsupported characters: $image"
+    }
+
+    if ([string]::IsNullOrWhiteSpace($BackendRuntimeBaseDigest)) {
+        Fail 'Missing BackendRuntimeBaseDigest; backend runtime base image id is required.'
+    }
+    $digest = $BackendRuntimeBaseDigest.Trim().ToLowerInvariant()
+    if ($digest -notmatch '^sha256:[0-9a-f]{64}$') {
+        Fail "BackendRuntimeBaseDigest must be a docker image id formatted as sha256:<64 hex>: $BackendRuntimeBaseDigest"
+    }
+
+    if ([string]::IsNullOrWhiteSpace($BackendRuntimeBaseVersion)) {
+        Fail 'Missing BackendRuntimeBaseVersion; backend runtime base version must be recorded in the release manifest.'
+    }
+    $version = $BackendRuntimeBaseVersion.Trim()
+    if ($version -notmatch '^[A-Za-z0-9._-]+$') {
+        Fail "BackendRuntimeBaseVersion contains unsupported characters: $version"
+    }
+
+    return [ordered]@{
+        Mode = $mode
+        TarPath = $resolvedTarPath
+        TarSha256 = $tarSha256
+        Image = $image
+        Digest = $digest
+        Version = $version
+    }
+}
+
+function Assert-BackendRuntimeBaseImageAvailable {
+    param(
+        [Parameter(Mandatory = $true)]
+        [System.Collections.IDictionary]$Config
+    )
+
+    $actualTarSha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $config.TarPath).Hash.ToLowerInvariant()
+    if ($actualTarSha256 -ne $config.TarSha256) {
+        Fail "Backend runtime base tar sha256 mismatch: expected $($config.TarSha256), got $actualTarSha256 ($($config.TarPath))"
+    }
+
+    Info "Loading backend runtime base image: $($config.TarPath)"
+    Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @('load', '-i', $config.TarPath)
+
+    $inspectResult = Invoke-ProcessCapture -FilePath 'docker' -ArgumentList @('image', 'inspect', $config.Image, '--format', '{{.Id}}')
+    $inspectOutput = Remove-SshNoise (($inspectResult.StdOut + "`n" + $inspectResult.StdErr).Trim())
+    if ($inspectResult.ExitCode -ne 0) {
+        Fail "Cannot inspect backend runtime base image: $($config.Image)`n$inspectOutput"
+    }
+    $actualImageId = (($inspectResult.StdOut -split "`r?`n") | Where-Object {
+        -not [string]::IsNullOrWhiteSpace($_)
+    } | Select-Object -First 1).Trim().ToLowerInvariant()
+    if ($actualImageId -ne $config.Digest) {
+        Fail "Backend runtime base image id mismatch: expected $($config.Digest), got $actualImageId ($($config.Image))"
     }
 }
 
@@ -2059,7 +2157,20 @@ function Write-ReleaseManifest {
         publishScope = if ($SkipDatabaseSync -and $SkipMinioSync) { 'code-only' } else { 'with-data' }
         onlyOfficeIncluded = [bool]$IncludeOnlyOffice
         artifacts = $files
-    } | ConvertTo-Json -Depth 8
+    }
+    if ($publishBackend -and $null -ne $backendRuntimeBaseConfig) {
+        $backendRuntimeBaseManifest = [ordered]@{
+            backendRuntimeBaseMode = $backendRuntimeBaseConfig.Mode
+            backendRuntimeBaseImage = $backendRuntimeBaseConfig.Image
+            backendRuntimeBaseDigest = $backendRuntimeBaseConfig.Digest
+            backendRuntimeBaseVersion = $backendRuntimeBaseConfig.Version
+            backendRuntimeBaseTarSha256 = $backendRuntimeBaseConfig.TarSha256
+        }
+        foreach ($entry in $backendRuntimeBaseManifest.GetEnumerator()) {
+            $manifest[$entry.Key] = $entry.Value
+        }
+    }
+    $manifest = $manifest | ConvertTo-Json -Depth 8
     [System.IO.File]::WriteAllText((Join-Path $releaseDir 'release-manifest.json'), $manifest, [System.Text.UTF8Encoding]::new($false))
 }
 
@@ -2130,6 +2241,7 @@ $remoteEnv = "$RemoteAppDir/.env"
 $remoteWebsiteDir = "$RemoteAppDir/website"
 $remoteWebsiteStagingDir = "$remoteReleaseDir/website"
 $remoteWebsitePreviousDir = "$RemoteAppDir/website.previous"
+$backendRuntimeBaseConfig = Resolve-BackendRuntimeBaseConfig
 
 function Join-ShellQuotedPathList {
     param(
@@ -2367,6 +2479,9 @@ if ($requiresRemoteMinioCredentials -and (
 
 Info 'Checking local Docker daemon'
 Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @('info')
+if ($null -ne $backendRuntimeBaseConfig) {
+    Assert-BackendRuntimeBaseImageAvailable -Config $backendRuntimeBaseConfig
+}
 
 if ($Mode -ne 'build-release') {
     Info "Checking SSH access to $ServerHost"
@@ -2456,6 +2571,7 @@ Info 'Building backend image'
 Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @(
     'build',
     '--no-cache',
+    '--build-arg', "BACKEND_RUNTIME_BASE_IMAGE=$($backendRuntimeBaseConfig.Image)",
     '-t', "intruoyi-backend:$packageDirectoryName",
     '-f', $backendDockerfile,
     $workspaceRoot
@@ -2596,6 +2712,12 @@ $effectiveDccDownloadEncryptionPolicyVersion = if (-not [string]::IsNullOrWhiteS
 $effectiveDccDownloadEncryptionKeyId = if (-not [string]::IsNullOrWhiteSpace($DccDownloadEncryptionKeyId)) { $DccDownloadEncryptionKeyId } elseif ($existingRemoteEnv.ContainsKey('DCC_DOWNLOAD_ENCRYPTION_KEY_ID')) { $existingRemoteEnv['DCC_DOWNLOAD_ENCRYPTION_KEY_ID'] } else { '' }
 $effectiveDccDownloadEncryptionBase64Key = if (-not [string]::IsNullOrWhiteSpace($DccDownloadEncryptionBase64Key)) { $DccDownloadEncryptionBase64Key } elseif ($existingRemoteEnv.ContainsKey('DCC_DOWNLOAD_ENCRYPTION_BASE64_KEY')) { $existingRemoteEnv['DCC_DOWNLOAD_ENCRYPTION_BASE64_KEY'] } else { '' }
 $effectiveDccDownloadEncryptionArtifactDirectory = if (-not [string]::IsNullOrWhiteSpace($DccDownloadEncryptionArtifactDirectory)) { $DccDownloadEncryptionArtifactDirectory } elseif ($existingRemoteEnv.ContainsKey('DCC_DOWNLOAD_ENCRYPTION_ARTIFACT_DIRECTORY')) { $existingRemoteEnv['DCC_DOWNLOAD_ENCRYPTION_ARTIFACT_DIRECTORY'] } else { '' }
+$effectiveBackendRuntimeBaseMode = if (-not [string]::IsNullOrWhiteSpace($BackendRuntimeBaseMode)) { $BackendRuntimeBaseMode } elseif ($existingRemoteEnv.ContainsKey('RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_MODE')) { $existingRemoteEnv['RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_MODE'] } else { '' }
+$effectiveBackendRuntimeBaseTarPath = if (-not [string]::IsNullOrWhiteSpace($BackendRuntimeBaseTarPath)) { $BackendRuntimeBaseTarPath } elseif ($existingRemoteEnv.ContainsKey('RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_TAR')) { $existingRemoteEnv['RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_TAR'] } else { '' }
+$effectiveBackendRuntimeBaseTarSha256 = if (-not [string]::IsNullOrWhiteSpace($BackendRuntimeBaseTarSha256)) { $BackendRuntimeBaseTarSha256 } elseif ($existingRemoteEnv.ContainsKey('RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_TAR_SHA256')) { $existingRemoteEnv['RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_TAR_SHA256'] } else { '' }
+$effectiveBackendRuntimeBaseImage = if (-not [string]::IsNullOrWhiteSpace($BackendRuntimeBaseImage)) { $BackendRuntimeBaseImage } elseif ($existingRemoteEnv.ContainsKey('RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_IMAGE')) { $existingRemoteEnv['RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_IMAGE'] } else { '' }
+$effectiveBackendRuntimeBaseDigest = if (-not [string]::IsNullOrWhiteSpace($BackendRuntimeBaseDigest)) { $BackendRuntimeBaseDigest } elseif ($existingRemoteEnv.ContainsKey('RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_DIGEST')) { $existingRemoteEnv['RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_DIGEST'] } else { '' }
+$effectiveBackendRuntimeBaseVersion = if (-not [string]::IsNullOrWhiteSpace($BackendRuntimeBaseVersion)) { $BackendRuntimeBaseVersion } elseif ($existingRemoteEnv.ContainsKey('RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_VERSION')) { $existingRemoteEnv['RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_VERSION'] } else { '' }
 $mySqlRootPassword = $effectiveMySqlRootPassword
 $DccSignatureEvidenceHmacSecret = $effectiveDccSignatureEvidenceHmacSecret
 $DccSignatureEvidenceKeyVersion = $effectiveDccSignatureEvidenceKeyVersion
@@ -2615,6 +2737,12 @@ $DccDownloadEncryptionPolicyVersion = $effectiveDccDownloadEncryptionPolicyVersi
 $DccDownloadEncryptionKeyId = $effectiveDccDownloadEncryptionKeyId
 $DccDownloadEncryptionBase64Key = $effectiveDccDownloadEncryptionBase64Key
 $DccDownloadEncryptionArtifactDirectory = $effectiveDccDownloadEncryptionArtifactDirectory
+$BackendRuntimeBaseMode = $effectiveBackendRuntimeBaseMode
+$BackendRuntimeBaseTarPath = $effectiveBackendRuntimeBaseTarPath
+$BackendRuntimeBaseTarSha256 = $effectiveBackendRuntimeBaseTarSha256
+$BackendRuntimeBaseImage = $effectiveBackendRuntimeBaseImage
+$BackendRuntimeBaseDigest = $effectiveBackendRuntimeBaseDigest
+$BackendRuntimeBaseVersion = $effectiveBackendRuntimeBaseVersion
 $remoteEnvContent = @"
 IMAGE_TAG=$packageDirectoryName
 SERVER_HOST=$ServerHost
@@ -2643,6 +2771,12 @@ DCC_DOWNLOAD_ENCRYPTION_POLICY_VERSION=$DccDownloadEncryptionPolicyVersion
 DCC_DOWNLOAD_ENCRYPTION_KEY_ID=$DccDownloadEncryptionKeyId
 DCC_DOWNLOAD_ENCRYPTION_BASE64_KEY=$DccDownloadEncryptionBase64Key
 DCC_DOWNLOAD_ENCRYPTION_ARTIFACT_DIRECTORY=$DccDownloadEncryptionArtifactDirectory
+RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_MODE=$BackendRuntimeBaseMode
+RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_TAR=$BackendRuntimeBaseTarPath
+RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_TAR_SHA256=$BackendRuntimeBaseTarSha256
+RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_IMAGE=$BackendRuntimeBaseImage
+RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_DIGEST=$BackendRuntimeBaseDigest
+RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_VERSION=$BackendRuntimeBaseVersion
 "@
 $remoteEnvLocal = Join-Path $releaseDir '.env'
 [System.IO.File]::WriteAllText($remoteEnvLocal, $remoteEnvContent, [System.Text.UTF8Encoding]::new($false))
