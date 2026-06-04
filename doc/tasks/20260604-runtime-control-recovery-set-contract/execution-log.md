@@ -15,3 +15,4 @@
 - GREEN: UTF-8 readback -> PASS.
 - GREEN: task-closeout-cleanup preview -> PASS, keep only; no delete, blocked or warnings.
 - REGRESSION: `git diff --check` -> PASS.
+- GREEN: `$env:RUNTIME_CONTROL_E2E_BASE_URL='http://localhost:8081'; $env:RUNTIME_CONTROL_E2E_VERIFY_TENANT='芋道源码'; $env:RUNTIME_CONTROL_E2E_VERIFY_USERNAME='admin'; $env:RUNTIME_CONTROL_E2E_VERIFY_PASSWORD='admin123'; node tests/e2e/runtime-control-yudao-admin-readonly.e2e.js` -> PASS, `AC-04 rollbackCandidates=22`, `AC-05 restoreCandidates=8`, `YUDAO_ADMIN_READONLY_PASS`; script asserted no non-GET runtime-control requests.
