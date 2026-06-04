@@ -1789,6 +1789,199 @@ function Assert-DeployReleasePackageArtifactsForScope {
     if (-not (Test-Path -LiteralPath $minioSnapshotLocal)) {
         Fail "with-data release package is missing MinIO snapshot: $minioSnapshotLocal"
     }
+    $dccObjectInventoryPath = Join-Path $releaseDir 'manifest\dcc-object-inventory.json'
+    if (-not (Test-Path -LiteralPath $dccObjectInventoryPath)) {
+        Fail "with-data release package is missing DCC object inventory: $dccObjectInventoryPath"
+    }
+    try {
+        $dccObjectInventory = [System.IO.File]::ReadAllText($dccObjectInventoryPath, [System.Text.UTF8Encoding]::new($false)) | ConvertFrom-Json
+    } catch {
+        Fail "with-data release package DCC object inventory is not valid JSON: $($_.Exception.Message)"
+    }
+    if ($dccObjectInventory.schemaVersion -ne 'v1') {
+        Fail "with-data release package DCC object inventory schemaVersion is invalid: $($dccObjectInventory.schemaVersion)"
+    }
+    foreach ($dccFile in @($dccObjectInventory.files)) {
+        if ([string]::IsNullOrWhiteSpace($dccFile.snapshotPath)) {
+            Fail "with-data release package DCC object inventory contains an empty snapshotPath for file id=$($dccFile.fileId)"
+        }
+        $dccSnapshotPath = Join-Path $releaseDir ([string]$dccFile.snapshotPath)
+        if (-not (Test-Path -LiteralPath $dccSnapshotPath -PathType Leaf)) {
+            Fail "DCC_OBJECT_INVENTORY_FILE_MISSING: with-data release package is missing listed DCC snapshot object file id=$($dccFile.fileId) path=$($dccFile.snapshotPath)"
+        }
+        if ([string]::IsNullOrWhiteSpace($dccFile.sha256)) {
+            Fail "with-data release package DCC object inventory missing sha256 for file id=$($dccFile.fileId)"
+        }
+        $actualHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $dccSnapshotPath).Hash.ToLowerInvariant()
+        if ($actualHash -ne ([string]$dccFile.sha256).ToLowerInvariant()) {
+            Fail "DCC_OBJECT_INVENTORY_HASH_MISMATCH: with-data release package DCC snapshot object hash mismatch file id=$($dccFile.fileId) path=$($dccFile.snapshotPath)"
+        }
+    }
+}
+
+function Invoke-LocalMySqlRaw {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Sql,
+        [string]$Purpose = 'local MySQL query'
+    )
+
+    $result = Invoke-ProcessCapture -FilePath 'docker' -ArgumentList @(
+        'exec',
+        $LocalMySqlContainer,
+        'mysql',
+        '-uroot',
+        "-p$mySqlRootPassword",
+        '-D',
+        'ruoyi-vue-pro',
+        '--default-character-set=utf8mb4',
+        '--batch',
+        '--raw',
+        '--skip-column-names',
+        '-e',
+        $Sql
+    )
+    $cleanOutput = Remove-SshNoise ((($result.StdOut) + "`n" + ($result.StdErr)).Trim())
+    if ($result.ExitCode -ne 0) {
+        Fail "$Purpose failed: $cleanOutput"
+    }
+    return ($result.StdOut).Trim()
+}
+
+function Get-DccReleaseObjectReferenceRows {
+    $sql = @'
+SELECT
+  r.file_id,
+  COALESCE(REPLACE(REPLACE(REPLACE(f.path, CHAR(9), ' '), CHAR(13), ''), CHAR(10), ''), ''),
+  COALESCE(REPLACE(REPLACE(REPLACE(f.name, CHAR(9), ' '), CHAR(13), ''), CHAR(10), ''), ''),
+  COALESCE(REPLACE(REPLACE(REPLACE(f.type, CHAR(9), ' '), CHAR(13), ''), CHAR(10), ''), ''),
+  COALESCE(f.size, -1),
+  COALESCE(REPLACE(REPLACE(REPLACE(f.url, CHAR(9), ' '), CHAR(13), ''), CHAR(10), ''), ''),
+  GROUP_CONCAT(DISTINCT CONCAT(r.source_table, '.', r.source_column) ORDER BY r.source_table, r.source_column SEPARATOR ',')
+FROM (
+  SELECT source_file_id AS file_id, 'dcc_controlled_file' AS source_table, 'source_file_id' AS source_column FROM dcc_controlled_file WHERE source_file_id IS NOT NULL AND deleted = b'0'
+  UNION ALL SELECT original_file_id, 'dcc_controlled_file', 'original_file_id' FROM dcc_controlled_file WHERE original_file_id IS NOT NULL AND deleted = b'0'
+  UNION ALL SELECT drawing_pdf_file_id, 'dcc_controlled_file', 'drawing_pdf_file_id' FROM dcc_controlled_file WHERE drawing_pdf_file_id IS NOT NULL AND deleted = b'0'
+  UNION ALL SELECT training_record_file_id, 'dcc_controlled_file', 'training_record_file_id' FROM dcc_controlled_file WHERE training_record_file_id IS NOT NULL AND deleted = b'0'
+  UNION ALL SELECT published_file_id, 'dcc_controlled_file', 'published_file_id' FROM dcc_controlled_file WHERE published_file_id IS NOT NULL AND deleted = b'0'
+  UNION ALL SELECT stamped_file_id, 'dcc_controlled_file', 'stamped_file_id' FROM dcc_controlled_file WHERE stamped_file_id IS NOT NULL AND deleted = b'0'
+  UNION ALL SELECT source_file_id, 'dcc_controlled_file_stamp', 'source_file_id' FROM dcc_controlled_file_stamp WHERE source_file_id IS NOT NULL AND deleted = b'0'
+  UNION ALL SELECT output_file_id, 'dcc_controlled_file_stamp', 'output_file_id' FROM dcc_controlled_file_stamp WHERE output_file_id IS NOT NULL AND deleted = b'0'
+  UNION ALL SELECT output_file_id, 'dcc_external_file_review', 'output_file_id' FROM dcc_external_file_review WHERE output_file_id IS NOT NULL AND deleted = b'0'
+  UNION ALL SELECT source_file_id, 'dcc_controlled_file_signature', 'source_file_id' FROM dcc_controlled_file_signature WHERE source_file_id IS NOT NULL AND deleted = b'0'
+  UNION ALL SELECT controlled_copy_file_id, 'dcc_controlled_file_signature', 'controlled_copy_file_id' FROM dcc_controlled_file_signature WHERE controlled_copy_file_id IS NOT NULL AND deleted = b'0'
+  UNION ALL SELECT template_file_id, 'dcc_approval_print_template', 'template_file_id' FROM dcc_approval_print_template WHERE template_file_id IS NOT NULL AND deleted = b'0'
+  UNION ALL SELECT storage_file_id, 'dcc_controlled_file_temporary_file', 'storage_file_id' FROM dcc_controlled_file_temporary_file WHERE storage_file_id IS NOT NULL AND deleted = b'0'
+) r
+LEFT JOIN infra_file f ON f.id = r.file_id AND f.deleted = b'0'
+GROUP BY r.file_id, f.path, f.name, f.type, f.size, f.url
+ORDER BY r.file_id
+'@
+
+    $output = Invoke-LocalMySqlRaw -Sql $sql -Purpose 'DCC release object reference query'
+    $rows = @()
+    if ([string]::IsNullOrWhiteSpace($output)) {
+        return $rows
+    }
+    foreach ($line in ($output -split "`r?`n")) {
+        if ([string]::IsNullOrWhiteSpace($line)) {
+            continue
+        }
+        $columns = $line -split "`t", 7
+        if ($columns.Count -lt 7) {
+            Fail "DCC object inventory row is malformed: $line"
+        }
+        $rows += [ordered]@{
+            fileId = [long]$columns[0]
+            objectPath = [string]$columns[1]
+            name = [string]$columns[2]
+            contentType = [string]$columns[3]
+            declaredBytes = [long]$columns[4]
+            url = [string]$columns[5]
+            references = @((([string]$columns[6]) -split ',') | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+        }
+    }
+    return $rows
+}
+
+function Resolve-DccSnapshotObjectPath {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$SnapshotRoot,
+        [Parameter(Mandatory = $true)]
+        [string]$ObjectPath
+    )
+
+    $normalizedObjectPath = $ObjectPath.Replace('\', '/').TrimStart('/')
+    if ([string]::IsNullOrWhiteSpace($normalizedObjectPath)) {
+        Fail 'DCC_OBJECT_PATH_MISSING: DCC infra_file.path is empty.'
+    }
+    $segments = $normalizedObjectPath.Split('/')
+    $resolvedPath = $SnapshotRoot
+    foreach ($segment in $segments) {
+        if ([string]::IsNullOrWhiteSpace($segment) -or $segment -eq '.' -or $segment -eq '..') {
+            Fail "DCC_OBJECT_PATH_UNSAFE: DCC object path contains an unsafe segment: $ObjectPath"
+        }
+        $resolvedPath = Join-Path $resolvedPath $segment
+    }
+    return $resolvedPath
+}
+
+function Write-DccObjectInventoryForReleasePackage {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$MinioSnapshotRoot
+    )
+
+    Info 'Generating DCC object inventory for with-data release package'
+    $rows = @(Get-DccReleaseObjectReferenceRows)
+    $inventoryFiles = @()
+    $totalBytes = [int64]0
+    foreach ($row in $rows) {
+        if ([string]::IsNullOrWhiteSpace($row.objectPath)) {
+            Fail "DCC_INFRA_FILE_MISSING: DCC file reference points to missing infra_file id=$($row.fileId)"
+        }
+        $snapshotFile = Resolve-DccSnapshotObjectPath -SnapshotRoot $MinioSnapshotRoot -ObjectPath $row.objectPath
+        if (-not (Test-Path -LiteralPath $snapshotFile -PathType Leaf)) {
+            Fail "DCC_OBJECT_SNAPSHOT_MISSING: DCC file id=$($row.fileId) object=$($row.objectPath) is missing from release MinIO snapshot."
+        }
+        $snapshotItem = Get-Item -LiteralPath $snapshotFile
+        $hash = Get-FileHash -Algorithm SHA256 -LiteralPath $snapshotFile
+        $snapshotRelativePath = $snapshotFile.Substring($releaseDir.Length).TrimStart('\', '/').Replace('\', '/')
+        $totalBytes += [int64]$snapshotItem.Length
+        $inventoryFiles += [ordered]@{
+            fileId = $row.fileId
+            objectPath = $row.objectPath
+            snapshotPath = $snapshotRelativePath
+            sha256 = $hash.Hash.ToLowerInvariant()
+            bytes = [int64]$snapshotItem.Length
+            declaredBytes = $row.declaredBytes
+            name = $row.name
+            contentType = $row.contentType
+            references = $row.references
+        }
+    }
+
+    $manifestDir = Join-Path $releaseDir 'manifest'
+    New-Item -ItemType Directory -Force -Path $manifestDir | Out-Null
+    $inventory = [ordered]@{
+        schemaVersion = 'v1'
+        generatedAt = (Get-Date).ToUniversalTime().ToString('o')
+        source = [ordered]@{
+            database = 'ruoyi-vue-pro'
+            bucket = 'yudao'
+            localMySqlContainer = $LocalMySqlContainer
+            localMinioContainer = $LocalMinioContainer
+        }
+        counts = [ordered]@{
+            referencedFiles = $inventoryFiles.Count
+            bytes = $totalBytes
+        }
+        files = $inventoryFiles
+    } | ConvertTo-Json -Depth 8
+    $inventoryPath = Join-Path $manifestDir 'dcc-object-inventory.json'
+    [System.IO.File]::WriteAllText($inventoryPath, $inventory, [System.Text.UTF8Encoding]::new($false))
+    Info "DCC object inventory created: manifest/dcc-object-inventory.json ($($inventoryFiles.Count) file references)"
 }
 
 function Write-NasReleaseDeploymentHistory {
@@ -2334,6 +2527,9 @@ if ($publishBackend -and $Mode -eq 'build-release' -and -not $SkipMinioSync) {
     New-Item -ItemType Directory -Force -Path $minioSnapshotLocal | Out-Null
     $minioExportCommand = "docker run --rm --add-host host.docker.internal:host-gateway -v `"${minioSnapshotLocal}:/snapshot/yudao`" --entrypoint /bin/sh minio/mc -c 'mc alias set src http://host.docker.internal:9000 $localMinioAccessKey $localMinioSecretKey && mc mirror --overwrite --disable-multipart --retry src/yudao /snapshot/yudao'"
     Invoke-CheckedShell -Command $minioExportCommand -DisplayCommand 'docker run --rm --add-host host.docker.internal:host-gateway -v "<release>/minio/yudao:/snapshot/yudao" --entrypoint /bin/sh minio/mc -c "mc alias set src <redacted> && mc mirror --overwrite --disable-multipart --retry src/yudao /snapshot/yudao"'
+    if (-not $SkipDatabaseSync) {
+        Write-DccObjectInventoryForReleasePackage -MinioSnapshotRoot $minioSnapshotLocal
+    }
 }
 
 Write-ReleaseRuntimeEnvPackage
