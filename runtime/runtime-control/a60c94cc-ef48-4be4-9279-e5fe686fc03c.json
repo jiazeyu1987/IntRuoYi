@@ -1,0 +1,16 @@
+{
+  "operationId" : "a60c94cc-ef48-4be4-9279-e5fe686fc03c",
+  "requestedBy" : "1",
+  "requestedAt" : [ 2026, 6, 4, 18, 28, 24, 803341200 ],
+  "environment" : "prod",
+  "component" : "ops",
+  "action" : "backup-now",
+  "actionLabel" : "立即备份",
+  "parameters" : {
+    "targetEnvironment" : "prod"
+  },
+  "reason" : "生成恢复集A第三次；影响范围：只读读取正式服MySQL/MinIO/业务文件/配置证据并写入NAS备份包，不发布/停启/修改正式服",
+  "status" : "succeeded",
+  "summary" : "立即备份 completed",
+  "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\a60c94cc-ef48-4be4-9279-e5fe686fc03c.log"
+}

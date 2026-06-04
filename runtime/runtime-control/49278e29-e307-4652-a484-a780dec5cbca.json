@@ -1,0 +1,16 @@
+{
+  "operationId" : "49278e29-e307-4652-a484-a780dec5cbca",
+  "requestedBy" : "1",
+  "requestedAt" : [ 2026, 6, 4, 17, 57, 9, 943959200 ],
+  "environment" : "prod",
+  "component" : "ops",
+  "action" : "backup-now",
+  "actionLabel" : "立即备份",
+  "parameters" : {
+    "targetEnvironment" : "prod"
+  },
+  "reason" : "生成恢复集A；影响范围：只读读取正式服MySQL/MinIO/业务文件/配置证据并写入NAS备份包，不发布/停启/修改正式服",
+  "status" : "failed",
+  "summary" : "运行控制台命令执行失败：exitCode=-1, log=D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\49278e29-e307-4652-a484-a780dec5cbca.log",
+  "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\49278e29-e307-4652-a484-a780dec5cbca.log"
+}

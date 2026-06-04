@@ -1,0 +1,22 @@
+{
+    "operationId":  "1090237c-e813-4ee4-b538-3884bfd94cdc",
+    "requestedBy":  "1",
+    "requestedAt":  [
+                        2026,
+                        6,
+                        4,
+                        21,
+                        10,
+                        58,
+                        777244000
+                    ],
+    "environment":  "test",
+    "component":  "intruoyi-backend",
+    "action":  null,
+    "actionLabel":  null,
+    "parameters":  null,
+    "reason":  "控制台手动重启",
+    "status":  "running",
+    "summary":  "Restarting remote backend on 172.30.30.58",
+    "resultLogPath":  "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\1090237c-e813-4ee4-b538-3884bfd94cdc.json"
+}
