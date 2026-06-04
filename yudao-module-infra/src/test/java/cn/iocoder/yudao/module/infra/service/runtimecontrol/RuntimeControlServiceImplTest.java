@@ -764,6 +764,27 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void executeBackupNowShouldAllowProdReadonlyBackupWhenProductionAccessIsDisabled() throws Exception {
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("backup-now");
+        reqVO.setTargetEnvironment("prod");
+        reqVO.setReason("正式服只读立即备份");
+        reqVO.setProdConfirmText("PROD");
+
+        RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
+
+        assertEquals("backup-now", result.getAction());
+        assertEquals("prod", result.getEnvironment());
+        assertEquals("prod", result.getParameters().get("targetEnvironment"));
+        verify(commandExecutor, timeout(1000)).executeOperation(argThat(command ->
+                "prod".equals(command.getEnvironment())
+                        && command.getArguments().contains("-TargetEnvironment")
+                        && command.getArguments().contains("prod")
+                        && command.getArguments().contains("backup-now")), any());
+        waitOperationStatus(result.getOperationId(), "succeeded");
+    }
+
+    @Test
     void executeBackupNowShouldUseLinuxLocalBackupOpsWhenConfigured() throws Exception {
         RuntimeControlProperties properties = RuntimeControlProperties.createDefaultForTests(tempDir);
         properties.setRepoRoot(tempDir.toString());

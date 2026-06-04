@@ -834,11 +834,17 @@ def project_target_environment(config: dict, mode: str, target_environment: str)
         ["servers", target_environment, "tmpRoot"],
         f"servers.{target_environment}.tmpRoot",
     )
+    target_minio_container = get_required(
+        config,
+        ["servers", target_environment, "minioContainer"],
+        f"servers.{target_environment}.minioContainer",
+    )
     projected = copy.deepcopy(config)
     projected["environment"] = target_environment
     projected["servers"]["production"]["host"] = target_host
     projected["servers"]["production"]["appDir"] = target_runtime_dir
     projected["servers"]["production"]["tmpRoot"] = target_tmp_root
+    projected["containers"]["minio"] = target_minio_container
     return projected
 
 
