@@ -167,7 +167,7 @@ class RuntimeOpsResponsibilityServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setAction("restore-data");
         reqVO.setReason("恢复测试服数据");
         reqVO.setTargetEnvironment("test");
-        reqVO.setSelectedBackupCandidateId("restore:missing");
+        reqVO.setSelectedRecoverySetCandidateId("restore:missing");
 
         ServiceException exception = assertThrows(ServiceException.class,
                 () -> runtimeControlService.executeAction(reqVO, "1001"));

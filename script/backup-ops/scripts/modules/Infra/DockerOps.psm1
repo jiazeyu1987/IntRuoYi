@@ -695,12 +695,13 @@ function Get-BackupOpsRollbackTags {
     )
 
     Import-BackupOpsSshDependency
-    $backupPointsRoot = [string](Get-BackupOpsRequiredConfigValue -Config $Config -Path @('servers', 'test', 'backupPointsRoot') -Code 'INTBK-5001' -Reason '缺少测试服务器备份点根目录配置。' -Action '请在 runtime 配置中补齐 servers.test.backupPointsRoot 后再执行应用回滚。')
-    $sshRequest = Get-BackupOpsTestSshRequest -Config $Config -Code 'INTBK-5001'
+    $targetEnvironment = if ($Config.PSObject.Properties['environment'] -and -not [string]::IsNullOrWhiteSpace([string]$Config.environment)) { [string]$Config.environment } else { 'production' }
+    $releasePackagesRoot = [string](Get-BackupOpsRequiredConfigValue -Config $Config -Path @('servers', $targetEnvironment, 'releasePackagesRoot') -Code 'INTBK-5001' -Reason "缺少${targetEnvironment}服务器发布包根目录配置 releasePackagesRoot。" -Action "请在 runtime 配置中补齐 servers.$targetEnvironment.releasePackagesRoot 后再执行应用回滚。")
+    $sshRequest = Get-BackupOpsProductionSshRequest -Config $Config -Code 'INTBK-5001'
     $currentImageTag = Get-BackupOpsCurrentImageTag -Config $Config -LogSession $LogSession
-    $findCommand = "find {0} -mindepth 3 -maxdepth 3 -regextype posix-extended -type f -regex '.*/[0-9]{{8}}-[0-9]{{6}}/deploy/image-tag\.txt$' | sort -r" -f (ConvertTo-BackupBashSingleQuotedString -Value $backupPointsRoot)
+    $findCommand = "find {0} -mindepth 2 -maxdepth 2 -type f -name rollback-compatibility.json | sort -r" -f (ConvertTo-BackupBashSingleQuotedString -Value $releasePackagesRoot)
 
-    Write-BackupOpsLog -Session $LogSession -Message "Scanning rollback IMAGE_TAG candidates from test backup points: $backupPointsRoot"
+    Write-BackupOpsLog -Session $LogSession -Message "Scanning rollback IMAGE_TAG candidates from compatible release packages: $releasePackagesRoot"
     $listResult = Invoke-BackupSshCommand -Request ($sshRequest + @{ Command = $findCommand })
     $paths = @($listResult.output -split "`r?`n" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
     $orderedTags = New-Object System.Collections.Generic.List[string]
@@ -708,7 +709,8 @@ function Get-BackupOpsRollbackTags {
 
     foreach ($path in $paths) {
         try {
-            $tag = (Get-BackupOpsRemoteFileText -SshRequest $sshRequest -Path $path).Trim()
+            $packageDirectory = Split-Path -Parent $path
+            $tag = Split-Path -Leaf $packageDirectory
             if ([string]::IsNullOrWhiteSpace($tag)) {
                 continue
             }
@@ -718,12 +720,21 @@ function Get-BackupOpsRollbackTags {
             if ($seen.ContainsKey($tag)) {
                 continue
             }
+            $compatibility = (Get-BackupOpsRemoteFileText -SshRequest $sshRequest -Path $path) | ConvertFrom-Json
+            if (-not $compatibility.PSObject.Properties['status'] -or [string]$compatibility.status -ne 'COMPATIBLE') {
+                Write-BackupOpsLog -Session $LogSession -Level 'WARN' -Message "Skip rollback tag $tag because rollback-compatibility.json is not COMPATIBLE."
+                continue
+            }
+            if ($compatibility.PSObject.Properties['packageDirectoryName'] -and -not [string]::IsNullOrWhiteSpace([string]$compatibility.packageDirectoryName) -and [string]$compatibility.packageDirectoryName -ne $tag) {
+                Write-BackupOpsLog -Session $LogSession -Level 'WARN' -Message "Skip rollback tag $tag because rollback-compatibility packageDirectoryName differs."
+                continue
+            }
 
             $orderedTags.Add($tag)
             $seen[$tag] = $true
         }
         catch {
-            Write-BackupOpsLog -Session $LogSession -Level 'WARN' -Message "Skip rollback tag candidate because image-tag.txt cannot be read: $path"
+            Write-BackupOpsLog -Session $LogSession -Level 'WARN' -Message "Skip rollback tag candidate because rollback-compatibility.json cannot be parsed: $path"
         }
     }
 
@@ -910,6 +921,25 @@ function Get-BackupOpsRestoreCandidates {
             }
             if ($manifestObject.PSObject.Properties['deploy'] -and $manifestObject.deploy.PSObject.Properties['imageTag'] -and -not [string]::IsNullOrWhiteSpace([string]$manifestObject.deploy.imageTag)) {
                 $imageTag = [string]$manifestObject.deploy.imageTag
+            }
+            if (-not $manifestObject.PSObject.Properties['recoverySet'] -or $null -eq $manifestObject.recoverySet) {
+                Write-BackupOpsLog -Session $LogSession -Level 'WARN' -Message "Skip backup candidate $backupId because manifest recoverySet is missing."
+                continue
+            }
+            if (-not $manifestObject.recoverySet.PSObject.Properties['status'] -or [string]$manifestObject.recoverySet.status -ne 'COMPLETE') {
+                Write-BackupOpsLog -Session $LogSession -Level 'WARN' -Message "Skip backup candidate $backupId because recoverySet.status is not COMPLETE."
+                continue
+            }
+            if ($manifestObject.recoverySet.PSObject.Properties['id'] -and [string]$manifestObject.recoverySet.id -ne $backupId) {
+                Write-BackupOpsLog -Session $LogSession -Level 'WARN' -Message "Skip backup candidate $backupId because recoverySet.id differs from backup directory."
+                continue
+            }
+            if ($manifestObject.recoverySet.PSObject.Properties['program'] -and $manifestObject.recoverySet.program.PSObject.Properties['imageTag'] -and -not [string]::IsNullOrWhiteSpace([string]$manifestObject.recoverySet.program.imageTag)) {
+                $imageTag = [string]$manifestObject.recoverySet.program.imageTag
+            }
+            if (-not $manifestObject.recoverySet.PSObject.Properties['checksums'] -or -not $manifestObject.recoverySet.checksums.PSObject.Properties['sha256'] -or [string]::IsNullOrWhiteSpace([string]$manifestObject.recoverySet.checksums.sha256)) {
+                Write-BackupOpsLog -Session $LogSession -Level 'WARN' -Message "Skip backup candidate $backupId because recoverySet.checksums.sha256 is missing."
+                continue
             }
             if (-not $manifestObject.PSObject.Properties['validation'] -or $null -eq $manifestObject.validation) {
                 Write-BackupOpsLog -Session $LogSession -Level 'WARN' -Message "Skip backup candidate $backupId because manifest validation metadata is missing."

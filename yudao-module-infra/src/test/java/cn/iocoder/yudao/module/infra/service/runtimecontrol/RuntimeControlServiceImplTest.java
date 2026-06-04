@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeC
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlOverviewRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlReleasePackageRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlRestartReqVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlRestoreCandidateRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlStatusRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasListRespVO;
 import cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants;
@@ -407,10 +408,17 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void executeMarkReleaseTestedShouldWriteTestedMarkerThroughScript() throws Exception {
         stubNasReleaseConfig();
+        RuntimeControlProperties properties = RuntimeControlProperties.createDefaultForTests(tempDir);
+        properties.getBackupOps().setNasBackupPointsRoot("nas-backup-points");
+        createRestoreCandidateFixture(properties, "20260525-215449", "20260525_200033");
+        RuntimeOpsCandidateService candidateService =
+                new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir));
+        String recoverySetCandidateId = candidateService.listRestoreCandidates().get(0).getCandidateId();
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("mark-release-tested");
         reqVO.setReason("测试服验证通过");
         reqVO.setTestConclusion("回归通过，允许上线正式服");
+        reqVO.setSelectedRecoverySetCandidateId(recoverySetCandidateId);
         RuntimeControlStatusResult testStatus = RuntimeControlStatusResult.running("HTTP 200", "running");
         testStatus.setCurrentReleaseTag("20260528_220000");
         doReturn(testStatus).when(commandExecutor).queryStatus(argThat(command -> "test".equals(command.getEnvironment())
@@ -429,6 +437,11 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
                         && command.getArguments().contains("20260528_220000")
                         && command.getArguments().contains("-TestConclusion")
                         && command.getArguments().contains("回归通过，允许上线正式服")
+                        && command.getArguments().contains("-SelectedRecoverySetCandidateId")
+                        && command.getArguments().contains(recoverySetCandidateId)
+                        && command.getArguments().contains("-RecoverySetId")
+                        && command.getArguments().contains("20260525-215449")
+                        && command.getArguments().contains("-RecoverySetManifestHash")
                         && command.getArguments().contains("-NasConfigPath")), any());
         waitOperationStatus(result.getOperationId(), "succeeded");
     }
@@ -533,7 +546,10 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void executePromoteBackupShouldDeployOnlyVerifiedReleasePackageAndKeepProdGuard() throws Exception {
         stubNasReleaseConfig();
-        stubReleasePackageList("20260528_220000", true, true);
+        RuntimeControlProperties properties = RuntimeControlProperties.createDefaultForTests(tempDir);
+        properties.getBackupOps().setNasBackupPointsRoot("nas-backup-points");
+        RuntimeControlRestoreCandidateRespVO recoverySet = createAvailableRecoverySetCandidate(properties);
+        stubReleasePackageList("20260528_220000", true, true, recoverySet);
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("promote-backup");
         reqVO.setReason("上线备用服务器");
@@ -795,7 +811,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setAction("restore-data");
         reqVO.setReason("测试服恢复数据");
         reqVO.setTargetEnvironment("test");
-        reqVO.setSelectedBackupCandidateId(candidateService
+        reqVO.setSelectedRecoverySetCandidateId(candidateService
                 .listRestoreCandidates().get(0).getCandidateId());
 
         RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
@@ -830,7 +846,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setAction("restore-data");
         reqVO.setReason("备份服恢复数据");
         reqVO.setTargetEnvironment("backup");
-        reqVO.setSelectedBackupCandidateId(candidateService
+        reqVO.setSelectedRecoverySetCandidateId(candidateService
                 .listRestoreCandidates().get(0).getCandidateId());
 
         RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
@@ -866,7 +882,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setReason("禁止正式服恢复数据");
         reqVO.setTargetEnvironment("prod");
         reqVO.setProdConfirmText("PROD");
-        reqVO.setSelectedBackupCandidateId(candidateService
+        reqVO.setSelectedRecoverySetCandidateId(candidateService
                 .listRestoreCandidates().get(0).getCandidateId());
 
         ServiceException exception = assertThrows(ServiceException.class,
@@ -1013,15 +1029,25 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     }
 
     private void stubReleasePackageList(String releaseTag, boolean checksumPresent, boolean tested) {
+        stubReleasePackageList(releaseTag, checksumPresent, tested, null);
+    }
+
+    private void stubReleasePackageList(String releaseTag, boolean checksumPresent, boolean tested,
+                                        RuntimeControlRestoreCandidateRespVO recoverySet) {
         String packagePath = "Backup/ReleasePackage/" + releaseTag;
         doReturn(nasList("Backup/ReleasePackage",
                 new FileNasListRespVO.Item().setName(releaseTag).setPath(packagePath).setDir(true).setSize(0L)))
                 .when(nasBrowserService).listFiles(any(NasConnectionConfig.class), eq("Backup/ReleasePackage"));
-        stubReleasePackageManifest(packagePath, releaseTag, checksumPresent, tested);
+        stubReleasePackageManifest(packagePath, releaseTag, checksumPresent, tested, recoverySet);
     }
 
     private void stubReleasePackageManifest(String packagePath, String releaseTag, boolean checksumPresent,
                                             boolean tested) {
+        stubReleasePackageManifest(packagePath, releaseTag, checksumPresent, tested, null);
+    }
+
+    private void stubReleasePackageManifest(String packagePath, String releaseTag, boolean checksumPresent,
+                                            boolean tested, RuntimeControlRestoreCandidateRespVO recoverySet) {
         String manifestPath = packagePath + "/release-manifest.json";
         String testedPath = packagePath + "/tested.json";
         FileNasListRespVO.Item[] files = tested
@@ -1040,10 +1066,17 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
                         .getBytes(StandardCharsets.UTF_8)))
                 .when(nasBrowserService).readFile(any(NasConnectionConfig.class), eq(manifestPath));
         if (tested) {
+            String recoverySetJson = recoverySet == null
+                    ? "{}"
+                    : """
+                            {"selectedRecoverySetCandidateId":"%s","recoverySetId":"%s","recoverySetManifestHash":"%s","programVersion":"%s","redisPolicy":"%s"}
+                            """.formatted(recoverySet.getCandidateId(), recoverySet.getRecoverySetId(),
+                            recoverySet.getRecoverySetManifestHash(), recoverySet.getProgramVersion(),
+                            recoverySet.getRedisPolicy());
             doReturn(new NasFileReadResult("tested.json", testedPath, "application/json",
                     """
-                            {"releaseTag":"%s","packageDirectoryName":"%s","testedAt":"2026-05-29T22:00:00Z","operatorName":"tester"}
-                            """.formatted(releaseTag, releaseTag).getBytes(StandardCharsets.UTF_8)))
+                            {"releaseTag":"%s","packageDirectoryName":"%s","testedAt":"2026-05-29T22:00:00Z","operatorName":"tester","recoverySet":%s}
+                            """.formatted(releaseTag, releaseTag, recoverySetJson).getBytes(StandardCharsets.UTF_8)))
                     .when(nasBrowserService).readFile(any(NasConnectionConfig.class), eq(testedPath));
         }
     }
@@ -1076,6 +1109,9 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
             java.nio.file.Files.writeString(root.resolve("prod-latest.json"),
                     "{\"releaseTag\":\"" + releaseTag + "\",\"packageDirectoryName\":\"" + imageTag
                             + "\",\"action\":\"deploy\",\"environment\":\"prod\"}");
+            java.nio.file.Files.writeString(root.resolve("rollback-compatibility.json"),
+                    "{\"schemaVersion\":\"v1\",\"packageDirectoryName\":\"" + imageTag
+                            + "\",\"status\":\"COMPATIBLE\",\"checkedAt\":\"2026-05-30T00:12:00Z\",\"summary\":\"compatible\"}");
         } catch (java.io.IOException ex) {
             throw new IllegalStateException(ex);
         }
@@ -1086,9 +1122,18 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
             Path root = tempDir.resolve("nas-backup-points").resolve(backupId);
             java.nio.file.Files.createDirectories(root.resolve("deploy"));
             java.nio.file.Files.createDirectories(root.resolve("manifest"));
+            java.nio.file.Files.createDirectories(root.resolve("mysql"));
+            java.nio.file.Files.createDirectories(root.resolve("objects").resolve("yudao"));
             java.nio.file.Files.writeString(root.resolve("deploy").resolve("image-tag.txt"), imageTag);
+            java.nio.file.Files.writeString(root.resolve("deploy").resolve("runtime.env"),
+                    "IMAGE_TAG=" + imageTag + "\nBACKEND_HOST_PORT=48081\nFRONTEND_HOST_PORT=8081\n");
+            java.nio.file.Files.writeString(root.resolve("deploy").resolve("docker-compose.yml"), "services: {}\n");
+            java.nio.file.Files.writeString(root.resolve("mysql").resolve("ruoyi-vue-pro.sql.gz"), "dump");
             java.nio.file.Files.writeString(root.resolve("manifest").resolve("manifest.json"),
-                    "{\"backupId\":\"" + backupId + "\",\"imageTag\":\"" + imageTag + "\"}");
+                    "{\"schemaVersion\":\"v2\",\"backupId\":\"" + backupId + "\",\"status\":\"success\",\"deploy\":{\"imageTag\":\""
+                            + imageTag + "\"},\"recoverySet\":{\"id\":\"" + backupId
+                            + "\",\"status\":\"COMPLETE\",\"program\":{\"imageTag\":\"" + imageTag
+                            + "\"},\"mysql\":{\"dumpPath\":\"mysql/ruoyi-vue-pro.sql.gz\"},\"minio\":{\"bucket\":\"yudao\",\"snapshotPath\":\"objects/yudao/\"},\"businessFiles\":{\"snapshotPath\":\"objects/yudao/\"},\"redis\":{\"policy\":\"CLEAR_AND_REBUILD\"},\"configuration\":{\"manifestPath\":\"deploy/runtime.env\",\"composePath\":\"deploy/docker-compose.yml\"},\"checksums\":{\"path\":\"manifest/checksums.txt\",\"sha256\":\"abc\"}}}");
         } catch (java.io.IOException ex) {
             throw new IllegalStateException(ex);
         }
@@ -1098,12 +1143,18 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         createBackupPointFixture(backupId, imageTag);
         try {
             Path manifest = tempDir.resolve("nas-backup-points").resolve(backupId).resolve("manifest");
-            java.nio.file.Files.writeString(manifest.resolve("checksums.txt"), "sha256  manifest.json");
+            java.nio.file.Files.writeString(manifest.resolve("checksums.txt"), "sha256  deploy/runtime.env");
             java.nio.file.Files.writeString(manifest.resolve("rehearsal-report.json"), "{\"status\":\"PASSED\"}");
             java.nio.file.Files.writeString(manifest.resolve("现场快照.md"), "snapshot");
         } catch (java.io.IOException ex) {
             throw new IllegalStateException(ex);
         }
+    }
+
+    private RuntimeControlRestoreCandidateRespVO createAvailableRecoverySetCandidate(RuntimeControlProperties properties) {
+        createRestoreCandidateFixture(properties, "20260525-215449", "20260525_200033");
+        return new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir))
+                .listRestoreCandidates().get(0);
     }
 
     private Path writeBackupOpsConfig(Path backupPointsRoot) {

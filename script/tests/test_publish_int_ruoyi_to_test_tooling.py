@@ -27,6 +27,10 @@ def read_publish_script() -> str:
     return PUBLISH_SCRIPT.read_text(encoding="utf-8")
 
 
+def _extract_function_body(text: str, function_name: str, next_function_name: str) -> str:
+    return text.split(f"function {function_name}", 1)[1].split(f"function {next_function_name}", 1)[0]
+
+
 def test_only_one_publish_script_entrypoint_remains() -> None:
     publish_like = sorted(
         path.name
@@ -49,6 +53,8 @@ def test_unified_publish_script_targets_test_and_production_with_explicit_confir
     assert "[string]$NasServer = '172.30.30.4'" in text
     assert "[string]$NasShare = ''" in text
     assert "[switch]$RequireTested" in text
+    assert "[string]$SelectedRecoverySetCandidateId = ''" in text
+    assert "[string]$RecoverySetManifestHash = ''" in text
     assert "[ValidateSet('test', 'prod', 'backup')]" in text
     assert "[string]$Environment = 'test'" in text
     assert "[string]$ConfirmText = ''" in text
@@ -131,6 +137,9 @@ def test_build_release_copy_to_nas_does_not_require_test_conclusion() -> None:
 
     assert "TestConclusion is required when marking a release package as tested." not in copy_body
     assert "TestConclusion is required when marking a release package as tested." in mark_tested_body
+    assert "SelectedRecoverySetCandidateId is required when marking a release package as tested." in mark_tested_body
+    assert "RecoverySetManifestHash is required when marking a release package as tested." in mark_tested_body
+    assert "recoverySet = [ordered]@{" in mark_tested_body
 
 
 def test_publish_script_uses_path_safe_directory_for_human_release_tag() -> None:
@@ -322,6 +331,29 @@ def test_showroom_file_config_rebind_sql_keeps_mysql_delimiter_literal() -> None
     assert "END `$`$" in function_body
     assert "DELIMITER $$" not in function_body
     assert "END $$" not in function_body
+
+
+def test_publish_script_does_not_mutate_fixed_showroom_file_config_28() -> None:
+    text = read_publish_script()
+    edhr_body = _extract_function_body(
+        text, "New-EdhrProtectedStoragePostImportSql", "New-ShowroomFileStoragePostImportSql"
+    )
+    showroom_body = _extract_function_body(
+        text, "New-ShowroomFileStoragePostImportSql", "Copy-ToServer"
+    )
+    protected_sql_body = "\n".join([edhr_body, showroom_body])
+
+    assert "SHOWROOM_FILE_CONFIG_28_PROTECTED" in text
+    assert "infra_file_config.id=28 is protected from publish-time mutation" in text
+    assert not re.search(r"UPDATE\s+infra_file_config\b", protected_sql_body, re.IGNORECASE)
+    assert not re.search(r"INSERT\s+INTO\s+infra_file_config\b", protected_sql_body, re.IGNORECASE)
+    assert not re.search(r"ON\s+DUPLICATE\s+KEY\s+UPDATE", protected_sql_body, re.IGNORECASE)
+    assert not re.search(r"UPDATE\s+infra_file\b", showroom_body, re.IGNORECASE)
+    assert "path LIKE 'showroom/%'" in showroom_body
+
+    verify_body = _extract_function_body(text, "Assert-RemoteFileStorageConfigRebound", "Assert-RemoteBackendContainerMinioReachable")
+    assert "path LIKE 'showroom/%'" in verify_body
+    assert "SHOWROOM_FILE_CONFIG_28_PROTECTED" in verify_body
 
 
 def test_publish_script_packages_and_applies_required_dcc_sql_for_all_deploys() -> None:

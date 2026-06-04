@@ -11,8 +11,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_INVALID;
@@ -77,16 +82,16 @@ public class RuntimeOpsCandidateServiceImpl implements RuntimeOpsCandidateServic
     @Override
     public RuntimeControlRestoreCandidateRespVO requireAvailableRestoreCandidate(String candidateId) {
         if (StrUtil.isBlank(candidateId)) {
-            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "selectedBackupCandidateId");
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "selectedRecoverySetCandidateId");
         }
         RuntimeControlRestoreCandidateRespVO candidate = listRestoreCandidates().stream()
                 .filter(item -> candidateId.equals(item.getCandidateId()))
                 .findFirst()
                 .orElseThrow(() -> exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID,
-                        "selectedBackupCandidateId 候选不存在：" + candidateId));
+                        "selectedRecoverySetCandidateId 候选不存在：" + candidateId));
         if (!STATUS_AVAILABLE.equals(candidate.getStatus())) {
             throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID,
-                    "selectedBackupCandidateId 候选被阻断：" + String.join("；", candidate.getBlockedReasons()));
+                    "selectedRecoverySetCandidateId 候选被阻断：" + String.join("；", candidate.getBlockedReasons()));
         }
         return candidate;
     }
@@ -96,11 +101,13 @@ public class RuntimeOpsCandidateServiceImpl implements RuntimeOpsCandidateServic
         String directoryName = releasePackageDir.directoryName();
         String manifestPath = releasePackageManifestPath(releasePackageDir);
         String prodHistoryPath = releasePackageRepository.childPath(releasePackageDir, "prod-latest.json");
+        String compatibilityPath = releasePackageRepository.childPath(releasePackageDir, "rollback-compatibility.json");
         List<String> blockedReasons = new ArrayList<>();
         JsonNode manifest = readReleaseManifest(directoryName, manifestPath, blockedReasons);
         String releaseTag = releaseTag(directoryName, manifest);
         String imageTag = releasePackageImageTag(directoryName, manifest, blockedReasons);
         validateProdHistory(directoryName, prodHistoryPath, blockedReasons);
+        RollbackCompatibility compatibility = readRollbackCompatibility(directoryName, compatibilityPath, blockedReasons);
 
         RuntimeControlRollbackCandidateRespVO candidate = new RuntimeControlRollbackCandidateRespVO();
         candidate.setCandidateId(ROLLBACK_PREFIX + directoryName);
@@ -109,9 +116,47 @@ public class RuntimeOpsCandidateServiceImpl implements RuntimeOpsCandidateServic
         candidate.setImageTag(imageTag);
         candidate.setManifestPath(manifestPath);
         candidate.setProdHistoryPath(prodHistoryPath);
+        candidate.setCompatibilityEvidencePath(compatibilityPath);
+        candidate.setCompatibilityStatus(compatibility.status());
+        candidate.setCompatibilityCheckedAt(compatibility.checkedAt());
+        candidate.setCompatibilitySummary(compatibility.summary());
         candidate.setBlockedReasons(blockedReasons);
         candidate.setStatus(blockedReasons.isEmpty() ? STATUS_AVAILABLE : STATUS_BLOCKED);
         return candidate;
+    }
+
+    private RollbackCompatibility readRollbackCompatibility(String directoryName, String compatibilityPath,
+                                                            List<String> blockedReasons) {
+        if (!releasePackageRepository.isRegularFile(compatibilityPath)) {
+            blockedReasons.add("缺少 rollback-compatibility.json");
+            return new RollbackCompatibility("", "", "");
+        }
+        try {
+            JsonNode compatibility = objectMapper.readTree(releasePackageRepository.readText(compatibilityPath));
+            String status = text(compatibility, "status");
+            if (!"COMPATIBLE".equals(status)) {
+                blockedReasons.add("rollback-compatibility.json status 不是 COMPATIBLE");
+            }
+            String packageDirectoryName = text(compatibility, "packageDirectoryName");
+            if (StrUtil.isNotBlank(packageDirectoryName) && !directoryName.equals(packageDirectoryName)) {
+                blockedReasons.add("rollback-compatibility packageDirectoryName 与目录不一致");
+            }
+            String checkedAt = text(compatibility, "checkedAt");
+            if (StrUtil.isBlank(checkedAt)) {
+                blockedReasons.add("rollback-compatibility.json 缺少 checkedAt");
+            }
+            String summary = text(compatibility, "summary");
+            if (StrUtil.isBlank(summary)) {
+                blockedReasons.add("rollback-compatibility.json 缺少 summary");
+            }
+            return new RollbackCompatibility(status, checkedAt, summary);
+        } catch (ServiceException ex) {
+            blockedReasons.add("rollback-compatibility.json 读取失败：" + ex.getMessage());
+            return new RollbackCompatibility("", "", "");
+        } catch (IOException ex) {
+            blockedReasons.add("rollback-compatibility.json 解析失败：" + ex.getMessage());
+            return new RollbackCompatibility("", "", "");
+        }
     }
 
     private void validateProdHistory(String directoryName, String prodHistoryPath, List<String> blockedReasons) {
@@ -186,14 +231,22 @@ public class RuntimeOpsCandidateServiceImpl implements RuntimeOpsCandidateServic
         String rehearsalReportPath = backupRepository.childPath(backupPointDir, "manifest", "rehearsal-report.json");
         String snapshotPath = backupRepository.childPath(backupPointDir, "manifest", "现场快照.md");
         List<String> blockedReasons = new ArrayList<>();
-        JsonNode manifest = readManifest(backupId, manifestPath, blockedReasons);
-        String imageTag = resolveImageTag(backupPointDir, manifest, blockedReasons);
+        ManifestEvidence manifest = readManifest(backupId, manifestPath, blockedReasons);
+        RecoverySet recoverySet = readRecoverySet(backupPointDir, manifest.node(), manifest.sha256(), blockedReasons);
+        String imageTag = resolveImageTag(backupPointDir, manifest.node(), recoverySet.programVersion(), blockedReasons);
         requireRegularFile(checksumPath, "缺少 checksum 清单", blockedReasons);
 
         RuntimeControlRestoreCandidateRespVO candidate = new RuntimeControlRestoreCandidateRespVO();
         candidate.setCandidateId(RESTORE_PREFIX + backupId);
         candidate.setBackupId(backupId);
         candidate.setImageTag(imageTag);
+        candidate.setRecoverySetId(recoverySet.id());
+        candidate.setRecoverySetStatus(recoverySet.status());
+        candidate.setProgramVersion(recoverySet.programVersion());
+        candidate.setRedisPolicy(recoverySet.redisPolicy());
+        candidate.setConfigurationManifestPath(recoverySet.configurationManifestPath());
+        candidate.setRecoverySetManifestHash(recoverySet.manifestHash());
+        candidate.setComponentSummary(recoverySet.componentSummary());
         candidate.setManifestPath(manifestPath);
         candidate.setChecksumPath(checksumPath);
         candidate.setRehearsalReportPath(rehearsalReportPath);
@@ -203,39 +256,101 @@ public class RuntimeOpsCandidateServiceImpl implements RuntimeOpsCandidateServic
         return candidate;
     }
 
-    private JsonNode readManifest(String backupId, String manifestPath, List<String> blockedReasons) {
+    private ManifestEvidence readManifest(String backupId, String manifestPath, List<String> blockedReasons) {
         if (!backupRepository.isRegularFile(manifestPath)) {
             blockedReasons.add("缺少 manifest.json");
-            return null;
+            return new ManifestEvidence(null, "");
         }
         try {
-            JsonNode manifest = objectMapper.readTree(backupRepository.readText(manifestPath));
+            String manifestText = backupRepository.readText(manifestPath);
+            JsonNode manifest = objectMapper.readTree(manifestText);
             String manifestBackupId = text(manifest, "backupId");
             if (StrUtil.isNotBlank(manifestBackupId) && !backupId.equals(manifestBackupId)) {
                 blockedReasons.add("manifest backupId 与目录不一致");
             }
-            return manifest;
+            return new ManifestEvidence(manifest, sha256(manifestText));
         } catch (ServiceException ex) {
             blockedReasons.add("manifest.json 读取失败：" + ex.getMessage());
-            return null;
+            return new ManifestEvidence(null, "");
         } catch (IOException ex) {
             blockedReasons.add("manifest.json 解析失败：" + ex.getMessage());
-            return null;
+            return new ManifestEvidence(null, "");
         }
     }
 
+    private RecoverySet readRecoverySet(RuntimeBackupNasRepository.BackupPointDir backupPointDir, JsonNode manifest,
+                                        String manifestHash, List<String> blockedReasons) {
+        JsonNode recoverySet = manifest == null ? null : manifest.get("recoverySet");
+        if (recoverySet == null || recoverySet.isNull()) {
+            blockedReasons.add("manifest.json 缺少 recoverySet");
+            return RecoverySet.empty(manifestHash);
+        }
+        String id = text(recoverySet, "id");
+        if (StrUtil.isBlank(id)) {
+            blockedReasons.add("recoverySet 缺少 id");
+        } else if (!backupPointDir.backupId().equals(id)) {
+            blockedReasons.add("recoverySet.id 与目录不一致");
+        }
+        String status = text(recoverySet, "status");
+        if (!"COMPLETE".equals(status)) {
+            blockedReasons.add("recoverySet.status 不是 COMPLETE");
+        }
+        String programVersion = text(recoverySet.at("/program"), "imageTag");
+        if (StrUtil.isBlank(programVersion)) {
+            blockedReasons.add("recoverySet.program.imageTag 缺失");
+        }
+        String mysqlDumpPath = text(recoverySet.at("/mysql"), "dumpPath");
+        requireRecoverySetFile(backupPointDir, mysqlDumpPath, "recoverySet.mysql.dumpPath", blockedReasons);
+        String minioSnapshotPath = text(recoverySet.at("/minio"), "snapshotPath");
+        requireRecoverySetDirectory(backupPointDir, minioSnapshotPath, "recoverySet.minio.snapshotPath", blockedReasons);
+        String businessSnapshotPath = text(recoverySet.at("/businessFiles"), "snapshotPath");
+        requireRecoverySetDirectory(backupPointDir, businessSnapshotPath, "recoverySet.businessFiles.snapshotPath",
+                blockedReasons);
+        String redisPolicy = text(recoverySet.at("/redis"), "policy");
+        if (StrUtil.isBlank(redisPolicy)) {
+            blockedReasons.add("recoverySet.redis.policy 缺失");
+        }
+        String configurationManifestPath = text(recoverySet.at("/configuration"), "manifestPath");
+        requireRecoverySetFile(backupPointDir, configurationManifestPath, "recoverySet.configuration.manifestPath",
+                blockedReasons);
+        String checksumsPath = text(recoverySet.at("/checksums"), "path");
+        requireRecoverySetFile(backupPointDir, checksumsPath, "recoverySet.checksums.path", blockedReasons);
+        String checksumsHash = text(recoverySet.at("/checksums"), "sha256");
+        if (StrUtil.isBlank(checksumsHash)) {
+            blockedReasons.add("recoverySet.checksums.sha256 缺失");
+        }
+
+        Map<String, String> summary = new LinkedHashMap<>();
+        summary.put("mysql", mysqlDumpPath);
+        summary.put("minio", minioSnapshotPath);
+        summary.put("businessFiles", businessSnapshotPath);
+        summary.put("configuration", configurationManifestPath);
+        summary.put("checksums", checksumsPath);
+        return new RecoverySet(id, status, programVersion, redisPolicy, configurationManifestPath, manifestHash,
+                summary);
+    }
+
     private String resolveImageTag(RuntimeBackupNasRepository.BackupPointDir backupPointDir,
-                                   JsonNode manifest, List<String> blockedReasons) {
+                                   JsonNode manifest, String recoverySetProgramVersion, List<String> blockedReasons) {
         String imageTagPath = backupRepository.childPath(backupPointDir, "deploy", "image-tag.txt");
         String fileImageTag = readTrimmed(imageTagPath);
         String manifestImageTag = manifestImageTag(manifest);
-        String imageTag = StrUtil.blankToDefault(manifestImageTag, fileImageTag);
+        String imageTag = StrUtil.blankToDefault(recoverySetProgramVersion,
+                StrUtil.blankToDefault(manifestImageTag, fileImageTag));
         if (StrUtil.isBlank(imageTag)) {
             blockedReasons.add("缺少镜像标签");
         }
         if (StrUtil.isNotBlank(manifestImageTag) && StrUtil.isNotBlank(fileImageTag)
                 && !manifestImageTag.equals(fileImageTag)) {
             blockedReasons.add("manifest.deploy.imageTag 与 deploy/image-tag.txt 不一致");
+        }
+        if (StrUtil.isNotBlank(recoverySetProgramVersion) && StrUtil.isNotBlank(manifestImageTag)
+                && !recoverySetProgramVersion.equals(manifestImageTag)) {
+            blockedReasons.add("recoverySet.program.imageTag 与 manifest.deploy.imageTag 不一致");
+        }
+        if (StrUtil.isNotBlank(recoverySetProgramVersion) && StrUtil.isNotBlank(fileImageTag)
+                && !recoverySetProgramVersion.equals(fileImageTag)) {
+            blockedReasons.add("recoverySet.program.imageTag 与 deploy/image-tag.txt 不一致");
         }
         return imageTag;
     }
@@ -254,6 +369,37 @@ public class RuntimeOpsCandidateServiceImpl implements RuntimeOpsCandidateServic
     private void requireRegularFile(String path, String reason, List<String> blockedReasons) {
         if (!backupRepository.isRegularFile(path)) {
             blockedReasons.add(reason);
+        }
+    }
+
+    private void requireRecoverySetFile(RuntimeBackupNasRepository.BackupPointDir backupPointDir, String relativePath,
+                                        String fieldName, List<String> blockedReasons) {
+        if (StrUtil.isBlank(relativePath)) {
+            blockedReasons.add(fieldName + " 缺失");
+            return;
+        }
+        if (!backupRepository.isRegularFile(backupRepository.childPath(backupPointDir, relativePath))) {
+            blockedReasons.add(fieldName + " 指向的文件不存在：" + relativePath);
+        }
+    }
+
+    private void requireRecoverySetDirectory(RuntimeBackupNasRepository.BackupPointDir backupPointDir,
+                                             String relativePath, String fieldName, List<String> blockedReasons) {
+        if (StrUtil.isBlank(relativePath)) {
+            blockedReasons.add(fieldName + " 缺失");
+            return;
+        }
+        if (!backupRepository.isDirectory(backupRepository.childPath(backupPointDir, relativePath))) {
+            blockedReasons.add(fieldName + " 指向的目录不存在：" + relativePath);
+        }
+    }
+
+    private String sha256(String text) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(text.getBytes(StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException ex) {
+            throw new IllegalStateException(ex);
         }
     }
 
@@ -279,5 +425,19 @@ public class RuntimeOpsCandidateServiceImpl implements RuntimeOpsCandidateServic
 
     private String releasePackageManifestPath(RuntimeReleasePackageNasRepository.ReleasePackageDir releasePackageDir) {
         return releasePackageRepository.childPath(releasePackageDir, "release-manifest.json");
+    }
+
+    private record ManifestEvidence(JsonNode node, String sha256) {
+    }
+
+    private record RecoverySet(String id, String status, String programVersion, String redisPolicy,
+                               String configurationManifestPath, String manifestHash,
+                               Map<String, String> componentSummary) {
+        private static RecoverySet empty(String manifestHash) {
+            return new RecoverySet("", "", "", "", "", manifestHash, Map.of());
+        }
+    }
+
+    private record RollbackCompatibility(String status, String checkedAt, String summary) {
     }
 }

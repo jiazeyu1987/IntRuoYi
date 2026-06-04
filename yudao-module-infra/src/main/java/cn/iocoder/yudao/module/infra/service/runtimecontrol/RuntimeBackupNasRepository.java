@@ -106,6 +106,22 @@ public class RuntimeBackupNasRepository {
         }
     }
 
+    public boolean isDirectory(String path) {
+        String normalized = normalizeNasPath(path, "nasPath");
+        String parent = parentPath(normalized);
+        String fileName = fileName(normalized);
+        try {
+            FileNasListRespVO response = nasBrowserService.listFiles(backupNasConfig(), parent);
+            return response.getItems().stream()
+                    .anyMatch(item -> Boolean.TRUE.equals(item.getDir()) && fileName.equals(item.getName()));
+        } catch (ServiceException ex) {
+            if (isMissingPath(ex)) {
+                return false;
+            }
+            throw ex;
+        }
+    }
+
     public String readText(String path) {
         String normalized = normalizeNasPath(path, "nasPath");
         NasFileReadResult result = nasBrowserService.readFile(backupNasConfig(), normalized);

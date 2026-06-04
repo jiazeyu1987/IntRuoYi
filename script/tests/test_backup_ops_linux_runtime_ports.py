@@ -34,12 +34,14 @@ def _base_config(tmp_path: Path) -> tuple[dict, Path, Path]:
             },
             "test": {
                 "backupPointsRoot": str(backup_points_root),
+                "releasePackagesRoot": str(tmp_path / "release-packages"),
             },
             "backup": {
                 "host": "172.30.30.59",
                 "runtimeDir": str(app_dir),
                 "tmpRoot": str(tmp_path / "backup-tmp"),
                 "backupPointsRoot": str(backup_points_root),
+                "releasePackagesRoot": str(tmp_path / "release-packages"),
             },
         },
         "backup": {
@@ -114,6 +116,7 @@ def test_linux_runtime_ports_are_required_before_mutating_actions(tmp_path: Path
         (backup_root / "mysql").mkdir(parents=True)
         (backup_root / "mysql" / "ruoyi-vue-pro.sql.gz").write_bytes(b"not-a-real-dump")
     if mode == "rollback-app":
+        config["environment"] = "test"
         backup_root = backup_points_root / "20260526-220000" / "deploy"
         backup_root.mkdir(parents=True)
         (backup_root / "image-tag.txt").write_text("release-previous\n", encoding="utf-8")
@@ -148,6 +151,38 @@ def test_linux_backup_manifest_uses_runtime_env_ports(tmp_path: Path, monkeypatc
     assert manifest["deploy"]["frontendPort"] == 18099
     assert manifest["deploy"]["backendPort"] != 48081
     assert manifest["deploy"]["frontendPort"] != 8081
+
+
+def test_linux_backup_manifest_declares_complete_recovery_set(tmp_path: Path) -> None:
+    module = _load_linux_module()
+    config, _app_dir, backup_points_root = _base_config(tmp_path)
+    backup_root = backup_points_root / "20260526-220000"
+    for relative in [
+        "deploy",
+        "mysql",
+        "objects/yudao",
+    ]:
+        (backup_root / relative).mkdir(parents=True)
+    (backup_root / "deploy" / "docker-compose.yml").write_text("services: {}\n", encoding="utf-8")
+    (backup_root / "deploy" / "runtime.env").write_text(
+        "IMAGE_TAG=release-v2\nBACKEND_HOST_PORT=49123\nFRONTEND_HOST_PORT=18099\n",
+        encoding="utf-8",
+    )
+    (backup_root / "deploy" / "image-tag.txt").write_text("release-v2\n", encoding="utf-8")
+    (backup_root / "mysql" / "ruoyi-vue-pro.sql.gz").write_bytes(b"dump")
+    module.write_checksums(backup_root)
+
+    module.write_manifest(backup_root, "20260526-220000", "manual", config, "release-v2", 49123, 18099)
+
+    manifest = json.loads((backup_root / "manifest" / "manifest.json").read_text(encoding="utf-8"))
+    recovery_set = manifest["recoverySet"]
+    assert manifest["schemaVersion"] == "v2"
+    assert recovery_set["id"] == "20260526-220000"
+    assert recovery_set["status"] == "COMPLETE"
+    assert recovery_set["program"]["imageTag"] == "release-v2"
+    assert recovery_set["redis"]["policy"] == "CLEAR_AND_REBUILD"
+    assert recovery_set["configuration"]["manifestPath"] == "deploy/runtime.env"
+    assert recovery_set["checksums"]["sha256"]
 
 
 def test_linux_target_environment_test_projects_restore_data_to_test_runtime(tmp_path: Path) -> None:
@@ -252,6 +287,32 @@ def test_linux_restore_data_requires_explicit_selected_backup_id_before_restore_
     assert runner.calls == []
 
 
+def test_linux_restore_data_blocks_manifest_without_recovery_set_before_actions(tmp_path: Path) -> None:
+    module = _load_linux_module()
+    config, app_dir, backup_points_root = _base_config(tmp_path)
+    config["environment"] = "test"
+    config["containers"]["redis"] = "intruoyi-redis"
+    _write_runtime_env(app_dir, backend_port="49123", frontend_port="18099")
+    backup_root = backup_points_root / "20260526-220000"
+    (backup_root / "mysql").mkdir(parents=True)
+    (backup_root / "objects" / "yudao").mkdir(parents=True)
+    (backup_root / "manifest").mkdir(parents=True)
+    (backup_root / "mysql" / "ruoyi-vue-pro.sql.gz").write_bytes(b"not-a-real-dump")
+    (backup_root / "manifest" / "manifest.json").write_text(
+        json.dumps({"schemaVersion": "v1", "status": "success"}),
+        encoding="utf-8",
+    )
+    (backup_root / "manifest" / "checksums.txt").write_text("abc  deploy/runtime.env\n", encoding="utf-8")
+    runner = _NoHighRiskRunner()
+
+    with pytest.raises(module.BackupOpsError) as exc_info:
+        module.restore_data(config, runner, "20260526-220000")
+
+    assert exc_info.value.status == "blocked"
+    assert "recoverySet" in exc_info.value.message
+    assert runner.calls == []
+
+
 def test_linux_restore_data_use_case_forbids_non_test_environment_before_actions(tmp_path: Path) -> None:
     module = _load_linux_module()
     config, app_dir, backup_points_root = _base_config(tmp_path)
@@ -284,6 +345,24 @@ def test_linux_rollback_app_requires_explicit_selected_image_tag_before_rollback
 
     assert exc_info.value.status == "blocked"
     assert "selected_image_tag" in exc_info.value.message
+    assert (app_dir / ".env").read_text(encoding="utf-8") == env_before
+    assert runner.calls == []
+
+
+def test_linux_rollback_app_requires_release_package_root_before_mutation(tmp_path: Path) -> None:
+    module = _load_linux_module()
+    config, app_dir, _backup_points_root = _base_config(tmp_path)
+    config["environment"] = "test"
+    config["servers"]["test"].pop("releasePackagesRoot", None)
+    _write_runtime_env(app_dir, backend_port="49123", frontend_port="18099")
+    runner = _NoHighRiskRunner()
+    env_before = (app_dir / ".env").read_text(encoding="utf-8")
+
+    with pytest.raises(module.BackupOpsError) as exc_info:
+        module.rollback_app(config, runner, "release-previous")
+
+    assert exc_info.value.status == "blocked"
+    assert "releasePackagesRoot" in exc_info.value.message
     assert (app_dir / ".env").read_text(encoding="utf-8") == env_before
     assert runner.calls == []
 

@@ -66,7 +66,7 @@ class RuntimeControlCanonicalContractTest {
     @Test
     void actionRequestShouldUseServerGeneratedCandidateIdsForRollbackAndRestore() throws Exception {
         assertWriteableProperty(RuntimeControlActionReqVO.class, "selectedImageCandidateId");
-        assertWriteableProperty(RuntimeControlActionReqVO.class, "selectedBackupCandidateId");
+        assertWriteableProperty(RuntimeControlActionReqVO.class, "selectedRecoverySetCandidateId");
     }
 
     @Test

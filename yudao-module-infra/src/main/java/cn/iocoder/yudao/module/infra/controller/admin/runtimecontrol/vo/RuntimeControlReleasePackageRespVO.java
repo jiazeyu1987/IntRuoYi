@@ -43,6 +43,15 @@ public class RuntimeControlReleasePackageRespVO {
     @Schema(description = "测试标记操作人")
     private String operatorName;
 
+    @Schema(description = "测试通过绑定的恢复集候选编号")
+    private String testedRecoverySetCandidateId;
+
+    @Schema(description = "测试通过绑定的恢复集编号")
+    private String testedRecoverySetId;
+
+    @Schema(description = "测试通过绑定的恢复集 manifest SHA-256")
+    private String testedRecoverySetManifestHash;
+
     @Schema(description = "候选状态：AVAILABLE/BLOCKED")
     private String status;
 

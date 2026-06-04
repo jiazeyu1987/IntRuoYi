@@ -42,6 +42,18 @@ public class RuntimeControlActionReqVO {
     @Schema(description = "恢复数据使用的备份点，内部脚本参数，由服务端候选解析；请求传入将被拒绝")
     private String selectedBackupId;
 
-    @Schema(description = "恢复数据使用的备份候选编号")
-    private String selectedBackupCandidateId;
+    @Schema(description = "恢复数据使用的恢复集候选编号")
+    private String selectedRecoverySetCandidateId;
+
+    @Schema(description = "恢复集编号，内部脚本参数，由服务端候选解析；请求传入将被拒绝")
+    private String recoverySetId;
+
+    @Schema(description = "恢复集 manifest SHA-256，内部脚本参数，由服务端候选解析；请求传入将被拒绝")
+    private String recoverySetManifestHash;
+
+    @Schema(description = "恢复集程序版本，内部脚本参数，由服务端候选解析；请求传入将被拒绝")
+    private String recoverySetProgramVersion;
+
+    @Schema(description = "恢复集 Redis 策略，内部脚本参数，由服务端候选解析；请求传入将被拒绝")
+    private String recoverySetRedisPolicy;
 }
