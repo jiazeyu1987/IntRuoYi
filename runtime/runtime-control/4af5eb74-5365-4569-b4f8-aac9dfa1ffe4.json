@@ -1,0 +1,18 @@
+{
+  "operationId" : "4af5eb74-5365-4569-b4f8-aac9dfa1ffe4",
+  "requestedBy" : "1",
+  "requestedAt" : [ 2026, 6, 4, 1, 25, 18, 988800100 ],
+  "environment" : "release",
+  "component" : "ops",
+  "action" : "build-release",
+  "actionLabel" : "构建发布包",
+  "parameters" : {
+    "releaseTag" : "26-06-04 01:25:18",
+    "publishScope" : "code-only",
+    "includeOnlyOffice" : "false"
+  },
+  "reason" : "默认发布",
+  "status" : "succeeded",
+  "summary" : "构建发布包 completed",
+  "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\4af5eb74-5365-4569-b4f8-aac9dfa1ffe4.log"
+}

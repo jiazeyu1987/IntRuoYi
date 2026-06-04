@@ -10,7 +10,7 @@
     "releaseTag" : "26-06-03 12:45:57 With Data"
   },
   "reason" : "默认发布",
-  "status" : "running",
-  "summary" : "上线备份服务器 dispatched",
+  "status" : "failed",
+  "summary" : "运行控制台命令执行失败：exitCode=1, log=D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\6134d835-1b05-42b4-8be1-7efe00f889b0.log",
   "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\6134d835-1b05-42b4-8be1-7efe00f889b0.log"
 }

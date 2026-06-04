@@ -1,0 +1,16 @@
+{
+  "operationId" : "bff09a35-ceab-49a9-b640-25e5d04a8995",
+  "requestedBy" : "113",
+  "requestedAt" : [ 2026, 6, 4, 1, 53, 29, 835963900 ],
+  "environment" : "test",
+  "component" : "ops",
+  "action" : "publish-test",
+  "actionLabel" : "部署发布包到测试服",
+  "parameters" : {
+    "releaseTag" : "26-06-04 01:25:18"
+  },
+  "reason" : "E2E部署发布包A到测试服 26-06-04 01:25:18",
+  "status" : "succeeded",
+  "summary" : "部署发布包到测试服 completed",
+  "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\bff09a35-ceab-49a9-b640-25e5d04a8995.log"
+}
