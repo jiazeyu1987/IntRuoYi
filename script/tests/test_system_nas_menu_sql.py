@@ -10,7 +10,10 @@ def test_system_nas_management_menu_sql_declares_page_and_permissions() -> None:
 
     required_snippets = [
         "SET NAMES utf8mb4;",
-        "NAS管理",
+        "NAS 管理",
+        "NAS 配置查询",
+        "NAS 配置保存",
+        "NAS 连接测试",
         "system/nas/index",
         "SystemNasManagement",
         "infra:nas:query",
@@ -28,3 +31,14 @@ def test_system_nas_management_menu_sql_declares_page_and_permissions() -> None:
 
     for snippet in required_snippets:
         assert snippet in text
+
+    forbidden_snippets = [
+        "NAS??",
+        "NAS????",
+        "'NAS管理'",
+        "'NAS配置查询'",
+        "'NAS配置保存'",
+        "'NAS连接测试'",
+    ]
+    for snippet in forbidden_snippets:
+        assert snippet not in text

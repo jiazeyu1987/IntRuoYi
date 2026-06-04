@@ -43,6 +43,24 @@ $ShowroomMediaSampleObjects = @(
 )
 $RequiredLocalMySqlMigrations = @(
     [PSCustomObject]@{
+        Name = 'System NAS management menu titles'
+        ProbeSql = @"
+SELECT CASE WHEN (
+  SELECT COUNT(*)
+  FROM `system_menu`
+  WHERE `id` IN (5900, 5901, 5902, 5903)
+    AND `deleted` = b'0'
+    AND (
+      (`id` = 5900 AND `name` = 'NAS 管理' AND `component` = 'system/nas/index')
+      OR (`id` = 5901 AND `name` = 'NAS 配置查询' AND `permission` = 'infra:nas:query')
+      OR (`id` = 5902 AND `name` = 'NAS 配置保存' AND `permission` = 'infra:nas:update')
+      OR (`id` = 5903 AND `name` = 'NAS 连接测试' AND `permission` = 'infra:nas:test')
+    )
+) = 4 THEN 1 ELSE 0 END;
+"@
+        ScriptPath = Join-Path $RepoRoot 'sql\mysql\20260520_system_nas_management_menu.sql'
+    },
+    [PSCustomObject]@{
         Name = 'DCC NAS transfer async task tables'
         ProbeTable = 'dcc_controlled_file_nas_transfer_task'
         ScriptPath = Join-Path $RepoRoot 'sql\mysql\20260523_dcc_nas_transfer_task.sql'
@@ -237,6 +255,7 @@ function Invoke-LocalMySqlCommand {
         'mysql',
         "-u$LocalMysqlUser",
         "-p$LocalMysqlPassword",
+        '--default-character-set=utf8mb4',
         '-D',
         $LocalMysqlDatabase
     ) + $MySqlArguments
