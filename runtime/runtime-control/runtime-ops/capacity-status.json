@@ -1,13 +1,13 @@
 {
   "status" : "WARN",
-  "sampledAt" : [ 2026, 6, 4, 2, 8, 59, 475802300 ],
+  "sampledAt" : [ 2026, 6, 4, 22, 46, 27, 271058000 ],
   "disk" : {
     "path" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro",
     "status" : "PASS",
     "totalBytes" : 700605001728,
-    "usableBytes" : 166907076608,
-    "usedBytes" : 533697925120,
-    "usagePercent" : 76.17672209071677,
+    "usableBytes" : 141030141952,
+    "usedBytes" : 559574859776,
+    "usagePercent" : 79.87023478220144,
     "sizeBytes" : null,
     "growthBytes" : null,
     "reason" : null
@@ -19,30 +19,30 @@
     "usableBytes" : null,
     "usedBytes" : null,
     "usagePercent" : null,
-    "sizeBytes" : 1992726882,
-    "growthBytes" : 0,
-    "reason" : "日志目录超过阈值：sizeBytes=1992726882, growthBytes=0, sizeWarnBytes=1073741824, growthWarnBytes=134217728"
+    "sizeBytes" : 7330601200,
+    "growthBytes" : 524632,
+    "reason" : "日志目录超过阈值：sizeBytes=7330601200, growthBytes=524632, sizeWarnBytes=1073741824, growthWarnBytes=134217728"
   },
-  "reasons" : [ "日志目录超过阈值：sizeBytes=1992726882, growthBytes=0, sizeWarnBytes=1073741824, growthWarnBytes=134217728" ],
+  "reasons" : [ "日志目录超过阈值：sizeBytes=7330601200, growthBytes=524632, sizeWarnBytes=1073741824, growthWarnBytes=134217728" ],
   "alert" : {
-    "id" : 822,
+    "id" : 2319,
     "environment" : "local",
     "action" : "storage-capacity-warning",
     "severity" : "WARN",
     "title" : "运行控制台容量阈值告警",
-    "content" : "日志目录超过阈值：sizeBytes=1992726882, growthBytes=0, sizeWarnBytes=1073741824, growthWarnBytes=134217728",
+    "content" : "日志目录超过阈值：sizeBytes=7330601200, growthBytes=524632, sizeWarnBytes=1073741824, growthWarnBytes=134217728",
     "notifyTemplateCode" : "RUNTIME_OPS_ALERT",
     "templateParams" : {
       "title" : "运行控制台容量阈值告警",
-      "severity" : "WARN",
-      "environment" : "local",
+      "content" : "日志目录超过阈值：sizeBytes=7330601200, growthBytes=524632, sizeWarnBytes=1073741824, growthWarnBytes=134217728",
       "action" : "storage-capacity-warning",
-      "content" : "日志目录超过阈值：sizeBytes=1992726882, growthBytes=0, sizeWarnBytes=1073741824, growthWarnBytes=134217728"
+      "environment" : "local",
+      "severity" : "WARN"
     },
     "siteMessageStatus" : "BLOCKED",
     "notifyMessageId" : null,
     "siteMessageFailureReason" : "缺少必填责任人矩阵：local/storage-capacity-warning",
-    "createdAt" : [ 2026, 6, 4, 2, 8, 59, 489664200 ],
+    "createdAt" : [ 2026, 6, 4, 22, 46, 27, 281410100 ],
     "sentAt" : null,
     "acknowledgedBy" : null,
     "acknowledgedAt" : null

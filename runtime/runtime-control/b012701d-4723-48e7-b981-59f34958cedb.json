@@ -1,0 +1,18 @@
+{
+  "operationId" : "b012701d-4723-48e7-b981-59f34958cedb",
+  "requestedBy" : "1",
+  "requestedAt" : [ 2026, 6, 4, 18, 57, 23, 84244100 ],
+  "environment" : "test",
+  "component" : "ops",
+  "action" : "restore-data",
+  "actionLabel" : "恢复数据",
+  "parameters" : {
+    "selectedRecoverySetCandidateId" : "restore:20260604-182827",
+    "selectedBackupId" : "20260604-182827",
+    "targetEnvironment" : "test"
+  },
+  "reason" : "恢复数据到测试服；影响范围：仅测试服务器MySQL/MinIO/文件对象，使用恢复集A 20260604-182827，不影响正式服",
+  "status" : "succeeded",
+  "summary" : "恢复数据 completed",
+  "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\b012701d-4723-48e7-b981-59f34958cedb.log"
+}

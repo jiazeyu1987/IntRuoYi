@@ -1,0 +1,22 @@
+{
+    "operationId":  "919a9d61-97db-45db-850f-27c3a9f85ac3",
+    "requestedBy":  "1",
+    "requestedAt":  [
+                        2026,
+                        6,
+                        4,
+                        20,
+                        58,
+                        52,
+                        761941000
+                    ],
+    "environment":  "test",
+    "component":  "intruoyi-frontend",
+    "action":  null,
+    "actionLabel":  null,
+    "parameters":  null,
+    "reason":  "控制台手动重启",
+    "status":  "succeeded",
+    "summary":  "Restart completed for remote frontend on 172.30.30.58",
+    "resultLogPath":  "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\919a9d61-97db-45db-850f-27c3a9f85ac3.json"
+}

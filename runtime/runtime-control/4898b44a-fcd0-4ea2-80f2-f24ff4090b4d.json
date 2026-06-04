@@ -1,0 +1,18 @@
+{
+  "operationId" : "4898b44a-fcd0-4ea2-80f2-f24ff4090b4d",
+  "requestedBy" : "1",
+  "requestedAt" : [ 2026, 6, 4, 20, 41, 36, 993213600 ],
+  "environment" : "backup",
+  "component" : "ops",
+  "action" : "restore-data",
+  "actionLabel" : "恢复数据",
+  "parameters" : {
+    "selectedRecoverySetCandidateId" : "restore:20260604-182827",
+    "selectedBackupId" : "20260604-182827",
+    "targetEnvironment" : "backup"
+  },
+  "reason" : "修复备份服 MinIO 容器投影后重试恢复数据；仅影响备份服务器 MySQL/MinIO/文件对象，继续使用同一恢复集A 20260604-182827，不影响正式服",
+  "status" : "succeeded",
+  "summary" : "恢复数据 completed",
+  "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\4898b44a-fcd0-4ea2-80f2-f24ff4090b4d.log"
+}

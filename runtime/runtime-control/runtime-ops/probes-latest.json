@@ -1,0 +1,126 @@
+{
+  "status" : "PASS",
+  "sampledAt" : [ 2026, 6, 4, 17, 41, 40, 12164700 ],
+  "probes" : [ {
+    "environment" : "backup",
+    "component" : "intruoyi-backend",
+    "probeType" : "backend",
+    "url" : "http://172.30.30.59:48081/actuator/health",
+    "status" : "PASS",
+    "httpStatusCode" : 200,
+    "durationMillis" : 177,
+    "error" : null,
+    "sampledAt" : [ 2026, 6, 4, 17, 41, 40, 12164700 ]
+  }, {
+    "environment" : "backup",
+    "component" : "intruoyi-frontend",
+    "probeType" : "frontend",
+    "url" : "http://172.30.30.59:8081/",
+    "status" : "PASS",
+    "httpStatusCode" : 200,
+    "durationMillis" : 14,
+    "error" : null,
+    "sampledAt" : [ 2026, 6, 4, 17, 41, 40, 12164700 ]
+  }, {
+    "environment" : "backup",
+    "component" : "website-frontend",
+    "probeType" : "website",
+    "url" : "http://172.30.30.59:8083/",
+    "status" : "PASS",
+    "httpStatusCode" : 200,
+    "durationMillis" : 11,
+    "error" : null,
+    "sampledAt" : [ 2026, 6, 4, 17, 41, 40, 12164700 ]
+  }, {
+    "environment" : "local",
+    "component" : "intruoyi-backend",
+    "probeType" : "backend",
+    "url" : "http://127.0.0.1:48081/actuator/health",
+    "status" : "PASS",
+    "httpStatusCode" : 200,
+    "durationMillis" : 8,
+    "error" : null,
+    "sampledAt" : [ 2026, 6, 4, 17, 41, 40, 12164700 ]
+  }, {
+    "environment" : "local",
+    "component" : "intruoyi-frontend",
+    "probeType" : "frontend",
+    "url" : "http://127.0.0.1:8081/",
+    "status" : "PASS",
+    "httpStatusCode" : 200,
+    "durationMillis" : 6,
+    "error" : null,
+    "sampledAt" : [ 2026, 6, 4, 17, 41, 40, 12164700 ]
+  }, {
+    "environment" : "local",
+    "component" : "website-frontend",
+    "probeType" : "website",
+    "url" : "http://127.0.0.1:4173/",
+    "status" : "PASS",
+    "httpStatusCode" : 200,
+    "durationMillis" : 35,
+    "error" : null,
+    "sampledAt" : [ 2026, 6, 4, 17, 41, 40, 12164700 ]
+  }, {
+    "environment" : "prod",
+    "component" : "intruoyi-backend",
+    "probeType" : "backend",
+    "url" : "http://172.30.30.57:48081/actuator/health",
+    "status" : "PASS",
+    "httpStatusCode" : 200,
+    "durationMillis" : 11,
+    "error" : null,
+    "sampledAt" : [ 2026, 6, 4, 17, 41, 40, 12164700 ]
+  }, {
+    "environment" : "prod",
+    "component" : "intruoyi-frontend",
+    "probeType" : "frontend",
+    "url" : "http://172.30.30.57:8081/",
+    "status" : "PASS",
+    "httpStatusCode" : 200,
+    "durationMillis" : 8,
+    "error" : null,
+    "sampledAt" : [ 2026, 6, 4, 17, 41, 40, 12164700 ]
+  }, {
+    "environment" : "prod",
+    "component" : "website-frontend",
+    "probeType" : "website",
+    "url" : "http://172.30.30.57:8083/",
+    "status" : "PASS",
+    "httpStatusCode" : 200,
+    "durationMillis" : 9,
+    "error" : null,
+    "sampledAt" : [ 2026, 6, 4, 17, 41, 40, 12164700 ]
+  }, {
+    "environment" : "test",
+    "component" : "intruoyi-backend",
+    "probeType" : "backend",
+    "url" : "http://172.30.30.58:48081/actuator/health",
+    "status" : "PASS",
+    "httpStatusCode" : 200,
+    "durationMillis" : 15,
+    "error" : null,
+    "sampledAt" : [ 2026, 6, 4, 17, 41, 40, 12164700 ]
+  }, {
+    "environment" : "test",
+    "component" : "intruoyi-frontend",
+    "probeType" : "frontend",
+    "url" : "http://172.30.30.58:8081/",
+    "status" : "PASS",
+    "httpStatusCode" : 200,
+    "durationMillis" : 18,
+    "error" : null,
+    "sampledAt" : [ 2026, 6, 4, 17, 41, 40, 12164700 ]
+  }, {
+    "environment" : "test",
+    "component" : "website-frontend",
+    "probeType" : "website",
+    "url" : "http://172.30.30.58:8083/",
+    "status" : "PASS",
+    "httpStatusCode" : 200,
+    "durationMillis" : 12,
+    "error" : null,
+    "sampledAt" : [ 2026, 6, 4, 17, 41, 40, 12164700 ]
+  } ],
+  "alert" : null
+}

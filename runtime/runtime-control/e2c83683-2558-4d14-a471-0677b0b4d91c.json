@@ -1,0 +1,18 @@
+{
+  "operationId" : "e2c83683-2558-4d14-a471-0677b0b4d91c",
+  "requestedBy" : "1",
+  "requestedAt" : [ 2026, 6, 4, 19, 42, 39, 809360300 ],
+  "environment" : "backup",
+  "component" : "ops",
+  "action" : "restore-data",
+  "actionLabel" : "恢复数据",
+  "parameters" : {
+    "selectedRecoverySetCandidateId" : "restore:20260604-182827",
+    "selectedBackupId" : "20260604-182827",
+    "targetEnvironment" : "backup"
+  },
+  "reason" : "恢复数据到备份服务器；影响范围：仅备份服务器MySQL/MinIO/文件对象，使用同一恢复集A 20260604-182827，不影响正式服",
+  "status" : "failed",
+  "summary" : "运行控制台命令执行失败：exitCode=1, log=D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\e2c83683-2558-4d14-a471-0677b0b4d91c.log",
+  "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\e2c83683-2558-4d14-a471-0677b0b4d91c.log"
+}
