@@ -156,3 +156,34 @@ All blockers are currently resolved. The initial missing deployment slot, local 
 5. Re-verify:
    `ssh root@172.30.30.58 "curl -fsS http://127.0.0.1:48081/actuator/health"`
    `ssh root@172.30.30.58 "curl -I -s http://127.0.0.1:8081/"`
+
+## Internal Backend Runtime Base Image Evidence
+
+Environment: local release package build mode uses `script/deploy/publish-int-ruoyi.ps1 -Mode build-release` and now requires the fixed internal backend runtime base image metadata before building the backend package image.
+
+Artifact:
+
+- Image: `intruoyi-backend-runtime-base:2026.06.05-jre21-noble-docker29.2.1`
+- Version: `2026.06.05-jre21-noble-docker29.2.1`
+- Image id: `sha256:b4f7d85f325665c3b372379e6d352c3c8be2d3a08add68ac0dc151f720160be7`
+- Tar: `D:\ProjectPackage\Int\BaseImages\intruoyi-backend-runtime-base-2026.06.05-jre21-noble-docker29.2.1.tar`
+- Tar SHA256: `5bcd568b46ba9f28bfa7ac8ee67e283aea95bd585a89842a14cc40827fa71603`
+
+Commands:
+
+- `powershell.exe -NoProfile -ExecutionPolicy Bypass -File script/deploy/build-backend-runtime-base-image.ps1 -Version 2026.06.05-jre21-noble-docker29.2.1`
+- `docker load -i D:\ProjectPackage\Int\BaseImages\intruoyi-backend-runtime-base-2026.06.05-jre21-noble-docker29.2.1.tar`
+- `docker image inspect intruoyi-backend-runtime-base:2026.06.05-jre21-noble-docker29.2.1 --format '{{.Id}}'`
+- `docker build --no-cache --build-arg BACKEND_RUNTIME_BASE_IMAGE=intruoyi-backend-runtime-base:2026.06.05-jre21-noble-docker29.2.1 -t intruoyi-backend:codex-internal-base-verify -f script/deploy/int-ruoyi-test/Dockerfile.backend D:\ProjectPackage\Int\IntRuoyi`
+- `python -m pytest script/tests/test_publish_int_ruoyi_to_test_tooling.py script/tests/test_runtime_control_ops_scripts.py -q`
+- `mvn -pl yudao-module-infra -Dtest=RuntimeControlServiceImplTest test`
+
+Secrets: none. The metadata is not a secret; NAS credentials and publish approvals remain runtime prerequisites and are not stored here.
+
+RED evidence: base image creation initially failed on Ubuntu `security.ubuntu.com` and then `archive.ubuntu.com` apt source access while downloading Docker runtime packages. The base-image Dockerfile now declares `APT_MIRROR=http://mirrors.aliyun.com/ubuntu`, replaces both Ubuntu source hosts during the base image build, and keeps apt retry/timeout settings.
+
+GREEN evidence: base image creation, tar export, tar SHA256 verification, `docker load`, image id verification, backend business image build from the internal runtime base image, script tooling pytest, and Runtime Control Java tests passed. The temporary `intruoyi-backend:codex-internal-base-verify` image was removed after verification.
+
+Manual gates and blockers: real `build-release` still requires valid NAS configuration and operator authorization before uploading a package. This local configuration task did not connect to or modify the NAS release share.
+
+Rollback: remove the user environment variables `INTRUOYI_BACKEND_RUNTIME_BASE_*` and `RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_*`, remove the generated image and tar only after no release build references them, then restore `Dockerfile.backend-base` to the previous apt source policy and rerun the verification commands.
