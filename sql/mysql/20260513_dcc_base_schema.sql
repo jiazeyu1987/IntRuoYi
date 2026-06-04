@@ -237,6 +237,7 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file` (
   `title` varchar(256) NOT NULL,
   `file_number` varchar(64) NOT NULL,
   `product_code` varchar(32) DEFAULT NULL,
+  `product_name` varchar(255) DEFAULT NULL,
   `need_training` bit(1) NOT NULL DEFAULT b'0',
   `process_type` varchar(32) NOT NULL DEFAULT 'CONTROLLED_FILE',
   `version_no` varchar(64) NOT NULL,

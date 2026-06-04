@@ -226,6 +226,7 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file` (
   `title` VARCHAR(256) NOT NULL,
   `file_number` VARCHAR(64) NOT NULL,
   `product_code` VARCHAR(32) NULL,
+  `product_name` VARCHAR(255) NULL,
   `need_training` BIT NOT NULL DEFAULT 0,
   `process_type` VARCHAR(32) NOT NULL DEFAULT 'CONTROLLED_FILE',
   `version_no` VARCHAR(64) NOT NULL,

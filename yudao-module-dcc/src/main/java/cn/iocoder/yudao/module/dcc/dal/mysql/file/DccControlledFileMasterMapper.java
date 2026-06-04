@@ -10,6 +10,11 @@ import org.apache.ibatis.annotations.Update;
 @Mapper
 public interface DccControlledFileMasterMapper extends BaseMapperX<DccControlledFileMasterDO> {
 
+    default DccControlledFileMasterDO selectByCategoryIdAndFileName(Long categoryId, String fileName) {
+        return selectOne(DccControlledFileMasterDO::getCategoryId, categoryId,
+                DccControlledFileMasterDO::getFileName, fileName);
+    }
+
     @Select("""
             SELECT id,
                    category_id,

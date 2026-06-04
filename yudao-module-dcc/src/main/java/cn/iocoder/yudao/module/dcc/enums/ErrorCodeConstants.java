@@ -135,6 +135,8 @@ public interface ErrorCodeConstants {
     ErrorCode DCC_DOWNLOAD_ENCRYPTION_CONFIG_MISSING = new ErrorCode(1_080_000_122, "DCC download encryption config is missing or invalid: {}");
     ErrorCode FILE_DIRECTORY_DELETE_NAS_TRANSFER_ACTIVE = new ErrorCode(1_080_000_123,
             "Controlled file directory deletion blocked because NAS transfer task is still active");
+    ErrorCode CONTROLLED_FILE_METADATA_UPDATE_NOT_ALLOWED = new ErrorCode(1_080_000_124,
+            "Only doc control can update controlled file metadata");
     ErrorCode FILE_CATEGORY_DELETE_CHILD_EXISTS = new ErrorCode(1_080_000_050, "Controlled file category cannot be deleted because child categories still exist");
     ErrorCode FILE_CATEGORY_DELETE_REFERENCED = new ErrorCode(1_080_000_051, "Controlled file category cannot be deleted because DCC files still reference it");
     ErrorCode CONTROLLED_FILE_SUBMIT_DIRECTORY_INVALID = new ErrorCode(1_080_000_052, "Submitted controlled file directory is invalid");

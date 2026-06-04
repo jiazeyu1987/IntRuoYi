@@ -1581,6 +1581,35 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void getControlledFilePage_returnsProductName() {
+        DccControlledFilePageReqVO reqVO = new DccControlledFilePageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(10);
+        DccControlledFileDO file = DccControlledFileDO.builder()
+                .id(950L)
+                .masterId(720L)
+                .categoryId(10L)
+                .directoryId(20L)
+                .requesterId(88L)
+                .title("SOP-004")
+                .fileName("SOP-004")
+                .fileNumber("FI-004")
+                .productName("离心泵")
+                .versionNo("1.0")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .effectiveDate(LocalDate.of(2026, 6, 4))
+                .build();
+        when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(true);
+        when(controlledFileMapper.selectWorkflowList(reqVO)).thenReturn(List.of(file));
+        when(controlledFileMapper.selectListByMasterId(720L)).thenReturn(List.of(file));
+
+        PageResult<DccControlledFileRespVO> result = queryService.getControlledFilePage(99L, reqVO);
+
+        assertEquals(1L, result.getTotal());
+        assertEquals("离心泵", result.getList().get(0).getProductName());
+    }
+
+    @Test
     void getControlledFile_includesVersionHistoryRouteSnapshotsAndDownstreamSummaries() {
         LocalDateTime signedAt = LocalDateTime.of(2026, 5, 14, 9, 0);
         when(controlledFileMapper.selectById(902L)).thenReturn(DccControlledFileDO.builder()

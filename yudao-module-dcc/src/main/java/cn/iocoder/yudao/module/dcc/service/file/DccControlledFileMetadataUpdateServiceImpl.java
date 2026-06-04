@@ -1,0 +1,219 @@
+package cn.iocoder.yudao.module.dcc.service.file;
+
+import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileMetadataUpdateReqVO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccCategoryDirectoryBindingDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccFileDirectoryDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMasterDO;
+import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccCategoryDirectoryBindingMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper;
+import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
+import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
+import jakarta.annotation.Resource;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_CATEGORY_DISABLED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_FILE_NUMBER_CONFLICT;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_METADATA_UPDATE_NOT_ALLOWED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_NOT_EXISTS;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PRODUCT_CODE_INVALID;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SUBMIT_DIRECTORY_INVALID;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SUBMIT_REQUIRED_METADATA_MISSING;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_DIRECTORY_BINDING_NOT_EXISTS;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_NOT_EXISTS;
+
+@Service
+public class DccControlledFileMetadataUpdateServiceImpl implements DccControlledFileMetadataUpdateService {
+
+    @Resource
+    private DccFileCategoryMapper categoryMapper;
+    @Resource
+    private DccCategoryDirectoryBindingMapper categoryDirectoryBindingMapper;
+    @Resource
+    private DccFileDirectoryMapper directoryMapper;
+    @Resource
+    private DccControlledFileMapper controlledFileMapper;
+    @Resource
+    private DccControlledFileMasterMapper controlledFileMasterMapper;
+    @Resource
+    private PermissionApi permissionApi;
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void updateMetadata(Long userId, Long id, DccControlledFileMetadataUpdateReqVO reqVO) {
+        validateDocControlRole(userId);
+        NormalizedMetadata metadata = validateAndNormalize(reqVO);
+
+        DccControlledFileDO file = controlledFileMapper.selectById(id);
+        if (file == null) {
+            throw exception(CONTROLLED_FILE_NOT_EXISTS);
+        }
+        validateCategory(metadata.categoryId());
+        DccCategoryDirectoryBindingDO binding = categoryDirectoryBindingMapper.selectActiveByCategoryId(metadata.categoryId());
+        if (binding == null) {
+            throw exception(FILE_CATEGORY_DIRECTORY_BINDING_NOT_EXISTS);
+        }
+        Long selectedDirectoryId = validateSelectedDirectory(binding.getDirectoryId(), metadata.directoryId());
+
+        DccControlledFileMasterDO master = validateMasterLink(file);
+        List<DccControlledFileDO> chainFiles = controlledFileMapper.selectListByMasterId(master.getId());
+        validateNoTargetChainConflict(master, file, metadata);
+        validateChainContainsFile(chainFiles, file);
+
+        controlledFileMasterMapper.updateById(DccControlledFileMasterDO.builder()
+                .id(master.getId())
+                .categoryId(metadata.categoryId())
+                .fileName(metadata.fileName())
+                .fileNumber(metadata.fileNumber())
+                .currentActiveControlledFileId(resolveCurrentActiveControlledFileId(master, file))
+                .build());
+        controlledFileMapper.updateById(DccControlledFileDO.builder()
+                .id(file.getId())
+                .masterId(master.getId())
+                .categoryId(metadata.categoryId())
+                .directoryId(selectedDirectoryId)
+                .fileName(metadata.fileName())
+                .title(metadata.fileName())
+                .fileNumber(metadata.fileNumber())
+                .productCode(metadata.productCode())
+                .productName(metadata.productName())
+                .build());
+        clearNullableMetadata(file.getId(), metadata);
+    }
+
+    private void validateDocControlRole(Long userId) {
+        if (!permissionApi.hasAnyRoles(userId, DOC_CONTROL_ROLE_CODE)) {
+            throw exception(CONTROLLED_FILE_METADATA_UPDATE_NOT_ALLOWED);
+        }
+    }
+
+    private NormalizedMetadata validateAndNormalize(DccControlledFileMetadataUpdateReqVO reqVO) {
+        if (reqVO == null || reqVO.getCategoryId() == null || reqVO.getDirectoryId() == null
+                || StrUtil.isBlank(reqVO.getFileName()) || StrUtil.isBlank(reqVO.getFileNumber())) {
+            throw exception(CONTROLLED_FILE_SUBMIT_REQUIRED_METADATA_MISSING);
+        }
+        String productCode = StrUtil.trimToNull(reqVO.getProductCode());
+        if (productCode != null && !productCode.matches("[A-Za-z0-9]{14}")) {
+            throw exception(CONTROLLED_FILE_PRODUCT_CODE_INVALID);
+        }
+        return new NormalizedMetadata(
+                StrUtil.trimToNull(reqVO.getProductName()),
+                StrUtil.trim(reqVO.getFileName()),
+                productCode,
+                StrUtil.trim(reqVO.getFileNumber()),
+                reqVO.getCategoryId(),
+                reqVO.getDirectoryId());
+    }
+
+    private void validateCategory(Long categoryId) {
+        DccFileCategoryDO category = categoryMapper.selectById(categoryId);
+        if (category == null) {
+            throw exception(FILE_CATEGORY_NOT_EXISTS);
+        }
+        if (!Boolean.TRUE.equals(category.getActive())) {
+            throw exception(CONTROLLED_FILE_CATEGORY_DISABLED);
+        }
+    }
+
+    private Long validateSelectedDirectory(Long bindingDirectoryId, Long selectedDirectoryId) {
+        List<DccFileDirectoryDO> directories = directoryMapper.selectEnabledList();
+        boolean bindingExists = directories.stream().anyMatch(item -> Objects.equals(item.getId(), bindingDirectoryId));
+        if (!bindingExists) {
+            throw exception(CONTROLLED_FILE_SUBMIT_DIRECTORY_INVALID);
+        }
+        Map<Long, List<DccFileDirectoryDO>> childrenByParentId = groupChildrenByParentId(directories);
+        LinkedHashSet<Long> subtreeIds = new LinkedHashSet<>();
+        collectDirectoryIds(bindingDirectoryId, childrenByParentId, subtreeIds);
+        if (subtreeIds.isEmpty() || !subtreeIds.contains(selectedDirectoryId)) {
+            throw exception(CONTROLLED_FILE_SUBMIT_DIRECTORY_INVALID);
+        }
+        return selectedDirectoryId;
+    }
+
+    private DccControlledFileMasterDO validateMasterLink(DccControlledFileDO file) {
+        if (file.getMasterId() == null) {
+            throw exception(CONTROLLED_FILE_FILE_NUMBER_CONFLICT);
+        }
+        DccControlledFileMasterDO master = controlledFileMasterMapper.selectById(file.getMasterId());
+        if (master == null) {
+            throw exception(CONTROLLED_FILE_FILE_NUMBER_CONFLICT);
+        }
+        return master;
+    }
+
+    private void validateNoTargetChainConflict(DccControlledFileMasterDO currentMaster, DccControlledFileDO file,
+                                               NormalizedMetadata metadata) {
+        DccControlledFileMasterDO targetMaster = controlledFileMasterMapper.selectByCategoryIdAndFileName(
+                metadata.categoryId(), metadata.fileName());
+        if (targetMaster == null || Objects.equals(targetMaster.getId(), currentMaster.getId())) {
+            return;
+        }
+        throw exception(CONTROLLED_FILE_FILE_NUMBER_CONFLICT);
+    }
+
+    private void validateChainContainsFile(List<DccControlledFileDO> chainFiles, DccControlledFileDO file) {
+        if (chainFiles.stream().noneMatch(item -> Objects.equals(item.getId(), file.getId()))) {
+            throw exception(CONTROLLED_FILE_FILE_NUMBER_CONFLICT);
+        }
+    }
+
+    private Long resolveCurrentActiveControlledFileId(DccControlledFileMasterDO master, DccControlledFileDO file) {
+        if (DccControlledFileStatusEnum.ACTIVE.getStatus().equals(file.getStatus())) {
+            return file.getId();
+        }
+        return master.getCurrentActiveControlledFileId();
+    }
+
+    private void clearNullableMetadata(Long fileId, NormalizedMetadata metadata) {
+        if (metadata.productName() != null && metadata.productCode() != null) {
+            return;
+        }
+        UpdateWrapper<DccControlledFileDO> updateWrapper = new UpdateWrapper<>();
+        updateWrapper.eq("id", fileId);
+        if (metadata.productName() == null) {
+            updateWrapper.set("product_name", null);
+        }
+        if (metadata.productCode() == null) {
+            updateWrapper.set("product_code", null);
+        }
+        controlledFileMapper.update(null, updateWrapper);
+    }
+
+    private Map<Long, List<DccFileDirectoryDO>> groupChildrenByParentId(List<DccFileDirectoryDO> directories) {
+        Map<Long, List<DccFileDirectoryDO>> childrenByParentId = new LinkedHashMap<>();
+        for (DccFileDirectoryDO directory : directories) {
+            childrenByParentId.computeIfAbsent(directory.getParentId(), key -> new java.util.ArrayList<>())
+                    .add(directory);
+        }
+        return childrenByParentId;
+    }
+
+    private void collectDirectoryIds(Long directoryId, Map<Long, List<DccFileDirectoryDO>> childrenByParentId,
+                                     LinkedHashSet<Long> container) {
+        if (directoryId == null || !container.add(directoryId)) {
+            return;
+        }
+        for (DccFileDirectoryDO child : childrenByParentId.getOrDefault(directoryId, List.of())) {
+            collectDirectoryIds(child.getId(), childrenByParentId, container);
+        }
+    }
+
+    private record NormalizedMetadata(String productName, String fileName, String productCode, String fileNumber,
+                                      Long categoryId, Long directoryId) {
+    }
+
+}

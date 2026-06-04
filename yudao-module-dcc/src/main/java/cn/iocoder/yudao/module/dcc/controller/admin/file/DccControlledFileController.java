@@ -9,6 +9,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccApprovalPrintHtml
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledPreviewWatermarkRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileApproveTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileCreateSignTaskReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileMetadataUpdateReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileMessageJobReplayReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileNasTransferReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileNasTransferRespVO;
@@ -36,6 +37,7 @@ import cn.iocoder.yudao.module.dcc.service.file.DccApprovalPrintRenderedWord;
 import cn.iocoder.yudao.module.dcc.service.file.DccApprovalPrintTemplateService;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccSignatureActionRespVO;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileFinalizationService;
+import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileMetadataUpdateService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileObsoleteService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileQueryService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileMessageReplayService;
@@ -61,6 +63,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -101,6 +104,8 @@ public class DccControlledFileController {
     private DccControlledFileFinalizationService finalizationService;
     @Resource
     private DccControlledFileQueryService queryService;
+    @Resource
+    private DccControlledFileMetadataUpdateService metadataUpdateService;
     @Resource
     private DccControlledFileObsoleteService obsoleteService;
     @Resource
@@ -233,6 +238,15 @@ public class DccControlledFileController {
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
     public CommonResult<DccControlledFileRespVO> getControlledFile(@PathVariable("id") Long id) {
         return success(queryService.getControlledFile(getLoginUserId(), id));
+    }
+
+    @PutMapping("/{id}/metadata")
+    @Operation(summary = "Update controlled file metadata")
+    @PreAuthorize("@ss.hasRole('doc_control')")
+    public CommonResult<Boolean> updateMetadata(@PathVariable("id") Long id,
+                                                @Valid @RequestBody DccControlledFileMetadataUpdateReqVO reqVO) {
+        metadataUpdateService.updateMetadata(getLoginUserId(), id, reqVO);
+        return success(true);
     }
 
     @PostMapping("/{id}/withdraw")
