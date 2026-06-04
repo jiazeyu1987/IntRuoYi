@@ -90,6 +90,8 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
     private static final int DATABASE_ERROR_MESSAGE_MAX_LENGTH = 512;
     private static final String DATABASE_ERROR_MESSAGE_TRUNCATED_SUFFIX = "...[truncated]";
     private static final String CANCEL_REASON = "Stopped before deleting DCC directory subtree";
+    private static final String SELECTED_CATEGORY_DIRECTORY_BINDING_REQUIRED_MESSAGE =
+            "当前 DCC 模板类别未绑定受控目录，请先在 DCC 文件类别维护目录绑定";
 
     @Resource
     private NasBrowserService nasBrowserService;
@@ -656,7 +658,7 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
         DccFileCategoryDO category = requireSelectedCategory(selectedCategoryId);
         DccCategoryDirectoryBindingDO binding = categoryDirectoryBindingMapper.selectActiveByCategoryId(selectedCategoryId);
         if (binding == null || binding.getDirectoryId() == null) {
-            throw new IllegalStateException("selected category is not bound to a directory: " + selectedCategoryId);
+            throw new IllegalStateException(SELECTED_CATEGORY_DIRECTORY_BINDING_REQUIRED_MESSAGE);
         }
         return new SelectedCategoryContext(category, binding.getDirectoryId());
     }
@@ -665,7 +667,7 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
         DccFileCategoryDO category = requireSelectedCategory(selectedCategoryId);
         Long bindingDirectoryId = snapshot.categoryBindingDirectoryId().get(selectedCategoryId);
         if (bindingDirectoryId == null) {
-            throw new IllegalStateException("selected category is not bound to a directory: " + selectedCategoryId);
+            throw new IllegalStateException(SELECTED_CATEGORY_DIRECTORY_BINDING_REQUIRED_MESSAGE);
         }
         DccFileDirectoryDO bindingDirectory = snapshot.directoriesById().get(bindingDirectoryId);
         if (bindingDirectory == null || !Boolean.TRUE.equals(bindingDirectory.getActive())) {
