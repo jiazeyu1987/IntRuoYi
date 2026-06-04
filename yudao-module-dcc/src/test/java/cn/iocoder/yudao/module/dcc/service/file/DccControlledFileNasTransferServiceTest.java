@@ -170,7 +170,7 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
         IllegalStateException exception = assertThrows(IllegalStateException.class,
                 () -> transferService.transfer(99L, buildReq()));
 
-        assertEquals("selected category is not bound to a directory: 900250", exception.getMessage());
+        assertEquals("当前 DCC 模板类别未绑定受控目录，请先在 DCC 文件类别维护目录绑定", exception.getMessage());
         verify(taskMapper, never()).insert(any(DccControlledFileNasTransferTaskDO.class));
         verify(taskItemMapper, never()).insert(any(DccControlledFileNasTransferTaskItemDO.class));
         verify(nasBrowserService, never()).listFiles(any());
@@ -230,7 +230,7 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
         verify(taskMapper).updateById(taskCaptor.capture());
         DccControlledFileNasTransferTaskDO failedTask = taskCaptor.getValue();
         assertEquals(DccControlledFileNasTransferServiceImpl.TASK_STATUS_FAILED, failedTask.getStatus());
-        assertEquals("selected category is not bound to a directory: 900250",
+        assertEquals("当前 DCC 模板类别未绑定受控目录，请先在 DCC 文件类别维护目录绑定",
                 failedTask.getLastFailureMessage());
         verify(taskItemMapper, never()).selectFirstWaitingItemByTaskId(10L);
         verify(nasBrowserService, never()).listFiles(any());
