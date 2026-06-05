@@ -2310,7 +2310,8 @@ $requiredDatabaseSqlScripts = @(
     'sql/mysql/20260527_dcc_nas_acl_snapshot_restore.sql',
     'sql/mysql/20260526_dcc_other_template_category.sql',
     'sql/mysql/20260528_dcc_controlled_file_protection.sql',
-    'sql/mysql/20260529_dcc_audit_menu_permission.sql'
+    'sql/mysql/20260529_dcc_audit_menu_permission.sql',
+    'sql/mysql/20260604_dcc_controlled_file_product_name.sql'
 )
 $requiredSqlLocalDir = Join-Path $releaseDir 'required-sql'
 $websiteRuntimeLocal = Join-Path $releaseDir 'website'
