@@ -1,14 +1,16 @@
-# Release Intake Report-only Spec
+# Build Release Intake Report-only Spec
 
 ## 1. 目标
 
-在不改变现有发布执行路径的情况下，生成本地变化报告：
+在不改变现有 `build-release` 执行路径的情况下，生成本地变化报告：
 
 - 源码 change set。
 - MySQL schema fingerprint 和差异。
 - required-data 分类。
 - resource reference 清单。
 - 汇总结果。
+
+本规格只覆盖构建行为。部署行为由 `deploy-precheck-report-only-spec.md` 覆盖。
 
 ## 2. 命令
 
@@ -42,7 +44,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File script/release/run-relea
 
 - 密码只从环境变量读取。
 - 配置文件不保存密码。
-- Phase 1 不连接远程测试服/备份服数据库。
+- Phase 1 不连接远程测试服、备份服或正式服数据库。
 
 ## 4. change-set.json
 
@@ -123,7 +125,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File script/release/run-relea
 
 Phase 1：
 
-- `blockingCandidate=true` 只报告，不阻断。
+- `blockingCandidate=true` 只报告，不阻断 `build-release`。
 
 ## 7. data-change-manifest.json
 
@@ -200,6 +202,7 @@ Phase 1：
 - 只从本地数据库解析 URL。
 - 不连接 MinIO。
 - 不检查目标环境。
+- 不备份或复制全量历史文件。
 
 ## 9. intake-result.json
 
@@ -207,6 +210,7 @@ Phase 1：
 {
   "status": "passed|warning|failed",
   "mode": "report-only",
+  "buildBehavior": "build-release",
   "createdAt": "...",
   "schemaDriftCount": 1,
   "requiredDataChangeCount": 2,
