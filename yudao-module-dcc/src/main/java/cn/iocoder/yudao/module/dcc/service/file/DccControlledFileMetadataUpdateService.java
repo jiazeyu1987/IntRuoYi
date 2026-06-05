@@ -6,6 +6,8 @@ public interface DccControlledFileMetadataUpdateService {
 
     String DOC_CONTROL_ROLE_CODE = "doc_control";
 
+    String SUPER_ADMIN_ROLE_CODE = "super_admin";
+
     void updateMetadata(Long userId, Long id, DccControlledFileMetadataUpdateReqVO reqVO);
 
 }

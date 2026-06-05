@@ -70,8 +70,27 @@ class DccControlledFileProductNameRecognitionServiceTest extends BaseMockitoUnit
     }
 
     @Test
+    void recognizeProductName_superAdminRunsCodexAndPersistsProductName() throws Exception {
+        byte[] sourceContent = new byte[] {5, 6};
+        mockMetadataEditor();
+        when(controlledFileMapper.selectById(900L)).thenReturn(fileWithSource());
+        when(fileService.getFile(321L)).thenReturn(sourceFile());
+        when(fileService.getFileContent(28L, "qms/6.4-51.xls")).thenReturn(sourceContent);
+        when(codexCliClient.recognizeProductName(any(DccProductNameRecognitionCommand.class)))
+                .thenReturn("冻干粉针");
+        when(controlledFileMapper.updateById(any(DccControlledFileDO.class))).thenReturn(1);
+
+        DccControlledFileProductNameRecognitionRespVO respVO =
+                recognitionService.recognizeProductName(99L, 900L);
+
+        assertEquals("冻干粉针", respVO.getProductName());
+        verify(codexCliClient).recognizeProductName(any(DccProductNameRecognitionCommand.class));
+        verify(controlledFileMapper).updateById(any(DccControlledFileDO.class));
+    }
+
+    @Test
     void recognizeProductName_nonDocControlRoleFailsBeforeReadingFile() {
-        when(permissionApi.hasAnyRoles(99L, DccControlledFileMetadataUpdateService.DOC_CONTROL_ROLE_CODE))
+        when(permissionApi.hasAnyRoles(99L, "doc_control", "super_admin"))
                 .thenReturn(false);
 
         assertServiceException(() -> recognitionService.recognizeProductName(99L, 900L),
@@ -114,7 +133,12 @@ class DccControlledFileProductNameRecognitionServiceTest extends BaseMockitoUnit
     }
 
     private void mockDocControl() {
-        when(permissionApi.hasAnyRoles(99L, DccControlledFileMetadataUpdateService.DOC_CONTROL_ROLE_CODE))
+        when(permissionApi.hasAnyRoles(99L, "doc_control", "super_admin"))
+                .thenReturn(true);
+    }
+
+    private void mockMetadataEditor() {
+        when(permissionApi.hasAnyRoles(99L, "doc_control", "super_admin"))
                 .thenReturn(true);
     }
 

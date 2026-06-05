@@ -87,8 +87,28 @@ class DccControlledFileMetadataUpdateServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void updateMetadata_superAdminUpdatesFieldsMaintainsMasterAndDoesNotTouchWorkflow() {
+        DccControlledFileMetadataUpdateReqVO reqVO = updateReq();
+        DccControlledFileDO file = activeFile();
+        mockMetadataEditor();
+        mockTargetCategoryAndDirectory();
+        when(controlledFileMapper.selectById(900L)).thenReturn(file);
+        when(controlledFileMasterMapper.selectById(700L)).thenReturn(oldMaster());
+        when(controlledFileMapper.selectListByMasterId(700L)).thenReturn(List.of(file));
+
+        metadataUpdateService.updateMetadata(99L, 900L, reqVO);
+
+        ArgumentCaptor<DccControlledFileDO> fileCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
+        verify(controlledFileMapper).updateById(fileCaptor.capture());
+        assertEquals(900L, fileCaptor.getValue().getId());
+        assertEquals("离心泵", fileCaptor.getValue().getProductName());
+        assertEquals(null, fileCaptor.getValue().getStatus());
+        assertEquals(null, fileCaptor.getValue().getProcessInstanceId());
+    }
+
+    @Test
     void updateMetadata_nonDocControlRoleFailsBeforeReadingFile() {
-        when(permissionApi.hasAnyRoles(99L, DccControlledFileMetadataUpdateService.DOC_CONTROL_ROLE_CODE))
+        when(permissionApi.hasAnyRoles(99L, "doc_control", "super_admin"))
                 .thenReturn(false);
 
         assertServiceException(() -> metadataUpdateService.updateMetadata(99L, 900L, updateReq()),
@@ -155,7 +175,12 @@ class DccControlledFileMetadataUpdateServiceTest extends BaseMockitoUnitTest {
     }
 
     private void mockDocControl() {
-        when(permissionApi.hasAnyRoles(99L, DccControlledFileMetadataUpdateService.DOC_CONTROL_ROLE_CODE))
+        when(permissionApi.hasAnyRoles(99L, "doc_control", "super_admin"))
+                .thenReturn(true);
+    }
+
+    private void mockMetadataEditor() {
+        when(permissionApi.hasAnyRoles(99L, "doc_control", "super_admin"))
                 .thenReturn(true);
     }
 
