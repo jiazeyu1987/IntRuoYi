@@ -113,14 +113,28 @@ def test_unified_publish_script_targets_test_and_production_with_explicit_confir
     assert "[string]$Environment = 'test'" in text
     assert "[string]$ConfirmText = ''" in text
     assert "Resolve-PublishTarget" in text
-    assert "172.30.30.58" in text
-    assert "172.30.30.57" in text
-    assert "172.30.30.59" in text
     assert "@('prod', 'backup') -contains $Environment" in text
     assert "Explicit confirmation required for production-grade publish" in text
     assert "Current local workspace" not in text
     assert "promote-int-ruoyi-test-to-prod" not in text
     assert "FRONTEND-ONLY PROD" not in text
+
+
+def test_publish_script_uses_configured_target_hosts_instead_of_hardcoded_environment_ips() -> None:
+    text = read_publish_script()
+
+    assert "[string]$TestServerHost = $env:RUNTIME_CONTROL_TEST_SERVER_HOST" in text
+    assert "[string]$ProdServerHost = $env:RUNTIME_CONTROL_PROD_SERVER_HOST" in text
+    assert "[string]$BackupServerHost = $env:RUNTIME_CONTROL_BACKUP_SERVER_HOST" in text
+    assert "-TestServerHost" in text
+    assert "-ProdServerHost" in text
+    assert "-BackupServerHost" in text
+    assert "Missing -ServerHost" in text
+    assert "Missing $ArgumentName" in text
+    assert "-ArgumentName '-TestServerHost'" in text
+    assert "-ArgumentName '-ProdServerHost'" in text
+    assert "-ArgumentName '-BackupServerHost'" in text
+    assert not re.search(r"172\.30\.30\.(57|58|59)", text)
 
 
 def test_publish_script_stores_release_packages_in_nas_without_logging_password() -> None:
@@ -596,6 +610,7 @@ def test_release_package_embeds_runtime_env_for_all_targets() -> None:
     assert "DCC_HARDCODED_ONLYOFFICE_JWT_SECRET" in text
     assert "DCC_HARDCODED_SIGNATURE_EVIDENCE_HMAC_SECRET" in text
     assert "Write-ReleaseRuntimeEnvPackage" in text
+    assert "New-ReleaseRuntimeEnvContent -TargetEnvironment $targetEnvironment -TargetServerHost $targetServerHost" in text
     assert "Apply-ReleaseRuntimeEnvPackage -TargetEnvironment $Environment" in text
     assert '-HardcodedValue "http://${TargetServerHost}:$OnlyOfficeHostPort"' in text
     assert '-HardcodedValue "http://host.docker.internal:$BackendPort"' in text
@@ -832,6 +847,9 @@ def test_build_release_backend_e2e_fails_fast_without_internal_backend_runtime_b
         env.pop(key, None)
     env["INTRUOYI_LOCAL_CACHE_ROOT"] = str(tmp_path / "cache")
     env["INT_RUOYI_WEBSITE_REPO"] = str(REPO_ROOT)
+    env["RUNTIME_CONTROL_TEST_SERVER_HOST"] = "192.0.2.58"
+    env["RUNTIME_CONTROL_PROD_SERVER_HOST"] = "192.0.2.57"
+    env["RUNTIME_CONTROL_BACKUP_SERVER_HOST"] = "192.0.2.59"
 
     completed = subprocess.run(
         [

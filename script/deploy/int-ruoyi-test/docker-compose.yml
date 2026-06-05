@@ -107,6 +107,9 @@ services:
         --yudao.runtime-control.release-package.backend-runtime-base-image=${RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_IMAGE:-}
         --yudao.runtime-control.release-package.backend-runtime-base-digest=${RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_DIGEST:-}
         --yudao.runtime-control.release-package.backend-runtime-base-version=${RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_VERSION:-}
+        --yudao.runtime-control.environments.test.host=${RUNTIME_CONTROL_TEST_SERVER_HOST:-}
+        --yudao.runtime-control.environments.prod.host=${RUNTIME_CONTROL_PROD_SERVER_HOST:-}
+        --yudao.runtime-control.environments.backup.host=${RUNTIME_CONTROL_BACKUP_SERVER_HOST:-}
     ports:
       - ${BACKEND_HOST_PORT}:48080
     volumes:

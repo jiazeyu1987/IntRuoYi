@@ -317,6 +317,9 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
                 && command.getArguments().contains("IT共享")
                 && command.getArguments().contains("-NasReleaseRoot")
                 && command.getArguments().contains("Backup/ReleasePackage")
+                && containsArgumentPair(command.getArguments(), "-TestServerHost", "172.30.30.58")
+                && containsArgumentPair(command.getArguments(), "-ProdServerHost", "172.30.30.57")
+                && containsArgumentPair(command.getArguments(), "-BackupServerHost", "172.30.30.59")
                 && !String.join(" ", command.getArguments()).contains("nas-secret")), any());
         waitOperationStatus(result.getOperationId(), "succeeded");
         assertTrue(java.nio.file.Files.notExists(
@@ -350,6 +353,22 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
                         && command.getArguments().contains("-BackendRuntimeBaseVersion")
                         && command.getArguments().contains("20260604")), any());
         waitOperationStatus(result.getOperationId(), "succeeded");
+    }
+
+    @Test
+    void executeBuildReleaseShouldRequireConfiguredTargetHosts() {
+        configureBackendRuntimeBase();
+        properties.getEnvironments().get("test").setHost(" ");
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("build-release");
+        reqVO.setReason("构建发布包验证");
+        reqVO.setPublishScope("code-only");
+        reqVO.setReleaseTag("20260528_220004");
+        reqVO.setIncludeOnlyOffice(false);
+
+        assertServiceException(() -> runtimeControlService.executeAction(reqVO, "1001"),
+                ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "-TestServerHost");
+        verify(commandExecutor, never()).executeOperation(any(), any());
     }
 
     @Test
@@ -1096,6 +1115,11 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
                 .findFirst()
                 .orElse("<missing>");
         assertTrue(false, "operation did not reach status " + status + ", current=" + currentStatuses);
+    }
+
+    private static boolean containsArgumentPair(List<String> args, String name, String value) {
+        int index = args.indexOf(name);
+        return index >= 0 && index + 1 < args.size() && value.equals(args.get(index + 1));
     }
 
     private void stubNasReleaseConfig() {

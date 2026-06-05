@@ -27,6 +27,9 @@ public class RuntimeControlProperties {
         RuntimeControlProperties properties = new RuntimeControlProperties();
         properties.setStateDir(stateDir.toString());
         properties.setRepoRoot("D:/ProjectPackage/Int/IntRuoyi/ruoyi-vue-pro");
+        setRemoteEnvironmentHost(properties.getEnvironments().get("test"), "172.30.30.58");
+        setRemoteEnvironmentHost(properties.getEnvironments().get("prod"), "172.30.30.57");
+        setRemoteEnvironmentHost(properties.getEnvironments().get("backup"), "172.30.30.59");
         return properties;
     }
 
@@ -38,7 +41,7 @@ public class RuntimeControlProperties {
     private static Map<String, Environment> defaultEnvironments() {
         Map<String, Environment> result = new LinkedHashMap<>();
         result.put("local", localEnvironment());
-        result.put("test", remoteEnvironment("Test", "172.30.30.58"));
+        result.put("test", remoteEnvironment("Test", ""));
         result.put("prod", disabledProductionEnvironment());
         result.put("backup", backupEnvironment());
         return result;
@@ -68,19 +71,13 @@ public class RuntimeControlProperties {
     private static Environment remoteEnvironment(String label, String host) {
         Environment env = new Environment();
         env.setLabel(label);
-        env.setHost(host);
         env.setRemoteAppDir("/opt/intruoyi/runtime");
-        env.setTargets(Map.of(
-                "intruoyi-frontend", remoteTarget("IntRuoyi 前端", host, 8081, "frontend"),
-                "intruoyi-backend", remoteTarget("IntRuoyi 后端", host, 48081, "backend"),
-                "intruoyi-full", remoteTarget("IntRuoyi 整套", host, null, "full"),
-                "website-frontend", remoteTarget("Website 前端", host, 8083, "website")
-        ));
+        setRemoteEnvironmentHost(env, host);
         return env;
     }
 
     private static Environment backupEnvironment() {
-        Environment env = remoteEnvironment("Backup", "172.30.30.59");
+        Environment env = remoteEnvironment("Backup", "");
         env.setRemoteReleaseRoot("/mnt/intruoyi-data/intruoyi-releases");
         env.setRemoteDataRoot("/mnt/intruoyi-data/runtime-data");
         env.setRemoteDataDiskMount("/mnt/intruoyi-data");
@@ -90,21 +87,38 @@ public class RuntimeControlProperties {
     }
 
     private static Environment disabledProductionEnvironment() {
-        Environment env = remoteEnvironment("Production", "172.30.30.57");
+        Environment env = remoteEnvironment("Production", "");
         env.setAccessEnabled(false);
         env.setAccessDisabledReason("正式环境写动作未授权，当前任务禁止写入、重启、发布、回滚或恢复正式服务器");
         return env;
     }
 
+    private static void setRemoteEnvironmentHost(Environment env, String host) {
+        env.setHost(host);
+        env.setTargets(Map.of(
+                "intruoyi-frontend", remoteTarget("IntRuoyi 前端", host, 8081, "frontend"),
+                "intruoyi-backend", remoteTarget("IntRuoyi 后端", host, 48081, "backend"),
+                "intruoyi-full", remoteTarget("IntRuoyi 整套", host, null, "full"),
+                "website-frontend", remoteTarget("Website 前端", host, 8083, "website")
+        ));
+    }
+
     private static Target remoteTarget(String label, String host, Integer port, String actionComponent) {
-        String url = "website".equals(actionComponent)
+        String url = remoteTargetUrl(host, actionComponent);
+        return target(label, port, url, actionComponent,
+                "script/deploy/show-int-ruoyi-remote-status.ps1",
+                "script/deploy/restart-int-ruoyi-remote.ps1");
+    }
+
+    private static String remoteTargetUrl(String host, String actionComponent) {
+        if (host == null || host.isBlank()) {
+            return "";
+        }
+        return "website".equals(actionComponent)
                 ? "http://" + host + ":8083/"
                 : ("backend".equals(actionComponent)
                 ? "http://" + host + ":48081/actuator/health"
                 : "http://" + host + ":8081/");
-        return target(label, port, url, actionComponent,
-                "script/deploy/show-int-ruoyi-remote-status.ps1",
-                "script/deploy/restart-int-ruoyi-remote.ps1");
     }
 
     private static Target target(String label, Integer port, String url, String actionComponent,
@@ -135,6 +149,13 @@ public class RuntimeControlProperties {
         private boolean accessEnabled = true;
         private String accessDisabledReason = "环境访问未启用";
         private Map<String, Target> targets = new LinkedHashMap<>();
+
+        public void setHost(String host) {
+            this.host = host;
+            if (!local && targets != null && !targets.isEmpty()) {
+                targets.values().forEach(target -> target.setUrl(remoteTargetUrl(host, target.getActionComponent())));
+            }
+        }
     }
 
     @Data

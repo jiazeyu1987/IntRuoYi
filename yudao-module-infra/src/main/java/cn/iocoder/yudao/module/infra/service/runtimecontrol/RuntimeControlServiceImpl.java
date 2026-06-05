@@ -638,6 +638,7 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
             }
             if (action == RuntimeControlOperationAction.BUILD_RELEASE) {
                 validateBackendRuntimeBaseConfig();
+                validateReleaseTargetHostConfig();
             }
         } else if (StrUtil.isNotBlank(reqVO.getPublishScope())) {
             throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID, "publishScope");
@@ -664,6 +665,12 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
             throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID, "selectedBackupId 只能由服务端候选解析");
         }
         validateActionEnvironmentEnabled(action, reqVO);
+        if (action == RuntimeControlOperationAction.PUBLISH_TEST
+                || action == RuntimeControlOperationAction.PROMOTE_PROD
+                || action == RuntimeControlOperationAction.PROMOTE_BACKUP) {
+            validateRemoteDeployTargetHostConfig(action.resolveEnvironment(reqVO));
+            validateReleaseTargetHostConfig();
+        }
         if (action.requiresResponsibilityGate()) {
             responsibilityService.validateRequiredOwners(action.resolveEnvironment(reqVO), action.getAction());
         }
@@ -679,6 +686,23 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         }
         if (action == RuntimeControlOperationAction.RESTORE_DATA) {
             bindRecoverySetCandidate(reqVO);
+        }
+    }
+
+    private void validateReleaseTargetHostConfig() {
+        requireEnvironmentHost("test", "-TestServerHost");
+        requireEnvironmentHost("prod", "-ProdServerHost");
+        requireEnvironmentHost("backup", "-BackupServerHost");
+    }
+
+    private void validateRemoteDeployTargetHostConfig(String environment) {
+        requireEnvironmentHost(environment, "-ServerHost");
+    }
+
+    private void requireEnvironmentHost(String environment, String argumentName) {
+        RuntimeControlProperties.Environment runtimeEnvironment = properties.getEnvironments().get(environment);
+        if (runtimeEnvironment == null || runtimeEnvironment.isLocal() || StrUtil.isBlank(runtimeEnvironment.getHost())) {
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, argumentName);
         }
     }
 

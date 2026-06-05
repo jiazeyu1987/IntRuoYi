@@ -216,7 +216,8 @@ def test_publish_script_supports_backup_server_with_production_grade_confirmatio
     publish_script = read_script("publish-int-ruoyi.ps1")
 
     assert "[ValidateSet('test', 'prod', 'backup')]" in publish_script
-    assert "ServerHost = '172.30.30.59'" in publish_script
+    assert "[string]$BackupServerHost = $env:RUNTIME_CONTROL_BACKUP_SERVER_HOST" in publish_script
+    assert "ServerHost = $BackupServerHost" in publish_script
     assert "DisplayName = 'backup'" in publish_script
     assert "@('prod', 'backup') -contains $Environment" in publish_script
     assert "Explicit confirmation required for production-grade publish" in publish_script
