@@ -525,6 +525,7 @@ def test_publish_script_packages_and_applies_required_dcc_sql_for_all_deploys() 
     assert "Assert-RequiredDatabaseSqlScriptsInRelease" in text
     assert "Copy-RequiredDatabaseSqlScriptsToServer" in text
     assert "Applying required database SQL scripts" in text
+    assert "test -f '$remoteSqlPath' && echo REQUIRED_SQL_EXISTS" in text
     assert "docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword --default-character-set=utf8mb4 ruoyi-vue-pro" in text
     assert "rm -rf '$remoteRequiredSqlDir'" in text
 

@@ -123,6 +123,24 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void runtimeControlPropertiesShouldKeepBackupRuntimePathsAfterHostOnlyOverride() {
+        RuntimeControlProperties properties = new RuntimeControlProperties();
+        RuntimeControlProperties.Environment hostOnlyBackup = new RuntimeControlProperties.Environment();
+        hostOnlyBackup.setHost("198.51.100.59");
+        properties.getEnvironments().put("backup", hostOnlyBackup);
+
+        properties.afterPropertiesSet();
+
+        RuntimeControlProperties.Environment backup = properties.getEnvironments().get("backup");
+        assertEquals("/mnt/intruoyi-data/intruoyi-releases", backup.getRemoteReleaseRoot());
+        assertEquals("/mnt/intruoyi-data/runtime-data", backup.getRemoteDataRoot());
+        assertEquals("/mnt/intruoyi-data", backup.getRemoteDataDiskMount());
+        assertEquals("/dev/mapper/cl-home", backup.getRemoteDataDiskDevice());
+        assertEquals("intruoyi-minio", backup.getRemoteMinioContainer());
+        assertEquals("http://198.51.100.59:8081/", properties.getTarget("backup", "intruoyi-frontend").getUrl());
+    }
+
+    @Test
     void getOverviewShouldExposeFixedEnvironmentsAndComponents() {
         doReturn(RuntimeControlStatusResult.error("unavailable")).when(commandExecutor).queryStatus(any());
         doReturn(RuntimeControlStatusResult.running("HTTP 200", "running"))
