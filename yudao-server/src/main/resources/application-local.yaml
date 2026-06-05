@@ -303,7 +303,7 @@ yudao:
       backup:
         host: ${INTRUOYI_RUNTIME_CONTROL_BACKUP_HOST:172.30.30.59}
     storage-guard:
-      log-dir: ${INTRUOYI_RUNTIME_CONTROL_LOG_DIR:E:/Int/CacheData/IntRuoyi/runtime}
+      log-dir: ${INTRUOYI_RUNTIME_CONTROL_LOG_DIR:${user.home}/logs}
     backup-ops:
       nas-backup-points-root: ${INTRUOYI_RUNTIME_CONTROL_NAS_BACKUP_POINTS_ROOT:Backup/BackupPackage}
     release-package:
