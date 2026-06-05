@@ -33,6 +33,9 @@ def test_dcc_controlled_file_product_name_schema_is_migrated_everywhere() -> Non
     assert "'product_name'" in repair_schema
     assert "AFTER `product_code`" in repair_schema
     assert "ADD COLUMN `product_name` varchar(255) DEFAULT NULL AFTER `product_code`" in standalone_migration
+    assert "information_schema.COLUMNS" in standalone_migration
+    assert "COLUMN_NAME = 'product_name'" in standalone_migration
+    assert "PREPARE dcc_product_name_stmt" in standalone_migration
     assert "`product_name` VARCHAR(255) NULL" in test_schema
 
 
