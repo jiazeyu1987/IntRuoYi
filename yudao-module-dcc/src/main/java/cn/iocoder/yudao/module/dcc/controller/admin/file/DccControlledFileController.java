@@ -16,6 +16,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileNas
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileObsoleteReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePreviewMetadataRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileProductNameRecognitionRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRejectTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileReturnTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRespVO;
@@ -42,6 +43,7 @@ import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileObsoleteService
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileQueryService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileMessageReplayService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileNasTransferService;
+import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileProductNameRecognitionService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileUploadService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileWorkflowService;
 import cn.iocoder.yudao.module.dcc.service.file.DccRequestAuditContext;
@@ -106,6 +108,8 @@ public class DccControlledFileController {
     private DccControlledFileQueryService queryService;
     @Resource
     private DccControlledFileMetadataUpdateService metadataUpdateService;
+    @Resource
+    private DccControlledFileProductNameRecognitionService productNameRecognitionService;
     @Resource
     private DccControlledFileObsoleteService obsoleteService;
     @Resource
@@ -247,6 +251,14 @@ public class DccControlledFileController {
                                                 @Valid @RequestBody DccControlledFileMetadataUpdateReqVO reqVO) {
         metadataUpdateService.updateMetadata(getLoginUserId(), id, reqVO);
         return success(true);
+    }
+
+    @PostMapping("/{id}/recognize-product-name")
+    @Operation(summary = "Recognize controlled file product name with Codex CLI")
+    @PreAuthorize("@ss.hasRole('doc_control')")
+    public CommonResult<DccControlledFileProductNameRecognitionRespVO> recognizeProductName(
+            @PathVariable("id") Long id) {
+        return success(productNameRecognitionService.recognizeProductName(getLoginUserId(), id));
     }
 
     @PostMapping("/{id}/withdraw")

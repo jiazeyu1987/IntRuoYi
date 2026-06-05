@@ -1,0 +1,18 @@
+# 执行日志：DCC 文件产品名称识别
+
+BDD: 识别并保存产品名称 -> Given DCC 详情页打开一份已有受控文件 / When 用户点击产品名称旁的“识别”按钮 / Then 后端使用配置的 Codex CLI 识别源文件内容并把返回的产品名称保存到当前文件 `product_name`，前端刷新后显示识别结果。
+
+BDD: 缺少 Codex CLI 配置必须失败 -> Given 运行环境未配置 Codex CLI 命令 / When 用户点击“识别” / Then 后端 fail-fast 返回明确错误，不得写入空值、默认值或模拟成功。
+
+BDD: 识别结果为空必须失败 -> Given Codex CLI 没有返回有效产品名称 / When 后端处理识别输出 / Then 请求失败且数据库不更新。
+
+RED: `mvn -pl yudao-module-dcc -Dtest=DccControlledFileProductNameRecognitionControllerTest,DccControlledFileProductNameRecognitionServiceTest,DccProductNameCodexCliClientImplTest test` -> FAIL，识别接口、服务、Codex CLI 客户端和错误码尚未实现。
+
+GREEN: `mvn -pl yudao-module-dcc -Dtest=DccControlledFileProductNameRecognitionControllerTest,DccControlledFileProductNameRecognitionServiceTest,DccProductNameCodexCliClientImplTest,DccControlledFileMetadataUpdateServiceTest test` -> PASS，11 项测试通过。
+
+- 2026-06-05：任务文档已创建。
+- 2026-06-05：RED: `mvn -pl yudao-module-dcc -Dtest=DccControlledFileProductNameRecognitionControllerTest,DccControlledFileProductNameRecognitionServiceTest,DccProductNameCodexCliClientImplTest test` -> FAIL，预期原因：`DccControlledFileProductNameRecognitionRespVO`、`DccControlledFileProductNameRecognitionService`、`DccProductNameCodexCliClient`、`DccProductNameRecognitionCommand`、识别错误码等生产实现尚不存在。
+- 2026-06-05：GREEN: `mvn -pl yudao-module-dcc -Dtest=DccControlledFileProductNameRecognitionControllerTest,DccControlledFileProductNameRecognitionServiceTest,DccProductNameCodexCliClientImplTest test` -> PASS，6 项测试通过。
+- 2026-06-05：GREEN: `mvn -pl yudao-module-dcc -Dtest=DccControlledFileProductNameRecognitionControllerTest,DccControlledFileProductNameRecognitionServiceTest,DccProductNameCodexCliClientImplTest,DccControlledFileMetadataUpdateServiceTest test` -> PASS，11 项测试通过。
+- 2026-06-05：GREEN: `python C:\Users\BJB110\.codex\skills\backend-api-delivery\scripts\validate_backend_api.py --evidence doc/tasks/20260605-dcc-product-name-recognition/backend-api-evidence.md` -> PASS。
+- 2026-06-05：收尾: `task_closeout.py --task-id 20260605-dcc-product-name-recognition --mode apply` -> PASS，仅删除附属 `backend-api-evidence.md`，保留 `task.md` 与 `execution-log.md`。

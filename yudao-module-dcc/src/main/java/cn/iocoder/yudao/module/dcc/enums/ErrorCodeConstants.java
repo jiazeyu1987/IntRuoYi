@@ -137,6 +137,14 @@ public interface ErrorCodeConstants {
             "Controlled file directory deletion blocked because NAS transfer task is still active");
     ErrorCode CONTROLLED_FILE_METADATA_UPDATE_NOT_ALLOWED = new ErrorCode(1_080_000_124,
             "Only doc control can update controlled file metadata");
+    ErrorCode CONTROLLED_FILE_PRODUCT_NAME_RECOGNITION_CONFIG_MISSING = new ErrorCode(1_080_000_125,
+            "DCC product name recognition Codex CLI config is missing: {}");
+    ErrorCode CONTROLLED_FILE_PRODUCT_NAME_RECOGNITION_SOURCE_MISSING = new ErrorCode(1_080_000_126,
+            "DCC product name recognition source file is missing");
+    ErrorCode CONTROLLED_FILE_PRODUCT_NAME_RECOGNITION_FAILED = new ErrorCode(1_080_000_127,
+            "DCC product name recognition failed: {}");
+    ErrorCode CONTROLLED_FILE_PRODUCT_NAME_RECOGNITION_EMPTY = new ErrorCode(1_080_000_128,
+            "DCC product name recognition returned empty product name");
     ErrorCode FILE_CATEGORY_DELETE_CHILD_EXISTS = new ErrorCode(1_080_000_050, "Controlled file category cannot be deleted because child categories still exist");
     ErrorCode FILE_CATEGORY_DELETE_REFERENCED = new ErrorCode(1_080_000_051, "Controlled file category cannot be deleted because DCC files still reference it");
     ErrorCode CONTROLLED_FILE_SUBMIT_DIRECTORY_INVALID = new ErrorCode(1_080_000_052, "Submitted controlled file directory is invalid");
