@@ -16,6 +16,12 @@ import java.util.Map;
 @Data
 public class RuntimeControlProperties implements InitializingBean {
 
+    private static final String DEFAULT_REMOTE_RELEASE_ROOT = "/var/lib/docker/intruoyi-releases";
+    private static final String DEFAULT_REMOTE_DATA_ROOT = "/var/lib/docker/intruoyi-data/runtime-data";
+    private static final String DEFAULT_REMOTE_DATA_DISK_MOUNT = "/var/lib/docker";
+    private static final String DEFAULT_REMOTE_DATA_DISK_DEVICE = "/dev/vdb";
+    private static final String DEFAULT_REMOTE_MINIO_CONTAINER = "ragflow_compose-minio-1";
+
     private String repoRoot = "D:/ProjectPackage/Int/IntRuoyi/ruoyi-vue-pro";
     private String stateDir = "E:/Int/CacheData/IntRuoyi/runtime-control";
     private Map<String, Environment> environments = defaultEnvironments();
@@ -171,19 +177,24 @@ public class RuntimeControlProperties implements InitializingBean {
         if (configured.getRemoteAppDir() == null || configured.getRemoteAppDir().isBlank()) {
             configured.setRemoteAppDir(defaults.getRemoteAppDir());
         }
-        if (configured.getRemoteReleaseRoot() == null || configured.getRemoteReleaseRoot().isBlank()) {
+        if (isUnsetOrGenericDefault(configured.getRemoteReleaseRoot(), defaults.getRemoteReleaseRoot(),
+                DEFAULT_REMOTE_RELEASE_ROOT)) {
             configured.setRemoteReleaseRoot(defaults.getRemoteReleaseRoot());
         }
-        if (configured.getRemoteDataRoot() == null || configured.getRemoteDataRoot().isBlank()) {
+        if (isUnsetOrGenericDefault(configured.getRemoteDataRoot(), defaults.getRemoteDataRoot(),
+                DEFAULT_REMOTE_DATA_ROOT)) {
             configured.setRemoteDataRoot(defaults.getRemoteDataRoot());
         }
-        if (configured.getRemoteDataDiskMount() == null || configured.getRemoteDataDiskMount().isBlank()) {
+        if (isUnsetOrGenericDefault(configured.getRemoteDataDiskMount(), defaults.getRemoteDataDiskMount(),
+                DEFAULT_REMOTE_DATA_DISK_MOUNT)) {
             configured.setRemoteDataDiskMount(defaults.getRemoteDataDiskMount());
         }
-        if (configured.getRemoteDataDiskDevice() == null || configured.getRemoteDataDiskDevice().isBlank()) {
+        if (isUnsetOrGenericDefault(configured.getRemoteDataDiskDevice(), defaults.getRemoteDataDiskDevice(),
+                DEFAULT_REMOTE_DATA_DISK_DEVICE)) {
             configured.setRemoteDataDiskDevice(defaults.getRemoteDataDiskDevice());
         }
-        if (configured.getRemoteMinioContainer() == null || configured.getRemoteMinioContainer().isBlank()) {
+        if (isUnsetOrGenericDefault(configured.getRemoteMinioContainer(), defaults.getRemoteMinioContainer(),
+                DEFAULT_REMOTE_MINIO_CONTAINER)) {
             configured.setRemoteMinioContainer(defaults.getRemoteMinioContainer());
         }
         if (configured.getAccessDisabledReason() == null || configured.getAccessDisabledReason().isBlank()) {
@@ -196,6 +207,16 @@ public class RuntimeControlProperties implements InitializingBean {
         return configured;
     }
 
+    private static boolean isUnsetOrGenericDefault(String configuredValue, String environmentDefaultValue,
+                                                   String genericDefaultValue) {
+        if (configuredValue == null || configuredValue.isBlank()) {
+            return true;
+        }
+        return genericDefaultValue.equals(configuredValue)
+                && environmentDefaultValue != null
+                && !genericDefaultValue.equals(environmentDefaultValue);
+    }
+
     @Data
     public static class Environment {
         private String label;
@@ -203,11 +224,11 @@ public class RuntimeControlProperties implements InitializingBean {
         private String host;
         private String serverUser = "root";
         private String remoteAppDir;
-        private String remoteReleaseRoot = "/var/lib/docker/intruoyi-releases";
-        private String remoteDataRoot = "/var/lib/docker/intruoyi-data/runtime-data";
-        private String remoteDataDiskMount = "/var/lib/docker";
-        private String remoteDataDiskDevice = "/dev/vdb";
-        private String remoteMinioContainer = "ragflow_compose-minio-1";
+        private String remoteReleaseRoot = DEFAULT_REMOTE_RELEASE_ROOT;
+        private String remoteDataRoot = DEFAULT_REMOTE_DATA_ROOT;
+        private String remoteDataDiskMount = DEFAULT_REMOTE_DATA_DISK_MOUNT;
+        private String remoteDataDiskDevice = DEFAULT_REMOTE_DATA_DISK_DEVICE;
+        private String remoteMinioContainer = DEFAULT_REMOTE_MINIO_CONTAINER;
         private Boolean accessEnabled;
         private String accessDisabledReason;
         private Map<String, Target> targets = new LinkedHashMap<>();

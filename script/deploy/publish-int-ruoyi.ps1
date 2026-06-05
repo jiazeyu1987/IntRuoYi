@@ -2336,6 +2336,7 @@ $websiteRepo = (Resolve-Path $WebsiteRepo).Path
 $publishBackend = $Component -in @('full', 'backend')
 $publishFrontend = $Component -in @('full', 'frontend')
 $publishWebsite = $Component -in @('full', 'website')
+$backendJar = Join-Path $backendRepo 'yudao-server\target\yudao-server.jar'
 $backendDockerfile = Join-Path $backendRepo 'script\deploy\int-ruoyi-test\Dockerfile.backend'
 $frontendDockerfile = Join-Path $backendRepo 'script\deploy\int-ruoyi-test\Dockerfile.frontend'
 $composeTemplate = Join-Path $backendRepo 'script\deploy\int-ruoyi-test\docker-compose.yml'
