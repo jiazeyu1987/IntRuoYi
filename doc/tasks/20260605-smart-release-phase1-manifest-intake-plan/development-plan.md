@@ -1,20 +1,23 @@
-# Development Plan：Phase 1 Manifest Validator + Release Intake Report-only
+# Development Plan：Phase 1 Build Intake + Deploy Precheck Report-only
 
 ## Milestones
 
 - M1：Manifest v1 Schema。
 - M2：Manifest Validator。
-- M3：Release Intake Report-only。
+- M3：Build Release Intake Report-only。
 - M4：Schema/Data/Resource 第一版报告。
-- M5：Report-only 接入准备。
+- M5：Deploy Release Precheck Report-only。
+- M6：Report-only 接入准备。
 
 ## 1. 实施策略
 
 本阶段只做文档化开发计划，不直接改代码。后续实现时按以下原则执行：
 
 - 新增工具和测试，不直接重写 `publish-int-ruoyi.ps1`。
-- 先实现命令行 validator/intake，再接入发布脚本 report-only。
-- report-only 结果不得改变现有 build-release 返回码。
+- 先实现命令行 validator、build intake、deploy precheck，再接入发布脚本 report-only。
+- build report-only 结果不得改变现有 `build-release` 返回码。
+- deploy report-only 结果不得改变现有 `deploy-release` 返回码。
+- 部署目标通过逻辑环境和服务器侧配置读取，不在发布包或脚本中写死 IP。
 - 所有失败路径先写 RED 测试。
 
 ## 2. 建议文件边界
@@ -25,11 +28,15 @@
 script/release/manifest-v1.schema.json
 script/release/validate-release-manifest.ps1
 script/release/run-release-intake.ps1
+script/release/run-deploy-precheck-report.ps1
 script/release/lib/ReleaseManifestValidator.psm1
 script/release/lib/ReleaseIntake.psm1
+script/release/lib/DeployPrecheckReport.psm1
 script/release/templates/data-ownership-registry.example.json
+script/release/templates/deploy-target-config.schema.json
 script/tests/test_release_manifest_validator.py
 script/tests/test_release_intake_report_only.py
+script/tests/test_release_deploy_precheck_report_only.py
 ```
 
 可选后续接入：
@@ -46,7 +53,7 @@ Phase 1 不要求接入 Runtime Control UI。
 ### 交付
 
 - `manifest-v1.schema.json`
-- schema 覆盖顶层字段、package type、source repos、artifacts、database、resources、targetRequirements、precheckPlan、verifyPlan、rollbackPlan。
+- schema 覆盖顶层字段、package type、source repos、artifacts、database、resources、targetRequirements、buildContract、deployContract、precheckPlan、verifyPlan、rollbackPlan。
 
 ### 关键字段
 
@@ -62,6 +69,8 @@ Phase 1 不要求接入 Runtime Control UI。
 - `database`
 - `resources`
 - `targetRequirements`
+- `buildContract`
+- `deployContract`
 - `precheckPlan`
 - `verifyPlan`
 - `rollbackPlan`
@@ -74,6 +83,7 @@ Phase 1 不要求接入 Runtime Control UI。
 - package type 非枚举失败。
 - `smart-release` 缺 `baselineManifestId` 失败。
 - `artifact.includedInPackage=false` 但缺 `artifactCacheUri` 失败。
+- targetRequirements 出现硬编码 IP 失败。
 
 ## 4. Milestone 2：Manifest Validator
 
@@ -129,7 +139,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File script/release/validate-
 - validator 对 v1 包执行严格校验。
 - report-only 不抛出非预期异常；工具级异常也要写 result。
 
-## 5. Milestone 3：Release Intake Report-only
+## 5. Milestone 3：Build Release Intake Report-only
 
 ### 输入
 
@@ -160,11 +170,13 @@ intake/
 - 使用只读数据库连接。
 - 本阶段不执行 SQL 写入。
 - 本阶段不上传或下载 MinIO 大文件。
-- 所有 blocking candidate 只记录，不改变构建执行路径。
+- 所有 blocking candidate 只记录，不改变 `build-release` 执行路径。
 
-## 6. Milestone 4：MySQL Schema Fingerprint
+## 6. Milestone 4：Schema/Data/Resource 第一版报告
 
-### 采集对象
+### MySQL Schema Fingerprint
+
+采集对象：
 
 - table
 - column
@@ -180,42 +192,7 @@ Phase 1 暂不采集：
 - trigger
 - event
 
-### 字段
-
-`local-schema-fingerprint.json`：
-
-```json
-{
-  "databaseName": "ruoyi-vue-pro",
-  "capturedAt": "...",
-  "tables": [
-    {
-      "tableName": "system_menu",
-      "engine": "InnoDB",
-      "collation": "utf8mb4_unicode_ci",
-      "columns": [
-        {
-          "columnName": "id",
-          "ordinalPosition": 1,
-          "dataType": "bigint",
-          "columnType": "bigint",
-          "isNullable": false,
-          "columnDefault": null,
-          "extra": "auto_increment",
-          "characterSetName": null,
-          "collationName": null,
-          "columnComment": ""
-        }
-      ],
-      "indexes": [],
-      "foreignKeys": []
-    }
-  ],
-  "schemaHash": "sha256:..."
-}
-```
-
-### 差异分类
+差异分类：
 
 - `added-table`
 - `removed-table`
@@ -227,82 +204,103 @@ Phase 1 暂不采集：
 - `changed-index`
 - `definition-drift`
 
-## 7. Milestone 5：Data Ownership Registry 第一版
+### Data Ownership Registry
 
-### registry 字段
+registry 第一版字段包括：
 
-```json
-{
-  "registryVersion": "1.0",
-  "entries": [
-    {
-      "entryId": "system-menu",
-      "moduleName": "system",
-      "tableName": "system_menu",
-      "naturalKey": ["tenant_code", "permission"],
-      "tenantScope": "all-tenants",
-      "ownedFields": ["name", "permission", "type", "status"],
-      "forbiddenOverwriteFields": ["id", "creator", "create_time"],
-      "extractSqlRef": "system-menu.extract.sql",
-      "verifySqlRef": "system-menu.verify.sql",
-      "deletePolicy": "disable-only",
-      "resourceBinding": false
-    }
-  ]
-}
-```
+- `entryId`
+- `moduleName`
+- `tableName`
+- `naturalKey`
+- `tenantScope`
+- `ownedFields`
+- `forbiddenOverwriteFields`
+- `extractSqlRef`
+- `verifySqlRef`
+- `deletePolicy`
+- `resourceBinding`
 
-### Phase 1 行为
+Phase 1 行为：
 
 - registry 只用于分类报告。
 - extractor SQL 可以先用内置模板或文件引用，但不能写库。
 - registry 未覆盖的表变化进入 `unclassified-local-change`。
 
-## 8. Milestone 6：Resource Reference Manifest 第一版
+### Resource Reference Manifest
 
-### 字段
-
-```json
-{
-  "manifestVersion": "1.0",
-  "capturedAt": "...",
-  "references": [
-    {
-      "sourceTable": "infra_file",
-      "sourceColumn": "url",
-      "rowBusinessKey": "config_id=28,path=showroom/...",
-      "tenantCode": null,
-      "fileConfigIdReadback": 28,
-      "storageProfileId": "minio-yudao-default",
-      "bucket": "yudao",
-      "objectKey": "showroom/...",
-      "urlDomain": "http://127.0.0.1:9000/yudao",
-      "expectedDomainPolicy": "target-profile-domain",
-      "size": null,
-      "sha256": null,
-      "contentType": null,
-      "requiredForRelease": true,
-      "resourcePreparedStatus": "unknown|prepared|missing|not-required"
-    }
-  ],
-  "referenceSetHash": "sha256:..."
-}
-```
-
-### Phase 1 行为
+Phase 1 行为：
 
 - 只抽取引用，不检查远端 MinIO。
 - 不下载对象计算 sha256。
 - 资源准备状态可以是 `unknown`，但必须在报告里显式显示。
 
-## 9. Milestone 7：接入现有发布脚本 report-only
+## 7. Milestone 5：Deploy Release Precheck Report-only
+
+### 输入
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File script/release/run-deploy-precheck-report.ps1 `
+  -PackagePath <package> `
+  -Environment <test|prod|backup> `
+  -TargetConfigPath <config> `
+  -Mode report-only `
+  -OutputPath <out>\deploy-precheck-result.json
+```
+
+### 输出
+
+`deploy-precheck-result.json`：
+
+```json
+{
+  "status": "passed|warning|failed",
+  "mode": "report-only",
+  "packageId": "rel-...",
+  "environment": "test",
+  "targetConfigId": "test-default",
+  "checkedAt": "...",
+  "errors": [],
+  "warnings": [],
+  "checks": [
+    {
+      "code": "DEPLOY_TARGET_REQUIREMENT_MISMATCH",
+      "status": "failed",
+      "message": "Selected environment is not allowed by manifest targetRequirements."
+    }
+  ]
+}
+```
+
+### 检查项
+
+- 发布包 manifest 是否存在或是否为 legacy。
+- `Environment` 是否为允许逻辑值。
+- `TargetConfigPath` 是否存在、JSON 是否合法、schema version 是否支持。
+- manifest `targetRequirements.environmentCodes` 是否包含当前选择环境。
+- manifest `targetRequirements.storageProfileIds` 是否与目标配置匹配。
+- manifest artifacts 是否存在、sha256 是否匹配。
+- `smart-release` 缓存引用是否能被当前部署目标读取。
+- resource reference 是否有可验证的 snapshot/delta 准备状态。
+- manifest、目标配置和部署命令中不得写死正式服、测试服、备份服 IP。
+
+### Phase 1 行为
+
+- 只生成报告，不修改服务器。
+- 不执行数据库 migration。
+- 不同步 MinIO。
+- 不改变 `deploy-release` 返回码。
+- 如果需要远程探测，只允许在部署流程已授权时做只读检查；未授权则报告 `DEPLOY_REMOTE_READONLY_PROBE_NOT_AUTHORIZED`。
+
+## 8. Milestone 6：接入现有发布脚本 report-only
 
 推荐后续实现顺序：
 
 1. 独立命令测试通过。
 2. `publish-int-ruoyi.ps1 -Mode build-release` 结束前可选调用 validator/intake。
-3. 结果写入发布包 `intake/` 和 `manifest-validation-result.json`。
-4. 不改变 build-release exit code。
+3. `publish-int-ruoyi.ps1 -Mode deploy-release` 开始前可选调用 validator/deploy-precheck。
+4. 构建结果写入发布包 `intake/` 和 `manifest-validation-result.json`。
+5. 部署结果写入 `deploy-precheck-result.json` 或 Runtime Control 操作输出目录。
+6. 不改变 build-release/deploy-release exit code。
 
 接入开关：
 
@@ -314,31 +312,36 @@ Phase 1 暂不采集：
 - 初期默认关闭。
 - 在运行控制台配置里打开。
 
-## 10. 完成定义
+## 9. 完成定义
 
 后续实现任务完成时必须满足：
 
 - 所有 RED 测试先失败。
 - 所有 GREEN 测试通过。
 - 现有 `test_publish_int_ruoyi_to_test_tooling.py` 不回归。
-- 运行一次真实 build-release report-only 不改变发布结果，但能生成报告。
+- 运行一次真实 build-release report-only 不改变构建结果，但能生成报告。
+- 运行一次真实 deploy-release report-only 不改变部署结果，但能生成部署前检查报告。
 
 ## Implementation Steps
 
 1. 先新增 manifest schema 和 validator 测试 fixture。
 2. 实现 validator 的结构校验、文件完整性校验和禁止项扫描。
 3. 新增 release-intake fixture 和 schema fingerprint 对比测试。
-4. 实现 intake report-only 输出结构。
-5. 加入可选发布脚本 report-only 接入点。
+4. 实现 build intake report-only 输出结构。
+5. 新增 deploy-precheck fixture、target config fixture 和 legacy package fixture。
+6. 实现 deploy-precheck report-only 输出结构。
+7. 加入可选发布脚本 report-only 接入点。
 
 ## Verification Gates
 
 - `python -X utf8 -m pytest script/tests/test_release_manifest_validator.py -q`
 - `python -X utf8 -m pytest script/tests/test_release_intake_report_only.py -q`
+- `python -X utf8 -m pytest script/tests/test_release_deploy_precheck_report_only.py -q`
 - `python -X utf8 -m pytest script/tests/test_publish_int_ruoyi_to_test_tooling.py -q`
 
 ## Rollback or Stop Conditions
 
-- validator 误判 legacy 包导致现有 build-release 失败时停止接入。
+- validator 误判 legacy 包导致现有 build-release/deploy-release 失败时停止接入。
 - intake 需要写数据库时停止实现，必须改回只读。
+- deploy-precheck 需要远程写操作时停止实现，必须改回本地和只读检查。
 - report-only 改变现有发布 exit code 时停止并修复。
