@@ -1,0 +1,73 @@
+{
+  "taskId": "20260605-smart-release-phase1-manifest-intake-plan",
+  "status": "planned",
+  "currentPhase": "phase1-dev-package",
+  "currentMilestone": "M5",
+  "selectedRoadmapNode": "Manifest v1 validator + release-intake report-only",
+  "milestones": [
+    {
+      "id": "M1",
+      "name": "Phase 1 scope",
+      "status": "completed"
+    },
+    {
+      "id": "M2",
+      "name": "Manifest v1 schema and validator rules",
+      "status": "completed"
+    },
+    {
+      "id": "M3",
+      "name": "Release intake report-only contract",
+      "status": "completed"
+    },
+    {
+      "id": "M4",
+      "name": "Schema/data/resource first contract",
+      "status": "completed"
+    },
+    {
+      "id": "M5",
+      "name": "Test plan and acceptance commands",
+      "status": "completed"
+    }
+  ],
+  "acceptanceIds": [
+    "manifest-missing-fails",
+    "manifest-required-field-fails",
+    "smart-release-baseline-required",
+    "schema-added-column-reported",
+    "registry-owned-data-classified",
+    "unowned-data-reported",
+    "resource-reference-reported",
+    "report-only-does-not-change-legacy-build"
+  ],
+  "acceptance": [
+    "manifest-missing-fails",
+    "manifest-required-field-fails",
+    "smart-release-baseline-required",
+    "schema-added-column-reported",
+    "registry-owned-data-classified",
+    "unowned-data-reported",
+    "resource-reference-reported",
+    "report-only-does-not-change-legacy-build"
+  ],
+  "blockers": [
+    {
+      "id": "B1",
+      "status": "open",
+      "description": "后续实现前需要确认本地只读数据库连接配置文件路径和凭据管理方式。"
+    },
+    {
+      "id": "B2",
+      "status": "open",
+      "description": "后续实现前需要确认 baseline manifest 选择规则。"
+    },
+    {
+      "id": "B3",
+      "status": "open",
+      "description": "data ownership registry 首批表字段 ownership 需要逐表确认。"
+    }
+  ],
+  "createdAt": "2026-06-05",
+  "updatedAt": "2026-06-05"
+}
