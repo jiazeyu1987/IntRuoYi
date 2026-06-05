@@ -27,6 +27,9 @@ public class RuntimeControlActionReqVO {
     @Schema(description = "构建发布包时是否包含 OnlyOffice；构建发布包必填", example = "false")
     private Boolean includeOnlyOffice;
 
+    @Schema(description = "是否启用 Smart Release Phase 1 report-only 报告/预检", example = "true")
+    private Boolean enableSmartReleaseReport;
+
     @Schema(description = "发布包编号", example = "20260528_220000")
     private String releaseTag;
 

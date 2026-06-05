@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.infra.framework.runtimecontrol.config.RuntimeCont
 import lombok.Getter;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -92,6 +93,12 @@ public enum RuntimeControlOperationAction {
         if (this == BUILD_RELEASE || deploysReleasePackage()) {
             appendReleaseTargetHostArguments(args, properties);
         }
+        if (Boolean.TRUE.equals(reqVO.getEnableSmartReleaseReport())) {
+            if (!supportsSmartReleaseReport()) {
+                throw new IllegalArgumentException("enableSmartReleaseReport is not supported for action: " + action);
+            }
+            args.add("-EnableSmartReleaseReport");
+        }
         if (isBackupAction() && !linuxBackup) {
             args.add("-OperatorName");
             args.add(StrUtil.trim(operatorName));
@@ -118,7 +125,7 @@ public enum RuntimeControlOperationAction {
     }
 
     public Map<String, String> safeParameters(RuntimeControlActionReqVO reqVO) {
-        return switch (this) {
+        Map<String, String> parameters = switch (this) {
             case BUILD_RELEASE -> Map.of(
                     "publishScope", StrUtil.blankToDefault(reqVO.getPublishScope(), ""),
                     "includeOnlyOffice", String.valueOf(Boolean.TRUE.equals(reqVO.getIncludeOnlyOffice())),
@@ -142,10 +149,15 @@ public enum RuntimeControlOperationAction {
                     "targetEnvironment", StrUtil.blankToDefault(reqVO.getTargetEnvironment(), ""));
             default -> Map.of();
         };
+        return withSmartReleaseReportParameter(reqVO, parameters);
     }
 
     public boolean requiresPublishScope() {
         return this == BUILD_RELEASE;
+    }
+
+    public boolean supportsSmartReleaseReport() {
+        return this == BUILD_RELEASE || deploysReleasePackage();
     }
 
     public boolean supportsPublishScope(String publishScope) {
@@ -275,6 +287,15 @@ public enum RuntimeControlOperationAction {
         }
         args.add(name);
         args.add(StrUtil.trim(value));
+    }
+
+    private static Map<String, String> withSmartReleaseReportParameter(RuntimeControlActionReqVO reqVO,
+                                                                       Map<String, String> parameters) {
+        Map<String, String> result = new LinkedHashMap<>(parameters);
+        if (Boolean.TRUE.equals(reqVO.getEnableSmartReleaseReport())) {
+            result.put("enableSmartReleaseReport", "true");
+        }
+        return result;
     }
 
     private static List<String> markReleaseTestedArguments(RuntimeControlActionReqVO reqVO) {
