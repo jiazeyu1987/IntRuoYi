@@ -40,15 +40,15 @@ class DccControlledFileProductNameRecognitionControllerTest extends BaseMockitoU
     private DccControlledFileController controller;
 
     @Test
-    void recognizeProductName_mapsPostEndpointAndRequiresDocControlRoleOnly() throws Exception {
+    void recognizeProductName_mapsPostEndpointAndRequiresDocControlOrSuperAdminRole() throws Exception {
         Method method = findMappedMethod(PostMapping.class, PRODUCT_NAME_RECOGNITION_PATH);
         assertCommonResultType(method, DccControlledFileProductNameRecognitionRespVO.class);
 
         PreAuthorize preAuthorize = method.getAnnotation(PreAuthorize.class);
         assertNotNull(preAuthorize, "Missing @PreAuthorize on product name recognition endpoint");
-        assertTrue(preAuthorize.value().contains("@ss.hasRole('doc_control')"));
-        assertFalse(preAuthorize.value().contains("super_admin"),
-                "Product name recognition must not treat generic super_admin as doc_control");
+        assertTrue(preAuthorize.value().contains("@ss.hasAnyRoles('doc_control', 'super_admin')"));
+        assertFalse(preAuthorize.value().contains("@ss.hasRole('doc_control')"),
+                "Product name recognition must allow super_admin through the same explicit role gate");
 
         DccControlledFileProductNameRecognitionRespVO respVO = new DccControlledFileProductNameRecognitionRespVO();
         respVO.setControlledFileId(900L);

@@ -70,7 +70,8 @@ public class DccControlledFileProductNameRecognitionServiceImpl
     }
 
     private void validateDocControlRole(Long userId) {
-        if (!permissionApi.hasAnyRoles(userId, DccControlledFileMetadataUpdateService.DOC_CONTROL_ROLE_CODE)) {
+        if (!permissionApi.hasAnyRoles(userId, DccControlledFileMetadataUpdateService.DOC_CONTROL_ROLE_CODE,
+                DccControlledFileMetadataUpdateService.SUPER_ADMIN_ROLE_CODE)) {
             throw exception(CONTROLLED_FILE_METADATA_UPDATE_NOT_ALLOWED);
         }
     }

@@ -16,3 +16,9 @@ GREEN: `mvn -pl yudao-module-dcc -Dtest=DccControlledFileProductNameRecognitionC
 - 2026-06-05：GREEN: `mvn -pl yudao-module-dcc -Dtest=DccControlledFileProductNameRecognitionControllerTest,DccControlledFileProductNameRecognitionServiceTest,DccProductNameCodexCliClientImplTest,DccControlledFileMetadataUpdateServiceTest test` -> PASS，11 项测试通过。
 - 2026-06-05：GREEN: `python C:\Users\BJB110\.codex\skills\backend-api-delivery\scripts\validate_backend_api.py --evidence doc/tasks/20260605-dcc-product-name-recognition/backend-api-evidence.md` -> PASS。
 - 2026-06-05：收尾: `task_closeout.py --task-id 20260605-dcc-product-name-recognition --mode apply` -> PASS，仅删除附属 `backend-api-evidence.md`，保留 `task.md` 与 `execution-log.md`。
+- 2026-06-05：BDD: 超管可执行产品名称识别 -> Given 用户具备 `super_admin` 角色 / When 调用 DCC 产品名称识别接口 / Then 后端应允许请求进入同一识别与持久化流程。
+- 2026-06-05：REGRESSION: Playwright 只读验证显示 `芋道源码/admin` 具备 `super_admin` 但前端按钮不可见；后端当前 `@ss.hasRole('doc_control')` 和服务校验也只认 `doc_control`。
+- 2026-06-05：RED: `mvn -pl yudao-module-dcc -Dtest=DccControlledFileProductNameRecognitionControllerTest,DccControlledFileMetadataUpdateControllerTest,DccControlledFileProductNameRecognitionServiceTest,DccControlledFileMetadataUpdateServiceTest test` -> 预期 FAIL，生产代码尚未允许 `super_admin`。
+- 2026-06-05：GREEN: `mvn -pl yudao-module-dcc -Dtest=DccControlledFileProductNameRecognitionControllerTest,DccControlledFileMetadataUpdateControllerTest,DccControlledFileProductNameRecognitionServiceTest,DccControlledFileMetadataUpdateServiceTest,DccProductNameCodexCliClientImplTest test` -> PASS，14 项测试通过。
+- 2026-06-05：说明：当前本地 48081 运行的是既有 runtime jar，后端源码授权修复由单元测试覆盖；未在正式租户点击识别，避免写库。
+- 2026-06-05：收尾: `task_closeout.py --task-id 20260605-dcc-product-name-recognition --mode apply` -> PASS，delete 为空，未删除文件。

@@ -38,15 +38,15 @@ class DccControlledFileMetadataUpdateControllerTest extends BaseMockitoUnitTest 
     private DccControlledFileController controller;
 
     @Test
-    void updateMetadata_mapsPutEndpointAndRequiresDocControlRoleOnly() throws Exception {
+    void updateMetadata_mapsPutEndpointAndRequiresDocControlOrSuperAdminRole() throws Exception {
         Method method = findMappedMethod(PutMapping.class, METADATA_PATH);
         assertCommonResultType(method, Boolean.class);
 
         PreAuthorize preAuthorize = method.getAnnotation(PreAuthorize.class);
         assertNotNull(preAuthorize, "Missing @PreAuthorize on metadata update endpoint");
-        assertTrue(preAuthorize.value().contains("@ss.hasRole('doc_control')"));
-        assertFalse(preAuthorize.value().contains("super_admin"),
-                "Frontend and backend must not treat generic super_admin as doc_control");
+        assertTrue(preAuthorize.value().contains("@ss.hasAnyRoles('doc_control', 'super_admin')"));
+        assertFalse(preAuthorize.value().contains("@ss.hasRole('doc_control')"),
+                "Metadata update must allow super_admin through the same explicit role gate");
 
         DccControlledFileMetadataUpdateReqVO reqVO = new DccControlledFileMetadataUpdateReqVO();
         reqVO.setProductName("离心泵");

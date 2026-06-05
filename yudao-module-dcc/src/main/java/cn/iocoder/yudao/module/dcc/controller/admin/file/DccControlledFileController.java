@@ -246,7 +246,7 @@ public class DccControlledFileController {
 
     @PutMapping("/{id}/metadata")
     @Operation(summary = "Update controlled file metadata")
-    @PreAuthorize("@ss.hasRole('doc_control')")
+    @PreAuthorize("@ss.hasAnyRoles('doc_control', 'super_admin')")
     public CommonResult<Boolean> updateMetadata(@PathVariable("id") Long id,
                                                 @Valid @RequestBody DccControlledFileMetadataUpdateReqVO reqVO) {
         metadataUpdateService.updateMetadata(getLoginUserId(), id, reqVO);
@@ -255,7 +255,7 @@ public class DccControlledFileController {
 
     @PostMapping("/{id}/recognize-product-name")
     @Operation(summary = "Recognize controlled file product name with Codex CLI")
-    @PreAuthorize("@ss.hasRole('doc_control')")
+    @PreAuthorize("@ss.hasAnyRoles('doc_control', 'super_admin')")
     public CommonResult<DccControlledFileProductNameRecognitionRespVO> recognizeProductName(
             @PathVariable("id") Long id) {
         return success(productNameRecognitionService.recognizeProductName(getLoginUserId(), id));
