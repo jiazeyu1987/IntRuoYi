@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlActionReqVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlActionPreviewRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlAlertCreateReqVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlAlertPageReqVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlAlertRespVO;
@@ -107,6 +108,14 @@ public class RuntimeControlController {
     @PreAuthorize("@ss.hasPermission('infra:runtime-control:operate')")
     public CommonResult<RuntimeControlOperationRespVO> executeAction(@Valid @RequestBody RuntimeControlActionReqVO reqVO) {
         return success(runtimeControlService.executeAction(reqVO, requireLoginUserId()));
+    }
+
+    @PostMapping("/actions/preview")
+    @Operation(summary = "预览运行控制台运维动作命令")
+    @PreAuthorize("@ss.hasPermission('infra:runtime-control:operate')")
+    public CommonResult<RuntimeControlActionPreviewRespVO> previewAction(
+            @Valid @RequestBody RuntimeControlActionReqVO reqVO) {
+        return success(runtimeControlService.previewAction(reqVO, requireLoginUserId()));
     }
 
     @GetMapping("/operations")

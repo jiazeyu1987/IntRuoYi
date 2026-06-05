@@ -406,6 +406,64 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void executeBuildReleaseShouldPassSmartReleaseReportOnlyFlagFromRequest() throws Exception {
+        stubNasReleaseConfig();
+        configureBackendRuntimeBase();
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("build-release");
+        reqVO.setReason("Smart Release report-only 构建报告");
+        reqVO.setPublishScope("code-only");
+        reqVO.setReleaseTag("20260528_220005");
+        reqVO.setIncludeOnlyOffice(false);
+        reqVO.setEnableSmartReleaseReport(true);
+
+        RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
+
+        assertEquals("true", result.getParameters().get("enableSmartReleaseReport"));
+        verify(commandExecutor, timeout(1000)).executeOperation(argThat(command ->
+                containsArgumentPair(command.getArguments(), "-TestServerHost",
+                        properties.getEnvironments().get("test").getHost())
+                        && containsArgumentPair(command.getArguments(), "-ProdServerHost",
+                        properties.getEnvironments().get("prod").getHost())
+                        && containsArgumentPair(command.getArguments(), "-BackupServerHost",
+                        properties.getEnvironments().get("backup").getHost())
+                        && command.getArguments().contains("-EnableSmartReleaseReport")
+                        && command.getArguments().contains("-BackendRuntimeBaseMode")
+                        && command.getArguments().contains("offline-tar")
+                        && !String.join(" ", command.getArguments()).contains("203.0.113.")), any());
+        waitOperationStatus(result.getOperationId(), "succeeded");
+    }
+
+    @Test
+    void previewPublishTestShouldReturnSmartReleaseReportOnlyCommandWithoutExecuting() {
+        stubNasReleaseConfig();
+        stubReleasePackageList("20260528_220000", true, false);
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("publish-test");
+        reqVO.setReason("Smart Release report-only 部署预检");
+        reqVO.setReleaseTag("20260528_220000");
+        reqVO.setEnableSmartReleaseReport(true);
+
+        var result = runtimeControlService.previewAction(reqVO, "1001");
+
+        assertEquals("publish-test", result.getAction());
+        assertEquals("test", result.getEnvironment());
+        assertEquals("script/deploy/publish-int-ruoyi.ps1", result.getScriptPath());
+        assertEquals(true, result.getEnableSmartReleaseReport());
+        assertTrue(result.getArguments().contains("-EnableSmartReleaseReport"));
+        assertTrue(containsArgumentPair(result.getArguments(), "-ServerHost",
+                properties.getEnvironments().get("test").getHost()));
+        assertTrue(containsArgumentPair(result.getArguments(), "-TestServerHost",
+                properties.getEnvironments().get("test").getHost()));
+        assertTrue(containsArgumentPair(result.getArguments(), "-ProdServerHost",
+                properties.getEnvironments().get("prod").getHost()));
+        assertTrue(containsArgumentPair(result.getArguments(), "-BackupServerHost",
+                properties.getEnvironments().get("backup").getHost()));
+        verify(commandExecutor, never()).executeOperation(any(), any());
+        verify(commandExecutor, never()).executeDetachedOperation(any(), any(), any(), any());
+    }
+
+    @Test
     void executeBuildReleaseShouldRequireConfiguredTargetHosts() {
         configureBackendRuntimeBase();
         properties.getEnvironments().get("test").setHost(" ");

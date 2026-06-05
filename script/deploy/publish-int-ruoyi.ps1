@@ -68,7 +68,12 @@ param(
     [string]$BackendRuntimeBaseVersion = $env:INTRUOYI_BACKEND_RUNTIME_BASE_VERSION,
     [switch]$IncludeOnlyOffice,
     [switch]$SkipDatabaseSync,
-    [switch]$SkipMinioSync
+    [switch]$SkipMinioSync,
+    [switch]$EnableSmartReleaseReport,
+    [string]$SmartReleaseBaselineManifestPath = $env:INTRUOYI_SMART_RELEASE_BASELINE_MANIFEST_PATH,
+    [string]$SmartReleaseLocalDatabaseConfigPath = $env:INTRUOYI_SMART_RELEASE_LOCAL_DATABASE_CONFIG_PATH,
+    [string]$SmartReleaseDataOwnershipRegistryPath = $env:INTRUOYI_SMART_RELEASE_DATA_OWNERSHIP_REGISTRY_PATH,
+    [string]$SmartReleaseTargetConfigPath = $env:INTRUOYI_SMART_RELEASE_TARGET_CONFIG_PATH
 )
 
 $ErrorActionPreference = 'Stop'
@@ -265,6 +270,164 @@ function Invoke-ProcessCapture {
     } finally {
         Remove-Item -LiteralPath $tempDir -Recurse -Force -ErrorAction SilentlyContinue
     }
+}
+
+function Resolve-SmartReleaseReportOnlyEnabled {
+    if ($EnableSmartReleaseReport) {
+        return $true
+    }
+
+    $envValue = [string]$env:INTRUOYI_SMART_RELEASE_REPORT_ONLY
+    if ([string]::IsNullOrWhiteSpace($envValue)) {
+        return $false
+    }
+
+    $normalizedValue = $envValue.Trim()
+    if ($normalizedValue -eq '1') {
+        return $true
+    }
+    if ($normalizedValue -eq '0') {
+        return $false
+    }
+
+    Fail "Invalid INTRUOYI_SMART_RELEASE_REPORT_ONLY: $envValue. Use 1 to enable report-only or unset the variable."
+}
+
+function Resolve-SmartReleaseInputFilePath {
+    param(
+        [AllowNull()]
+        [string]$PathValue,
+        [Parameter(Mandatory = $true)]
+        [string]$ArgumentName
+    )
+
+    if ([string]::IsNullOrWhiteSpace($PathValue)) {
+        Fail "Missing $ArgumentName; Smart Release report-only requires explicit local input files."
+    }
+
+    $fullPath = [System.IO.Path]::GetFullPath($PathValue.Trim())
+    if (-not (Test-Path -LiteralPath $fullPath -PathType Leaf)) {
+        Fail "$ArgumentName does not exist: $fullPath"
+    }
+    return $fullPath
+}
+
+function New-SmartReleaseReportDirectory {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$PackagePath
+    )
+
+    if ([string]::IsNullOrWhiteSpace($PackagePath)) {
+        Fail 'Missing PackagePath; Smart Release report-only requires a release package directory.'
+    }
+
+    $packageFullPath = [System.IO.Path]::GetFullPath($PackagePath)
+    if (-not (Test-Path -LiteralPath $packageFullPath -PathType Container)) {
+        Fail "PackagePath does not exist: $packageFullPath"
+    }
+
+    $reportDirectory = Join-Path $packageFullPath 'smart-release-report'
+    New-Item -ItemType Directory -Force -Path $reportDirectory | Out-Null
+    return $reportDirectory
+}
+
+function Invoke-SmartReleaseReportProcess {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$ScriptPath,
+        [Parameter(Mandatory = $true)]
+        [string[]]$ArgumentList,
+        [Parameter(Mandatory = $true)]
+        [string]$ExpectedOutputPath,
+        [Parameter(Mandatory = $true)]
+        [string]$ReportName
+    )
+
+    if (-not (Test-Path -LiteralPath $ScriptPath -PathType Leaf)) {
+        Fail "Smart Release report script missing: $ScriptPath"
+    }
+
+    $result = Invoke-ProcessCapture -FilePath 'powershell.exe' -ArgumentList (@(
+        '-NoProfile',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-File',
+        $ScriptPath
+    ) + $ArgumentList)
+    $cleanOutput = Remove-SshNoise (($result.StdOut + "`n" + $result.StdErr).Trim())
+    if ($cleanOutput) {
+        Info "Smart Release $ReportName output: $cleanOutput"
+    }
+    if (-not (Test-Path -LiteralPath $ExpectedOutputPath -PathType Leaf)) {
+        Fail "Smart Release $ReportName did not write required report: $ExpectedOutputPath"
+    }
+    return $result
+}
+
+function Invoke-SmartReleaseBuildReportOnly {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$PackagePath
+    )
+
+    $baselineManifestPath = Resolve-SmartReleaseInputFilePath -PathValue $SmartReleaseBaselineManifestPath -ArgumentName '-SmartReleaseBaselineManifestPath'
+    $localDatabaseConfigPath = Resolve-SmartReleaseInputFilePath -PathValue $SmartReleaseLocalDatabaseConfigPath -ArgumentName '-SmartReleaseLocalDatabaseConfigPath'
+    $dataOwnershipRegistryPath = Resolve-SmartReleaseInputFilePath -PathValue $SmartReleaseDataOwnershipRegistryPath -ArgumentName '-SmartReleaseDataOwnershipRegistryPath'
+    $reportDirectory = New-SmartReleaseReportDirectory -PackagePath $PackagePath
+    $releaseScriptRoot = Join-Path $backendRepo 'script\release'
+
+    $manifestValidationOutputPath = Join-Path $reportDirectory 'manifest-validation-result.json'
+    $manifestValidationResult = Invoke-SmartReleaseReportProcess `
+        -ScriptPath (Join-Path $releaseScriptRoot 'validate-release-manifest.ps1') `
+        -ArgumentList @('-PackagePath', $PackagePath, '-Mode', 'report-only', '-OutputPath', $manifestValidationOutputPath) `
+        -ExpectedOutputPath $manifestValidationOutputPath `
+        -ReportName 'manifest validation'
+    if ($manifestValidationResult.ExitCode -ne 0) {
+        Info "Smart Release manifest validation report-only completed with exit code $($manifestValidationResult.ExitCode); legacy build-release flow continues because the report was written."
+    }
+
+    $intakeOutputDir = Join-Path $reportDirectory 'intake'
+    $intakeResultPath = Join-Path $intakeOutputDir 'intake-result.json'
+    $intakeResult = Invoke-SmartReleaseReportProcess `
+        -ScriptPath (Join-Path $releaseScriptRoot 'run-release-intake.ps1') `
+        -ArgumentList @(
+            '-RepoRoot', $backendRepo,
+            '-BaselineManifestPath', $baselineManifestPath,
+            '-LocalDatabaseConfigPath', $localDatabaseConfigPath,
+            '-DataOwnershipRegistryPath', $dataOwnershipRegistryPath,
+            '-OutputDir', $intakeOutputDir,
+            '-Mode', 'report-only'
+        ) `
+        -ExpectedOutputPath $intakeResultPath `
+        -ReportName 'intake'
+    if ($intakeResult.ExitCode -ne 0) {
+        Info "Smart Release intake report-only completed with exit code $($intakeResult.ExitCode); legacy build-release flow continues because the report was written."
+    }
+}
+
+function Invoke-SmartReleaseDeployPrecheckReportOnly {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$PackagePath
+    )
+
+    $targetConfigPath = Resolve-SmartReleaseInputFilePath -PathValue $SmartReleaseTargetConfigPath -ArgumentName '-SmartReleaseTargetConfigPath'
+    $reportDirectory = New-SmartReleaseReportDirectory -PackagePath $PackagePath
+    $deployPrecheckOutputPath = Join-Path $reportDirectory 'deploy-precheck-result.json'
+    $releaseScriptRoot = Join-Path $backendRepo 'script\release'
+
+    $precheckResult = Invoke-SmartReleaseReportProcess `
+        -ScriptPath (Join-Path $releaseScriptRoot 'run-deploy-precheck-report.ps1') `
+        -ArgumentList @('-PackagePath', $PackagePath, '-Environment', $Environment, '-TargetConfigPath', $targetConfigPath, '-Mode', 'report-only', '-OutputPath', $deployPrecheckOutputPath) `
+        -ExpectedOutputPath $deployPrecheckOutputPath `
+        -ReportName 'deploy precheck'
+    if ($precheckResult.ExitCode -ne 0) {
+        Fail "SMART_RELEASE_DEPLOY_PRECHECK_FAILED: deploy precheck report-only failed with exit code $($precheckResult.ExitCode). Report: $deployPrecheckOutputPath"
+    }
+
+    Write-Host "[FAIL] SMART_RELEASE_REPORT_ONLY_DEPLOY_STOP: Smart Release deploy report-only completed; real deploy was not executed. Report: $deployPrecheckOutputPath" -ForegroundColor Red
+    exit 2
 }
 
 function ConvertTo-ProcessArgumentString {
@@ -2371,6 +2534,7 @@ $remoteWebsiteDir = "$RemoteAppDir/website"
 $remoteWebsiteStagingDir = "$remoteReleaseDir/website"
 $remoteWebsitePreviousDir = "$RemoteAppDir/website.previous"
 $backendRuntimeBaseConfig = Resolve-BackendRuntimeBaseConfig
+$smartReleaseReportOnlyEnabled = Resolve-SmartReleaseReportOnlyEnabled
 
 function Join-ShellQuotedPathList {
     param(
@@ -2488,6 +2652,9 @@ if ($Mode -eq 'deploy-release') {
         $SkipMinioSync = $true
     } elseif ($releasePublishScope -eq 'with-data') {
         Info 'Deploying with-data release package'
+    }
+    if ($smartReleaseReportOnlyEnabled -and $Mode -eq 'deploy-release') {
+        Invoke-SmartReleaseDeployPrecheckReportOnly -PackagePath $releaseDir
     }
 }
 
@@ -2780,6 +2947,10 @@ if ($publishBackend -and $Mode -eq 'build-release' -and -not $SkipMinioSync) {
 Write-ReleaseRuntimeEnvPackage
 Copy-Item -LiteralPath $composeTemplate -Destination (Join-Path $releaseDir 'docker-compose.yml') -Force
 Write-ReleaseManifest -PackageTag $ReleaseTag
+
+if ($smartReleaseReportOnlyEnabled -and $Mode -eq 'build-release') {
+    Invoke-SmartReleaseBuildReportOnly -PackagePath $releaseDir
+}
 
 if ($Mode -eq 'build-release') {
     Copy-ReleasePackageToNas -PackageTag $ReleaseTag

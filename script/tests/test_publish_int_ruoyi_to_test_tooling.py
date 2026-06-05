@@ -137,6 +137,94 @@ def test_publish_script_uses_configured_target_hosts_instead_of_hardcoded_enviro
     assert not re.search(r"172\.30\.30\.(57|58|59)", text)
 
 
+def test_smart_release_report_only_switch_and_env_are_explicit_without_changing_mode_enum() -> None:
+    text = read_publish_script()
+    param_block = text[text.index("param(") : text.index("$ErrorActionPreference")]
+
+    assert "[ValidateSet('direct', 'build-release', 'deploy-release', 'mark-tested')]" in param_block
+    assert "[switch]$EnableSmartReleaseReport" in param_block
+    assert param_block.count("[switch]$EnableSmartReleaseReport") == 1
+    assert "[string]$SmartReleaseBaselineManifestPath = $env:INTRUOYI_SMART_RELEASE_BASELINE_MANIFEST_PATH" in param_block
+    assert "[string]$SmartReleaseLocalDatabaseConfigPath = $env:INTRUOYI_SMART_RELEASE_LOCAL_DATABASE_CONFIG_PATH" in param_block
+    assert "[string]$SmartReleaseDataOwnershipRegistryPath = $env:INTRUOYI_SMART_RELEASE_DATA_OWNERSHIP_REGISTRY_PATH" in param_block
+    assert "[string]$SmartReleaseTargetConfigPath = $env:INTRUOYI_SMART_RELEASE_TARGET_CONFIG_PATH" in param_block
+    assert "INTRUOYI_SMART_RELEASE_REPORT_ONLY" in text
+    assert "Invalid INTRUOYI_SMART_RELEASE_REPORT_ONLY" in text
+
+
+def test_build_release_smart_report_runs_validation_and_intake_after_manifest_before_nas_upload() -> None:
+    text = read_publish_script()
+    build_report_body = _extract_powershell_function(text, "Invoke-SmartReleaseBuildReportOnly")
+    write_manifest_index = text.index("Write-ReleaseManifest -PackageTag $ReleaseTag")
+    smart_report_index = text.index("Invoke-SmartReleaseBuildReportOnly -PackagePath $releaseDir")
+    nas_upload_index = text.index("Copy-ReleasePackageToNas -PackageTag $ReleaseTag")
+
+    assert write_manifest_index < smart_report_index < nas_upload_index
+    assert "validate-release-manifest.ps1" in build_report_body
+    assert "run-release-intake.ps1" in build_report_body
+    assert "smart-release-report" in text
+    assert "manifest-validation-result.json" in build_report_body
+    assert "intake" in build_report_body
+    assert "-PackagePath', $PackagePath" in build_report_body
+    assert "-Mode', 'report-only'" in build_report_body
+    assert "-OutputPath', $manifestValidationOutputPath" in build_report_body
+    assert "-OutputDir', $intakeOutputDir" in build_report_body
+
+
+def test_smart_release_report_only_keeps_legacy_publish_flow_unhooked_when_disabled() -> None:
+    text = read_publish_script()
+
+    assert "$smartReleaseReportOnlyEnabled = Resolve-SmartReleaseReportOnlyEnabled" in text
+    assert "if ($smartReleaseReportOnlyEnabled -and $Mode -eq 'build-release') {" in text
+    assert "if ($smartReleaseReportOnlyEnabled -and $Mode -eq 'deploy-release') {" in text
+    assert "Invoke-SmartReleaseBuildReportOnly -PackagePath $releaseDir" in text
+    assert "Invoke-SmartReleaseDeployPrecheckReportOnly -PackagePath $releaseDir" in text
+
+
+def test_deploy_release_smart_report_precheck_stops_before_ssh_scp_or_remote_commands() -> None:
+    text = read_publish_script()
+    deploy_report_body = _extract_powershell_function(text, "Invoke-SmartReleaseDeployPrecheckReportOnly")
+    deploy_start = text.index("Invoke-SmartReleaseDeployPrecheckReportOnly -PackagePath $releaseDir")
+    require_ssh_index = text.index("Require-Command 'ssh'")
+    check_ssh_index = text.index('Info "Checking SSH access to $ServerHost"')
+
+    assert deploy_start < require_ssh_index < check_ssh_index
+    assert "run-deploy-precheck-report.ps1" in deploy_report_body
+    assert "Smart Release deploy report-only completed; real deploy was not executed." in deploy_report_body
+    assert "exit 2" in deploy_report_body
+    assert "ssh" not in deploy_report_body.lower()
+    assert "scp" not in deploy_report_body.lower()
+    assert "docker pull" not in deploy_report_body.lower()
+    assert "apt-get" not in deploy_report_body.lower()
+
+
+def test_smart_release_deploy_precheck_uses_stable_package_report_path_and_target_config() -> None:
+    text = read_publish_script()
+    deploy_report_body = _extract_powershell_function(text, "Invoke-SmartReleaseDeployPrecheckReportOnly")
+
+    assert "Missing $ArgumentName; Smart Release report-only requires explicit local input files." in text
+    assert "smart-release-report" in text
+    assert "deploy-precheck-result.json" in deploy_report_body
+    assert "-PackagePath', $PackagePath" in deploy_report_body
+    assert "-Environment', $Environment" in deploy_report_body
+    assert "-TargetConfigPath', $targetConfigPath" in deploy_report_body
+    assert "-Mode', 'report-only'" in deploy_report_body
+    assert "-OutputPath', $deployPrecheckOutputPath" in deploy_report_body
+
+
+def test_smart_release_report_only_does_not_add_docker_pull_or_apt_get_fallback() -> None:
+    text = read_publish_script()
+    smart_build_body = _extract_powershell_function(text, "Invoke-SmartReleaseBuildReportOnly")
+    smart_deploy_body = _extract_powershell_function(text, "Invoke-SmartReleaseDeployPrecheckReportOnly")
+    smart_report_body = smart_build_body + "\n" + smart_deploy_body
+
+    assert "docker pull" not in smart_report_body.lower()
+    assert "apt-get" not in smart_report_body.lower()
+    assert "172.30.30.57" not in smart_report_body
+    assert "172.30.30.58" not in smart_report_body
+    assert "172.30.30.59" not in smart_report_body
+
+
 def test_publish_script_stores_release_packages_in_nas_without_logging_password() -> None:
     text = read_publish_script()
 

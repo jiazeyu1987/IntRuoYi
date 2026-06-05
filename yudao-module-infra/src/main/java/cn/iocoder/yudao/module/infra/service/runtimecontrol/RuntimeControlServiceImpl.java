@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.infra.service.runtimecontrol;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlActionReqVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlActionPreviewRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlLogRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlOperationRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlOverviewRespVO;
@@ -227,6 +228,32 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
     }
 
     @Override
+    public RuntimeControlActionPreviewRespVO previewAction(RuntimeControlActionReqVO reqVO, String requestedBy) {
+        String operator = requireOperator(requestedBy, "requestedBy");
+        RuntimeControlOperationAction action = RuntimeControlOperationAction.fromAction(reqVO.getAction());
+        if (action == null) {
+            throw exception(RUNTIME_CONTROL_INVALID_ACTION, reqVO.getAction());
+        }
+        validateActionGuard(action, reqVO);
+        RuntimeControlCommand command = new RuntimeControlCommand(action.resolveEnvironment(reqVO), "ops",
+                action.resolveScriptPath(properties), action.buildArguments(reqVO, operator, properties));
+        appendNasReleasePreviewArguments(action, command);
+        appendBackendRuntimeBaseArguments(action, command);
+
+        RuntimeControlActionPreviewRespVO respVO = new RuntimeControlActionPreviewRespVO();
+        respVO.setAction(action.getAction());
+        respVO.setActionLabel(action.getLabel());
+        respVO.setEnvironment(command.getEnvironment());
+        respVO.setComponent(command.getComponent());
+        respVO.setScriptPath(command.getScriptPath());
+        respVO.setArguments(List.copyOf(command.getArguments()));
+        respVO.setParameters(action.safeParameters(reqVO));
+        respVO.setEnableSmartReleaseReport(Boolean.TRUE.equals(reqVO.getEnableSmartReleaseReport()));
+        respVO.setSummary(action.getLabel() + " command preview; no operation dispatched");
+        return respVO;
+    }
+
+    @Override
     public RuntimeControlLogRespVO getOperationLog(String operationId, Integer maxBytes) {
         RuntimeControlOperationRespVO operation = operationStore.findById(operationId);
         if (operation == null) {
@@ -268,6 +295,16 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         command.getArguments().add("-NasReleaseRoot");
         command.getArguments().add(properties.getReleasePackage().getNasReleaseRoot());
         return nasConfigPath;
+    }
+
+    private void appendNasReleasePreviewArguments(RuntimeControlOperationAction action, RuntimeControlCommand command) {
+        if (!action.requiresNasReleaseRepository()) {
+            return;
+        }
+        appendRequiredArgument(command.getArguments(), "-NasServer", properties.getReleasePackage().getNasServer());
+        appendRequiredArgument(command.getArguments(), "-NasShare", properties.getReleasePackage().getNasShare());
+        appendRequiredArgument(command.getArguments(), "-NasReleaseRoot",
+                properties.getReleasePackage().getNasReleaseRoot());
     }
 
     private void appendBackendRuntimeBaseArguments(RuntimeControlOperationAction action, RuntimeControlCommand command) {
@@ -613,6 +650,9 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
     private void validateActionGuard(RuntimeControlOperationAction action, RuntimeControlActionReqVO reqVO) {
         if (StrUtil.isBlank(reqVO.getReason())) {
             throw exception(RUNTIME_CONTROL_PROD_GUARD_REQUIRED);
+        }
+        if (Boolean.TRUE.equals(reqVO.getEnableSmartReleaseReport()) && !action.supportsSmartReleaseReport()) {
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID, "enableSmartReleaseReport");
         }
         validateActionTargetEnvironment(action, reqVO);
         if (action.isProdConfirmRequired(reqVO) && !"PROD".equals(reqVO.getProdConfirmText())) {
