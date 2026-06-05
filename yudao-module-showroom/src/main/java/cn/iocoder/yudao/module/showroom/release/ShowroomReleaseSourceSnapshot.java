@@ -26,7 +26,7 @@ record ShowroomReleaseSourceSnapshot(
         List<Long> previewAssetVersionIds,
         List<Long> narrationVersionIds) {
 
-    record ResolvedHall(ShowroomHall hall, ResolvedBinarySource previewImage) {
+    record ResolvedHall(ShowroomHall hall, ResolvedBinarySource previewImage, ResolvedNarrationPair narrations) {
     }
 
     record ResolvedProduct(ShowroomProductSnapshot snapshot, ShowroomProductRevision revision,

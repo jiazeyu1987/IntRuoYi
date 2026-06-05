@@ -92,11 +92,16 @@ public class ShowroomReleaseAssembler {
             }
             ShowroomPreviewAssetVersionDO hallPreview;
             ResolvedBinarySource hallPreviewImage;
+            ShowroomReleaseSourceSnapshot.ResolvedNarrationPair hallNarrations;
             try {
                 hallPreview = requirePreviewVersion(ShowroomReleaseConstants.TARGET_HALL, hall.hallId(), null);
                 hallPreviewImage = fileReader.readFileById("hall-" + hall.hallId() + "-preview",
                         ShowroomReleaseConstants.ASSET_TYPE_IMAGE,
                         hallPreview.getImageFileId(), hallPreview.getId(), null);
+                hallNarrations = resolveNarrationPair(ShowroomNarrationTargetType.HALL, hall.hallId(), hall.hallId(),
+                        "hall-" + hall.hallId() + "-audio-zh",
+                        "hall-" + hall.hallId() + "-audio-en",
+                        "hall");
             } catch (RuntimeException exception) {
                 throw new IllegalStateException("SHOWROOM_RELEASE_HALL_BLOCKED: hallId=" + hall.hallId()
                         + " hallCode=" + hall.hallCode() + " reason=" + summarizeFailureReason(exception),
@@ -126,8 +131,10 @@ public class ShowroomReleaseAssembler {
                         + " reason=hall has no publishable products after validation");
             }
             previewAssetVersionIds.add(hallPreview.getId());
+            narrationVersionIds.add(hallNarrations.zh().id());
+            narrationVersionIds.add(hallNarrations.en().id());
             resolvedHalls.add(new ShowroomReleaseSourceSnapshot.ResolvedHall(
-                    retainHallMappings(hall, retainedMappings), hallPreviewImage));
+                    retainHallMappings(hall, retainedMappings), hallPreviewImage, hallNarrations));
         }
         if (resolvedHalls.isEmpty()) {
             throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: no publishable halls available for release");
@@ -195,6 +202,10 @@ public class ShowroomReleaseAssembler {
             hallMap.put("previewImage", descriptor(assetByKey, assets, assetRefs, ShowroomReleaseConstants.DOCUMENT_ID_WEBSITE_INDEX,
                     hall.previewImage(), "hall-preview-image", materializedAt));
             List<Map<String, Object>> productCards = new ArrayList<>();
+            hallMap.put("audioZh", descriptor(assetByKey, assets, assetRefs, ShowroomReleaseConstants.DOCUMENT_ID_WEBSITE_INDEX,
+                    hall.narrations().zhAudio(), "hall-audio-zh", materializedAt));
+            hallMap.put("audioEn", descriptor(assetByKey, assets, assetRefs, ShowroomReleaseConstants.DOCUMENT_ID_WEBSITE_INDEX,
+                    hall.narrations().enAudio(), "hall-audio-en", materializedAt));
             for (ShowroomHallProductMapping mapping : hall.hall().productMappings()) {
                 ShowroomReleaseSourceSnapshot.ResolvedProduct product = snapshot.productsById().get(mapping.productId());
                 Map<String, Object> card = new LinkedHashMap<>();
@@ -467,6 +478,8 @@ public class ShowroomReleaseAssembler {
             legacyShowroom.put("hallCode", showroom.get("hallCode"));
             legacyShowroom.put("name", showroom.get("name"));
             legacyShowroom.put("nameEn", showroom.get("nameEn"));
+            legacyShowroom.put("audioZhUrl", assetUrl(scope, castMap(showroom.get("audioZh"))));
+            legacyShowroom.put("audioEnUrl", assetUrl(scope, castMap(showroom.get("audioEn"))));
             legacyShowroom.put("description", showroom.get("description"));
             legacyShowroom.put("descriptionEn", showroom.get("descriptionEn"));
             legacyShowroom.put("previewImageUrl", assetUrl(scope, castMap(showroom.get("previewImage"))));

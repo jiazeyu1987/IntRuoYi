@@ -775,6 +775,35 @@ public class ShowroomApiRuntime {
         return new ShowroomAdminController.ProductNarrationGenerateRespVO(resolvedProductId,
                 generatedPair.zh().id(), generatedPair.en().id(), nullToEmpty(generatedPair.zh().voice()));
     }
+    @Transactional(rollbackFor = Exception.class)
+    public ShowroomAdminController.HallNarrationGenerateRespVO generateHallNarrationAudio(
+            ShowroomAdminController.HallNarrationGenerateReqVO req) {
+        Long hallId = requireId(req.hallId(), "SHOWROOM_TARGET_NOT_FOUND: hall id is required");
+        ShowroomHall hall = contentService.getHall(hallId);
+        ProductNarrationPair draftPair = draftHallNarrationPair(hall);
+        ProductNarrationPair generatedPair = generateNarrationAudioPair(draftPair);
+        ProductNarrationPair publishedPair = publishHallNarrationPair(generatedPair);
+        return new ShowroomAdminController.HallNarrationGenerateRespVO(hallId,
+                publishedPair.zh().id(), publishedPair.en().id(), nullToEmpty(publishedPair.zh().voice()));
+    }
+
+    public ShowroomAdminController.HallNarrationBatchGenerateRespVO batchGenerateHallNarrationAudio() {
+        List<ShowroomHall> halls = contentService.listHalls();
+        List<ShowroomAdminController.HallNarrationBatchGenerateFailureRespVO> failures = new ArrayList<>();
+        int succeededCount = 0;
+        for (ShowroomHall hall : halls) {
+            try {
+                generateHallNarrationAudio(new ShowroomAdminController.HallNarrationGenerateReqVO(hall.hallId()));
+                succeededCount++;
+            } catch (RuntimeException exception) {
+                failures.add(new ShowroomAdminController.HallNarrationBatchGenerateFailureRespVO(
+                        hall.hallId(), hall.hallCode(), hall.name(), batchFailureReason(exception)));
+            }
+        }
+        return new ShowroomAdminController.HallNarrationBatchGenerateRespVO(halls.size(), succeededCount,
+                failures.size(), List.copyOf(failures));
+    }
+
 
     public ShowroomNarrationVersion generateProductNarrationScript(Long productId) {
         Long resolvedProductId = requireId(productId, "SHOWROOM_TARGET_NOT_FOUND: product id is required");
@@ -1433,6 +1462,8 @@ public class ShowroomApiRuntime {
     }
 
     private ShowroomDisplayController.WebsiteConfigShowroom toWebsiteConfigShowroom(ShowroomHall hall) {
+        AppConfigNarrationPair narrations = requireLiveNarrationPair(ShowroomNarrationTargetType.HALL,
+                hall.hallId(), hall.hallId(), "hall");
         List<ShowroomDisplayController.WebsiteConfigProduct> products = new ArrayList<>();
         for (ShowroomHallProductMapping mapping : requireList(hall.productMappings(),
                 "SHOWROOM_TARGET_NOT_FOUND: hall product mappings are required for website config")) {
@@ -1445,6 +1476,7 @@ public class ShowroomApiRuntime {
                 nullToEmpty(hall.description()),
                 nullToEmpty(hall.descriptionEn()),
                 requirePreviewImageUrl(TARGET_HALL, hall.hallId(), null, "hall"),
+                fileUrl(narrations.zh().audioFileId()), fileUrl(narrations.en().audioFileId()),
                 products);
     }
 
@@ -1994,7 +2026,11 @@ public class ShowroomApiRuntime {
                 .toList();
         return new ShowroomAdminController.HallPageRespVO(hall.hallId(), hall.hallCode(), hall.name(),
                 hall.nameEn(), nullToEmpty(hall.description()), nullToEmpty(hall.descriptionEn()),
-                productMappings, productMappings.size());
+                productMappings, productMappings.size(),
+                latestNarrationSummary(ShowroomNarrationTargetType.HALL, hall.hallId(), hall.hallId(),
+                        ShowroomNarrationLanguage.ZH),
+                latestNarrationSummary(ShowroomNarrationTargetType.HALL, hall.hallId(), hall.hallId(),
+                        ShowroomNarrationLanguage.EN));
     }
 
     private ShowroomAdminController.VersionHistoryRespVO toVersionHistory(String targetType, Long revisionId,
@@ -2028,8 +2064,15 @@ public class ShowroomApiRuntime {
     }
 
     private ShowroomAdminController.LatestNarrationRespVO latestNarrationSummary(Long productId, Long sourceRevisionId) {
-        ShowroomNarrationKey key = new ShowroomNarrationKey(ShowroomNarrationTargetType.PRODUCT, productId,
-                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.ZH);
+        return latestNarrationSummary(ShowroomNarrationTargetType.PRODUCT, productId, sourceRevisionId,
+                ShowroomNarrationLanguage.ZH);
+    }
+
+    private ShowroomAdminController.LatestNarrationRespVO latestNarrationSummary(
+            ShowroomNarrationTargetType targetType, Long targetId, Long sourceRevisionId,
+            ShowroomNarrationLanguage language) {
+        ShowroomNarrationKey key = new ShowroomNarrationKey(targetType, targetId,
+                ShowroomNarrationAudienceType.PUBLIC, language);
         return narrationService.latest(key, sourceRevisionId)
                 .map(version -> {
                     boolean audioReady = version.audioFileId() != null;
@@ -2861,11 +2904,37 @@ public class ShowroomApiRuntime {
                 sourcePair.en().scriptText(), sourcePair.en().generatedByAi()));
         return new ProductNarrationPair(zhDraft, enDraft);
     }
+    private ProductNarrationPair draftHallNarrationPair(ShowroomHall hall) {
+        String zhScript = requireText(hall.description(),
+                "SHOWROOM_SCRIPT_MISSING: hall ZH description is required for HALL:" + hall.hallId());
+        String enScript = requireText(hall.descriptionEn(),
+                "SHOWROOM_SCRIPT_MISSING: hall EN description is required for HALL:" + hall.hallId());
+        ShowroomNarrationVersion zhDraft = narrationService.draftScript(new ShowroomNarrationDraftCommand(
+                ShowroomNarrationTargetType.HALL, hall.hallId(), hall.hallId(),
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.ZH, zhScript, false));
+        ShowroomNarrationVersion enDraft = narrationService.draftScript(new ShowroomNarrationDraftCommand(
+                ShowroomNarrationTargetType.HALL, hall.hallId(), hall.hallId(),
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.EN, enScript, false));
+        return new ProductNarrationPair(zhDraft, enDraft);
+    }
+
 
     private ProductNarrationPair generateProductNarrationAudioPair(ProductNarrationPair draftPair) {
+        return generateNarrationAudioPair(draftPair);
+    }
+
+    private ProductNarrationPair generateNarrationAudioPair(ProductNarrationPair draftPair) {
         ShowroomNarrationVersion generatedZh = narrationService.generateAudio(draftPair.zh().id());
         ShowroomNarrationVersion generatedEn = narrationService.generateAudio(draftPair.en().id());
         return new ProductNarrationPair(generatedZh, generatedEn);
+    }
+
+    private ProductNarrationPair publishHallNarrationPair(ProductNarrationPair narrationPair) {
+        ShowroomNarrationVersion publishedZh = narrationService.publishDirectly(narrationPair.zh().id());
+        ShowroomNarrationVersion publishedEn = narrationService.publishDirectly(narrationPair.en().id());
+        markReleaseDirtyForNarrationIfCurrent(publishedZh, null, "HALL_PUBLIC_NARRATION_PUBLISHED");
+        markReleaseDirtyForNarrationIfCurrent(publishedEn, null, "HALL_PUBLIC_NARRATION_PUBLISHED");
+        return new ProductNarrationPair(publishedZh, publishedEn);
     }
 
     private ProductNarrationPair carryForwardProductNarrationAudioPair(ProductNarrationPair draftPair,
@@ -3611,6 +3680,17 @@ public class ShowroomApiRuntime {
             try {
                 ShowroomProductRevision currentProduct = contentService.requireCurrentProductRevision(narration.key().targetId());
                 if (currentProduct.revisionId().equals(narration.sourceRevisionId())) {
+                    releaseAutoPublishService.markDirty(reason, operatorUserId);
+                }
+            } catch (RuntimeException ignored) {
+                // Keep fail-fast semantics on public readers; dirty marking is best effort only.
+            }
+            return;
+        }
+        if (narration.key().targetType() == ShowroomNarrationTargetType.HALL) {
+            try {
+                ShowroomHall hall = contentService.getHall(narration.key().targetId());
+                if (hall.hallId().equals(narration.sourceRevisionId())) {
                     releaseAutoPublishService.markDirty(reason, operatorUserId);
                 }
             } catch (RuntimeException ignored) {

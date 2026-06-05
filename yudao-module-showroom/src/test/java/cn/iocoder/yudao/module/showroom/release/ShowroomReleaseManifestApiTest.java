@@ -29,7 +29,7 @@ class ShowroomReleaseManifestApiTest extends AbstractShowroomReleaseDbTest {
         assertEquals(ShowroomReleaseConstants.DOCUMENT_ID_WEBSITE_INDEX, body.get("rootDocumentId"));
         assertEquals(release.manifestHash(), body.get("manifestHash"));
         assertEquals(2, castList(body.get("documents")).size());
-        assertEquals(7, castList(body.get("assets")).size());
+        assertEquals(9, castList(body.get("assets")).size());
     }
 
     @Test

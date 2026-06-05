@@ -329,6 +329,8 @@ class ShowroomReleaseAdminPublishIntegrationTest extends AbstractShowroomRelease
         mockFile(105L, 12L, "showroom/audio/company-en.mp3", "audio/mpeg", "company-audio-en");
         mockFile(106L, 12L, "showroom/audio/product-zh.mp3", "audio/mpeg", "product-audio-zh");
         mockFile(107L, 12L, "showroom/audio/product-en.mp3", "audio/mpeg", "product-audio-en");
+        mockFile(108L, 12L, "showroom/audio/hall-zh.mp3", "audio/mpeg", "hall-audio-zh");
+        mockFile(109L, 12L, "showroom/audio/hall-en.mp3", "audio/mpeg", "hall-audio-en");
 
         ShowroomCompanyRevision company = contentService.publishCompanyRevision(contentService.saveCompanyDraft(
                 new ShowroomCompanyDraft(null, "MAIN", "盈泰医疗", "Yingtai Medical", Map.of(
@@ -362,6 +364,10 @@ class ShowroomReleaseAdminPublishIntegrationTest extends AbstractShowroomRelease
                 ShowroomNarrationLanguage.ZH, "公司中文讲解", 104L);
         publishNarration(ShowroomNarrationTargetType.COMPANY, company.companyId(), company.revisionId(),
                 ShowroomNarrationLanguage.EN, "English company narration", 105L);
+        publishNarration(ShowroomNarrationTargetType.HALL, hall.hallId(), hall.hallId(),
+                ShowroomNarrationLanguage.ZH, "展厅中文讲解", 108L);
+        publishNarration(ShowroomNarrationTargetType.HALL, hall.hallId(), hall.hallId(),
+                ShowroomNarrationLanguage.EN, "English hall narration", 109L);
         publishNarration(ShowroomNarrationTargetType.PRODUCT, product.productId(), product.revisionId(),
                 ShowroomNarrationLanguage.ZH, "产品中文讲解", 106L);
         publishNarration(ShowroomNarrationTargetType.PRODUCT, product.productId(), product.revisionId(),
