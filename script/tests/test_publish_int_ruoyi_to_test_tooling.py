@@ -492,6 +492,7 @@ def test_publish_script_packages_and_applies_required_dcc_sql_for_all_deploys() 
         "sql/mysql/20260526_dcc_other_template_category.sql",
         "sql/mysql/20260528_dcc_controlled_file_protection.sql",
         "sql/mysql/20260529_dcc_audit_menu_permission.sql",
+        "sql/mysql/20260604_dcc_controlled_file_product_name.sql",
     ]
 
     assert "$requiredDatabaseSqlScripts = @(" in text

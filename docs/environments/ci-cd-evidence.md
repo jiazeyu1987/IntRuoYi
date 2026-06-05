@@ -187,3 +187,21 @@ GREEN evidence: base image creation, tar export, tar SHA256 verification, `docke
 Manual gates and blockers: real `build-release` still requires valid NAS configuration and operator authorization before uploading a package. This local configuration task did not connect to or modify the NAS release share.
 
 Rollback: remove the user environment variables `INTRUOYI_BACKEND_RUNTIME_BASE_*` and `RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_*`, remove the generated image and tar only after no release build references them, then restore `Dockerfile.backend-base` to the previous apt source policy and rerun the verification commands.
+
+## Test Deploy Required SQL Evidence 2026-06-05
+
+Environment: Runtime Control `publish-test` deploys NAS release package `26-06-05 09:49:55` to test server `172.30.30.58`.
+
+Incident: the first deploy failed at `SHOWROOM_FILE_CONFIG_UNBOUND` because `infra_file_config.id=28` and 1434 `showroom/%` URLs still pointed at old test host `172.30.30.57`. After authorized repair to `172.30.30.58`, the next deploy exposed a schema blocker: DCC code queried `dcc_controlled_file.product_name`, but the test database and existing release package had not applied `sql/mysql/20260604_dcc_controlled_file_product_name.sql`.
+
+Fix: test server `infra_file_config.id=28` was rebound to `endpoint=http://host.docker.internal:9000`, `domain=http://172.30.30.58:9000/yudao`, `bucket=yudao`; the existing formal migration `20260604_dcc_controlled_file_product_name.sql` was applied to the test database; and `script/deploy/publish-int-ruoyi.ps1` now includes that migration in `$requiredDatabaseSqlScripts` so new release packages carry it.
+
+Verification:
+
+- Runtime Control operation `c3d258f7-1233-4a56-8cf9-0deaba31427e` succeeded and logged `Publish completed for test`.
+- Test server health endpoints returned 200 for backend `48081`, frontend `8081`, Website `8083`, Website `/showroom`, and the selected showroom smoke image returned `HTTP 200 image/png`.
+- `python -X utf8 -m pytest script/tests/test_publish_int_ruoyi_to_test_tooling.py::test_publish_script_packages_and_applies_required_dcc_sql_for_all_deploys -q` passed.
+- `python -X utf8 -m pytest script/tests/test_dcc_sql_scripts.py -q` passed.
+- `python -X utf8 -m pytest script/tests/test_publish_int_ruoyi_to_test_tooling.py script/tests/test_runtime_control_ops_scripts.py script/tests/test_restart_ruoyi_script.py -q` passed with 73 tests.
+
+Rollback: if a rollback is required, deploy a prior tested release through Runtime Control and verify the same backend/frontend/Website/image smoke endpoints. Do not drop `dcc_controlled_file.product_name` without an explicit schema rollback plan, because current code reads this nullable column.
