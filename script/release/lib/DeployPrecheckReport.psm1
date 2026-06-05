@@ -170,6 +170,18 @@ function Resolve-PackageFilePath {
     return [System.IO.Path]::GetFullPath($combined)
 }
 
+function Test-PathInsidePackage {
+    param(
+        [Parameter(Mandatory = $true)][string]$PackagePath,
+        [Parameter(Mandatory = $true)][string]$CandidatePath
+    )
+
+    $packageFullPath = [System.IO.Path]::GetFullPath($PackagePath).TrimEnd('\', '/')
+    $candidateFullPath = [System.IO.Path]::GetFullPath($CandidatePath)
+    $packagePrefix = $packageFullPath + [System.IO.Path]::DirectorySeparatorChar
+    return $candidateFullPath.StartsWith($packagePrefix, [System.StringComparison]::OrdinalIgnoreCase)
+}
+
 function Test-DiagnosticCodePresent {
     param(
         [Parameter(Mandatory = $true)]$Collection,
@@ -681,6 +693,101 @@ function Add-DatabasePlanDiagnostics {
     }
 }
 
+function Add-ResourceDeltaProofDiagnostics {
+    param(
+        [Parameter(Mandatory = $true)][string]$PackagePath,
+        [Parameter(Mandatory = $true)][string]$ResourceDeltaProofPath,
+        [Parameter(Mandatory = $true)]$Errors
+    )
+
+    $resourceDeltaProofFullPath = Resolve-PackageFilePath -PackagePath $PackagePath -RelativePath $ResourceDeltaProofPath
+    if (-not (Test-PathInsidePackage -PackagePath $PackagePath -CandidatePath $resourceDeltaProofFullPath)) {
+        Add-DeployDiagnostic `
+            -Collection $Errors `
+            -Code 'DEPLOY_RESOURCE_DELTA_PROOF_OUTSIDE_PACKAGE' `
+            -Status 'failed' `
+            -Scope 'resources.resourceDeltaProofPath' `
+            -Message "Resource delta proof path '$ResourceDeltaProofPath' resolves outside the package." `
+            -Impact 'Deploy precheck cannot trust a resource proof file outside the immutable package boundary.' `
+            -NextStep 'Regenerate the package with resourceDeltaProofPath pointing to a file inside the package.'
+        return
+    }
+
+    if (-not (Test-Path -LiteralPath $resourceDeltaProofFullPath -PathType Leaf)) {
+        Add-DeployDiagnostic `
+            -Collection $Errors `
+            -Code 'DEPLOY_RESOURCE_DELTA_PROOF_MISSING' `
+            -Status 'failed' `
+            -Scope 'resources.resourceDeltaProofPath' `
+            -Message "Resource delta proof '$ResourceDeltaProofPath' was not found in the package." `
+            -Impact 'Deploy precheck cannot verify resource delta readiness before deployment.' `
+            -NextStep 'Include the verified resource delta proof JSON in the package.'
+        return
+    }
+
+    try {
+        $proof = Read-JsonFile -Path $resourceDeltaProofFullPath
+    } catch {
+        Add-DeployDiagnostic `
+            -Collection $Errors `
+            -Code 'DEPLOY_RESOURCE_DELTA_PROOF_INVALID' `
+            -Status 'failed' `
+            -Scope 'resources.resourceDeltaProofPath' `
+            -Message "Resource delta proof '$ResourceDeltaProofPath' is not valid JSON: $($_.Exception.Message)" `
+            -Impact 'Deploy precheck cannot inspect resource delta proof content.' `
+            -NextStep 'Regenerate resource delta proof JSON and include it in the package.'
+        return
+    }
+
+    $proofStatus = [string](Get-ObjectPropertyValue -Object $proof -Name 'status')
+    $summary = Get-ObjectPropertyValue -Object $proof -Name 'summary'
+    if ([string]::IsNullOrWhiteSpace($proofStatus) -or $null -eq $summary) {
+        Add-DeployDiagnostic `
+            -Collection $Errors `
+            -Code 'DEPLOY_RESOURCE_DELTA_PROOF_INVALID' `
+            -Status 'failed' `
+            -Scope 'resources.resourceDeltaProofPath' `
+            -Message "Resource delta proof '$ResourceDeltaProofPath' must include status and summary." `
+            -Impact 'Deploy precheck cannot determine whether the resource delta was verified.' `
+            -NextStep 'Regenerate the proof with status, summary, and object counts.'
+        return
+    }
+
+    $proofErrors = @(ConvertTo-ObjectArray -Value (Get-ObjectPropertyValue -Object $proof -Name 'errors'))
+    $conflictCount = [int](Get-ObjectPropertyValue -Object $summary -Name 'conflictObjects')
+    if ($proofStatus -eq 'failed' -or $conflictCount -gt 0 -or $proofErrors.Count -gt 0) {
+        $proofErrorCodes = @()
+        foreach ($proofError in $proofErrors) {
+            $proofErrorCode = [string](Get-ObjectPropertyValue -Object $proofError -Name 'code')
+            if (-not [string]::IsNullOrWhiteSpace($proofErrorCode)) {
+                $proofErrorCodes += $proofErrorCode
+            }
+        }
+        $detail = $(if ($proofErrorCodes.Count -gt 0) { " Proof errors: $($proofErrorCodes -join ', ')." } else { '' })
+        Add-DeployDiagnostic `
+            -Collection $Errors `
+            -Code 'DEPLOY_RESOURCE_DELTA_PROOF_FAILED' `
+            -Status 'failed' `
+            -Scope 'resources.resourceDeltaProofPath' `
+            -Message "Resource delta proof '$ResourceDeltaProofPath' is failed or contains conflicts.$detail" `
+            -Impact 'Deploy precheck cannot safely deploy while resource delta conflicts are unresolved.' `
+            -NextStep 'Resolve conflictObjects, regenerate a verified proof, and rerun deploy precheck.'
+        return
+    }
+
+    if ($proofStatus -ne 'completed_verified') {
+        Add-DeployDiagnostic `
+            -Collection $Errors `
+            -Code 'DEPLOY_RESOURCE_DELTA_NOT_VERIFIED' `
+            -Status 'failed' `
+            -Scope 'resources.resourceDeltaProofPath' `
+            -Message "Resource delta proof '$ResourceDeltaProofPath' status is '$proofStatus'; only completed_verified is accepted for deployment." `
+            -Impact 'A plan-only or generated proof does not prove target resources are present and verified.' `
+            -NextStep 'Run the resource delta execution and readback verification stage, then include a completed_verified proof.'
+        return
+    }
+}
+
 function Add-ResourceDiagnostics {
     param(
         [Parameter(Mandatory = $true)]$Manifest,
@@ -718,16 +825,9 @@ function Add-ResourceDiagnostics {
 
     $requiresResourceDeltaProof = (Get-ObjectPropertyValue -Object $targetRequirements -Name 'requiresResourceDeltaProof') -eq $true
     $resourceDeltaPrepared = (Get-ObjectPropertyValue -Object $resources -Name 'resourceDeltaPrepared') -eq $true
-    $resourceDeltaId = [string](Get-ObjectPropertyValue -Object $resources -Name 'resourceDeltaId')
     $resourceDeltaProofPath = [string](Get-ObjectPropertyValue -Object $resources -Name 'resourceDeltaProofPath')
-    $resourceSnapshotId = [string](Get-ObjectPropertyValue -Object $resources -Name 'resourceSnapshotId')
-    $hasResourceProof = (
-        -not [string]::IsNullOrWhiteSpace($resourceDeltaId) -or
-        -not [string]::IsNullOrWhiteSpace($resourceDeltaProofPath) -or
-        -not [string]::IsNullOrWhiteSpace($resourceSnapshotId)
-    )
-
-    if (($requiresResourceDeltaProof -and (-not $resourceDeltaPrepared -or -not $hasResourceProof)) -or ($resourceDeltaPrepared -and -not $hasResourceProof)) {
+    $needsResourceDeltaProof = $requiresResourceDeltaProof -or $resourceDeltaPrepared
+    if ($needsResourceDeltaProof -and (-not $resourceDeltaPrepared -or [string]::IsNullOrWhiteSpace($resourceDeltaProofPath))) {
         Add-DeployDiagnostic `
             -Collection $Errors `
             -Code 'DEPLOY_RESOURCE_DELTA_NOT_VERIFIED' `
@@ -736,6 +836,12 @@ function Add-ResourceDiagnostics {
             -Message 'Resource delta proof is required or marked prepared, but no verified delta or snapshot proof is declared.' `
             -Impact 'Deploy precheck cannot prove resource reference changes are ready for the selected target profile.' `
             -NextStep 'Provide resourceDeltaId, resourceDeltaProofPath, or resourceSnapshotId before relying on resource delta deployment.'
+    }
+    if ($needsResourceDeltaProof -and $resourceDeltaPrepared -and -not [string]::IsNullOrWhiteSpace($resourceDeltaProofPath)) {
+        Add-ResourceDeltaProofDiagnostics `
+            -PackagePath $PackagePath `
+            -ResourceDeltaProofPath $resourceDeltaProofPath `
+            -Errors $Errors
     }
 
     if ($Errors.Count -eq $errorCountBefore) {
