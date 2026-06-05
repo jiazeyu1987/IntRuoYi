@@ -110,14 +110,14 @@ public class DccProductNameCodexCliClientImpl implements DccProductNameCodexCliC
     private Process startCodexProcess(List<String> codexCliCommand, Path tempDir, Path outputFile) {
         List<String> commandLine = new ArrayList<>(codexCliCommand);
         commandLine.addAll(List.of(
+                "--ask-for-approval",
+                "never",
                 "exec",
                 "--skip-git-repo-check",
                 "--ephemeral",
                 "--ignore-rules",
                 "--sandbox",
                 "read-only",
-                "--ask-for-approval",
-                "never",
                 "--output-last-message",
                 outputFile.toString(),
                 "-C",
