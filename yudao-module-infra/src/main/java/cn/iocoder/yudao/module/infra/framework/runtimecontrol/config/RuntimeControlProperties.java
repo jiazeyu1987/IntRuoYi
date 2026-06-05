@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.infra.framework.runtimecontrol.config;
 
 import lombok.Data;
+import org.springframework.beans.factory.InitializingBean;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
@@ -13,7 +14,7 @@ import java.util.Map;
 @Component
 @ConfigurationProperties(prefix = "yudao.runtime-control")
 @Data
-public class RuntimeControlProperties {
+public class RuntimeControlProperties implements InitializingBean {
 
     private String repoRoot = "D:/ProjectPackage/Int/IntRuoyi/ruoyi-vue-pro";
     private String stateDir = "E:/Int/CacheData/IntRuoyi/runtime-control";
@@ -30,6 +31,7 @@ public class RuntimeControlProperties {
         setRemoteEnvironmentHost(properties.getEnvironments().get("test"), "172.30.30.58");
         setRemoteEnvironmentHost(properties.getEnvironments().get("prod"), "172.30.30.57");
         setRemoteEnvironmentHost(properties.getEnvironments().get("backup"), "172.30.30.59");
+        properties.afterPropertiesSet();
         return properties;
     }
 
@@ -51,6 +53,7 @@ public class RuntimeControlProperties {
         Environment env = new Environment();
         env.setLabel("Local");
         env.setLocal(true);
+        env.setAccessEnabled(true);
         env.setTargets(Map.of(
                 "intruoyi-frontend", target("IntRuoyi 前端", 8081, "http://127.0.0.1:8081/", "frontend",
                         "script/deploy/show-int-ruoyi-local-status.ps1",
@@ -71,6 +74,7 @@ public class RuntimeControlProperties {
     private static Environment remoteEnvironment(String label, String host) {
         Environment env = new Environment();
         env.setLabel(label);
+        env.setAccessEnabled(true);
         env.setRemoteAppDir("/opt/intruoyi/runtime");
         setRemoteEnvironmentHost(env, host);
         return env;
@@ -134,6 +138,64 @@ public class RuntimeControlProperties {
         return target;
     }
 
+    public void afterPropertiesSet() {
+        Map<String, Environment> normalized = defaultEnvironments();
+        environments.forEach((key, configured) -> normalized.put(key, mergeEnvironmentDefaults(key, configured, normalized.get(key))));
+        environments = normalized;
+    }
+
+    private static Environment mergeEnvironmentDefaults(String environmentKey, Environment configured, Environment defaults) {
+        if (configured == null) {
+            return defaults;
+        }
+        if (defaults == null) {
+            return configured;
+        }
+        if ("local".equals(environmentKey)) {
+            if (configured.getTargets() == null || configured.getTargets().isEmpty()) {
+                configured.setTargets(defaults.getTargets());
+            }
+            if (configured.getLabel() == null || configured.getLabel().isBlank()) {
+                configured.setLabel(defaults.getLabel());
+            }
+            configured.setLocal(true);
+            return configured;
+        }
+
+        if (configured.getLabel() == null || configured.getLabel().isBlank()) {
+            configured.setLabel(defaults.getLabel());
+        }
+        if (configured.getServerUser() == null || configured.getServerUser().isBlank()) {
+            configured.setServerUser(defaults.getServerUser());
+        }
+        if (configured.getRemoteAppDir() == null || configured.getRemoteAppDir().isBlank()) {
+            configured.setRemoteAppDir(defaults.getRemoteAppDir());
+        }
+        if (configured.getRemoteReleaseRoot() == null || configured.getRemoteReleaseRoot().isBlank()) {
+            configured.setRemoteReleaseRoot(defaults.getRemoteReleaseRoot());
+        }
+        if (configured.getRemoteDataRoot() == null || configured.getRemoteDataRoot().isBlank()) {
+            configured.setRemoteDataRoot(defaults.getRemoteDataRoot());
+        }
+        if (configured.getRemoteDataDiskMount() == null || configured.getRemoteDataDiskMount().isBlank()) {
+            configured.setRemoteDataDiskMount(defaults.getRemoteDataDiskMount());
+        }
+        if (configured.getRemoteDataDiskDevice() == null || configured.getRemoteDataDiskDevice().isBlank()) {
+            configured.setRemoteDataDiskDevice(defaults.getRemoteDataDiskDevice());
+        }
+        if (configured.getRemoteMinioContainer() == null || configured.getRemoteMinioContainer().isBlank()) {
+            configured.setRemoteMinioContainer(defaults.getRemoteMinioContainer());
+        }
+        if (configured.getAccessDisabledReason() == null || configured.getAccessDisabledReason().isBlank()) {
+            configured.setAccessDisabledReason(defaults.getAccessDisabledReason());
+        }
+        if (configured.getAccessEnabled() == null) {
+            configured.setAccessEnabled(defaults.getAccessEnabled());
+        }
+        setRemoteEnvironmentHost(configured, configured.getHost());
+        return configured;
+    }
+
     @Data
     public static class Environment {
         private String label;
@@ -146,9 +208,13 @@ public class RuntimeControlProperties {
         private String remoteDataDiskMount = "/var/lib/docker";
         private String remoteDataDiskDevice = "/dev/vdb";
         private String remoteMinioContainer = "ragflow_compose-minio-1";
-        private boolean accessEnabled = true;
-        private String accessDisabledReason = "环境访问未启用";
+        private Boolean accessEnabled;
+        private String accessDisabledReason;
         private Map<String, Target> targets = new LinkedHashMap<>();
+
+        public boolean isAccessEnabled() {
+            return Boolean.TRUE.equals(accessEnabled);
+        }
 
         public void setHost(String host) {
             this.host = host;
