@@ -30,6 +30,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -88,6 +89,37 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         assertEquals("ragflow_compose-minio-1", properties.getEnvironments().get("prod").getRemoteMinioContainer());
         assertEquals(false, properties.getEnvironments().get("prod").isAccessEnabled());
         assertEquals("intruoyi-minio", properties.getEnvironments().get("backup").getRemoteMinioContainer());
+    }
+
+    @Test
+    void runtimeControlPropertiesShouldRehydrateDefaultTargetsAfterHostOnlyOverride() {
+        RuntimeControlProperties properties = new RuntimeControlProperties();
+        RuntimeControlProperties.Environment hostOnlyTest = new RuntimeControlProperties.Environment();
+        hostOnlyTest.setHost("198.51.100.58");
+        properties.getEnvironments().put("test", hostOnlyTest);
+
+        properties.afterPropertiesSet();
+
+        assertNotNull(properties.getTarget("test", "intruoyi-frontend"));
+        assertNotNull(properties.getTarget("test", "intruoyi-backend"));
+        assertEquals("http://198.51.100.58:8081/", properties.getTarget("test", "intruoyi-frontend").getUrl());
+        assertEquals("http://198.51.100.58:48081/actuator/health",
+                properties.getTarget("test", "intruoyi-backend").getUrl());
+    }
+
+    @Test
+    void runtimeControlPropertiesShouldKeepProductionAccessDisabledAfterHostOnlyOverride() {
+        RuntimeControlProperties properties = new RuntimeControlProperties();
+        RuntimeControlProperties.Environment hostOnlyProd = new RuntimeControlProperties.Environment();
+        hostOnlyProd.setHost("198.51.100.57");
+        properties.getEnvironments().put("prod", hostOnlyProd);
+
+        properties.afterPropertiesSet();
+
+        assertFalse(properties.getEnvironments().get("prod").isAccessEnabled());
+        assertEquals("正式环境写动作未授权，当前任务禁止写入、重启、发布、回滚或恢复正式服务器",
+                properties.getEnvironments().get("prod").getAccessDisabledReason());
+        assertEquals("http://198.51.100.57:8081/", properties.getTarget("prod", "intruoyi-frontend").getUrl());
     }
 
     @Test
