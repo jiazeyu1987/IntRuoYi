@@ -68,6 +68,64 @@ def _write_manifest(package: Path, manifest: dict) -> None:
     _write_json(package / "manifest.json", manifest)
 
 
+def _write_resource_delta_proof(package: Path, proof: dict | str) -> None:
+    proof_path = package / "resources" / "resource-delta-proof.json"
+    proof_path.parent.mkdir(parents=True, exist_ok=True)
+    if isinstance(proof, str):
+        proof_path.write_text(proof, encoding="utf-8")
+    else:
+        _write_json(proof_path, proof)
+
+    manifest = _load_manifest(package)
+    manifest["targetRequirements"]["requiresResourceDeltaProof"] = True
+    manifest["resources"]["resourceDeltaPrepared"] = True
+    manifest["resources"]["resourceDeltaId"] = "resource-delta-test"
+    manifest["resources"]["resourceDeltaProofPath"] = "resources/resource-delta-proof.json"
+    manifest["resources"]["resourceSnapshotId"] = None
+    _write_manifest(package, manifest)
+
+
+def _resource_delta_proof(status: str, *, conflict_objects: int = 0) -> dict:
+    return {
+        "schemaVersion": "1.0",
+        "status": status,
+        "mode": "plan-only",
+        "plannedAt": "2026-06-06T00:00:00Z",
+        "summary": {
+            "sourceReferenceCount": 3,
+            "targetObjectCount": 0,
+            "copyObjects": 3,
+            "verifyOnlyObjects": 0,
+            "conflictObjects": conflict_objects,
+            "tombstoneObjects": 0,
+        },
+        "copyObjects": [],
+        "verifyOnlyObjects": [],
+        "conflictObjects": [
+            {
+                "storageProfileId": "minio-yudao-default",
+                "bucket": "yudao",
+                "objectKey": "dcc/conflict.pdf",
+                "size": 1,
+                "sha256": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+            }
+        ][:conflict_objects],
+        "tombstoneObjects": [],
+        "errors": (
+            [
+                {
+                    "code": "RESOURCE_DELTA_CONFLICT",
+                    "message": "conflict",
+                    "impact": "conflict",
+                    "nextStep": "resolve conflict",
+                }
+            ]
+            if status == "failed"
+            else []
+        ),
+    }
+
+
 def _refresh_manifest_hashes(package: Path) -> None:
     manifest = _load_manifest(package)
     for artifact in manifest.get("artifacts", []):
@@ -362,6 +420,66 @@ def test_resource_delta_not_verified_reports_phase1_gate(tmp_path: Path) -> None
         package,
         tmp_path,
         "DEPLOY_RESOURCE_DELTA_NOT_VERIFIED",
+    )
+
+
+def test_plan_only_resource_delta_proof_does_not_pass_deploy_precheck(tmp_path: Path) -> None:
+    package = _copy_package("valid-v1", tmp_path)
+    _write_resource_delta_proof(package, _resource_delta_proof("passed"))
+
+    payload = _assert_failed_with(
+        package,
+        tmp_path,
+        "DEPLOY_RESOURCE_DELTA_NOT_VERIFIED",
+    )
+
+    assert any(
+        error["scope"] == "resources.resourceDeltaProofPath"
+        for error in payload["errors"]
+    )
+
+
+def test_failed_resource_delta_proof_fails_deploy_precheck(tmp_path: Path) -> None:
+    package = _copy_package("valid-v1", tmp_path)
+    _write_resource_delta_proof(
+        package,
+        _resource_delta_proof("failed", conflict_objects=1),
+    )
+
+    payload = _assert_failed_with(
+        package,
+        tmp_path,
+        "DEPLOY_RESOURCE_DELTA_PROOF_FAILED",
+    )
+
+    assert any("RESOURCE_DELTA_CONFLICT" in error["message"] for error in payload["errors"])
+
+
+def test_completed_verified_resource_delta_proof_passes_resource_gate(tmp_path: Path) -> None:
+    package = _copy_package("valid-v1", tmp_path)
+    _write_resource_delta_proof(package, _resource_delta_proof("completed_verified"))
+
+    payload, result = _run_precheck(package, tmp_path)
+
+    _assert_result_contract(payload)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert payload["status"] == "passed"
+    assert not any(error["scope"].startswith("resources.") for error in payload["errors"])
+    assert any(
+        check["code"] == "DEPLOY_RESOURCE_GATE_VERIFIED"
+        and check["status"] == "passed"
+        for check in payload["checks"]
+    )
+
+
+def test_invalid_resource_delta_proof_json_fails_deploy_precheck(tmp_path: Path) -> None:
+    package = _copy_package("valid-v1", tmp_path)
+    _write_resource_delta_proof(package, "{ invalid json")
+
+    _assert_failed_with(
+        package,
+        tmp_path,
+        "DEPLOY_RESOURCE_DELTA_PROOF_INVALID",
     )
 
 
