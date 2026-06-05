@@ -413,6 +413,21 @@ public class ShowroomAdminController {
         requirePublicityRole("查看产品语音自动检查状态");
         return success(runtime.getProductBatchGenerateNarrationAudioState());
     }
+    @PostMapping("/hall/generate-narration-audio")
+    public CommonResult<HallNarrationGenerateRespVO> generateHallNarrationAudio(
+            @RequestBody HallNarrationGenerateReqVO reqVO) {
+        requireOperatorUserId();
+        requirePublicityRole("\u751f\u6210\u5c55\u67dc\u8bed\u97f3");
+        return success(runtime.generateHallNarrationAudio(reqVO));
+    }
+
+    @PostMapping("/hall/batch-generate-narration-audio")
+    public CommonResult<HallNarrationBatchGenerateRespVO> batchGenerateHallNarrationAudio() {
+        requireOperatorUserId();
+        requirePublicityRole("\u4e00\u952e\u751f\u6210\u5c55\u67dc\u8bed\u97f3");
+        return success(runtime.batchGenerateHallNarrationAudio());
+    }
+
 
     @PostMapping("/product/batch-generate-narration-script/start")
     public CommonResult<ProductNarrationScriptBatchTaskRespVO> startBatchGenerateNarrationScript(
@@ -719,6 +734,20 @@ public class ShowroomAdminController {
     public record ProductNarrationGenerateRespVO(Long productId, Long zhNarrationVersionId,
                                                  Long enNarrationVersionId, String voice) {
     }
+    public record HallNarrationGenerateReqVO(Long hallId) {
+    }
+
+    public record HallNarrationGenerateRespVO(Long hallId, Long zhNarrationVersionId,
+                                              Long enNarrationVersionId, String voice) {
+    }
+
+    public record HallNarrationBatchGenerateFailureRespVO(Long hallId, String hallCode, String name, String reason) {
+    }
+
+    public record HallNarrationBatchGenerateRespVO(int matchedCount, int succeededCount, int failedCount,
+                                                   List<HallNarrationBatchGenerateFailureRespVO> failures) {
+    }
+
 
     public record ProductBatchGenerateReqVO(String keyword, String lifecycleStage, String incompleteStatus,
                                             String approvalStatus, String coverGenerationMode) {
@@ -966,7 +995,8 @@ public class ShowroomAdminController {
 
     public record HallPageRespVO(Long hallId, String hallCode, String name, String nameEn, String description,
                                  String descriptionEn,
-                                 List<HallProductMappingReqVO> productMappings, int productCount) {
+                                 List<HallProductMappingReqVO> productMappings, int productCount,
+                                 LatestNarrationRespVO zhNarration, LatestNarrationRespVO enNarration) {
     }
 
     public record HallProductOptionRespVO(Long productId, String productCode, String nameCn, Integer revisionNo,

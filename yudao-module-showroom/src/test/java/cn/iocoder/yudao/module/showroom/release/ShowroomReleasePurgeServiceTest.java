@@ -38,7 +38,7 @@ class ShowroomReleasePurgeServiceTest extends AbstractShowroomReleaseDbTest {
         assertEquals(release4.releaseId(),
                 releasePointerMapper.selectByPointerScope(DEFAULT_TENANT_ID, DEFAULT_SITE_KEY, DEFAULT_STAGE,
                         ShowroomReleaseConstants.POINTER_KEY).getReleaseId());
-        assertEquals(7, releaseAssetRefMapper.selectListByReleaseId(release2.releaseId()).size());
+        assertEquals(9, releaseAssetRefMapper.selectListByReleaseId(release2.releaseId()).size());
     }
 
     @Test

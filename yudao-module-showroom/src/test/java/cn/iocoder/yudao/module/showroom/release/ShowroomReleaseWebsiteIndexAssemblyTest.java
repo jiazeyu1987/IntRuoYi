@@ -36,6 +36,11 @@ class ShowroomReleaseWebsiteIndexAssemblyTest extends AbstractShowroomReleaseDbT
         List<Map<String, Object>> showrooms = castList(body.get("showrooms"));
         assertEquals(1, showrooms.size());
         assertEquals("CARDIOLOGY", showrooms.getFirst().get("hallCode"));
+        Long hallId = release.sourceSnapshot().halls().getFirst().hall().hallId();
+        Map<String, Object> hallAudioZh = castMap(showrooms.getFirst().get("audioZh"));
+        Map<String, Object> hallAudioEn = castMap(showrooms.getFirst().get("audioEn"));
+        assertEquals("hall-" + hallId + "-audio-zh", hallAudioZh.get("assetId"));
+        assertEquals("hall-" + hallId + "-audio-en", hallAudioEn.get("assetId"));
         List<Map<String, Object>> products = castList(showrooms.getFirst().get("products"));
         assertEquals(1, products.size());
         assertEquals("product-detail-" + productId, products.getFirst().get("detailDocumentId"));

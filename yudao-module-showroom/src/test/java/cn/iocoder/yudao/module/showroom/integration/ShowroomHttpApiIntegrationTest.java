@@ -423,6 +423,8 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         mockFile(622L, 29L, "showroom/narration/product-101-en.wav", "audio/wav");
         mockFile(623L, 29L, "showroom/narration/product-102-zh.wav", "audio/wav");
         mockFile(624L, 29L, "showroom/narration/product-102-en.wav", "audio/wav");
+        mockFile(625L, 29L, "showroom/narration/hall-cardiology-zh.wav", "audio/wav");
+        mockFile(626L, 29L, "showroom/narration/hall-cardiology-en.wav", "audio/wav");
 
         publishPreviewAsset(ShowroomPreviewAssetTargetType.PRODUCT, firstProduct.productId(),
                 firstProduct.revisionId(), 611L);
@@ -440,6 +442,10 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         var hall = adminController.createHall(new ShowroomAdminController.HallSaveReqVO(
                 "CARDIOLOGY", "心内介入展厅", "Cardiology Hall", "心内展厅说明", "Cardiology hall overview")).getCheckedData();
         publishPreviewAsset(ShowroomPreviewAssetTargetType.HALL, hall.hallId(), hall.hallId(), 601L);
+        publishNarration(ShowroomNarrationTargetType.HALL, hall.hallId(), hall.hallId(),
+                ShowroomNarrationLanguage.ZH, "心内展厅说明", 625L, "ruoxi");
+        publishNarration(ShowroomNarrationTargetType.HALL, hall.hallId(), hall.hallId(),
+                ShowroomNarrationLanguage.EN, "Cardiology hall overview", 626L, "ruoxi");
         adminController.updateHallProductMapping(new ShowroomAdminController.HallMappingReqVO(
                 hall.hallId(), List.of(
                 new ShowroomAdminController.HallProductMappingReqVO(secondProduct.productId(), 2),
@@ -474,6 +480,8 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         assertEquals("心内展厅说明", recordAccessor(showroom, "description"));
         assertEquals("Cardiology hall overview", recordAccessor(showroom, "descriptionEn"));
         assertTrue(String.valueOf((Object) recordAccessor(showroom, "previewImageUrl")).startsWith("/showroom/sites/"));
+        assertTrue(String.valueOf((Object) recordAccessor(showroom, "audioZhUrl")).startsWith("/showroom/sites/"));
+        assertTrue(String.valueOf((Object) recordAccessor(showroom, "audioEnUrl")).startsWith("/showroom/sites/"));
 
         assertEquals(2, products.size());
         assertEquals(firstProduct.productId(), recordAccessor(products.get(0), "productId"));
@@ -3525,6 +3533,120 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         assertEquals("", noAudioRow.latestNarration().voice());
     }
 
+    @Test
+    void hallGenerateNarrationAudioShouldPublishBothLanguagesAndExposeListAudio() throws Exception {
+        seedPublicityApproverRole(300L);
+        var hall = adminController.createHall(new ShowroomAdminController.HallSaveReqVO(
+                "HALL_AUDIO", "语音展柜", "Audio Hall", "中文展柜讲解", "English hall narration")).getCheckedData();
+
+        YudaoAiProperties.Tts tts = new YudaoAiProperties.Tts();
+        tts.getAliyunNls().setFormat("wav");
+        when(yudaoAiProperties.getTts()).thenReturn(tts);
+        when(aliyunNlsCredentialService.resolveVoice(tts, null)).thenReturn("ruoxi");
+        when(aliyunNlsCredentialService.resolveAccessToken(tts)).thenReturn("saved-token");
+        when(aliyunNlsCredentialService.resolveAppKey(tts)).thenReturn("saved-appkey");
+        when(aliyunNlsTtsSynthesizer.synthesize("中文展柜讲解", tts, "ruoxi", "saved-token", "saved-appkey"))
+                .thenReturn(buildSilentWavBytes(2));
+        when(aliyunNlsTtsSynthesizer.synthesize("English hall narration", tts, "ruoxi", "saved-token", "saved-appkey"))
+                .thenReturn(buildSilentWavBytes(3));
+        when(fileService.createFileAndReturnId(any(), org.mockito.ArgumentMatchers.contains("hall-" + hall.hallId()),
+                org.mockito.ArgumentMatchers.eq("showroom/narration"),
+                org.mockito.ArgumentMatchers.eq("audio/wav")))
+                .thenReturn(99301L)
+                .thenReturn(99302L);
+        mockFile(99301L, 29L, "showroom/narration/generated/hall-" + hall.hallId() + "-zh-ruoxi.wav",
+                "audio/wav");
+        mockFile(99302L, 29L, "showroom/narration/generated/hall-" + hall.hallId() + "-en-ruoxi.wav",
+                "audio/wav");
+
+        var generated = withLoginUser(300L, () -> adminController.generateHallNarrationAudio(
+                new ShowroomAdminController.HallNarrationGenerateReqVO(hall.hallId()))).getCheckedData();
+
+        assertEquals(hall.hallId(), generated.hallId());
+        assertEquals("ruoxi", generated.voice());
+
+        ShowroomNarrationVersion liveZh = narrationService.live(new ShowroomNarrationKey(
+                        ShowroomNarrationTargetType.HALL, hall.hallId(),
+                        ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.ZH))
+                .orElseThrow();
+        ShowroomNarrationVersion liveEn = narrationService.live(new ShowroomNarrationKey(
+                        ShowroomNarrationTargetType.HALL, hall.hallId(),
+                        ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.EN))
+                .orElseThrow();
+        assertEquals(hall.hallId(), liveZh.sourceRevisionId());
+        assertEquals(hall.hallId(), liveEn.sourceRevisionId());
+        assertEquals("中文展柜讲解", liveZh.scriptText());
+        assertEquals("English hall narration", liveEn.scriptText());
+        assertEquals(99301L, liveZh.audioFileId());
+        assertEquals(99302L, liveEn.audioFileId());
+
+        var row = withLoginUser(300L, () -> adminController.getHallPage(
+                        new ShowroomAdminController.PageQueryReqVO(null, 1, 20)))
+                .getCheckedData().stream()
+                .filter(item -> item.hallId().equals(hall.hallId()))
+                .findFirst()
+                .orElseThrow();
+        assertNotNull(row.zhNarration());
+        assertNotNull(row.enNarration());
+        assertTrue(row.zhNarration().audioReady());
+        assertTrue(row.enNarration().audioReady());
+        assertTrue(row.zhNarration().audioUrl().contains("showroom/narration/generated/hall-" + hall.hallId()
+                + "-zh-ruoxi.wav"));
+        assertTrue(row.enNarration().audioUrl().contains("showroom/narration/generated/hall-" + hall.hallId()
+                + "-en-ruoxi.wav"));
+    }
+
+    @Test
+    void hallBatchGenerateNarrationAudioShouldPublishValidHallsAndReportMissingDescriptions() throws Exception {
+        seedPublicityApproverRole(300L);
+        var validHall = adminController.createHall(new ShowroomAdminController.HallSaveReqVO(
+                "HALL_BATCH_OK", "批量语音展柜", "Batch Audio Hall", "批量中文展柜讲解",
+                "Batch English hall narration")).getCheckedData();
+        var invalidHall = adminController.createHall(new ShowroomAdminController.HallSaveReqVO(
+                "HALL_BATCH_MISSING", "缺英文描述展柜", "Missing English Hall", "缺少英文描述的中文讲解",
+                "")).getCheckedData();
+
+        YudaoAiProperties.Tts tts = new YudaoAiProperties.Tts();
+        tts.getAliyunNls().setFormat("wav");
+        when(yudaoAiProperties.getTts()).thenReturn(tts);
+        when(aliyunNlsCredentialService.resolveVoice(tts, null)).thenReturn("ruoxi");
+        when(aliyunNlsCredentialService.resolveAccessToken(tts)).thenReturn("saved-token");
+        when(aliyunNlsCredentialService.resolveAppKey(tts)).thenReturn("saved-appkey");
+        when(aliyunNlsTtsSynthesizer.synthesize("批量中文展柜讲解", tts, "ruoxi", "saved-token", "saved-appkey"))
+                .thenReturn(buildSilentWavBytes(2));
+        when(aliyunNlsTtsSynthesizer.synthesize("Batch English hall narration", tts, "ruoxi", "saved-token",
+                "saved-appkey")).thenReturn(buildSilentWavBytes(3));
+        when(fileService.createFileAndReturnId(any(), org.mockito.ArgumentMatchers.contains("hall-"
+                        + validHall.hallId()), org.mockito.ArgumentMatchers.eq("showroom/narration"),
+                org.mockito.ArgumentMatchers.eq("audio/wav")))
+                .thenReturn(99311L)
+                .thenReturn(99312L);
+        mockFile(99311L, 29L, "showroom/narration/generated/hall-" + validHall.hallId() + "-zh-ruoxi.wav",
+                "audio/wav");
+        mockFile(99312L, 29L, "showroom/narration/generated/hall-" + validHall.hallId() + "-en-ruoxi.wav",
+                "audio/wav");
+
+        var batch = withLoginUser(300L, adminController::batchGenerateHallNarrationAudio).getCheckedData();
+
+        assertEquals(2, batch.matchedCount());
+        assertEquals(1, batch.succeededCount());
+        assertEquals(1, batch.failedCount());
+        assertEquals(invalidHall.hallId(), batch.failures().getFirst().hallId());
+        assertEquals("HALL_BATCH_MISSING", batch.failures().getFirst().hallCode());
+        assertTrue(batch.failures().getFirst().reason().contains("hall EN description is required"));
+
+        ShowroomNarrationVersion liveZh = narrationService.live(new ShowroomNarrationKey(
+                        ShowroomNarrationTargetType.HALL, validHall.hallId(),
+                        ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.ZH))
+                .orElseThrow();
+        ShowroomNarrationVersion liveEn = narrationService.live(new ShowroomNarrationKey(
+                        ShowroomNarrationTargetType.HALL, validHall.hallId(),
+                        ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.EN))
+                .orElseThrow();
+        assertEquals(99311L, liveZh.audioFileId());
+        assertEquals(99312L, liveEn.audioFileId());
+    }
+
     private ShowroomProductRevision publishBaselineProduct() {
         seedPublicityApproverRole(300L);
         mockFile(98000L, 28L, "showroom/preview/baseline-product-cover.png", "image/png");
@@ -3878,6 +4000,8 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         mockFile(98002L, 29L, "showroom/narration/http-minimal-product-zh.wav", "audio/wav");
         mockFile(98003L, 29L, "showroom/narration/http-minimal-product-en.wav", "audio/wav");
         mockFile(98004L, 28L, "showroom/preview/http-minimal-hall.png", "image/png");
+        mockFile(98005L, 29L, "showroom/narration/http-minimal-hall-zh.wav", "audio/wav");
+        mockFile(98006L, 29L, "showroom/narration/http-minimal-hall-en.wav", "audio/wav");
 
         ShowroomProductRevision productRevision = contentService.publishProductRevision(contentService.saveProductDraft(
                 new ShowroomProductDraft(null, "YT-HTTPCFG-001", "HTTP 展示占位产品", "HTTP Placeholder Product",
@@ -3897,6 +4021,10 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         ShowroomHall hall = contentService.createHall("HTTP_CFG", "HTTP 展示展厅", "HTTP Display Hall",
                 "占位展厅说明", "Placeholder hall overview");
         publishPreviewAsset(ShowroomPreviewAssetTargetType.HALL, hall.hallId(), hall.hallId(), 98004L);
+        publishNarration(ShowroomNarrationTargetType.HALL, hall.hallId(), hall.hallId(),
+                ShowroomNarrationLanguage.ZH, "占位展厅说明", 98005L, "ruoxi");
+        publishNarration(ShowroomNarrationTargetType.HALL, hall.hallId(), hall.hallId(),
+                ShowroomNarrationLanguage.EN, "Placeholder hall overview", 98006L, "ruoxi");
         contentService.replaceHallProductMappings(hall.hallId(),
                 List.of(new ShowroomHallProductMapping(productRevision.productId(), 1)));
     }

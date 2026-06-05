@@ -125,6 +125,8 @@ abstract class AbstractShowroomReleaseDbTest extends BaseDbUnitTest {
         mockFile(105L, 12L, "showroom/audio/company-en.mp3", "audio/mpeg", "company-audio-en");
         mockFile(106L, 12L, "showroom/audio/product-zh.mp3", "audio/mpeg", "product-audio-zh");
         mockFile(107L, 12L, "showroom/audio/product-en.mp3", "audio/mpeg", "product-audio-en");
+        mockFile(108L, 12L, "showroom/audio/hall-zh.mp3", "audio/mpeg", "hall-audio-zh");
+        mockFile(109L, 12L, "showroom/audio/hall-en.mp3", "audio/mpeg", "hall-audio-en");
 
         ShowroomCompanyRevision company = contentService.publishCompanyRevision(contentService.saveCompanyDraft(
                 new ShowroomCompanyDraft(null, "MAIN", "盈泰医疗", "Yingtai Medical",
@@ -164,6 +166,10 @@ abstract class AbstractShowroomReleaseDbTest extends BaseDbUnitTest {
                 ShowroomNarrationLanguage.ZH, "产品中文讲解", 106L);
         publishNarration(ShowroomNarrationTargetType.PRODUCT, product.productId(), product.revisionId(),
                 ShowroomNarrationLanguage.EN, "English product narration", 107L);
+        publishNarration(ShowroomNarrationTargetType.HALL, hall.hallId(), hall.hallId(),
+                ShowroomNarrationLanguage.ZH, "展厅简介", 108L);
+        publishNarration(ShowroomNarrationTargetType.HALL, hall.hallId(), hall.hallId(),
+                ShowroomNarrationLanguage.EN, "Hall summary", 109L);
 
         return new PublishedFixture(company.companyId(), company.revisionId(), hall.hallId(), product.productId(),
                 product.revisionId(), Instant.parse("2026-05-23T10:15:00Z"));

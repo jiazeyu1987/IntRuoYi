@@ -93,6 +93,7 @@ public class ShowroomDisplayController {
 
     public record WebsiteConfigShowroom(Long hallId, String hallCode, String name, String nameEn, String description,
                                         String descriptionEn, String previewImageUrl,
+                                        String audioZhUrl, String audioEnUrl,
                                         List<WebsiteConfigProduct> products) {
     }
 
