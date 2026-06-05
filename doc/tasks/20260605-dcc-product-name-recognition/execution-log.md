@@ -22,3 +22,13 @@ GREEN: `mvn -pl yudao-module-dcc -Dtest=DccControlledFileProductNameRecognitionC
 - 2026-06-05：GREEN: `mvn -pl yudao-module-dcc -Dtest=DccControlledFileProductNameRecognitionControllerTest,DccControlledFileMetadataUpdateControllerTest,DccControlledFileProductNameRecognitionServiceTest,DccControlledFileMetadataUpdateServiceTest,DccProductNameCodexCliClientImplTest test` -> PASS，14 项测试通过。
 - 2026-06-05：说明：当前本地 48081 运行的是既有 runtime jar，后端源码授权修复由单元测试覆盖；未在正式租户点击识别，避免写库。
 - 2026-06-05：收尾: `task_closeout.py --task-id 20260605-dcc-product-name-recognition --mode apply` -> PASS，delete 为空，未删除文件。
+- 2026-06-05：BDD: Codex CLI 参数兼容当前版本 -> Given 当前配置的 Codex CLI 只接受 `--ask-for-approval` 作为顶层参数 / When 后端执行产品名称识别 / Then 后端必须把 `--ask-for-approval never` 放在 `exec` 前，避免 CLI 因未知子命令参数退出。
+- 2026-06-05：RED: `mvn -pl yudao-module-dcc -Dtest=DccProductNameCodexCliClientImplTest test` -> FAIL，预期原因：后端把 `--ask-for-approval` 放在 `exec` 之后，当前 Codex CLI 返回 `unexpected argument '--ask-for-approval'`。
+- 2026-06-05：GREEN: `mvn -pl yudao-module-dcc -Dtest=DccProductNameCodexCliClientImplTest test` -> PASS，2 项测试通过，测试 CLI 确认 `--ask-for-approval never` 位于 `exec` 前。
+- 2026-06-05：GREEN: `mvn -pl yudao-module-dcc '-Dtest=DccControlledFileProductNameRecognitionControllerTest,DccControlledFileMetadataUpdateControllerTest,DccControlledFileProductNameRecognitionServiceTest,DccControlledFileMetadataUpdateServiceTest,DccProductNameCodexCliClientImplTest' test` -> PASS，15 项测试通过。
+- 2026-06-05：REGRESSION: `cmd.exe /c codex.cmd --ask-for-approval never exec --help` -> PASS，退出码 0，未出现 `unexpected argument`。
+- 2026-06-05：REGRESSION: `mvn -pl yudao-server -am '-Dmaven.test.skip=true' package` -> PASS，已生成新 `yudao-server.jar`。
+- 2026-06-05：REGRESSION: 本地 48081 后端替换为 `backend-runtime-control-20260605-202146.jar` 后 `/actuator/health` -> `UP`。
+- 2026-06-05：REGRESSION: 通过前端代理调用不存在文件 ID 的识别接口 -> 返回业务错误 `Controlled file does not exist`，确认代理和接口进入后端业务逻辑；未点击正式租户真实文件，避免写 tenant 1 数据。
+- 2026-06-05：GREEN: `python C:\Users\BJB110\.codex\skills\bug-regression-fix-loop\scripts\validate_bug_regression.py --evidence doc/tasks/20260605-dcc-product-name-recognition/bug-regression-evidence.md` -> PASS。
+- 2026-06-05：收尾: `python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260605-dcc-product-name-recognition --mode apply` -> PASS，delete 为空，未删除文件。
