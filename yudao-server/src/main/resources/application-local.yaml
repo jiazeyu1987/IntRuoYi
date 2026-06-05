@@ -292,6 +292,13 @@ yudao:
   runtime-control:
     repo-root: ${INTRUOYI_RUNTIME_CONTROL_REPO_ROOT:D:/ProjectPackage/Int/IntRuoyi/ruoyi-vue-pro}
     state-dir: ${INTRUOYI_RUNTIME_CONTROL_STATE_DIR:E:/Int/CacheData/IntRuoyi/runtime-control}
+    environments:
+      test:
+        host: ${INTRUOYI_RUNTIME_CONTROL_TEST_HOST:172.30.30.58}
+      prod:
+        host: ${INTRUOYI_RUNTIME_CONTROL_PROD_HOST:172.30.30.57}
+      backup:
+        host: ${INTRUOYI_RUNTIME_CONTROL_BACKUP_HOST:172.30.30.59}
     storage-guard:
       log-dir: ${INTRUOYI_RUNTIME_CONTROL_LOG_DIR:E:/Int/CacheData/IntRuoyi/runtime}
     backup-ops:

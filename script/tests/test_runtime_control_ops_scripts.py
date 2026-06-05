@@ -118,12 +118,18 @@ def test_test_server_compose_mounts_linux_backup_ops_runtime_prerequisites():
     assert "--yudao.runtime-control.release-package.backend-runtime-base-image=${RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_IMAGE:-}" in compose_text
     assert "--yudao.runtime-control.release-package.backend-runtime-base-digest=${RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_DIGEST:-}" in compose_text
     assert "--yudao.runtime-control.release-package.backend-runtime-base-version=${RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_VERSION:-}" in compose_text
+    assert "--yudao.runtime-control.environments.test.host=${RUNTIME_CONTROL_TEST_SERVER_HOST:-}" in compose_text
+    assert "--yudao.runtime-control.environments.prod.host=${RUNTIME_CONTROL_PROD_SERVER_HOST:-}" in compose_text
+    assert "--yudao.runtime-control.environments.backup.host=${RUNTIME_CONTROL_BACKUP_SERVER_HOST:-}" in compose_text
     assert "backend-runtime-base-mode: ${INTRUOYI_BACKEND_RUNTIME_BASE_MODE:}" in application_local_text
     assert "backend-runtime-base-tar-path: ${INTRUOYI_BACKEND_RUNTIME_BASE_TAR:}" in application_local_text
     assert "backend-runtime-base-tar-sha256: ${INTRUOYI_BACKEND_RUNTIME_BASE_TAR_SHA256:}" in application_local_text
     assert "backend-runtime-base-image: ${INTRUOYI_BACKEND_RUNTIME_BASE_IMAGE:}" in application_local_text
     assert "backend-runtime-base-digest: ${INTRUOYI_BACKEND_RUNTIME_BASE_DIGEST:}" in application_local_text
     assert "backend-runtime-base-version: ${INTRUOYI_BACKEND_RUNTIME_BASE_VERSION:}" in application_local_text
+    assert "host: ${INTRUOYI_RUNTIME_CONTROL_TEST_HOST:" in application_local_text
+    assert "host: ${INTRUOYI_RUNTIME_CONTROL_PROD_HOST:" in application_local_text
+    assert "host: ${INTRUOYI_RUNTIME_CONTROL_BACKUP_HOST:" in application_local_text
     assert "python3" not in dockerfile_text
     assert "docker.io" not in dockerfile_text
     assert "docker-compose-v2" not in dockerfile_text

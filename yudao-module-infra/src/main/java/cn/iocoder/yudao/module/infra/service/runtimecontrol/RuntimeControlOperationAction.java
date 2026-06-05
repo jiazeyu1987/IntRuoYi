@@ -89,6 +89,9 @@ public enum RuntimeControlOperationAction {
         if (deploysReleasePackage()) {
             appendRemoteDeployTargetArguments(args, resolveEnvironment(reqVO), properties);
         }
+        if (this == BUILD_RELEASE || deploysReleasePackage()) {
+            appendReleaseTargetHostArguments(args, properties);
+        }
         if (isBackupAction() && !linuxBackup) {
             args.add("-OperatorName");
             args.add(StrUtil.trim(operatorName));
@@ -232,7 +235,7 @@ public enum RuntimeControlOperationAction {
     }
 
     private static void appendRemoteDeployTargetArguments(List<String> args, String targetEnvironment,
-                                                          RuntimeControlProperties properties) {
+                                                           RuntimeControlProperties properties) {
         RuntimeControlProperties.Environment environment = properties.getEnvironments().get(targetEnvironment);
         if (environment == null || environment.isLocal()) {
             throw new IllegalArgumentException("Missing remote deploy environment: " + targetEnvironment);
@@ -245,6 +248,17 @@ public enum RuntimeControlOperationAction {
         addRequiredArgument(args, "-RemoteDataDiskMount", environment.getRemoteDataDiskMount());
         addRequiredArgument(args, "-RemoteDataDiskDevice", environment.getRemoteDataDiskDevice());
         addOptionalArgument(args, "-RemoteMinioContainer", environment.getRemoteMinioContainer());
+    }
+
+    private static void appendReleaseTargetHostArguments(List<String> args, RuntimeControlProperties properties) {
+        addRequiredArgument(args, "-TestServerHost", releaseTargetHost(properties, "test"));
+        addRequiredArgument(args, "-ProdServerHost", releaseTargetHost(properties, "prod"));
+        addRequiredArgument(args, "-BackupServerHost", releaseTargetHost(properties, "backup"));
+    }
+
+    private static String releaseTargetHost(RuntimeControlProperties properties, String environmentKey) {
+        RuntimeControlProperties.Environment environment = properties.getEnvironments().get(environmentKey);
+        return environment == null ? null : environment.getHost();
     }
 
     private static void addRequiredArgument(List<String> args, String name, String value) {

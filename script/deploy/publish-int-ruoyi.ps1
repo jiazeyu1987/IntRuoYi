@@ -20,6 +20,9 @@ param(
     [string]$Environment = 'test',
     [string]$ConfirmText = '',
     [string]$ServerHost = '',
+    [string]$TestServerHost = $env:RUNTIME_CONTROL_TEST_SERVER_HOST,
+    [string]$ProdServerHost = $env:RUNTIME_CONTROL_PROD_SERVER_HOST,
+    [string]$BackupServerHost = $env:RUNTIME_CONTROL_BACKUP_SERVER_HOST,
     [string]$ServerUser = 'root',
     [string]$RemoteAppDir = '/opt/intruoyi/runtime',
     [string]$RemoteReleaseRoot = '/var/lib/docker/intruoyi-releases',
@@ -113,6 +116,28 @@ $DCC_HARDCODED_DOWNLOAD_ENCRYPTION_KEY_ID = 'dcc-hardcoded-key-20260601'
 $DCC_HARDCODED_DOWNLOAD_ENCRYPTION_BASE64_KEY = 'MDEyMzQ1Njc4OUFCQ0RFRjAxMjM0NTY3ODlBQkNERUY='
 $DCC_HARDCODED_DOWNLOAD_ENCRYPTION_ARTIFACT_DIRECTORY = 'dcc/download-encrypted-artifacts'
 
+function Require-ConfiguredTargetServerHost {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$TargetEnvironment,
+        [AllowNull()]
+        [string]$Value,
+        [Parameter(Mandatory = $true)]
+        [string]$ArgumentName
+    )
+
+    if ([string]::IsNullOrWhiteSpace($Value)) {
+        Fail "Missing $ArgumentName; release target host for environment '$TargetEnvironment' must be configured and passed explicitly so package URLs and storage checks are bound to the selected publish target."
+    }
+    return $Value.Trim()
+}
+
+function Assert-ReleaseTargetServerHostsConfigured {
+    $script:TestServerHost = Require-ConfiguredTargetServerHost -TargetEnvironment 'test' -Value $TestServerHost -ArgumentName '-TestServerHost'
+    $script:ProdServerHost = Require-ConfiguredTargetServerHost -TargetEnvironment 'prod' -Value $ProdServerHost -ArgumentName '-ProdServerHost'
+    $script:BackupServerHost = Require-ConfiguredTargetServerHost -TargetEnvironment 'backup' -Value $BackupServerHost -ArgumentName '-BackupServerHost'
+}
+
 function Resolve-PublishTarget {
     param(
         [Parameter(Mandatory = $true)]
@@ -122,21 +147,21 @@ function Resolve-PublishTarget {
     switch ($TargetEnvironment) {
         'test' {
             return @{
-                ServerHost = '172.30.30.58'
+                ServerHost = $TestServerHost
                 DisplayName = 'test'
                 RemoteMinioContainer = 'ragflow_compose-minio-1'
             }
         }
         'prod' {
             return @{
-                ServerHost = '172.30.30.57'
+                ServerHost = $ProdServerHost
                 DisplayName = 'production'
                 RemoteMinioContainer = 'ragflow_compose-minio-1'
             }
         }
         'backup' {
             return @{
-                ServerHost = '172.30.30.59'
+                ServerHost = $BackupServerHost
                 DisplayName = 'backup'
                 RemoteMinioContainer = 'intruoyi-minio'
             }
@@ -147,9 +172,19 @@ function Resolve-PublishTarget {
     }
 }
 
+if ($Mode -in @('build-release', 'deploy-release')) {
+    Assert-ReleaseTargetServerHostsConfigured
+}
+
 $publishTarget = Resolve-PublishTarget -TargetEnvironment $Environment
 if ([string]::IsNullOrWhiteSpace($ServerHost)) {
     $ServerHost = $publishTarget.ServerHost
+}
+if ($Mode -ne 'mark-tested' -and [string]::IsNullOrWhiteSpace($ServerHost)) {
+    Fail "Missing -ServerHost; release target host for environment '$Environment' must be configured by runtime-control or passed explicitly."
+}
+if (-not [string]::IsNullOrWhiteSpace($ServerHost)) {
+    $ServerHost = $ServerHost.Trim()
 }
 if ([string]::IsNullOrWhiteSpace($RemoteMinioContainer) -and $publishTarget.ContainsKey('RemoteMinioContainer')) {
     $RemoteMinioContainer = $publishTarget.RemoteMinioContainer
@@ -823,11 +858,11 @@ function Set-PublishRuntimeValuesFromSettings {
 function New-ReleaseRuntimeEnvContent {
     param(
         [Parameter(Mandatory = $true)]
-        [string]$TargetEnvironment
+        [string]$TargetEnvironment,
+        [Parameter(Mandatory = $true)]
+        [string]$TargetServerHost
     )
 
-    $target = Resolve-PublishTarget -TargetEnvironment $TargetEnvironment
-    $TargetServerHost = $target.ServerHost
     $resolvedDccSignatureEvidenceHmacSecret = Resolve-PublishRuntimeValue -Name 'DCC_SIGNATURE_EVIDENCE_HMAC_SECRET' -CurrentValue $DccSignatureEvidenceHmacSecret -HardcodedValue $DCC_HARDCODED_SIGNATURE_EVIDENCE_HMAC_SECRET
     $resolvedDccSignatureEvidenceKeyVersion = Resolve-PublishRuntimeValue -Name 'DCC_SIGNATURE_EVIDENCE_KEY_VERSION' -CurrentValue $DccSignatureEvidenceKeyVersion -HardcodedValue $DCC_HARDCODED_SIGNATURE_EVIDENCE_KEY_VERSION
     $resolvedDccViewerTokenHmacSecret = Resolve-PublishRuntimeValue -Name 'DCC_VIEWER_TOKEN_HMAC_SECRET' -CurrentValue $DccViewerTokenHmacSecret -HardcodedValue $DCC_HARDCODED_VIEWER_TOKEN_HMAC_SECRET
@@ -872,9 +907,16 @@ EDHR_S3_REQUIRE_LEGAL_HOLD=$resolvedEdhrS3RequireLegalHold
 function Write-ReleaseRuntimeEnvPackage {
     $runtimeEnvDir = Join-Path $releaseDir 'runtime-env'
     New-Item -ItemType Directory -Force -Path $runtimeEnvDir | Out-Null
-    foreach ($targetRuntimeEnvFileName in @('test.env', 'prod.env', 'backup.env')) {
+    $runtimeEnvTargets = @(
+        @{ FileName = 'test.env'; Host = $TestServerHost; ArgumentName = '-TestServerHost' },
+        @{ FileName = 'prod.env'; Host = $ProdServerHost; ArgumentName = '-ProdServerHost' },
+        @{ FileName = 'backup.env'; Host = $BackupServerHost; ArgumentName = '-BackupServerHost' }
+    )
+    foreach ($target in $runtimeEnvTargets) {
+        $targetRuntimeEnvFileName = $target.FileName
         $targetEnvironment = [System.IO.Path]::GetFileNameWithoutExtension($targetRuntimeEnvFileName)
-        $content = New-ReleaseRuntimeEnvContent -TargetEnvironment $targetEnvironment
+        $targetServerHost = Require-ConfiguredTargetServerHost -TargetEnvironment $targetEnvironment -Value $target.Host -ArgumentName $target.ArgumentName
+        $content = New-ReleaseRuntimeEnvContent -TargetEnvironment $targetEnvironment -TargetServerHost $targetServerHost
         [System.IO.File]::WriteAllText(
             (Join-Path $runtimeEnvDir $targetRuntimeEnvFileName),
             $content,
@@ -2832,6 +2874,9 @@ $BackendRuntimeBaseVersion = $effectiveBackendRuntimeBaseVersion
 $remoteEnvContent = @"
 IMAGE_TAG=$packageDirectoryName
 SERVER_HOST=$ServerHost
+RUNTIME_CONTROL_TEST_SERVER_HOST=$TestServerHost
+RUNTIME_CONTROL_PROD_SERVER_HOST=$ProdServerHost
+RUNTIME_CONTROL_BACKUP_SERVER_HOST=$BackupServerHost
 FRONTEND_HOST_PORT=$FrontendPort
 BACKEND_HOST_PORT=$BackendPort
 WEBSITE_HOST_PORT=$WebsiteHostPort

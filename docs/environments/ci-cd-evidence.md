@@ -192,7 +192,7 @@ Rollback: remove the user environment variables `INTRUOYI_BACKEND_RUNTIME_BASE_*
 
 Environment: Runtime Control `publish-test` deploys NAS release package `26-06-05 09:49:55` to test server `172.30.30.58`.
 
-Incident: the first deploy failed at `SHOWROOM_FILE_CONFIG_UNBOUND` because `infra_file_config.id=28` and 1434 `showroom/%` URLs still pointed at old test host `172.30.30.57`. After authorized repair to `172.30.30.58`, the next deploy exposed a schema blocker: DCC code queried `dcc_controlled_file.product_name`, but the test database and existing release package had not applied `sql/mysql/20260604_dcc_controlled_file_product_name.sql`.
+Incident: the first deploy failed at `SHOWROOM_FILE_CONFIG_UNBOUND` because `infra_file_config.id=28` and 1434 `showroom/%` URLs still pointed at the production/source host `172.30.30.57` instead of the selected test target `172.30.30.58`. After authorized repair to `172.30.30.58`, the next deploy exposed a schema blocker: DCC code queried `dcc_controlled_file.product_name`, but the test database and existing release package had not applied `sql/mysql/20260604_dcc_controlled_file_product_name.sql`.
 
 Fix: test server `infra_file_config.id=28` was rebound to `endpoint=http://host.docker.internal:9000`, `domain=http://172.30.30.58:9000/yudao`, `bucket=yudao`; the existing formal migration `20260604_dcc_controlled_file_product_name.sql` was applied to the test database; and `script/deploy/publish-int-ruoyi.ps1` now includes that migration in `$requiredDatabaseSqlScripts` so new release packages carry it.
 
@@ -205,3 +205,27 @@ Verification:
 - `python -X utf8 -m pytest script/tests/test_publish_int_ruoyi_to_test_tooling.py script/tests/test_runtime_control_ops_scripts.py script/tests/test_restart_ruoyi_script.py -q` passed with 73 tests.
 
 Rollback: if a rollback is required, deploy a prior tested release through Runtime Control and verify the same backend/frontend/Website/image smoke endpoints. Do not drop `dcc_controlled_file.product_name` without an explicit schema rollback plan, because current code reads this nullable column.
+
+## Release Target Host Configuration Evidence 2026-06-05
+
+Environment: Runtime Control and `script/deploy/publish-int-ruoyi.ps1` build/deploy release packages for test, production, and backup targets. The environment roles are test `172.30.30.58`, production `172.30.30.57`, and backup `172.30.30.59`, but the publish script must not hardcode those values.
+
+Change:
+
+- `publish-int-ruoyi.ps1` now accepts `-TestServerHost`, `-ProdServerHost`, and `-BackupServerHost` from server-side runtime-control configuration or process environment, and fails fast when build/deploy lacks required target hosts.
+- Runtime Control build/deploy actions pass the configured target hosts into the publish script; deploy actions still pass the selected current `-ServerHost` for post-import SQL, remote probes, and MinIO URL checks.
+- The remote compose template receives `RUNTIME_CONTROL_TEST_SERVER_HOST`, `RUNTIME_CONTROL_PROD_SERVER_HOST`, and `RUNTIME_CONTROL_BACKUP_SERVER_HOST` from the generated `.env`, so runtime-control inside the deployed backend also uses target configuration.
+
+Commands:
+
+- `python -X utf8 -m pytest script/tests/test_publish_int_ruoyi_to_test_tooling.py::test_publish_script_uses_configured_target_hosts_instead_of_hardcoded_environment_ips script/tests/test_runtime_control_ops_scripts.py::test_test_server_compose_mounts_linux_backup_ops_runtime_prerequisites script/tests/test_runtime_control_scripts.py::test_publish_script_supports_backup_server_with_production_grade_confirmation -q`
+- `python -X utf8 -m pytest script/tests/test_publish_int_ruoyi_to_test_tooling.py script/tests/test_runtime_control_ops_scripts.py script/tests/test_runtime_control_scripts.py -q`
+- `mvn -pl yudao-module-infra -Dtest=RuntimeControlServiceImplTest test`
+
+RED evidence: the new tests initially failed because the publish script still embedded environment IP mapping, compose did not inject runtime-control target host variables, and Runtime Control did not fail fast when a build-release target host was missing.
+
+GREEN evidence: the targeted Python tests passed, the broader Python release/runtime-control script suite passed with 82 tests, and `RuntimeControlServiceImplTest` passed with 44 tests.
+
+Manual gates and blockers: this change did not execute a real NAS upload or remote deploy. Real build/deploy still requires valid NAS release configuration, internal backend runtime base image metadata, and operator approval.
+
+Rollback: restore the prior command-argument behavior and remove the generated `RUNTIME_CONTROL_*_SERVER_HOST` env entries only if the publish script is also restored to a known working target-host source. A rollback that leaves build/deploy without target host input will correctly fail fast.
