@@ -267,10 +267,12 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         try {
             byte[] bytes = readTailBytes(logPath, tailBytes);
             long length = Files.size(logPath);
+            String content = new String(bytes, StandardCharsets.UTF_8);
+            operation = reconcileTerminalOperationStatus(operation, content);
             RuntimeControlLogRespVO respVO = new RuntimeControlLogRespVO();
             respVO.setOperationId(operationId);
             respVO.setStatus(operation.getStatus());
-            respVO.setContent(new String(bytes, StandardCharsets.UTF_8));
+            respVO.setContent(content);
             respVO.setLength(length);
             respVO.setTruncated(length > bytes.length);
             respVO.setLogPath(logPath.toString());
@@ -360,6 +362,44 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
     @Override
     public List<RuntimeControlOperationRespVO> getOperations() {
         return operationStore.listLatest(OPERATION_HISTORY_LIMIT);
+    }
+
+    private RuntimeControlOperationRespVO reconcileTerminalOperationStatus(RuntimeControlOperationRespVO operation,
+                                                                           String logContent) {
+        if (!"running".equals(operation.getStatus()) || StrUtil.isBlank(logContent)) {
+            return operation;
+        }
+        RuntimeControlTerminalStatus terminalStatus = resolveTerminalStatus(operation, logContent);
+        if (terminalStatus == null) {
+            return operation;
+        }
+        operationStore.updateStatus(operation.getOperationId(), terminalStatus.status(), terminalStatus.summary());
+        RuntimeControlOperationRespVO updated = operationStore.findById(operation.getOperationId());
+        return updated == null ? operation : updated;
+    }
+
+    private RuntimeControlTerminalStatus resolveTerminalStatus(RuntimeControlOperationRespVO operation,
+                                                               String logContent) {
+        String actionLabel = StrUtil.blankToDefault(operation.getActionLabel(), "Operation");
+        if (logContent.contains("操作完成：成功")) {
+            return new RuntimeControlTerminalStatus("succeeded", actionLabel + " completed");
+        }
+        if (logContent.contains("操作完成：失败")) {
+            String failureSummary = StrUtil.blankToDefault(extractResultDescription(logContent),
+                    actionLabel + " failed");
+            return new RuntimeControlTerminalStatus("failed", failureSummary);
+        }
+        return null;
+    }
+
+    private String extractResultDescription(String logContent) {
+        for (String line : logContent.split("\\R")) {
+            String trimmed = StrUtil.trim(line);
+            if (StrUtil.startWith(trimmed, "结果说明：")) {
+                return StrUtil.trim(trimmed.substring("结果说明：".length()));
+            }
+        }
+        return "";
     }
 
     @Override
@@ -940,5 +980,8 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
     }
 
     private record StatusResult(String environment, String component, RuntimeControlStatusRespVO status) {
+    }
+
+    private record RuntimeControlTerminalStatus(String status, String summary) {
     }
 }

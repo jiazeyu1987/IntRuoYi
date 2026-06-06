@@ -157,7 +157,7 @@ function Invoke-RestoreDataUseCase {
         $logSession = Start-BackupOpsLogSession -Config $Config -Action 'restore-data' -OperatorName $OperatorName -StartedAt $startedAt
         Show-BackupOpsBanner -Config $Config -ActionLabel '恢复数据'
 
-        [object[]]$restoreCandidates = Get-BackupOpsRestoreCandidates -Config $Config -LogSession $logSession
+        [object[]]$restoreCandidates = Get-BackupOpsRestoreCandidates -Config $Config -LogSession $logSession -SelectedBackupId $SelectedBackupId
         $backupId = Select-BackupOpsRestorePoint -Candidates $restoreCandidates -SelectedBackupId $SelectedBackupId
         if ([string]::IsNullOrWhiteSpace($backupId)) {
             $notificationResult = Invoke-BackupOpsNotificationCapture `
@@ -193,6 +193,26 @@ function Invoke-RestoreDataUseCase {
         }
         elseif ($selectedCandidate.Count -gt 0) {
             $selectedRestoreCandidate = $selectedCandidate[0]
+        }
+        if ($null -eq $selectedRestoreCandidate) {
+            $notificationResult = Invoke-BackupOpsNotificationCapture `
+                -Config $Config `
+                -Action 'restore-data' `
+                -Status 'blocked' `
+                -Summary ("数据恢复未执行；已选恢复点不可用: {0}。" -f $backupId) `
+                -Context $resultContext `
+                -LogSession $logSession
+            Set-BackupOpsNotificationContext -Context $resultContext -NotificationResult $notificationResult
+            return Complete-BackupOpsOutcome `
+                -Config $Config `
+                -Action 'restore-data' `
+                -Status 'blocked' `
+                -Code 'INTBK-1004' `
+                -Message (("原因：已选恢复点 {0} 不存在、恢复文件不完整，或 recoverySet 元数据未通过候选校验。`n建议动作：请重新执行一次测试服立即备份，或在运行控制台选择一个完整的可恢复备份点后再重试。" -f $backupId) + (Get-BackupOpsNotificationOutcomeMessage -NotificationResult $notificationResult)) `
+                -StartedAt $startedAt `
+                -CompletedAt (Get-Date) `
+                -Context $resultContext `
+                -LogSession $logSession
         }
 
         Assert-RestoreDataRecoverySetCompatibility -Config $Config -Candidate $selectedRestoreCandidate -LogSession $logSession

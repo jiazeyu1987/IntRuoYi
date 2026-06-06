@@ -208,6 +208,7 @@ function Assert-BackupOpsConfiguration {
         @('containers', 'backend'),
         @('containers', 'frontend'),
         @('tools', 'minioClientImage'),
+        @('tools', 'archiveImage'),
         @('backup', 'schedule'),
         @('backup', 'localWorkspaceRoot'),
         @('backup', 'keepDaysRemote'),

@@ -37,7 +37,8 @@
     "frontend": "intruoyi-frontend"
   },
   "tools": {
-    "minioClientImage": "quay.io/minio/mc:latest"
+    "minioClientImage": "quay.io/minio/mc:latest",
+    "archiveImage": "alpine:3.20"
   },
   "backup": {
     "schedule": "01:30",

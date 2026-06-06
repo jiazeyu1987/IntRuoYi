@@ -488,8 +488,9 @@ function New-BackupOpsManifest {
     $databaseName = [string](Get-BackupOpsRequiredFileConfigValue -Config $Config -Path @('backup', 'mysqlDatabase') -Code 'INTBK-6001' -Reason '缺少 MySQL 数据库配置，无法生成恢复集 manifest。' -Action '请先补齐 backup.mysqlDatabase 后再生成 manifest。')
     $bucket = [string](Get-BackupOpsRequiredFileConfigValue -Config $Config -Path @('backup', 'objectBucket') -Code 'INTBK-6001' -Reason '缺少对象桶配置，无法生成恢复集 manifest。' -Action '请先补齐 backup.objectBucket 后再生成 manifest。')
     $mysqlDumpRelativePath = "mysql/$databaseName.sql.gz"
-    $minioSnapshotRelativePath = "objects/$bucket/"
-    $businessFilesRelativePath = "objects/$bucket/"
+    $objectArchiveRelativePath = "objects/objects-$bucket.tar"
+    $minioSnapshotRelativePath = $objectArchiveRelativePath
+    $businessFilesRelativePath = $objectArchiveRelativePath
     $configurationManifestRelativePath = 'deploy/runtime.env'
     $configurationComposeRelativePath = 'deploy/docker-compose.yml'
     $checksumsRelativePath = 'manifest/checksums.txt'
@@ -499,19 +500,15 @@ function New-BackupOpsManifest {
         $configurationComposeRelativePath,
         $checksumsRelativePath
     )
-    $requiredRecoveryDirectories = @(
-        $minioSnapshotRelativePath.TrimEnd('/'),
-        $businessFilesRelativePath.TrimEnd('/')
-    )
     $remoteObjectMarkerPath = Join-Path (Join-Path $backupRoot 'objects') 'remote-object-backup.json'
     $remoteNasObjectSnapshotComplete = $false
     if (Test-Path -LiteralPath $remoteObjectMarkerPath -PathType Leaf) {
         try {
             $remoteObjectMarker = [System.IO.File]::ReadAllText($remoteObjectMarkerPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
-            $remoteNasObjectSnapshotComplete = [string]$remoteObjectMarker.mode -eq 'remote-nas' `
+            $remoteNasObjectSnapshotComplete = [string]$remoteObjectMarker.mode -eq 'remote-nas-archive' `
                 -and [string]$remoteObjectMarker.bucket -eq $bucket `
                 -and -not [string]::IsNullOrWhiteSpace([string]$remoteObjectMarker.remotePath) `
-                -and -not [string]::IsNullOrWhiteSpace([string]$remoteObjectMarker.remoteBucketPath)
+                -and -not [string]::IsNullOrWhiteSpace([string]$remoteObjectMarker.remoteArchivePath)
         } catch {
             $remoteNasObjectSnapshotComplete = $false
         }
@@ -522,12 +519,8 @@ function New-BackupOpsManifest {
             $recoverySetComplete = $false
         }
     }
-    foreach ($relativePath in $requiredRecoveryDirectories) {
-        if (-not (Test-Path -LiteralPath (Join-Path $backupRoot $relativePath) -PathType Container)) {
-            if (-not ($relativePath -eq $minioSnapshotRelativePath.TrimEnd('/') -and $remoteNasObjectSnapshotComplete)) {
-                $recoverySetComplete = $false
-            }
-        }
+    if (-not $remoteNasObjectSnapshotComplete) {
+        $recoverySetComplete = $false
     }
     $checksumsHash = ''
     $checksumsFullPath = Join-Path $backupRoot $checksumsRelativePath
@@ -540,6 +533,7 @@ function New-BackupOpsManifest {
         BackupType    = $BackupType
         Environment   = [string]$Config.environment
         Status        = $Status
+        ObjectSnapshotPath = $objectArchiveRelativePath
         StartedAt     = ([System.DateTimeOffset]$LogSession.startedAt).ToString('o')
         CompletedAt   = ([System.DateTimeOffset]::Now).ToString('o')
         Source        = [pscustomobject]@{
@@ -680,17 +674,20 @@ function Sync-BackupOpsBackupToTestServer {
         throw (New-BackupOpsInfraBlockedException -Code 'INTBK-2002' -Message (New-BackupOpsOperatorBlockedMessage -Reason "远端对象备份标记不存在：$remoteObjectMarker" -Action '请先完成对象桶远端 NAS 备份后再执行备份同步。'))
     }
     $marker = [System.IO.File]::ReadAllText($remoteObjectMarker, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
-    if ([string]$marker.mode -ne 'remote-nas' -or [string]::IsNullOrWhiteSpace([string]$marker.bucket) -or [string]::IsNullOrWhiteSpace([string]$marker.remotePath)) {
-        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-2002' -Message (New-BackupOpsOperatorBlockedMessage -Reason "远端对象备份标记无效：$remoteObjectMarker" -Action '请重新执行对象桶远端 NAS 备份，确保 marker 包含 mode、bucket 和 remotePath。'))
+    if ([string]$marker.mode -ne 'remote-nas-archive' -or [string]::IsNullOrWhiteSpace([string]$marker.bucket) -or [string]::IsNullOrWhiteSpace([string]$marker.remotePath) -or [string]::IsNullOrWhiteSpace([string]$marker.remoteArchivePath)) {
+        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-2002' -Message (New-BackupOpsOperatorBlockedMessage -Reason "远端对象备份标记无效：$remoteObjectMarker" -Action '请重新执行对象桶远端 NAS 归档备份，确保 marker 包含 mode、bucket、remotePath 和 remoteArchivePath。'))
     }
     $expectedRemoteObjectsRoot = $remoteBackupRoot + '/objects'
     if (([string]$marker.remotePath).TrimEnd('/') -ne $expectedRemoteObjectsRoot) {
         throw (New-BackupOpsInfraBlockedException -Code 'INTBK-2002' -Message (New-BackupOpsOperatorBlockedMessage -Reason "远端对象备份路径不匹配：$($marker.remotePath)" -Action "请确认对象桶备份写入 $expectedRemoteObjectsRoot 后再执行同步。"))
     }
 
-    $remoteBucketPath = $expectedRemoteObjectsRoot + '/' + [string]$marker.bucket
+    $remoteArchivePath = $expectedRemoteObjectsRoot + '/objects-' + [string]$marker.bucket + '.tar'
+    if (([string]$marker.remoteArchivePath).TrimEnd('/') -ne $remoteArchivePath) {
+        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-2002' -Message (New-BackupOpsOperatorBlockedMessage -Reason "远端对象归档路径不匹配：$($marker.remoteArchivePath)" -Action "请确认对象桶归档写入 $remoteArchivePath 后再执行同步。"))
+    }
     Invoke-BackupSshCommand -Request ($testRequest + @{
-        Command = "test -d {0}" -f (ConvertTo-BackupBashSingleQuotedString -Value $remoteBucketPath)
+        Command = "test -s {0}" -f (ConvertTo-BackupBashSingleQuotedString -Value $remoteArchivePath)
     }) | Out-Null
     Send-BackupFileOverSsh -Request ($testRequest + @{
         LocalPath = $remoteObjectMarker

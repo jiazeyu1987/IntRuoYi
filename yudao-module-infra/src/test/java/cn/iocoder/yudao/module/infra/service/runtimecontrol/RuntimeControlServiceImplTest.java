@@ -24,8 +24,11 @@ import org.junit.jupiter.api.io.TempDir;
 import org.mockito.Mock;
 
 import java.nio.file.Path;
+import java.nio.file.Files;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
@@ -1205,6 +1208,45 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(operation.getOperationId(), log.getOperationId());
         assertEquals("line-1\nline-2\n", log.getContent());
         assertNotNull(log.getStatus());
+    }
+
+    @Test
+    void getOperationLogShouldReconcileRunningStatusFromTerminalSuccessLog() throws Exception {
+        RuntimeControlOperationStore operationStore = new RuntimeControlOperationStore(properties);
+        runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor, operationStore,
+                createSeededResponsibilityService(properties),
+                new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir)),
+                nasSettingsService, nasBrowserService);
+        RuntimeControlOperationRespVO operation = new RuntimeControlOperationRespVO();
+        operation.setOperationId("op-terminal-success");
+        operation.setRequestedBy("1001");
+        operation.setRequestedAt(LocalDateTime.now());
+        operation.setEnvironment("test");
+        operation.setComponent("ops");
+        operation.setAction("backup-now");
+        operation.setActionLabel("立即备份");
+        operation.setParameters(Map.of("targetEnvironment", "test"));
+        operation.setReason("测试服立即备份");
+        operation.setStatus("running");
+        operation.setSummary("立即备份 dispatched");
+        Path logPath = operationStore.getOperationLogPath(operation.getOperationId());
+        operation.setResultLogPath(logPath.toString());
+        operationStore.initializeLog(logPath);
+        Files.writeString(logPath, """
+                [7/7] 写入结果并发送通知...
+                操作完成：成功
+                动作类型：立即备份
+                结果代码：INTBK-0000
+                结果说明：立即备份完成。通知未发送（disabled）。
+                """, StandardCharsets.UTF_8);
+        operationStore.save(operation);
+
+        RuntimeControlLogRespVO log = runtimeControlService.getOperationLog(operation.getOperationId(), 1024);
+
+        assertEquals("succeeded", log.getStatus());
+        RuntimeControlOperationRespVO persisted = operationStore.findById(operation.getOperationId());
+        assertEquals("succeeded", persisted.getStatus());
+        assertEquals("立即备份 completed", persisted.getSummary());
     }
 
     private void waitOperationStatus(String operationId, String status) throws InterruptedException {
