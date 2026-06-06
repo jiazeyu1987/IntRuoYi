@@ -4,6 +4,7 @@ import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanySnapshot;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHall;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallCanvasLayoutPolicy;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductAttachment;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
@@ -24,6 +25,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
@@ -78,7 +80,7 @@ public class ShowroomReleaseAssembler {
         narrationVersionIds.add(companyNarrations.zh().id());
         narrationVersionIds.add(companyNarrations.en().id());
 
-        List<ShowroomHall> hallList = contentService.listHalls();
+        List<ShowroomHall> hallList = contentService.listHallsForReleaseSnapshot();
         if (hallList.isEmpty()) {
             throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: hall snapshot is required for release");
         }
@@ -90,6 +92,14 @@ public class ShowroomReleaseAssembler {
             if (hall.productMappings().isEmpty()) {
                 throw new IllegalStateException("SHOWROOM_RELEASE_HALL_BLOCKED: hallId=" + hall.hallId()
                         + " hallCode=" + hall.hallCode() + " reason=hall has no product mappings");
+            }
+            List<ShowroomHallProductMapping> releaseMappings;
+            try {
+                releaseMappings = ShowroomHallCanvasLayoutPolicy.requireCanvasLayout(hall.productMappings());
+            } catch (RuntimeException exception) {
+                throw new IllegalStateException("SHOWROOM_RELEASE_HALL_BLOCKED: hallId=" + hall.hallId()
+                        + " hallCode=" + hall.hallCode() + " reason=" + summarizeFailureReason(exception),
+                        exception);
             }
             ShowroomPreviewAssetVersionDO hallPreview;
             ResolvedBinarySource hallPreviewImage;
@@ -109,7 +119,7 @@ public class ShowroomReleaseAssembler {
                         exception);
             }
             List<ShowroomHallProductMapping> retainedMappings = new ArrayList<>();
-            for (ShowroomHallProductMapping mapping : hall.productMappings()) {
+            for (ShowroomHallProductMapping mapping : releaseMappings) {
                 Long productId = mapping.productId();
                 if (productsById.containsKey(productId)) {
                     retainedMappings.add(mapping);
@@ -151,7 +161,11 @@ public class ShowroomReleaseAssembler {
                 resolvedHalls.stream().map(ShowroomReleaseSourceSnapshot.ResolvedHall::hall)
                         .flatMap(hall -> hall.productMappings().stream()
                                 .map(mapping -> Map.of("hallId", hall.hallId(), "productId", mapping.productId(),
-                                        "displayOrder", mapping.displayOrder())))
+                                        "displayOrder", mapping.displayOrder(),
+                                        "layoutX", mapping.layoutX(),
+                                        "layoutY", mapping.layoutY(),
+                                        "layoutWidth", mapping.layoutWidth(),
+                                        "layoutHeight", mapping.layoutHeight())))
                         .toList()));
         return new ShowroomReleaseSourceSnapshot(companyRevision.revisionId(), hallSnapshotHash, mappingHash,
                 Instant.now(), companySnapshot, companyRevision, companyHomeImage, companyNarrations,
@@ -220,6 +234,7 @@ public class ShowroomReleaseAssembler {
                 card.put("previewImage", descriptor(assetByKey, assets, assetRefs, ShowroomReleaseConstants.DOCUMENT_ID_WEBSITE_INDEX,
                         product.previewImage(), "product-preview-image", materializedAt));
                 card.put("detailDocumentId", productDetailDocumentId(product.snapshot().productId()));
+                putLayoutFields(card, mapping);
                 productCards.add(card);
             }
             hallMap.put("products", productCards);
@@ -425,8 +440,33 @@ public class ShowroomReleaseAssembler {
         map.put("descriptionEn", nullToEmpty(hall.descriptionEn()));
         map.put("products", hall.productMappings().stream().map(mapping -> Map.of(
                 "productId", mapping.productId(),
-                "displayOrder", mapping.displayOrder())).toList());
+                "displayOrder", mapping.displayOrder(),
+                "layoutX", mapping.layoutX(),
+                "layoutY", mapping.layoutY(),
+                "layoutWidth", mapping.layoutWidth(),
+                "layoutHeight", mapping.layoutHeight())).toList());
         return map;
+    }
+
+    private static void putLayoutFields(Map<String, Object> target, ShowroomHallProductMapping mapping) {
+        target.put("layoutX", requireLayoutValue(mapping.layoutX(), "layoutX"));
+        target.put("layoutY", requireLayoutValue(mapping.layoutY(), "layoutY"));
+        target.put("layoutWidth", requireLayoutValue(mapping.layoutWidth(), "layoutWidth"));
+        target.put("layoutHeight", requireLayoutValue(mapping.layoutHeight(), "layoutHeight"));
+    }
+
+    private static void copyLayoutFields(Map<String, Object> target, Map<String, Object> source) {
+        target.put("layoutX", source.get("layoutX"));
+        target.put("layoutY", source.get("layoutY"));
+        target.put("layoutWidth", source.get("layoutWidth"));
+        target.put("layoutHeight", source.get("layoutHeight"));
+    }
+
+    private static BigDecimal requireLayoutValue(BigDecimal value, String fieldName) {
+        if (value == null) {
+            throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: hall canvas " + fieldName + " is required");
+        }
+        return value;
     }
 
     private List<Map<String, Object>> productAttachments(
@@ -541,6 +581,7 @@ public class ShowroomReleaseAssembler {
                 legacyProduct.put("nameEn", product.get("nameEn"));
                 legacyProduct.put("incompleteFlag", product.get("incompleteFlag"));
                 legacyProduct.put("previewImageUrl", assetUrl(scope, castMap(product.get("previewImage"))));
+                copyLayoutFields(legacyProduct, product);
                 legacyProduct.put("subtitleZh", detail.get("subtitleZh"));
                 legacyProduct.put("subtitleEn", detail.get("subtitleEn"));
                 legacyProduct.put("audioZhUrl", assetUrl(scope, castMap(detail.get("audioZh"))));

@@ -559,6 +559,19 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
                 .toList();
     }
 
+    public List<ShowroomHall> listHallsForReleaseSnapshot() {
+        List<ShowroomHallDO> halls = hallMapper.selectListOrdered();
+        if (halls.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, List<ShowroomHallProductMapping>> mappingsByHallId = loadMappings(halls.stream()
+                .map(ShowroomHallDO::getId)
+                .toList(), false);
+        return halls.stream()
+                .map(hall -> toHall(hall, mappingsByHallId.getOrDefault(hall.getId(), List.of())))
+                .toList();
+    }
+
     @Override
     public List<ShowroomHall> listHalls(String keyword, Integer pageNo, Integer pageSize) {
         String normalizedKeyword = normalizeKeyword(keyword);
@@ -691,6 +704,11 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
     }
 
     private Map<Long, List<ShowroomHallProductMapping>> loadMappings(Collection<Long> hallIds) {
+        return loadMappings(hallIds, true);
+    }
+
+    private Map<Long, List<ShowroomHallProductMapping>> loadMappings(Collection<Long> hallIds,
+                                                                     boolean applyDefaultLayoutIfMissing) {
         List<ShowroomHallProductDO> rows = hallProductMapper.selectListByHallIds(hallIds);
         Map<Long, List<ShowroomHallProductMapping>> result = new LinkedHashMap<>();
         for (ShowroomHallProductDO row : rows) {
@@ -698,10 +716,15 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
                     .add(new ShowroomHallProductMapping(row.getProductId(), row.getDisplayOrder(),
                             row.getLayoutX(), row.getLayoutY(), row.getLayoutWidth(), row.getLayoutHeight()));
         }
-        result.replaceAll((hallId, mappings) -> ShowroomHallCanvasLayoutPolicy.withDefaultLayoutIfMissing(
-                mappings.stream()
-                        .sorted(Comparator.comparing(ShowroomHallProductMapping::displayOrder))
-                        .toList()));
+        result.replaceAll((hallId, mappings) -> {
+            List<ShowroomHallProductMapping> orderedMappings = mappings.stream()
+                    .sorted(Comparator.comparing(ShowroomHallProductMapping::displayOrder))
+                    .toList();
+            if (applyDefaultLayoutIfMissing) {
+                return ShowroomHallCanvasLayoutPolicy.withDefaultLayoutIfMissing(orderedMappings);
+            }
+            return orderedMappings;
+        });
         return result;
     }
 
