@@ -4,6 +4,7 @@ import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanySnapshot;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHall;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallCanvasLayoutPolicy;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductOption;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
@@ -281,6 +282,27 @@ public class ShowroomContentService implements ShowroomContentOperations {
 
     public ShowroomHall replaceHallProductMappings(Long hallId, List<ShowroomHallProductMapping> mappings) {
         ShowroomHall hall = requireHall(hallId);
+        List<ShowroomHallProductMapping> ordered = normalizeHallProductMappings(mappings);
+        List<ShowroomHallProductMapping> resolved = ShowroomHallCanvasLayoutPolicy.withDefaultLayoutIfMissing(ordered);
+        ShowroomHall updated = new ShowroomHall(hall.hallId(), hall.hallCode(), hall.name(), hall.nameEn(),
+                hall.description(), hall.descriptionEn(), resolved);
+        halls.put(hallId, updated);
+        return updated;
+    }
+
+    @Override
+    public ShowroomHall replaceHallCanvasLayout(Long hallId, List<ShowroomHallProductMapping> mappings) {
+        ShowroomHall hall = requireHall(hallId);
+        List<ShowroomHallProductMapping> ordered = normalizeHallProductMappings(mappings);
+        List<ShowroomHallProductMapping> resolved = ShowroomHallCanvasLayoutPolicy.requireCanvasLayout(ordered);
+        ShowroomHall updated = new ShowroomHall(hall.hallId(), hall.hallCode(), hall.name(), hall.nameEn(),
+                hall.description(), hall.descriptionEn(), resolved);
+        halls.put(hallId, updated);
+        return updated;
+    }
+
+    private static List<ShowroomHallProductMapping> normalizeHallProductMappings(
+            List<ShowroomHallProductMapping> mappings) {
         requireNonNull(mappings, "SHOWROOM_REQUIRED_FIELD_MISSING: hall product mappings are required");
         if (mappings.isEmpty()) {
             throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: hall must keep at least one product mapping");
@@ -296,10 +318,7 @@ public class ShowroomContentService implements ShowroomContentOperations {
             ordered.add(mapping);
         }
         ordered.sort(Comparator.comparing(ShowroomHallProductMapping::displayOrder));
-        ShowroomHall updated = new ShowroomHall(hall.hallId(), hall.hallCode(), hall.name(), hall.nameEn(),
-                hall.description(), hall.descriptionEn(), ordered);
-        halls.put(hallId, updated);
-        return updated;
+        return ordered;
     }
 
     public ShowroomHall getHall(Long hallId) {

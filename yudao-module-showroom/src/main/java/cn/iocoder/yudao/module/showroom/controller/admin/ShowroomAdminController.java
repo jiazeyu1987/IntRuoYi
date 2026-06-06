@@ -47,6 +47,7 @@ import org.springframework.web.util.UriUtils;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.LinkedHashSet;
@@ -516,6 +517,11 @@ public class ShowroomAdminController {
         return success(runtime.updateHallProductMapping(reqVO));
     }
 
+    @PutMapping("/hall/update-canvas-layout")
+    public CommonResult<ShowroomHall> updateHallCanvasLayout(@RequestBody HallMappingReqVO reqVO) {
+        return success(runtime.updateHallCanvasLayout(reqVO));
+    }
+
     @GetMapping("/hall/product-options")
     public CommonResult<List<HallProductOptionRespVO>> getHallProductOptions() {
         return success(runtime.listHallProductOptions());
@@ -973,7 +979,12 @@ public class ShowroomAdminController {
     public record HallMappingReqVO(Long hallId, List<HallProductMappingReqVO> products) {
     }
 
-    public record HallProductMappingReqVO(Long productId, Integer displayOrder) {
+    public record HallProductMappingReqVO(Long productId, Integer displayOrder,
+                                          BigDecimal layoutX, BigDecimal layoutY,
+                                          BigDecimal layoutWidth, BigDecimal layoutHeight) {
+        public HallProductMappingReqVO(Long productId, Integer displayOrder) {
+            this(productId, displayOrder, null, null, null, null);
+        }
     }
 
     public record ApprovalActionReqVO(Long id, Long reviewerUserId,

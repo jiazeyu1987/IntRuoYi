@@ -58,6 +58,32 @@ def test_showroom_v1_schema_keeps_foundation_constraints() -> None:
     assert "CREATE TABLE IF NOT EXISTS `showroom_image_prompt_version`" in text
 
 
+def test_showroom_hall_product_canvas_layout_migration_adds_normalized_rect_columns() -> None:
+    script_path = REPO_ROOT / "sql" / "showroom" / "20260606_showroom_hall_product_canvas_layout.sql"
+    assert script_path.exists()
+    text = script_path.read_text(encoding="utf-8")
+
+    required_snippets = [
+        "ALTER TABLE `showroom_hall_product`",
+        "information_schema.COLUMNS",
+        "TABLE_SCHEMA = DATABASE()",
+        "PREPARE showroom_hall_product_layout_x_stmt",
+        "PREPARE showroom_hall_product_layout_y_stmt",
+        "PREPARE showroom_hall_product_layout_width_stmt",
+        "PREPARE showroom_hall_product_layout_height_stmt",
+        "`layout_x` decimal(8,6) DEFAULT NULL",
+        "`layout_y` decimal(8,6) DEFAULT NULL",
+        "`layout_width` decimal(8,6) DEFAULT NULL",
+        "`layout_height` decimal(8,6) DEFAULT NULL",
+        "Normalized canvas rectangle",
+    ]
+
+    for snippet in required_snippets:
+        assert snippet in text
+
+    assert "ADD COLUMN IF NOT EXISTS" not in text
+
+
 def test_showroom_cover_batch_task_mysql_script_declares_required_tables_and_indexes() -> None:
     script_path = REPO_ROOT / "sql" / "mysql" / "20260522_showroom_product_cover_batch_task.sql"
     text = script_path.read_text(encoding="utf-8")

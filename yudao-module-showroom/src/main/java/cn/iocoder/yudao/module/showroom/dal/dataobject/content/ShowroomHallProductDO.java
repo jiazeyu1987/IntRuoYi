@@ -11,6 +11,8 @@ import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 import lombok.ToString;
 
+import java.math.BigDecimal;
+
 @TableName("showroom_hall_product")
 @TenantIgnore
 @Data
@@ -29,5 +31,13 @@ public class ShowroomHallProductDO extends TenantBaseDO {
     private Long productId;
 
     private Integer displayOrder;
+
+    private BigDecimal layoutX;
+
+    private BigDecimal layoutY;
+
+    private BigDecimal layoutWidth;
+
+    private BigDecimal layoutHeight;
 
 }

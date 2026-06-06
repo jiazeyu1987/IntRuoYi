@@ -1286,9 +1286,24 @@ public class ShowroomApiRuntime {
         List<ShowroomHallProductMapping> mappings = requireList(req.products(),
                 "SHOWROOM_REQUIRED_FIELD_MISSING: hall product mappings are required")
                 .stream()
-                .map(item -> new ShowroomHallProductMapping(item.productId(), item.displayOrder()))
+                .map(this::toHallProductMapping)
                 .toList();
         return contentService.replaceHallProductMappings(req.hallId(), mappings);
+    }
+
+    public ShowroomHall updateHallCanvasLayout(ShowroomAdminController.HallMappingReqVO req) {
+        List<ShowroomHallProductMapping> mappings = requireList(req.products(),
+                "SHOWROOM_REQUIRED_FIELD_MISSING: hall product mappings are required")
+                .stream()
+                .map(this::toHallProductMapping)
+                .toList();
+        return contentService.replaceHallCanvasLayout(req.hallId(), mappings);
+    }
+
+    private ShowroomHallProductMapping toHallProductMapping(
+            ShowroomAdminController.HallProductMappingReqVO item) {
+        return new ShowroomHallProductMapping(item.productId(), item.displayOrder(),
+                item.layoutX(), item.layoutY(), item.layoutWidth(), item.layoutHeight());
     }
 
     public List<ShowroomAdminController.HallProductOptionRespVO> listHallProductOptions() {
@@ -2051,7 +2066,8 @@ public class ShowroomApiRuntime {
     private ShowroomAdminController.HallPageRespVO toHallPageRow(ShowroomHall hall) {
         List<ShowroomAdminController.HallProductMappingReqVO> productMappings = hall.productMappings().stream()
                 .map(mapping -> new ShowroomAdminController.HallProductMappingReqVO(mapping.productId(),
-                        mapping.displayOrder()))
+                        mapping.displayOrder(), mapping.layoutX(), mapping.layoutY(),
+                        mapping.layoutWidth(), mapping.layoutHeight()))
                 .toList();
         return new ShowroomAdminController.HallPageRespVO(hall.hallId(), hall.hallCode(), hall.name(),
                 hall.nameEn(), nullToEmpty(hall.description()), nullToEmpty(hall.descriptionEn()),
