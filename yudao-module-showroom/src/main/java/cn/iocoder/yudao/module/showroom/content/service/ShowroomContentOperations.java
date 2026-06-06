@@ -58,6 +58,8 @@ public interface ShowroomContentOperations {
 
     ShowroomHall replaceHallProductMappings(Long hallId, List<ShowroomHallProductMapping> mappings);
 
+    ShowroomHall replaceHallCanvasLayout(Long hallId, List<ShowroomHallProductMapping> mappings);
+
     ShowroomHall getHall(Long hallId);
 
     List<ShowroomHall> listHalls();

@@ -4,6 +4,7 @@ import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomContentService;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.stream.IntStream;
 
@@ -39,6 +40,51 @@ class ShowroomHallContentTest {
     }
 
     @Test
+    void hallCanvasLayoutShouldPersistCoordinatesAndRejectInvalidRectangles() {
+        Long hallId = contentService.createHall("canvas", "画布展柜", "Canvas Hall", "画布描述", "Canvas")
+                .hallId();
+
+        contentService.replaceHallCanvasLayout(hallId, List.of(
+                new ShowroomHallProductMapping(1001L, 1,
+                        BigDecimal.ZERO, BigDecimal.ZERO, bd("0.5"), BigDecimal.ONE),
+                new ShowroomHallProductMapping(1002L, 2,
+                        bd("0.5"), BigDecimal.ZERO, bd("0.5"), BigDecimal.ONE)));
+
+        List<ShowroomHallProductMapping> persisted = contentService.getHall(hallId).productMappings();
+        assertEquals(bd("0.5"), persisted.get(0).layoutWidth());
+        assertEquals(BigDecimal.ONE, persisted.get(1).layoutHeight());
+
+        IllegalStateException missingLayout = assertThrows(IllegalStateException.class,
+                () -> contentService.replaceHallCanvasLayout(hallId, List.of(
+                        new ShowroomHallProductMapping(1001L, 1))));
+        assertTrue(missingLayout.getMessage().contains("SHOWROOM_REQUIRED_FIELD_MISSING"));
+
+        IllegalStateException overlappingLayout = assertThrows(IllegalStateException.class,
+                () -> contentService.replaceHallCanvasLayout(hallId, List.of(
+                        new ShowroomHallProductMapping(1001L, 1,
+                                BigDecimal.ZERO, BigDecimal.ZERO, bd("0.6"), BigDecimal.ONE),
+                        new ShowroomHallProductMapping(1002L, 2,
+                                bd("0.5"), BigDecimal.ZERO, bd("0.5"), BigDecimal.ONE))));
+        assertTrue(overlappingLayout.getMessage().contains("SHOWROOM_CANVAS_LAYOUT_INVALID"));
+    }
+
+    @Test
+    void defaultHallCanvasLayoutShouldNotOverlapAfterCoordinateRounding() {
+        Long hallId = contentService.createHall("rounded-canvas", "默认画布", "Rounded Canvas", "", "")
+                .hallId();
+        List<ShowroomHallProductMapping> mappings = IntStream.rangeClosed(1, 23)
+                .mapToObj(index -> new ShowroomHallProductMapping(2000L + index, index))
+                .toList();
+
+        contentService.replaceHallProductMappings(hallId, mappings);
+
+        List<ShowroomHallProductMapping> persisted = contentService.getHall(hallId).productMappings();
+        assertEquals(23, persisted.size());
+        assertEquals(bd("0.166667"), persisted.get(0).layoutWidth());
+        assertEquals(bd("0.166666"), persisted.get(1).layoutWidth());
+    }
+
+    @Test
     void hallListShouldSupportSearchDeleteAndMaximumPageSize() {
         IntStream.rangeClosed(1, 25).forEach(index ->
                 contentService.createHall(
@@ -56,6 +102,10 @@ class ShowroomHallContentTest {
 
         assertTrue(contentService.listHalls("hall-25", 1, 20).isEmpty());
         assertThrows(IllegalStateException.class, () -> contentService.getHall(hallId));
+    }
+
+    private static BigDecimal bd(String value) {
+        return new BigDecimal(value);
     }
 
 }

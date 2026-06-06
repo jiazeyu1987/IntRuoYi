@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanySnapshot;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHall;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallCanvasLayoutPolicy;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductOption;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
@@ -477,6 +478,27 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
     @Transactional(rollbackFor = Exception.class)
     public ShowroomHall replaceHallProductMappings(Long hallId, List<ShowroomHallProductMapping> mappings) {
         ShowroomHallDO hall = requireHallDO(hallId);
+        List<ShowroomHallProductMapping> orderedMappings = normalizeHallProductMappings(mappings);
+        List<ShowroomHallProductMapping> resolvedMappings =
+                ShowroomHallCanvasLayoutPolicy.withDefaultLayoutIfMissing(orderedMappings);
+        replaceHallProductMappingRows(hall, resolvedMappings);
+        markReleaseDirty("HALL_PRODUCT_MAPPINGS_REPLACED", null);
+        return toHall(hall, resolvedMappings);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ShowroomHall replaceHallCanvasLayout(Long hallId, List<ShowroomHallProductMapping> mappings) {
+        ShowroomHallDO hall = requireHallDO(hallId);
+        List<ShowroomHallProductMapping> orderedMappings = normalizeHallProductMappings(mappings);
+        List<ShowroomHallProductMapping> resolvedMappings =
+                ShowroomHallCanvasLayoutPolicy.requireCanvasLayout(orderedMappings);
+        replaceHallProductMappingRows(hall, resolvedMappings);
+        markReleaseDirty("HALL_PRODUCT_MAPPINGS_REPLACED", null);
+        return toHall(hall, resolvedMappings);
+    }
+
+    private List<ShowroomHallProductMapping> normalizeHallProductMappings(List<ShowroomHallProductMapping> mappings) {
         requireNonNull(mappings, "SHOWROOM_REQUIRED_FIELD_MISSING: hall product mappings are required");
         if (mappings.isEmpty()) {
             throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: hall must keep at least one product mapping");
@@ -497,6 +519,10 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
             orderedMappings.add(mapping);
         }
         orderedMappings.sort(Comparator.comparing(ShowroomHallProductMapping::displayOrder));
+        return orderedMappings;
+    }
+
+    private void replaceHallProductMappingRows(ShowroomHallDO hall, List<ShowroomHallProductMapping> orderedMappings) {
         // hall-product relation has a unique key on (hall_id, product_id), so replace must
         // physically clear the old rows instead of relying on BaseDO logical delete.
         hallProductMapper.deleteByHallIdForce(currentTenantId(), hall.getId());
@@ -505,10 +531,12 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
                     .hallId(hall.getId())
                     .productId(mapping.productId())
                     .displayOrder(mapping.displayOrder())
+                    .layoutX(mapping.layoutX())
+                    .layoutY(mapping.layoutY())
+                    .layoutWidth(mapping.layoutWidth())
+                    .layoutHeight(mapping.layoutHeight())
                     .build()));
         }
-        markReleaseDirty("HALL_PRODUCT_MAPPINGS_REPLACED", null);
-        return toHall(hall, orderedMappings);
     }
 
     @Override
@@ -667,9 +695,13 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         Map<Long, List<ShowroomHallProductMapping>> result = new LinkedHashMap<>();
         for (ShowroomHallProductDO row : rows) {
             result.computeIfAbsent(row.getHallId(), ignored -> new ArrayList<>())
-                    .add(new ShowroomHallProductMapping(row.getProductId(), row.getDisplayOrder()));
+                    .add(new ShowroomHallProductMapping(row.getProductId(), row.getDisplayOrder(),
+                            row.getLayoutX(), row.getLayoutY(), row.getLayoutWidth(), row.getLayoutHeight()));
         }
-        result.values().forEach(list -> list.sort(Comparator.comparing(ShowroomHallProductMapping::displayOrder)));
+        result.replaceAll((hallId, mappings) -> ShowroomHallCanvasLayoutPolicy.withDefaultLayoutIfMissing(
+                mappings.stream()
+                        .sorted(Comparator.comparing(ShowroomHallProductMapping::displayOrder))
+                        .toList()));
         return result;
     }
 

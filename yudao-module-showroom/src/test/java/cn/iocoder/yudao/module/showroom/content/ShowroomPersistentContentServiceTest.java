@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
@@ -204,6 +205,26 @@ class ShowroomPersistentContentServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void hallCanvasLayoutShouldPersistCoordinatesInDatabase() {
+        var productA = contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "P-CANVAS-101", "画布产品A", "Canvas Product A", Map.of()));
+        var productB = contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "P-CANVAS-102", "画布产品B", "Canvas Product B", Map.of()));
+
+        var hall = contentService.createHall("hall_canvas", "画布展柜", "Canvas Hall", "", "");
+        contentService.replaceHallCanvasLayout(hall.hallId(), List.of(
+                new ShowroomHallProductMapping(productA.productId(), 1,
+                        BigDecimal.ZERO, BigDecimal.ZERO, bd("0.5"), BigDecimal.ONE),
+                new ShowroomHallProductMapping(productB.productId(), 2,
+                        bd("0.5"), BigDecimal.ZERO, bd("0.5"), BigDecimal.ONE)));
+
+        var persisted = contentService.getHall(hall.hallId()).productMappings();
+        assertEquals(BigDecimal.ZERO, persisted.get(0).layoutX());
+        assertEquals(bd("0.5"), persisted.get(1).layoutX());
+        assertEquals(BigDecimal.ONE, persisted.get(1).layoutHeight());
+    }
+
+    @Test
     void hallMappingsShouldAllowSavingTheSameProductSetTwice() {
         var productA = contentService.saveProductDraft(new ShowroomProductDraft(
                 null, "P-201", "产品C", "Product C", Map.of()));
@@ -221,6 +242,10 @@ class ShowroomPersistentContentServiceTest extends BaseDbUnitTest {
 
         assertEquals(List.of(productA.productId(), productB.productId()),
                 persisted.productMappings().stream().map(ShowroomHallProductMapping::productId).toList());
+    }
+
+    private static BigDecimal bd(String value) {
+        return new BigDecimal(value);
     }
 
 }
