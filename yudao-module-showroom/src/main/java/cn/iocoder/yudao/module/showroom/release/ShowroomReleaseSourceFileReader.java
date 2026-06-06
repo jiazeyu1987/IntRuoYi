@@ -35,7 +35,7 @@ public class ShowroomReleaseSourceFileReader {
                                       Long narrationVersionId) {
         FileDO file = fileMapper.selectById(fileId);
         if (file == null) {
-            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: file not found: " + fileId);
+            throw new IllegalStateException("SHOWROOM_RELEASE_SOURCE_MISSING: file not found: " + fileId);
         }
         try {
             byte[] bytes = fileService.getFileContent(file.getConfigId(), file.getPath());

@@ -30,6 +30,7 @@ import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetTargetType;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.config.ConfigService;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductAttachment;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.asset.ShowroomPreviewAssetVersionDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.workflow.ShowroomChangeRequestDO;
 import cn.iocoder.yudao.module.showroom.dal.mysql.asset.ShowroomPreviewAssetVersionMapper;
@@ -66,7 +67,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.util.UriUtils;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -599,7 +602,8 @@ public class ShowroomApiRuntime {
     public ShowroomProductRevision saveProductDraft(ShowroomAdminController.ProductDraftReqVO req) {
         return contentService.saveProductDraft(new ShowroomProductDraft(req.productId(), req.productCode(),
                 req.nameCn(), req.nameEn(), requireMap(req.fields(),
-                "SHOWROOM_REQUIRED_FIELD_MISSING: product fields are required")));
+                "SHOWROOM_REQUIRED_FIELD_MISSING: product fields are required"),
+                toProductAttachments(req.attachments())));
     }
 
     public ShowroomAdminController.ProductFieldTranslateRespVO translateProductFieldsToEn(
@@ -647,7 +651,7 @@ public class ShowroomApiRuntime {
                                                                      Long operatorUserId) {
         validateProductPublishCoreFields(req);
         ShowroomProductRevision savedDraft = saveProductDraft(new ShowroomAdminController.ProductDraftReqVO(
-                req.productId(), req.productCode(), req.nameCn(), req.nameEn(), req.fields()));
+                req.productId(), req.productCode(), req.nameCn(), req.nameEn(), req.fields(), req.attachments()));
         ShowroomProductRevision published = contentService.publishProductRevision(savedDraft.revisionId(),
                 operatorUserId);
         if (shouldPublishProductNarration(req, published.productId())) {
@@ -775,6 +779,7 @@ public class ShowroomApiRuntime {
         return new ShowroomAdminController.ProductNarrationGenerateRespVO(resolvedProductId,
                 generatedPair.zh().id(), generatedPair.en().id(), nullToEmpty(generatedPair.zh().voice()));
     }
+
     @Transactional(rollbackFor = Exception.class)
     public ShowroomAdminController.HallNarrationGenerateRespVO generateHallNarrationAudio(
             ShowroomAdminController.HallNarrationGenerateReqVO req) {
@@ -803,7 +808,6 @@ public class ShowroomApiRuntime {
         return new ShowroomAdminController.HallNarrationBatchGenerateRespVO(halls.size(), succeededCount,
                 failures.size(), List.copyOf(failures));
     }
-
 
     public ShowroomNarrationVersion generateProductNarrationScript(Long productId) {
         Long resolvedProductId = requireId(productId, "SHOWROOM_TARGET_NOT_FOUND: product id is required");
@@ -1525,7 +1529,32 @@ public class ShowroomApiRuntime {
                 revision.nameCn(), revision.nameEn(), revision.fields(), relatedProductIds(revision.revisionId()),
                 discussionSummary(comments), narrationAvailabilities(ShowroomNarrationTargetType.PRODUCT,
                 snapshot.productId()), activeProductAssignment(snapshot.productId()), editable,
-                productMaterialBlockers(revision));
+                toProductAttachmentRespVOs(revision.attachments()), productMaterialBlockers(revision));
+    }
+
+    private static List<ShowroomProductAttachment> toProductAttachments(
+            List<ShowroomAdminController.ProductAttachmentReqVO> attachments) {
+        if (attachments == null || attachments.isEmpty()) {
+            return List.of();
+        }
+        return attachments.stream()
+                .map(attachment -> new ShowroomProductAttachment(null, null, null, attachment.assetType(),
+                        attachment.fileId(), attachment.originalName(), attachment.mimeType(), attachment.size(),
+                        attachment.displayOrder() == null ? 0 : attachment.displayOrder()))
+                .toList();
+    }
+
+    private List<ShowroomAdminController.ProductAttachmentRespVO> toProductAttachmentRespVOs(
+            List<ShowroomProductAttachment> attachments) {
+        if (attachments == null || attachments.isEmpty()) {
+            return List.of();
+        }
+        return attachments.stream()
+                .map(attachment -> new ShowroomAdminController.ProductAttachmentRespVO(attachment.id(),
+                        attachment.assetType(), attachment.fileId(), fileUrl(attachment.fileId()),
+                        attachment.originalName(), attachment.mimeType(), attachment.fileSize(),
+                        attachment.displayOrder()))
+                .toList();
     }
 
     private List<ShowroomAdminController.MaterialBlockerRespVO> productMaterialBlockers(
@@ -2904,6 +2933,7 @@ public class ShowroomApiRuntime {
                 sourcePair.en().scriptText(), sourcePair.en().generatedByAi()));
         return new ProductNarrationPair(zhDraft, enDraft);
     }
+
     private ProductNarrationPair draftHallNarrationPair(ShowroomHall hall) {
         String zhScript = requireText(hall.description(),
                 "SHOWROOM_SCRIPT_MISSING: hall ZH description is required for HALL:" + hall.hallId());
@@ -2917,7 +2947,6 @@ public class ShowroomApiRuntime {
                 ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.EN, enScript, false));
         return new ProductNarrationPair(zhDraft, enDraft);
     }
-
 
     private ProductNarrationPair generateProductNarrationAudioPair(ProductNarrationPair draftPair) {
         return generateNarrationAudioPair(draftPair);
@@ -3518,7 +3547,8 @@ public class ShowroomApiRuntime {
         if (file == null) {
             throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: file not found: " + fileId);
         }
-        return "/admin-api/infra/file/" + file.getConfigId() + "/get/" + file.getPath();
+        return "/admin-api/infra/file/" + file.getConfigId() + "/get/"
+                + UriUtils.encodePath(file.getPath(), StandardCharsets.UTF_8);
     }
 
     private static String fieldLabel(String targetType, String fieldCode) {

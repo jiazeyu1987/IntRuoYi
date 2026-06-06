@@ -20,6 +20,8 @@ public final class ShowroomReleaseConstants {
     static final String RESOURCE_TYPE_ASSET = "asset";
     static final String ASSET_TYPE_IMAGE = "image";
     static final String ASSET_TYPE_AUDIO = "audio";
+    static final String ASSET_TYPE_VIDEO = "video";
+    static final String ASSET_TYPE_TEXT = "text";
     static final String DOCUMENT_KIND_WEBSITE_INDEX = "website-index";
     static final String DOCUMENT_KIND_PRODUCT_DETAIL = "product-detail";
     static final String DOCUMENT_ID_WEBSITE_INDEX = "website-index";

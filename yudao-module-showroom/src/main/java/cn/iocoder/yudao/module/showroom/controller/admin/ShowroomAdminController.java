@@ -6,6 +6,7 @@ import cn.iocoder.yudao.framework.excel.core.util.ExcelUtils;
 import cn.iocoder.yudao.framework.security.core.service.SecurityFrameworkService;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
+import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCommentAnchorType;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHall;
@@ -13,6 +14,7 @@ import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductComment;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomProductCommentService;
 import cn.iocoder.yudao.module.showroom.controller.ShowroomApiRuntime;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductAttachmentPolicy;
 import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomProductExcelImportExtras;
 import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomProductExcelExporter;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.product.ShowroomProductExcelVO;
@@ -40,10 +42,12 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.util.UriUtils;
 
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -286,6 +290,33 @@ public class ShowroomAdminController {
         return success(runtime.saveProductDraft(reqVO));
     }
 
+    @PostMapping("/product/attachment/upload")
+    public CommonResult<ProductAttachmentUploadRespVO> uploadProductAttachment(
+            @RequestParam(value = "productId", required = false) Long productId,
+            @RequestParam("assetType") String assetType,
+            @RequestParam("file") MultipartFile file) throws IOException {
+        Long operatorUserId = requireOperatorUserId();
+        if (productId == null) {
+            requireProductManageAccess(operatorUserId, "上传产品附件");
+        } else {
+            requireProductEditAccess(operatorUserId, productId);
+        }
+        String originalName = file.getOriginalFilename();
+        String mimeType = file.getContentType();
+        byte[] content = file.getBytes();
+        String normalizedAssetType = ShowroomProductAttachmentPolicy.validateUpload(assetType, originalName,
+                mimeType, content.length);
+        Long fileId = fileService.createFileAndReturnId(content, originalName, "showroom/product-attachments",
+                mimeType);
+        FileDO saved = fileService.getFile(fileId);
+        if (saved == null) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: uploaded attachment file not found: "
+                    + fileId);
+        }
+        return success(new ProductAttachmentUploadRespVO(fileId, buildAdminFileAccessUrl(saved), originalName,
+                mimeType, (long) content.length, normalizedAssetType));
+    }
+
     @GetMapping("/product/get")
     public CommonResult<ProductDetailRespVO> getProduct(@RequestParam("id") Long id,
                                                        @RequestParam(value = "revisionId", required = false) Long revisionId) {
@@ -413,6 +444,7 @@ public class ShowroomAdminController {
         requirePublicityRole("查看产品语音自动检查状态");
         return success(runtime.getProductBatchGenerateNarrationAudioState());
     }
+
     @PostMapping("/hall/generate-narration-audio")
     public CommonResult<HallNarrationGenerateRespVO> generateHallNarrationAudio(
             @RequestBody HallNarrationGenerateReqVO reqVO) {
@@ -427,7 +459,6 @@ public class ShowroomAdminController {
         requirePublicityRole("\u4e00\u952e\u751f\u6210\u5c55\u67dc\u8bed\u97f3");
         return success(runtime.batchGenerateHallNarrationAudio());
     }
-
 
     @PostMapping("/product/batch-generate-narration-script/start")
     public CommonResult<ProductNarrationScriptBatchTaskRespVO> startBatchGenerateNarrationScript(
@@ -710,13 +741,37 @@ public class ShowroomAdminController {
         }
     }
 
+    public record ProductAttachmentReqVO(String assetType, Long fileId, String originalName, String mimeType,
+                                         Long size, Integer displayOrder) {
+    }
+
+    public record ProductAttachmentRespVO(Long id, String assetType, Long fileId, String url, String originalName,
+                                          String mimeType, Long size, Integer displayOrder) {
+    }
+
+    public record ProductAttachmentUploadRespVO(Long fileId, String url, String originalName, String mimeType,
+                                                Long size, String assetType) {
+    }
+
     public record ProductDraftReqVO(Long productId, String productCode, String nameCn, String nameEn,
-                                    Map<String, String> fields) {
+                                    Map<String, String> fields, List<ProductAttachmentReqVO> attachments) {
+
+        public ProductDraftReqVO(Long productId, String productCode, String nameCn, String nameEn,
+                                 Map<String, String> fields) {
+            this(productId, productCode, nameCn, nameEn, fields, List.of());
+        }
     }
 
     public record ProductPublishReqVO(Long productId, String productCode, String nameCn, String nameEn,
                                       Map<String, String> fields, Long sourceRevisionId, String narrationScriptText,
-                                      boolean narrationGeneratedByAi) {
+                                      boolean narrationGeneratedByAi, List<ProductAttachmentReqVO> attachments) {
+
+        public ProductPublishReqVO(Long productId, String productCode, String nameCn, String nameEn,
+                                   Map<String, String> fields, Long sourceRevisionId, String narrationScriptText,
+                                   boolean narrationGeneratedByAi) {
+            this(productId, productCode, nameCn, nameEn, fields, sourceRevisionId, narrationScriptText,
+                    narrationGeneratedByAi, List.of());
+        }
     }
 
     public record ProductFieldTranslateReqVO(Long productId, String nameCn, Map<String, String> fields,
@@ -734,6 +789,7 @@ public class ShowroomAdminController {
     public record ProductNarrationGenerateRespVO(Long productId, Long zhNarrationVersionId,
                                                  Long enNarrationVersionId, String voice) {
     }
+
     public record HallNarrationGenerateReqVO(Long hallId) {
     }
 
@@ -747,7 +803,6 @@ public class ShowroomAdminController {
     public record HallNarrationBatchGenerateRespVO(int matchedCount, int succeededCount, int failedCount,
                                                    List<HallNarrationBatchGenerateFailureRespVO> failures) {
     }
-
 
     public record ProductBatchGenerateReqVO(String keyword, String lifecycleStage, String incompleteStatus,
                                             String approvalStatus, String coverGenerationMode) {
@@ -973,6 +1028,7 @@ public class ShowroomAdminController {
                                       List<NarrationAvailabilityRespVO> narrations,
                                       ProductAssignmentRespVO activeAssignment,
                                       boolean editable,
+                                      List<ProductAttachmentRespVO> attachments,
                                       List<MaterialBlockerRespVO> materialBlockers) {
         public ProductDetailRespVO(Long productId, String productCode, Long currentRevisionId, boolean incomplete,
                                    boolean live, Long revisionId, int revisionNo, String status, String nameCn,
@@ -983,7 +1039,7 @@ public class ShowroomAdminController {
                                    boolean editable) {
             this(productId, productCode, currentRevisionId, incomplete, live, revisionId, revisionNo, status,
                     nameCn, nameEn, fields, relatedProductIds, discussionSummary, narrations, activeAssignment,
-                    editable, List.of());
+                    editable, List.of(), List.of());
         }
     }
 
@@ -1001,6 +1057,11 @@ public class ShowroomAdminController {
 
     public record HallProductOptionRespVO(Long productId, String productCode, String nameCn, Integer revisionNo,
                                           boolean incomplete, List<Long> hallIds) {
+    }
+
+    private static String buildAdminFileAccessUrl(FileDO file) {
+        return "/admin-api/infra/file/" + file.getConfigId() + "/get/"
+                + UriUtils.encodePath(file.getPath(), StandardCharsets.UTF_8);
     }
 
     public record VersionDiffItemRespVO(String fieldCode, String label, String oldValue, String newValue,

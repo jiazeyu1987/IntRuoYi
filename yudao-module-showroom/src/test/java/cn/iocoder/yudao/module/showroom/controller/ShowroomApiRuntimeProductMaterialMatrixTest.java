@@ -2,9 +2,11 @@ package cn.iocoder.yudao.module.showroom.controller;
 
 import cn.iocoder.yudao.module.ai.framework.ai.config.YudaoAiProperties;
 import cn.iocoder.yudao.module.ai.service.tts.AiTtsAliyunNlsCredentialService;
+import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.config.ConfigService;
 import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetOperations;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductAttachment;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductSnapshot;
@@ -30,6 +32,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -106,5 +109,96 @@ class ShowroomApiRuntimeProductMaterialMatrixTest {
         verify(versionBundleService).ensureBundleForPublishedRevision("PRODUCT", 1L, 2001L, 300L, null);
         verify(narrationService, never()).generateAudio(any());
         verify(narrationService, never()).publishDirectly(any());
+    }
+
+    @Test
+    void productDetailShouldExposeAttachmentFileUrl() {
+        RuntimeFixture fixture = runtimeFixture();
+        ShowroomProductRevision revision = productRevisionWithAttachment(99101L);
+        when(fixture.contentService.getProduct(1L)).thenReturn(new ShowroomProductSnapshot(1L, "ATTACH-001",
+                Optional.of(2001L), false, true));
+        when(fixture.contentService.getLatestProductRevision(1L)).thenReturn(revision);
+        when(fixture.commentService.pageByProduct(1L, null, null, null)).thenReturn(List.of());
+        when(fixture.relationMapper.selectListByProductRevisionId(2001L)).thenReturn(List.of());
+        when(fixture.changeRequestMapper.selectListByTarget("PRODUCT", 1L)).thenReturn(List.of());
+        when(fixture.narrationService.live(any())).thenReturn(Optional.empty());
+        when(fixture.fileMapper.selectById(99101L)).thenReturn(FileDO.builder()
+                .id(99101L)
+                .configId(28L)
+                .path("showroom/product-attachments/20260606/manual file.pdf")
+                .build());
+
+        ShowroomAdminController.ProductDetailRespVO detail = fixture.runtime.getProductDetail(1L, null, true);
+
+        assertEquals("manual file.pdf", detail.attachments().get(0).originalName());
+        assertEquals("/admin-api/infra/file/28/get/showroom/product-attachments/20260606/manual%20file.pdf",
+                detail.attachments().get(0).url());
+    }
+
+    @Test
+    void productDetailShouldFailWhenAttachmentFileIsMissing() {
+        RuntimeFixture fixture = runtimeFixture();
+        ShowroomProductRevision revision = productRevisionWithAttachment(99102L);
+        when(fixture.contentService.getProduct(1L)).thenReturn(new ShowroomProductSnapshot(1L, "ATTACH-001",
+                Optional.of(2001L), false, true));
+        when(fixture.contentService.getLatestProductRevision(1L)).thenReturn(revision);
+        when(fixture.commentService.pageByProduct(1L, null, null, null)).thenReturn(List.of());
+        when(fixture.relationMapper.selectListByProductRevisionId(2001L)).thenReturn(List.of());
+        when(fixture.changeRequestMapper.selectListByTarget("PRODUCT", 1L)).thenReturn(List.of());
+        when(fixture.narrationService.live(any())).thenReturn(Optional.empty());
+        when(fixture.fileMapper.selectById(99102L)).thenReturn(null);
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class,
+                () -> fixture.runtime.getProductDetail(1L, null, true));
+
+        assertTrue(exception.getMessage().contains("SHOWROOM_TARGET_NOT_FOUND: file not found: 99102"));
+    }
+
+    private static ShowroomProductRevision productRevisionWithAttachment(Long fileId) {
+        return new ShowroomProductRevision(1L, 2001L, 15, "DRAFT", "附件产品",
+                "Attachment Product", false, Map.of("target_market", "冠脉介入"),
+                List.of(new ShowroomProductAttachment(9001L, 1L, 2001L, "text", fileId,
+                        "manual file.pdf", "application/pdf", 2048L, 1)));
+    }
+
+    private static RuntimeFixture runtimeFixture() {
+        ShowroomPersistentContentService contentService = mock(ShowroomPersistentContentService.class);
+        ShowroomProductCommentService commentService = mock(ShowroomProductCommentService.class);
+        ShowroomProductCoverBatchTaskService batchTaskService = mock(ShowroomProductCoverBatchTaskService.class);
+        ShowroomProductCoverImageService coverImageService = mock(ShowroomProductCoverImageService.class);
+        ShowroomImagePromptVersionService promptVersionService = mock(ShowroomImagePromptVersionService.class);
+        ShowroomPersistentNarrationService narrationService = mock(ShowroomPersistentNarrationService.class);
+        ShowroomCompanyNarrationCodexService companyNarrationCodexService =
+                mock(ShowroomCompanyNarrationCodexService.class);
+        ShowroomCompanyNarrationTranslationService companyTranslationService =
+                mock(ShowroomCompanyNarrationTranslationService.class);
+        ShowroomProductNarrationCodexService productNarrationCodexService =
+                mock(ShowroomProductNarrationCodexService.class);
+        ShowroomPreviewAssetOperations previewAssetService = mock(ShowroomPreviewAssetOperations.class);
+        ShowroomPreviewAssetVersionMapper previewAssetVersionMapper = mock(ShowroomPreviewAssetVersionMapper.class);
+        FileMapper fileMapper = mock(FileMapper.class);
+        ConfigService configService = mock(ConfigService.class);
+        AiTtsAliyunNlsCredentialService credentialService = mock(AiTtsAliyunNlsCredentialService.class);
+        YudaoAiProperties aiProperties = mock(YudaoAiProperties.class);
+        ShowroomProductRevisionRelationMapper relationMapper = mock(ShowroomProductRevisionRelationMapper.class);
+        ShowroomChangeRequestMapper changeRequestMapper = mock(ShowroomChangeRequestMapper.class);
+        ShowroomAssignmentService assignmentService = mock(ShowroomAssignmentService.class);
+        ShowroomVersionBundleService versionBundleService = mock(ShowroomVersionBundleService.class);
+        ShowroomApiRuntime runtime = new ShowroomApiRuntime(contentService, commentService, batchTaskService,
+                coverImageService, promptVersionService, narrationService, companyNarrationCodexService,
+                companyTranslationService, productNarrationCodexService, previewAssetService, previewAssetVersionMapper,
+                fileMapper, configService, credentialService, aiProperties, relationMapper, changeRequestMapper,
+                assignmentService, versionBundleService);
+        return new RuntimeFixture(contentService, commentService, narrationService, fileMapper, relationMapper,
+                changeRequestMapper, runtime);
+    }
+
+    private record RuntimeFixture(ShowroomPersistentContentService contentService,
+                                  ShowroomProductCommentService commentService,
+                                  ShowroomPersistentNarrationService narrationService,
+                                  FileMapper fileMapper,
+                                  ShowroomProductRevisionRelationMapper relationMapper,
+                                  ShowroomChangeRequestMapper changeRequestMapper,
+                                  ShowroomApiRuntime runtime) {
     }
 }
