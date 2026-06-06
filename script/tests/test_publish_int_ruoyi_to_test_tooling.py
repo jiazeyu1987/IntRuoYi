@@ -733,7 +733,7 @@ def test_publish_without_onlyoffice_skips_onlyoffice_deploy_operations() -> None
     assert "docker compose up -d $runtimeServicesArg" in text
     assert "Assert-RemoteComposeService -Services $remoteComposeServices -ServiceName 'onlyoffice'" in text
     assert "if ($publishBackend -and $IncludeOnlyOffice) {" in text
-    assert "Test-RemoteComposeService -Services $remoteComposeServices -ServiceName 'onlyoffice'" not in text
+    assert "Test-RemoteComposeService -Services $remoteComposeServices -ServiceName 'onlyoffice'" in text
 
 
 def test_publish_script_builds_backend_frontend_and_website_runtime() -> None:
@@ -842,6 +842,20 @@ def test_publish_script_normalizes_multiline_ssh_commands_to_lf() -> None:
     assert '$normalizedCommand = $Command -replace "`r`n", "`n" -replace "`r", "`n"' in text
     assert "$normalizedCommand" in text[text.index("function Invoke-SshCommand"):text.index("function Invoke-SshCapture")]
     assert "$normalizedCommand" in text[text.index("function Invoke-SshCapture"):text.index("function Get-LocalContainerEnvValue")]
+
+
+def test_publish_script_uses_background_safe_fail_fast_ssh_options() -> None:
+    text = read_publish_script()
+
+    assert "function New-SshArgumentList" in text
+    assert "function New-ScpArgumentList" in text
+    assert "'-n'" in text[text.index("function New-SshArgumentList"):text.index("function New-ScpArgumentList")]
+    assert "ConnectTimeout=10" in text
+    assert "ConnectionAttempts=1" in text
+    assert "ServerAliveInterval=10" in text
+    assert "ServerAliveCountMax=3" in text
+    assert "New-SshArgumentList -Command $normalizedCommand" in text
+    assert "New-ScpArgumentList -LocalPath $LocalPath -RemotePath $RemotePath -Recursive:$Recursive" in text
 
 
 def test_publish_script_places_release_and_runtime_data_on_remote_vdb_disk() -> None:

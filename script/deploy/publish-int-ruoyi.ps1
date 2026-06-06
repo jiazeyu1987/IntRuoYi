@@ -215,6 +215,45 @@ function Require-Command([string]$Name) {
     }
 }
 
+function Get-SshCommonOptions {
+    return @(
+        '-o', 'BatchMode=yes',
+        '-o', 'ConnectTimeout=10',
+        '-o', 'ConnectionAttempts=1',
+        '-o', 'ServerAliveInterval=10',
+        '-o', 'ServerAliveCountMax=3',
+        '-o', 'StrictHostKeyChecking=no'
+    )
+}
+
+function New-SshArgumentList {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Command
+    )
+
+    return @('-n') + (Get-SshCommonOptions) + @(
+        "$ServerUser@$ServerHost",
+        $Command
+    )
+}
+
+function New-ScpArgumentList {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$LocalPath,
+        [Parameter(Mandatory = $true)]
+        [string]$RemotePath,
+        [switch]$Recursive
+    )
+
+    $args = @(Get-SshCommonOptions)
+    if ($Recursive) {
+        $args += '-r'
+    }
+    return $args + @($LocalPath, "${ServerUser}@${ServerHost}:${RemotePath}")
+}
+
 function Invoke-ProcessCapture {
     param(
         [Parameter(Mandatory = $true)]
@@ -728,12 +767,7 @@ function Invoke-SshCommand {
     )
 
     $normalizedCommand = $Command -replace "`r`n", "`n" -replace "`r", "`n"
-    Invoke-CheckedCommand -FilePath 'ssh' -ArgumentList @(
-        '-o', 'BatchMode=yes',
-        '-o', 'StrictHostKeyChecking=no',
-        "$ServerUser@$ServerHost",
-        $normalizedCommand
-    )
+    Invoke-CheckedCommand -FilePath 'ssh' -ArgumentList (New-SshArgumentList -Command $normalizedCommand)
 }
 
 function Invoke-SshCapture {
@@ -744,12 +778,7 @@ function Invoke-SshCapture {
     )
 
     $normalizedCommand = $Command -replace "`r`n", "`n" -replace "`r", "`n"
-    $result = Invoke-ProcessCapture -FilePath 'ssh' -ArgumentList @(
-        '-o', 'BatchMode=yes',
-        '-o', 'StrictHostKeyChecking=no',
-        "$ServerUser@$ServerHost",
-        $normalizedCommand
-    )
+    $result = Invoke-ProcessCapture -FilePath 'ssh' -ArgumentList (New-SshArgumentList -Command $normalizedCommand)
     $exitCode = $result.ExitCode
     $stdOut = if ($null -ne $result.StdOut) { $result.StdOut } else { '' }
     $stdErr = if ($null -ne $result.StdErr) { $result.StdErr } else { '' }
@@ -1264,12 +1293,7 @@ function Copy-ToServer {
         [switch]$Recursive
     )
 
-    $args = @('-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=no')
-    if ($Recursive) {
-        $args += '-r'
-    }
-    $args += @($LocalPath, "${ServerUser}@${ServerHost}:${RemotePath}")
-    Invoke-CheckedCommand -FilePath 'scp' -ArgumentList $args
+    Invoke-CheckedCommand -FilePath 'scp' -ArgumentList (New-ScpArgumentList -LocalPath $LocalPath -RemotePath $RemotePath -Recursive:$Recursive)
 }
 
 function Wait-HttpOk {
@@ -2781,12 +2805,7 @@ if ($null -ne $backendRuntimeBaseConfig) {
 
 if ($Mode -ne 'build-release') {
     Info "Checking SSH access to $ServerHost"
-    Invoke-CheckedCommand -FilePath 'ssh' -ArgumentList @(
-        '-o', 'BatchMode=yes',
-        '-o', 'StrictHostKeyChecking=no',
-        "$ServerUser@$ServerHost",
-        'echo SSH_OK'
-    )
+    Invoke-CheckedCommand -FilePath 'ssh' -ArgumentList (New-SshArgumentList -Command 'echo SSH_OK')
 
     Info "Checking docker compose on $ServerHost"
     Invoke-SshCommand 'docker compose version'
@@ -3220,7 +3239,7 @@ if ($publishBackend) {
 if ($publishFrontend) {
     Wait-RemoteHttpOk -Url "http://127.0.0.1:$FrontendPort/" -TimeoutSeconds 180
 }
-if ($publishBackend -and $IncludeOnlyOffice) {
+if (Test-RemoteComposeService -Services $remoteComposeServices -ServiceName 'onlyoffice') {
     Wait-RemoteHttpOk -Url "http://127.0.0.1:$OnlyOfficeHostPort/healthcheck" -TimeoutSeconds 180
 }
 if ($publishWebsite) {
