@@ -6,11 +6,17 @@ import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationLanguage;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationTargetType;
+import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomHallProductDO;
+import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomHallProductMapper;
+import jakarta.annotation.Resource;
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import javax.sql.DataSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -18,6 +24,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ShowroomReleaseWebsiteIndexAssemblyTest extends AbstractShowroomReleaseDbTest {
+
+    @Resource
+    private ShowroomHallProductMapper hallProductMapper;
+    @Resource
+    private DataSource dataSource;
 
     @Test
     void shouldAssembleWebsiteIndexFromFrozenSnapshot() throws Exception {
@@ -45,6 +56,72 @@ class ShowroomReleaseWebsiteIndexAssemblyTest extends AbstractShowroomReleaseDbT
         List<Map<String, Object>> products = castList(showrooms.getFirst().get("products"));
         assertEquals(1, products.size());
         assertEquals("product-detail-" + productId, products.getFirst().get("detailDocumentId"));
+    }
+
+    @Test
+    void shouldPublishHallProductCanvasLayoutInWebsiteIndex() throws Exception {
+        PublishedFixture fixture = seedPublishedFixture();
+        mockFile(110L, 11L, "showroom/product/balloon-cover.png", "image/png", "balloon-cover");
+        mockFile(111L, 12L, "showroom/audio/balloon-zh.mp3", "audio/mpeg", "balloon-zh");
+        mockFile(112L, 12L, "showroom/audio/balloon-en.mp3", "audio/mpeg", "balloon-en");
+
+        var balloon = contentService.publishProductRevision(contentService.saveProductDraft(
+                new ShowroomProductDraft(null, "P-102", "球囊导管", "Balloon Catheter",
+                        Map.of(
+                                "target_market", "冠脉介入",
+                                "target_market_en", "Coronary intervention",
+                                "pipeline_layout", "心内介入BU",
+                                "pipeline_layout_en", "Cardiology BU",
+                                "core_selling_points", "精准扩张",
+                                "core_selling_points_en", "Precise dilation",
+                                "cover_image", "/admin-api/infra/file/11/get/showroom/product/balloon-cover.png")))
+                .revisionId(), 903L);
+        publishPreviewAsset(cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetTargetType.PRODUCT,
+                balloon.productId(), balloon.revisionId(), 110L);
+        publishNarration(ShowroomNarrationTargetType.PRODUCT, balloon.productId(), balloon.revisionId(),
+                ShowroomNarrationLanguage.ZH, "球囊导管中文讲解", 111L);
+        publishNarration(ShowroomNarrationTargetType.PRODUCT, balloon.productId(), balloon.revisionId(),
+                ShowroomNarrationLanguage.EN, "Balloon catheter narration", 112L);
+        contentService.replaceHallCanvasLayout(fixture.hallId(), List.of(
+                new ShowroomHallProductMapping(fixture.productId(), 1, bd("0"), bd("0"), bd("0.3"), bd("1")),
+                new ShowroomHallProductMapping(balloon.productId(), 2, bd("0.3"), bd("0"), bd("0.7"), bd("1"))
+        ));
+        bindDefaultSiteStage();
+
+        ShowroomMaterializedRelease release = publisherService.publishRelease(900L,
+                Instant.parse("2026-05-24T10:15:00Z"), DEFAULT_SITE_KEY, DEFAULT_STAGE);
+
+        Map<String, Object> body = JsonUtils.parseObject(
+                manifestQueryService.queryDocumentJson(defaultReleaseScope(), release.releaseId(),
+                        ShowroomReleaseConstants.DOCUMENT_ID_WEBSITE_INDEX),
+                Map.class);
+        List<Map<String, Object>> showrooms = castList(body.get("showrooms"));
+        List<Map<String, Object>> products = castList(showrooms.getFirst().get("products"));
+        assertEquals(2, products.size());
+        assertDecimal("0", products.getFirst().get("layoutX"));
+        assertDecimal("0", products.getFirst().get("layoutY"));
+        assertDecimal("0.3", products.getFirst().get("layoutWidth"));
+        assertDecimal("1", products.getFirst().get("layoutHeight"));
+        assertDecimal("0.3", products.get(1).get("layoutX"));
+        assertDecimal("0", products.get(1).get("layoutY"));
+        assertDecimal("0.7", products.get(1).get("layoutWidth"));
+        assertDecimal("1", products.get(1).get("layoutHeight"));
+    }
+
+    @Test
+    void shouldFailFastWhenPublishedHallProductLayoutIsMissing() throws Exception {
+        PublishedFixture fixture = seedPublishedFixture();
+        ShowroomHallProductDO row = hallProductMapper.selectListByHallIds(List.of(fixture.hallId())).getFirst();
+        new JdbcTemplate(dataSource).update("UPDATE showroom_hall_product SET layout_width = NULL WHERE id = ?",
+                row.getId());
+        bindDefaultSiteStage();
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class,
+                () -> publisherService.publishRelease(900L, Instant.parse("2026-05-24T10:15:00Z"),
+                        DEFAULT_SITE_KEY, DEFAULT_STAGE));
+
+        assertTrue(exception.getMessage().contains("SHOWROOM_RELEASE_HALL_BLOCKED"));
+        assertTrue(exception.getMessage().contains("hall canvas layout"));
     }
 
     @Test
@@ -188,6 +265,14 @@ class ShowroomReleaseWebsiteIndexAssemblyTest extends AbstractShowroomReleaseDbT
                                                        String mimeType, Long fileSize, int displayOrder) {
         return new ShowroomProductAttachment(null, null, null, assetType, fileId, originalName, mimeType, fileSize,
                 displayOrder);
+    }
+
+    private static BigDecimal bd(String value) {
+        return new BigDecimal(value);
+    }
+
+    private static void assertDecimal(String expected, Object actual) {
+        assertEquals(new BigDecimal(expected).stripTrailingZeros(), new BigDecimal(String.valueOf(actual)).stripTrailingZeros());
     }
 
     @SuppressWarnings("unchecked")
