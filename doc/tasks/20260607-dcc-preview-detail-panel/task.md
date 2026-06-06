@@ -23,7 +23,7 @@
 - [x] M2：更新 RED controller/service 权限测试。
 - [x] M3：收紧 controller 和 service 权限实现。
 - [x] M4：运行后端目标测试。
-- [ ] M5：记录证据、收尾预览并提交本任务后端改动。
+- [x] M5：记录证据、收尾预览并提交本任务后端改动。
 
 ## Expected Verification
 
@@ -45,6 +45,8 @@ completed
 
 - RED：`mvn -pl yudao-module-dcc -am "-Dtest=DccControlledFileMetadataUpdateControllerTest,DccControlledFileMetadataUpdateServiceTest,DccControlledFileProductNameRecognitionControllerTest,DccControlledFileProductNameRecognitionServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> FAIL，controller 仍是 `hasAnyRoles('doc_control','super_admin')`，service 仍调用 `hasAnyRoles(userId, doc_control, super_admin)`。
 - GREEN：同一 Maven 命令 -> PASS，13 tests。
+- GREEN：backend-api evidence validator -> PASS。
+- GREEN：task-closeout-cleanup preview -> PASS，delete none，blocked none。
 
 ## Cleanup Keep
 

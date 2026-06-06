@@ -70,27 +70,21 @@ class DccControlledFileProductNameRecognitionServiceTest extends BaseMockitoUnit
     }
 
     @Test
-    void recognizeProductName_superAdminRunsCodexAndPersistsProductName() throws Exception {
-        byte[] sourceContent = new byte[] {5, 6};
-        mockMetadataEditor();
-        when(controlledFileMapper.selectById(900L)).thenReturn(fileWithSource());
-        when(fileService.getFile(321L)).thenReturn(sourceFile());
-        when(fileService.getFileContent(28L, "qms/6.4-51.xls")).thenReturn(sourceContent);
-        when(codexCliClient.recognizeProductName(any(DccProductNameRecognitionCommand.class)))
-                .thenReturn("冻干粉针");
-        when(controlledFileMapper.updateById(any(DccControlledFileDO.class))).thenReturn(1);
+    void recognizeProductName_superAdminWithoutDocControlFailsBeforeReadingFile() {
+        when(permissionApi.hasAnyRoles(99L, "doc_control"))
+                .thenReturn(false);
 
-        DccControlledFileProductNameRecognitionRespVO respVO =
-                recognitionService.recognizeProductName(99L, 900L);
+        assertServiceException(() -> recognitionService.recognizeProductName(99L, 900L),
+                CONTROLLED_FILE_METADATA_UPDATE_NOT_ALLOWED);
 
-        assertEquals("冻干粉针", respVO.getProductName());
-        verify(codexCliClient).recognizeProductName(any(DccProductNameRecognitionCommand.class));
-        verify(controlledFileMapper).updateById(any(DccControlledFileDO.class));
+        verify(controlledFileMapper, never()).selectById(900L);
+        verify(codexCliClient, never()).recognizeProductName(any(DccProductNameRecognitionCommand.class));
+        verify(controlledFileMapper, never()).updateById(any(DccControlledFileDO.class));
     }
 
     @Test
     void recognizeProductName_nonDocControlRoleFailsBeforeReadingFile() {
-        when(permissionApi.hasAnyRoles(99L, "doc_control", "super_admin"))
+        when(permissionApi.hasAnyRoles(99L, "doc_control"))
                 .thenReturn(false);
 
         assertServiceException(() -> recognitionService.recognizeProductName(99L, 900L),
@@ -133,12 +127,7 @@ class DccControlledFileProductNameRecognitionServiceTest extends BaseMockitoUnit
     }
 
     private void mockDocControl() {
-        when(permissionApi.hasAnyRoles(99L, "doc_control", "super_admin"))
-                .thenReturn(true);
-    }
-
-    private void mockMetadataEditor() {
-        when(permissionApi.hasAnyRoles(99L, "doc_control", "super_admin"))
+        when(permissionApi.hasAnyRoles(99L, "doc_control"))
                 .thenReturn(true);
     }
 
