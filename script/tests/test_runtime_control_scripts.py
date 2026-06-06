@@ -208,7 +208,8 @@ def test_remote_status_script_exposes_current_release_package_from_runtime_env()
 
     assert "function Read-RemoteImageTag" in status_script
     assert "IMAGE_TAG" in status_script
-    assert "$currentReleaseTag = if ($Component -eq 'full') { Read-RemoteImageTag } else { '' }" in status_script
+    assert "$currentReleaseTag = Read-RemoteImageTag" in status_script
+    assert "$currentReleaseTag = if ($Component -eq 'full')" not in status_script
     assert "currentReleaseTag = $currentReleaseTag" in status_script
 
 

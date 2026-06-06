@@ -44,20 +44,20 @@ $ShowroomMediaSampleObjects = @(
 $RequiredLocalMySqlMigrations = @(
     [PSCustomObject]@{
         Name = 'System NAS management menu titles'
-        ProbeSql = @"
+        ProbeSql = @'
 SELECT CASE WHEN (
   SELECT COUNT(*)
   FROM `system_menu`
   WHERE `id` IN (5900, 5901, 5902, 5903)
     AND `deleted` = b'0'
     AND (
-      (`id` = 5900 AND `name` = 'NAS 管理' AND `component` = 'system/nas/index')
-      OR (`id` = 5901 AND `name` = 'NAS 配置查询' AND `permission` = 'infra:nas:query')
-      OR (`id` = 5902 AND `name` = 'NAS 配置保存' AND `permission` = 'infra:nas:update')
-      OR (`id` = 5903 AND `name` = 'NAS 连接测试' AND `permission` = 'infra:nas:test')
+      (`id` = 5900 AND `name` = _utf8mb4 0x4e415320e7aea1e79086 AND `component` = 'system/nas/index')
+      OR (`id` = 5901 AND `name` = _utf8mb4 0x4e415320e9858de7bdaee69fa5e8afa2 AND `permission` = 'infra:nas:query')
+      OR (`id` = 5902 AND `name` = _utf8mb4 0x4e415320e9858de7bdaee4bf9de5ad98 AND `permission` = 'infra:nas:update')
+      OR (`id` = 5903 AND `name` = _utf8mb4 0x4e415320e8bf9ee68ea5e6b58be8af95 AND `permission` = 'infra:nas:test')
     )
 ) = 4 THEN 1 ELSE 0 END;
-"@
+'@
         ScriptPath = Join-Path $RepoRoot 'sql\mysql\20260520_system_nas_management_menu.sql'
     },
     [PSCustomObject]@{
@@ -220,7 +220,8 @@ function Invoke-ProcessWithCapture {
     [void]$process.Start()
     try {
         if ($null -ne $InputText) {
-            $process.StandardInput.Write($InputText)
+            $inputBytes = [System.Text.UTF8Encoding]::new($false).GetBytes($InputText)
+            $process.StandardInput.BaseStream.Write($inputBytes, 0, $inputBytes.Length)
         }
         $process.StandardInput.Close()
         $stdout = $process.StandardOutput.ReadToEnd()
@@ -275,8 +276,9 @@ function Test-LocalTableExists([string]$TableName) {
 }
 
 function Test-LocalSqlProbe([string]$Sql) {
-    $stdout = Invoke-LocalMySqlCommand -MySqlArguments @('-N', '-B', '-e', $Sql)
-    return $stdout.Trim() -eq '1'
+    $stdout = Invoke-LocalMySqlCommand -MySqlArguments @('-N', '-B') -InputText $Sql
+    $probeLines = @($stdout -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    return $probeLines -contains '1'
 }
 
 function Invoke-LocalSqlScript([string]$ScriptPath) {
