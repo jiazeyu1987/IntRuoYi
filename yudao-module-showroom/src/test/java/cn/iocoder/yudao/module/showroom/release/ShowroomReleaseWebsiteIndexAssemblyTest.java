@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.showroom.release;
 
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductAttachment;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationLanguage;
@@ -106,6 +107,87 @@ class ShowroomReleaseWebsiteIndexAssemblyTest extends AbstractShowroomReleaseDbT
         assertEquals("product_001", products.getFirst().get("productCode"));
         assertEquals("三通旋塞", products.getFirst().get("nameCn"));
         assertFalse(JsonUtils.toJsonString(body).contains("product_002"));
+    }
+
+    @Test
+    void shouldPublishProductDetailAttachmentsAndManifestAssetsFromPublishedRevision() throws Exception {
+        PublishedFixture fixture = seedPublishedFixture();
+        mockFile(110L, 11L, "showroom/product/intro.png", "image/png", "attachment-image");
+        mockFile(111L, 11L, "showroom/product/demo.mp4", "video/mp4", "attachment-video");
+        mockFile(112L, 11L, "showroom/product/manual.pdf", "application/pdf", "attachment-text");
+
+        var revision = contentService.publishProductRevision(contentService.saveProductDraft(
+                new ShowroomProductDraft(fixture.productId(), "P-101", "导丝系统附件版", "Guidewire System Attachments",
+                        Map.of(
+                                "target_market", "冠脉介入",
+                                "target_market_en", "Coronary intervention",
+                                "pipeline_layout", "心内介入BU",
+                                "pipeline_layout_en", "Cardiology BU",
+                                "core_selling_points", "中国",
+                                "core_selling_points_en", "China",
+                                "cover_image",
+                                "/admin-api/infra/file/11/get/showroom/product/%E4%BA%A7%E5%93%81%E5%B0%81%E9%9D%A2%E5%9B%BE.png"),
+                        List.of(
+                                attachment("image", 110L, "intro.png", "image/png", 100L, 1),
+                                attachment("video", 111L, "demo.mp4", "video/mp4", 200L, 2),
+                                attachment("text", 112L, "manual.pdf", "application/pdf", 300L, 3)
+                        ))).revisionId(), 905L);
+        publishNarration(ShowroomNarrationTargetType.PRODUCT, revision.productId(), revision.revisionId(),
+                ShowroomNarrationLanguage.ZH, "附件产品中文讲解", 106L);
+        publishNarration(ShowroomNarrationTargetType.PRODUCT, revision.productId(), revision.revisionId(),
+                ShowroomNarrationLanguage.EN, "Attachment product narration", 107L);
+        bindDefaultSiteStage();
+
+        ShowroomMaterializedRelease release = publisherService.publishRelease(900L,
+                Instant.parse("2026-05-24T10:15:00Z"), DEFAULT_SITE_KEY, DEFAULT_STAGE);
+        Map<String, Object> detail = JsonUtils.parseObject(
+                manifestQueryService.queryDocumentJson(defaultReleaseScope(), release.releaseId(),
+                        "product-detail-" + fixture.productId()),
+                Map.class);
+        List<Map<String, Object>> attachments = castList(detail.get("attachments"));
+
+        assertEquals(List.of("intro.png", "demo.mp4", "manual.pdf"),
+                attachments.stream().map(value -> value.get("originalName")).toList());
+        assertTrue(attachments.stream().allMatch(value -> value.containsKey("assetId")));
+        assertFalse(JsonUtils.toJsonString(attachments).contains("\"url\""));
+        assertTrue(release.assets().stream().anyMatch(asset -> "video".equals(asset.assetType())));
+        assertTrue(release.assets().stream().anyMatch(asset -> "text".equals(asset.assetType())));
+    }
+
+    @Test
+    void shouldFailFastWhenPublishedProductAttachmentFileIsMissing() throws Exception {
+        PublishedFixture fixture = seedPublishedFixture();
+        var revision = contentService.publishProductRevision(contentService.saveProductDraft(
+                new ShowroomProductDraft(fixture.productId(), "P-101", "导丝系统缺附件", "Guidewire Missing Attachment",
+                        Map.of(
+                                "target_market", "冠脉介入",
+                                "target_market_en", "Coronary intervention",
+                                "pipeline_layout", "心内介入BU",
+                                "pipeline_layout_en", "Cardiology BU",
+                                "core_selling_points", "中国",
+                                "core_selling_points_en", "China",
+                                "cover_image",
+                                "/admin-api/infra/file/11/get/showroom/product/%E4%BA%A7%E5%93%81%E5%B0%81%E9%9D%A2%E5%9B%BE.png"),
+                        List.of(attachment("text", 199L, "missing.pdf", "application/pdf", 300L, 1))))
+                .revisionId(), 906L);
+        publishNarration(ShowroomNarrationTargetType.PRODUCT, revision.productId(), revision.revisionId(),
+                ShowroomNarrationLanguage.ZH, "缺附件产品中文讲解", 106L);
+        publishNarration(ShowroomNarrationTargetType.PRODUCT, revision.productId(), revision.revisionId(),
+                ShowroomNarrationLanguage.EN, "Missing attachment narration", 107L);
+        bindDefaultSiteStage();
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class,
+                () -> publisherService.publishRelease(900L, Instant.parse("2026-05-24T10:15:00Z"),
+                        DEFAULT_SITE_KEY, DEFAULT_STAGE));
+
+        assertTrue(exception.getMessage().contains("SHOWROOM_RELEASE_PRODUCT_BLOCKED"));
+        assertTrue(exception.getMessage().contains("SHOWROOM_RELEASE_SOURCE_MISSING"));
+    }
+
+    private static ShowroomProductAttachment attachment(String assetType, Long fileId, String originalName,
+                                                       String mimeType, Long fileSize, int displayOrder) {
+        return new ShowroomProductAttachment(null, null, null, assetType, fileId, originalName, mimeType, fileSize,
+                displayOrder);
     }
 
     @SuppressWarnings("unchecked")

@@ -11,6 +11,8 @@ import cn.iocoder.yudao.module.showroom.content.model.ShowroomHall;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductOption;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductAttachment;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductAttachmentPolicy;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductSnapshot;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomCompanyDO;
@@ -19,12 +21,14 @@ import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomHallDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomHallProductDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomProductDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomProductRevisionDO;
+import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomProductRevisionAttachmentDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.workflow.ShowroomVersionAuditDO;
 import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomCompanyMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomCompanyRevisionMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomHallMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomHallProductMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomProductMapper;
+import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomProductRevisionAttachmentMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomProductRevisionMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomVersionAuditMapper;
 import cn.iocoder.yudao.module.showroom.foundation.contract.ShowroomPublishContract;
@@ -65,6 +69,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
     private final ShowroomCompanyRevisionMapper companyRevisionMapper;
     private final ShowroomProductMapper productMapper;
     private final ShowroomProductRevisionMapper productRevisionMapper;
+    private final ShowroomProductRevisionAttachmentMapper productRevisionAttachmentMapper;
     private final ShowroomHallMapper hallMapper;
     private final ShowroomHallProductMapper hallProductMapper;
     private final ShowroomVersionAuditMapper versionAuditMapper;
@@ -76,6 +81,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
                                             ShowroomCompanyRevisionMapper companyRevisionMapper,
                                             ShowroomProductMapper productMapper,
                                             ShowroomProductRevisionMapper productRevisionMapper,
+                                            ShowroomProductRevisionAttachmentMapper productRevisionAttachmentMapper,
                                             ShowroomHallMapper hallMapper,
                                             ShowroomHallProductMapper hallProductMapper,
                                             ShowroomVersionAuditMapper versionAuditMapper,
@@ -84,6 +90,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         this.companyRevisionMapper = companyRevisionMapper;
         this.productMapper = productMapper;
         this.productRevisionMapper = productRevisionMapper;
+        this.productRevisionAttachmentMapper = productRevisionAttachmentMapper;
         this.hallMapper = hallMapper;
         this.hallProductMapper = hallProductMapper;
         this.versionAuditMapper = versionAuditMapper;
@@ -95,6 +102,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
                                      ShowroomCompanyRevisionMapper companyRevisionMapper,
                                      ShowroomProductMapper productMapper,
                                      ShowroomProductRevisionMapper productRevisionMapper,
+                                     ShowroomProductRevisionAttachmentMapper productRevisionAttachmentMapper,
                                      ShowroomHallMapper hallMapper,
                                      ShowroomHallProductMapper hallProductMapper,
                                      ShowroomVersionAuditMapper versionAuditMapper,
@@ -103,6 +111,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         this.companyRevisionMapper = companyRevisionMapper;
         this.productMapper = productMapper;
         this.productRevisionMapper = productRevisionMapper;
+        this.productRevisionAttachmentMapper = productRevisionAttachmentMapper;
         this.hallMapper = hallMapper;
         this.hallProductMapper = hallProductMapper;
         this.versionAuditMapper = versionAuditMapper;
@@ -228,6 +237,8 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
     public ShowroomProductRevision saveProductDraft(ShowroomProductDraft draft) {
         requireNonNull(draft, "SHOWROOM_REQUIRED_FIELD_MISSING: product draft is required");
         Map<String, String> fields = copyFields(draft.fields());
+        List<ShowroomProductAttachment> attachments =
+                ShowroomProductAttachmentPolicy.normalizedCopy(draft.attachments());
         ShowroomProductDO product = draft.productId() == null
                 ? createProduct(requireText(draft.productCode(),
                 "SHOWROOM_REQUIRED_FIELD_MISSING: product code is required"))
@@ -269,6 +280,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
                 .fimStatusEn(nullableText(fields.get("fim_status_en")))
                 .build();
         productRevisionMapper.insert(assignTenant(revision));
+        persistProductRevisionAttachments(product.getId(), revision.getId(), attachments);
 
         product.setCurrentRevisionNo(nextRevisionNo);
         product.setIncompleteFlag(incomplete);
@@ -396,6 +408,8 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         ShowroomProductDO product = requireProduct(productId);
         hallProductMapper.delete(new LambdaQueryWrapper<ShowroomHallProductDO>()
                 .eq(ShowroomHallProductDO::getProductId, product.getId()));
+        productRevisionAttachmentMapper.delete(new LambdaQueryWrapper<ShowroomProductRevisionAttachmentDO>()
+                .eq(ShowroomProductRevisionAttachmentDO::getProductId, product.getId()));
         productRevisionMapper.delete(new LambdaQueryWrapper<ShowroomProductRevisionDO>()
                 .eq(ShowroomProductRevisionDO::getProductId, product.getId()));
         productMapper.deleteById(product.getId());
@@ -800,7 +814,38 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
                 revision.getStatus(), revision.getNameCn(), revision.getNameEn(),
                 isProductIncomplete(revision.getNameCn(), revision.getNameEn(), revision.getOwnerCompanyId(),
                         revision.getProductOwnerType(), revision.getLifecycleStage()),
-                toProductFieldMap(revision));
+                toProductFieldMap(revision), toProductAttachments(revision.getId()));
+    }
+
+    private void persistProductRevisionAttachments(Long productId, Long productRevisionId,
+                                                   List<ShowroomProductAttachment> attachments) {
+        int index = 1;
+        for (ShowroomProductAttachment attachment : attachments) {
+            ShowroomProductRevisionAttachmentDO record = ShowroomProductRevisionAttachmentDO.builder()
+                    .productId(productId)
+                    .productRevisionId(productRevisionId)
+                    .assetType(attachment.assetType())
+                    .fileId(attachment.fileId())
+                    .originalName(attachment.originalName())
+                    .mimeType(attachment.mimeType())
+                    .fileSize(attachment.fileSize())
+                    .displayOrder(index++)
+                    .build();
+            productRevisionAttachmentMapper.insert(assignTenant(record));
+        }
+    }
+
+    private List<ShowroomProductAttachment> toProductAttachments(Long revisionId) {
+        return productRevisionAttachmentMapper.selectByRevisionId(revisionId).stream()
+                .map(this::toProductAttachment)
+                .toList();
+    }
+
+    private ShowroomProductAttachment toProductAttachment(ShowroomProductRevisionAttachmentDO attachment) {
+        return new ShowroomProductAttachment(attachment.getId(), attachment.getProductId(),
+                attachment.getProductRevisionId(), attachment.getAssetType(), attachment.getFileId(),
+                attachment.getOriginalName(), attachment.getMimeType(), attachment.getFileSize(),
+                attachment.getDisplayOrder() == null ? 0 : attachment.getDisplayOrder());
     }
 
     private ShowroomHall toHall(ShowroomHallDO hall, List<ShowroomHallProductMapping> mappings) {

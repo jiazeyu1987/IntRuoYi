@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.showroom.content.model.ShowroomHall;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductOption;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductAttachmentPolicy;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductSnapshot;
 import cn.iocoder.yudao.module.showroom.foundation.contract.ShowroomPublishContract;
@@ -118,6 +119,7 @@ public class ShowroomContentService implements ShowroomContentOperations {
     public ShowroomProductRevision saveProductDraft(ShowroomProductDraft draft) {
         requireNonNull(draft, "SHOWROOM_REQUIRED_FIELD_MISSING: product draft is required");
         Map<String, String> fields = copyFields(draft.fields());
+        var attachments = ShowroomProductAttachmentPolicy.normalizedCopy(draft.attachments());
         ProductAggregate product = draft.productId() == null
                 ? createProduct(draft.productCode())
                 : requireProduct(draft.productId());
@@ -129,7 +131,7 @@ public class ShowroomContentService implements ShowroomContentOperations {
                 draft.nameCn(), draft.nameEn(), ownerCompanyId, productOwnerType, lifecycleStage);
         ShowroomProductRevision revision = new ShowroomProductRevision(product.productId,
                 productRevisionIdSequence++, ++product.revisionNo, STATUS_DRAFT, draft.nameCn(), draft.nameEn(),
-                incomplete, fields);
+                incomplete, fields, attachments);
         product.revisions.put(revision.revisionId(), revision);
         productRevisionOwners.put(revision.revisionId(), product.productId);
         product.incomplete = incomplete;
@@ -248,7 +250,7 @@ public class ShowroomContentService implements ShowroomContentOperations {
                 revision.fields().get("lifecycle_stage"));
         ShowroomProductRevision published = new ShowroomProductRevision(revision.productId(), revision.revisionId(),
                 revision.revisionNo(), STATUS_PUBLISHED, revision.nameCn(), revision.nameEn(), incomplete,
-                revision.fields());
+                revision.fields(), revision.attachments());
         product.revisions.put(revisionId, published);
         product.currentRevisionId = revisionId;
         product.incomplete = incomplete;

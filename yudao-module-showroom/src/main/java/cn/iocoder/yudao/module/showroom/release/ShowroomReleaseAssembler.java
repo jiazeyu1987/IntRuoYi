@@ -5,6 +5,7 @@ import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanySnapshot;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHall;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductAttachment;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductSnapshot;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomPersistentContentService;
@@ -201,11 +202,11 @@ public class ShowroomReleaseAssembler {
             hallMap.put("descriptionEn", nullToEmpty(hall.hall().descriptionEn()));
             hallMap.put("previewImage", descriptor(assetByKey, assets, assetRefs, ShowroomReleaseConstants.DOCUMENT_ID_WEBSITE_INDEX,
                     hall.previewImage(), "hall-preview-image", materializedAt));
-            List<Map<String, Object>> productCards = new ArrayList<>();
             hallMap.put("audioZh", descriptor(assetByKey, assets, assetRefs, ShowroomReleaseConstants.DOCUMENT_ID_WEBSITE_INDEX,
                     hall.narrations().zhAudio(), "hall-audio-zh", materializedAt));
             hallMap.put("audioEn", descriptor(assetByKey, assets, assetRefs, ShowroomReleaseConstants.DOCUMENT_ID_WEBSITE_INDEX,
                     hall.narrations().enAudio(), "hall-audio-en", materializedAt));
+            List<Map<String, Object>> productCards = new ArrayList<>();
             for (ShowroomHallProductMapping mapping : hall.hall().productMappings()) {
                 ShowroomReleaseSourceSnapshot.ResolvedProduct product = snapshot.productsById().get(mapping.productId());
                 Map<String, Object> card = new LinkedHashMap<>();
@@ -263,6 +264,8 @@ public class ShowroomReleaseAssembler {
             detailPayload.put("audioEn", descriptor(assetByKey, assets, assetRefs, documentId,
                     product.narrations().enAudio(), "product-audio-en", materializedAt));
             detailPayload.put("bilingualPublicFields", productBilingualFields(product.revision()));
+            detailPayload.put("attachments", productAttachments(assetByKey, assets, assetRefs, documentId,
+                    product, materializedAt));
             String detailHash = hashJsonWithoutField(detailPayload, "contentHash");
             detailPayload.put("contentHash", detailHash);
             String detailBody = JsonUtils.toJsonString(detailPayload);
@@ -342,7 +345,21 @@ public class ShowroomReleaseAssembler {
         narrationVersionIds.add(narrations.en().id());
         return new ShowroomReleaseSourceSnapshot.ResolvedProduct(snapshot, revision,
                 resolveProductImage(productId, revision, previewAssetVersionIds),
-                narrations);
+                narrations, resolveProductAttachments(productId, revision));
+    }
+
+    private List<ShowroomReleaseSourceSnapshot.ResolvedProductAttachment> resolveProductAttachments(
+            Long productId, ShowroomProductRevision revision) {
+        if (revision.attachments().isEmpty()) {
+            return List.of();
+        }
+        List<ShowroomReleaseSourceSnapshot.ResolvedProductAttachment> attachments = new ArrayList<>();
+        for (ShowroomProductAttachment attachment : revision.attachments()) {
+            attachments.add(new ShowroomReleaseSourceSnapshot.ResolvedProductAttachment(attachment,
+                    fileReader.readFileById("product-" + productId + "-attachment-" + attachment.fileId(),
+                            attachment.assetType(), attachment.fileId(), null, null)));
+        }
+        return attachments;
     }
 
     private ResolvedBinarySource resolveProductImage(Long productId, ShowroomProductRevision revision,
@@ -412,6 +429,32 @@ public class ShowroomReleaseAssembler {
         return map;
     }
 
+    private List<Map<String, Object>> productAttachments(
+            Map<String, ShowroomMaterializedRelease.MaterializedAsset> assetByKey,
+            List<ShowroomMaterializedRelease.MaterializedAsset> assets,
+            List<ShowroomMaterializedRelease.MaterializedAssetRef> refs,
+            String documentId,
+            ShowroomReleaseSourceSnapshot.ResolvedProduct product,
+            Instant materializedAt) {
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (ShowroomReleaseSourceSnapshot.ResolvedProductAttachment resolved : product.attachments()) {
+            ShowroomProductAttachment attachment = resolved.attachment();
+            Map<String, Object> descriptor = descriptor(assetByKey, assets, refs, documentId, resolved.source(),
+                    "product-attachment", materializedAt);
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("assetType", attachment.assetType());
+            item.put("fileId", String.valueOf(attachment.fileId()));
+            item.put("originalName", attachment.originalName());
+            item.put("mimeType", descriptor.get("mimeType"));
+            item.put("bytes", descriptor.get("bytes"));
+            item.put("displayOrder", attachment.displayOrder());
+            item.put("assetId", descriptor.get("assetId"));
+            item.put("contentHash", descriptor.get("contentHash"));
+            result.add(item);
+        }
+        return result;
+    }
+
     private Map<String, Object> descriptor(Map<String, ShowroomMaterializedRelease.MaterializedAsset> assetByKey,
                                            List<ShowroomMaterializedRelease.MaterializedAsset> assets,
                                            List<ShowroomMaterializedRelease.MaterializedAssetRef> refs,
@@ -478,11 +521,11 @@ public class ShowroomReleaseAssembler {
             legacyShowroom.put("hallCode", showroom.get("hallCode"));
             legacyShowroom.put("name", showroom.get("name"));
             legacyShowroom.put("nameEn", showroom.get("nameEn"));
-            legacyShowroom.put("audioZhUrl", assetUrl(scope, castMap(showroom.get("audioZh"))));
-            legacyShowroom.put("audioEnUrl", assetUrl(scope, castMap(showroom.get("audioEn"))));
             legacyShowroom.put("description", showroom.get("description"));
             legacyShowroom.put("descriptionEn", showroom.get("descriptionEn"));
             legacyShowroom.put("previewImageUrl", assetUrl(scope, castMap(showroom.get("previewImage"))));
+            legacyShowroom.put("audioZhUrl", assetUrl(scope, castMap(showroom.get("audioZh"))));
+            legacyShowroom.put("audioEnUrl", assetUrl(scope, castMap(showroom.get("audioEn"))));
             List<Map<String, Object>> legacyProducts = new ArrayList<>();
             for (Map<String, Object> product : castListMap(showroom.get("products"))) {
                 String detailDocumentId = String.valueOf(product.get("detailDocumentId"));
@@ -502,6 +545,8 @@ public class ShowroomReleaseAssembler {
                 legacyProduct.put("subtitleEn", detail.get("subtitleEn"));
                 legacyProduct.put("audioZhUrl", assetUrl(scope, castMap(detail.get("audioZh"))));
                 legacyProduct.put("audioEnUrl", assetUrl(scope, castMap(detail.get("audioEn"))));
+                legacyProduct.put("attachments", legacyProductAttachments(scope,
+                        castListMap(detail.get("attachments"))));
                 legacyProduct.put("publicFields", bilingualFields.stream().map(field -> Map.of(
                         "label", field.get("labelZh"),
                         "value", field.get("valueZh"))).toList());
@@ -516,6 +561,17 @@ public class ShowroomReleaseAssembler {
         wrapper.put("msg", "");
         wrapper.put("data", Map.of("company", legacyCompany, "showrooms", legacyShowrooms));
         return JsonUtils.toJsonString(wrapper);
+    }
+
+    private List<Map<String, Object>> legacyProductAttachments(ShowroomReleaseScope scope,
+                                                               List<Map<String, Object>> attachments) {
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (Map<String, Object> attachment : attachments) {
+            Map<String, Object> item = new LinkedHashMap<>(attachment);
+            item.put("url", assetUrl(scope, attachment));
+            result.add(item);
+        }
+        return result;
     }
 
     private List<Map<String, Object>> companyBilingualFields(Map<String, String> fields) {
