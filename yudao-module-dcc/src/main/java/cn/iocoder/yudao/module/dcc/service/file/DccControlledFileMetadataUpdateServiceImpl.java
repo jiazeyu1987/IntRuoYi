@@ -96,7 +96,7 @@ public class DccControlledFileMetadataUpdateServiceImpl implements DccControlled
     }
 
     private void validateDocControlRole(Long userId) {
-        if (!permissionApi.hasAnyRoles(userId, DOC_CONTROL_ROLE_CODE, SUPER_ADMIN_ROLE_CODE)) {
+        if (!permissionApi.hasAnyRoles(userId, DOC_CONTROL_ROLE_CODE)) {
             throw exception(CONTROLLED_FILE_METADATA_UPDATE_NOT_ALLOWED);
         }
     }

@@ -87,28 +87,20 @@ class DccControlledFileMetadataUpdateServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void updateMetadata_superAdminUpdatesFieldsMaintainsMasterAndDoesNotTouchWorkflow() {
-        DccControlledFileMetadataUpdateReqVO reqVO = updateReq();
-        DccControlledFileDO file = activeFile();
-        mockMetadataEditor();
-        mockTargetCategoryAndDirectory();
-        when(controlledFileMapper.selectById(900L)).thenReturn(file);
-        when(controlledFileMasterMapper.selectById(700L)).thenReturn(oldMaster());
-        when(controlledFileMapper.selectListByMasterId(700L)).thenReturn(List.of(file));
+    void updateMetadata_superAdminWithoutDocControlFailsBeforeReadingFile() {
+        when(permissionApi.hasAnyRoles(99L, "doc_control"))
+                .thenReturn(false);
 
-        metadataUpdateService.updateMetadata(99L, 900L, reqVO);
+        assertServiceException(() -> metadataUpdateService.updateMetadata(99L, 900L, updateReq()),
+                CONTROLLED_FILE_METADATA_UPDATE_NOT_ALLOWED);
 
-        ArgumentCaptor<DccControlledFileDO> fileCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
-        verify(controlledFileMapper).updateById(fileCaptor.capture());
-        assertEquals(900L, fileCaptor.getValue().getId());
-        assertEquals("离心泵", fileCaptor.getValue().getProductName());
-        assertEquals(null, fileCaptor.getValue().getStatus());
-        assertEquals(null, fileCaptor.getValue().getProcessInstanceId());
+        verify(controlledFileMapper, never()).selectById(900L);
+        verify(controlledFileMapper, never()).updateById(any(DccControlledFileDO.class));
     }
 
     @Test
     void updateMetadata_nonDocControlRoleFailsBeforeReadingFile() {
-        when(permissionApi.hasAnyRoles(99L, "doc_control", "super_admin"))
+        when(permissionApi.hasAnyRoles(99L, "doc_control"))
                 .thenReturn(false);
 
         assertServiceException(() -> metadataUpdateService.updateMetadata(99L, 900L, updateReq()),
@@ -175,12 +167,7 @@ class DccControlledFileMetadataUpdateServiceTest extends BaseMockitoUnitTest {
     }
 
     private void mockDocControl() {
-        when(permissionApi.hasAnyRoles(99L, "doc_control", "super_admin"))
-                .thenReturn(true);
-    }
-
-    private void mockMetadataEditor() {
-        when(permissionApi.hasAnyRoles(99L, "doc_control", "super_admin"))
+        when(permissionApi.hasAnyRoles(99L, "doc_control"))
                 .thenReturn(true);
     }
 
