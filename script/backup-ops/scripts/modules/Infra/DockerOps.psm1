@@ -317,7 +317,10 @@ function Get-BackupOpsRuntimeEnvLines {
     Import-BackupOpsSshDependency
     $command = "cat {0}" -f (ConvertTo-BackupBashSingleQuotedString -Value $EnvFile)
     try {
-        $result = Invoke-BackupSshCommand -Request ($SshRequest + @{ Command = $command })
+        $result = Invoke-BackupSshCommand -Request ($SshRequest + @{
+                Command = $command
+                TimeoutSeconds = 60
+            })
     }
     catch {
         throw (New-BackupOpsDockerException -Code $Code -Status 'blocked' -Message (New-BackupOpsOperatorBlockedMessage -Reason $MissingReason -Action $MissingAction))
@@ -410,7 +413,10 @@ function Get-BackupOpsRemoteFileText {
 
     Import-BackupOpsSshDependency
     $command = "cat {0}" -f (ConvertTo-BackupBashSingleQuotedString -Value $Path)
-    $result = Invoke-BackupSshCommand -Request ($SshRequest + @{ Command = $command })
+    $result = Invoke-BackupSshCommand -Request ($SshRequest + @{
+            Command = $command
+            TimeoutSeconds = 60
+        })
     return $result.output
 }
 
@@ -454,8 +460,17 @@ function Wait-BackupOpsRemoteHttpOk {
     $lastError = ''
     do {
         try {
-            $result = Invoke-BackupSshCommand -Request ($SshRequest + @{
-                    Command = "curl -fsS {0} >/dev/null && echo OK" -f (ConvertTo-BackupBashSingleQuotedString -Value $Url)
+            $remainingSeconds = [int][Math]::Ceiling(($deadline - (Get-Date)).TotalSeconds)
+            if ($remainingSeconds -le 0) {
+                break
+            }
+            $sshTimeoutSeconds = [Math]::Min(15, [Math]::Max(1, $remainingSeconds))
+            $curlMaxTimeSeconds = [Math]::Min(10, [Math]::Max(1, $sshTimeoutSeconds - 1))
+            $curlConnectTimeoutSeconds = [Math]::Min(5, $curlMaxTimeSeconds)
+            $command = "curl --connect-timeout $curlConnectTimeoutSeconds --max-time $curlMaxTimeSeconds -fsS {0} >/dev/null && echo OK" -f (ConvertTo-BackupBashSingleQuotedString -Value $Url)
+            $result = Invoke-BackupSshCommand -Request (Merge-BackupOpsDockerRequest -Request $SshRequest -Extra @{
+                    Command = $command
+                    TimeoutSeconds = $sshTimeoutSeconds
                 })
             if ($result.output -match 'OK') {
                 return
@@ -466,7 +481,9 @@ function Wait-BackupOpsRemoteHttpOk {
             $lastError = $_.Exception.Message
         }
 
-        Start-Sleep -Seconds 3
+        if ((Get-Date) -lt $deadline) {
+            Start-Sleep -Seconds 3
+        }
     } while ((Get-Date) -lt $deadline)
 
     throw (New-BackupOpsDockerException -Code $Code -Status 'fail' -Message "健康检查未在 ${TimeoutSeconds} 秒内通过：$Url。最后错误：$lastError")
@@ -881,7 +898,8 @@ function Get-BackupOpsRestoreCandidates {
         [Parameter(Mandatory = $true)]
         [object]$Config,
         [Parameter(Mandatory = $true)]
-        [object]$LogSession
+        [object]$LogSession,
+        [string]$SelectedBackupId = ''
     )
 
     Import-BackupOpsSshDependency
@@ -889,28 +907,42 @@ function Get-BackupOpsRestoreCandidates {
     $databaseName = [string](Get-BackupOpsRequiredConfigValue -Config $Config -Path @('backup', 'mysqlDatabase') -Code 'INTBK-5002' -Reason '缺少 MySQL 数据库名配置。' -Action '请在 runtime 配置中补齐 backup.mysqlDatabase 后再执行恢复。')
     $bucket = [string](Get-BackupOpsRequiredConfigValue -Config $Config -Path @('backup', 'objectBucket') -Code 'INTBK-5002' -Reason '缺少对象桶配置。' -Action '请在 runtime 配置中补齐 backup.objectBucket 后再执行恢复。')
     $sshRequest = Get-BackupOpsTestSshRequest -Config $Config -Code 'INTBK-5002'
-    $findCommand = "find {0} -mindepth 1 -maxdepth 1 -regextype posix-extended -type d -regex '.*/[0-9]{{8}}-[0-9]{{6}}$' | sort -r" -f (ConvertTo-BackupBashSingleQuotedString -Value $backupPointsRoot)
+    $selectedBackupIdValue = ''
+    if (-not [string]::IsNullOrWhiteSpace($SelectedBackupId)) {
+        $selectedBackupIdValue = $SelectedBackupId.Trim()
+        if ($selectedBackupIdValue -notmatch '^\d{8}-\d{6}$') {
+            throw (New-BackupOpsDockerException -Code 'INTBK-5002' -Status 'blocked' -Message (New-BackupOpsOperatorBlockedMessage -Reason "SelectedBackupId 格式无效：$selectedBackupIdValue。" -Action '请从运行控制台恢复点候选中重新选择一个有效备份点。'))
+        }
+    }
 
-    Write-BackupOpsLog -Session $LogSession -Message "Scanning restorable backup candidates under $backupPointsRoot."
-    $listResult = Invoke-BackupSshCommand -Request ($sshRequest + @{ Command = $findCommand })
-    $backupDirectories = @($listResult.output -split "`r?`n" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    if ([string]::IsNullOrWhiteSpace($selectedBackupIdValue)) {
+        $findCommand = "find {0} -mindepth 1 -maxdepth 1 -regextype posix-extended -type d -regex '.*/[0-9]{{8}}-[0-9]{{6}}$' | sort -r" -f (ConvertTo-BackupBashSingleQuotedString -Value $backupPointsRoot)
+        Write-BackupOpsLog -Session $LogSession -Message "Scanning restorable backup candidates under $backupPointsRoot."
+        $listResult = Invoke-BackupSshCommand -Request ($sshRequest + @{ Command = $findCommand })
+        $backupDirectories = @($listResult.output -split "`r?`n" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    } else {
+        $selectedBackupDirectory = $backupPointsRoot.TrimEnd('/') + '/' + $selectedBackupIdValue
+        Write-BackupOpsLog -Session $LogSession -Message "Resolving selected restore candidate $selectedBackupIdValue under $backupPointsRoot."
+        $backupDirectories = @($selectedBackupDirectory)
+    }
     $candidates = New-Object System.Collections.Generic.List[object]
 
     foreach ($backupDirectory in $backupDirectories) {
         $backupId = Split-Path -Leaf $backupDirectory
         $mysqlDumpPath = "$backupDirectory/mysql/$databaseName.sql.gz"
-        $objectsPath = "$backupDirectory/objects/$bucket"
+        $objectsArchivePath = "$backupDirectory/objects/objects-$bucket.tar"
+        $objectsArchiveMarkerPath = "$backupDirectory/objects/remote-object-backup.json"
         $imageTagPath = "$backupDirectory/deploy/image-tag.txt"
         $manifestPath = "$backupDirectory/manifest/manifest.json"
         $checksumsPath = "$backupDirectory/manifest/checksums.txt"
 
         $hasMysqlDump = Get-BackupOpsRemotePathExists -SshRequest $sshRequest -Path $mysqlDumpPath -Kind 'file'
-        $hasObjects = Get-BackupOpsRemotePathExists -SshRequest $sshRequest -Path $objectsPath -Kind 'directory'
+        $hasObjectsArchive = (Get-BackupOpsRemotePathExists -SshRequest $sshRequest -Path $objectsArchivePath -Kind 'file') -and (Get-BackupOpsRemotePathExists -SshRequest $sshRequest -Path $objectsArchiveMarkerPath -Kind 'file')
         $hasImageTag = Get-BackupOpsRemotePathExists -SshRequest $sshRequest -Path $imageTagPath -Kind 'file'
         $hasManifest = Get-BackupOpsRemotePathExists -SshRequest $sshRequest -Path $manifestPath -Kind 'file'
         $hasChecksums = Get-BackupOpsRemotePathExists -SshRequest $sshRequest -Path $checksumsPath -Kind 'file'
 
-        if (-not ($hasMysqlDump -and $hasObjects -and $hasImageTag -and $hasManifest -and $hasChecksums)) {
+        if (-not ($hasMysqlDump -and $hasObjectsArchive -and $hasImageTag -and $hasManifest -and $hasChecksums)) {
             Write-BackupOpsLog -Session $LogSession -Level 'WARN' -Message "Skip backup candidate $backupId because required artifacts are incomplete."
             continue
         }

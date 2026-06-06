@@ -305,9 +305,9 @@ public class RuntimeOpsCandidateServiceImpl implements RuntimeOpsCandidateServic
         String mysqlDumpPath = text(recoverySet.at("/mysql"), "dumpPath");
         requireRecoverySetFile(backupPointDir, mysqlDumpPath, "recoverySet.mysql.dumpPath", blockedReasons);
         String minioSnapshotPath = text(recoverySet.at("/minio"), "snapshotPath");
-        requireRecoverySetDirectory(backupPointDir, minioSnapshotPath, "recoverySet.minio.snapshotPath", blockedReasons);
+        requireRecoverySetSnapshot(backupPointDir, minioSnapshotPath, "recoverySet.minio.snapshotPath", blockedReasons);
         String businessSnapshotPath = text(recoverySet.at("/businessFiles"), "snapshotPath");
-        requireRecoverySetDirectory(backupPointDir, businessSnapshotPath, "recoverySet.businessFiles.snapshotPath",
+        requireRecoverySetSnapshot(backupPointDir, businessSnapshotPath, "recoverySet.businessFiles.snapshotPath",
                 blockedReasons);
         String redisPolicy = text(recoverySet.at("/redis"), "policy");
         if (StrUtil.isBlank(redisPolicy)) {
@@ -399,6 +399,22 @@ public class RuntimeOpsCandidateServiceImpl implements RuntimeOpsCandidateServic
         if (!backupRepository.isDirectory(backupRepository.childPath(backupPointDir, relativePath))) {
             blockedReasons.add(fieldName + " 指向的目录不存在：" + relativePath);
         }
+    }
+
+    private void requireRecoverySetSnapshot(RuntimeBackupNasRepository.BackupPointDir backupPointDir,
+                                            String relativePath, String fieldName, List<String> blockedReasons) {
+        if (StrUtil.isBlank(relativePath)) {
+            blockedReasons.add(fieldName + " 缺失");
+            return;
+        }
+        String path = backupRepository.childPath(backupPointDir, relativePath);
+        if (relativePath.endsWith(".tar")) {
+            if (!backupRepository.isRegularFile(path)) {
+                blockedReasons.add(fieldName + " 指向的归档文件不存在：" + relativePath);
+            }
+            return;
+        }
+        requireRecoverySetDirectory(backupPointDir, relativePath, fieldName, blockedReasons);
     }
 
     private String sha256(String text) {

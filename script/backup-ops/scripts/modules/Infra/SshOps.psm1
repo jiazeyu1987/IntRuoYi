@@ -89,6 +89,17 @@ function Assert-BackupSshExecutable {
     }
 }
 
+function ConvertTo-BackupNativeArgumentString {
+    param(
+        [string[]]$ArgumentList = @()
+    )
+
+    return (@($ArgumentList) | ForEach-Object {
+            $argument = if ($null -eq $_) { '' } else { [string]$_ }
+            '"' + ($argument -replace '\\', '\\' -replace '"', '\"') + '"'
+        }) -join ' '
+}
+
 function Merge-BackupSshRequest {
     param(
         [Parameter(Mandatory)]
@@ -117,7 +128,10 @@ function Get-BackupSshCommonArguments {
 
     $arguments = @(
         '-o', 'BatchMode=yes',
-        '-o', 'StrictHostKeyChecking=no'
+        '-o', 'StrictHostKeyChecking=no',
+        '-o', 'ConnectTimeout=10',
+        '-o', 'ServerAliveInterval=15',
+        '-o', 'ServerAliveCountMax=2'
     )
 
     if ($Request.ContainsKey('KnownHostsPath') -and -not [string]::IsNullOrWhiteSpace([string]$Request['KnownHostsPath'])) {
@@ -153,6 +167,7 @@ function Invoke-BackupNativeProcess {
         [string]$WorkingDirectory = '',
         [string]$StdOutPath = '',
         [string]$StdErrPath = '',
+        [int]$TimeoutSeconds = 0,
         [switch]$SkipReadStdOut,
         [switch]$SkipReadStdErr
     )
@@ -160,6 +175,7 @@ function Invoke-BackupNativeProcess {
     $tempDir = $null
     $createdStdOutPath = $false
     $createdStdErrPath = $false
+    $timedOut = $false
     try {
         if ([string]::IsNullOrWhiteSpace($StdOutPath) -or [string]::IsNullOrWhiteSpace($StdErrPath)) {
             $tempDir = Join-Path ([System.IO.Path]::GetTempPath()) ("backup-ops-ssh-" + [System.Guid]::NewGuid().ToString('N'))
@@ -185,26 +201,53 @@ function Invoke-BackupNativeProcess {
         }
 
         $effectiveWorkingDirectory = if ([string]::IsNullOrWhiteSpace($WorkingDirectory)) { (Get-Location).Path } else { $WorkingDirectory }
-        $process = Start-Process -FilePath $FilePath `
-            -ArgumentList $ArgumentList `
-            -WorkingDirectory $effectiveWorkingDirectory `
-            -RedirectStandardOutput $StdOutPath `
-            -RedirectStandardError $StdErrPath `
-            -NoNewWindow `
-            -Wait `
-            -PassThru
+        if ($TimeoutSeconds -gt 0) {
+            $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
+            $startInfo.FileName = $FilePath
+            $startInfo.Arguments = ConvertTo-BackupNativeArgumentString -ArgumentList $ArgumentList
+            $startInfo.WorkingDirectory = $effectiveWorkingDirectory
+            $startInfo.UseShellExecute = $false
+            $startInfo.CreateNoWindow = $true
+            $startInfo.RedirectStandardOutput = $true
+            $startInfo.RedirectStandardError = $true
+            $process = [System.Diagnostics.Process]::new()
+            $process.StartInfo = $startInfo
+            [void]$process.Start()
+            if (-not $process.WaitForExit($TimeoutSeconds * 1000)) {
+                $timedOut = $true
+                Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+                $process.WaitForExit()
+            }
+            $stdout = if ($SkipReadStdOut) { '' } else { $process.StandardOutput.ReadToEnd() }
+            $stderr = if ($SkipReadStdErr) { '' } else { $process.StandardError.ReadToEnd() }
+        } else {
+            $process = Start-Process -FilePath $FilePath `
+                -ArgumentList $ArgumentList `
+                -WorkingDirectory $effectiveWorkingDirectory `
+                -RedirectStandardOutput $StdOutPath `
+                -RedirectStandardError $StdErrPath `
+                -NoNewWindow `
+                -Wait `
+                -PassThru
+            $process.Refresh()
 
-        $stdout = ''
-        $stderr = ''
-        if (-not $SkipReadStdOut -and (Test-Path -LiteralPath $StdOutPath)) {
-            $stdout = [System.IO.File]::ReadAllText($StdOutPath, $script:BackupOpsUtf8NoBom)
+            $stdout = ''
+            $stderr = ''
+            if (-not $SkipReadStdOut -and (Test-Path -LiteralPath $StdOutPath)) {
+                $stdout = [System.IO.File]::ReadAllText($StdOutPath, $script:BackupOpsUtf8NoBom)
+            }
+            if (-not $SkipReadStdErr -and (Test-Path -LiteralPath $StdErrPath)) {
+                $stderr = [System.IO.File]::ReadAllText($StdErrPath, $script:BackupOpsUtf8NoBom)
+            }
         }
-        if (-not $SkipReadStdErr -and (Test-Path -LiteralPath $StdErrPath)) {
-            $stderr = [System.IO.File]::ReadAllText($StdErrPath, $script:BackupOpsUtf8NoBom)
+        if ($timedOut) {
+            $stderr = (($stderr, "Native process timed out after $TimeoutSeconds seconds.") | Where-Object {
+                    -not [string]::IsNullOrWhiteSpace($_)
+                }) -join "`n"
         }
 
         return @{
-            ExitCode = $process.ExitCode
+            ExitCode = if ($timedOut) { 124 } else { $process.ExitCode }
             StdOut = $stdout
             StdErr = $stderr
             StdOutPath = $StdOutPath
@@ -312,12 +355,14 @@ function Invoke-BackupSshCommand {
 
     $outputPath = if ($Request.ContainsKey('OutputPath')) { [string]$Request['OutputPath'] } else { '' }
     $workingDirectory = if ($Request.ContainsKey('WorkingDirectory')) { [string]$Request['WorkingDirectory'] } else { '' }
+    $timeoutSeconds = if ($Request.ContainsKey('TimeoutSeconds')) { [int]$Request['TimeoutSeconds'] } else { 0 }
     $skipReadStdOut = -not [string]::IsNullOrWhiteSpace($outputPath)
     $result = Invoke-BackupNativeProcess `
         -FilePath 'ssh' `
         -ArgumentList $arguments `
         -WorkingDirectory $workingDirectory `
         -StdOutPath $outputPath `
+        -TimeoutSeconds $timeoutSeconds `
         -SkipReadStdOut:$skipReadStdOut
 
     $output = Remove-BackupSshNoise (($result.StdOut + "`n" + $result.StdErr).Trim())

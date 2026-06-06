@@ -97,6 +97,18 @@ class RuntimeRestoreCandidateServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void listRestoreCandidatesShouldAcceptRemoteArchiveObjectSnapshot() throws Exception {
+        createArchiveRestorePoint("20260606-145029");
+
+        RuntimeControlRestoreCandidateRespVO candidate = candidateService.listRestoreCandidates().get(0);
+
+        assertEquals("AVAILABLE", candidate.getStatus());
+        assertTrue(candidate.getBlockedReasons().isEmpty());
+        assertEquals("objects/objects-yudao.tar", candidate.getComponentSummary().get("minio"));
+        assertEquals("objects/objects-yudao.tar", candidate.getComponentSummary().get("businessFiles"));
+    }
+
+    @Test
     void listRestoreCandidatesShouldBlockLegacyManifestWithoutRecoverySet() throws Exception {
         createLegacyRestorePoint("20260526-010203", "20260526_010203");
 
@@ -228,6 +240,32 @@ class RuntimeRestoreCandidateServiceImplTest extends BaseMockitoUnitTest {
         java.nio.file.Files.writeString(root.resolve("manifest").resolve("rehearsal-report.json"),
                 "{\"status\":\"PASSED\"}");
         java.nio.file.Files.writeString(root.resolve("manifest").resolve("现场快照.md"), "snapshot");
+    }
+
+    private void createArchiveRestorePoint(String backupId) throws Exception {
+        Path root = backupPointsRoot.resolve(backupId);
+        java.nio.file.Files.createDirectories(root.resolve("deploy"));
+        java.nio.file.Files.createDirectories(root.resolve("manifest"));
+        java.nio.file.Files.createDirectories(root.resolve("mysql"));
+        java.nio.file.Files.createDirectories(root.resolve("objects"));
+        java.nio.file.Files.writeString(root.resolve("deploy").resolve("image-tag.txt"),
+                "20260606_ui_code_only_onlyoffice_A_1138");
+        java.nio.file.Files.writeString(root.resolve("deploy").resolve("runtime.env"),
+                "IMAGE_TAG=20260606_ui_code_only_onlyoffice_A_1138\nBACKEND_HOST_PORT=48081\nFRONTEND_HOST_PORT=8081\n");
+        java.nio.file.Files.writeString(root.resolve("deploy").resolve("docker-compose.yml"), "services: {}\n");
+        java.nio.file.Files.writeString(root.resolve("mysql").resolve("ruoyi-vue-pro.sql.gz"), "dump");
+        java.nio.file.Files.writeString(root.resolve("objects").resolve("objects-yudao.tar"), "archive");
+        String checksumsText = "sha256  deploy/runtime.env\n";
+        java.nio.file.Files.writeString(root.resolve("manifest").resolve("manifest.json"),
+                recoverySetArchiveManifest(backupId, "20260606_ui_code_only_onlyoffice_A_1138",
+                        sha256(checksumsText)));
+        java.nio.file.Files.writeString(root.resolve("manifest").resolve("checksums.txt"), checksumsText);
+    }
+
+    private String recoverySetArchiveManifest(String backupId, String imageTag, String checksumsHash) {
+        return """
+                {"schemaVersion":"v2","backupId":"%s","status":"success","deploy":{"imageTag":"%s"},"recoverySet":{"id":"%s","status":"COMPLETE","program":{"imageTag":"%s"},"mysql":{"dumpPath":"mysql/ruoyi-vue-pro.sql.gz"},"minio":{"bucket":"yudao","snapshotPath":"objects/objects-yudao.tar"},"businessFiles":{"snapshotPath":"objects/objects-yudao.tar"},"redis":{"policy":"CLEAR_AND_REBUILD"},"configuration":{"manifestPath":"deploy/runtime.env","composePath":"deploy/docker-compose.yml"},"checksums":{"path":"manifest/checksums.txt","sha256":"%s"}}}
+                """.formatted(backupId, imageTag, backupId, imageTag, checksumsHash);
     }
 
     private void createNonBackupPointDirectory(String name) throws Exception {

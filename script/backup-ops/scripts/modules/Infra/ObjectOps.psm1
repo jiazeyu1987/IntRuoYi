@@ -567,6 +567,7 @@ function Export-BackupObjectSnapshotToRemoteNas {
     $accessKey = Get-BackupObjectFieldValue -Request $Request -Name 'AccessKey'
     $secretKey = Get-BackupObjectFieldValue -Request $Request -Name 'SecretKey'
     $clientImage = Get-BackupObjectFieldValue -Request $Request -Name 'ClientImage'
+    $archiveImage = Get-BackupObjectFieldValue -Request $Request -Name 'ArchiveImage'
     if (-not $Request.ContainsKey('SshRequest') -or $null -eq $Request['SshRequest']) {
         throw [System.ArgumentException]::new("INTBK-4001: object request field 'SshRequest' cannot be empty.")
     }
@@ -574,18 +575,29 @@ function Export-BackupObjectSnapshotToRemoteNas {
     $environmentLabel = if ($Request.ContainsKey('EnvironmentLabel') -and -not [string]::IsNullOrWhiteSpace([string]$Request['EnvironmentLabel'])) { [string]$Request['EnvironmentLabel'] } else { '正式环境' }
 
     $remotePath = $remotePath.TrimEnd('/')
-    $remoteBucketPath = $remotePath + '/' + $bucket
-    $volumeArg = $remotePath + ':/backup'
-    $containerCommand = 'set -eu; mc alias set src "$MC_ENDPOINT" "$MC_ACCESS_KEY" "$MC_SECRET_KEY" && mc ls src/' + $bucket + ' >/dev/null && mkdir -p /backup/' + $bucket + ' && attempt=1; while true; do if mc mirror --retry --max-workers 1 --overwrite src/' + $bucket + ' /backup/' + $bucket + '; then break; fi; if [ $attempt -ge 5 ]; then exit 1; fi; attempt=$((attempt + 1)); sleep 10; done; test -d /backup/' + $bucket
-    $command = "set -eu; mkdir -p {0}; docker run --rm --entrypoint /bin/sh -e MC_ENDPOINT={1} -e MC_ACCESS_KEY={2} -e MC_SECRET_KEY={3} -v {4} {5} -c {6}; test -d {7}" -f `
+    $archiveFile = "objects-$bucket.tar"
+    $remoteArchivePath = $remotePath + '/' + $archiveFile
+    $volumeSuffix = [System.Text.RegularExpressions.Regex]::Replace(([System.Guid]::NewGuid().ToString('N')), '[^A-Za-z0-9_.-]', '_')
+    $volumeName = "intruoyi_backup_objects_$volumeSuffix"
+    $objectsVolumeArg = $volumeName + ':/objects'
+    $objectsReadOnlyVolumeArg = $volumeName + ':/objects:ro'
+    $archiveOutputVolumeArg = $remotePath + ':/backup-out'
+    $mirrorCommand = 'set -eu; rm -rf /objects/' + $bucket + '; mkdir -p /objects; mc alias set src "$MC_ENDPOINT" "$MC_ACCESS_KEY" "$MC_SECRET_KEY" && mc ls src/' + $bucket + ' >/dev/null && attempt=1; while true; do if mc mirror --retry --max-workers 1 --overwrite src/' + $bucket + ' /objects/' + $bucket + '; then break; fi; if [ $attempt -ge 5 ]; then exit 1; fi; attempt=$((attempt + 1)); sleep 10; done; test -d /objects/' + $bucket
+    $archiveCommand = 'set -eu; test -d /objects/' + $bucket + '; tar -cf /backup-out/' + $archiveFile + ' -C /objects ' + $bucket + '; test -s /backup-out/' + $archiveFile
+    $command = "set -eu; mkdir -p {0}; docker volume rm -f {1} >/dev/null 2>&1 || true; docker volume create {1} >/dev/null; cleanup() {{ docker volume rm -f {1} >/dev/null 2>&1 || true; }}; trap cleanup EXIT; docker run --rm --entrypoint /bin/sh -e MC_ENDPOINT={2} -e MC_ACCESS_KEY={3} -e MC_SECRET_KEY={4} -v {5} {6} -c {7}; docker run --rm --entrypoint /bin/sh -v {8} -v {9} {10} -c {11}; test -s {12}" -f `
         (ConvertTo-BackupBashSingleQuotedString -Value $remotePath),
+        (ConvertTo-BackupBashSingleQuotedString -Value $volumeName),
         (ConvertTo-BackupBashSingleQuotedString -Value $endpoint),
         (ConvertTo-BackupBashSingleQuotedString -Value $accessKey),
         (ConvertTo-BackupBashSingleQuotedString -Value $secretKey),
-        (ConvertTo-BackupBashSingleQuotedString -Value $volumeArg),
+        (ConvertTo-BackupBashSingleQuotedString -Value $objectsVolumeArg),
         (ConvertTo-BackupBashSingleQuotedString -Value $clientImage),
-        (ConvertTo-BackupBashSingleQuotedString -Value $containerCommand),
-        (ConvertTo-BackupBashSingleQuotedString -Value $remoteBucketPath)
+        (ConvertTo-BackupBashSingleQuotedString -Value $mirrorCommand),
+        (ConvertTo-BackupBashSingleQuotedString -Value $objectsReadOnlyVolumeArg),
+        (ConvertTo-BackupBashSingleQuotedString -Value $archiveOutputVolumeArg),
+        (ConvertTo-BackupBashSingleQuotedString -Value $archiveImage),
+        (ConvertTo-BackupBashSingleQuotedString -Value $archiveCommand),
+        (ConvertTo-BackupBashSingleQuotedString -Value $remoteArchivePath)
 
     $plan = [pscustomobject]@{
         operation = 'object-backup-remote-nas'
@@ -594,6 +606,7 @@ function Export-BackupObjectSnapshotToRemoteNas {
         syncPlan = $syncPlan
         command = $command
         remotePath = $remotePath
+        remoteArchivePath = $remoteArchivePath
     }
     if ($PlanOnly) {
         return $plan
@@ -604,10 +617,12 @@ function Export-BackupObjectSnapshotToRemoteNas {
         Invoke-BackupSshCommand -Request ($sshRequest + @{ Command = $command }) | Out-Null
         [void][System.IO.Directory]::CreateDirectory($targetPath)
         $marker = [pscustomobject]([ordered]@{
-            mode = 'remote-nas'
+            mode = 'remote-nas-archive'
             bucket = $bucket
             remotePath = $remotePath
-            remoteBucketPath = $remoteBucketPath
+            remoteArchivePath = $remoteArchivePath
+            archiveFile = $archiveFile
+            objectKeyPreservation = 'tar'
             endpoint = $endpoint
             createdAt = [System.DateTimeOffset]::Now.ToString('o')
         })
@@ -620,6 +635,7 @@ function Export-BackupObjectSnapshotToRemoteNas {
             bucket = $bucket
             targetPath = $targetPath
             remotePath = $remotePath
+            remoteArchivePath = $remoteArchivePath
             markerPath = $markerPath
         }
     } catch {
@@ -627,6 +643,84 @@ function Export-BackupObjectSnapshotToRemoteNas {
             throw
         }
         throw (New-BackupOpsObjectException -Code 'INTBK-4001' -Message (New-BackupOpsOperatorBlockedMessage -Reason "${environmentLabel}对象桶远端 NAS 备份执行失败。" -Action "请先确认测试服务器 Docker、NAS 挂载、${environmentLabel} MinIO 访问和对象桶容量后再重试。"))
+    }
+}
+
+function Import-BackupObjectSnapshotFromRemoteNas {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [hashtable]$Request,
+        [switch]$PlanOnly
+    )
+
+    $bucket = Get-BackupObjectFieldValue -Request $Request -Name 'Bucket'
+    $remoteArchivePath = Get-BackupObjectFieldValue -Request $Request -Name 'RemoteArchivePath'
+    $endpoint = Get-BackupObjectFieldValue -Request $Request -Name 'Endpoint'
+    $accessKey = Get-BackupObjectFieldValue -Request $Request -Name 'AccessKey'
+    $secretKey = Get-BackupObjectFieldValue -Request $Request -Name 'SecretKey'
+    $clientImage = Get-BackupObjectFieldValue -Request $Request -Name 'ClientImage'
+    $archiveImage = Get-BackupObjectFieldValue -Request $Request -Name 'ArchiveImage'
+    if (-not $Request.ContainsKey('SshRequest') -or $null -eq $Request['SshRequest']) {
+        throw [System.ArgumentException]::new("INTBK-4002: object request field 'SshRequest' cannot be empty.")
+    }
+    $sshRequest = [hashtable]$Request['SshRequest']
+    $environmentLabel = if ($Request.ContainsKey('EnvironmentLabel') -and -not [string]::IsNullOrWhiteSpace([string]$Request['EnvironmentLabel'])) { [string]$Request['EnvironmentLabel'] } else { '目标环境' }
+
+    $archiveSeparatorIndex = $remoteArchivePath.LastIndexOf('/')
+    if ($archiveSeparatorIndex -le 0 -or $archiveSeparatorIndex -ge ($remoteArchivePath.Length - 1)) {
+        throw [System.ArgumentException]::new("INTBK-4002: object request field 'RemoteArchivePath' must be an absolute remote file path.")
+    }
+    $remoteArchiveDir = $remoteArchivePath.Substring(0, $archiveSeparatorIndex)
+    $archiveFile = $remoteArchivePath.Substring($archiveSeparatorIndex + 1)
+    $volumeSuffix = [System.Text.RegularExpressions.Regex]::Replace(([System.Guid]::NewGuid().ToString('N')), '[^A-Za-z0-9_.-]', '_')
+    $volumeName = "intruoyi_restore_objects_$volumeSuffix"
+    $objectsVolumeArg = $volumeName + ':/objects'
+    $objectsReadOnlyVolumeArg = $volumeName + ':/objects:ro'
+    $archiveInputVolumeArg = $remoteArchiveDir + ':/backup-in:ro'
+    $extractCommand = 'set -eu; rm -rf /objects/' + $bucket + '; mkdir -p /objects; tar -xf /backup-in/' + $archiveFile + ' -C /objects; test -d /objects/' + $bucket
+    $restoreCommand = 'set -eu; mc alias set dst "$MC_ENDPOINT" "$MC_ACCESS_KEY" "$MC_SECRET_KEY" && mc mb --ignore-existing dst/' + $bucket + ' && mc mirror --overwrite /objects/' + $bucket + ' dst/' + $bucket
+    $command = "set -eu; test -s {0}; docker volume rm -f {1} >/dev/null 2>&1 || true; docker volume create {1} >/dev/null; cleanup() {{ docker volume rm -f {1} >/dev/null 2>&1 || true; }}; trap cleanup EXIT; docker run --rm --entrypoint /bin/sh -v {2} -v {3} {4} -c {5}; docker run --rm --entrypoint /bin/sh -e MC_ENDPOINT={6} -e MC_ACCESS_KEY={7} -e MC_SECRET_KEY={8} -v {9} {10} -c {11}" -f `
+        (ConvertTo-BackupBashSingleQuotedString -Value $remoteArchivePath),
+        (ConvertTo-BackupBashSingleQuotedString -Value $volumeName),
+        (ConvertTo-BackupBashSingleQuotedString -Value $objectsVolumeArg),
+        (ConvertTo-BackupBashSingleQuotedString -Value $archiveInputVolumeArg),
+        (ConvertTo-BackupBashSingleQuotedString -Value $archiveImage),
+        (ConvertTo-BackupBashSingleQuotedString -Value $extractCommand),
+        (ConvertTo-BackupBashSingleQuotedString -Value $endpoint),
+        (ConvertTo-BackupBashSingleQuotedString -Value $accessKey),
+        (ConvertTo-BackupBashSingleQuotedString -Value $secretKey),
+        (ConvertTo-BackupBashSingleQuotedString -Value $objectsReadOnlyVolumeArg),
+        (ConvertTo-BackupBashSingleQuotedString -Value $clientImage),
+        (ConvertTo-BackupBashSingleQuotedString -Value $restoreCommand)
+
+    $plan = [pscustomobject]@{
+        operation = 'object-restore-remote-nas-archive'
+        status = 'planned'
+        code = 'INTBK-0000'
+        bucket = $bucket
+        remoteArchivePath = $remoteArchivePath
+        command = $command
+    }
+    if ($PlanOnly) {
+        return $plan
+    }
+
+    Import-BackupOpsSshDependency
+    try {
+        Invoke-BackupSshCommand -Request ($sshRequest + @{ Command = $command }) | Out-Null
+        return [pscustomobject]@{
+            operation = 'object-restore-remote-nas-archive'
+            status = 'success'
+            code = 'INTBK-0000'
+            bucket = $bucket
+            remoteArchivePath = $remoteArchivePath
+        }
+    } catch {
+        if ($_.Exception.Data.Contains('BackupOpsCode')) {
+            throw
+        }
+        throw (New-BackupOpsObjectException -Code 'INTBK-4002' -Message (New-BackupOpsOperatorBlockedMessage -Reason "${environmentLabel}对象桶远端归档恢复执行失败。" -Action "请先确认测试服务器 Docker、NAS 归档文件、${environmentLabel} MinIO 访问和对象桶容量后再重试。"))
     }
 }
 
@@ -698,6 +792,7 @@ function Backup-BackupOpsObjectBucket {
     $sourceLabel = if ($sourceEnvironment -eq 'test') { '测试环境' } else { '正式环境' }
     $sourceHost = if ($sourceEnvironment -eq 'test') { [string]$Config.servers.test.host } else { [string]$Config.servers.production.host }
     $clientImage = Get-BackupOpsMinioClientImage -Config $Config -Code 'INTBK-4001'
+    $archiveImage = Get-BackupOpsArchiveImage -Config $Config -Code 'INTBK-4001'
     $backupPointsRoot = [string](Get-BackupOpsRequiredObjectConfigValue -Config $Config -Path @('servers', 'test', 'backupPointsRoot') -Code 'INTBK-4001' -Reason '缺少测试服务器备份点根目录配置。' -Action '请先在运行配置中补齐 servers.test.backupPointsRoot 后再执行对象备份。')
     $testSshRequest = Get-BackupOpsObjectSshRequest -Config $Config -Environment 'test' -Code 'INTBK-4001' -Reason '缺少测试服务器 SSH 配置。' -Action '请先补齐测试服务器 SSH 接线后再执行对象备份。'
     $creds = Get-BackupOpsMinioCredentials -Config $Config -Environment $sourceEnvironment -Code 'INTBK-4001'
@@ -715,6 +810,7 @@ function Backup-BackupOpsObjectBucket {
         AccessKey = $creds.AccessKey
         SecretKey = $creds.SecretKey
         ClientImage = $clientImage
+        ArchiveImage = $archiveImage
         SshRequest = $testSshRequest
         EnvironmentLabel = $sourceLabel
     }
@@ -740,29 +836,45 @@ function Restore-BackupOpsObjectBucket {
     $localBackupRoot = Join-Path $localStageRoot $BackupId
     $localObjectsRoot = Join-Path $localBackupRoot 'objects'
     [void][System.IO.Directory]::CreateDirectory($localObjectsRoot)
-    $remoteObjectsPath = ($backupPointsRoot.TrimEnd('/')) + "/$BackupId/objects/$bucket"
-    $localTargetPath = Join-Path $localObjectsRoot $bucket
+    $remoteObjectsRoot = ($backupPointsRoot.TrimEnd('/')) + "/$BackupId/objects"
+    $remoteMarkerPath = $remoteObjectsRoot + '/remote-object-backup.json'
+    $localMarkerPath = Join-Path $localObjectsRoot 'remote-object-backup.json'
 
-    Write-BackupOpsLog -Session $LogSession -Message "Downloading object backup $remoteObjectsPath from test server $($Config.servers.test.host)."
+    Write-BackupOpsLog -Session $LogSession -Message "Downloading object backup marker $remoteMarkerPath from test server $($Config.servers.test.host)."
     Receive-BackupFileOverSsh -Request ($testSshRequest + @{
-        RemotePath = $remoteObjectsPath
-        LocalPath = $localTargetPath
-        Recursive = $true
+        RemotePath = $remoteMarkerPath
+        LocalPath = $localMarkerPath
+        Recursive = $false
+    }) | Out-Null
+    $marker = [System.IO.File]::ReadAllText($localMarkerPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+    if ([string]$marker.mode -ne 'remote-nas-archive' -or [string]$marker.bucket -ne $bucket -or [string]::IsNullOrWhiteSpace([string]$marker.remoteArchivePath)) {
+        throw (New-BackupOpsObjectException -Code 'INTBK-4002' -Message (New-BackupOpsOperatorBlockedMessage -Reason "远端对象备份标记不是可恢复归档：$remoteMarkerPath" -Action '请使用归档格式对象备份点重新执行恢复数据。'))
+    }
+    $expectedRemoteArchivePath = $remoteObjectsRoot + "/objects-$bucket.tar"
+    if (([string]$marker.remoteArchivePath).TrimEnd('/') -ne $expectedRemoteArchivePath) {
+        throw (New-BackupOpsObjectException -Code 'INTBK-4002' -Message (New-BackupOpsOperatorBlockedMessage -Reason "远端对象归档路径不匹配：$($marker.remoteArchivePath)" -Action "请确认对象归档位于 $expectedRemoteArchivePath 后再执行恢复数据。"))
+    }
+    Invoke-BackupSshCommand -Request ($testSshRequest + @{
+        Command = "test -s {0}" -f (ConvertTo-BackupBashSingleQuotedString -Value $expectedRemoteArchivePath)
     }) | Out-Null
 
     $clientImage = Get-BackupOpsMinioClientImage -Config $Config -Code 'INTBK-4002'
+    $archiveImage = Get-BackupOpsArchiveImage -Config $Config -Code 'INTBK-4002'
     $creds = Get-BackupOpsMinioCredentials -Config $Config -Environment 'production' -Code 'INTBK-4002'
-    Write-BackupOpsLog -Session $LogSession -Message "Restoring object bucket $bucket to production from $localObjectsRoot."
-    return Import-BackupObjectSnapshot -Request @{
+    $targetEnvironmentLabel = if ([string]$Config.environment -eq 'test') { '测试环境' } elseif ([string]$Config.environment -eq 'backup') { '备份环境' } else { '目标环境' }
+    Write-BackupOpsLog -Session $LogSession -Message "Restoring object bucket $bucket to $targetEnvironmentLabel from remote NAS archive $expectedRemoteArchivePath."
+    return Import-BackupObjectSnapshotFromRemoteNas -Request @{
         Bucket = $bucket
-        SourcePath = $localObjectsRoot
+        RemoteArchivePath = $expectedRemoteArchivePath
         TargetPath = 'production'
         Endpoint = "http://$($Config.servers.production.host):9000"
         AccessKey = $creds.AccessKey
         SecretKey = $creds.SecretKey
         ClientImage = $clientImage
-        EnvironmentLabel = '正式环境'
+        ArchiveImage = $archiveImage
+        SshRequest = $testSshRequest
+        EnvironmentLabel = $targetEnvironmentLabel
     }
 }
 
-Export-ModuleMember -Function New-BackupObjectSyncPlan, Test-BackupObjectAccess, Export-BackupObjectSnapshot, Export-BackupObjectSnapshotToRemoteNas, Import-BackupObjectSnapshot, Backup-BackupOpsObjectBucket, Restore-BackupOpsObjectBucket
+Export-ModuleMember -Function New-BackupObjectSyncPlan, Test-BackupObjectAccess, Export-BackupObjectSnapshot, Export-BackupObjectSnapshotToRemoteNas, Import-BackupObjectSnapshot, Import-BackupObjectSnapshotFromRemoteNas, Backup-BackupOpsObjectBucket, Restore-BackupOpsObjectBucket

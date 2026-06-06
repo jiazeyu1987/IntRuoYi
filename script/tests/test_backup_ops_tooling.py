@@ -211,7 +211,7 @@ def test_backup_ops_manifest_declares_complete_recovery_set() -> None:
         deploy = backup_root / "deploy"
         manifest = backup_root / "manifest"
         mysql = backup_root / "mysql"
-        objects = backup_root / "objects" / "yudao"
+        objects = backup_root / "objects"
         for directory in (deploy, manifest, mysql, objects):
             directory.mkdir(parents=True)
         (deploy / "image-tag.txt").write_text("release-v2\n", encoding="utf-8")
@@ -222,6 +222,20 @@ def test_backup_ops_manifest_declares_complete_recovery_set() -> None:
         (deploy / "docker-compose.yml").write_text("services: {}\n", encoding="utf-8")
         (mysql / "ruoyi-vue-pro.sql.gz").write_bytes(b"dump")
         (manifest / "checksums.txt").write_text("abc  deploy/runtime.env\n", encoding="utf-8")
+        (objects / "remote-object-backup.json").write_text(
+            json.dumps(
+                {
+                    "mode": "remote-nas-archive",
+                    "bucket": "yudao",
+                    "remotePath": "/mnt/nas/Backup/BackupPackage/20260520-010203/objects",
+                    "remoteArchivePath": "/mnt/nas/Backup/BackupPackage/20260520-010203/objects/objects-yudao.tar",
+                    "archiveFile": "objects-yudao.tar",
+                    "objectKeyPreservation": "tar",
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
 
         script = f"""
 $ErrorActionPreference = 'Stop'
@@ -266,8 +280,8 @@ $path = New-BackupOpsManifest -Config $config -Workspace $workspace -BackupType 
     assert recovery_set["status"] == "COMPLETE"
     assert recovery_set["program"]["imageTag"] == "release-v2"
     assert recovery_set["mysql"]["dumpPath"] == "mysql/ruoyi-vue-pro.sql.gz"
-    assert recovery_set["minio"]["snapshotPath"] == "objects/yudao/"
-    assert recovery_set["businessFiles"]["snapshotPath"] == "objects/yudao/"
+    assert recovery_set["minio"]["snapshotPath"] == "objects/objects-yudao.tar"
+    assert recovery_set["businessFiles"]["snapshotPath"] == "objects/objects-yudao.tar"
     assert recovery_set["redis"]["policy"] == "CLEAR_AND_REBUILD"
     assert recovery_set["configuration"]["manifestPath"] == "deploy/runtime.env"
     assert recovery_set["checksums"]["sha256"]
@@ -296,10 +310,12 @@ def test_backup_ops_manifest_accepts_remote_nas_object_snapshot_marker() -> None
         (objects / "remote-object-backup.json").write_text(
             json.dumps(
                 {
-                    "mode": "remote-nas",
+                    "mode": "remote-nas-archive",
                     "bucket": "yudao",
                     "remotePath": "/mnt/nas/Backup/BackupPackage/20260520-010203/objects",
-                    "remoteBucketPath": "/mnt/nas/Backup/BackupPackage/20260520-010203/objects/yudao",
+                    "remoteArchivePath": "/mnt/nas/Backup/BackupPackage/20260520-010203/objects/objects-yudao.tar",
+                    "archiveFile": "objects-yudao.tar",
+                    "objectKeyPreservation": "tar",
                 },
                 ensure_ascii=False,
             ),
@@ -345,8 +361,8 @@ $path = New-BackupOpsManifest -Config $config -Workspace $workspace -BackupType 
 
     recovery_set = payload["recoverySet"]
     assert recovery_set["status"] == "COMPLETE"
-    assert recovery_set["minio"]["snapshotPath"] == "objects/yudao/"
-    assert recovery_set["businessFiles"]["snapshotPath"] == "objects/yudao/"
+    assert recovery_set["minio"]["snapshotPath"] == "objects/objects-yudao.tar"
+    assert recovery_set["businessFiles"]["snapshotPath"] == "objects/objects-yudao.tar"
 
 
 def test_backup_workspace_id_uses_ymd_hms_hyphen_format() -> None:
@@ -484,9 +500,12 @@ def test_sync_backup_to_test_server_targets_nas_backup_root() -> None:
         (objects / "remote-object-backup.json").write_text(
             json.dumps(
                 {
-                    "mode": "remote-nas",
+                    "mode": "remote-nas-archive",
                     "bucket": "yudao",
                     "remotePath": "/mnt/nas/Backup/BackupPackage/20260520-010203/objects",
+                    "remoteArchivePath": "/mnt/nas/Backup/BackupPackage/20260520-010203/objects/objects-yudao.tar",
+                    "archiveFile": "objects-yudao.tar",
+                    "objectKeyPreservation": "tar",
                 },
                 ensure_ascii=False,
             ),
@@ -555,7 +574,221 @@ $result = Sync-BackupOpsBackupToTestServer -Config $config -Workspace $workspace
     assert "/mnt/nas/Backup/BackupPackage/20260520-010203/manifest/" in upload_paths
     assert "/mnt/nas/Backup/BackupPackage/20260520-010203/mysql/" in upload_paths
     assert "/mnt/nas/Backup/BackupPackage/20260520-010203/objects/remote-object-backup.json" in upload_paths
-    assert any("test -d '/mnt/nas/Backup/BackupPackage/20260520-010203/objects/yudao'" in command for command in payload["commands"])
+    assert any("test -s '/mnt/nas/Backup/BackupPackage/20260520-010203/objects/objects-yudao.tar'" in command for command in payload["commands"])
+
+
+def test_restore_candidate_scan_accepts_remote_nas_object_archive() -> None:
+    root = _backup_root()
+    docker_module = root / "scripts" / "modules" / "Infra" / "DockerOps.psm1"
+    manifest = {
+        "schemaVersion": "v2",
+        "backupId": "20260606-155715",
+        "status": "success",
+        "deploy": {"imageTag": "20260606_ui_code_only_onlyoffice_A_1138"},
+        "recoverySet": {
+            "id": "20260606-155715",
+            "status": "COMPLETE",
+            "program": {"imageTag": "20260606_ui_code_only_onlyoffice_A_1138"},
+            "mysql": {"dumpPath": "mysql/ruoyi-vue-pro.sql.gz"},
+            "minio": {"bucket": "yudao", "snapshotPath": "objects/objects-yudao.tar"},
+            "businessFiles": {"snapshotPath": "objects/objects-yudao.tar"},
+            "redis": {"policy": "CLEAR_AND_REBUILD"},
+            "configuration": {"manifestPath": "deploy/runtime.env", "composePath": "deploy/docker-compose.yml"},
+            "checksums": {"path": "manifest/checksums.txt", "sha256": "abc"},
+        },
+        "validation": {
+            "mysqlDumpCreated": True,
+            "objectBackupCreated": True,
+            "checksumsGenerated": True,
+        },
+    }
+    manifest_json = json.dumps(manifest, ensure_ascii=False)
+    script = f"""
+$ErrorActionPreference = 'Stop'
+$script:commands = @()
+$script:manifestJson = @'
+{manifest_json}
+'@
+function Write-BackupOpsLog {{ param($Session, $Level, $Message) }}
+function Invoke-BackupSshCommand {{
+    param($Request)
+    $script:commands += $Request.Command
+    $command = [string]$Request.Command
+    if ($command.StartsWith('find ')) {{
+        return [pscustomobject]@{{ output = '/mnt/nas/Backup/BackupPackage/20260606-155715' }}
+    }}
+    if ($command.StartsWith('test -f ')) {{
+        if ($command -match 'mysql/ruoyi-vue-pro\\.sql\\.gz|deploy/image-tag\\.txt|manifest/manifest\\.json|manifest/checksums\\.txt|objects/objects-yudao\\.tar|objects/remote-object-backup\\.json') {{
+            return [pscustomobject]@{{ output = 'EXISTS' }}
+        }}
+        throw [System.InvalidOperationException]::new('missing file')
+    }}
+    if ($command.StartsWith('test -d ')) {{
+        if ($command -match 'objects/yudao') {{
+            throw [System.InvalidOperationException]::new('legacy object directory is absent')
+        }}
+        return [pscustomobject]@{{ output = 'EXISTS' }}
+    }}
+    if ($command -match 'cat .*deploy/image-tag\\.txt') {{
+        return [pscustomobject]@{{ output = '20260606_ui_code_only_onlyoffice_A_1138' }}
+    }}
+    if ($command -match 'cat .*manifest/manifest\\.json') {{
+        return [pscustomobject]@{{ output = $script:manifestJson }}
+    }}
+    throw [System.InvalidOperationException]::new("unexpected command: $command")
+}}
+Import-Module '{docker_module}' -Force -DisableNameChecking
+$config = [pscustomobject]@{{
+    servers = [pscustomobject]@{{
+        test = [pscustomobject]@{{
+            host = '172.30.30.58'
+            backupPointsRoot = '/mnt/nas/Backup/BackupPackage'
+        }}
+    }}
+    backup = [pscustomobject]@{{
+        mysqlDatabase = 'ruoyi-vue-pro'
+        objectBucket = 'yudao'
+    }}
+    ssh = [pscustomobject]@{{
+        user = 'root'
+        port = 22
+    }}
+    auth = [pscustomobject]@{{
+        sshKeyPath = 'D:/missing_id_rsa'
+        knownHostsPath = 'D:/missing_known_hosts'
+    }}
+}}
+$session = [pscustomobject]@{{}}
+$candidates = Get-BackupOpsRestoreCandidates -Config $config -LogSession $session
+[pscustomobject]@{{
+    candidates = $candidates
+    commands = $script:commands
+}} | ConvertTo-Json -Depth 10
+"""
+    completed = _run_powershell_script(script)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    payload = json.loads(completed.stdout)
+    candidates = payload["candidates"]
+    if isinstance(candidates, dict):
+        candidates = [candidates]
+
+    assert len(candidates) == 1
+    assert candidates[0]["backupId"] == "20260606-155715"
+    assert candidates[0]["checksumsSha256"] == "abc"
+    assert not any("test -d '/mnt/nas/Backup/BackupPackage/20260606-155715/objects/yudao'" in command for command in payload["commands"])
+    assert any("test -f '/mnt/nas/Backup/BackupPackage/20260606-155715/objects/objects-yudao.tar'" in command for command in payload["commands"])
+
+
+def test_restore_candidate_scan_limits_remote_probe_to_selected_backup_id() -> None:
+    root = _backup_root()
+    docker_module = root / "scripts" / "modules" / "Infra" / "DockerOps.psm1"
+    manifest = {
+        "schemaVersion": "v2",
+        "backupId": "20260606-181538",
+        "status": "success",
+        "deploy": {"imageTag": "20260606_ui_code_only_onlyoffice_A_1815"},
+        "recoverySet": {
+            "id": "20260606-181538",
+            "status": "COMPLETE",
+            "program": {"imageTag": "20260606_ui_code_only_onlyoffice_A_1815"},
+            "mysql": {"dumpPath": "mysql/ruoyi-vue-pro.sql.gz"},
+            "minio": {"bucket": "yudao", "snapshotPath": "objects/objects-yudao.tar"},
+            "businessFiles": {"snapshotPath": "objects/objects-yudao.tar"},
+            "redis": {"policy": "CLEAR_AND_REBUILD"},
+            "configuration": {"manifestPath": "deploy/runtime.env", "composePath": "deploy/docker-compose.yml"},
+            "checksums": {"path": "manifest/checksums.txt", "sha256": "def"},
+        },
+        "validation": {
+            "mysqlDumpCreated": True,
+            "objectBackupCreated": True,
+            "checksumsGenerated": True,
+        },
+    }
+    manifest_json = json.dumps(manifest, ensure_ascii=False)
+    script = f"""
+$ErrorActionPreference = 'Stop'
+$script:commands = @()
+$script:manifestJson = @'
+{manifest_json}
+'@
+function Write-BackupOpsLog {{ param($Session, $Level, $Message) }}
+function Invoke-BackupSshCommand {{
+    param($Request)
+    $script:commands += $Request.Command
+    $command = [string]$Request.Command
+    if ($command -match '20260606-135859') {{
+        throw [System.InvalidOperationException]::new('unselected backup point must not be probed')
+    }}
+    if ($command.StartsWith('find ')) {{
+        return [pscustomobject]@{{ output = "/mnt/nas/Backup/BackupPackage/20260606-135859`n/mnt/nas/Backup/BackupPackage/20260606-181538" }}
+    }}
+    if ($command.StartsWith('test -f ')) {{
+        if ($command -match '20260606-181538' -and $command -match 'mysql/ruoyi-vue-pro\\.sql\\.gz|deploy/image-tag\\.txt|manifest/manifest\\.json|manifest/checksums\\.txt|objects/objects-yudao\\.tar|objects/remote-object-backup\\.json') {{
+            return [pscustomobject]@{{ output = 'EXISTS' }}
+        }}
+        throw [System.InvalidOperationException]::new('missing file')
+    }}
+    if ($command -match 'cat .*20260606-181538.*/deploy/image-tag\\.txt') {{
+        return [pscustomobject]@{{ output = '20260606_ui_code_only_onlyoffice_A_1815' }}
+    }}
+    if ($command -match 'cat .*20260606-181538.*/manifest/manifest\\.json') {{
+        return [pscustomobject]@{{ output = $script:manifestJson }}
+    }}
+    throw [System.InvalidOperationException]::new("unexpected command: $command")
+}}
+Import-Module '{docker_module}' -Force -DisableNameChecking
+$config = [pscustomobject]@{{
+    servers = [pscustomobject]@{{
+        test = [pscustomobject]@{{
+            host = '172.30.30.58'
+            backupPointsRoot = '/mnt/nas/Backup/BackupPackage'
+        }}
+    }}
+    backup = [pscustomobject]@{{
+        mysqlDatabase = 'ruoyi-vue-pro'
+        objectBucket = 'yudao'
+    }}
+    ssh = [pscustomobject]@{{
+        user = 'root'
+        port = 22
+    }}
+    auth = [pscustomobject]@{{
+        sshKeyPath = 'D:/missing_id_rsa'
+        knownHostsPath = 'D:/missing_known_hosts'
+    }}
+}}
+$session = [pscustomobject]@{{}}
+$candidates = Get-BackupOpsRestoreCandidates -Config $config -LogSession $session -SelectedBackupId '20260606-181538'
+[pscustomobject]@{{
+    candidates = $candidates
+    commands = $script:commands
+}} | ConvertTo-Json -Depth 10
+"""
+    completed = _run_powershell_script(script)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    payload = json.loads(completed.stdout)
+    candidates = payload["candidates"]
+    if isinstance(candidates, dict):
+        candidates = [candidates]
+
+    assert len(candidates) == 1
+    assert candidates[0]["backupId"] == "20260606-181538"
+    assert candidates[0]["checksumsSha256"] == "def"
+    assert not any(command.startswith("find ") for command in payload["commands"])
+    assert not any("20260606-135859" in command for command in payload["commands"])
+
+
+def test_backup_ssh_short_reads_are_bounded_by_native_process_timeout() -> None:
+    root = _backup_root()
+    ssh_ops_text = (root / "scripts" / "modules" / "Infra" / "SshOps.psm1").read_text(encoding="utf-8")
+    docker_ops_text = (root / "scripts" / "modules" / "Infra" / "DockerOps.psm1").read_text(encoding="utf-8")
+
+    assert "[int]$TimeoutSeconds = 0" in ssh_ops_text
+    assert "WaitForExit($TimeoutSeconds * 1000)" in ssh_ops_text
+    assert "Stop-Process -Id $process.Id -Force" in ssh_ops_text
+    assert "$process.Refresh()" in ssh_ops_text
+    assert "'ConnectTimeout=10'" in ssh_ops_text
+    assert "TimeoutSeconds = 60" in docker_ops_text
 
 
 def test_remote_nas_mount_is_checked_before_backup_now_exports_mysql() -> None:
@@ -767,15 +1000,18 @@ def test_backup_ops_minio_client_image_is_explicit_and_quay_hosted() -> None:
 
     assert '"tools"' in config_text
     assert '"minioClientImage": "quay.io/minio/mc:latest"' in config_text
+    assert '"archiveImage": "alpine:3.20"' in config_text
     assert '"minioClientImage": "quay.io/minio/mc:latest"' in example_text
+    assert '"archiveImage": "alpine:3.20"' in example_text
     assert "tools         = $ConfigObject.tools" in config_module_text
     assert "@('tools', 'minioClientImage')" in validation_text
+    assert "@('tools', 'archiveImage')" in validation_text
     assert "Get-BackupOpsMinioClientImage" in object_ops_text
     assert "$arguments += @($Image, '-c', $Command)" in object_ops_text
     assert "minio/mc" not in object_ops_text
 
 
-def test_backup_ops_writes_objects_directly_to_remote_nas() -> None:
+def test_backup_ops_archives_objects_on_remote_nas_to_preserve_object_keys() -> None:
     root = _backup_root()
     object_ops_text = (root / "scripts" / "modules" / "Infra" / "ObjectOps.psm1").read_text(encoding="utf-8")
     file_ops_text = (root / "scripts" / "modules" / "Infra" / "FileOps.psm1").read_text(encoding="utf-8")
@@ -784,21 +1020,64 @@ def test_backup_ops_writes_objects_directly_to_remote_nas() -> None:
     assert "remote-object-backup.json" in object_ops_text
     assert "servers', 'test', 'backupPointsRoot'" in object_ops_text
     assert "docker run --rm --entrypoint /bin/sh" in object_ops_text
+    assert "docker volume create" in object_ops_text
     assert "mc mirror --retry --max-workers 1 --overwrite" in object_ops_text
+    assert "tar -cf /backup-out/$archiveFile -C /objects $bucket" in object_ops_text
+    assert "remoteArchivePath" in object_ops_text
+    assert "objectKeyPreservation" in object_ops_text
     assert "attempt=1" in object_ops_text
     assert "if [ $attempt -ge 5 ]; then exit 1; fi" in object_ops_text
     assert "sleep 10" in object_ops_text
-    assert "/backup/' + $bucket" in object_ops_text
+    assert "/backup/' + $bucket" not in object_ops_text
     assert "remote-object-backup.json" in file_ops_text
     assert "远端对象备份标记不存在" in file_ops_text
-    assert "test -d" in file_ops_text
-    assert "objects-yudao.tar" not in file_ops_text
-    assert "tar -cf" not in file_ops_text[file_ops_text.index("function Sync-BackupOpsBackupToTestServer"):]
+    assert "test -s" in file_ops_text
+    assert "objects-$bucket.tar" in file_ops_text
+    assert "remoteArchivePath" in file_ops_text
     backup_bucket_section = object_ops_text[
         object_ops_text.index("function Backup-BackupOpsObjectBucket"):
         object_ops_text.index("function Restore-BackupOpsObjectBucket")
     ]
     assert "Test-BackupObjectAccess" not in backup_bucket_section
+
+
+def test_remote_nas_object_backup_plan_uses_archive_instead_of_bucket_directory() -> None:
+    root = _backup_root()
+    object_module = root / "scripts" / "modules" / "Infra" / "ObjectOps.psm1"
+    script = f"""
+$ErrorActionPreference = 'Stop'
+Import-Module '{object_module}' -Force -DisableNameChecking
+$plan = Export-BackupObjectSnapshotToRemoteNas -PlanOnly -Request @{{
+    Bucket = 'yudao'
+    TargetPath = 'D:/tmp/objects'
+    RemotePath = '/mnt/nas/Backup/BackupPackage/20260606-135859/objects'
+    SourcePath = 'test'
+    Mode = 'snapshot'
+    Endpoint = 'http://172.30.30.58:9000'
+    AccessKey = 'access'
+    SecretKey = 'secret'
+    ClientImage = 'quay.io/minio/mc:latest'
+    ArchiveImage = 'alpine:3.20'
+    SshRequest = @{{
+        Host = '172.30.30.58'
+        User = 'root'
+        KeyPath = 'D:/missing_id_rsa'
+        Port = 22
+        KnownHostsPath = 'D:/missing_known_hosts'
+    }}
+    EnvironmentLabel = '测试环境'
+}}
+$plan | ConvertTo-Json -Depth 8
+"""
+    completed = _run_powershell_script(script)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    payload = json.loads(completed.stdout)
+
+    assert payload["remoteArchivePath"] == "/mnt/nas/Backup/BackupPackage/20260606-135859/objects/objects-yudao.tar"
+    assert "docker volume create" in payload["command"]
+    assert "tar -cf /backup-out/objects-yudao.tar -C /objects yudao" in payload["command"]
+    assert "test -s '/mnt/nas/Backup/BackupPackage/20260606-135859/objects/objects-yudao.tar'" in payload["command"]
+    assert "/backup/yudao" not in payload["command"]
 
 
 def test_backup_ops_docker_invocation_preserves_shell_command_argument() -> None:
@@ -1365,7 +1644,7 @@ $script:events = @()
 function Start-BackupOpsLogSession {{ param($Config, $Action, $OperatorName, $StartedAt) [pscustomobject]@{{ LogPath = 'log'; ReportPath = 'report' }} }}
 function Show-BackupOpsBanner {{ }}
 function Show-BackupOpsProgress {{ }}
-function Get-BackupOpsRestoreCandidates {{ param($Config, $LogSession) @([pscustomobject]@{{ backupId = '20260520-010203'; imageTag = '20260520_000001'; redisPolicy = 'CLEAR_AND_REBUILD'; configurationManifestPath = 'deploy/runtime.env'; configurationComposePath = 'deploy/docker-compose.yml'; checksumsSha256 = 'abc' }}) }}
+function Get-BackupOpsRestoreCandidates {{ param($Config, $LogSession, $SelectedBackupId) @([pscustomobject]@{{ backupId = '20260520-010203'; imageTag = '20260520_000001'; redisPolicy = 'CLEAR_AND_REBUILD'; configurationManifestPath = 'deploy/runtime.env'; configurationComposePath = 'deploy/docker-compose.yml'; checksumsSha256 = 'abc' }}) }}
 function Get-BackupOpsCurrentImageTag {{ param($Config, $LogSession) '20260520_000001' }}
 function Select-BackupOpsRestorePoint {{ param($Candidates, $SelectedBackupId) '20260520-010203' }}
 function Send-BackupOpsNotification {{
@@ -1409,7 +1688,7 @@ $script:events = @()
 function Start-BackupOpsLogSession {{ param($Config, $Action, $OperatorName, $StartedAt) [pscustomobject]@{{ LogPath = 'log'; ReportPath = 'report' }} }}
 function Show-BackupOpsBanner {{ }}
 function Show-BackupOpsProgress {{ }}
-function Get-BackupOpsRestoreCandidates {{ param($Config, $LogSession) @([pscustomobject]@{{ backupId = '20260520-010203'; imageTag = 'release-from-backup'; redisPolicy = 'CLEAR_AND_REBUILD'; configurationManifestPath = 'deploy/runtime.env'; configurationComposePath = 'deploy/docker-compose.yml'; checksumsSha256 = 'abc' }}) }}
+function Get-BackupOpsRestoreCandidates {{ param($Config, $LogSession, $SelectedBackupId) @([pscustomobject]@{{ backupId = '20260520-010203'; imageTag = 'release-from-backup'; redisPolicy = 'CLEAR_AND_REBUILD'; configurationManifestPath = 'deploy/runtime.env'; configurationComposePath = 'deploy/docker-compose.yml'; checksumsSha256 = 'abc' }}) }}
 function Get-BackupOpsCurrentImageTag {{ param($Config, $LogSession) 'release-current' }}
 function Select-BackupOpsRestorePoint {{ param($Candidates, $SelectedBackupId) '20260520-010203' }}
 function Send-BackupOpsNotification {{ param($Config, $Action, $Status, $Summary, $Context, $LogSession) $script:events += ('notify:' + $Status); [pscustomobject]@{{ status = 'sent'; channel = 'webhook'; message = 'sent'; summary = $Summary }} }}
@@ -1451,7 +1730,7 @@ $script:events = @()
 function Start-BackupOpsLogSession {{ param($Config, $Action, $OperatorName, $StartedAt) [pscustomobject]@{{ LogPath = 'log'; ReportPath = 'report' }} }}
 function Show-BackupOpsBanner {{ }}
 function Show-BackupOpsProgress {{ }}
-function Get-BackupOpsRestoreCandidates {{ param($Config, $LogSession) @([pscustomobject]@{{ backupId = '20260520-010203'; imageTag = 'release-current'; redisPolicy = ''; configurationManifestPath = 'deploy/runtime.env'; configurationComposePath = 'deploy/docker-compose.yml'; checksumsSha256 = 'abc' }}) }}
+function Get-BackupOpsRestoreCandidates {{ param($Config, $LogSession, $SelectedBackupId) @([pscustomobject]@{{ backupId = '20260520-010203'; imageTag = 'release-current'; redisPolicy = ''; configurationManifestPath = 'deploy/runtime.env'; configurationComposePath = 'deploy/docker-compose.yml'; checksumsSha256 = 'abc' }}) }}
 function Get-BackupOpsCurrentImageTag {{ param($Config, $LogSession) 'release-current' }}
 function Select-BackupOpsRestorePoint {{ param($Candidates, $SelectedBackupId) '20260520-010203' }}
 function Send-BackupOpsNotification {{ param($Config, $Action, $Status, $Summary, $Context, $LogSession) $script:events += ('notify:' + $Status); [pscustomobject]@{{ status = 'sent'; channel = 'webhook'; message = 'sent'; summary = $Summary }} }}

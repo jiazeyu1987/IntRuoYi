@@ -197,7 +197,7 @@ function New-BackupManifestModel {
                 })
             artifacts     = [pscustomobject]([ordered]@{
                     mysqlDump      = if ($Request.ContainsKey('MySqlDumpPath')) { $Request['MySqlDumpPath'] } else { 'mysql/ruoyi-vue-pro.sql.gz' }
-                    objectSnapshot = if ($Request.ContainsKey('ObjectSnapshotPath')) { $Request['ObjectSnapshotPath'] } else { 'objects/yudao/' }
+                    objectSnapshot = if ($Request.ContainsKey('ObjectSnapshotPath')) { $Request['ObjectSnapshotPath'] } else { 'objects/objects-yudao.tar' }
                     composeFile    = if ($Request.ContainsKey('ComposeFilePath')) { $Request['ComposeFilePath'] } else { 'deploy/docker-compose.yml' }
                     runtimeEnv     = if ($Request.ContainsKey('RuntimeEnvPath')) { $Request['RuntimeEnvPath'] } else { 'deploy/runtime.env' }
                     imageTagFile   = if ($Request.ContainsKey('ImageTagFilePath')) { $Request['ImageTagFilePath'] } else { 'deploy/image-tag.txt' }
