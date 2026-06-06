@@ -20,11 +20,54 @@ def test_local_restart_repairs_system_nas_menu_titles() -> None:
 
     assert "20260520_system_nas_management_menu.sql" in text
     assert "System NAS management menu titles" in text
-    assert "`name` = 'NAS 管理'" in text
-    assert "`name` = 'NAS 配置查询'" in text
-    assert "`name` = 'NAS 配置保存'" in text
-    assert "`name` = 'NAS 连接测试'" in text
+    assert "`name` = _utf8mb4 0x4e415320e7aea1e79086" in text
+    assert "`name` = _utf8mb4 0x4e415320e9858de7bdaee69fa5e8afa2" in text
+    assert "`name` = _utf8mb4 0x4e415320e9858de7bdaee4bf9de5ad98" in text
+    assert "`name` = _utf8mb4 0x4e415320e8bf9ee68ea5e6b58be8af95" in text
     assert "`id` IN (5900, 5901, 5902, 5903)" in text
+
+
+def test_local_restart_system_nas_menu_probe_uses_literal_powershell_here_string() -> None:
+    script_path = REPO_ROOT / "script" / "deploy" / "restart-int-ruoyi-local.ps1"
+    text = script_path.read_text(encoding="utf-8")
+    start = text.index("Name = 'System NAS management menu titles'")
+    end = text.index("ScriptPath = Join-Path $RepoRoot 'sql\\mysql\\20260520_system_nas_management_menu.sql'", start)
+    block = text[start:end]
+
+    assert "ProbeSql = @'" in block
+    assert 'ProbeSql = @"' not in block
+
+
+def test_local_restart_sql_probe_passes_multiline_sql_through_stdin() -> None:
+    script_path = REPO_ROOT / "script" / "deploy" / "restart-int-ruoyi-local.ps1"
+    text = script_path.read_text(encoding="utf-8")
+
+    assert "$stdout = Invoke-LocalMySqlCommand -MySqlArguments @('-N', '-B') -InputText $Sql" in text
+    assert "$stdout = Invoke-LocalMySqlCommand -MySqlArguments @('-N', '-B', '-e', $Sql)" not in text
+
+
+def test_local_restart_sql_probe_accepts_success_line_not_warning_text() -> None:
+    script_path = REPO_ROOT / "script" / "deploy" / "restart-int-ruoyi-local.ps1"
+    text = script_path.read_text(encoding="utf-8")
+    start = text.index("function Test-LocalSqlProbe")
+    end = text.index("function Invoke-LocalSqlScript", start)
+    block = text[start:end]
+
+    assert "$probeLines = @($stdout -split \"`r?`n\"" in block
+    assert "$probeLines -contains '1'" in block
+    assert "$stdout.Trim() -eq '1'" not in block
+
+
+def test_local_restart_writes_mysql_stdin_as_utf8_bytes() -> None:
+    script_path = REPO_ROOT / "script" / "deploy" / "restart-int-ruoyi-local.ps1"
+    text = script_path.read_text(encoding="utf-8")
+    start = text.index("function Invoke-ProcessWithCapture")
+    end = text.index("function Invoke-LocalMySqlCommand", start)
+    block = text[start:end]
+
+    assert "[System.Text.UTF8Encoding]::new($false).GetBytes($InputText)" in block
+    assert "$process.StandardInput.BaseStream.Write($inputBytes, 0, $inputBytes.Length)" in block
+    assert "$process.StandardInput.Write($InputText)" not in block
 
 
 def test_local_restart_reads_persistent_dcc_download_encryption_env() -> None:
