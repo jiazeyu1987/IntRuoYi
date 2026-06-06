@@ -48,3 +48,4 @@ completed
 ## Cleanup Keep
 
 - `doc/tasks/20260606-showroom-publish-hall-layout/backend-api-evidence.md`
+- `doc/tasks/20260606-showroom-publish-hall-layout/verification-report.md`
