@@ -1310,6 +1310,7 @@ public class ShowroomApiRuntime {
         return contentService.listHallProductOptions().stream()
                 .map(option -> new ShowroomAdminController.HallProductOptionRespVO(option.productId(),
                         option.productCode(), option.nameCn(), option.revisionNo(), option.incomplete(),
+                        option.previewImageUrl(),
                         option.hallIds()))
                 .toList();
     }

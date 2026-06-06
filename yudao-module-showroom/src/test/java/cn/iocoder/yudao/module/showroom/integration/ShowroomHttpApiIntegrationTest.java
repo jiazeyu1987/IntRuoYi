@@ -1719,7 +1719,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         var productA = contentService.publishProductRevision(contentService.saveProductDraft(
                 new ShowroomProductDraft(null, "YT-HALL-OPT-001", "展柜候选产品 A", "Hall Option Product A",
                         Map.of("target_market", "候选市场 A", "registration_certificate", "候选证书 A",
-                                "core_selling_points", "候选卖点 A"))).revisionId(), 901L);
+                                "core_selling_points", "候选卖点 A", "cover_image", "/admin-api/infra/file/28/get/showroom/product/a.png"))).revisionId(), 901L);
         var productB = contentService.publishProductRevision(contentService.saveProductDraft(
                 new ShowroomProductDraft(null, "YT-HALL-OPT-002", "展柜候选产品 B", "Hall Option Product B",
                         Map.of("target_market", "候选市场 B", "registration_certificate", "候选证书 B",
@@ -1747,10 +1747,12 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         assertEquals("YT-HALL-OPT-001", productARow.productCode());
         assertEquals("展柜候选产品 A", productARow.nameCn());
         assertEquals(productA.revisionNo(), productARow.revisionNo());
+        assertEquals("/admin-api/infra/file/28/get/showroom/product/a.png", productARow.previewImageUrl());
         assertEquals(List.of(hallOne.hallId(), hallTwo.hallId()), productARow.hallIds());
 
         assertEquals("YT-HALL-OPT-002", productBRow.productCode());
         assertEquals("展柜候选产品 B", productBRow.nameCn());
+        assertEquals("", productBRow.previewImageUrl());
         assertEquals(List.of(), productBRow.hallIds());
     }
 

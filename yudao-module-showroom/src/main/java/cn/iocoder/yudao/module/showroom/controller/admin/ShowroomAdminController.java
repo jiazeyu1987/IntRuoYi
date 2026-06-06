@@ -1067,7 +1067,7 @@ public class ShowroomAdminController {
     }
 
     public record HallProductOptionRespVO(Long productId, String productCode, String nameCn, Integer revisionNo,
-                                          boolean incomplete, List<Long> hallIds) {
+                                          boolean incomplete, String previewImageUrl, List<Long> hallIds) {
     }
 
     private static String buildAdminFileAccessUrl(FileDO file) {

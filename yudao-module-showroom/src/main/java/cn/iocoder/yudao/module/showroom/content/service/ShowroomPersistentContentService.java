@@ -398,6 +398,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
                                     "SHOWROOM_REQUIRED_FIELD_MISSING: hall product option code is required"),
                             revision.getNameCn() == null ? "" : revision.getNameCn(),
                             revision.getRevisionNo(), Boolean.TRUE.equals(product.getIncompleteFlag()),
+                            nullableText(revision.getCoverImage()),
                             hallIdsByProductId.getOrDefault(product.getId(), List.of()));
                 })
                 .toList();

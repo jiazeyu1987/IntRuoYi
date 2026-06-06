@@ -217,6 +217,7 @@ public class ShowroomContentService implements ShowroomContentOperations {
                                     "SHOWROOM_REQUIRED_FIELD_MISSING: hall product option code is required"),
                             revision.nameCn() == null ? "" : revision.nameCn(),
                             revision.revisionNo(), snapshot.incomplete(),
+                            revision.fields().get("cover_image") == null ? "" : revision.fields().get("cover_image"),
                             hallIdsByProductId.getOrDefault(snapshot.productId(), List.of()));
                 })
                 .toList();
