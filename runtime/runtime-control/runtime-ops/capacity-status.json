@@ -1,16 +1,16 @@
 {
   "status" : "WARN",
-  "sampledAt" : [ 2026, 6, 7, 21, 45, 19, 549702800 ],
+  "sampledAt" : [ 2026, 6, 7, 21, 51, 19, 540832100 ],
   "disk" : {
     "path" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro",
     "status" : "WARN",
     "totalBytes" : 700605001728,
-    "usableBytes" : 41552822272,
-    "usedBytes" : 659052179456,
-    "usagePercent" : 94.06900861833523,
+    "usableBytes" : 42230325248,
+    "usedBytes" : 658374676480,
+    "usagePercent" : 93.972306057787,
     "sizeBytes" : null,
     "growthBytes" : null,
-    "reason" : "磁盘使用率超过阈值：usagePercent=94.06900861833523, warnPercent=85.0, noGoPercent=95.0"
+    "reason" : "磁盘使用率超过阈值：usagePercent=93.972306057787, warnPercent=85.0, noGoPercent=95.0"
   },
   "logDirectory" : {
     "path" : "C:\\Users\\BJB110\\logs",
@@ -19,31 +19,31 @@
     "usableBytes" : null,
     "usedBytes" : null,
     "usagePercent" : null,
-    "sizeBytes" : 11372813853,
-    "growthBytes" : 2404805,
-    "reason" : "日志目录超过阈值：sizeBytes=11372813853, growthBytes=2404805, sizeWarnBytes=1073741824, growthWarnBytes=134217728"
+    "sizeBytes" : 11379842065,
+    "growthBytes" : 2213209,
+    "reason" : "日志目录超过阈值：sizeBytes=11379842065, growthBytes=2213209, sizeWarnBytes=1073741824, growthWarnBytes=134217728"
   },
-  "reasons" : [ "磁盘使用率超过阈值：usagePercent=94.06900861833523, warnPercent=85.0, noGoPercent=95.0", "日志目录超过阈值：sizeBytes=11372813853, growthBytes=2404805, sizeWarnBytes=1073741824, growthWarnBytes=134217728" ],
+  "reasons" : [ "磁盘使用率超过阈值：usagePercent=93.972306057787, warnPercent=85.0, noGoPercent=95.0", "日志目录超过阈值：sizeBytes=11379842065, growthBytes=2213209, sizeWarnBytes=1073741824, growthWarnBytes=134217728" ],
   "alert" : {
-    "id" : 11169,
+    "id" : 11172,
     "environment" : "local",
     "action" : "storage-capacity-warning",
     "severity" : "WARN",
     "title" : "运行控制台容量阈值告警",
-    "content" : "磁盘使用率超过阈值：usagePercent=94.06900861833523, warnPercent=85.0, noGoPercent=95.0；日志目录超过阈值：sizeBytes=11372813853, growthBytes=2404805, sizeWarnBytes=1073741824, growthWarnBytes=134217728",
+    "content" : "磁盘使用率超过阈值：usagePercent=93.972306057787, warnPercent=85.0, noGoPercent=95.0；日志目录超过阈值：sizeBytes=11379842065, growthBytes=2213209, sizeWarnBytes=1073741824, growthWarnBytes=134217728",
     "notifyTemplateCode" : "RUNTIME_OPS_ALERT",
     "templateParams" : {
       "environment" : "local",
       "severity" : "WARN",
       "title" : "运行控制台容量阈值告警",
-      "content" : "磁盘使用率超过阈值：usagePercent=94.06900861833523, warnPercent=85.0, noGoPercent=95.0；日志目录超过阈值：sizeBytes=11372813853, growthBytes=2404805, sizeWarnBytes=1073741824, growthWarnBytes=134217728",
+      "content" : "磁盘使用率超过阈值：usagePercent=93.972306057787, warnPercent=85.0, noGoPercent=95.0；日志目录超过阈值：sizeBytes=11379842065, growthBytes=2213209, sizeWarnBytes=1073741824, growthWarnBytes=134217728",
       "action" : "storage-capacity-warning"
     },
     "siteMessageStatus" : "SENT",
-    "notifyMessageId" : 9722,
+    "notifyMessageId" : 9725,
     "siteMessageFailureReason" : null,
-    "createdAt" : [ 2026, 6, 7, 21, 45, 19, 680009900 ],
-    "sentAt" : [ 2026, 6, 7, 21, 45, 19, 968688700 ],
+    "createdAt" : [ 2026, 6, 7, 21, 51, 19, 633830400 ],
+    "sentAt" : [ 2026, 6, 7, 21, 51, 19, 881036500 ],
     "acknowledgedBy" : null,
     "acknowledgedAt" : null
   }
