@@ -6,8 +6,10 @@ import cn.iocoder.yudao.module.mdm.api.product.MdmProductApi;
 import cn.iocoder.yudao.module.mdm.api.product.dto.MdmProductRespDTO;
 import cn.iocoder.yudao.module.mdm.api.product.dto.MdmProductShowroomSyncReqDTO;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomMdmProductMappingPreview;
+import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomCompanyDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomProductDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomProductRevisionDO;
+import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomCompanyMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomProductMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomProductRevisionMapper;
 import org.springframework.beans.factory.ObjectProvider;
@@ -30,13 +32,16 @@ public class ShowroomMdmProductMappingService {
 
     private final ShowroomProductMapper productMapper;
     private final ShowroomProductRevisionMapper productRevisionMapper;
+    private final ShowroomCompanyMapper companyMapper;
     private final ObjectProvider<MdmProductApi> productApiProvider;
 
     public ShowroomMdmProductMappingService(ShowroomProductMapper productMapper,
                                             ShowroomProductRevisionMapper productRevisionMapper,
+                                            ShowroomCompanyMapper companyMapper,
                                             ObjectProvider<MdmProductApi> productApiProvider) {
         this.productMapper = productMapper;
         this.productRevisionMapper = productRevisionMapper;
+        this.companyMapper = companyMapper;
         this.productApiProvider = productApiProvider;
     }
 
@@ -59,6 +64,7 @@ public class ShowroomMdmProductMappingService {
         }
         for (ShowroomMdmProductMappingPreview.Row row : preview.rows()) {
             MdmProductRespDTO savedProduct = productApi.saveProductFromShowroom(MdmProductShowroomSyncReqDTO.builder()
+                    .productMasterId(row.productMasterId())
                     .productCode(row.productCode())
                     .nameCn(row.nameCn())
                     .nameEn(row.nameEn())
@@ -76,7 +82,7 @@ public class ShowroomMdmProductMappingService {
     private ShowroomMdmProductMappingPreview buildPreview(MdmProductApi productApi) {
         List<ShowroomProductDO> products = productMapper.selectListOrdered();
         Map<String, Long> productCodeCounts = products.stream()
-                .map(product -> normalize(product.getProductCode()))
+                .map(this::generatedProductCode)
                 .filter(Objects::nonNull)
                 .collect(Collectors.groupingBy(code -> code, LinkedHashMap::new, Collectors.counting()));
         List<ShowroomMdmProductMappingPreview.Row> rows = products.stream()
@@ -89,29 +95,33 @@ public class ShowroomMdmProductMappingService {
                                                                  ShowroomProductDO product,
                                                                  Map<String, Long> productCodeCounts) {
         ShowroomProductRevisionDO revision = productRevisionMapper.selectLatestByProductId(product.getId());
-        String productCode = normalize(product.getProductCode());
+        String generatedProductCode = generatedProductCode(product);
         String nameCn = normalize(revision == null ? null : revision.getNameCn());
         String nameEn = normalize(revision == null ? null : revision.getNameEn());
         String modelSpecification = normalize(revision == null ? null : revision.getModelSpecification());
-        String category = normalize(revision == null ? null : revision.getProductOwnerType());
-        String failure = validateRow(product, revision, productCode, nameCn, productCodeCounts);
+        OwnerCompanyResolution ownerCompany = resolveOwnerCompany(revision);
+        String category = ownerCompany.displayName();
+        String failure = validateRow(product, revision, generatedProductCode, nameCn, ownerCompany.failureReason(),
+                productCodeCounts);
         if (failure != null) {
-            return row(product, product.getProductMasterId(), productCode, nameCn, nameEn, modelSpecification,
+            return row(product, product.getProductMasterId(), generatedProductCode, nameCn, nameEn, modelSpecification,
                     category, ACTION_INVALID, failure);
         }
         if (product.getProductMasterId() != null) {
             MdmProductRespDTO boundProduct = productApi.getProduct(product.getProductMasterId());
             if (boundProduct == null) {
-                return row(product, product.getProductMasterId(), productCode, nameCn, nameEn, modelSpecification,
+                return row(product, product.getProductMasterId(), generatedProductCode, nameCn, nameEn, modelSpecification,
                         category, ACTION_INVALID, "已绑定的产品主数据不存在");
             }
-            if (!Objects.equals(boundProduct.getProductCode(), productCode)) {
-                return row(product, product.getProductMasterId(), productCode, nameCn, nameEn, modelSpecification,
-                        category, ACTION_INVALID, "已绑定主数据产品编码与展厅产品编码不一致");
+            String boundProductCode = normalize(boundProduct.getProductCode());
+            if (boundProductCode == null) {
+                return row(product, product.getProductMasterId(), generatedProductCode, nameCn, nameEn, modelSpecification,
+                        category, ACTION_INVALID, "已绑定的产品主数据编码不能为空");
             }
-            return row(product, boundProduct.getId(), productCode, nameCn, nameEn, modelSpecification, category,
+            return row(product, boundProduct.getId(), boundProductCode, nameCn, nameEn, modelSpecification, category,
                     ACTION_UPDATE_BOUND_MASTER, null);
         }
+        String productCode = generatedProductCode;
         MdmProductRespDTO existingProduct = productApi.getProductByProductCode(productCode);
         if (existingProduct == null) {
             return row(product, null, productCode, nameCn, nameEn, modelSpecification, category,
@@ -122,7 +132,10 @@ public class ShowroomMdmProductMappingService {
     }
 
     private String validateRow(ShowroomProductDO product, ShowroomProductRevisionDO revision, String productCode,
-                               String nameCn, Map<String, Long> productCodeCounts) {
+                               String nameCn, String ownerCompanyFailure, Map<String, Long> productCodeCounts) {
+        if (product.getId() == null) {
+            return "展厅产品 ID 不能为空";
+        }
         if (revision == null) {
             return "展厅产品缺少版本内容";
         }
@@ -135,10 +148,65 @@ public class ShowroomMdmProductMappingService {
         if (nameCn == null) {
             return "展厅产品中文名称不能为空";
         }
-        if (product.getId() == null) {
-            return "展厅产品 ID 不能为空";
+        if (ownerCompanyFailure != null) {
+            return ownerCompanyFailure;
         }
         return null;
+    }
+
+    private OwnerCompanyResolution resolveOwnerCompany(ShowroomProductRevisionDO revision) {
+        if (revision == null) {
+            return new OwnerCompanyResolution(null, null);
+        }
+        if (revision.getOwnerCompanyId() == null) {
+            return new OwnerCompanyResolution(null, null);
+        }
+        ShowroomCompanyDO company = companyMapper.selectById(revision.getOwnerCompanyId());
+        if (company == null) {
+            if (isYingtaiOwnerType(revision.getProductOwnerType())) {
+                return resolveUniqueYingtaiOwnerCompany();
+            }
+            return new OwnerCompanyResolution(null, "展厅产品持证公司不存在");
+        }
+        String displayName = normalize(company.getDisplayName());
+        if (displayName == null) {
+            return new OwnerCompanyResolution(null, "展厅产品持证公司名称不能为空");
+        }
+        return new OwnerCompanyResolution(displayName, null);
+    }
+
+    private OwnerCompanyResolution resolveUniqueYingtaiOwnerCompany() {
+        List<ShowroomCompanyDO> matches = companyMapper.selectListOrdered().stream()
+                .filter(this::isYingtaiCompany)
+                .toList();
+        if (matches.isEmpty()) {
+            return new OwnerCompanyResolution(null, "当前租户瑛泰公司不存在，无法解析持证公司");
+        }
+        if (matches.size() > 1) {
+            return new OwnerCompanyResolution(null, "当前租户瑛泰公司不唯一，无法解析持证公司");
+        }
+        String displayName = normalize(matches.get(0).getDisplayName());
+        if (displayName == null) {
+            return new OwnerCompanyResolution(null, "当前租户瑛泰公司名称不能为空");
+        }
+        return new OwnerCompanyResolution(displayName, null);
+    }
+
+    private boolean isYingtaiCompany(ShowroomCompanyDO company) {
+        if (company == null || !"MAIN".equalsIgnoreCase(text(company.getCompanyType()))) {
+            return false;
+        }
+        String displayName = text(company.getDisplayName());
+        String displayNameEn = text(company.getDisplayNameEn());
+        String compareText = displayName + displayNameEn;
+        return compareText.contains("瑛泰")
+                || compareText.contains("盈泰")
+                || compareText.toLowerCase().contains("yingtai")
+                || compareText.toLowerCase().contains("int-medical");
+    }
+
+    private boolean isYingtaiOwnerType(String productOwnerType) {
+        return "YINGTAI".equalsIgnoreCase(text(productOwnerType));
     }
 
     private ShowroomMdmProductMappingPreview summarize(List<ShowroomMdmProductMappingPreview.Row> rows) {
@@ -190,8 +258,15 @@ public class ShowroomMdmProductMappingService {
         return StrUtil.trimToNull(value);
     }
 
+    private String generatedProductCode(ShowroomProductDO product) {
+        return product == null || product.getId() == null ? null : "INT-" + product.getId();
+    }
+
     private String text(Object value) {
         return value == null ? "" : String.valueOf(value);
+    }
+
+    private record OwnerCompanyResolution(String displayName, String failureReason) {
     }
 
 }
