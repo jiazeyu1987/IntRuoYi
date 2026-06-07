@@ -73,6 +73,7 @@ class DccExternalFileReviewServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(DccControlledFileProcessTypeEnum.EXTERNAL_REVIEW.getCode(), submitCaptor.getValue().getProcessType());
         assertEquals("session-external", submitCaptor.getValue().getSessionId());
         assertEquals("UT-EXTERNAL-ORIGINAL", submitCaptor.getValue().getOriginalUploadTicket());
+        assertEquals(5000L, submitCaptor.getValue().getProductMasterId());
         assertEquals(List.of(201L, 202L), submitCaptor.getValue().getSelectedSignoffUserIds());
         ArgumentCaptor<DccExternalFileReviewDO> reviewCaptor = ArgumentCaptor.forClass(DccExternalFileReviewDO.class);
         verify(externalReviewMapper).insert(reviewCaptor.capture());
@@ -185,6 +186,7 @@ class DccExternalFileReviewServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setSourceFileName("external.docx");
         reqVO.setFileName("外来文件评审");
         reqVO.setFileNumber("EXT-001");
+        reqVO.setProductMasterId(5000L);
         reqVO.setProductCode("PRD20260525001");
         reqVO.setNeedTraining(Boolean.FALSE);
         reqVO.setVersionNo("V1.0");

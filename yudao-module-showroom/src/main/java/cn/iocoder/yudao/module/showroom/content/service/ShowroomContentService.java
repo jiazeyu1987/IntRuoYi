@@ -122,8 +122,11 @@ public class ShowroomContentService implements ShowroomContentOperations {
         Map<String, String> fields = copyFields(draft.fields());
         var attachments = ShowroomProductAttachmentPolicy.normalizedCopy(draft.attachments());
         ProductAggregate product = draft.productId() == null
-                ? createProduct(draft.productCode())
+                ? createProduct(draft.productMasterId(), draft.productCode())
                 : requireProduct(draft.productId());
+        if (draft.productMasterId() != null) {
+            product.productMasterId = draft.productMasterId();
+        }
         product.productCode = requireText(draft.productCode(), "SHOWROOM_REQUIRED_FIELD_MISSING: product code is required");
         String ownerCompanyId = fields.get("owner_company_id");
         String productOwnerType = fields.get("product_owner_type");
@@ -141,7 +144,7 @@ public class ShowroomContentService implements ShowroomContentOperations {
 
     public ShowroomProductSnapshot getProduct(Long productId) {
         ProductAggregate product = requireProduct(productId);
-        return new ShowroomProductSnapshot(product.productId, product.productCode,
+        return new ShowroomProductSnapshot(product.productId, product.productMasterId, product.productCode,
                 Optional.ofNullable(product.currentRevisionId), product.incomplete,
                 product.currentRevisionId != null);
     }
@@ -186,7 +189,7 @@ public class ShowroomContentService implements ShowroomContentOperations {
 
     public List<ShowroomProductSnapshot> listProducts() {
         return products.values().stream()
-                .map(product -> new ShowroomProductSnapshot(product.productId, product.productCode,
+                .map(product -> new ShowroomProductSnapshot(product.productId, product.productMasterId, product.productCode,
                         Optional.ofNullable(product.currentRevisionId), product.incomplete,
                         product.currentRevisionId != null))
                 .toList();
@@ -212,7 +215,7 @@ public class ShowroomContentService implements ShowroomContentOperations {
         return listProducts().stream()
                 .map(snapshot -> {
                     ShowroomProductRevision revision = getCurrentOrLatestProductRevision(snapshot.productId());
-                    return new ShowroomHallProductOption(snapshot.productId(),
+                    return new ShowroomHallProductOption(snapshot.productId(), snapshot.productMasterId(),
                             requireText(snapshot.productCode(),
                                     "SHOWROOM_REQUIRED_FIELD_MISSING: hall product option code is required"),
                             revision.nameCn() == null ? "" : revision.nameCn(),
@@ -357,8 +360,8 @@ public class ShowroomContentService implements ShowroomContentOperations {
         return company;
     }
 
-    private ProductAggregate createProduct(String productCode) {
-        ProductAggregate product = new ProductAggregate(productIdSequence++,
+    private ProductAggregate createProduct(Long productMasterId, String productCode) {
+        ProductAggregate product = new ProductAggregate(productIdSequence++, productMasterId,
                 requireText(productCode, "SHOWROOM_REQUIRED_FIELD_MISSING: product code is required"));
         products.put(product.productId, product);
         return product;
@@ -540,14 +543,16 @@ public class ShowroomContentService implements ShowroomContentOperations {
 
     private static final class ProductAggregate {
         private final Long productId;
+        private Long productMasterId;
         private String productCode;
         private Long currentRevisionId;
         private boolean incomplete;
         private int revisionNo;
         private final Map<Long, ShowroomProductRevision> revisions = new LinkedHashMap<>();
 
-        private ProductAggregate(Long productId, String productCode) {
+        private ProductAggregate(Long productId, Long productMasterId, String productCode) {
             this.productId = productId;
+            this.productMasterId = productMasterId;
             this.productCode = productCode;
         }
     }

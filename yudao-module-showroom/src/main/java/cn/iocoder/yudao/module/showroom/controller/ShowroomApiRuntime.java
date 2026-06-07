@@ -600,8 +600,8 @@ public class ShowroomApiRuntime {
     }
 
     public ShowroomProductRevision saveProductDraft(ShowroomAdminController.ProductDraftReqVO req) {
-        return contentService.saveProductDraft(new ShowroomProductDraft(req.productId(), req.productCode(),
-                req.nameCn(), req.nameEn(), requireMap(req.fields(),
+        return contentService.saveProductDraft(new ShowroomProductDraft(req.productId(), req.productMasterId(),
+                req.productCode(), req.nameCn(), req.nameEn(), requireMap(req.fields(),
                 "SHOWROOM_REQUIRED_FIELD_MISSING: product fields are required"),
                 toProductAttachments(req.attachments())));
     }
@@ -651,7 +651,8 @@ public class ShowroomApiRuntime {
                                                                      Long operatorUserId) {
         validateProductPublishCoreFields(req);
         ShowroomProductRevision savedDraft = saveProductDraft(new ShowroomAdminController.ProductDraftReqVO(
-                req.productId(), req.productCode(), req.nameCn(), req.nameEn(), req.fields(), req.attachments()));
+                req.productId(), req.productMasterId(), req.productCode(), req.nameCn(), req.nameEn(), req.fields(),
+                req.attachments()));
         ShowroomProductRevision published = contentService.publishProductRevision(savedDraft.revisionId(),
                 operatorUserId);
         if (shouldPublishProductNarration(req, published.productId())) {
@@ -1176,6 +1177,7 @@ public class ShowroomApiRuntime {
                 }
                 publishImportedProductTextOnly(new ShowroomAdminController.ProductDraftReqVO(
                         importDraft.productId(),
+                        importDraft.productMasterId(),
                         importDraft.productCode(),
                         importDraft.nameCn(),
                         importDraft.nameEn(),
@@ -1309,7 +1311,7 @@ public class ShowroomApiRuntime {
     public List<ShowroomAdminController.HallProductOptionRespVO> listHallProductOptions() {
         return contentService.listHallProductOptions().stream()
                 .map(option -> new ShowroomAdminController.HallProductOptionRespVO(option.productId(),
-                        option.productCode(), option.nameCn(), option.revisionNo(), option.incomplete(),
+                        option.productMasterId(), option.productCode(), option.nameCn(), option.revisionNo(), option.incomplete(),
                         option.previewImageUrl(),
                         option.hallIds()))
                 .toList();
@@ -1530,7 +1532,7 @@ public class ShowroomApiRuntime {
         ShowroomAdminController.ProductDetailRespVO detail = buildProductDetail(snapshot, latestRevision, editable);
         ShowroomAdminController.ProductDetailRespVO displayDetail = buildProductDetail(snapshot, displayRevision,
                 editable && latestRevision.revisionId().equals(displayRevision.revisionId()));
-        return new ShowroomAdminController.ProductPageRespVO(snapshot.productId(), snapshot.productCode(),
+        return new ShowroomAdminController.ProductPageRespVO(snapshot.productId(), snapshot.productMasterId(), snapshot.productCode(),
                 displayDetail.currentRevisionId(), displayDetail.incomplete(), displayDetail.live(), detail,
                 displayDetail, latestNarrationSummary(snapshot.productId(), displayRevision.revisionId()), editable);
     }
@@ -1539,7 +1541,7 @@ public class ShowroomApiRuntime {
                                                                           ShowroomProductRevision revision,
                                                                           boolean editable) {
         List<ShowroomProductComment> comments = commentService.pageByProduct(snapshot.productId(), null, null, null);
-        return new ShowroomAdminController.ProductDetailRespVO(snapshot.productId(), snapshot.productCode(),
+        return new ShowroomAdminController.ProductDetailRespVO(snapshot.productId(), snapshot.productMasterId(), snapshot.productCode(),
                 snapshot.currentRevisionId().orElse(revision.revisionId()), revision.incomplete(), snapshot.live(),
                 revision.revisionId(), revision.revisionNo(), resolveProductStatus(snapshot.productId(), revision),
                 revision.nameCn(), revision.nameEn(), revision.fields(), relatedProductIds(revision.revisionId()),
@@ -1668,7 +1670,8 @@ public class ShowroomApiRuntime {
             }
         }
         fields.put("cover_image", resolveImportCoverImage(row, rowExtra, currentDetail));
-        return new ShowroomAdminController.ProductDraftReqVO(currentDetail.productId(), currentDetail.productCode(),
+        return new ShowroomAdminController.ProductDraftReqVO(currentDetail.productId(), currentDetail.productMasterId(),
+                currentDetail.productCode(),
                 resolveImportNameCn(row, rowExtra, rowNo, currentDetail), resolveImportCell(row.getNameEn(),
                 currentDetail.nameEn()), fields);
     }
@@ -2155,7 +2158,8 @@ public class ShowroomApiRuntime {
                     ShowroomAdminController.ProductDetailRespVO detail = buildProductDetail(snapshot, latestRevision, true);
                     ShowroomAdminController.ProductDetailRespVO displayDetail = buildProductDetail(snapshot,
                             displayRevision, latestRevision.revisionId().equals(displayRevision.revisionId()));
-                    return new ShowroomAdminController.ProductPageRespVO(snapshot.productId(), snapshot.productCode(),
+                    return new ShowroomAdminController.ProductPageRespVO(snapshot.productId(), snapshot.productMasterId(),
+                            snapshot.productCode(),
                             displayDetail.currentRevisionId(), displayDetail.incomplete(), displayDetail.live(),
                             detail, displayDetail, null, true);
                 })
@@ -3098,6 +3102,7 @@ public class ShowroomApiRuntime {
         ShowroomAdminController.ProductDetailRespVO revision = row.revision();
         return new ShowroomAdminController.ProductPublishReqVO(
                 row.productId(),
+                row.productMasterId(),
                 row.productCode(),
                 revision.nameCn(),
                 revision.nameEn(),

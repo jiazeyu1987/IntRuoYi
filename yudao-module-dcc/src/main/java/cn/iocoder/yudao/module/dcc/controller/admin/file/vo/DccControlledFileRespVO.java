@@ -18,6 +18,7 @@ public class DccControlledFileRespVO {
     private String contentType;
     private String previewKind;
     private String fileNumber;
+    private Long productMasterId;
     private String productCode;
     private String productName;
     private Boolean needTraining;

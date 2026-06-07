@@ -225,6 +225,7 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file` (
   `file_name` VARCHAR(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
   `title` VARCHAR(256) NOT NULL,
   `file_number` VARCHAR(64) NOT NULL,
+  `product_master_id` BIGINT NULL,
   `product_code` VARCHAR(32) NULL,
   `product_name` VARCHAR(255) NULL,
   `need_training` BIT NOT NULL DEFAULT 0,

@@ -10,9 +10,11 @@ import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCommentAnchorType;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHall;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomMdmProductMappingPreview;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductComment;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomProductCommentService;
+import cn.iocoder.yudao.module.showroom.content.service.ShowroomMdmProductMappingService;
 import cn.iocoder.yudao.module.showroom.controller.ShowroomApiRuntime;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductAttachmentPolicy;
 import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomProductExcelImportExtras;
@@ -31,7 +33,9 @@ import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomAssignmentServi
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomApprovalActorResolver;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomWorkflowFacade;
 import cn.iocoder.yudao.module.system.enums.permission.RoleCodeEnum;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -79,6 +83,7 @@ public class ShowroomAdminController {
     private final ShowroomAssignmentService assignmentService;
     private final ShowroomApprovalActorResolver approvalActorResolver;
     private final ShowroomProductCommentService commentService;
+    private final ObjectProvider<ShowroomMdmProductMappingService> mdmProductMappingServiceProvider;
     private final SecurityFrameworkService securityFrameworkService;
     private final FileService fileService;
 
@@ -87,6 +92,7 @@ public class ShowroomAdminController {
                                     ShowroomAssignmentService assignmentService,
                                     ShowroomApprovalActorResolver approvalActorResolver,
                                     ShowroomProductCommentService commentService,
+                                    ObjectProvider<ShowroomMdmProductMappingService> mdmProductMappingServiceProvider,
                                     SecurityFrameworkService securityFrameworkService,
                                     FileService fileService) {
         this.runtime = runtime;
@@ -94,6 +100,7 @@ public class ShowroomAdminController {
         this.assignmentService = assignmentService;
         this.approvalActorResolver = approvalActorResolver;
         this.commentService = commentService;
+        this.mdmProductMappingServiceProvider = mdmProductMappingServiceProvider;
         this.securityFrameworkService = securityFrameworkService;
         this.fileService = fileService;
     }
@@ -256,6 +263,14 @@ public class ShowroomAdminController {
                 || securityFrameworkService.hasRole(RoleCodeEnum.SUPER_ADMIN.getCode()));
     }
 
+    private ShowroomMdmProductMappingService requireMdmProductMappingService() {
+        ShowroomMdmProductMappingService mappingService = mdmProductMappingServiceProvider.getIfAvailable();
+        if (mappingService == null) {
+            throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: mdm product mapping service is required");
+        }
+        return mappingService;
+    }
+
     @GetMapping("/product/page")
     public CommonResult<PageResult<ProductPageRespVO>> getProductPage(PageQueryReqVO reqVO) {
         Long operatorUserId = requireOperatorUserId();
@@ -350,6 +365,23 @@ public class ShowroomAdminController {
         List<ShowroomProductExcelVO> rows = ExcelUtils.read(new ByteArrayInputStream(content), ShowroomProductExcelVO.class);
         Map<Integer, ShowroomProductImportExtra> extrasByRowNo = ShowroomProductExcelImportExtras.read(content);
         return success(runtime.importProductExcel(rows, extrasByRowNo, operatorUserId, resolvedSameProductAction));
+    }
+
+    @GetMapping("/product/mdm-mapping-preview")
+    @PreAuthorize("@ss.hasPermission('mdm:product:map-showroom')")
+    public CommonResult<ShowroomMdmProductMappingPreview> previewProductMdmMapping() {
+        Long operatorUserId = requireOperatorUserId();
+        requireProductManageAccess(operatorUserId, "预览展厅产品映射");
+        return success(requireMdmProductMappingService().previewMapping());
+    }
+
+    @PostMapping("/product/mdm-mapping-confirm")
+    @PreAuthorize("@ss.hasPermission('mdm:product:map-showroom')")
+    public CommonResult<ShowroomMdmProductMappingPreview> confirmProductMdmMapping(
+            @RequestBody ShowroomMdmProductMappingConfirmReqVO reqVO) {
+        Long operatorUserId = requireOperatorUserId();
+        requireProductManageAccess(operatorUserId, "确认展厅产品映射");
+        return success(requireMdmProductMappingService().confirmMapping(reqVO.mappingHash()));
     }
 
     @PutMapping("/product/publish")
@@ -747,6 +779,9 @@ public class ShowroomAdminController {
         }
     }
 
+    public record ShowroomMdmProductMappingConfirmReqVO(String mappingHash) {
+    }
+
     public record ProductAttachmentReqVO(String assetType, Long fileId, String originalName, String mimeType,
                                          Long size, Integer displayOrder) {
     }
@@ -759,23 +794,47 @@ public class ShowroomAdminController {
                                                 Long size, String assetType) {
     }
 
-    public record ProductDraftReqVO(Long productId, String productCode, String nameCn, String nameEn,
+    public record ProductDraftReqVO(Long productId, Long productMasterId, String productCode, String nameCn, String nameEn,
                                     Map<String, String> fields, List<ProductAttachmentReqVO> attachments) {
 
         public ProductDraftReqVO(Long productId, String productCode, String nameCn, String nameEn,
+                                 Map<String, String> fields, List<ProductAttachmentReqVO> attachments) {
+            this(productId, null, productCode, nameCn, nameEn, fields, attachments);
+        }
+
+        public ProductDraftReqVO(Long productId, Long productMasterId, String productCode, String nameCn, String nameEn,
                                  Map<String, String> fields) {
-            this(productId, productCode, nameCn, nameEn, fields, List.of());
+            this(productId, productMasterId, productCode, nameCn, nameEn, fields, List.of());
+        }
+
+        public ProductDraftReqVO(Long productId, String productCode, String nameCn, String nameEn,
+                                 Map<String, String> fields) {
+            this(productId, null, productCode, nameCn, nameEn, fields, List.of());
         }
     }
 
-    public record ProductPublishReqVO(Long productId, String productCode, String nameCn, String nameEn,
+    public record ProductPublishReqVO(Long productId, Long productMasterId, String productCode, String nameCn, String nameEn,
                                       Map<String, String> fields, Long sourceRevisionId, String narrationScriptText,
                                       boolean narrationGeneratedByAi, List<ProductAttachmentReqVO> attachments) {
 
         public ProductPublishReqVO(Long productId, String productCode, String nameCn, String nameEn,
                                    Map<String, String> fields, Long sourceRevisionId, String narrationScriptText,
+                                   boolean narrationGeneratedByAi, List<ProductAttachmentReqVO> attachments) {
+            this(productId, null, productCode, nameCn, nameEn, fields, sourceRevisionId, narrationScriptText,
+                    narrationGeneratedByAi, attachments);
+        }
+
+        public ProductPublishReqVO(Long productId, Long productMasterId, String productCode, String nameCn, String nameEn,
+                                   Map<String, String> fields, Long sourceRevisionId, String narrationScriptText,
                                    boolean narrationGeneratedByAi) {
-            this(productId, productCode, nameCn, nameEn, fields, sourceRevisionId, narrationScriptText,
+            this(productId, productMasterId, productCode, nameCn, nameEn, fields, sourceRevisionId,
+                    narrationScriptText, narrationGeneratedByAi, List.of());
+        }
+
+        public ProductPublishReqVO(Long productId, String productCode, String nameCn, String nameEn,
+                                   Map<String, String> fields, Long sourceRevisionId, String narrationScriptText,
+                                   boolean narrationGeneratedByAi) {
+            this(productId, null, productCode, nameCn, nameEn, fields, sourceRevisionId, narrationScriptText,
                     narrationGeneratedByAi, List.of());
         }
     }
@@ -1032,7 +1091,7 @@ public class ShowroomAdminController {
     public record ProductAssignmentRespVO(Long assignmentId, Long assigneeUserId, String status) {
     }
 
-    public record ProductDetailRespVO(Long productId, String productCode, Long currentRevisionId, boolean incomplete,
+    public record ProductDetailRespVO(Long productId, Long productMasterId, String productCode, Long currentRevisionId, boolean incomplete,
                                       boolean live, Long revisionId, int revisionNo, String status, String nameCn,
                                       String nameEn, Map<String, String> fields, List<Long> relatedProductIds,
                                       DiscussionSummaryRespVO discussionSummary,
@@ -1048,16 +1107,24 @@ public class ShowroomAdminController {
                                    List<NarrationAvailabilityRespVO> narrations,
                                    ProductAssignmentRespVO activeAssignment,
                                    boolean editable) {
-            this(productId, productCode, currentRevisionId, incomplete, live, revisionId, revisionNo, status,
+            this(productId, null, productCode, currentRevisionId, incomplete, live, revisionId, revisionNo, status,
                     nameCn, nameEn, fields, relatedProductIds, discussionSummary, narrations, activeAssignment,
                     editable, List.of(), List.of());
         }
     }
 
-    public record ProductPageRespVO(Long productId, String productCode, Long currentRevisionId, boolean incomplete,
+    public record ProductPageRespVO(Long productId, Long productMasterId, String productCode, Long currentRevisionId, boolean incomplete,
                                     boolean live, ProductDetailRespVO revision, ProductDetailRespVO displayRevision,
                                     LatestNarrationRespVO latestNarration,
                                     boolean editable) {
+
+        public ProductPageRespVO(Long productId, String productCode, Long currentRevisionId, boolean incomplete,
+                                 boolean live, ProductDetailRespVO revision, ProductDetailRespVO displayRevision,
+                                 LatestNarrationRespVO latestNarration,
+                                 boolean editable) {
+            this(productId, null, productCode, currentRevisionId, incomplete, live, revision, displayRevision,
+                    latestNarration, editable);
+        }
     }
 
     public record HallPageRespVO(Long hallId, String hallCode, String name, String nameEn, String description,
@@ -1066,8 +1133,13 @@ public class ShowroomAdminController {
                                  LatestNarrationRespVO zhNarration, LatestNarrationRespVO enNarration) {
     }
 
-    public record HallProductOptionRespVO(Long productId, String productCode, String nameCn, Integer revisionNo,
+    public record HallProductOptionRespVO(Long productId, Long productMasterId, String productCode, String nameCn, Integer revisionNo,
                                           boolean incomplete, String previewImageUrl, List<Long> hallIds) {
+
+        public HallProductOptionRespVO(Long productId, String productCode, String nameCn, Integer revisionNo,
+                                       boolean incomplete, String previewImageUrl, List<Long> hallIds) {
+            this(productId, null, productCode, nameCn, revisionNo, incomplete, previewImageUrl, hallIds);
+        }
     }
 
     private static String buildAdminFileAccessUrl(FileDO file) {

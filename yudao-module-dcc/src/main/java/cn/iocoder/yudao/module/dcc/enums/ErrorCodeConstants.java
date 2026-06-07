@@ -145,6 +145,8 @@ public interface ErrorCodeConstants {
             "DCC product name recognition failed: {}");
     ErrorCode CONTROLLED_FILE_PRODUCT_NAME_RECOGNITION_EMPTY = new ErrorCode(1_080_000_128,
             "DCC product name recognition returned empty product name");
+    ErrorCode CONTROLLED_FILE_PRODUCT_MASTER_INVALID = new ErrorCode(1_080_000_129,
+            "Controlled file product master data must be enabled and contain a valid DCC product code");
     ErrorCode FILE_CATEGORY_DELETE_CHILD_EXISTS = new ErrorCode(1_080_000_050, "Controlled file category cannot be deleted because child categories still exist");
     ErrorCode FILE_CATEGORY_DELETE_REFERENCED = new ErrorCode(1_080_000_051, "Controlled file category cannot be deleted because DCC files still reference it");
     ErrorCode CONTROLLED_FILE_SUBMIT_DIRECTORY_INVALID = new ErrorCode(1_080_000_052, "Submitted controlled file directory is invalid");

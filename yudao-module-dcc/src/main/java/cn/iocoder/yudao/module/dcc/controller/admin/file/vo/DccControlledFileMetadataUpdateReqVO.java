@@ -7,6 +7,9 @@ import lombok.Data;
 @Data
 public class DccControlledFileMetadataUpdateReqVO {
 
+    @NotNull(message = "productMasterId is required")
+    private Long productMasterId;
+
     private String productName;
 
     @NotBlank(message = "fileName is required")

@@ -40,6 +40,7 @@ public class DccControlledFileDO extends BaseDO {
     private String fileName;
     private String title;
     private String fileNumber;
+    private Long productMasterId;
     private String productCode;
     private String productName;
     private Boolean needTraining;

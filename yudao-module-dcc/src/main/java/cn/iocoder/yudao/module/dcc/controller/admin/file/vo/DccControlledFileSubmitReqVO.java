@@ -37,6 +37,9 @@ public class DccControlledFileSubmitReqVO {
     @Schema(hidden = true)
     private Long drawingPdfFileId;
 
+    @NotNull(message = "productMasterId is required")
+    private Long productMasterId;
+
     private String productCode;
 
     private Boolean needTraining;
