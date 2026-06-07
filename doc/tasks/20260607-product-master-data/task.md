@@ -27,7 +27,7 @@
 - [x] M4：改造 DCC 提交和元数据更新，写入 `product_master_id` 与快照。
 - [x] M5：改造展厅产品绑定主数据和 Excel 导入读取。
 - [x] M6：新增展厅内容到产品主数据的预览/确认映射能力。
-- [ ] M7：运行后端验证、记录证据、cleanup 预览并提交。
+- [x] M7：运行后端验证、记录证据、cleanup 预览并提交。
 
 ## Expected Verification
 
@@ -48,4 +48,4 @@
 
 ## 当前状态
 
-in_progress: 产品主数据后端预合并验证已通过；待变基到最新 `int_main` 后再次验证，验证成功后 fast-forward 合并并删除独立 worktree。
+completed: 产品主数据后端已变基到最新 `int_main`，后端脚本测试、MDM、DCC、Showroom 产品相关回归与 diff 检查均通过；可 fast-forward 合并并删除独立 worktree。
