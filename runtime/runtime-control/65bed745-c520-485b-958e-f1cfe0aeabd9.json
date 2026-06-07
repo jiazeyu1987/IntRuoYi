@@ -1,0 +1,16 @@
+{
+  "operationId" : "65bed745-c520-485b-958e-f1cfe0aeabd9",
+  "requestedBy" : "1",
+  "requestedAt" : [ 2026, 6, 5, 16, 52, 35, 215581600 ],
+  "environment" : "backup",
+  "component" : "ops",
+  "action" : "promote-backup",
+  "actionLabel" : "上线备份服务器",
+  "parameters" : {
+    "releaseTag" : "26-06-05_15-28-sql-idempotent-release"
+  },
+  "reason" : "修复 required SQL 检查无输出卡住后重试；测试服 172.30.30.58 已验证通过，上线备份服务器 172.30.30.59",
+  "status" : "succeeded",
+  "summary" : "上线备份服务器 completed",
+  "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\65bed745-c520-485b-958e-f1cfe0aeabd9.log"
+}

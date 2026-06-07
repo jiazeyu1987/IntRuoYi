@@ -1,0 +1,16 @@
+{
+  "operationId" : "8aaad616-6692-4a38-a0c3-6a56dca2e5cb",
+  "requestedBy" : "113",
+  "requestedAt" : [ 2026, 6, 7, 3, 38, 44, 811784900 ],
+  "environment" : "test",
+  "component" : "ops",
+  "action" : "backup-now",
+  "actionLabel" : "立即备份",
+  "parameters" : {
+    "targetEnvironment" : "test"
+  },
+  "reason" : "E2E full goal backup test after 20260607_ui_code_only_onlyoffice_A_025013",
+  "status" : "succeeded",
+  "summary" : "立即备份 completed",
+  "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\8aaad616-6692-4a38-a0c3-6a56dca2e5cb.log"
+}

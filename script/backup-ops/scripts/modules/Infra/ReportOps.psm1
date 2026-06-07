@@ -154,6 +154,29 @@ function New-BackupManifestModel {
 
     $notes = if ($Request.ContainsKey('Notes')) { @($Request['Notes']) } else { @() }
     $status = if ($Request.ContainsKey('Status')) { [string]$Request['Status'] } else { 'blocked' }
+    $backupStrategy = if ($Request.ContainsKey('BackupStrategy') -and $null -ne $Request['BackupStrategy']) {
+        $Request['BackupStrategy']
+    } else {
+        [pscustomobject]@{
+            mode = 'incremental-manifest'
+        }
+    }
+    $retentionPolicy = if ($Request.ContainsKey('RetentionPolicy') -and $null -ne $Request['RetentionPolicy']) {
+        $Request['RetentionPolicy']
+    } else {
+        [pscustomobject]@{}
+    }
+    $objectDeltaStats = if ($Request.ContainsKey('ObjectDeltaStats') -and $null -ne $Request['ObjectDeltaStats']) {
+        $Request['ObjectDeltaStats']
+    } else {
+        [pscustomobject]@{
+            addedCount = 0
+            modifiedCount = 0
+            deletedCount = 0
+            reusedCount = 0
+        }
+    }
+    $objects = if ($Request.ContainsKey('Objects') -and $null -ne $Request['Objects']) { @($Request['Objects']) } else { @() }
     $validationDefaults = [ordered]@{
         mysqlDumpCreated   = $false
         objectBackupCreated = $false
@@ -191,6 +214,7 @@ function New-BackupManifestModel {
                     mode = if ($Request.ContainsKey('OperatorMode')) { $Request['OperatorMode'] } else { 'system' }
                     name = if ($Request.ContainsKey('OperatorName')) { $Request['OperatorName'] } else { 'phase-1-skeleton' }
                 })
+            imageTag      = if ($deploy.Contains('imageTag')) { $deploy['imageTag'] } elseif ($Request.ContainsKey('ImageTag')) { $Request['ImageTag'] } else { $null }
             time          = [pscustomobject]([ordered]@{
                     startedAt   = $Request['StartedAt']
                     completedAt = $Request['CompletedAt']
@@ -205,6 +229,10 @@ function New-BackupManifestModel {
             })
             deploy        = [pscustomobject]$deploy
             recoverySet   = $Request['RecoverySet']
+            backupStrategy = $backupStrategy
+            retentionPolicy = $retentionPolicy
+            objectDeltaStats = $objectDeltaStats
+            objects = @($objects)
             validation    = [pscustomobject]$validation
             notes         = @($notes)
         })

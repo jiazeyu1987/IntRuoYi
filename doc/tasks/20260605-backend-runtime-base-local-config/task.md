@@ -47,6 +47,7 @@ completed
 
 ## 验证结果
 
+- AUTH：2026-06-05 用户明确授权“在运行控制台点击构建发布包”，允许通过本机运行控制台真实触发 `build-release` 并上传 NAS 发布包。
 - RED：`powershell.exe -NoProfile -ExecutionPolicy Bypass -File script/deploy/build-backend-runtime-base-image.ps1 -Version 2026.06.05-jre21-noble-docker29.2.1` -> FAIL，Ubuntu apt 源下载 `runc`、`containerd`、`docker-compose-v2`、`docker.io` 时返回 `502 Bad Gateway` 与 `Connection failed`。
 - VERIFY：HEAD 检查确认 `docker.io_29.1.3-0ubuntu3~24.04.2_amd64.deb` 在 `security.ubuntu.com` 失败，但同路径在 `archive.ubuntu.com`、阿里云、华为云可达。
 - RED：基础镜像 Dockerfile 尚未显式把 `security.ubuntu.com` 固定到可达的 `archive.ubuntu.com`，也未声明 apt 重试策略。

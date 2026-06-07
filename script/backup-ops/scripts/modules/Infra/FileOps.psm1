@@ -444,6 +444,22 @@ function Save-BackupOpsDeployMetadata {
     Write-BackupOpsLog -Session $LogSession -Message "Fetched deploy metadata from production runtime into $($Workspace.DeployPath)."
 }
 
+function Read-BackupOpsObjectInventoryMarker {
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$Workspace
+    )
+
+    if (-not $Workspace.PSObject.Properties['ObjectsPath'] -or [string]::IsNullOrWhiteSpace([string]$Workspace.ObjectsPath)) {
+        return $null
+    }
+    $inventoryPath = Join-Path $Workspace.ObjectsPath 'manifest-object-inventory.json'
+    if (-not (Test-Path -LiteralPath $inventoryPath -PathType Leaf)) {
+        return $null
+    }
+    return [System.IO.File]::ReadAllText($inventoryPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+}
+
 function New-BackupOpsManifest {
     param(
         [Parameter(Mandatory = $true)]
@@ -488,9 +504,9 @@ function New-BackupOpsManifest {
     $databaseName = [string](Get-BackupOpsRequiredFileConfigValue -Config $Config -Path @('backup', 'mysqlDatabase') -Code 'INTBK-6001' -Reason '缺少 MySQL 数据库配置，无法生成恢复集 manifest。' -Action '请先补齐 backup.mysqlDatabase 后再生成 manifest。')
     $bucket = [string](Get-BackupOpsRequiredFileConfigValue -Config $Config -Path @('backup', 'objectBucket') -Code 'INTBK-6001' -Reason '缺少对象桶配置，无法生成恢复集 manifest。' -Action '请先补齐 backup.objectBucket 后再生成 manifest。')
     $mysqlDumpRelativePath = "mysql/$databaseName.sql.gz"
-    $objectArchiveRelativePath = "objects/objects-$bucket.tar"
-    $minioSnapshotRelativePath = $objectArchiveRelativePath
-    $businessFilesRelativePath = $objectArchiveRelativePath
+    $objectInventoryRelativePath = 'objects/manifest-object-inventory.json'
+    $minioSnapshotRelativePath = $objectInventoryRelativePath
+    $businessFilesRelativePath = $objectInventoryRelativePath
     $configurationManifestRelativePath = 'deploy/runtime.env'
     $configurationComposeRelativePath = 'deploy/docker-compose.yml'
     $checksumsRelativePath = 'manifest/checksums.txt'
@@ -500,17 +516,26 @@ function New-BackupOpsManifest {
         $configurationComposeRelativePath,
         $checksumsRelativePath
     )
-    $remoteObjectMarkerPath = Join-Path (Join-Path $backupRoot 'objects') 'remote-object-backup.json'
-    $remoteNasObjectSnapshotComplete = $false
-    if (Test-Path -LiteralPath $remoteObjectMarkerPath -PathType Leaf) {
+    $objectInventory = Read-BackupOpsObjectInventoryMarker -Workspace $Workspace
+    $inventoryObjects = @()
+    $objectDeltaStats = [pscustomobject]@{
+        addedCount = 0
+        modifiedCount = 0
+        deletedCount = 0
+        reusedCount = 0
+    }
+    $incrementalObjectSnapshotComplete = $false
+    if ($null -ne $objectInventory) {
         try {
-            $remoteObjectMarker = [System.IO.File]::ReadAllText($remoteObjectMarkerPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
-            $remoteNasObjectSnapshotComplete = [string]$remoteObjectMarker.mode -eq 'remote-nas-archive' `
-                -and [string]$remoteObjectMarker.bucket -eq $bucket `
-                -and -not [string]::IsNullOrWhiteSpace([string]$remoteObjectMarker.remotePath) `
-                -and -not [string]::IsNullOrWhiteSpace([string]$remoteObjectMarker.remoteArchivePath)
+            $inventoryObjects = @($objectInventory.objects)
+            if ($objectInventory.PSObject.Properties['stats'] -and $null -ne $objectInventory.stats) {
+                $objectDeltaStats = $objectInventory.stats
+            }
+            $incrementalObjectSnapshotComplete = [string]$objectInventory.mode -eq 'incremental-manifest' `
+                -and [string]$objectInventory.bucket -eq $bucket `
+                -and -not [string]::IsNullOrWhiteSpace([string]$objectInventory.objectStoreRoot)
         } catch {
-            $remoteNasObjectSnapshotComplete = $false
+            $incrementalObjectSnapshotComplete = $false
         }
     }
     $recoverySetComplete = $true
@@ -519,7 +544,7 @@ function New-BackupOpsManifest {
             $recoverySetComplete = $false
         }
     }
-    if (-not $remoteNasObjectSnapshotComplete) {
+    if (-not $incrementalObjectSnapshotComplete) {
         $recoverySetComplete = $false
     }
     $checksumsHash = ''
@@ -533,7 +558,7 @@ function New-BackupOpsManifest {
         BackupType    = $BackupType
         Environment   = [string]$Config.environment
         Status        = $Status
-        ObjectSnapshotPath = $objectArchiveRelativePath
+        ObjectSnapshotPath = $objectInventoryRelativePath
         StartedAt     = ([System.DateTimeOffset]$LogSession.startedAt).ToString('o')
         CompletedAt   = ([System.DateTimeOffset]::Now).ToString('o')
         Source        = [pscustomobject]@{
@@ -574,6 +599,16 @@ function New-BackupOpsManifest {
                 sha256 = $checksumsHash
             }
         }
+        BackupStrategy = [pscustomobject]@{
+            mode = 'incremental-manifest'
+            mysqlBaseline = 'full-dump'
+        }
+        RetentionPolicy = [pscustomobject]@{
+            keepDays = if ($Config.backup.PSObject.Properties['keepDaysRemote']) { [int]$Config.backup.keepDaysRemote } else { $null }
+            keepLast = if ($Config.backup.PSObject.Properties['keepLastPoints']) { [int]$Config.backup.keepLastPoints } else { $null }
+        }
+        ObjectDeltaStats = $objectDeltaStats
+        Objects = @($inventoryObjects)
         Validation    = $Validation
         OperatorMode  = 'system'
         OperatorName  = $(if ([string]::IsNullOrWhiteSpace($OperatorName)) { 'operator' } else { $OperatorName })
@@ -669,29 +704,20 @@ function Sync-BackupOpsBackupToTestServer {
         }) | Out-Null
     }
 
-    $remoteObjectMarker = Join-Path $Workspace.ObjectsPath 'remote-object-backup.json'
-    if (-not (Test-Path -LiteralPath $remoteObjectMarker)) {
-        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-2002' -Message (New-BackupOpsOperatorBlockedMessage -Reason "远端对象备份标记不存在：$remoteObjectMarker" -Action '请先完成对象桶远端 NAS 备份后再执行备份同步。'))
+    $objectInventoryPath = Join-Path $Workspace.ObjectsPath 'manifest-object-inventory.json'
+    if (-not (Test-Path -LiteralPath $objectInventoryPath)) {
+        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-2002' -Message (New-BackupOpsOperatorBlockedMessage -Reason "对象增量清单不存在：$objectInventoryPath" -Action '请先完成对象桶 manifest 增量备份后再执行备份同步。'))
     }
-    $marker = [System.IO.File]::ReadAllText($remoteObjectMarker, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
-    if ([string]$marker.mode -ne 'remote-nas-archive' -or [string]::IsNullOrWhiteSpace([string]$marker.bucket) -or [string]::IsNullOrWhiteSpace([string]$marker.remotePath) -or [string]::IsNullOrWhiteSpace([string]$marker.remoteArchivePath)) {
-        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-2002' -Message (New-BackupOpsOperatorBlockedMessage -Reason "远端对象备份标记无效：$remoteObjectMarker" -Action '请重新执行对象桶远端 NAS 归档备份，确保 marker 包含 mode、bucket、remotePath 和 remoteArchivePath。'))
+    $inventory = [System.IO.File]::ReadAllText($objectInventoryPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+    if ([string]$inventory.mode -ne 'incremental-manifest' -or [string]::IsNullOrWhiteSpace([string]$inventory.bucket) -or [string]::IsNullOrWhiteSpace([string]$inventory.objectStoreRoot)) {
+        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-2002' -Message (New-BackupOpsOperatorBlockedMessage -Reason "对象增量清单无效：$objectInventoryPath" -Action '请重新执行对象桶 manifest 增量备份，确保 inventory 包含 mode、bucket 和 objectStoreRoot。'))
     }
-    $expectedRemoteObjectsRoot = $remoteBackupRoot + '/objects'
-    if (([string]$marker.remotePath).TrimEnd('/') -ne $expectedRemoteObjectsRoot) {
-        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-2002' -Message (New-BackupOpsOperatorBlockedMessage -Reason "远端对象备份路径不匹配：$($marker.remotePath)" -Action "请确认对象桶备份写入 $expectedRemoteObjectsRoot 后再执行同步。"))
+    if (-not ([string]$inventory.objectStoreRoot).Contains('/object-store')) {
+        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-2002' -Message (New-BackupOpsOperatorBlockedMessage -Reason "对象增量清单 objectStoreRoot 非法：$($inventory.objectStoreRoot)" -Action '请确认对象仓库固定写入 /mnt/nas/Backup/BackupPackage/object-store 后再执行备份同步。'))
     }
-
-    $remoteArchivePath = $expectedRemoteObjectsRoot + '/objects-' + [string]$marker.bucket + '.tar'
-    if (([string]$marker.remoteArchivePath).TrimEnd('/') -ne $remoteArchivePath) {
-        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-2002' -Message (New-BackupOpsOperatorBlockedMessage -Reason "远端对象归档路径不匹配：$($marker.remoteArchivePath)" -Action "请确认对象桶归档写入 $remoteArchivePath 后再执行同步。"))
-    }
-    Invoke-BackupSshCommand -Request ($testRequest + @{
-        Command = "test -s {0}" -f (ConvertTo-BackupBashSingleQuotedString -Value $remoteArchivePath)
-    }) | Out-Null
     Send-BackupFileOverSsh -Request ($testRequest + @{
-        LocalPath = $remoteObjectMarker
-        RemotePath = $remoteBackupRoot + '/objects/remote-object-backup.json'
+        LocalPath = $objectInventoryPath
+        RemotePath = $remoteBackupRoot + '/objects/manifest-object-inventory.json'
     }) | Out-Null
     Write-BackupOpsLog -Session $LogSession -Message "Synced backup point $($Workspace.BackupId) to test server path $remoteBackupRoot."
     return [pscustomobject]@{
@@ -786,4 +812,4 @@ function Invoke-BackupOpsRemoteRetention {
     }
 }
 
-Export-ModuleMember -Function New-BackupDirectoryLayout, New-BackupWorkingDirectory, New-BackupChecksumsText, New-BackupChecksumsFile, Remove-ExpiredBackupDirectories, Assert-BackupOpsRemoteNasMounted, New-BackupOpsBackupWorkspace, Save-BackupOpsDeployMetadata, New-BackupOpsManifest, New-BackupOpsChecksums, Sync-BackupOpsBackupToTestServer, Sync-BackupOpsManifestToTestServer, Invoke-BackupOpsLocalRetention, Invoke-BackupOpsRemoteRetention
+Export-ModuleMember -Function New-BackupDirectoryLayout, New-BackupWorkingDirectory, New-BackupChecksumsText, New-BackupChecksumsFile, Remove-ExpiredBackupDirectories, Assert-BackupOpsRemoteNasMounted, New-BackupOpsBackupWorkspace, Save-BackupOpsDeployMetadata, Read-BackupOpsObjectInventoryMarker, New-BackupOpsManifest, New-BackupOpsChecksums, Sync-BackupOpsBackupToTestServer, Sync-BackupOpsManifestToTestServer, Invoke-BackupOpsLocalRetention, Invoke-BackupOpsRemoteRetention

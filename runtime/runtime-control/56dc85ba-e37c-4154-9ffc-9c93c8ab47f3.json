@@ -1,0 +1,16 @@
+{
+  "operationId" : "56dc85ba-e37c-4154-9ffc-9c93c8ab47f3",
+  "requestedBy" : "1",
+  "requestedAt" : [ 2026, 6, 5, 12, 42, 48, 781278700 ],
+  "environment" : "test",
+  "component" : "ops",
+  "action" : "publish-test",
+  "actionLabel" : "部署发布包到测试服",
+  "parameters" : {
+    "releaseTag" : "26-06-05 09:49:55"
+  },
+  "reason" : "授权修复测试服 28 号文件配置后重试部署 26-06-05 09:49:55",
+  "status" : "failed",
+  "summary" : "运行控制台命令执行失败：exitCode=1, log=D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\56dc85ba-e37c-4154-9ffc-9c93c8ab47f3.log",
+  "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\56dc85ba-e37c-4154-9ffc-9c93c8ab47f3.log"
+}

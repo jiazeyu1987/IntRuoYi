@@ -1,0 +1,16 @@
+{
+  "operationId" : "c3d258f7-1233-4a56-8cf9-0deaba31427e",
+  "requestedBy" : "1",
+  "requestedAt" : [ 2026, 6, 5, 12, 54, 15, 994241800 ],
+  "environment" : "test",
+  "component" : "ops",
+  "action" : "publish-test",
+  "actionLabel" : "部署发布包到测试服",
+  "parameters" : {
+    "releaseTag" : "26-06-05 09:49:55"
+  },
+  "reason" : "补齐测试服 DCC product_name 字段后重试部署 26-06-05 09:49:55",
+  "status" : "succeeded",
+  "summary" : "部署发布包到测试服 completed",
+  "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\c3d258f7-1233-4a56-8cf9-0deaba31427e.log"
+}

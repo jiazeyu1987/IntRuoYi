@@ -3,7 +3,7 @@ import re
 
 
 def test_restart_script_uses_runtime_copy_for_backend_jar() -> None:
-    script_path = Path(__file__).resolve().parents[3] / "restart-ruoyi.bat"
+    script_path = Path(__file__).resolve().parents[3] / "script" / "deploy" / "restart-ruoyi-local-component.ps1"
     text = script_path.read_text(encoding="utf-8")
 
     assert "runtimeBackendJar" in text, "restart script should define a dedicated runtime backend jar path"
@@ -16,8 +16,32 @@ def test_restart_script_uses_runtime_copy_for_backend_jar() -> None:
     )
 
 
+def test_restart_script_stops_target_backend_before_packaging() -> None:
+    script_path = Path(__file__).resolve().parents[3] / "script" / "deploy" / "restart-ruoyi-local-component.ps1"
+    text = script_path.read_text(encoding="utf-8")
+
+    assert "Stopping existing backend process for this workspace before packaging." in text
+    assert text.index("Stopping existing backend process for this workspace before packaging.") < text.index(
+        "Building latest backend jar."
+    )
+
+
+def test_restart_script_passes_backend_runtime_base_config_to_local_backend() -> None:
+    script_path = Path(__file__).resolve().parents[3] / "script" / "deploy" / "restart-ruoyi-local-component.ps1"
+    text = script_path.read_text(encoding="utf-8")
+
+    assert "Import-OptionalEnvironmentVariables $BackendRuntimeBaseEnv" in text
+    assert "'INTRUOYI_BACKEND_RUNTIME_BASE_MODE'" in text
+    assert "New-OptionalSpringArgumentFromEnv 'yudao.runtime-control.release-package.backend-runtime-base-mode' 'INTRUOYI_BACKEND_RUNTIME_BASE_MODE'" in text
+    assert "New-OptionalSpringArgumentFromEnv 'yudao.runtime-control.release-package.backend-runtime-base-tar-path' 'INTRUOYI_BACKEND_RUNTIME_BASE_TAR'" in text
+    assert "New-OptionalSpringArgumentFromEnv 'yudao.runtime-control.release-package.backend-runtime-base-tar-sha256' 'INTRUOYI_BACKEND_RUNTIME_BASE_TAR_SHA256'" in text
+    assert "New-OptionalSpringArgumentFromEnv 'yudao.runtime-control.release-package.backend-runtime-base-image' 'INTRUOYI_BACKEND_RUNTIME_BASE_IMAGE'" in text
+    assert "New-OptionalSpringArgumentFromEnv 'yudao.runtime-control.release-package.backend-runtime-base-digest' 'INTRUOYI_BACKEND_RUNTIME_BASE_DIGEST'" in text
+    assert "New-OptionalSpringArgumentFromEnv 'yudao.runtime-control.release-package.backend-runtime-base-version' 'INTRUOYI_BACKEND_RUNTIME_BASE_VERSION'" in text
+
+
 def test_restart_script_does_not_hardcode_showroom_public_release_readback_origin() -> None:
-    script_path = Path(__file__).resolve().parents[3] / "restart-ruoyi.bat"
+    script_path = Path(__file__).resolve().parents[3] / "script" / "deploy" / "restart-ruoyi-local-component.ps1"
     text = script_path.read_text(encoding="utf-8")
 
     assert "showroom.release.public-website-origin" not in text

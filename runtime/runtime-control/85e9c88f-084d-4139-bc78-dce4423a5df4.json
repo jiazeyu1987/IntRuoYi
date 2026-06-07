@@ -1,0 +1,16 @@
+{
+  "operationId" : "85e9c88f-084d-4139-bc78-dce4423a5df4",
+  "requestedBy" : "113",
+  "requestedAt" : [ 2026, 6, 7, 12, 48, 30, 85824600 ],
+  "environment" : "test",
+  "component" : "ops",
+  "action" : "backup-now",
+  "actionLabel" : "立即备份",
+  "parameters" : {
+    "targetEnvironment" : "test"
+  },
+  "reason" : "E2E real test backup 2026-06-07T04:48:28.959Z",
+  "status" : "failed",
+  "summary" : "运行控制台命令执行失败：exitCode=1, log=D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\85e9c88f-084d-4139-bc78-dce4423a5df4.log",
+  "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\85e9c88f-084d-4139-bc78-dce4423a5df4.log"
+}

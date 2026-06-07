@@ -1,0 +1,18 @@
+{
+  "operationId" : "21336b5c-a5b2-4bd0-8e65-f61536e37f41",
+  "requestedBy" : "113",
+  "requestedAt" : [ 2026, 6, 7, 5, 46, 50, 623522600 ],
+  "environment" : "test",
+  "component" : "ops",
+  "action" : "restore-data",
+  "actionLabel" : "恢复数据",
+  "parameters" : {
+    "selectedRecoverySetCandidateId" : "restore:20260607-050200",
+    "selectedBackupId" : "20260607-050200",
+    "targetEnvironment" : "test"
+  },
+  "reason" : "E2E full goal restore test from 20260607-050200",
+  "status" : "succeeded",
+  "summary" : "恢复数据 completed",
+  "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\21336b5c-a5b2-4bd0-8e65-f61536e37f41.log"
+}

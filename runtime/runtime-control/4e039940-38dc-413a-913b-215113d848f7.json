@@ -1,0 +1,16 @@
+{
+  "operationId" : "4e039940-38dc-413a-913b-215113d848f7",
+  "requestedBy" : "1",
+  "requestedAt" : [ 2026, 6, 5, 16, 9, 7, 540063300 ],
+  "environment" : "backup",
+  "component" : "ops",
+  "action" : "promote-backup",
+  "actionLabel" : "上线备份服务器",
+  "parameters" : {
+    "releaseTag" : "26-06-05_15-28-sql-idempotent-release"
+  },
+  "reason" : "测试服 172.30.30.58 已验证通过，上线备份服务器 172.30.30.59",
+  "status" : "failed",
+  "summary" : "运行控制台命令执行失败：exitCode=1, log=D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\4e039940-38dc-413a-913b-215113d848f7.log",
+  "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\4e039940-38dc-413a-913b-215113d848f7.log"
+}

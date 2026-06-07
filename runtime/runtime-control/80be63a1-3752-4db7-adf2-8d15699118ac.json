@@ -1,0 +1,19 @@
+{
+  "operationId" : "80be63a1-3752-4db7-adf2-8d15699118ac",
+  "requestedBy" : "113",
+  "requestedAt" : [ 2026, 6, 6, 12, 44, 22, 87508300 ],
+  "environment" : "test",
+  "component" : "ops",
+  "action" : "mark-release-tested",
+  "actionLabel" : "标记测试通过",
+  "parameters" : {
+    "testConclusion" : "发布包 20260606_ui_code_only_onlyoffice_A_1138 已部署测试服并通过页面链路验证，允许上线备份服务器",
+    "recoverySetId" : "20260604-182827",
+    "selectedRecoverySetCandidateId" : "restore:20260604-182827",
+    "releaseTag" : "20260606_ui_code_only_onlyoffice_A_1138"
+  },
+  "reason" : "UI标记测试通过 20260606_ui_code_only_onlyoffice_A_1138",
+  "status" : "succeeded",
+  "summary" : "标记测试通过 completed",
+  "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\80be63a1-3752-4db7-adf2-8d15699118ac.log"
+}

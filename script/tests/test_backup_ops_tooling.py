@@ -222,15 +222,26 @@ def test_backup_ops_manifest_declares_complete_recovery_set() -> None:
         (deploy / "docker-compose.yml").write_text("services: {}\n", encoding="utf-8")
         (mysql / "ruoyi-vue-pro.sql.gz").write_bytes(b"dump")
         (manifest / "checksums.txt").write_text("abc  deploy/runtime.env\n", encoding="utf-8")
-        (objects / "remote-object-backup.json").write_text(
+        (objects / "manifest-object-inventory.json").write_text(
             json.dumps(
                 {
-                    "mode": "remote-nas-archive",
+                    "mode": "incremental-manifest",
                     "bucket": "yudao",
-                    "remotePath": "/mnt/nas/Backup/BackupPackage/20260520-010203/objects",
-                    "remoteArchivePath": "/mnt/nas/Backup/BackupPackage/20260520-010203/objects/objects-yudao.tar",
-                    "archiveFile": "objects-yudao.tar",
-                    "objectKeyPreservation": "tar",
+                    "objectStoreRoot": "/mnt/nas/Backup/BackupPackage/object-store",
+                    "stats": {
+                        "addedCount": 1,
+                        "modifiedCount": 0,
+                        "deletedCount": 0,
+                        "reusedCount": 0,
+                    },
+                    "objects": [
+                        {
+                            "path": "dcc/A.txt",
+                            "sha256": "sha-a",
+                            "status": "active",
+                            "repositoryKey": "sha-a",
+                        }
+                    ],
                 },
                 ensure_ascii=False,
             ),
@@ -276,18 +287,22 @@ $path = New-BackupOpsManifest -Config $config -Workspace $workspace -BackupType 
 
     recovery_set = payload["recoverySet"]
     assert payload["schemaVersion"] == "v2"
+    assert payload["imageTag"] == "release-v2"
     assert recovery_set["id"] == "20260520-010203"
     assert recovery_set["status"] == "COMPLETE"
     assert recovery_set["program"]["imageTag"] == "release-v2"
     assert recovery_set["mysql"]["dumpPath"] == "mysql/ruoyi-vue-pro.sql.gz"
-    assert recovery_set["minio"]["snapshotPath"] == "objects/objects-yudao.tar"
-    assert recovery_set["businessFiles"]["snapshotPath"] == "objects/objects-yudao.tar"
+    assert recovery_set["minio"]["snapshotPath"] == "objects/manifest-object-inventory.json"
+    assert recovery_set["businessFiles"]["snapshotPath"] == "objects/manifest-object-inventory.json"
     assert recovery_set["redis"]["policy"] == "CLEAR_AND_REBUILD"
     assert recovery_set["configuration"]["manifestPath"] == "deploy/runtime.env"
     assert recovery_set["checksums"]["sha256"]
+    assert payload["backupStrategy"]["mode"] == "incremental-manifest"
+    assert payload["objectDeltaStats"]["addedCount"] == 1
+    assert payload["objects"][0]["repositoryKey"] == "sha-a"
 
 
-def test_backup_ops_manifest_accepts_remote_nas_object_snapshot_marker() -> None:
+def test_backup_ops_manifest_accepts_incremental_object_inventory_marker() -> None:
     root = _backup_root()
     report_module = root / "scripts" / "modules" / "Infra" / "ReportOps.psm1"
     file_module = root / "scripts" / "modules" / "Infra" / "FileOps.psm1"
@@ -307,15 +322,26 @@ def test_backup_ops_manifest_accepts_remote_nas_object_snapshot_marker() -> None
         (deploy / "docker-compose.yml").write_text("services: {}\n", encoding="utf-8")
         (mysql / "ruoyi-vue-pro.sql.gz").write_bytes(b"dump")
         (manifest / "checksums.txt").write_text("abc  deploy/runtime.env\n", encoding="utf-8")
-        (objects / "remote-object-backup.json").write_text(
+        (objects / "manifest-object-inventory.json").write_text(
             json.dumps(
                 {
-                    "mode": "remote-nas-archive",
+                    "mode": "incremental-manifest",
                     "bucket": "yudao",
-                    "remotePath": "/mnt/nas/Backup/BackupPackage/20260520-010203/objects",
-                    "remoteArchivePath": "/mnt/nas/Backup/BackupPackage/20260520-010203/objects/objects-yudao.tar",
-                    "archiveFile": "objects-yudao.tar",
-                    "objectKeyPreservation": "tar",
+                    "objectStoreRoot": "/mnt/nas/Backup/BackupPackage/object-store",
+                    "stats": {
+                        "addedCount": 0,
+                        "modifiedCount": 1,
+                        "deletedCount": 0,
+                        "reusedCount": 2,
+                    },
+                    "objects": [
+                        {
+                            "path": "dcc/B.txt",
+                            "sha256": "sha-b",
+                            "status": "active",
+                            "repositoryKey": "sha-b",
+                        }
+                    ],
                 },
                 ensure_ascii=False,
             ),
@@ -360,9 +386,12 @@ $path = New-BackupOpsManifest -Config $config -Workspace $workspace -BackupType 
         payload = json.loads(completed.stdout)
 
     recovery_set = payload["recoverySet"]
+    assert payload["imageTag"] == "release-v2"
     assert recovery_set["status"] == "COMPLETE"
-    assert recovery_set["minio"]["snapshotPath"] == "objects/objects-yudao.tar"
-    assert recovery_set["businessFiles"]["snapshotPath"] == "objects/objects-yudao.tar"
+    assert recovery_set["minio"]["snapshotPath"] == "objects/manifest-object-inventory.json"
+    assert recovery_set["businessFiles"]["snapshotPath"] == "objects/manifest-object-inventory.json"
+    assert payload["objectDeltaStats"]["modifiedCount"] == 1
+    assert payload["objectDeltaStats"]["reusedCount"] == 2
 
 
 def test_backup_workspace_id_uses_ymd_hms_hyphen_format() -> None:
@@ -497,15 +526,26 @@ def test_sync_backup_to_test_server_targets_nas_backup_root() -> None:
         (deploy / "image-tag.txt").write_text("release-test\n", encoding="utf-8")
         (manifest / "manifest.json").write_text("{}", encoding="utf-8")
         (mysql / "dump.sql").write_text("-- dump\n", encoding="utf-8")
-        (objects / "remote-object-backup.json").write_text(
+        (objects / "manifest-object-inventory.json").write_text(
             json.dumps(
                 {
-                    "mode": "remote-nas-archive",
+                    "mode": "incremental-manifest",
                     "bucket": "yudao",
-                    "remotePath": "/mnt/nas/Backup/BackupPackage/20260520-010203/objects",
-                    "remoteArchivePath": "/mnt/nas/Backup/BackupPackage/20260520-010203/objects/objects-yudao.tar",
-                    "archiveFile": "objects-yudao.tar",
-                    "objectKeyPreservation": "tar",
+                    "objectStoreRoot": "/mnt/nas/Backup/BackupPackage/object-store",
+                    "stats": {
+                        "addedCount": 1,
+                        "modifiedCount": 0,
+                        "deletedCount": 0,
+                        "reusedCount": 0,
+                    },
+                    "objects": [
+                        {
+                            "path": "dcc/A.txt",
+                            "sha256": "sha-a",
+                            "status": "active",
+                            "repositoryKey": "sha-a",
+                        }
+                    ],
                 },
                 ensure_ascii=False,
             ),
@@ -573,8 +613,7 @@ $result = Sync-BackupOpsBackupToTestServer -Config $config -Workspace $workspace
     assert "/mnt/nas/Backup/BackupPackage/20260520-010203/deploy/" in upload_paths
     assert "/mnt/nas/Backup/BackupPackage/20260520-010203/manifest/" in upload_paths
     assert "/mnt/nas/Backup/BackupPackage/20260520-010203/mysql/" in upload_paths
-    assert "/mnt/nas/Backup/BackupPackage/20260520-010203/objects/remote-object-backup.json" in upload_paths
-    assert any("test -s '/mnt/nas/Backup/BackupPackage/20260520-010203/objects/objects-yudao.tar'" in command for command in payload["commands"])
+    assert "/mnt/nas/Backup/BackupPackage/20260520-010203/objects/manifest-object-inventory.json" in upload_paths
 
 
 def test_restore_candidate_scan_accepts_remote_nas_object_archive() -> None:
@@ -1011,29 +1050,27 @@ def test_backup_ops_minio_client_image_is_explicit_and_quay_hosted() -> None:
     assert "minio/mc" not in object_ops_text
 
 
-def test_backup_ops_archives_objects_on_remote_nas_to_preserve_object_keys() -> None:
+def test_backup_ops_stores_incremental_objects_in_remote_object_store() -> None:
     root = _backup_root()
     object_ops_text = (root / "scripts" / "modules" / "Infra" / "ObjectOps.psm1").read_text(encoding="utf-8")
     file_ops_text = (root / "scripts" / "modules" / "Infra" / "FileOps.psm1").read_text(encoding="utf-8")
 
     assert "Export-BackupObjectSnapshotToRemoteNas" in object_ops_text
-    assert "remote-object-backup.json" in object_ops_text
+    assert "manifest-object-inventory.json" in object_ops_text
     assert "servers', 'test', 'backupPointsRoot'" in object_ops_text
     assert "docker run --rm --entrypoint /bin/sh" in object_ops_text
-    assert "docker volume create" in object_ops_text
-    assert "mc mirror --retry --max-workers 1 --overwrite" in object_ops_text
-    assert "tar -cf /backup-out/$archiveFile -C /objects $bucket" in object_ops_text
-    assert "remoteArchivePath" in object_ops_text
-    assert "objectKeyPreservation" in object_ops_text
-    assert "attempt=1" in object_ops_text
-    assert "if [ $attempt -ge 5 ]; then exit 1; fi" in object_ops_text
-    assert "sleep 10" in object_ops_text
+    assert "mc ls --recursive --json" in object_ops_text
+    assert "mc cp " in object_ops_text
+    assert "objectStoreRoot" in object_ops_text
+    assert "ConvertFrom-BackupOpsRemoteObjectMetadataJson" in object_ops_text
+    assert "New-BackupOpsObjectCopyPlan" in object_ops_text
+    assert "etag" in object_ops_text
     assert "/backup/' + $bucket" not in object_ops_text
-    assert "remote-object-backup.json" in file_ops_text
-    assert "远端对象备份标记不存在" in file_ops_text
-    assert "test -s" in file_ops_text
-    assert "objects-$bucket.tar" in file_ops_text
-    assert "remoteArchivePath" in file_ops_text
+    assert "mc mirror --retry --max-workers 1 --overwrite" not in object_ops_text
+    assert "sha256sum" not in object_ops_text
+    assert "manifest-object-inventory.json" in file_ops_text
+    assert "对象增量清单不存在" in file_ops_text
+    assert "objectStoreRoot" in file_ops_text
     backup_bucket_section = object_ops_text[
         object_ops_text.index("function Backup-BackupOpsObjectBucket"):
         object_ops_text.index("function Restore-BackupOpsObjectBucket")
@@ -1041,7 +1078,45 @@ def test_backup_ops_archives_objects_on_remote_nas_to_preserve_object_keys() -> 
     assert "Test-BackupObjectAccess" not in backup_bucket_section
 
 
-def test_remote_nas_object_backup_plan_uses_archive_instead_of_bucket_directory() -> None:
+def test_backup_ops_manifest_carries_incremental_object_inventory_and_stats() -> None:
+    root = _backup_root()
+    report_module = (root / "scripts" / "modules" / "Infra" / "ReportOps.psm1").read_text(encoding="utf-8")
+
+    assert "backupStrategy" in report_module
+    assert "retentionPolicy" in report_module
+    assert "objectDeltaStats" in report_module
+    assert "objects" in report_module
+    assert "incremental-manifest" in report_module
+
+
+def test_sync_backup_to_test_server_no_longer_requires_remote_object_archive_marker() -> None:
+    root = _backup_root()
+    file_module = (root / "scripts" / "modules" / "Infra" / "FileOps.psm1").read_text(encoding="utf-8")
+
+    assert "remote-object-backup.json" not in file_module.split("function Sync-BackupOpsBackupToTestServer", 1)[1].split(
+        "function Sync-BackupOpsManifestToTestServer", 1
+    )[0]
+    assert "objects-yudao.tar" not in file_module.split("function Sync-BackupOpsBackupToTestServer", 1)[1].split(
+        "function Sync-BackupOpsManifestToTestServer", 1
+    )[0]
+    assert "object-store" in file_module
+    assert "manifest-object-inventory.json" in file_module
+
+
+def test_restore_object_bucket_uses_manifest_inventory_not_remote_tar_archive() -> None:
+    root = _backup_root()
+    object_ops_text = (root / "scripts" / "modules" / "Infra" / "ObjectOps.psm1").read_text(encoding="utf-8")
+
+    restore_section = object_ops_text[
+        object_ops_text.index("function Restore-BackupOpsObjectBucket"):
+    ]
+    assert "objects-yudao.tar" not in restore_section
+    assert "Import-BackupObjectSnapshotFromRemoteNas" not in restore_section
+    assert "manifest-object-inventory.json" in restore_section
+    assert "repositoryKey" in restore_section
+
+
+def test_remote_nas_object_backup_plan_uses_incremental_object_store() -> None:
     root = _backup_root()
     object_module = root / "scripts" / "modules" / "Infra" / "ObjectOps.psm1"
     script = f"""
@@ -1073,10 +1148,10 @@ $plan | ConvertTo-Json -Depth 8
     assert completed.returncode == 0, completed.stdout + completed.stderr
     payload = json.loads(completed.stdout)
 
-    assert payload["remoteArchivePath"] == "/mnt/nas/Backup/BackupPackage/20260606-135859/objects/objects-yudao.tar"
-    assert "docker volume create" in payload["command"]
-    assert "tar -cf /backup-out/objects-yudao.tar -C /objects yudao" in payload["command"]
-    assert "test -s '/mnt/nas/Backup/BackupPackage/20260606-135859/objects/objects-yudao.tar'" in payload["command"]
+    assert payload["objectStoreRoot"] == "/mnt/nas/Backup/BackupPackage/object-store"
+    assert "mc ls --recursive --json" in payload["command"]
+    assert "mc cp " in payload["command"]
+    assert "manifest-object-copy-plan.tsv" in payload["command"]
     assert "/backup/yudao" not in payload["command"]
 
 
