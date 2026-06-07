@@ -45,26 +45,25 @@ class MdmProductServiceImplTest {
     }
 
     @Test
-    void saveProductFromShowroomShouldPreserveBoundProductCodeAndDccCode() {
+    void saveProductFromShowroomShouldUpdateBoundProductCodeAndClearDccCode() {
         MdmProductDO existing = MdmProductDO.builder()
                 .id(100L)
-                .productCode("OFFICIAL-001")
+                .productCode("product_001")
                 .dccProductCode("A1234567890123")
                 .nameCn("旧名称")
                 .status(MdmProductStatusConstants.ENABLE)
                 .build();
         MdmProductDO updated = MdmProductDO.builder()
                 .id(100L)
-                .productCode("OFFICIAL-001")
-                .dccProductCode("A1234567890123")
+                .productCode("INT-1")
+                .dccProductCode(null)
                 .nameCn("产品一")
                 .nameEn("Product One")
                 .category("瑛泰医疗")
                 .status(MdmProductStatusConstants.ENABLE)
                 .build();
         when(productMapper.selectById(100L)).thenReturn(existing, updated);
-        when(productMapper.selectByProductCode("OFFICIAL-001")).thenReturn(existing);
-        when(productMapper.selectByDccProductCode("A1234567890123")).thenReturn(existing);
+        when(productMapper.selectByProductCode("INT-1")).thenReturn(null);
 
         productService.saveProductFromShowroom(MdmProductShowroomSyncReqDTO.builder()
                 .productMasterId(100L)
@@ -78,8 +77,8 @@ class MdmProductServiceImplTest {
         ArgumentCaptor<MdmProductDO> updateCaptor = ArgumentCaptor.forClass(MdmProductDO.class);
         verify(productMapper).updateById(updateCaptor.capture());
         assertEquals(100L, updateCaptor.getValue().getId());
-        assertEquals("OFFICIAL-001", updateCaptor.getValue().getProductCode());
-        assertEquals("A1234567890123", updateCaptor.getValue().getDccProductCode());
+        assertEquals("INT-1", updateCaptor.getValue().getProductCode());
+        assertNull(updateCaptor.getValue().getDccProductCode());
         assertEquals("产品一", updateCaptor.getValue().getNameCn());
         assertEquals("Product One", updateCaptor.getValue().getNameEn());
         assertEquals("瑛泰医疗", updateCaptor.getValue().getCategory());
