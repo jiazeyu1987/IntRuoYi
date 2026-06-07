@@ -11,6 +11,7 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class MdmProductShowroomSyncReqDTO {
 
+    private Long productMasterId;
     private String productCode;
     private String nameCn;
     private String nameEn;

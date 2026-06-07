@@ -71,7 +71,7 @@ public class MdmProductServiceImpl implements MdmProductService {
         NormalizedProduct normalized = validateAndNormalize(reqVO, existing);
         MdmProductDO update = MdmProductDO.builder()
                 .id(existing.getId())
-                .productCode(existing.getProductCode())
+                .productCode(normalized.productCode())
                 .dccProductCode(normalized.dccProductCode())
                 .nameCn(normalized.nameCn())
                 .nameEn(normalized.nameEn())
@@ -255,8 +255,12 @@ public class MdmProductServiceImpl implements MdmProductService {
         if (reqDTO == null) {
             throw new IllegalStateException("MDM_PRODUCT_SHOWROOM_SYNC_EMPTY: 展厅产品映射内容不能为空");
         }
-        String productCode = requireText(reqDTO.getProductCode(), "MDM_PRODUCT_CODE_REQUIRED: 产品编码不能为空");
-        MdmProductDO existing = productMapper.selectByProductCode(productCode);
+        String requestedProductCode = requireText(reqDTO.getProductCode(), "MDM_PRODUCT_CODE_REQUIRED: 产品编码不能为空");
+        MdmProductDO existing = reqDTO.getProductMasterId() == null
+                ? productMapper.selectByProductCode(requestedProductCode)
+                : requireProduct(reqDTO.getProductMasterId());
+        String productCode = existing == null ? requestedProductCode
+                : requireText(existing.getProductCode(), "MDM_PRODUCT_CODE_REQUIRED: 产品编码不能为空");
         MdmProductSaveReqVO reqVO = new MdmProductSaveReqVO();
         reqVO.setId(existing == null ? null : existing.getId());
         reqVO.setProductCode(productCode);
@@ -270,8 +274,37 @@ public class MdmProductServiceImpl implements MdmProductService {
             Long id = createProduct(reqVO);
             return requireProduct(id);
         }
-        updateProduct(reqVO);
+        NormalizedProduct normalized = validateAndNormalizeShowroomSync(reqVO, existing);
+        productMapper.updateById(MdmProductDO.builder()
+                .id(existing.getId())
+                .productCode(normalized.productCode())
+                .dccProductCode(normalized.dccProductCode())
+                .nameCn(normalized.nameCn())
+                .nameEn(normalized.nameEn())
+                .modelSpecification(normalized.modelSpecification())
+                .category(normalized.category())
+                .status(normalized.status())
+                .build());
         return requireProduct(existing.getId());
+    }
+
+    private NormalizedProduct validateAndNormalizeShowroomSync(MdmProductSaveReqVO reqVO, MdmProductDO existing) {
+        String productCode = requireText(reqVO.getProductCode(), "MDM_PRODUCT_CODE_REQUIRED: 产品编码不能为空");
+        String nameCn = requireText(reqVO.getNameCn(), "MDM_PRODUCT_NAME_CN_REQUIRED: 中文名称不能为空");
+        String status = normalizeStatus(reqVO.getStatus());
+
+        String dccProductCode = MdmProductCodePolicy.normalize(reqVO.getDccProductCode());
+        if (dccProductCode != null && !MdmProductCodePolicy.isValidDccProductCode(dccProductCode)) {
+            throw new IllegalStateException("MDM_PRODUCT_DCC_CODE_INVALID: DCC 产品编号必须为 14 位字母或数字");
+        }
+
+        validateProductCodeUnique(existing.getId(), productCode);
+        validateDccProductCodeUnique(existing.getId(), dccProductCode);
+        return new NormalizedProduct(productCode, dccProductCode, nameCn,
+                StrUtil.trimToNull(reqVO.getNameEn()),
+                StrUtil.trimToNull(reqVO.getModelSpecification()),
+                StrUtil.trimToNull(reqVO.getCategory()),
+                status);
     }
 
     private void applyImportRow(MdmProductImportRowDO row) {
@@ -312,9 +345,6 @@ public class MdmProductServiceImpl implements MdmProductService {
 
     private NormalizedProduct validateAndNormalize(MdmProductSaveReqVO reqVO, MdmProductDO existing) {
         String productCode = requireText(reqVO.getProductCode(), "MDM_PRODUCT_CODE_REQUIRED: 产品编码不能为空");
-        if (existing != null && !Objects.equals(existing.getProductCode(), productCode)) {
-            throw new IllegalStateException("MDM_PRODUCT_CODE_IMMUTABLE: 产品编码不可修改");
-        }
         String dccProductCode = MdmProductCodePolicy.normalize(reqVO.getDccProductCode());
         if (dccProductCode != null && !MdmProductCodePolicy.isValidDccProductCode(dccProductCode)) {
             throw new IllegalStateException("MDM_PRODUCT_DCC_CODE_INVALID: DCC 产品编号必须为 14 位字母或数字");

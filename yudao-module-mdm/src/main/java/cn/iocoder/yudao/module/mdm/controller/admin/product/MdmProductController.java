@@ -7,6 +7,7 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.excel.core.util.ExcelUtils;
 import cn.iocoder.yudao.module.mdm.controller.admin.product.vo.MdmProductImportConfirmReqVO;
+import cn.iocoder.yudao.module.mdm.controller.admin.product.vo.MdmProductExportExcelVO;
 import cn.iocoder.yudao.module.mdm.controller.admin.product.vo.MdmProductImportExcelVO;
 import cn.iocoder.yudao.module.mdm.controller.admin.product.vo.MdmProductImportPreviewRespVO;
 import cn.iocoder.yudao.module.mdm.controller.admin.product.vo.MdmProductPageReqVO;
@@ -106,9 +107,10 @@ public class MdmProductController {
     public void exportProductExcel(@Valid MdmProductPageReqVO exportReqVO,
                                    HttpServletResponse response) throws IOException {
         exportReqVO.setPageSize(PageParam.PAGE_SIZE_NONE);
-        List<MdmProductRespVO> list = BeanUtils.toBean(productService.getProductPage(exportReqVO).getList(),
-                MdmProductRespVO.class);
-        ExcelUtils.write(response, "产品主数据.xls", "产品主数据", MdmProductRespVO.class, list);
+        List<MdmProductExportExcelVO> list = productService.getProductPage(exportReqVO).getList().stream()
+                .map(MdmProductExportExcelVO::from)
+                .toList();
+        ExcelUtils.write(response, "产品主数据.xls", "产品主数据", MdmProductExportExcelVO.class, list);
     }
 
     @GetMapping("/get-import-template")
