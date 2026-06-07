@@ -72,6 +72,9 @@ completed: 已按用户最新规则调整正式映射服务，并使用本机 `�
 - 数据库核验：`mdm_total=178`，`showroom_active=178`，`showroom_bound=178`，`missing_bound_master=0`，`invalid_code=0`，`code_mismatch=0`，`non_null_dcc=0`，`name_mismatch=0`，`blank_owner_category_not_null=0`，`company_category_mismatch=0`。
 - 产品主数据接口：`GET /admin-api/mdm/product/page?pageNo=1&pageSize=10` -> PASS，`total=178`；导出接口 `/admin-api/mdm/product/export-excel` -> PASS，返回 Excel 内容 14264 bytes。
 - 后端重启后只读核验：健康检查 `UP`；`GET /admin-api/showroom/product/mdm-mapping-preview` -> PASS，`totalCount=178`，`createCount=0`，`updateCount=178`，`linkedCount=0`，`failureCount=0`；`GET /admin-api/mdm/product/page?pageNo=1&pageSize=10` -> PASS，`total=178`，首条编码为 `INT-251`，DCC 产品编号为空。
+- 修正提交后重启核验：后端提交 `b35ea670be` 后重启到 `backend-runtime-control-20260607-235941.jar`，健康检查 `UP`；`GET /admin-api/showroom/product/mdm-mapping-preview` -> PASS，`totalCount=178`，`createCount=0`，`updateCount=178`，`linkedCount=0`，`failureCount=0`；`GET /admin-api/mdm/product/page?pageNo=1&pageSize=10` -> PASS，`total=178`，首条编码为 `INT-251`，DCC 产品编号为空。
+- 最终数据库一致性核验：`mdm_total=178`，`showroom_total=178`，`showroom_bound=178`，`missing_bound_master=0`，`invalid_code=0`，`code_mismatch=0`，`non_null_dcc=0`，`missing_revision=0`，`name_cn_mismatch=0`，`name_en_mismatch=0`，`category_mismatch=0`，`model_mismatch=0`；样例 `INT-1` 的中文名称为 `三通旋塞`、英文名称为 `Manifold for Single`、分类为 `瑛泰`、更新时间日期为 `2026-06-07`。
+- Playwright 前端验证：从 `http://localhost:8081` 使用 `芋道源码/admin` 登录，访问 `/mdm/product` -> PASS，页面显示 `基础数据 / 产品主数据`、产品编码列、中文名称列、更新时间列、导入/导出按钮、10 行表格数据；列表显示 `INT-数字` 编码、DCC 产品编号为 `-`、更新时间按 `2026-06-07` 展示。
 
 ## Cleanup Keep
 
