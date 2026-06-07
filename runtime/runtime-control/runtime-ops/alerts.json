@@ -245364,4 +245364,70 @@
   "sentAt" : [ 2026, 6, 7, 21, 21, 20, 953018800 ],
   "acknowledgedBy" : null,
   "acknowledgedAt" : null
+}, {
+  "id" : 11154,
+  "environment" : "local",
+  "action" : "storage-capacity-warning",
+  "severity" : "WARN",
+  "title" : "运行控制台容量阈值告警",
+  "content" : "磁盘使用率超过阈值：usagePercent=93.73628612017285, warnPercent=85.0, noGoPercent=95.0；日志目录超过阈值：sizeBytes=11335858172, growthBytes=2357203, sizeWarnBytes=1073741824, growthWarnBytes=134217728",
+  "notifyTemplateCode" : "RUNTIME_OPS_ALERT",
+  "templateParams" : {
+    "environment" : "local",
+    "severity" : "WARN",
+    "title" : "运行控制台容量阈值告警",
+    "content" : "磁盘使用率超过阈值：usagePercent=93.73628612017285, warnPercent=85.0, noGoPercent=95.0；日志目录超过阈值：sizeBytes=11335858172, growthBytes=2357203, sizeWarnBytes=1073741824, growthWarnBytes=134217728",
+    "action" : "storage-capacity-warning"
+  },
+  "siteMessageStatus" : "SENT",
+  "notifyMessageId" : 9707,
+  "siteMessageFailureReason" : null,
+  "createdAt" : [ 2026, 6, 7, 21, 22, 20, 778164000 ],
+  "sentAt" : [ 2026, 6, 7, 21, 22, 21, 40098000 ],
+  "acknowledgedBy" : null,
+  "acknowledgedAt" : null
+}, {
+  "id" : 11155,
+  "environment" : "local",
+  "action" : "storage-capacity-warning",
+  "severity" : "WARN",
+  "title" : "运行控制台容量阈值告警",
+  "content" : "磁盘使用率超过阈值：usagePercent=93.73687718874784, warnPercent=85.0, noGoPercent=95.0；日志目录超过阈值：sizeBytes=11338247775, growthBytes=2389603, sizeWarnBytes=1073741824, growthWarnBytes=134217728",
+  "notifyTemplateCode" : "RUNTIME_OPS_ALERT",
+  "templateParams" : {
+    "environment" : "local",
+    "severity" : "WARN",
+    "title" : "运行控制台容量阈值告警",
+    "content" : "磁盘使用率超过阈值：usagePercent=93.73687718874784, warnPercent=85.0, noGoPercent=95.0；日志目录超过阈值：sizeBytes=11338247775, growthBytes=2389603, sizeWarnBytes=1073741824, growthWarnBytes=134217728",
+    "action" : "storage-capacity-warning"
+  },
+  "siteMessageStatus" : "SENT",
+  "notifyMessageId" : 9708,
+  "siteMessageFailureReason" : null,
+  "createdAt" : [ 2026, 6, 7, 21, 23, 20, 846042300 ],
+  "sentAt" : [ 2026, 6, 7, 21, 23, 21, 72598400 ],
+  "acknowledgedBy" : null,
+  "acknowledgedAt" : null
+}, {
+  "id" : 11156,
+  "environment" : "local",
+  "action" : "storage-capacity-warning",
+  "severity" : "WARN",
+  "title" : "运行控制台容量阈值告警",
+  "content" : "磁盘使用率超过阈值：usagePercent=93.61452657836313, warnPercent=85.0, noGoPercent=95.0；日志目录超过阈值：sizeBytes=11340598189, growthBytes=2350414, sizeWarnBytes=1073741824, growthWarnBytes=134217728",
+  "notifyTemplateCode" : "RUNTIME_OPS_ALERT",
+  "templateParams" : {
+    "environment" : "local",
+    "severity" : "WARN",
+    "title" : "运行控制台容量阈值告警",
+    "content" : "磁盘使用率超过阈值：usagePercent=93.61452657836313, warnPercent=85.0, noGoPercent=95.0；日志目录超过阈值：sizeBytes=11340598189, growthBytes=2350414, sizeWarnBytes=1073741824, growthWarnBytes=134217728",
+    "action" : "storage-capacity-warning"
+  },
+  "siteMessageStatus" : "SENT",
+  "notifyMessageId" : 9709,
+  "siteMessageFailureReason" : null,
+  "createdAt" : [ 2026, 6, 7, 21, 24, 20, 804818200 ],
+  "sentAt" : [ 2026, 6, 7, 21, 24, 21, 91995500 ],
+  "acknowledgedBy" : null,
+  "acknowledgedAt" : null
 } ]
