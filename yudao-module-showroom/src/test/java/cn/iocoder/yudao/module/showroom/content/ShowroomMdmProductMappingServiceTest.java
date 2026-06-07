@@ -86,23 +86,23 @@ class ShowroomMdmProductMappingServiceTest {
     }
 
     @Test
-    void confirmShouldSyncBoundMasterWithoutReplacingProductCode() {
+    void confirmShouldPersistProductMasterIdFromSavedProduct() {
         when(productMapper.selectListOrdered()).thenReturn(List.of(product(1L, 100L, "P-001")));
         stubCompany(11L, "瑛泰医疗");
         stubRevision(1L, "产品一", "Product One", "M1", 11L, "YINGTAI");
         when(productApi.getProduct(100L)).thenReturn(MdmProductRespDTO.builder()
                 .id(100L)
-                .productCode("OFFICIAL-001")
+                .productCode("OLD-001")
                 .nameCn("产品一旧名")
                 .build());
         when(productApi.saveProductFromShowroom(any(MdmProductShowroomSyncReqDTO.class)))
                 .thenReturn(MdmProductRespDTO.builder()
                         .id(100L)
-                        .productCode("OFFICIAL-001")
+                        .productCode("INT-1")
                         .nameCn("产品一")
                         .build());
         ShowroomMdmProductMappingPreview preview = mappingService.previewMapping();
-        assertEquals("OFFICIAL-001", preview.rows().get(0).productCode());
+        assertEquals("INT-1", preview.rows().get(0).productCode());
         assertEquals("UPDATE_BOUND_MASTER", preview.rows().get(0).action());
 
         mappingService.confirmMapping(preview.mappingHash());
@@ -111,7 +111,7 @@ class ShowroomMdmProductMappingServiceTest {
                 ArgumentCaptor.forClass(MdmProductShowroomSyncReqDTO.class);
         verify(productApi).saveProductFromShowroom(syncReqCaptor.capture());
         assertEquals(100L, syncReqCaptor.getValue().getProductMasterId());
-        assertEquals("OFFICIAL-001", syncReqCaptor.getValue().getProductCode());
+        assertEquals("INT-1", syncReqCaptor.getValue().getProductCode());
         assertEquals("产品一", syncReqCaptor.getValue().getNameCn());
         assertEquals("Product One", syncReqCaptor.getValue().getNameEn());
         assertEquals("瑛泰医疗", syncReqCaptor.getValue().getCategory());

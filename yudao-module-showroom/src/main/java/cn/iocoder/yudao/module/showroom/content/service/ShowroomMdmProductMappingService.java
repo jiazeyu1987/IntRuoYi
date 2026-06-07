@@ -107,22 +107,21 @@ public class ShowroomMdmProductMappingService {
             return row(product, product.getProductMasterId(), generatedProductCode, nameCn, nameEn, modelSpecification,
                     category, ACTION_INVALID, failure);
         }
+        MdmProductRespDTO existingProduct = productApi.getProductByProductCode(generatedProductCode);
         if (product.getProductMasterId() != null) {
             MdmProductRespDTO boundProduct = productApi.getProduct(product.getProductMasterId());
             if (boundProduct == null) {
                 return row(product, product.getProductMasterId(), generatedProductCode, nameCn, nameEn, modelSpecification,
                         category, ACTION_INVALID, "已绑定的产品主数据不存在");
             }
-            String boundProductCode = normalize(boundProduct.getProductCode());
-            if (boundProductCode == null) {
+            if (existingProduct != null && !Objects.equals(existingProduct.getId(), boundProduct.getId())) {
                 return row(product, product.getProductMasterId(), generatedProductCode, nameCn, nameEn, modelSpecification,
-                        category, ACTION_INVALID, "已绑定的产品主数据编码不能为空");
+                        category, ACTION_INVALID, "目标产品编码已被其他主数据使用");
             }
-            return row(product, boundProduct.getId(), boundProductCode, nameCn, nameEn, modelSpecification, category,
+            return row(product, boundProduct.getId(), generatedProductCode, nameCn, nameEn, modelSpecification, category,
                     ACTION_UPDATE_BOUND_MASTER, null);
         }
         String productCode = generatedProductCode;
-        MdmProductRespDTO existingProduct = productApi.getProductByProductCode(productCode);
         if (existingProduct == null) {
             return row(product, null, productCode, nameCn, nameEn, modelSpecification, category,
                     ACTION_CREATE_FROM_SHOWROOM, null);
