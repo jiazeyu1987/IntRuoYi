@@ -760,6 +760,59 @@ function Assert-BackendRuntimeBaseImageAvailable {
     }
 }
 
+function Get-ProcessLockHintForPath {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Path
+    )
+
+    try {
+        $escapedPath = [System.Management.ManagementObjectSearcher]::new(
+            "SELECT ProcessId, Name, CommandLine FROM Win32_Process"
+        ).Get() | Where-Object {
+            $commandLine = [string]$_.CommandLine
+            -not [string]::IsNullOrWhiteSpace($commandLine) -and
+                $commandLine.IndexOf($Path, [System.StringComparison]::OrdinalIgnoreCase) -ge 0
+        } | Select-Object -First 5 | ForEach-Object {
+            "pid=$($_.ProcessId) name=$($_.Name)"
+        }
+        if ($escapedPath) {
+            return " Possible locking process: $($escapedPath -join '; ')."
+        }
+    } catch {
+        return ''
+    }
+    return ''
+}
+
+function Assert-BackendJarAvailableForMavenClean {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$JarPath
+    )
+
+    if (-not (Test-Path -LiteralPath $JarPath -PathType Leaf)) {
+        return
+    }
+
+    $stream = $null
+    try {
+        $stream = [System.IO.File]::Open(
+            $JarPath,
+            [System.IO.FileMode]::Open,
+            [System.IO.FileAccess]::ReadWrite,
+            [System.IO.FileShare]::None
+        )
+    } catch {
+        $lockHint = Get-ProcessLockHintForPath -Path $JarPath
+        Fail "Backend jar is locked before Maven clean: $JarPath.$lockHint Restart the local backend with restart-ruoyi-backend.bat so it runs from a copied runtime jar, then retry build-release."
+    } finally {
+        if ($null -ne $stream) {
+            $stream.Dispose()
+        }
+    }
+}
+
 function Invoke-SshCommand {
     param(
         [Parameter(Mandatory = $true)]
@@ -2559,6 +2612,9 @@ $remoteWebsiteStagingDir = "$remoteReleaseDir/website"
 $remoteWebsitePreviousDir = "$RemoteAppDir/website.previous"
 $backendRuntimeBaseConfig = Resolve-BackendRuntimeBaseConfig
 $smartReleaseReportOnlyEnabled = Resolve-SmartReleaseReportOnlyEnabled
+if ($publishBackend -and $Mode -notin @('deploy-release', 'mark-tested')) {
+    Assert-BackendJarAvailableForMavenClean -JarPath $backendJar
+}
 
 function Join-ShellQuotedPathList {
     param(
@@ -2649,7 +2705,7 @@ function Invoke-RequiredDatabaseSqlScripts {
         $fileName = Get-RequiredDatabaseSqlFileName -RelativePath $relativePath
         $remoteSqlPath = "$remoteRequiredSqlDir/$fileName"
         Info "Applying required database SQL: $fileName"
-        Invoke-SshCommand "test -f '$remoteSqlPath'"
+        Invoke-SshCommand "test -f '$remoteSqlPath' && echo REQUIRED_SQL_EXISTS"
         Invoke-SshCommand "cat '$remoteSqlPath' | docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword --default-character-set=utf8mb4 ruoyi-vue-pro"
     }
 }

@@ -1,0 +1,18 @@
+{
+  "operationId" : "b2109a60-d7e1-4001-ae83-5ce633ef9621",
+  "requestedBy" : "113",
+  "requestedAt" : [ 2026, 6, 6, 20, 2, 46, 11546100 ],
+  "environment" : "test",
+  "component" : "ops",
+  "action" : "restore-data",
+  "actionLabel" : "恢复数据",
+  "parameters" : {
+    "targetEnvironment" : "test",
+    "selectedBackupId" : "20260606-191754",
+    "selectedRecoverySetCandidateId" : "restore:20260606-191754"
+  },
+  "reason" : "恢复数据到测试服 20260606-191754",
+  "status" : "failed",
+  "summary" : "运行控制台命令执行失败：exitCode=-1, log=D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\b2109a60-d7e1-4001-ae83-5ce633ef9621.log",
+  "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\b2109a60-d7e1-4001-ae83-5ce633ef9621.log"
+}

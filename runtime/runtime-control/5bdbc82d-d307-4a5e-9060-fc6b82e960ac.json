@@ -1,0 +1,18 @@
+{
+  "operationId" : "5bdbc82d-d307-4a5e-9060-fc6b82e960ac",
+  "requestedBy" : "113",
+  "requestedAt" : [ 2026, 6, 7, 2, 50, 45, 805386200 ],
+  "environment" : "release",
+  "component" : "ops",
+  "action" : "build-release",
+  "actionLabel" : "构建发布包",
+  "parameters" : {
+    "includeOnlyOffice" : "true",
+    "publishScope" : "code-only",
+    "releaseTag" : "20260607_ui_code_only_onlyoffice_A_025013"
+  },
+  "reason" : "E2E full goal build release 20260607_ui_code_only_onlyoffice_A_025013",
+  "status" : "succeeded",
+  "summary" : "构建发布包 completed",
+  "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\5bdbc82d-d307-4a5e-9060-fc6b82e960ac.log"
+}

@@ -937,6 +937,21 @@ def test_publish_script_loads_and_verifies_internal_backend_runtime_base_image()
     )
 
 
+def test_publish_script_fails_fast_when_backend_target_jar_is_locked_before_maven_clean() -> None:
+    text = read_publish_script()
+
+    assert "$backendJar = Join-Path $backendRepo 'yudao-server\\target\\yudao-server.jar'" in text
+    assert "function Assert-BackendJarAvailableForMavenClean" in text
+    assert "Backend jar is locked before Maven clean" in text
+    assert "restart-ruoyi-backend.bat" in text
+    assert text.index("Assert-BackendJarAvailableForMavenClean -JarPath $backendJar") < text.index(
+        "Checking local Docker daemon"
+    )
+    assert text.index("Assert-BackendJarAvailableForMavenClean -JarPath $backendJar") < text.index(
+        "Invoke-CheckedCommand -FilePath 'mvn'"
+    )
+
+
 def test_build_release_backend_e2e_fails_fast_without_internal_backend_runtime_base_config(tmp_path: Path) -> None:
     env = os.environ.copy()
     for key in (

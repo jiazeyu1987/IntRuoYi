@@ -1,0 +1,16 @@
+{
+  "operationId" : "dbc133ea-d472-41c5-839f-2d1b47887445",
+  "requestedBy" : "113",
+  "requestedAt" : [ 2026, 6, 7, 18, 12, 17, 963730900 ],
+  "environment" : "test",
+  "component" : "ops",
+  "action" : "backup-now",
+  "actionLabel" : "立即备份",
+  "parameters" : {
+    "targetEnvironment" : "test"
+  },
+  "reason" : "E2E real test backup 2026-06-07T10:12:17.001Z",
+  "status" : "failed",
+  "summary" : "立即备份 failed",
+  "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\dbc133ea-d472-41c5-839f-2d1b47887445.log"
+}

@@ -1,0 +1,16 @@
+{
+  "operationId" : "20e6a664-cf70-451b-b592-e7ba87e99e32",
+  "requestedBy" : "113",
+  "requestedAt" : [ 2026, 6, 7, 3, 12, 35, 511729500 ],
+  "environment" : "test",
+  "component" : "ops",
+  "action" : "publish-test",
+  "actionLabel" : "部署发布包到测试服",
+  "parameters" : {
+    "releaseTag" : "20260607_ui_code_only_onlyoffice_A_025013"
+  },
+  "reason" : "E2E full goal deploy test 20260607_ui_code_only_onlyoffice_A_025013",
+  "status" : "succeeded",
+  "summary" : "部署发布包到测试服 completed",
+  "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\20e6a664-cf70-451b-b592-e7ba87e99e32.log"
+}

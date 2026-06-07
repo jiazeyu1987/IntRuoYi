@@ -1,0 +1,16 @@
+{
+  "operationId" : "e5b0ec1d-fbe0-44cb-9e93-cd26524fc2f6",
+  "requestedBy" : "113",
+  "requestedAt" : [ 2026, 6, 7, 9, 10, 11, 842399900 ],
+  "environment" : "test",
+  "component" : "ops",
+  "action" : "backup-now",
+  "actionLabel" : "立即备份",
+  "parameters" : {
+    "targetEnvironment" : "test"
+  },
+  "reason" : "E2E real test backup 2026-06-07T01:10:11.021Z",
+  "status" : "succeeded",
+  "summary" : "立即备份 completed",
+  "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\e5b0ec1d-fbe0-44cb-9e93-cd26524fc2f6.log"
+}

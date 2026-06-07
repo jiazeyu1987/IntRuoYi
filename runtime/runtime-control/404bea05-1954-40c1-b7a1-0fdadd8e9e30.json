@@ -1,0 +1,19 @@
+{
+  "operationId" : "404bea05-1954-40c1-b7a1-0fdadd8e9e30",
+  "requestedBy" : "113",
+  "requestedAt" : [ 2026, 6, 7, 4, 55, 5, 888346600 ],
+  "environment" : "test",
+  "component" : "ops",
+  "action" : "mark-release-tested",
+  "actionLabel" : "标记测试通过",
+  "parameters" : {
+    "releaseTag" : "20260607_ui_code_only_onlyoffice_A_043314",
+    "selectedRecoverySetCandidateId" : "restore:20260607-033847",
+    "recoverySetId" : "20260607-033847",
+    "testConclusion" : "验证结论：20260607_ui_code_only_onlyoffice_A_043314 已通过测试服部署与健康检查，可上线备份服务器"
+  },
+  "reason" : "E2E full goal mark tested 20260607_ui_code_only_onlyoffice_A_043314",
+  "status" : "succeeded",
+  "summary" : "标记测试通过 completed",
+  "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\404bea05-1954-40c1-b7a1-0fdadd8e9e30.log"
+}

@@ -1,0 +1,16 @@
+{
+  "operationId" : "ecbbcba8-6b90-4ec8-9a80-aaa5cd89413b",
+  "requestedBy" : "1",
+  "requestedAt" : [ 2026, 6, 6, 13, 58, 57, 242314100 ],
+  "environment" : "test",
+  "component" : "ops",
+  "action" : "backup-now",
+  "actionLabel" : "立即备份",
+  "parameters" : {
+    "targetEnvironment" : "test"
+  },
+  "reason" : "测试服立即备份",
+  "status" : "running",
+  "summary" : "立即备份 dispatched",
+  "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\ecbbcba8-6b90-4ec8-9a80-aaa5cd89413b.log"
+}

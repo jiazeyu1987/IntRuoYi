@@ -1,0 +1,19 @@
+{
+  "operationId" : "25152258-3453-485a-bb5d-4ab1ee9a5ae5",
+  "requestedBy" : "1",
+  "requestedAt" : [ 2026, 6, 5, 16, 4, 47, 680556900 ],
+  "environment" : "test",
+  "component" : "ops",
+  "action" : "mark-release-tested",
+  "actionLabel" : "标记测试通过",
+  "parameters" : {
+    "selectedRecoverySetCandidateId" : "restore:20260604-182827",
+    "releaseTag" : "26-06-05_15-28-sql-idempotent-release",
+    "testConclusion" : "回归通过，允许上线正式服",
+    "recoverySetId" : "20260604-182827"
+  },
+  "reason" : "测试服 172.30.30.58 已验证通过，允许上线备份服务器",
+  "status" : "succeeded",
+  "summary" : "标记测试通过 completed",
+  "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\25152258-3453-485a-bb5d-4ab1ee9a5ae5.log"
+}

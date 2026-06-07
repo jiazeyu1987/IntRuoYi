@@ -1,0 +1,16 @@
+{
+  "operationId" : "ba7919f1-913f-4f39-be3f-951b358679c9",
+  "requestedBy" : "1",
+  "requestedAt" : [ 2026, 6, 6, 12, 19, 21, 1212100 ],
+  "environment" : "test",
+  "component" : "ops",
+  "action" : "publish-test",
+  "actionLabel" : "部署发布包到测试服",
+  "parameters" : {
+    "releaseTag" : "20260606_ui_code_only_onlyoffice_A_1138"
+  },
+  "reason" : "默认备份",
+  "status" : "succeeded",
+  "summary" : "部署发布包到测试服 completed",
+  "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\ba7919f1-913f-4f39-be3f-951b358679c9.log"
+}

@@ -1,0 +1,16 @@
+{
+  "operationId" : "cafc185a-7dc7-491a-b9dc-f96b02106552",
+  "requestedBy" : "1",
+  "requestedAt" : [ 2026, 6, 5, 16, 32, 59, 761097200 ],
+  "environment" : "backup",
+  "component" : "ops",
+  "action" : "promote-backup",
+  "actionLabel" : "上线备份服务器",
+  "parameters" : {
+    "releaseTag" : "26-06-05_15-28-sql-idempotent-release"
+  },
+  "reason" : "修复备份服受保护文件配置 28 后重试；测试服 172.30.30.58 已验证通过，上线备份服务器 172.30.30.59",
+  "status" : "failed",
+  "summary" : "运行控制台命令执行失败：exitCode=1, log=D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\cafc185a-7dc7-491a-b9dc-f96b02106552.log",
+  "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\cafc185a-7dc7-491a-b9dc-f96b02106552.log"
+}

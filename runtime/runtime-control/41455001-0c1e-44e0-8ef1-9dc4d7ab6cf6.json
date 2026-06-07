@@ -1,0 +1,16 @@
+{
+  "operationId" : "41455001-0c1e-44e0-8ef1-9dc4d7ab6cf6",
+  "requestedBy" : "113",
+  "requestedAt" : [ 2026, 6, 7, 4, 55, 47, 708036900 ],
+  "environment" : "backup",
+  "component" : "ops",
+  "action" : "promote-backup",
+  "actionLabel" : "上线备份服务器",
+  "parameters" : {
+    "releaseTag" : "20260607_ui_code_only_onlyoffice_A_043314"
+  },
+  "reason" : "E2E full goal promote backup 20260607_ui_code_only_onlyoffice_A_043314",
+  "status" : "succeeded",
+  "summary" : "上线备份服务器 completed",
+  "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\41455001-0c1e-44e0-8ef1-9dc4d7ab6cf6.log"
+}

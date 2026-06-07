@@ -1,0 +1,16 @@
+{
+  "operationId" : "eaad76ff-72be-489d-9eca-887b013e6e5d",
+  "requestedBy" : "113",
+  "requestedAt" : [ 2026, 6, 6, 13, 7, 1, 182056100 ],
+  "environment" : "backup",
+  "component" : "ops",
+  "action" : "promote-backup",
+  "actionLabel" : "上线备份服务器",
+  "parameters" : {
+    "releaseTag" : "20260606_ui_code_only_onlyoffice_A_1138"
+  },
+  "reason" : "UI上线备份服务器 20260606_ui_code_only_onlyoffice_A_1138",
+  "status" : "failed",
+  "summary" : "运行控制台命令执行失败：exitCode=1, log=D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\eaad76ff-72be-489d-9eca-887b013e6e5d.log",
+  "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\eaad76ff-72be-489d-9eca-887b013e6e5d.log"
+}
