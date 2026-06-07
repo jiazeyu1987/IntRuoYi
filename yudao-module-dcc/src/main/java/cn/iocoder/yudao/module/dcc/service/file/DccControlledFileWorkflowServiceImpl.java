@@ -349,7 +349,9 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     public void deleteWithdrawnControlledFile(Long userId, Long id) {
         DccControlledFileDO file = controlledFileMapper.selectById(id);
         validateWithdrawnApplicantAction(userId, file);
+        Set<Long> artifactFileIds = collectWithdrawnArtifactFileIds(file);
         controlledFileMapper.deleteById(id);
+        deleteUnreferencedArtifacts(artifactFileIds);
     }
 
     @Override
@@ -898,6 +900,41 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 || StrUtil.isBlank(file.getProcessInstanceId())
                 || file.getSupersededByFileId() != null) {
             throw exception(CONTROLLED_FILE_WITHDRAWN_ACTION_NOT_ALLOWED);
+        }
+    }
+
+    private Set<Long> collectWithdrawnArtifactFileIds(DccControlledFileDO file) {
+        Set<Long> fileIds = new LinkedHashSet<>();
+        if (file == null) {
+            return fileIds;
+        }
+        if (file.getSourceFileId() != null) {
+            fileIds.add(file.getSourceFileId());
+        }
+        if (file.getOriginalFileId() != null) {
+            fileIds.add(file.getOriginalFileId());
+        }
+        if (file.getDrawingPdfFileId() != null) {
+            fileIds.add(file.getDrawingPdfFileId());
+        }
+        return fileIds;
+    }
+
+    private void deleteUnreferencedArtifacts(Set<Long> artifactFileIds) {
+        if (artifactFileIds == null || artifactFileIds.isEmpty()) {
+            return;
+        }
+        List<Long> orphanedIds = artifactFileIds.stream()
+                .filter(Objects::nonNull)
+                .filter(fileId -> controlledFileMapper.selectCountByReferencedFileId(fileId) == 0)
+                .toList();
+        if (orphanedIds.isEmpty()) {
+            return;
+        }
+        try {
+            fileService.deleteFileList(orphanedIds);
+        } catch (Exception ex) {
+            throw new RuntimeException("Failed to delete orphaned withdrawn controlled file artifacts", ex);
         }
     }
 

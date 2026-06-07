@@ -922,20 +922,46 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void deleteWithdrawnControlledFile_withdrawnOwner_softDeletesOnlyBusinessRevision() {
+    void deleteWithdrawnControlledFile_withdrawnOwner_deletesBusinessRevisionAndOrphanedArtifacts() throws Exception {
         when(controlledFileMapper.selectById(900L)).thenReturn(DccControlledFileDO.builder()
                 .id(900L)
                 .requesterId(99L)
                 .processInstanceId("proc-withdrawn")
                 .status(DccControlledFileStatusEnum.WITHDRAWN.getStatus())
+                .sourceFileId(1000L)
+                .originalFileId(1000L)
+                .drawingPdfFileId(1001L)
                 .build());
+        when(controlledFileMapper.selectCountByReferencedFileId(1000L)).thenReturn(0L);
+        when(controlledFileMapper.selectCountByReferencedFileId(1001L)).thenReturn(0L);
 
         workflowService.deleteWithdrawnControlledFile(99L, 900L);
 
         verify(controlledFileMapper).deleteById(900L);
+        verify(fileService).deleteFileList(List.of(1000L, 1001L));
         verify(routeSnapshotMapper, never()).delete(
                 org.mockito.ArgumentMatchers.<SFunction<DccControlledFileRouteSnapshotDO, ?>>any(), any());
         verify(bpmProcessInstanceService, never()).cancelProcessInstanceByStartUser(any(), any());
+    }
+
+    @Test
+    void deleteWithdrawnControlledFile_retainsStillReferencedArtifacts() throws Exception {
+        when(controlledFileMapper.selectById(900L)).thenReturn(DccControlledFileDO.builder()
+                .id(900L)
+                .requesterId(99L)
+                .processInstanceId("proc-withdrawn")
+                .status(DccControlledFileStatusEnum.WITHDRAWN.getStatus())
+                .sourceFileId(1000L)
+                .originalFileId(1000L)
+                .drawingPdfFileId(1001L)
+                .build());
+        when(controlledFileMapper.selectCountByReferencedFileId(1000L)).thenReturn(1L);
+        when(controlledFileMapper.selectCountByReferencedFileId(1001L)).thenReturn(0L);
+
+        workflowService.deleteWithdrawnControlledFile(99L, 900L);
+
+        verify(controlledFileMapper).deleteById(900L);
+        verify(fileService).deleteFileList(List.of(1001L));
     }
 
     @Test
