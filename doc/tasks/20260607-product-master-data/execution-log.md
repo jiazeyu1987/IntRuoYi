@@ -26,6 +26,12 @@
 - RED: `python -m pytest script\tests\test_product_master_sql_contract.py` -> FAIL，expected reason：SQL 中 `mdm_product.dcc_product_code` 与 `mdm_product_import_row.dcc_product_code` 列宽为 `varchar(32)`，不符合 14 位 DCC 产品编号设计。
 - GREEN: `python -m pytest script\tests\test_product_master_sql_contract.py` -> PASS，2 tests，0 failures。
 - GREEN: `mvn -pl yudao-module-mdm test` -> PASS，3 tests，0 failures，0 errors。
+- GREEN: `git rebase int_main` -> PASS，无冲突。
+- GREEN: `python -m pytest script\tests\test_product_master_sql_contract.py` -> PASS，2 tests，0 failures。
+- GREEN: `mvn -pl yudao-module-mdm test` -> PASS，3 tests，0 failures，0 errors。
+- GREEN: `mvn -pl yudao-module-dcc -am "-Dtest=DccControlledFileWorkflowServiceImplTest,DccControlledFileMetadataUpdateServiceTest,DccExternalFileReviewServiceImplTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS，80 tests，0 failures，0 errors。
+- GREEN: `mvn -pl yudao-module-showroom -am "-Dtest=*Product*" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS，80 tests，0 failures，0 errors。
+- GREEN: `git diff --check` -> PASS。
 - BLOCKED: `芋道源码/admin` 展厅映射真实路径验证 -> 登录本机 `http://127.0.0.1:48081/admin-api` 后访问 `/admin-api/showroom/product/mdm-mapping-preview` 返回 `No static resource admin-api/showroom/product/mdm-mapping-preview.`，说明当前运行时未加载本分支后端接口。本轮不能执行真实展厅映射确认、cleanup apply 或提交。
 - BLOCKED: `python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --workspace D:\ProjectPackage\Int\IntRuoyi\worktrees\20260607-product-master-data\ruoyi-vue-pro --task-id 20260607-product-master-data --mode preview` -> BLOCKED，linked worktree 主分支 `master-jdk17` 未检出；预览建议删除 `backend-api-evidence.md` 与 `database-schema-evidence.md`，未 apply。
 - GREEN: `mvn -pl yudao-module-mdm test` -> PASS，3 tests，0 failures，0 errors。
