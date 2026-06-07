@@ -73,6 +73,8 @@ import cn.iocoder.yudao.module.dcc.service.upload.DccUploadTicketService;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
+import cn.iocoder.yudao.module.mdm.api.product.MdmProductApi;
+import cn.iocoder.yudao.module.mdm.api.product.dto.MdmProductRespDTO;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
@@ -105,6 +107,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_FILE_NUMBER_CONFLICT;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PRODUCT_CODE_INVALID;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PRODUCT_MASTER_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PROCESS_TYPE_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ROUTE_NOT_CONFIGURED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SOURCE_FILE_TYPE_INVALID;
@@ -193,6 +196,8 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     private DccControlledFileFinalizationService finalizationService;
     @Resource
     private DccUploadTicketService uploadTicketService;
+    @Resource
+    private MdmProductApi productApi;
 
     @Override
     public List<DccControlledFileRoutePreviewRespVO> previewRoute(Long userId, Long categoryId) {
@@ -743,6 +748,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 || reqVO.getCategoryId() == null
                 || StrUtil.isBlank(reqVO.getFileName())
                 || StrUtil.isBlank(reqVO.getFileNumber())
+                || reqVO.getProductMasterId() == null
                 || reqVO.getDirectoryId() == null
                 || StrUtil.isBlank(reqVO.getVersionNo())
                 || reqVO.getEffectiveDate() == null) {
@@ -762,8 +768,8 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         normalizeProcessType(reqVO.getProcessType());
     }
 
-    private void validateScreenshotProductCode(DccControlledFileSubmitReqVO reqVO) {
-        if (!isValidProductCode(reqVO.getProductCode())) {
+    private void validateScreenshotProductCode(ResolvedDccProduct product) {
+        if (!isValidProductCode(product.dccProductCode())) {
             throw exception(CONTROLLED_FILE_PRODUCT_CODE_INVALID);
         }
     }
@@ -872,8 +878,9 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                                                        boolean requireScreenshotMetadata, Long ignoredControlledFileId,
                                                        boolean requireUploadTickets) {
         validateSubmitRequest(reqVO, requireUploadTickets);
+        ResolvedDccProduct dccProduct = resolveDccProduct(reqVO.getProductMasterId());
         if (requireScreenshotMetadata) {
-            validateScreenshotProductCode(reqVO);
+            validateScreenshotProductCode(dccProduct);
         }
         DccControlledFileVersion requestedVersion = parseVersion(reqVO.getVersionNo());
         DccFileCategoryDO category = validateCategory(reqVO.getCategoryId());
@@ -888,7 +895,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         if (requireScreenshotMetadata) {
             validateScreenshotSourceFiles(submitFiles);
         }
-        return new PreparedSubmitContext(category, master, selectedDirectoryId, reqVO, submitFiles);
+        return new PreparedSubmitContext(category, master, selectedDirectoryId, reqVO, submitFiles, dccProduct);
     }
 
     private void validateWithdrawnApplicantAction(Long userId, DccControlledFileDO file) {
@@ -947,6 +954,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         reqVO.setDrawingPdfFileId(file.getDrawingPdfFileId());
         reqVO.setFileName(file.getFileName());
         reqVO.setFileNumber(file.getFileNumber());
+        reqVO.setProductMasterId(file.getProductMasterId());
         reqVO.setProductCode(file.getProductCode());
         reqVO.setNeedTraining(file.getNeedTraining());
         reqVO.setProcessType(file.getProcessType());
@@ -969,7 +977,9 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 .fileName(context.reqVO().getFileName())
                 .title(context.reqVO().getFileName())
                 .fileNumber(context.reqVO().getFileNumber())
-                .productCode(StrUtil.trimToNull(context.reqVO().getProductCode()))
+                .productMasterId(context.dccProduct().id())
+                .productCode(context.dccProduct().dccProductCode())
+                .productName(context.dccProduct().nameCn())
                 .needTraining(Boolean.TRUE.equals(context.reqVO().getNeedTraining()))
                 .processType(processType)
                 .versionNo(context.reqVO().getVersionNo())
@@ -1012,6 +1022,23 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
             throw exception(CONTROLLED_FILE_FILE_NUMBER_CONFLICT);
         }
         return master;
+    }
+
+    private ResolvedDccProduct resolveDccProduct(Long productMasterId) {
+        if (productMasterId == null) {
+            throw exception(CONTROLLED_FILE_SUBMIT_REQUIRED_METADATA_MISSING);
+        }
+        MdmProductRespDTO product;
+        try {
+            product = productApi.getEnabledDccProduct(productMasterId);
+        } catch (RuntimeException ex) {
+            throw exception(CONTROLLED_FILE_PRODUCT_MASTER_INVALID);
+        }
+        if (product == null || product.getId() == null || !isValidProductCode(product.getDccProductCode())
+                || StrUtil.isBlank(product.getNameCn())) {
+            throw exception(CONTROLLED_FILE_PRODUCT_MASTER_INVALID);
+        }
+        return new ResolvedDccProduct(product.getId(), product.getDccProductCode(), product.getNameCn());
     }
 
     private boolean isValidProductCode(String productCode) {
@@ -1109,7 +1136,11 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                                          DccControlledFileMasterDO master,
                                          Long selectedDirectoryId,
                                          DccControlledFileSubmitReqVO reqVO,
-                                         ResolvedSubmitFiles submitFiles) {
+                                         ResolvedSubmitFiles submitFiles,
+                                         ResolvedDccProduct dccProduct) {
+    }
+
+    private record ResolvedDccProduct(Long id, String dccProductCode, String nameCn) {
     }
 
     private record ResolvedSubmitFiles(Long originalFileId,

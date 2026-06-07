@@ -13,6 +13,8 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
+import cn.iocoder.yudao.module.mdm.api.product.MdmProductApi;
+import cn.iocoder.yudao.module.mdm.api.product.dto.MdmProductRespDTO;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -25,6 +27,7 @@ import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServic
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_FILE_NUMBER_CONFLICT;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_METADATA_UPDATE_NOT_ALLOWED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PRODUCT_CODE_INVALID;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PRODUCT_MASTER_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SUBMIT_DIRECTORY_INVALID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
@@ -47,6 +50,8 @@ class DccControlledFileMetadataUpdateServiceTest extends BaseMockitoUnitTest {
     private DccControlledFileMasterMapper controlledFileMasterMapper;
     @Mock
     private PermissionApi permissionApi;
+    @Mock
+    private MdmProductApi productApi;
 
     @InjectMocks
     private DccControlledFileMetadataUpdateServiceImpl metadataUpdateService;
@@ -80,6 +85,7 @@ class DccControlledFileMetadataUpdateServiceTest extends BaseMockitoUnitTest {
         assertEquals("NEW-SOP", fileCaptor.getValue().getFileName());
         assertEquals("NEW-SOP", fileCaptor.getValue().getTitle());
         assertEquals("DOC-NEW", fileCaptor.getValue().getFileNumber());
+        assertEquals(5000L, fileCaptor.getValue().getProductMasterId());
         assertEquals("PRD20260604001", fileCaptor.getValue().getProductCode());
         assertEquals("离心泵", fileCaptor.getValue().getProductName());
         assertEquals(null, fileCaptor.getValue().getStatus());
@@ -113,11 +119,17 @@ class DccControlledFileMetadataUpdateServiceTest extends BaseMockitoUnitTest {
     @Test
     void updateMetadata_productCodeMustKeepExistingFourteenAlnumRule() {
         DccControlledFileMetadataUpdateReqVO reqVO = updateReq();
-        reqVO.setProductCode("bad-code");
         mockDocControl();
+        when(productApi.getEnabledDccProduct(5000L)).thenReturn(MdmProductRespDTO.builder()
+                .id(5000L)
+                .productCode("PMD-001")
+                .dccProductCode("bad-code")
+                .nameCn("离心泵")
+                .status("ENABLE")
+                .build());
 
         assertServiceException(() -> metadataUpdateService.updateMetadata(99L, 900L, reqVO),
-                CONTROLLED_FILE_PRODUCT_CODE_INVALID);
+                CONTROLLED_FILE_PRODUCT_MASTER_INVALID);
 
         verify(controlledFileMapper, never()).selectById(900L);
         verify(controlledFileMapper, never()).updateById(any(DccControlledFileDO.class));
@@ -169,6 +181,7 @@ class DccControlledFileMetadataUpdateServiceTest extends BaseMockitoUnitTest {
     private void mockDocControl() {
         when(permissionApi.hasAnyRoles(99L, "doc_control"))
                 .thenReturn(true);
+        when(productApi.getEnabledDccProduct(5000L)).thenReturn(defaultProductMaster());
     }
 
     private void mockTargetCategoryAndDirectory() {
@@ -209,6 +222,7 @@ class DccControlledFileMetadataUpdateServiceTest extends BaseMockitoUnitTest {
 
     private DccControlledFileMetadataUpdateReqVO updateReq() {
         DccControlledFileMetadataUpdateReqVO reqVO = new DccControlledFileMetadataUpdateReqVO();
+        reqVO.setProductMasterId(5000L);
         reqVO.setProductName("离心泵");
         reqVO.setFileName("NEW-SOP");
         reqVO.setProductCode("PRD20260604001");
@@ -216,6 +230,16 @@ class DccControlledFileMetadataUpdateServiceTest extends BaseMockitoUnitTest {
         reqVO.setCategoryId(11L);
         reqVO.setDirectoryId(31L);
         return reqVO;
+    }
+
+    private MdmProductRespDTO defaultProductMaster() {
+        return MdmProductRespDTO.builder()
+                .id(5000L)
+                .productCode("PMD-001")
+                .dccProductCode("PRD20260604001")
+                .nameCn("离心泵")
+                .status("ENABLE")
+                .build();
     }
 
     private DccFileDirectoryDO directory(Long id, Long parentId) {

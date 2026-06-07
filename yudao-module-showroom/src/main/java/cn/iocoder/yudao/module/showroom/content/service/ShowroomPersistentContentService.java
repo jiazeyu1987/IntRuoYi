@@ -4,6 +4,9 @@ import cn.hutool.crypto.digest.DigestUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageParam;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.module.mdm.api.product.MdmProductApi;
+import cn.iocoder.yudao.module.mdm.api.product.dto.MdmProductRespDTO;
+import cn.iocoder.yudao.module.mdm.enums.MdmProductStatusConstants;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanySnapshot;
@@ -74,6 +77,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
     private final ShowroomHallMapper hallMapper;
     private final ShowroomHallProductMapper hallProductMapper;
     private final ShowroomVersionAuditMapper versionAuditMapper;
+    private final MdmProductApi productApi;
     private final ShowroomReleaseAutoPublishService releaseAutoPublishService;
     private final ObjectProvider<ShowroomReleaseAutoPublishService> releaseAutoPublishServiceProvider;
 
@@ -86,6 +90,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
                                             ShowroomHallMapper hallMapper,
                                             ShowroomHallProductMapper hallProductMapper,
                                             ShowroomVersionAuditMapper versionAuditMapper,
+                                            ObjectProvider<MdmProductApi> productApiProvider,
                                             ObjectProvider<ShowroomReleaseAutoPublishService> releaseAutoPublishServiceProvider) {
         this.companyMapper = companyMapper;
         this.companyRevisionMapper = companyRevisionMapper;
@@ -95,6 +100,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         this.hallMapper = hallMapper;
         this.hallProductMapper = hallProductMapper;
         this.versionAuditMapper = versionAuditMapper;
+        this.productApi = productApiProvider.getIfAvailable();
         this.releaseAutoPublishService = null;
         this.releaseAutoPublishServiceProvider = releaseAutoPublishServiceProvider;
     }
@@ -116,6 +122,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         this.hallMapper = hallMapper;
         this.hallProductMapper = hallProductMapper;
         this.versionAuditMapper = versionAuditMapper;
+        this.productApi = null;
         this.releaseAutoPublishService = releaseAutoPublishService;
         this.releaseAutoPublishServiceProvider = null;
     }
@@ -240,25 +247,36 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         Map<String, String> fields = copyFields(draft.fields());
         List<ShowroomProductAttachment> attachments =
                 ShowroomProductAttachmentPolicy.normalizedCopy(draft.attachments());
-        ShowroomProductDO product = draft.productId() == null
-                ? createProduct(requireText(draft.productCode(),
+        ShowroomProductDO product = draft.productId() == null ? null : requireProduct(draft.productId());
+        Long effectiveProductMasterId = draft.productMasterId() != null
+                ? draft.productMasterId()
+                : product == null ? null : product.getProductMasterId();
+        ResolvedProductMaster productMaster = resolveProductMaster(effectiveProductMasterId);
+        String productCode = productMaster == null ? draft.productCode() : productMaster.productCode();
+        String nameCn = productMaster == null ? draft.nameCn() : productMaster.nameCn();
+        String nameEn = productMaster == null ? draft.nameEn() : productMaster.nameEn();
+        product = product == null
+                ? createProduct(productMaster == null ? null : productMaster.id(), requireText(productCode,
                 "SHOWROOM_REQUIRED_FIELD_MISSING: product code is required"))
-                : requireProduct(draft.productId());
-        product.setProductCode(requireText(draft.productCode(),
+                : product;
+        if (productMaster != null) {
+            product.setProductMasterId(productMaster.id());
+        }
+        product.setProductCode(requireText(productCode,
                 "SHOWROOM_REQUIRED_FIELD_MISSING: product code is required"));
         Long ownerCompanyId = parseLongField(fields, "owner_company_id");
         String productOwnerType = nullableText(fields.get("product_owner_type"));
         String lifecycleStage = nullableText(fields.get("lifecycle_stage"));
         boolean incomplete = isProductIncomplete(
-                draft.nameCn(), draft.nameEn(), ownerCompanyId, productOwnerType, lifecycleStage);
+                nameCn, nameEn, ownerCompanyId, productOwnerType, lifecycleStage);
         ShowroomProductRevisionDO latestRevision = productRevisionMapper.selectLatestByProductId(product.getId());
         int nextRevisionNo = latestRevision == null ? 1 : latestRevision.getRevisionNo() + 1;
         ShowroomProductRevisionDO revision = ShowroomProductRevisionDO.builder()
                 .productId(product.getId())
                 .revisionNo(nextRevisionNo)
                 .status(STATUS_DRAFT)
-                .nameCn(draft.nameCn())
-                .nameEn(draft.nameEn())
+                .nameCn(nameCn)
+                .nameEn(nameEn)
                 .ownerCompanyId(ownerCompanyId)
                 .productOwnerType(productOwnerType)
                 .lifecycleStage(lifecycleStage)
@@ -393,7 +411,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
                     if (revision == null) {
                         throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: product revision not found");
                     }
-                    return new ShowroomHallProductOption(product.getId(),
+                    return new ShowroomHallProductOption(product.getId(), product.getProductMasterId(),
                             requireText(product.getProductCode(),
                                     "SHOWROOM_REQUIRED_FIELD_MISSING: hall product option code is required"),
                             revision.getNameCn() == null ? "" : revision.getNameCn(),
@@ -633,8 +651,9 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         return company;
     }
 
-    private ShowroomProductDO createProduct(String productCode) {
+    private ShowroomProductDO createProduct(Long productMasterId, String productCode) {
         ShowroomProductDO product = ShowroomProductDO.builder()
+                .productMasterId(productMasterId)
                 .productCode(productCode)
                 .currentRevisionNo(0)
                 .currentRevisionId(null)
@@ -643,6 +662,27 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
                 .build();
         productMapper.insert(assignTenant(product));
         return product;
+    }
+
+    private ResolvedProductMaster resolveProductMaster(Long productMasterId) {
+        if (productMasterId == null) {
+            return null;
+        }
+        if (productApi == null) {
+            throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: mdm product api is required");
+        }
+        MdmProductRespDTO product = productApi.getProduct(productMasterId);
+        if (product == null) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: product master not found");
+        }
+        if (!MdmProductStatusConstants.ENABLE.equals(product.getStatus())) {
+            throw new IllegalStateException("SHOWROOM_PRODUCT_MASTER_DISABLED: product master is disabled");
+        }
+        String productCode = requireText(product.getProductCode(),
+                "SHOWROOM_REQUIRED_FIELD_MISSING: product master code is required");
+        String nameCn = requireText(product.getNameCn(),
+                "SHOWROOM_REQUIRED_FIELD_MISSING: product master name_cn is required");
+        return new ResolvedProductMaster(product.getId(), productCode, nameCn, nullableText(product.getNameEn()));
     }
 
     private ShowroomCompanyDO requireCompany(Long companyId) {
@@ -807,7 +847,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
     }
 
     private ShowroomProductSnapshot toProductSnapshot(ShowroomProductDO product) {
-        return new ShowroomProductSnapshot(product.getId(), product.getProductCode(),
+        return new ShowroomProductSnapshot(product.getId(), product.getProductMasterId(), product.getProductCode(),
                 Optional.ofNullable(product.getCurrentRevisionId()), Boolean.TRUE.equals(product.getIncompleteFlag()),
                 product.getCurrentRevisionId() != null);
     }
@@ -1069,6 +1109,9 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
 
     private static boolean hasText(String value) {
         return value != null && !value.isBlank();
+    }
+
+    private record ResolvedProductMaster(Long id, String productCode, String nameCn, String nameEn) {
     }
 
 }

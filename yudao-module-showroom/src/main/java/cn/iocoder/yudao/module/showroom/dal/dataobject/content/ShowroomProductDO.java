@@ -24,6 +24,8 @@ public class ShowroomProductDO extends TenantBaseDO {
     @TableId
     private Long id;
 
+    private Long productMasterId;
+
     private String productCode;
 
     private Long currentRevisionId;

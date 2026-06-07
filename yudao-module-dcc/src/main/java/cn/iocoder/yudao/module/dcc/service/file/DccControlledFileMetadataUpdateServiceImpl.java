@@ -13,8 +13,9 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
+import cn.iocoder.yudao.module.mdm.api.product.MdmProductApi;
+import cn.iocoder.yudao.module.mdm.api.product.dto.MdmProductRespDTO;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
-import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,6 +32,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_METADATA_UPDATE_NOT_ALLOWED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PRODUCT_CODE_INVALID;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PRODUCT_MASTER_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SUBMIT_DIRECTORY_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SUBMIT_REQUIRED_METADATA_MISSING;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_DIRECTORY_BINDING_NOT_EXISTS;
@@ -51,6 +53,8 @@ public class DccControlledFileMetadataUpdateServiceImpl implements DccControlled
     private DccControlledFileMasterMapper controlledFileMasterMapper;
     @Resource
     private PermissionApi permissionApi;
+    @Resource
+    private MdmProductApi productApi;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -89,10 +93,10 @@ public class DccControlledFileMetadataUpdateServiceImpl implements DccControlled
                 .fileName(metadata.fileName())
                 .title(metadata.fileName())
                 .fileNumber(metadata.fileNumber())
+                .productMasterId(metadata.productMasterId())
                 .productCode(metadata.productCode())
                 .productName(metadata.productName())
                 .build());
-        clearNullableMetadata(file.getId(), metadata);
     }
 
     private void validateDocControlRole(Long userId) {
@@ -103,20 +107,38 @@ public class DccControlledFileMetadataUpdateServiceImpl implements DccControlled
 
     private NormalizedMetadata validateAndNormalize(DccControlledFileMetadataUpdateReqVO reqVO) {
         if (reqVO == null || reqVO.getCategoryId() == null || reqVO.getDirectoryId() == null
+                || reqVO.getProductMasterId() == null
                 || StrUtil.isBlank(reqVO.getFileName()) || StrUtil.isBlank(reqVO.getFileNumber())) {
             throw exception(CONTROLLED_FILE_SUBMIT_REQUIRED_METADATA_MISSING);
         }
-        String productCode = StrUtil.trimToNull(reqVO.getProductCode());
+        MdmProductRespDTO product = resolveDccProduct(reqVO.getProductMasterId());
+        String productCode = StrUtil.trimToNull(product.getDccProductCode());
         if (productCode != null && !productCode.matches("[A-Za-z0-9]{14}")) {
             throw exception(CONTROLLED_FILE_PRODUCT_CODE_INVALID);
         }
         return new NormalizedMetadata(
-                StrUtil.trimToNull(reqVO.getProductName()),
+                product.getId(),
+                StrUtil.trim(product.getNameCn()),
                 StrUtil.trim(reqVO.getFileName()),
                 productCode,
                 StrUtil.trim(reqVO.getFileNumber()),
                 reqVO.getCategoryId(),
                 reqVO.getDirectoryId());
+    }
+
+    private MdmProductRespDTO resolveDccProduct(Long productMasterId) {
+        MdmProductRespDTO product;
+        try {
+            product = productApi.getEnabledDccProduct(productMasterId);
+        } catch (RuntimeException ex) {
+            throw exception(CONTROLLED_FILE_PRODUCT_MASTER_INVALID);
+        }
+        String dccProductCode = StrUtil.trimToNull(product == null ? null : product.getDccProductCode());
+        if (product == null || product.getId() == null || StrUtil.isBlank(product.getNameCn())
+                || dccProductCode == null || !dccProductCode.matches("[A-Za-z0-9]{14}")) {
+            throw exception(CONTROLLED_FILE_PRODUCT_MASTER_INVALID);
+        }
+        return product;
     }
 
     private void validateCategory(Long categoryId) {
@@ -178,21 +200,6 @@ public class DccControlledFileMetadataUpdateServiceImpl implements DccControlled
         return master.getCurrentActiveControlledFileId();
     }
 
-    private void clearNullableMetadata(Long fileId, NormalizedMetadata metadata) {
-        if (metadata.productName() != null && metadata.productCode() != null) {
-            return;
-        }
-        UpdateWrapper<DccControlledFileDO> updateWrapper = new UpdateWrapper<>();
-        updateWrapper.eq("id", fileId);
-        if (metadata.productName() == null) {
-            updateWrapper.set("product_name", null);
-        }
-        if (metadata.productCode() == null) {
-            updateWrapper.set("product_code", null);
-        }
-        controlledFileMapper.update(null, updateWrapper);
-    }
-
     private Map<Long, List<DccFileDirectoryDO>> groupChildrenByParentId(List<DccFileDirectoryDO> directories) {
         Map<Long, List<DccFileDirectoryDO>> childrenByParentId = new LinkedHashMap<>();
         for (DccFileDirectoryDO directory : directories) {
@@ -212,8 +219,8 @@ public class DccControlledFileMetadataUpdateServiceImpl implements DccControlled
         }
     }
 
-    private record NormalizedMetadata(String productName, String fileName, String productCode, String fileNumber,
-                                      Long categoryId, Long directoryId) {
+    private record NormalizedMetadata(Long productMasterId, String productName, String fileName, String productCode,
+                                      String fileNumber, Long categoryId, Long directoryId) {
     }
 
 }

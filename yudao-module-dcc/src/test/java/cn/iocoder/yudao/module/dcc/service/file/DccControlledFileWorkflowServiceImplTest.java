@@ -68,6 +68,8 @@ import cn.iocoder.yudao.module.dcc.service.upload.DccUploadTicketService;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
+import cn.iocoder.yudao.module.mdm.api.product.MdmProductApi;
+import cn.iocoder.yudao.module.mdm.api.product.dto.MdmProductRespDTO;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
@@ -93,6 +95,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_DRAWING_PDF_REQUIRED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PRODUCT_CODE_INVALID;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PRODUCT_MASTER_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PROCESS_TYPE_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ROUTE_NOT_CONFIGURED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SOURCE_FILE_TYPE_INVALID;
@@ -175,6 +178,8 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
     private DccControlledFileFinalizationService finalizationService;
     @Mock
     private DccUploadTicketService uploadTicketService;
+    @Mock
+    private MdmProductApi productApi;
 
     @InjectMocks
     private DccControlledFileWorkflowServiceImpl workflowService;
@@ -193,6 +198,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
                             "SOP-001.docx",
                             "application/vnd.openxmlformats-officedocument.wordprocessingml.document", 4L);
                 });
+        lenient().when(productApi.getEnabledDccProduct(5000L)).thenReturn(defaultProductMaster());
     }
 
     @AfterEach
@@ -250,9 +256,11 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(21L, fileCaptor.getValue().getDirectoryId());
         assertEquals("SOP-001", fileCaptor.getValue().getFileName());
         assertEquals("SOP-001", fileCaptor.getValue().getFileNumber());
+        assertEquals(5000L, fileCaptor.getValue().getProductMasterId());
         assertEquals(100L, fileCaptor.getValue().getSourceFileId());
         assertEquals(101L, fileCaptor.getValue().getDrawingPdfFileId());
         assertEquals("PRD20260525001", fileCaptor.getValue().getProductCode());
+        assertEquals("离心泵", fileCaptor.getValue().getProductName());
         assertEquals(Boolean.FALSE, fileCaptor.getValue().getNeedTraining());
         assertEquals("CONTROLLED_FILE", fileCaptor.getValue().getProcessType());
         assertEquals(DccControlledFileStatusEnum.PENDING_DOC_CONTROL_REVIEW.getStatus(), fileCaptor.getValue().getStatus());
@@ -457,10 +465,16 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
     @Test
     void submitControlledFile_rejectsInvalidProductCode() {
         DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("V1.0");
-        reqVO.setProductCode("SHORT");
+        when(productApi.getEnabledDccProduct(5000L)).thenReturn(MdmProductRespDTO.builder()
+                .id(5000L)
+                .productCode("PMD-001")
+                .dccProductCode("SHORT")
+                .nameCn("离心泵")
+                .status("ENABLE")
+                .build());
 
         assertServiceException(() -> workflowService.submitControlledFile(99L, reqVO),
-                CONTROLLED_FILE_PRODUCT_CODE_INVALID);
+                CONTROLLED_FILE_PRODUCT_MASTER_INVALID);
         verify(controlledFileMapper, never()).insert(any(DccControlledFileDO.class));
     }
 
@@ -1023,6 +1037,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
                 .sourceFileId(100L)
                 .fileName("SOP-001")
                 .fileNumber("SOP-001")
+                .productMasterId(5000L)
                 .productCode("PRD20260525001")
                 .needTraining(Boolean.FALSE)
                 .processType("CONTROLLED_FILE")
@@ -2073,6 +2088,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setSourceUploadTicket(null);
         reqVO.setSourceFileName("SOP-001.docx");
         reqVO.setDrawingPdfUploadTicket("UT-DRAWING");
+        reqVO.setProductMasterId(5000L);
         reqVO.setProductCode("PRD20260525001");
         reqVO.setNeedTraining(Boolean.FALSE);
         reqVO.setProcessType("CONTROLLED_FILE");
@@ -2092,6 +2108,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setSourceFileId(100L);
         reqVO.setSourceFileName("SOP-001.docx");
         reqVO.setDrawingPdfFileId(101L);
+        reqVO.setProductMasterId(5000L);
         reqVO.setProductCode("PRD20260525001");
         reqVO.setNeedTraining(Boolean.FALSE);
         reqVO.setProcessType("CONTROLLED_FILE");
@@ -2102,6 +2119,16 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setEffectiveDate(LocalDate.of(2026, 5, 13));
         reqVO.setRemark("initial release");
         return reqVO;
+    }
+
+    private MdmProductRespDTO defaultProductMaster() {
+        return MdmProductRespDTO.builder()
+                .id(5000L)
+                .productCode("PMD-001")
+                .dccProductCode("PRD20260525001")
+                .nameCn("离心泵")
+                .status("ENABLE")
+                .build();
     }
 
     private DccFileDirectoryDO directory(Long id, Long parentId, String name) {
