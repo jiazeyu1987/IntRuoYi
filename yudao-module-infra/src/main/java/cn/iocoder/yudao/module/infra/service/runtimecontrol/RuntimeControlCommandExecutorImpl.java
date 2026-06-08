@@ -9,6 +9,7 @@ import org.springframework.stereotype.Component;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
@@ -64,7 +65,8 @@ public class RuntimeControlCommandExecutorImpl implements RuntimeControlCommandE
     @Override
     public void executeDetachedOperation(RuntimeControlCommand command, Path logPath, String operationId,
                                          String successSummary) {
-        Path script = resolveScript(command.getScriptPath());
+        Path repoRoot = resolveRepoRoot();
+        Path script = resolveScript(command.getScriptPath(), repoRoot);
         if (!Files.isRegularFile(script)) {
             throw exception(RUNTIME_CONTROL_SCRIPT_NOT_EXISTS, script.toString());
         }
@@ -78,14 +80,15 @@ public class RuntimeControlCommandExecutorImpl implements RuntimeControlCommandE
     }
 
     private String execute(RuntimeControlCommand command, boolean captureOutput, Path logPath, Duration timeout) {
-        Path script = resolveScript(command.getScriptPath());
+        Path repoRoot = resolveRepoRoot();
+        Path script = resolveScript(command.getScriptPath(), repoRoot);
         if (!Files.isRegularFile(script)) {
             throw exception(RUNTIME_CONTROL_SCRIPT_NOT_EXISTS, script.toString());
         }
         List<String> commandLine = buildCommandLine(script);
         commandLine.addAll(command.getArguments());
         ProcessBuilder processBuilder = new ProcessBuilder(commandLine);
-        processBuilder.directory(Path.of(properties.getRepoRoot()).toFile());
+        processBuilder.directory(repoRoot.toFile());
         processBuilder.redirectErrorStream(true);
         prepareOperationLog(command, logPath, commandLine);
         if (logPath != null) {
@@ -311,11 +314,29 @@ public class RuntimeControlCommandExecutorImpl implements RuntimeControlCommandE
         return commandLine;
     }
 
-    private Path resolveScript(String scriptPath) {
+    private Path resolveRepoRoot() {
+        if (properties == null || StrUtil.isBlank(properties.getRepoRoot())) {
+            throw exception(RUNTIME_CONTROL_COMMAND_FAILED,
+                    "repoRoot missing: set yudao.runtime-control.repo-root or INTRUOYI_RUNTIME_CONTROL_REPO_ROOT");
+        }
+        Path repoRoot;
+        try {
+            repoRoot = Path.of(properties.getRepoRoot()).toAbsolutePath().normalize();
+        } catch (InvalidPathException ex) {
+            throw exception(RUNTIME_CONTROL_COMMAND_FAILED,
+                    "repoRoot invalid: " + properties.getRepoRoot() + ", " + ex.getMessage());
+        }
+        if (!Files.isDirectory(repoRoot)) {
+            throw exception(RUNTIME_CONTROL_COMMAND_FAILED, "repoRoot directory not found: " + repoRoot);
+        }
+        return repoRoot;
+    }
+
+    private Path resolveScript(String scriptPath, Path repoRoot) {
         Path path = Path.of(scriptPath);
         if (path.isAbsolute()) {
             return path.normalize();
         }
-        return Path.of(properties.getRepoRoot()).resolve(scriptPath).normalize();
+        return repoRoot.resolve(scriptPath).normalize();
     }
 }
