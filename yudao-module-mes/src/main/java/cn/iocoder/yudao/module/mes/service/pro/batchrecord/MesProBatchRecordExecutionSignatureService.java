@@ -27,6 +27,7 @@ public class MesProBatchRecordExecutionSignatureService {
     public static final String ACTION_REJECT = "REJECT";
     public static final String ACTION_ARCHIVE_SEAL = "ARCHIVE_SEAL";
     public static final String ACTION_FIELD_CHANGE = "FIELD_CHANGE";
+    public static final String ACTION_FORM_REVIEW = "FORM_REVIEW";
     public static final String SIGNATURE_MODE_PASSWORD = "PASSWORD";
 
     @Resource
@@ -71,6 +72,17 @@ public class MesProBatchRecordExecutionSignatureService {
     @Transactional(rollbackFor = Exception.class)
     public Long recordArchiveSealSignature(Long executionId, String password, String comment) {
         return recordSignature(executionId, password, comment, ACTION_ARCHIVE_SEAL);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public Long recordFormReviewSignature(Long executionId, String password, String comment,
+                                          Long fieldAuditRevision, String fieldAuditHeadHash, String cellValuesHash) {
+        if (fieldAuditRevision == null || StrUtil.isBlank(fieldAuditHeadHash) || StrUtil.isBlank(cellValuesHash)) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED);
+        }
+        return recordSignature(executionId, password, comment, ACTION_FORM_REVIEW,
+                null, null, null, null, null, null,
+                fieldAuditRevision, fieldAuditHeadHash, cellValuesHash);
     }
 
     @Transactional(rollbackFor = Exception.class)

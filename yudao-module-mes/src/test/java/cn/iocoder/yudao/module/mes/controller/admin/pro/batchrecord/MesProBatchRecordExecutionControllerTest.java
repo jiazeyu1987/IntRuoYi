@@ -11,6 +11,8 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBat
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionApprovalRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionApproveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionRejectReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFormReviewSignReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFormReviewSignRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionSaveDraftReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionSignaturePageReqVO;
@@ -158,6 +160,20 @@ class MesProBatchRecordExecutionControllerTest {
         when(executionService.getSignaturePage(any())).thenReturn(new PageResult<>(List.of(signatureResp), 1L));
         assertSame(signatureResp, executionController.getSignaturePage(new MesProBatchRecordExecutionSignaturePageReqVO())
                 .getData().getList().get(0));
+
+        MesProBatchRecordExecutionFormReviewSignRespVO cosignResp =
+                new MesProBatchRecordExecutionFormReviewSignRespVO()
+                        .setExecutionId(1L)
+                        .setSignatureId(301L)
+                        .setActionType("FORM_REVIEW")
+                        .setMeaningText("表单复核");
+        when(executionService.cosignBatchRecordExecution(any())).thenReturn(cosignResp);
+        MesProBatchRecordExecutionFormReviewSignReqVO cosignReq =
+                new MesProBatchRecordExecutionFormReviewSignReqVO()
+                        .setExecutionId(1L)
+                        .setPassword("review-secret")
+                        .setComment("复核无异常");
+        assertSame(cosignResp, executionController.cosign(cosignReq).getData());
     }
 
     @Test
@@ -177,6 +193,12 @@ class MesProBatchRecordExecutionControllerTest {
         Method submitMethod = MesProBatchRecordExecutionController.class.getDeclaredMethod("submit",
                 MesProBatchRecordExecutionSubmitReqVO.class);
         assertArrayEquals(new String[]{"/submit"}, submitMethod.getAnnotation(PutMapping.class).value());
+
+        Method cosignMethod = MesProBatchRecordExecutionController.class.getDeclaredMethod("cosign",
+                MesProBatchRecordExecutionFormReviewSignReqVO.class);
+        assertArrayEquals(new String[]{"/cosign"}, cosignMethod.getAnnotation(PutMapping.class).value());
+        assertEquals("@ss.hasPermission('mes:pro-batch-record-execution:update')",
+                cosignMethod.getAnnotation(PreAuthorize.class).value());
 
         Method approveMethod = MesProBatchRecordExecutionController.class.getDeclaredMethod("approve",
                 MesProBatchRecordExecutionApproveReqVO.class);
@@ -268,6 +290,16 @@ class MesProBatchRecordExecutionControllerTest {
         requireMethod(MesProBatchRecordExecutionSubmitReqVO.class, "getPassword");
         requireMethod(MesProBatchRecordExecutionService.class, "submitBatchRecordExecution",
                 MesProBatchRecordExecutionSubmitReqVO.class);
+        Class<?> formReviewReqClass = requireClass(
+                "cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFormReviewSignReqVO");
+        Class<?> formReviewRespClass = requireClass(
+                "cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFormReviewSignRespVO");
+        requireMethod(formReviewReqClass, "getExecutionId");
+        requireMethod(formReviewReqClass, "getPassword");
+        requireMethod(formReviewReqClass, "getComment");
+        requireMethod(formReviewRespClass, "getSignatureId");
+        requireMethod(formReviewRespClass, "getActionType");
+        requireMethod(MesProBatchRecordExecutionService.class, "cosignBatchRecordExecution", formReviewReqClass);
         requireMethod(MesProBatchRecordExecutionService.class, "getApprovalDetail", Long.class, String.class);
     }
 
