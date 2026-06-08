@@ -26,6 +26,9 @@ import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeC
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlRestartReqVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlRollbackCandidateRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlRestoreCandidateRespVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlRemoteRootCleanupReqVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlRemoteRootCleanupRespVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlRemoteRootDiskStatusRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlWizardRecommendationReqVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlWizardRecommendationRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlWizardScenarioRespVO;
@@ -40,6 +43,7 @@ import cn.iocoder.yudao.module.infra.service.runtimecontrol.RuntimeOpsResponsibi
 import cn.iocoder.yudao.module.infra.service.runtimecontrol.RuntimeControlService;
 import cn.iocoder.yudao.module.infra.service.runtimecontrol.RuntimeIncidentService;
 import cn.iocoder.yudao.module.infra.service.runtimecontrol.RuntimeStorageGuardService;
+import cn.iocoder.yudao.module.infra.service.runtimecontrol.RuntimeRemoteRootDiskService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
@@ -88,6 +92,8 @@ public class RuntimeControlController {
     private RuntimeBackupDrillService runtimeBackupDrillService;
     @Resource
     private RuntimeIncidentService runtimeIncidentService;
+    @Resource
+    private RuntimeRemoteRootDiskService runtimeRemoteRootDiskService;
 
     @GetMapping("/overview")
     @Operation(summary = "获得运行控制台总览")
@@ -261,6 +267,22 @@ public class RuntimeControlController {
     @PreAuthorize("@ss.hasPermission('infra:runtime-control:query')")
     public CommonResult<RuntimeControlCapacityStatusRespVO> getCapacityStatus() {
         return success(runtimeStorageGuardService.getCapacityStatus());
+    }
+
+    @GetMapping("/remote-root-disk/status")
+    @Operation(summary = "获得远程根分区容量状态")
+    @PreAuthorize("@ss.hasPermission('infra:runtime-control:query')")
+    public CommonResult<RuntimeControlRemoteRootDiskStatusRespVO> getRemoteRootDiskStatus(
+            @RequestParam("targetEnvironment") String targetEnvironment) {
+        return success(runtimeRemoteRootDiskService.getStatus(targetEnvironment));
+    }
+
+    @PostMapping("/remote-root-disk/cleanup")
+    @Operation(summary = "清理远程根分区临时目录")
+    @PreAuthorize("@ss.hasPermission('infra:runtime-control:operate')")
+    public CommonResult<RuntimeControlRemoteRootCleanupRespVO> cleanupRemoteRootTemporaryFiles(
+            @Valid @RequestBody RuntimeControlRemoteRootCleanupReqVO reqVO) {
+        return success(runtimeRemoteRootDiskService.cleanup(reqVO, requireLoginUserId()));
     }
 
     @GetMapping("/backup-points")
