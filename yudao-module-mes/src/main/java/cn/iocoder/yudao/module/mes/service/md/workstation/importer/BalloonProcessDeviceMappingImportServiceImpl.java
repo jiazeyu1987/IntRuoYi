@@ -10,12 +10,14 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryPro
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkshopDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationMachineDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationWorkerDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkshopMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMachineMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationWorkerMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.service.dv.machinery.Sheet1MachineryProcessExcelParser;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationService;
@@ -43,7 +45,9 @@ public class BalloonProcessDeviceMappingImportServiceImpl implements BalloonProc
 
     private static final String WORKSTATION_REMARK = "球囊扩张导管工序设备关系同步";
     private static final String MACHINE_BINDING_REMARK = "球囊扩张导管工序设备关系同步";
+    private static final String WORKER_BINDING_REMARK = "球囊扩张导管工序人工资源同步";
     private static final int WORKSTATION_CAPACITY_SCALE = 2;
+    private static final int DEFAULT_MANUAL_WORKER_COUNT = 5;
 
     @Resource
     private Sheet1MachineryProcessExcelParser parser;
@@ -55,6 +59,8 @@ public class BalloonProcessDeviceMappingImportServiceImpl implements BalloonProc
     private MesMdWorkstationMapper workstationMapper;
     @Resource
     private MesMdWorkstationMachineMapper workstationMachineMapper;
+    @Resource
+    private MesMdWorkstationWorkerMapper workstationWorkerMapper;
     @Resource
     private MesDvMachineryMapper machineryMapper;
     @Resource
@@ -77,6 +83,8 @@ public class BalloonProcessDeviceMappingImportServiceImpl implements BalloonProc
         WorkstationSyncResult workstationSyncResult = syncWorkstations(normalizedSheet, processMap, targetWorkshop);
         int machineryBindingCount = replaceWorkstationMachineBindings(
                 normalizedSheet.deviceRows(), processMap, machineryByCode, workstationSyncResult.workstationIdByProcessId());
+        replaceWorkstationWorkerBindings(normalizedSheet.manualRows(), processMap,
+                workstationSyncResult.workstationIdByProcessId());
 
         return BalloonProcessDeviceMappingImportRespVO.builder()
                 .processCount(normalizedSheet.processNames().size())
@@ -342,6 +350,26 @@ public class BalloonProcessDeviceMappingImportServiceImpl implements BalloonProc
             count++;
         }
         return count;
+    }
+
+    private void replaceWorkstationWorkerBindings(Map<String, NormalizedManualRow> manualRows,
+                                                  Map<String, MesProProcessDO> processMap,
+                                                  Map<Long, Long> workstationIdByProcessId) {
+        for (Long workstationId : workstationIdByProcessId.values()) {
+            workstationWorkerMapper.deleteByWorkstationId(workstationId);
+        }
+        for (NormalizedManualRow row : manualRows.values()) {
+            MesProProcessDO process = processMap.get(row.processName());
+            Long workstationId = workstationIdByProcessId.get(process.getId());
+            if (workstationId == null) {
+                throw ServiceExceptionUtil.invalidParamException("工序 [{}] 未找到同步后的工作站，无法配置人数", row.processName());
+            }
+            workstationWorkerMapper.insert(MesMdWorkstationWorkerDO.builder()
+                    .workstationId(workstationId)
+                    .quantity(DEFAULT_MANUAL_WORKER_COUNT)
+                    .remark(WORKER_BINDING_REMARK)
+                    .build());
+        }
     }
 
     private Integer toPositiveInt(java.math.BigDecimal value, String fieldName, Integer sourceRowNo) {

@@ -764,7 +764,7 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
-    void preview_shouldBlockWhenWorkerDrivenProcessHasNoClockInCapacity() {
+    void preview_shouldBlockWhenWorkerDrivenProcessHasNoConfiguredWorkers() {
         workOrder.setQuantity(new BigDecimal("99"));
         workstation.setSingleStandardHourlyCapacity(new BigDecimal("30"));
         when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
@@ -775,13 +775,13 @@ class MesProAutoScheduleServiceImplTest {
         when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
         when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
         when(workstationCapacityService.getCapacityMetrics(any(), any()))
-                .thenReturn(Map.of(30L, buildCapacityMetrics(2, 0, BigDecimal.ZERO, BigDecimal.ZERO)));
+                .thenReturn(Map.of(30L, buildCapacityMetrics(0, 0, BigDecimal.ZERO, BigDecimal.ZERO)));
 
         MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(buildReq());
 
         assertEquals(1, preview.getSummary().getBlockingIssueCount());
         assertEquals(0, preview.getSummary().getGeneratedTaskCount());
-        assertEquals("无设备且当前在岗人数为0", preview.getIssues().get(0).getMessage());
+        assertEquals("无设备且配置人数为0", preview.getIssues().get(0).getMessage());
     }
 
     private MesProAutoSchedulePreviewReqVO buildReq() {

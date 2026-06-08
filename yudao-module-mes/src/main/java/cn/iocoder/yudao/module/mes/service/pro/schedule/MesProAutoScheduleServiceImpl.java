@@ -848,8 +848,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         if (pool.machineCount > 0) {
             return "设备工序未配置标准小时产能";
         }
-        if (pool.currentWorkerCount <= 0) {
-            return "无设备且当前在岗人数为0";
+        if (pool.currentWorkerCount <= 0 && pool.configuredWorkerCount <= 0) {
+            return "无设备且配置人数为0";
         }
         if (!pool.workerHourlyCapacityConfigured) {
             return "无设备且单人标准小时产能为空";
