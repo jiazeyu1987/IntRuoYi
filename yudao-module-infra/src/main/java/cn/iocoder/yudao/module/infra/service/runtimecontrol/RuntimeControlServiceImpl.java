@@ -446,6 +446,18 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
             respVO.setImageTag(packageDirectoryName);
             respVO.setBuiltAt(text(manifest, "builtAt"));
             respVO.setPublishScope(text(manifest, "publishScope"));
+            String component = text(manifest, "component");
+            respVO.setComponent(component);
+            Boolean includeShowroomBuildPackage = booleanValue(manifest, "includeShowroomBuildPackage");
+            respVO.setIncludeShowroomBuildPackage(includeShowroomBuildPackage);
+            if (StrUtil.isBlank(component)) {
+                blockedReasons.add("release-manifest.json 缺少 component");
+            } else if (!List.of("full", "intruoyi", "backend", "frontend", "website").contains(component)) {
+                blockedReasons.add("release-manifest.json component 非法");
+            }
+            if (includeShowroomBuildPackage == null) {
+                blockedReasons.add("release-manifest.json 缺少 includeShowroomBuildPackage");
+            }
             Boolean onlyOfficeIncluded = booleanValue(manifest, "onlyOfficeIncluded");
             respVO.setOnlyOfficeIncluded(onlyOfficeIncluded);
             if (onlyOfficeIncluded == null) {
@@ -716,6 +728,9 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
             if (reqVO.getIncludeOnlyOffice() == null) {
                 throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "includeOnlyOffice");
             }
+            if (reqVO.getIncludeShowroomBuildPackage() == null) {
+                throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "includeShowroomBuildPackage");
+            }
             if (action == RuntimeControlOperationAction.BUILD_RELEASE) {
                 validateBackendRuntimeBaseConfig();
                 validateReleaseTargetHostConfig();
@@ -725,6 +740,9 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         }
         if (!action.requiresPublishScope() && reqVO.getIncludeOnlyOffice() != null) {
             throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID, "includeOnlyOffice");
+        }
+        if (!action.requiresPublishScope() && reqVO.getIncludeShowroomBuildPackage() != null) {
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID, "includeShowroomBuildPackage");
         }
         if (action.requiresReleaseTag()) {
             validateReleaseTag(reqVO.getReleaseTag());

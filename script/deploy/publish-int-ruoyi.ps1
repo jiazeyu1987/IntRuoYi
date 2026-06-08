@@ -1,7 +1,7 @@
 param(
     [ValidateSet('direct', 'build-release', 'deploy-release', 'mark-tested')]
     [string]$Mode = 'direct',
-    [ValidateSet('full', 'backend', 'frontend', 'website')]
+    [ValidateSet('full', 'intruoyi', 'backend', 'frontend', 'website')]
     [string]$Component = 'full',
     [string]$ReleaseTag = '',
     [string]$NasConfigPath = '',
@@ -2241,6 +2241,31 @@ function Resolve-DeployReleasePackageOnlyOfficeIncluded {
     return [bool]$manifest.onlyOfficeIncluded
 }
 
+function Resolve-DeployReleasePackageComponent {
+    param(
+        [Parameter(Mandatory = $true)]
+        [bool]$ComponentExplicit
+    )
+
+    if ($ComponentExplicit) {
+        return $Component
+    }
+
+    $manifest = Read-ReleaseManifest
+    $manifestComponent = ''
+    if ($null -ne $manifest.component) {
+        $manifestComponent = ([string]$manifest.component).Trim()
+    }
+
+    if ([string]::IsNullOrWhiteSpace($manifestComponent)) {
+        Fail 'release-manifest.json missing component; rebuild the release package or pass -Component explicitly'
+    }
+    if ($manifestComponent -notin @('full', 'intruoyi', 'backend', 'frontend', 'website')) {
+        Fail "Invalid release package component: $manifestComponent"
+    }
+    return $manifestComponent
+}
+
 function Assert-DeployReleasePackageArtifactsForScope {
     param(
         [Parameter(Mandatory = $true)]
@@ -2522,6 +2547,8 @@ function Write-ReleaseManifest {
         builtAt = (Get-Date).ToUniversalTime().ToString('o')
         gitCommit = ([string]$gitCommit).Trim()
         publishScope = if ($SkipDatabaseSync -and $SkipMinioSync) { 'code-only' } else { 'with-data' }
+        component = $Component
+        includeShowroomBuildPackage = [bool]$publishWebsite
         onlyOfficeIncluded = [bool]$IncludeOnlyOffice
         artifacts = $files
     }
@@ -2563,6 +2590,7 @@ if ([string]::IsNullOrWhiteSpace($ReleaseTag) -and [string]::IsNullOrWhiteSpace(
 }
 Assert-ReleasePackageDirectoryNameSafe -DirectoryName $Tag
 $packageDirectoryName = $Tag
+$componentExplicit = $PSBoundParameters.ContainsKey('Component')
 
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $backendRepo = (Resolve-Path (Join-Path $scriptDir '..\..')).Path
@@ -2573,8 +2601,8 @@ if ([string]::IsNullOrWhiteSpace($WebsiteRepo)) {
     $WebsiteRepo = $defaultWebsiteRepo
 }
 $websiteRepo = (Resolve-Path $WebsiteRepo).Path
-$publishBackend = $Component -in @('full', 'backend')
-$publishFrontend = $Component -in @('full', 'frontend')
+$publishBackend = $Component -in @('full', 'intruoyi', 'backend')
+$publishFrontend = $Component -in @('full', 'intruoyi', 'frontend')
 $publishWebsite = $Component -in @('full', 'website')
 $backendJar = Join-Path $backendRepo 'yudao-server\target\yudao-server.jar'
 $backendDockerfile = Join-Path $backendRepo 'script\deploy\int-ruoyi-test\Dockerfile.backend'
@@ -2719,6 +2747,10 @@ if ($Mode -eq 'mark-tested') {
 if ($Mode -eq 'deploy-release') {
     Info "Deploying release package: $ReleaseTag"
     Copy-ReleasePackageFromNas -PackageTag $ReleaseTag
+    $Component = Resolve-DeployReleasePackageComponent -ComponentExplicit $componentExplicit
+    $publishBackend = $Component -in @('full', 'intruoyi', 'backend')
+    $publishFrontend = $Component -in @('full', 'intruoyi', 'frontend')
+    $publishWebsite = $Component -in @('full', 'website')
     $releasePublishScope = Resolve-DeployReleasePackageScope
     $releaseOnlyOfficeIncluded = Resolve-DeployReleasePackageOnlyOfficeIncluded
     $IncludeOnlyOffice = $releaseOnlyOfficeIncluded
