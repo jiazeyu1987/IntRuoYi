@@ -44,6 +44,7 @@ import java.math.BigDecimal;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -178,6 +179,66 @@ class BalloonProcessDeviceMappingImportServiceImplTest extends BaseDbUnitTest {
         assertEquals(List.of(2, 3), respVO.getIgnoredCapacityConflictPairs().get(0).getSourceRowNos());
         assertEquals(List.of("650", "270"), respVO.getIgnoredCapacityConflictPairs().get(0).getDailyCapacities());
         assertEquals(1, workstationMachineMapper.selectList().size());
+    }
+
+    @Test
+    void importMapping_duplicateDeviceProcessName_usesMachineryProcessPair() throws Exception {
+        seedCommonReferenceData();
+        processMapper.insert(MesProProcessDO.builder()
+                .id(815001L).code("B010").name("吹球囊成型").status(CommonStatusEnum.ENABLE.getStatus()).build());
+        processMapper.insert(MesProProcessDO.builder()
+                .id(815002L).code("Z2630").name("吹球囊成型").status(CommonStatusEnum.ENABLE.getStatus()).build());
+        workstationMapper.insert(MesMdWorkstationDO.builder()
+                .id(835002L).code("TPWS-Z2630").name("吹球囊成型")
+                .workshopId(900011L).processId(815002L).status(CommonStatusEnum.ENABLE.getStatus())
+                .remark("third-party feedback seed").build());
+        machineryMapper.insert(MesDvMachineryDO.builder()
+                .id(845001L).code("A03190").name("球囊成型机")
+                .workshopId(900010L).status(2).standardHourlyCapacity(new BigDecimal("9.523810")).build());
+        machineryProcessMapper.insert(MesDvMachineryProcessDO.builder()
+                .machineryId(845001L).processId(815001L).machineryCode("A03190")
+                .processName("吹球囊成型").deviceName("球囊成型机")
+                .deviceQuantity(new BigDecimal("1")).standardHourlyCapacity(new BigDecimal("9.523810")).build());
+
+        BalloonProcessDeviceMappingImportRespVO respVO = importService.importMapping(
+                buildDeviceOnlyWorkbook("吹球囊成型", "A03190", "球囊成型机", 100), 900011L);
+
+        assertEquals(1, respVO.getProcessCount());
+        assertEquals(1, respVO.getMachineryBindingCount());
+        MesMdWorkstationDO synced = workstationMapper.selectByCode("WS-B010");
+        assertNotNull(synced);
+        assertEquals(815001L, synced.getProcessId());
+        assertEquals(1, workstationMachineMapper.selectListByWorkstationId(synced.getId()).size());
+        assertEquals(0, workstationMachineMapper.selectListByWorkstationId(835002L).size());
+    }
+
+    @Test
+    void importMapping_duplicateManualProcessName_reusesImporterOwnedWorkstation() throws Exception {
+        seedCommonReferenceData();
+        processMapper.insert(MesProProcessDO.builder()
+                .id(818001L).code("PROC-XLSX-00007").name("包套装管").status(CommonStatusEnum.ENABLE.getStatus()).build());
+        processMapper.insert(MesProProcessDO.builder()
+                .id(818002L).code("Z760").name("包套装管").status(CommonStatusEnum.ENABLE.getStatus()).build());
+        workstationMapper.insert(MesMdWorkstationDO.builder()
+                .id(838001L).code("WS-PROC-XLSX-00007").name("包套装管-工位")
+                .workshopId(900011L).processId(818001L).status(CommonStatusEnum.ENABLE.getStatus())
+                .remark("球囊扩张导管工序设备关系同步").build());
+        workstationMapper.insert(MesMdWorkstationDO.builder()
+                .id(838002L).code("TPWS-Z760").name("包套装管")
+                .workshopId(900011L).processId(818002L).status(CommonStatusEnum.ENABLE.getStatus())
+                .remark("third-party feedback seed").build());
+
+        BalloonProcessDeviceMappingImportRespVO respVO = importService.importMapping(
+                buildManualOnlyWorkbook("包套装管", 5440), 900011L);
+
+        assertEquals(1, respVO.getProcessCount());
+        assertEquals(1, respVO.getManualProcessCount());
+        MesMdWorkstationDO synced = workstationMapper.selectByCode("WS-PROC-XLSX-00007");
+        assertEquals(0, synced.getSingleStandardHourlyCapacity().compareTo(new BigDecimal("518.10")));
+        List<MesMdWorkstationWorkerDO> syncedWorkers = workstationWorkerMapper.selectListByWorkstationId(838001L);
+        assertEquals(1, syncedWorkers.size());
+        assertEquals(5, syncedWorkers.get(0).getQuantity());
+        assertEquals(0, workstationWorkerMapper.selectListByWorkstationId(838002L).size());
     }
 
     @Test
@@ -345,5 +406,60 @@ class BalloonProcessDeviceMappingImportServiceImplTest extends BaseDbUnitTest {
                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     outputStream.toByteArray());
         }
+    }
+
+    private MockMultipartFile buildDeviceOnlyWorkbook(String processName, String machineryCode,
+                                                      String deviceName, double dailyCapacity) throws Exception {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+             ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+            var sheet = workbook.createSheet("Sheet1");
+            createHeader(sheet.createRow(0));
+
+            Row row = sheet.createRow(1);
+            row.createCell(0).setCellValue("球囊扩张导管");
+            row.createCell(2).setCellValue(machineryCode);
+            row.createCell(3).setCellValue(processName);
+            row.createCell(4).setCellValue(deviceName);
+            row.createCell(5).setCellValue(1);
+            row.createCell(6).setCellValue(dailyCapacity);
+
+            workbook.write(outputStream);
+            return new MockMultipartFile("file", "balloon-device.xlsx",
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    outputStream.toByteArray());
+        }
+    }
+
+    private MockMultipartFile buildManualOnlyWorkbook(String processName, double manualDailyCapacity) throws Exception {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+             ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+            var sheet = workbook.createSheet("Sheet1");
+            createHeader(sheet.createRow(0));
+
+            Row row = sheet.createRow(1);
+            row.createCell(0).setCellValue("球囊扩张导管");
+            row.createCell(2).setCellValue("/");
+            row.createCell(3).setCellValue(processName);
+            row.createCell(4).setCellValue("/");
+            row.createCell(5).setCellValue("/");
+            row.createCell(6).setCellValue("/");
+            row.createCell(7).setCellValue(manualDailyCapacity);
+
+            workbook.write(outputStream);
+            return new MockMultipartFile("file", "balloon-manual.xlsx",
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    outputStream.toByteArray());
+        }
+    }
+
+    private void createHeader(Row header) {
+        header.createCell(0).setCellValue("产品名称");
+        header.createCell(1).setCellValue("物料编码");
+        header.createCell(2).setCellValue("设备编码");
+        header.createCell(3).setCellValue("工序名称");
+        header.createCell(4).setCellValue("设备名称");
+        header.createCell(5).setCellValue("设备数量");
+        header.createCell(6).setCellValue("10.5小时日产能");
+        header.createCell(7).setCellValue("人工");
     }
 }

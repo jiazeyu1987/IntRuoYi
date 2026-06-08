@@ -38,6 +38,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.StringJoiner;
 
 @Service
 @Validated
@@ -77,8 +78,8 @@ public class BalloonProcessDeviceMappingImportServiceImpl implements BalloonProc
         }
 
         NormalizedSheet normalizedSheet = normalize(parser.parse(file));
-        Map<String, MesProProcessDO> processMap = resolveEnabledProcessMap(normalizedSheet.processNames());
         Map<String, MesDvMachineryDO> machineryByCode = resolveExistingMachineryMap(normalizedSheet.deviceRows());
+        Map<String, MesProProcessDO> processMap = resolveEnabledProcessMap(normalizedSheet, machineryByCode);
         validateExistingMachineryProcessPairs(normalizedSheet.deviceRows(), processMap, machineryByCode);
         WorkstationSyncResult workstationSyncResult = syncWorkstations(normalizedSheet, processMap, targetWorkshop);
         int machineryBindingCount = replaceWorkstationMachineBindings(
@@ -173,30 +174,144 @@ public class BalloonProcessDeviceMappingImportServiceImpl implements BalloonProc
                 warnings);
     }
 
-    private Map<String, MesProProcessDO> resolveEnabledProcessMap(Collection<String> processNames) {
+    private Map<String, MesProProcessDO> resolveEnabledProcessMap(NormalizedSheet normalizedSheet,
+                                                                  Map<String, MesDvMachineryDO> machineryByCode) {
+        Collection<String> processNames = normalizedSheet.processNames();
         List<MesProProcessDO> enabledProcesses = processMapper.selectListByStatus(CommonStatusEnum.ENABLE.getStatus());
-        Map<String, MesProProcessDO> processMap = new LinkedHashMap<>();
+        Map<String, List<MesProProcessDO>> candidatesByName = new LinkedHashMap<>();
         for (MesProProcessDO process : enabledProcesses) {
             if (!processNames.contains(process.getName())) {
                 continue;
             }
-            MesProProcessDO existing = processMap.putIfAbsent(process.getName(), process);
-            if (existing != null) {
-                throw ServiceExceptionUtil.invalidParamException("启用工序中存在重名记录: {}", process.getName());
-            }
+            candidatesByName.computeIfAbsent(process.getName(), key -> new ArrayList<>()).add(process);
         }
-        if (processMap.size() != processNames.size()) {
+        if (candidatesByName.size() != processNames.size()) {
             Set<String> missing = new LinkedHashSet<>(processNames);
-            missing.removeAll(processMap.keySet());
+            missing.removeAll(candidatesByName.keySet());
             throw ServiceExceptionUtil.invalidParamException("以下工序不存在或未启用: {}", String.join(", ", missing));
         }
+
+        Map<String, List<NormalizedDeviceRow>> deviceRowsByProcessName = groupDeviceRowsByProcessName(
+                normalizedSheet.deviceRows());
+        Set<String> existingPairKeys = selectExistingMachineryProcessKeys(machineryByCode.values().stream()
+                .map(MesDvMachineryDO::getId)
+                .collect(LinkedHashSet::new, Set::add, Set::addAll));
+        Set<Long> importerOwnedWorkstationProcessIds = selectImporterOwnedWorkstationProcessIds(candidatesByName);
+
+        Map<String, MesProProcessDO> processMap = new LinkedHashMap<>();
+        for (String processName : processNames) {
+            List<MesProProcessDO> candidates = candidatesByName.get(processName);
+            if (candidates.size() == 1) {
+                processMap.put(processName, candidates.get(0));
+                continue;
+            }
+
+            List<NormalizedDeviceRow> deviceRows = deviceRowsByProcessName.getOrDefault(processName, List.of());
+            MesProProcessDO resolved = deviceRows.isEmpty()
+                    ? resolveDuplicateManualProcess(processName, candidates, importerOwnedWorkstationProcessIds)
+                    : resolveDuplicateDeviceProcess(processName, candidates, deviceRows, machineryByCode, existingPairKeys);
+            processMap.put(processName, resolved);
+        }
         return processMap;
+    }
+
+    private Map<String, List<NormalizedDeviceRow>> groupDeviceRowsByProcessName(List<NormalizedDeviceRow> deviceRows) {
+        Map<String, List<NormalizedDeviceRow>> result = new LinkedHashMap<>();
+        for (NormalizedDeviceRow row : deviceRows) {
+            result.computeIfAbsent(row.processName(), key -> new ArrayList<>()).add(row);
+        }
+        return result;
+    }
+
+    private Set<String> selectExistingMachineryProcessKeys(Collection<Long> machineryIds) {
+        Set<String> result = new LinkedHashSet<>();
+        for (MesDvMachineryProcessDO row : machineryProcessMapper.selectListByMachineryIds(machineryIds)) {
+            if (row.getProcessId() == null || row.getMachineryId() == null) {
+                continue;
+            }
+            result.add(buildMachineryProcessKey(row.getProcessId(), row.getMachineryId()));
+        }
+        return result;
+    }
+
+    private Set<Long> selectImporterOwnedWorkstationProcessIds(Map<String, List<MesProProcessDO>> candidatesByName) {
+        Set<Long> processIds = new LinkedHashSet<>();
+        for (List<MesProProcessDO> candidates : candidatesByName.values()) {
+            for (MesProProcessDO candidate : candidates) {
+                processIds.add(candidate.getId());
+            }
+        }
+        if (processIds.isEmpty()) {
+            return Collections.emptySet();
+        }
+        Set<Long> result = new LinkedHashSet<>();
+        for (MesMdWorkstationDO workstation : workstationMapper.selectListByProcessIds(processIds)) {
+            if (WORKSTATION_REMARK.equals(workstation.getRemark()) && workstation.getProcessId() != null) {
+                result.add(workstation.getProcessId());
+            }
+        }
+        return result;
+    }
+
+    private MesProProcessDO resolveDuplicateDeviceProcess(String processName,
+                                                          List<MesProProcessDO> candidates,
+                                                          List<NormalizedDeviceRow> deviceRows,
+                                                          Map<String, MesDvMachineryDO> machineryByCode,
+                                                          Set<String> existingPairKeys) {
+        List<MesProProcessDO> matched = new ArrayList<>();
+        for (MesProProcessDO candidate : candidates) {
+            boolean allDevicePairsExist = true;
+            for (NormalizedDeviceRow row : deviceRows) {
+                MesDvMachineryDO machinery = machineryByCode.get(row.machineryCode());
+                if (machinery == null || !existingPairKeys.contains(buildMachineryProcessKey(candidate.getId(), machinery.getId()))) {
+                    allDevicePairsExist = false;
+                    break;
+                }
+            }
+            if (allDevicePairsExist) {
+                matched.add(candidate);
+            }
+        }
+        if (matched.size() == 1) {
+            return matched.get(0);
+        }
+        throw ServiceExceptionUtil.invalidParamException(
+                "工序 [{}] 存在多个启用记录，无法通过设备工序明细唯一匹配: {}",
+                processName, formatProcessCandidates(candidates));
+    }
+
+    private MesProProcessDO resolveDuplicateManualProcess(String processName,
+                                                          List<MesProProcessDO> candidates,
+                                                          Set<Long> importerOwnedWorkstationProcessIds) {
+        List<MesProProcessDO> matched = new ArrayList<>();
+        for (MesProProcessDO candidate : candidates) {
+            if (importerOwnedWorkstationProcessIds.contains(candidate.getId())) {
+                matched.add(candidate);
+            }
+        }
+        if (matched.size() == 1) {
+            return matched.get(0);
+        }
+        throw ServiceExceptionUtil.invalidParamException(
+                "工序 [{}] 存在多个启用记录且为人工行，无法唯一匹配: {}",
+                processName, formatProcessCandidates(candidates));
+    }
+
+    private String formatProcessCandidates(List<MesProProcessDO> candidates) {
+        StringJoiner joiner = new StringJoiner(", ");
+        for (MesProProcessDO candidate : candidates) {
+            joiner.add(candidate.getCode() + "(" + candidate.getId() + ")");
+        }
+        return joiner.toString();
     }
 
     private Map<String, MesDvMachineryDO> resolveExistingMachineryMap(List<NormalizedDeviceRow> deviceRows) {
         Set<String> machineryCodes = deviceRows.stream()
                 .map(NormalizedDeviceRow::machineryCode)
                 .collect(LinkedHashSet::new, Set::add, Set::addAll);
+        if (machineryCodes.isEmpty()) {
+            return Collections.emptyMap();
+        }
         Map<String, MesDvMachineryDO> machineryByCode = new LinkedHashMap<>();
         for (MesDvMachineryDO machinery : machineryMapper.selectListByCodes(machineryCodes)) {
             machineryByCode.put(machinery.getCode(), machinery);
@@ -215,13 +330,7 @@ public class BalloonProcessDeviceMappingImportServiceImpl implements BalloonProc
         Set<Long> machineryIds = machineryByCode.values().stream()
                 .map(MesDvMachineryDO::getId)
                 .collect(LinkedHashSet::new, Set::add, Set::addAll);
-        Set<String> existingPairKeys = new LinkedHashSet<>();
-        for (MesDvMachineryProcessDO row : machineryProcessMapper.selectListByMachineryIds(machineryIds)) {
-            if (row.getProcessId() == null || row.getMachineryId() == null) {
-                continue;
-            }
-            existingPairKeys.add(buildMachineryProcessKey(row.getProcessId(), row.getMachineryId()));
-        }
+        Set<String> existingPairKeys = selectExistingMachineryProcessKeys(machineryIds);
 
         List<String> missingPairs = new ArrayList<>();
         for (NormalizedDeviceRow row : deviceRows) {
