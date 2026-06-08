@@ -95,3 +95,103 @@ GREEN: `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py script/
 B1-EVIDENCE: `backupId=20260608-121507`，manifest `/mnt/nas/Backup/BackupPackage/20260608-121507/manifest/manifest.json`，目标证明 `targetEnvironment=test`、`targetHost=172.30.30.58`，`imageTag=20260607_232258`，`recoverySet.status=COMPLETE`，MySQL dump `mysql/ruoyi-vue-pro.sql.gz` 大小 `4085435867` bytes，object inventory `/mnt/nas/Backup/BackupPackage/20260608-121507/objects/manifest-object-inventory.json`，对象统计 `added=0 modified=0 deleted=0 reused=2`，checksums sha256 `f2ab862f5a68254b9b37bbc6b5e47658d3870a0d60b984f847cee10592977429`。
 
 GREEN: `node tests\e2e\dcc-restore-verify.e2e.js` with `DCC_BACKUP_E2E_BASE_URL=http://172.30.30.58:8081` and present file A `2054545668044049602` -> PASS，测试租户 `aoteman` 真实前端登录后 A 可访问，`canPreview=true`，`previewFileName=empty.docx`。
+
+BDD: 测试服同步阶段 fail fast -> Given 备份点已经在本机生成并准备同步到测试服 `/mnt/nas/Backup/BackupPackage` / When 远程目录创建或小文件上传卡住 / Then SSH/SCP 请求必须带明确超时并失败退出，不得无限等待或静默跳过。
+
+RED: `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py -q -k "sync_backup_to_test_server_targets_nas_backup_root"` -> FAIL，预期原因：`Sync-BackupOpsBackupToTestServer` 的远程 `mkdir` 请求没有传 `TimeoutSeconds=60`，导致 B2 在测试服目录创建阶段可无限等待。
+
+RED: `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py -q -k "sync_manifest_to_test_server_upload_is_bounded"` -> FAIL，预期原因：最终 `manifest.json` 上传没有传 `TimeoutSeconds=300`，恢复点收尾阶段可能无限等待。
+
+GREEN: `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py -q -k "sync_backup_to_test_server_targets_nas_backup_root or sync_manifest_to_test_server_upload_is_bounded"` -> PASS，2 passed，目录创建、元数据上传和最终 manifest 上传均带明确超时。
+
+GREEN: `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py script/tests/test_backup_ops_linux_runtime_ports.py -q` -> PASS，92 passed。
+
+EVIDENCE: 修复前启动的 B2 旧进程 `backupId=20260608-124924` 命令行为 `-TargetEnvironment test`，子进程只连接 `root@172.30.30.58` 并卡在 `mkdir -p '/mnt/nas/Backup/BackupPackage/20260608-124924'`；已停止该本地旧进程，不作为 B2 验收点。
+
+RED: `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py -q -k "remote_nas_object_backup_short_ssh_steps_are_bounded"` -> FAIL，预期原因：对象增量阶段 `mc ls` 元数据读取、历史备份点 `find/cat`、目录创建、复制脚本上传和对象复制命令没有显式超时，B2 可卡在读取 B1 manifest。
+
+GREEN: `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py -q -k "remote_nas_object_backup_short_ssh_steps_are_bounded"` -> PASS，1 passed，对象备份短 SSH 步骤均带明确超时。
+
+EVIDENCE: 修复前重新启动的 B2 旧进程 `backupId=20260608-131221` 命令行为 `-TargetEnvironment test`，子进程只连接 `root@172.30.30.58` 并卡在读取 `/mnt/nas/Backup/BackupPackage/20260608-121507/manifest/manifest.json`；已停止该本地旧进程，不作为 B2 验收点。
+
+RED: `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py -q -k "remote_manifest_restore_ssh_steps_are_bounded"` -> FAIL，预期原因：manifest 恢复阶段读取 `manifest-object-inventory.json`、创建 restore stage、上传恢复计划和执行对象恢复命令均缺少显式超时。
+
+GREEN: `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py -q -k "remote_nas_object_backup_short_ssh_steps_are_bounded or remote_manifest_restore_ssh_steps_are_bounded"` -> PASS，2 passed，对象备份和 manifest 恢复 SSH/SCP 步骤均带明确超时。
+
+GREEN: `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py script/tests/test_backup_ops_linux_runtime_ports.py -q` -> PASS，94 passed。
+
+RED: `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py -q -k "native_process_drains_large_stdout"` -> FAIL，预期原因：`Invoke-BackupNativeProcess` 在读取 stdout/stderr 前等待子进程退出，大 stdout 会填满 pipe 并被 timeout 杀掉，exitCode=124。
+
+GREEN: `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py -q -k "native_process_drains_large_stdout"` -> PASS，1 passed，底层进程先异步 drain stdout/stderr 再等待退出。
+
+GREEN: `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py script/tests/test_backup_ops_linux_runtime_ports.py -q` -> PASS，95 passed。
+
+EVIDENCE: 使用真实测试服 `172.30.30.58` 通过 `Invoke-BackupSshCommand` 带 `TimeoutSeconds=60` 读取 B1 manifest `/mnt/nas/Backup/BackupPackage/20260608-121507/manifest/manifest.json` 成功，`backupId=20260608-121507`、`targetEnvironment=test`、`targetHost=172.30.30.58`、输出长度 `7504`。
+
+EVIDENCE: 修复前第三次重新启动的 B2 旧进程 `backupId=20260608-134722` 命令行为 `-TargetEnvironment test`，子进程只连接 `root@172.30.30.58` 并卡在读取 `/opt/intruoyi/runtime/.env`；已停止该本地旧进程，不作为 B2 验收点。
+
+RED: `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py -q -k "mysql_dump_and_restore_use_explicit_long_ssh_timeouts or backup_ssh_short_reads_are_bounded_by_native_process_timeout"` -> FAIL，预期原因：SSH/SCP 默认仍为无界等待，MySQL dump/import 未显式声明 7200 秒长超时。
+
+GREEN: `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py -q -k "mysql_dump_and_restore_use_explicit_long_ssh_timeouts or backup_ssh_short_reads_are_bounded_by_native_process_timeout"` -> PASS，2 passed，SSH/SCP 默认 300 秒，MySQL dump/import 显式 7200 秒。
+
+GREEN: `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py script/tests/test_backup_ops_linux_runtime_ports.py -q` -> PASS，96 passed。
+
+B2-EVIDENCE: `backupId=20260608-142850`，manifest `/mnt/nas/Backup/BackupPackage/20260608-142850/manifest/manifest.json`，目标证明 `targetEnvironment=test`、`targetHost=172.30.30.58`，`imageTag=20260607_232258`，`recoverySet.status=COMPLETE`，MySQL dump `mysql/ruoyi-vue-pro.sql.gz` 大小 `4085428076` bytes，对象 inventory `/mnt/nas/Backup/BackupPackage/20260608-142850/objects/manifest-object-inventory.json`，对象统计 `added=0 modified=0 deleted=0 reused=2`，inventory 对象数 `2`，复制候选 `0`，object-store 当前 `32610` objects / `137420847460` bytes，checksums sha256 `f2ab862f5a68254b9b37bbc6b5e47658d3870a0d60b984f847cee10592977429`，测试服健康检查 `172.30.30.58:48081/actuator/health -> {"status":"UP"}`。
+
+DCC-B-EVIDENCE: `node tests\e2e\dcc-upload-test-file.e2e.js` 使用 `DCC_BACKUP_E2E_BASE_URL=http://172.30.30.58:8081`、测试租户 `aoteman`、真实前端 DCC 上传路径新增文件 B -> PASS，`controlledFileId=2054545668044049603`，文件名 `codex-incremental-backup-B-202606081450.docx`，版本 `V1.0`，源文件 `comments.docx`。
+
+GREEN: `node tests\e2e\dcc-restore-verify.e2e.js` with present A `2054545668044049602` and B `2054545668044049603` -> PASS，A `previewFileName=empty.docx`，B `previewFileName=comments.docx`，目标前端 `http://172.30.30.58:8081`，测试租户 `aoteman`。
+
+B3-EVIDENCE: `backupId=20260608-144502`，manifest `/mnt/nas/Backup/BackupPackage/20260608-144502/manifest/manifest.json`，目标证明 `targetEnvironment=test`、`targetHost=172.30.30.58`，`imageTag=20260607_232258`，`recoverySet.status=COMPLETE`，MySQL dump 大小 `4085443348` bytes，对象统计 `added=1 modified=0 deleted=0 reused=2`，inventory 对象数 `3`，新增对象 `dcc/original/20260608/comments.docx` / repositoryKey `1649491b261d7157babbd8b5ec283b29` / size `15526`，复制候选 `1`，A 未进入复制候选，object-store 当前 `32610` objects / `137420847460` bytes（content-addressed 仓库已有相同 blob，复制脚本未重复写入），checksums sha256 `f2ab862f5a68254b9b37bbc6b5e47658d3870a0d60b984f847cee10592977429`，测试服健康检查 `172.30.30.58:48081/actuator/health -> {"status":"UP"}`。
+
+DCC-B-MODIFY-EVIDENCE: `node tests\e2e\dcc-upload-test-file.e2e.js` 使用测试服前端和测试租户真实 DCC 上传路径修改文件 B -> PASS，`controlledFileId=2054545668044049604`，文件名 `codex-incremental-backup-B-202606081450.docx`，版本 `V1.1`，源文件 `tables.docx`。
+
+GREEN: `node tests\e2e\dcc-restore-verify.e2e.js` with present A `2054545668044049602` and B V1.1 `2054545668044049604` -> PASS，A `previewFileName=empty.docx`，B V1.1 `previewFileName=tables.docx`。
+
+B4A-EVIDENCE: `backupId=20260608-145954` 备份成功，但对象 manifest 显示 `tables.docx` 是新增 path（`added=1 modified=0 reused=3`），不是修改 B3 的 `comments.docx` path；该点记录为 B4 前置纠偏证据，不作为“修改对象 path”验收点。
+
+DCC-B-MODIFY-SAME-PATH-EVIDENCE: 使用 `tables.docx` 内容生成同名测试源 `D:\IntRuoyi-BackupOps\tmp\dcc-b4-modified-source\comments.docx`，再通过真实前端 DCC 上传路径提交 B `V1.2` -> PASS，`controlledFileId=2054545668044049605`，源文件名 `comments.docx`，大小 `13087`，用于验证同 object path 修改。
+
+GREEN: `node tests\e2e\dcc-restore-verify.e2e.js` with present A `2054545668044049602` and B V1.2 `2054545668044049605` -> PASS，B V1.2 `previewFileName=comments.docx`。
+
+B4-EVIDENCE: `backupId=20260608-151355`，manifest `/mnt/nas/Backup/BackupPackage/20260608-151355/manifest/manifest.json`，目标证明 `targetEnvironment=test`、`targetHost=172.30.30.58`，`imageTag=20260607_232258`，`recoverySet.status=COMPLETE`，MySQL dump 大小 `4085440258` bytes，对象统计 `added=0 modified=1 deleted=0 reused=3`，inventory 对象数 `4`，修改对象 `dcc/original/20260608/comments.docx` / repositoryKey `bf94ebce128c83db4f779493d7a5a866` / size `13087`，复制候选 `1`，A 未进入复制候选，object-store 当前 `32610` objects / `137420847460` bytes，checksums sha256 `f2ab862f5a68254b9b37bbc6b5e47658d3870a0d60b984f847cee10592977429`，测试服健康检查 `172.30.30.58:48081/actuator/health -> {"status":"UP"}`。
+
+DCC-B-DELETE-EVIDENCE: `node tests\e2e\dcc-withdraw-delete-file.e2e.js` 逐个处理 B `V1.2=2054545668044049605`、`V1.1=2054545668044049604`、`V1.0=2054545668044049603` -> PASS，三个版本均通过真实前端详情页 `撤回申请` 后 `删除流程`。
+
+GREEN: `node tests\e2e\dcc-restore-verify.e2e.js` with present A `2054545668044049602` and absent B ids `2054545668044049603/604/605` -> PASS，A 仍可访问，B 三个版本均返回 `Controlled file does not exist`。
+
+B5-EVIDENCE: `backupId=20260608-153128`，manifest `/mnt/nas/Backup/BackupPackage/20260608-153128/manifest/manifest.json`，目标证明 `targetEnvironment=test`、`targetHost=172.30.30.58`，`imageTag=20260607_232258`，`recoverySet.status=COMPLETE`，MySQL dump 大小 `4085444873` bytes，对象统计 `added=0 modified=0 deleted=2 reused=2`，inventory 对象数 `4`，active 对象数 `2`，deleted 对象 `dcc/original/20260608/comments.docx` 与 `dcc/original/20260608/tables.docx`，复制候选 `0`，object-store 当前 `32610` objects / `137420847460` bytes，checksums sha256 `f2ab862f5a68254b9b37bbc6b5e47658d3870a0d60b984f847cee10592977429`，测试服健康检查 `172.30.30.58:48081/actuator/health -> {"status":"UP"}`。
+
+RESTORE-B3-FAIL-EVIDENCE: `restore-data -TargetEnvironment test -SelectedBackupId 20260608-144502` 首次执行在对象 manifest replay 阶段失败；MySQL 已从 `/mnt/nas/Backup/BackupPackage/20260608-144502/mysql/ruoyi-vue-pro.sql.gz` 导入成功，但对象恢复命令中 `/bin/sh` 未正确解析 `printf '\t'/'\r'`，导致 `cp` 把整行 TSV 当作 repositoryKey。失败后已在测试服 `172.30.30.58` 执行 `docker compose up -d backend frontend` 并确认健康检查 UP。
+
+RED: `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py -q -k "backup_ops_stores_incremental_objects_in_remote_object_store"` -> FAIL，预期原因：对象复制/恢复脚本仍使用 `printf '\t'` / `printf '\r'`，在 alpine `/bin/sh` 中会被当作字面量而非 tab/CR。
+
+GREEN: `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py -q -k "backup_ops_stores_incremental_objects_in_remote_object_store or remote_manifest_restore_mounts_object_store_readonly or remote_manifest_restore_ssh_steps_are_bounded"` -> PASS，3 passed，对象复制/恢复脚本改为 POSIX octal `printf '\011'` / `printf '\015'`。
+
+GREEN: `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py script/tests/test_backup_ops_linux_runtime_ports.py -q` -> PASS，96 passed。
+
+EVIDENCE: 修复后重新启动的 B2 旧进程 `backupId=20260608-140939` 命令行为 `-TargetEnvironment test`，MySQL dump 成功写入 `/mnt/nas/Backup/BackupPackage/20260608-140939/mysql/ruoyi-vue-pro.sql.gz`，但对象阶段列举恢复点仍在 300 秒后超时；日志重命名为 `20260608_140935_backup-now_fail.log`，该备份点不作为 B2 验收点。
+
+RED: `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py -q -k "backup_ssh_short_reads_are_bounded_by_native_process_timeout"` -> FAIL，预期原因：SSH 公共参数未加 `-n`，Windows OpenSSH 子进程在非交互场景可能等待 stdin/会话关闭。
+
+GREEN: `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py -q -k "backup_ssh_short_reads_are_bounded_by_native_process_timeout"` -> PASS，1 passed。
+
+EVIDENCE: 使用真实测试服 `172.30.30.58` 通过 `Invoke-BackupSshCommand` 执行 `find '/mnt/nas/Backup/BackupPackage' ... | sort -r` 成功，返回 `66` 个恢复点，首项 `/mnt/nas/Backup/BackupPackage/20260608-140939`。
+
+GREEN: `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py script/tests/test_backup_ops_linux_runtime_ports.py -q` -> PASS，96 passed。
+
+EVIDENCE: 修复后重新启动的 B2 旧进程 `backupId=20260608-135324` 命令行为 `-TargetEnvironment test`，MySQL dump 成功写入 `/mnt/nas/Backup/BackupPackage/20260608-135324/mysql/ruoyi-vue-pro.sql.gz`，但对象阶段列举 `/mnt/nas/Backup/BackupPackage` 恢复点时 `find ... | sort -r` 60 秒超时，日志重命名为 `20260608_135322_backup-now_fail.log`；该备份点不作为 B2 验收点。
+
+RED: `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py -q -k "remote_nas_object_backup_short_ssh_steps_are_bounded"` -> FAIL，预期原因：BackupPackage 顶层恢复点列举仍使用 60 秒 timeout，对 NAS 元数据短时抖动过紧。
+
+GREEN: `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py -q -k "remote_nas_object_backup_short_ssh_steps_are_bounded"` -> PASS，1 passed，恢复点列举调整为 300 秒，单个 manifest 读取保持 60 秒。
+
+GREEN: `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py script/tests/test_backup_ops_linux_runtime_ports.py -q` -> PASS，96 passed。
+
+RESTORE-B3-FAIL-EVIDENCE: `restore-data -TargetEnvironment test -SelectedBackupId 20260608-144502` 第二次执行仍在对象 manifest replay 阶段失败；MySQL 已从 `/mnt/nas/Backup/BackupPackage/20260608-144502/mysql/ruoyi-vue-pro.sql.gz` 导入成功，但 Alpine `/bin/sh` 的 `printf '\011'` 输出被解析为普通字符序列，导致 `cut` 不能按 tab 分列，`cp` 尝试读取错误 repositoryKey。失败后测试服 `172.30.30.58` backend/frontend 已恢复运行并确认健康检查 UP。
+
+RED: `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py -q -k "backup_ops_stores_incremental_objects_in_remote_object_store"` -> FAIL，预期原因：对象复制/恢复脚本用 shell 变量保存 tab/CR 仍依赖目标 shell 的转义行为，BusyBox/Alpine 下无法稳定解析 object-store TSV。
+
+GREEN: `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py -q -k "backup_ops_stores_incremental_objects_in_remote_object_store or remote_manifest_restore_mounts_object_store_readonly or remote_manifest_restore_ssh_steps_are_bounded"` -> PASS，3 passed，对象复制/恢复脚本改为 `tr -d '\015' | cut -f1/-f2-`，不再依赖 shell `printf` 转义。
+
+GREEN: `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py script/tests/test_backup_ops_linux_runtime_ports.py -q` -> PASS，96 passed。

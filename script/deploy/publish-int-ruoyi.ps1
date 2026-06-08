@@ -999,10 +999,120 @@ function Resolve-PublishRuntimeValue {
     return ''
 }
 
+function Get-PublishRuntimeEnvironmentValue {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Name
+    )
+
+    foreach ($target in @(
+        [System.EnvironmentVariableTarget]::Process,
+        [System.EnvironmentVariableTarget]::User,
+        [System.EnvironmentVariableTarget]::Machine
+    )) {
+        $value = [Environment]::GetEnvironmentVariable($Name, $target)
+        if (-not [string]::IsNullOrWhiteSpace($value)) {
+            return $value.Trim()
+        }
+    }
+    return ''
+}
+
+$script:EdhrTargetSpecificEnvironmentNames = @(
+    'EDHR_S3_TEST_ENDPOINT',
+    'EDHR_S3_TEST_BUCKET',
+    'EDHR_S3_TEST_REGION',
+    'EDHR_S3_TEST_ACCESS_KEY',
+    'EDHR_S3_TEST_SECRET_KEY',
+    'EDHR_S3_TEST_RETENTION_MODE',
+    'EDHR_S3_TEST_RETAIN_UNTIL_DAYS',
+    'EDHR_S3_TEST_REQUIRE_LEGAL_HOLD',
+    'EDHR_S3_BACKUP_ENDPOINT',
+    'EDHR_S3_BACKUP_BUCKET',
+    'EDHR_S3_BACKUP_REGION',
+    'EDHR_S3_BACKUP_ACCESS_KEY',
+    'EDHR_S3_BACKUP_SECRET_KEY',
+    'EDHR_S3_BACKUP_RETENTION_MODE',
+    'EDHR_S3_BACKUP_RETAIN_UNTIL_DAYS',
+    'EDHR_S3_BACKUP_REQUIRE_LEGAL_HOLD',
+    'EDHR_S3_PROD_ENDPOINT',
+    'EDHR_S3_PROD_BUCKET',
+    'EDHR_S3_PROD_REGION',
+    'EDHR_S3_PROD_ACCESS_KEY',
+    'EDHR_S3_PROD_SECRET_KEY',
+    'EDHR_S3_PROD_RETENTION_MODE',
+    'EDHR_S3_PROD_RETAIN_UNTIL_DAYS',
+    'EDHR_S3_PROD_REQUIRE_LEGAL_HOLD'
+)
+
+function Get-TargetSpecificEdhrEnvName {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$TargetEnvironment,
+        [Parameter(Mandatory = $true)]
+        [string]$Name
+    )
+
+    if (-not $Name.StartsWith('EDHR_S3_')) {
+        return ''
+    }
+    $target = $TargetEnvironment.Trim().ToUpperInvariant()
+    if ($target -notin @('TEST', 'PROD', 'BACKUP')) {
+        return ''
+    }
+    $suffix = $Name.Substring('EDHR_S3_'.Length)
+    return "EDHR_S3_${target}_${suffix}"
+}
+
+function Resolve-TargetPublishRuntimeValue {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Name,
+        [Parameter(Mandatory = $true)]
+        [string]$TargetEnvironment,
+        [AllowNull()]
+        [string]$CurrentValue,
+        [AllowNull()]
+        [string]$HardcodedValue = ''
+    )
+
+    $targetSpecificName = Get-TargetSpecificEdhrEnvName -TargetEnvironment $TargetEnvironment -Name $Name
+    $targetSpecificValue = if ([string]::IsNullOrWhiteSpace($targetSpecificName)) {
+        ''
+    } else {
+        Get-PublishRuntimeEnvironmentValue -Name $targetSpecificName
+    }
+    $genericEnvironmentValue = Get-PublishRuntimeEnvironmentValue -Name $Name
+    if (-not [string]::IsNullOrWhiteSpace($targetSpecificValue)) {
+        if ([string]::IsNullOrWhiteSpace($CurrentValue)) {
+            return $targetSpecificValue
+        }
+        if (-not [string]::IsNullOrWhiteSpace($genericEnvironmentValue) -and
+            $CurrentValue.Trim() -eq $genericEnvironmentValue) {
+            return $targetSpecificValue
+        }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($CurrentValue)) {
+        return $CurrentValue.Trim()
+    }
+    if (-not [string]::IsNullOrWhiteSpace($targetSpecificValue)) {
+        return $targetSpecificValue
+    }
+    if (-not [string]::IsNullOrWhiteSpace($genericEnvironmentValue)) {
+        return $genericEnvironmentValue
+    }
+    if (-not [string]::IsNullOrWhiteSpace($HardcodedValue)) {
+        return $HardcodedValue.Trim()
+    }
+    return ''
+}
+
 function Set-PublishRuntimeDefaultsForTarget {
     param(
         [Parameter(Mandatory = $true)]
-        [string]$TargetServerHost
+        [string]$TargetServerHost,
+        [Parameter(Mandatory = $true)]
+        [string]$TargetEnvironment
     )
 
     $script:DccSignatureEvidenceHmacSecret = Resolve-PublishRuntimeValue `
@@ -1046,14 +1156,14 @@ function Set-PublishRuntimeDefaultsForTarget {
         -CurrentValue $script:DccDownloadEncryptionArtifactDirectory `
         -HardcodedValue $DCC_HARDCODED_DOWNLOAD_ENCRYPTION_ARTIFACT_DIRECTORY
 
-    $script:EdhrS3Endpoint = Resolve-PublishRuntimeValue -Name 'EDHR_S3_ENDPOINT' -CurrentValue $script:EdhrS3Endpoint
-    $script:EdhrS3Bucket = Resolve-PublishRuntimeValue -Name 'EDHR_S3_BUCKET' -CurrentValue $script:EdhrS3Bucket
-    $script:EdhrS3Region = Resolve-PublishRuntimeValue -Name 'EDHR_S3_REGION' -CurrentValue $script:EdhrS3Region
-    $script:EdhrS3AccessKey = Resolve-PublishRuntimeValue -Name 'EDHR_S3_ACCESS_KEY' -CurrentValue $script:EdhrS3AccessKey
-    $script:EdhrS3SecretKey = Resolve-PublishRuntimeValue -Name 'EDHR_S3_SECRET_KEY' -CurrentValue $script:EdhrS3SecretKey
-    $script:EdhrS3RetentionMode = Resolve-PublishRuntimeValue -Name 'EDHR_S3_RETENTION_MODE' -CurrentValue $script:EdhrS3RetentionMode
-    $script:EdhrS3RetainUntilDays = Resolve-PublishRuntimeValue -Name 'EDHR_S3_RETAIN_UNTIL_DAYS' -CurrentValue $script:EdhrS3RetainUntilDays
-    $script:EdhrS3RequireLegalHold = Resolve-PublishRuntimeValue -Name 'EDHR_S3_REQUIRE_LEGAL_HOLD' -CurrentValue $script:EdhrS3RequireLegalHold
+    $script:EdhrS3Endpoint = Resolve-TargetPublishRuntimeValue -Name 'EDHR_S3_ENDPOINT' -TargetEnvironment $TargetEnvironment -CurrentValue $script:EdhrS3Endpoint
+    $script:EdhrS3Bucket = Resolve-TargetPublishRuntimeValue -Name 'EDHR_S3_BUCKET' -TargetEnvironment $TargetEnvironment -CurrentValue $script:EdhrS3Bucket
+    $script:EdhrS3Region = Resolve-TargetPublishRuntimeValue -Name 'EDHR_S3_REGION' -TargetEnvironment $TargetEnvironment -CurrentValue $script:EdhrS3Region
+    $script:EdhrS3AccessKey = Resolve-TargetPublishRuntimeValue -Name 'EDHR_S3_ACCESS_KEY' -TargetEnvironment $TargetEnvironment -CurrentValue $script:EdhrS3AccessKey
+    $script:EdhrS3SecretKey = Resolve-TargetPublishRuntimeValue -Name 'EDHR_S3_SECRET_KEY' -TargetEnvironment $TargetEnvironment -CurrentValue $script:EdhrS3SecretKey
+    $script:EdhrS3RetentionMode = Resolve-TargetPublishRuntimeValue -Name 'EDHR_S3_RETENTION_MODE' -TargetEnvironment $TargetEnvironment -CurrentValue $script:EdhrS3RetentionMode
+    $script:EdhrS3RetainUntilDays = Resolve-TargetPublishRuntimeValue -Name 'EDHR_S3_RETAIN_UNTIL_DAYS' -TargetEnvironment $TargetEnvironment -CurrentValue $script:EdhrS3RetainUntilDays
+    $script:EdhrS3RequireLegalHold = Resolve-TargetPublishRuntimeValue -Name 'EDHR_S3_REQUIRE_LEGAL_HOLD' -TargetEnvironment $TargetEnvironment -CurrentValue $script:EdhrS3RequireLegalHold
 }
 
 function Read-ReleaseRuntimeEnvFile {
@@ -1118,14 +1228,14 @@ function New-ReleaseRuntimeEnvContent {
     $resolvedDccDownloadEncryptionKeyId = Resolve-PublishRuntimeValue -Name 'DCC_DOWNLOAD_ENCRYPTION_KEY_ID' -CurrentValue $DccDownloadEncryptionKeyId -HardcodedValue $DCC_HARDCODED_DOWNLOAD_ENCRYPTION_KEY_ID
     $resolvedDccDownloadEncryptionBase64Key = Resolve-PublishRuntimeValue -Name 'DCC_DOWNLOAD_ENCRYPTION_BASE64_KEY' -CurrentValue $DccDownloadEncryptionBase64Key -HardcodedValue $DCC_HARDCODED_DOWNLOAD_ENCRYPTION_BASE64_KEY
     $resolvedDccDownloadEncryptionArtifactDirectory = Resolve-PublishRuntimeValue -Name 'DCC_DOWNLOAD_ENCRYPTION_ARTIFACT_DIRECTORY' -CurrentValue $DccDownloadEncryptionArtifactDirectory -HardcodedValue $DCC_HARDCODED_DOWNLOAD_ENCRYPTION_ARTIFACT_DIRECTORY
-    $resolvedEdhrS3Endpoint = Resolve-PublishRuntimeValue -Name 'EDHR_S3_ENDPOINT' -CurrentValue $EdhrS3Endpoint
-    $resolvedEdhrS3Bucket = Resolve-PublishRuntimeValue -Name 'EDHR_S3_BUCKET' -CurrentValue $EdhrS3Bucket
-    $resolvedEdhrS3Region = Resolve-PublishRuntimeValue -Name 'EDHR_S3_REGION' -CurrentValue $EdhrS3Region
-    $resolvedEdhrS3AccessKey = Resolve-PublishRuntimeValue -Name 'EDHR_S3_ACCESS_KEY' -CurrentValue $EdhrS3AccessKey
-    $resolvedEdhrS3SecretKey = Resolve-PublishRuntimeValue -Name 'EDHR_S3_SECRET_KEY' -CurrentValue $EdhrS3SecretKey
-    $resolvedEdhrS3RetentionMode = Resolve-PublishRuntimeValue -Name 'EDHR_S3_RETENTION_MODE' -CurrentValue $EdhrS3RetentionMode
-    $resolvedEdhrS3RetainUntilDays = Resolve-PublishRuntimeValue -Name 'EDHR_S3_RETAIN_UNTIL_DAYS' -CurrentValue $EdhrS3RetainUntilDays
-    $resolvedEdhrS3RequireLegalHold = Resolve-PublishRuntimeValue -Name 'EDHR_S3_REQUIRE_LEGAL_HOLD' -CurrentValue $EdhrS3RequireLegalHold
+    $resolvedEdhrS3Endpoint = Resolve-TargetPublishRuntimeValue -Name 'EDHR_S3_ENDPOINT' -TargetEnvironment $TargetEnvironment -CurrentValue $EdhrS3Endpoint
+    $resolvedEdhrS3Bucket = Resolve-TargetPublishRuntimeValue -Name 'EDHR_S3_BUCKET' -TargetEnvironment $TargetEnvironment -CurrentValue $EdhrS3Bucket
+    $resolvedEdhrS3Region = Resolve-TargetPublishRuntimeValue -Name 'EDHR_S3_REGION' -TargetEnvironment $TargetEnvironment -CurrentValue $EdhrS3Region
+    $resolvedEdhrS3AccessKey = Resolve-TargetPublishRuntimeValue -Name 'EDHR_S3_ACCESS_KEY' -TargetEnvironment $TargetEnvironment -CurrentValue $EdhrS3AccessKey
+    $resolvedEdhrS3SecretKey = Resolve-TargetPublishRuntimeValue -Name 'EDHR_S3_SECRET_KEY' -TargetEnvironment $TargetEnvironment -CurrentValue $EdhrS3SecretKey
+    $resolvedEdhrS3RetentionMode = Resolve-TargetPublishRuntimeValue -Name 'EDHR_S3_RETENTION_MODE' -TargetEnvironment $TargetEnvironment -CurrentValue $EdhrS3RetentionMode
+    $resolvedEdhrS3RetainUntilDays = Resolve-TargetPublishRuntimeValue -Name 'EDHR_S3_RETAIN_UNTIL_DAYS' -TargetEnvironment $TargetEnvironment -CurrentValue $EdhrS3RetainUntilDays
+    $resolvedEdhrS3RequireLegalHold = Resolve-TargetPublishRuntimeValue -Name 'EDHR_S3_REQUIRE_LEGAL_HOLD' -TargetEnvironment $TargetEnvironment -CurrentValue $EdhrS3RequireLegalHold
 
     return @"
 DCC_SIGNATURE_EVIDENCE_HMAC_SECRET=$resolvedDccSignatureEvidenceHmacSecret
@@ -2770,7 +2880,7 @@ if ($Mode -eq 'deploy-release') {
     }
 }
 
-Set-PublishRuntimeDefaultsForTarget -TargetServerHost $ServerHost
+Set-PublishRuntimeDefaultsForTarget -TargetServerHost $ServerHost -TargetEnvironment $Environment
 
 if ($Mode -ne 'mark-tested') {
     Require-Command 'docker'
