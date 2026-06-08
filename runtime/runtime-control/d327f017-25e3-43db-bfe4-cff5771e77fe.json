@@ -1,0 +1,19 @@
+{
+  "operationId" : "d327f017-25e3-43db-bfe4-cff5771e77fe",
+  "requestedBy" : "1",
+  "requestedAt" : [ 2026, 6, 8, 20, 11, 28, 147422700 ],
+  "environment" : "test",
+  "component" : "ops",
+  "action" : "mark-release-tested",
+  "actionLabel" : "标记测试通过",
+  "parameters" : {
+    "testConclusion" : "E2E verified on test server for 26-06-08 16:11:25",
+    "releaseTag" : "26-06-08_16-11-25",
+    "selectedRecoverySetCandidateId" : "restore:20260608-153128",
+    "recoverySetId" : "20260608-153128"
+  },
+  "reason" : "E2E mark release tested 26-06-08 16:11:25",
+  "status" : "succeeded",
+  "summary" : "标记测试通过 completed",
+  "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\d327f017-25e3-43db-bfe4-cff5771e77fe.log"
+}

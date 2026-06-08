@@ -3,10 +3,14 @@ package cn.iocoder.yudao.module.mes.controller.admin.pro.route;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.process.MesProRouteProcessRespVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationMachineDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
+import cn.iocoder.yudao.module.mes.service.dv.machinery.MesDvMachineryService;
+import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationMachineService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationService;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
@@ -17,9 +21,12 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
@@ -32,6 +39,10 @@ class MesProRouteProcessControllerWorkstationViewTest {
     private MesProProcessService processService;
     @Mock
     private MesMdWorkstationService workstationService;
+    @Mock
+    private MesMdWorkstationMachineService workstationMachineService;
+    @Mock
+    private MesDvMachineryService machineryService;
     @Mock
     private MesProBatchRecordReportMapper batchRecordReportMapper;
     @InjectMocks
@@ -47,6 +58,7 @@ class MesProRouteProcessControllerWorkstationViewTest {
         when(workstationService.getWorkstationListByProcessIds(any()))
                 .thenReturn(List.of(MesMdWorkstationDO.builder().id(201L).processId(101L)
                         .code("WS-P101").name("吹球囊成型-工位").build()));
+        when(workstationMachineService.getWorkstationMachineListByWorkstationIds(any())).thenReturn(List.of());
 
         CommonResult<List<MesProRouteProcessRespVO>> response = controller.getRouteProcessListByRoute(10L);
 
@@ -54,6 +66,8 @@ class MesProRouteProcessControllerWorkstationViewTest {
         assertEquals(201L, vo.getWorkstationId());
         assertEquals("WS-P101", vo.getWorkstationCode());
         assertEquals("吹球囊成型-工位", vo.getWorkstationName());
+        assertEquals(0, vo.getMachineryQuantityTotal());
+        assertTrue(vo.getMachineryList().isEmpty());
     }
 
     @Test
@@ -92,6 +106,99 @@ class MesProRouteProcessControllerWorkstationViewTest {
         assertEquals("ebr-report-1", vo.getBatchRecordReportId());
         assertEquals("EBR_A_T01", vo.getBatchRecordReportCode());
         assertEquals("电子批记录[A]-表1", vo.getBatchRecordReportName());
+    }
+
+    @Test
+    void getRouteProcessListByRoute_returnsMachineryQuantityTotalAndMachineryList() {
+        MesProRouteProcessDO routeProcessWithMachines = MesProRouteProcessDO.builder()
+                .id(4L).routeId(13L).processId(104L).sort(1).build();
+        MesProRouteProcessDO routeProcessWithoutMachines = MesProRouteProcessDO.builder()
+                .id(5L).routeId(13L).processId(105L).sort(2).build();
+        when(routeProcessService.getRouteProcessListByRouteId(13L))
+                .thenReturn(List.of(routeProcessWithMachines, routeProcessWithoutMachines));
+        when(processService.getProcessList(any()))
+                .thenReturn(List.of(
+                        MesProProcessDO.builder().id(104L).code("P104").name("吹球囊成型").build(),
+                        MesProProcessDO.builder().id(105L).code("P105").name("无设备工序").build()));
+        when(workstationService.getWorkstationListByProcessIds(any()))
+                .thenReturn(List.of(
+                        MesMdWorkstationDO.builder().id(201L).processId(104L)
+                                .code("WS-A").name("吹球囊 A").build(),
+                        MesMdWorkstationDO.builder().id(202L).processId(104L)
+                                .code("WS-B").name("吹球囊 B").build(),
+                        MesMdWorkstationDO.builder().id(203L).processId(105L)
+                                .code("WS-C").name("无设备工位").build()));
+        when(workstationMachineService.getWorkstationMachineListByWorkstationIds(any()))
+                .thenReturn(List.of(
+                        MesMdWorkstationMachineDO.builder().id(302L).workstationId(201L)
+                                .machineryId(502L).quantity(3).build(),
+                        MesMdWorkstationMachineDO.builder().id(301L).workstationId(201L)
+                                .machineryId(501L).quantity(2).build(),
+                        MesMdWorkstationMachineDO.builder().id(303L).workstationId(202L)
+                                .machineryId(503L).quantity(4).build()));
+        when(machineryService.getMachineryMap(any())).thenReturn(Map.of(
+                501L, MesDvMachineryDO.builder().id(501L).code("M-A").name("设备 A").build(),
+                502L, MesDvMachineryDO.builder().id(502L).code("M-B").name("设备 B").build(),
+                503L, MesDvMachineryDO.builder().id(503L).code("M-C").name("设备 C").build()));
+
+        CommonResult<List<MesProRouteProcessRespVO>> response = controller.getRouteProcessListByRoute(13L);
+
+        MesProRouteProcessRespVO withMachines = response.getData().get(0);
+        assertEquals(9, withMachines.getMachineryQuantityTotal());
+        assertEquals(3, withMachines.getMachineryList().size());
+        assertEquals(301L, withMachines.getMachineryList().get(0).getWorkstationMachineId());
+        assertEquals("WS-A", withMachines.getMachineryList().get(0).getWorkstationCode());
+        assertEquals("M-A", withMachines.getMachineryList().get(0).getMachineryCode());
+        assertEquals(2, withMachines.getMachineryList().get(0).getQuantity());
+        assertEquals(302L, withMachines.getMachineryList().get(1).getWorkstationMachineId());
+        assertEquals(303L, withMachines.getMachineryList().get(2).getWorkstationMachineId());
+
+        MesProRouteProcessRespVO withoutMachines = response.getData().get(1);
+        assertEquals(0, withoutMachines.getMachineryQuantityTotal());
+        assertTrue(withoutMachines.getMachineryList().isEmpty());
+    }
+
+    @Test
+    void getRouteProcessListByRoute_failsFastWhenMachineryMasterMissing() {
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
+                .id(6L).routeId(14L).processId(106L).sort(1).build();
+        when(routeProcessService.getRouteProcessListByRouteId(14L)).thenReturn(List.of(routeProcess));
+        when(processService.getProcessList(any()))
+                .thenReturn(List.of(MesProProcessDO.builder().id(106L).code("P106").name("缺设备").build()));
+        when(workstationService.getWorkstationListByProcessIds(any()))
+                .thenReturn(List.of(MesMdWorkstationDO.builder().id(204L).processId(106L)
+                        .code("WS-D").name("缺设备工位").build()));
+        when(workstationMachineService.getWorkstationMachineListByWorkstationIds(any()))
+                .thenReturn(List.of(MesMdWorkstationMachineDO.builder().id(304L)
+                        .workstationId(204L).machineryId(999L).quantity(1).build()));
+        when(machineryService.getMachineryMap(any())).thenReturn(Map.of());
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class,
+                () -> controller.getRouteProcessListByRoute(14L));
+        assertTrue(exception.getMessage().contains("workstationMachineId=304"));
+        assertTrue(exception.getMessage().contains("machineryId=999"));
+    }
+
+    @Test
+    void getRouteProcessListByRoute_failsFastWhenMachineryQuantityMissing() {
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
+                .id(7L).routeId(15L).processId(107L).sort(1).build();
+        when(routeProcessService.getRouteProcessListByRouteId(15L)).thenReturn(List.of(routeProcess));
+        when(processService.getProcessList(any()))
+                .thenReturn(List.of(MesProProcessDO.builder().id(107L).code("P107").name("缺数量").build()));
+        when(workstationService.getWorkstationListByProcessIds(any()))
+                .thenReturn(List.of(MesMdWorkstationDO.builder().id(205L).processId(107L)
+                        .code("WS-E").name("缺数量工位").build()));
+        when(workstationMachineService.getWorkstationMachineListByWorkstationIds(any()))
+                .thenReturn(List.of(MesMdWorkstationMachineDO.builder().id(305L)
+                        .workstationId(205L).machineryId(505L).quantity(null).build()));
+        when(machineryService.getMachineryMap(any())).thenReturn(Map.of(505L,
+                MesDvMachineryDO.builder().id(505L).code("M-E").name("设备 E").build()));
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class,
+                () -> controller.getRouteProcessListByRoute(15L));
+        assertTrue(exception.getMessage().contains("workstationMachineId=305"));
+        assertTrue(exception.getMessage().contains("machineryId=505"));
     }
 
     private MesProBatchRecordReportDO report(String reportId, String reportCode, String reportName) {

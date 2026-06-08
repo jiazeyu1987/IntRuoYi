@@ -1,0 +1,16 @@
+{
+  "operationId" : "104f6a98-62ef-44d0-b494-9550e873b4a5",
+  "requestedBy" : "1",
+  "requestedAt" : [ 2026, 6, 8, 20, 17, 11, 214948000 ],
+  "environment" : "backup",
+  "component" : "ops",
+  "action" : "promote-backup",
+  "actionLabel" : "上线备份服务器",
+  "parameters" : {
+    "releaseTag" : "26-06-08 16:11:25"
+  },
+  "reason" : "E2E promote no website package to backup 26-06-08 16:11:25",
+  "status" : "succeeded",
+  "summary" : "上线备份服务器 completed",
+  "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\104f6a98-62ef-44d0-b494-9550e873b4a5.log"
+}
