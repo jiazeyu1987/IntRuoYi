@@ -66,8 +66,66 @@ GREEN: `python -X utf8 -m pytest script/tests/test_edhr_protected_storage_publis
 
 GREEN: PowerShell parser check -> PASS，`publish-int-ruoyi.ps1` 无语法解析错误。
 
+RED: E2E resume7 -> FAIL，页面“标记测试通过”弹窗仍显示恢复集候选 `可用 0 / 0`；直接 API 诊断确认 30 个恢复候选仍会让运行控制台防呆加载接近或超过前端超时。
+
+RED: `mvn -pl yudao-module-infra -Dtest=RuntimeRestoreCandidateServiceImplTest test` -> FAIL，更新 `listRestoreCandidatesShouldScanOnlyRecentBackupPoints` 为最近 5 个恢复点后，当前实现仍返回 10 个。
+
+GREEN: `mvn -pl yudao-module-infra -Dtest=RuntimeRestoreCandidateServiceImplTest test` -> PASS，14 tests passed；恢复候选列表已限制扫描最近 5 个备份点。
+
+GREEN: 本地 restore-candidates API -> PASS，真实登录后调用 `GET /infra/runtime-control/restore-candidates` 返回 HTTP 200/code=0，耗时 26304ms，返回 5 个候选且均为 `AVAILABLE`。
+
+GREEN: 本地 overview API -> PASS，真实登录后调用 `GET /infra/runtime-control/overview` 返回 HTTP 200/code=0，耗时 60149ms，测试服 `intruoyi-full.currentReleaseTag=26-06-08_16-11-25`。
+
+RED: E2E resume8 -> FAIL，`loadCandidates()` 中 `rollback-candidates` 与 `restore-candidates` 并发访问 NAS，任一候选接口超时后前端 catch 会同时清空两个候选列表，导致“标记测试通过”仍显示恢复集候选 `可用 0 / 0`。
+
+RED: `mvn -pl yudao-module-infra -Dtest=RuntimeRollbackCandidateServiceImplTest test` -> FAIL，新增 `listRollbackCandidatesShouldScanOnlyRecentReleasePackages` 失败，原因是回滚候选列表返回 10 个发布包而不是最近 5 个。
+
+GREEN: `mvn -pl yudao-module-infra -Dtest=RuntimeRollbackCandidateServiceImplTest test` -> PASS，16 tests passed；回滚候选列表已限制扫描最近 5 个发布包。
+
+GREEN: `mvn -pl yudao-module-infra -Dtest=RuntimeRestoreCandidateServiceImplTest test` -> PASS，14 tests passed；恢复候选列表保持最近 5 个恢复点。
+
+GREEN: `$env:NODE_OPTIONS='--max-old-space-size=8192'; pnpm ts:check` -> PASS；默认 4GB 堆内存运行 `pnpm ts:check` 曾 OOM 退出 134，加大到项目构建同等 8192MB 后通过。
+
+GREEN: 前端候选加载顺序验证 -> PASS，真实登录后按页面新顺序调用 `restore-candidates` 再调用 `rollback-candidates`，restore 耗时 50926ms 返回 5 个候选，rollback 耗时 23755ms 返回 5 个候选；每个请求均低于 70000ms 超时，且恢复候选先写入页面状态。
+
 REGRESSION: `mvn -pl yudao-module-infra -Dtest=RuntimeRestoreCandidateServiceImplTest test` -> PASS，14 tests passed。
 
 REGRESSION: `python -X utf8 -m pytest script/tests/test_edhr_protected_storage_publish_tooling.py -q` -> PASS，10 passed。
 
 REGRESSION: PowerShell parser check -> PASS，`publish-int-ruoyi.ps1` 无语法解析错误。
+
+BDD: 发布包列表有界返回 -> Given NAS 中存在大量历史发布包 / When 运行控制台加载“标记测试通过”和“上线备份服务器”候选 / Then 后端只扫描最近 5 个发布包，接口快速返回候选，不因旧发布包无限枚举阻塞 E2E。
+
+RED: `mvn -pl yudao-module-infra -Dtest=RuntimeControlServiceImplTest#getReleasePackagesShouldScanOnlyRecentReleasePackageDirectories test` -> FAIL，新增测试期望最近 5 个发布包但当前实现返回 10 个。
+
+GREEN: `mvn -pl yudao-module-infra -Dtest=RuntimeControlServiceImplTest#getReleasePackagesShouldScanOnlyRecentReleasePackageDirectories test` -> PASS，1 test passed；发布包列表已限制扫描最近 5 个目录。
+
+REGRESSION: `mvn -pl yudao-module-infra '-Dtest=RuntimeControlServiceImplTest,RuntimeRollbackCandidateServiceImplTest,RuntimeRestoreCandidateServiceImplTest' test` -> PASS，84 tests passed；发布包列表、回滚候选、恢复候选有界扫描逻辑均通过。
+
+RED: `mvn -pl yudao-module-infra -Dtest=RuntimeControlServiceImplTest#getOverviewShouldQuerySameEnvironmentComponentsSequentially test` -> FAIL，当前 overview 会并发探测同一环境下多个组件，测试捕获到 same environment overlap。
+
+GREEN: `mvn -pl yudao-module-infra '-Dtest=RuntimeControlServiceImplTest#getOverviewShouldQuerySameEnvironmentComponentsSequentially+getOverviewShouldQueryStatusesConcurrently' test` -> PASS，2 tests passed；overview 改为环境之间并发、同一环境内组件顺序探测。
+
+REGRESSION: `mvn -pl yudao-module-infra '-Dtest=RuntimeControlServiceImplTest,RuntimeRollbackCandidateServiceImplTest,RuntimeRestoreCandidateServiceImplTest,RuntimeControlCommandExecutorImplTest' test` -> PASS，88 tests passed；运行控制台动作、发布包列表、候选列表、命令执行器相关测试均通过。
+
+RED: `mvn -pl yudao-module-infra -Dtest=RuntimeControlServiceImplTest#getOverviewShouldLimitConcurrentEnvironmentStatusProbes test` -> FAIL，overview 环境级状态探测最大并发超过 2，真实 E2E 中会让测试服状态脚本随机命令超时。
+
+GREEN: `mvn -pl yudao-module-infra '-Dtest=RuntimeControlServiceImplTest#getOverviewShouldLimitConcurrentEnvironmentStatusProbes+getOverviewShouldQuerySameEnvironmentComponentsSequentially+getOverviewShouldQueryStatusesConcurrently' test` -> PASS，3 tests passed；overview 现在最多同时探测 2 个环境，且同一环境内组件顺序探测。
+
+REGRESSION: `mvn -pl yudao-module-infra '-Dtest=RuntimeControlServiceImplTest,RuntimeRollbackCandidateServiceImplTest,RuntimeRestoreCandidateServiceImplTest,RuntimeControlCommandExecutorImplTest' test` -> PASS，89 tests passed。
+
+GREEN: 本地 overview API 复检 -> PASS，真实登录后调用 `GET /infra/runtime-control/overview` 耗时 46588ms，测试服 `intruoyi-full`、`intruoyi-backend`、`intruoyi-frontend`、`website-frontend` 均返回 `currentReleaseTag=26-06-08_16-11-25`。
+
+INFO: 停止漂移本地进程 -> 发现旧 `worktrees\paichan` 后端曾拉起正式服状态探测脚本；已停止该本地后端进程，后续仅保留主仓库 `int_main` 的 48081 后端。
+
+GREEN: `$env:NODE_OPTIONS='--max-old-space-size=8192'; pnpm ts:check` -> PASS；运行控制台前端改为打开依赖当前测试服版本的弹窗时单独刷新 overview 矩阵，并把运维接口 timeout 提升到 120000ms。
+
+GREEN: `node --check runtime-control-e2e-release-test-backup.js` -> PASS；E2E 脚本修正为读取“当前测试服发布包” disabled input value、等待阻断提示消失、等待操作按钮可用，并可复用已标记 tested 的发布包。
+
+GREEN: E2E resume19 -> PASS，`runtime-control-e2e-release-test-backup-result.json` 写入完成；`BUILD_OPERATION=reused-existing-package`，`TEST_DEPLOY_OPERATION=1c94e294-a818-4037-ba7c-d8d008dc90ba`，`MARK_TESTED_OPERATION=reused-mark-release-tested`，`BACKUP_DEPLOY_OPERATION=104f6a98-62ef-44d0-b494-9550e873b4a5`。
+
+GREEN: 发布包 manifest 校验 -> PASS，发布包 `26-06-08_16-11-25` 为 `component=intruoyi`，`includeShowroomBuildPackage=false`，`onlyOfficeIncluded=false`，`checksumPresent=true`，`tested=true`，并绑定恢复集 `restore:20260608-153128`。
+
+GREEN: 测试服最终核验 -> PASS，`172.30.30.58:/opt/intruoyi/runtime/.env` 为 `IMAGE_TAG=26-06-08_16-11-25`；`intruoyi-backend=intruoyi-backend:26-06-08_16-11-25`，`intruoyi-frontend=intruoyi-frontend:26-06-08_16-11-25`，健康检查 HTTP 200/UP。
+
+GREEN: 备份服最终核验 -> PASS，`172.30.30.59:/opt/intruoyi/runtime/.env` 为 `IMAGE_TAG=26-06-08_16-11-25`；`intruoyi-backend=intruoyi-backend:26-06-08_16-11-25`，`intruoyi-frontend=intruoyi-frontend:26-06-08_16-11-25`，健康检查 HTTP 200/UP。

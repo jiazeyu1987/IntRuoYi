@@ -189,7 +189,7 @@ class RuntimeRestoreCandidateServiceImplTest extends BaseMockitoUnitTest {
 
     @Test
     void listRestoreCandidatesShouldScanOnlyRecentBackupPoints() throws Exception {
-        int scanLimit = 30;
+        int scanLimit = 5;
         for (int index = 0; index < scanLimit + 5; index++) {
             createRestorePoint("20260608-%06d".formatted(120000 + index), true, true, true, true);
         }
@@ -197,7 +197,7 @@ class RuntimeRestoreCandidateServiceImplTest extends BaseMockitoUnitTest {
         List<RuntimeControlRestoreCandidateRespVO> candidates = candidateService.listRestoreCandidates();
 
         assertEquals(scanLimit, candidates.size());
-        assertEquals("20260608-120034", candidates.get(0).getBackupId());
+        assertEquals("20260608-120009", candidates.get(0).getBackupId());
         assertEquals("20260608-120005", candidates.get(scanLimit - 1).getBackupId());
         assertFalse(candidates.stream().anyMatch(candidate -> "20260608-120004".equals(candidate.getBackupId())));
     }

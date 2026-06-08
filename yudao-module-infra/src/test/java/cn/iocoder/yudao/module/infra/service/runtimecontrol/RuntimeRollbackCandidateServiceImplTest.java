@@ -199,6 +199,22 @@ class RuntimeRollbackCandidateServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void listRollbackCandidatesShouldScanOnlyRecentReleasePackages() throws Exception {
+        int scanLimit = 5;
+        for (int index = 0; index < scanLimit + 5; index++) {
+            String directoryName = "26-06-08_12-00-%02d".formatted(index);
+            createReleasePackage(directoryName, "26-06-08 12:00:%02d".formatted(index), directoryName);
+        }
+
+        List<RuntimeControlRollbackCandidateRespVO> candidates = candidateService.listRollbackCandidates();
+
+        assertEquals(scanLimit, candidates.size());
+        assertEquals("26-06-08_12-00-09", candidates.get(0).getBackupId());
+        assertEquals("26-06-08_12-00-05", candidates.get(scanLimit - 1).getBackupId());
+        assertFalse(candidates.stream().anyMatch(candidate -> "26-06-08_12-00-04".equals(candidate.getBackupId())));
+    }
+
+    @Test
     void listRollbackCandidatesShouldBlockWhenManifestPackageDirectoryDiffersFromDirectory() throws Exception {
         createReleasePackage("26-05-30_00-11-31", "26-05-30 00:11:31", "26-05-30_00-11-32");
 

@@ -29,6 +29,8 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
@@ -222,6 +224,56 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void getOverviewShouldQuerySameEnvironmentComponentsSequentially() {
+        Map<String, AtomicInteger> activeByEnvironment = new ConcurrentHashMap<>();
+        AtomicBoolean sameEnvironmentOverlap = new AtomicBoolean(false);
+        doAnswer(invocation -> {
+            RuntimeControlCommand command = invocation.getArgument(0);
+            AtomicInteger active = activeByEnvironment.computeIfAbsent(command.getEnvironment(), key -> new AtomicInteger());
+            if (active.incrementAndGet() > 1) {
+                sameEnvironmentOverlap.set(true);
+            }
+            try {
+                Thread.sleep(40);
+                RuntimeControlStatusResult result = RuntimeControlStatusResult.running("HTTP 200", "running");
+                if ("test".equals(command.getEnvironment())) {
+                    result.setCurrentReleaseTag("26-06-08_16-11-25");
+                }
+                return result;
+            } finally {
+                active.decrementAndGet();
+            }
+        }).when(commandExecutor).queryStatus(any());
+
+        RuntimeControlOverviewRespVO result = runtimeControlService.getOverview();
+
+        assertFalse(sameEnvironmentOverlap.get(), "same environment status probes must not overlap");
+        assertEquals("26-06-08_16-11-25",
+                result.getStatuses().get("test").get("intruoyi-full").getCurrentReleaseTag());
+    }
+
+    @Test
+    void getOverviewShouldLimitConcurrentEnvironmentStatusProbes() {
+        AtomicInteger activeQueries = new AtomicInteger();
+        AtomicInteger maxActiveQueries = new AtomicInteger();
+        doAnswer(invocation -> {
+            int active = activeQueries.incrementAndGet();
+            maxActiveQueries.accumulateAndGet(active, Math::max);
+            try {
+                Thread.sleep(40);
+                return RuntimeControlStatusResult.running("HTTP 200", "running");
+            } finally {
+                activeQueries.decrementAndGet();
+            }
+        }).when(commandExecutor).queryStatus(any());
+
+        runtimeControlService.getOverview();
+
+        assertTrue(maxActiveQueries.get() > 1, "overview should keep bounded environment concurrency");
+        assertTrue(maxActiveQueries.get() <= 2, "overview must not start more than two environment probes at once");
+    }
+
+    @Test
     void getOverviewShouldUseLocalWorktreePortsFromStatusScriptPayload() {
         doReturn(RuntimeControlStatusResult.error("unavailable")).when(commandExecutor).queryStatus(any());
         RuntimeControlStatusResult backendStatus = RuntimeControlStatusResult.running("HTTP 200", "listening");
@@ -284,6 +336,35 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
                                 && "nas-user".equals(config.username())
                                 && "nas-secret".equals(config.password())),
                 eq("Backup/ReleasePackage"));
+    }
+
+    @Test
+    void getReleasePackagesShouldScanOnlyRecentReleasePackageDirectories() {
+        stubNasReleaseConfig();
+        List<FileNasListRespVO.Item> items = new java.util.ArrayList<>();
+        for (int index = 0; index < 10; index++) {
+            String releaseTag = "26-06-08_12-00-%02d".formatted(index);
+            String packagePath = "Backup/ReleasePackage/" + releaseTag;
+            items.add(new FileNasListRespVO.Item().setName(releaseTag).setPath(packagePath).setDir(true).setSize(0L));
+            if (index >= 5) {
+                stubReleasePackageManifest(packagePath, releaseTag, true);
+            }
+        }
+        FileNasListRespVO response = new FileNasListRespVO()
+                .setCurrentPath("Backup/ReleasePackage")
+                .setItems(items);
+        doReturn(response).when(nasBrowserService).listFiles(any(NasConnectionConfig.class), eq("Backup/ReleasePackage"));
+
+        List<RuntimeControlReleasePackageRespVO> result = runtimeControlService.getReleasePackages();
+
+        assertEquals(5, result.size());
+        assertEquals(List.of(
+                        "26-06-08_12-00-09",
+                        "26-06-08_12-00-08",
+                        "26-06-08_12-00-07",
+                        "26-06-08_12-00-06",
+                        "26-06-08_12-00-05"),
+                result.stream().map(RuntimeControlReleasePackageRespVO::getPackageDirectoryName).toList());
     }
 
     @Test
