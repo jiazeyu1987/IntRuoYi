@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationMachineDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationWorkerDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
@@ -14,8 +15,10 @@ import cn.iocoder.yudao.module.mes.service.dv.machinery.MesDvMachineryProcessSer
 import cn.iocoder.yudao.module.mes.service.dv.machinery.MesDvMachineryService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationMachineService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationService;
+import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationWorkerService;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -31,6 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -45,6 +49,8 @@ class MesProRouteProcessControllerWorkstationViewTest {
     @Mock
     private MesMdWorkstationMachineService workstationMachineService;
     @Mock
+    private MesMdWorkstationWorkerService workstationWorkerService;
+    @Mock
     private MesDvMachineryService machineryService;
     @Mock
     private MesDvMachineryProcessService machineryProcessService;
@@ -52,6 +58,12 @@ class MesProRouteProcessControllerWorkstationViewTest {
     private MesProBatchRecordReportMapper batchRecordReportMapper;
     @InjectMocks
     private MesProRouteProcessController controller;
+
+    @BeforeEach
+    void setUp() {
+        lenient().when(workstationWorkerService.getWorkstationWorkerListByWorkstationIds(any()))
+                .thenReturn(List.of());
+    }
 
     @Test
     void getRouteProcessListByRoute_returnsWorkstationFieldsWhenPresent() {
@@ -90,6 +102,10 @@ class MesProRouteProcessControllerWorkstationViewTest {
         assertNull(vo.getWorkstationId());
         assertNull(vo.getWorkstationCode());
         assertNull(vo.getWorkstationName());
+        assertEquals("UNCONFIGURED", vo.getCapacitySource());
+        assertEquals(0, vo.getWorkerQuantityTotal());
+        assertEquals(0, vo.getProcessHourlyCapacityTotal().compareTo(BigDecimal.ZERO));
+        assertEquals(0, vo.getProcessShiftCapacityTotal().compareTo(BigDecimal.ZERO));
     }
 
     @Test
@@ -128,11 +144,14 @@ class MesProRouteProcessControllerWorkstationViewTest {
         when(workstationService.getWorkstationListByProcessIds(any()))
                 .thenReturn(List.of(
                         MesMdWorkstationDO.builder().id(201L).processId(104L)
-                                .code("WS-A").name("吹球囊 A").build(),
+                                .code("WS-A").name("吹球囊 A")
+                                .singleStandardHourlyCapacity(new BigDecimal("99.00")).build(),
                         MesMdWorkstationDO.builder().id(202L).processId(104L)
-                                .code("WS-B").name("吹球囊 B").build(),
+                                .code("WS-B").name("吹球囊 B")
+                                .singleStandardHourlyCapacity(new BigDecimal("88.00")).build(),
                         MesMdWorkstationDO.builder().id(203L).processId(105L)
-                                .code("WS-C").name("无设备工位").build()));
+                                .code("WS-C").name("无设备工位")
+                                .singleStandardHourlyCapacity(new BigDecimal("3.00")).build()));
         when(workstationMachineService.getWorkstationMachineListByWorkstationIds(any()))
                 .thenReturn(List.of(
                         MesMdWorkstationMachineDO.builder().id(302L).workstationId(201L)
@@ -153,6 +172,10 @@ class MesProRouteProcessControllerWorkstationViewTest {
                                 .standardHourlyCapacity(new BigDecimal("8.00")).build(),
                         MesDvMachineryProcessDO.builder().machineryId(503L).processId(104L)
                                 .standardHourlyCapacity(new BigDecimal("6.25")).build()));
+        when(workstationWorkerService.getWorkstationWorkerListByWorkstationIds(any()))
+                .thenReturn(List.of(
+                        MesMdWorkstationWorkerDO.builder().id(401L).workstationId(201L).quantity(7).build(),
+                        MesMdWorkstationWorkerDO.builder().id(402L).workstationId(203L).quantity(5).build()));
 
         CommonResult<List<MesProRouteProcessRespVO>> response = controller.getRouteProcessListByRoute(13L);
 
@@ -173,10 +196,18 @@ class MesProRouteProcessControllerWorkstationViewTest {
         assertEquals(303L, withMachines.getMachineryList().get(2).getWorkstationMachineId());
         assertEquals(new BigDecimal("25.00"),
                 withMachines.getMachineryList().get(2).getMachineryHourlyCapacityTotal());
+        assertEquals("MACHINE", withMachines.getCapacitySource());
+        assertEquals(0, withMachines.getWorkerQuantityTotal());
+        assertEquals(0, withMachines.getProcessHourlyCapacityTotal().compareTo(new BigDecimal("74.00")));
+        assertEquals(0, withMachines.getProcessShiftCapacityTotal().compareTo(new BigDecimal("777.000")));
 
         MesProRouteProcessRespVO withoutMachines = response.getData().get(1);
         assertEquals(0, withoutMachines.getMachineryQuantityTotal());
         assertTrue(withoutMachines.getMachineryList().isEmpty());
+        assertEquals("WORKER", withoutMachines.getCapacitySource());
+        assertEquals(5, withoutMachines.getWorkerQuantityTotal());
+        assertEquals(0, withoutMachines.getProcessHourlyCapacityTotal().compareTo(new BigDecimal("15.00")));
+        assertEquals(0, withoutMachines.getProcessShiftCapacityTotal().compareTo(new BigDecimal("157.500")));
     }
 
     @Test

@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.process;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -51,6 +52,18 @@ public class MesProRouteProcessRespVO {
 
     @Schema(description = "设备列表")
     private List<MesProRouteProcessMachineryRespVO> machineryList;
+
+    @Schema(description = "人工人数合计")
+    private Integer workerQuantityTotal;
+
+    @Schema(description = "工序总标准小时产能")
+    private BigDecimal processHourlyCapacityTotal;
+
+    @Schema(description = "工序总标准班次产能")
+    private BigDecimal processShiftCapacityTotal;
+
+    @Schema(description = "产能来源：MACHINE/WORKER/UNCONFIGURED")
+    private String capacitySource;
 
     @Schema(description = "准备时间（分钟）", example = "10")
     private Integer prepareTime;
