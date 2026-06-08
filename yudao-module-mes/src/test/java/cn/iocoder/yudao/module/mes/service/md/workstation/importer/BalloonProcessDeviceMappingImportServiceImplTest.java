@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkshopDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationWorkerDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.wm.warehouse.MesWmWarehouseAreaDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.wm.warehouse.MesWmWarehouseDO;
@@ -15,6 +16,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMachineMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationWorkerMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkshopMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.service.dv.machinery.Sheet1MachineryProcessExcelParser;
@@ -69,6 +71,8 @@ class BalloonProcessDeviceMappingImportServiceImplTest extends BaseDbUnitTest {
     private MesDvMachineryProcessMapper machineryProcessMapper;
     @Resource
     private MesMdWorkstationMachineMapper workstationMachineMapper;
+    @Resource
+    private MesMdWorkstationWorkerMapper workstationWorkerMapper;
 
     @MockitoBean
     private MesMdProductionLineService productionLineService;
@@ -104,6 +108,8 @@ class BalloonProcessDeviceMappingImportServiceImplTest extends BaseDbUnitTest {
                 .id(820001L).code("WS-P001").name("吹球囊成型-工位")
                 .workshopId(900011L).processId(800001L).status(CommonStatusEnum.ENABLE.getStatus())
                 .singleStandardHourlyCapacity(new BigDecimal("12.5")).build());
+        workstationWorkerMapper.insert(MesMdWorkstationWorkerDO.builder()
+                .id(870001L).workstationId(820001L).quantity(7).remark("旧人力配置").build());
         machineryMapper.insert(MesDvMachineryDO.builder()
                 .id(830001L).code("A03190").name("球囊成型机")
                 .workshopId(900010L).status(2).standardHourlyCapacity(new BigDecimal("9.523810")).build());
@@ -138,9 +144,14 @@ class BalloonProcessDeviceMappingImportServiceImplTest extends BaseDbUnitTest {
 
         MesMdWorkstationDO reused = workstationMapper.selectByCode("WS-P001");
         assertNull(reused.getSingleStandardHourlyCapacity());
+        assertEquals(0, workstationWorkerMapper.selectListByWorkstationId(reused.getId()).size());
         MesMdWorkstationDO manual = workstationMapper.selectByCode("WS-P003");
         assertEquals(0, manual.getSingleStandardHourlyCapacity().compareTo(new BigDecimal("70.48")));
         assertEquals(0, workstationMachineMapper.selectListByWorkstationId(manual.getId()).size());
+        List<MesMdWorkstationWorkerDO> manualWorkers = workstationWorkerMapper.selectListByWorkstationId(manual.getId());
+        assertEquals(1, manualWorkers.size());
+        assertNull(manualWorkers.get(0).getPostId());
+        assertEquals(5, manualWorkers.get(0).getQuantity());
     }
 
     @Test

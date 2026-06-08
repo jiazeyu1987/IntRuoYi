@@ -78,6 +78,7 @@ public class MesMdWorkstationCapacityServiceImpl implements MesMdWorkstationCapa
                     .filter(quantity -> quantity != null)
                     .reduce(0, Integer::sum);
             int currentWorkerCount = currentWorkerCountMap.getOrDefault(workstation.getId(), 0);
+            int budgetWorkerCount = currentWorkerCount > 0 ? currentWorkerCount : configuredWorkerCount;
 
             List<MesMdWorkstationMachineDO> machines = machineMap.getOrDefault(workstation.getId(), Collections.emptyList());
             BigDecimal machineryStandardHourlyCapacity = machines.stream()
@@ -89,7 +90,7 @@ public class MesMdWorkstationCapacityServiceImpl implements MesMdWorkstationCapa
                 todayCapacity = machineryStandardHourlyCapacity.multiply(safeEffectiveHours);
             } else if (workstation.getSingleStandardHourlyCapacity() != null) {
                 todayCapacity = workstation.getSingleStandardHourlyCapacity()
-                        .multiply(BigDecimal.valueOf(currentWorkerCount))
+                        .multiply(BigDecimal.valueOf(budgetWorkerCount))
                         .multiply(safeEffectiveHours);
             } else {
                 todayCapacity = BigDecimal.ZERO;
