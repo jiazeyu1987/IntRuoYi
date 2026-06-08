@@ -26,6 +26,8 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBat
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionCreateRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionEntryContextReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionEntryContextRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFormReviewSignReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFormReviewSignRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionOpenOrCreateByContextReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionOpenOrCreateByContextRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionPageReqVO;
@@ -362,6 +364,26 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    public MesProBatchRecordExecutionFormReviewSignRespVO cosignBatchRecordExecution(
+            MesProBatchRecordExecutionFormReviewSignReqVO reqVO) {
+        MesProBatchRecordExecutionDO execution = getActiveExecution(reqVO.getExecutionId());
+        FieldAuditEvidence fieldAuditEvidence = validateFieldAuditEvidence(execution);
+        Long signatureId = executionSignatureService.recordFormReviewSignature(execution.getId(), reqVO.getPassword(),
+                reqVO.getComment(), fieldAuditEvidence.fieldAuditRevision(), fieldAuditEvidence.fieldAuditHeadHash(),
+                fieldAuditEvidence.cellValuesHash());
+        return new MesProBatchRecordExecutionFormReviewSignRespVO()
+                .setExecutionId(execution.getId())
+                .setStatus(execution.getStatus())
+                .setSignatureId(signatureId)
+                .setActionType(MesProBatchRecordExecutionSignatureService.ACTION_FORM_REVIEW)
+                .setMeaningText(resolveSignatureMeaning(MesProBatchRecordExecutionSignatureService.ACTION_FORM_REVIEW))
+                .setCellValuesHash(fieldAuditEvidence.cellValuesHash())
+                .setFieldAuditRevision(fieldAuditEvidence.fieldAuditRevision())
+                .setFieldAuditHeadHash(fieldAuditEvidence.fieldAuditHeadHash());
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
     public MesProBatchRecordExecutionApprovalActionRespVO approveBatchRecordExecution(MesProBatchRecordExecutionApproveReqVO reqVO) {
         MesProBatchRecordExecutionDO execution = getSubmittedExecution(reqVO.getExecutionId());
         MesProBatchRecordApprovalSnapshotDO snapshot = getApprovalSnapshot(execution.getId());
@@ -664,6 +686,17 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
             throw exception(PRO_BATCH_RECORD_EXECUTION_NOT_EXISTS);
         }
         if (!Integer.valueOf(EXECUTION_STATUS_DRAFT).equals(execution.getStatus())) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID);
+        }
+        return execution;
+    }
+
+    private MesProBatchRecordExecutionDO getActiveExecution(Long id) {
+        MesProBatchRecordExecutionDO execution = executionMapper.selectById(id);
+        if (execution == null) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_NOT_EXISTS);
+        }
+        if (!ACTIVE_EXECUTION_STATUSES.contains(execution.getStatus())) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID);
         }
         return execution;
@@ -1038,6 +1071,8 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
             case MesProBatchRecordExecutionSignatureService.ACTION_APPROVE -> "审批通过";
             case MesProBatchRecordExecutionSignatureService.ACTION_REJECT -> "审批驳回";
             case MesProBatchRecordExecutionSignatureService.ACTION_ARCHIVE_SEAL -> "归档封存";
+            case MesProBatchRecordExecutionSignatureService.ACTION_FIELD_CHANGE -> "字段变更";
+            case MesProBatchRecordExecutionSignatureService.ACTION_FORM_REVIEW -> "表单复核";
             default -> actionType;
         };
     }
