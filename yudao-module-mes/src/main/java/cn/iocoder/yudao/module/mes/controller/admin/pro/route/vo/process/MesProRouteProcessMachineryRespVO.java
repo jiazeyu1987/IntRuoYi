@@ -3,6 +3,8 @@ package cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.process;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
+import java.math.BigDecimal;
+
 @Schema(description = "管理后台 - MES 工艺路线工序设备 Response VO")
 @Data
 public class MesProRouteProcessMachineryRespVO {
@@ -30,5 +32,11 @@ public class MesProRouteProcessMachineryRespVO {
 
     @Schema(description = "设备数量", example = "2")
     private Integer quantity;
+
+    @Schema(description = "设备工序单台标准小时产能", example = "25.714286")
+    private BigDecimal machineryStandardHourlyCapacity;
+
+    @Schema(description = "设备工序总标准小时产能", example = "51.428572")
+    private BigDecimal machineryHourlyCapacityTotal;
 
 }

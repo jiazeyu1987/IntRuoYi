@@ -4,11 +4,13 @@ import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.process.MesProRouteProcessRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationMachineDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
+import cn.iocoder.yudao.module.mes.service.dv.machinery.MesDvMachineryProcessService;
 import cn.iocoder.yudao.module.mes.service.dv.machinery.MesDvMachineryService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationMachineService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationService;
@@ -20,6 +22,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
@@ -43,6 +46,8 @@ class MesProRouteProcessControllerWorkstationViewTest {
     private MesMdWorkstationMachineService workstationMachineService;
     @Mock
     private MesDvMachineryService machineryService;
+    @Mock
+    private MesDvMachineryProcessService machineryProcessService;
     @Mock
     private MesProBatchRecordReportMapper batchRecordReportMapper;
     @InjectMocks
@@ -140,6 +145,14 @@ class MesProRouteProcessControllerWorkstationViewTest {
                 501L, MesDvMachineryDO.builder().id(501L).code("M-A").name("设备 A").build(),
                 502L, MesDvMachineryDO.builder().id(502L).code("M-B").name("设备 B").build(),
                 503L, MesDvMachineryDO.builder().id(503L).code("M-C").name("设备 C").build()));
+        when(machineryProcessService.getMachineryProcessListByMachineryIds(any()))
+                .thenReturn(List.of(
+                        MesDvMachineryProcessDO.builder().machineryId(501L).processId(104L)
+                                .standardHourlyCapacity(new BigDecimal("12.50")).build(),
+                        MesDvMachineryProcessDO.builder().machineryId(502L).processId(104L)
+                                .standardHourlyCapacity(new BigDecimal("8.00")).build(),
+                        MesDvMachineryProcessDO.builder().machineryId(503L).processId(104L)
+                                .standardHourlyCapacity(new BigDecimal("6.25")).build()));
 
         CommonResult<List<MesProRouteProcessRespVO>> response = controller.getRouteProcessListByRoute(13L);
 
@@ -150,8 +163,16 @@ class MesProRouteProcessControllerWorkstationViewTest {
         assertEquals("WS-A", withMachines.getMachineryList().get(0).getWorkstationCode());
         assertEquals("M-A", withMachines.getMachineryList().get(0).getMachineryCode());
         assertEquals(2, withMachines.getMachineryList().get(0).getQuantity());
+        assertEquals(new BigDecimal("12.50"),
+                withMachines.getMachineryList().get(0).getMachineryStandardHourlyCapacity());
+        assertEquals(new BigDecimal("25.00"),
+                withMachines.getMachineryList().get(0).getMachineryHourlyCapacityTotal());
         assertEquals(302L, withMachines.getMachineryList().get(1).getWorkstationMachineId());
+        assertEquals(new BigDecimal("24.00"),
+                withMachines.getMachineryList().get(1).getMachineryHourlyCapacityTotal());
         assertEquals(303L, withMachines.getMachineryList().get(2).getWorkstationMachineId());
+        assertEquals(new BigDecimal("25.00"),
+                withMachines.getMachineryList().get(2).getMachineryHourlyCapacityTotal());
 
         MesProRouteProcessRespVO withoutMachines = response.getData().get(1);
         assertEquals(0, withoutMachines.getMachineryQuantityTotal());
