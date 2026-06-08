@@ -1,0 +1,33 @@
+package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
+
+import cn.iocoder.yudao.framework.common.exception.ErrorCode;
+
+public interface MesProEdhrBatchExecutionErrorCodeConstants {
+
+    ErrorCode PRO_EDHR_BATCH_EXECUTION_NOT_EXISTS =
+            new ErrorCode(1_040_750_400, "eDHR 批次执行不存在");
+    ErrorCode PRO_EDHR_BATCH_EXECUTION_WORK_ORDER_NOT_EXISTS =
+            new ErrorCode(1_040_750_401, "eDHR 批次执行对应工单不存在");
+    ErrorCode PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS =
+            new ErrorCode(1_040_750_402, "eDHR 批次执行对应工艺路线不存在");
+    ErrorCode PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED =
+            new ErrorCode(1_040_750_403, "eDHR 批次执行路线缺少默认批记录");
+    ErrorCode PRO_EDHR_BATCH_EXECUTION_TASK_NOT_EXISTS =
+            new ErrorCode(1_040_750_404, "eDHR 批次工序任务不存在");
+    ErrorCode PRO_EDHR_BATCH_EXECUTION_TASK_BLOCKED =
+            new ErrorCode(1_040_750_405, "eDHR 批次工序任务被阻塞");
+    ErrorCode PRO_EDHR_BATCH_EXECUTION_STATUS_INVALID =
+            new ErrorCode(1_040_750_406, "当前 eDHR 批次状态不允许该操作");
+    ErrorCode PRO_EDHR_BATCH_EXECUTION_CLOSE_BLOCKED =
+            new ErrorCode(1_040_750_407, "eDHR 批次存在未完成或证据不完整的工序，禁止关闭");
+    ErrorCode PRO_EDHR_BATCH_EXECUTION_SIGNATURE_REQUIRED =
+            new ErrorCode(1_040_750_408, "eDHR 批次关闭缺少必要电子签名");
+    ErrorCode PRO_EDHR_BATCH_EXECUTION_AUDIT_CHAIN_INVALID =
+            new ErrorCode(1_040_750_409, "eDHR 批次关闭审计链校验失败");
+    ErrorCode PRO_EDHR_BATCH_EXECUTION_ARCHIVE_NOT_CLOSED =
+            new ErrorCode(1_040_750_410, "只有关闭后的 eDHR 批次才允许生成最终归档");
+    ErrorCode PRO_EDHR_BATCH_EXECUTION_ARCHIVE_NOT_EXISTS =
+            new ErrorCode(1_040_750_411, "eDHR 批次最终归档不存在");
+    ErrorCode PRO_EDHR_BATCH_EXECUTION_TASK_CONTEXT_REQUIRED =
+            new ErrorCode(1_040_750_412, "eDHR 批次工序缺少唯一生产任务或工作站上下文");
+}

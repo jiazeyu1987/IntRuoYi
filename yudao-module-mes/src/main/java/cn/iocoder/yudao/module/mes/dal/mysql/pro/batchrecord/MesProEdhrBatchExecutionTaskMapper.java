@@ -1,0 +1,24 @@
+package cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord;
+
+import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
+import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionTaskDO;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
+
+import java.util.List;
+
+@Mapper
+public interface MesProEdhrBatchExecutionTaskMapper extends BaseMapperX<MesProEdhrBatchExecutionTaskDO> {
+
+    default List<MesProEdhrBatchExecutionTaskDO> selectListByBatchExecutionId(Long batchExecutionId) {
+        return selectList(new LambdaQueryWrapperX<MesProEdhrBatchExecutionTaskDO>()
+                .eq(MesProEdhrBatchExecutionTaskDO::getBatchExecutionId, batchExecutionId)
+                .orderByAsc(MesProEdhrBatchExecutionTaskDO::getRouteProcessSort)
+                .orderByAsc(MesProEdhrBatchExecutionTaskDO::getId));
+    }
+
+    @Select("SELECT * FROM mes_pro_edhr_batch_execution_task WHERE id = #{id} FOR UPDATE")
+    MesProEdhrBatchExecutionTaskDO selectByIdForUpdate(@Param("id") Long id);
+}

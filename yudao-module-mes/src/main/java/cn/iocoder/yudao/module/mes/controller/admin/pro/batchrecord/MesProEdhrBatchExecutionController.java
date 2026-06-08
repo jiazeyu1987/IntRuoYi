@@ -1,0 +1,75 @@
+package cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord;
+
+import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionCloseReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionOpenOrCreateReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionReviewTimelineRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskOpenReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskOpenRespVO;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionService;
+import jakarta.annotation.Resource;
+import jakarta.validation.Valid;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
+
+@RestController
+@RequestMapping("/mes/pro/edhr-batch-execution")
+@Validated
+public class MesProEdhrBatchExecutionController {
+
+    @Resource
+    private MesProEdhrBatchExecutionService batchExecutionService;
+
+    @GetMapping("/page")
+    @PreAuthorize("@ss.hasPermission('mes:pro-edhr-batch-execution:query')")
+    public CommonResult<PageResult<EdhrBatchExecutionRespVO>> getPage(@Valid EdhrBatchExecutionPageReqVO reqVO) {
+        return success(batchExecutionService.getPage(reqVO));
+    }
+
+    @GetMapping("/get")
+    @PreAuthorize("@ss.hasPermission('mes:pro-edhr-batch-execution:query')")
+    public CommonResult<EdhrBatchExecutionRespVO> get(@RequestParam("id") Long id) {
+        return success(batchExecutionService.get(id));
+    }
+
+    @PostMapping("/open-or-create")
+    @PreAuthorize("@ss.hasPermission('mes:pro-edhr-batch-execution:create')")
+    public CommonResult<EdhrBatchExecutionRespVO> openOrCreate(@Valid @RequestBody EdhrBatchExecutionOpenOrCreateReqVO reqVO) {
+        return success(batchExecutionService.openOrCreate(reqVO));
+    }
+
+    @PostMapping("/task/open")
+    @PreAuthorize("@ss.hasPermission('mes:pro-edhr-batch-execution:update')")
+    public CommonResult<EdhrBatchExecutionTaskOpenRespVO> openTask(@Valid @RequestBody EdhrBatchExecutionTaskOpenReqVO reqVO) {
+        return success(batchExecutionService.openTask(reqVO));
+    }
+
+    @PostMapping("/sync-status")
+    @PreAuthorize("@ss.hasPermission('mes:pro-edhr-batch-execution:update')")
+    public CommonResult<EdhrBatchExecutionRespVO> syncStatus(@RequestParam("id") Long id) {
+        return success(batchExecutionService.syncStatus(id));
+    }
+
+    @GetMapping("/review-timeline")
+    @PreAuthorize("@ss.hasPermission('mes:pro-edhr-batch-execution:query')")
+    public CommonResult<EdhrBatchExecutionReviewTimelineRespVO> reviewTimeline(@RequestParam("id") Long id) {
+        return success(batchExecutionService.getReviewTimeline(id));
+    }
+
+    @PostMapping("/close")
+    @PreAuthorize("@ss.hasPermission('mes:pro-edhr-batch-execution:close')")
+    public CommonResult<EdhrBatchExecutionRespVO> close(@Valid @RequestBody EdhrBatchExecutionCloseReqVO reqVO) {
+        return success(batchExecutionService.close(reqVO));
+    }
+}

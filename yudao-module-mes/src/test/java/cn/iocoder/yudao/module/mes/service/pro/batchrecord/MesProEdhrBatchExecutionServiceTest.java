@@ -1,0 +1,516 @@
+package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
+
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionArchiveDownloadRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionArchiveGenerateReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionArchiveRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionCloseReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionOpenOrCreateReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionReviewTimelineRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskOpenReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskOpenRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionOpenOrCreateByContextReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionOpenOrCreateByContextRespVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionSignatureDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionSignatureDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionTaskDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionSignatureMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionArchiveMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionSignatureMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionTaskMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
+import jakarta.annotation.Resource;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
+import java.util.List;
+
+import static cn.iocoder.yudao.framework.common.exception.enums.GlobalErrorCodeConstants.BAD_REQUEST;
+import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
+import static cn.iocoder.yudao.framework.test.core.util.RandomUtils.randomLongId;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_ARCHIVE_NOT_CLOSED;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_CLOSE_BLOCKED;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_TASK_BLOCKED;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_TASK_CONTEXT_REQUIRED;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@Import(MesProEdhrBatchExecutionServiceImpl.class)
+class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
+
+    @Resource
+    private MesProEdhrBatchExecutionService batchExecutionService;
+    @Resource
+    private MesProEdhrBatchExecutionMapper batchExecutionMapper;
+    @Resource
+    private MesProEdhrBatchExecutionTaskMapper batchTaskMapper;
+    @Resource
+    private MesProEdhrBatchExecutionArchiveMapper batchArchiveMapper;
+    @Resource
+    private MesProWorkOrderMapper workOrderMapper;
+    @Resource
+    private MesProRouteMapper routeMapper;
+    @Resource
+    private MesProRouteProcessMapper routeProcessMapper;
+    @Resource
+    private MesProProcessMapper processMapper;
+    @Resource
+    private MesProBatchRecordReportMapper reportMapper;
+    @Resource
+    private MesProBatchRecordExecutionMapper executionMapper;
+    @Resource
+    private MesProBatchRecordExecutionSignatureMapper signatureMapper;
+    @Resource
+    private MesProEdhrBatchExecutionSignatureMapper batchSignatureMapper;
+    @Resource
+    private MesProTaskMapper taskMapper;
+
+    @MockitoBean
+    private MesProBatchRecordExecutionService singleExecutionService;
+
+    @BeforeEach
+    void setTenant() {
+        TenantContextHolder.setTenantId(1L);
+    }
+
+    @Test
+    void openOrCreate_generatesRouteOrderedTasksAndIsIdempotent() {
+        Fixture fixture = insertRouteFixture(true, true);
+
+        EdhrBatchExecutionOpenOrCreateReqVO reqVO = new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-EDHR-001")
+                .setRouteId(fixture.routeId());
+
+        EdhrBatchExecutionRespVO created = batchExecutionService.openOrCreate(reqVO);
+        EdhrBatchExecutionRespVO reopened = batchExecutionService.openOrCreate(reqVO);
+
+        assertEquals(created.getId(), reopened.getId());
+        assertEquals("BATCH-EDHR-001", created.getBatchCode());
+        assertEquals(2, created.getTaskTotal());
+        assertEquals(0, created.getTaskApprovedCount());
+        assertEquals(0, created.getBlockedCount());
+        assertFalse(created.getCanClose());
+        assertEquals(2, created.getTasks().size());
+        assertEquals(10, created.getTasks().get(0).getRouteProcessSort());
+        assertEquals(20, created.getTasks().get(1).getRouteProcessSort());
+
+        List<MesProEdhrBatchExecutionTaskDO> tasks = batchTaskMapper.selectListByBatchExecutionId(created.getId());
+        assertEquals(2, tasks.size());
+        assertEquals(fixture.reportId1(), tasks.get(0).getBatchRecordReportId());
+        assertEquals(fixture.reportId2(), tasks.get(1).getBatchRecordReportId());
+    }
+
+    @Test
+    void openOrCreate_marksMissingDefaultReportAsOptionalAndCloseIgnoresIt() {
+        Fixture fixture = insertRouteFixture(true, false);
+
+        EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-OPTIONAL")
+                .setRouteId(fixture.routeId()));
+
+        assertEquals(0, batch.getBlockedCount());
+        assertFalse(batch.getCanClose());
+        EdhrBatchExecutionTaskRespVO optional = batch.getTasks().stream()
+                .filter(task -> Boolean.FALSE.equals(task.getRequiredFlag()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_WAITING, optional.getStatus());
+        assertEquals(null, optional.getBlockerCode());
+
+        assertServiceException(() -> batchExecutionService.close(new EdhrBatchExecutionCloseReqVO()
+                .setId(batch.getId())
+                .setPassword("secret")
+                .setComment("close")),
+                PRO_EDHR_BATCH_EXECUTION_CLOSE_BLOCKED);
+
+        bindApprovedExecution(batch.getTasks().get(0).getId(), 7101L, true, true, true);
+        EdhrBatchExecutionRespVO closed = batchExecutionService.close(new EdhrBatchExecutionCloseReqVO()
+                .setId(batch.getId())
+                .setPassword("secret")
+                .setComment("close"));
+        assertEquals(MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_CLOSED, closed.getStatus());
+    }
+
+    @Test
+    void openTask_rejectsOptionalRouteProcessWithoutBatchRecord() {
+        Fixture fixture = insertRouteFixture(true, false);
+        EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-OPTIONAL-OPEN")
+                .setRouteId(fixture.routeId()));
+        Long optionalTaskId = batch.getTasks().stream()
+                .filter(task -> Boolean.FALSE.equals(task.getRequiredFlag()))
+                .map(EdhrBatchExecutionTaskRespVO::getId)
+                .findFirst()
+                .orElseThrow();
+
+        assertServiceException(() -> batchExecutionService.openTask(new EdhrBatchExecutionTaskOpenReqVO()
+                .setBatchExecutionId(batch.getId())
+                .setTaskId(optionalTaskId)),
+                PRO_EDHR_BATCH_EXECUTION_TASK_BLOCKED);
+    }
+
+    @Test
+    void openTask_bindsExistingSingleExecutionContext() {
+        Fixture fixture = insertRouteFixture(true, true);
+        EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-OPEN-TASK")
+                .setRouteId(fixture.routeId()));
+        EdhrBatchExecutionTaskRespVO batchTask = batch.getTasks().get(0);
+        Long taskId = batchTask.getId();
+        MesProTaskDO productionTask = insertProductionTask(
+                fixture.workOrderId(), fixture.routeId(), batchTask.getProcessId(), 80001L);
+        when(singleExecutionService.openOrCreateByContext(any()))
+                .thenReturn(new MesProBatchRecordExecutionOpenOrCreateByContextRespVO()
+                        .setId(9001L)
+                        .setCreated(true)
+                        .setStatus(0));
+
+        EdhrBatchExecutionTaskOpenRespVO response = batchExecutionService.openTask(new EdhrBatchExecutionTaskOpenReqVO()
+                .setBatchExecutionId(batch.getId())
+                .setTaskId(taskId));
+
+        assertEquals(9001L, response.getExecutionId());
+        assertEquals(taskId, response.getTaskId());
+        assertNotNull(response.getExecutionPageQuery());
+        ArgumentCaptor<MesProBatchRecordExecutionOpenOrCreateByContextReqVO> reqCaptor =
+                ArgumentCaptor.forClass(MesProBatchRecordExecutionOpenOrCreateByContextReqVO.class);
+        verify(singleExecutionService).openOrCreateByContext(reqCaptor.capture());
+        assertEquals(productionTask.getId(), reqCaptor.getValue().getTaskId());
+        assertEquals(80001L, reqCaptor.getValue().getWorkstationId());
+        assertEquals(batchTask.getProcessId(), reqCaptor.getValue().getProcessId());
+        assertEquals(batchTask.getRouteProcessId(), reqCaptor.getValue().getRouteProcessId());
+        assertEquals(9001L, batchTaskMapper.selectById(taskId).getExecutionId());
+    }
+
+    @Test
+    void openTask_requiresProductionTaskContext() {
+        Fixture fixture = insertRouteFixture(true, true);
+        EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-NO-TASK-CONTEXT")
+                .setRouteId(fixture.routeId()));
+
+        assertServiceException(() -> batchExecutionService.openTask(new EdhrBatchExecutionTaskOpenReqVO()
+                .setBatchExecutionId(batch.getId())
+                .setTaskId(batch.getTasks().get(0).getId())),
+                PRO_EDHR_BATCH_EXECUTION_TASK_CONTEXT_REQUIRED);
+    }
+
+    @Test
+    void openTask_usesSingleWorkOrderTaskWhenRouteProcessDoesNotHaveMatchingProductionTask() {
+        Fixture fixture = insertRouteFixture(true, true);
+        EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-SINGLE-TASK-CONTEXT")
+                .setRouteId(fixture.routeId()));
+        EdhrBatchExecutionTaskRespVO batchTask = batch.getTasks().get(0);
+        MesProTaskDO productionTask = insertProductionTask(
+                fixture.workOrderId(), fixture.routeId(), randomLongId(), 80002L);
+        when(singleExecutionService.openOrCreateByContext(any()))
+                .thenReturn(new MesProBatchRecordExecutionOpenOrCreateByContextRespVO()
+                        .setId(9002L)
+                        .setCreated(true)
+                        .setStatus(0));
+
+        batchExecutionService.openTask(new EdhrBatchExecutionTaskOpenReqVO()
+                .setBatchExecutionId(batch.getId())
+                .setTaskId(batchTask.getId()));
+
+        ArgumentCaptor<MesProBatchRecordExecutionOpenOrCreateByContextReqVO> reqCaptor =
+                ArgumentCaptor.forClass(MesProBatchRecordExecutionOpenOrCreateByContextReqVO.class);
+        verify(singleExecutionService).openOrCreateByContext(reqCaptor.capture());
+        assertEquals(productionTask.getId(), reqCaptor.getValue().getTaskId());
+        assertEquals(80002L, reqCaptor.getValue().getWorkstationId());
+        assertEquals(batchTask.getProcessId(), reqCaptor.getValue().getProcessId());
+    }
+
+    @Test
+    void close_requiresSubmitReviewApproveSignaturesForEveryRequiredTask() {
+        Fixture fixture = insertRouteFixture(true, true);
+        EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-CLOSE")
+                .setRouteId(fixture.routeId()));
+        bindApprovedExecution(batch.getTasks().get(0).getId(), 7001L, true, false, true);
+        bindApprovedExecution(batch.getTasks().get(1).getId(), 7002L, true, true, true);
+
+        assertServiceException(() -> batchExecutionService.close(new EdhrBatchExecutionCloseReqVO()
+                .setId(batch.getId())
+                .setPassword("secret")
+                .setComment("close batch")),
+                PRO_EDHR_BATCH_EXECUTION_CLOSE_BLOCKED);
+
+        insertSignature(7001L, "FORM_REVIEW");
+        EdhrBatchExecutionRespVO closed = batchExecutionService.close(new EdhrBatchExecutionCloseReqVO()
+                .setId(batch.getId())
+                .setPassword("secret")
+                .setComment("close batch"));
+        assertEquals(MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_CLOSED, closed.getStatus());
+        assertTrue(closed.getCanArchive());
+        assertNotNull(batchExecutionMapper.selectById(batch.getId()).getClosedAt());
+    }
+
+    @Test
+    void generateArchive_requiresClosedBatch() {
+        Fixture fixture = insertRouteFixture(true, true);
+        EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-ARCHIVE")
+                .setRouteId(fixture.routeId()));
+
+        assertServiceException(() -> batchExecutionService.generateArchive(new EdhrBatchExecutionArchiveGenerateReqVO()
+                .setBatchExecutionId(batch.getId())
+                .setArtifactType("BATCH_FINAL_PDF")),
+                PRO_EDHR_BATCH_EXECUTION_ARCHIVE_NOT_CLOSED);
+
+        batchExecutionMapper.updateById(new MesProEdhrBatchExecutionDO()
+                .setId(batch.getId())
+                .setStatus(MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_CLOSED)
+                .setClosedAt(LocalDateTime.now()));
+
+        EdhrBatchExecutionArchiveRespVO archive = batchExecutionService.generateArchive(new EdhrBatchExecutionArchiveGenerateReqVO()
+                .setBatchExecutionId(batch.getId())
+                .setArtifactType("BATCH_FINAL_PDF"));
+        assertNotNull(archive.getId());
+        assertEquals(1, batchArchiveMapper.selectListByBatchExecutionId(batch.getId()).size());
+        assertEquals(archive.getId(), batchExecutionService.getLatestArchive(batch.getId()).getId());
+
+        EdhrBatchExecutionArchiveDownloadRespVO download = batchExecutionService.downloadArchive(archive.getId());
+        assertEquals(archive.getFileName(), download.getFileName());
+        assertEquals("application/pdf", download.getContentType());
+        assertTrue(download.getContent().length > 0);
+        assertEquals("%PDF-1.4", new String(download.getContent(), 0, 8, StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void getReviewTimeline_returnsBatchTasksSignaturesAndArchives() {
+        Fixture fixture = insertRouteFixture(true, true);
+        EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-REVIEW")
+                .setRouteId(fixture.routeId()));
+        batchTaskMapper.updateById(new MesProEdhrBatchExecutionTaskDO()
+                .setId(batch.getTasks().get(0).getId())
+                .setExecutionId(8001L)
+                .setStatus(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_APPROVED)
+                .setApprovedAt(LocalDateTime.now()));
+        batchExecutionMapper.updateById(new MesProEdhrBatchExecutionDO()
+                .setId(batch.getId())
+                .setStatus(MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_CLOSED)
+                .setAggregateHash("dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd")
+                .setClosedAt(LocalDateTime.now()));
+        batchSignatureMapper.insert(new MesProEdhrBatchExecutionSignatureDO()
+                .setBatchExecutionId(batch.getId())
+                .setActorId(1L)
+                .setActorName("关闭人")
+                .setActionType("BATCH_CLOSE")
+                .setSignatureMode("PASSWORD")
+                .setPasswordVerified(true)
+                .setComment("close")
+                .setAggregateHash("dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd")
+                .setSignedAt(LocalDateTime.now()));
+        batchExecutionService.generateArchive(new EdhrBatchExecutionArchiveGenerateReqVO()
+                .setBatchExecutionId(batch.getId())
+                .setArtifactType("BATCH_FINAL_PDF"));
+
+        EdhrBatchExecutionReviewTimelineRespVO timeline = batchExecutionService.getReviewTimeline(batch.getId());
+
+        assertEquals(batch.getId(), timeline.getBatchExecutionId());
+        assertEquals(1, timeline.getBatchEvents().size());
+        assertEquals(2, timeline.getTaskEvents().size());
+        assertFalse(timeline.getSignatureRecords().isEmpty());
+        assertEquals(1, timeline.getArchiveVersions().size());
+    }
+
+    @Test
+    void create_requiresBatchCodeAndRouteProcesses() {
+        MesProWorkOrderDO workOrder = MesProWorkOrderDO.builder()
+                .code("WO-EMPTY")
+                .name("工单")
+                .productId(1001L)
+                .batchCode("BATCH-EMPTY")
+                .build();
+        workOrderMapper.insert(workOrder);
+        MesProRouteDO route = MesProRouteDO.builder().code("ROUTE-EMPTY").name("空路线").status(0).build();
+        routeMapper.insert(route);
+
+        assertServiceException(() -> batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(workOrder.getId())
+                .setBatchCode(" ")
+                .setRouteId(route.getId())),
+                BAD_REQUEST);
+
+        assertServiceException(() -> batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(workOrder.getId())
+                .setBatchCode("BATCH-EMPTY")
+                .setRouteId(route.getId())),
+                PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
+    }
+
+    @Test
+    void create_requiresAtLeastOneRouteProcessWithDefaultReport() {
+        Fixture fixture = insertRouteFixture(false, false);
+
+        assertServiceException(() -> batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-NO-REPORT")
+                .setRouteId(fixture.routeId())),
+                PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
+    }
+
+    private Fixture insertRouteFixture(boolean firstReport, boolean secondReport) {
+        MesProWorkOrderDO workOrder = MesProWorkOrderDO.builder()
+                .code("WO-" + randomLongId())
+                .name("eDHR 工单")
+                .productId(1001L)
+                .batchCode("BATCH-SRC")
+                .build();
+        workOrderMapper.insert(workOrder);
+
+        MesProRouteDO route = MesProRouteDO.builder()
+                .code("ROUTE-" + randomLongId())
+                .name("eDHR 路线")
+                .status(0)
+                .build();
+        routeMapper.insert(route);
+
+        MesProProcessDO process1 = MesProProcessDO.builder().code("P-10").name("第一工序").status(0).build();
+        MesProProcessDO process2 = MesProProcessDO.builder().code("P-20").name("第二工序").status(0).build();
+        processMapper.insert(process1);
+        processMapper.insert(process2);
+
+        String reportId1 = firstReport ? insertReport("RPT-10", "表1") : null;
+        String reportId2 = secondReport ? insertReport("RPT-20", "表2") : null;
+
+        routeProcessMapper.insert(MesProRouteProcessDO.builder()
+                .routeId(route.getId())
+                .processId(process1.getId())
+                .sort(10)
+                .keyFlag(true)
+                .checkFlag(false)
+                .batchRecordReportId(reportId1)
+                .build());
+        routeProcessMapper.insert(MesProRouteProcessDO.builder()
+                .routeId(route.getId())
+                .processId(process2.getId())
+                .sort(20)
+                .keyFlag(false)
+                .checkFlag(false)
+                .batchRecordReportId(reportId2)
+                .build());
+
+        return new Fixture(workOrder.getId(), route.getId(), reportId1, reportId2);
+    }
+
+    private String insertReport(String reportId, String name) {
+        MesProBatchRecordReportDO report = new MesProBatchRecordReportDO();
+        report.setSampleKey("sample-" + reportId);
+        report.setRouteKey("A");
+        report.setSourceFileName("source.xlsx");
+        report.setSourceFileSha256("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+        report.setSourceTableIndex((int) (Math.abs(randomLongId()) % 10000));
+        report.setReportId(reportId);
+        report.setReportCode(reportId);
+        report.setReportName(name);
+        report.setReportCategoryId("cat");
+        report.setLastImportTime(LocalDateTime.now());
+        reportMapper.insert(report);
+        return reportId;
+    }
+
+    private MesProTaskDO insertProductionTask(Long workOrderId, Long routeId, Long processId, Long workstationId) {
+        MesProTaskDO productionTask = MesProTaskDO.builder()
+                .code("TASK-" + randomLongId())
+                .name("eDHR 生产任务")
+                .workOrderId(workOrderId)
+                .routeId(routeId)
+                .processId(processId)
+                .workstationId(workstationId)
+                .status(0)
+                .build();
+        taskMapper.insert(productionTask);
+        return productionTask;
+    }
+
+    private void bindApprovedExecution(Long taskId, Long executionId, boolean submit, boolean review, boolean approve) {
+        batchTaskMapper.updateById(new MesProEdhrBatchExecutionTaskDO()
+                .setId(taskId)
+                .setExecutionId(executionId)
+                .setStatus(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_APPROVED));
+        executionMapper.insert(new MesProBatchRecordExecutionDO()
+                .setId(executionId)
+                .setExecutionCode("BRE-" + executionId)
+                .setWorkOrderId(1L)
+                .setWorkOrderCode("WO")
+                .setBatchCode("BATCH")
+                .setStatus(3)
+                .setSheetLayoutJson("{}")
+                .setExecutionSnapshotJson("{}")
+                .setCellValuesJson("{}")
+                .setCellValuesHash("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+                .setFieldAuditRevision(1L)
+                .setFieldAuditHeadHash("cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc")
+                .setDomainTraceStatus("VERIFIED"));
+        if (submit) {
+            insertSignature(executionId, "SUBMIT");
+        }
+        if (review) {
+            insertSignature(executionId, "FORM_REVIEW");
+        }
+        if (approve) {
+            insertSignature(executionId, "APPROVE");
+        }
+    }
+
+    private void insertSignature(Long executionId, String actionType) {
+        signatureMapper.insert(MesProBatchRecordExecutionSignatureDO.builder()
+                .executionId(executionId)
+                .actorId(1L)
+                .actorName("签名人")
+                .actionType(actionType)
+                .signatureMode("PASSWORD")
+                .passwordVerified(true)
+                .signedAt(LocalDateTime.now())
+                .cellValuesHash("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+                .fieldAuditHeadHash("cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc")
+                .fieldAuditRevision(1L)
+                .build());
+    }
+
+    private record Fixture(Long workOrderId, Long routeId, String reportId1, String reportId2) {
+    }
+}
