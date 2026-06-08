@@ -48,6 +48,24 @@ class RuntimeControlCommandExecutorImplTest {
         assertEquals(tempDir.toAbsolutePath().normalize().toString(), output);
     }
 
+    @Test
+    void queryStatusShouldUseConfiguredStatusCommandTimeout() throws Exception {
+        RuntimeControlProperties properties = propertiesWithRepoRoot(tempDir.toString());
+        properties.setStatusCommandTimeout(Duration.ofMillis(200));
+        RuntimeControlCommandExecutorImpl executor = executorWithProperties(properties);
+        Path script = writePowerShellScript("""
+                Start-Sleep -Seconds 2
+                Write-Output '{"status":"running","httpStatus":"HTTP 200","runtimeState":"running"}'
+                """);
+
+        RuntimeControlStatusResult status = executor.queryStatus(command(script));
+
+        assertEquals("error", status.getStatus());
+        assertEquals("ERROR", status.getHttpStatus());
+        assertEquals("unknown", status.getRuntimeState());
+        assertTrue(status.getBlockedReason().contains("Command timed out"));
+    }
+
     private RuntimeControlProperties propertiesWithRepoRoot(String repoRoot) {
         RuntimeControlProperties properties = RuntimeControlProperties.createDefaultForTests(tempDir.resolve("state"));
         properties.setRepoRoot(repoRoot);
