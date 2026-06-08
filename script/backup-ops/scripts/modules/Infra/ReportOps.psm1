@@ -206,6 +206,8 @@ function New-BackupManifestModel {
     return [pscustomobject]([ordered]@{
             schemaVersion = 'v2'
             backupId      = $Request['BackupId']
+            targetEnvironment = if ($Request.ContainsKey('TargetEnvironment')) { $Request['TargetEnvironment'] } else { $Request['Environment'] }
+            targetHost    = if ($Request.ContainsKey('TargetHost')) { $Request['TargetHost'] } elseif ($source.Contains('serverHost')) { $source['serverHost'] } else { $null }
             backupType    = $Request['BackupType']
             environment   = $Request['Environment']
             status        = $status
@@ -221,7 +223,7 @@ function New-BackupManifestModel {
                 })
             artifacts     = [pscustomobject]([ordered]@{
                     mysqlDump      = if ($Request.ContainsKey('MySqlDumpPath')) { $Request['MySqlDumpPath'] } else { 'mysql/ruoyi-vue-pro.sql.gz' }
-                    objectSnapshot = if ($Request.ContainsKey('ObjectSnapshotPath')) { $Request['ObjectSnapshotPath'] } else { 'objects/objects-yudao.tar' }
+                    objectSnapshot = if ($Request.ContainsKey('ObjectSnapshotPath')) { $Request['ObjectSnapshotPath'] } else { 'objects/manifest-object-inventory.json' }
                     composeFile    = if ($Request.ContainsKey('ComposeFilePath')) { $Request['ComposeFilePath'] } else { 'deploy/docker-compose.yml' }
                     runtimeEnv     = if ($Request.ContainsKey('RuntimeEnvPath')) { $Request['RuntimeEnvPath'] } else { 'deploy/runtime.env' }
                     imageTagFile   = if ($Request.ContainsKey('ImageTagFilePath')) { $Request['ImageTagFilePath'] } else { 'deploy/image-tag.txt' }

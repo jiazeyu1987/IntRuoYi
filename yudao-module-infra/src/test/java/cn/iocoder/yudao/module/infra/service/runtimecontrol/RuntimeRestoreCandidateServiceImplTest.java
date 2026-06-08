@@ -97,15 +97,26 @@ class RuntimeRestoreCandidateServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void listRestoreCandidatesShouldAcceptRemoteArchiveObjectSnapshot() throws Exception {
-        createArchiveRestorePoint("20260606-145029");
+    void listRestoreCandidatesShouldAcceptIncrementalManifestObjectSnapshot() throws Exception {
+        createRestorePoint("20260606-145029", true, true, true, true);
 
         RuntimeControlRestoreCandidateRespVO candidate = candidateService.listRestoreCandidates().get(0);
 
         assertEquals("AVAILABLE", candidate.getStatus());
         assertTrue(candidate.getBlockedReasons().isEmpty());
-        assertEquals("objects/objects-yudao.tar", candidate.getComponentSummary().get("minio"));
-        assertEquals("objects/objects-yudao.tar", candidate.getComponentSummary().get("businessFiles"));
+        assertEquals("objects/manifest-object-inventory.json", candidate.getComponentSummary().get("minio"));
+        assertEquals("objects/manifest-object-inventory.json", candidate.getComponentSummary().get("businessFiles"));
+    }
+
+    @Test
+    void listRestoreCandidatesShouldBlockLegacyTarObjectSnapshot() throws Exception {
+        createArchiveRestorePoint("20260606-145029");
+
+        RuntimeControlRestoreCandidateRespVO candidate = candidateService.listRestoreCandidates().get(0);
+
+        assertEquals("BLOCKED", candidate.getStatus());
+        assertTrue(candidate.getBlockedReasons().stream()
+                .anyMatch(reason -> reason.contains("manifest-object-inventory.json")));
     }
 
     @Test
@@ -121,6 +132,22 @@ class RuntimeRestoreCandidateServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void listRestoreCandidatesShouldBlockManifestWithoutTestTargetProof() throws Exception {
+        createRestorePoint("20260526-010203", true, true, true, true);
+        String checksumsText = "sha256  deploy/runtime.env\n";
+        java.nio.file.Files.writeString(backupPointsRoot.resolve("20260526-010203")
+                        .resolve("manifest").resolve("manifest.json"),
+                recoverySetManifestWithoutTargetProof("20260526-010203", "20260526_010203",
+                        sha256(checksumsText)));
+
+        RuntimeControlRestoreCandidateRespVO candidate = candidateService.listRestoreCandidates().get(0);
+
+        assertEquals("BLOCKED", candidate.getStatus());
+        assertTrue(candidate.getBlockedReasons().stream()
+                .anyMatch(reason -> reason.contains("targetEnvironment") && reason.contains("172.30.30.58")));
+    }
+
+    @Test
     void listRestoreCandidatesShouldExposeRecoverySetFields() throws Exception {
         createRestorePoint("20260526-010203", true, true, true, true);
 
@@ -133,7 +160,7 @@ class RuntimeRestoreCandidateServiceImplTest extends BaseMockitoUnitTest {
         assertEquals("deploy/runtime.env", candidate.getConfigurationManifestPath());
         assertFalse(candidate.getRecoverySetManifestHash().isBlank());
         assertEquals("mysql/ruoyi-vue-pro.sql.gz", candidate.getComponentSummary().get("mysql"));
-        assertEquals("objects/yudao/", candidate.getComponentSummary().get("minio"));
+        assertEquals("objects/manifest-object-inventory.json", candidate.getComponentSummary().get("minio"));
     }
 
     @Test
@@ -196,12 +223,14 @@ class RuntimeRestoreCandidateServiceImplTest extends BaseMockitoUnitTest {
         java.nio.file.Files.createDirectories(root.resolve("deploy"));
         java.nio.file.Files.createDirectories(root.resolve("manifest"));
         java.nio.file.Files.createDirectories(root.resolve("mysql"));
-        java.nio.file.Files.createDirectories(root.resolve("objects").resolve("yudao"));
+        java.nio.file.Files.createDirectories(root.resolve("objects"));
         java.nio.file.Files.writeString(root.resolve("deploy").resolve("image-tag.txt"), "20260526_010203");
         java.nio.file.Files.writeString(root.resolve("deploy").resolve("runtime.env"),
                 "IMAGE_TAG=20260526_010203\nBACKEND_HOST_PORT=48081\nFRONTEND_HOST_PORT=8081\n");
         java.nio.file.Files.writeString(root.resolve("deploy").resolve("docker-compose.yml"), "services: {}\n");
         java.nio.file.Files.writeString(root.resolve("mysql").resolve("ruoyi-vue-pro.sql.gz"), "dump");
+        java.nio.file.Files.writeString(root.resolve("objects").resolve("manifest-object-inventory.json"),
+                "{\"mode\":\"incremental-manifest\",\"objects\":[]}");
         String checksumsText = "sha256  deploy/runtime.env\n";
         if (manifest) {
             java.nio.file.Files.writeString(root.resolve("manifest").resolve("manifest.json"),
@@ -225,7 +254,7 @@ class RuntimeRestoreCandidateServiceImplTest extends BaseMockitoUnitTest {
         java.nio.file.Files.createDirectories(root.resolve("deploy"));
         java.nio.file.Files.createDirectories(root.resolve("manifest"));
         java.nio.file.Files.createDirectories(root.resolve("mysql"));
-        java.nio.file.Files.createDirectories(root.resolve("objects").resolve("yudao"));
+        java.nio.file.Files.createDirectories(root.resolve("objects"));
         if (fileImageTag != null) {
             java.nio.file.Files.writeString(root.resolve("deploy").resolve("image-tag.txt"), fileImageTag);
         }
@@ -233,6 +262,8 @@ class RuntimeRestoreCandidateServiceImplTest extends BaseMockitoUnitTest {
                 "IMAGE_TAG=" + manifestImageTag + "\nBACKEND_HOST_PORT=48081\nFRONTEND_HOST_PORT=8081\n");
         java.nio.file.Files.writeString(root.resolve("deploy").resolve("docker-compose.yml"), "services: {}\n");
         java.nio.file.Files.writeString(root.resolve("mysql").resolve("ruoyi-vue-pro.sql.gz"), "dump");
+        java.nio.file.Files.writeString(root.resolve("objects").resolve("manifest-object-inventory.json"),
+                "{\"mode\":\"incremental-manifest\",\"objects\":[]}");
         String checksumsText = "sha256  deploy/runtime.env\n";
         java.nio.file.Files.writeString(root.resolve("manifest").resolve("manifest.json"),
                 recoverySetManifest(backupId, manifestImageTag, sha256(checksumsText)));
@@ -264,7 +295,7 @@ class RuntimeRestoreCandidateServiceImplTest extends BaseMockitoUnitTest {
 
     private String recoverySetArchiveManifest(String backupId, String imageTag, String checksumsHash) {
         return """
-                {"schemaVersion":"v2","backupId":"%s","status":"success","deploy":{"imageTag":"%s"},"recoverySet":{"id":"%s","status":"COMPLETE","program":{"imageTag":"%s"},"mysql":{"dumpPath":"mysql/ruoyi-vue-pro.sql.gz"},"minio":{"bucket":"yudao","snapshotPath":"objects/objects-yudao.tar"},"businessFiles":{"snapshotPath":"objects/objects-yudao.tar"},"redis":{"policy":"CLEAR_AND_REBUILD"},"configuration":{"manifestPath":"deploy/runtime.env","composePath":"deploy/docker-compose.yml"},"checksums":{"path":"manifest/checksums.txt","sha256":"%s"}}}
+                {"schemaVersion":"v2","backupId":"%s","targetEnvironment":"test","targetHost":"172.30.30.58","status":"success","deploy":{"imageTag":"%s"},"recoverySet":{"id":"%s","status":"COMPLETE","program":{"imageTag":"%s"},"mysql":{"dumpPath":"mysql/ruoyi-vue-pro.sql.gz"},"minio":{"bucket":"yudao","snapshotPath":"objects/objects-yudao.tar"},"businessFiles":{"snapshotPath":"objects/objects-yudao.tar"},"redis":{"policy":"CLEAR_AND_REBUILD"},"configuration":{"manifestPath":"deploy/runtime.env","composePath":"deploy/docker-compose.yml"},"checksums":{"path":"manifest/checksums.txt","sha256":"%s"}}}
                 """.formatted(backupId, imageTag, backupId, imageTag, checksumsHash);
     }
 
@@ -340,7 +371,7 @@ class RuntimeRestoreCandidateServiceImplTest extends BaseMockitoUnitTest {
         java.nio.file.Files.createDirectories(root.resolve("deploy"));
         java.nio.file.Files.createDirectories(root.resolve("manifest"));
         java.nio.file.Files.createDirectories(root.resolve("mysql"));
-        java.nio.file.Files.createDirectories(root.resolve("objects").resolve("yudao"));
+        java.nio.file.Files.createDirectories(root.resolve("objects"));
         java.nio.file.Files.writeString(root.resolve("deploy").resolve("image-tag.txt"), imageTag);
         java.nio.file.Files.writeString(root.resolve("manifest").resolve("manifest.json"),
                 "{\"backupId\":\"" + backupId + "\",\"imageTag\":\"" + imageTag + "\"}");
@@ -351,7 +382,13 @@ class RuntimeRestoreCandidateServiceImplTest extends BaseMockitoUnitTest {
 
     private String recoverySetManifest(String backupId, String imageTag, String checksumsHash) {
         return """
-                {"schemaVersion":"v2","backupId":"%s","status":"success","deploy":{"imageTag":"%s"},"recoverySet":{"id":"%s","status":"COMPLETE","program":{"imageTag":"%s"},"mysql":{"dumpPath":"mysql/ruoyi-vue-pro.sql.gz"},"minio":{"bucket":"yudao","snapshotPath":"objects/yudao/"},"businessFiles":{"snapshotPath":"objects/yudao/"},"redis":{"policy":"CLEAR_AND_REBUILD"},"configuration":{"manifestPath":"deploy/runtime.env","composePath":"deploy/docker-compose.yml"},"checksums":{"path":"manifest/checksums.txt","sha256":"%s"}}}
+                {"schemaVersion":"v2","backupId":"%s","targetEnvironment":"test","targetHost":"172.30.30.58","status":"success","deploy":{"imageTag":"%s"},"recoverySet":{"id":"%s","status":"COMPLETE","program":{"imageTag":"%s"},"mysql":{"dumpPath":"mysql/ruoyi-vue-pro.sql.gz"},"minio":{"bucket":"yudao","snapshotPath":"objects/manifest-object-inventory.json"},"businessFiles":{"snapshotPath":"objects/manifest-object-inventory.json"},"redis":{"policy":"CLEAR_AND_REBUILD"},"configuration":{"manifestPath":"deploy/runtime.env","composePath":"deploy/docker-compose.yml"},"checksums":{"path":"manifest/checksums.txt","sha256":"%s"}}}
+                """.formatted(backupId, imageTag, backupId, imageTag, checksumsHash);
+    }
+
+    private String recoverySetManifestWithoutTargetProof(String backupId, String imageTag, String checksumsHash) {
+        return """
+                {"schemaVersion":"v2","backupId":"%s","status":"success","deploy":{"imageTag":"%s"},"recoverySet":{"id":"%s","status":"COMPLETE","program":{"imageTag":"%s"},"mysql":{"dumpPath":"mysql/ruoyi-vue-pro.sql.gz"},"minio":{"bucket":"yudao","snapshotPath":"objects/manifest-object-inventory.json"},"businessFiles":{"snapshotPath":"objects/manifest-object-inventory.json"},"redis":{"policy":"CLEAR_AND_REBUILD"},"configuration":{"manifestPath":"deploy/runtime.env","composePath":"deploy/docker-compose.yml"},"checksums":{"path":"manifest/checksums.txt","sha256":"%s"}}}
                 """.formatted(backupId, imageTag, backupId, imageTag, checksumsHash);
     }
 

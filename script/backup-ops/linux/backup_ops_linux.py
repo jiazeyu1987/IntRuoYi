@@ -247,26 +247,35 @@ def write_checksums(workspace: Path) -> None:
 def write_manifest(workspace: Path, backup_id: str, backup_type: str, config: dict, image_tag: str, backend_port: int, frontend_port: int) -> None:
     db_name = get_required(config, ["backup", "mysqlDatabase"], "backup.mysqlDatabase")
     bucket = get_required(config, ["backup", "objectBucket"], "backup.objectBucket")
+    target_environment = str(config.get("environment", ""))
+    target_host = get_required(config, ["servers", "production", "host"], "servers.production.host")
+    if target_environment != "test" or target_host != "172.30.30.58":
+        raise BackupOpsError(
+            "INTBK-1003",
+            "blocked",
+            "Cannot write success manifest: targetEnvironment=test and targetHost=172.30.30.58 are required; "
+            f"current targetEnvironment={target_environment} targetHost={target_host}.",
+        )
     checksums_path = workspace / "manifest" / "checksums.txt"
     required_files = [
         workspace / "mysql" / f"{db_name}.sql.gz",
+        workspace / "objects" / "manifest-object-inventory.json",
         workspace / "deploy" / "docker-compose.yml",
         workspace / "deploy" / "runtime.env",
         checksums_path,
     ]
-    required_dirs = [
-        workspace / "objects" / bucket,
-    ]
-    recovery_set_complete = all(path.is_file() for path in required_files) and all(path.is_dir() for path in required_dirs)
+    recovery_set_complete = all(path.is_file() for path in required_files)
     checksums_hash = hashlib.sha256(checksums_path.read_bytes()).hexdigest() if checksums_path.is_file() else ""
     manifest = {
         "schemaVersion": "v2",
         "backupId": backup_id,
+        "targetEnvironment": target_environment,
+        "targetHost": target_host,
         "backupType": backup_type,
-        "environment": config.get("environment", "linux-local"),
+        "environment": target_environment,
         "status": "success",
         "source": {
-            "serverHost": get_required(config, ["servers", "production", "host"], "servers.production.host"),
+            "serverHost": target_host,
             "appDir": get_required(config, ["servers", "production", "appDir"], "servers.production.appDir"),
             "minioBucket": get_required(config, ["backup", "objectBucket"], "backup.objectBucket"),
         },
@@ -274,7 +283,7 @@ def write_manifest(workspace: Path, backup_id: str, backup_type: str, config: di
         "time": {"startedAt": datetime.now().isoformat(), "completedAt": datetime.now().isoformat()},
         "artifacts": {
             "mysqlDump": "mysql/ruoyi-vue-pro.sql.gz",
-            "objectSnapshot": "objects/yudao/",
+            "objectSnapshot": "objects/manifest-object-inventory.json",
             "composeFile": "deploy/docker-compose.yml",
             "runtimeEnv": "deploy/runtime.env",
             "imageTagFile": "deploy/image-tag.txt",
@@ -286,8 +295,8 @@ def write_manifest(workspace: Path, backup_id: str, backup_type: str, config: di
             "status": "COMPLETE" if recovery_set_complete else "BLOCKED",
             "program": {"imageTag": image_tag},
             "mysql": {"dumpPath": f"mysql/{db_name}.sql.gz"},
-            "minio": {"bucket": bucket, "snapshotPath": f"objects/{bucket}/"},
-            "businessFiles": {"snapshotPath": f"objects/{bucket}/"},
+            "minio": {"bucket": bucket, "snapshotPath": "objects/manifest-object-inventory.json"},
+            "businessFiles": {"snapshotPath": "objects/manifest-object-inventory.json"},
             "redis": {"policy": "CLEAR_AND_REBUILD"},
             "configuration": {"manifestPath": "deploy/runtime.env", "composePath": "deploy/docker-compose.yml"},
             "checksums": {"path": "manifest/checksums.txt", "sha256": checksums_hash},
@@ -835,6 +844,12 @@ def validate_linux_local_config(config: dict) -> None:
 
 
 def project_target_environment(config: dict, mode: str, target_environment: str) -> dict:
+    if mode in {"backup-now", "backup-scheduled"} and target_environment != "test":
+        raise BackupOpsError(
+            "INTBK-1003",
+            "blocked",
+            "backup-now and backup-scheduled require --target-environment test; production backup is forbidden.",
+        )
     if mode == "restore-data" and target_environment == "prod":
         raise BackupOpsError(
             "INTBK-1003",
@@ -845,11 +860,11 @@ def project_target_environment(config: dict, mode: str, target_environment: str)
         return config
     if target_environment not in {"test", "backup"}:
         raise BackupOpsError("INTBK-1003", "blocked", "target-environment must be prod, test, or backup")
-    if mode not in {"backup-now", "rollback-app", "restore-data"}:
+    if mode not in {"backup-now", "backup-scheduled", "rollback-app", "restore-data"}:
         raise BackupOpsError(
             "INTBK-1003",
             "blocked",
-            "target-environment test/backup is only supported for backup-now, rollback-app and restore-data",
+            "target-environment test/backup is only supported for backup-now, backup-scheduled, rollback-app and restore-data",
         )
 
     target_host = get_required(config, ["servers", target_environment, "host"], f"servers.{target_environment}.host")

@@ -271,6 +271,11 @@ public class RuntimeOpsCandidateServiceImpl implements RuntimeOpsCandidateServic
             if (StrUtil.isNotBlank(manifestBackupId) && !backupId.equals(manifestBackupId)) {
                 blockedReasons.add("manifest backupId 与目录不一致");
             }
+            String targetEnvironment = text(manifest, "targetEnvironment");
+            String targetHost = text(manifest, "targetHost");
+            if (!"test".equals(targetEnvironment) || !"172.30.30.58".equals(targetHost)) {
+                blockedReasons.add("manifest targetEnvironment/targetHost 缺少测试服证明，必须为 targetEnvironment=test 且 targetHost=172.30.30.58");
+            }
             return new ManifestEvidence(manifest, sha256(manifestText));
         } catch (ServiceException ex) {
             blockedReasons.add("manifest.json 读取失败：" + ex.getMessage());
@@ -407,14 +412,14 @@ public class RuntimeOpsCandidateServiceImpl implements RuntimeOpsCandidateServic
             blockedReasons.add(fieldName + " 缺失");
             return;
         }
-        String path = backupRepository.childPath(backupPointDir, relativePath);
-        if (relativePath.endsWith(".tar")) {
-            if (!backupRepository.isRegularFile(path)) {
-                blockedReasons.add(fieldName + " 指向的归档文件不存在：" + relativePath);
-            }
+        if (!"objects/manifest-object-inventory.json".equals(relativePath)) {
+            blockedReasons.add(fieldName + " 必须指向 objects/manifest-object-inventory.json，当前为：" + relativePath);
             return;
         }
-        requireRecoverySetDirectory(backupPointDir, relativePath, fieldName, blockedReasons);
+        String path = backupRepository.childPath(backupPointDir, relativePath);
+        if (!backupRepository.isRegularFile(path)) {
+            blockedReasons.add(fieldName + " 指向的对象增量清单不存在：" + relativePath);
+        }
     }
 
     private String sha256(String text) {

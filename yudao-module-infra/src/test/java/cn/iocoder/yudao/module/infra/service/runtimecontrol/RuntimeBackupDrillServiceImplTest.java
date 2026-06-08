@@ -87,6 +87,15 @@ class RuntimeBackupDrillServiceImplTest {
         assertEquals("RECOVERABLE", backupPoint.getRecoverabilityStatus());
         assertEquals("nas-backup-points/20260526-010203/manifest/manifest.json",
                 backupPoint.getManifestPath());
+        assertEquals("20260526_010203", backupPoint.getImageTag());
+        assertEquals("incremental-manifest", backupPoint.getBackupMode());
+        assertEquals(5, backupPoint.getRetentionKeepLast());
+        assertEquals(30, backupPoint.getRetentionKeepDays());
+        assertEquals(90, backupPoint.getRetentionMaxNasUsedPercent());
+        assertEquals(1, backupPoint.getObjectAddedCount());
+        assertEquals(2, backupPoint.getObjectModifiedCount());
+        assertEquals(3, backupPoint.getObjectDeletedCount());
+        assertEquals(4, backupPoint.getObjectReusedCount());
         assertNotNull(backupPoint.getLastVerifiedAt());
         assertTrue(backupPoint.getUnrecoverableReasons().isEmpty());
     }
@@ -117,6 +126,21 @@ class RuntimeBackupDrillServiceImplTest {
     }
 
     @Test
+    void listBackupPointsShouldExposeUnrecoverableWhenManifestTargetProofMissing() throws Exception {
+        createBackupPoint("20260526-010203", true, true, false, false, false);
+        Files.writeString(backupPointsRoot.resolve("20260526-010203").resolve("manifest").resolve("manifest.json"),
+                """
+                        {"backupId":"20260526-010203","deploy":{"imageTag":"20260526_010203"},"backupStrategy":{"mode":"incremental-manifest"},"retentionPolicy":{"keepLast":5,"keepDays":30,"maxNasUsedPercent":90},"objectDeltaStats":{"addedCount":1,"modifiedCount":2,"deletedCount":3,"reusedCount":4}}
+                        """, StandardCharsets.UTF_8);
+
+        RuntimeControlBackupPointRespVO backupPoint = backupDrillService.listBackupPoints().get(0);
+
+        assertEquals("UNRECOVERABLE", backupPoint.getRecoverabilityStatus());
+        assertTrue(backupPoint.getUnrecoverableReasons().stream()
+                .anyMatch(reason -> reason.contains("targetEnvironment") && reason.contains("172.30.30.58")));
+    }
+
+    @Test
     void getBackupPointShouldFailWhenBackupIdDoesNotExist() throws Exception {
         createBackupPoint("20260526-010203", true, true, true, true, true);
 
@@ -132,7 +156,9 @@ class RuntimeBackupDrillServiceImplTest {
         Files.createDirectories(root.resolve("manifest"));
         if (manifest) {
             Files.writeString(root.resolve("manifest").resolve("manifest.json"),
-                    "{\"backupId\":\"" + backupId + "\",\"imageTag\":\"20260526_010203\"}", StandardCharsets.UTF_8);
+                    """
+                            {"backupId":"%s","targetEnvironment":"test","targetHost":"172.30.30.58","deploy":{"imageTag":"20260526_010203"},"backupStrategy":{"mode":"incremental-manifest"},"retentionPolicy":{"keepLast":5,"keepDays":30,"maxNasUsedPercent":90},"objectDeltaStats":{"addedCount":1,"modifiedCount":2,"deletedCount":3,"reusedCount":4}}
+                            """.formatted(backupId), StandardCharsets.UTF_8);
         }
         if (checksum) {
             Files.writeString(root.resolve("manifest").resolve("checksums.txt"),

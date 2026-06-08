@@ -255,6 +255,54 @@ function Get-BackupOpsMySqlDumpFileName {
     return "$DatabaseName.sql.gz"
 }
 
+function Assert-BackupOpsMySqlRestoreTestHost {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Host,
+        [Parameter(Mandatory)]
+        [string]$Label
+    )
+
+    if ($Host -eq '172.30.30.57') {
+        throw (New-BackupOpsMySqlException -Code 'INTBK-3002' -Status 'blocked' -Message (New-BackupOpsOperatorBlockedMessage -Reason "MySQL 恢复${Label}禁止指向正式服务器 172.30.30.57。" -Action '停止恢复，修正 TargetEnvironment 和运行配置，恢复目标只能是测试服务器 172.30.30.58。'))
+    }
+    if ($Host -ne '172.30.30.58') {
+        throw (New-BackupOpsMySqlException -Code 'INTBK-3002' -Status 'blocked' -Message (New-BackupOpsOperatorBlockedMessage -Reason "MySQL 恢复${Label}无法证明为测试服务器 172.30.30.58：$Host" -Action '请显式使用 targetEnvironment=test，并确认目标主机和备份仓库主机均为 172.30.30.58。'))
+    }
+}
+
+function Assert-BackupMySqlRemoteBackupPackageDumpPath {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Path
+    )
+
+    $normalized = $Path.Replace('\', '/')
+    if (-not $normalized.StartsWith('/mnt/nas/Backup/BackupPackage/', [System.StringComparison]::Ordinal)) {
+        throw (New-BackupOpsMySqlException -Code 'INTBK-3002' -Status 'blocked' -Message (New-BackupOpsOperatorBlockedMessage -Reason "MySQL 恢复 dump 不在测试服 BackupPackage 目录下：$Path" -Action '请确认恢复点来自测试服务器 /mnt/nas/Backup/BackupPackage 后再执行恢复。'))
+    }
+    if ($normalized -match '(^|/)\.\.($|/)') {
+        throw (New-BackupOpsMySqlException -Code 'INTBK-3002' -Status 'blocked' -Message (New-BackupOpsOperatorBlockedMessage -Reason "MySQL 恢复 dump 路径包含非法上级目录引用：$Path" -Action '请使用 BackupPackage 下的合法备份点路径。'))
+    }
+    if ($normalized -like '*/ReleasePackage/*') {
+        throw (New-BackupOpsMySqlException -Code 'INTBK-3002' -Status 'blocked' -Message (New-BackupOpsOperatorBlockedMessage -Reason "MySQL 恢复 dump 指向 ReleasePackage：$Path" -Action '数据恢复只能读取 BackupPackage 下的数据备份。'))
+    }
+}
+
+function Get-BackupMySqlRemoteDumpDirectory {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Path
+    )
+
+    $normalized = $Path.Replace('\', '/')
+    $lastSlash = $normalized.LastIndexOf('/')
+    if ($lastSlash -le 0) {
+        throw (New-BackupOpsMySqlException -Code 'INTBK-3001' -Status 'blocked' -Message "MySQL remote dump path is invalid: $Path")
+    }
+    return $normalized.Substring(0, $lastSlash)
+}
+
 function New-BackupMySqlDumpCommandSpec {
     [CmdletBinding()]
     param(
@@ -264,13 +312,33 @@ function New-BackupMySqlDumpCommandSpec {
 
     $containerName = Get-BackupMySqlFieldValue -Request $Request -Name 'ContainerName'
     $databaseName = Get-BackupMySqlFieldValue -Request $Request -Name 'DatabaseName'
-    $outputPath = Get-BackupMySqlFieldValue -Request $Request -Name 'OutputPath'
     $rootPassword = Get-BackupMySqlFieldValue -Request $Request -Name 'RootPassword'
 
     $escapedPassword = ConvertTo-BackupBashSingleQuotedString -Value $rootPassword
     $escapedDatabase = ConvertTo-BackupBashSingleQuotedString -Value $databaseName
     $dumpArgsText = $script:BackupMySqlDumpArguments -join ' '
-    $remoteCommand = "docker exec {0} mysqldump {1} -uroot -p{2} --databases {3} | gzip -c" -f $containerName, $dumpArgsText, $escapedPassword, $escapedDatabase
+    $dumpCommand = "docker exec {0} mysqldump {1} -uroot -p{2} --databases {3} | gzip -c" -f $containerName, $dumpArgsText, $escapedPassword, $escapedDatabase
+
+    if ($Request.ContainsKey('RemoteDumpPath') -and -not [string]::IsNullOrWhiteSpace([string]$Request['RemoteDumpPath'])) {
+        $remoteDumpPath = Get-BackupMySqlFieldValue -Request $Request -Name 'RemoteDumpPath'
+        Assert-BackupMySqlRemoteBackupPackageDumpPath -Path $remoteDumpPath
+        $remoteDumpDirectory = Get-BackupMySqlRemoteDumpDirectory -Path $remoteDumpPath
+        $escapedRemoteDumpDirectory = ConvertTo-BackupBashSingleQuotedString -Value $remoteDumpDirectory
+        $escapedRemoteDumpPath = ConvertTo-BackupBashSingleQuotedString -Value $remoteDumpPath
+        $remoteScript = "set -euo pipefail; mkdir -p $escapedRemoteDumpDirectory; $dumpCommand > $escapedRemoteDumpPath; test -s $escapedRemoteDumpPath"
+        return [pscustomobject]([ordered]@{
+                tool = 'mysqldump'
+                databaseName = $databaseName
+                container = $containerName
+                arguments = @($script:BackupMySqlDumpArguments)
+                outputPath = ''
+                remoteDumpPath = $remoteDumpPath
+                remoteCommand = "bash -lc {0}" -f (ConvertTo-BackupBashSingleQuotedString -Value $remoteScript)
+                commandPreview = "docker exec $containerName mysqldump $dumpArgsText -uroot -p<hidden> --databases $databaseName | gzip -c > $remoteDumpPath"
+            })
+    }
+
+    $outputPath = Get-BackupMySqlFieldValue -Request $Request -Name 'OutputPath'
 
     return [pscustomobject]([ordered]@{
             tool = 'mysqldump'
@@ -278,7 +346,8 @@ function New-BackupMySqlDumpCommandSpec {
             container = $containerName
             arguments = @($script:BackupMySqlDumpArguments)
             outputPath = $outputPath
-            remoteCommand = $remoteCommand
+            remoteDumpPath = ''
+            remoteCommand = $dumpCommand
             commandPreview = "docker exec $containerName mysqldump $dumpArgsText -uroot -p<hidden> --databases $databaseName | gzip -c"
         })
 }
@@ -292,28 +361,27 @@ function New-BackupMySqlRestoreCommandSpec {
 
     $containerName = Get-BackupMySqlFieldValue -Request $Request -Name 'ContainerName' -Code 'INTBK-3002'
     $databaseName = Get-BackupMySqlFieldValue -Request $Request -Name 'DatabaseName' -Code 'INTBK-3002'
-    $dumpPath = Get-BackupMySqlFieldValue -Request $Request -Name 'DumpPath' -Code 'INTBK-3002'
-    $remoteStageDir = Get-BackupMySqlFieldValue -Request $Request -Name 'RemoteStageDir' -Code 'INTBK-3002'
+    $remoteDumpPath = Get-BackupMySqlFieldValue -Request $Request -Name 'RemoteDumpPath' -Code 'INTBK-3002'
     $rootPassword = Get-BackupMySqlFieldValue -Request $Request -Name 'RootPassword' -Code 'INTBK-3002'
 
-    $dumpFileName = Split-Path -Leaf $dumpPath
-    $remoteDumpPath = ($remoteStageDir.TrimEnd('/')) + '/' + $dumpFileName
-    $remoteResetSqlPath = ($remoteStageDir.TrimEnd('/')) + '/reset-db.sql'
+    Assert-BackupMySqlRemoteBackupPackageDumpPath -Path $remoteDumpPath
+
     $escapedPassword = ConvertTo-BackupBashSingleQuotedString -Value $rootPassword
-    $escapedRemoteReset = ConvertTo-BackupBashSingleQuotedString -Value $remoteResetSqlPath
     $escapedRemoteDump = ConvertTo-BackupBashSingleQuotedString -Value $remoteDumpPath
+    $resetSqlArgs = @(
+        ConvertTo-BackupBashSingleQuotedString -Value "DROP DATABASE IF EXISTS ``$databaseName``;"
+        ConvertTo-BackupBashSingleQuotedString -Value "CREATE DATABASE ``$databaseName`` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;"
+    ) -join ' '
+
     return [pscustomobject]([ordered]@{
             container = $containerName
             databaseName = $databaseName
-            dumpPath = $dumpPath
-            remoteStageDir = $remoteStageDir
             remoteDumpPath = $remoteDumpPath
-            remoteResetSqlPath = $remoteResetSqlPath
-            resetCommand = "cat $escapedRemoteReset | docker exec -i $containerName mysql -uroot -p$escapedPassword"
+            resetCommand = "printf '%s\n' $resetSqlArgs | docker exec -i $containerName mysql -uroot -p$escapedPassword"
             importCommand = "gzip -dc $escapedRemoteDump | docker exec -i $containerName mysql -uroot -p$escapedPassword"
             connectivityCommand = "docker exec $containerName mysqladmin -uroot -p$escapedPassword ping --silent"
             commandPreview = @(
-                "cat $remoteResetSqlPath | docker exec -i $containerName mysql -uroot -p<hidden>"
+                "printf '%s\n' '<reset database sql>' | docker exec -i $containerName mysql -uroot -p<hidden>"
                 "gzip -dc $remoteDumpPath | docker exec -i $containerName mysql -uroot -p<hidden>"
             )
         })
@@ -373,9 +441,11 @@ function Export-BackupMySqlDump {
         return $commandSpec
     }
 
-    $outputParent = Split-Path -Parent $commandSpec.outputPath
-    if (-not [string]::IsNullOrWhiteSpace($outputParent)) {
-        [void][System.IO.Directory]::CreateDirectory($outputParent)
+    if (-not [string]::IsNullOrWhiteSpace([string]$commandSpec.outputPath)) {
+        $outputParent = Split-Path -Parent $commandSpec.outputPath
+        if (-not [string]::IsNullOrWhiteSpace($outputParent)) {
+            [void][System.IO.Directory]::CreateDirectory($outputParent)
+        }
     }
 
     try {
@@ -394,6 +464,7 @@ function Export-BackupMySqlDump {
             databaseName = $commandSpec.databaseName
             container = $commandSpec.container
             outputPath = $commandSpec.outputPath
+            remoteDumpPath = $commandSpec.remoteDumpPath
         })
 }
 
@@ -411,23 +482,8 @@ function Import-BackupMySqlDump {
         return $restoreSpec
     }
 
-    if (-not (Test-Path -LiteralPath $restoreSpec.dumpPath)) {
-        throw (New-BackupOpsMySqlException -Code 'INTBK-3002' -Status 'blocked' -Message (New-BackupOpsOperatorBlockedMessage -Reason "待恢复的 MySQL 备份文件不存在：$($restoreSpec.dumpPath)" -Action '请先确认测试服务器备份点已同步到操作机，再执行数据恢复。'))
-    }
-
-    $localStageDir = Split-Path -Parent $restoreSpec.dumpPath
-    [void][System.IO.Directory]::CreateDirectory($localStageDir)
-    $localResetSqlPath = Join-Path $localStageDir 'reset-db.sql'
-    $resetDbSql = @(
-        "DROP DATABASE IF EXISTS ``$($restoreSpec.databaseName)``;"
-        "CREATE DATABASE ``$($restoreSpec.databaseName)`` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;"
-    ) -join [Environment]::NewLine
-    [System.IO.File]::WriteAllText($localResetSqlPath, $resetDbSql + [Environment]::NewLine, $script:BackupOpsUtf8NoBom)
-
     try {
-        Invoke-BackupSshCommand -Request (Merge-BackupOpsRequest -Request $Request -Extra @{ Command = "mkdir -p {0}" -f (ConvertTo-BackupBashSingleQuotedString -Value $restoreSpec.remoteStageDir) }) | Out-Null
-        Send-BackupFileOverSsh -Request (Merge-BackupOpsRequest -Request $Request -Extra @{ LocalPath = $restoreSpec.dumpPath; RemotePath = $restoreSpec.remoteDumpPath }) | Out-Null
-        Send-BackupFileOverSsh -Request (Merge-BackupOpsRequest -Request $Request -Extra @{ LocalPath = $localResetSqlPath; RemotePath = $restoreSpec.remoteResetSqlPath }) | Out-Null
+        Invoke-BackupSshCommand -Request (Merge-BackupOpsRequest -Request $Request -Extra @{ Command = "test -f {0}" -f (ConvertTo-BackupBashSingleQuotedString -Value $restoreSpec.remoteDumpPath) }) | Out-Null
         Test-BackupMySqlConnectivity -Request $Request | Out-Null
         Invoke-BackupSshCommand -Request (Merge-BackupOpsRequest -Request $Request -Extra @{ Command = $restoreSpec.resetCommand }) | Out-Null
         Invoke-BackupSshCommand -Request (Merge-BackupOpsRequest -Request $Request -Extra @{ Command = $restoreSpec.importCommand }) | Out-Null
@@ -441,8 +497,7 @@ function Import-BackupMySqlDump {
             code = 'INTBK-0000'
             databaseName = $restoreSpec.databaseName
             container = $restoreSpec.container
-            dumpPath = $restoreSpec.dumpPath
-            remoteStageDir = $restoreSpec.remoteStageDir
+            remoteDumpPath = $restoreSpec.remoteDumpPath
         })
 }
 
@@ -458,11 +513,24 @@ function Export-BackupOpsMySqlDump {
 
     Import-BackupOpsSshDependency
     $sshRequest = Get-BackupOpsProductionSshRequest -Config $Config
+    $testSshRequest = Get-BackupOpsTestSshRequest -Config $Config
+    Assert-BackupOpsMySqlRestoreTestHost -Host ([string]$sshRequest.Host) -Label '备份源主机'
+    Assert-BackupOpsMySqlRestoreTestHost -Host ([string]$testSshRequest.Host) -Label '备份仓库主机'
+    if ([string]$sshRequest.Host -ne [string]$testSshRequest.Host) {
+        throw (New-BackupOpsMySqlException -Code 'INTBK-3001' -Status 'blocked' -Message (New-BackupOpsOperatorBlockedMessage -Reason "MySQL 备份源主机 $($sshRequest.Host) 与测试备份仓库主机 $($testSshRequest.Host) 不一致，无法证明 dump 只写入测试服务器 NAS。" -Action '请显式使用 targetEnvironment=test，并确认备份源和 BackupPackage 均固定到 172.30.30.58。'))
+    }
     $containerName = [string](Get-BackupOpsRequiredConfigValue -Config $Config -Path @('containers', 'mysql') -Code 'INTBK-3001' -Reason '缺少 MySQL 容器名配置。' -Action '请在 runtime 配置中补齐 containers.mysql 后再执行备份。')
     $databaseName = [string](Get-BackupOpsRequiredConfigValue -Config $Config -Path @('backup', 'mysqlDatabase') -Code 'INTBK-3001' -Reason '缺少 MySQL 数据库名配置。' -Action '请在 runtime 配置中补齐 backup.mysqlDatabase 后再执行备份。')
+    $backupPointsRoot = [string](Get-BackupOpsRequiredConfigValue -Config $Config -Path @('servers', 'test', 'backupPointsRoot') -Code 'INTBK-3001' -Reason '缺少测试服务器备份根目录配置。' -Action '请在 runtime 配置中补齐 servers.test.backupPointsRoot 后再执行备份。')
     $rootPassword = Get-BackupOpsMySqlRootPassword -Config $Config
     $dumpFileName = Get-BackupOpsMySqlDumpFileName -DatabaseName $databaseName
-    $outputPath = Join-Path $Workspace.MySqlPath $dumpFileName
+    $remoteDumpPath = ($backupPointsRoot.TrimEnd('/')) + "/$($Workspace.BackupId)/mysql/$dumpFileName"
+    Assert-BackupMySqlRemoteBackupPackageDumpPath -Path $remoteDumpPath
+    if ($Workspace.PSObject.Properties['RemoteMySqlDumpPath']) {
+        $Workspace.RemoteMySqlDumpPath = $remoteDumpPath
+    } else {
+        $Workspace | Add-Member -MemberType NoteProperty -Name 'RemoteMySqlDumpPath' -Value $remoteDumpPath
+    }
 
     Write-BackupOpsLog -Session $LogSession -Message "Checking production MySQL connectivity on $($sshRequest.Host) for container $containerName."
     Test-BackupMySqlConnectivity -Request (Merge-BackupOpsRequest -Request $sshRequest -Extra @{
@@ -471,14 +539,14 @@ function Export-BackupOpsMySqlDump {
             RootPassword = $rootPassword
         }) | Out-Null
 
-    Write-BackupOpsLog -Session $LogSession -Message "Exporting MySQL dump from $($sshRequest.Host) to $outputPath using docker exec mysqldump."
+    Write-BackupOpsLog -Session $LogSession -Message "Exporting MySQL dump from $($sshRequest.Host) directly to test BackupPackage path $remoteDumpPath using docker exec mysqldump."
     $result = Export-BackupMySqlDump -Request (Merge-BackupOpsRequest -Request $sshRequest -Extra @{
             ContainerName = $containerName
             DatabaseName = $databaseName
             RootPassword = $rootPassword
-            OutputPath = $outputPath
+            RemoteDumpPath = $remoteDumpPath
         })
-    Write-BackupOpsLog -Session $LogSession -Message "MySQL dump exported successfully: $outputPath"
+    Write-BackupOpsLog -Session $LogSession -Message "MySQL dump exported successfully: $remoteDumpPath"
     return $result
 }
 
@@ -496,22 +564,20 @@ function Import-BackupOpsMySqlDump {
     $databaseName = [string](Get-BackupOpsRequiredConfigValue -Config $Config -Path @('backup', 'mysqlDatabase') -Code 'INTBK-3002' -Reason '缺少 MySQL 数据库名配置。' -Action '请在 runtime 配置中补齐 backup.mysqlDatabase 后再执行恢复。')
     $containerName = [string](Get-BackupOpsRequiredConfigValue -Config $Config -Path @('containers', 'mysql') -Code 'INTBK-3002' -Reason '缺少 MySQL 容器名配置。' -Action '请在 runtime 配置中补齐 containers.mysql 后再执行恢复。')
     $backupPointsRoot = [string](Get-BackupOpsRequiredConfigValue -Config $Config -Path @('servers', 'test', 'backupPointsRoot') -Code 'INTBK-3002' -Reason '缺少测试服务器备份点根目录配置。' -Action '请在 runtime 配置中补齐 servers.test.backupPointsRoot 后再执行恢复。')
-    $productionTmpRoot = [string](Get-BackupOpsRequiredConfigValue -Config $Config -Path @('servers', 'production', 'tmpRoot') -Code 'INTBK-3002' -Reason '缺少正式环境临时目录配置。' -Action '请在 runtime 配置中补齐 servers.production.tmpRoot 后再执行恢复。')
     $dumpFileName = Get-BackupOpsMySqlDumpFileName -DatabaseName $databaseName
-    $localStageRoot = Get-BackupOpsRestoreStageRoot -BackupId $BackupId
-    [void][System.IO.Directory]::CreateDirectory($localStageRoot)
-    $localDumpPath = Join-Path $localStageRoot $dumpFileName
     $testDumpPath = ($backupPointsRoot.TrimEnd('/')) + "/$BackupId/mysql/$dumpFileName"
-    $remoteStageDir = ($productionTmpRoot.TrimEnd('/')) + "/$BackupId/mysql"
+    Assert-BackupMySqlRemoteBackupPackageDumpPath -Path $testDumpPath
     $testSshRequest = Get-BackupOpsTestSshRequest -Config $Config
     $productionSshRequest = Get-BackupOpsProductionSshRequest -Config $Config
-    $rootPassword = Get-BackupOpsMySqlRootPassword -Config $Config
 
-    Write-BackupOpsLog -Session $LogSession -Message "Downloading MySQL restore point $testDumpPath from test server $($testSshRequest.Host) to $localDumpPath."
-    Receive-BackupFileOverSsh -Request (Merge-BackupOpsRequest -Request $testSshRequest -Extra @{
-            RemotePath = $testDumpPath
-            LocalPath = $localDumpPath
-        }) | Out-Null
+    Assert-BackupOpsMySqlRestoreTestHost -Host ([string]$testSshRequest.Host) -Label '备份仓库主机'
+    Assert-BackupOpsMySqlRestoreTestHost -Host ([string]$productionSshRequest.Host) -Label '目标主机'
+
+    if ([string]$productionSshRequest.Host -ne [string]$testSshRequest.Host) {
+        throw (New-BackupOpsMySqlException -Code 'INTBK-3002' -Status 'blocked' -Message (New-BackupOpsOperatorBlockedMessage -Reason "MySQL 恢复目标主机 $($productionSshRequest.Host) 与测试备份仓库主机 $($testSshRequest.Host) 不一致，无法证明恢复动作只作用于测试服务器。" -Action '请显式使用 targetEnvironment=test 并确认运行配置把恢复目标固定到 172.30.30.58。'))
+    }
+
+    $rootPassword = Get-BackupOpsMySqlRootPassword -Config $Config
 
     Write-BackupOpsLog -Session $LogSession -Message "Checking production MySQL connectivity on $($productionSshRequest.Host) before import."
     Test-BackupMySqlConnectivity -Request (Merge-BackupOpsRequest -Request $productionSshRequest -Extra @{
@@ -520,16 +586,15 @@ function Import-BackupOpsMySqlDump {
             RootPassword = $rootPassword
         }) | Out-Null
 
-    Write-BackupOpsLog -Session $LogSession -Message "Importing MySQL restore point $BackupId into production container $containerName via docker exec mysql."
+    Write-BackupOpsLog -Session $LogSession -Message "Importing MySQL restore point $BackupId from test BackupPackage path $testDumpPath into target container $containerName via docker exec mysql."
     $result = Import-BackupMySqlDump -Request (Merge-BackupOpsRequest -Request $productionSshRequest -Extra @{
             ContainerName = $containerName
             DatabaseName = $databaseName
             RootPassword = $rootPassword
-            DumpPath = $localDumpPath
-            RemoteStageDir = $remoteStageDir
+            RemoteDumpPath = $testDumpPath
         })
-    Write-BackupOpsLog -Session $LogSession -Message "MySQL restore point $BackupId imported successfully from $localDumpPath."
+    Write-BackupOpsLog -Session $LogSession -Message "MySQL restore point $BackupId imported successfully from $testDumpPath."
     return $result
 }
 
-Export-ModuleMember -Function New-BackupMySqlDumpCommandSpec, Test-BackupMySqlConnectivity, Export-BackupMySqlDump, Import-BackupMySqlDump, Export-BackupOpsMySqlDump, Import-BackupOpsMySqlDump
+Export-ModuleMember -Function New-BackupMySqlDumpCommandSpec, New-BackupMySqlRestoreCommandSpec, Test-BackupMySqlConnectivity, Export-BackupMySqlDump, Import-BackupMySqlDump, Export-BackupOpsMySqlDump, Import-BackupOpsMySqlDump

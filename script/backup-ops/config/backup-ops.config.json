@@ -45,6 +45,8 @@
     "schedule": "01:30",
     "localWorkspaceRoot": "D:\\IntRuoyi-BackupOps\\tmp",
     "keepDaysRemote": 30,
+    "keepLastPoints": 5,
+    "maxNasUsedPercent": 90,
     "keepDaysLocal": 3,
     "mysqlDatabase": "ruoyi-vue-pro",
     "objectBucket": "yudao"

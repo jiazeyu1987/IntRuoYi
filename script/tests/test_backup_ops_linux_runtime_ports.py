@@ -173,6 +173,15 @@ def test_linux_runtime_ports_are_required_before_mutating_actions(tmp_path: Path
 def test_linux_backup_manifest_uses_runtime_env_ports(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     module = _load_linux_module()
     config, app_dir, backup_points_root = _base_config(tmp_path)
+    config["servers"]["test"].update(
+        {
+            "host": "172.30.30.58",
+            "runtimeDir": str(app_dir),
+            "tmpRoot": str(tmp_path / "test-tmp"),
+            "backupPointsRoot": str(backup_points_root),
+        }
+    )
+    config = module.project_target_environment(config, "backup-now", "test")
     _write_runtime_env(app_dir, backend_port="49123", frontend_port="18099")
     monkeypatch.setattr(module, "get_minio_creds", lambda _container_name: ("access", "secret"))
     monkeypatch.setattr(module, "write_checksums", lambda _workspace: None)
@@ -191,11 +200,13 @@ def test_linux_backup_manifest_uses_runtime_env_ports(tmp_path: Path, monkeypatc
 def test_linux_backup_manifest_declares_complete_recovery_set(tmp_path: Path) -> None:
     module = _load_linux_module()
     config, _app_dir, backup_points_root = _base_config(tmp_path)
+    config["environment"] = "test"
+    config["servers"]["production"]["host"] = "172.30.30.58"
     backup_root = backup_points_root / "20260526-220000"
     for relative in [
         "deploy",
         "mysql",
-        "objects/yudao",
+        "objects",
     ]:
         (backup_root / relative).mkdir(parents=True)
     (backup_root / "deploy" / "docker-compose.yml").write_text("services: {}\n", encoding="utf-8")
@@ -205,6 +216,9 @@ def test_linux_backup_manifest_declares_complete_recovery_set(tmp_path: Path) ->
     )
     (backup_root / "deploy" / "image-tag.txt").write_text("release-v2\n", encoding="utf-8")
     (backup_root / "mysql" / "ruoyi-vue-pro.sql.gz").write_bytes(b"dump")
+    (backup_root / "objects" / "manifest-object-inventory.json").write_text(
+        '{"mode":"incremental-manifest","objects":[]}', encoding="utf-8"
+    )
     module.write_checksums(backup_root)
 
     module.write_manifest(backup_root, "20260526-220000", "manual", config, "release-v2", 49123, 18099)
@@ -212,12 +226,50 @@ def test_linux_backup_manifest_declares_complete_recovery_set(tmp_path: Path) ->
     manifest = json.loads((backup_root / "manifest" / "manifest.json").read_text(encoding="utf-8"))
     recovery_set = manifest["recoverySet"]
     assert manifest["schemaVersion"] == "v2"
+    assert manifest["targetEnvironment"] == "test"
+    assert manifest["targetHost"] == "172.30.30.58"
+    assert manifest["artifacts"]["objectSnapshot"] == "objects/manifest-object-inventory.json"
     assert recovery_set["id"] == "20260526-220000"
     assert recovery_set["status"] == "COMPLETE"
     assert recovery_set["program"]["imageTag"] == "release-v2"
+    assert recovery_set["minio"]["snapshotPath"] == "objects/manifest-object-inventory.json"
+    assert recovery_set["businessFiles"]["snapshotPath"] == "objects/manifest-object-inventory.json"
     assert recovery_set["redis"]["policy"] == "CLEAR_AND_REBUILD"
     assert recovery_set["configuration"]["manifestPath"] == "deploy/runtime.env"
     assert recovery_set["checksums"]["sha256"]
+
+
+def test_linux_backup_manifest_blocks_success_without_test_target_proof(tmp_path: Path) -> None:
+    module = _load_linux_module()
+    config, _app_dir, backup_points_root = _base_config(tmp_path)
+    config["environment"] = "prod"
+    config["servers"]["production"]["host"] = "172.30.30.57"
+    backup_root = backup_points_root / "20260526-220000"
+    for relative in [
+        "deploy",
+        "mysql",
+        "objects",
+    ]:
+        (backup_root / relative).mkdir(parents=True)
+    (backup_root / "deploy" / "docker-compose.yml").write_text("services: {}\n", encoding="utf-8")
+    (backup_root / "deploy" / "runtime.env").write_text(
+        "IMAGE_TAG=release-v2\nBACKEND_HOST_PORT=49123\nFRONTEND_HOST_PORT=18099\n",
+        encoding="utf-8",
+    )
+    (backup_root / "deploy" / "image-tag.txt").write_text("release-v2\n", encoding="utf-8")
+    (backup_root / "mysql" / "ruoyi-vue-pro.sql.gz").write_bytes(b"dump")
+    (backup_root / "objects" / "manifest-object-inventory.json").write_text(
+        '{"mode":"incremental-manifest","bucket":"yudao","objectStoreRoot":"/mnt/nas/Backup/BackupPackage/object-store","objects":[]}',
+        encoding="utf-8",
+    )
+    module.write_checksums(backup_root)
+
+    with pytest.raises(module.BackupOpsError) as exc_info:
+        module.write_manifest(backup_root, "20260526-220000", "manual", config, "release-v2", 49123, 18099)
+
+    assert exc_info.value.code == "INTBK-1003"
+    assert "targetEnvironment=test" in exc_info.value.message
+    assert "172.30.30.58" in exc_info.value.message
 
 
 def test_linux_target_environment_test_projects_restore_data_to_test_runtime(tmp_path: Path) -> None:
@@ -271,6 +323,35 @@ def test_linux_restore_data_forbids_production_target_environment(tmp_path: Path
 
     assert exc_info.value.status == "blocked"
     assert "restore-data only supports --target-environment test or backup" in exc_info.value.message
+
+
+@pytest.mark.parametrize("mode", ["backup-now", "backup-scheduled"])
+def test_linux_backup_modes_require_test_target_environment(tmp_path: Path, mode: str) -> None:
+    module = _load_linux_module()
+    config, _app_dir, _backup_points_root = _base_config(tmp_path)
+
+    with pytest.raises(module.BackupOpsError) as exc_info:
+        module.project_target_environment(config, mode, "prod")
+
+    assert exc_info.value.status == "blocked"
+    assert "backup-now and backup-scheduled require --target-environment test" in exc_info.value.message
+
+
+def test_linux_backup_scheduled_projects_to_test_runtime(tmp_path: Path) -> None:
+    module = _load_linux_module()
+    config, _app_dir, _backup_points_root = _base_config(tmp_path)
+    config["servers"]["test"].update(
+        {
+            "host": "172.30.30.58",
+            "runtimeDir": "/opt/intruoyi/runtime",
+            "tmpRoot": "/opt/intruoyi/ops/backup/tmp",
+        }
+    )
+
+    projected = module.project_target_environment(config, "backup-scheduled", "test")
+
+    assert projected["environment"] == "test"
+    assert projected["servers"]["production"]["host"] == "172.30.30.58"
 
 
 def test_linux_target_environment_projects_rollback_app(tmp_path: Path) -> None:

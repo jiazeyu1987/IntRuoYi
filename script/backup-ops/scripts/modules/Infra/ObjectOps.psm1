@@ -170,6 +170,63 @@ function ConvertTo-BackupBashSingleQuotedString {
     return "'" + ($Value -replace "'", "'""'""'") + "'"
 }
 
+function Assert-BackupOpsObjectBackupPackageRoot {
+    param(
+        [Parameter(Mandatory)]
+        [string]$BackupPointsRoot
+    )
+
+    $normalized = $BackupPointsRoot.TrimEnd('/').Replace('\', '/')
+    if ($normalized -ne '/mnt/nas/Backup/BackupPackage') {
+        throw (New-BackupOpsObjectException -Code 'INTBK-4002' -Message (New-BackupOpsOperatorBlockedMessage -Reason "对象恢复备份根目录不是受保护的测试服 BackupPackage：$BackupPointsRoot" -Action '请确认 servers.test.backupPointsRoot 固定为 /mnt/nas/Backup/BackupPackage 后再执行对象恢复。'))
+    }
+}
+
+function Assert-BackupOpsObjectRestoreTestHost {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Host,
+        [Parameter(Mandatory)]
+        [string]$Label
+    )
+
+    if ($Host -eq '172.30.30.57') {
+        throw (New-BackupOpsObjectException -Code 'INTBK-4002' -Message (New-BackupOpsOperatorBlockedMessage -Reason "对象恢复${Label}禁止指向正式服务器 172.30.30.57。" -Action '停止恢复，修正 TargetEnvironment 和运行配置，恢复目标只能是测试服务器 172.30.30.58。'))
+    }
+    if ($Host -ne '172.30.30.58') {
+        throw (New-BackupOpsObjectException -Code 'INTBK-4002' -Message (New-BackupOpsOperatorBlockedMessage -Reason "对象恢复${Label}无法证明为测试服务器 172.30.30.58：$Host" -Action '请显式使用 targetEnvironment=test，并确认目标主机和备份仓库主机均为 172.30.30.58。'))
+    }
+}
+
+function Assert-BackupOpsObjectBackupId {
+    param(
+        [Parameter(Mandatory)]
+        [string]$BackupId
+    )
+
+    if ($BackupId -notmatch '^\d{8}-\d{6}$') {
+        throw (New-BackupOpsObjectException -Code 'INTBK-4002' -Message (New-BackupOpsOperatorBlockedMessage -Reason "对象恢复备份点 ID 非法：$BackupId" -Action '请只选择 BackupPackage 下 yyyyMMdd-HHmmss 格式的合法备份点。'))
+    }
+}
+
+function Assert-BackupOpsObjectRestoreStageRoot {
+    param(
+        [Parameter(Mandatory)]
+        [string]$RemoteTempRoot
+    )
+
+    $normalized = $RemoteTempRoot.TrimEnd('/').Replace('\', '/')
+    if (-not $normalized.StartsWith('/mnt/nas/Backup/BackupPackage/.restore-stage/', [System.StringComparison]::Ordinal)) {
+        throw (New-BackupOpsObjectException -Code 'INTBK-4002' -Message (New-BackupOpsOperatorBlockedMessage -Reason "对象恢复 stage 目录不在测试服 BackupPackage 受控 restore stage 下：$RemoteTempRoot" -Action '请使用 /mnt/nas/Backup/BackupPackage/.restore-stage/<backupId>/objects 作为对象恢复 stage。'))
+    }
+    if ($normalized -match '(^|/)\.\.($|/)') {
+        throw (New-BackupOpsObjectException -Code 'INTBK-4002' -Message (New-BackupOpsOperatorBlockedMessage -Reason "对象恢复 stage 目录包含非法上级目录引用：$RemoteTempRoot" -Action '请只使用 BackupPackage 下合法 restore stage 路径。'))
+    }
+    if ($normalized -like '*/ReleasePackage/*') {
+        throw (New-BackupOpsObjectException -Code 'INTBK-4002' -Message (New-BackupOpsOperatorBlockedMessage -Reason "对象恢复 stage 指向 ReleasePackage：$RemoteTempRoot" -Action 'ReleasePackage 只保存程序发布包，数据恢复 stage 只能位于 BackupPackage。'))
+    }
+}
+
 function Get-BackupOpsRemoteContainerEnvValue {
     param(
         [Parameter(Mandatory)]
@@ -665,17 +722,25 @@ function Merge-BackupOpsObjectInventory {
     foreach ($current in @($CurrentObjects)) {
         $path = [string]$current.path
         $previous = $null
+        $changeType = 'added'
         if ($previousByPath.ContainsKey($path)) {
             $previous = $previousByPath[$path]
             $previousByPath.Remove($path)
         }
         if ($null -eq $previous) {
             $stats.addedCount++
+            $changeType = 'added'
+        } elseif ([string]$previous.status -eq 'deleted') {
+            $stats.addedCount++
+            $changeType = 'added'
         } elseif ([string]$previous.sha256 -eq [string]$current.sha256 -and [string]$previous.status -ne 'deleted') {
             $stats.reusedCount++
+            $changeType = 'reused'
         } else {
             $stats.modifiedCount++
+            $changeType = 'modified'
         }
+        Add-Member -InputObject $current -MemberType NoteProperty -Name 'changeType' -Value $changeType -Force
         $objects.Add($current) | Out-Null
     }
 
@@ -691,6 +756,7 @@ function Merge-BackupOpsObjectInventory {
                 lastModified = if ($previous.PSObject.Properties['lastModified']) { [string]$previous.lastModified } else { '' }
                 status = 'deleted'
                 repositoryKey = if ($previous.PSObject.Properties['repositoryKey']) { [string]$previous.repositoryKey } else { [string]$previous.sha256 }
+                changeType = 'deleted'
             }) | Out-Null
     }
 
@@ -787,11 +853,13 @@ function Export-BackupObjectSnapshotToRemoteNas {
     $objectStoreRoot = $backupPointsRoot + '/object-store'
     $volumeSuffix = [System.Text.RegularExpressions.Regex]::Replace(([System.Guid]::NewGuid().ToString('N')), '[^A-Za-z0-9_.-]', '_')
     $planFileName = 'manifest-object-copy-plan.tsv'
+    $copyScriptFileName = 'manifest-object-copy.sh'
     $remoteCopyPlanPath = $remotePath + '/' + $planFileName
+    $remoteCopyScriptPath = $remotePath + '/' + $copyScriptFileName
     $remoteCopyPlanDir = $remotePath + ':/backup-point'
     $objectStoreVolumeArg = $objectStoreRoot + ':/object-store'
     $metadataCommand = 'set -eu; mc alias set src "$MC_ENDPOINT" "$MC_ACCESS_KEY" "$MC_SECRET_KEY" >/dev/null; mc ls --recursive --json src/' + $bucket
-    $copyCommand = 'set -eu; mc alias set src "$MC_ENDPOINT" "$MC_ACCESS_KEY" "$MC_SECRET_KEY" >/dev/null; mkdir -p /object-store; plan=/backup-point/' + $planFileName + '; if [ ! -s "$plan" ]; then exit 0; fi; while IFS="' + "`t" + '" read -r repo rel; do [ -n "$repo" ] || continue; if [ -f "/object-store/$repo" ]; then continue; fi; mc cp "src/' + $bucket + '/$rel" "/object-store/$repo"; done < "$plan"'
+    $copyCommand = 'set -eu; mc alias set src "$MC_ENDPOINT" "$MC_ACCESS_KEY" "$MC_SECRET_KEY" >/dev/null; mkdir -p /object-store; plan=/backup-point/' + $planFileName + '; if [ ! -s "$plan" ]; then exit 0; fi; tab=$(printf ''\t''); cr=$(printf ''\r''); while IFS="$tab" read -r repo rel; do repo=${repo%"$cr"}; rel=${rel%"$cr"}; [ -n "$repo" ] || continue; if [ -f "/object-store/$repo" ]; then continue; fi; mc cp "src/' + $bucket + '/$rel" "/object-store/$repo"; done < "$plan"'
     $command = "set -eu; mkdir -p {0}; mkdir -p {1}; docker run --rm --entrypoint /bin/sh -e MC_ENDPOINT={2} -e MC_ACCESS_KEY={3} -e MC_SECRET_KEY={4} {5} -c {6}; docker run --rm --entrypoint /bin/sh -e MC_ENDPOINT={2} -e MC_ACCESS_KEY={3} -e MC_SECRET_KEY={4} -v {7} -v {8} {5} -c {9}" -f `
         (ConvertTo-BackupBashSingleQuotedString -Value $remotePath),
         (ConvertTo-BackupBashSingleQuotedString -Value $objectStoreRoot),
@@ -821,6 +889,7 @@ function Export-BackupObjectSnapshotToRemoteNas {
     Import-BackupOpsSshDependency
     try {
         $localScriptPath = New-BackupOpsTempScriptPath -Prefix 'backup-ops-object-backup'
+        $localCopyScriptPath = New-BackupOpsTempScriptPath -Prefix 'backup-ops-object-copy'
         $remoteScriptPath = '/tmp/' + [System.IO.Path]::GetFileName($localScriptPath)
         $metadataResult = Invoke-BackupSshCommand -Request ($sshRequest + @{
             Command = "docker run --rm --entrypoint /bin/sh -e MC_ENDPOINT={0} -e MC_ACCESS_KEY={1} -e MC_SECRET_KEY={2} {3} -c {4}" -f `
@@ -847,24 +916,51 @@ function Export-BackupObjectSnapshotToRemoteNas {
                     "{0}`t{1}" -f ([string]$item.repositoryKey), ([string]$item.path)
                 }
                 [System.IO.File]::WriteAllText($localScriptPath, (($planLines -join [Environment]::NewLine) + [Environment]::NewLine), $script:BackupOpsUtf8NoBom)
+                $copyScriptText = @"
+set -eu
+mc alias set src "`$MC_ENDPOINT" "`$MC_ACCESS_KEY" "`$MC_SECRET_KEY" >/dev/null
+mkdir -p /object-store
+plan=/backup-point/$planFileName
+if [ ! -s "`$plan" ]; then
+  exit 0
+fi
+tab=`$(printf '\t')
+cr=`$(printf '\r')
+while IFS="`$tab" read -r repo rel; do
+  repo=`${repo%"`$cr"}
+  rel=`${rel%"`$cr"}
+  [ -n "`$repo" ] || continue
+  if [ -f "/object-store/`$repo" ]; then
+    continue
+  fi
+  mc cp "src/$bucket/`$rel" "/object-store/`$repo"
+done < "`$plan"
+"@
+                [System.IO.File]::WriteAllText($localCopyScriptPath, $copyScriptText, $script:BackupOpsUtf8NoBom)
                 Send-BackupFileOverSsh -Request ($sshRequest + @{
                     LocalPath = $localScriptPath
                     RemotePath = $remoteCopyPlanPath
                     Recursive = $false
                 }) | Out-Null
+                Send-BackupFileOverSsh -Request ($sshRequest + @{
+                    LocalPath = $localCopyScriptPath
+                    RemotePath = $remoteCopyScriptPath
+                    Recursive = $false
+                }) | Out-Null
                 Invoke-BackupSshCommand -Request ($sshRequest + @{
-                    Command = "docker run --rm --entrypoint /bin/sh -e MC_ENDPOINT={0} -e MC_ACCESS_KEY={1} -e MC_SECRET_KEY={2} -v {3} -v {4} {5} -c {6}" -f `
+                    Command = "docker run --rm --entrypoint /bin/sh -e MC_ENDPOINT={0} -e MC_ACCESS_KEY={1} -e MC_SECRET_KEY={2} -v {3} -v {4} {5} /backup-point/{6}" -f `
                         (ConvertTo-BackupBashSingleQuotedString -Value $endpoint),
                         (ConvertTo-BackupBashSingleQuotedString -Value $accessKey),
                         (ConvertTo-BackupBashSingleQuotedString -Value $secretKey),
                         (ConvertTo-BackupBashSingleQuotedString -Value $remoteCopyPlanDir),
                         (ConvertTo-BackupBashSingleQuotedString -Value $objectStoreVolumeArg),
                         (ConvertTo-BackupBashSingleQuotedString -Value $clientImage),
-                        (ConvertTo-BackupBashSingleQuotedString -Value $copyCommand)
+                        (ConvertTo-BackupBashSingleQuotedString -Value $copyScriptFileName)
                 }) | Out-Null
             }
         } finally {
             Remove-Item -LiteralPath $localScriptPath -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $localCopyScriptPath -Force -ErrorAction SilentlyContinue
         }
         return [pscustomobject]@{
             operation = 'object-backup-remote-nas'
@@ -979,6 +1075,7 @@ function Import-BackupObjectInventoryFromRemoteNas {
     $secretKey = Get-BackupObjectFieldValue -Request $Request -Name 'SecretKey'
     $clientImage = Get-BackupObjectFieldValue -Request $Request -Name 'ClientImage'
     $remoteTempRoot = Get-BackupObjectFieldValue -Request $Request -Name 'RemoteTempRoot'
+    Assert-BackupOpsObjectRestoreStageRoot -RemoteTempRoot $remoteTempRoot
     if (-not $Request.ContainsKey('SshRequest') -or $null -eq $Request['SshRequest']) {
         throw [System.ArgumentException]::new("INTBK-4002: object request field 'SshRequest' cannot be empty.")
     }
@@ -993,6 +1090,10 @@ function Import-BackupObjectInventoryFromRemoteNas {
     if ([string]$inventory.mode -ne 'incremental-manifest' -or [string]::IsNullOrWhiteSpace([string]$inventory.objectStoreRoot)) {
         throw (New-BackupOpsObjectException -Code 'INTBK-4002' -Message (New-BackupOpsOperatorBlockedMessage -Reason "远端对象增量清单无效：$remoteInventoryPath" -Action '请先确认备份点对象清单已按 incremental-manifest 生成后再执行恢复。'))
     }
+    $objectStoreRoot = ([string]$inventory.objectStoreRoot).TrimEnd('/').Replace('\', '/')
+    if ($objectStoreRoot -ne '/mnt/nas/Backup/BackupPackage/object-store') {
+        throw (New-BackupOpsObjectException -Code 'INTBK-4002' -Message (New-BackupOpsOperatorBlockedMessage -Reason "远端对象增量清单引用的对象仓库不在受保护 BackupPackage object-store：$($inventory.objectStoreRoot)" -Action '请确认 manifest-object-inventory.json 由测试服标准 BackupPackage 备份流程生成后再执行恢复。'))
+    }
 
     $localPlanPath = Join-Path ([System.IO.Path]::GetTempPath()) ('backup-ops-restore-plan-' + [System.Guid]::NewGuid().ToString('N') + '.tsv')
     try {
@@ -1002,16 +1103,20 @@ function Import-BackupObjectInventoryFromRemoteNas {
         [System.IO.File]::WriteAllText($localPlanPath, (($planLines -join [Environment]::NewLine) + [Environment]::NewLine), $script:BackupOpsUtf8NoBom)
         $remotePlanPath = ($remoteTempRoot.TrimEnd('/')) + '/restore-object-plan.tsv'
         $remoteRestoreRoot = ($remoteTempRoot.TrimEnd('/')) + '/restore-objects'
+        $planVolumeArg = ($remoteTempRoot.TrimEnd('/')) + ':/restore-plan'
         $restoreVolumeArg = $remoteRestoreRoot + ':/restore'
-        $restoreCommand = 'set -eu; rm -rf /restore/' + $bucket + '; mkdir -p /restore/' + $bucket + '; while IFS="' + "`t" + '" read -r sha rel; do [ -n "$sha" ] || continue; dest="/restore/' + $bucket + '/$rel"; mkdir -p "$(dirname "$dest")"; cp "' + [string]$inventory.objectStoreRoot + '/$sha" "$dest"; done < ' + $remotePlanPath + '; mc alias set dst "$MC_ENDPOINT" "$MC_ACCESS_KEY" "$MC_SECRET_KEY" && mc mb --ignore-existing dst/' + $bucket + ' && mc mirror --overwrite --remove /restore/' + $bucket + ' dst/' + $bucket
-        $command = "set -eu; mkdir -p {0}; mkdir -p {1}; test -s {2}; docker run --rm --entrypoint /bin/sh -e MC_ENDPOINT={3} -e MC_ACCESS_KEY={4} -e MC_SECRET_KEY={5} -v {6} {7} -c {8}" -f `
+        $objectStoreVolumeArg = $objectStoreRoot + ':/object-store:ro'
+        $restoreCommand = 'set -eu; rm -rf /restore/' + $bucket + '; mkdir -p /restore/' + $bucket + '; tab=$(printf ''\t''); cr=$(printf ''\r''); while IFS="$tab" read -r sha rel; do sha=${sha%"$cr"}; rel=${rel%"$cr"}; [ -n "$sha" ] || continue; dest="/restore/' + $bucket + '/$rel"; mkdir -p "$(dirname "$dest")"; cp "/object-store/$sha" "$dest"; done < /restore-plan/restore-object-plan.tsv; mc alias set dst "$MC_ENDPOINT" "$MC_ACCESS_KEY" "$MC_SECRET_KEY" && mc mb --ignore-existing dst/' + $bucket + ' && mc mirror --overwrite --remove /restore/' + $bucket + ' dst/' + $bucket + ' && rm -rf /restore/' + $bucket
+        $command = "set -eu; mkdir -p {0}; mkdir -p {1}; test -s {2}; docker run --rm --entrypoint /bin/sh -e MC_ENDPOINT={3} -e MC_ACCESS_KEY={4} -e MC_SECRET_KEY={5} -v {6} -v {7} -v {8} {9} -c {10}" -f `
             (ConvertTo-BackupBashSingleQuotedString -Value $remoteTempRoot),
             (ConvertTo-BackupBashSingleQuotedString -Value $remoteRestoreRoot),
             (ConvertTo-BackupBashSingleQuotedString -Value $remotePlanPath),
             (ConvertTo-BackupBashSingleQuotedString -Value $endpoint),
             (ConvertTo-BackupBashSingleQuotedString -Value $accessKey),
             (ConvertTo-BackupBashSingleQuotedString -Value $secretKey),
+            (ConvertTo-BackupBashSingleQuotedString -Value $planVolumeArg),
             (ConvertTo-BackupBashSingleQuotedString -Value $restoreVolumeArg),
+            (ConvertTo-BackupBashSingleQuotedString -Value $objectStoreVolumeArg),
             (ConvertTo-BackupBashSingleQuotedString -Value $clientImage),
             (ConvertTo-BackupBashSingleQuotedString -Value $restoreCommand)
 
@@ -1028,6 +1133,11 @@ function Import-BackupObjectInventoryFromRemoteNas {
             return $plan
         }
 
+        Invoke-BackupSshCommand -Request ($sshRequest + @{
+            Command = "mkdir -p {0}; mkdir -p {1}" -f `
+                (ConvertTo-BackupBashSingleQuotedString -Value $remoteTempRoot),
+                (ConvertTo-BackupBashSingleQuotedString -Value $remoteRestoreRoot)
+        }) | Out-Null
         Send-BackupFileOverSsh -Request ($sshRequest + @{
             LocalPath = $localPlanPath
             RemotePath = $remotePlanPath
@@ -1156,6 +1266,10 @@ function Restore-BackupOpsObjectBucket {
     Import-BackupOpsSshDependency
     $bucket = [string](Get-BackupOpsRequiredObjectConfigValue -Config $Config -Path @('backup', 'objectBucket') -Code 'INTBK-4002' -Reason '缺少对象桶配置。' -Action '请先在运行配置中补齐 backup.objectBucket 后再执行对象恢复。')
     $backupPointsRoot = [string](Get-BackupOpsRequiredObjectConfigValue -Config $Config -Path @('servers', 'test', 'backupPointsRoot') -Code 'INTBK-4002' -Reason '缺少测试服务器备份点根目录配置。' -Action '请先在运行配置中补齐 servers.test.backupPointsRoot 后再执行对象恢复。')
+    Assert-BackupOpsObjectBackupPackageRoot -BackupPointsRoot $backupPointsRoot
+    Assert-BackupOpsObjectBackupId -BackupId $BackupId
+    Assert-BackupOpsObjectRestoreTestHost -Host ([string]$Config.servers.test.host) -Label '备份仓库主机'
+    Assert-BackupOpsObjectRestoreTestHost -Host ([string]$Config.servers.production.host) -Label '目标主机'
     $testSshRequest = Get-BackupOpsObjectSshRequest -Config $Config -Environment 'test' -Code 'INTBK-4002' -Reason '缺少测试服务器 SSH 配置。' -Action '请先补齐测试服务器 SSH 接线后再执行对象恢复。'
     $localStageRoot = Join-Path (Split-Path -Parent ([string]$Config.paths.configPath)) '..\tmp\restore-data'
     [void][System.IO.Directory]::CreateDirectory($localStageRoot)
@@ -1178,7 +1292,7 @@ function Restore-BackupOpsObjectBucket {
     $clientImage = Get-BackupOpsMinioClientImage -Config $Config -Code 'INTBK-4002'
     $creds = Get-BackupOpsMinioCredentials -Config $Config -Environment 'production' -Code 'INTBK-4002'
     $targetEnvironmentLabel = if ([string]$Config.environment -eq 'test') { '测试环境' } elseif ([string]$Config.environment -eq 'backup') { '备份环境' } else { '目标环境' }
-    $remoteTempRoot = [string](Get-BackupOpsRequiredObjectConfigValue -Config $Config -Path @('servers', 'production', 'tmpRoot') -Code 'INTBK-4002' -Reason '缺少目标环境临时目录配置。' -Action '请先补齐目标环境 tmpRoot 后再执行对象恢复。')
+    $remoteTempRoot = ($backupPointsRoot.TrimEnd('/')) + "/.restore-stage/$BackupId/objects"
     Write-BackupOpsLog -Session $LogSession -Message "Restoring object bucket $bucket to $targetEnvironmentLabel from incremental inventory $remoteInventoryPath."
     return Import-BackupObjectInventoryFromRemoteNas -Request @{
         Bucket = $bucket
@@ -1193,4 +1307,4 @@ function Restore-BackupOpsObjectBucket {
     }
 }
 
-Export-ModuleMember -Function New-BackupObjectSyncPlan, Test-BackupObjectAccess, Export-BackupObjectSnapshot, Export-BackupObjectSnapshotToRemoteNas, Import-BackupObjectSnapshot, Import-BackupObjectInventoryFromRemoteNas, Backup-BackupOpsObjectBucket, Restore-BackupOpsObjectBucket
+Export-ModuleMember -Function New-BackupObjectSyncPlan, Test-BackupObjectAccess, Export-BackupObjectSnapshot, Export-BackupObjectSnapshotToRemoteNas, Import-BackupObjectSnapshot, Import-BackupObjectInventoryFromRemoteNas, Merge-BackupOpsObjectInventory, New-BackupOpsObjectCopyPlan, Backup-BackupOpsObjectBucket, Restore-BackupOpsObjectBucket

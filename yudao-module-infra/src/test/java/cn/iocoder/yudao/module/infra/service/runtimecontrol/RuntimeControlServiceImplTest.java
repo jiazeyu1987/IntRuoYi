@@ -1388,17 +1388,20 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
             java.nio.file.Files.createDirectories(root.resolve("deploy"));
             java.nio.file.Files.createDirectories(root.resolve("manifest"));
             java.nio.file.Files.createDirectories(root.resolve("mysql"));
-            java.nio.file.Files.createDirectories(root.resolve("objects").resolve("yudao"));
+            java.nio.file.Files.createDirectories(root.resolve("objects"));
             java.nio.file.Files.writeString(root.resolve("deploy").resolve("image-tag.txt"), imageTag);
             java.nio.file.Files.writeString(root.resolve("deploy").resolve("runtime.env"),
                     "IMAGE_TAG=" + imageTag + "\nBACKEND_HOST_PORT=48081\nFRONTEND_HOST_PORT=8081\n");
             java.nio.file.Files.writeString(root.resolve("deploy").resolve("docker-compose.yml"), "services: {}\n");
             java.nio.file.Files.writeString(root.resolve("mysql").resolve("ruoyi-vue-pro.sql.gz"), "dump");
+            java.nio.file.Files.writeString(root.resolve("objects").resolve("manifest-object-inventory.json"),
+                    "{\"mode\":\"incremental-manifest\",\"objects\":[]}");
             java.nio.file.Files.writeString(root.resolve("manifest").resolve("manifest.json"),
-                    "{\"schemaVersion\":\"v2\",\"backupId\":\"" + backupId + "\",\"status\":\"success\",\"deploy\":{\"imageTag\":\""
+                    "{\"schemaVersion\":\"v2\",\"backupId\":\"" + backupId
+                            + "\",\"targetEnvironment\":\"test\",\"targetHost\":\"172.30.30.58\",\"status\":\"success\",\"deploy\":{\"imageTag\":\""
                             + imageTag + "\"},\"recoverySet\":{\"id\":\"" + backupId
                             + "\",\"status\":\"COMPLETE\",\"program\":{\"imageTag\":\"" + imageTag
-                            + "\"},\"mysql\":{\"dumpPath\":\"mysql/ruoyi-vue-pro.sql.gz\"},\"minio\":{\"bucket\":\"yudao\",\"snapshotPath\":\"objects/yudao/\"},\"businessFiles\":{\"snapshotPath\":\"objects/yudao/\"},\"redis\":{\"policy\":\"CLEAR_AND_REBUILD\"},\"configuration\":{\"manifestPath\":\"deploy/runtime.env\",\"composePath\":\"deploy/docker-compose.yml\"},\"checksums\":{\"path\":\"manifest/checksums.txt\",\"sha256\":\"abc\"}}}");
+                            + "\"},\"mysql\":{\"dumpPath\":\"mysql/ruoyi-vue-pro.sql.gz\"},\"minio\":{\"bucket\":\"yudao\",\"snapshotPath\":\"objects/manifest-object-inventory.json\"},\"businessFiles\":{\"snapshotPath\":\"objects/manifest-object-inventory.json\"},\"redis\":{\"policy\":\"CLEAR_AND_REBUILD\"},\"configuration\":{\"manifestPath\":\"deploy/runtime.env\",\"composePath\":\"deploy/docker-compose.yml\"},\"checksums\":{\"path\":\"manifest/checksums.txt\",\"sha256\":\"abc\"}}}");
         } catch (java.io.IOException ex) {
             throw new IllegalStateException(ex);
         }
