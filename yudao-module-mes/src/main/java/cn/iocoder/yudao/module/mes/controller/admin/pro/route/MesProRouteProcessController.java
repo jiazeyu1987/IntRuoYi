@@ -10,12 +10,14 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.process.MesProR
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.process.MesProRouteProcessRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.process.MesProRouteProcessSaveReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationMachineDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
+import cn.iocoder.yudao.module.mes.service.dv.machinery.MesDvMachineryProcessService;
 import cn.iocoder.yudao.module.mes.service.dv.machinery.MesDvMachineryService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationMachineService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationService;
@@ -37,12 +39,14 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -67,6 +71,8 @@ public class MesProRouteProcessController {
     private MesMdWorkstationMachineService workstationMachineService;
     @Resource
     private MesDvMachineryService machineryService;
+    @Resource
+    private MesDvMachineryProcessService machineryProcessService;
     @Resource
     private MesProBatchRecordReportMapper batchRecordReportMapper;
 
@@ -196,8 +202,10 @@ public class MesProRouteProcessController {
         }
         Map<Long, List<MesMdWorkstationMachineDO>> machineBindingMap =
                 convertMultiMap(machineBindings, MesMdWorkstationMachineDO::getWorkstationId);
-        Map<Long, MesDvMachineryDO> machineryMap =
-                machineryService.getMachineryMap(convertSet(machineBindings, MesMdWorkstationMachineDO::getMachineryId));
+        Set<Long> machineryIds = convertSet(machineBindings, MesMdWorkstationMachineDO::getMachineryId);
+        Map<Long, MesDvMachineryDO> machineryMap = machineryService.getMachineryMap(machineryIds);
+        Map<String, MesDvMachineryProcessDO> machineryProcessMap = buildMachineryProcessMap(
+                machineryProcessService.getMachineryProcessListByMachineryIds(machineryIds));
 
         Map<Long, List<MesProRouteProcessMachineryRespVO>> result = new LinkedHashMap<>();
         for (MesMdWorkstationDO workstation : workstations) {
@@ -205,7 +213,7 @@ public class MesProRouteProcessController {
                     machineBindingMap.getOrDefault(workstation.getId(), Collections.emptyList());
             for (MesMdWorkstationMachineDO machineBinding : workstationMachines) {
                 MesProRouteProcessMachineryRespVO machinery = buildMachineryRespVO(
-                        workstation, machineBinding, machineryMap);
+                        workstation, machineBinding, machineryMap, machineryProcessMap);
                 result.computeIfAbsent(workstation.getProcessId(), key -> new ArrayList<>()).add(machinery);
             }
         }
@@ -215,7 +223,8 @@ public class MesProRouteProcessController {
 
     private MesProRouteProcessMachineryRespVO buildMachineryRespVO(MesMdWorkstationDO workstation,
                                                                     MesMdWorkstationMachineDO machineBinding,
-                                                                    Map<Long, MesDvMachineryDO> machineryMap) {
+                                                                    Map<Long, MesDvMachineryDO> machineryMap,
+                                                                    Map<String, MesDvMachineryProcessDO> machineryProcessMap) {
         Long machineryId = machineBinding.getMachineryId();
         if (machineBinding.getQuantity() == null) {
             throw new IllegalStateException("Missing machinery quantity: workstationMachineId="
@@ -236,7 +245,44 @@ public class MesProRouteProcessController {
         vo.setMachineryCode(machinery.getCode());
         vo.setMachineryName(machinery.getName());
         vo.setQuantity(machineBinding.getQuantity());
+        MesDvMachineryProcessDO machineryProcess = machineryProcessMap.get(
+                buildMachineryProcessKey(machineryId, workstation.getProcessId()));
+        BigDecimal standardHourlyCapacity = machineryProcess == null ? null
+                : machineryProcess.getStandardHourlyCapacity();
+        vo.setMachineryStandardHourlyCapacity(standardHourlyCapacity);
+        vo.setMachineryHourlyCapacityTotal(standardHourlyCapacity == null ? null
+                : standardHourlyCapacity.multiply(BigDecimal.valueOf(machineBinding.getQuantity())));
         return vo;
+    }
+
+    private Map<String, MesDvMachineryProcessDO> buildMachineryProcessMap(List<MesDvMachineryProcessDO> rows) {
+        if (CollUtil.isEmpty(rows)) {
+            return Collections.emptyMap();
+        }
+        Map<String, MesDvMachineryProcessDO> result = new LinkedHashMap<>();
+        for (MesDvMachineryProcessDO row : rows) {
+            result.merge(buildMachineryProcessKey(row.getMachineryId(), row.getProcessId()), row,
+                    this::pickConsistentMachineryProcess);
+        }
+        return result;
+    }
+
+    private MesDvMachineryProcessDO pickConsistentMachineryProcess(MesDvMachineryProcessDO existing,
+                                                                   MesDvMachineryProcessDO current) {
+        if (existing.getStandardHourlyCapacity() == null) {
+            return current;
+        }
+        if (current.getStandardHourlyCapacity() == null
+                || existing.getStandardHourlyCapacity().compareTo(current.getStandardHourlyCapacity()) == 0) {
+            return existing;
+        }
+        throw new IllegalStateException(String.format(Locale.ROOT,
+                "设备工序产能存在冲突: machineryId=%s, processId=%s",
+                current.getMachineryId(), current.getProcessId()));
+    }
+
+    private String buildMachineryProcessKey(Long machineryId, Long processId) {
+        return machineryId + ":" + processId;
     }
 
     private Comparator<MesProRouteProcessMachineryRespVO> machineryComparator() {
