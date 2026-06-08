@@ -13,6 +13,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationMachineDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationWorkerDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
@@ -21,6 +22,7 @@ import cn.iocoder.yudao.module.mes.service.dv.machinery.MesDvMachineryProcessSer
 import cn.iocoder.yudao.module.mes.service.dv.machinery.MesDvMachineryService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationMachineService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationService;
+import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationWorkerService;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -61,6 +63,12 @@ import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.
 @Validated
 public class MesProRouteProcessController {
 
+    private static final BigDecimal SHIFT_HOURS = new BigDecimal("10.5");
+    private static final int DEFAULT_WORKER_QUANTITY = 5;
+    private static final String CAPACITY_SOURCE_MACHINE = "MACHINE";
+    private static final String CAPACITY_SOURCE_WORKER = "WORKER";
+    private static final String CAPACITY_SOURCE_UNCONFIGURED = "UNCONFIGURED";
+
     @Resource
     private MesProRouteProcessService routeProcessService;
     @Resource
@@ -69,6 +77,8 @@ public class MesProRouteProcessController {
     private MesMdWorkstationService workstationService;
     @Resource
     private MesMdWorkstationMachineService workstationMachineService;
+    @Resource
+    private MesMdWorkstationWorkerService workstationWorkerService;
     @Resource
     private MesDvMachineryService machineryService;
     @Resource
@@ -153,6 +163,8 @@ public class MesProRouteProcessController {
         Map<Long, MesProProcessDO> processMap = convertMap(
                 processService.getProcessList(new ArrayList<>(processIds)), MesProProcessDO::getId);
         List<MesMdWorkstationDO> workstations = workstationService.getWorkstationListByProcessIds(routeProcessIds);
+        Map<Long, List<MesMdWorkstationDO>> workstationListMap = convertMultiMap(
+                workstations, MesMdWorkstationDO::getProcessId);
         Map<Long, MesMdWorkstationDO> workstationMap = convertMap(
                 workstations,
                 MesMdWorkstationDO::getProcessId,
@@ -160,6 +172,7 @@ public class MesProRouteProcessController {
                 (existing, current) -> existing.getId() <= current.getId() ? existing : current);
         Map<Long, List<MesProRouteProcessMachineryRespVO>> machineryListMap =
                 buildMachineryListMap(workstations);
+        Map<Long, List<MesMdWorkstationWorkerDO>> workerBindingMap = buildWorkerBindingMap(workstations);
         Set<String> batchRecordReportIds = new LinkedHashSet<>();
         list.stream()
                 .map(MesProRouteProcessDO::getBatchRecordReportId)
@@ -183,10 +196,80 @@ public class MesProRouteProcessController {
             vo.setMachineryQuantityTotal(machineryList.stream()
                     .mapToInt(MesProRouteProcessMachineryRespVO::getQuantity)
                     .sum());
+            fillCapacitySummary(vo, workstationListMap.getOrDefault(vo.getProcessId(), Collections.emptyList()),
+                    machineryList, workerBindingMap);
             MapUtils.findAndThen(batchRecordReportMap, vo.getBatchRecordReportId(),
                     report -> vo.setBatchRecordReportCode(report.getReportCode())
                             .setBatchRecordReportName(report.getReportName()));
         });
+    }
+
+    private Map<Long, List<MesMdWorkstationWorkerDO>> buildWorkerBindingMap(List<MesMdWorkstationDO> workstations) {
+        if (CollUtil.isEmpty(workstations)) {
+            return Collections.emptyMap();
+        }
+        Set<Long> workstationIds = convertSet(workstations, MesMdWorkstationDO::getId);
+        return convertMultiMap(
+                workstationWorkerService.getWorkstationWorkerListByWorkstationIds(workstationIds),
+                MesMdWorkstationWorkerDO::getWorkstationId);
+    }
+
+    private void fillCapacitySummary(MesProRouteProcessRespVO vo,
+                                     List<MesMdWorkstationDO> workstations,
+                                     List<MesProRouteProcessMachineryRespVO> machineryList,
+                                     Map<Long, List<MesMdWorkstationWorkerDO>> workerBindingMap) {
+        if (CollUtil.isNotEmpty(machineryList)) {
+            BigDecimal hourlyCapacity = BigDecimal.ZERO;
+            for (MesProRouteProcessMachineryRespVO machinery : machineryList) {
+                if (machinery.getMachineryHourlyCapacityTotal() != null) {
+                    hourlyCapacity = hourlyCapacity.add(machinery.getMachineryHourlyCapacityTotal());
+                }
+            }
+            vo.setCapacitySource(CAPACITY_SOURCE_MACHINE);
+            vo.setWorkerQuantityTotal(0);
+            vo.setProcessHourlyCapacityTotal(hourlyCapacity);
+            vo.setProcessShiftCapacityTotal(hourlyCapacity.multiply(SHIFT_HOURS));
+            return;
+        }
+
+        if (CollUtil.isNotEmpty(workstations)) {
+            BigDecimal hourlyCapacity = BigDecimal.ZERO;
+            int workerQuantityTotal = 0;
+            for (MesMdWorkstationDO workstation : workstations) {
+                int workstationWorkerQuantity = resolveWorkerQuantity(workstation,
+                        workerBindingMap.getOrDefault(workstation.getId(), Collections.emptyList()));
+                workerQuantityTotal += workstationWorkerQuantity;
+                if (workstation.getSingleStandardHourlyCapacity() != null) {
+                    hourlyCapacity = hourlyCapacity.add(workstation.getSingleStandardHourlyCapacity()
+                            .multiply(BigDecimal.valueOf(workstationWorkerQuantity)));
+                }
+            }
+            vo.setCapacitySource(CAPACITY_SOURCE_WORKER);
+            vo.setWorkerQuantityTotal(workerQuantityTotal);
+            vo.setProcessHourlyCapacityTotal(hourlyCapacity);
+            vo.setProcessShiftCapacityTotal(hourlyCapacity.multiply(SHIFT_HOURS));
+            return;
+        }
+
+        vo.setCapacitySource(CAPACITY_SOURCE_UNCONFIGURED);
+        vo.setWorkerQuantityTotal(0);
+        vo.setProcessHourlyCapacityTotal(BigDecimal.ZERO);
+        vo.setProcessShiftCapacityTotal(BigDecimal.ZERO);
+    }
+
+    private int resolveWorkerQuantity(MesMdWorkstationDO workstation, List<MesMdWorkstationWorkerDO> workers) {
+        if (CollUtil.isEmpty(workers)) {
+            return DEFAULT_WORKER_QUANTITY;
+        }
+        int workerQuantityTotal = 0;
+        for (MesMdWorkstationWorkerDO worker : workers) {
+            if (worker.getQuantity() == null) {
+                throw new IllegalStateException("Missing worker quantity: workstationId="
+                        + workstation.getId() + ", workstationWorkerId=" + worker.getId());
+            }
+            workerQuantityTotal += worker.getQuantity();
+        }
+        return workerQuantityTotal;
     }
 
     private Map<Long, List<MesProRouteProcessMachineryRespVO>> buildMachineryListMap(
