@@ -55,3 +55,19 @@ GREEN: 本机前端来源修正 -> `restart-int-ruoyi-local.ps1 -Component front
 RED: E2E full -> FAIL before submit，登录阶段未等待用户名输入框渲染完成即填表，未提交任何运行控制台动作。
 
 INFO: E2E 脚本稳定性修正 -> 登录流程增加 `input[placeholder="请输入用户名"]` 可见等待，只调整测试脚本等待时机，不修改产品逻辑。
+
+BDD: 恢复候选接口有界返回 -> Given NAS 中存在大量历史备份点 / When 运行控制台加载恢复候选用于“标记测试通过” / Then 后端只扫描最近 30 个备份点，接口快速返回可用或阻断原因，不因旧备份无限枚举导致前端超时。
+
+RED: `mvn -pl yudao-module-infra -Dtest=RuntimeRestoreCandidateServiceImplTest test` -> FAIL，新增 `listRestoreCandidatesShouldScanOnlyRecentBackupPoints` 失败，原因是恢复候选列表返回 35 个历史备份点而不是最近 30 个。
+
+GREEN: `mvn -pl yudao-module-infra -Dtest=RuntimeRestoreCandidateServiceImplTest test` -> PASS，14 tests passed；恢复候选列表已限制扫描最近 30 个备份点。
+
+GREEN: `python -X utf8 -m pytest script/tests/test_edhr_protected_storage_publish_tooling.py -q` -> PASS，10 passed；不含 Website/OnlyOffice 的发布工具逻辑保持通过。
+
+GREEN: PowerShell parser check -> PASS，`publish-int-ruoyi.ps1` 无语法解析错误。
+
+REGRESSION: `mvn -pl yudao-module-infra -Dtest=RuntimeRestoreCandidateServiceImplTest test` -> PASS，14 tests passed。
+
+REGRESSION: `python -X utf8 -m pytest script/tests/test_edhr_protected_storage_publish_tooling.py -q` -> PASS，10 passed。
+
+REGRESSION: PowerShell parser check -> PASS，`publish-int-ruoyi.ps1` 无语法解析错误。

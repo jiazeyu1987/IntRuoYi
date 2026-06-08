@@ -30,6 +30,7 @@ public class RuntimeOpsCandidateServiceImpl implements RuntimeOpsCandidateServic
     private static final String STATUS_BLOCKED = "BLOCKED";
     private static final String ROLLBACK_PREFIX = "rollback:";
     private static final String RESTORE_PREFIX = "restore:";
+    private static final int RESTORE_CANDIDATE_SCAN_LIMIT = 30;
 
     private final RuntimeBackupNasRepository backupRepository;
     private final RuntimeReleasePackageNasRepository releasePackageRepository;
@@ -58,6 +59,7 @@ public class RuntimeOpsCandidateServiceImpl implements RuntimeOpsCandidateServic
     @Override
     public List<RuntimeControlRestoreCandidateRespVO> listRestoreCandidates() {
         return backupRepository.listBackupPointDirs().stream()
+                .limit(RESTORE_CANDIDATE_SCAN_LIMIT)
                 .map(this::buildRestoreCandidate)
                 .toList();
     }
