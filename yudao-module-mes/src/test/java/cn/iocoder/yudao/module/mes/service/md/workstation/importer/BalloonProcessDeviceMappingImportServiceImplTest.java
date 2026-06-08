@@ -18,6 +18,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapp
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkshopMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.service.dv.machinery.Sheet1MachineryProcessExcelParser;
+import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdProductionLineService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkshopService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationMachineService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationServiceImpl;
@@ -41,6 +42,7 @@ import java.math.BigDecimal;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doNothing;
@@ -68,6 +70,8 @@ class BalloonProcessDeviceMappingImportServiceImplTest extends BaseDbUnitTest {
     @Resource
     private MesMdWorkstationMachineMapper workstationMachineMapper;
 
+    @MockitoBean
+    private MesMdProductionLineService productionLineService;
     @MockitoBean
     private MesMdWorkshopService workshopService;
     @MockitoBean
@@ -133,9 +137,10 @@ class BalloonProcessDeviceMappingImportServiceImplTest extends BaseDbUnitTest {
         assertEquals(2, machineryProcessMapper.selectList().size());
 
         MesMdWorkstationDO reused = workstationMapper.selectByCode("WS-P001");
-        assertEquals(0, reused.getSingleStandardHourlyCapacity().compareTo(new BigDecimal("12.5")));
+        assertNull(reused.getSingleStandardHourlyCapacity());
         MesMdWorkstationDO manual = workstationMapper.selectByCode("WS-P003");
-        assertEquals(null, manual.getSingleStandardHourlyCapacity());
+        assertEquals(0, manual.getSingleStandardHourlyCapacity().compareTo(new BigDecimal("70.48")));
+        assertEquals(0, workstationMachineMapper.selectListByWorkstationId(manual.getId()).size());
     }
 
     @Test
@@ -180,6 +185,25 @@ class BalloonProcessDeviceMappingImportServiceImplTest extends BaseDbUnitTest {
         assertThrows(RuntimeException.class, () -> importService.importMapping(buildWorkbook(false, true), 900011L));
     }
 
+    @Test
+    void importMapping_sameProcessWithMachineAndManualRows_failsFast() throws Exception {
+        seedCommonReferenceData();
+        processMapper.insert(MesProProcessDO.builder()
+                .id(830001L).code("P301").name("吹球囊成型").status(CommonStatusEnum.ENABLE.getStatus()).build());
+        machineryMapper.insert(MesDvMachineryDO.builder()
+                .id(860001L).code("A03190").name("球囊成型机")
+                .workshopId(900010L).status(2).build());
+        machineryProcessMapper.insert(MesDvMachineryProcessDO.builder()
+                .machineryId(860001L).processId(830001L).machineryCode("A03190")
+                .processName("吹球囊成型").deviceName("球囊成型机")
+                .deviceQuantity(new BigDecimal("1")).standardHourlyCapacity(new BigDecimal("9.523810")).build());
+
+        RuntimeException exception = assertThrows(RuntimeException.class,
+                () -> importService.importMapping(buildMixedResourceWorkbook(), 900011L));
+
+        assertEquals("工序 [吹球囊成型] 同时存在设备映射和纯人工行，无法同步", exception.getMessage());
+    }
+
     private void seedCommonReferenceData() {
         workshopMapper.insert(MesMdWorkshopDO.builder()
                 .id(900010L).code("AUTO-WSHOP").name("AutoScheduleWorkshop").status(CommonStatusEnum.ENABLE.getStatus()).build());
@@ -215,6 +239,7 @@ class BalloonProcessDeviceMappingImportServiceImplTest extends BaseDbUnitTest {
 
             if (capacityConflictOnly) {
                 Row row1 = sheet.createRow(1);
+                row1.createCell(0).setCellValue("球囊扩张导管");
                 row1.createCell(2).setCellValue("A03388");
                 row1.createCell(3).setCellValue("外管拉伸2");
                 row1.createCell(4).setCellValue("球囊导管拉伸机（三工位）");
@@ -229,6 +254,7 @@ class BalloonProcessDeviceMappingImportServiceImplTest extends BaseDbUnitTest {
                 row2.createCell(6).setCellValue(270);
             } else if (quantityConflict) {
                 Row row1 = sheet.createRow(1);
+                row1.createCell(0).setCellValue("球囊扩张导管");
                 row1.createCell(2).setCellValue("A03388");
                 row1.createCell(3).setCellValue("内管拉伸2");
                 row1.createCell(4).setCellValue("球囊导管拉伸机（三工位）");
@@ -243,6 +269,7 @@ class BalloonProcessDeviceMappingImportServiceImplTest extends BaseDbUnitTest {
                 row2.createCell(6).setCellValue(840);
             } else {
                 Row row1 = sheet.createRow(1);
+                row1.createCell(0).setCellValue("球囊扩张导管");
                 row1.createCell(2).setCellValue("A03190");
                 row1.createCell(3).setCellValue("吹球囊成型");
                 row1.createCell(4).setCellValue("球囊成型机");
@@ -267,6 +294,43 @@ class BalloonProcessDeviceMappingImportServiceImplTest extends BaseDbUnitTest {
 
             workbook.write(outputStream);
             return new MockMultipartFile("file", "balloon.xlsx",
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    outputStream.toByteArray());
+        }
+    }
+
+    private MockMultipartFile buildMixedResourceWorkbook() throws Exception {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+             ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+            var sheet = workbook.createSheet("Sheet1");
+            Row header = sheet.createRow(0);
+            header.createCell(0).setCellValue("产品名称");
+            header.createCell(1).setCellValue("物料编码");
+            header.createCell(2).setCellValue("设备编码");
+            header.createCell(3).setCellValue("工序名称");
+            header.createCell(4).setCellValue("设备名称");
+            header.createCell(5).setCellValue("设备数量");
+            header.createCell(6).setCellValue("10.5小时日产能");
+            header.createCell(7).setCellValue("人工");
+
+            Row machineRow = sheet.createRow(1);
+            machineRow.createCell(0).setCellValue("球囊扩张导管");
+            machineRow.createCell(2).setCellValue("A03190");
+            machineRow.createCell(3).setCellValue("吹球囊成型");
+            machineRow.createCell(4).setCellValue("球囊成型机");
+            machineRow.createCell(5).setCellValue(1);
+            machineRow.createCell(6).setCellValue(100);
+
+            Row manualRow = sheet.createRow(2);
+            manualRow.createCell(2).setCellValue("/");
+            manualRow.createCell(3).setCellValue("吹球囊成型");
+            manualRow.createCell(4).setCellValue("/");
+            manualRow.createCell(5).setCellValue("/");
+            manualRow.createCell(6).setCellValue("/");
+            manualRow.createCell(7).setCellValue(740);
+
+            workbook.write(outputStream);
+            return new MockMultipartFile("file", "balloon-mixed.xlsx",
                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     outputStream.toByteArray());
         }

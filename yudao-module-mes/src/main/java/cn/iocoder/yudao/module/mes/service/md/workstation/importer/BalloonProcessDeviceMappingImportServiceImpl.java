@@ -25,6 +25,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -41,6 +43,7 @@ public class BalloonProcessDeviceMappingImportServiceImpl implements BalloonProc
 
     private static final String WORKSTATION_REMARK = "球囊扩张导管工序设备关系同步";
     private static final String MACHINE_BINDING_REMARK = "球囊扩张导管工序设备关系同步";
+    private static final int WORKSTATION_CAPACITY_SCALE = 2;
 
     @Resource
     private Sheet1MachineryProcessExcelParser parser;
@@ -125,7 +128,8 @@ public class BalloonProcessDeviceMappingImportServiceImpl implements BalloonProc
             NormalizedManualRow normalized = new NormalizedManualRow(
                     manualRow.sourceRowNo(),
                     manualRow.processName(),
-                    manualRow.manualDailyCapacity().stripTrailingZeros().toPlainString());
+                    manualRow.manualDailyCapacity().stripTrailingZeros().toPlainString(),
+                    normalizeWorkstationCapacity(manualRow.singleStandardHourlyCapacity()));
             NormalizedManualRow existing = manualRowMap.get(normalized.processName());
             if (existing == null) {
                 manualRowMap.put(normalized.processName(), normalized);
@@ -246,23 +250,42 @@ public class BalloonProcessDeviceMappingImportServiceImpl implements BalloonProc
                 throw ServiceExceptionUtil.invalidParamException("工序 [{}] 存在多个有效工作站，无法自动同步", processName);
             }
             if (candidates.isEmpty()) {
-                MesMdWorkstationSaveReqVO createReqVO = buildCreateWorkstationReq(process, targetWorkshop);
+                MesMdWorkstationSaveReqVO createReqVO = buildCreateWorkstationReq(process, targetWorkshop,
+                        resolveSingleStandardHourlyCapacity(processName, normalizedSheet.manualRows()));
                 Long workstationId = workstationService.createWorkstation(createReqVO);
+                if (workstationId == null) {
+                    throw ServiceExceptionUtil.invalidParamException("工序 [{}] 创建工作站未返回编号，无法同步", processName);
+                }
                 workstationIdByProcessId.put(process.getId(), workstationId);
                 createdCount++;
                 continue;
             }
 
             MesMdWorkstationDO existing = candidates.get(0);
-            MesMdWorkstationSaveReqVO updateReqVO = buildUpdateWorkstationReq(existing, process, targetWorkshop);
+            BigDecimal singleStandardHourlyCapacity = resolveSingleStandardHourlyCapacity(processName, normalizedSheet.manualRows());
+            MesMdWorkstationSaveReqVO updateReqVO = buildUpdateWorkstationReq(existing, process, targetWorkshop,
+                    singleStandardHourlyCapacity);
             workstationService.updateWorkstation(updateReqVO);
+            workstationMapper.updateSingleStandardHourlyCapacity(existing.getId(), singleStandardHourlyCapacity);
             workstationIdByProcessId.put(process.getId(), existing.getId());
             reusedCount++;
         }
         return new WorkstationSyncResult(workstationIdByProcessId, reusedCount, createdCount);
     }
 
-    private MesMdWorkstationSaveReqVO buildCreateWorkstationReq(MesProProcessDO process, MesMdWorkshopDO targetWorkshop) {
+    private BigDecimal resolveSingleStandardHourlyCapacity(String processName,
+                                                           Map<String, NormalizedManualRow> manualRows) {
+        NormalizedManualRow manualRow = manualRows.get(processName);
+        return manualRow == null ? null : manualRow.singleStandardHourlyCapacity();
+    }
+
+    private BigDecimal normalizeWorkstationCapacity(BigDecimal singleStandardHourlyCapacity) {
+        return singleStandardHourlyCapacity.setScale(WORKSTATION_CAPACITY_SCALE, RoundingMode.HALF_UP);
+    }
+
+    private MesMdWorkstationSaveReqVO buildCreateWorkstationReq(MesProProcessDO process,
+                                                                MesMdWorkshopDO targetWorkshop,
+                                                                BigDecimal singleStandardHourlyCapacity) {
         MesMdWorkstationSaveReqVO reqVO = new MesMdWorkstationSaveReqVO();
         reqVO.setCode("WS-" + process.getCode());
         reqVO.setName(process.getName() + "-工位");
@@ -271,13 +294,14 @@ public class BalloonProcessDeviceMappingImportServiceImpl implements BalloonProc
         reqVO.setProcessId(process.getId());
         reqVO.setStatus(CommonStatusEnum.ENABLE.getStatus());
         reqVO.setRemark(WORKSTATION_REMARK);
-        reqVO.setSingleStandardHourlyCapacity(null);
+        reqVO.setSingleStandardHourlyCapacity(singleStandardHourlyCapacity);
         return reqVO;
     }
 
     private MesMdWorkstationSaveReqVO buildUpdateWorkstationReq(MesMdWorkstationDO existing,
                                                                 MesProProcessDO process,
-                                                                MesMdWorkshopDO targetWorkshop) {
+                                                                MesMdWorkshopDO targetWorkshop,
+                                                                BigDecimal singleStandardHourlyCapacity) {
         MesMdWorkstationSaveReqVO reqVO = new MesMdWorkstationSaveReqVO();
         reqVO.setId(existing.getId());
         reqVO.setCode("WS-" + process.getCode());
@@ -288,7 +312,7 @@ public class BalloonProcessDeviceMappingImportServiceImpl implements BalloonProc
         reqVO.setWarehouseId(existing.getWarehouseId());
         reqVO.setLocationId(existing.getLocationId());
         reqVO.setAreaId(existing.getAreaId());
-        reqVO.setSingleStandardHourlyCapacity(existing.getSingleStandardHourlyCapacity());
+        reqVO.setSingleStandardHourlyCapacity(singleStandardHourlyCapacity);
         reqVO.setStatus(CommonStatusEnum.ENABLE.getStatus());
         reqVO.setRemark(existing.getRemark() != null ? existing.getRemark() : WORKSTATION_REMARK);
         return reqVO;
@@ -305,8 +329,12 @@ public class BalloonProcessDeviceMappingImportServiceImpl implements BalloonProc
         for (NormalizedDeviceRow row : deviceRows) {
             MesProProcessDO process = processMap.get(row.processName());
             MesDvMachineryDO machinery = machineryByCode.get(row.machineryCode());
+            Long workstationId = workstationIdByProcessId.get(process.getId());
+            if (workstationId == null) {
+                throw ServiceExceptionUtil.invalidParamException("工序 [{}] 未找到同步后的工作站，无法绑定设备", row.processName());
+            }
             workstationMachineMapper.insert(MesMdWorkstationMachineDO.builder()
-                    .workstationId(workstationIdByProcessId.get(process.getId()))
+                    .workstationId(workstationId)
                     .machineryId(machinery.getId())
                     .quantity(row.deviceQuantity())
                     .remark(MACHINE_BINDING_REMARK)
@@ -355,7 +383,8 @@ public class BalloonProcessDeviceMappingImportServiceImpl implements BalloonProc
 
     private record NormalizedManualRow(Integer sourceRowNo,
                                        String processName,
-                                       String manualDailyCapacity) {
+                                       String manualDailyCapacity,
+                                       BigDecimal singleStandardHourlyCapacity) {
     }
 
     private record WorkstationSyncResult(Map<Long, Long> workstationIdByProcessId,
