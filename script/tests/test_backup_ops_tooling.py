@@ -1,5 +1,6 @@
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, HTTPServer
+import base64
 import json
 import re
 import subprocess
@@ -1659,9 +1660,14 @@ def test_backup_ops_stores_incremental_objects_in_remote_object_store() -> None:
     assert "mc ls --recursive --json" in object_ops_text
     assert "mc cp " in object_ops_text
     assert "manifest-object-copy.sh" in object_ops_text
-    assert "tr -d ''\\015''" in object_ops_text
+    assert "Write-BackupOpsUtf8LfFile" in object_ops_text
     assert "cut -f1" in object_ops_text
     assert "cut -f2-" in object_ops_text
+    assert "tr -d" not in object_ops_text
+    assert "printf ''%s\\n''" not in object_ops_text
+    assert "printf '%s\\n'" not in object_ops_text
+    assert "printf ''%s''" in object_ops_text
+    assert "printf '%s'" in object_ops_text
     assert "printf ''\\t''" not in object_ops_text
     assert "printf ''\\r''" not in object_ops_text
     assert "printf ''\\011''" not in object_ops_text
@@ -1891,10 +1897,12 @@ function Invoke-BackupSshCommand {{
 }}
 function Send-BackupFileOverSsh {{
     param($Request)
+    $bytes = [System.IO.File]::ReadAllBytes([string]$Request.LocalPath)
     $script:uploads += [pscustomobject]@{{
         localPath = $Request.LocalPath
         remotePath = $Request.RemotePath
         timeoutSeconds = $Request.TimeoutSeconds
+        base64 = [Convert]::ToBase64String($bytes)
     }}
     [pscustomobject]@{{ status = 'success' }}
 }}
@@ -1942,6 +1950,13 @@ $result = Export-BackupObjectSnapshotToRemoteNas -Request @{{
     copy_commands = [item for item in commands if "manifest-object-copy.sh" in item["command"]]
     assert copy_commands and all(item["timeoutSeconds"] == 7200 for item in copy_commands)
     assert payload["uploads"] and all(upload["timeoutSeconds"] == 300 for upload in payload["uploads"])
+    copy_plan_uploads = [
+        upload for upload in payload["uploads"] if str(upload["remotePath"]).endswith("manifest-object-copy-plan.tsv")
+    ]
+    assert copy_plan_uploads
+    copy_plan_bytes = base64.b64decode(copy_plan_uploads[0]["base64"])
+    assert copy_plan_bytes == b"repo-b\tdcc/B.txt\n"
+    assert b"\r" not in copy_plan_bytes
 
 
 def test_remote_manifest_restore_mounts_object_store_readonly() -> None:
@@ -2041,10 +2056,12 @@ function Invoke-BackupSshCommand {{
 }}
 function Send-BackupFileOverSsh {{
     param($Request)
+    $bytes = [System.IO.File]::ReadAllBytes([string]$Request.LocalPath)
     $script:uploads += [pscustomobject]@{{
         localPath = $Request.LocalPath
         remotePath = $Request.RemotePath
         timeoutSeconds = $Request.TimeoutSeconds
+        base64 = [Convert]::ToBase64String($bytes)
     }}
     [pscustomobject]@{{ output = '' }}
 }}
@@ -2084,6 +2101,13 @@ $result = Import-BackupObjectInventoryFromRemoteNas -Request @{{
     restore_commands = [item for item in payload["commands"] if "mc mirror --overwrite --remove" in item["command"]]
     assert restore_commands and all(item["timeoutSeconds"] == 7200 for item in restore_commands)
     assert payload["uploads"] and all(upload["timeoutSeconds"] == 300 for upload in payload["uploads"])
+    restore_plan_uploads = [
+        upload for upload in payload["uploads"] if str(upload["remotePath"]).endswith("restore-object-plan.tsv")
+    ]
+    assert restore_plan_uploads
+    restore_plan_bytes = base64.b64decode(restore_plan_uploads[0]["base64"])
+    assert restore_plan_bytes == b"repo-a\tdcc/A.txt\n"
+    assert b"\r" not in restore_plan_bytes
 
 
 def test_remote_manifest_restore_rejects_runtime_tmp_stage_root() -> None:

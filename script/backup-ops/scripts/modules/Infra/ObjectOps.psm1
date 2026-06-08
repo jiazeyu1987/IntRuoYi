@@ -832,6 +832,22 @@ function New-BackupOpsTempScriptPath {
     return Join-Path ([System.IO.Path]::GetTempPath()) $fileName
 }
 
+function Write-BackupOpsUtf8LfFile {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Path,
+        [AllowEmptyCollection()]
+        [string[]]$Lines
+    )
+
+    $content = if ($null -eq $Lines -or $Lines.Count -eq 0) {
+        "`n"
+    } else {
+        ([string]::Join("`n", $Lines) + "`n")
+    }
+    [System.IO.File]::WriteAllText($Path, $content, $script:BackupOpsUtf8NoBom)
+}
+
 function Export-BackupObjectSnapshotToRemoteNas {
     [CmdletBinding()]
     param(
@@ -867,7 +883,7 @@ function Export-BackupObjectSnapshotToRemoteNas {
     $remoteCopyPlanDir = $remotePath + ':/backup-point'
     $objectStoreVolumeArg = $objectStoreRoot + ':/object-store'
     $metadataCommand = 'set -eu; mc alias set src "$MC_ENDPOINT" "$MC_ACCESS_KEY" "$MC_SECRET_KEY" >/dev/null; mc ls --recursive --json src/' + $bucket
-    $copyCommand = 'set -eu; mc alias set src "$MC_ENDPOINT" "$MC_ACCESS_KEY" "$MC_SECRET_KEY" >/dev/null; mkdir -p /object-store; plan=/backup-point/' + $planFileName + '; if [ ! -s "$plan" ]; then exit 0; fi; tr -d ''\015'' < "$plan" | while IFS= read -r line; do repo=$(printf ''%s\n'' "$line" | cut -f1); rel=$(printf ''%s\n'' "$line" | cut -f2-); [ -n "$repo" ] || continue; if [ -f "/object-store/$repo" ]; then continue; fi; mc cp "src/' + $bucket + '/$rel" "/object-store/$repo"; done'
+    $copyCommand = 'set -eu; mc alias set src "$MC_ENDPOINT" "$MC_ACCESS_KEY" "$MC_SECRET_KEY" >/dev/null; mkdir -p /object-store; plan=/backup-point/' + $planFileName + '; if [ ! -s "$plan" ]; then exit 0; fi; while IFS= read -r line; do repo=$(printf ''%s'' "$line" | cut -f1); rel=$(printf ''%s'' "$line" | cut -f2-); [ -n "$repo" ] || continue; if [ -f "/object-store/$repo" ]; then continue; fi; mc cp "src/' + $bucket + '/$rel" "/object-store/$repo"; done < "$plan"'
     $command = "set -eu; mkdir -p {0}; mkdir -p {1}; docker run --rm --entrypoint /bin/sh -e MC_ENDPOINT={2} -e MC_ACCESS_KEY={3} -e MC_SECRET_KEY={4} {5} -c {6}; docker run --rm --entrypoint /bin/sh -e MC_ENDPOINT={2} -e MC_ACCESS_KEY={3} -e MC_SECRET_KEY={4} -v {7} -v {8} {5} -c {9}" -f `
         (ConvertTo-BackupBashSingleQuotedString -Value $remotePath),
         (ConvertTo-BackupBashSingleQuotedString -Value $objectStoreRoot),
@@ -929,7 +945,7 @@ function Export-BackupObjectSnapshotToRemoteNas {
                 $planLines = foreach ($item in $copyPlan) {
                     "{0}`t{1}" -f ([string]$item.repositoryKey), ([string]$item.path)
                 }
-                [System.IO.File]::WriteAllText($localScriptPath, (($planLines -join [Environment]::NewLine) + [Environment]::NewLine), $script:BackupOpsUtf8NoBom)
+                Write-BackupOpsUtf8LfFile -Path $localScriptPath -Lines $planLines
                 $copyScriptText = @"
 set -eu
 mc alias set src "`$MC_ENDPOINT" "`$MC_ACCESS_KEY" "`$MC_SECRET_KEY" >/dev/null
@@ -938,9 +954,9 @@ plan=/backup-point/$planFileName
 if [ ! -s "`$plan" ]; then
   exit 0
 fi
-tr -d '\015' < "`$plan" | while IFS= read -r line; do
-  repo=`$(printf '%s\n' "`$line" | cut -f1)
-  rel=`$(printf '%s\n' "`$line" | cut -f2-)
+while IFS= read -r line; do
+  repo=`$(printf '%s' "`$line" | cut -f1)
+  rel=`$(printf '%s' "`$line" | cut -f2-)
   [ -n "`$repo" ] || continue
   if [ -f "/object-store/`$repo" ]; then
     continue
@@ -1119,13 +1135,13 @@ function Import-BackupObjectInventoryFromRemoteNas {
         $planLines = foreach ($item in @($inventory.objects | Where-Object { $_ -and [string]$_.status -ne 'deleted' })) {
             "{0}`t{1}" -f ([string]$item.repositoryKey), ([string]$item.path)
         }
-        [System.IO.File]::WriteAllText($localPlanPath, (($planLines -join [Environment]::NewLine) + [Environment]::NewLine), $script:BackupOpsUtf8NoBom)
+        Write-BackupOpsUtf8LfFile -Path $localPlanPath -Lines $planLines
         $remotePlanPath = ($remoteTempRoot.TrimEnd('/')) + '/restore-object-plan.tsv'
         $remoteRestoreRoot = ($remoteTempRoot.TrimEnd('/')) + '/restore-objects'
         $planVolumeArg = ($remoteTempRoot.TrimEnd('/')) + ':/restore-plan'
         $restoreVolumeArg = $remoteRestoreRoot + ':/restore'
         $objectStoreVolumeArg = $objectStoreRoot + ':/object-store:ro'
-        $restoreCommand = 'set -eu; rm -rf /restore/' + $bucket + '; mkdir -p /restore/' + $bucket + '; tr -d ''\015'' < /restore-plan/restore-object-plan.tsv | while IFS= read -r line; do sha=$(printf ''%s\n'' "$line" | cut -f1); rel=$(printf ''%s\n'' "$line" | cut -f2-); [ -n "$sha" ] || continue; dest="/restore/' + $bucket + '/$rel"; mkdir -p "$(dirname "$dest")"; cp "/object-store/$sha" "$dest"; done; mc alias set dst "$MC_ENDPOINT" "$MC_ACCESS_KEY" "$MC_SECRET_KEY" && mc mb --ignore-existing dst/' + $bucket + ' && mc mirror --overwrite --remove /restore/' + $bucket + ' dst/' + $bucket + ' && rm -rf /restore/' + $bucket
+        $restoreCommand = 'set -eu; rm -rf /restore/' + $bucket + '; mkdir -p /restore/' + $bucket + '; while IFS= read -r line; do sha=$(printf ''%s'' "$line" | cut -f1); rel=$(printf ''%s'' "$line" | cut -f2-); [ -n "$sha" ] || continue; dest="/restore/' + $bucket + '/$rel"; mkdir -p "$(dirname "$dest")"; cp "/object-store/$sha" "$dest"; done < /restore-plan/restore-object-plan.tsv; mc alias set dst "$MC_ENDPOINT" "$MC_ACCESS_KEY" "$MC_SECRET_KEY" && mc mb --ignore-existing dst/' + $bucket + ' && mc mirror --overwrite --remove /restore/' + $bucket + ' dst/' + $bucket + ' && rm -rf /restore/' + $bucket
         $command = "set -eu; mkdir -p {0}; mkdir -p {1}; test -s {2}; docker run --rm --entrypoint /bin/sh -e MC_ENDPOINT={3} -e MC_ACCESS_KEY={4} -e MC_SECRET_KEY={5} -v {6} -v {7} -v {8} {9} -c {10}" -f `
             (ConvertTo-BackupBashSingleQuotedString -Value $remoteTempRoot),
             (ConvertTo-BackupBashSingleQuotedString -Value $remoteRestoreRoot),

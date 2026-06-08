@@ -26,7 +26,7 @@
 - [x] M3：最小实现 GREEN，对象复制只覆盖新增/修改对象，删除对象写入 manifest，恢复按 manifest 还原。
 - [x] M4：补齐 MySQL 大库方案文档和 fail-fast 前置条件，保留当前全量基线，不静默降级为伪增量。
 - [x] M5：运行控制台展示备份模式、保留策略、最近备份点和对象增量统计。
-- [ ] M6：在测试服 `172.30.30.58` 使用测试租户 DCC 真实路径完成 B1-B5 连续备份与 B3/B4/B5 恢复验证。
+- [x] M6：在测试服 `172.30.30.58` 使用测试租户 DCC 真实路径完成 B1-B5 连续备份与 B3/B4/B5 恢复验证。
 - [x] M7：更新 evidence、execution-log，运行 task-closeout-cleanup 预览，只提交本任务相关改动。
 
 ## MySQL 大库备份策略记录
@@ -49,14 +49,16 @@
 
 ## 当前状态
 
-blocked: 本地对象级增量 manifest、恢复候选和运行控制台 API 验证已通过；测试服 `172.30.30.58` 使用测试租户 DCC 真实路径完成 B1-B5 连续备份与 B3/B4/B5 恢复闭环仍待执行。
+completed
 
 ## Verification Result
 
-- `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py script/tests/test_backup_ops_linux_runtime_ports.py -q` -> PASS，91 passed。
-- `mvn -pl yudao-module-infra "-Dtest=RuntimeBackupDrillServiceImplTest,RuntimeOpsGuideServiceImplTest,RuntimeControlHighRiskActionContractTest,RuntimeControlServiceImplTest,RuntimeRestoreCandidateServiceImplTest" test` -> PASS，79 tests。
+- `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py script/tests/test_backup_ops_linux_runtime_ports.py -q` -> PASS，96 passed。
+- `mvn -pl yudao-module-infra "-Dtest=RuntimeBackupDrillServiceImplTest,RuntimeOpsGuideServiceImplTest,RuntimeControlHighRiskActionContractTest,RuntimeControlServiceImplTest,RuntimeRestoreCandidateServiceImplTest" test` -> PASS，82 tests。
 - `python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260608-backup-incremental-manifest-short-loop --mode preview` -> PASS，无删除项、无阻塞、无警告。
+- B1 `20260608-121507`、B2 `20260608-142850`、B3 `20260608-144502`、B4 `20260608-151355`、B5 `20260608-153128` 均写入测试服 NAS `/mnt/nas/Backup/BackupPackage` 并记录 `targetEnvironment=test` / `targetHost=172.30.30.58`。
+- B3/B4/B5 均通过 `restore-data -TargetEnvironment test` 恢复；B3 验证 A 与 B V1.0 存在，B 后续版本不存在；B4 验证 B V1.2 修改后对象 size/etag/SHA256；B5 验证 B 三个版本不存在且当前 bucket 删除对象 path。
 
 ## Remaining Blocker
 
-- 缺少测试服 `172.30.30.58` 上通过测试租户真实 DCC 前端路径执行的 B1-B5 连续备份和 B3/B4/B5 恢复证据；因此本任务还不能声明完整验收完成。
+- 无。
