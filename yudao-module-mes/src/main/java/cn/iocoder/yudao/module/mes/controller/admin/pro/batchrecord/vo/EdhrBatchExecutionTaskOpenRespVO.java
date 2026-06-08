@@ -1,0 +1,23 @@
+package cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo;
+
+import lombok.Data;
+import lombok.experimental.Accessors;
+
+import java.util.Map;
+
+@Data
+@Accessors(chain = true)
+public class EdhrBatchExecutionTaskOpenRespVO {
+
+    private Long taskId;
+
+    private Long executionId;
+
+    private Long routeProcessId;
+
+    private String batchRecordReportId;
+
+    private Integer status;
+
+    private Map<String, Object> executionPageQuery;
+}

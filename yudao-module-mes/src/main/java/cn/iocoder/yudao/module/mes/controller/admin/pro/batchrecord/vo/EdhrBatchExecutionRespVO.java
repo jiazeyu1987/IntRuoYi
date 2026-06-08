@@ -1,0 +1,54 @@
+package cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo;
+
+import lombok.Data;
+import lombok.experimental.Accessors;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+@Data
+@Accessors(chain = true)
+public class EdhrBatchExecutionRespVO {
+
+    private Long id;
+
+    private String batchExecutionCode;
+
+    private Long workOrderId;
+
+    private String workOrderCode;
+
+    private String batchCode;
+
+    private Long productId;
+
+    private String productCode;
+
+    private String productName;
+
+    private Long routeId;
+
+    private String routeCode;
+
+    private String routeName;
+
+    private Integer status;
+
+    private Integer taskTotal;
+
+    private Integer taskApprovedCount;
+
+    private Integer blockedCount;
+
+    private Boolean canClose;
+
+    private Boolean canArchive;
+
+    private List<String> closeBlockers;
+
+    private List<EdhrBatchExecutionTaskRespVO> tasks;
+
+    private LocalDateTime closedAt;
+
+    private String aggregateHash;
+}
