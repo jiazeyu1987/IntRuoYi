@@ -24,7 +24,6 @@ import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.RUNTIME_CON
 @Component
 public class RuntimeControlCommandExecutorImpl implements RuntimeControlCommandExecutor {
 
-    private static final Duration STATUS_COMMAND_TIMEOUT = Duration.ofSeconds(20);
     private static final Duration RESTART_COMMAND_TIMEOUT = Duration.ofMinutes(5);
     private static final Duration OPERATION_COMMAND_TIMEOUT = Duration.ofHours(2);
     private static final Duration DETACHED_OPERATION_START_TIMEOUT = Duration.ofSeconds(30);
@@ -37,7 +36,7 @@ public class RuntimeControlCommandExecutorImpl implements RuntimeControlCommandE
     @Override
     public RuntimeControlStatusResult queryStatus(RuntimeControlCommand command) {
         try {
-            String output = execute(command, true, null, STATUS_COMMAND_TIMEOUT);
+            String output = execute(command, true, null, resolveStatusCommandTimeout());
             if (StrUtil.isBlank(output)) {
                 return RuntimeControlStatusResult.error("Status script returned empty output");
             }
@@ -45,6 +44,15 @@ public class RuntimeControlCommandExecutorImpl implements RuntimeControlCommandE
         } catch (Exception ex) {
             return RuntimeControlStatusResult.error(ex.getMessage());
         }
+    }
+
+    private Duration resolveStatusCommandTimeout() {
+        Duration timeout = properties == null ? null : properties.getStatusCommandTimeout();
+        if (timeout == null || timeout.isZero() || timeout.isNegative()) {
+            throw exception(RUNTIME_CONTROL_COMMAND_FAILED,
+                    "statusCommandTimeout missing: set yudao.runtime-control.status-command-timeout to a positive duration");
+        }
+        return timeout;
     }
 
     @Override

@@ -6,6 +6,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -24,6 +25,7 @@ public class RuntimeControlProperties implements InitializingBean {
 
     private String repoRoot = "D:/ProjectPackage/Int/IntRuoyi/ruoyi-vue-pro";
     private String stateDir = "E:/Int/CacheData/IntRuoyi/runtime-control";
+    private Duration statusCommandTimeout = Duration.ofSeconds(60);
     private Map<String, Environment> environments = defaultEnvironments();
     private List<String> components = List.of("intruoyi-frontend", "intruoyi-backend", "intruoyi-full", "website-frontend");
     private BackupOps backupOps = new BackupOps();
@@ -145,6 +147,9 @@ public class RuntimeControlProperties implements InitializingBean {
     }
 
     public void afterPropertiesSet() {
+        if (statusCommandTimeout == null || statusCommandTimeout.isZero() || statusCommandTimeout.isNegative()) {
+            throw new IllegalArgumentException("yudao.runtime-control.status-command-timeout must be greater than 0");
+        }
         Map<String, Environment> normalized = defaultEnvironments();
         environments.forEach((key, configured) -> normalized.put(key, mergeEnvironmentDefaults(key, configured, normalized.get(key))));
         environments = normalized;
