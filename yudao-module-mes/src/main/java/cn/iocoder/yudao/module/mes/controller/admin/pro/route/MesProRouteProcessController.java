@@ -6,13 +6,18 @@ import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.util.collection.MapUtils;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.process.MesProRouteProcessMachineryRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.process.MesProRouteProcessRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.process.MesProRouteProcessSaveReqVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationMachineDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
+import cn.iocoder.yudao.module.mes.service.dv.machinery.MesDvMachineryService;
+import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationMachineService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationService;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
@@ -34,6 +39,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -41,6 +48,7 @@ import java.util.Set;
 
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertMap;
+import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertMultiMap;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertSet;
 
 @Tag(name = "管理后台 - MES 工艺路线工序")
@@ -55,6 +63,10 @@ public class MesProRouteProcessController {
     private MesProProcessService processService;
     @Resource
     private MesMdWorkstationService workstationService;
+    @Resource
+    private MesMdWorkstationMachineService workstationMachineService;
+    @Resource
+    private MesDvMachineryService machineryService;
     @Resource
     private MesProBatchRecordReportMapper batchRecordReportMapper;
 
@@ -125,7 +137,8 @@ public class MesProRouteProcessController {
         if (CollUtil.isEmpty(list)) {
             return Collections.emptyList();
         }
-        Set<Long> processIds = convertSet(list, MesProRouteProcessDO::getProcessId);
+        Set<Long> routeProcessIds = convertSet(list, MesProRouteProcessDO::getProcessId);
+        Set<Long> processIds = new LinkedHashSet<>(routeProcessIds);
         list.forEach(item -> {
             if (item.getNextProcessId() != null) {
                 processIds.add(item.getNextProcessId());
@@ -133,11 +146,14 @@ public class MesProRouteProcessController {
         });
         Map<Long, MesProProcessDO> processMap = convertMap(
                 processService.getProcessList(new ArrayList<>(processIds)), MesProProcessDO::getId);
+        List<MesMdWorkstationDO> workstations = workstationService.getWorkstationListByProcessIds(routeProcessIds);
         Map<Long, MesMdWorkstationDO> workstationMap = convertMap(
-                workstationService.getWorkstationListByProcessIds(processIds),
+                workstations,
                 MesMdWorkstationDO::getProcessId,
                 workstation -> workstation,
                 (existing, current) -> existing.getId() <= current.getId() ? existing : current);
+        Map<Long, List<MesProRouteProcessMachineryRespVO>> machineryListMap =
+                buildMachineryListMap(workstations);
         Set<String> batchRecordReportIds = new LinkedHashSet<>();
         list.stream()
                 .map(MesProRouteProcessDO::getBatchRecordReportId)
@@ -155,10 +171,82 @@ public class MesProRouteProcessController {
                     workstation -> vo.setWorkstationId(workstation.getId())
                             .setWorkstationCode(workstation.getCode())
                             .setWorkstationName(workstation.getName()));
+            List<MesProRouteProcessMachineryRespVO> machineryList =
+                    machineryListMap.getOrDefault(vo.getProcessId(), Collections.emptyList());
+            vo.setMachineryList(machineryList);
+            vo.setMachineryQuantityTotal(machineryList.stream()
+                    .mapToInt(MesProRouteProcessMachineryRespVO::getQuantity)
+                    .sum());
             MapUtils.findAndThen(batchRecordReportMap, vo.getBatchRecordReportId(),
                     report -> vo.setBatchRecordReportCode(report.getReportCode())
                             .setBatchRecordReportName(report.getReportName()));
         });
+    }
+
+    private Map<Long, List<MesProRouteProcessMachineryRespVO>> buildMachineryListMap(
+            List<MesMdWorkstationDO> workstations) {
+        if (CollUtil.isEmpty(workstations)) {
+            return Collections.emptyMap();
+        }
+        Set<Long> workstationIds = convertSet(workstations, MesMdWorkstationDO::getId);
+        List<MesMdWorkstationMachineDO> machineBindings =
+                workstationMachineService.getWorkstationMachineListByWorkstationIds(workstationIds);
+        if (CollUtil.isEmpty(machineBindings)) {
+            return Collections.emptyMap();
+        }
+        Map<Long, List<MesMdWorkstationMachineDO>> machineBindingMap =
+                convertMultiMap(machineBindings, MesMdWorkstationMachineDO::getWorkstationId);
+        Map<Long, MesDvMachineryDO> machineryMap =
+                machineryService.getMachineryMap(convertSet(machineBindings, MesMdWorkstationMachineDO::getMachineryId));
+
+        Map<Long, List<MesProRouteProcessMachineryRespVO>> result = new LinkedHashMap<>();
+        for (MesMdWorkstationDO workstation : workstations) {
+            List<MesMdWorkstationMachineDO> workstationMachines =
+                    machineBindingMap.getOrDefault(workstation.getId(), Collections.emptyList());
+            for (MesMdWorkstationMachineDO machineBinding : workstationMachines) {
+                MesProRouteProcessMachineryRespVO machinery = buildMachineryRespVO(
+                        workstation, machineBinding, machineryMap);
+                result.computeIfAbsent(workstation.getProcessId(), key -> new ArrayList<>()).add(machinery);
+            }
+        }
+        result.values().forEach(machineryList -> machineryList.sort(machineryComparator()));
+        return result;
+    }
+
+    private MesProRouteProcessMachineryRespVO buildMachineryRespVO(MesMdWorkstationDO workstation,
+                                                                    MesMdWorkstationMachineDO machineBinding,
+                                                                    Map<Long, MesDvMachineryDO> machineryMap) {
+        Long machineryId = machineBinding.getMachineryId();
+        if (machineBinding.getQuantity() == null) {
+            throw new IllegalStateException("Missing machinery quantity: workstationMachineId="
+                    + machineBinding.getId() + ", machineryId=" + machineryId);
+        }
+        MesDvMachineryDO machinery = machineryMap.get(machineryId);
+        if (machinery == null) {
+            throw new IllegalStateException("Missing machinery master: workstationMachineId="
+                    + machineBinding.getId() + ", machineryId=" + machineryId);
+        }
+
+        MesProRouteProcessMachineryRespVO vo = new MesProRouteProcessMachineryRespVO();
+        vo.setWorkstationMachineId(machineBinding.getId());
+        vo.setWorkstationId(workstation.getId());
+        vo.setWorkstationCode(workstation.getCode());
+        vo.setWorkstationName(workstation.getName());
+        vo.setMachineryId(machinery.getId());
+        vo.setMachineryCode(machinery.getCode());
+        vo.setMachineryName(machinery.getName());
+        vo.setQuantity(machineBinding.getQuantity());
+        return vo;
+    }
+
+    private Comparator<MesProRouteProcessMachineryRespVO> machineryComparator() {
+        return Comparator
+                .comparing(MesProRouteProcessMachineryRespVO::getWorkstationId,
+                        Comparator.nullsLast(Long::compareTo))
+                .thenComparing(MesProRouteProcessMachineryRespVO::getMachineryCode,
+                        Comparator.nullsLast(String::compareTo))
+                .thenComparing(MesProRouteProcessMachineryRespVO::getMachineryId,
+                        Comparator.nullsLast(Long::compareTo));
     }
 
     private MesProRouteProcessRespVO buildRouteProcessRespVO(MesProRouteProcessDO routeProcess) {

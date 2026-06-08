@@ -4,6 +4,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Schema(description = "管理后台 - MES 工艺路线工序 Response VO")
 @Data
@@ -44,6 +45,12 @@ public class MesProRouteProcessRespVO {
 
     @Schema(description = "工作站名称")
     private String workstationName;
+
+    @Schema(description = "设备数量合计")
+    private Integer machineryQuantityTotal;
+
+    @Schema(description = "设备列表")
+    private List<MesProRouteProcessMachineryRespVO> machineryList;
 
     @Schema(description = "准备时间（分钟）", example = "10")
     private Integer prepareTime;

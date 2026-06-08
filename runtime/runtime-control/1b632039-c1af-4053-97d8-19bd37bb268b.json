@@ -1,0 +1,16 @@
+{
+  "operationId" : "1b632039-c1af-4053-97d8-19bd37bb268b",
+  "requestedBy" : "1",
+  "requestedAt" : [ 2026, 6, 8, 16, 31, 58, 96446900 ],
+  "environment" : "test",
+  "component" : "ops",
+  "action" : "publish-test",
+  "actionLabel" : "部署发布包到测试服",
+  "parameters" : {
+    "releaseTag" : "26-06-08 16:11:25"
+  },
+  "reason" : "E2E deploy no website package to test 26-06-08 16:11:25",
+  "status" : "failed",
+  "summary" : "运行控制台命令执行失败：exitCode=1, log=D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\1b632039-c1af-4053-97d8-19bd37bb268b.log",
+  "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\1b632039-c1af-4053-97d8-19bd37bb268b.log"
+}

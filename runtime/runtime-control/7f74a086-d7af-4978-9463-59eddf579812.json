@@ -1,0 +1,16 @@
+{
+  "operationId" : "7f74a086-d7af-4978-9463-59eddf579812",
+  "requestedBy" : "1",
+  "requestedAt" : [ 2026, 6, 8, 17, 3, 43, 58104800 ],
+  "environment" : "test",
+  "component" : "ops",
+  "action" : "publish-test",
+  "actionLabel" : "部署发布包到测试服",
+  "parameters" : {
+    "releaseTag" : "26-06-08 16:11:25"
+  },
+  "reason" : "E2E deploy no website package to test 26-06-08 16:11:25",
+  "status" : "succeeded",
+  "summary" : "部署发布包到测试服 completed",
+  "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\7f74a086-d7af-4978-9463-59eddf579812.log"
+}

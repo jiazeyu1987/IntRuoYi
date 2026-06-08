@@ -1,0 +1,50 @@
+{
+  "status" : "WARN",
+  "sampledAt" : [ 2026, 6, 8, 14, 38, 2, 369948100 ],
+  "disk" : {
+    "path" : "",
+    "status" : "WARN",
+    "totalBytes" : 700605001728,
+    "usableBytes" : 54644658176,
+    "usedBytes" : 645960343552,
+    "usagePercent" : 92.20036139604738,
+    "sizeBytes" : null,
+    "growthBytes" : null,
+    "reason" : "磁盘使用率超过阈值：usagePercent=92.20036139604738, warnPercent=85.0, noGoPercent=95.0"
+  },
+  "logDirectory" : {
+    "path" : "C:\\Users\\BJB110\\logs",
+    "status" : "WARN",
+    "totalBytes" : null,
+    "usableBytes" : null,
+    "usedBytes" : null,
+    "usagePercent" : null,
+    "sizeBytes" : 12260683020,
+    "growthBytes" : 68338,
+    "reason" : "日志目录超过阈值：sizeBytes=12260683020, growthBytes=68338, sizeWarnBytes=1073741824, growthWarnBytes=134217728"
+  },
+  "reasons" : [ "磁盘使用率超过阈值：usagePercent=92.20036139604738, warnPercent=85.0, noGoPercent=95.0", "日志目录超过阈值：sizeBytes=12260683020, growthBytes=68338, sizeWarnBytes=1073741824, growthWarnBytes=134217728" ],
+  "alert" : {
+    "id" : 42,
+    "environment" : "local",
+    "action" : "storage-capacity-warning",
+    "severity" : "WARN",
+    "title" : "运行控制台容量阈值告警",
+    "content" : "磁盘使用率超过阈值：usagePercent=92.20036139604738, warnPercent=85.0, noGoPercent=95.0；日志目录超过阈值：sizeBytes=12260683020, growthBytes=68338, sizeWarnBytes=1073741824, growthWarnBytes=134217728",
+    "notifyTemplateCode" : "RUNTIME_OPS_ALERT",
+    "templateParams" : {
+      "content" : "磁盘使用率超过阈值：usagePercent=92.20036139604738, warnPercent=85.0, noGoPercent=95.0；日志目录超过阈值：sizeBytes=12260683020, growthBytes=68338, sizeWarnBytes=1073741824, growthWarnBytes=134217728",
+      "title" : "运行控制台容量阈值告警",
+      "severity" : "WARN",
+      "environment" : "local",
+      "action" : "storage-capacity-warning"
+    },
+    "siteMessageStatus" : "SENT",
+    "notifyMessageId" : 10081,
+    "siteMessageFailureReason" : null,
+    "createdAt" : [ 2026, 6, 8, 14, 38, 2, 501294700 ],
+    "sentAt" : [ 2026, 6, 8, 14, 38, 2, 556821200 ],
+    "acknowledgedBy" : null,
+    "acknowledgedAt" : null
+  }
+}

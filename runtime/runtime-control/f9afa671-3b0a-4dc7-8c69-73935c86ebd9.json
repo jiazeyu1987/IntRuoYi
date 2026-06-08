@@ -1,0 +1,19 @@
+{
+  "operationId" : "f9afa671-3b0a-4dc7-8c69-73935c86ebd9",
+  "requestedBy" : "1",
+  "requestedAt" : [ 2026, 6, 8, 16, 11, 59, 567151200 ],
+  "environment" : "release",
+  "component" : "ops",
+  "action" : "build-release",
+  "actionLabel" : "构建发布包",
+  "parameters" : {
+    "includeOnlyOffice" : "false",
+    "includeShowroomBuildPackage" : "false",
+    "releaseTag" : "26-06-08 16:11:25",
+    "publishScope" : "code-only"
+  },
+  "reason" : "E2E build no website no onlyoffice 26-06-08 16:11:25",
+  "status" : "succeeded",
+  "summary" : "构建发布包 completed",
+  "resultLogPath" : "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\logs\\f9afa671-3b0a-4dc7-8c69-73935c86ebd9.log"
+}
