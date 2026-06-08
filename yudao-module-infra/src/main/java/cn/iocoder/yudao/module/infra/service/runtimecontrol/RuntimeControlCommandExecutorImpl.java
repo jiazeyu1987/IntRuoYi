@@ -47,6 +47,11 @@ public class RuntimeControlCommandExecutorImpl implements RuntimeControlCommandE
     }
 
     @Override
+    public String executeForOutput(RuntimeControlCommand command, Duration timeout) {
+        return execute(command, true, null, timeout);
+    }
+
+    @Override
     public void restart(RuntimeControlCommand command) {
         execute(command, false, null, RESTART_COMMAND_TIMEOUT);
     }
