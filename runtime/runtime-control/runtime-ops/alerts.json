@@ -253372,4 +253372,26 @@
   "sentAt" : [ 2026, 6, 8, 21, 8, 11, 139459600 ],
   "acknowledgedBy" : null,
   "acknowledgedAt" : null
-}, 
+}, {
+  "id" : 11518,
+  "environment" : "local",
+  "action" : "storage-capacity-warning",
+  "severity" : "WARN",
+  "title" : "运行控制台容量阈值告警",
+  "content" : "日志目录超过阈值：sizeBytes=12530200925, growthBytes=1435338, sizeWarnBytes=1073741824, growthWarnBytes=134217728",
+  "notifyTemplateCode" : "RUNTIME_OPS_ALERT",
+  "templateParams" : {
+    "action" : "storage-capacity-warning",
+    "environment" : "local",
+    "severity" : "WARN",
+    "title" : "运行控制台容量阈值告警",
+    "content" : "日志目录超过阈值：sizeBytes=12530200925, growthBytes=1435338, sizeWarnBytes=1073741824, growthWarnBytes=134217728"
+  },
+  "siteMessageStatus" : "FAILED",
+  "notifyMessageId" : 10310,
+  "siteMessageFailureReason" : "运行控制台操作记录读写失败：D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\runtime-ops\\alerts.json.tmp -> D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\runtime\\runtime-control\\runtime-ops\\alerts.json",
+  "createdAt" : [ 2026, 6, 8, 21, 11, 11, 104229900 ],
+  "sentAt" : [ 2026, 6, 8, 21, 11, 11, 268603600 ],
+  "acknowledgedBy" : null,
+  "acknowledgedAt" : null
+} ]
