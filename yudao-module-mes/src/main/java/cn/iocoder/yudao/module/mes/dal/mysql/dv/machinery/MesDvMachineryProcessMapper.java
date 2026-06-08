@@ -3,8 +3,10 @@ package cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery;
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryProcessDO;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import org.apache.ibatis.annotations.Mapper;
 
+import java.math.BigDecimal;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
@@ -33,5 +35,15 @@ public interface MesDvMachineryProcessMapper extends BaseMapperX<MesDvMachineryP
         }
         return selectList(new LambdaQueryWrapperX<MesDvMachineryProcessDO>()
                 .in(MesDvMachineryProcessDO::getMachineryId, machineryIds));
+    }
+
+    default void updateCapacityByMachineryIdAndProcessId(Long machineryId, Long processId,
+                                                         BigDecimal standardHourlyCapacity,
+                                                         BigDecimal tenHalfHourDailyCapacity) {
+        update(null, new LambdaUpdateWrapper<MesDvMachineryProcessDO>()
+                .eq(MesDvMachineryProcessDO::getMachineryId, machineryId)
+                .eq(MesDvMachineryProcessDO::getProcessId, processId)
+                .set(MesDvMachineryProcessDO::getStandardHourlyCapacity, standardHourlyCapacity)
+                .set(MesDvMachineryProcessDO::getTenHalfHourDailyCapacity, tenHalfHourDailyCapacity));
     }
 }
