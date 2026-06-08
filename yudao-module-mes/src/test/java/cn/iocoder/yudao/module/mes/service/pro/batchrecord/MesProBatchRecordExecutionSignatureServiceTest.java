@@ -153,6 +153,43 @@ class MesProBatchRecordExecutionSignatureServiceTest extends BaseMockitoUnitTest
     }
 
     @Test
+    void recordFormReviewSignature_success() {
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            when(authorizationService.isElectronicSignatureEnabled(99L)).thenReturn(true);
+            when(adminUserService.getUser(99L)).thenReturn(AdminUserDO.builder()
+                    .id(99L)
+                    .password("encoded-password")
+                    .nickname("复核人")
+                    .build());
+            when(adminUserService.isPasswordMatch("review-secret", "encoded-password")).thenReturn(true);
+            when(signatureMapper.insert(any(MesProBatchRecordExecutionSignatureDO.class))).thenAnswer(invocation -> {
+                MesProBatchRecordExecutionSignatureDO signature = invocation.getArgument(0);
+                signature.setId(778L);
+                return 1;
+            });
+
+            Long signatureId = signatureService.recordFormReviewSignature(900L, "review-secret", "复核无异常",
+                    2L, "c".repeat(64), "d".repeat(64));
+
+            ArgumentCaptor<MesProBatchRecordExecutionSignatureDO> captor =
+                    ArgumentCaptor.forClass(MesProBatchRecordExecutionSignatureDO.class);
+            verify(signatureMapper).insert(captor.capture());
+            assertEquals(778L, signatureId);
+            assertEquals(900L, captor.getValue().getExecutionId());
+            assertEquals(99L, captor.getValue().getActorId());
+            assertEquals("复核人", captor.getValue().getActorName());
+            assertEquals("FORM_REVIEW", captor.getValue().getActionType());
+            assertEquals("PASSWORD", captor.getValue().getSignatureMode());
+            assertEquals("复核无异常", captor.getValue().getComment());
+            assertEquals(2L, captor.getValue().getFieldAuditRevision());
+            assertEquals("c".repeat(64), captor.getValue().getFieldAuditHeadHash());
+            assertEquals("d".repeat(64), captor.getValue().getCellValuesHash());
+            assertTrue(Boolean.TRUE.equals(captor.getValue().getPasswordVerified()));
+        }
+    }
+
+    @Test
     void attachSubmitSignatureProcessInstance_updatesPersistedSubmitSignature() {
         when(signatureMapper.selectById(501L)).thenReturn(MesProBatchRecordExecutionSignatureDO.builder()
                 .id(501L)

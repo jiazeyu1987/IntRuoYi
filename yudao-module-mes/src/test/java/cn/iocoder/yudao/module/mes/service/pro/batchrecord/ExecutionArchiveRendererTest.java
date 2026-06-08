@@ -6,6 +6,8 @@ import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
@@ -30,6 +32,40 @@ class ExecutionArchiveRendererTest {
         assertEquals(ExecutionArchiveRendererSupport.sha256(result.getContent()), result.getSha256());
         assertTrue(result.getFileName().startsWith("EDHR-EXE_001-20260524093000"));
         assertArrayEquals("%PDF".getBytes(StandardCharsets.US_ASCII), firstBytes(result.getContent(), 4));
+    }
+
+    @Test
+    void pdfRenderer_printsFormReviewSignatureMeaningInFinalArchive() throws Exception {
+        MesProBatchRecordExecutionArchiveRenderContext context = validContext();
+        context.setSignatures(List.of(
+                MesProBatchRecordExecutionSignatureDO.builder()
+                        .id(101L)
+                        .executionId(11L)
+                        .actorId(7L)
+                        .actionType("SUBMIT")
+                        .signatureMode("PASSWORD")
+                        .passwordVerified(true)
+                        .signedAt(LocalDateTime.of(2026, 5, 24, 9, 20))
+                        .comment("submit approved")
+                        .build(),
+                MesProBatchRecordExecutionSignatureDO.builder()
+                        .id(102L)
+                        .executionId(11L)
+                        .actorId(8L)
+                        .actionType("FORM_REVIEW")
+                        .signatureMode("PASSWORD")
+                        .passwordVerified(true)
+                        .signedAt(LocalDateTime.of(2026, 5, 24, 9, 25))
+                        .comment("复核无异常")
+                        .build()));
+
+        MesProBatchRecordExecutionArchiveRenderResult result = new PdfExecutionArchiveRenderer().render(context);
+
+        try (PDDocument document = PDDocument.load(result.getContent())) {
+            String text = new PDFTextStripper().getText(document);
+            assertTrue(text.contains("Action=FORM_REVIEW"));
+            assertTrue(text.contains("Meaning=表单复核"));
+        }
     }
 
     @Test

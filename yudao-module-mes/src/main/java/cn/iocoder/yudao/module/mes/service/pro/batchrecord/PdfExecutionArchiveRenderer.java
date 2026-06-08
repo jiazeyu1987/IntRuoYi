@@ -104,6 +104,7 @@ public class PdfExecutionArchiveRenderer implements MesProBatchRecordExecutionAr
         for (MesProBatchRecordExecutionSignatureDO signature : data.signatures()) {
             lines.add("ID=" + value(signature.getId())
                     + ", Action=" + value(signature.getActionType())
+                    + ", Meaning=" + value(signatureMeaning(signature.getActionType()))
                     + ", Actor=" + value(signature.getActorId())
                     + ", Mode=" + value(signature.getSignatureMode())
                     + ", PasswordVerified=" + value(signature.getPasswordVerified())
@@ -113,6 +114,18 @@ public class PdfExecutionArchiveRenderer implements MesProBatchRecordExecutionAr
         lines.add("");
         lines.add("Source Payload Hash: " + sha256(ExecutionArchiveRendererSupport.utf8(sourceJson(data))));
         return lines;
+    }
+
+    private String signatureMeaning(String actionType) {
+        return switch (String.valueOf(actionType)) {
+            case MesProBatchRecordExecutionSignatureService.ACTION_FIELD_CHANGE -> "字段变更";
+            case MesProBatchRecordExecutionSignatureService.ACTION_FORM_REVIEW -> "表单复核";
+            case MesProBatchRecordExecutionSignatureService.ACTION_SUBMIT -> "提交审批";
+            case MesProBatchRecordExecutionSignatureService.ACTION_APPROVE -> "审批通过";
+            case MesProBatchRecordExecutionSignatureService.ACTION_REJECT -> "审批驳回";
+            case MesProBatchRecordExecutionSignatureService.ACTION_ARCHIVE_SEAL -> "归档封存";
+            default -> actionType;
+        };
     }
 
     private String fileName(RenderData data) {
