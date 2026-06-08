@@ -20,11 +20,13 @@
 - BDD: E2E 构建不含展厅和 OnlyOffice 的发布包 -> Given 本机运行控制台加载当前 `int_main` 代码 / When 运维点击“构建发布包”且保持“发布展厅构筑包”和“发布 OnlyOffice”未选中 / Then 构建命令使用 `-Component intruoyi`，发布包 manifest 记录 `includeShowroomBuildPackage=false` 和 `onlyOfficeIncluded=false`。
 - BDD: E2E 部署发布包到测试服务器 -> Given 发布包构建成功且 manifest 完整 / When 运维通过运行控制台执行“部署发布包到测试服” / Then 测试服健康检查通过，部署记录显示成功。
 - BDD: E2E 标记测试通过并部署到备份服务器 -> Given 测试服部署成功 / When 运维通过运行控制台标记测试通过并执行“上线备份服务器” / Then 备份服务器健康检查通过，部署记录显示成功，未访问正式服务器。
+- BDD: 恢复候选接口有界返回 -> Given NAS 中存在大量历史备份点 / When 运行控制台加载恢复候选用于“标记测试通过” / Then 后端只扫描最近 30 个备份点，接口快速返回可用或阻断原因，不因旧备份无限枚举导致前端超时。
 
 ## 里程碑
 
 - [x] M0：解除非正式 eDHR protected storage 配置阻塞，确保测试/备份发布不继承正式 S3 endpoint。
 - [x] M1：通过 E2E 预览确认当前构建请求不含 Website/OnlyOffice。
+- [x] M1.1：恢复候选接口只扫描最近 30 个备份点，避免运行控制台加载历史恢复点时超时。
 - [ ] M2：通过 E2E 执行构建发布包并记录 releaseTag。
 - [ ] M3：读取发布包 manifest，确认不含 Website 和 OnlyOffice。
 - [ ] M4：通过 E2E 部署到测试服务器并验证健康。
@@ -40,6 +42,8 @@
 ## 当前状态
 
 in_progress: 已完成目标环境绑定的 eDHR 发布配置；测试服和备份服非正式 Object Lock bucket verifier 均通过。E2E 预览确认构建命令不含 Website/OnlyOffice，下一步执行 E2E 构建发布包。
+
+最新增量：恢复候选接口已限制只扫描最近 30 个备份点；发布脚本已补齐不含 Website/OnlyOffice 的代码发布路径校验，防止 code-only 发布仍准备或清理展厅目录、等待 OnlyOffice 或读取展厅媒体。
 
 ## 阻塞项
 

@@ -2765,21 +2765,54 @@ function Join-ShellQuotedPathList {
     }) -join ' ')
 }
 
+function ConvertTo-ShellSingleQuotedLiteral {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Value,
+        [string]$Purpose = 'shell literal'
+    )
+
+    if ($Value.Contains("'")) {
+        Fail "$Purpose contains unsupported single quote: $Value"
+    }
+    return "'$Value'"
+}
+
+function Assert-RemoteRuntimeEnvImageTag {
+    $remoteEnvLiteral = ConvertTo-ShellSingleQuotedLiteral -Value $remoteEnv -Purpose 'remote runtime env path'
+    $expectedImageTagLine = "IMAGE_TAG=$packageDirectoryName"
+    $expectedImageTagLiteral = ConvertTo-ShellSingleQuotedLiteral -Value $expectedImageTagLine -Purpose 'remote runtime IMAGE_TAG'
+    $command = @"
+set -eu
+test -f $remoteEnvLiteral
+grep -Fx $expectedImageTagLiteral $remoteEnvLiteral
+"@
+    Invoke-SshCommand $command
+    Info "Remote runtime .env IMAGE_TAG verified: $packageDirectoryName"
+}
+
 function Prepare-RemoteReleaseTree {
     $directories = @(
         $RemoteAppDir,
-        $remoteReleaseDir,
-        $remoteWebsiteStagingDir,
-        $remoteRequiredSqlDir
+        $remoteReleaseDir
     )
-    $cleanupTargets = @(
-        $remoteWebsiteStagingDir,
-        $remoteRequiredSqlDir,
-        $remoteWebsitePreviousDir
-    )
+    $cleanupTargets = @()
+    if ($publishWebsite) {
+        $directories += $remoteWebsiteStagingDir
+        $cleanupTargets += $remoteWebsiteStagingDir
+        $cleanupTargets += $remoteWebsitePreviousDir
+    }
+    if ($publishBackend) {
+        $directories += $remoteRequiredSqlDir
+        $cleanupTargets += $remoteRequiredSqlDir
+    }
     $mkdirArgs = Join-ShellQuotedPathList -Paths $directories
-    $cleanupArgs = Join-ShellQuotedPathList -Paths $cleanupTargets
-    Invoke-SshCommand "rm -rf $cleanupArgs && mkdir -p $mkdirArgs"
+    if ($cleanupTargets.Count -gt 0) {
+        $cleanupArgs = Join-ShellQuotedPathList -Paths $cleanupTargets
+        Invoke-SshCommand "rm -rf $cleanupArgs && mkdir -p $mkdirArgs"
+    } else {
+        Invoke-SshCommand "mkdir -p $mkdirArgs"
+    }
 }
 
 function Get-RequiredDatabaseSqlFileName {
@@ -3309,6 +3342,7 @@ if (-not (Test-Path -LiteralPath $composeLocal)) {
 if ($publishBackend -or $publishFrontend) {
     Copy-ToServer -LocalPath $composeLocal -RemotePath $remoteCompose
     Copy-ToServer -LocalPath $remoteEnvLocal -RemotePath $remoteEnv
+    Assert-RemoteRuntimeEnvImageTag
 }
 if ($publishBackend -or $publishFrontend) {
     Copy-ToServer -LocalPath $imageTar -RemotePath $remoteImageTar
@@ -3420,8 +3454,9 @@ if ($publishBackend) { $runtimeServices += 'backend' }
 if ($publishFrontend) { $runtimeServices += 'frontend' }
 if ($runtimeServices.Count -gt 0) {
     $runtimeServicesArg = $runtimeServices -join ' '
+    $runtimeServiceDependencyFlag = if ($IncludeOnlyOffice) { '' } else { '--no-deps ' }
     Info "Starting application services on the $PublishTargetName server: $runtimeServicesArg"
-    Invoke-SshCommand "cd '$RemoteAppDir' && docker compose up -d $runtimeServicesArg"
+    Invoke-SshCommand "cd '$RemoteAppDir' && docker compose up -d $runtimeServiceDependencyFlag$runtimeServicesArg"
 }
 
 if ($publishWebsite) {
@@ -3437,7 +3472,7 @@ if ($publishBackend) {
 if ($publishFrontend) {
     Wait-RemoteHttpOk -Url "http://127.0.0.1:$FrontendPort/" -TimeoutSeconds 180
 }
-if (Test-RemoteComposeService -Services $remoteComposeServices -ServiceName 'onlyoffice') {
+if ($IncludeOnlyOffice) {
     Wait-RemoteHttpOk -Url "http://127.0.0.1:$OnlyOfficeHostPort/healthcheck" -TimeoutSeconds 180
 }
 if ($publishWebsite) {
@@ -3448,7 +3483,12 @@ if ($publishBackend) { Wait-HttpOk -Url "http://${ServerHost}:$BackendPort/actua
 if ($publishFrontend) { Wait-HttpOk -Url "http://${ServerHost}:$FrontendPort/" -TimeoutSeconds 180 }
 if ($publishFrontend) {
     Wait-HttpContentTypeOk -Url "http://${ServerHost}:$FrontendPort/pdfjs/pdf.worker.mjs" -ExpectedContentType 'application/javascript' -TimeoutSeconds 180
+}
+$verifyShowroomMediaContent = $publishWebsite -or (-not $SkipMinioSync)
+if ($publishFrontend -and $verifyShowroomMediaContent) {
     Assert-RemoteShowroomSmokeImageContent
+} elseif ($publishFrontend) {
+    Info 'Skipping showroom smoke image content check for code-only deploy without Website or MinIO data sync'
 }
 if ($publishBackend -and $IncludeOnlyOffice) {
     Wait-HttpOk -Url "http://${ServerHost}:$OnlyOfficeHostPort/healthcheck" -TimeoutSeconds 180
@@ -3464,7 +3504,17 @@ if ($Mode -eq 'deploy-release' -and @('prod', 'backup') -contains $Environment) 
 
 Info 'Cleaning remote release temp files'
 Invoke-SshCommand "rm -f '$remoteImageTar' '$remoteDbDump' '$remoteResetDbSql' '$remotePostImportSql'"
-Invoke-SshCommand "rm -rf '$remoteRequiredSqlDir' '$remoteWebsitePreviousDir'"
+$remoteCleanupDirs = @()
+if ($publishBackend) {
+    $remoteCleanupDirs += $remoteRequiredSqlDir
+}
+if ($publishWebsite) {
+    $remoteCleanupDirs += $remoteWebsitePreviousDir
+}
+if ($remoteCleanupDirs.Count -gt 0) {
+    $remoteCleanupDirsArg = Join-ShellQuotedPathList -Paths $remoteCleanupDirs
+    Invoke-SshCommand "rm -rf $remoteCleanupDirsArg"
+}
 
 Write-Host ''
 Write-Host "Publish completed for $PublishTargetName."

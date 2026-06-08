@@ -123,6 +123,65 @@ def test_release_runtime_env_can_bind_edhr_storage_per_target_environment() -> N
     assert "-TargetEnvironment $TargetEnvironment" in defaults
 
 
+def test_intruoyi_deploy_release_does_not_prepare_website_runtime_tree() -> None:
+    script = _read_publish_script()
+    prepare_tree = script.split("function Prepare-RemoteReleaseTree", 1)[1].split(
+        "function Get-RequiredDatabaseSqlFileName", 1
+    )[0]
+
+    assert "if ($publishWebsite)" in prepare_tree
+    assert "if ($publishBackend)" in prepare_tree
+    assert "$remoteWebsiteStagingDir" not in prepare_tree.split("if ($publishWebsite)", 1)[0]
+    assert "$remoteWebsitePreviousDir" not in prepare_tree.split("if ($publishWebsite)", 1)[0]
+
+
+def test_deploy_release_verifies_remote_env_image_tag_after_copy() -> None:
+    script = _read_publish_script()
+    copy_block = script.split("Info \"Copying compose and environment files", 1)[1].split(
+        "if ($publishBackend -or $publishFrontend) {\n    Copy-ToServer -LocalPath $imageTar", 1
+    )[0]
+
+    assert "function Assert-RemoteRuntimeEnvImageTag" in script
+    assert "IMAGE_TAG=$packageDirectoryName" in script
+    assert "Assert-RemoteRuntimeEnvImageTag" in copy_block
+
+
+def test_intruoyi_deploy_release_does_not_cleanup_website_previous() -> None:
+    script = _read_publish_script()
+    cleanup = script.split("Info 'Cleaning remote release temp files'", 1)[1].split(
+        "Write-Host ''", 1
+    )[0]
+
+    assert "if ($publishWebsite)" in cleanup
+    assert "$remoteWebsitePreviousDir" not in cleanup.split("if ($publishWebsite)", 1)[0]
+
+
+def test_release_deploy_without_onlyoffice_does_not_start_or_wait_onlyoffice_dependency() -> None:
+    script = _read_publish_script()
+    runtime_start = script.split("$runtimeServices = @()", 1)[1].split(
+        "Info 'Waiting for remote HTTP readiness'", 1
+    )[0]
+    readiness = script.split("Info 'Waiting for remote HTTP readiness'", 1)[1].split(
+        "if ($publishWebsite)", 1
+    )[0]
+
+    assert "$runtimeServiceDependencyFlag = if ($IncludeOnlyOffice) { '' } else { '--no-deps ' }" in runtime_start
+    assert "docker compose up -d $runtimeServiceDependencyFlag$runtimeServicesArg" in runtime_start
+    assert "if ($IncludeOnlyOffice)" in readiness
+    assert "Test-RemoteComposeService -Services $remoteComposeServices -ServiceName 'onlyoffice'" not in readiness
+
+
+def test_code_only_intruoyi_deploy_does_not_require_showroom_media_content_readback() -> None:
+    script = _read_publish_script()
+    readiness = script.split("Info 'Waiting for remote HTTP readiness'", 1)[1].split(
+        "if ($Mode -eq 'deploy-release'", 1
+    )[0]
+
+    assert "$verifyShowroomMediaContent = $publishWebsite -or (-not $SkipMinioSync)" in readiness
+    assert "if ($publishFrontend -and $verifyShowroomMediaContent)" in readiness
+    assert "code-only deploy without Website or MinIO data sync" in readiness
+
+
 def test_legacy_publish_entrypoints_are_removed_so_they_cannot_bypass_edhr_or_dcc_gates() -> None:
     for name in LEGACY_PUBLISH_ENTRYPOINTS:
         assert not (DEPLOY_ROOT / name).exists(), f"legacy publish entrypoint must not exist: {name}"
