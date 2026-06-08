@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.dv.machinery;
 
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.mes.controller.admin.dv.machinery.vo.MesDvMachineryFinalSyncRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
@@ -33,6 +34,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Import({MesDvMachineryFinalSheetSyncServiceImpl.class, Sheet1MachineryProcessExcelParser.class})
@@ -149,6 +151,29 @@ class MesDvMachineryFinalSheetSyncServiceImplTest extends BaseDbUnitTest {
                         && item.getStandardHourlyCapacity().compareTo(new BigDecimal("28.571429")) == 0));
     }
 
+    @Test
+    void syncFinalSheet_rejectsDifferentCapacityForSameMachineryAndProcessAcrossProducts() throws Exception {
+        workshopMapper.insert(MesMdWorkshopDO.builder()
+                .id(900010L)
+                .code("AUTO-WSHOP")
+                .name("AutoScheduleWorkshop")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build());
+        processMapper.insert(MesProProcessDO.builder()
+                .id(800001L).code("PROC-001").name("吹球囊成型").status(CommonStatusEnum.ENABLE.getStatus()).build());
+
+        MockMultipartFile file = buildConflictingCapacityWorkbook();
+
+        ServiceException exception = assertThrows(ServiceException.class, () -> syncService.syncFinalSheet(file));
+
+        assertTrue(exception.getMessage().contains("同一设备同一工序只能配置一个标准小时产能"));
+        assertTrue(exception.getMessage().contains("A03190"));
+        assertTrue(exception.getMessage().contains("吹球囊成型"));
+        assertTrue(exception.getMessage().contains("Excel 行 2"));
+        assertTrue(exception.getMessage().contains("Excel 行 3"));
+        assertTrue(machineryProcessMapper.selectList().isEmpty());
+    }
+
     private MockMultipartFile buildWorkbook() throws Exception {
         try (XSSFWorkbook workbook = new XSSFWorkbook();
              ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
@@ -202,6 +227,43 @@ class MesDvMachineryFinalSheetSyncServiceImplTest extends BaseDbUnitTest {
 
             workbook.write(outputStream);
             return new MockMultipartFile("file", "final.xlsx",
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    outputStream.toByteArray());
+        }
+    }
+
+    private MockMultipartFile buildConflictingCapacityWorkbook() throws Exception {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+             ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+            var sheet = workbook.createSheet("Sheet1");
+            Row header = sheet.createRow(0);
+            header.createCell(0).setCellValue("产品名称");
+            header.createCell(1).setCellValue("物料编码");
+            header.createCell(2).setCellValue("设备编码");
+            header.createCell(3).setCellValue("工序名称");
+            header.createCell(4).setCellValue("设备名称");
+            header.createCell(5).setCellValue("设备数量");
+            header.createCell(6).setCellValue("10.5小时日产能");
+            header.createCell(7).setCellValue("人工");
+
+            Row row1 = sheet.createRow(1);
+            row1.createCell(0).setCellValue("球囊扩张导管");
+            row1.createCell(2).setCellValue("A03190");
+            row1.createCell(3).setCellValue("吹球囊成型");
+            row1.createCell(4).setCellValue("球囊成型机");
+            row1.createCell(5).setCellValue(1);
+            row1.createCell(6).setCellValue(100);
+
+            Row row2 = sheet.createRow(2);
+            row2.createCell(0).setCellValue("棘突球囊扩张导管");
+            row2.createCell(2).setCellValue("A03190");
+            row2.createCell(3).setCellValue("吹球囊成型");
+            row2.createCell(4).setCellValue("球囊成型机");
+            row2.createCell(5).setCellValue(1);
+            row2.createCell(6).setCellValue(200);
+
+            workbook.write(outputStream);
+            return new MockMultipartFile("file", "final-conflict.xlsx",
                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     outputStream.toByteArray());
         }

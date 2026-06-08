@@ -106,6 +106,7 @@ public class MesDvMachineryFinalSheetSyncServiceImpl implements MesDvMachineryFi
         if (CollUtil.isEmpty(parsedSheet.validRows())) {
             throw ServiceExceptionUtil.invalidParamException("\u6700\u7EC8\u7248 Excel \u4E2D\u6CA1\u6709\u53EF\u5BFC\u5165\u7684\u8BBE\u5907\u884C");
         }
+        validateUniqueCapacityByMachineryAndProcess(parsedSheet.validRows());
 
         MesMdWorkshopDO defaultWorkshop = workshopMapper.selectByCode(DEFAULT_WORKSHOP_CODE);
         if (defaultWorkshop == null) {
@@ -224,6 +225,25 @@ public class MesDvMachineryFinalSheetSyncServiceImpl implements MesDvMachineryFi
             aggregate.add(row);
         }
         return aggregateMap;
+    }
+
+    private void validateUniqueCapacityByMachineryAndProcess(List<FinalSheetRow> rows) {
+        Map<MachineryProcessKey, FinalSheetRow> firstRowByKey = new LinkedHashMap<>();
+        for (FinalSheetRow row : rows) {
+            MachineryProcessKey key = new MachineryProcessKey(row.machineryCode(), row.processName());
+            FinalSheetRow existing = firstRowByKey.putIfAbsent(key, row);
+            if (existing == null) {
+                continue;
+            }
+            if (existing.standardHourlyCapacity().compareTo(row.standardHourlyCapacity()) == 0) {
+                continue;
+            }
+            throw ServiceExceptionUtil.invalidParamException(
+                    "\u540C\u4E00\u8BBE\u5907\u540C\u4E00\u5DE5\u5E8F\u53EA\u80FD\u914D\u7F6E\u4E00\u4E2A\u6807\u51C6\u5C0F\u65F6\u4EA7\u80FD: \u8BBE\u5907\u7F16\u7801 {}, \u5DE5\u5E8F {}, Excel \u884C {} \u7684\u4EA7\u80FD {} \u4E0E Excel \u884C {} \u7684\u4EA7\u80FD {} \u4E0D\u4E00\u81F4",
+                    row.machineryCode(), row.processName(),
+                    existing.sourceRowNo(), existing.standardHourlyCapacity().toPlainString(),
+                    row.sourceRowNo(), row.standardHourlyCapacity().toPlainString());
+        }
     }
 
     private MesDvMachineryTypeDO resolveOrCreateDefaultType() {
@@ -371,6 +391,9 @@ public class MesDvMachineryFinalSheetSyncServiceImpl implements MesDvMachineryFi
     private record FinalSheetRow(Integer sourceRowNo, String lineName, String machineryCode, String processName, String deviceName,
                                  BigDecimal deviceQuantity, BigDecimal tenHalfHourDailyCapacity,
                                  BigDecimal standardHourlyCapacity) {
+    }
+
+    private record MachineryProcessKey(String machineryCode, String processName) {
     }
 
     private static final class DeviceAggregate {
