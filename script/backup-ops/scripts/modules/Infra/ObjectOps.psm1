@@ -677,16 +677,24 @@ function Get-BackupOpsPreviousManifestObjects {
     )
 
     Import-BackupOpsSshDependency
+    $listTimeoutSeconds = 300
+    $shortReadTimeoutSeconds = 60
     $escapedRoot = ConvertTo-BackupBashSingleQuotedString -Value $BackupPointsRoot
     $listCommand = "find $escapedRoot -mindepth 1 -maxdepth 1 -regextype posix-extended -type d -regex '.*/[0-9]{8}-[0-9]{6}$' | sort -r"
-    $listResult = Invoke-BackupSshCommand -Request ($SshRequest + @{ Command = $listCommand })
+    $listResult = Invoke-BackupSshCommand -Request ($SshRequest + @{
+        Command = $listCommand
+        TimeoutSeconds = $listTimeoutSeconds
+    })
     foreach ($path in @($listResult.output -split "`r?`n" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })) {
         if ($path.TrimEnd('/').EndsWith("/$CurrentBackupId")) {
             continue
         }
         $manifestPath = $path.TrimEnd('/') + '/manifest/manifest.json'
         try {
-            $manifestText = (Invoke-BackupSshCommand -Request ($SshRequest + @{ Command = "cat {0}" -f (ConvertTo-BackupBashSingleQuotedString -Value $manifestPath) })).output
+            $manifestText = (Invoke-BackupSshCommand -Request ($SshRequest + @{
+                Command = "cat {0}" -f (ConvertTo-BackupBashSingleQuotedString -Value $manifestPath)
+                TimeoutSeconds = $shortReadTimeoutSeconds
+            })).output
             $manifest = $manifestText | ConvertFrom-Json
             if ($manifest.PSObject.Properties['objects']) {
                 return @($manifest.objects)
@@ -859,7 +867,7 @@ function Export-BackupObjectSnapshotToRemoteNas {
     $remoteCopyPlanDir = $remotePath + ':/backup-point'
     $objectStoreVolumeArg = $objectStoreRoot + ':/object-store'
     $metadataCommand = 'set -eu; mc alias set src "$MC_ENDPOINT" "$MC_ACCESS_KEY" "$MC_SECRET_KEY" >/dev/null; mc ls --recursive --json src/' + $bucket
-    $copyCommand = 'set -eu; mc alias set src "$MC_ENDPOINT" "$MC_ACCESS_KEY" "$MC_SECRET_KEY" >/dev/null; mkdir -p /object-store; plan=/backup-point/' + $planFileName + '; if [ ! -s "$plan" ]; then exit 0; fi; tab=$(printf ''\t''); cr=$(printf ''\r''); while IFS="$tab" read -r repo rel; do repo=${repo%"$cr"}; rel=${rel%"$cr"}; [ -n "$repo" ] || continue; if [ -f "/object-store/$repo" ]; then continue; fi; mc cp "src/' + $bucket + '/$rel" "/object-store/$repo"; done < "$plan"'
+    $copyCommand = 'set -eu; mc alias set src "$MC_ENDPOINT" "$MC_ACCESS_KEY" "$MC_SECRET_KEY" >/dev/null; mkdir -p /object-store; plan=/backup-point/' + $planFileName + '; if [ ! -s "$plan" ]; then exit 0; fi; tr -d ''\015'' < "$plan" | while IFS= read -r line; do repo=$(printf ''%s\n'' "$line" | cut -f1); rel=$(printf ''%s\n'' "$line" | cut -f2-); [ -n "$repo" ] || continue; if [ -f "/object-store/$repo" ]; then continue; fi; mc cp "src/' + $bucket + '/$rel" "/object-store/$repo"; done'
     $command = "set -eu; mkdir -p {0}; mkdir -p {1}; docker run --rm --entrypoint /bin/sh -e MC_ENDPOINT={2} -e MC_ACCESS_KEY={3} -e MC_SECRET_KEY={4} {5} -c {6}; docker run --rm --entrypoint /bin/sh -e MC_ENDPOINT={2} -e MC_ACCESS_KEY={3} -e MC_SECRET_KEY={4} -v {7} -v {8} {5} -c {9}" -f `
         (ConvertTo-BackupBashSingleQuotedString -Value $remotePath),
         (ConvertTo-BackupBashSingleQuotedString -Value $objectStoreRoot),
@@ -888,6 +896,10 @@ function Export-BackupObjectSnapshotToRemoteNas {
 
     Import-BackupOpsSshDependency
     try {
+        $metadataTimeoutSeconds = 300
+        $shortSshTimeoutSeconds = 60
+        $metadataUploadTimeoutSeconds = 300
+        $objectCopyTimeoutSeconds = 7200
         $localScriptPath = New-BackupOpsTempScriptPath -Prefix 'backup-ops-object-backup'
         $localCopyScriptPath = New-BackupOpsTempScriptPath -Prefix 'backup-ops-object-copy'
         $remoteScriptPath = '/tmp/' + [System.IO.Path]::GetFileName($localScriptPath)
@@ -898,6 +910,7 @@ function Export-BackupObjectSnapshotToRemoteNas {
                 (ConvertTo-BackupBashSingleQuotedString -Value $secretKey),
                 (ConvertTo-BackupBashSingleQuotedString -Value $clientImage),
                 (ConvertTo-BackupBashSingleQuotedString -Value $metadataCommand)
+            TimeoutSeconds = $metadataTimeoutSeconds
         })
         [void][System.IO.Directory]::CreateDirectory($targetPath)
         $currentObjects = @(ConvertFrom-BackupOpsRemoteObjectMetadataJson -Output $metadataResult.output)
@@ -910,6 +923,7 @@ function Export-BackupObjectSnapshotToRemoteNas {
                 Command = "mkdir -p {0}; mkdir -p {1}" -f `
                     (ConvertTo-BackupBashSingleQuotedString -Value $remotePath),
                     (ConvertTo-BackupBashSingleQuotedString -Value $objectStoreRoot)
+                TimeoutSeconds = $shortSshTimeoutSeconds
             }) | Out-Null
             if ($copyPlan.Count -gt 0) {
                 $planLines = foreach ($item in $copyPlan) {
@@ -924,11 +938,9 @@ plan=/backup-point/$planFileName
 if [ ! -s "`$plan" ]; then
   exit 0
 fi
-tab=`$(printf '\t')
-cr=`$(printf '\r')
-while IFS="`$tab" read -r repo rel; do
-  repo=`${repo%"`$cr"}
-  rel=`${rel%"`$cr"}
+tr -d '\015' < "`$plan" | while IFS= read -r line; do
+  repo=`$(printf '%s\n' "`$line" | cut -f1)
+  rel=`$(printf '%s\n' "`$line" | cut -f2-)
   [ -n "`$repo" ] || continue
   if [ -f "/object-store/`$repo" ]; then
     continue
@@ -941,11 +953,13 @@ done < "`$plan"
                     LocalPath = $localScriptPath
                     RemotePath = $remoteCopyPlanPath
                     Recursive = $false
+                    TimeoutSeconds = $metadataUploadTimeoutSeconds
                 }) | Out-Null
                 Send-BackupFileOverSsh -Request ($sshRequest + @{
                     LocalPath = $localCopyScriptPath
                     RemotePath = $remoteCopyScriptPath
                     Recursive = $false
+                    TimeoutSeconds = $metadataUploadTimeoutSeconds
                 }) | Out-Null
                 Invoke-BackupSshCommand -Request ($sshRequest + @{
                     Command = "docker run --rm --entrypoint /bin/sh -e MC_ENDPOINT={0} -e MC_ACCESS_KEY={1} -e MC_SECRET_KEY={2} -v {3} -v {4} {5} /backup-point/{6}" -f `
@@ -956,6 +970,7 @@ done < "`$plan"
                         (ConvertTo-BackupBashSingleQuotedString -Value $objectStoreVolumeArg),
                         (ConvertTo-BackupBashSingleQuotedString -Value $clientImage),
                         (ConvertTo-BackupBashSingleQuotedString -Value $copyScriptFileName)
+                    TimeoutSeconds = $objectCopyTimeoutSeconds
                 }) | Out-Null
             }
         } finally {
@@ -1083,8 +1098,12 @@ function Import-BackupObjectInventoryFromRemoteNas {
     $environmentLabel = if ($Request.ContainsKey('EnvironmentLabel') -and -not [string]::IsNullOrWhiteSpace([string]$Request['EnvironmentLabel'])) { [string]$Request['EnvironmentLabel'] } else { '目标环境' }
 
     Import-BackupOpsSshDependency
+    $shortSshTimeoutSeconds = 60
+    $metadataUploadTimeoutSeconds = 300
+    $objectRestoreTimeoutSeconds = 7200
     $inventoryResult = Invoke-BackupSshCommand -Request ($sshRequest + @{
         Command = "cat {0}" -f (ConvertTo-BackupBashSingleQuotedString -Value $remoteInventoryPath)
+        TimeoutSeconds = $shortSshTimeoutSeconds
     })
     $inventory = $inventoryResult.output | ConvertFrom-Json
     if ([string]$inventory.mode -ne 'incremental-manifest' -or [string]::IsNullOrWhiteSpace([string]$inventory.objectStoreRoot)) {
@@ -1106,7 +1125,7 @@ function Import-BackupObjectInventoryFromRemoteNas {
         $planVolumeArg = ($remoteTempRoot.TrimEnd('/')) + ':/restore-plan'
         $restoreVolumeArg = $remoteRestoreRoot + ':/restore'
         $objectStoreVolumeArg = $objectStoreRoot + ':/object-store:ro'
-        $restoreCommand = 'set -eu; rm -rf /restore/' + $bucket + '; mkdir -p /restore/' + $bucket + '; tab=$(printf ''\t''); cr=$(printf ''\r''); while IFS="$tab" read -r sha rel; do sha=${sha%"$cr"}; rel=${rel%"$cr"}; [ -n "$sha" ] || continue; dest="/restore/' + $bucket + '/$rel"; mkdir -p "$(dirname "$dest")"; cp "/object-store/$sha" "$dest"; done < /restore-plan/restore-object-plan.tsv; mc alias set dst "$MC_ENDPOINT" "$MC_ACCESS_KEY" "$MC_SECRET_KEY" && mc mb --ignore-existing dst/' + $bucket + ' && mc mirror --overwrite --remove /restore/' + $bucket + ' dst/' + $bucket + ' && rm -rf /restore/' + $bucket
+        $restoreCommand = 'set -eu; rm -rf /restore/' + $bucket + '; mkdir -p /restore/' + $bucket + '; tr -d ''\015'' < /restore-plan/restore-object-plan.tsv | while IFS= read -r line; do sha=$(printf ''%s\n'' "$line" | cut -f1); rel=$(printf ''%s\n'' "$line" | cut -f2-); [ -n "$sha" ] || continue; dest="/restore/' + $bucket + '/$rel"; mkdir -p "$(dirname "$dest")"; cp "/object-store/$sha" "$dest"; done; mc alias set dst "$MC_ENDPOINT" "$MC_ACCESS_KEY" "$MC_SECRET_KEY" && mc mb --ignore-existing dst/' + $bucket + ' && mc mirror --overwrite --remove /restore/' + $bucket + ' dst/' + $bucket + ' && rm -rf /restore/' + $bucket
         $command = "set -eu; mkdir -p {0}; mkdir -p {1}; test -s {2}; docker run --rm --entrypoint /bin/sh -e MC_ENDPOINT={3} -e MC_ACCESS_KEY={4} -e MC_SECRET_KEY={5} -v {6} -v {7} -v {8} {9} -c {10}" -f `
             (ConvertTo-BackupBashSingleQuotedString -Value $remoteTempRoot),
             (ConvertTo-BackupBashSingleQuotedString -Value $remoteRestoreRoot),
@@ -1137,13 +1156,18 @@ function Import-BackupObjectInventoryFromRemoteNas {
             Command = "mkdir -p {0}; mkdir -p {1}" -f `
                 (ConvertTo-BackupBashSingleQuotedString -Value $remoteTempRoot),
                 (ConvertTo-BackupBashSingleQuotedString -Value $remoteRestoreRoot)
+            TimeoutSeconds = $shortSshTimeoutSeconds
         }) | Out-Null
         Send-BackupFileOverSsh -Request ($sshRequest + @{
             LocalPath = $localPlanPath
             RemotePath = $remotePlanPath
             Recursive = $false
+            TimeoutSeconds = $metadataUploadTimeoutSeconds
         }) | Out-Null
-        Invoke-BackupSshCommand -Request ($sshRequest + @{ Command = $command }) | Out-Null
+        Invoke-BackupSshCommand -Request ($sshRequest + @{
+            Command = $command
+            TimeoutSeconds = $objectRestoreTimeoutSeconds
+        }) | Out-Null
         return [pscustomobject]@{
             operation = 'object-restore-incremental-manifest'
             status = 'success'

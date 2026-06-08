@@ -86,6 +86,43 @@ def test_unified_publish_handles_test_and_prod_with_the_same_edhr_gate() -> None
         assert f"{key}=$" in script
 
 
+def test_release_runtime_env_can_bind_edhr_storage_per_target_environment() -> None:
+    script = _read_publish_script()
+
+    assert "Resolve-TargetPublishRuntimeValue" in script
+    assert "Get-TargetSpecificEdhrEnvName" in script
+    assert "TargetEnvironment" in script
+    assert "EDHR_S3_TEST_ENDPOINT" in script
+    assert "EDHR_S3_BACKUP_ENDPOINT" in script
+    assert "EDHR_S3_PROD_ENDPOINT" in script
+
+    for suffix in [
+        "ENDPOINT",
+        "BUCKET",
+        "REGION",
+        "ACCESS_KEY",
+        "SECRET_KEY",
+        "RETENTION_MODE",
+        "RETAIN_UNTIL_DAYS",
+        "REQUIRE_LEGAL_HOLD",
+    ]:
+        assert f"EDHR_S3_TEST_{suffix}" in script
+        assert f"EDHR_S3_BACKUP_{suffix}" in script
+        assert f"EDHR_S3_PROD_{suffix}" in script
+
+    runtime_env_writer = script.split("function New-ReleaseRuntimeEnvContent", 1)[1].split(
+        "function Write-ReleaseRuntimeEnvPackage", 1
+    )[0]
+    assert "Resolve-TargetPublishRuntimeValue" in runtime_env_writer
+    assert "-TargetEnvironment $TargetEnvironment" in runtime_env_writer
+
+    defaults = script.split("function Set-PublishRuntimeDefaultsForTarget", 1)[1].split(
+        "function Read-ReleaseRuntimeEnvFile", 1
+    )[0]
+    assert "Resolve-TargetPublishRuntimeValue" in defaults
+    assert "-TargetEnvironment $TargetEnvironment" in defaults
+
+
 def test_legacy_publish_entrypoints_are_removed_so_they_cannot_bypass_edhr_or_dcc_gates() -> None:
     for name in LEGACY_PUBLISH_ENTRYPOINTS:
         assert not (DEPLOY_ROOT / name).exists(), f"legacy publish entrypoint must not exist: {name}"

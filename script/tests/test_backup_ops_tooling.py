@@ -272,6 +272,20 @@ def test_backup_mysql_export_records_remote_nas_dump_path_for_test_target() -> N
     assert "OutputPath = $outputPath" not in export_wrapper
 
 
+def test_mysql_dump_and_restore_use_explicit_long_ssh_timeouts() -> None:
+    mysql_ops = (_backup_root() / "scripts" / "modules" / "Infra" / "MySqlOps.psm1").read_text(encoding="utf-8")
+    export_dump = mysql_ops.split("function Export-BackupMySqlDump", 1)[1].split(
+        "function Import-BackupMySqlDump", 1
+    )[0]
+    import_dump = mysql_ops.split("function Import-BackupMySqlDump", 1)[1].split(
+        "function Export-BackupOpsMySqlDump", 1
+    )[0]
+
+    assert "TimeoutSeconds = 7200" in export_dump
+    assert "Command = $restoreSpec.importCommand" in import_dump
+    assert "TimeoutSeconds = 7200" in import_dump
+
+
 def test_restore_helpers_hard_reject_production_server_ip() -> None:
     mysql_ops = (_backup_root() / "scripts" / "modules" / "Infra" / "MySqlOps.psm1").read_text(encoding="utf-8")
     object_ops = (_backup_root() / "scripts" / "modules" / "Infra" / "ObjectOps.psm1").read_text(encoding="utf-8")
@@ -925,7 +939,10 @@ $script:commands = @()
 $script:uploads = @()
 function Invoke-BackupSshCommand {{
     param($Request)
-    $script:commands += $Request.Command
+    $script:commands += [pscustomobject]@{{
+        command = $Request.Command
+        timeoutSeconds = $Request.TimeoutSeconds
+    }}
     [pscustomobject]@{{ output = '' }}
 }}
 function Send-BackupFileOverSsh {{
@@ -933,6 +950,7 @@ function Send-BackupFileOverSsh {{
     $script:uploads += [pscustomobject]@{{
         localPath = $Request.LocalPath
         remotePath = $Request.RemotePath
+        timeoutSeconds = $Request.TimeoutSeconds
     }}
     [pscustomobject]@{{ status = 'success' }}
 }}
@@ -975,7 +993,9 @@ $result = Sync-BackupOpsBackupToTestServer -Config $config -Workspace $workspace
         payload = json.loads(completed.stdout)
 
     assert payload["result"]["remoteRoot"] == "/mnt/nas/Backup/BackupPackage/20260520-010203"
-    assert any("'/mnt/nas/Backup/BackupPackage/20260520-010203'" in command for command in payload["commands"])
+    assert any("'/mnt/nas/Backup/BackupPackage/20260520-010203'" in command["command"] for command in payload["commands"])
+    assert payload["commands"], "expected remote mkdir commands to be issued"
+    assert all(command["timeoutSeconds"] == 60 for command in payload["commands"])
     upload_paths = {upload["remotePath"] for upload in payload["uploads"]}
     assert "/mnt/nas/Backup/BackupPackage/20260520-010203/deploy/" in upload_paths
     assert "/mnt/nas/Backup/BackupPackage/20260520-010203/manifest/" in upload_paths
@@ -983,6 +1003,80 @@ $result = Sync-BackupOpsBackupToTestServer -Config $config -Workspace $workspace
     assert "/mnt/nas/Backup/BackupPackage/20260520-010203/objects/manifest-object-inventory.json" in upload_paths
     assert any(upload["localPath"].endswith("checksums.txt") for upload in payload["uploads"])
     assert not any(upload["localPath"].endswith("manifest.json") for upload in payload["uploads"])
+    metadata_uploads = [upload for upload in payload["uploads"] if not upload["remotePath"].endswith("/mysql/")]
+    assert metadata_uploads, "expected deploy, manifest, and object inventory uploads"
+    assert all(upload["timeoutSeconds"] == 300 for upload in metadata_uploads)
+    mysql_uploads = [upload for upload in payload["uploads"] if upload["remotePath"].endswith("/mysql/")]
+    assert mysql_uploads and all(upload["timeoutSeconds"] == 7200 for upload in mysql_uploads)
+
+
+def test_sync_manifest_to_test_server_upload_is_bounded() -> None:
+    root = _backup_root()
+    file_module = root / "scripts" / "modules" / "Infra" / "FileOps.psm1"
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        workspace_root = Path(temp_dir) / "20260520-010203"
+        manifest = workspace_root / "manifest"
+        manifest.mkdir(parents=True)
+        (manifest / "manifest.json").write_text("{}", encoding="utf-8")
+
+        script = f"""
+$ErrorActionPreference = 'Stop'
+$script:uploads = @()
+function Invoke-BackupSshCommand {{
+    param($Request)
+    [pscustomobject]@{{ output = '' }}
+}}
+function Send-BackupFileOverSsh {{
+    param($Request)
+    $script:uploads += [pscustomobject]@{{
+        localPath = $Request.LocalPath
+        remotePath = $Request.RemotePath
+        timeoutSeconds = $Request.TimeoutSeconds
+    }}
+    [pscustomobject]@{{ status = 'success' }}
+}}
+function Write-BackupOpsLog {{ param($Session, $Level, $Message) }}
+Import-Module '{file_module}' -Force -DisableNameChecking
+$config = [pscustomobject]@{{
+    servers = [pscustomobject]@{{
+        test = [pscustomobject]@{{
+            host = '172.30.30.58'
+            backupPointsRoot = '/mnt/nas/Backup/BackupPackage'
+        }}
+    }}
+    ssh = [pscustomobject]@{{
+        user = 'root'
+        port = 22
+    }}
+    auth = [pscustomobject]@{{
+        sshKeyPath = 'D:/missing_id_rsa'
+        knownHostsPath = 'D:/missing_known_hosts'
+    }}
+}}
+$workspace = [pscustomobject]@{{
+    BackupId = '20260520-010203'
+    ManifestPath = '{manifest}'
+}}
+$session = [pscustomobject]@{{}}
+$result = Sync-BackupOpsManifestToTestServer -Config $config -Workspace $workspace -LogSession $session
+[pscustomobject]@{{
+    result = $result
+    uploads = $script:uploads
+}} | ConvertTo-Json -Depth 8
+"""
+        completed = _run_powershell_script(script)
+        assert completed.returncode == 0, completed.stdout + completed.stderr
+        payload = json.loads(completed.stdout)
+
+    assert payload["result"]["remoteRoot"] == "/mnt/nas/Backup/BackupPackage/20260520-010203/manifest/"
+    assert payload["uploads"] == [
+        {
+            "localPath": str(manifest / "manifest.json"),
+            "remotePath": "/mnt/nas/Backup/BackupPackage/20260520-010203/manifest/",
+            "timeoutSeconds": 300,
+        }
+    ]
 
 
 def test_restore_candidate_scan_accepts_remote_nas_manifest_inventory() -> None:
@@ -1289,7 +1383,43 @@ def test_backup_ssh_short_reads_are_bounded_by_native_process_timeout() -> None:
     assert "Stop-Process -Id $process.Id -Force" in ssh_ops_text
     assert "$process.Refresh()" in ssh_ops_text
     assert "'ConnectTimeout=10'" in ssh_ops_text
+    assert "$script:BackupOpsDefaultSshTimeoutSeconds = 300" in ssh_ops_text
+    assert "$script:BackupOpsDefaultScpTimeoutSeconds = 300" in ssh_ops_text
+    assert "else { $script:BackupOpsDefaultSshTimeoutSeconds }" in ssh_ops_text
+    assert "else { $script:BackupOpsDefaultScpTimeoutSeconds }" in ssh_ops_text
+    assert "$arguments += '-n'" in ssh_ops_text
     assert "TimeoutSeconds = 60" in docker_ops_text
+
+
+def test_backup_native_process_drains_large_stdout_before_waiting_for_timeout() -> None:
+    root = _backup_root()
+    ssh_module = root / "scripts" / "modules" / "Infra" / "SshOps.psm1"
+    child_script = "$text = 'x' * 200000; [Console]::Out.Write($text)"
+
+    script = f"""
+$ErrorActionPreference = 'Stop'
+Import-Module '{ssh_module}' -Force -DisableNameChecking
+$module = Get-Module | Where-Object {{ $_.Path -eq '{ssh_module}' }} | Select-Object -First 1
+$childScript = @'
+{child_script}
+'@
+$result = & $module {{
+    param($ChildScript)
+    Invoke-BackupNativeProcess -FilePath 'powershell' -ArgumentList @('-NoProfile', '-Command', $ChildScript) -TimeoutSeconds 5
+}} $childScript
+[pscustomobject]@{{
+    exitCode = $result.ExitCode
+    stdoutLength = $result.StdOut.Length
+    stderr = $result.StdErr
+}} | ConvertTo-Json -Depth 4
+"""
+    completed = _run_powershell_script(script)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    payload = json.loads(completed.stdout)
+
+    assert payload["exitCode"] == 0
+    assert payload["stdoutLength"] == 200000
+    assert "timed out" not in payload["stderr"]
 
 
 def test_remote_nas_mount_is_checked_before_backup_now_exports_mysql() -> None:
@@ -1529,9 +1659,16 @@ def test_backup_ops_stores_incremental_objects_in_remote_object_store() -> None:
     assert "mc ls --recursive --json" in object_ops_text
     assert "mc cp " in object_ops_text
     assert "manifest-object-copy.sh" in object_ops_text
-    assert "cr=$(printf ''\\r'')" in object_ops_text
-    assert 'repo=${repo%"$cr"}' in object_ops_text
-    assert 'rel=${rel%"$cr"}' in object_ops_text
+    assert "tr -d ''\\015''" in object_ops_text
+    assert "cut -f1" in object_ops_text
+    assert "cut -f2-" in object_ops_text
+    assert "printf ''\\t''" not in object_ops_text
+    assert "printf ''\\r''" not in object_ops_text
+    assert "printf ''\\011''" not in object_ops_text
+    assert "printf ''\\015''" not in object_ops_text
+    assert 'repo=${repo%"$cr"}' not in object_ops_text
+    assert 'rel=${rel%"$cr"}' not in object_ops_text
+    assert 'IFS="$tab"' not in object_ops_text
     assert "objectStoreRoot" in object_ops_text
     assert "ConvertFrom-BackupOpsRemoteObjectMetadataJson" in object_ops_text
     assert "New-BackupOpsObjectCopyPlan" in object_ops_text
@@ -1682,6 +1819,131 @@ $plan | ConvertTo-Json -Depth 8
     assert "/backup/yudao" not in payload["command"]
 
 
+def test_remote_nas_object_backup_short_ssh_steps_are_bounded() -> None:
+    root = _backup_root()
+    object_module = root / "scripts" / "modules" / "Infra" / "ObjectOps.psm1"
+    metadata_output = "\n".join(
+        [
+            json.dumps(
+                {
+                    "type": "file",
+                    "key": "dcc/A.txt",
+                    "etag": "repo-a",
+                    "size": 10,
+                    "lastModified": "2026-06-08T01:00:00Z",
+                }
+            ),
+            json.dumps(
+                {
+                    "type": "file",
+                    "key": "dcc/B.txt",
+                    "etag": "repo-b",
+                    "size": 20,
+                    "lastModified": "2026-06-08T01:01:00Z",
+                }
+            ),
+        ]
+    )
+    previous_manifest = json.dumps(
+        {
+            "objects": [
+                {
+                    "path": "dcc/A.txt",
+                    "sha256": "repo-a",
+                    "repositoryKey": "repo-a",
+                    "status": "active",
+                    "size": 10,
+                    "lastModified": "2026-06-07T01:00:00Z",
+                }
+            ]
+        },
+        ensure_ascii=False,
+    )
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        target_path = Path(temp_dir) / "objects"
+        script = f"""
+$ErrorActionPreference = 'Stop'
+$script:commands = @()
+$script:uploads = @()
+$script:metadata = @'
+{metadata_output}
+'@
+$script:previousManifest = @'
+{previous_manifest}
+'@
+function Invoke-BackupSshCommand {{
+    param($Request)
+    $script:commands += [pscustomobject]@{{
+        command = $Request.Command
+        timeoutSeconds = $Request.TimeoutSeconds
+    }}
+    if ([string]$Request.Command -like 'docker run*mc ls*') {{
+        return [pscustomobject]@{{ output = $script:metadata }}
+    }}
+    if ([string]$Request.Command -like 'find *') {{
+        return [pscustomobject]@{{ output = '/mnt/nas/Backup/BackupPackage/20260520-010203' }}
+    }}
+    if ([string]$Request.Command -like 'cat *manifest/manifest.json*') {{
+        return [pscustomobject]@{{ output = $script:previousManifest }}
+    }}
+    [pscustomobject]@{{ output = '' }}
+}}
+function Send-BackupFileOverSsh {{
+    param($Request)
+    $script:uploads += [pscustomobject]@{{
+        localPath = $Request.LocalPath
+        remotePath = $Request.RemotePath
+        timeoutSeconds = $Request.TimeoutSeconds
+    }}
+    [pscustomobject]@{{ status = 'success' }}
+}}
+Import-Module '{object_module}' -Force -DisableNameChecking
+$result = Export-BackupObjectSnapshotToRemoteNas -Request @{{
+    Bucket = 'yudao'
+    TargetPath = '{target_path}'
+    RemotePath = '/mnt/nas/Backup/BackupPackage/20260521-010203/objects'
+    SourcePath = 'test'
+    Mode = 'snapshot'
+    Endpoint = 'http://172.30.30.58:9000'
+    AccessKey = 'access'
+    SecretKey = 'secret'
+    ClientImage = 'quay.io/minio/mc:latest'
+    ArchiveImage = 'alpine:3.20'
+    SshRequest = @{{
+        Host = '172.30.30.58'
+        User = 'root'
+        KeyPath = 'D:/missing_id_rsa'
+        Port = 22
+        KnownHostsPath = 'D:/missing_known_hosts'
+    }}
+    EnvironmentLabel = '测试环境'
+}}
+[pscustomobject]@{{
+    result = $result
+    commands = $script:commands
+    uploads = $script:uploads
+}} | ConvertTo-Json -Depth 10
+"""
+        completed = _run_powershell_script(script)
+        assert completed.returncode == 0, completed.stdout + completed.stderr
+        payload = json.loads(completed.stdout)
+
+    commands = payload["commands"]
+    assert payload["result"]["stats"]["addedCount"] == 1
+    metadata_commands = [item for item in commands if "mc ls" in item["command"]]
+    assert metadata_commands and all(item["timeoutSeconds"] == 300 for item in metadata_commands)
+    previous_manifest_lists = [item for item in commands if item["command"].startswith("find ")]
+    assert previous_manifest_lists and all(item["timeoutSeconds"] == 300 for item in previous_manifest_lists)
+    previous_manifest_reads = [item for item in commands if "manifest/manifest.json" in item["command"]]
+    assert previous_manifest_reads and all(item["timeoutSeconds"] == 60 for item in previous_manifest_reads)
+    mkdir_commands = [item for item in commands if item["command"].startswith("mkdir -p ")]
+    assert mkdir_commands and all(item["timeoutSeconds"] == 60 for item in mkdir_commands)
+    copy_commands = [item for item in commands if "manifest-object-copy.sh" in item["command"]]
+    assert copy_commands and all(item["timeoutSeconds"] == 7200 for item in copy_commands)
+    assert payload["uploads"] and all(upload["timeoutSeconds"] == 300 for upload in payload["uploads"])
+
+
 def test_remote_manifest_restore_mounts_object_store_readonly() -> None:
     root = _backup_root()
     object_module = root / "scripts" / "modules" / "Infra" / "ObjectOps.psm1"
@@ -1739,6 +2001,89 @@ $plan | ConvertTo-Json -Depth 8
     assert "/mnt/nas/Backup/BackupPackage/object-store:/object-store:ro" in payload["command"]
     assert 'cp "/object-store/$sha" "$dest"' in payload["command"]
     assert 'cp "/mnt/nas/Backup/BackupPackage/object-store/$sha"' not in payload["command"]
+
+
+def test_remote_manifest_restore_ssh_steps_are_bounded() -> None:
+    root = _backup_root()
+    object_module = root / "scripts" / "modules" / "Infra" / "ObjectOps.psm1"
+    inventory = json.dumps(
+        {
+            "mode": "incremental-manifest",
+            "bucket": "yudao",
+            "objectStoreRoot": "/mnt/nas/Backup/BackupPackage/object-store",
+            "objects": [
+                {
+                    "path": "dcc/A.txt",
+                    "repositoryKey": "repo-a",
+                    "status": "active",
+                }
+            ],
+        },
+        ensure_ascii=False,
+    )
+    script = f"""
+$ErrorActionPreference = 'Stop'
+$script:commands = @()
+$script:uploads = @()
+$script:inventory = @'
+{inventory}
+'@
+function Invoke-BackupSshCommand {{
+    param($Request)
+    $script:commands += [pscustomobject]@{{
+        command = $Request.Command
+        timeoutSeconds = $Request.TimeoutSeconds
+    }}
+    if ([string]$Request.Command -like 'cat *manifest-object-inventory.json*') {{
+        return [pscustomobject]@{{ output = $script:inventory }}
+    }}
+    [pscustomobject]@{{ output = '' }}
+}}
+function Send-BackupFileOverSsh {{
+    param($Request)
+    $script:uploads += [pscustomobject]@{{
+        localPath = $Request.LocalPath
+        remotePath = $Request.RemotePath
+        timeoutSeconds = $Request.TimeoutSeconds
+    }}
+    [pscustomobject]@{{ output = '' }}
+}}
+Import-Module '{object_module}' -Force -DisableNameChecking
+$result = Import-BackupObjectInventoryFromRemoteNas -Request @{{
+    Bucket = 'yudao'
+    RemoteInventoryPath = '/mnt/nas/Backup/BackupPackage/20260608-031706/objects/manifest-object-inventory.json'
+    Endpoint = 'http://172.30.30.58:9000'
+    AccessKey = 'access'
+    SecretKey = 'secret'
+    ClientImage = 'quay.io/minio/mc:latest'
+    RemoteTempRoot = '/mnt/nas/Backup/BackupPackage/.restore-stage/20260608-031706/objects'
+    SshRequest = @{{
+        Host = '172.30.30.58'
+        User = 'root'
+        KeyPath = 'D:/missing_id_rsa'
+        Port = 22
+        KnownHostsPath = 'D:/missing_known_hosts'
+    }}
+    EnvironmentLabel = '测试环境'
+}}
+[pscustomobject]@{{
+    result = $result
+    commands = $script:commands
+    uploads = $script:uploads
+}} | ConvertTo-Json -Depth 10
+"""
+    completed = _run_powershell_script(script)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    payload = json.loads(completed.stdout)
+
+    assert payload["result"]["status"] == "success"
+    inventory_reads = [item for item in payload["commands"] if "manifest-object-inventory.json" in item["command"]]
+    assert inventory_reads and all(item["timeoutSeconds"] == 60 for item in inventory_reads)
+    mkdir_commands = [item for item in payload["commands"] if item["command"].startswith("mkdir -p ")]
+    assert mkdir_commands and all(item["timeoutSeconds"] == 60 for item in mkdir_commands)
+    restore_commands = [item for item in payload["commands"] if "mc mirror --overwrite --remove" in item["command"]]
+    assert restore_commands and all(item["timeoutSeconds"] == 7200 for item in restore_commands)
+    assert payload["uploads"] and all(upload["timeoutSeconds"] == 300 for upload in payload["uploads"])
 
 
 def test_remote_manifest_restore_rejects_runtime_tmp_stage_root() -> None:

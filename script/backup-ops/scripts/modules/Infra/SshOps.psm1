@@ -1,6 +1,8 @@
 ﻿Set-StrictMode -Version Latest
 
 $script:BackupOpsUtf8NoBom = [System.Text.UTF8Encoding]::new($false)
+$script:BackupOpsDefaultSshTimeoutSeconds = 300
+$script:BackupOpsDefaultScpTimeoutSeconds = 300
 
 function New-BackupOpsSshException {
     param(
@@ -133,6 +135,9 @@ function Get-BackupSshCommonArguments {
         '-o', 'ServerAliveInterval=15',
         '-o', 'ServerAliveCountMax=2'
     )
+    if (-not $ForScp) {
+        $arguments += '-n'
+    }
 
     if ($Request.ContainsKey('KnownHostsPath') -and -not [string]::IsNullOrWhiteSpace([string]$Request['KnownHostsPath'])) {
         $knownHostsPath = Resolve-BackupSshPath -Path ([string]$Request['KnownHostsPath'])
@@ -213,13 +218,17 @@ function Invoke-BackupNativeProcess {
             $process = [System.Diagnostics.Process]::new()
             $process.StartInfo = $startInfo
             [void]$process.Start()
+            $stdoutTask = $process.StandardOutput.ReadToEndAsync()
+            $stderrTask = $process.StandardError.ReadToEndAsync()
             if (-not $process.WaitForExit($TimeoutSeconds * 1000)) {
                 $timedOut = $true
                 Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
                 $process.WaitForExit()
             }
-            $stdout = if ($SkipReadStdOut) { '' } else { $process.StandardOutput.ReadToEnd() }
-            $stderr = if ($SkipReadStdErr) { '' } else { $process.StandardError.ReadToEnd() }
+            $stdoutText = $stdoutTask.GetAwaiter().GetResult()
+            $stderrText = $stderrTask.GetAwaiter().GetResult()
+            $stdout = if ($SkipReadStdOut) { '' } else { $stdoutText }
+            $stderr = if ($SkipReadStdErr) { '' } else { $stderrText }
         } else {
             $process = Start-Process -FilePath $FilePath `
                 -ArgumentList $ArgumentList `
@@ -316,7 +325,7 @@ function Test-BackupSshConnection {
     }
 
     Assert-BackupSshExecutable -Name 'ssh'
-    $result = Invoke-BackupNativeProcess -FilePath 'ssh' -ArgumentList $arguments
+    $result = Invoke-BackupNativeProcess -FilePath 'ssh' -ArgumentList $arguments -TimeoutSeconds $script:BackupOpsDefaultSshTimeoutSeconds
     $output = Remove-BackupSshNoise (($result.StdOut + "`n" + $result.StdErr).Trim())
     if ($result.ExitCode -ne 0 -or $output -notmatch 'SSH_OK') {
         throw (New-BackupOpsSshException -Code 'INTBK-2001' -Status 'fail' -Message "SSH connectivity check failed for ${user}@${host}. $output")
@@ -355,7 +364,7 @@ function Invoke-BackupSshCommand {
 
     $outputPath = if ($Request.ContainsKey('OutputPath')) { [string]$Request['OutputPath'] } else { '' }
     $workingDirectory = if ($Request.ContainsKey('WorkingDirectory')) { [string]$Request['WorkingDirectory'] } else { '' }
-    $timeoutSeconds = if ($Request.ContainsKey('TimeoutSeconds')) { [int]$Request['TimeoutSeconds'] } else { 0 }
+    $timeoutSeconds = if ($Request.ContainsKey('TimeoutSeconds')) { [int]$Request['TimeoutSeconds'] } else { $script:BackupOpsDefaultSshTimeoutSeconds }
     $skipReadStdOut = -not [string]::IsNullOrWhiteSpace($outputPath)
     $result = Invoke-BackupNativeProcess `
         -FilePath 'ssh' `
@@ -409,7 +418,8 @@ function Send-BackupFileOverSsh {
     }
 
     Assert-BackupSshExecutable -Name 'scp'
-    $result = Invoke-BackupNativeProcess -FilePath 'scp' -ArgumentList $arguments
+    $timeoutSeconds = if ($Request.ContainsKey('TimeoutSeconds')) { [int]$Request['TimeoutSeconds'] } else { $script:BackupOpsDefaultScpTimeoutSeconds }
+    $result = Invoke-BackupNativeProcess -FilePath 'scp' -ArgumentList $arguments -TimeoutSeconds $timeoutSeconds
     $output = Remove-BackupSshNoise (($result.StdOut + "`n" + $result.StdErr).Trim())
     if ($result.ExitCode -ne 0) {
         throw (New-BackupOpsSshException -Code 'INTBK-2002' -Status 'fail' -Message "SCP upload failed for ${user}@${host}: $localPath -> $remotePath`n$output")
@@ -456,7 +466,8 @@ function Receive-BackupFileOverSsh {
         [void][System.IO.Directory]::CreateDirectory($localParent)
     }
 
-    $result = Invoke-BackupNativeProcess -FilePath 'scp' -ArgumentList $arguments
+    $timeoutSeconds = if ($Request.ContainsKey('TimeoutSeconds')) { [int]$Request['TimeoutSeconds'] } else { $script:BackupOpsDefaultScpTimeoutSeconds }
+    $result = Invoke-BackupNativeProcess -FilePath 'scp' -ArgumentList $arguments -TimeoutSeconds $timeoutSeconds
     $output = Remove-BackupSshNoise (($result.StdOut + "`n" + $result.StdErr).Trim())
     if ($result.ExitCode -ne 0) {
         throw (New-BackupOpsSshException -Code 'INTBK-2002' -Status 'fail' -Message "SCP download failed for ${user}@${host}: $remotePath -> $localPath`n$output")

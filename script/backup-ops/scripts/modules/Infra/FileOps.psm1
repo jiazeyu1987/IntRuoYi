@@ -934,16 +934,22 @@ function Sync-BackupOpsBackupToTestServer {
     $backupPointsRoot = [string](Get-BackupOpsRequiredFileConfigValue -Config $Config -Path @('servers', 'test', 'backupPointsRoot') -Code 'INTBK-2003' -Reason '缺少测试服务器备份根目录配置。' -Action '请先补齐 servers.test.backupPointsRoot 后再执行备份。')
     $remoteTargetRoot = $backupPointsRoot.TrimEnd('/')
     $remoteBackupRoot = $remoteTargetRoot + '/' + $Workspace.BackupId
+    $remoteDirectoryTimeoutSeconds = 60
+    $metadataUploadTimeoutSeconds = 300
+    $mysqlUploadTimeoutSeconds = 7200
 
     Invoke-BackupSshCommand -Request ($testRequest + @{
         Command = "mkdir -p {0}" -f (ConvertTo-BackupBashSingleQuotedString -Value $remoteTargetRoot)
+        TimeoutSeconds = $remoteDirectoryTimeoutSeconds
     }) | Out-Null
     Invoke-BackupSshCommand -Request ($testRequest + @{
         Command = "mkdir -p {0}" -f (ConvertTo-BackupBashSingleQuotedString -Value $remoteBackupRoot)
+        TimeoutSeconds = $remoteDirectoryTimeoutSeconds
     }) | Out-Null
     foreach ($childName in @('deploy', 'manifest', 'mysql', 'objects')) {
         Invoke-BackupSshCommand -Request ($testRequest + @{
             Command = "mkdir -p {0}" -f (ConvertTo-BackupBashSingleQuotedString -Value ($remoteBackupRoot + '/' + $childName))
+            TimeoutSeconds = $remoteDirectoryTimeoutSeconds
         }) | Out-Null
     }
 
@@ -951,6 +957,7 @@ function Sync-BackupOpsBackupToTestServer {
         Send-BackupFileOverSsh -Request ($testRequest + @{
             LocalPath = $file.FullName
             RemotePath = $remoteBackupRoot + '/deploy/'
+            TimeoutSeconds = $metadataUploadTimeoutSeconds
         }) | Out-Null
     }
 
@@ -961,6 +968,7 @@ function Sync-BackupOpsBackupToTestServer {
         Send-BackupFileOverSsh -Request ($testRequest + @{
             LocalPath = $file.FullName
             RemotePath = $remoteBackupRoot + '/manifest/'
+            TimeoutSeconds = $metadataUploadTimeoutSeconds
         }) | Out-Null
     }
 
@@ -968,6 +976,7 @@ function Sync-BackupOpsBackupToTestServer {
         Send-BackupFileOverSsh -Request ($testRequest + @{
             LocalPath = $file.FullName
             RemotePath = $remoteBackupRoot + '/mysql/'
+            TimeoutSeconds = $mysqlUploadTimeoutSeconds
         }) | Out-Null
     }
 
@@ -985,6 +994,7 @@ function Sync-BackupOpsBackupToTestServer {
     Send-BackupFileOverSsh -Request ($testRequest + @{
         LocalPath = $objectInventoryPath
         RemotePath = $remoteBackupRoot + '/objects/manifest-object-inventory.json'
+        TimeoutSeconds = $metadataUploadTimeoutSeconds
     }) | Out-Null
     Write-BackupOpsLog -Session $LogSession -Message "Synced backup point $($Workspace.BackupId) to test server path $remoteBackupRoot."
     return [pscustomobject]@{
@@ -1011,6 +1021,7 @@ function Sync-BackupOpsManifestToTestServer {
     $backupPointsRoot = [string](Get-BackupOpsRequiredFileConfigValue -Config $Config -Path @('servers', 'test', 'backupPointsRoot') -Code 'INTBK-2003' -Reason '缺少测试服务器备份根目录配置。' -Action '请先补齐 servers.test.backupPointsRoot 后再同步 manifest。')
     $remoteManifestRoot = $backupPointsRoot.TrimEnd('/') + '/' + $Workspace.BackupId + '/manifest/'
     $manifestPath = Join-Path $Workspace.ManifestPath 'manifest.json'
+    $manifestUploadTimeoutSeconds = 300
 
     if (-not (Test-Path -LiteralPath $manifestPath)) {
         throw (New-BackupOpsInfraBlockedException -Code 'INTBK-6001' -Message 'manifest.json 不存在，无法同步到测试服务器。')
@@ -1019,6 +1030,7 @@ function Sync-BackupOpsManifestToTestServer {
     Send-BackupFileOverSsh -Request ($testRequest + @{
         LocalPath = $manifestPath
         RemotePath = $remoteManifestRoot
+        TimeoutSeconds = $manifestUploadTimeoutSeconds
     }) | Out-Null
     Write-BackupOpsLog -Session $LogSession -Message "Synced manifest.json to $remoteManifestRoot."
     return [pscustomobject]@{

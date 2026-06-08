@@ -222,7 +222,10 @@ function Get-BackupOpsRuntimeEnvLines {
     $appDir = [string](Get-BackupOpsRequiredConfigValue -Config $Config -Path @('servers', 'production', 'appDir') -Code 'INTBK-3001' -Reason '缺少正式运行目录配置。' -Action '请在 runtime 配置中补齐 servers.production.appDir 后再执行。')
     $envPath = ($appDir.TrimEnd('/')) + '/.env'
     $command = "cat {0}" -f (ConvertTo-BackupBashSingleQuotedString -Value $envPath)
-    $result = Invoke-BackupSshCommand -Request ($sshRequest + @{ Command = $command })
+    $result = Invoke-BackupSshCommand -Request ($sshRequest + @{
+        Command = $command
+        TimeoutSeconds = 60
+    })
     $lines = @($result.output -split "`r?`n" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
     if ($lines.Count -eq 0) {
         throw (New-BackupOpsMySqlException -Code 'INTBK-3001' -Status 'blocked' -Message (New-BackupOpsOperatorBlockedMessage -Reason "正式环境运行时配置为空或无法读取：$envPath" -Action '请确认正式环境 runtime/.env 存在且 SSH 账号具备读取权限后再重试。'))
@@ -412,7 +415,10 @@ function Test-BackupMySqlConnectivity {
     }
 
     try {
-        $result = Invoke-BackupSshCommand -Request (Merge-BackupOpsRequest -Request $Request -Extra @{ Command = $command })
+        $result = Invoke-BackupSshCommand -Request (Merge-BackupOpsRequest -Request $Request -Extra @{
+            Command = $command
+            TimeoutSeconds = 60
+        })
         return [pscustomobject]([ordered]@{
                 operation = 'mysql-health-check'
                 status = 'success'
@@ -452,6 +458,7 @@ function Export-BackupMySqlDump {
         Invoke-BackupSshCommand -Request (Merge-BackupOpsRequest -Request $Request -Extra @{
                 Command = $commandSpec.remoteCommand
                 OutputPath = $commandSpec.outputPath
+                TimeoutSeconds = 7200
             }) | Out-Null
     } catch {
         throw (New-BackupOpsMySqlException -Code 'INTBK-3001' -Status 'fail' -Message "MySQL dump export failed for database '$($commandSpec.databaseName)'. $($_.Exception.Message)")
@@ -483,10 +490,19 @@ function Import-BackupMySqlDump {
     }
 
     try {
-        Invoke-BackupSshCommand -Request (Merge-BackupOpsRequest -Request $Request -Extra @{ Command = "test -f {0}" -f (ConvertTo-BackupBashSingleQuotedString -Value $restoreSpec.remoteDumpPath) }) | Out-Null
+        Invoke-BackupSshCommand -Request (Merge-BackupOpsRequest -Request $Request -Extra @{
+            Command = "test -f {0}" -f (ConvertTo-BackupBashSingleQuotedString -Value $restoreSpec.remoteDumpPath)
+            TimeoutSeconds = 60
+        }) | Out-Null
         Test-BackupMySqlConnectivity -Request $Request | Out-Null
-        Invoke-BackupSshCommand -Request (Merge-BackupOpsRequest -Request $Request -Extra @{ Command = $restoreSpec.resetCommand }) | Out-Null
-        Invoke-BackupSshCommand -Request (Merge-BackupOpsRequest -Request $Request -Extra @{ Command = $restoreSpec.importCommand }) | Out-Null
+        Invoke-BackupSshCommand -Request (Merge-BackupOpsRequest -Request $Request -Extra @{
+            Command = $restoreSpec.resetCommand
+            TimeoutSeconds = 300
+        }) | Out-Null
+        Invoke-BackupSshCommand -Request (Merge-BackupOpsRequest -Request $Request -Extra @{
+            Command = $restoreSpec.importCommand
+            TimeoutSeconds = 7200
+        }) | Out-Null
     } catch {
         throw (New-BackupOpsMySqlException -Code 'INTBK-3002' -Status 'fail' -Message "MySQL dump import failed for database '$($restoreSpec.databaseName)'. $($_.Exception.Message)")
     }
