@@ -5,8 +5,10 @@ import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.mes.controller.admin.md.workstation.vo.MesMdWorkstationPageReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import org.apache.ibatis.annotations.Mapper;
 
+import java.math.BigDecimal;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
@@ -71,6 +73,12 @@ public interface MesMdWorkstationMapper extends BaseMapperX<MesMdWorkstationDO> 
         return selectList(new LambdaQueryWrapperX<MesMdWorkstationDO>()
                 .in(MesMdWorkstationDO::getProcessId, processIds)
                 .orderByAsc(MesMdWorkstationDO::getId));
+    }
+
+    default void updateSingleStandardHourlyCapacity(Long id, BigDecimal singleStandardHourlyCapacity) {
+        update(null, new LambdaUpdateWrapper<MesMdWorkstationDO>()
+                .eq(MesMdWorkstationDO::getId, id)
+                .set(MesMdWorkstationDO::getSingleStandardHourlyCapacity, singleStandardHourlyCapacity));
     }
 
 }
