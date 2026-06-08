@@ -195,3 +195,51 @@ RED: `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py -q -k "ba
 GREEN: `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py -q -k "backup_ops_stores_incremental_objects_in_remote_object_store or remote_manifest_restore_mounts_object_store_readonly or remote_manifest_restore_ssh_steps_are_bounded"` -> PASS，3 passed，对象复制/恢复脚本改为 `tr -d '\015' | cut -f1/-f2-`，不再依赖 shell `printf` 转义。
 
 GREEN: `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py script/tests/test_backup_ops_linux_runtime_ports.py -q` -> PASS，96 passed。
+
+RESTORE-B3-FAIL-EVIDENCE: `restore-data -TargetEnvironment test -SelectedBackupId 20260608-144502` 第三次执行在对象 manifest replay 阶段失败；MySQL 已导入成功，上传到 `.restore-stage` 的 `restore-object-plan.tsv` 使用 Windows CRLF，容器恢复目标路径末尾带 `\r`，导致 `cp` 报 `Invalid argument`。失败后测试服 `172.30.30.58` backend/frontend 已恢复运行并确认健康检查 UP。
+
+RED: `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py -q -k "remote_nas_object_backup_short_ssh_steps_are_bounded or remote_manifest_restore_ssh_steps_are_bounded"` -> FAIL，预期原因：对象复制/恢复 TSV plan 本地写入使用 `[Environment]::NewLine`，Windows 下生成 CRLF。
+
+GREEN: `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py -q -k "backup_ops_stores_incremental_objects_in_remote_object_store or remote_nas_object_backup_short_ssh_steps_are_bounded or remote_manifest_restore_ssh_steps_are_bounded or remote_manifest_restore_mounts_object_store_readonly"` -> PASS，4 passed，对象复制/恢复 TSV plan 固定 UTF-8 LF-only，PlanOnly 命令和真实执行命令均不再依赖 `tr` 清理 CR。
+
+GREEN: `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py script/tests/test_backup_ops_linux_runtime_ports.py -q` -> PASS，96 passed。
+
+EVIDENCE: 第三次失败恢复后测试服当前 `.env` / compose imageTag 已为 `26-06-08_16-11-25`，而 B1-B5 manifest imageTag 为 `20260607_232258`；恢复验收必须先让测试服程序 imageTag 与备份点 manifest 匹配，否则恢复流程应 fail fast。
+
+EVIDENCE: 为执行 B1-B5 历史恢复点验收，仅在测试服 `172.30.30.58` 将 `/opt/intruoyi/runtime/.env` 的 `IMAGE_TAG` 切回 manifest 匹配值 `20260607_232258`，并用本地已存在的 `intruoyi-backend:20260607_232258` / `intruoyi-frontend:20260607_232258` 重建 backend/frontend；随后健康检查 `172.30.30.58:48081/actuator/health -> {"status":"UP"}`。
+
+RESTORE-B3-FAIL-EVIDENCE: `restore-data -TargetEnvironment test -SelectedBackupId 20260608-144502` 第四次执行在对象 manifest replay 阶段失败；远端 `restore-object-plan.tsv` 已确认是 LF-only，容器内 `read/cut` 调试确认 `repositoryKey` 与 `path` 不含 CR/LF，但真实恢复命令使用 `printf '%s\n' "$line" | cut ...` 时向恢复目标 path 拼入字面 `\n`，导致 `cp` 对 `/restore/yudao/...docx\n` 报 `Invalid argument`。失败后测试服 `172.30.30.58` backend/frontend 已恢复运行。
+
+RED: `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py -q -k "backup_ops_stores_incremental_objects_in_remote_object_store"` -> FAIL，预期原因：对象复制/恢复脚本仍用 `printf '%s\n'` 解析 TSV 字段，可能把换行序列带入字段值。
+
+GREEN: `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py -q -k "backup_ops_stores_incremental_objects_in_remote_object_store or remote_nas_object_backup_short_ssh_steps_are_bounded or remote_manifest_restore_ssh_steps_are_bounded or remote_manifest_restore_mounts_object_store_readonly"` -> PASS，4 passed，字段解析改为 `printf '%s' "$line" | cut ...`，不再向字段值追加换行。
+
+GREEN: `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py script/tests/test_backup_ops_linux_runtime_ports.py -q` -> PASS，96 passed。
+
+RESTORE-B3-EVIDENCE: `restore-data -TargetEnvironment test -SelectedBackupId 20260608-144502` -> SUCCESS，日志 `D:\IntRuoyi-BackupOps\logs\202606\20260608_165849_restore-data_success.log`；恢复前检测当前 runtime `IMAGE_TAG=20260607_232258` 与 manifest 匹配，MySQL 从 `/mnt/nas/Backup/BackupPackage/20260608-144502/mysql/ruoyi-vue-pro.sql.gz` 导入成功，对象按 `/mnt/nas/Backup/BackupPackage/20260608-144502/objects/manifest-object-inventory.json` replay 成功，backend/frontend 与操作机侧健康检查均通过，目标证明为 `172.30.30.58`。
+
+GREEN: `node tests\e2e\dcc-restore-verify.e2e.js` after B3 restore -> PASS，测试服前端 `http://172.30.30.58:8081`、测试租户 `aoteman`；A `2054545668044049602` 可访问且 `previewFileName=empty.docx`，B V1.0 `2054545668044049603` 可访问且 `previewFileName=comments.docx`，B V1.1 `2054545668044049604` 与 B V1.2 `2054545668044049605` 均返回 `Controlled file does not exist`。
+
+RESTORE-B4-EVIDENCE: `restore-data -TargetEnvironment test -SelectedBackupId 20260608-151355` -> SUCCESS，日志 `D:\IntRuoyi-BackupOps\logs\202606\20260608_171352_restore-data_success.log`；恢复前检测当前 runtime `IMAGE_TAG=20260607_232258` 与 manifest 匹配，MySQL 从 `/mnt/nas/Backup/BackupPackage/20260608-151355/mysql/ruoyi-vue-pro.sql.gz` 导入成功，对象按 `/mnt/nas/Backup/BackupPackage/20260608-151355/objects/manifest-object-inventory.json` replay 成功，backend/frontend 与操作机侧健康检查均通过，目标证明为 `172.30.30.58`。
+
+GREEN: `node tests\e2e\dcc-restore-verify.e2e.js` after B4 restore -> PASS，测试服前端 `http://172.30.30.58:8081`、测试租户 `aoteman`；B V1.2 `2054545668044049605` 可访问，`versionNo=V1.2`，`previewFileName=comments.docx`，`previewKind=OFFICE`。下载接口对当前用户返回 `Current user cannot access this controlled file`，因此内容证明补充使用恢复后的 MinIO 对象与 object-store 校验。
+
+B4-CONTENT-EVIDENCE: 恢复后测试服 MinIO `yudao/dcc/original/20260608/comments.docx` -> `size=13087`、`etag=bf94ebce128c83db4f779493d7a5a866`；BackupPackage object-store `/mnt/nas/Backup/BackupPackage/object-store/bf94ebce128c83db4f779493d7a5a866` -> `13087` bytes，SHA256 `9f75a82d36530d91989a43fcb8940f2e753051787714cecbf6a1f49a22e58ded`，与本地修改源 `D:\IntRuoyi-BackupOps\tmp\dcc-b4-modified-source\comments.docx` SHA256 一致。
+
+RESTORE-B5-EVIDENCE: `restore-data -TargetEnvironment test -SelectedBackupId 20260608-153128` -> SUCCESS，日志 `D:\IntRuoyi-BackupOps\logs\202606\20260608_172720_restore-data_success.log`；恢复前检测当前 runtime `IMAGE_TAG=20260607_232258` 与 manifest 匹配，MySQL 从 `/mnt/nas/Backup/BackupPackage/20260608-153128/mysql/ruoyi-vue-pro.sql.gz` 导入成功，对象按 `/mnt/nas/Backup/BackupPackage/20260608-153128/objects/manifest-object-inventory.json` replay 成功，backend/frontend 与操作机侧健康检查均通过，目标证明为 `172.30.30.58`。
+
+GREEN: `node tests\e2e\dcc-restore-verify.e2e.js` after B5 restore -> PASS，测试服前端 `http://172.30.30.58:8081`、测试租户 `aoteman`；A `2054545668044049602` 可访问且 `previewFileName=empty.docx`，B V1.0 `2054545668044049603`、B V1.1 `2054545668044049604`、B V1.2 `2054545668044049605` 均返回 `Controlled file does not exist`。
+
+B5-DELETE-EVIDENCE: 恢复后测试服 MinIO 当前 bucket 中 `yudao/dcc/original/20260608/comments.docx` 与 `yudao/dcc/original/20260608/tables.docx` 均 `Object does not exist`；历史 B3/B4 已在 B5 生成后分别恢复成功，证明 B5 删除状态不会破坏历史备份点可恢复性。
+
+RETENTION-PLAN-EVIDENCE: `Invoke-BackupOpsRemoteRetention -PlanOnly` 仅连接测试服 `172.30.30.58`，根目录固定 `/mnt/nas/Backup/BackupPackage`，`action=plan` 未执行删除；`keepDays=30`、`keepLast=5`、`maxNasUsedPercent=90`，容量 `usedPercent=69.555` 未超阈值，`deletedBackupPoints=[]`，`retainedBackupPoints` 包含 B1 `20260608-121507`、B2 `20260608-142850`、B3 `20260608-144502`、B4 `20260608-151355`、B5 `20260608-153128`。
+
+RETENTION-OBJECT-EVIDENCE: 只读校验所有保留 manifest 后，关键对象 `A=e02bf390e42e9c22f046918fcd724a16`、`B3=1649491b261d7157babbd8b5ec283b29`、`B4=bf94ebce128c83db4f779493d7a5a866` 均 `exists=true`、`referenced=true`、`deleteCandidate=false`；dry-run 报告的 object-store 清理候选均为不在保留 manifest 引用集合内的孤立 blob，未执行删除。
+
+SAFETY-EVIDENCE: `rg -n "172\.30\.30\.57|root@172\.30\.30\.57|promote-prod|targetEnvironment=prod|TargetEnvironment prod" D:\IntRuoyi-BackupOps\logs\202606 --glob "20260608_*"` -> no matches；本任务 2026-06-08 的备份/恢复日志未出现正式服 IP、prod target 或 promote-prod。
+
+REGRESSION: `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py script/tests/test_backup_ops_linux_runtime_ports.py -q` -> PASS，96 passed。
+
+REGRESSION: `mvn -pl yudao-module-infra "-Dtest=RuntimeBackupDrillServiceImplTest,RuntimeOpsGuideServiceImplTest,RuntimeControlHighRiskActionContractTest,RuntimeControlServiceImplTest,RuntimeRestoreCandidateServiceImplTest" test` -> PASS，82 tests。
+
+CLOSEOUT: `python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260608-backup-incremental-manifest-short-loop --mode preview` -> PASS，无删除项、无阻塞、无警告。
