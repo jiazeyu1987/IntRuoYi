@@ -27,6 +27,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordEx
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONObject;
 import jakarta.annotation.Resource;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
@@ -57,6 +58,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRec
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_TYPE_UNSUPPORTED;
 
 @Service
+@Slf4j
 public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatchRecordExecutionArchiveService {
 
     private static final String ARTIFACT_TYPE_PDF = "PDF";
@@ -90,6 +92,8 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
     private MesProBatchRecordExecutionArchiveEventMapper archiveEventMapper;
     @Resource
     private FileService fileService;
+    @Resource
+    private MesEdhrArchiveProtectedStorage protectedStorage;
     @Resource
     private MesProBatchRecordExecutionSignatureService signatureService;
     @Resource
@@ -397,11 +401,15 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
     private StorageRetentionEvidence persistArchiveFile(MesProBatchRecordExecutionArchiveDO archive, Long actorId,
                                                         MesProBatchRecordExecutionArchiveRenderResult renderResult) {
         try {
-            return fileService.createFileWithStorageRetention(renderResult.getContent(),
-                    renderResult.getFileName(), ARCHIVE_DIRECTORY, renderResult.getContentType(), null);
+            StorageRetentionPolicy uploadPolicy = protectedStorage.requireUploadPolicy(renderResult.getSha256());
+            return fileService.createFileWithStorageRetention(protectedStorage.getFileConfigId(),
+                    renderResult.getContent(), renderResult.getFileName(), ARCHIVE_DIRECTORY,
+                    renderResult.getContentType(), uploadPolicy);
         } catch (ServiceException ex) {
             throw ex;
         } catch (Exception ex) {
+            log.warn("[persistArchiveFile][archiveId({}) executionId({}) eDHR protected archive storage failed]",
+                    archive.getId(), archive.getExecutionId(), ex);
             markArchiveFailedAndRecordEvent(archive, actorId, PRO_BATCH_RECORD_ARCHIVE_FILE_PERSIST_FAILED);
             throw exception(PRO_BATCH_RECORD_ARCHIVE_FILE_PERSIST_FAILED);
         }
@@ -518,6 +526,7 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
             MesProBatchRecordExecutionArchiveDO archive) {
         StorageRetentionMetadata metadata = requireLatestStorageRetentionMetadata(archive);
         try {
+            protectedStorage.requireClientRegistered();
             StorageRetentionEvidence evidence = fileService.requireStorageRetentionEvidence(archive.getFileId(),
                     storageRetentionPolicy(metadata));
             if (!matchesStorageRetentionMetadata(evidence, metadata)) {
