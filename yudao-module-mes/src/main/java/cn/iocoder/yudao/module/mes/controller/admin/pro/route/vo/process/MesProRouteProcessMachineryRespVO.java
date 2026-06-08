@@ -39,4 +39,22 @@ public class MesProRouteProcessMachineryRespVO {
     @Schema(description = "设备工序总标准小时产能", example = "51.428572")
     private BigDecimal machineryHourlyCapacityTotal;
 
+    @Schema(description = "今日可用设备数量", example = "1")
+    private Integer availableQuantity;
+
+    @Schema(description = "今日可用设备小时产能", example = "25.714286")
+    private BigDecimal availableHourlyCapacityTotal;
+
+    @Schema(description = "今日可用设备班次产能", example = "270.000003")
+    private BigDecimal availableShiftCapacityTotal;
+
+    @Schema(description = "是否维修中", example = "false")
+    private Boolean underRepair;
+
+    @Schema(description = "设备可用状态：NORMAL/REPAIR")
+    private String availabilityStatus;
+
+    @Schema(description = "设备可用原因")
+    private String availabilityReason;
+
 }

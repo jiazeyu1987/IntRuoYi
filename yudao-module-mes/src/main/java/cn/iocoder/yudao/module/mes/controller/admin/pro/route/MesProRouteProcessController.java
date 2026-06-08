@@ -11,13 +11,16 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.process.MesProR
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.process.MesProRouteProcessSaveReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.dv.repair.MesDvRepairDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationMachineDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationWorkerDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.dv.repair.MesDvRepairMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
+import cn.iocoder.yudao.module.mes.enums.dv.MesDvRepairStatusEnum;
 import cn.iocoder.yudao.module.mes.service.dv.machinery.MesDvMachineryProcessService;
 import cn.iocoder.yudao.module.mes.service.dv.machinery.MesDvMachineryService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationMachineService;
@@ -68,6 +71,10 @@ public class MesProRouteProcessController {
     private static final String CAPACITY_SOURCE_MACHINE = "MACHINE";
     private static final String CAPACITY_SOURCE_WORKER = "WORKER";
     private static final String CAPACITY_SOURCE_UNCONFIGURED = "UNCONFIGURED";
+    private static final String RESOURCE_STATUS_NORMAL = "NORMAL";
+    private static final String RESOURCE_STATUS_REPAIR = "REPAIR";
+    private static final String RESOURCE_STATUS_CAPACITY_MISSING = "CAPACITY_MISSING";
+    private static final String RESOURCE_STATUS_UNCONFIGURED = "UNCONFIGURED";
 
     @Resource
     private MesProRouteProcessService routeProcessService;
@@ -83,6 +90,8 @@ public class MesProRouteProcessController {
     private MesDvMachineryService machineryService;
     @Resource
     private MesDvMachineryProcessService machineryProcessService;
+    @Resource
+    private MesDvRepairMapper repairMapper;
     @Resource
     private MesProBatchRecordReportMapper batchRecordReportMapper;
 
@@ -218,36 +227,78 @@ public class MesProRouteProcessController {
                                      List<MesMdWorkstationDO> workstations,
                                      List<MesProRouteProcessMachineryRespVO> machineryList,
                                      Map<Long, List<MesMdWorkstationWorkerDO>> workerBindingMap) {
+        vo.setShiftHours(SHIFT_HOURS);
         if (CollUtil.isNotEmpty(machineryList)) {
             BigDecimal hourlyCapacity = BigDecimal.ZERO;
+            BigDecimal todayHourlyCapacity = BigDecimal.ZERO;
+            int todayAvailableQuantity = 0;
+            boolean hasRepair = false;
+            boolean hasCapacityMissing = false;
+            List<String> statusReasons = new ArrayList<>();
             for (MesProRouteProcessMachineryRespVO machinery : machineryList) {
                 if (machinery.getMachineryHourlyCapacityTotal() != null) {
                     hourlyCapacity = hourlyCapacity.add(machinery.getMachineryHourlyCapacityTotal());
+                } else {
+                    hasCapacityMissing = true;
+                }
+                if (machinery.getAvailableHourlyCapacityTotal() != null) {
+                    todayHourlyCapacity = todayHourlyCapacity.add(machinery.getAvailableHourlyCapacityTotal());
+                }
+                todayAvailableQuantity += machinery.getAvailableQuantity() == null ? 0 : machinery.getAvailableQuantity();
+                if (Boolean.TRUE.equals(machinery.getUnderRepair())) {
+                    hasRepair = true;
+                    statusReasons.add(machinery.getAvailabilityReason());
                 }
             }
             vo.setCapacitySource(CAPACITY_SOURCE_MACHINE);
             vo.setWorkerQuantityTotal(0);
             vo.setProcessHourlyCapacityTotal(hourlyCapacity);
             vo.setProcessShiftCapacityTotal(hourlyCapacity.multiply(SHIFT_HOURS));
+            vo.setTodayAvailableResourceQuantityTotal(todayAvailableQuantity);
+            vo.setTodayHourlyCapacityTotal(todayHourlyCapacity);
+            vo.setTodayShiftCapacityTotal(todayHourlyCapacity.multiply(SHIFT_HOURS));
+            if (hasRepair) {
+                vo.setResourceStatus(RESOURCE_STATUS_REPAIR);
+                vo.setResourceStatusReason(String.join("；", statusReasons));
+            } else if (hasCapacityMissing) {
+                vo.setResourceStatus(RESOURCE_STATUS_CAPACITY_MISSING);
+                vo.setResourceStatusReason("设备工序产能未配置");
+            } else {
+                vo.setResourceStatus(RESOURCE_STATUS_NORMAL);
+                vo.setResourceStatusReason("正常");
+            }
             return;
         }
 
         if (CollUtil.isNotEmpty(workstations)) {
             BigDecimal hourlyCapacity = BigDecimal.ZERO;
             int workerQuantityTotal = 0;
+            BigDecimal workerSingleHourlyCapacity = null;
+            boolean hasCapacityMissing = false;
             for (MesMdWorkstationDO workstation : workstations) {
                 int workstationWorkerQuantity = resolveWorkerQuantity(workstation,
                         workerBindingMap.getOrDefault(workstation.getId(), Collections.emptyList()));
                 workerQuantityTotal += workstationWorkerQuantity;
                 if (workstation.getSingleStandardHourlyCapacity() != null) {
+                    if (workerSingleHourlyCapacity == null) {
+                        workerSingleHourlyCapacity = workstation.getSingleStandardHourlyCapacity();
+                    }
                     hourlyCapacity = hourlyCapacity.add(workstation.getSingleStandardHourlyCapacity()
                             .multiply(BigDecimal.valueOf(workstationWorkerQuantity)));
+                } else {
+                    hasCapacityMissing = true;
                 }
             }
             vo.setCapacitySource(CAPACITY_SOURCE_WORKER);
             vo.setWorkerQuantityTotal(workerQuantityTotal);
             vo.setProcessHourlyCapacityTotal(hourlyCapacity);
             vo.setProcessShiftCapacityTotal(hourlyCapacity.multiply(SHIFT_HOURS));
+            vo.setWorkerSingleStandardHourlyCapacity(workerSingleHourlyCapacity);
+            vo.setTodayAvailableResourceQuantityTotal(workerQuantityTotal);
+            vo.setTodayHourlyCapacityTotal(hourlyCapacity);
+            vo.setTodayShiftCapacityTotal(hourlyCapacity.multiply(SHIFT_HOURS));
+            vo.setResourceStatus(hasCapacityMissing ? RESOURCE_STATUS_CAPACITY_MISSING : RESOURCE_STATUS_NORMAL);
+            vo.setResourceStatusReason(hasCapacityMissing ? "人工单人产能未配置" : "正常");
             return;
         }
 
@@ -255,6 +306,11 @@ public class MesProRouteProcessController {
         vo.setWorkerQuantityTotal(0);
         vo.setProcessHourlyCapacityTotal(BigDecimal.ZERO);
         vo.setProcessShiftCapacityTotal(BigDecimal.ZERO);
+        vo.setTodayAvailableResourceQuantityTotal(0);
+        vo.setTodayHourlyCapacityTotal(BigDecimal.ZERO);
+        vo.setTodayShiftCapacityTotal(BigDecimal.ZERO);
+        vo.setResourceStatus(RESOURCE_STATUS_UNCONFIGURED);
+        vo.setResourceStatusReason("资源未配置");
     }
 
     private int resolveWorkerQuantity(MesMdWorkstationDO workstation, List<MesMdWorkstationWorkerDO> workers) {
@@ -289,6 +345,7 @@ public class MesProRouteProcessController {
         Map<Long, MesDvMachineryDO> machineryMap = machineryService.getMachineryMap(machineryIds);
         Map<String, MesDvMachineryProcessDO> machineryProcessMap = buildMachineryProcessMap(
                 machineryProcessService.getMachineryProcessListByMachineryIds(machineryIds));
+        Map<Long, MesDvRepairDO> activeRepairMap = buildActiveRepairMap(machineryIds);
 
         Map<Long, List<MesProRouteProcessMachineryRespVO>> result = new LinkedHashMap<>();
         for (MesMdWorkstationDO workstation : workstations) {
@@ -296,7 +353,7 @@ public class MesProRouteProcessController {
                     machineBindingMap.getOrDefault(workstation.getId(), Collections.emptyList());
             for (MesMdWorkstationMachineDO machineBinding : workstationMachines) {
                 MesProRouteProcessMachineryRespVO machinery = buildMachineryRespVO(
-                        workstation, machineBinding, machineryMap, machineryProcessMap);
+                        workstation, machineBinding, machineryMap, machineryProcessMap, activeRepairMap);
                 result.computeIfAbsent(workstation.getProcessId(), key -> new ArrayList<>()).add(machinery);
             }
         }
@@ -307,7 +364,8 @@ public class MesProRouteProcessController {
     private MesProRouteProcessMachineryRespVO buildMachineryRespVO(MesMdWorkstationDO workstation,
                                                                     MesMdWorkstationMachineDO machineBinding,
                                                                     Map<Long, MesDvMachineryDO> machineryMap,
-                                                                    Map<String, MesDvMachineryProcessDO> machineryProcessMap) {
+                                                                    Map<String, MesDvMachineryProcessDO> machineryProcessMap,
+                                                                    Map<Long, MesDvRepairDO> activeRepairMap) {
         Long machineryId = machineBinding.getMachineryId();
         if (machineBinding.getQuantity() == null) {
             throw new IllegalStateException("Missing machinery quantity: workstationMachineId="
@@ -332,10 +390,43 @@ public class MesProRouteProcessController {
                 buildMachineryProcessKey(machineryId, workstation.getProcessId()));
         BigDecimal standardHourlyCapacity = machineryProcess == null ? null
                 : machineryProcess.getStandardHourlyCapacity();
+        MesDvRepairDO activeRepair = activeRepairMap.get(machineryId);
+        boolean underRepair = activeRepair != null;
+        Integer availableQuantity = underRepair ? 0 : machineBinding.getQuantity();
         vo.setMachineryStandardHourlyCapacity(standardHourlyCapacity);
         vo.setMachineryHourlyCapacityTotal(standardHourlyCapacity == null ? null
                 : standardHourlyCapacity.multiply(BigDecimal.valueOf(machineBinding.getQuantity())));
+        vo.setAvailableQuantity(availableQuantity);
+        vo.setUnderRepair(underRepair);
+        vo.setAvailabilityStatus(underRepair ? RESOURCE_STATUS_REPAIR : RESOURCE_STATUS_NORMAL);
+        vo.setAvailabilityReason(underRepair ? buildRepairReason(activeRepair) : "正常");
+        vo.setAvailableHourlyCapacityTotal(standardHourlyCapacity == null ? null
+                : standardHourlyCapacity.multiply(BigDecimal.valueOf(availableQuantity)));
+        vo.setAvailableShiftCapacityTotal(vo.getAvailableHourlyCapacityTotal() == null ? null
+                : vo.getAvailableHourlyCapacityTotal().multiply(SHIFT_HOURS));
         return vo;
+    }
+
+    private Map<Long, MesDvRepairDO> buildActiveRepairMap(Set<Long> machineryIds) {
+        List<MesDvRepairDO> repairs = repairMapper.selectListByMachineryIdsAndStatuses(machineryIds, List.of(
+                MesDvRepairStatusEnum.CONFIRMED.getStatus(),
+                MesDvRepairStatusEnum.APPROVING.getStatus()));
+        if (CollUtil.isEmpty(repairs)) {
+            return Collections.emptyMap();
+        }
+        Map<Long, MesDvRepairDO> result = new LinkedHashMap<>();
+        for (MesDvRepairDO repair : repairs) {
+            result.putIfAbsent(repair.getMachineryId(), repair);
+        }
+        return result;
+    }
+
+    private String buildRepairReason(MesDvRepairDO repair) {
+        String repairName = StrUtil.blankToDefault(repair.getName(), "维修工单");
+        if (StrUtil.isNotBlank(repair.getCode())) {
+            return repairName + "（" + repair.getCode() + "）";
+        }
+        return repairName;
     }
 
     private Map<String, MesDvMachineryProcessDO> buildMachineryProcessMap(List<MesDvMachineryProcessDO> rows) {
