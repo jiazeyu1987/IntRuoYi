@@ -69,7 +69,7 @@ public class RuntimeBackupDrillServiceImpl implements RuntimeBackupDrillService 
         String snapshotPath = backupRepository.childPath(backupPointDir, "manifest", "现场快照.md");
         List<String> reasons = new ArrayList<>();
 
-        readManifest(backupId, manifestPath, reasons);
+        JsonNode manifest = readManifest(backupId, manifestPath, reasons);
         validateChecksum(checksumPath, reasons);
         LocalDateTime lastVerifiedAt = readOptionalRehearsalVerifiedAt(rehearsalReportPath);
 
@@ -80,15 +80,16 @@ public class RuntimeBackupDrillServiceImpl implements RuntimeBackupDrillService 
         backupPoint.setRehearsalReportPath(rehearsalReportPath);
         backupPoint.setSnapshotPath(snapshotPath);
         backupPoint.setLastVerifiedAt(lastVerifiedAt);
+        populateManifestSummary(backupPoint, manifest);
         backupPoint.setUnrecoverableReasons(reasons);
         backupPoint.setRecoverabilityStatus(reasons.isEmpty() ? STATUS_RECOVERABLE : STATUS_UNRECOVERABLE);
         return backupPoint;
     }
 
-    private void readManifest(String backupId, String manifestPath, List<String> reasons) {
+    private JsonNode readManifest(String backupId, String manifestPath, List<String> reasons) {
         if (!backupRepository.isRegularFile(manifestPath)) {
             reasons.add("manifest.json 缺失");
-            return;
+            return null;
         }
         try {
             JsonNode manifest = objectMapper.readTree(backupRepository.readText(manifestPath));
@@ -96,11 +97,37 @@ public class RuntimeBackupDrillServiceImpl implements RuntimeBackupDrillService 
             if (StrUtil.isNotBlank(manifestBackupId) && !backupId.equals(manifestBackupId)) {
                 reasons.add("manifest backupId 与目录不一致");
             }
+            String targetEnvironment = text(manifest, "targetEnvironment");
+            String targetHost = text(manifest, "targetHost");
+            if (!"test".equals(targetEnvironment) || !"172.30.30.58".equals(targetHost)) {
+                reasons.add("manifest targetEnvironment/targetHost 缺少测试服证明，必须为 targetEnvironment=test 且 targetHost=172.30.30.58");
+            }
+            return manifest;
         } catch (ServiceException ex) {
             reasons.add("manifest.json 读取失败：" + ex.getMessage());
+            return null;
         } catch (IOException ex) {
             reasons.add("manifest.json 解析失败：" + ex.getMessage());
+            return null;
         }
+    }
+
+    private void populateManifestSummary(RuntimeControlBackupPointRespVO backupPoint, JsonNode manifest) {
+        if (manifest == null || manifest.isNull()) {
+            return;
+        }
+        String deployImageTag = text(manifest.at("/deploy"), "imageTag");
+        backupPoint.setImageTag(StrUtil.blankToDefault(deployImageTag, text(manifest, "imageTag")));
+        backupPoint.setBackupMode(text(manifest.at("/backupStrategy"), "mode"));
+        JsonNode retentionPolicy = manifest.at("/retentionPolicy");
+        backupPoint.setRetentionKeepLast(integer(retentionPolicy, "keepLast"));
+        backupPoint.setRetentionKeepDays(integer(retentionPolicy, "keepDays"));
+        backupPoint.setRetentionMaxNasUsedPercent(integer(retentionPolicy, "maxNasUsedPercent"));
+        JsonNode objectDeltaStats = manifest.at("/objectDeltaStats");
+        backupPoint.setObjectAddedCount(integer(objectDeltaStats, "addedCount"));
+        backupPoint.setObjectModifiedCount(integer(objectDeltaStats, "modifiedCount"));
+        backupPoint.setObjectDeletedCount(integer(objectDeltaStats, "deletedCount"));
+        backupPoint.setObjectReusedCount(integer(objectDeltaStats, "reusedCount"));
     }
 
     private void validateChecksum(String checksumPath, List<String> reasons) {
@@ -156,5 +183,10 @@ public class RuntimeBackupDrillServiceImpl implements RuntimeBackupDrillService 
     private String text(JsonNode node, String fieldName) {
         JsonNode field = node == null ? null : node.get(fieldName);
         return field == null || field.isNull() ? "" : field.asText();
+    }
+
+    private Integer integer(JsonNode node, String fieldName) {
+        JsonNode field = node == null ? null : node.get(fieldName);
+        return field == null || field.isNull() || !field.canConvertToInt() ? null : field.asInt();
     }
 }

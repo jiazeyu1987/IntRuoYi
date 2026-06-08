@@ -184,15 +184,17 @@ class RuntimeControlHighRiskActionContractTest extends BaseMockitoUnitTest {
             java.nio.file.Files.createDirectories(root.resolve("deploy"));
             java.nio.file.Files.createDirectories(root.resolve("manifest"));
             java.nio.file.Files.createDirectories(root.resolve("mysql"));
-            java.nio.file.Files.createDirectories(root.resolve("objects").resolve("yudao"));
+            java.nio.file.Files.createDirectories(root.resolve("objects"));
             java.nio.file.Files.writeString(root.resolve("deploy").resolve("image-tag.txt"), "20260526_010203");
             java.nio.file.Files.writeString(root.resolve("deploy").resolve("runtime.env"),
                     "IMAGE_TAG=20260526_010203\nBACKEND_HOST_PORT=48081\nFRONTEND_HOST_PORT=8081\n");
             java.nio.file.Files.writeString(root.resolve("deploy").resolve("docker-compose.yml"), "services: {}\n");
             java.nio.file.Files.writeString(root.resolve("mysql").resolve("ruoyi-vue-pro.sql.gz"), "dump");
+            java.nio.file.Files.writeString(root.resolve("objects").resolve("manifest-object-inventory.json"),
+                    "{\"mode\":\"incremental-manifest\",\"objects\":[]}");
             java.nio.file.Files.writeString(root.resolve("manifest").resolve("manifest.json"),
                     "{\"schemaVersion\":\"v2\",\"backupId\":\"" + backupId + "\",\"status\":\"success\",\"deploy\":{\"imageTag\":\"20260526_010203\"},\"recoverySet\":{\"id\":\""
-                            + backupId + "\",\"status\":\"COMPLETE\",\"program\":{\"imageTag\":\"20260526_010203\"},\"mysql\":{\"dumpPath\":\"mysql/ruoyi-vue-pro.sql.gz\"},\"minio\":{\"bucket\":\"yudao\",\"snapshotPath\":\"objects/yudao/\"},\"businessFiles\":{\"snapshotPath\":\"objects/yudao/\"},\"redis\":{\"policy\":\"CLEAR_AND_REBUILD\"},\"configuration\":{\"manifestPath\":\"deploy/runtime.env\",\"composePath\":\"deploy/docker-compose.yml\"},\"checksums\":{\"path\":\"manifest/checksums.txt\",\"sha256\":\"abc\"}}}");
+                            + backupId + "\",\"status\":\"COMPLETE\",\"program\":{\"imageTag\":\"20260526_010203\"},\"mysql\":{\"dumpPath\":\"mysql/ruoyi-vue-pro.sql.gz\"},\"minio\":{\"bucket\":\"yudao\",\"snapshotPath\":\"objects/manifest-object-inventory.json\"},\"businessFiles\":{\"snapshotPath\":\"objects/manifest-object-inventory.json\"},\"redis\":{\"policy\":\"CLEAR_AND_REBUILD\"},\"configuration\":{\"manifestPath\":\"deploy/runtime.env\",\"composePath\":\"deploy/docker-compose.yml\"},\"checksums\":{\"path\":\"manifest/checksums.txt\",\"sha256\":\"abc\"}}}");
             java.nio.file.Files.writeString(root.resolve("manifest").resolve("checksums.txt"), "sha256  deploy/runtime.env");
             java.nio.file.Files.writeString(root.resolve("manifest").resolve("rehearsal-report.json"),
                     "{\"status\":\"PASSED\"}");

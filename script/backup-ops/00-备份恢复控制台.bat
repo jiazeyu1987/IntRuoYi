@@ -49,7 +49,7 @@ pause >nul
 goto MENU
 
 :BACKUP_NOW
-powershell -NoProfile -ExecutionPolicy Bypass -File "%PS1%" -Mode "backup-now"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%PS1%" -Mode "backup-now" -TargetEnvironment "test"
 set "EXIT_CODE=%ERRORLEVEL%"
 echo.
 echo 操作退出码: %EXIT_CODE%

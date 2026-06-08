@@ -86,6 +86,23 @@ function New-LauncherResult {
     }
 }
 
+function New-BackupOpsLauncherException {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Message,
+
+        [ValidateSet('blocked', 'fail')]
+        [string]$Status = 'fail',
+
+        [string]$Code = 'INTBK-2003'
+    )
+
+    $exception = [System.InvalidOperationException]::new($Message)
+    $exception.Data['BackupOpsStatus'] = $Status
+    $exception.Data['BackupOpsCode'] = $Code
+    return $exception
+}
+
 function Show-LauncherResult {
     param(
         [Parameter(Mandatory = $true)]
@@ -174,8 +191,12 @@ function Resolve-BackupOpsTargetEnvironmentConfig {
         [object]$Config
     )
 
+    if ($Mode -in @('backup-now', 'backup-scheduled') -and $TargetEnvironment -ne 'test') {
+        throw (New-BackupOpsLauncherException -Status 'blocked' -Code 'INTBK-1003' -Message "原因：backup-now and backup-scheduled require TargetEnvironment test; production backup is forbidden by the current backup validation task.`n建议动作：请显式传入 -TargetEnvironment test 后再执行备份。")
+    }
+
     if ($Mode -eq 'restore-data' -and $TargetEnvironment -eq 'prod') {
-        throw 'restore-data only supports TargetEnvironment test or backup; production restore-data is forbidden.'
+        throw (New-BackupOpsLauncherException -Status 'blocked' -Code 'INTBK-1003' -Message "原因：restore-data only supports TargetEnvironment test or backup; production restore-data is forbidden.`n建议动作：请显式传入 -TargetEnvironment test 或 backup 后再执行恢复。")
     }
 
     if ($TargetEnvironment -eq 'prod') {
@@ -187,9 +208,9 @@ function Resolve-BackupOpsTargetEnvironmentConfig {
         throw 'TargetEnvironment must be prod, test, or backup.'
     }
 
-    $supportedTestTargetModes = @('backup-now', 'rollback-app', 'restore-data')
+    $supportedTestTargetModes = @('backup-now', 'backup-scheduled', 'rollback-app', 'restore-data')
     if ($Mode -notin $supportedTestTargetModes) {
-        throw 'TargetEnvironment test/backup is only supported for backup-now, rollback-app and restore-data.'
+        throw 'TargetEnvironment test/backup is only supported for backup-now, backup-scheduled, rollback-app and restore-data.'
     }
 
     $targetHost = [string](Get-BackupOpsRequiredLauncherConfigValue -Config $Config -Path @('servers', $TargetEnvironment, 'host') -FieldName "servers.$TargetEnvironment.host")
@@ -308,11 +329,16 @@ try {
     }
 }
 catch {
-    $failedResult = New-LauncherResult -Status 'fail' -Code 'INTBK-2003' -Message $_.Exception.Message -Context @{
+    $status = if ($_.Exception.Data.Contains('BackupOpsStatus')) { [string]$_.Exception.Data['BackupOpsStatus'] } else { 'fail' }
+    $code = if ($_.Exception.Data.Contains('BackupOpsCode')) { [string]$_.Exception.Data['BackupOpsCode'] } else { 'INTBK-2003' }
+    $failedResult = New-LauncherResult -Status $status -Code $code -Message $_.Exception.Message -Context @{
         mode = $Mode
         configPath = $ConfigPath
         secretsPath = $SecretsPath
     }
     Show-LauncherResult -Result $failedResult
+    if ($status -eq 'blocked') {
+        exit 2
+    }
     exit 1
 }

@@ -377,6 +377,184 @@ function Remove-ExpiredBackupDirectories {
         })
 }
 
+function Assert-BackupOpsRemoteRetentionRoot {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$RootPath
+    )
+
+    $normalized = $RootPath.TrimEnd('/')
+    if ($normalized -ne '/mnt/nas/Backup/BackupPackage') {
+        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-2003' -Message (New-BackupOpsOperatorBlockedMessage -Reason "远端保留策略根目录必须是 /mnt/nas/Backup/BackupPackage，当前为：$RootPath" -Action '停止清理；请先修正 backupPointsRoot，禁止清理 ReleasePackage、/mnt/nas 根目录或其他业务目录。'))
+    }
+}
+
+function New-BackupOpsRemoteRetentionPythonScript {
+    return @'
+import json
+import os
+import re
+import shutil
+import sys
+from datetime import datetime, timedelta
+from pathlib import Path
+
+EXPECTED_ROOT = "/mnt/nas/Backup/BackupPackage"
+BACKUP_POINT_RE = re.compile(r"^\d{8}-\d{6}$")
+OBJECT_INVENTORY_RELATIVE_PATH = "objects/manifest-object-inventory.json"
+BACKUP_MANIFEST_RELATIVE_PATH = "manifest/manifest.json"
+
+def emit(payload, exit_code=0):
+    print(json.dumps(payload, ensure_ascii=False, sort_keys=True))
+    sys.exit(exit_code)
+
+def blocked(message):
+    emit({
+        "operation": "remote-cleanup",
+        "status": "blocked",
+        "code": "INTBK-2003",
+        "message": message
+    }, 2)
+
+root = Path(os.environ["BACKUP_ROOT"]).resolve()
+if str(root) != EXPECTED_ROOT:
+    blocked(f"Remote retention root must be {EXPECTED_ROOT}; got {root}")
+if not root.is_dir():
+    blocked(f"Remote retention root does not exist or is not a directory: {root}")
+
+keep_days = int(os.environ["KEEP_DAYS"])
+keep_last = int(os.environ.get("KEEP_LAST_POINTS", "0") or "0")
+max_nas_used_percent = int(os.environ.get("MAX_NAS_USED_PERCENT", "0") or "0")
+action = os.environ.get("RETENTION_ACTION", "delete")
+if keep_days < 0:
+    blocked("KEEP_DAYS must be non-negative")
+if keep_last < 0:
+    blocked("KEEP_LAST_POINTS must be non-negative")
+if action not in {"plan", "delete"}:
+    blocked(f"Unsupported RETENTION_ACTION: {action}")
+
+def capacity_snapshot():
+    stat = os.statvfs(str(root))
+    total = stat.f_blocks * stat.f_frsize
+    available = stat.f_bavail * stat.f_frsize
+    used = total - available
+    used_percent = None if total <= 0 else round((used * 100.0) / total, 4)
+    return {
+        "totalBytes": total,
+        "availableBytes": available,
+        "usedBytes": used,
+        "usedPercent": used_percent,
+        "thresholdExceeded": bool(max_nas_used_percent and used_percent is not None and used_percent >= max_nas_used_percent)
+    }
+
+def backup_points():
+    points = []
+    for item in root.iterdir():
+        if item.is_dir() and BACKUP_POINT_RE.match(item.name):
+            points.append(item)
+    return sorted(points, key=lambda p: p.name, reverse=True)
+
+def object_blobs():
+    store = root / "object-store"
+    if not store.exists():
+        return []
+    return [p for p in store.rglob("*") if p.is_file()]
+
+def repository_key(value):
+    if not value:
+        return None
+    key = str(value).replace("\\", "/").strip("/")
+    if not key or key.startswith("/") or "\x00" in key or ".." in key.split("/"):
+        return None
+    return key
+
+def load_json(path):
+    try:
+        with path.open("r", encoding="utf-8") as handle:
+            return json.load(handle)
+    except FileNotFoundError:
+        return None
+    except json.JSONDecodeError as exc:
+        blocked(f"Invalid manifest JSON: {path}: {exc}")
+
+def referenced_repository_keys(retained_points):
+    keys = set()
+    for point in retained_points:
+        for relative_path in (OBJECT_INVENTORY_RELATIVE_PATH, BACKUP_MANIFEST_RELATIVE_PATH):
+            manifest_path = point / relative_path
+            manifest = load_json(manifest_path)
+            if not manifest:
+                continue
+            for item in manifest.get("objects", []) or []:
+                if not isinstance(item, dict):
+                    continue
+                key = repository_key(item.get("repositoryKey") or item.get("sha256"))
+                if key:
+                    keys.add(key)
+    return keys
+
+def state_snapshot():
+    blobs = object_blobs()
+    return {
+        "backupPointCount": len(backup_points()),
+        "objectBlobCount": len(blobs),
+        "objectStoreBytes": sum(p.stat().st_size for p in blobs)
+    }
+
+before = state_snapshot()
+capacity_before = capacity_snapshot()
+points = backup_points()
+recent_retained = {p.name for p in points[:keep_last]} if keep_last > 0 else set()
+cutoff = datetime.now().timestamp() - (keep_days * 86400)
+time_retained = {p.name for p in points if p.stat().st_mtime >= cutoff}
+retained_names = recent_retained | time_retained
+retained_points = [p for p in points if p.name in retained_names]
+delete_points = [p for p in points if p.name not in retained_names]
+referenced = referenced_repository_keys(retained_points)
+store = root / "object-store"
+delete_blobs = []
+for blob in object_blobs():
+    relative = blob.relative_to(store).as_posix()
+    if relative not in referenced:
+        delete_blobs.append(blob)
+
+if action == "delete":
+    for point in delete_points:
+        shutil.rmtree(point)
+    for blob in delete_blobs:
+        blob.unlink()
+    if store.exists():
+        for directory in sorted([p for p in store.rglob("*") if p.is_dir()], key=lambda p: len(p.parts), reverse=True):
+            try:
+                directory.rmdir()
+            except OSError:
+                pass
+
+after = state_snapshot()
+capacity_after = capacity_snapshot()
+deleted_object_blob_names = [p.relative_to(store).as_posix() for p in delete_blobs]
+emit({
+    "operation": "remote-cleanup",
+    "status": "success",
+    "code": "INTBK-0000",
+    "action": action,
+    "rootPath": str(root),
+    "keepDays": keep_days,
+    "keepLast": keep_last,
+    "maxNasUsedPercent": max_nas_used_percent,
+    "before": before,
+    "after": after,
+    "capacityBefore": capacity_before,
+    "capacityAfter": capacity_after,
+    "retainedBackupPoints": sorted(retained_names, reverse=True),
+    "deletedBackupPoints": [p.name for p in delete_points],
+    "deletedObjectBlobCount": len(deleted_object_blob_names),
+    "deletedObjectBlobSample": deleted_object_blob_names[:50],
+    "referencedObjectCount": len(referenced)
+})
+'@
+}
+
 function Get-BackupOpsWorkspaceRoot {
     param(
         [Parameter(Mandatory = $true)]
@@ -460,6 +638,64 @@ function Read-BackupOpsObjectInventoryMarker {
     return [System.IO.File]::ReadAllText($inventoryPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
 }
 
+function Assert-BackupOpsManifestRemoteMySqlDumpPath {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Path
+    )
+
+    $normalized = $Path.Replace('\', '/')
+    if (-not $normalized.StartsWith('/mnt/nas/Backup/BackupPackage/', [System.StringComparison]::Ordinal)) {
+        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-6001' -Message (New-BackupOpsOperatorBlockedMessage -Reason "MySQL 远端 dump 不在测试服 BackupPackage 目录下：$Path。" -Action '请确认 MySQL dump 直接写入 /mnt/nas/Backup/BackupPackage/<backupId>/mysql 后再生成 manifest。'))
+    }
+    if ($normalized -match '(^|/)\.\.($|/)') {
+        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-6001' -Message (New-BackupOpsOperatorBlockedMessage -Reason "MySQL 远端 dump 路径包含非法上级目录引用：$Path。" -Action '请使用 BackupPackage 下的合法备份点路径。'))
+    }
+    if ($normalized -like '*/ReleasePackage/*') {
+        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-6001' -Message (New-BackupOpsOperatorBlockedMessage -Reason "MySQL 远端 dump 指向 ReleasePackage：$Path。" -Action '数据备份 manifest 只能引用 BackupPackage 下的数据备份。'))
+    }
+}
+
+function Test-BackupOpsMySqlDumpAvailable {
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$Config,
+        [Parameter(Mandatory = $true)]
+        [object]$Workspace,
+        [Parameter(Mandatory = $true)]
+        [string]$LocalRelativePath
+    )
+
+    $backupRoot = if ($Workspace.PSObject.Properties['BackupRoot'] -and -not [string]::IsNullOrWhiteSpace([string]$Workspace.BackupRoot)) {
+        [string]$Workspace.BackupRoot
+    } else {
+        Split-Path -Parent ([string]$Workspace.DeployPath)
+    }
+    if (Test-Path -LiteralPath (Join-Path $backupRoot $LocalRelativePath) -PathType Leaf) {
+        return $true
+    }
+
+    if (-not $Workspace.PSObject.Properties['RemoteMySqlDumpPath'] -or [string]::IsNullOrWhiteSpace([string]$Workspace.RemoteMySqlDumpPath)) {
+        return $false
+    }
+
+    $remoteDumpPath = [string]$Workspace.RemoteMySqlDumpPath
+    Assert-BackupOpsManifestRemoteMySqlDumpPath -Path $remoteDumpPath
+    Import-BackupOpsSshDependency
+    $testRequest = Get-BackupOpsFileSshRequest -Config $Config -Environment 'test' -Code 'INTBK-6001'
+    if ([string]$testRequest.Host -ne '172.30.30.58') {
+        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-6001' -Message (New-BackupOpsOperatorBlockedMessage -Reason "无法证明 MySQL 远端 dump 位于测试服务器 172.30.30.58：$($testRequest.Host)。" -Action '请显式使用 targetEnvironment=test，并确认测试服务器主机固定为 172.30.30.58。'))
+    }
+    try {
+        Invoke-BackupSshCommand -Request ($testRequest + @{
+            Command = "test -s {0}" -f (ConvertTo-BackupBashSingleQuotedString -Value $remoteDumpPath)
+        }) | Out-Null
+    } catch {
+        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-6001' -Message (New-BackupOpsOperatorBlockedMessage -Reason "无法证明 MySQL 远端 dump 已写入且非空：$remoteDumpPath。" -Action '请重新执行测试服备份，确保 dump 写入 BackupPackage 后再生成 manifest。'))
+    }
+    return $true
+}
+
 function New-BackupOpsManifest {
     param(
         [Parameter(Mandatory = $true)]
@@ -493,6 +729,16 @@ function New-BackupOpsManifest {
         }
     }
 
+    $targetEnvironment = if ($Config.PSObject.Properties['environment']) { [string]$Config.environment } else { '' }
+    $targetHost = if ($Config.PSObject.Properties['servers'] -and $Config.servers.PSObject.Properties['production'] -and $Config.servers.production.PSObject.Properties['host']) {
+        [string]$Config.servers.production.host
+    } else {
+        ''
+    }
+    if ($Status -eq 'success' -and ($targetEnvironment -ne 'test' -or $targetHost -ne '172.30.30.58')) {
+        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-1003' -Message (New-BackupOpsOperatorBlockedMessage -Reason "无法生成成功 manifest：targetEnvironment=test 且 targetHost=172.30.30.58 是强制目标证明；当前 targetEnvironment=$targetEnvironment targetHost=$targetHost。" -Action '请显式使用 -TargetEnvironment test，并确认运行配置把目标服务器固定为 172.30.30.58 后再执行备份。'))
+    }
+
     $runtimeEnvPath = Join-Path $Workspace.DeployPath 'runtime.env'
     $backendPort = Get-BackupOpsRequiredManifestRuntimePort -RuntimeEnvPath $runtimeEnvPath -Key 'BACKEND_HOST_PORT'
     $frontendPort = Get-BackupOpsRequiredManifestRuntimePort -RuntimeEnvPath $runtimeEnvPath -Key 'FRONTEND_HOST_PORT'
@@ -511,7 +757,6 @@ function New-BackupOpsManifest {
     $configurationComposeRelativePath = 'deploy/docker-compose.yml'
     $checksumsRelativePath = 'manifest/checksums.txt'
     $requiredRecoveryFiles = @(
-        $mysqlDumpRelativePath,
         $configurationManifestRelativePath,
         $configurationComposeRelativePath,
         $checksumsRelativePath
@@ -544,6 +789,9 @@ function New-BackupOpsManifest {
             $recoverySetComplete = $false
         }
     }
+    if (-not (Test-BackupOpsMySqlDumpAvailable -Config $Config -Workspace $Workspace -LocalRelativePath $mysqlDumpRelativePath)) {
+        $recoverySetComplete = $false
+    }
     if (-not $incrementalObjectSnapshotComplete) {
         $recoverySetComplete = $false
     }
@@ -556,13 +804,15 @@ function New-BackupOpsManifest {
     $model = New-BackupManifestModel -Request @{
         BackupId      = $Workspace.BackupId
         BackupType    = $BackupType
-        Environment   = [string]$Config.environment
+        Environment   = $targetEnvironment
+        TargetEnvironment = $targetEnvironment
+        TargetHost    = $targetHost
         Status        = $Status
         ObjectSnapshotPath = $objectInventoryRelativePath
         StartedAt     = ([System.DateTimeOffset]$LogSession.startedAt).ToString('o')
         CompletedAt   = ([System.DateTimeOffset]::Now).ToString('o')
         Source        = [pscustomobject]@{
-            serverHost = $Config.servers.production.host
+            serverHost = $targetHost
             appDir     = $Config.servers.production.appDir
             minioBucket = $Config.backup.objectBucket
         }
@@ -602,10 +852,24 @@ function New-BackupOpsManifest {
         BackupStrategy = [pscustomobject]@{
             mode = 'incremental-manifest'
             mysqlBaseline = 'full-dump'
+            mysqlIncrementalPlan = [pscustomobject]@{
+                binlog = [pscustomobject]@{
+                    status = 'requires-prerequisite'
+                    required = @('log_bin=ON', 'ROW binlog_format', 'REPLICATION CLIENT or equivalent binlog read permission', 'mysqlbinlog available')
+                    failFastRule = 'Do not claim binlog incremental backup until every prerequisite is proven on the target environment.'
+                }
+                xtrabackup = [pscustomobject]@{
+                    status = 'requires-prerequisite'
+                    required = @('Percona XtraBackup installed', 'physical backup volume path available', 'backup user has required privileges', 'restore rehearsal storage sized for physical backup')
+                    failFastRule = 'Do not claim physical incremental backup until dependency and privilege checks pass.'
+                }
+                noFallbackRule = 'No silent full dump fallback is allowed for an incremental MySQL backup request.'
+            }
         }
         RetentionPolicy = [pscustomobject]@{
             keepDays = if ($Config.backup.PSObject.Properties['keepDaysRemote']) { [int]$Config.backup.keepDaysRemote } else { $null }
             keepLast = if ($Config.backup.PSObject.Properties['keepLastPoints']) { [int]$Config.backup.keepLastPoints } else { $null }
+            maxNasUsedPercent = if ($Config.backup.PSObject.Properties['maxNasUsedPercent']) { [int]$Config.backup.maxNasUsedPercent } else { $null }
         }
         ObjectDeltaStats = $objectDeltaStats
         Objects = @($inventoryObjects)
@@ -691,6 +955,9 @@ function Sync-BackupOpsBackupToTestServer {
     }
 
     foreach ($file in @(Get-ChildItem -LiteralPath $Workspace.ManifestPath -File -ErrorAction SilentlyContinue)) {
+        if ($file.Name -eq 'manifest.json') {
+            continue
+        }
         Send-BackupFileOverSsh -Request ($testRequest + @{
             LocalPath = $file.FullName
             RemotePath = $remoteBackupRoot + '/manifest/'
@@ -782,34 +1049,61 @@ function Invoke-BackupOpsLocalRetention {
 }
 
 function Invoke-BackupOpsRemoteRetention {
+    [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)]
         [object]$Config,
         [Parameter(Mandatory = $true)]
-        [object]$LogSession
+        [object]$LogSession,
+        [switch]$PlanOnly
     )
+
+    return Invoke-BackupOpsRemoteRetentionInternal -Config $Config -LogSession $LogSession -PlanOnly:$PlanOnly
+}
+
+function Invoke-BackupOpsRemoteRetentionInternal {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$Config,
+        [Parameter(Mandatory = $true)]
+        [object]$LogSession,
+        [switch]$PlanOnly
+    )
+
+    $backupPointsRoot = [string](Get-BackupOpsRequiredFileConfigValue -Config $Config -Path @('servers', 'test', 'backupPointsRoot') -Code 'INTBK-2003' -Reason '缺少测试服务器备份根目录配置。' -Action '请先补齐 servers.test.backupPointsRoot 后再执行远端清理。')
+    Assert-BackupOpsRemoteRetentionRoot -RootPath $backupPointsRoot
+    $keepDays = [int](Get-BackupOpsRequiredFileConfigValue -Config $Config -Path @('backup', 'keepDaysRemote') -Code 'INTBK-2003' -Reason '缺少远端保留天数配置。' -Action '请先补齐 backup.keepDaysRemote 后再执行远端清理。')
+    $keepLast = if ($Config.backup.PSObject.Properties['keepLastPoints']) { [int]$Config.backup.keepLastPoints } else { 0 }
+    $maxNasUsedPercent = if ($Config.backup.PSObject.Properties['maxNasUsedPercent']) { [int]$Config.backup.maxNasUsedPercent } else { 0 }
+    $action = if ($PlanOnly) { 'plan' } else { 'delete' }
+    $pythonScript = New-BackupOpsRemoteRetentionPythonScript
+    $encodedScript = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($pythonScript))
+    $command = @(
+        'set -eu',
+        '# retention-audit: manifest/manifest.json objects/manifest-object-inventory.json object-store repositoryKey',
+        "command -v python3 >/dev/null || { echo 'python3 is required for BackupPackage retention cleanup' >&2; exit 70; }",
+        "command -v base64 >/dev/null || { echo 'base64 is required for BackupPackage retention cleanup' >&2; exit 70; }",
+        "export BACKUP_ROOT=$backupPointsRoot",
+        "export KEEP_DAYS=$keepDays",
+        "export KEEP_LAST_POINTS=$keepLast",
+        "export MAX_NAS_USED_PERCENT=$maxNasUsedPercent",
+        "export RETENTION_ACTION=$action",
+        "printf %s $encodedScript | base64 -d | python3 -"
+    ) -join "`n"
 
     Import-BackupOpsSshDependency
     $testRequest = Get-BackupOpsFileSshRequest -Config $Config -Environment 'test' -Code 'INTBK-2003'
-    $backupPointsRoot = [string](Get-BackupOpsRequiredFileConfigValue -Config $Config -Path @('servers', 'test', 'backupPointsRoot') -Code 'INTBK-2003' -Reason '缺少测试服务器备份根目录配置。' -Action '请先补齐 servers.test.backupPointsRoot 后再执行远端清理。')
-    $keepDays = [int](Get-BackupOpsRequiredFileConfigValue -Config $Config -Path @('backup', 'keepDaysRemote') -Code 'INTBK-2003' -Reason '缺少远端保留天数配置。' -Action '请先补齐 backup.keepDaysRemote 后再执行远端清理。')
-    $escapedRoot = ConvertTo-BackupBashSingleQuotedString -Value $backupPointsRoot
-    $listCommand = "find $escapedRoot -mindepth 1 -maxdepth 1 -regextype posix-extended -type d -mtime +$keepDays -regex '.*/[0-9]{8}-[0-9]{6}$' -print"
-    $listResult = Invoke-BackupSshCommand -Request ($testRequest + @{ Command = $listCommand })
-    $targets = @($listResult.output -split "`r?`n" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
-    foreach ($target in $targets) {
-        Invoke-BackupSshCommand -Request ($testRequest + @{
-            Command = "rm -rf {0}" -f (ConvertTo-BackupBashSingleQuotedString -Value $target)
-        }) | Out-Null
+    $retentionResult = Invoke-BackupSshCommand -Request ($testRequest + @{ Command = $command })
+    try {
+        $result = $retentionResult.output | ConvertFrom-Json
     }
-    Write-BackupOpsLog -Session $LogSession -Message "Remote retention cleanup removed $($targets.Count) directories from $backupPointsRoot on test server."
-    return [pscustomobject]@{
-        operation = 'remote-cleanup'
-        status = 'success'
-        code = 'INTBK-0000'
-        count = $targets.Count
-        rootPath = $backupPointsRoot
+    catch {
+        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-2003' -Message (New-BackupOpsOperatorBlockedMessage -Reason "远端保留策略未返回合法 JSON 证据：$($_.Exception.Message)" -Action '停止清理；请先确认测试服务器 python3、BackupPackage 权限和 manifest 结构。'))
     }
+    $deletedObjectBlobCount = if ($result.PSObject.Properties['deletedObjectBlobCount']) { [int]$result.deletedObjectBlobCount } else { @($result.deletedObjectBlobs).Count }
+    Write-BackupOpsLog -Session $LogSession -Message "Remote retention $action on test BackupPackage completed: backupPoints=$(@($result.deletedBackupPoints).Count), objectBlobs=$deletedObjectBlobCount, root=$backupPointsRoot."
+    return $result
 }
 
 Export-ModuleMember -Function New-BackupDirectoryLayout, New-BackupWorkingDirectory, New-BackupChecksumsText, New-BackupChecksumsFile, Remove-ExpiredBackupDirectories, Assert-BackupOpsRemoteNasMounted, New-BackupOpsBackupWorkspace, Save-BackupOpsDeployMetadata, Read-BackupOpsObjectInventoryMarker, New-BackupOpsManifest, New-BackupOpsChecksums, Sync-BackupOpsBackupToTestServer, Sync-BackupOpsManifestToTestServer, Invoke-BackupOpsLocalRetention, Invoke-BackupOpsRemoteRetention

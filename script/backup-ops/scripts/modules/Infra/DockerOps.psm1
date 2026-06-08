@@ -415,7 +415,6 @@ function Get-BackupOpsRemoteFileText {
     $command = "cat {0}" -f (ConvertTo-BackupBashSingleQuotedString -Value $Path)
     $result = Invoke-BackupSshCommand -Request ($SshRequest + @{
             Command = $command
-            TimeoutSeconds = 60
         })
     return $result.output
 }
@@ -930,19 +929,18 @@ function Get-BackupOpsRestoreCandidates {
     foreach ($backupDirectory in $backupDirectories) {
         $backupId = Split-Path -Leaf $backupDirectory
         $mysqlDumpPath = "$backupDirectory/mysql/$databaseName.sql.gz"
-        $objectsArchivePath = "$backupDirectory/objects/objects-$bucket.tar"
-        $objectsArchiveMarkerPath = "$backupDirectory/objects/remote-object-backup.json"
+        $objectInventoryPath = "$backupDirectory/objects/manifest-object-inventory.json"
         $imageTagPath = "$backupDirectory/deploy/image-tag.txt"
         $manifestPath = "$backupDirectory/manifest/manifest.json"
         $checksumsPath = "$backupDirectory/manifest/checksums.txt"
 
         $hasMysqlDump = Get-BackupOpsRemotePathExists -SshRequest $sshRequest -Path $mysqlDumpPath -Kind 'file'
-        $hasObjectsArchive = (Get-BackupOpsRemotePathExists -SshRequest $sshRequest -Path $objectsArchivePath -Kind 'file') -and (Get-BackupOpsRemotePathExists -SshRequest $sshRequest -Path $objectsArchiveMarkerPath -Kind 'file')
+        $hasObjectInventory = Get-BackupOpsRemotePathExists -SshRequest $sshRequest -Path $objectInventoryPath -Kind 'file'
         $hasImageTag = Get-BackupOpsRemotePathExists -SshRequest $sshRequest -Path $imageTagPath -Kind 'file'
         $hasManifest = Get-BackupOpsRemotePathExists -SshRequest $sshRequest -Path $manifestPath -Kind 'file'
         $hasChecksums = Get-BackupOpsRemotePathExists -SshRequest $sshRequest -Path $checksumsPath -Kind 'file'
 
-        if (-not ($hasMysqlDump -and $hasObjectsArchive -and $hasImageTag -and $hasManifest -and $hasChecksums)) {
+        if (-not ($hasMysqlDump -and $hasObjectInventory -and $hasImageTag -and $hasManifest -and $hasChecksums)) {
             Write-BackupOpsLog -Session $LogSession -Level 'WARN' -Message "Skip backup candidate $backupId because required artifacts are incomplete."
             continue
         }
@@ -969,6 +967,12 @@ function Get-BackupOpsRestoreCandidates {
             }
             if ($manifestObject.PSObject.Properties['deploy'] -and $manifestObject.deploy.PSObject.Properties['imageTag'] -and -not [string]::IsNullOrWhiteSpace([string]$manifestObject.deploy.imageTag)) {
                 $imageTag = [string]$manifestObject.deploy.imageTag
+            }
+            $manifestTargetEnvironment = if ($manifestObject.PSObject.Properties['targetEnvironment']) { [string]$manifestObject.targetEnvironment } else { '' }
+            $manifestTargetHost = if ($manifestObject.PSObject.Properties['targetHost']) { [string]$manifestObject.targetHost } else { '' }
+            if ($manifestTargetEnvironment -ne 'test' -or $manifestTargetHost -ne '172.30.30.58') {
+                Write-BackupOpsLog -Session $LogSession -Level 'WARN' -Message "Skip backup candidate $backupId because manifest target proof is missing or invalid."
+                continue
             }
             if (-not $manifestObject.PSObject.Properties['recoverySet'] -or $null -eq $manifestObject.recoverySet) {
                 Write-BackupOpsLog -Session $LogSession -Level 'WARN' -Message "Skip backup candidate $backupId because manifest recoverySet is missing."

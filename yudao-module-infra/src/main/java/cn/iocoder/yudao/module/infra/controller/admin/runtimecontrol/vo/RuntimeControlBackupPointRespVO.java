@@ -28,6 +28,33 @@ public class RuntimeControlBackupPointRespVO {
     @Schema(description = "最近验证时间")
     private LocalDateTime lastVerifiedAt;
 
+    @Schema(description = "备份点程序镜像标签")
+    private String imageTag;
+
+    @Schema(description = "备份模式")
+    private String backupMode;
+
+    @Schema(description = "保留最近备份点数量")
+    private Integer retentionKeepLast;
+
+    @Schema(description = "保留天数")
+    private Integer retentionKeepDays;
+
+    @Schema(description = "NAS 容量阈值百分比")
+    private Integer retentionMaxNasUsedPercent;
+
+    @Schema(description = "本次新增对象数量")
+    private Integer objectAddedCount;
+
+    @Schema(description = "本次修改对象数量")
+    private Integer objectModifiedCount;
+
+    @Schema(description = "本次删除对象数量")
+    private Integer objectDeletedCount;
+
+    @Schema(description = "本次复用对象数量")
+    private Integer objectReusedCount;
+
     @Schema(description = "可恢复状态：RECOVERABLE/UNRECOVERABLE")
     private String recoverabilityStatus;
 

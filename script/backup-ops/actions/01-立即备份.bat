@@ -12,6 +12,6 @@ if not exist "%PS1%" (
   exit /b 2
 )
 
-powershell -NoProfile -ExecutionPolicy Bypass -File "%PS1%" -Mode "backup-now" %*
+powershell -NoProfile -ExecutionPolicy Bypass -File "%PS1%" -Mode "backup-now" -TargetEnvironment "test" %*
 set "EXIT_CODE=%ERRORLEVEL%"
 endlocal & exit /b %EXIT_CODE%

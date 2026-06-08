@@ -92,12 +92,6 @@ function Invoke-BackupScheduledUseCase {
 
         Show-BackupOpsProgress -Current 6 -Total 11 -Message '生成 checksums 与 manifest...'
         $null = New-BackupOpsChecksums -Config $Config -Workspace $workspace -LogSession $logSession
-        $null = New-BackupOpsManifest -Config $Config -Workspace $workspace -BackupType 'scheduled' -Status 'success' -Validation @{
-            mysqlDumpCreated = $true
-            objectBackupCreated = $true
-            checksumsGenerated = $true
-            syncedToTestServer = $false
-        } -OperatorName $OperatorName -LogSession $logSession
 
         Show-BackupOpsProgress -Current 7 -Total 11 -Message '同步到测试服务器...'
         $null = Sync-BackupOpsBackupToTestServer -Config $Config -Workspace $workspace -LogSession $logSession
