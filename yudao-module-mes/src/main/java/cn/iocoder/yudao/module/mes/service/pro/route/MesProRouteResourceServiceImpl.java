@@ -18,6 +18,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMachineMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationWorkerMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
 import cn.iocoder.yudao.module.mes.service.dv.machinery.MesDvMachineryProcessService;
@@ -87,6 +88,8 @@ public class MesProRouteResourceServiceImpl implements MesProRouteResourceServic
     private MesDvMachineryProcessService machineryProcessService;
     @Resource
     private MesMdWorkstationMachineMapper workstationMachineMapper;
+    @Resource
+    private MesMdWorkstationMapper workstationMapper;
     @Resource
     private MesMdWorkstationWorkerMapper workstationWorkerMapper;
     @Resource
@@ -213,6 +216,8 @@ public class MesProRouteResourceServiceImpl implements MesProRouteResourceServic
                     .quantity(Objects.requireNonNullElse(saveReqVO.getWorkerQuantity(), DEFAULT_WORKER_QUANTITY))
                     .remark(saveReqVO.getRemark())
                     .build());
+            updateWorkerSingleStandardHourlyCapacity(saveReqVO.getWorkstationId(),
+                    saveReqVO.getSingleStandardHourlyCapacity());
             return;
         }
         MesMdWorkstationWorkerDO worker = workstationWorkerMapper.selectById(saveReqVO.getWorkstationWorkerId());
@@ -225,6 +230,19 @@ public class MesProRouteResourceServiceImpl implements MesProRouteResourceServic
                     .quantity(saveReqVO.getWorkerQuantity())
                     .build());
         }
+        Long workstationId = saveReqVO.getWorkstationId() == null
+                ? worker.getWorkstationId() : saveReqVO.getWorkstationId();
+        updateWorkerSingleStandardHourlyCapacity(workstationId, saveReqVO.getSingleStandardHourlyCapacity());
+    }
+
+    private void updateWorkerSingleStandardHourlyCapacity(Long workstationId, BigDecimal singleStandardHourlyCapacity) {
+        if (singleStandardHourlyCapacity == null) {
+            return;
+        }
+        if (workstationId == null) {
+            throw new IllegalArgumentException("Missing workstationId for worker capacity update");
+        }
+        workstationMapper.updateSingleStandardHourlyCapacity(workstationId, singleStandardHourlyCapacity);
     }
 
     private MesProRouteResourceRespVO buildUnconfiguredRow(MesProRouteProductDO routeProduct,
