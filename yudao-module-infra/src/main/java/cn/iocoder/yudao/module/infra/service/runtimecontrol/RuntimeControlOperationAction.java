@@ -129,6 +129,8 @@ public enum RuntimeControlOperationAction {
             case BUILD_RELEASE -> Map.of(
                     "publishScope", StrUtil.blankToDefault(reqVO.getPublishScope(), ""),
                     "includeOnlyOffice", String.valueOf(Boolean.TRUE.equals(reqVO.getIncludeOnlyOffice())),
+                    "includeShowroomBuildPackage",
+                    String.valueOf(Boolean.TRUE.equals(reqVO.getIncludeShowroomBuildPackage())),
                     "releaseTag", StrUtil.blankToDefault(reqVO.getReleaseTag(), ""));
             case PUBLISH_TEST, PROMOTE_PROD, PROMOTE_BACKUP ->
                     Map.of("releaseTag", StrUtil.blankToDefault(reqVO.getReleaseTag(), ""));
@@ -213,6 +215,8 @@ public enum RuntimeControlOperationAction {
             args.add("-ReleaseTag");
             args.add(StrUtil.trim(reqVO.getReleaseTag()));
         }
+        args.add("-Component");
+        args.add(Boolean.TRUE.equals(reqVO.getIncludeShowroomBuildPackage()) ? "full" : "intruoyi");
         if (Boolean.TRUE.equals(reqVO.getIncludeOnlyOffice())) {
             args.add("-IncludeOnlyOffice");
         }

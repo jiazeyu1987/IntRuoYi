@@ -25,6 +25,12 @@ public class RuntimeControlReleasePackageRespVO {
     @Schema(description = "发布范围")
     private String publishScope;
 
+    @Schema(description = "发布包组件范围：full/intruoyi/backend/frontend/website")
+    private String component;
+
+    @Schema(description = "是否包含 Website/展厅构筑包")
+    private Boolean includeShowroomBuildPackage;
+
     @Schema(description = "是否包含 OnlyOffice")
     private Boolean onlyOfficeIncluded;
 

@@ -276,6 +276,8 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         assertTrue(result.stream().allMatch(item -> "AVAILABLE".equals(item.getStatus())));
         assertTrue(result.stream().allMatch(RuntimeControlReleasePackageRespVO::getChecksumPresent));
         assertTrue(result.stream().allMatch(RuntimeControlReleasePackageRespVO::getOnlyOfficeIncluded));
+        assertTrue(result.stream().allMatch(item -> "intruoyi".equals(item.getComponent())));
+        assertTrue(result.stream().allMatch(item -> Boolean.FALSE.equals(item.getIncludeShowroomBuildPackage())));
         verify(nasBrowserService).listFiles(argThat(config ->
                         "172.30.30.4".equals(config.server())
                                 && "IT共享".equals(config.share())
@@ -343,6 +345,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setPublishScope("with-data");
         reqVO.setReleaseTag("20260528_220000");
         reqVO.setIncludeOnlyOffice(true);
+        reqVO.setIncludeShowroomBuildPackage(true);
 
         RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
 
@@ -353,6 +356,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         assertEquals("running", result.getStatus());
         assertEquals("with-data", result.getParameters().get("publishScope"));
         assertEquals("true", result.getParameters().get("includeOnlyOffice"));
+        assertEquals("true", result.getParameters().get("includeShowroomBuildPackage"));
         assertEquals("20260528_220000", result.getParameters().get("releaseTag"));
         verify(nasSettingsService).getRequiredNasConfig();
         verify(commandExecutor, timeout(1000)).executeOperation(argThat(command -> "release".equals(command.getEnvironment())
@@ -362,6 +366,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
                 && command.getArguments().contains("build-release")
                 && command.getArguments().contains("-ReleaseTag")
                 && command.getArguments().contains("20260528_220000")
+                && containsArgumentPair(command.getArguments(), "-Component", "full")
                 && command.getArguments().contains("-IncludeOnlyOffice")
                 && command.getArguments().contains("-NasConfigPath")
                 && command.getArguments().contains("-NasServer")
@@ -389,6 +394,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setPublishScope("code-only");
         reqVO.setReleaseTag("20260528_220002");
         reqVO.setIncludeOnlyOffice(false);
+        reqVO.setIncludeShowroomBuildPackage(false);
 
         RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
 
@@ -418,6 +424,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setPublishScope("code-only");
         reqVO.setReleaseTag("20260528_220005");
         reqVO.setIncludeOnlyOffice(false);
+        reqVO.setIncludeShowroomBuildPackage(false);
         reqVO.setEnableSmartReleaseReport(true);
 
         RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
@@ -476,6 +483,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setPublishScope("code-only");
         reqVO.setReleaseTag("20260528_220004");
         reqVO.setIncludeOnlyOffice(false);
+        reqVO.setIncludeShowroomBuildPackage(false);
 
         assertServiceException(() -> runtimeControlService.executeAction(reqVO, "1001"),
                 ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "-TestServerHost");
@@ -490,6 +498,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setPublishScope("code-only");
         reqVO.setReleaseTag("20260528_220003");
         reqVO.setIncludeOnlyOffice(false);
+        reqVO.setIncludeShowroomBuildPackage(false);
 
         assertServiceException(() -> runtimeControlService.executeAction(reqVO, "1001"),
                 ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "-BackendRuntimeBaseMode");
@@ -503,9 +512,24 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setReason("构建发布包验证");
         reqVO.setPublishScope("code-only");
         reqVO.setReleaseTag("20260528_220000");
+        reqVO.setIncludeShowroomBuildPackage(false);
 
         assertServiceException(() -> runtimeControlService.executeAction(reqVO, "1001"),
                 ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "includeOnlyOffice");
+        verify(commandExecutor, never()).executeOperation(any(), any());
+    }
+
+    @Test
+    void executeBuildReleaseShouldRequireShowroomBuildPackageDecision() {
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("build-release");
+        reqVO.setReason("构建发布包验证");
+        reqVO.setPublishScope("code-only");
+        reqVO.setReleaseTag("20260528_220000");
+        reqVO.setIncludeOnlyOffice(false);
+
+        assertServiceException(() -> runtimeControlService.executeAction(reqVO, "1001"),
+                ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "includeShowroomBuildPackage");
         verify(commandExecutor, never()).executeOperation(any(), any());
     }
 
@@ -519,13 +543,16 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setPublishScope("code-only");
         reqVO.setReleaseTag("20260528_220001");
         reqVO.setIncludeOnlyOffice(false);
+        reqVO.setIncludeShowroomBuildPackage(false);
 
         RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
 
         assertEquals("false", result.getParameters().get("includeOnlyOffice"));
+        assertEquals("false", result.getParameters().get("includeShowroomBuildPackage"));
         verify(commandExecutor, timeout(1000)).executeOperation(argThat(command ->
                 command.getArguments().contains("-Mode")
                         && command.getArguments().contains("build-release")
+                        && containsArgumentPair(command.getArguments(), "-Component", "intruoyi")
                         && command.getArguments().contains("-SkipDatabaseSync")
                         && command.getArguments().contains("-SkipMinioSync")
                         && !command.getArguments().contains("-IncludeOnlyOffice")), any());
@@ -853,9 +880,23 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setReason("发布测试服验证");
         reqVO.setReleaseTag("20260528_220000");
         reqVO.setIncludeOnlyOffice(false);
+        reqVO.setIncludeShowroomBuildPackage(false);
 
         assertServiceException(() -> runtimeControlService.executeAction(reqVO, "1001"),
                 ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_INVALID, "includeOnlyOffice");
+        verify(commandExecutor, never()).executeOperation(any(), any());
+    }
+
+    @Test
+    void executeNonBuildReleaseActionShouldRejectShowroomBuildPackageDecision() {
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("publish-test");
+        reqVO.setReason("发布测试服验证");
+        reqVO.setReleaseTag("20260528_220000");
+        reqVO.setIncludeShowroomBuildPackage(false);
+
+        assertServiceException(() -> runtimeControlService.executeAction(reqVO, "1001"),
+                ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_INVALID, "includeShowroomBuildPackage");
         verify(commandExecutor, never()).executeOperation(any(), any());
     }
 
@@ -874,6 +915,27 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         assertTrue(exception.getMessage().contains("manifest/checksum"));
         RuntimeControlOperationRespVO blocked = runtimeControlService.getOperations().get(0);
         assertEquals("blocked", blocked.getStatus());
+        verify(commandExecutor, never()).executeOperation(any(), any());
+    }
+
+    @Test
+    void executePublishTestShouldBlockReleasePackageWithoutComponentBeforeDispatch() {
+        stubNasReleaseConfig();
+        String releaseTag = "20260528_220000";
+        String packagePath = "Backup/ReleasePackage/" + releaseTag;
+        doReturn(nasList("Backup/ReleasePackage",
+                new FileNasListRespVO.Item().setName(releaseTag).setPath(packagePath).setDir(true).setSize(0L)))
+                .when(nasBrowserService).listFiles(any(NasConnectionConfig.class), eq("Backup/ReleasePackage"));
+        stubReleasePackageManifestWithoutComponent(packagePath, releaseTag);
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("publish-test");
+        reqVO.setReason("发布测试服验证");
+        reqVO.setReleaseTag(releaseTag);
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> runtimeControlService.executeAction(reqVO, "1001"));
+        assertEquals(ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_INVALID.getCode(), exception.getCode());
+        assertTrue(exception.getMessage().contains("manifest"));
         verify(commandExecutor, never()).executeOperation(any(), any());
     }
 
@@ -1198,6 +1260,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setPublishScope("code-only");
         reqVO.setReleaseTag("20260528_220001");
         reqVO.setIncludeOnlyOffice(false);
+        reqVO.setIncludeShowroomBuildPackage(false);
 
         RuntimeControlOperationRespVO operation = runtimeControlService.executeAction(reqVO, "1001");
         waitOperationStatus(operation.getOperationId(), "succeeded");
@@ -1313,7 +1376,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
                 .when(nasBrowserService).listFiles(any(NasConnectionConfig.class), eq(packagePath));
         doReturn(new NasFileReadResult("release-manifest.json", manifestPath, "application/json",
                 """
-                        {"releaseTag":"%s","packageDirectoryName":"%s","builtAt":"2026-05-29T21:05:42Z","onlyOfficeIncluded":true,"artifacts":[%s]}
+                        {"releaseTag":"%s","packageDirectoryName":"%s","builtAt":"2026-05-29T21:05:42Z","component":"intruoyi","includeShowroomBuildPackage":false,"onlyOfficeIncluded":true,"artifacts":[%s]}
                         """.formatted(releaseTag, releaseTag,
                         checksumPresent ? "{\"path\":\"intruoyi-images.tar\",\"sha256\":\"abc\"}" : "{\"path\":\"intruoyi-images.tar\"}")
                         .getBytes(StandardCharsets.UTF_8)))
@@ -1332,6 +1395,17 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
                             """.formatted(releaseTag, releaseTag, recoverySetJson).getBytes(StandardCharsets.UTF_8)))
                     .when(nasBrowserService).readFile(any(NasConnectionConfig.class), eq(testedPath));
         }
+    }
+
+    private void stubReleasePackageManifestWithoutComponent(String packagePath, String releaseTag) {
+        String manifestPath = packagePath + "/release-manifest.json";
+        doReturn(nasList(packagePath, file("release-manifest.json", manifestPath)))
+                .when(nasBrowserService).listFiles(any(NasConnectionConfig.class), eq(packagePath));
+        doReturn(new NasFileReadResult("release-manifest.json", manifestPath, "application/json",
+                """
+                        {"releaseTag":"%s","packageDirectoryName":"%s","builtAt":"2026-05-29T21:05:42Z","includeShowroomBuildPackage":false,"onlyOfficeIncluded":true,"artifacts":[{"path":"intruoyi-images.tar","sha256":"abc"}]}
+                        """.formatted(releaseTag, releaseTag).getBytes(StandardCharsets.UTF_8)))
+                .when(nasBrowserService).readFile(any(NasConnectionConfig.class), eq(manifestPath));
     }
 
     private FileNasListRespVO nasList(String path, FileNasListRespVO.Item... items) {

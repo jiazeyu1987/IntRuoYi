@@ -471,6 +471,26 @@ def test_release_package_manifest_controls_onlyoffice_inclusion_without_fallback
     assert "$IncludeOnlyOffice = $releaseOnlyOfficeIncluded" in deploy_release_block
 
 
+def test_release_package_manifest_controls_component_scope_without_fallback() -> None:
+    text = read_publish_script()
+    param_block = text[text.index("param(") : text.index("$ErrorActionPreference")]
+    deploy_release_info = text.index('Info "Deploying release package: $ReleaseTag"')
+    deploy_release_start = text.rindex("if ($Mode -eq 'deploy-release') {", 0, deploy_release_info)
+    deploy_release_block = text[deploy_release_start : text.index("Set-PublishRuntimeDefaultsForTarget", deploy_release_start)]
+
+    assert "[ValidateSet('full', 'intruoyi', 'backend', 'frontend', 'website')]" in param_block
+    assert "$componentExplicit = $PSBoundParameters.ContainsKey('Component')" in text
+    assert "function Resolve-DeployReleasePackageComponent" in text
+    assert "release-manifest.json missing component; rebuild the release package or pass -Component explicitly" in text
+    assert "Invalid release package component" in text
+    assert "component = $Component" in text
+    assert "includeShowroomBuildPackage = [bool]$publishWebsite" in text
+    assert "$Component = Resolve-DeployReleasePackageComponent -ComponentExplicit $componentExplicit" in deploy_release_block
+    assert "$publishBackend = $Component -in @('full', 'intruoyi', 'backend')" in text
+    assert "$publishFrontend = $Component -in @('full', 'intruoyi', 'frontend')" in text
+    assert "$publishWebsite = $Component -in @('full', 'website')" in text
+
+
 def test_deploy_release_reads_remote_minio_credentials_for_showroom_file_rebind() -> None:
     text = read_publish_script()
     credential_block = text[text.index("$remoteMinioAccessKey = ''") : text.index("Info 'Checking local Docker daemon'")]
@@ -739,13 +759,13 @@ def test_publish_without_onlyoffice_skips_onlyoffice_deploy_operations() -> None
 def test_publish_script_builds_backend_frontend_and_website_runtime() -> None:
     text = read_publish_script()
 
-    assert "[ValidateSet('full', 'backend', 'frontend', 'website')]" in text
+    assert "[ValidateSet('full', 'intruoyi', 'backend', 'frontend', 'website')]" in text
     assert "[string]$Component = 'full'" in text
     assert "JAVA_OPTS=-Xms1g -Xmx2g -Djava.security.egd=file:/dev/./urandom" in text
     assert "$env:NODE_OPTIONS = '--max-old-space-size=8192'" in text
     assert "$env:VITE_BASE_URL = \"http://${ServerHost}:$BackendPort\"" in text
-    assert "$publishBackend = $Component -in @('full', 'backend')" in text
-    assert "$publishFrontend = $Component -in @('full', 'frontend')" in text
+    assert "$publishBackend = $Component -in @('full', 'intruoyi', 'backend')" in text
+    assert "$publishFrontend = $Component -in @('full', 'intruoyi', 'frontend')" in text
     assert "$publishWebsite = $Component -in @('full', 'website')" in text
     assert "Invoke-FrontendViteBuild -FrontendDir $frontendDir" in text
     assert "Assert-FrontendBuildStaticAssetContract -FrontendDir $frontendDir" in text
