@@ -21,6 +21,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -389,6 +390,50 @@ public class FileServiceImplTest extends BaseDbUnitTest {
         // 断言
         assertSame(content, result);
         verify(client).getContentWithStorageRetention(eq("archive/eDHR.pdf"), same(policy));
+    }
+
+    @Test
+    public void testCreateFileWithStorageRetentionByConfigId_usesSpecifiedClientAndPersistsConfigId() throws Exception {
+        // 准备参数
+        Long configId = -1_040_750_314L;
+        byte[] content = "sealed-pdf-content".getBytes(StandardCharsets.UTF_8);
+        String name = "archive.pdf";
+        String directory = "mes/edhr/archive";
+        String type = "application/pdf";
+        StorageRetentionPolicy policy = buildRetentionPolicy();
+        StorageRetentionEvidence evidence = new StorageRetentionEvidence()
+                .setClientId(configId)
+                .setBucket("edhr-lock-bucket")
+                .setPath("mes/edhr/archive/archive.pdf")
+                .setUrl("http://127.0.0.1:9000/edhr-lock-bucket/mes/edhr/archive/archive.pdf")
+                .setObjectVersionId("version-1")
+                .setRetentionMode("COMPLIANCE")
+                .setLegalHoldStatus("ON");
+        // mock 指定文件客户端
+        FileClient client = mock(FileClient.class);
+        when(fileConfigService.getFileClient(eq(configId))).thenReturn(client);
+        when(client.getId()).thenReturn(configId);
+        AtomicReference<String> pathRef = new AtomicReference<>();
+        when(client.uploadWithStorageRetention(same(content), argThat(path -> {
+            assertTrue(path.matches("mes/edhr/archive/\\d{8}/\\d+/archive\\.pdf"));
+            pathRef.set(path);
+            return true;
+        }), eq(type), same(policy))).thenReturn(evidence);
+
+        // 调用
+        StorageRetentionEvidence result = fileService.createFileWithStorageRetention(configId, content, name,
+                directory, type, policy);
+
+        // 断言
+        assertSame(evidence, result);
+        assertNotNull(result.getFileId());
+        FileDO file = fileMapper.selectById(result.getFileId());
+        assertEquals(configId, file.getConfigId());
+        assertEquals(pathRef.get(), file.getPath());
+        assertEquals(evidence.getUrl(), file.getUrl());
+        assertEquals(type, file.getType());
+        assertEquals(content.length, file.getSize());
+        verify(fileConfigService, never()).getMasterFileClient();
     }
 
     @Test

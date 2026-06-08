@@ -54,6 +54,22 @@ public interface FileService {
                                                             StorageRetentionPolicy policy);
 
     /**
+     * 使用指定文件配置保存文件，并要求存储侧返回 Retention/Object Lock/legal hold 证据。
+     *
+     * @param configId 文件配置编号
+     * @param content 文件内容
+     * @param name 文件名称，允许空
+     * @param directory 目录，允许空
+     * @param type 文件的 MIME 类型，允许空
+     * @param policy 存储保留策略
+     * @return 存储侧证据
+     */
+    StorageRetentionEvidence createFileWithStorageRetention(Long configId,
+                                                            @NotEmpty(message = "文件内容不能为空") byte[] content,
+                                                            String name, String directory, String type,
+                                                            StorageRetentionPolicy policy);
+
+    /**
      * 保存文件，并返回文件记录编号
      *
      * @param content   文件内容

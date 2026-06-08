@@ -59,7 +59,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mockStatic;
@@ -90,6 +90,7 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
     private static final Instant STORAGE_RETAIN_UNTIL = Instant.parse("2036-05-28T00:00:00Z");
     private static final Instant STORAGE_VERIFIED_AT = Instant.parse("2026-05-28T02:30:00Z");
     private static final String STORAGE_LEGAL_HOLD_STATUS = "ON";
+    private static final Long PROTECTED_FILE_CONFIG_ID = -1_040_750_314L;
 
     @Resource
     private MesProBatchRecordExecutionArchiveService archiveService;
@@ -108,6 +109,8 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
     private MesProBatchRecordExecutionArchiveRenderer renderer;
     @MockitoBean
     private FileService fileService;
+    @MockitoBean
+    private MesEdhrArchiveProtectedStorage protectedStorage;
     @MockitoBean
     private MesProBatchRecordExecutionSignatureService signatureService;
     @MockitoBean
@@ -188,8 +191,9 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         InOrder inOrder = inOrder(domainTraceService, renderer, fileService, signatureService);
         inOrder.verify(domainTraceService).verifyForArchive(execution.getId(), DOMAIN_TRACE_HASH);
         inOrder.verify(renderer).render(any());
-        inOrder.verify(fileService).createFileWithStorageRetention(eq(ARCHIVE_BYTES), eq("edhr-execution-v1.pdf"),
-                eq("mes/edhr/archive"), eq(CONTENT_TYPE), isNull());
+        inOrder.verify(fileService).createFileWithStorageRetention(eq(PROTECTED_FILE_CONFIG_ID), eq(ARCHIVE_BYTES),
+                eq("edhr-execution-v1.pdf"), eq("mes/edhr/archive"), eq(CONTENT_TYPE),
+                argThat(this::matchesUploadStoragePolicy));
         inOrder.verify(signatureService).recordArchiveSealSignature(execution.getId(), "seal-secret", "seal note");
         verify(signatureService).recordArchiveSealSignature(execution.getId(), "seal-secret", "seal note");
         verify(signatureService).bindSignatureFieldAuditEvidence(8801L, execution.getId(),
@@ -530,8 +534,9 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         insertSignature(execution.getId(), "SUBMIT", "submit-signature-v1");
         insertSignature(execution.getId(), "APPROVE", "approve-signature-v1");
         when(renderer.render(any())).thenReturn(renderResult());
-        when(fileService.createFileWithStorageRetention(eq(ARCHIVE_BYTES), eq("edhr-execution-v1.pdf"),
-                eq("mes/edhr/archive"), eq(CONTENT_TYPE), isNull()))
+        StorageRetentionPolicy uploadPolicy = mockArchiveStorageUploadPolicy();
+        when(fileService.createFileWithStorageRetention(eq(PROTECTED_FILE_CONFIG_ID), eq(ARCHIVE_BYTES),
+                eq("edhr-execution-v1.pdf"), eq("mes/edhr/archive"), eq(CONTENT_TYPE), same(uploadPolicy)))
                 .thenReturn(storageEvidence(5005L).setObjectVersionId(null));
 
         try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
@@ -554,8 +559,9 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         insertSignature(execution.getId(), "SUBMIT", "submit-signature-v1");
         insertSignature(execution.getId(), "APPROVE", "approve-signature-v1");
         when(renderer.render(any())).thenReturn(renderResult());
-        when(fileService.createFileWithStorageRetention(eq(ARCHIVE_BYTES), eq("edhr-execution-v1.pdf"),
-                eq("mes/edhr/archive"), eq(CONTENT_TYPE), isNull()))
+        StorageRetentionPolicy uploadPolicy = mockArchiveStorageUploadPolicy();
+        when(fileService.createFileWithStorageRetention(eq(PROTECTED_FILE_CONFIG_ID), eq(ARCHIVE_BYTES),
+                eq("edhr-execution-v1.pdf"), eq("mes/edhr/archive"), eq(CONTENT_TYPE), same(uploadPolicy)))
                 .thenThrow(new IllegalStateException("storage down"));
 
         try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
@@ -645,8 +651,26 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
     }
 
     private void mockArchiveStorageRetention(StorageRetentionEvidence storageEvidence) {
-        when(fileService.createFileWithStorageRetention(eq(ARCHIVE_BYTES), eq("edhr-execution-v1.pdf"),
-                eq("mes/edhr/archive"), eq(CONTENT_TYPE), isNull())).thenReturn(storageEvidence);
+        StorageRetentionPolicy uploadPolicy = mockArchiveStorageUploadPolicy();
+        when(fileService.createFileWithStorageRetention(eq(PROTECTED_FILE_CONFIG_ID), eq(ARCHIVE_BYTES),
+                eq("edhr-execution-v1.pdf"), eq("mes/edhr/archive"), eq(CONTENT_TYPE), same(uploadPolicy)))
+                .thenReturn(storageEvidence);
+    }
+
+    private StorageRetentionPolicy mockArchiveStorageUploadPolicy() {
+        StorageRetentionPolicy uploadPolicy = uploadStoragePolicy();
+        when(protectedStorage.getFileConfigId()).thenReturn(PROTECTED_FILE_CONFIG_ID);
+        when(protectedStorage.requireUploadPolicy(eq(ARCHIVE_SHA256))).thenReturn(uploadPolicy);
+        return uploadPolicy;
+    }
+
+    private StorageRetentionPolicy uploadStoragePolicy() {
+        return new StorageRetentionPolicy()
+                .setObjectLockRequired(Boolean.TRUE)
+                .setRetentionMode(STORAGE_RETENTION_MODE)
+                .setRetentionDays(3650)
+                .setLegalHoldRequired(Boolean.TRUE)
+                .setChecksumSha256(ARCHIVE_SHA256);
     }
 
     private StorageRetentionEvidence storageEvidence(Long fileId) {
@@ -869,6 +893,16 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
                 && STORAGE_RETAIN_UNTIL.equals(policy.getRetainUntil())
                 && Boolean.TRUE.equals(policy.getLegalHoldRequired())
                 && storageEvidence.getObjectVersionId().equals(policy.getObjectVersionId())
+                && ARCHIVE_SHA256.equals(policy.getChecksumSha256());
+    }
+
+    private boolean matchesUploadStoragePolicy(StorageRetentionPolicy policy) {
+        return policy != null
+                && Boolean.TRUE.equals(policy.getObjectLockRequired())
+                && STORAGE_RETENTION_MODE.equals(policy.getRetentionMode())
+                && Integer.valueOf(3650).equals(policy.getRetentionDays())
+                && Boolean.TRUE.equals(policy.getLegalHoldRequired())
+                && policy.getObjectVersionId() == null
                 && ARCHIVE_SHA256.equals(policy.getChecksumSha256());
     }
 
