@@ -54,6 +54,8 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
     private static final int OPERATION_HISTORY_LIMIT = 50;
     private static final int DEFAULT_LOG_TAIL_BYTES = 64 * 1024;
     private static final int MAX_LOG_TAIL_BYTES = 256 * 1024;
+    private static final int RELEASE_PACKAGE_SCAN_LIMIT = 5;
+    private static final int STATUS_ENVIRONMENT_CONCURRENCY_LIMIT = 2;
     private static final String RELEASE_PACKAGE_STATUS_AVAILABLE = "AVAILABLE";
 
     private final RuntimeControlProperties properties;
@@ -110,27 +112,17 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
     }
 
     private Map<String, Map<String, RuntimeControlStatusRespVO>> queryStatusesConcurrently() {
-        List<StatusTask> tasks = new ArrayList<>();
-        properties.getEnvironments().forEach((environmentKey, environment) -> {
-            for (String component : properties.getComponents()) {
-                RuntimeControlProperties.Target target = validateTarget(environmentKey, component);
-                RuntimeControlCommand command = new RuntimeControlCommand(environmentKey, component,
-                        target.getStatusScript(), target.buildStatusArguments(environment));
-                tasks.add(new StatusTask(environmentKey, component, target, environment, command));
-            }
-        });
-
-        ExecutorService executorService = Executors.newFixedThreadPool(tasks.size());
+        int concurrency = Math.max(1, Math.min(STATUS_ENVIRONMENT_CONCURRENCY_LIMIT,
+                properties.getEnvironments().size()));
+        ExecutorService executorService = Executors.newFixedThreadPool(concurrency);
         try {
-            List<CompletableFuture<StatusResult>> futures = tasks.stream()
-                    .map(task -> CompletableFuture.supplyAsync(() -> new StatusResult(task.environment(),
-                            task.component(), buildStatus(task.environment(), task.component(), task.target(),
-                            task.runtimeEnvironment(), commandExecutor.queryStatus(task.command()))), executorService))
+            List<CompletableFuture<List<StatusResult>>> futures = properties.getEnvironments().entrySet().stream()
+                    .map(entry -> CompletableFuture.supplyAsync(() ->
+                            queryEnvironmentStatuses(entry.getKey(), entry.getValue()), executorService))
                     .toList();
             List<StatusResult> results = futures.stream()
                     .map(CompletableFuture::join)
-                    .sorted(Comparator.comparingInt((StatusResult result) -> environmentIndex(result.environment()))
-                            .thenComparingInt(result -> properties.getComponents().indexOf(result.component())))
+                    .flatMap(List::stream)
                     .toList();
 
             Map<String, Map<String, RuntimeControlStatusRespVO>> statuses = new LinkedHashMap<>();
@@ -143,8 +135,18 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         }
     }
 
-    private int environmentIndex(String environment) {
-        return new ArrayList<>(properties.getEnvironments().keySet()).indexOf(environment);
+    private List<StatusResult> queryEnvironmentStatuses(String environmentKey,
+                                                        RuntimeControlProperties.Environment environment) {
+        List<StatusResult> results = new ArrayList<>();
+        for (String component : properties.getComponents()) {
+            RuntimeControlProperties.Target target = validateTarget(environmentKey, component);
+            RuntimeControlCommand command = new RuntimeControlCommand(environmentKey, component,
+                    target.getStatusScript(), target.buildStatusArguments(environment));
+            RuntimeControlStatusResult statusResult = commandExecutor.queryStatus(command);
+            results.add(new StatusResult(environmentKey, component,
+                    buildStatus(environmentKey, component, target, environment, statusResult)));
+        }
+        return results;
     }
 
     @Override
@@ -411,6 +413,8 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         FileNasListRespVO response = nasBrowserService.listFiles(nasConfig, releasePackagesRoot());
         return response.getItems().stream()
                 .filter(item -> Boolean.TRUE.equals(item.getDir()))
+                .sorted(Comparator.comparing(FileNasListRespVO.Item::getName).reversed())
+                .limit(RELEASE_PACKAGE_SCAN_LIMIT)
                 .map(item -> buildReleasePackageResponse(item, nasConfig))
                 .filter(item -> RELEASE_PACKAGE_STATUS_AVAILABLE.equals(item.getStatus()))
                 .sorted(Comparator.comparing(RuntimeControlReleasePackageRespVO::getReleaseTag).reversed())
