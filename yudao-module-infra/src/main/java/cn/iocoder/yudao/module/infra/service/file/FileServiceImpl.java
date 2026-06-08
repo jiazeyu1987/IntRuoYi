@@ -120,17 +120,31 @@ public class FileServiceImpl implements FileService {
     @Override
     @SneakyThrows
     public StorageRetentionEvidence createFileWithStorageRetention(byte[] content, String name, String directory,
-                                                                  String type, StorageRetentionPolicy policy) {
-        FileCreateContext context = buildFileCreateContext(content, name, directory, type);
-        // 2.2 上传到文件存储器，并要求对象级存储保留证据
+                                                                   String type, StorageRetentionPolicy policy) {
         FileClient client = fileConfigService.getMasterFileClient();
         Assert.notNull(client, "客户端(master) 不能为空");
+        return createFileWithStorageRetention(client, content, name, directory, type, policy);
+    }
+
+    @Override
+    @SneakyThrows
+    public StorageRetentionEvidence createFileWithStorageRetention(Long configId, byte[] content, String name,
+                                                                   String directory, String type,
+                                                                   StorageRetentionPolicy policy) {
+        FileClient client = fileConfigService.getFileClient(configId);
+        Assert.notNull(client, "客户端({}) 不能为空", configId);
+        return createFileWithStorageRetention(client, content, name, directory, type, policy);
+    }
+
+    private StorageRetentionEvidence createFileWithStorageRetention(FileClient client, byte[] content, String name,
+                                                                    String directory, String type,
+                                                                    StorageRetentionPolicy policy) throws Exception {
+        FileCreateContext context = buildFileCreateContext(content, name, directory, type);
         StorageRetentionEvidence evidence = client.uploadWithStorageRetention(content, context.getPath(),
                 context.getType(), policy);
         Assert.notNull(evidence, "存储保留证据不能为空");
         Assert.isTrue(StrUtil.isNotEmpty(evidence.getUrl()), "存储保留证据访问地址不能为空");
 
-        // 3. 保存到数据库
         FileDO file = buildFileDO(client.getId(), context, evidence.getUrl(), content.length);
         fileMapper.insert(file);
         evidence.setFileId(file.getId());

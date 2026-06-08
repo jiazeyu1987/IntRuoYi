@@ -8,6 +8,8 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBat
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionApproveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionEntryContextReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionEntryContextRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFormReviewSignReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFormReviewSignRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionOpenOrCreateByContextReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionOpenOrCreateByContextRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionPageReqVO;
@@ -86,6 +88,13 @@ public class MesProBatchRecordExecutionController {
     public CommonResult<Boolean> submit(@Valid @RequestBody MesProBatchRecordExecutionSubmitReqVO reqVO) {
         executionService.submitBatchRecordExecution(reqVO);
         return success(true);
+    }
+
+    @PutMapping("/cosign")
+    @PreAuthorize("@ss.hasPermission('mes:pro-batch-record-execution:update')")
+    public CommonResult<MesProBatchRecordExecutionFormReviewSignRespVO> cosign(
+            @Valid @RequestBody MesProBatchRecordExecutionFormReviewSignReqVO reqVO) {
+        return success(executionService.cosignBatchRecordExecution(reqVO));
     }
 
     @GetMapping("/approval-pending-page")
