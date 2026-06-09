@@ -13,3 +13,5 @@ BDD: 工艺路线下维护人工单人产能 -> Given 人工工序已有工位 /
 - CHECK: schema -> PASS，本任务未新增或修改数据库 schema，复用现有工位、工位设备、工位人员、设备工序产能和维修工单表。
 - GREEN: `mvn -pl yudao-server -am package "-DskipTests"` -> PASS，用于启动 `paichan_new` 后端真实 E2E 服务。
 - GREEN: `http://127.0.0.1:48082/actuator/health` -> PASS，`paichan_new` 后端以本机真实 MySQL/Redis 参数启动成功。
+- REGRESSION: 融入 `int_main` 后主目录后端 `48081` 健康检查 -> PASS，后端进程命令行指向 `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\yudao-server\target\yudao-server.jar`，不是 worktree jar。
+- REGRESSION: `MES_ROUTE_RESOURCE_E2E_BASE_URL=http://127.0.0.1:8085 node tests\e2e\mes-route-structured-scheduling-resource-real-flow.e2e.js` -> PASS，真实登录 `芋道源码/admin`，打开路线 `900026`，验证组成工序结构化资源列、设备详情弹窗和人工产能弹窗；本次只读验证，未修改 admin 数据。
