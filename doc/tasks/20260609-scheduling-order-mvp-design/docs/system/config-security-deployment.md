@@ -2,7 +2,7 @@
 
 ## Purpose and Scope
 
-本设计定义排产工单池 MVP 的配置项、权限、安全边界、部署顺序和观测要求。目标是保证 ERP 同步、排产工单生成、夜间重排和已报工任务保护可审计、可失败、可定位。
+本设计定义排产工单池 MVP 的配置项、权限、安全边界、部署顺序和观测要求。目标是保证 ERP 同步、排产工单生成、外部 MES Excel 报工归属、夜间重排和已报工任务保护可审计、可失败、可定位。
 
 ## Evidence Reviewed
 
@@ -10,6 +10,7 @@
 - `MesKingdeeProductionOrderSyncServiceImpl`
 - `MesProAutoScheduleController`
 - `MesProAutoScheduleServiceImpl`
+- `ThirdPartyFeedbackImportServiceImpl`
 - `docs/server-access.md`
 - `docs/login-access.md`
 - `docs/release-backup-restore.md`
@@ -50,6 +51,8 @@
 - `mes:pro-schedule-order:delete`
 - `mes:pro-schedule-order:schedule`
 - `mes:pro-schedule-order:diff`
+- `mes:pro-feedback-attribution:query`
+- `mes:pro-feedback-attribution:update`
 
 排产相关信息允许有权限用户直接修改，不走审批；因此权限粒度必须可配置，修改动作必须保留操作日志。
 
@@ -59,6 +62,8 @@
 - 前端不得传入或修改排产数量。
 - 后端不得通过 mock、默认成功或静默忽略方式掩盖缺 ERP 字段、缺路线、缺产能、缺承诺交期。
 - 处理 ERP 差异必须记录操作人、操作时间和处理动作。
+- 外部 MES Excel 导入后必须记录来源文件、工作表、行号和导入人；确认归属时必须记录归属人、归属时间、排产工单和工序。
+- 未归属报工不得更新排产工单进度，不得作为夜间重排保护依据。
 - 夜间重排必须在写入前检测已报工任务，发现要覆盖已报工任务时失败并记录阻塞。
 - E2E 和调试不得修改芋道源码/admin 租户数据。
 
@@ -67,7 +72,7 @@
 建议发布顺序：
 
 1. 发布数据库迁移：排产工单表、差异表、权限、菜单、字典。
-2. 发布后端：排产工单 API、ERP 同步幂等更新、排程入口、已报工任务保护。
+2. 发布后端：排产工单 API、ERP 同步幂等更新、报工导入待归属、报工归属确认、排程入口、已归属报工任务保护。
 3. 发布前端：排产工单池菜单和页面。
 4. 配置夜间同步和重排开关，先在测试租户验证。
 5. 使用真实测试租户数据做 E2E。
@@ -80,6 +85,7 @@
 - ERP 同步开始、结束、成功数量、更新数量、失败数量、水位推进情况。
 - 排产工单生成数量、重复拒绝数量、缺交期数量、缺路线数量、缺产能数量。
 - 差异生成数量、处理数量、未处理数量。
+- 外部 MES Excel 导入批次数、导入行数、待归属数量、归属成功数量、归属异常数量。
 - 夜间重排输入排产工单数量、已保护任务数量、重排任务数量、失败原因。
 - 已报工任务保护触发时记录排产工单、生产工单、任务和报工编号。
 
