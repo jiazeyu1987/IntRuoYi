@@ -50,6 +50,10 @@ public class MesProRouteResourceSaveReqVO {
     @DecimalMin(value = "0", message = "人工单人产能不能小于 0")
     private BigDecimal singleStandardHourlyCapacity;
 
+    @Schema(description = "班次小时数")
+    @DecimalMin(value = "0.01", message = "班次小时数必须大于 0")
+    private BigDecimal shiftHours;
+
     @Schema(description = "备注")
     private String remark;
 }

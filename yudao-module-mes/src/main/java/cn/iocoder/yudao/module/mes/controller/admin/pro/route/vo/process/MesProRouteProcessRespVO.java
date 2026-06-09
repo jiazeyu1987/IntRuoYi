@@ -56,6 +56,9 @@ public class MesProRouteProcessRespVO {
     @Schema(description = "人工人数合计")
     private Integer workerQuantityTotal;
 
+    @Schema(description = "工作站人员绑定编号")
+    private Long workstationWorkerId;
+
     @Schema(description = "工序总标准小时产能")
     private BigDecimal processHourlyCapacityTotal;
 

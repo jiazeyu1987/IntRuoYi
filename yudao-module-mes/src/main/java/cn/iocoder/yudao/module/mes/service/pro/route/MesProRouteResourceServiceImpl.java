@@ -63,7 +63,7 @@ public class MesProRouteResourceServiceImpl implements MesProRouteResourceServic
     public static final String RESOURCE_TYPE_UNCONFIGURED = "UNCONFIGURED";
 
     private static final BigDecimal DEFAULT_EFFECTIVE_HOURS = BigDecimal.valueOf(8);
-    private static final BigDecimal TEN_HALF_HOURS = new BigDecimal("10.5");
+    private static final BigDecimal DEFAULT_SHIFT_HOURS = new BigDecimal("10.5");
     private static final Integer DEFAULT_WORKER_QUANTITY = 5;
 
     @Resource
@@ -203,26 +203,30 @@ public class MesProRouteResourceServiceImpl implements MesProRouteResourceServic
             MesMdWorkstationDO workstation = workstationService.validateWorkstationExists(binding.getWorkstationId());
             machineryProcessMapper.updateCapacityByMachineryIdAndProcessId(binding.getMachineryId(),
                     workstation.getProcessId(), saveReqVO.getMachineryStandardHourlyCapacity(),
-                    saveReqVO.getMachineryStandardHourlyCapacity().multiply(TEN_HALF_HOURS)
+                    saveReqVO.getMachineryStandardHourlyCapacity().multiply(DEFAULT_SHIFT_HOURS)
                             .setScale(2, RoundingMode.HALF_UP));
         }
     }
 
     private void saveWorkerResource(MesProRouteResourceSaveReqVO saveReqVO) {
-        if (saveReqVO.getWorkstationWorkerId() == null) {
+        MesMdWorkstationWorkerDO worker = saveReqVO.getWorkstationWorkerId() == null
+                ? resolveWorkerByWorkstationId(saveReqVO.getWorkstationId())
+                : workstationWorkerMapper.selectById(saveReqVO.getWorkstationWorkerId());
+        if (saveReqVO.getWorkstationWorkerId() != null && worker == null) {
+            throw exception(MD_WORKSTATION_WORKER_NOT_EXISTS);
+        }
+        if (worker == null) {
+            if (saveReqVO.getWorkstationId() == null) {
+                throw new IllegalArgumentException("Missing workstationId for worker resource creation");
+            }
             workstationWorkerMapper.insert(MesMdWorkstationWorkerDO.builder()
                     .workstationId(saveReqVO.getWorkstationId())
                     .postId(saveReqVO.getPostId())
                     .quantity(Objects.requireNonNullElse(saveReqVO.getWorkerQuantity(), DEFAULT_WORKER_QUANTITY))
                     .remark(saveReqVO.getRemark())
                     .build());
-            updateWorkerSingleStandardHourlyCapacity(saveReqVO.getWorkstationId(),
-                    saveReqVO.getSingleStandardHourlyCapacity());
+            updateWorkerCapacity(saveReqVO.getWorkstationId(), saveReqVO);
             return;
-        }
-        MesMdWorkstationWorkerDO worker = workstationWorkerMapper.selectById(saveReqVO.getWorkstationWorkerId());
-        if (worker == null) {
-            throw exception(MD_WORKSTATION_WORKER_NOT_EXISTS);
         }
         if (saveReqVO.getWorkerQuantity() != null) {
             workstationWorkerMapper.updateById(MesMdWorkstationWorkerDO.builder()
@@ -232,17 +236,27 @@ public class MesProRouteResourceServiceImpl implements MesProRouteResourceServic
         }
         Long workstationId = saveReqVO.getWorkstationId() == null
                 ? worker.getWorkstationId() : saveReqVO.getWorkstationId();
-        updateWorkerSingleStandardHourlyCapacity(workstationId, saveReqVO.getSingleStandardHourlyCapacity());
+        updateWorkerCapacity(workstationId, saveReqVO);
     }
 
-    private void updateWorkerSingleStandardHourlyCapacity(Long workstationId, BigDecimal singleStandardHourlyCapacity) {
-        if (singleStandardHourlyCapacity == null) {
+    private MesMdWorkstationWorkerDO resolveWorkerByWorkstationId(Long workstationId) {
+        if (workstationId == null) {
+            return null;
+        }
+        return workstationWorkerMapper.selectListByWorkstationId(workstationId).stream()
+                .min(Comparator.comparing(MesMdWorkstationWorkerDO::getId, Comparator.nullsLast(Long::compareTo)))
+                .orElse(null);
+    }
+
+    private void updateWorkerCapacity(Long workstationId, MesProRouteResourceSaveReqVO saveReqVO) {
+        if (saveReqVO.getSingleStandardHourlyCapacity() == null && saveReqVO.getShiftHours() == null) {
             return;
         }
         if (workstationId == null) {
             throw new IllegalArgumentException("Missing workstationId for worker capacity update");
         }
-        workstationMapper.updateSingleStandardHourlyCapacity(workstationId, singleStandardHourlyCapacity);
+        workstationMapper.updateWorkerCapacity(workstationId, saveReqVO.getSingleStandardHourlyCapacity(),
+                saveReqVO.getShiftHours());
     }
 
     private MesProRouteResourceRespVO buildUnconfiguredRow(MesProRouteProductDO routeProduct,

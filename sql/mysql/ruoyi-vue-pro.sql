@@ -5078,6 +5078,23 @@ PREPARE production_line_column_stmt FROM @production_line_column_sql;
 EXECUTE production_line_column_stmt;
 DEALLOCATE PREPARE production_line_column_stmt;
 
+SET @workstation_shift_hours_column_sql = (
+    SELECT IF(
+        EXISTS (
+            SELECT 1
+            FROM information_schema.columns
+            WHERE table_schema = DATABASE()
+              AND table_name = 'mes_md_workstation'
+              AND column_name = 'shift_hours'
+        ),
+        'DO 0',
+        'ALTER TABLE `mes_md_workstation` ADD COLUMN `shift_hours` decimal(10,2) NULL COMMENT ''班次小时数'' AFTER `area_id`'
+    )
+);
+PREPARE workstation_shift_hours_column_stmt FROM @workstation_shift_hours_column_sql;
+EXECUTE workstation_shift_hours_column_stmt;
+DEALLOCATE PREPARE workstation_shift_hours_column_stmt;
+
 -- ----------------------------
 -- Table structure for mes_md_production_line
 -- ----------------------------
