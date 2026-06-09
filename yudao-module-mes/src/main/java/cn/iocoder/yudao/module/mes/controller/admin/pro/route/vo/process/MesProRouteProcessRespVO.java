@@ -65,6 +65,27 @@ public class MesProRouteProcessRespVO {
     @Schema(description = "产能来源：MACHINE/WORKER/UNCONFIGURED")
     private String capacitySource;
 
+    @Schema(description = "班次小时数")
+    private BigDecimal shiftHours;
+
+    @Schema(description = "今日可用资源数量合计")
+    private Integer todayAvailableResourceQuantityTotal;
+
+    @Schema(description = "今日总小时产能")
+    private BigDecimal todayHourlyCapacityTotal;
+
+    @Schema(description = "今日总班次产能")
+    private BigDecimal todayShiftCapacityTotal;
+
+    @Schema(description = "资源状态：NORMAL/REPAIR/CAPACITY_MISSING/UNCONFIGURED")
+    private String resourceStatus;
+
+    @Schema(description = "资源状态原因")
+    private String resourceStatusReason;
+
+    @Schema(description = "人工单人标准小时产能")
+    private BigDecimal workerSingleStandardHourlyCapacity;
+
     @Schema(description = "准备时间（分钟）", example = "10")
     private Integer prepareTime;
 

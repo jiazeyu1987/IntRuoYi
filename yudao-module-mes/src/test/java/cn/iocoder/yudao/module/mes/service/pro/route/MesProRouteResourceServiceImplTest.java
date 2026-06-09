@@ -16,6 +16,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMachineMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationWorkerMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
 import cn.iocoder.yudao.module.mes.service.dv.machinery.MesDvMachineryProcessService;
@@ -70,6 +71,8 @@ class MesProRouteResourceServiceImplTest {
     private MesMdWorkstationMachineMapper workstationMachineMapper;
     @Mock
     private MesMdWorkstationWorkerMapper workstationWorkerMapper;
+    @Mock
+    private MesMdWorkstationMapper workstationMapper;
     @Mock
     private MesDvMachineryProcessMapper machineryProcessMapper;
     @InjectMocks
@@ -190,6 +193,7 @@ class MesProRouteResourceServiceImplTest {
         routeResourceService.saveResource(MesProRouteResourceSaveReqVO.builder()
                 .resourceType("WORKER")
                 .workstationWorkerId(601L)
+                .singleStandardHourlyCapacity(new BigDecimal("80.25"))
                 .workerQuantity(6)
                 .build());
 
@@ -197,5 +201,6 @@ class MesProRouteResourceServiceImplTest {
         verify(workstationWorkerMapper).updateById(workerCaptor.capture());
         assertEquals(601L, workerCaptor.getValue().getId());
         assertEquals(6, workerCaptor.getValue().getQuantity());
+        verify(workstationMapper).updateSingleStandardHourlyCapacity(302L, new BigDecimal("80.25"));
     }
 }
