@@ -32,6 +32,5 @@
 
 - 状态：已完成。
 - 已完成：批次级 DO/Mapper/Service/Controller/VO/ErrorCode/SQL；批次执行页面菜单和权限 SQL；批次归档独立控制器；后端 RED/GREEN/REGRESSION 验证；真实测试租户 Playwright E2E 全流程验证。
-- 合并状态：已快进合并至 `int_main`，并在 `int_main` 合并结果上完成后端目标测试、旧 eDHR 回归和 SQL contract 验证。
 - 提交门禁验证：`python -X utf8 -m pytest script/tests/test_edhr_batch_execution_schema_sql.py -q` 通过，覆盖迁移表、唯一约束、权限、租户包 JSON fail-fast 和禁止静默覆盖语义。
 - 最终 E2E：测试租户批次 `EDHR-BATCH-122-FULL-0609020810`，15 张必填单表全部填写/复核/提交/审批，批次关闭并生成 `SEALED` 最终 PDF `EDHR-BATCH-122-FULL-0609020810-edhr-final.pdf`。

@@ -24,7 +24,3 @@
 - E2E: Playwright 真实测试租户 -> PASS，批次 `EDHR-BATCH-122-FULL-0609020810` 关闭后状态 `40`，`task_total=21`、`task_approved_count=15`、`blocked_count=0`，批次归档 `SEALED`。
 - RED: `git commit -m "任务: 实现eDHR批次执行后端闭环"` -> FAIL, expected reason: 后端提交门禁要求 `sql/mysql/` 变更必须配套 `script/tests/` 下的 SQL contract test。
 - GREEN: `python -X utf8 -m pytest script/tests/test_edhr_batch_execution_schema_sql.py -q` -> PASS，4 个迁移 SQL contract 测试通过，覆盖批次表、工序任务、签名、归档、权限、租户包 JSON fail-fast 与禁止静默覆盖。
-- REGRESSION: `git merge --ff-only codex/edhr_batch` -> PASS，后端 `int_main` 快进至 `1b4caeaa20`。
-- REGRESSION: `mvn -pl yudao-module-mes '-Dtest=MesProEdhrBatchExecutionServiceTest,MesProEdhrBatchExecutionControllerTest,MesProEdhrBatchExecutionArchiveControllerTest' test` -> PASS，合并结果 15 个批次执行测试通过。
-- REGRESSION: `python -X utf8 -m pytest script/tests/test_edhr_batch_execution_schema_sql.py -q` -> PASS，合并结果 4 个 SQL contract 测试通过。
-- REGRESSION: `mvn -pl yudao-module-mes '-Dtest=MesProBatchRecordExecutionServiceImplTest,MesProBatchRecordExecutionControllerTest,MesProBatchRecordExecutionArchiveServiceImplTest,MesProBatchRecordExecutionArchiveContractTest,MesProBatchRecordExecutionSignatureServiceTest' test` -> PASS，合并结果 81 个旧 eDHR 回归测试通过。
