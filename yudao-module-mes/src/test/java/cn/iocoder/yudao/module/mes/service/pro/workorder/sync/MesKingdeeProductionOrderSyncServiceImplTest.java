@@ -30,6 +30,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
@@ -107,7 +108,7 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         MesProWorkOrderSaveReqVO reqVO = workOrderCaptor.getValue();
         assertEquals(20L, reqVO.getProductId());
         assertEquals("881MO091049", reqVO.getCode());
-        assertEquals("881MO091049", reqVO.getOrderSourceCode());
+        assertNull(reqVO.getOrderSourceCode());
         ArgumentCaptor<MesProWorkOrderDO> updateCaptor = ArgumentCaptor.forClass(MesProWorkOrderDO.class);
         verify(workOrderMapper).updateById(updateCaptor.capture());
         MesProWorkOrderDO update = updateCaptor.getValue();

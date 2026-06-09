@@ -91,11 +91,12 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
 
     private MesProWorkOrderSaveReqVO buildCreateReqVO(ErpKingdeeProductionOrder productionOrder, Long productId) {
         MesProWorkOrderSaveReqVO reqVO = new MesProWorkOrderSaveReqVO();
-        reqVO.setCode(buildWorkOrderCode(productionOrder));
+        String workOrderCode = buildWorkOrderCode(productionOrder);
+        reqVO.setCode(workOrderCode);
         reqVO.setName(productionOrder.getMaterialName());
         reqVO.setType(MesProWorkOrderTypeEnum.SELF.getType());
         reqVO.setOrderSourceType(resolveSourceType(productionOrder));
-        reqVO.setOrderSourceCode(productionOrder.getBillNo());
+        reqVO.setOrderSourceCode(resolveOrderSourceCode(productionOrder, workOrderCode));
         reqVO.setProductId(productId);
         reqVO.setQuantity(productionOrder.getQuantity());
         reqVO.setQuantityProduced(BigDecimal.ZERO);
@@ -110,6 +111,14 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
         return StrUtil.isNotBlank(productionOrder.getSourceBillNo())
                 ? MesProWorkOrderSourceTypeEnum.ORDER.getType()
                 : MesProWorkOrderSourceTypeEnum.STORE.getType();
+    }
+
+    private String resolveOrderSourceCode(ErpKingdeeProductionOrder productionOrder, String workOrderCode) {
+        String sourceBillNo = StrUtil.trimToNull(productionOrder.getSourceBillNo());
+        if (StrUtil.equals(sourceBillNo, workOrderCode)) {
+            return null;
+        }
+        return sourceBillNo;
     }
 
     private LocalDateTime resolveRequestDate(ErpKingdeeProductionOrder productionOrder) {
