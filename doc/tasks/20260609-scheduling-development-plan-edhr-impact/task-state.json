@@ -1,0 +1,32 @@
+{
+  "taskId": "20260609-scheduling-development-plan-edhr-impact",
+  "status": "completed",
+  "currentPhase": "planning-complete",
+  "milestones": [
+    {
+      "id": "M1",
+      "name": "检查需求文档和系统设计基线",
+      "status": "completed"
+    },
+    {
+      "id": "M2",
+      "name": "检查现有 MES 与 eDHR 系统能力",
+      "status": "completed"
+    },
+    {
+      "id": "M3",
+      "name": "输出复用矩阵、冲突矩阵和开发计划",
+      "status": "completed"
+    },
+    {
+      "id": "M4",
+      "name": "等待用户确认后拆分实现里程碑",
+      "status": "pending"
+    }
+  ],
+  "blockers": [
+    "ERP 生产订单接口的最近一年查询字段和已完成/未完成状态字段需要确认",
+    "外部 MES Excel 样例字段需要确认，尤其是产品型号/规格、生产订单号、派工单号、工序、报工数量、班组长"
+  ],
+  "nextRecommendedTask": "实现 M1 排产工单池核心"
+}
