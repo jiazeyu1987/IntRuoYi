@@ -9,7 +9,7 @@ public interface MesProEdhrBatchExecutionErrorCodeConstants {
     ErrorCode PRO_EDHR_BATCH_EXECUTION_WORK_ORDER_NOT_EXISTS =
             new ErrorCode(1_040_750_401, "eDHR 批次执行对应工单不存在");
     ErrorCode PRO_EDHR_BATCH_EXECUTION_WORK_ORDER_INVALID =
-            new ErrorCode(1_040_750_413, "eDHR 批次执行只能选择已确认且未冻结的生产工单");
+            new ErrorCode(1_040_750_413, "eDHR 批次执行只能选择未取消且未冻结的生产工单");
     ErrorCode PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS =
             new ErrorCode(1_040_750_402, "eDHR 批次执行对应工艺路线不存在");
     ErrorCode PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED =

@@ -141,7 +141,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         if (workOrder == null) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_WORK_ORDER_NOT_EXISTS);
         }
-        if (!Objects.equals(workOrder.getStatus(), MesProWorkOrderStatusEnum.CONFIRMED.getStatus())
+        if (Objects.equals(workOrder.getStatus(), MesProWorkOrderStatusEnum.CANCELED.getStatus())
                 || Boolean.TRUE.equals(workOrder.getTemporaryFrozen())) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_WORK_ORDER_INVALID);
         }

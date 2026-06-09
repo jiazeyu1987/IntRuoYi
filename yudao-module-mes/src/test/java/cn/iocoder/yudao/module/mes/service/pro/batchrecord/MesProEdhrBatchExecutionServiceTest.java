@@ -397,15 +397,30 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
-    void openOrCreate_rejectsUnconfirmedWorkOrder() {
+    void openOrCreate_allowsPreparedUnfrozenWorkOrder() {
         Fixture fixture = insertRouteFixture(true, true);
         workOrderMapper.updateById(new MesProWorkOrderDO()
                 .setId(fixture.workOrderId())
                 .setStatus(MesProWorkOrderStatusEnum.PREPARE.getStatus()));
 
+        EdhrBatchExecutionRespVO result = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-PREPARE")
+                .setRouteId(fixture.routeId()));
+
+        assertNotNull(result.getId());
+    }
+
+    @Test
+    void openOrCreate_rejectsCanceledWorkOrder() {
+        Fixture fixture = insertRouteFixture(true, true);
+        workOrderMapper.updateById(new MesProWorkOrderDO()
+                .setId(fixture.workOrderId())
+                .setStatus(MesProWorkOrderStatusEnum.CANCELED.getStatus()));
+
         assertServiceException(() -> batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
                 .setWorkOrderId(fixture.workOrderId())
-                .setBatchCode("BATCH-UNCONFIRMED")
+                .setBatchCode("BATCH-CANCELED")
                 .setRouteId(fixture.routeId())),
                 PRO_EDHR_BATCH_EXECUTION_WORK_ORDER_INVALID);
     }
