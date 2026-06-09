@@ -76,9 +76,22 @@ public interface MesMdWorkstationMapper extends BaseMapperX<MesMdWorkstationDO> 
     }
 
     default void updateSingleStandardHourlyCapacity(Long id, BigDecimal singleStandardHourlyCapacity) {
-        update(null, new LambdaUpdateWrapper<MesMdWorkstationDO>()
-                .eq(MesMdWorkstationDO::getId, id)
-                .set(MesMdWorkstationDO::getSingleStandardHourlyCapacity, singleStandardHourlyCapacity));
+        updateWorkerCapacity(id, singleStandardHourlyCapacity, null);
+    }
+
+    default void updateWorkerCapacity(Long id, BigDecimal singleStandardHourlyCapacity, BigDecimal shiftHours) {
+        if (singleStandardHourlyCapacity == null && shiftHours == null) {
+            return;
+        }
+        LambdaUpdateWrapper<MesMdWorkstationDO> updateWrapper = new LambdaUpdateWrapper<MesMdWorkstationDO>()
+                .eq(MesMdWorkstationDO::getId, id);
+        if (singleStandardHourlyCapacity != null) {
+            updateWrapper.set(MesMdWorkstationDO::getSingleStandardHourlyCapacity, singleStandardHourlyCapacity);
+        }
+        if (shiftHours != null) {
+            updateWrapper.set(MesMdWorkstationDO::getShiftHours, shiftHours);
+        }
+        update(null, updateWrapper);
     }
 
 }

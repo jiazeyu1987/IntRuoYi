@@ -156,7 +156,8 @@ class MesProRouteProcessControllerWorkstationViewTest {
                                 .singleStandardHourlyCapacity(new BigDecimal("88.00")).build(),
                         MesMdWorkstationDO.builder().id(203L).processId(105L)
                                 .code("WS-C").name("无设备工位")
-                                .singleStandardHourlyCapacity(new BigDecimal("3.00")).build()));
+                                .singleStandardHourlyCapacity(new BigDecimal("3.00"))
+                                .shiftHours(new BigDecimal("8.00")).build()));
         when(workstationMachineService.getWorkstationMachineListByWorkstationIds(any()))
                 .thenReturn(List.of(
                         MesMdWorkstationMachineDO.builder().id(302L).workstationId(201L)
@@ -223,11 +224,13 @@ class MesProRouteProcessControllerWorkstationViewTest {
         assertEquals(0, withoutMachines.getMachineryQuantityTotal());
         assertTrue(withoutMachines.getMachineryList().isEmpty());
         assertEquals("WORKER", withoutMachines.getCapacitySource());
+        assertEquals(402L, withoutMachines.getWorkstationWorkerId());
         assertEquals(5, withoutMachines.getWorkerQuantityTotal());
         assertEquals(0, withoutMachines.getProcessHourlyCapacityTotal().compareTo(new BigDecimal("15.00")));
-        assertEquals(0, withoutMachines.getProcessShiftCapacityTotal().compareTo(new BigDecimal("157.500")));
+        assertEquals(0, withoutMachines.getShiftHours().compareTo(new BigDecimal("8.00")));
+        assertEquals(0, withoutMachines.getProcessShiftCapacityTotal().compareTo(new BigDecimal("120.0000")));
         assertEquals(5, withoutMachines.getTodayAvailableResourceQuantityTotal());
-        assertEquals(0, withoutMachines.getTodayShiftCapacityTotal().compareTo(new BigDecimal("157.500")));
+        assertEquals(0, withoutMachines.getTodayShiftCapacityTotal().compareTo(new BigDecimal("120.0000")));
         assertEquals("NORMAL", withoutMachines.getResourceStatus());
     }
 

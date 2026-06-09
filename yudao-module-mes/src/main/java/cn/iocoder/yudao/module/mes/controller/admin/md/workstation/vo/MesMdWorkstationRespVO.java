@@ -62,6 +62,9 @@ public class MesMdWorkstationRespVO {
     @Schema(description = "单人标准小时产能", example = "12.5")
     private BigDecimal singleStandardHourlyCapacity;
 
+    @Schema(description = "班次小时数", example = "10.5")
+    private BigDecimal shiftHours;
+
     @Schema(description = "理论配置人数", example = "3")
     private Integer configuredWorkerCount;
 

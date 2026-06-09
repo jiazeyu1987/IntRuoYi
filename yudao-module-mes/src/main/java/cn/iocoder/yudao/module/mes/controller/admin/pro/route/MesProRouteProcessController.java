@@ -66,7 +66,7 @@ import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.
 @Validated
 public class MesProRouteProcessController {
 
-    private static final BigDecimal SHIFT_HOURS = new BigDecimal("10.5");
+    private static final BigDecimal DEFAULT_SHIFT_HOURS = new BigDecimal("10.5");
     private static final int DEFAULT_WORKER_QUANTITY = 5;
     private static final String CAPACITY_SOURCE_MACHINE = "MACHINE";
     private static final String CAPACITY_SOURCE_WORKER = "WORKER";
@@ -205,8 +205,10 @@ public class MesProRouteProcessController {
             vo.setMachineryQuantityTotal(machineryList.stream()
                     .mapToInt(MesProRouteProcessMachineryRespVO::getQuantity)
                     .sum());
-            fillCapacitySummary(vo, workstationListMap.getOrDefault(vo.getProcessId(), Collections.emptyList()),
-                    machineryList, workerBindingMap);
+            List<MesMdWorkstationDO> processWorkstations =
+                    workstationListMap.getOrDefault(vo.getProcessId(), Collections.emptyList());
+            MesMdWorkstationDO primaryWorkstation = workstationMap.get(vo.getProcessId());
+            fillCapacitySummary(vo, processWorkstations, primaryWorkstation, machineryList, workerBindingMap);
             MapUtils.findAndThen(batchRecordReportMap, vo.getBatchRecordReportId(),
                     report -> vo.setBatchRecordReportCode(report.getReportCode())
                             .setBatchRecordReportName(report.getReportName()));
@@ -225,9 +227,11 @@ public class MesProRouteProcessController {
 
     private void fillCapacitySummary(MesProRouteProcessRespVO vo,
                                      List<MesMdWorkstationDO> workstations,
+                                     MesMdWorkstationDO primaryWorkstation,
                                      List<MesProRouteProcessMachineryRespVO> machineryList,
                                      Map<Long, List<MesMdWorkstationWorkerDO>> workerBindingMap) {
-        vo.setShiftHours(SHIFT_HOURS);
+        BigDecimal shiftHours = resolveProcessShiftHours(workstations);
+        vo.setShiftHours(shiftHours);
         if (CollUtil.isNotEmpty(machineryList)) {
             BigDecimal hourlyCapacity = BigDecimal.ZERO;
             BigDecimal todayHourlyCapacity = BigDecimal.ZERO;
@@ -253,10 +257,10 @@ public class MesProRouteProcessController {
             vo.setCapacitySource(CAPACITY_SOURCE_MACHINE);
             vo.setWorkerQuantityTotal(0);
             vo.setProcessHourlyCapacityTotal(hourlyCapacity);
-            vo.setProcessShiftCapacityTotal(hourlyCapacity.multiply(SHIFT_HOURS));
+            vo.setProcessShiftCapacityTotal(hourlyCapacity.multiply(shiftHours));
             vo.setTodayAvailableResourceQuantityTotal(todayAvailableQuantity);
             vo.setTodayHourlyCapacityTotal(todayHourlyCapacity);
-            vo.setTodayShiftCapacityTotal(todayHourlyCapacity.multiply(SHIFT_HOURS));
+            vo.setTodayShiftCapacityTotal(todayHourlyCapacity.multiply(shiftHours));
             if (hasRepair) {
                 vo.setResourceStatus(RESOURCE_STATUS_REPAIR);
                 vo.setResourceStatusReason(String.join("；", statusReasons));
@@ -291,12 +295,13 @@ public class MesProRouteProcessController {
             }
             vo.setCapacitySource(CAPACITY_SOURCE_WORKER);
             vo.setWorkerQuantityTotal(workerQuantityTotal);
+            vo.setWorkstationWorkerId(resolvePrimaryWorkstationWorkerId(primaryWorkstation, workerBindingMap));
             vo.setProcessHourlyCapacityTotal(hourlyCapacity);
-            vo.setProcessShiftCapacityTotal(hourlyCapacity.multiply(SHIFT_HOURS));
+            vo.setProcessShiftCapacityTotal(hourlyCapacity.multiply(shiftHours));
             vo.setWorkerSingleStandardHourlyCapacity(workerSingleHourlyCapacity);
             vo.setTodayAvailableResourceQuantityTotal(workerQuantityTotal);
             vo.setTodayHourlyCapacityTotal(hourlyCapacity);
-            vo.setTodayShiftCapacityTotal(hourlyCapacity.multiply(SHIFT_HOURS));
+            vo.setTodayShiftCapacityTotal(hourlyCapacity.multiply(shiftHours));
             vo.setResourceStatus(hasCapacityMissing ? RESOURCE_STATUS_CAPACITY_MISSING : RESOURCE_STATUS_NORMAL);
             vo.setResourceStatusReason(hasCapacityMissing ? "人工单人产能未配置" : "正常");
             return;
@@ -311,6 +316,35 @@ public class MesProRouteProcessController {
         vo.setTodayShiftCapacityTotal(BigDecimal.ZERO);
         vo.setResourceStatus(RESOURCE_STATUS_UNCONFIGURED);
         vo.setResourceStatusReason("资源未配置");
+    }
+
+    private BigDecimal resolveProcessShiftHours(List<MesMdWorkstationDO> workstations) {
+        BigDecimal shiftHours = null;
+        for (MesMdWorkstationDO workstation : workstations) {
+            if (workstation.getShiftHours() == null) {
+                continue;
+            }
+            if (shiftHours == null) {
+                shiftHours = workstation.getShiftHours();
+                continue;
+            }
+            if (shiftHours.compareTo(workstation.getShiftHours()) != 0) {
+                throw new IllegalStateException("Workstation shift hours conflict: processId="
+                        + workstation.getProcessId());
+            }
+        }
+        return shiftHours == null ? DEFAULT_SHIFT_HOURS : shiftHours;
+    }
+
+    private Long resolvePrimaryWorkstationWorkerId(MesMdWorkstationDO primaryWorkstation,
+                                                   Map<Long, List<MesMdWorkstationWorkerDO>> workerBindingMap) {
+        if (primaryWorkstation == null) {
+            return null;
+        }
+        return workerBindingMap.getOrDefault(primaryWorkstation.getId(), Collections.emptyList()).stream()
+                .min(Comparator.comparing(MesMdWorkstationWorkerDO::getId, Comparator.nullsLast(Long::compareTo)))
+                .map(MesMdWorkstationWorkerDO::getId)
+                .orElse(null);
     }
 
     private int resolveWorkerQuantity(MesMdWorkstationDO workstation, List<MesMdWorkstationWorkerDO> workers) {
@@ -402,8 +436,9 @@ public class MesProRouteProcessController {
         vo.setAvailabilityReason(underRepair ? buildRepairReason(activeRepair) : "正常");
         vo.setAvailableHourlyCapacityTotal(standardHourlyCapacity == null ? null
                 : standardHourlyCapacity.multiply(BigDecimal.valueOf(availableQuantity)));
+        BigDecimal shiftHours = workstation.getShiftHours() == null ? DEFAULT_SHIFT_HOURS : workstation.getShiftHours();
         vo.setAvailableShiftCapacityTotal(vo.getAvailableHourlyCapacityTotal() == null ? null
-                : vo.getAvailableHourlyCapacityTotal().multiply(SHIFT_HOURS));
+                : vo.getAvailableHourlyCapacityTotal().multiply(shiftHours));
         return vo;
     }
 

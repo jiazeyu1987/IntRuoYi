@@ -904,6 +904,7 @@ CREATE TABLE IF NOT EXISTS "mes_md_workstation" (
     "location_id" bigint DEFAULT NULL,
     "area_id" bigint DEFAULT NULL,
     "single_standard_hourly_capacity" decimal(10,2) DEFAULT NULL,
+    "shift_hours" decimal(10,2) DEFAULT NULL,
     "status" int DEFAULT NULL,
     "remark" varchar(500) DEFAULT NULL,
     "creator" varchar(64) DEFAULT '',

@@ -41,6 +41,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -194,6 +195,7 @@ class MesProRouteResourceServiceImplTest {
                 .resourceType("WORKER")
                 .workstationWorkerId(601L)
                 .singleStandardHourlyCapacity(new BigDecimal("80.25"))
+                .shiftHours(new BigDecimal("8.00"))
                 .workerQuantity(6)
                 .build());
 
@@ -201,6 +203,27 @@ class MesProRouteResourceServiceImplTest {
         verify(workstationWorkerMapper).updateById(workerCaptor.capture());
         assertEquals(601L, workerCaptor.getValue().getId());
         assertEquals(6, workerCaptor.getValue().getQuantity());
-        verify(workstationMapper).updateSingleStandardHourlyCapacity(302L, new BigDecimal("80.25"));
+        verify(workstationMapper).updateWorkerCapacity(302L, new BigDecimal("80.25"), new BigDecimal("8.00"));
+    }
+
+    @Test
+    void saveResource_updatesExistingWorkerByWorkstationIdWhenBindingIdMissing() {
+        when(workstationWorkerMapper.selectListByWorkstationId(302L)).thenReturn(List.of(
+                MesMdWorkstationWorkerDO.builder().id(601L).workstationId(302L).quantity(5).build()));
+
+        routeResourceService.saveResource(MesProRouteResourceSaveReqVO.builder()
+                .resourceType("WORKER")
+                .workstationId(302L)
+                .singleStandardHourlyCapacity(new BigDecimal("72.50"))
+                .shiftHours(new BigDecimal("7.50"))
+                .workerQuantity(4)
+                .build());
+
+        ArgumentCaptor<MesMdWorkstationWorkerDO> workerCaptor = ArgumentCaptor.forClass(MesMdWorkstationWorkerDO.class);
+        verify(workstationWorkerMapper).updateById(workerCaptor.capture());
+        assertEquals(601L, workerCaptor.getValue().getId());
+        assertEquals(4, workerCaptor.getValue().getQuantity());
+        verify(workstationWorkerMapper, never()).insert(any(MesMdWorkstationWorkerDO.class));
+        verify(workstationMapper).updateWorkerCapacity(302L, new BigDecimal("72.50"), new BigDecimal("7.50"));
     }
 }

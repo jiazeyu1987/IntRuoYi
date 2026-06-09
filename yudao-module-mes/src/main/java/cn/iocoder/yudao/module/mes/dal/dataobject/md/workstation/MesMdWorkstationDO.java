@@ -85,6 +85,10 @@ public class MesMdWorkstationDO extends BaseDO {
      */
     private BigDecimal singleStandardHourlyCapacity;
     /**
+     * 班次小时数
+     */
+    private BigDecimal shiftHours;
+    /**
      * 状态
      *
      * 枚举 {@link cn.iocoder.yudao.framework.common.enums.CommonStatusEnum}
