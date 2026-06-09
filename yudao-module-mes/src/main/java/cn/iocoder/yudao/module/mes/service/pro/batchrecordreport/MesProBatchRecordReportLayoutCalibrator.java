@@ -290,7 +290,7 @@ public class MesProBatchRecordReportLayoutCalibrator {
 
     private MesProBatchRecordParsedCell roughFillableBlank(int startColumn, int colSpan, int heightPx) {
         return MesProBatchRecordParsedCell.builder()
-                .text(MesProBatchRecordReportShapeRules.normalizePaddingText())
+                .text("")
                 .rowSpan(1)
                 .colSpan(colSpan)
                 .bold(false)
@@ -299,8 +299,10 @@ public class MesProBatchRecordReportLayoutCalibrator {
                 .verticalAlign(MesProBatchRecordReportShapeRules.DEFAULT_VERTICAL_ALIGN)
                 .widthPx(roughSpanWidth(startColumn, colSpan))
                 .heightPx(MesProBatchRecordReportShapeRules.clampRowHeight(heightPx))
-                .fillable(false)
-                .visualBlank(true)
+                .fillable(true)
+                .visualBlank(false)
+                .placeholder("")
+                .inputType(MesProBatchRecordReportShapeRules.INPUT_TYPE_INPUT)
                 .build();
     }
 

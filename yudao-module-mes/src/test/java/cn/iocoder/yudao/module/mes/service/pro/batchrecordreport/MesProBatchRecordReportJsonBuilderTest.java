@@ -545,6 +545,27 @@ class MesProBatchRecordReportJsonBuilderTest {
     }
 
     @Test
+    void build_shouldGenerateFillFormsForLiveRouteARoughWashProcessPage() throws Exception {
+        Assumptions.assumeTrue(Files.exists(FIXED_SAMPLE), "fixed route-A source doc is not available on this machine");
+        byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
+        MesProBatchRecordRouteARecognizer recognizer = new MesProBatchRecordRouteARecognizer(parser);
+        MesProBatchRecordParsedTable parsedTable = recognizer.recognize(
+                        FIXED_SAMPLE, bytes, FIXED_SAMPLE.getFileName().toString())
+                .stream()
+                .filter(item -> "粗洗工序生产记录".equals(item.getTableTitle()))
+                .findFirst()
+                .orElseThrow();
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+
+        JSONObject root = JSON.parseObject(builder.build(calibrated, REPORT_CODE));
+        int fillFormCount = countFillFormControls(root);
+
+        assertTrue(fillFormCount >= 20,
+                "live A-route rough wash process page must expose enough editable cells for eDHR execution, fillFormCount="
+                        + fillFormCount);
+    }
+
+    @Test
     void build_shouldReducePlaceholderDensityForAutoFilledStructuralBlankCells() {
         MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(1)
@@ -2091,6 +2112,28 @@ class MesProBatchRecordReportJsonBuilderTest {
         return (int) root.getJSONObject("rows").keySet().stream()
                 .filter(key -> key.chars().allMatch(Character::isDigit))
                 .count();
+    }
+
+    private static int countFillFormControls(JSONObject root) {
+        int count = 0;
+        JSONObject rows = root.getJSONObject("rows");
+        for (String rowKey : rows.keySet()) {
+            if (!rowKey.chars().allMatch(Character::isDigit)) {
+                continue;
+            }
+            JSONObject row = rows.getJSONObject(rowKey);
+            if (row == null || row.getJSONObject("cells") == null) {
+                continue;
+            }
+            JSONObject cells = row.getJSONObject("cells");
+            for (String cellKey : cells.keySet()) {
+                JSONObject cell = cells.getJSONObject(cellKey);
+                if (cell != null && cell.getJSONObject("fillForm") != null) {
+                    count++;
+                }
+            }
+        }
+        return count;
     }
 
     private static int countSourceMergeRanges(MesProBatchRecordParsedTable table) {
