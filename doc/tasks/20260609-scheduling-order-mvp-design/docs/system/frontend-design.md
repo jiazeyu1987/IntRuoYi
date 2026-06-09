@@ -4,7 +4,7 @@
 
 本设计定义排产工单池 MVP 的前端入口、页面结构和交互边界。页面目标是让排产员从 ERP 同步来的生产工单中筛选订单，填写承诺交期，生成唯一排产工单，并把排产工单送入现有排程预览和排程日历链路。
 
-本期不复制生产工单、工艺路线、资源大表、排程日历、生产任务和生产报工功能；只提供排产工单池页面、差异提示、风险入口和跳转。
+本期不复制生产工单、工艺路线、资源大表、排程日历、生产任务和生产报工功能；只提供排产工单池页面、差异提示、风险入口和跳转。生产报工侧需复用现有第三方 Excel 导入入口，但导入后进入待归属确认，不直接更新排产工单进度。
 
 ## Evidence Reviewed
 
@@ -18,11 +18,14 @@
 - `yudao-ui-admin-vue3/src/views/mes/pro/route`
 - `yudao-ui-admin-vue3/src/views/mes/pro/schedule-calendar`
 - `yudao-ui-admin-vue3/src/views/mes/pro/feedback`
+- `yudao-ui-admin-vue3/src/views/mes/pro/feedback/ThirdPartyFeedbackImportForm.vue`
+- `yudao-ui-admin-vue3/src/api/mes/pro/feedback/index.ts`
 
 ## Pages and Routes
 
 - 新增页面：`src/views/mes/pro/schedule-order/index.vue`
 - 新增 API：`src/api/mes/pro/scheduleOrder/index.ts`
+- 生产报工补充页面或页签：`src/views/mes/pro/feedback/FeedbackAttributionList.vue`
 - 建议路由路径：`/mes/pro/schedule-order`
 - 建议菜单名称：`排产工单池`
 - 建议菜单位置：`MES系统` 下，靠近 `排产员工作台`、`生产工单`、`排程日历`、`生产任务`。
@@ -42,6 +45,8 @@
 - `ScheduleOrderDiffPanel`：展示 ERP 生产工单变更与排产工单当前快照差异。
 - `ScheduleOrderRiskTags`：展示缺路线、缺产能、缺承诺交期、ERP 差异、已完成来源等风险。
 - `ScheduleOrderActions`：提供进入工艺路线、资源维护、排程预览、排程日历、生产任务和生产报工的导航。
+- `FeedbackAttributionList`：展示外部 MES Excel 导入后的待归属报工，支持班组长选择排产工单和工序。
+- `FeedbackAttributionDrawer`：显示原始 Excel 行信息、系统推荐候选、排产工单工序选择和归属确认。
 
 ## State and Data Flow
 
@@ -52,6 +57,9 @@
 5. 排产员编辑承诺交期、优先级或排产备注后，后端返回最新排产工单快照。
 6. 进入排程预览时，前端传排产工单 ID 列表；后端根据排产工单反查生产工单、路线和产能。
 7. 预览成功后跳转现有排程日历或生产任务页面查看结果。
+8. 班组长在生产报工页面导入外部 MES Excel 后，页面刷新待归属报工列表。
+9. 班组长打开待归属报工，选择未完成排产工单和排产工序。
+10. 后端校验通过后返回已归属状态，排产工单进度和看板基于已归属报工刷新。
 
 ## Error States
 
@@ -63,6 +71,9 @@
 - 缺设备或人工产能：展示阻塞标签并提供资源维护入口。
 - ERP 差异未处理：展示差异入口，由排产员选择手动刷新排产工单或保留当前快照。
 - 夜间重排涉及已报工任务：前端只展示保护结果，不提供移动已报工任务的操作入口。
+- 报工未归属：显示待归属状态，不在排产工单进度中计入数量。
+- 报工归属无候选：显示归属异常，提示缺排产工单、工序不匹配或排产工单已完成。
+- 报工归属超量：阻止确认，提示当前工序剩余可报数量和本次报工数量。
 
 ## Accessibility and Responsive Behavior
 
@@ -76,9 +87,11 @@
 - ERP “当前日期往前一年期间”的过滤字段由金蝶接口按哪个业务日期提供，需要在接口设计中确认。
 - 夜间 ERP 同步与夜间重排的准确先后顺序需要固定为调度配置。
 - 未报工任务夜间重排结果是否自动覆盖原未报工计划，还是先生成待确认预览，需要产品最终确认。
+- 外部 MES Excel 中的任务编码是否可信；前端不能默认任务编码等于排产工单归属，只能作为候选推荐。
 
 ## Design Blockers
 
 - 排产工单菜单和权限点需要写入菜单 SQL。
 - 排产工单后端接口未实现前，前端页面不能接入真实数据。
 - 缺测试租户真实生产工单、路线、产能和报工数据时，不能完成真实 E2E。
+- 现有 `ThirdPartyFeedbackImportForm.vue` 文案和返回结果仍描述自动提交，后续实现必须调整为导入后待归属。
