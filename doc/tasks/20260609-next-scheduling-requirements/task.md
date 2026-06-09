@@ -51,6 +51,7 @@ completed
 - 文档将产品方需求整理为排产主数据、生产工单到排产工单、排产工单池、产能匹配、优先级、ERP 同步、承诺交期、延迟风险、产能调整、报工偏差看板和夜间定时重排。
 - 已按用户补充口径明确：生产工单只负责从 ERP 同步数据；排产工单来自生产工单筛选，是排产计算、排产数量、优先级、承诺交期、风险和看板的数据来源。
 - 已按用户确认口径明确：ERP 生产订单唯一键为工单编码；ERP 不提供承诺交期，承诺交期由计划员在生产工单转排产工单时填写；排产工单不允许拆分；工艺路线配置版本自动编号；每天检测一次 ERP，新工单自动更新到生产工单；生产工单变更不直接覆盖排产工单，排产工单由计划员手动更新；每日报工偏差只做看板提示，重排由每天晚上定时任务执行。
+- 已按用户继续确认口径明确：排产数量必须等于生产工单数量；ERP 同步范围为当前日期往前一年期间的生产订单；ERP 每天晚上 2 点更新；每天晚上必须重排，已经报工的任务不动；ERP 工单状态只区分已完成/未完成；工艺路线配置版本采用清晰编号格式；有权限用户可直接修改排产相关信息，不走审批。
 - 已按用户补充口径明确：基础工艺路线只表达真实工序顺序；排产配置与批处理配置分别挂在路线/工序下维护，只有真实工序顺序变化时才复制或新建路线版本。
 - 已按用户确认口径明确：复制工艺路线时同步复制排产配置、排产工序启用范围、批处理配置和批处理工序启用范围；新路线编号由系统自动生成，复制后默认草稿且不影响原路线。
 - 已按用户补充口径明确：排产配置和批处理配置各自拥有独立工序启用范围；禁用某用途工序不得删除基础工序，也不得影响另一用途。
@@ -70,6 +71,7 @@ completed
 - GREEN: `python C:\Users\BJB110\.codex\skills\product-requirements-docs\scripts\validate_product_requirements.py --root doc\tasks\20260609-next-scheduling-requirements` -> PASS，移除非排产事项后文档结构有效。
 - GREEN: removed-scope keyword scan -> PASS，任务目录中无残留引用。
 - GREEN: `python C:\Users\BJB110\.codex\skills\product-requirements-docs\scripts\validate_product_requirements.py --root ruoyi-vue-pro\doc\tasks\20260609-next-scheduling-requirements` -> PASS，用户确认的 ERP 工单编码、承诺交期手填、排产工单不拆分、版本自动编号、报工偏差看板和夜间重排规则补充后文档结构有效。
+- GREEN: `python C:\Users\BJB110\.codex\skills\product-requirements-docs\scripts\validate_product_requirements.py --root ruoyi-vue-pro\doc\tasks\20260609-next-scheduling-requirements` -> PASS，排产数量等于生产工单数量、ERP 晚上 2 点更新、已报工任务不动和直接修改不走审批等补充口径已通过文档结构校验。
 
 ## Cleanup Keep
 

@@ -33,3 +33,5 @@
 - GREEN: removed-scope keyword scan -> PASS，任务目录中无残留引用。
 - CHANGE: 按用户确认，补充排产边界：ERP 生产订单唯一键为工单编码；ERP 不提供承诺交期；承诺交期在生产订单转成排产订单时由排产员填写；排产工单不允许拆分；工艺路线配置版本自动编号；每天检测一次 ERP，新工单自动更新到生产工单；排产工单由排产员手动更新；每日报工偏差只做看板提示；重排由每天晚上定时任务执行。
 - GREEN: `python C:\Users\BJB110\.codex\skills\product-requirements-docs\scripts\validate_product_requirements.py --root ruoyi-vue-pro\doc\tasks\20260609-next-scheduling-requirements` -> PASS，用户确认的排产边界补充后文档结构有效。
+- CHANGE: 按用户继续确认，补充排产数量、ERP 同步、夜间重排和权限边界：排产数量必须等于生产工单数量；ERP 同步范围为当前日期往前一年期间的生产订单；ERP 每天晚上 2 点更新；每天晚上必须重排，已经报工的任务不动；ERP 工单状态只区分已完成/未完成；工艺路线配置版本采用清晰编号格式；排产相关信息有权限用户直接修改，不走审批。
+- GREEN: `python C:\Users\BJB110\.codex\skills\product-requirements-docs\scripts\validate_product_requirements.py --root ruoyi-vue-pro\doc\tasks\20260609-next-scheduling-requirements` -> PASS，用户继续确认的排产边界补充后文档结构有效。
