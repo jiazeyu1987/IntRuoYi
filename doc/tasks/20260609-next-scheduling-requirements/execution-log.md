@@ -11,7 +11,7 @@
 - BDD: 每日报工驱动重排看板 -> Given 前一天存在报工完成量和偏差 When 系统每日重算排产计划 Then 看板展示提前、准时、延迟订单及其原因。
 - READONLY: 已检查现有 `docs/product/prd.md`、`docs/product/user-flows.md`、`docs/product/acceptance-criteria.md`，确认当前文档偏自动排产第一版，本次新增任务级下一轮需求，不直接覆盖既有总 PRD。
 - GREEN: `python C:\Users\BJB110\.codex\skills\product-requirements-docs\scripts\validate_product_requirements.py --root doc\tasks\20260609-next-scheduling-requirements` -> PASS。
-- GREEN: `rg --no-ignore -n "复制|路线编号|批量|反向查询|订单池|MAS|产能|优先级|金蝶|承诺交期|延迟风险|报工|其他出库" doc\tasks\20260609-next-scheduling-requirements` -> PASS，产品方主需求均有覆盖。
+- GREEN: `rg --no-ignore -n "复制|路线编号|批量|反向查询|订单池|MAS|产能|优先级|金蝶|承诺交期|延迟风险|报工" doc\tasks\20260609-next-scheduling-requirements` -> PASS，产品方主需求均有覆盖。
 - CHANGE: 按用户补充，将需求口径调整为 `ERP生产订单 -> 生产工单表 -> 排产工单表 -> 排产计划`；生产工单只负责 ERP 同步，排产工单作为排产计算的数据来源。
 - GREEN: `python C:\Users\BJB110\.codex\skills\product-requirements-docs\scripts\validate_product_requirements.py --root doc\tasks\20260609-next-scheduling-requirements` -> PASS，排产工单口径调整后文档结构仍有效。
 - GREEN: `rg --no-ignore -n "生产工单|排产工单|ERP" doc\tasks\20260609-next-scheduling-requirements` -> PASS，生产工单与排产工单边界已写入 PRD、流程和验收标准。
@@ -24,3 +24,6 @@
 - CHANGE: 按用户确认，新增工艺路线复制规则：复制路线时同步复制排产配置、排产工序启用范围、批处理配置和批处理工序启用范围；新路线编号由系统自动生成，复制后默认草稿且不影响原路线。
 - GREEN: `python C:\Users\BJB110\.codex\skills\product-requirements-docs\scripts\validate_product_requirements.py --root doc\tasks\20260609-next-scheduling-requirements` -> PASS，路线复制带出用途配置和自动编号补充后文档结构仍有效。
 - GREEN: `rg --no-ignore -n "自动生成|复制.*排产配置|复制.*批处理配置|默认.*草稿|路线编号|排产工序启用范围|批处理工序启用范围" doc\tasks\20260609-next-scheduling-requirements` -> PASS，路线复制带出用途配置和自动编号需求已写入 PRD、流程、验收标准和任务记录。
+- CHANGE: 按用户确认，移除非排产事项，不再作为本任务需求范围。
+- GREEN: `python C:\Users\BJB110\.codex\skills\product-requirements-docs\scripts\validate_product_requirements.py --root doc\tasks\20260609-next-scheduling-requirements` -> PASS，移除非排产事项后文档结构仍有效。
+- GREEN: removed-scope keyword scan -> PASS，任务目录中无残留引用。
