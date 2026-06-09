@@ -24,3 +24,6 @@
 - E2E: Playwright 真实测试租户 -> PASS，批次 `EDHR-BATCH-122-FULL-0609020810` 关闭后状态 `40`，`task_total=21`、`task_approved_count=15`、`blocked_count=0`，批次归档 `SEALED`。
 - RED: `git commit -m "任务: 实现eDHR批次执行后端闭环"` -> FAIL, expected reason: 后端提交门禁要求 `sql/mysql/` 变更必须配套 `script/tests/` 下的 SQL contract test。
 - GREEN: `python -X utf8 -m pytest script/tests/test_edhr_batch_execution_schema_sql.py -q` -> PASS，4 个迁移 SQL contract 测试通过，覆盖批次表、工序任务、签名、归档、权限、租户包 JSON fail-fast 与禁止静默覆盖。
+- BDD: 融入后 int_main 后端支撑完整 E2E -> Given 合并后的后端主目录 jar 在 `48081` 启动且连接本机测试库 When 前端真实用户完成批次创建、15 张单表签名/追溯/提交/审批、批次关闭、归档、下载、打印和复盘 Then 后端状态闭环为归档终态且不产生阻塞项。
+- GREEN: `mvn -pl yudao-server -am '-Dmaven.test.skip=true' package` -> PASS，合并后的后端主目录 jar 重新打包并启动在 `48081`，`/actuator/health` 返回 HTTP 200。
+- GREEN: Playwright 融入后完整 E2E -> PASS，测试租户批次 `EDHR-BATCH-122-MAIN-0609013248` 最终 `status=40`，`task_total=21`、`task_approved_count=15`、`blocked_count=0`，归档 ID `2`、`archive_status=SEALED`、PDF `EDHR-BATCH-122-MAIN-0609013248-edhr-final.pdf` 下载成功，打印窗口和复盘页通过前端验证。
