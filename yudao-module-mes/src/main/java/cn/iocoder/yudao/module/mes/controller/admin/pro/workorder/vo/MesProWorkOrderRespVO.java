@@ -39,7 +39,6 @@ public class MesProWorkOrderRespVO {
     private Integer orderSourceType;
 
     @Schema(description = "来源单据编号", example = "SO-001")
-    @ExcelProperty("来源单据编号")
     private String orderSourceCode;
 
     @Schema(description = "产品编号", example = "100")
