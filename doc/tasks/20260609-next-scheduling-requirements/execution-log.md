@@ -6,6 +6,7 @@
 - BDD: 复制路线带出完整用途配置 -> Given 原工艺路线已维护排产配置、排产禁用工序、批处理配置和批处理禁用工序 When 用户复制该工艺路线 Then 系统自动生成新路线编号，并将基础工序、排产配置、排产工序启用范围、批处理配置和批处理工序启用范围复制到新路线，原路线不受影响。
 - BDD: 同一路线分离排产与批处理配置 -> Given 同一条基础工艺路线同时用于排产和批处理 When 用户维护排产参数或批处理模板 Then 系统只更新对应用途配置，不复制基础路线、不污染另一用途配置。
 - BDD: 排产与批处理工序独立启禁用 -> Given 基础工艺路线包含多道工序 When 用户在排产配置中禁用某工序并在批处理配置中保留该工序 Then 排产计算排除该工序，批处理执行仍包含该工序，且两个用途互不影响。
+- BDD: ERP 增量同步不覆盖排产工单 -> Given 已完成首次最近一年 ERP 生产订单同步并生成生产工单，且部分生产工单已生成排产工单 When 后续同步按 ERP 最后更新时间水位增量更新生产工单 Then 系统按 ERP 唯一键幂等更新生产工单，并对影响已有排产工单的变更生成差异提示，由计划员确认是否更新排产。
 - BDD: 生产工单筛选生成排产工单 -> Given 生产工单表已从 ERP 同步订单 When 计划员筛选生产工单并加入排产 Then 系统生成或更新排产工单，后续排产数量、优先级、承诺交期和风险状态均以排产工单为准。
 - BDD: 承诺交期驱动排产风险 -> Given 订单存在承诺交期和优先级 When 系统生成排产计划 Then 系统反推计划开始时间，并在无法满足承诺交期时提示延迟风险和可调整方向。
 - BDD: 每日报工驱动重排看板 -> Given 前一天存在报工完成量和偏差 When 系统每日重算排产计划 Then 看板展示提前、准时、延迟订单及其原因。
@@ -15,6 +16,9 @@
 - CHANGE: 按用户补充，将需求口径调整为 `ERP生产订单 -> 生产工单表 -> 排产工单表 -> 排产计划`；生产工单只负责 ERP 同步，排产工单作为排产计算的数据来源。
 - GREEN: `python C:\Users\BJB110\.codex\skills\product-requirements-docs\scripts\validate_product_requirements.py --root doc\tasks\20260609-next-scheduling-requirements` -> PASS，排产工单口径调整后文档结构仍有效。
 - GREEN: `rg --no-ignore -n "生产工单|排产工单|ERP" doc\tasks\20260609-next-scheduling-requirements` -> PASS，生产工单与排产工单边界已写入 PRD、流程和验收标准。
+- CHANGE: 按用户确认，新增 ERP 同步规则：首次同步最近一年生产订单，后续按 ERP 最后更新时间水位增量同步，按 ERP 唯一键幂等更新生产工单；生产工单变更只生成差异提示，不直接覆盖排产工单。
+- GREEN: `python C:\Users\BJB110\.codex\skills\product-requirements-docs\scripts\validate_product_requirements.py --root doc\tasks\20260609-next-scheduling-requirements` -> PASS，ERP 同步水位和差异提示补充后文档结构仍有效。
+- GREEN: `rg --no-ignore -n "首次同步|最后更新时间|水位|ERP 唯一键|幂等|差异提示|不直接覆盖排产工单" doc\tasks\20260609-next-scheduling-requirements` -> PASS，ERP 同步水位和生产工单/排产工单差异处理需求已写入 PRD、流程、验收标准和任务记录。
 - CHANGE: 按用户补充，将同一条工艺路线拆成“基础工艺路线 + 排产配置 + 批处理配置”需求口径；排产工单保存排产配置快照，批处理执行保存批处理配置快照。
 - GREEN: `python C:\Users\BJB110\.codex\skills\product-requirements-docs\scripts\validate_product_requirements.py --root doc\tasks\20260609-next-scheduling-requirements` -> PASS，路线用途配置分离调整后文档结构仍有效。
 - GREEN: `rg --no-ignore -n "基础工艺路线|排产配置|批处理配置|配置快照|批处理执行|电子批记录|用途配置" doc\tasks\20260609-next-scheduling-requirements` -> PASS，路线用途配置分离需求已写入 PRD、流程和验收标准。
