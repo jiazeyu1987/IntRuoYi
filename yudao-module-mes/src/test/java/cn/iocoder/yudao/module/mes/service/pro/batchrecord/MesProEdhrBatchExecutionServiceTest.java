@@ -38,6 +38,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -57,6 +58,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatc
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_TASK_BLOCKED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_TASK_CONTEXT_REQUIRED;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_WORK_ORDER_INVALID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -363,6 +365,8 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .name("工单")
                 .productId(1001L)
                 .batchCode("BATCH-EMPTY")
+                .status(MesProWorkOrderStatusEnum.CONFIRMED.getStatus())
+                .temporaryFrozen(false)
                 .build();
         workOrderMapper.insert(workOrder);
         MesProRouteDO route = MesProRouteDO.builder().code("ROUTE-EMPTY").name("空路线").status(0).build();
@@ -392,12 +396,42 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
     }
 
+    @Test
+    void openOrCreate_rejectsUnconfirmedWorkOrder() {
+        Fixture fixture = insertRouteFixture(true, true);
+        workOrderMapper.updateById(new MesProWorkOrderDO()
+                .setId(fixture.workOrderId())
+                .setStatus(MesProWorkOrderStatusEnum.PREPARE.getStatus()));
+
+        assertServiceException(() -> batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-UNCONFIRMED")
+                .setRouteId(fixture.routeId())),
+                PRO_EDHR_BATCH_EXECUTION_WORK_ORDER_INVALID);
+    }
+
+    @Test
+    void openOrCreate_rejectsTemporaryFrozenWorkOrder() {
+        Fixture fixture = insertRouteFixture(true, true);
+        workOrderMapper.updateById(new MesProWorkOrderDO()
+                .setId(fixture.workOrderId())
+                .setTemporaryFrozen(true));
+
+        assertServiceException(() -> batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-FROZEN")
+                .setRouteId(fixture.routeId())),
+                PRO_EDHR_BATCH_EXECUTION_WORK_ORDER_INVALID);
+    }
+
     private Fixture insertRouteFixture(boolean firstReport, boolean secondReport) {
         MesProWorkOrderDO workOrder = MesProWorkOrderDO.builder()
                 .code("WO-" + randomLongId())
                 .name("eDHR 工单")
                 .productId(1001L)
                 .batchCode("BATCH-SRC")
+                .status(MesProWorkOrderStatusEnum.CONFIRMED.getStatus())
+                .temporaryFrozen(false)
                 .build();
         workOrderMapper.insert(workOrder);
 
