@@ -3,6 +3,7 @@
 ## 2026-06-09
 
 - BDD: 产品路线主数据可支撑排产 -> Given 产品代码、规格型号、工艺路线和工序产能已维护 When 计划员选择订单参与排产 Then 系统能按产品找到有效路线，并按工序编号匹配设备或人工产能。
+- BDD: 复制路线带出完整用途配置 -> Given 原工艺路线已维护排产配置、排产禁用工序、批处理配置和批处理禁用工序 When 用户复制该工艺路线 Then 系统自动生成新路线编号，并将基础工序、排产配置、排产工序启用范围、批处理配置和批处理工序启用范围复制到新路线，原路线不受影响。
 - BDD: 同一路线分离排产与批处理配置 -> Given 同一条基础工艺路线同时用于排产和批处理 When 用户维护排产参数或批处理模板 Then 系统只更新对应用途配置，不复制基础路线、不污染另一用途配置。
 - BDD: 排产与批处理工序独立启禁用 -> Given 基础工艺路线包含多道工序 When 用户在排产配置中禁用某工序并在批处理配置中保留该工序 Then 排产计算排除该工序，批处理执行仍包含该工序，且两个用途互不影响。
 - BDD: 生产工单筛选生成排产工单 -> Given 生产工单表已从 ERP 同步订单 When 计划员筛选生产工单并加入排产 Then 系统生成或更新排产工单，后续排产数量、优先级、承诺交期和风险状态均以排产工单为准。
@@ -20,3 +21,6 @@
 - CHANGE: 按用户补充，新增排产工序和批处理工序独立启用/禁用需求；基础工序保留，禁用只影响对应用途配置。
 - GREEN: `python C:\Users\BJB110\.codex\skills\product-requirements-docs\scripts\validate_product_requirements.py --root doc\tasks\20260609-next-scheduling-requirements` -> PASS，用途内工序启禁用补充后文档结构仍有效。
 - GREEN: `rg --no-ignore -n "排产工序|批处理工序|启用范围|禁用|互不影响|删除基础工序" doc\tasks\20260609-next-scheduling-requirements` -> PASS，用途内工序启禁用需求已写入 PRD、流程、验收标准和任务记录。
+- CHANGE: 按用户确认，新增工艺路线复制规则：复制路线时同步复制排产配置、排产工序启用范围、批处理配置和批处理工序启用范围；新路线编号由系统自动生成，复制后默认草稿且不影响原路线。
+- GREEN: `python C:\Users\BJB110\.codex\skills\product-requirements-docs\scripts\validate_product_requirements.py --root doc\tasks\20260609-next-scheduling-requirements` -> PASS，路线复制带出用途配置和自动编号补充后文档结构仍有效。
+- GREEN: `rg --no-ignore -n "自动生成|复制.*排产配置|复制.*批处理配置|默认.*草稿|路线编号|排产工序启用范围|批处理工序启用范围" doc\tasks\20260609-next-scheduling-requirements` -> PASS，路线复制带出用途配置和自动编号需求已写入 PRD、流程、验收标准和任务记录。
