@@ -14,7 +14,7 @@
 
 - `是否引入 fallback/降级/吞异常`：否。本任务只整理需求，明确缺路线、缺产能、缺交期、缺同步数据时必须暴露为提示或阻塞，不允许静默成功。
 - `是否从根因和长期维护角度解决`：是。需求要求继续复用现有工艺路线、产品、工序、设备、工作站、人力、ERP 生产订单、生产工单、排产工单和报工数据；生产工单负责 ERP 同步，排产工单负责进入排产，避免排产数据与底层来源割裂。
-- `是否存在临时补丁或绕过`：否。文档把“其他出库给张增红”拆为排产范围外的独立需求，避免把非排产业务塞进排产实现。
+- `是否存在临时补丁或绕过`：否。本任务只整理排产需求，不纳入排产范围外事项。
 
 ## BDD 场景
 
@@ -52,18 +52,19 @@ completed
 - 已按用户补充口径明确：基础工艺路线只表达真实工序顺序；排产配置与批处理配置分别挂在路线/工序下维护，只有真实工序顺序变化时才复制或新建路线版本。
 - 已按用户确认口径明确：复制工艺路线时同步复制排产配置、排产工序启用范围、批处理配置和批处理工序启用范围；新路线编号由系统自动生成，复制后默认草稿且不影响原路线。
 - 已按用户补充口径明确：排产配置和批处理配置各自拥有独立工序启用范围；禁用某用途工序不得删除基础工序，也不得影响另一用途。
-- 已明确“其他出库给张增红”属于仓储/成本独立需求，不纳入排产主线。
 
 ## 最终验证
 
 - GREEN: `python C:\Users\BJB110\.codex\skills\product-requirements-docs\scripts\validate_product_requirements.py --root doc\tasks\20260609-next-scheduling-requirements` -> PASS。
-- GREEN: `rg --no-ignore -n "复制|路线编号|批量|反向查询|订单池|MAS|产能|优先级|金蝶|承诺交期|延迟风险|报工|其他出库" doc\tasks\20260609-next-scheduling-requirements` -> PASS，产品方主需求均有覆盖。
+- GREEN: `rg --no-ignore -n "复制|路线编号|批量|反向查询|订单池|MAS|产能|优先级|金蝶|承诺交期|延迟风险|报工" doc\tasks\20260609-next-scheduling-requirements` -> PASS，产品方主需求均有覆盖。
 - GREEN: `rg --no-ignore -n "生产工单|排产工单|ERP" doc\tasks\20260609-next-scheduling-requirements` -> PASS，生产工单与排产工单边界已写入需求。
 - GREEN: `rg --no-ignore -n "基础工艺路线|排产配置|批处理配置|配置快照|批处理执行" doc\tasks\20260609-next-scheduling-requirements` -> PASS，路线用途配置分离需求已写入文档。
 - GREEN: `python C:\Users\BJB110\.codex\skills\product-requirements-docs\scripts\validate_product_requirements.py --root doc\tasks\20260609-next-scheduling-requirements` -> PASS，用途内工序启禁用补充后文档结构有效。
 - GREEN: `rg --no-ignore -n "排产工序|批处理工序|启用范围|禁用|互不影响|删除基础工序" doc\tasks\20260609-next-scheduling-requirements` -> PASS，用途内工序启禁用需求已写入文档。
 - GREEN: `python C:\Users\BJB110\.codex\skills\product-requirements-docs\scripts\validate_product_requirements.py --root doc\tasks\20260609-next-scheduling-requirements` -> PASS，路线复制带出用途配置和自动编号补充后文档结构有效。
 - GREEN: `rg --no-ignore -n "自动生成|复制.*排产配置|复制.*批处理配置|默认.*草稿|路线编号|排产工序启用范围|批处理工序启用范围" doc\tasks\20260609-next-scheduling-requirements` -> PASS，路线复制带出用途配置和自动编号需求已写入文档。
+- GREEN: `python C:\Users\BJB110\.codex\skills\product-requirements-docs\scripts\validate_product_requirements.py --root doc\tasks\20260609-next-scheduling-requirements` -> PASS，移除非排产事项后文档结构有效。
+- GREEN: removed-scope keyword scan -> PASS，任务目录中无残留引用。
 
 ## Cleanup Keep
 
