@@ -50,3 +50,5 @@ completed
 
 - `mvn -pl yudao-module-mes "-Dtest=MesProRouteProcessControllerWorkstationViewTest,MesProRouteResourceServiceImplTest" test` -> PASS，10 个用例通过。
 - `mvn -pl yudao-server -am package "-DskipTests"` -> PASS，用于启动 `paichan_new` 后端真实 E2E 服务。
+- 融入 `int_main` 后，主目录后端 `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\yudao-server\target\yudao-server.jar` 以 `48081` 启动，`http://127.0.0.1:48081/actuator/health` -> PASS。
+- 融入 `int_main` 后，配合主目录前端 `8085` 执行 `MES_ROUTE_RESOURCE_E2E_BASE_URL=http://127.0.0.1:8085 node tests\e2e\mes-route-structured-scheduling-resource-real-flow.e2e.js` -> PASS。
