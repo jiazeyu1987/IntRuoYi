@@ -7,6 +7,10 @@ import cn.iocoder.yudao.module.mes.controller.admin.dv.repair.vo.MesDvRepairPage
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.repair.MesDvRepairDO;
 import org.apache.ibatis.annotations.Mapper;
 
+import java.util.Collection;
+import java.util.Collections;
+import java.util.List;
+
 /**
  * MES 维修工单 Mapper
  *
@@ -32,6 +36,18 @@ public interface MesDvRepairMapper extends BaseMapperX<MesDvRepairDO> {
 
     default Long selectCountByMachineryId(Long machineryId) {
         return selectCount(MesDvRepairDO::getMachineryId, machineryId);
+    }
+
+    default List<MesDvRepairDO> selectListByMachineryIdsAndStatuses(Collection<Long> machineryIds,
+                                                                    Collection<Integer> statuses) {
+        if (machineryIds == null || machineryIds.isEmpty() || statuses == null || statuses.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return selectList(new LambdaQueryWrapperX<MesDvRepairDO>()
+                .in(MesDvRepairDO::getMachineryId, machineryIds)
+                .in(MesDvRepairDO::getStatus, statuses)
+                .orderByDesc(MesDvRepairDO::getRequireDate)
+                .orderByDesc(MesDvRepairDO::getId));
     }
 
 }
