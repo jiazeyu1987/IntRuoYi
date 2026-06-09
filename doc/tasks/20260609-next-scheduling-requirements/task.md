@@ -13,12 +13,13 @@
 ## 设计约束检查
 
 - `是否引入 fallback/降级/吞异常`：否。本任务只整理需求，明确缺路线、缺产能、缺交期、缺同步数据时必须暴露为提示或阻塞，不允许静默成功。
-- `是否从根因和长期维护角度解决`：是。需求要求继续复用现有工艺路线、产品、工序、设备、工作站、人力、ERP 生产订单和报工数据，避免新增一套与底层割裂的排产主数据。
+- `是否从根因和长期维护角度解决`：是。需求要求继续复用现有工艺路线、产品、工序、设备、工作站、人力、ERP 生产订单、生产工单、排产工单和报工数据；生产工单负责 ERP 同步，排产工单负责进入排产，避免排产数据与底层来源割裂。
 - `是否存在临时补丁或绕过`：否。文档把“其他出库给张增红”拆为排产范围外的独立需求，避免把非排产业务塞进排产实现。
 
 ## BDD 场景
 
 - BDD: 产品路线主数据可支撑排产 -> Given 产品代码、规格型号、工艺路线和工序产能已维护 / When 计划员选择订单参与排产 / Then 系统能按产品找到有效路线，并按工序编号匹配设备或人工产能。
+- BDD: 生产工单筛选生成排产工单 -> Given 生产工单表已从 ERP 同步订单 / When 计划员筛选生产工单并加入排产 / Then 系统生成或更新排产工单，后续排产数量、优先级、承诺交期和风险状态均以排产工单为准。
 - BDD: 承诺交期驱动排产风险 -> Given 订单存在承诺交期和优先级 / When 系统生成排产计划 / Then 系统反推计划开始时间，并在无法满足承诺交期时提示延迟风险和可调整方向。
 - BDD: 每日报工驱动重排看板 -> Given 前一天存在报工完成量和偏差 / When 系统每日重算排产计划 / Then 看板展示提前、准时、延迟订单及其原因。
 
@@ -32,7 +33,7 @@
 ## 预期验证
 
 - `python C:\Users\BJB110\.codex\skills\product-requirements-docs\scripts\validate_product_requirements.py --root doc\tasks\20260609-next-scheduling-requirements`
-- 人工检查：文档包含产品方列出的排产主数据、订单池、产能匹配、优先级、ERP 同步、承诺交期、延迟风险、每日重排看板需求。
+- 人工检查：文档包含产品方列出的排产主数据、生产工单到排产工单、排产工单池、产能匹配、优先级、ERP 同步、承诺交期、延迟风险、每日重排看板需求。
 
 ## 当前状态
 
@@ -43,13 +44,15 @@ completed
 - 已新增下一轮排产任务 PRD：`doc/tasks/20260609-next-scheduling-requirements/docs/product/prd.md`。
 - 已新增用户流程：`doc/tasks/20260609-next-scheduling-requirements/docs/product/user-flows.md`。
 - 已新增验收标准：`doc/tasks/20260609-next-scheduling-requirements/docs/product/acceptance-criteria.md`。
-- 文档将产品方需求整理为排产主数据、订单池、产能匹配、优先级、ERP 同步、承诺交期、延迟风险、产能调整和每日报工重排看板。
+- 文档将产品方需求整理为排产主数据、生产工单到排产工单、排产工单池、产能匹配、优先级、ERP 同步、承诺交期、延迟风险、产能调整和每日报工重排看板。
+- 已按用户补充口径明确：生产工单只负责从 ERP 同步数据；排产工单来自生产工单筛选，是排产计算、排产数量、优先级、承诺交期、风险和看板的数据来源。
 - 已明确“其他出库给张增红”属于仓储/成本独立需求，不纳入排产主线。
 
 ## 最终验证
 
 - GREEN: `python C:\Users\BJB110\.codex\skills\product-requirements-docs\scripts\validate_product_requirements.py --root doc\tasks\20260609-next-scheduling-requirements` -> PASS。
 - GREEN: `rg --no-ignore -n "复制|路线编号|批量|反向查询|订单池|MAS|产能|优先级|金蝶|承诺交期|延迟风险|报工|其他出库" doc\tasks\20260609-next-scheduling-requirements` -> PASS，产品方主需求均有覆盖。
+- GREEN: `rg --no-ignore -n "生产工单|排产工单|ERP" doc\tasks\20260609-next-scheduling-requirements` -> PASS，生产工单与排产工单边界已写入需求。
 
 ## Cleanup Keep
 
