@@ -610,6 +610,11 @@ public class MesProBatchRecordReportJsonBuilder {
         if (!MesProBatchRecordReportShapeRules.isFillable(cell)) {
             return false;
         }
+        if (cell.isFillable()) {
+            return rowType != MesProBatchRecordSharedRowTypeRules.RowType.TITLE
+                    && rowType != MesProBatchRecordSharedRowTypeRules.RowType.SUMMARY
+                    && rowType != MesProBatchRecordSharedRowTypeRules.RowType.FOOTER;
+        }
         if (rowType == MesProBatchRecordSharedRowTypeRules.RowType.LONG_DESCRIPTION
                 && isWideBlankNarrativeArea(cell, effectiveWidth)) {
             return true;
