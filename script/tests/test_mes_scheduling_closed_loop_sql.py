@@ -86,3 +86,17 @@ def test_schedule_order_menu_sql_repairs_legacy_page_permission_rows() -> None:
 
     for token in required_tokens:
         assert token in sql
+
+
+def test_kingdee_production_order_sync_job_runs_every_day_at_2am() -> None:
+    sql = _read_sql("20260610_mes_schedule_order_p1.sql")
+
+    required_tokens = [
+        "kingdeeProductionOrderSyncJob",
+        "每天凌晨 2 点同步 ERP 生产工单",
+        "'0 0 2 * * ?'",
+        "infra_job",
+    ]
+
+    for token in required_tokens:
+        assert token in sql
