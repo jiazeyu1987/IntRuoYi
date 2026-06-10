@@ -7,6 +7,7 @@ import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestTemplate;
 
 import java.util.List;
+import java.time.LocalDate;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -39,11 +40,15 @@ class ErpKingdeeProductionOrderClientImplTest {
                 .andExpect(content().string(containsString("FBillNo+%3C%3E+%27%27")))
                 .andExpect(content().string(containsString("FMaterialId.FNumber+%3C%3E+%27%27")))
                 .andExpect(content().string(containsString("FDocumentStatus+%3C%3E+%27Z%27")))
+                .andExpect(content().string(containsString("FPlanFinishDate+%3E%3D+%272025-06-10%27")))
+                .andExpect(content().string(containsString("FPlanFinishDate+%3C%3D+%272026-06-10%27")))
+                .andExpect(content().string(containsString("FStatus+%3C%3E+%275%27")))
                 .andRespond(withSuccess("""
                         [[310119,"881MO091049","A","A001.01.053.001","ABS","TR558A",1.0,"2026-03-25T00:00:00","2026-03-25T00:00:00"," ","1","kg","千克"]]
                         """, MediaType.APPLICATION_JSON));
 
-        List<ErpKingdeeProductionOrder> orders = client.fetchProductionOrders(properties);
+        List<ErpKingdeeProductionOrder> orders = client.fetchUnfinishedProductionOrders(
+                properties, LocalDate.of(2025, 6, 10), LocalDate.of(2026, 6, 10));
 
         assertEquals(1, orders.size());
         assertEquals("310119", orders.get(0).getFid());

@@ -103,7 +103,7 @@ class MesProScheduleOrderServiceImplTest {
         ArgumentCaptor<MesProScheduleOrderDO> orderCaptor = ArgumentCaptor.forClass(MesProScheduleOrderDO.class);
         verify(scheduleOrderMapper).insert(orderCaptor.capture());
         MesProScheduleOrderDO inserted = orderCaptor.getValue();
-        assertTrue(inserted.getCode().startsWith("SCH-"));
+        assertTrue(inserted.getCode().startsWith("SCH-ERP-MO-001-"));
         assertEquals(100L, inserted.getWorkOrderId());
         assertEquals("ERP-MO-001", inserted.getErpWorkOrderCode());
         assertEquals(new BigDecimal("120.000000"), inserted.getQuantity());
