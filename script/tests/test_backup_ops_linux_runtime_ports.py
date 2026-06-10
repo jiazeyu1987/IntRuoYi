@@ -453,6 +453,8 @@ def test_linux_backup_manifest_declares_complete_recovery_set(tmp_path: Path) ->
     assert manifest["backupStrategy"]["mysqlBaseline"] == "full-dump"
     assert manifest["backupStrategy"]["mysqlIncrementalPlan"]["binlog"]["status"] == "requires-prerequisite"
     assert manifest["backupStrategy"]["mysqlIncrementalPlan"]["xtrabackup"]["status"] == "requires-prerequisite"
+    assert "binlogPosition" in manifest["backupStrategy"]["mysqlIncrementalPlan"]["binlog"]["requiredEvidence"]
+    assert "xtrabackupCheckpoint" in manifest["backupStrategy"]["mysqlIncrementalPlan"]["xtrabackup"]["requiredEvidence"]
     assert "No silent full dump fallback" in manifest["backupStrategy"]["mysqlIncrementalPlan"]["noFallbackRule"]
 
 
